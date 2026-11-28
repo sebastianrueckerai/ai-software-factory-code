@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -63,10 +64,6 @@ const readSlack = 4 << 10
 // refuses one as past its window.
 const minDigestPart = 1 << 10
 
-// digestBudget is policy.DigestBudget, held in a variable for the test of a
-// budget that runs out.
-var digestBudget = policy.DigestBudget
-
 // StepDigest is the timeline step of a session's digest: detail {"path",
 // "calls"}, the small calls it took.
 const StepDigest = "digest"
@@ -84,6 +81,13 @@ const StepDigest = "digest"
 // refused. The file's bytes go to the model, never back to the session. Every refusal is one sentence, and one inside a provider freeze
 // adds what ends the freeze.
 func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
+	return r.digestHandler(d, policy.DigestBudget)
+}
+
+// digestHandler is DigestHandler with the time budget its reads and parts
+// share, which starts before the first read so that a call past it always
+// answers the budget's refusal.
+func (r *Runner) digestHandler(d Digester, budget time.Duration) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		var in struct {
 			TaskID string `json:"task_id"`
@@ -98,7 +102,22 @@ func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
 			http.Error(w, "task_id and path are required", http.StatusBadRequest)
 			return
 		}
-		ctx := req.Context()
+		outer := req.Context()
+		ctx, stop := context.WithTimeout(outer, budget)
+		defer stop()
+		parts := 0
+		overBudget := func(err error) bool {
+			if ctx.Err() == nil || outer.Err() != nil {
+				return false
+			}
+			log.Printf("digest of task %s at %s: past its budget: %v", in.TaskID, in.Path, err)
+			sentence := fmt.Sprintf("digest: %s ran past its %d s before it was read: ask about a part of it, found with grep", in.Path, int(budget.Seconds()))
+			if parts > 0 {
+				sentence = fmt.Sprintf("digest: %s ran past its %d s: ask about a part of it, found with grep", in.Path, int(budget.Seconds()))
+			}
+			http.Error(w, sentence, http.StatusRequestTimeout)
+			return true
+		}
 		t, ok, err := r.store.Task(ctx, in.TaskID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -116,6 +135,8 @@ func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
 		window, err := d.Window(ctx, t.ID, policy.Small)
 		partTokens := window - window/digestMargin - (len(ask)+textutil.DenseTokenBytes-1)/textutil.DenseTokenBytes - compactTokens
 		switch {
+		case overBudget(err):
+			return
 		case err != nil:
 			log.Printf("digest of task %s at %s: small window: %v", t.ID, in.Path, err)
 			http.Error(w, fmt.Sprintf("digest: the small model's window could not be read for %s: ask again shortly", in.Path), http.StatusBadGateway)
@@ -130,6 +151,9 @@ func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
 		partBytes := partTokens * textutil.DenseTokenBytes
 		refuse := func(err error) bool {
 			var no *lookRefusal
+			if err != nil && overBudget(err) {
+				return true
+			}
 			if errors.As(err, &no) {
 				http.Error(w, no.sentence, no.status)
 				return true
@@ -153,7 +177,8 @@ func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
 			http.Error(w, fmt.Sprintf("the session's sandbox did not answer the size of %s: try again shortly", in.Path), http.StatusBadGateway)
 			return
 		}
-		parts, fits := (size+partBytes-1)/partBytes, int(policy.DigestBudget/policy.DigestPartTime)
+		parts = (size + partBytes - 1) / partBytes
+		fits := int(policy.DigestBudget / policy.DigestPartTime)
 		if parts > fits {
 			http.Error(w, fmt.Sprintf("digest: %s needs %d parts, at most %d fit one call: ask about a part of it, found with grep", in.Path, parts, fits), http.StatusRequestEntityTooLarge)
 			return
@@ -164,15 +189,13 @@ func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
 		if refuse(err) {
 			return
 		}
-		bctx, stop := context.WithTimeout(ctx, digestBudget)
-		defer stop()
 		text, calls, rest, cut := "", 0, string(data), partBytes
 		for rest != "" {
 			head, tail := cutPart(rest, cut)
 			if calls > 0 {
 				head = "The digest so far:\n" + text + "\n\nThe next lines:\n" + head
 			}
-			answer, err := d.Digest(bctx, t.ID, "", ask, head)
+			answer, err := d.Digest(ctx, t.ID, "", ask, head)
 			var refused *policy.Refusal
 			switch {
 			case errors.As(err, &refused) && refused.Decision == gateway.RefusedContext && cut/2 >= minDigestPart:
@@ -184,8 +207,7 @@ func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
 			case errors.As(err, &refused):
 				http.Error(w, refusedSentence("the digest of "+in.Path, refused), http.StatusConflict)
 				return
-			case bctx.Err() != nil && ctx.Err() == nil:
-				http.Error(w, fmt.Sprintf("digest: %s ran past its %d s after %d of %d parts: ask about a part of it, found with grep", in.Path, int(digestBudget.Seconds()), calls, parts), http.StatusRequestTimeout)
+			case overBudget(err):
 				return
 			case err != nil:
 				log.Printf("digest of task %s at %s: %v", t.ID, in.Path, err)

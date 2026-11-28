@@ -217,17 +217,25 @@ func TestDigestHalvesAPartTheModelRefusesAsTooLong(t *testing.T) {
 	}
 }
 
-// All parts share one time budget: a call that outlasts it answers a refusal
-// naming the parts read and the action, never the deadline.
+// The reads and the parts share one time budget that starts before the first
+// read: a call that outlasts it, in a part or in a read, answers the budget's
+// refusal naming the action, never the deadline.
 func TestDigestRefusesWhenItsBudgetRunsOut(t *testing.T) {
-	was := digestBudget
-	digestBudget = time.Second
-	defer func() { digestBudget = was }()
-	e := newLookEnv(t)
-	d := &fakeDigester{block: true}
-	code, body := e.digest(t, d, `{"task_id":"t-1","path":"docs/plan.md"}`)
-	if want := "digest: docs/plan.md ran past its 1 s after 0 of 1 parts: ask about a part of it, found with grep"; code != http.StatusRequestTimeout || body != want {
-		t.Fatalf("digest = %d %q, want %q", code, body, want)
+	for name, tc := range map[string]struct {
+		budget time.Duration
+		block  bool
+		want   string
+	}{
+		"in a part":   {time.Second, true, "digest: docs/plan.md ran past its 1 s: ask about a part of it, found with grep"},
+		"in the read": {time.Nanosecond, false, "digest: docs/plan.md ran past its 0 s before it was read: ask about a part of it, found with grep"},
+	} {
+		e := newLookEnv(t)
+		d := &fakeDigester{block: tc.block, answer: "x"}
+		rr := httptest.NewRecorder()
+		e.runner.digestHandler(d, tc.budget)(rr, httptest.NewRequest(http.MethodPost, "/internal/digest", strings.NewReader(`{"task_id":"t-1","path":"docs/plan.md"}`)))
+		if got := strings.TrimSpace(rr.Body.String()); rr.Code != http.StatusRequestTimeout || got != tc.want {
+			t.Errorf("%s: %d %q, want %q", name, rr.Code, got, tc.want)
+		}
 	}
 }
 
