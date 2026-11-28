@@ -1942,7 +1942,7 @@ func (r *Runner) RequestInfo(ctx context.Context, taskID, reason string) (int64,
 			return 0, fmt.Errorf("record information request comment %d: %w", id, err)
 		}
 		source := "agent"
-		if reason == thinIssueAsk {
+		if thinAsked(reason) {
 			source = "factoryd"
 		}
 		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertInfoRequest, Source: source, TaskID: taskID,
@@ -2035,7 +2035,7 @@ func (r *Runner) askRequest(ctx context.Context, t Task, a IntakeEvent) error {
 
 // infoRequestComment is the information request on the issue: its author
 // named, the agent's request in a code block (a mention the agent wrote
-// rings no bell) or factoryd's own question as it stands, and every
+// rings no bell), or factoryd's own thin-issue request first, and every
 // notified user mentioned once.
 func infoRequestComment(t Task, reason string, notify []string) string {
 	var mentions []string
@@ -2044,12 +2044,13 @@ func infoRequestComment(t Task, reason string, notify []string) string {
 			mentions = append(mentions, m)
 		}
 	}
-	ask := reason
-	if reason != thinIssueAsk {
-		ask = "The agent could not reproduce this issue and found no fault. It needs more information from the issue's author.\n\n" + fenced(strings.TrimPrefix(reason, agentAsksAuthor))
+	if thinAsked(reason) {
+		return fmt.Sprintf("%s\n\nNo agent starts on this issue until then. Without an answer in 14 days the issue closes as not reproducible.\n\ncc %s",
+			reason, strings.Join(mentions, " "))
 	}
-	return fmt.Sprintf("%s\n\nReply on this issue with what is asked, and the card goes on with your comment. Without an answer in 14 days the issue closes as not reproducible.\n\ncc %s",
-		ask, strings.Join(mentions, " "))
+	return fmt.Sprintf("The agent could not reproduce this issue and found no fault. It needs more information from the issue's author.\n\n%s\n\n"+
+		"Reply on this issue with what is asked, and the card goes on with your comment. Without an answer in 14 days the issue closes as not reproducible.\n\ncc %s",
+		fenced(strings.TrimPrefix(reason, agentAsksAuthor)), strings.Join(mentions, " "))
 }
 
 // CloseNotReproduced closes the task's issue, unanswered for 14 days, as
@@ -2804,11 +2805,28 @@ func (k answerKey) compare(o answerKey) int {
 }
 
 // posterInfoFrom rebuilds the answers to the task's information requests
-// from its intake events (oldest first): every comment of the issue's
-// author, or a trusted one, newer than an information request's comment
-// and before the next face of an ask; and the last request's comment and
-// time.
+// from its intake events (oldest first), as the sessions get them
+// (posterAnswers), and the last request's comment and time.
 func posterInfoFrom(events []IntakeEvent, asks []AskAnchor) (request int64, at time.Time, info []string, answered bool) {
+	var answers []IntakeEvent
+	request, at, answers, answered = posterAnswers(events, asks)
+	return request, at, posterTexts(answers), answered
+}
+
+// posterTexts are answers as the sessions get them (posterText).
+func posterTexts(answers []IntakeEvent) []string {
+	var out []string
+	for _, e := range answers {
+		out = append(out, posterText(e.Author, e.Body))
+	}
+	return out
+}
+
+// posterAnswers are the comments that answer the task's information
+// requests, oldest first: every comment of the issue's author, or a
+// trusted one, newer than an information request's comment and before
+// the next face of an ask; and the last request's comment and time.
+func posterAnswers(events []IntakeEvent, asks []AskAnchor) (request int64, at time.Time, answers []IntakeEvent, answered bool) {
 	var since int64
 	for _, e := range events {
 		switch {
@@ -2818,11 +2836,26 @@ func posterInfoFrom(events []IntakeEvent, asks []AskAnchor) (request int64, at t
 			if slices.ContainsFunc(asks, func(a AskAnchor) bool { return a.Comment > since && a.Comment < e.CommentID }) {
 				continue
 			}
-			info = append(info, posterText(e.Author, e.Body))
+			answers = append(answers, e)
 			answered = since == request
 		}
 	}
-	return request, at, info, answered
+	return request, at, answers, answered
+}
+
+// storedAnswers are card taskID's answers to its information requests as
+// its intake events hold them (posterAnswers).
+func (r *Runner) storedAnswers(ctx context.Context, taskID string) ([]IntakeEvent, error) {
+	events, err := r.store.IntakeEvents(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	asks, err := r.store.AskAnchors(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	_, _, answers, _ := posterAnswers(events, asks)
+	return answers, nil
 }
 
 // FirstLine is an objective's first line: the issue and pull request title.

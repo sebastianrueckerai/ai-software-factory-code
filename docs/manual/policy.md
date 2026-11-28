@@ -542,14 +542,19 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   session, a session's worker from before the read, comments past 1 MiB,
   a class without `vision_model`, or a refused hold, 413, 415, 502 a read
   or the model did not answer), the agent's tool error. The images
-  attached to the card's issue itself are described before a coding
-  session, so its brief carries them: factoryd makes the same look at each
-  (the class's vision alias on the card's account, the same reads and
-  bounds) with its own ask, once per image, keeps the text on the card's
-  timeline (`image_described`), and the brief push carries each under a
-  heading of its name, between markers as information, or why it has
-  none. A message a human sends a running session carries no image. The
-  tool stays for an image the agent finds or makes itself.
+  attached to the card's issue, to its parent card's issue (a plan's card,
+  a report task) and to the comments that answer its requests for
+  information are described before a session, a coding or a report one,
+  so its brief carries them: factoryd makes the same look at each (the
+  class's vision alias on the card's account, the same reads and bounds)
+  with its own ask, once per uuid, keeps the text on the card's timeline
+  (`image_described`), where a plan's card also finds its parent's, and
+  the brief push carries each under a heading of its name, between
+  markers as information, or why it has none: the refusal's sentence, a
+  failed call, an empty answer, a size or a type. A look without a
+  description is booked too and stands for an hour. A message a human
+  sends a running session carries no image. The tool stays for an image
+  the agent finds or makes itself.
 - `digest` (`path`, required, at most 4096 bytes, and an optional `ask`
   of at most 2000 characters; none asks for a summary): free, listed as
   `digest: {}`, and needs no model key: the call is one Small call on the

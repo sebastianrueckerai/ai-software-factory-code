@@ -14,10 +14,20 @@ import (
 // who answered (model) at the label's p, and its line (reason).
 const StepThinIssue = "thin_issue"
 
-// thinIssueAsk is the question factoryd asks the author of a thin issue
-// through the information request, before any session.
-const thinIssueAsk = "Before an agent starts on this issue, it needs to reproduce the problem: " +
-	"the steps that show it, what you expected and what happened instead, and where it happens."
+// thinIssueAsk is factoryd's request to the author of a thin issue
+// through the information request, before any session: its reason, which
+// thinAsked tells from an agent's request.
+const thinIssueAsk = "Please reply on this issue with the steps that show the problem, what you expected and what happened instead, and where it happens."
+
+// thinAsked tells factoryd's own thin-issue request from an agent's
+// request for information.
+func thinAsked(reason string) bool { return reason == thinIssueAsk }
+
+// The thin-issue request's face on the board: its ask and its why.
+const (
+	thinFaceAsk = "What reproduces the fault this issue reports: the steps, what was expected and what happened, and where?"
+	thinFaceWhy = "The issue gives nothing to reproduce its fault by, so no session starts until someone says how."
+)
 
 // thinChoices are the thin-issue check's two sides, yes first.
 var thinChoices = []gateway.Choice{
@@ -59,26 +69,26 @@ func (r *Runner) ThinIssue(ctx context.Context, taskID string) (string, error) {
 }
 
 // thinIssue is card t's thin-issue step: the label step on its issue. A
-// card that carries a pull request is not checked, nor one whose classes
-// name no review model to answer below the bound, and a check the gateway
-// refused or no rung answered lets the card run as filed.
+// card that carries a pull request is not checked, and a check the
+// gateway refused, no model could answer or no rung answered lets the
+// card run as filed.
 func (r *Runner) thinIssue(ctx context.Context, t Task) (map[string]any, error) {
-	switch {
-	case t.CarryPR > 0:
+	if t.CarryPR > 0 {
 		return map[string]any{"thin": false, "reason": fmt.Sprintf("the card carries pull request #%d, whose work exists", t.CarryPR)}, nil
-	case r.callModel(t, policy.PurposeThinIssue) == "":
-		return map[string]any{"thin": false, "reason": "the card's classes name no review model, which answers the check below its bound"}, nil
 	}
 	p, err := prompts.Build("thin-issue", "")
 	if err != nil {
 		return nil, err
 	}
-	v, by, err := labelAnswer[ThinAnswer](ctx, r, t, r.cfg.Policy().Document.Limits.SupervisorTimeout, p, thinChoices, issueInput{t.Repository, t.Objective})
+	v, by, err := labelAnswer[ThinAnswer](ctx, r, t, r.cfg.Policy().Document.Limits.SupervisorTimeout, p, thinChoices, issueInput{Repository: t.Repository, Issue: t.Objective})
 	var refusal *policy.Refusal
 	var bad *badAnswerError
+	var none *noChatModelError
 	switch {
 	case errors.As(err, &refusal):
 		return map[string]any{"thin": false, "reason": "the gateway refused the check (" + refusal.Decision + "): " + refusal.Reason}, nil
+	case errors.As(err, &none):
+		return map[string]any{"thin": false, "reason": none.Error()}, nil
 	case errors.As(err, &bad):
 		return map[string]any{"thin": false, "reason": "the check's answer is no yes or no: " + bad.Error()}, nil
 	case err != nil:

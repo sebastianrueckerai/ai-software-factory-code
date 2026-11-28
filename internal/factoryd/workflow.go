@@ -1015,9 +1015,10 @@ const (
 	// model answer. A run from before runs each session to its end.
 	versionHoldStop workflow.Version = 1
 	// versionThinIssue (change id "thin-issue"): a fresh card a person or
-	// the chat filed takes the thin-issue check before its sizing, and a
-	// thin issue's author is asked what a reproduction needs before any
-	// session (askThin). A run from before sizes the card at once.
+	// the chat filed takes the thin-issue check before its sizing, a thin
+	// issue's author is asked what a reproduction needs before any session
+	// (askThin), and the answer is screened before the sizing reads it. A
+	// run from before sizes the card at once.
 	versionThinIssue workflow.Version = 1
 )
 
@@ -1776,9 +1777,16 @@ func (t *taskRun) lifecycle() (string, error) {
 		}
 		addFindings(more, "changes")
 	}
-	if u.Attempts == 0 && st.PR.Number == 0 && st.InfoRequest == 0 && slices.Contains(sizedSources, st.Source) &&
+	if u.Attempts == 0 && st.PR.Number == 0 && slices.Contains(sizedSources, st.Source) &&
 		workflow.GetVersion(t.ctx, "thin-issue", workflow.DefaultVersion, versionThinIssue) >= versionThinIssue {
-		if final, why := held(t.askThin()); final != "" {
+		if st.InfoRequest == 0 {
+			if final, why := held(t.askThin()); final != "" {
+				return t.finish(final, why)
+			}
+		}
+		// an outsider's answer is screened before the sizing or the planner
+		// reads it
+		if final, why := held(t.screenAnswers()); final != "" {
 			return t.finish(final, why)
 		}
 	}

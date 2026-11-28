@@ -66,7 +66,8 @@ func underBound(p, bound float64) string {
 // policy, or when it fails, the class's chat model answers the same
 // question as a typed answer (ChatAnswer, timeout each call), so a
 // doubtful label never stands alone; the step is recorded once it is
-// answered.
+// answered. Card classes that name no such model give a *noChatModelError,
+// which no retry changes.
 func labelAnswer[T any](ctx context.Context, r *Runner, t Task, timeout time.Duration, p prompts.Prompt, choices []gateway.Choice, input any) (T, labeled, error) {
 	var out T
 	field, boolean, err := labelField(p, choices)
@@ -96,12 +97,26 @@ func labelAnswer[T any](ctx context.Context, r *Runner, t Task, timeout time.Dur
 		}
 	}
 	alias := r.callModel(t, purpose)
+	if alias == "" {
+		step["outcome"] = why
+		r.record(ctx, t.ID, StepLabel, step)
+		prob, _ := step["p"].(float64)
+		return out, labeled{Why: why, P: prob}, &noChatModelError{purpose}
+	}
 	out, got, err := ChatAnswer[T](ctx, r.supervisor, t.ID, alias, timeout, p, map[string]any{"state": input})
 	by := answeredBy(purpose, alias, got.Model)
 	step["model"], step["outcome"] = by, why
 	r.record(ctx, t.ID, StepLabel, step)
 	prob, _ := step["p"].(float64)
 	return out, labeled{Model: by, Why: why, P: prob}, err
+}
+
+// noChatModelError is a label step's label that cannot stand while the
+// card's classes name no chat model for its purpose to answer it.
+type noChatModelError struct{ purpose string }
+
+func (e *noChatModelError) Error() string {
+	return "the card's classes name no model for " + e.purpose + ", which answers below the label's bound"
 }
 
 // labelField is the one field of p's answer type, the label: a closed

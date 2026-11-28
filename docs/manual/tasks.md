@@ -293,10 +293,13 @@ nothing to reproduce or find it by. A thin issue's author is asked, through
 the information request a session's `request_info` takes, for the steps
 that show the problem, what was expected and what happened instead, and
 where it happens; the card waits (`waiting-poster`) and no session starts
-until the answer comes, which the next session reads as poster information
-and which buys no session, as none was spent. Without an answer in 14 days
+until the answer comes. An outsider's answer is screened before anything
+reads it; the sizing then reads the answers beside the issue, and the
+planner's and every session's brief quote them as poster information. The
+answer buys no session, as none was spent. Without an answer in 14 days
 the issue closes as not reproducible. A check that fails lets the card run
-as filed, and a card whose classes name no review model is not checked. Then, for a direct card in a process with a plan track,
+as filed, and so does a label under its bound when the card's classes
+name no review model to answer it, for the sizing as well. Then, for a direct card in a process with a plan track,
 the sizing step runs (gate `sizing`, `SizeCard`). A
 writer's filed `medium` or `large` is not sized: the card goes to the
 planner. Otherwise factoryd asks the label model (policy `labels`) the

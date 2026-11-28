@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -823,5 +824,49 @@ func TestFileScreeningAnswer(t *testing.T) {
 	store.tasks["t1"] = withStatus(store.tasks["t1"], "done")
 	if found := file("t1", `{"verdict":"clear","reasons":[]}`); len(found) != 1 || !strings.Contains(found[0], "not running") {
 		t.Fatalf("a task that is done: %q", found)
+	}
+}
+
+// A report session's brief carries the images as a coding session's: the
+// screening task reads its card's issue's images, described by the
+// analyzer class's vision alias on the screening task's account.
+func TestRunReportBriefCarriesTheCardsImages(t *testing.T) {
+	report := Task{ID: "t1", Status: "running", Objective: "the slug breaks on BAD000", Repository: "sf/r", SHA: "abc123", Process: "maintenance",
+		Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect, Author: "visitor", RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
+	kube := newFakeKube()
+	runner, hub, store := newTestRunner(t, report, kube, &fakeObjectStore{})
+	if err := store.CreateTask(context.Background(), parentTask()); err != nil {
+		t.Fatal(err)
+	}
+	hub.issue = `{"number":5,"assets":[{"name":"slug.png","size":72,"uuid":"` + uuidA + `"}]}`
+	hub.attachments = map[string][]byte{uuidA: pngBytes}
+	v := runner.cfg.Policy()
+	analyzer := v.Document.Classes[policy.ClassAnalyzer]
+	analyzer.VisionModel = "vision"
+	v.Document.Classes[policy.ClassAnalyzer] = analyzer
+	runner.cfg.Policy = func() policy.Version { return v }
+	vision := &fakeVision{}
+	runner.Vision = vision
+	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
+	worker.start(t, runner)
+	verdict := `{"verdict":"clear","reasons":[]}`
+	done := make(chan error)
+	go func() {
+		_, err := execActivity(t, runner, ActivityRunReport, "t1", "factory/small")
+		done <- err
+	}()
+	awaitPod(t, kube, done)
+	if found, err := runner.FileAnswer(context.Background(), "t1", policy.ToolFileScreening, json.RawMessage(verdict)); err != nil || len(found) != 0 {
+		t.Fatalf("file_screening = %v, %v", found, err)
+	}
+	kube.scriptPods(0, resultLine(true, verdict))
+	if err := <-done; err != nil {
+		t.Fatalf("RunReport: %v", err)
+	}
+	if b := onlyBrief(t, worker); !slices.Equal(b.Images, []harness.IssueImage{{Name: "slug.png", Text: "a login form, the button grey"}}) {
+		t.Fatalf("pushed images %+v, want slug.png described", b.Images)
+	}
+	if len(vision.calls) != 1 || vision.calls[0] != "t1|vision||"+issueImageAsk+"|image/png" {
+		t.Fatalf("vision calls %q, want one look on t1's account", vision.calls)
 	}
 }

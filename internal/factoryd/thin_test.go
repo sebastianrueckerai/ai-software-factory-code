@@ -119,20 +119,27 @@ func TestThinIssueAnswersFromItsStep(t *testing.T) {
 }
 
 // A class that names no review model cannot answer the check below the
-// bound: the check is not made, no call goes out, and its step says why,
-// so the card runs as filed at once.
+// bound: a standing label still decides, and a label under the bound
+// lets the card run as filed at once, its step naming why.
 func TestThinIssueWithoutAReviewModel(t *testing.T) {
-	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.9}`}}
-	r, _, objects := thinRig(t, sizingCard(), ll)
-	v := r.cfg.Policy()
-	coder := v.Document.Classes[policy.ClassCoder]
-	coder.ReviewModel = ""
-	v.Document.Classes = map[string]policy.Class{policy.ClassCoder: coder}
-	r.cfg.Policy = func() policy.Version { return v }
-	if got := thinIssue(t, r); got != "" || len(ll.labelCalls)+len(ll.chats) != 0 {
-		t.Fatalf("ask %q after %d calls, want none", got, len(ll.labelCalls)+len(ll.chats))
-	}
-	if step := timelineStep(t, objects, "t1", StepThinIssue); step["thin"] != false || step["reason"] != "the card's classes name no review model, which answers the check below its bound" {
-		t.Fatalf("thin-issue step %v, want the missing review model", step)
+	for _, tc := range []struct {
+		label, ask, reason string
+	}{
+		{`{"choice":"true","p":0.9}`, thinIssueAsk, "p 0.90"},
+		{`{"choice":"true","p":0.6}`, "", "the card's classes name no model for thin-issue, which answers below the label's bound"},
+	} {
+		ll := &fakeLiteLLM{labels: []string{tc.label}}
+		r, _, objects := thinRig(t, sizingCard(), ll)
+		v := r.cfg.Policy()
+		coder := v.Document.Classes[policy.ClassCoder]
+		coder.ReviewModel = ""
+		v.Document.Classes = map[string]policy.Class{policy.ClassCoder: coder}
+		r.cfg.Policy = func() policy.Version { return v }
+		if got := thinIssue(t, r); got != tc.ask || len(ll.labelCalls) != 1 || len(ll.chats) != 0 {
+			t.Fatalf("%s: ask %q after %d label and %d chat calls, want %q after one label call", tc.label, got, len(ll.labelCalls), len(ll.chats), tc.ask)
+		}
+		if step := timelineStep(t, objects, "t1", StepThinIssue); step["reason"] != tc.reason {
+			t.Fatalf("%s: thin-issue step %v, want the reason %q", tc.label, step, tc.reason)
+		}
 	}
 }

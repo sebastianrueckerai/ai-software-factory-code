@@ -525,8 +525,8 @@ func init() {
 			Suggest: func(f Facts) (string, string, string) {
 				return agentPick(f), "the agent", agentLine(f, "Recommendation")
 			}}),
-		CaseAgentRequestInfo: work(FaceSpec{Ask: agentAsk("The agent needs an answer to go on. What should it know?"),
-			Why: fixed("The agent cannot go on without this answer."), Story: infoStory,
+		CaseAgentRequestInfo: work(FaceSpec{Ask: thinOr(thinFaceAsk, agentAsk("The agent needs an answer to go on. What should it know?")),
+			Why: thinOr(thinFaceWhy, fixed("The agent cannot go on without this answer.")), Story: infoStory,
 			Answers: keys(ActContinue+"/"+variantOwnWords, ActNote, ActClose)}),
 		CasePlanQuestion:     planQuestionFace,
 		CasePlanConfirmation: planConfirmFace,
@@ -1367,6 +1367,17 @@ func depWhy(f Facts) string {
 func agentQuestion(f Facts) string {
 	q := EscalationQuestion(cmp.Or(factString(f.Case, "face"), factString(f.Case, "reason"), f.Case.Problem))
 	return strings.TrimSpace(strings.TrimPrefix(q, agentAsksAuthor))
+}
+
+// thinOr is thin for the case of factoryd's thin-issue request
+// (thinAsked), else agent's words.
+func thinOr(thin string, agent func(Facts) string) func(Facts) string {
+	return func(f Facts) string {
+		if thinAsked(factString(f.Case, "reason")) {
+			return thin
+		}
+		return agent(f)
+	}
 }
 
 // agentAsk is the agent's question when it reads as an ask, else its last

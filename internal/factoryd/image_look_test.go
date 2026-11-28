@@ -9,11 +9,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -33,6 +35,8 @@ type fakeVision struct {
 	calls []string
 	image []byte
 	err   error
+	// empty answers no words
+	empty bool
 }
 
 func (f *fakeVision) Vision(_ context.Context, taskID, alias, thread, ask string, image []byte, contentType string) (string, error) {
@@ -40,6 +44,9 @@ func (f *fakeVision) Vision(_ context.Context, taskID, alias, thread, ask string
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, taskID+"|"+alias+"|"+thread+"|"+ask+"|"+contentType)
 	f.image = image
+	if f.empty {
+		return " ", f.err
+	}
 	return "a login form, the button grey", f.err
 }
 
@@ -299,5 +306,72 @@ func TestImageLookRefusals(t *testing.T) {
 	if code, body := e.look(t, `{"task_id":"t-1","card_image":"img1"}`); code != http.StatusConflict ||
 		body != `the classes ["coder"] of task t-1 name no vision_model, which a look calls` {
 		t.Fatalf("no vision model = %d %q", code, body)
+	}
+}
+
+// briefLooks is newLookEnv with a timeline and the vision model wired for
+// the briefs' images, and card t-1's request for information answered by
+// comment 5, which holds two images and a text file.
+func briefLooks(t *testing.T) *lookEnv {
+	t.Helper()
+	e := newLookEnv(t)
+	objects := &fakeObjectStore{}
+	e.runner.objects, e.runner.timeline, e.runner.Vision = objects, &Timeline{Objects: objects}, e.vision
+	e.store.intakeEvents = []IntakeEvent{{TaskID: "t-1", Kind: IntakeInfoRequest, Author: "factoryd", CommentID: 4},
+		{TaskID: "t-1", Kind: IntakePosterComment, Author: "visitor", Body: "see", CommentID: 5}}
+	return e
+}
+
+// A card's brief carries the images of its issue and of the comments that
+// answer its requests, each looked at once; its plan's card takes its
+// parent's issue's images, as the parent's looks described them.
+func TestIssueImagesTakeTheAnswersAndTheParentsImages(t *testing.T) {
+	e := briefLooks(t)
+	ctx := context.Background()
+	doc := e.runner.cfg.Policy().Document
+	card, _, _ := e.store.Task(ctx, "t-1")
+	grey := "a login form, the button grey"
+	want := []harness.IssueImage{{Name: "img1.png", Text: grey}, {Name: "image.png", Text: grey}, {Name: "image.png", Text: grey}}
+	for range 2 {
+		if got := e.runner.issueImages(ctx, card, doc); !slices.Equal(got, want) {
+			t.Fatalf("t-1's images %+v, want %+v", got, want)
+		}
+	}
+	if len(e.vision.calls) != 3 {
+		t.Fatalf("vision calls %q, want one per image", e.vision.calls)
+	}
+	child, _, _ := e.store.Task(ctx, "t-2")
+	if got := e.runner.issueImages(ctx, child, doc); !slices.Equal(got, want[:1]) || len(e.vision.calls) != 3 {
+		t.Fatalf("t-2's images %+v after %d looks, want its parent's img1.png as described", got, len(e.vision.calls))
+	}
+}
+
+// A look that gives no description names why: a refusal by its sentence,
+// a failed call, an empty answer. It is booked, so the next brief within
+// the hour looks no more.
+func TestIssueImagesBookALookWithoutADescription(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err     error
+		empty   bool
+		missing string
+	}{
+		"refused": {&policy.Refusal{Decision: policy.RefusedBudget, Reason: "task headroom 0.000000 EUR"}, false,
+			"the look was refused (refused_budget): task headroom 0.000000 EUR"},
+		"failed": {errors.New("stream ended before [DONE]"), false, "the vision model's call failed"},
+		"empty":  {nil, true, "the vision model gave no description"},
+	} {
+		e := briefLooks(t)
+		e.store.intakeEvents = nil
+		e.vision.err, e.vision.empty = tc.err, tc.empty
+		ctx := context.Background()
+		card, _, _ := e.store.Task(ctx, "t-1")
+		for range 2 {
+			if got := e.runner.issueImages(ctx, card, e.runner.cfg.Policy().Document); !slices.Equal(got, []harness.IssueImage{{Name: "img1.png", Missing: tc.missing}}) {
+				t.Fatalf("%s: images %+v, want img1.png missing %q", name, got, tc.missing)
+			}
+		}
+		if len(e.vision.calls) != 1 {
+			t.Fatalf("%s: vision calls %q, want the one look booked", name, e.vision.calls)
+		}
 	}
 }

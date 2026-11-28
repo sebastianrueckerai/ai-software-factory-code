@@ -350,3 +350,30 @@ func TestAHealedThinIssueWaitAsksNothingAgain(t *testing.T) {
 		t.Fatalf("usage = %+v, want no attempt bought", u)
 	}
 }
+
+// An outsider's answer to the thin-issue request is screened before
+// anything reads it: the screening, then the sizing, then the session,
+// which screens nothing again.
+func TestAThinIssuesAnswerIsScreenedBeforeTheSizing(t *testing.T) {
+	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
+	g.taskConfig, g.state.Source = sizedConfig(), "webhook"
+	g.state.Standing = harness.StandingOutside
+	g.onScreen(ScreenResult{Verdict: ScreenClear})
+	g.onThinIssue(thinIssueAsk)
+	calls := g.onAnswers(clearAnswer, pushed("s1", "c1"))
+	g.env.OnActivity(ActivitySizeCard, mock.Anything, "t1").Return(
+		func(ctx context.Context, taskID string) (SizeResult, error) {
+			*calls = append(*calls, "size")
+			return SizeResult{}, nil
+		})
+	g.onChecks(ChecksResult{State: ChecksSuccess})
+	g.signalAfter(time.Hour, SignalPosterComment, TaskSignal{Author: "visitor", Body: "Save on /settings answers 500.", Comment: 700})
+	g.signalAfter(3*time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+
+	if final := g.run(t); final != "done" {
+		t.Fatalf("final = %q, finals %v", final, g.finals)
+	}
+	if want := []string{"screen visitor: Save on /settings answers 500. pin 7", "size", "session 1"}; !slices.Equal(*calls, want) {
+		t.Fatalf("calls %q, want %q", *calls, want)
+	}
+}

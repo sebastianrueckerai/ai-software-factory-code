@@ -1508,6 +1508,26 @@ func TestInboundBriefSanitisesThePriorBodyAndHandoverForEveryAuthor(t *testing.T
 	}
 }
 
+// An image's name and description come from the author's attachment and
+// the vision model: both are sanitised for every author, the caller's
+// images untouched.
+func TestInboundBriefSanitisesTheImagesForEveryAuthor(t *testing.T) {
+	for _, standing := range []string{harness.StandingWriter, harness.StandingOutside} {
+		images := []harness.IssueImage{{Name: "shot<!-- hidden-name -->.png", Text: "a form <!-- hidden-text --> grey"}}
+		in := harness.TaskBrief{AuthorStanding: standing, Objective: "o", Images: images}
+		got := InboundBrief(in)
+		if strings.Contains(got.Images[0].Name, "hidden") || strings.Contains(got.Images[0].Text, "hidden") || !strings.HasPrefix(got.Images[0].Text, "a form ") {
+			t.Errorf("%s: images %+v keep hidden text", standing, got.Images)
+		}
+		if !strings.Contains(images[0].Name, "hidden-name") {
+			t.Errorf("%s: the caller's images were mutated", standing)
+		}
+		if text := firstTurn(t, in); strings.Contains(text, "hidden-name") || strings.Contains(text, "hidden-text") {
+			t.Errorf("%s: the brief text keeps hidden text:\n%s", standing, text)
+		}
+	}
+}
+
 func TestOpencodeApplyPatchEmitsOneFileChangePerFile(t *testing.T) {
 	part, _ := json.Marshal(map[string]any{"tool": "apply_patch", "state": map[string]any{"status": "completed",
 		"input":    map[string]any{"patchText": "*** Begin Patch\n*** Add File: a.go\n+x\n*** Add File: b.go\n+y\n*** End Patch"},

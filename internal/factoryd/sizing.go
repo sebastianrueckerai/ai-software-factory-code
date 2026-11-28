@@ -28,10 +28,13 @@ type SizeResult struct {
 }
 
 // issueInput is the state of a label step on a card's issue, the sizing's
-// and the thin-issue check's: the card's repository and its issue.
+// and the thin-issue check's: the card's repository, its issue, and its
+// author's answers to the requests for information, screened before any
+// step reads them.
 type issueInput struct {
-	Repository string `json:"repository"`
-	Issue      string `json:"issue"`
+	Repository string   `json:"repository"`
+	Issue      string   `json:"issue"`
+	Answers    []string `json:"answers,omitempty"`
 }
 
 // sizeChoices are the sizes in their fixed order, each by lines' bounds.
@@ -124,13 +127,20 @@ func (r *Runner) sizing(ctx context.Context, t Task) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	v, by, err := labelAnswer[answers.SizeAnswer](ctx, r, t, doc.Limits.SupervisorTimeout, p, sizeChoices(lines), issueInput{t.Repository, t.Objective})
+	answered, err := r.storedAnswers(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	v, by, err := labelAnswer[answers.SizeAnswer](ctx, r, t, doc.Limits.SupervisorTimeout, p, sizeChoices(lines), issueInput{t.Repository, t.Objective, posterTexts(answered)})
 	var refusal *policy.Refusal
 	var bad *badAnswerError
+	var none *noChatModelError
 	switch {
 	case errors.As(err, &refusal):
 		return gateEnd(t, GateSizing, map[string]any{"size": t.Size, "filed": t.Size, "plan": false,
 			"reason": "the gateway refused the sizing (" + refusal.Decision + "): " + refusal.Reason}), nil
+	case errors.As(err, &none):
+		return gateEnd(t, GateSizing, map[string]any{"size": t.Size, "filed": t.Size, "plan": false, "reason": none.Error()}), nil
 	case errors.As(err, &bad):
 		return gateEnd(t, GateSizing, map[string]any{"size": t.Size, "filed": t.Size, "plan": false, "reason": "the sizing's answer is no size: " + bad.Error()}), nil
 	case err != nil:

@@ -497,9 +497,12 @@ func TestRevertFindings(t *testing.T) {
 // RunPlan on a first path runs the map step and the three planner steps in
 // order, each on its own model: the map on small, the planner steps on big;
 // each session files its part, and the last one's filing is the run's
-// revision.
+// revision. Each session reads the author's answer to the card's request
+// for information as poster information.
 func TestRunPlanRunsEachStepOfItsPath(t *testing.T) {
-	r, _, kube := filePlanRig(t)
+	r, store, kube := filePlanRig(t)
+	store.intakeEvents = []IntakeEvent{{TaskID: "t-plan", Kind: IntakeInfoRequest, Author: "factoryd", CommentID: 651},
+		{TaskID: "t-plan", Kind: IntakePosterComment, Author: "alice", Body: "Save on /settings answers 500.", CommentID: 700}}
 	ctx := context.Background()
 	if err := r.setMap(ctx, "t-plan", nil); err != nil {
 		t.Fatal(err)
@@ -546,6 +549,11 @@ func TestRunPlanRunsEachStepOfItsPath(t *testing.T) {
 	}
 	if env := podEnv(kube.podAt(3)); env["REPO_MAP"] != testMapText || !strings.Contains(env["REPORT_GUIDE"], "What the spec step filed") || !strings.Contains(env["REPORT_GUIDE"], "What the criteria step filed") {
 		t.Fatalf("the cards pod: REPO_MAP %q, guide %q; want the map and both earlier filings", env["REPO_MAP"], env["REPORT_GUIDE"])
+	}
+	for i := range kube.podOrder {
+		if got := podEnv(kube.podAt(i))["POSTER_INFO"]; got != `["alice: Save on /settings answers 500."]` {
+			t.Fatalf("pod %d: POSTER_INFO %s, want the author's answer", i, got)
+		}
 	}
 }
 

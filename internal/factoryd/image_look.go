@@ -278,60 +278,122 @@ func (r *Runner) workspaceFile(ctx context.Context, t Task, route, p string, max
 const issueImageAsk = "Describe this image from an issue for a coding agent that cannot see it, and copy every text and error message in it word for word."
 
 // StepImageDescribed is the timeline step of an image of a card's issue
-// the vision model described for its sessions' briefs: the attachment's
-// name and uuid, and the text.
+// the vision model looked at for its sessions' briefs: the attachment's
+// name and uuid, and the text, or why there is none (missing).
 const StepImageDescribed = "image_described"
 
-// issueImages are the images attached to card t's issue, each as the
-// vision model described it for the session's brief: once per image,
-// kept on the card's timeline, by the class's vision_model of doc on the
-// card's account, as a session's analyze_image looks. A class without a
-// vision model, and an issue Forgejo does not list, describe none; an
-// image without a description names why.
+// lookAgainAfter is how long a look that gave no description stands
+// before a session's brief asks for it again.
+const lookAgainAfter = time.Hour
+
+// issueImages are the images of card t for the session's brief, each as
+// the vision model described it: those attached to its issue, to its
+// parent's issue (a plan's card, a report task) and to the comments that
+// answer its requests for information, the ones its brief quotes. Each is
+// looked at once per uuid, by the class's vision_model of doc on the card's
+// account, as a session's analyze_image looks, and kept on the card's
+// timeline, which its parent's descriptions stand beside; a look that gave
+// no description stands for lookAgainAfter. A class without a vision
+// model describes none, and an issue Forgejo does not list adds none.
 func (r *Runner) issueImages(ctx context.Context, t Task, doc policy.Document) []harness.IssueImage {
 	alias := doc.FactoryModel(t.RequiredCapabilities, policy.PurposeVision)
-	if alias == "" || t.IssueNumber == 0 || r.Vision == nil {
+	if alias == "" || r.Vision == nil {
 		return nil
 	}
 	repo, err := SplitRepo(t.Repository)
 	if err != nil {
 		return nil
 	}
+	var parent Task
+	if t.Parent != "" {
+		if p, ok, err := r.store.Task(ctx, t.Parent); err == nil && ok && p.Repository == t.Repository && p.IssueNumber != t.IssueNumber {
+			parent = p
+		}
+	}
 	rctx, cancel := context.WithTimeout(ctx, fileReadTimeout)
-	assets, err := r.forgejo.IssueAssets(rctx, repo.Owner, repo.Name, t.IssueNumber)
-	cancel()
-	if err != nil {
-		log.Printf("task %s: the images of issue #%d for the brief: %v", t.ID, t.IssueNumber, err)
-		return nil
+	defer cancel()
+	var assets []IssueAsset
+	for _, n := range []int64{t.IssueNumber, parent.IssueNumber} {
+		if n == 0 {
+			continue
+		}
+		a, err := r.forgejo.IssueAssets(rctx, repo.Owner, repo.Name, n)
+		if err != nil {
+			log.Printf("task %s: the images of issue #%d for the brief: %v", t.ID, n, err)
+			continue
+		}
+		assets = append(assets, a...)
 	}
-	described := map[string]string{}
-	tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
-	if err != nil {
-		log.Printf("task %s: the timeline, for the images described: %v", t.ID, err)
+	if answers, err := r.storedAnswers(ctx, t.ID); err != nil {
+		log.Printf("task %s: the answers, for their images: %v", t.ID, err)
+	} else if len(answers) > 0 && t.IssueNumber != 0 {
+		comments, err := r.forgejo.ListIssueComments(rctx, repo.Owner, repo.Name, t.IssueNumber)
+		if err != nil {
+			log.Printf("task %s: the answers' comments, for their images: %v", t.ID, err)
+		}
+		for _, c := range comments {
+			if slices.ContainsFunc(answers, func(e IntakeEvent) bool { return e.CommentID == c.ID }) {
+				assets = append(assets, c.Assets...)
+			}
+		}
 	}
-	for _, line := range bytes.Split(tl, []byte("\n")) {
-		var s struct{ Step, UUID, Text string }
-		if json.Unmarshal(line, &s) == nil && s.Step == StepImageDescribed {
-			described[s.UUID] = s.Text
+	looks := r.imageLooks(ctx, t.ID)
+	if parent.ID != "" {
+		for uuid, l := range r.imageLooks(ctx, parent.ID) {
+			if _, ok := looks[uuid]; !ok && l.Text != "" {
+				looks[uuid] = l
+			}
 		}
 	}
 	var out []harness.IssueImage
+	seen := map[string]bool{}
 	for _, a := range assets {
-		if !slices.Contains(imageExts, strings.ToLower(path.Ext(a.Name))) {
+		if seen[a.UUID] || !slices.Contains(imageExts, strings.ToLower(path.Ext(a.Name))) {
 			continue
 		}
-		text, ok := described[a.UUID]
-		if !ok {
-			var missing string
-			if text, missing = r.describeImage(ctx, t, alias, a); missing != "" {
-				out = append(out, harness.IssueImage{Name: a.Name, Missing: missing})
-				continue
+		seen[a.UUID] = true
+		l, ok := looks[a.UUID]
+		if !ok || l.Text == "" && time.Since(l.Time) >= lookAgainAfter {
+			l.Text, l.Missing = r.describeImage(ctx, t, alias, a)
+			step := map[string]any{"image": a.Name, "uuid": a.UUID}
+			if l.Text != "" {
+				step["text"] = l.Text
+			} else {
+				step["missing"] = l.Missing
 			}
-			r.record(ctx, t.ID, StepImageDescribed, map[string]any{"image": a.Name, "uuid": a.UUID, "text": text})
+			r.record(ctx, t.ID, StepImageDescribed, step)
 		}
-		out = append(out, harness.IssueImage{Name: a.Name, Text: text})
+		out = append(out, harness.IssueImage{Name: a.Name, Text: l.Text, Missing: l.Missing})
 	}
 	return out
+}
+
+// imageLook is one look of a card's timeline at an image: its text, or
+// why there is none, and when.
+type imageLook struct {
+	Time          time.Time
+	Text, Missing string
+}
+
+// imageLooks are task taskID's latest looks at images by uuid, as its
+// timeline keeps them.
+func (r *Runner) imageLooks(ctx context.Context, taskID string) map[string]imageLook {
+	looks := map[string]imageLook{}
+	tl, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
+	if err != nil {
+		log.Printf("task %s: the timeline, for the images described: %v", taskID, err)
+		return looks
+	}
+	for _, line := range bytes.Split(tl, []byte("\n")) {
+		var s struct {
+			Step, UUID, Text, Missing string
+			Time                      time.Time
+		}
+		if json.Unmarshal(line, &s) == nil && s.Step == StepImageDescribed {
+			looks[s.UUID] = imageLook{Time: s.Time, Text: s.Text, Missing: s.Missing}
+		}
+	}
+	return looks
 }
 
 // describeImage is the vision model's description of card t's image a by
@@ -357,9 +419,15 @@ func (r *Runner) describeImage(ctx context.Context, t Task, alias string, a Issu
 		return "", "it is " + ct + ", not a PNG, JPEG, WebP or GIF image"
 	}
 	text, err = r.Vision.Vision(ctx, t.ID, alias, "", issueImageAsk, data, ct)
-	if err != nil {
+	var refused *policy.Refusal
+	switch {
+	case errors.As(err, &refused):
+		return "", refusedSentence("the look", refused)
+	case err != nil:
 		log.Printf("task %s: describe image %s for the brief: %s", t.ID, a.Name, r.scrub(err.Error()))
 		return "", "the vision model's call failed"
+	case strings.TrimSpace(text) == "":
+		return "", "the vision model gave no description"
 	}
 	return text, ""
 }

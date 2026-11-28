@@ -545,13 +545,44 @@ func TestRequestInfoAsksTheThinIssuesQuestion(t *testing.T) {
 	if id := getInto[int64](t, val, err); id != 901 || store.tasks["t1"].Status != "waiting-poster" {
 		t.Fatalf("comment id %d, status %s; want 901 and waiting-poster", id, store.tasks["t1"].Status)
 	}
-	want := "Before an agent starts on this issue, it needs to reproduce the problem: the steps that show it, what you expected and what happened instead, and where it happens.\n\n" +
-		"Reply on this issue with what is asked, and the card goes on with your comment. Without an answer in 14 days the issue closes as not reproducible.\n\ncc @visitor @sebastian"
+	want := "Please reply on this issue with the steps that show the problem, what you expected and what happened instead, and where it happens.\n\n" +
+		"No agent starts on this issue until then. Without an answer in 14 days the issue closes as not reproducible.\n\ncc @visitor @sebastian"
 	if len(fj.comments) != 1 || fj.comments[0] != want {
 		t.Fatalf("comment =\n%q\nwant\n%q", fj.comments, want)
 	}
 	if a := store.alertRows(); len(a) != 1 || a[0].Kind != AlertInfoRequest || a[0].Source != "factoryd" {
 		t.Fatalf("alerts = %+v, want factoryd's info_request", a)
+	}
+}
+
+// The board asks factoryd's thin-issue request as the author's request
+// for information: its row's source is the author and its case
+// agent_request_info, which only the author's answer decides. Its face
+// asks what reproduces the fault, in an ask the board takes as one, and
+// its why names no agent.
+func TestTheThinRequestsCaseAsksWhatReproducesTheFault(t *testing.T) {
+	card := Task{ID: "t1", Kind: "agent", Status: "waiting-poster", Repository: "sf/repo", IssueNumber: 4, Author: "visitor", Track: "direct"}
+	same := func(s string) string { return s }
+	row := InfoRequestRow(card, CaseFacts{}, thinIssueAsk, 901, time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), same, same)
+	if row["source"] != "author" {
+		t.Fatalf("row source %v, want author", row["source"])
+	}
+	c, err := CaseFromAsk(card, Event{Detail: row}, "")
+	if err != nil || c.Kind != CaseAgentRequestInfo {
+		t.Fatalf("case %s, %v; want %s", c.Kind, err, CaseAgentRequestInfo)
+	}
+	face := FaceRow(c, card, FactsOf(c), "", nil, same, same)
+	if face["ask"] != "What reproduces the fault this issue reports: the steps, what was expected and what happened, and where?" ||
+		face["why"] != "The issue gives nothing to reproduce its fault by, so no session starts until someone says how." {
+		t.Fatalf("face ask %q, why %q", face["ask"], face["why"])
+	}
+	if ask, _ := face["ask"].(string); !readsAsAsk(ask) {
+		t.Fatalf("ask %q does not read as one ask", ask)
+	}
+	agent := InfoRequestRow(card, CaseFacts{}, InfoRequestReason("Which browser?", "the steps", "the version"), 902, time.Now(), same, same)
+	c, _ = CaseFromAsk(card, Event{Detail: agent}, "")
+	if face := FaceRow(c, card, FactsOf(c), "", nil, same, same); face["ask"] != "Which browser?" || face["why"] != "The agent cannot go on without this answer." {
+		t.Fatalf("an agent's request: ask %q, why %q; want its own words", face["ask"], face["why"])
 	}
 }
 

@@ -478,3 +478,34 @@ func TestSizeCardWritesNothingForTheFiledSize(t *testing.T) {
 		t.Fatalf("step %v, want no held_cents", step)
 	}
 }
+
+// Card classes that name no review model leave a label under its bound
+// unanswered: the card runs as filed at once, its sizing step naming why.
+func TestSizeCardWithoutAReviewModel(t *testing.T) {
+	ll := sizedBy("medium", 0.55)
+	r, store, objects := sizingRig(t, sizingCard(), ll)
+	v := r.cfg.Policy()
+	coder := v.Document.Classes[policy.ClassCoder]
+	coder.ReviewModel = ""
+	v.Document.Classes = map[string]policy.Class{policy.ClassCoder: coder}
+	r.cfg.Policy = func() policy.Version { return v }
+	if res := sizeCard(t, r); res != (SizeResult{}) || store.tasks["t1"].Size != "" || len(ll.chats) != 0 {
+		t.Fatalf("result %+v, size %q after %d chat calls; want the card as filed, no chat call", res, store.tasks["t1"].Size, len(ll.chats))
+	}
+	wantSizingStep(t, objects, map[string]any{"size": "", "filed": "", "plan": false,
+		"reason": "the card's classes name no model for sizing, which answers below the label's bound"})
+}
+
+// The sizing reads the author's answers to the card's requests for
+// information beside its issue: a thin issue's answer reaches its state.
+func TestSizeCardReadsTheAuthorsAnswers(t *testing.T) {
+	ll := sizedBy("small", 0.96)
+	r, store, _ := sizingRig(t, sizingCard(), ll)
+	store.intakeEvents = []IntakeEvent{{TaskID: "t1", Kind: IntakeInfoRequest, Author: "factoryd", CommentID: 651},
+		{TaskID: "t1", Kind: IntakePosterComment, Author: "visitor", Body: "Save on /settings answers 500.", CommentID: 700}}
+	sizeCard(t, r)
+	want := `{"repository":"sf/r","issue":"Fix the cache\n\nCount hits.","answers":["visitor: Save on /settings answers 500."]}`
+	if len(ll.labelCalls) != 1 || string(ll.labelCalls[0].Input) != want {
+		t.Fatalf("label calls %+v, want the state %s", ll.labelCalls, want)
+	}
+}

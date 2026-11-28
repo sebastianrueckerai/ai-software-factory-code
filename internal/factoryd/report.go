@@ -274,6 +274,13 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 		end.why = end.start.Error()
 		return end, nil
 	}
+	// the author's screened answers and the issue's images reach a report
+	// session's brief as a coding session's
+	answered, err := r.storedAnswers(ctx, t.ID)
+	if err != nil {
+		return reportEnd{}, err
+	}
+	s.posterInfo, s.images = posterTexts(answered), r.issueImages(ctx, t, s.policy)
 	readable := s.readable()
 	if len(s.branches) > 0 {
 		readable = s.readable(r.forgejo.Fork(repo))
@@ -630,10 +637,13 @@ func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text string, pin int6
 		answerInput{Repository: t.Repository, Answer: open + "\n" + text + "\n" + closing})
 	var refusal *policy.Refusal
 	var bad *badAnswerError
+	var none *noChatModelError
 	var res ScreenResult
 	switch {
 	case errors.As(err, &refusal):
 		res = ScreenResult{Verdict: ScreenSuspect, Reasons: []string{"the screening failed: refused by the gateway (" + refusal.Decision + "): " + refusal.Reason}}
+	case errors.As(err, &none):
+		res = ScreenResult{Verdict: ScreenSuspect, Reasons: []string{"the screening failed: " + none.Error()}}
 	case errors.As(err, &bad):
 		res = ScreenResult{Verdict: ScreenSuspect, Reasons: []string{screeningNoVerdict + bad.Error()}}
 	case err != nil:
