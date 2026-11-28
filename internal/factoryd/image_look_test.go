@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -311,7 +312,8 @@ func TestImageLookRefusals(t *testing.T) {
 
 // briefLooks is newLookEnv with a timeline and the vision model wired for
 // the briefs' images, and card t-1's request for information answered by
-// comment 5, which holds two images and a text file.
+// comment 5, which holds two images and a text file, as its intake events
+// keep the answer.
 func briefLooks(t *testing.T) *lookEnv {
 	t.Helper()
 	e := newLookEnv(t)
@@ -322,18 +324,24 @@ func briefLooks(t *testing.T) *lookEnv {
 	return e
 }
 
-// A card's brief carries the images of its issue and of the comments that
-// answer its requests, each looked at once; its plan's card takes its
-// parent's issue's images, as the parent's looks described them.
+// A card's brief carries the images of its issue and of the answers'
+// comments it is given, each looked at once: given only comment 6, which
+// holds none, comment 5 adds none, though the intake events hold it as an
+// answer. Its plan's card takes its parent's issue's images, as the
+// parent's looks described them.
 func TestIssueImagesTakeTheAnswersAndTheParentsImages(t *testing.T) {
 	e := briefLooks(t)
 	ctx := context.Background()
 	doc := e.runner.cfg.Policy().Document
 	card, _, _ := e.store.Task(ctx, "t-1")
 	grey := "a login form, the button grey"
-	want := []harness.IssueImage{{Name: "img1.png", Text: grey}, {Name: "image.png", Text: grey}, {Name: "image.png", Text: grey}}
+	issue := []harness.IssueImage{{Name: "img1.png", Text: grey}}
+	if got := e.runner.issueImages(ctx, card, doc, []int64{6}); !slices.Equal(got, issue) {
+		t.Fatalf("t-1's images without comment 5 passed %+v, want its issue's alone", got)
+	}
+	want := append(issue, harness.IssueImage{Name: "image.png", Text: grey}, harness.IssueImage{Name: "image.png", Text: grey})
 	for range 2 {
-		if got := e.runner.issueImages(ctx, card, doc); !slices.Equal(got, want) {
+		if got := e.runner.issueImages(ctx, card, doc, []int64{5}); !slices.Equal(got, want) {
 			t.Fatalf("t-1's images %+v, want %+v", got, want)
 		}
 	}
@@ -341,14 +349,35 @@ func TestIssueImagesTakeTheAnswersAndTheParentsImages(t *testing.T) {
 		t.Fatalf("vision calls %q, want one per image", e.vision.calls)
 	}
 	child, _, _ := e.store.Task(ctx, "t-2")
-	if got := e.runner.issueImages(ctx, child, doc); !slices.Equal(got, want[:1]) || len(e.vision.calls) != 3 {
+	if got := e.runner.issueImages(ctx, child, doc, nil); !slices.Equal(got, issue) || len(e.vision.calls) != 3 {
 		t.Fatalf("t-2's images %+v after %d looks, want its parent's img1.png as described", got, len(e.vision.calls))
 	}
 }
 
-// A look that gives no description names why: a refusal by its sentence,
-// a failed call, an empty answer. It is booked, so the next brief within
-// the hour looks no more.
+// The screening of a card looks at the card's issue images first; the
+// look is the card's, so the card's own brief looks no more.
+func TestIssueImagesOfAScreeningAreTheCards(t *testing.T) {
+	e := briefLooks(t)
+	ctx := context.Background()
+	doc := e.runner.cfg.Policy().Document
+	screening := Task{ID: "t-5", Repository: "sf/app", Status: "running", RequiredCapabilities: []string{"coder"}, Parent: "t-1", Source: SourceScreening, Track: "direct"}
+	if err := e.store.CreateTask(ctx, screening); err != nil {
+		t.Fatal(err)
+	}
+	want := []harness.IssueImage{{Name: "img1.png", Text: "a login form, the button grey"}}
+	if got := e.runner.issueImages(ctx, screening, doc, nil); !slices.Equal(got, want) {
+		t.Fatalf("the screening's images %+v, want %+v", got, want)
+	}
+	card, _, _ := e.store.Task(ctx, "t-1")
+	if got := e.runner.issueImages(ctx, card, doc, nil); !slices.Equal(got, want) || len(e.vision.calls) != 1 {
+		t.Fatalf("the card's images %+v after %d looks, want the screening's one look", got, len(e.vision.calls))
+	}
+}
+
+// A look that gives no description names why: a refusal by its decision
+// and reason, a frozen class's with the reset and no answer for an
+// approver, a failed call, an empty answer. It is booked, so the next
+// brief within the hour looks no more.
 func TestIssueImagesBookALookWithoutADescription(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err     error
@@ -357,6 +386,8 @@ func TestIssueImagesBookALookWithoutADescription(t *testing.T) {
 	}{
 		"refused": {&policy.Refusal{Decision: policy.RefusedBudget, Reason: "task headroom 0.000000 EUR"}, false,
 			"the look was refused (refused_budget): task headroom 0.000000 EUR"},
+		"frozen": {&policy.Refusal{Decision: "refused_provider_limit", Reason: "zai's limit holds until 10:00 UTC.", Until: time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)}, false,
+			"the look was refused (refused_provider_limit): zai's limit holds until 10:00 UTC. The class is frozen until 2026-11-28T10:00:00Z"},
 		"failed": {errors.New("stream ended before [DONE]"), false, "the vision model's call failed"},
 		"empty":  {nil, true, "the vision model gave no description"},
 	} {
@@ -366,7 +397,7 @@ func TestIssueImagesBookALookWithoutADescription(t *testing.T) {
 		ctx := context.Background()
 		card, _, _ := e.store.Task(ctx, "t-1")
 		for range 2 {
-			if got := e.runner.issueImages(ctx, card, e.runner.cfg.Policy().Document); !slices.Equal(got, []harness.IssueImage{{Name: "img1.png", Missing: tc.missing}}) {
+			if got := e.runner.issueImages(ctx, card, e.runner.cfg.Policy().Document, nil); !slices.Equal(got, []harness.IssueImage{{Name: "img1.png", Missing: tc.missing}}) {
 				t.Fatalf("%s: images %+v, want img1.png missing %q", name, got, tc.missing)
 			}
 		}

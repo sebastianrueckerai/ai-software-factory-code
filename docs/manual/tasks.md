@@ -294,8 +294,11 @@ the information request a session's `request_info` takes, for the steps
 that show the problem, what was expected and what happened instead, and
 where it happens; the card waits (`waiting-poster`) and no session starts
 until the answer comes. An outsider's answer is screened before anything
-reads it; the sizing then reads the answers beside the issue, and the
-planner's and every session's brief quote them as poster information. The
+reads it, and the workflow hands on only the answers the screening
+passed: the sizing reads them beside the issue, and the planner steps'
+and the coding sessions' briefs quote them as poster information. A
+comment posted after the wait is no answer: neither the sizing nor a
+brief reads it. The
 answer buys no session, as none was spent. Without an answer in 14 days
 the issue closes as not reproducible. A check that fails lets the card run
 as filed, and so does a label under its bound when the card's classes

@@ -1618,6 +1618,7 @@ type planHarness struct {
 	models      []string
 	rooms       []time.Duration // RunPlan's raise headroom, per call
 	added       []time.Duration // RunPlan's agent time added to the cap at the scheduling, per call
+	answers     []string        // RunPlan's answers and their comments, "|"-joined, per call with answers
 	requests    []int
 	pins        []int64          // RequestPlan's pins, per call
 	file        map[int]bool     // the revisions RequestPlan files
@@ -1631,11 +1632,14 @@ type planHarness struct {
 func newPlanHarness(t *testing.T, results ...PlanResult) *planHarness {
 	h := &planHarness{workflowHarness: newWorkflowHarness(t)}
 	h.taskConfig = &TaskConfig{Process: "spec", Track: policy.TrackPlan, Class: "planner", Session: policy.SessionPlan, PlanShape: &testShape}
-	h.env.OnActivity(ActivityRunPlan, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration) (PlanResult, error) {
-			h.plans, h.models, h.rooms, h.added = append(h.plans, findings), append(h.models, model), append(h.rooms, room), append(h.added, added)
-			return results[min(len(h.plans), len(results))-1], nil
-		}).After(planSession)
+	fn := func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64) (PlanResult, error) {
+		h.plans, h.models, h.rooms, h.added = append(h.plans, findings), append(h.models, model), append(h.rooms, room), append(h.added, added)
+		if len(info) > 0 {
+			h.answers = append(h.answers, fmt.Sprintf("%s|%v", strings.Join(info, "|"), comments))
+		}
+		return results[min(len(h.plans), len(results))-1], nil
+	}
+	h.env.OnActivity(ActivityRunPlan, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(fn).After(planSession)
 	h.env.OnActivity(ActivityRequestPlan, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
 		func(ctx context.Context, taskID string, revision int, pin int64) (PlanRef, error) {
 			h.requests, h.pins = append(h.requests, revision), append(h.pins, pin)

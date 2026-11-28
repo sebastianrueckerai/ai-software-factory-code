@@ -98,7 +98,7 @@ func (b *BriefWriter) caseFacts(ctx context.Context, c Case, t Task) ([]byte, er
 	}
 	m := map[string]any{
 		"The card's life": life.Render(),
-		"case_kind":       kindRow(c.Kind).Words,
+		"case_kind":       kindWords(c),
 		"problem":         c.Problem,
 		"facts":           c.Facts,
 		"money":           c.Money,

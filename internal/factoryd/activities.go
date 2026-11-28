@@ -1342,7 +1342,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 			res.Model = s.model
 			return res, nil
 		}
-		s.images = r.issueImages(ctx, t, s.policy)
+		s.images = r.issueImages(ctx, t, s.policy, in.AnswerComments)
 		// least privilege: read on the task's repository, the
 		// bot's fork (a resumed branch's head is on the fork) and the
 		// project's document repository for the clone init container,
@@ -2565,7 +2565,7 @@ func (r *Runner) Reconcile(ctx context.Context, taskID string) (RunState, error)
 	st.Cap, st.CapUntil = capWaitOf(asks)
 	st.Screening = waitsOnScreening(asks)
 	st.ScreeningAnswered = st.Screening && screeningAnswered(events, asks)
-	st.InfoRequest, st.InfoRequestedAt, st.PosterInfo, st.InfoAnswered = posterInfoFrom(events, asks)
+	st.InfoRequest, st.InfoRequestedAt, st.PosterInfo, st.AnswerComments, st.InfoAnswered = posterInfoFrom(events, asks)
 	if p, ok, err := r.store.ImagePark(ctx, taskID); err != nil {
 		return RunState{}, err
 	} else if ok {
@@ -2805,28 +2805,11 @@ func (k answerKey) compare(o answerKey) int {
 }
 
 // posterInfoFrom rebuilds the answers to the task's information requests
-// from its intake events (oldest first), as the sessions get them
-// (posterAnswers), and the last request's comment and time.
-func posterInfoFrom(events []IntakeEvent, asks []AskAnchor) (request int64, at time.Time, info []string, answered bool) {
-	var answers []IntakeEvent
-	request, at, answers, answered = posterAnswers(events, asks)
-	return request, at, posterTexts(answers), answered
-}
-
-// posterTexts are answers as the sessions get them (posterText).
-func posterTexts(answers []IntakeEvent) []string {
-	var out []string
-	for _, e := range answers {
-		out = append(out, posterText(e.Author, e.Body))
-	}
-	return out
-}
-
-// posterAnswers are the comments that answer the task's information
-// requests, oldest first: every comment of the issue's author, or a
-// trusted one, newer than an information request's comment and before
-// the next face of an ask; and the last request's comment and time.
-func posterAnswers(events []IntakeEvent, asks []AskAnchor) (request int64, at time.Time, answers []IntakeEvent, answered bool) {
+// from its intake events (oldest first), with the comment of each: every
+// comment of the issue's author, or a trusted one, newer than an
+// information request's comment and before the next face of an ask; and
+// the last request's comment and time.
+func posterInfoFrom(events []IntakeEvent, asks []AskAnchor) (request int64, at time.Time, info []string, comments []int64, answered bool) {
 	var since int64
 	for _, e := range events {
 		switch {
@@ -2836,26 +2819,11 @@ func posterAnswers(events []IntakeEvent, asks []AskAnchor) (request int64, at ti
 			if slices.ContainsFunc(asks, func(a AskAnchor) bool { return a.Comment > since && a.Comment < e.CommentID }) {
 				continue
 			}
-			answers = append(answers, e)
+			info, comments = append(info, posterText(e.Author, e.Body)), append(comments, e.CommentID)
 			answered = since == request
 		}
 	}
-	return request, at, answers, answered
-}
-
-// storedAnswers are card taskID's answers to its information requests as
-// its intake events hold them (posterAnswers).
-func (r *Runner) storedAnswers(ctx context.Context, taskID string) ([]IntakeEvent, error) {
-	events, err := r.store.IntakeEvents(ctx, taskID)
-	if err != nil {
-		return nil, err
-	}
-	asks, err := r.store.AskAnchors(ctx, taskID)
-	if err != nil {
-		return nil, err
-	}
-	_, _, answers, _ := posterAnswers(events, asks)
-	return answers, nil
+	return request, at, info, comments, answered
 }
 
 // FirstLine is an objective's first line: the issue and pull request title.

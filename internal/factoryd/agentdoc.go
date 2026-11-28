@@ -518,7 +518,7 @@ func agentDocSizing(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	}
 	card := agentDocCard()
 	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
-	if _, err := r.sizing(ctx, card); err != nil {
+	if _, err := r.sizing(ctx, card, nil); err != nil {
 		return nil, err
 	}
 	p, err := prompts.Build("sizing", sizeLines(v.Document.Risk.LargeLines))
@@ -772,12 +772,6 @@ func (agentDocCardStore) Task(_ context.Context, id string) (Task, bool, error) 
 }
 
 func (agentDocCardStore) InsertAlert(context.Context, Alert) (int64, error) { return 0, nil }
-
-func (agentDocCardStore) IntakeEvents(context.Context, string) ([]IntakeEvent, error) {
-	return nil, nil
-}
-
-func (agentDocCardStore) AskAnchors(context.Context, string) ([]AskAnchor, error) { return nil, nil }
 
 func (agentDocCardStore) ProjectByRepository(context.Context, string) (Project, bool, error) {
 	return Project{}, false, nil

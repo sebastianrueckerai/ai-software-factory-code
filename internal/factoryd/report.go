@@ -204,6 +204,11 @@ type reportExtra struct {
 	// finished map its brief carries instead
 	directories []string
 	repoMap     string
+	// posterInfo are the author's answers the workflow's screening passed
+	// and answerComments the comments they came in: the brief quotes the
+	// answers and carries the comments' images
+	posterInfo     []string
+	answerComments []int64
 }
 
 // minReportTime is the least agent time a session keeps once its
@@ -274,13 +279,9 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 		end.why = end.start.Error()
 		return end, nil
 	}
-	// the author's screened answers and the issue's images reach a report
+	// the answers the workflow passed in and the images reach a report
 	// session's brief as a coding session's
-	answered, err := r.storedAnswers(ctx, t.ID)
-	if err != nil {
-		return reportEnd{}, err
-	}
-	s.posterInfo, s.images = posterTexts(answered), r.issueImages(ctx, t, s.policy)
+	s.posterInfo, s.images = extra.posterInfo, r.issueImages(ctx, t, s.policy, extra.answerComments)
 	readable := s.readable()
 	if len(s.branches) > 0 {
 		readable = s.readable(r.forgejo.Fork(repo))

@@ -1599,8 +1599,10 @@ func TestSizedCardAgentTimeFollowsItsSize(t *testing.T) {
 		h.taskConfig = askTaskConfig()
 		h.taskConfig.PlanShape = &policy.PlanShape{}
 		h.state = RunState{Status: "running", Source: "webhook"}
-		h.env.OnActivity(ActivitySizeCard, mock.Anything, "t1").Return(
-			func(ctx context.Context, taskID string) (SizeResult, error) { return SizeResult{Size: tc.size}, nil })
+		h.env.OnActivity(ActivitySizeCard, mock.Anything, "t1", mock.Anything).Return(
+			func(ctx context.Context, taskID string, info []string) (SizeResult, error) {
+				return SizeResult{Size: tc.size}, nil
+			})
 		h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).After(tc.took).Return(
 			func(ctx context.Context, in SessionInput) (SessionResult, error) {
 				h.sessions = append(h.sessions, in)

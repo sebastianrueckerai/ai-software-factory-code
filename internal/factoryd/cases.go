@@ -217,10 +217,19 @@ func kindRow(k CaseKind) caseKindRow {
 	return caseKindRow{}
 }
 
+// kindWords say case c's kind as a human reads it: its row's words, and a
+// thin issue's request its own.
+func kindWords(c Case) string {
+	if thinCase(c) {
+		return thinKindWords
+	}
+	return kindRow(c.Kind).Words
+}
+
 // caseWords says case c of card as a human reads it, with no case id: the
 // kind in words, the card, and the problem cut short.
 func caseWords(card string, c Case) string {
-	kind := cmp.Or(kindRow(c.Kind).Words, strings.ReplaceAll(string(c.Kind), "_", " "), "ask")
+	kind := cmp.Or(kindWords(c), strings.ReplaceAll(string(c.Kind), "_", " "), "ask")
 	words := "the " + kind
 	if card != "" {
 		words += " on " + card

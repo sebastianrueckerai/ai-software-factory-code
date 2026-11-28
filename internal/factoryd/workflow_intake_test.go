@@ -559,11 +559,13 @@ func TestRequestInfoAsksTheThinIssuesQuestion(t *testing.T) {
 // for information: its row's source is the author and its case
 // agent_request_info, which only the author's answer decides. Its face
 // asks what reproduces the fault, in an ask the board takes as one, and
-// its why names no agent.
+// its why, its own-words answer and its kind's words name no agent; an
+// agent's request keeps its own.
 func TestTheThinRequestsCaseAsksWhatReproducesTheFault(t *testing.T) {
 	card := Task{ID: "t1", Kind: "agent", Status: "waiting-poster", Repository: "sf/repo", IssueNumber: 4, Author: "visitor", Track: "direct"}
 	same := func(s string) string { return s }
-	row := InfoRequestRow(card, CaseFacts{}, thinIssueAsk, 901, time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), same, same)
+	room := CaseFacts{SessionCap: 3, AgentTimeCapS: 3600, SessionLeastS: 600, BudgetEUR: 5}
+	row := InfoRequestRow(card, room, thinIssueAsk, 901, time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), same, same)
 	if row["source"] != "author" {
 		t.Fatalf("row source %v, want author", row["source"])
 	}
@@ -579,10 +581,21 @@ func TestTheThinRequestsCaseAsksWhatReproducesTheFault(t *testing.T) {
 	if ask, _ := face["ask"].(string); !readsAsAsk(ask) {
 		t.Fatalf("ask %q does not read as one ask", ask)
 	}
-	agent := InfoRequestRow(card, CaseFacts{}, InfoRequestReason("Which browser?", "the steps", "the version"), 902, time.Now(), same, same)
+	own := AskOffer{Value: ActContinue + "/" + variantOwnWords, Label: "Answer in my words", Effect: "Posts your answer on the issue as you, and the card starts."}
+	if offers, _ := row["offers"].([]AskOffer); !slices.Contains(offers, own) {
+		t.Fatalf("offers %+v, want %+v", row["offers"], own)
+	}
+	if words := caseWords("#4", c); !strings.HasPrefix(words, "the request for reproduction steps on #4 (") {
+		t.Fatalf("case words %q", words)
+	}
+	agent := InfoRequestRow(card, room, InfoRequestReason("Which browser?", "the steps", "the version"), 902, time.Now(), same, same)
 	c, _ = CaseFromAsk(card, Event{Detail: agent}, "")
 	if face := FaceRow(c, card, FactsOf(c), "", nil, same, same); face["ask"] != "Which browser?" || face["why"] != "The agent cannot go on without this answer." {
 		t.Fatalf("an agent's request: ask %q, why %q; want its own words", face["ask"], face["why"])
+	}
+	own.Effect = "Sends your words to the agent as its answer."
+	if offers, _ := agent["offers"].([]AskOffer); !slices.Contains(offers, own) || !strings.HasPrefix(caseWords("#4", c), "the agent's request for information on #4 (") {
+		t.Fatalf("an agent's request: offers %+v, case words %q", agent["offers"], caseWords("#4", c))
 	}
 }
 
@@ -621,11 +634,11 @@ func TestReconcileRebuildsTheInfoRequest(t *testing.T) {
 	if len(answers) != 1 || !strings.Contains(answers[0], "answer") {
 		t.Fatalf("answers = %q, want only the writer's before the information request", answers)
 	}
-	req, when, info, answered := posterInfoFrom(events, asks)
-	if req != 200 || !when.Equal(at) || !slices.Equal(info, []string{"visitor: Firefox", "sebastian: on Linux"}) || !answered {
-		t.Fatalf("request %d at %s, info %q, answered %v", req, when, info, answered)
+	req, when, info, comments, answered := posterInfoFrom(events, asks)
+	if req != 200 || !when.Equal(at) || !slices.Equal(info, []string{"visitor: Firefox", "sebastian: on Linux"}) || !slices.Equal(comments, []int64{201, 203}) || !answered {
+		t.Fatalf("request %d at %s, info %q, comments %v, answered %v", req, when, info, comments, answered)
 	}
-	if _, _, _, answered := posterInfoFrom(append(events, IntakeEvent{Kind: IntakeInfoRequest, CommentID: 300}), asks); answered {
+	if _, _, _, _, answered := posterInfoFrom(append(events, IntakeEvent{Kind: IntakeInfoRequest, CommentID: 300}), asks); answered {
 		t.Fatal("a newer request is not answered by the older answers")
 	}
 }

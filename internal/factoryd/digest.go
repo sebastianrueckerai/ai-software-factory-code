@@ -20,16 +20,25 @@ type Digester interface {
 }
 
 // refusedSentence is a session tool's words for its call the gateway
-// refused: what was refused, the decision and its reason, and for a
-// provider limit the reset its class is frozen until, as the freeze card's
-// face prints it, what the session does, and the card's answer that ends
-// the freeze sooner.
+// refused: refusalWords, and for a provider limit what the session does
+// and the card's answer that ends the freeze sooner.
 func refusedSentence(what string, refused *policy.Refusal) string {
-	s := fmt.Sprintf("%s was refused (%s): %s", what, refused.Decision, refused.Reason)
+	s := refusalWords(what, refused)
 	if !refused.Until.IsZero() {
-		s = strings.TrimSuffix(s, ".") + ". The class is frozen until " + stamp(refused.Until) + ": go on without it, as the card resumes by itself at the reset. " +
+		s += ": go on without it, as the card resumes by itself at the reset. " +
 			fmt.Sprintf("An approver ends the freeze sooner with the answer %q on the class's freeze card, or with a retry of a frozen card in the chat.",
 				choices(ActRetry + "/" + variantThaw)[0].Label)
+	}
+	return s
+}
+
+// refusalWords say a call the gateway refused: what was refused, the
+// decision and its reason, and for a provider limit the reset its class
+// is frozen until, as the freeze card's face prints it.
+func refusalWords(what string, refused *policy.Refusal) string {
+	s := fmt.Sprintf("%s was refused (%s): %s", what, refused.Decision, refused.Reason)
+	if !refused.Until.IsZero() {
+		s = strings.TrimSuffix(s, ".") + ". The class is frozen until " + stamp(refused.Until)
 	}
 	return s
 }

@@ -384,9 +384,12 @@ type SessionInput struct {
 	// Answers are every human answer to the task's escalations, newest
 	// first.
 	Answers []string
-	// PosterInfo is what the issue's author answered the agent's
-	// information requests, oldest first.
-	PosterInfo      []string
+	// PosterInfo is what the issue's author answered the card's
+	// information requests, the answers the screening passed, oldest first.
+	PosterInfo []string
+	// AnswerComments are the comments PosterInfo came in, whose images
+	// the brief describes.
+	AnswerComments  []int64 `json:",omitempty"`
 	StartRef        string
 	ParentSessionID string
 	// ParentStop, ParentOutcome and ParentTrip are how the parent session
@@ -526,6 +529,7 @@ type RunState struct {
 	InfoRequest     int64
 	InfoRequestedAt time.Time
 	PosterInfo      []string
+	AnswerComments  []int64 // the comment of each of PosterInfo
 	// InfoAnswered: an answer to the last information request is among
 	// PosterInfo already; the healed run resumes without waiting.
 	InfoAnswered bool
@@ -1107,7 +1111,7 @@ type taskRun struct {
 	deadFrom          string   // the session that ended without a push and without a check-in (plan E); not rebuilt by Reconcile
 	lastGates         GateResults
 	checkinVerdicts   []map[string]CheckVerdict // every check-in's verdicts, the priors the guards read
-	screened          int                       // how many of posterInfo the screening read
+	screened          int                       // how many of posterInfo passed the screening, or need none
 	providerFreeze    workflow.Version          // versionProviderFreeze: the provider-limit hold to a named reset
 	noTypedSuccessor  workflow.Version          // versionNoTypedSuccessor: a typed successor answer continues
 	retryPressDrop    workflow.Version          // versionRetryPressDrop: a session's start drops the presses before it
@@ -1152,6 +1156,7 @@ type taskRun struct {
 	escalation        int64          // the escalation comment human answers must be newer than
 	infoRequest       int64          // the information request comment the author's answers must be newer than
 	posterInfo        []string       // the author's answers, oldest first
+	answerComments    []int64        // the comment of each of posterInfo
 	standing          string         // the issue author's, for a stage's when
 	lastRound         bool           // the session that pushed the commit in the stages is the task's last
 	round             int            // the stages' pass, from 1
@@ -1516,7 +1521,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	}
 	t.sizeAgentTime(st.Size)
 	t.answers = st.Answers
-	t.posterInfo, t.infoRequest = st.PosterInfo, st.InfoRequest
+	t.posterInfo, t.answerComments, t.infoRequest = st.PosterInfo, st.AnswerComments, st.InfoRequest
 	t.standing, t.source, t.planCard = st.Standing, st.Source, st.PlanCard
 	t.orphanPR = st.FactoryPR && st.PR.Number != 0
 	if st.PR.Number != 0 && (t.wipStart < versionWipStart || !st.Unfinished) {
@@ -1934,9 +1939,10 @@ func (t *taskRun) lifecycle() (string, error) {
 			workflow.GetVersion(t.ctx, "session-time", workflow.DefaultVersion, versionSessionTime) >= versionSessionTime {
 			agentTime = card
 		}
+		info, comments := t.passedAnswers()
 		in := SessionInput{
 			TaskID: t.taskID, Attempt: attempt, Sessions: t.cfg.MaxSessions + u.SessionsAdded(), Model: model,
-			Findings: slices.Concat(findings, own), Answers: t.answers, PosterInfo: t.posterInfo, StartRef: startRef, ParentSessionID: parent,
+			Findings: slices.Concat(findings, own), Answers: t.answers, PosterInfo: info, AnswerComments: comments, StartRef: startRef, ParentSessionID: parent,
 			ParentStop: parentStop, ParentOutcome: parentOutcome, ParentTrip: parentTrip, ParentDeadEnd: parentDeadEnd,
 			PolicyVersion: t.cfg.PolicyVersion, AgentTime: agentTime, CheckIn: t.cfg.Task.CheckIn, HoldStop: t.holdStop >= versionHoldStop,
 		}
@@ -4938,7 +4944,7 @@ func (t *taskRun) waitPoster(since time.Time) (final, why string, changes []stri
 			for workflow.GetSignalChannel(t.ctx, n).ReceiveAsync(&sig) {
 				if t.answersInfoRequest(n, sig) {
 					heard = append(heard, sig.Comment)
-					t.posterInfo = append(t.posterInfo, posterText(sig.Author, sig.Body))
+					t.posterInfo, t.answerComments = append(t.posterInfo, posterText(sig.Author, sig.Body)), append(t.answerComments, sig.Comment)
 				}
 			}
 		}

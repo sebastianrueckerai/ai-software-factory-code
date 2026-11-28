@@ -1504,7 +1504,12 @@ func (t *taskRun) screen() (final, why string, findings []string) {
 func (t *taskRun) size() (final, why string, findings []string, toPlan *PlanSwitch) {
 	var res SizeResult
 	began := workflow.Now(t.ctx)
-	v, decided, err := t.gateActivity(true, reviewOptions(), &res, ActivitySizeCard, t.taskID)
+	args := []any{t.taskID}
+	if info, _ := t.passedAnswers(); len(info) > 0 {
+		// a card with no answers schedules the input it always did
+		args = append(args, info)
+	}
+	v, decided, err := t.gateActivity(true, reviewOptions(), &res, ActivitySizeCard, args...)
 	if decided {
 		return v.final, v.reason, v.findings, nil
 	}
@@ -1545,13 +1550,14 @@ func (t *taskRun) askThin() (final, why string, changes []string) {
 // has not read, on a task whose author is not a
 // writer and whose screening stage applies: one ScreenAnswer each, then
 // one card with every suspect one's reasons, each beside its answer quoted
-// whole.
+// whole. Past it every answer has passed (passedAnswers).
 func (t *taskRun) screenAnswers() (final, why string, findings []string) {
-	if t.screened >= len(t.posterInfo) || t.standing == harness.StandingWriter {
+	if t.screened >= len(t.posterInfo) {
 		return "", "", nil
 	}
 	i := slices.IndexFunc(t.cfg.Stages, func(s policy.Stage) bool { return s.Name == policy.StageScreening })
-	if i < 0 || t.skipReason(t.cfg.Stages[i]) != "" {
+	if t.standing == harness.StandingWriter || i < 0 || t.skipReason(t.cfg.Stages[i]) != "" {
+		t.screened = len(t.posterInfo)
 		return "", "", nil
 	}
 	ctx := workflow.WithActivityOptions(t.ctx, reviewOptions())
@@ -1564,6 +1570,14 @@ func (t *taskRun) screenAnswers() (final, why string, findings []string) {
 		}
 	}
 	return t.awaitSuspect(reasons)
+}
+
+// passedAnswers are the author's answers the screening passed, or let
+// through as a writer's or under a stage that does not apply, oldest
+// first, and the comments they came in: the ones a step or a session
+// reads. A run healed from a state without the comments has fewer.
+func (t *taskRun) passedAnswers() ([]string, []int64) {
+	return t.posterInfo[:t.screened], t.answerComments[:min(t.screened, len(t.answerComments))]
 }
 
 // suspectReasons are what a screening's verdict, or its failure err, puts

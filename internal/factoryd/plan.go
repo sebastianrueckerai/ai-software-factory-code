@@ -2392,9 +2392,17 @@ func (t *taskRun) planLoop() (string, error) {
 		var res PlanResult
 		t.dropRetryPresses()
 		window, args := remaining, []any{t.taskID, t.cfg.Models.Stronger, t.cfg.PolicyVersion, findings}
+		var room, added time.Duration
 		if t.roomWindow >= versionRoomWindow {
-			room := t.roomExtra(u)
-			window, args = window+room, append(args, room, u.TimeAdded())
+			room, added = t.roomExtra(u), u.TimeAdded()
+			window += room
+		}
+		// a run with no answers schedules the inputs it always did
+		switch info, comments := t.passedAnswers(); {
+		case len(info) > 0:
+			args = append(args, room, added, info, comments)
+		case t.roomWindow >= versionRoomWindow:
+			args = append(args, room, added)
 		}
 		v, decided, err := t.race(t.sessionOptions(window), &res, ActivityRunPlan, args...)
 		if err == nil && !decided && res.Refused.Status != 0 {
@@ -2873,8 +2881,11 @@ func planShape(v policy.Version, t Task) (policy.PlanShape, string, error) {
 // from an earlier run is not run again, unless its part was refused.
 // room is the time the workflow added to the activity's window for raises
 // during the run (versionRoomWindow), 0 for none, and added the agent time
-// added to the card's cap when the run was scheduled.
-func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration) (PlanResult, error) {
+// added to the card's cap when the run was scheduled. info are the
+// author's answers the workflow's screening passed and comments the
+// comments they came in, which the planner steps' briefs quote and whose
+// images they carry.
+func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64) (PlanResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return PlanResult{}, err
@@ -2940,7 +2951,7 @@ func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, f
 	if err != nil {
 		return PlanResult{}, err
 	}
-	extra.room, extra.added = room, added
+	extra.room, extra.added, extra.posterInfo, extra.answerComments = room, added, info, comments
 	head := t.SHA
 	if head == "" {
 		if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase); err != nil {

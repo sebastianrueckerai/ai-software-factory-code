@@ -23,11 +23,19 @@ const thinIssueAsk = "Please reply on this issue with the steps that show the pr
 // request for information.
 func thinAsked(reason string) bool { return reason == thinIssueAsk }
 
-// The thin-issue request's face on the board: its ask and its why.
+// The thin-issue request's case on the board: its face's ask and why, the
+// effect of a human's answer in their own words, and the kind's words.
 const (
-	thinFaceAsk = "What reproduces the fault this issue reports: the steps, what was expected and what happened, and where?"
-	thinFaceWhy = "The issue gives nothing to reproduce its fault by, so no session starts until someone says how."
+	thinFaceAsk      = "What reproduces the fault this issue reports: the steps, what was expected and what happened, and where?"
+	thinFaceWhy      = "The issue gives nothing to reproduce its fault by, so no session starts until someone says how."
+	thinAnswerEffect = "Posts your answer on the issue as you, and the card starts."
+	thinKindWords    = "request for reproduction steps"
 )
+
+// thinCase tells a case of factoryd's thin-issue request.
+func thinCase(c Case) bool {
+	return c.Kind == CaseAgentRequestInfo && thinAsked(factString(c, "reason"))
+}
 
 // thinChoices are the thin-issue check's two sides, yes first.
 var thinChoices = []gateway.Choice{

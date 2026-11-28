@@ -301,6 +301,12 @@ func openDependency(f Facts) string {
 // effectFills are the effect lines the facts write, by answer key.
 var effectFills = map[string]func(Facts) string{
 	ActNote: waitEffect, KeyPark: waitEffect,
+	ActContinue + "/" + variantOwnWords: func(f Facts) string {
+		if thinCase(f.Case) {
+			return thinAnswerEffect
+		}
+		return ""
+	},
 	ActClose + "/" + variantDone: func(f Facts) string { return factString(f.Case, "check") },
 	ActApproveMerge: func(f Facts) string {
 		if ChoiceKind(f.Case.Kind) {
@@ -1373,7 +1379,7 @@ func agentQuestion(f Facts) string {
 // (thinAsked), else agent's words.
 func thinOr(thin string, agent func(Facts) string) func(Facts) string {
 	return func(f Facts) string {
-		if thinAsked(factString(f.Case, "reason")) {
+		if thinCase(f.Case) {
 			return thin
 		}
 		return agent(f)

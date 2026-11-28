@@ -288,14 +288,15 @@ const lookAgainAfter = time.Hour
 
 // issueImages are the images of card t for the session's brief, each as
 // the vision model described it: those attached to its issue, to its
-// parent's issue (a plan's card, a report task) and to the comments that
-// answer its requests for information, the ones its brief quotes. Each is
-// looked at once per uuid, by the class's vision_model of doc on the card's
-// account, as a session's analyze_image looks, and kept on the card's
-// timeline, which its parent's descriptions stand beside; a look that gave
-// no description stands for lookAgainAfter. A class without a vision
-// model describes none, and an issue Forgejo does not list adds none.
-func (r *Runner) issueImages(ctx context.Context, t Task, doc policy.Document) []harness.IssueImage {
+// parent's issue (a plan's card, a report task) and to its issue's
+// comments, the answers the workflow's screening passed, whose text the
+// brief quotes. Each is looked at once per uuid, by the class's
+// vision_model of doc on the card's account, as a session's analyze_image
+// looks, and kept on the timeline of the card whose issue holds it, where
+// its report tasks and its plan's cards find it; a look that gave no
+// description stands for lookAgainAfter. A class without a vision model
+// describes none, and an issue Forgejo does not list adds none.
+func (r *Runner) issueImages(ctx context.Context, t Task, doc policy.Document, comments []int64) []harness.IssueImage {
 	alias := doc.FactoryModel(t.RequiredCapabilities, policy.PurposeVision)
 	if alias == "" || r.Vision == nil {
 		return nil
@@ -312,38 +313,40 @@ func (r *Runner) issueImages(ctx context.Context, t Task, doc policy.Document) [
 	}
 	rctx, cancel := context.WithTimeout(ctx, fileReadTimeout)
 	defer cancel()
-	var assets []IssueAsset
-	for _, n := range []int64{t.IssueNumber, parent.IssueNumber} {
-		if n == 0 {
-			continue
-		}
-		a, err := r.forgejo.IssueAssets(rctx, repo.Owner, repo.Name, n)
-		if err != nil {
-			log.Printf("task %s: the images of issue #%d for the brief: %v", t.ID, n, err)
-			continue
-		}
-		assets = append(assets, a...)
+	type owned struct {
+		IssueAsset
+		card string
 	}
-	if answers, err := r.storedAnswers(ctx, t.ID); err != nil {
-		log.Printf("task %s: the answers, for their images: %v", t.ID, err)
-	} else if len(answers) > 0 && t.IssueNumber != 0 {
-		comments, err := r.forgejo.ListIssueComments(rctx, repo.Owner, repo.Name, t.IssueNumber)
+	var assets []owned
+	for _, c := range []Task{t, parent} {
+		if c.IssueNumber == 0 {
+			continue
+		}
+		a, err := r.forgejo.IssueAssets(rctx, repo.Owner, repo.Name, c.IssueNumber)
+		if err != nil {
+			log.Printf("task %s: the images of issue #%d for the brief: %v", t.ID, c.IssueNumber, err)
+			continue
+		}
+		for _, x := range a {
+			assets = append(assets, owned{x, c.ID})
+		}
+	}
+	if len(comments) > 0 && t.IssueNumber != 0 {
+		all, err := r.forgejo.ListIssueComments(rctx, repo.Owner, repo.Name, t.IssueNumber)
 		if err != nil {
 			log.Printf("task %s: the answers' comments, for their images: %v", t.ID, err)
 		}
-		for _, c := range comments {
-			if slices.ContainsFunc(answers, func(e IntakeEvent) bool { return e.CommentID == c.ID }) {
-				assets = append(assets, c.Assets...)
+		for _, c := range all {
+			if slices.Contains(comments, c.ID) {
+				for _, x := range c.Assets {
+					assets = append(assets, owned{x, t.ID})
+				}
 			}
 		}
 	}
-	looks := r.imageLooks(ctx, t.ID)
+	looks := map[string]map[string]imageLook{t.ID: r.imageLooks(ctx, t.ID)}
 	if parent.ID != "" {
-		for uuid, l := range r.imageLooks(ctx, parent.ID) {
-			if _, ok := looks[uuid]; !ok && l.Text != "" {
-				looks[uuid] = l
-			}
-		}
+		looks[parent.ID] = r.imageLooks(ctx, parent.ID)
 	}
 	var out []harness.IssueImage
 	seen := map[string]bool{}
@@ -352,16 +355,16 @@ func (r *Runner) issueImages(ctx context.Context, t Task, doc policy.Document) [
 			continue
 		}
 		seen[a.UUID] = true
-		l, ok := looks[a.UUID]
+		l, ok := looks[a.card][a.UUID]
 		if !ok || l.Text == "" && time.Since(l.Time) >= lookAgainAfter {
-			l.Text, l.Missing = r.describeImage(ctx, t, alias, a)
+			l.Text, l.Missing = r.describeImage(ctx, t, alias, a.IssueAsset)
 			step := map[string]any{"image": a.Name, "uuid": a.UUID}
 			if l.Text != "" {
 				step["text"] = l.Text
 			} else {
 				step["missing"] = l.Missing
 			}
-			r.record(ctx, t.ID, StepImageDescribed, step)
+			r.record(ctx, a.card, StepImageDescribed, step)
 		}
 		out = append(out, harness.IssueImage{Name: a.Name, Text: l.Text, Missing: l.Missing})
 	}
@@ -422,7 +425,7 @@ func (r *Runner) describeImage(ctx context.Context, t Task, alias string, a Issu
 	var refused *policy.Refusal
 	switch {
 	case errors.As(err, &refused):
-		return "", refusedSentence("the look", refused)
+		return "", refusalWords("the look", refused)
 	case err != nil:
 		log.Printf("task %s: describe image %s for the brief: %s", t.ID, a.Name, r.scrub(err.Error()))
 		return "", "the vision model's call failed"

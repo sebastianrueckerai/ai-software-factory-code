@@ -62,29 +62,31 @@ func sizingText(lines map[string]int) (string, error) {
 // and the budget of its size when the card still holds its filing's: a
 // raise keeps its value. The sizing step is recorded once and first; the
 // write follows from it, and a call that finds the step completes that
-// write and answers from it.
-func (r *Runner) SizeCard(ctx context.Context, taskID string) (SizeResult, error) {
+// write and answers from it. info are the author's answers the
+// workflow's screening passed, which the label reads beside the issue.
+func (r *Runner) SizeCard(ctx context.Context, taskID string, info []string) (SizeResult, error) {
 	defer beatUntilDone(ctx, "sizing")()
 	step, err := r.sizingStep(ctx, taskID)
 	if err != nil {
 		return SizeResult{}, err
 	}
 	if step == nil {
-		if step, err = r.recordSizing(ctx, taskID); err != nil {
+		if step, err = r.recordSizing(ctx, taskID, info); err != nil {
 			return SizeResult{}, err
 		}
 	}
 	return r.sized(ctx, taskID, step)
 }
 
-// recordSizing sizes card taskID and records its sizing step, unless a
-// parallel attempt recorded one first; it answers the step recorded.
-func (r *Runner) recordSizing(ctx context.Context, taskID string) (map[string]any, error) {
+// recordSizing sizes card taskID with the answers info and records its
+// sizing step, unless a parallel attempt recorded one first; it answers
+// the step recorded.
+func (r *Runner) recordSizing(ctx context.Context, taskID string, info []string) (map[string]any, error) {
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return nil, err
 	}
-	detail, err := r.sizing(ctx, t)
+	detail, err := r.sizing(ctx, t, info)
 	if err != nil {
 		return nil, err
 	}
@@ -107,14 +109,14 @@ func (r *Runner) sizingStep(ctx context.Context, taskID string) (map[string]any,
 	return lastStep(tl, StepSizing), nil
 }
 
-// sizing is card t's sizing step, its gate's end included. Only a step
-// that answered a size carries it as sized, with who answered as its
-// reason (SizedLine), the alias and the label's probability. A sized
-// step that changes the card's size carries held_cents, the budget the
-// card holds, and budget_eur, the budget the write sets: the sized size's
-// when the card asked no budget and holds its filing's, else the one it
-// holds.
-func (r *Runner) sizing(ctx context.Context, t Task) (map[string]any, error) {
+// sizing is card t's sizing step on the answers info, its gate's end
+// included. Only a step that answered a size carries it as sized, with
+// who answered as its reason (SizedLine), the alias and the label's
+// probability. A sized step that changes the card's size carries
+// held_cents, the budget the card holds, and budget_eur, the budget the
+// write sets: the sized size's when the card asked no budget and holds
+// its filing's, else the one it holds.
+func (r *Runner) sizing(ctx context.Context, t Task, info []string) (map[string]any, error) {
 	if t.CarryPR > 0 {
 		return gateEnd(t, GateSizing, map[string]any{"skipped": fmt.Sprintf("the card carries pull request #%d, whose work exists", t.CarryPR)}), nil
 	}
@@ -127,11 +129,7 @@ func (r *Runner) sizing(ctx context.Context, t Task) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	answered, err := r.storedAnswers(ctx, t.ID)
-	if err != nil {
-		return nil, err
-	}
-	v, by, err := labelAnswer[answers.SizeAnswer](ctx, r, t, doc.Limits.SupervisorTimeout, p, sizeChoices(lines), issueInput{t.Repository, t.Objective, posterTexts(answered)})
+	v, by, err := labelAnswer[answers.SizeAnswer](ctx, r, t, doc.Limits.SupervisorTimeout, p, sizeChoices(lines), issueInput{t.Repository, t.Objective, info})
 	var refusal *policy.Refusal
 	var bad *badAnswerError
 	var none *noChatModelError
