@@ -37,8 +37,8 @@ func TestLabelStepsAnswerTheLabelAlone(t *testing.T) {
 			}
 		}
 	}
-	if steps != 1 {
-		t.Fatalf("%d label steps, want the sizing", steps)
+	if steps != 2 {
+		t.Fatalf("%d label steps, want the sizing and the answer screener", steps)
 	}
 }
 

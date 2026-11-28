@@ -70,7 +70,7 @@ func AgentDocDirectAnswer(id string) string {
 		return `{"card":{"title":"Count the skipped rows","why":"The criterion is unmet.","summary":"Counts the rows the import skips.",` +
 			`"brief":"Count the skipped rows.","directories":[],"depends_on":[],"acceptance":[{"text":"A test counts 3 skipped rows."}],"size":"small"}}`
 	case "answer-screener":
-		return `{"verdict":"clear","reasons":[]}`
+		return `{"clear":true}`
 	case "sizing":
 		return `{"size":"small"}`
 	case "brief-writer":
@@ -475,7 +475,7 @@ const agentDocAnswerTag = "answerdoc1"
 // agentDocAnswer drives the answer screening on a late answer of the
 // issue's author, with the markers the capture scripts.
 func agentDocAnswer(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
-	m, _, err := agentDocModel(gwURL, v, policy.PurposeReview, hc)
+	m, _, err := agentDocModel(gwURL, v, policy.PurposeAnswerScreener, hc)
 	if err != nil {
 		return nil, err
 	}
@@ -499,7 +499,7 @@ func agentDocAnswer(ctx context.Context, gwURL string, v policy.Version, hc *htt
 		agentDocStanding(system),
 		{Name: "the screening prompt", Symbol: "factoryd.answerSystem", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: system.Facts()},
 		{Name: "the screening call's facts", Symbol: "factoryd.answerInput", Kind: agentdoc.KindBuilder,
-			Place: agentdoc.PlaceUser, Text: marshalled(in)},
+			Place: agentdoc.PlaceUser, Text: marshalled(map[string]any{"state": in})},
 		{Name: "the answer between markers", Symbol: "sanitize.Inbound", Kind: agentdoc.KindBuilder,
 			Place: agentdoc.PlaceUser, Text: agentDocJSON(in.Answer)},
 	})

@@ -101,9 +101,10 @@ activities, each with a timeline step and a comment on the pull request:
    is an `answer_rung` step on the card's timeline with its refusal. A
    call its timeout cut is the note "model review failed: the model did
    not answer within <d>". The audit, the gate supervisor (whose escalate
-   names its recommendation), the screening of an answer (whose suspect
-   verdict names its reasons), the delta round, the judgement, the
-   hold-outs, the plan name and the briefs take the same ladder, and
+   names its recommendation), the delta round, the judgement, the
+   hold-outs, the plan name, the briefs and the label steps below their
+   bound (the sizing and the screening of an answer, each a label alone,
+   policy.md's label model) take the same ladder, and
    their callers take rung 4 to the human their stop already asks. The
    activity's bound follows the waves of four calls, plus one for each
    retried call and one call's timeout for each rung, and stays ten

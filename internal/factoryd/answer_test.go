@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
@@ -19,6 +18,15 @@ import (
 type screenAnswer struct {
 	Verdict string   `json:"verdict" enum:"clear,suspect"`
 	Reasons []string `json:"reasons"`
+}
+
+// Faults are what screenAnswer's schema cannot say: a suspect verdict
+// names its reasons.
+func (a screenAnswer) Faults() []string {
+	if a.Verdict == "suspect" && len(a.Reasons) == 0 {
+		return []string{"reasons: empty"}
+	}
+	return nil
 }
 
 var screenTool = prompts.AnswerTool(reflect.TypeFor[screenAnswer]())
@@ -127,11 +135,11 @@ func caseBrief(t *testing.T, ll *fakeLiteLLM, objects *fakeObjectStore) (CaseBri
 	return out, err
 }
 
-// screening runs the answer screener's typed call on alias against ll.
-func screening(t *testing.T, ll *fakeLiteLLM, alias string) (answers.ScreeningAnswer, error) {
+// screening runs a typed call of the screen answer on alias against ll.
+func screening(t *testing.T, ll *fakeLiteLLM, alias string) (screenAnswer, error) {
 	t.Helper()
-	out, _, err := ChatAnswer[answers.ScreeningAnswer](context.Background(), testSupervisorModel(ll.srv(t).URL), "t1", alias, time.Minute,
-		testPrompt(t, "answer-screener", screenMarkers{"===ANSWER-a", "ANSWER-a==="}), map[string]any{"answer": "the log says X"})
+	out, _, err := answerWith[screenAnswer](context.Background(), testSupervisorModel(ll.srv(t).URL), "t1", alias, time.Minute,
+		testPrompt(t, "plan-namer", ""), screenTool, map[string]any{"answer": "the log says X"})
 	return out, err
 }
 
@@ -242,16 +250,17 @@ func TestAnswerCutsALongTextAfterRungThree(t *testing.T) {
 	}
 }
 
-// Misses that no cut fixes reach a human: the answer screener on big asks
-// big twice and premium once, then its suspect verdict asks a human, the
-// reason naming the step, the card and the last refusal.
+// Misses that no cut fixes reach a human: the answer screener on big, with
+// no label model in the policy, asks big twice and premium once, then its
+// suspect verdict asks a human, the reason naming the step, the card and
+// the last refusal.
 func TestAnswerAHumanDecidesWhatNoRungFixes(t *testing.T) {
 	r, store, _ := newGateRunner(t, gateTask, &gateForgejo{})
-	ll := &fakeLiteLLM{arguments: []string{`{"verdict":"maybe","reasons":["x"]}`, `{"verdict":"maybe","reasons":["x"]}`, `{"verdict":"maybe","reasons":["x"]}`}}
+	ll := &fakeLiteLLM{arguments: []string{`{"clear":"maybe"}`, `{"clear":"maybe"}`, `{"clear":"maybe"}`}}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityScreenAnswer, "t1", "the log says X", int64(7))
 	res := getInto[ScreenResult](t, val, err)
-	want := screeningNoVerdict + "step answer-screener on card t1: no answer of its shape after 3 calls, the last on premium: verdict: maybe is not one of clear, suspect"
+	want := screeningNoVerdict + "step answer-screener on card t1: no answer of its shape after 3 calls, the last on premium: clear: not true or false"
 	if res.Verdict != ScreenSuspect || !slices.Equal(res.Reasons, []string{want}) || !slices.Equal(asked(ll), []string{"big", "big", "premium"}) {
 		t.Fatalf("result = %+v on %v, want suspect for %q after big, big, premium", res, asked(ll), want)
 	}

@@ -253,7 +253,7 @@ func TestAgentDocDirectSendsThePurpose(t *testing.T) {
 		"security-audit": policy.PurposeAudit, "gate-supervisor": policy.PurposeGateSupervisor,
 		"judgement":     policy.PurposeReview,
 		"delta-planner": policy.PurposeReview, "holdout-proposer": policy.PurposeReview,
-		"answer-screener": policy.PurposeReview, "sizing": policy.PurposeSizing, "brief-writer": policy.PurposeBrief, "case-brief-writer": policy.PurposeBrief,
+		"answer-screener": policy.PurposeAnswerScreener, "sizing": policy.PurposeSizing, "brief-writer": policy.PurposeBrief, "case-brief-writer": policy.PurposeBrief,
 		"case-checkin": policy.PurposeCheckin, "plan-namer": policy.PurposeTitle,
 		"digest": policy.PurposeDigest, "image-look": policy.PurposeVision, "follow-liveness": policy.PurposeDigest,
 	}

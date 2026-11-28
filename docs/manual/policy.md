@@ -260,7 +260,9 @@ tokens (USD 1:1), ref `<purpose>/label`, kind `tool`, with no cap of its
 own. A label below its bound, a purpose the policy leaves out and a failed
 call send the same question to the class's review model as a typed
 answer; the `label` timeline step says which, as `label p 0.55 below
-0.70`.
+0.70`. The card's line is factoryd's: `sized medium, p 0.91`, and for a
+suspect answer of an outsider `suspect, p 0.98` beside the answer quoted
+whole.
 
 Intake gives every agent task the capability class `coder`
 (`tasks.required_capabilities`; a one-shot backfill gave it to older

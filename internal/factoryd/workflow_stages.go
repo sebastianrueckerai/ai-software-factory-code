@@ -1522,7 +1522,8 @@ func (t *taskRun) size() (final, why string, findings []string, toPlan *PlanSwit
 // screenAnswers screens the answers of the issue's author the screening
 // has not read, on a task whose author is not a
 // writer and whose screening stage applies: one ScreenAnswer each, then
-// one card with every suspect one's reasons, each named by its answer.
+// one card with every suspect one's reasons, each beside its answer quoted
+// whole.
 func (t *taskRun) screenAnswers() (final, why string, findings []string) {
 	if t.screened >= len(t.posterInfo) || t.standing == harness.StandingWriter {
 		return "", "", nil
@@ -1537,7 +1538,7 @@ func (t *taskRun) screenAnswers() (final, why string, findings []string) {
 		var res ScreenResult
 		err := workflow.ExecuteActivity(ctx, ActivityScreenAnswer, t.taskID, t.posterInfo[t.screened], t.cfg.PolicyVersion).Get(t.ctx, &res)
 		for _, r := range suspectReasons(res, err) {
-			reasons = append(reasons, fmt.Sprintf("answer %d (%q): %s", t.screened+1, textutil.Truncate(t.posterInfo[t.screened], 80), r))
+			reasons = append(reasons, fmt.Sprintf("answer %d (%q): %s", t.screened+1, t.posterInfo[t.screened], r))
 		}
 	}
 	return t.awaitSuspect(reasons)
