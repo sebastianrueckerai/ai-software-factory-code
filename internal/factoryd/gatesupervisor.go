@@ -133,7 +133,7 @@ const (
 	bundleReads    = time.Minute
 )
 
-const gateSupervisorPrompt = `The activity that ran past its time bound is a check wait, an agent session, a reproduction run, a model review, a merge or another gate step. The diagnosis bundle holds the task's objective and timeline so far, the activity's input, its bound and the time elapsed, its last error, the state factoryd read for it (check runs and the CI runner queue, the sandbox pod with its log tail, the pull request's mergeability, the model review's or the audit's last result when the timeline's tail does not hold it), and the task's cost and state block (its budget, spend and remaining euros, its model calls and tokens, and its status) factoryd read from its store. The allowed action is one of allowed_actions.`
+const gateSupervisorPrompt = `The activity past its time bound is a check wait, an agent session, a reproduction run, a model review, a merge or another gate step. The diagnosis bundle holds the task's objective and timeline so far, the activity's input, bound, elapsed time and last error, the state factoryd read for it (check runs and the CI runner queue, the sandbox pod with its log tail, the pull request's mergeability, the model review's or audit's last result when the timeline's tail lacks it), and the task's cost and state block (budget, spend and remaining euros, model calls and tokens, status) factoryd read from its store. The action is one of allowed_actions.`
 
 // SuperviseGate asks the supervisor model what to do with a long gate's
 // attempt past its bound, acts on that attempt when it still runs here

@@ -257,13 +257,13 @@ func fallback(v any, p map[string]any) map[string]any {
 }
 
 var (
-	taskParam   = str("the card's task id, issue number or console link")
-	routineName = str("the routine's name: lowercase letters, digits and dashes")
+	taskParam   = str("card's task id, issue number or console link")
+	routineName = str("routine name: lowercase letters, digits and dashes")
 	nParam      = fallback(20, map[string]any{"type": "integer", "description": "how many", "minimum": 1, "maximum": 100})
 	textParam   = str("the text")
-	sessionN    = stepParam("the session's number")
-	docPath     = str("the file's path in the document repository")
-	docWrite    = str("the file's path under docs/")
+	sessionN    = stepParam("session number")
+	docPath     = str("file path in the document repository")
+	docWrite    = str("file path under docs/")
 )
 
 // chatTools are the tools the agent is offered, in policy.ChatTools'
@@ -1540,18 +1540,18 @@ func (t *turn) setView(in toolInput, reset bool) (string, *inverse, error) {
 // control of the screen, the menus' words read from the menus themselves.
 func boardViewParams() map[string]any {
 	p := map[string]any{
-		"find":     str("the find's words, empty clears"),
-		"routines": enum("the routines: all, within or none", "all", "within", "none"),
-		"within":   map[string]any{"type": "integer", "description": "the period's length, 1 to 999", "minimum": 1, "maximum": 999},
-		"unit":     enum("the period's unit: days or hours", "days", "hours"),
-		"card":     str("the card to open: task id, issue number or console link"),
-		"tab":      enum("the card's tab: "+orWords(tabNames...), tabNames...),
-		"theme":    enum("the theme: dark or light", "dark", "light"),
+		"find":     str("find words, empty clears"),
+		"routines": enum("routines to show", "all", "within", "none"),
+		"within":   map[string]any{"type": "integer", "description": "period length", "minimum": 1, "maximum": 999},
+		"unit":     enum("period unit", "days", "hours"),
+		"card":     str("card to open: task id, issue number or console link"),
+		"tab":      enum("card tab", tabNames...),
+		"theme":    enum("theme", "dark", "light"),
 	}
 	for _, m := range colMenus {
 		title := strings.ToLower(columnTitles[m.Col][:1]) + columnTitles[m.Col][1:]
-		p[m.Name] = enum(title+" order: "+orWords(orderWords(m)...), orderWords(m)...)
-		p[m.Name+"_only"] = enum(title+" show: "+orWords(showWords(m)...), showWords(m)...)
+		p[m.Name] = enum(title+" order", orderWords(m)...)
+		p[m.Name+"_only"] = enum(title+" show", showWords(m)...)
 	}
 	return p
 }
@@ -1564,29 +1564,29 @@ var tools []chatTool
 func init() {
 	tools = []chatTool{
 		{name: "system", title: "Read the manual",
-			about: "The factory's manual: states, gates, how the tools work, autonomy, the process and its limits.",
+			about: "The factory's manual: states, gates, how tools work, autonomy, the process and its limits.",
 			run: func(t *turn, _ toolInput) (string, *inverse, error) {
 				s, err := t.systemText()
 				return s, nil, err
 			}},
 		{name: "board", title: "Read the board",
-			about: "The project's board: each column's cards and the approval requests in Needs you.",
+			about: "The project's board: each column's cards and approval requests in Needs you.",
 			run: func(t *turn, _ toolInput) (string, *inverse, error) {
 				s, err := t.c.boardText(t.r, t.p, t.a)
 				return s, nil, err
 			}},
 		{name: "find_cards", title: "Find cards", required: []string{"query"},
 			params: map[string]any{"query": str("words, #N, a task id or key:value facts")},
-			about:  "The project's cards of every age that match a find, as on the board: words, #N, key:value facts.",
+			about:  "The project's cards of any age matching a find, as on the board.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				s, err := t.c.foundText(t.r, t.p, t.a, in.Query)
 				return s, nil, err
 			}},
 		{name: "card", title: "Read a card", params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
-			about: "One card in full: its steps and flags, the card that continues it, what it names, its model calls.",
+			about: "One card in full: steps and flags, the card continuing it, what it names, its model calls.",
 			run:   func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.cardText(in); return s, nil, err }},
 		{name: "history", title: "Read the history", params: map[string]any{"task_id": taskParam, "n": nParam},
-			about: "The project's events, or one card's with task_id: what was done to which card, by whom and how.",
+			about: "The project's events, or one card's with task_id: what was done to which card, by whom, how.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				if in.TaskID == "" {
 					events, err := t.c.cfg.Events.ProjectEvents(t.r.Context(), t.p.Repository, 0, in.limit())
@@ -1600,9 +1600,9 @@ func init() {
 				return eventLines(events), nil, err
 			}},
 		{name: "card_step", title: "Read a card's step",
-			params:   map[string]any{"task_id": taskParam, "step": stepParam("the step's number in the card read")},
+			params:   map[string]any{"task_id": taskParam, "step": stepParam("step number in the card read")},
 			required: []string{"task_id", "step"},
-			about:    "One step of a card in full, by the number the card read gives it.",
+			about:    "One step of a card in full.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				k, err := t.card(in)
 				if err != nil {
@@ -1620,7 +1620,7 @@ func init() {
 				return s, nil, err
 			}},
 		{name: "board_digest", title: "Read the board digest",
-			about: "The project's board in a few lines: live cards with their flags, the queue, slots, plans and caps.",
+			about: "The project's board in a few lines: live cards with flags, the queue, slots, plans and caps.",
 			run: func(t *turn, _ toolInput) (string, *inverse, error) {
 				b, err := t.c.cfg.BoardDigest(t.r.Context(), t.p.Repository)
 				if err != nil {
@@ -1629,9 +1629,9 @@ func init() {
 				return b.Render(), nil, nil
 			}},
 		{name: "costs", title: "Read the costs",
-			params: map[string]any{"by": enum("the whole ledger by day, card or tier", "day", "card", "tier"),
-				"from_date": str("the first UTC day, YYYY-MM-DD (default the month's first)"),
-				"to_date":   str("the last UTC day, YYYY-MM-DD (default today)")},
+			params: map[string]any{"by": enum("the whole ledger, grouped by this", "day", "card", "tier"),
+				"from_date": str("first UTC day, YYYY-MM-DD (default the month's first)"),
+				"to_date":   str("last UTC day, YYYY-MM-DD (default today)")},
 			about: "The project's spend this month against its cap, or the ledger by day, card or tier with cap resets.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				if in.By != "" {
@@ -1642,72 +1642,72 @@ func init() {
 				return "The project's " + s + ".", nil, err
 			}},
 		{name: "diff", title: "Read a pull request's diff", params: map[string]any{"task_id": taskParam,
-			"from": stepParam("the first line to read"), "to": stepParam("the last line to read"),
+			"from": stepParam("first line to read"), "to": stepParam("last line to read"),
 			"ask": str("what a small digest answers (default the raw read)")}, required: []string{"task_id"},
-			about: "A card's pull request diff, its lines from and to, else its first 20 KB.",
+			about: "A card's pull request diff, lines from and to, else its first 20 KB.",
 			run:   func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.diff(in); return s, nil, err }},
 		{name: "plan", title: "Read a plan", params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
-			about: "The newest revision of a card's plan: its sha256, questions and cards.",
+			about: "A card's plan, newest revision: its sha256, questions and cards.",
 			run:   func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.planText(in); return s, nil, err }},
 		{name: "pr", title: "Read a pull request",
 			params:   map[string]any{"task_id": taskParam, "with_diff": map[string]any{"type": "boolean", "description": "add the diff"}},
 			required: []string{"task_id"},
-			about:    "A card's pull request: its checks, reviews, audit and changed files.",
+			about:    "A card's pull request: checks, reviews, audit and changed files.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.prText(in); return s, nil, err }},
 		{name: "file", title: "Read a file",
-			params: map[string]any{"ref": str("a branch, tag or commit"), "path": str("the file's path"),
-				"from": stepParam("the first line to read"), "to": stepParam("the last line to read"),
+			params: map[string]any{"ref": str("a branch, tag or commit"), "path": str("file path"),
+				"from": stepParam("first line to read"), "to": stepParam("last line to read"),
 				"ask": str("what a small digest answers (default the raw read)")},
 			required: []string{"ref", "path"},
-			about:    "A file at a ref, its lines from and to, else its first 64 KiB, near files if none.",
+			about:    "A file at a ref, lines from and to, else its first 64 KiB, near files if none.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.fileText(in); return s, nil, err }},
 		{name: "tree", title: "Read the tree",
 			params:   map[string]any{"ref": str("a branch, tag or commit"), "path": str("a path prefix (default the whole tree)")},
 			required: []string{"ref"},
-			about:    "Every file of the repository at a ref, cut at 500 lines.",
+			about:    "Every repository file at a ref, cut at 500 lines.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.treeText(in); return s, nil, err }},
 		{name: "grep", title: "Search the files",
-			params: map[string]any{"pattern": str("the text to find, a regular expression"), "ref": str("a branch, tag or commit"),
+			params: map[string]any{"pattern": str("text to find, a regular expression"), "ref": str("a branch, tag or commit"),
 				"path": str("a path prefix (default the whole tree)")},
 			required: []string{"pattern", "ref"},
 			about:    "Files at a ref whose lines match a pattern, at most 50, each as the path file opens.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.grepText(in); return s, nil, err }},
 		{name: "web_search", title: "Search the web",
-			params:   map[string]any{"query": str("the search query"), "limit": fallback(5, stepParam("results to show, at most 10"))},
+			params:   map[string]any{"query": str("search query"), "limit": fallback(5, stepParam("results to show, at most 10"))},
 			required: []string{"query"},
-			about:    "At most ten pages the web search found for a query, each a title, its url and a snippet.",
+			about:    "The pages a web search finds for a query, each a title, url and snippet.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.webSearch(in); return s, nil, err }},
 		{name: "web_scrape", title: "Read a web page",
-			params:   map[string]any{"url": str("the page's http(s) address"), "ask": str("what the digest answers (default the page's gist)")},
+			params:   map[string]any{"url": str("page's http(s) address"), "ask": str("what the digest answers (default the page's gist)")},
 			required: []string{"url"},
-			about:    "The web page at one address, digested to the ask, never raw.",
+			about:    "One web page, digested to the ask, never raw.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.webScrape(in); return s, nil, err }},
 		{name: "research", title: "Research a question",
-			params:   map[string]any{"ask": str("the question to research")},
+			params:   map[string]any{"ask": str("question to research")},
 			required: []string{"ask"},
-			about:    "A researcher reads the repository, the documents and the web, and answers with a sourced report.",
+			about:    "A researcher reads the repository, documents and web, and answers with a sourced report.",
 			run:      (*turn).researchTool},
 		{name: "session", title: "Read a session", params: map[string]any{"task_id": taskParam, "n": sessionN}, required: []string{"task_id"},
-			about: "One session of a card: its outcome, summary, supervisor trips, model calls and changed files.",
+			about: "One session of a card: outcome, summary, supervisor trips, model calls and changed files.",
 			run:   func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.sessionText(in); return s, nil, err }},
 		{name: "session_steps", title: "List a session's steps",
-			params: map[string]any{"task_id": taskParam, "n": sessionN, "from": fallback(1, stepParam("the first step")),
-				"to": stepParam("the last step (default and most: from + 99)")},
+			params: map[string]any{"task_id": taskParam, "n": sessionN, "from": fallback(1, stepParam("first step")),
+				"to": stepParam("last step (default and most: from + 99)")},
 			required: []string{"task_id"},
 			about:    "A session's steps, one line each.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.stepsText(in); return s, nil, err }},
 		{name: "session_step", title: "Read a session's steps",
-			params: map[string]any{"task_id": taskParam, "n": sessionN, "from": fallback(1, stepParam("the first step")),
-				"to":  stepParam("the last step (default from, most from + 19)"),
+			params: map[string]any{"task_id": taskParam, "n": sessionN, "from": fallback(1, stepParam("first step")),
+				"to":  stepParam("last step (default from, most from + 19)"),
 				"ask": str("what a small digest answers (default the raw read)")},
 			required: []string{"task_id"},
 			about:    "A session's steps in full.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.stepText(in); return s, nil, err }},
 		{name: "session_search", title: "Search a card's sessions",
-			params: map[string]any{"task_id": taskParam, "query": str("the text to find, any case"),
+			params: map[string]any{"task_id": taskParam, "query": str("text to find, any case"),
 				"n": stepParam("one session's number (default all)")},
 			required: []string{"task_id", "query"},
-			about:    "Search a card's sessions for a text, at most 20 hits.",
+			about:    "Search a card's sessions for text, at most 20 hits.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.searchText(in); return s, nil, err }},
 		{name: "ci", title: "Read CI",
 			params: map[string]any{"ref": fallback("main", str("a branch")), "sha": str("a commit (default the ref's head)")},
@@ -1721,15 +1721,15 @@ func init() {
 				return s, nil, err
 			}},
 		{name: "deployment_health", title: "Read a Deployment",
-			params:   map[string]any{"deployment": str("the Deployment's name"), "namespace": str("a project namespace (default: the first that holds it)")},
+			params:   map[string]any{"deployment": str("Deployment name"), "namespace": str("a project namespace (default the first holding it)")},
 			required: []string{"deployment"},
-			about:    "A Deployment in the project's namespaces only: its pods, restarts, terminations and events, no logs.",
+			about:    "A Deployment in the project's namespaces only: pods, restarts, terminations and events, no logs.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				s, err := t.c.deploymentHealthText(t.r.Context(), t.p, in.Deployment, in.Namespace)
 				return s, nil, err
 			}},
 		{name: "cluster_facts", title: "Read what the cluster did",
-			params: map[string]any{"task_id": taskParam, "n": sessionN, "since": str("the window's start, RFC 3339"), "until": str("the window's end, RFC 3339, at most 24 hours after since")},
+			params: map[string]any{"task_id": taskParam, "n": sessionN, "since": str("window start, RFC 3339"), "until": str("window end, RFC 3339, at most 24 hours after since")},
 			about:  "What the cluster did to a card's session (task_id, n), or the platform's incidents of a window.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				s, err := t.clusterFactsText(in)
@@ -1748,23 +1748,23 @@ func init() {
 				return s, nil, err
 			}},
 		{name: "policy", title: "Read the policy",
-			about: "The policy in force: its limits, budgets, risk classes and approvers.",
+			about: "The policy in force: limits, budgets, risk classes and approvers.",
 			run: func(t *turn, _ toolInput) (string, *inverse, error) {
 				s, err := t.c.policyText(t.r.Context(), t.a)
 				return s, nil, err
 			}},
 		{name: "project_images", title: "Read the sandbox images",
-			about: "The project's sandbox images in force, its open tool cards and the cards waiting for an image.",
+			about: "The project's sandbox images in force, its open tool cards and cards waiting for an image.",
 			run:   func(t *turn, _ toolInput) (string, *inverse, error) { s, err := t.imagesText(); return s, nil, err }},
 		{name: "promote_resource", title: "Make a resource standing", write: true,
-			params: map[string]any{"id": map[string]any{"type": "integer", "description": "the resource's id", "minimum": 1}}, required: []string{"id"},
+			params: map[string]any{"id": map[string]any{"type": "integer", "description": "resource id", "minimum": 1}}, required: []string{"id"},
 			about: "Make a leased resource standing, owned by its project.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doPromoteResource(t.r.Context(), t.a, in.ID)
 				return note, nil, err
 			}},
 		{name: "release_resource", title: "Release a resource", write: true,
-			params: map[string]any{"id": map[string]any{"type": "integer", "description": "the resource's id", "minimum": 1}}, required: []string{"id"},
+			params: map[string]any{"id": map[string]any{"type": "integer", "description": "resource id", "minimum": 1}}, required: []string{"id"},
 			about: "End a resource's lease now, so the collector deletes it.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doReleaseResource(t.r.Context(), t.a, in.ID)
@@ -1772,24 +1772,24 @@ func init() {
 			}},
 		{name: "new_card", title: "File a card", write: true,
 			params: map[string]any{"title": str(writingguide.TitleLine), "why": str(writingguide.WhyLine), "summary": str(writingguide.SummaryLine),
-				"body":    str("the description, Markdown"),
-				"task_id": str("the card whose case this filing answers"),
+				"body":    str("description, Markdown"),
+				"task_id": str("card whose case this filing answers"),
 				"acceptance": map[string]any{"type": "array", "minItems": 1, "maxItems": factoryd.MaxCardAcceptance,
 					"items":       map[string]any{"type": "string"},
-					"description": "the acceptance tests, one line each"},
+					"description": "acceptance tests, one line each"},
 				"track":        enum("how the card's work runs", policy.TrackDirect, policy.TrackPlan, factoryd.LabelHuman),
 				"track_reason": str("why that track, one line"),
-				"size":         enum("the card's size, if you know it", policy.CardSizes...),
-				"rung":         enum("the model rung it starts on", factoryd.RungCheap, factoryd.RungFrontier),
+				"size":         enum("card size, if known", policy.CardSizes...),
+				"rung":         enum("model rung it starts on", factoryd.RungCheap, factoryd.RungFrontier),
 				"rung_reason":  str("why that rung, one line"),
 				"image":        str("a pinned sandbox image to run on, none for the default"),
-				"carry_pr":     map[string]any{"type": "integer", "minimum": 1, "description": "the pull request the card carries: its head is in the clone"},
-				"roadmap_item": map[string]any{"type": "integer", "minimum": 1, "description": "the roadmap item the card builds: one card per item"},
-				"refile_of":    map[string]any{"type": "integer", "minimum": 1, "description": "the issue of the closed or failed card it replaces"},
+				"carry_pr":     map[string]any{"type": "integer", "minimum": 1, "description": "pull request the card carries: its head is in the clone"},
+				"roadmap_item": map[string]any{"type": "integer", "minimum": 1, "description": "roadmap item the card builds: one card per item"},
+				"refile_of":    map[string]any{"type": "integer", "minimum": 1, "description": "issue of the closed or failed card it replaces"},
 				"attachments": map[string]any{"type": "array", "maxItems": 4, "items": map[string]any{"type": "string"},
-					"description": "the thread's images to attach (img1, as their rows show)"}},
+					"description": "thread's images to attach (img1, as their rows show)"}},
 			required: []string{"title", "why", "track", "track_reason"},
-			about:    "File a new card on the project.",
+			about:    "File a card on the project.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				if err := refuseTrack(in); err != nil {
 					return "", nil, err
@@ -1820,26 +1820,26 @@ func init() {
 			}},
 		{name: "request_image", title: "Ask for a sandbox tool", write: true,
 			params: map[string]any{
-				"tool":  map[string]any{"type": "string", "maxLength": policy.MaxToolName, "description": "the Debian package or binary name"},
+				"tool":  map[string]any{"type": "string", "maxLength": policy.MaxToolName, "description": "Debian package or binary name"},
 				"need":  map[string]any{"type": "string", "maxLength": policy.MaxToolNeed, "description": "what the project's cards need it for"},
-				"image": str("the image to add the tool to, none for one named after it")},
+				"image": str("image to add it to, none for one named after the tool")},
 			required: []string{"tool", "need"},
-			about:    "Ask the factory to add a tool to one of the project's sandbox images through a tool card.",
+			about:    "Ask for a tool card that adds a tool to one of the project's sandbox images.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				s, err := t.requestImage(in)
 				return s, nil, err
 			}},
 		{name: "answer", title: "Answer a card", write: true, params: map[string]any{"task_id": taskParam, "text": textParam,
 			"case_id": map[string]any{"type": "integer", "minimum": 1,
-				"description": "the number of a case to answer, none for the card's own ask"},
+				"description": "a case's number, none for the card's own ask"},
 			"action": map[string]any{"type": "string", "enum": actionNames(),
-				"description": "the typed action on the card's case, continue when none"},
-			"args": map[string]any{"type": "object", "description": "the action's arguments, none for retry and replan",
+				"description": "typed action on the card's case, continue when none"},
+			"args": map[string]any{"type": "object", "description": "action's arguments, none for retry and replan",
 				"properties": map[string]any{
 					"model":      map[string]any{"type": "string", "enum": []string{"same", "stronger", "cheaper"}, "description": "handover's model"},
-					"action":     map[string]any{"type": "string", "enum": []string{"request_changes", "reject"}, "description": "deny_merge's request_changes sends the card back to its agent, reject fails it"},
-					"task_id":    map[string]any{"type": "string", "description": "the card a dependency edge changes, none for this one"},
-					"depends_on": map[string]any{"type": "string", "description": "the card a dependency edge names: task id, issue number or console link"},
+					"action":     map[string]any{"type": "string", "enum": []string{"request_changes", "reject"}, "description": "deny_merge's request_changes returns the card to its agent, reject fails it"},
+					"task_id":    map[string]any{"type": "string", "description": "card a dependency edge changes, none for this one"},
+					"depends_on": map[string]any{"type": "string", "description": "card a dependency edge names: task id, issue number or console link"},
 					"title":      str(writingguide.TitleLine),
 					"why":        str(writingguide.WhyLine),
 					"summary":    str(writingguide.SummaryLine),
@@ -1851,10 +1851,10 @@ func init() {
 				"description": "confirm accepts the plan, revise asks for changes in text"},
 			"question": map[string]any{"type": "integer", "description": "a plan question's number", "minimum": 1},
 			"holdout":  map[string]any{"type": "integer", "minimum": 1, "description": "an extra promise's number to keep or drop, reason in text"},
-			"revision": map[string]any{"type": "integer", "description": "the plan's revision, for its questions and extra promises", "minimum": 1},
+			"revision": map[string]any{"type": "integer", "description": "plan's revision, for its questions and extra promises", "minimum": 1},
 			"answers": map[string]any{"type": "array", "description": "every open question's answer at once",
 				"items": map[string]any{"type": "object", "properties": map[string]any{
-					"question": map[string]any{"type": "integer", "description": "the question's number", "minimum": 1},
+					"question": map[string]any{"type": "integer", "description": "question number", "minimum": 1},
 					"text":     map[string]any{"type": "string", "description": "its answer"},
 					"decision": map[string]any{"type": "string", "enum": []string{factoryd.DecisionConfirm, factoryd.DecisionRevise},
 						"description": "its decision when this one is the plan's confirmation"}},
@@ -1868,7 +1868,7 @@ func init() {
 		{name: "comment", title: "Comment on a card", write: true,
 			params: map[string]any{"task_id": taskParam, "text": textParam,
 				"attachments": map[string]any{"type": "array", "maxItems": 4, "items": map[string]any{"type": "string"},
-					"description": "the thread's images to attach (img1, as their rows show)"}},
+					"description": "thread's images to attach (img1, as their rows show)"}},
 			required: []string{"task_id", "text"},
 			about:    "Comment on a card's issue.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
@@ -1896,13 +1896,13 @@ func init() {
 			}},
 		{name: "tell_card", title: "Tell a card", write: true, params: map[string]any{"task_id": taskParam, "text": textParam},
 			required: []string{"task_id", "text"},
-			about:    "Tell a card one text, routed by its state to its session, its merge request or its question.",
+			about:    "Tell a card one text, routed by its state to its session, merge request or question.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.runTellCard(in)
 				return note, nil, err
 			}},
 		{name: "retry", title: "Retry a card", write: true, params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
-			about: "File a failed work card again as its replacement, once, which starts when a work slot is free.",
+			about: "File a failed work card again as its replacement, once, starting when a work slot is free.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doRetry(t.r.Context(), t.a, in.TaskID)
 				return note, nil, err
@@ -1919,7 +1919,7 @@ func init() {
 				return note, nil, err
 			}},
 		{name: "approve_merge", title: "Approve a merge", write: true, params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
-			about: "Approve a card's pending merge request, which factoryd then merges.",
+			about: "Approve a card's pending merge request: factoryd merges it.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				q, err := t.mergeRequest(in)
 				if err != nil {
@@ -1942,7 +1942,7 @@ func init() {
 				return note, nil, err
 			}},
 		{name: "rerun_checks", title: "Re-run a pull request's checks", write: true, params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
-			about: "Run the red checks of a pull request factoryd opened again, from its pending merge request.",
+			about: "Re-run the red checks of a pull request factoryd opened, from its pending merge request.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				q, err := t.mergeRequest(in)
 				if err != nil {
@@ -1954,8 +1954,8 @@ func init() {
 		{name: "answer_criteria", title: "Answer a plan's criteria", write: true,
 			params: map[string]any{"task_id": taskParam,
 				"action":    enum("met or not_met on a human row, waive any row, confirm", "waive", "confirm", "met", "not_met"),
-				"criterion": str("the criterion a waive, met or not_met names"),
-				"reason":    str("a waive's or a not_met's reason, or a met's words")},
+				"criterion": str("criterion a waive, met or not_met names"),
+				"reason":    str("a waive's or not_met's reason, or a met's words")},
 			required: []string{"task_id", "action"},
 			about:    "Decide a plan's criteria on the human's word: the plan's ask, or its integration card's merge.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
@@ -1999,7 +1999,7 @@ func init() {
 				return "", nil, refuse(http.StatusBadRequest, "The action must be `waive`, `confirm`, `met` or `not_met`; a grant answers the plan's criteria case with `answer` and `grant_criteria`.")
 			}},
 		{name: "set_accent", title: "Set a card's accent", write: true,
-			params:   map[string]any{"task_id": taskParam, "accent": enum("the colour, empty removes it", append([]string{""}, factoryd.Accents...)...)},
+			params:   map[string]any{"task_id": taskParam, "accent": enum("colour, empty removes it", append([]string{""}, factoryd.Accents...)...)},
 			required: []string{"task_id"},
 			about:    "Set a card's colour label.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
@@ -2007,15 +2007,15 @@ func init() {
 				return in.setNote("accent", was.IssueNumber, in.Accent), &inverse{"set_accent", toolInput{TaskID: in.TaskID, Accent: was.Accent}}, err
 			}},
 		{name: "invite", title: "Invite a human", write: true,
-			params: map[string]any{"login": str("the Forgejo user name")}, required: []string{"login"},
-			about: "Make a Forgejo user a writer of the project's repository.",
+			params: map[string]any{"login": str("Forgejo login")}, required: []string{"login"},
+			about: "Make a Forgejo account a writer of the project's repository.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doInvite(t.r.Context(), t.a, in.Login)
 				return note, nil, err
 			}},
 		{name: "github_export", title: "Export to GitHub", write: true,
-			params: map[string]any{"remote": str("the GitHub repository, owner/name"),
-				"mode": fallback(factoryd.ModeMirror, enum("the export's mode", factoryd.ModeMirror, factoryd.ModePullRequests))},
+			params: map[string]any{"remote": str("GitHub repository, owner/name"),
+				"mode": fallback(factoryd.ModeMirror, enum("export mode", factoryd.ModeMirror, factoryd.ModePullRequests))},
 			required: []string{"remote"},
 			about:    "Export the project's repository to GitHub, in place of its last export.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
@@ -2049,7 +2049,7 @@ func init() {
 			}},
 		{name: "edit", title: "Edit a card", write: true,
 			params: map[string]any{"task_id": taskParam, "title": str(writingguide.TitleLine), "why": str(writingguide.WhyLine), "summary": str(writingguide.SummaryLine),
-				"body": str("the new description, empty keeps it")},
+				"body": str("new description, empty keeps it")},
 			required: []string{"task_id"},
 			about:    "Edit a card's brief: a field left out keeps its value.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
@@ -2059,7 +2059,7 @@ func init() {
 		{name: "give_room", title: "Give a card more room", write: true,
 			params: map[string]any{"task_id": taskParam,
 				"sessions": fallback(1, map[string]any{"type": "integer", "minimum": 1, "maximum": factoryd.MaxRoomSessions,
-					"description": "how many sessions' worth of time and money the card gets"}),
+					"description": "sessions' worth of time and money the card gets"}),
 				"money": fallback(true, map[string]any{"type": "boolean", "description": "with the money for them, false for time and starts alone"}),
 				"text":  textParam},
 			required: []string{"task_id", "text"},
@@ -2073,17 +2073,17 @@ func init() {
 				return note, nil, err
 			}},
 		{name: "set_dependency", title: "Set a dependency", write: true,
-			params: map[string]any{"task_id": taskParam, "depends_on": str("the card it waits for: task id, issue number or console link"),
+			params: map[string]any{"task_id": taskParam, "depends_on": str("card it waits for: task id, issue number or console link"),
 				"remove": map[string]any{"type": "boolean", "description": "removes the dependency"}},
 			required: []string{"task_id", "depends_on"},
-			about:    "Make an unstarted card wait for another until that one is done.",
+			about:    "Make an unstarted card wait until another is done.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doSetDependency(t.r.Context(), t.a, in.TaskID, in.DependsOn, in.Remove)
 				return note, &inverse{"set_dependency", toolInput{TaskID: in.TaskID, DependsOn: in.DependsOn, Remove: !in.Remove}}, err
 			}},
 		{name: "hold_card", title: "Hold a card", write: true,
 			params: map[string]any{"task_id": taskParam,
-				"release_card": str("the card whose merge or done releases it, any plan"),
+				"release_card": str("card whose merge or done releases it, any plan"),
 				"reason":       str("why the card waits, one line the board shows")},
 			required: []string{"task_id", "reason"},
 			about:    "Hold a queued or running card on the human's word: a running one stops and keeps its work.",
@@ -2097,7 +2097,7 @@ func init() {
 			}},
 		{name: "release_hold", title: "Release a hold", write: true,
 			params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
-			about: "End the hold on a card, on the human's word: it queues for a work slot again.",
+			about: "End a card's hold on the human's word: it queues for a work slot again.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				a, err := t.humanWord("releases no hold: only the human ends one", "release_hold", "Release the hold")
 				if err != nil {
@@ -2123,7 +2123,7 @@ func init() {
 				"eur":    map[string]any{"type": "number", "description": "the pool in EUR, or the raise on a top-up", "exclusiveMinimum": 0},
 				"reason": str("why this number, one line")},
 			required: []string{"action", "eur", "reason"},
-			about:    "Set or top up the money of the project's escalation pool through a pull request on its file.",
+			about:    "Set or top up the project's escalation pool by pull request on its file.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				ch := poolChange{action: in.Action, eur: in.EUR, reason: in.Reason}
 				if t.pool != nil {
@@ -2150,9 +2150,9 @@ func init() {
 					t.p.Name, textutil.EUR(res.to), textutil.EUR(res.from), t.c.cfg.InfraRepo, res.pr), nil, nil
 			}},
 		{name: "read_doc", title: "Read a document",
-			params: map[string]any{"path": docPath, "find": str("the lines holding this text, case-insensitive"),
-				"from":  stepParam("the first line to read"),
-				"to":    stepParam("the last line to read"),
+			params: map[string]any{"path": docPath, "find": str("lines holding this text, case-insensitive"),
+				"from":  stepParam("first line to read"),
+				"to":    stepParam("last line to read"),
 				"regex": map[string]any{"type": "boolean", "description": "find is a regular expression"},
 				"ask":   str("what a small digest answers (default the raw read)")},
 			required: []string{"path"},
@@ -2163,10 +2163,10 @@ func init() {
 			}},
 		{name: "write_doc", title: "Write a document", write: true,
 			params: map[string]any{"path": docWrite,
-				"old":         str("the passage to replace, as read"),
-				"new":         str("the passage that replaces old, empty removes it"),
+				"old":         str("passage to replace, as read"),
+				"new":         str("passage replacing old, empty removes it"),
 				"content":     str("a new file's content"),
-				"base_sha256": str("read_doc's base_sha256, optional")},
+				"base_sha256": str("read_doc's base_sha256")},
 			required: []string{"path"},
 			about:    "Commit an edit of one passage, or a new file, to the project's document repository.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
@@ -2174,9 +2174,9 @@ func init() {
 				return note, nil, err
 			}},
 		{name: "show_doc", title: "Show a document",
-			params:   map[string]any{"path": docPath, "heading": str("the heading to open at")},
+			params:   map[string]any{"path": docPath, "heading": str("heading to open at")},
 			required: []string{"path"},
-			about:    "Open a document of the project's document repository in the member's own document view.",
+			about:    "Open a document of the project's document repository in the human's document view.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				repo, err := t.c.docRepoOf(t.cfg.DocRepo, in.Path)
 				if err != nil {
@@ -2203,7 +2203,7 @@ func init() {
 			params: map[string]any{"autonomy": enum("the autonomy state", policy.AutonomyStates...),
 				"queue_cap": map[string]any{"type": "integer", "description": "how many cards may wait unstarted, unset keeps it", "minimum": 1}},
 			required: []string{"autonomy"},
-			about:    "Set the project's autonomy state and queue cap through a pull request on its project file.",
+			about:    "Set the project's autonomy state and queue cap by pull request on its project file.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				if err := t.c.doSetAutonomy(t.r.Context(), t.p.Name, in.Autonomy, in.QueueCap, t.a); err != nil {
 					return "", nil, err
@@ -2218,33 +2218,33 @@ func init() {
 			}},
 		{name: "routine_write", title: "Write a routine", write: true,
 			params: map[string]any{"name": routineName, "title": str(writingguide.TitleLine), "why": str(writingguide.WhyLine),
-				"schedule": map[string]any{"type": "array", "description": "the triggers, any one of which starts a run", "minItems": 1,
+				"schedule": map[string]any{"type": "array", "description": "triggers, any one of which starts a run", "minItems": 1,
 					"items": map[string]any{"type": "object", "description": "exactly one of cron, merges or on", "properties": map[string]any{
 						"cron":   str("five fields in the factory's zone, day and weekday ANDed"),
 						"merges": map[string]any{"type": "integer", "description": "a run every n merged cards of the project", "minimum": 1},
 						"on":     enum("a run on each such event", policy.RoutineEvents...)}}},
 				"files":      enum("what a run files", policy.FilesHuman, policy.FilesAgent, policy.FilesReport),
-				"skill":      str("the skill an agent routine's card runs, unset keeps it"),
+				"skill":      str("skill an agent routine's card runs, unset keeps it"),
 				"brief_text": str("each filed card's body, Markdown, unset keeps it"),
 				"while_open": enum("what a run does while the last card is open, unset keeps it", policy.WhileOpenHold, policy.WhileOpenFile),
 				"missed":     enum("what a run does when the factory was down, unset keeps it", policy.MissedValues...),
 				"tell":       enum("whether a filing tells the inbox, unset keeps it", policy.TellValues...)},
 			required: []string{"name", "title", "why", "schedule", "files"},
-			about:    "Create or change one of the project's routines through a pull request on its project file.",
+			about:    "Create or change a project routine by pull request on its project file.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				s, err := t.writeRoutine(in)
 				return s, nil, err
 			}},
 		{name: "routine_delete", title: "Delete a routine", write: true,
 			params: map[string]any{"name": routineName}, required: []string{"name"},
-			about: "Delete one of the project's routines through a pull request on its project file.",
+			about: "Delete a project routine by pull request on its project file.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				s, err := t.deleteRoutine(in)
 				return s, nil, err
 			}},
 		{name: "routine_run", title: "Run a routine now", write: true,
 			params: map[string]any{"name": routineName}, required: []string{"name"},
-			about: "Run one of the project's routines now, as the board's Run now does.",
+			about: "Run a project routine now, as the board's Run now does.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doRoutineRun(t.r.Context(), t.a, t.p.Name, in.Name)
 				return note, nil, err
@@ -2252,37 +2252,37 @@ func init() {
 		{name: "routine_skip", title: "Skip a routine's next run", write: true,
 			params:   map[string]any{"name": routineName, "undo": map[string]any{"type": "boolean", "description": "clears a pending skip"}},
 			required: []string{"name"},
-			about:    "Skip the next run of one of the project's routines, or undo a pending skip.",
+			about:    "Skip a project routine's next run, or undo a pending skip.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doRoutineSkip(t.r.Context(), t.a, t.p.Name, in.Name, in.SkipUndo)
 				return note, nil, err
 			}},
 		{name: "notes_read", title: "Read the scratchpad",
-			about: "The project's scratchpad, which every thread of the chat shares.",
+			about: "The project's scratchpad, shared by every chat thread.",
 			run: func(t *turn, _ toolInput) (string, *inverse, error) {
 				s, err := t.notesText()
 				return s, nil, err
 			}},
 		{name: "notes_write", title: "Write the scratchpad", write: true,
 			params: map[string]any{"text": str("a note to append"),
-				"old": str("a passage to replace"), "new": str("the passage that replaces old, empty removes it")},
+				"old": str("a passage to replace"), "new": str("passage replacing old, empty removes it")},
 			about: "Append a note to the scratchpad, or replace one passage of it.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				s, err := t.writeNotes(in.Text, in.Old, in.New)
 				return s, nil, err
 			}},
 		{name: "escalate", title: "Escalate to the humans", write: true,
-			params: map[string]any{"ask": str("the question the humans answer"),
+			params: map[string]any{"ask": str("question the humans answer"),
 				"why":            str(writingguide.WhyLine),
-				"info":           str("the facts a reader needs, with what would change your mind"),
-				"recommendation": str("the answer you would pick and where you read it"),
-				"choice":         str("the one of choices you would pick, as written"),
+				"info":           str("facts a reader needs, with what would change your mind"),
+				"recommendation": str("answer you would pick and where you read it"),
+				"choice":         str("which of choices you would pick, as written"),
 				"choices": map[string]any{"type": "array", "minItems": 2, "maxItems": factoryd.MaxChoices, "items": map[string]any{"type": "string", "maxLength": writingguide.MaxChoice},
 					"description": "answers the humans may press, each once"},
-				"act":     str("the command or press a human does that the factory cannot"),
-				"task_id": str("the card or plan the ask is about")},
+				"act":     str("command or press a human does that the factory cannot"),
+				"task_id": str("card or plan the ask is about")},
 			required: []string{"ask", "why", "info", "recommendation", "choices"},
-			about:    "Ask the humans for a decision, its why and its info with it.",
+			about:    "Ask the humans for a decision, with its why and info.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				s, err := t.escalate(in)
 				return s, nil, err
@@ -2291,8 +2291,8 @@ func init() {
 			params: map[string]any{"task_id": taskParam,
 				"case_id": map[string]any{"type": "integer", "minimum": 1,
 					"description": "the case you hold: the analysis hands it up"},
-				"found":          str("what you learned about the ask, the facts with their numbers"),
-				"recommendation": str("the answer you would pick and where you read it"),
+				"found":          str("what you learned about the ask, facts with their numbers"),
+				"recommendation": str("answer you would pick and where you read it"),
 				"recommended": map[string]any{"type": "object", "description": "what the human is asked to take: an action or a plan answer",
 					"properties": map[string]any{
 						"action": map[string]any{"type": "string", "enum": humanActionNames()},
@@ -2311,10 +2311,10 @@ func init() {
 				return s, nil, err
 			}},
 		{name: "chat_search", title: "Search the project's threads",
-			params: map[string]any{"query": str("the text to find, any case"),
-				"thread": map[string]any{"type": "integer", "description": "one of your own thread's numbers to search only it", "minimum": 1}},
+			params: map[string]any{"query": str("text to find, any case"),
+				"thread": map[string]any{"type": "integer", "description": "number of one of your own threads, to search it alone", "minimum": 1}},
 			required: []string{"query"},
-			about:    "Search every thread of the project, every human's, for a text, at most 20 hits.",
+			about:    "Search every thread of the project, every human's, for text, at most 20 hits.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.chatSearch(in); return s, nil, err }},
 		{name: "inbox", title: "Read the inbox",
 			params: map[string]any{"query": str("a word to filter by, 2 to 200 characters"),
@@ -2327,7 +2327,7 @@ func init() {
 			run:    func(t *turn, in toolInput) (string, *inverse, error) { return t.setView(in, false) },
 		},
 		{name: "board_view_reset", title: "Board view reset",
-			about: "Clears the board's view controls to the default and closes the drawer.",
+			about: "Resets the board's view controls and closes the drawer.",
 			run:   func(t *turn, in toolInput) (string, *inverse, error) { return t.setView(toolInput{}, true) },
 		},
 		{name: "watch_card", title: "Watch a card",
@@ -2341,9 +2341,9 @@ func init() {
 			about:    "End this thread's watch on a card.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.unwatchCard(in); return s, nil, err }},
 		{name: "set_timer", title: "Set a timer",
-			params: map[string]any{"minutes": map[string]any{"type": "integer", "description": "the minutes from now, 1 to 1440", "minimum": 1, "maximum": 1440},
-				"note":    str("the note the wake carries, 1 to 200 characters"),
-				"task_id": str("the card it dies with: task id, issue number or console link")},
+			params: map[string]any{"minutes": map[string]any{"type": "integer", "description": "minutes from now", "minimum": 1, "maximum": 1440},
+				"note":    str("note the wake carries, 1 to 200 characters"),
+				"task_id": str("card it dies with: task id, issue number or console link")},
 			required: []string{"minutes", "note"},
 			about:    "Set a one-shot timer that wakes this thread with its note.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.setTimer(in); return s, nil, err }},
@@ -2353,16 +2353,16 @@ func init() {
 				return note, nil, err
 			}},
 		{name: "analyze_image", title: "Look at an image",
-			params: map[string]any{"name": str("the image's name, img1 as its row shows"),
+			params: map[string]any{"name": str("image name, img1 as its row shows"),
 				"ask": map[string]any{"type": "string", "maxLength": 2000, "description": "what to look for (default what the image shows)"}},
 			required: []string{"name"},
 			priced:   true,
 			about:    "One look at an image a human sent: the vision model's answer to a question about it.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.lookImage(in); return s, nil, err }},
 		{name: "read_attachment", title: "Read a sent document",
-			params: map[string]any{"name": str("the document's name, doc1 as its row shows"), "find": str("the lines holding this text, case-insensitive"),
-				"from":  stepParam("the first line to read"),
-				"to":    stepParam("the last line to read"),
+			params: map[string]any{"name": str("document name, doc1 as its row shows"), "find": str("lines holding this text, case-insensitive"),
+				"from":  stepParam("first line to read"),
+				"to":    stepParam("last line to read"),
 				"regex": map[string]any{"type": "boolean", "description": "find is a regular expression"}},
 			required: []string{"name"},
 			about:    "A document a human sent, with its base_sha256 and line count.",
@@ -2371,7 +2371,7 @@ func init() {
 				return s, nil, err
 			}},
 		{name: "summarize_attachment", title: "Summarise a sent document",
-			params:   map[string]any{"name": str("the document's name, doc1 as its row shows"), "ask": str("what the summary answers (default what the document says)")},
+			params:   map[string]any{"name": str("document name, doc1 as its row shows"), "ask": str("what the summary answers (default what the document says)")},
 			required: []string{"name"},
 			priced:   true,
 			about:    "One model call over a document a human sent: its answer to a question about it.",
@@ -2381,12 +2381,12 @@ func init() {
 			}},
 	}
 	tools = append(tools, chatTool{name: "ask", title: "Ask the human",
-		params: map[string]any{"ask": str("the question, with its state and its numbers"),
+		params: map[string]any{"ask": str("question, with its state and numbers"),
 			"choices": map[string]any{"type": "array", "minItems": 2, "maxItems": factoryd.MaxChoices, "items": map[string]any{"type": "string", "maxLength": writingguide.MaxChoice},
-				"description": "the answers the human may press"},
-			"tool":   str("the write tool the bound press runs, none for a plain ask"),
-			"args":   map[string]any{"type": "object", "description": "the bound tool's arguments as it reads them"},
-			"choice": str("the choice whose press runs the bound tool call")},
+				"description": "answers the human may press"},
+			"tool":   str("write tool the bound press runs, none for a plain ask"),
+			"args":   map[string]any{"type": "object", "description": "bound tool's arguments as it reads them"},
+			"choice": str("choice whose press runs the bound tool call")},
 		required: []string{"ask", "choices"},
 		about:    "Ask the thread's human a question their press answers, one choice bound to a tool call.",
 		run: func(t *turn, in toolInput) (string, *inverse, error) {

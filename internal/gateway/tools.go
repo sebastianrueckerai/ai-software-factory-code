@@ -62,7 +62,7 @@ type DelegateIn struct {
 	Title   string `json:"title"`
 	Why     string `json:"why"`
 	Summary string `json:"summary"`
-	Brief   string `json:"brief" jsonschema:"the brief a weaker model acts on alone: the files, the change, and an 'Acceptance:' section listing how the work is checked (one '- item' per test); factoryd refuses a brief without one"`
+	Brief   string `json:"brief" jsonschema:"the brief a weaker model acts on alone: the files, the change, and an 'Acceptance:' section listing how the work is checked (one '- item' per test)"`
 }
 
 // maxDelegateBrief bounds a delegate call's brief.
@@ -405,13 +405,13 @@ type ScrapeIn struct {
 }
 
 type SearchIn struct {
-	Query string `json:"query" jsonschema:"the web search query"`
-	Limit int    `json:"limit,omitempty" jsonschema:"results to return, 1 to 10 (default 5)"`
+	Query string `json:"query" jsonschema:"the search query"`
+	Limit int    `json:"limit,omitempty" jsonschema:"results, 1 to 10 (default 5)"`
 }
 
 type ReplicateIn struct {
 	Model   string         `json:"model" jsonschema:"the model as owner/name"`
-	Version string         `json:"version,omitempty" jsonschema:"the 64-hex version id; the model's latest when empty"`
+	Version string         `json:"version,omitempty" jsonschema:"the 64-hex version id, default the latest"`
 	Input   map[string]any `json:"input" jsonschema:"the model's input object"`
 }
 
@@ -422,12 +422,12 @@ type FalIn struct {
 
 type EscalateIn struct {
 	Question       string `json:"question" jsonschema:"what the human must answer or decide"`
-	Reason         string `json:"reason" jsonschema:"why the question comes up now and what waiting for the answer costs"`
+	Reason         string `json:"reason" jsonschema:"why the question comes up now, what waiting costs"`
 	Recommendation string `json:"recommendation" jsonschema:"what you would do and why, at most 2000 bytes"`
 	// a choice a button cannot carry is refused; a list factoryd cannot offer is
 	// dropped there
-	Choices []string `json:"choices,omitempty" jsonschema:"offer 2 to 5 short answers the human can pick with one click, each at most 60 characters in plain words; always leave free text possible"`
-	Choice  string   `json:"choice,omitempty" jsonschema:"the choice you recommend, by its label or its number from 1"`
+	Choices []string `json:"choices,omitempty" jsonschema:"2 to 5 short answers in plain words, each at most 60 characters, the human picks with one click; always leave free text possible"`
+	Choice  string   `json:"choice,omitempty" jsonschema:"the choice you recommend, by label or number from 1"`
 }
 
 type RequestInfoIn struct {
@@ -437,13 +437,13 @@ type RequestInfoIn struct {
 }
 
 type RequestToolIn struct {
-	Tool string `json:"tool" jsonschema:"the tool's Debian package or binary name, such as chromium, ffmpeg or python3"`
-	Need string `json:"need" jsonschema:"what you need it for in this card"`
+	Tool string `json:"tool" jsonschema:"its Debian package or binary name, such as chromium, ffmpeg or python3"`
+	Need string `json:"need" jsonschema:"what this card needs it for"`
 }
 
 type RequestCutIn struct {
 	Reason string   `json:"reason" jsonschema:"why the card is bigger than one card should be"`
-	Parts  []string `json:"parts" jsonschema:"the 2 to 5 parts you propose, each one card's work"`
+	Parts  []string `json:"parts" jsonschema:"2 to 5 parts you propose, each one card's work"`
 }
 
 type ProofsIn struct {
@@ -451,12 +451,12 @@ type ProofsIn struct {
 }
 
 type ProofIn struct {
-	Criterion string `json:"criterion" jsonschema:"the criterion's or the hold-out's id"`
+	Criterion string `json:"criterion" jsonschema:"the criterion's or hold-out's id"`
 	Path      string `json:"path" jsonschema:"the test file, relative to the repository's root"`
 	Suite     string `json:"suite" jsonschema:"the package bash check test runs, such as ./proofs/size_bound"`
 	Name      string `json:"name" jsonschema:"the test's name, such as TestSizeBound"`
 	Code      string `json:"code" jsonschema:"the test file's whole content"`
-	Outcome   string `json:"outcome" jsonschema:"what your own run of bash check test on main showed: red, green or unrunnable"`
+	Outcome   string `json:"outcome" jsonschema:"what your run of bash check test on main showed: red, green or unrunnable"`
 	Artifact  string `json:"artifact,omitempty" jsonschema:"for a judgement or human criterion: the file the test writes under CHECK_ARTIFACTS"`
 }
 
@@ -465,13 +465,13 @@ const maxProofsCall = 512 << 10
 
 type DeploymentHealthIn struct {
 	Deployment string `json:"deployment" jsonschema:"the Deployment's name, a DNS-1123 subdomain such as web-api"`
-	Namespace  string `json:"namespace,omitempty" jsonschema:"the namespace, a DNS-1123 label; leave it out to look in each of the project's namespaces"`
+	Namespace  string `json:"namespace,omitempty" jsonschema:"a DNS-1123 label; omit to look in each of the project's namespaces"`
 }
 
 type AnalyzeImageIn struct {
-	Path      string `json:"path,omitempty" jsonschema:"an image file in the workspace, such as a screenshot you took: absolute under /workspace or relative to the repository"`
-	CardImage string `json:"card_image,omitempty" jsonschema:"an image on the card's issue or its comments: its name, such as img1.png, or its /attachments/ link"`
-	Ask       string `json:"ask,omitempty" jsonschema:"what to look for, at most 2000 characters; leave it out to have the image described"`
+	Path      string `json:"path,omitempty" jsonschema:"a workspace image file, such as your screenshot: absolute under /workspace or relative to the repository"`
+	CardImage string `json:"card_image,omitempty" jsonschema:"an image on the card's issue or comments: its name, such as img1.png, or its /attachments/ link"`
+	Ask       string `json:"ask,omitempty" jsonschema:"what to look for, at most 2000 characters; omit to have the image described"`
 }
 
 // The bounds of an image look's arguments.
@@ -482,15 +482,15 @@ const (
 )
 
 type DigestIn struct {
-	Path string `json:"path" jsonschema:"a text file in the workspace: absolute under /workspace or relative to the repository"`
-	Ask  string `json:"ask,omitempty" jsonschema:"what you need from the file, at most 2000 characters; leave it out for a summary"`
+	Path string `json:"path" jsonschema:"a workspace text file: absolute under /workspace or relative to the repository"`
+	Ask  string `json:"ask,omitempty" jsonschema:"what you need from the file, at most 2000 characters; omit for a summary"`
 }
 
 // TaskCostsIn is the task_costs tool's input: without task_id the
 // caller's own figures, with it those of that task of the caller's
 // project, a read of the classes that supervise.
 type TaskCostsIn struct {
-	TaskID string `json:"task_id,omitempty" jsonschema:"another task of the caller's project, a read of the classes that supervise (a plan session); leave it out for the caller's own figures"`
+	TaskID string `json:"task_id,omitempty" jsonschema:"another task of your project, a read for supervising classes (a plan session); omit for your own figures"`
 }
 
 // taskCostsAnswer is the task_costs tool's answer: the figures of the
@@ -573,7 +573,7 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in SearchIn) (*mcp.CallToolResult, any, error) {
 			return s.paid(ctx, c, policy.ToolWebSearch, s.search(c, in)), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolReplicate, Description: "Run a Replicate model version on an input and wait for its output (at most about a minute)." + caps},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolReplicate, Description: "Run a Replicate model on an input and wait up to about a minute for its output." + caps},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ReplicateIn) (*mcp.CallToolResult, any, error) {
 			return s.paid(ctx, c, policy.ToolReplicate, s.replicate(c, in)), nil, nil
 		})
@@ -603,39 +603,39 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DelegateIn) (*mcp.CallToolResult, any, error) {
 			return s.delegate(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolFileProofs, Description: "File one test per criterion and hold-out, each with path, suite, name, whole code and what your run of bash check test on main showed. A refusal names every finding: fix it and file again, three filings at most. The last passing one stands.", InputSchema: proofsSchema},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolFileProofs, Description: "File one test per criterion and hold-out. A refusal names each finding: fix them and file again. The last passing filing stands.", InputSchema: proofsSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ProofsIn) (*mcp.CallToolResult, any, error) {
 			return s.fileProofs(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.ScreeningAnswer](policy.ToolFileScreening, "File your verdict on the issue. A refusal names what to fix: file again in this session. A stored verdict is your answer; end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.ScreeningAnswer](policy.ToolFileScreening, "File your verdict on the issue. A refusal names what to fix: file again. A stored verdict is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ScreeningAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileScreening, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.SizeAnswer](policy.ToolFileSize, "File your size for the card. A refusal names what to fix: file again in this session. A stored size is your answer; end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.SizeAnswer](policy.ToolFileSize, "File your size for the card. A refusal names what to fix: file again. A stored size is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.SizeAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileSize, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.MapAnswer](policy.ToolFileMap, "File your map of the repository. A refusal names what to fix: file again in this session. A stored map is your answer; end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.MapAnswer](policy.ToolFileMap, "File your map of the repository. A refusal names what to fix: file again. A stored map is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.MapAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileMap, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.SpecAnswer](policy.ToolFileSpec, "File your spec, summary and questions. A refusal names what to fix: file again in this session. A stored spec is your answer; end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.SpecAnswer](policy.ToolFileSpec, "File your spec, summary and questions. A refusal names what to fix: file again. A stored spec is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.SpecAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileSpec, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.CriteriaAnswer](policy.ToolFileCriteria, "File the criteria of the spec. A refusal names what to fix: file again in this session. Stored criteria are your answer; end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.CriteriaAnswer](policy.ToolFileCriteria, "File the criteria of the spec. A refusal names what to fix: file again. Stored criteria are your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CriteriaAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileCriteria, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.CardsAnswer](policy.ToolFileCards, "File the cards of this round. A refusal names what to fix: file again in this session. A stored round is your answer; end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.CardsAnswer](policy.ToolFileCards, "File the cards of this round. A refusal names what to fix: file again. A stored round is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CardsAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileCards, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "File the plan again, changed. A refusal names what to fix: file again in this session. A stored plan is your answer; end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "File the plan again, changed. A refusal names what to fix: file again. A stored plan is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReplanAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileReplan, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.RevertAnswer](policy.ToolFileRevert, "File the merged cards whose work comes off main. A refusal names what to fix: file again in this session. A stored list is your answer; end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.RevertAnswer](policy.ToolFileRevert, "File the merged cards whose work comes off main. A refusal names what to fix: file again. A stored list is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.RevertAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileRevert, in), nil, nil
 		})
@@ -643,8 +643,7 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			return s.manualRead(c), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolTaskCosts, Description: "Read the task's cost figures: budget, spent and remaining EUR, the count of its model calls and their prompt, cached and output tokens; " +
-		"task_id names another task of the caller's project, a read of the classes that supervise. Free."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolTaskCosts, Description: "Read the task's costs: budget, spent and remaining EUR, the number of model calls and their prompt, cached and output tokens. Free."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in TaskCostsIn) (*mcp.CallToolResult, any, error) {
 			return s.taskCosts(ctx, c, in), nil, nil
 		})
@@ -904,8 +903,7 @@ func toolError(msg string) *mcp.CallToolResult {
 // the tool.
 func (s *Server) refuseTool(c *toolCaller, tool, decision, reason string) *mcp.CallToolResult {
 	s.auditTool(c, tool, decision, reason, &c.task.SpentEUR, nil)
-	return toolError("refused by the factory policy (" + decision + "): " + reason +
-		". The tool did not run. Do not retry this call.")
+	return toolError("refused by policy (" + decision + "): " + reason + ". The tool did not run. Do not retry this call.")
 }
 
 // refuseBrief audits factoryd's refusal of a brief and hands its lines to
@@ -1125,7 +1123,7 @@ func (s *Server) admitTool(c *toolCaller, tool string) *mcp.CallToolResult {
 	case c.allows(tool):
 		return nil
 	case c.pv.Document.AllowsTool(c.task.Classes, tool):
-		return s.refuseTool(c, tool, "refused_capability", tool+" is not a tool card's: a tool card declares tools its own sandbox never gets")
+		return s.refuseTool(c, tool, "refused_capability", tool+" is not a tool card's: a tool card declares tools its sandbox never gets")
 	}
 	return s.refuseTool(c, tool, "refused_capability", fmt.Sprintf(
 		"%s is not allowed for capability classes %q under policy version %d", tool, c.task.Classes, c.pv.ID))
@@ -1144,7 +1142,7 @@ func (s *Server) escalate(ctx context.Context, c *toolCaller, in EscalateIn) *mc
 	q, why, rec := strings.TrimSpace(in.Question), strings.TrimSpace(in.Reason), strings.TrimSpace(in.Recommendation)
 	if q == "" || why == "" || rec == "" || len(q) > maxQuestion || len(why) > maxQuestion || len(rec) > maxRecommendation {
 		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf(
-			"question, reason and recommendation are required, question and reason at most %d bytes, the recommendation at most %d", maxQuestion, maxRecommendation))
+			"question, reason and recommendation are required: question and reason at most %d bytes, recommendation at most %d", maxQuestion, maxRecommendation))
 	}
 	choices, size := in.Choices, 0
 	for _, ch := range choices {
@@ -1192,7 +1190,7 @@ func pickOf(pick string, choices []string) (int, string) {
 	if len(named) > 1 {
 		list = strings.Join(named[:len(named)-1], ", ") + " or " + list
 	}
-	return 0, fmt.Sprintf("choice %q names none of your choices: name one by its label or its number, %s.", pick, list)
+	return 0, fmt.Sprintf("choice %q names none of your choices: name one by label or number, %s.", pick, list)
 }
 
 // requestInfo hands the agent's information request to factoryd, which
@@ -1288,7 +1286,7 @@ func (s *Server) taskCosts(ctx context.Context, c *toolCaller, in TaskCostsIn) *
 			return ok && class.Session == policy.SessionPlan
 		}) {
 			return s.refuseTool(c, tool, "refused_capability",
-				"`task_id` is a read of the classes that supervise (a plan session): leave it out for the caller's own figures")
+				"`task_id` is a read for supervising classes (a plan session): omit it for your own figures")
 		}
 		named, ok, err := s.opts.Store.Task(ctx, id)
 		switch {
@@ -1302,7 +1300,7 @@ func (s *Server) taskCosts(ctx context.Context, c *toolCaller, in TaskCostsIn) *
 		// repository must resolve to the caller's own project
 		project, _, _ := c.pv.ProjectOf(c.task.Repository)
 		if namedProject, _, ok := c.pv.ProjectOf(named.Repository); !ok || namedProject != project {
-			return s.refuseTool(c, tool, "refused_capability", fmt.Sprintf("task %s is not in the caller's project", id))
+			return s.refuseTool(c, tool, "refused_capability", fmt.Sprintf("task %s is not in your project", id))
 		}
 		task = named
 	}
@@ -1342,7 +1340,7 @@ func (s *Server) deploymentHealth(ctx context.Context, c *toolCaller, in Deploym
 		return s.refuseTool(c, tool, "refused_arguments", "deployment is required: a DNS-1123 subdomain of at most 253 bytes (lowercase letters, digits, '-' and '.', starting and ending alphanumeric)")
 	}
 	if ns != "" && (len(ns) > 63 || !dnsLabel.MatchString(ns)) {
-		return s.refuseTool(c, tool, "refused_arguments", "namespace must be left out or be a DNS-1123 label of at most 63 bytes (lowercase letters, digits and '-', starting and ending alphanumeric)")
+		return s.refuseTool(c, tool, "refused_arguments", "namespace must be omitted or a DNS-1123 label of at most 63 bytes (lowercase letters, digits and '-', starting and ending alphanumeric)")
 	}
 	ctx, cancel := context.WithTimeout(ctx, deploymentHealthTimeout)
 	defer cancel()
@@ -1402,7 +1400,7 @@ func (s *Server) digest(ctx context.Context, c *toolCaller, in DigestIn) *mcp.Ca
 	in.Path, in.Ask = strings.TrimSpace(in.Path), strings.TrimSpace(in.Ask)
 	switch {
 	case in.Path == "":
-		return s.refuseTool(c, tool, "refused_arguments", "path is required: a text file of the workspace, absolute under /workspace or relative to the repository")
+		return s.refuseTool(c, tool, "refused_arguments", "path is required: a workspace text file, absolute under /workspace or relative to the repository")
 	case len(in.Path) > maxDigestPath:
 		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("path is longer than %d bytes", maxDigestPath))
 	case utf8.RuneCountInString(in.Ask) > maxDigestAsk:
@@ -1454,7 +1452,7 @@ func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mc
 	}
 	if len(res.Findings) > 0 {
 		s.auditTool(c, tool, "proofs_refused", fmt.Sprintf("filing %d, %d findings", res.Filing, len(res.Findings)), &c.task.SpentEUR, nil)
-		next := fmt.Sprintf("correct it and file again in this session. Filings left: %d", res.Left)
+		next := fmt.Sprintf("fix it and file again in this session. Filings left: %d", res.Left)
 		if res.Left == 0 {
 			next = "no filing is left: end the session"
 		}
@@ -1506,10 +1504,10 @@ func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, ans
 	}
 	if len(res.Findings) > 0 {
 		s.auditTool(c, tool, "answer_refused", fmt.Sprintf("%d findings", len(res.Findings)), &c.task.SpentEUR, nil)
-		return toolError("the answer was refused:\n- " + strings.Join(res.Findings, "\n- ") + "\ncorrect it and file it again in this session")
+		return toolError("the answer was refused:\n- " + strings.Join(res.Findings, "\n- ") + "\nfix it and file again in this session")
 	}
 	s.auditTool(c, tool, "answer_stored", "", &c.task.SpentEUR, nil)
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "stored; it is this session's answer. You may end the session."}}}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "stored as this session's answer. You may end the session."}}}
 }
 
 // delegate files the child card with factoryd; the session goes on.

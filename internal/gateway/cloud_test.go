@@ -521,7 +521,7 @@ func TestCommissionRefusals(t *testing.T) {
 		"lifetime": {"server_type": "cx23", "purpose": "p", "lease_minutes": 60, "lifetime": "forever"},
 	} {
 		text, isErr := e.call(t, policy.ToolCommission, args)
-		if !isErr || !strings.Contains(text, "refused by the factory policy") {
+		if !isErr || !strings.Contains(text, "refused by policy") {
 			t.Fatalf("%s: %v %s", name, isErr, text)
 		}
 	}

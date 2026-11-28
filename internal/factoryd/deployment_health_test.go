@@ -228,7 +228,7 @@ func TestDeploymentHealthTextScopesToTheProject(t *testing.T) {
 		calls                       []string
 	}{
 		{name: "another project's namespace", deployment: "forgejo", namespace: "factory", status: 403,
-			err: "namespace factory is not one of project infra's namespaces (platform, forgejo): name one of them or leave namespace out"},
+			err: "namespace factory is none of project infra's namespaces (platform, forgejo): name one or leave namespace out"},
 		{name: "the second namespace", deployment: "forgejo", byNS: map[string]error{"platform": ErrNotFound},
 			text: fmt.Sprintf(reads, "forgejo"), calls: []string{"platform/forgejo", "forgejo/forgejo"}},
 		{name: "a given namespace", deployment: "forgejo", namespace: "forgejo", text: fmt.Sprintf(reads, "forgejo"), calls: []string{"forgejo/forgejo"}},
@@ -255,11 +255,11 @@ func TestDeploymentHealthTextScopesToTheProject(t *testing.T) {
 		{name: "forbidden in the first, found nowhere", deployment: "forgejo", byNS: map[string]error{"platform": fmt.Errorf("%w: GET", ErrForbidden), "forgejo": ErrNotFound}, status: 403,
 			err: "factoryd may not read pods and events in namespace platform: bind ClusterRole factoryd-health to ServiceAccount factory/factoryd there", calls: []string{"platform/forgejo", "forgejo/forgejo"}},
 		{name: "a bad deployment", deployment: "Forgejo/../x", status: 400,
-			err: "deployment must be a Deployment's name (lower-case letters, digits, '-' and '.', at most 253 characters): give the name as the cluster lists it"},
+			err: "deployment must be a Deployment's name (lower-case letters, digits, '-' and '.', at most 253 characters), as the cluster lists it"},
 		{name: "a bad namespace", deployment: "forgejo", namespace: "a/b", status: 400,
-			err: "namespace must be a namespace's name (lower-case letters, digits and '-', at most 63 characters): give one or leave it out"},
+			err: "namespace must be a namespace's name (lower-case letters, digits and '-', at most 63 characters), or be left out"},
 		{name: "no deployment", status: 400,
-			err: "deployment must be a Deployment's name (lower-case letters, digits, '-' and '.', at most 253 characters): give the name as the cluster lists it"},
+			err: "deployment must be a Deployment's name (lower-case letters, digits, '-' and '.', at most 253 characters), as the cluster lists it"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := &fakeHealth{byNS: c.byNS, deps: c.deps, listErr: c.listErr}
@@ -315,9 +315,9 @@ func TestDeploymentHealthEndpoint(t *testing.T) {
 		{"success", `{"task_id":"t1","deployment":"forgejo"}`, 200,
 			`{"text":"Deployment forgejo in namespace platform: 1 of 1 ready (1 updated, 1 available)\nReplicaSets: none\nPods: none\nEvents of the last hour: none"}` + "\n"},
 		{"another namespace", `{"task_id":"t1","deployment":"forgejo","namespace":"factory"}`, 403,
-			"namespace factory is not one of project infra's namespaces (platform): name one of them or leave namespace out\n"},
+			"namespace factory is none of project infra's namespaces (platform): name one or leave namespace out\n"},
 		{"bad name", `{"task_id":"t1","deployment":"X"}`, 400,
-			"deployment must be a Deployment's name (lower-case letters, digits, '-' and '.', at most 253 characters): give the name as the cluster lists it\n"},
+			"deployment must be a Deployment's name (lower-case letters, digits, '-' and '.', at most 253 characters), as the cluster lists it\n"},
 		{"unknown task", `{"task_id":"zz","deployment":"forgejo"}`, 404, "no task zz\n"},
 		{"final task", `{"task_id":"done","deployment":"forgejo"}`, 409, "task done is done\n"},
 		{"no project", `{"task_id":"orph","deployment":"forgejo"}`, 409, "no project owns the repository sf/none of task orph\n"},

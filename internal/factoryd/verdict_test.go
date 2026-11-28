@@ -171,7 +171,7 @@ func TestTheDeltaPromptReadsTheNewFields(t *testing.T) {
 	delta, _ := testPrompt(t, "delta-planner", deltaFacts{}).Answer()
 	card := delta.Parameters["properties"].(map[string]any)["card"].(map[string]any)["properties"].(map[string]any)
 	item := card["acceptance"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)["text"].(map[string]any)
-	if d, _ := item["description"].(string); d != "what the card's tests prove, with the inputs and the numbers they expect" {
+	if d, _ := item["description"].(string); d != "what the card's tests prove, with the inputs and numbers they expect" {
 		t.Errorf("the acceptance text's description = %q, want what the card's tests prove", d)
 	}
 	if want := "acceptance carries every criterion the card closes, its text the criterion's claim, inputs and expected numbers."; !strings.Contains(deltaSystem, want) {

@@ -79,7 +79,7 @@ func notOnPath(tool string, path []string) []string {
 			names = append(names, t)
 		}
 	}
-	return []string{fmt.Sprintf("plan: %s files no part of this plan's run now: its steps are %s. File with the tool of your step", tool, strings.Join(names, ", "))}
+	return []string{fmt.Sprintf("plan: this run has no step for %s: its tools are %s. File with your step's tool", tool, strings.Join(names, ", "))}
 }
 
 // planFragment reads part into the plan's own fields: p holds the fields of the
@@ -160,7 +160,7 @@ func revertFindings(st replanState, a answers.RevertAnswer) []string {
 			found = append(found, "plan: "+refusal)
 		}
 		if strings.TrimSpace(c.Reason) == "" {
-			found = append(found, fmt.Sprintf("plan: the card %s has no reason: say what breaks if its work stays on main, or leave %s out", c.Key, c.Key))
+			found = append(found, fmt.Sprintf("plan: card %s has no reason: say what breaks if its work stays on main, or leave it out", c.Key))
 		}
 	}
 	return found

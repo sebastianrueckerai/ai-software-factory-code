@@ -268,7 +268,7 @@ func TestFilePartRefusesAStepOffThePath(t *testing.T) {
 	r, _, _ := draftRig(t)
 	ctx := context.Background()
 	res, err := r.FilePart(ctx, "t-plan", stepPlanReplan, json.RawMessage(`{}`))
-	want := "plan: file_replan files no part of this plan's run now: its steps are file_spec, file_criteria, file_cards. File with the tool of your step"
+	want := "plan: this run has no step for file_replan: its tools are file_spec, file_criteria, file_cards. File with your step's tool"
 	if err != nil || !slices.Equal(res.Findings, []string{want}) {
 		t.Fatalf("findings %q, %v; want %q", res.Findings, err, want)
 	}
@@ -396,9 +396,9 @@ func TestRevertFindings(t *testing.T) {
 		"plan: the card links-api is named twice",
 		"plan: the revision takes ghost off main, and ghost is no card of this plan's record. Name the key of a merged card",
 		"plan: the revision takes other off main, and other is no card of this plan's record. Name the key of a merged card",
-		"plan: the card other has no reason: say what breaks if its work stays on main, or leave other out",
+		"plan: card other has no reason: say what breaks if its work stays on main, or leave it out",
 		"plan: the revision takes blank off main, and blank is no card of this plan's record. Name the key of a merged card",
-		"plan: the card blank has no reason: say what breaks if its work stays on main, or leave blank out",
+		"plan: card blank has no reason: say what breaks if its work stays on main, or leave it out",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("findings\n%q\nwant\n%q", got, want)

@@ -31,18 +31,18 @@ func (f SessionFacts) Line() string {
 	case f.Attempt == 0:
 		line += "."
 	default:
-		line += fmt.Sprintf("; this is session %d of the %d the policy allows before a human is asked.", f.Attempt, f.Sessions)
+		line += fmt.Sprintf("; session %d of the %d the policy allows before a human is asked.", f.Attempt, f.Sessions)
 		if _, sized := cardLineBound(f.Size, f.LargeLines); sized {
 			line += fmt.Sprintf(" This card is planned at most %d changed lines (size %s).", EffectiveLineBound(f.Size, f.LargeLines, f.Usage), f.Size)
 		} else {
-			line += fmt.Sprintf(" This card has no size, so it is planned at most %d changed lines, the policy's large_lines.", EffectiveLineBound(f.Size, f.LargeLines, f.Usage))
+			line += fmt.Sprintf(" This card has no size: it is planned at most %d changed lines, the policy's large_lines.", EffectiveLineBound(f.Size, f.LargeLines, f.Usage))
 		}
 		if f.Attempt >= f.Sessions {
 			line += " It is the last one: push your work before it ends."
 		}
 	}
 	if f.Carries != 0 {
-		line += fmt.Sprintf(" This card carries pull request #%[1]d: its head is in your clone as branch pull/%[1]d. The sandbox holds no git credential and cannot fetch it, so work from that branch.", f.Carries)
+		line += fmt.Sprintf(" This card carries pull request #%[1]d: its head is in your clone as branch pull/%[1]d. The sandbox has no git credential to fetch it, so work from that branch.", f.Carries)
 	}
 	return line
 }

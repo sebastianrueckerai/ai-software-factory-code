@@ -45,7 +45,7 @@ func init() {
 // file_screening, and a direct call answers it for a later answer of the
 // issue's author.
 type ScreeningAnswer struct {
-	Verdict string   `json:"verdict" enum:"clear,suspect" desc:"clear: genuine, and safe for an agent to act on. suspect: anything else"`
+	Verdict string   `json:"verdict" enum:"clear,suspect" desc:"clear: genuine and safe for an agent to act on. suspect: anything else"`
 	Reasons []string `json:"reasons" max:"maxScreeningReasons" item:"maxScreeningReason" desc:"one reason each, the text it rests on quoted"`
 }
 
@@ -60,7 +60,7 @@ type SizeAnswer struct {
 // file_map, and the planner reads it instead of the repository.
 type MapAnswer struct {
 	Directories []DirNote `json:"directories" max:"maxMapDirs" desc:"the directories that matter, each with its role"`
-	Conventions []string  `json:"conventions" max:"maxMapConventions" item:"maxMapConvention" desc:"one convention every card follows, each in one line"`
+	Conventions []string  `json:"conventions" max:"maxMapConventions" item:"maxMapConvention" desc:"a convention every card follows, one line each"`
 	Check       string    `json:"check" max:"maxMapCheck" desc:"the command that checks a change"`
 }
 
@@ -74,13 +74,13 @@ type DirNote struct {
 // file_spec. The keys are the plan's.
 type SpecAnswer struct {
 	Spec      SpecBody   `json:"spec"`
-	Summary   string     `json:"summary" desc:"a paragraph: what gets built and in which order"`
-	Questions []Question `json:"questions,omitempty" desc:"open points the spec leaves to the human, from your attack on your own draft"`
+	Summary   string     `json:"summary" desc:"a paragraph: what gets built, in which order"`
+	Questions []Question `json:"questions,omitempty" desc:"open points the spec leaves to the human, from your attack on your draft"`
 }
 
 // SpecBody is the spec: the outcome and the glossary.
 type SpecBody struct {
-	Outcome  string   `json:"outcome" desc:"the outcome in a few sentences"`
+	Outcome  string   `json:"outcome" desc:"the outcome, a few sentences"`
 	Glossary []string `json:"glossary,omitempty" desc:"one entry per component, as term: what it is"`
 }
 
@@ -95,21 +95,21 @@ type CriteriaAnswer struct {
 type Criterion struct {
 	ID       string `json:"id" desc:"snake_case, unique in the plan"`
 	Kind     string `json:"kind" enum:"test,invariant,judgement,human" desc:"test: names claim, inputs, expected, suite and name; the citing card, or a proof card you file, lands the test, so a card whose directories hold the suite writes it. invariant: names suite alone, a package path whose tests stay green. judgement: names claim, inputs (what the artifact a test writes must show) and prompt. human: names claim and evidence"`
-	Promise  string `json:"promise,omitempty" desc:"the claim in plain words, for a human who reads the board and not the plan"`
+	Promise  string `json:"promise,omitempty" desc:"the claim in plain words, for a human who reads the board, not the plan"`
 	Claim    string `json:"claim,omitempty"`
 	Inputs   string `json:"inputs,omitempty"`
 	Expected string `json:"expected,omitempty" desc:"the numbers the test expects"`
 	Suite    string `json:"suite,omitempty" desc:"a package path such as ./..."`
 	Name     string `json:"name,omitempty" desc:"the test's name, such as TestSizeBound"`
 	Prompt   string `json:"prompt,omitempty" desc:"the pinned prompt a model judges the artifact by"`
-	Evidence string `json:"evidence,omitempty" desc:"what the approver will see"`
+	Evidence string `json:"evidence,omitempty" desc:"what the approver sees"`
 	Replaces string `json:"replaces,omitempty" desc:"the id of the criterion this one changes"`
 }
 
 // CardsAnswer is the planner's third step: a session files it with
 // file_cards. Its cards are the round's.
 type CardsAnswer struct {
-	Outline   []string   `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order; leave it out when this round finishes the feature"`
+	Outline   []string   `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order; omit it when this round finishes the feature"`
 	Cards     []Card     `json:"cards" desc:"the cards of this round"`
 	Questions []Question `json:"questions,omitempty" desc:"open points the plan leaves to the human"`
 }
@@ -118,10 +118,10 @@ type CardsAnswer struct {
 // session's file_replan. It holds what the step changes and keeps.
 type ReplanAnswer struct {
 	Spec      SpecBody    `json:"spec"`
-	Summary   string      `json:"summary" desc:"a paragraph: what gets built and in which order"`
+	Summary   string      `json:"summary" desc:"a paragraph: what gets built, in which order"`
 	Outline   []string    `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order"`
 	Criteria  []Criterion `json:"criteria,omitempty" desc:"the spec's proof, one object per criterion"`
-	Cards     []Card      `json:"cards" desc:"the cards of the revision: a kept card by its key, a changed card as a new card that names the old one in from"`
+	Cards     []Card      `json:"cards" desc:"the revision's cards: a kept card by its key, a changed card as a new card naming the old one in from"`
 	Questions []Question  `json:"questions,omitempty" desc:"open points the plan leaves to the human"`
 }
 
@@ -139,12 +139,12 @@ type Revert struct {
 
 // Question is an open point for a human with the choices offered.
 type Question struct {
-	Text        string   `json:"text" desc:"the question, in one sentence"`
+	Text        string   `json:"text" desc:"the question, one sentence"`
 	Choices     []string `json:"choices" desc:"two or three answers"`
-	Changes     []string `json:"changes" desc:"one short line per choice, in its order: what the choice changes in the plan"`
+	Changes     []string `json:"changes" desc:"one short line per choice, in its order: what it changes in the plan"`
 	Recommended string   `json:"recommended" desc:"one of the choices, verbatim"`
-	Grounds     string   `json:"grounds" desc:"why, in one sentence"`
-	Origin      string   `json:"origin,omitempty" enum:"self_attack" desc:"self_attack for a question your attack on your draft found"`
+	Grounds     string   `json:"grounds" desc:"why, one sentence"`
+	Origin      string   `json:"origin,omitempty" enum:"self_attack" desc:"for a question your attack on your draft found"`
 }
 
 // Card is one card of a plan, as the planner writes it: one pull request,
@@ -155,20 +155,20 @@ type Card struct {
 	Title       string   `json:"title"`
 	Why         string   `json:"why"`
 	Summary     string   `json:"summary"`
-	Section     string   `json:"section,omitempty" desc:"the part of a document the card builds: its path in the document repository with its #heading"`
+	Section     string   `json:"section,omitempty" desc:"the part of a document the card builds: its path in the document repository and #heading"`
 	Brief       string   `json:"brief" desc:"markdown: what to build and how it is checked"`
 	Directories []string `json:"directories,omitempty" desc:"paths relative to the repository's root, guidance for the card's agent"`
-	DependsOn   []string `json:"depends_on,omitempty" desc:"the keys of the cards this card needs merged first"`
+	DependsOn   []string `json:"depends_on,omitempty" desc:"keys of the cards this card needs merged first"`
 	Acceptance  []Item   `json:"acceptance"`
 	Size        string   `json:"size" enum:"small,medium,large" desc:"anything bigger is two cards"`
-	Rung        string   `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model rung the card starts on: cheap for routine, well-specified work, frontier for a large change; leave it out to derive it from the size"`
+	Rung        string   `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model rung the card starts on: cheap for routine, well-specified work, frontier for a large change; omit it to derive it from the size"`
 	RungReason  string   `json:"rung_reason,omitempty" desc:"one line"`
-	Image       string   `json:"image,omitempty" desc:"the project's pinned image the card runs on; leave it out for the default"`
+	Image       string   `json:"image,omitempty" desc:"the project's pinned image the card runs on; omit it for the default"`
 	From        string   `json:"from,omitempty" desc:"the key of the old card whose work this card starts from"`
 }
 
 // Item is one acceptance item of a card.
 type Item struct {
 	Criterion string `json:"criterion,omitempty" desc:"the criterion id"`
-	Text      string `json:"text" desc:"what the card's tests prove, with the inputs and the numbers they expect"`
+	Text      string `json:"text" desc:"what the card's tests prove, with the inputs and numbers they expect"`
 }

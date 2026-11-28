@@ -36,11 +36,11 @@ func init() {
 // ReviewAnswer is the model review's answer. The parser decodes Review,
 // which holds these fields and the review's record.
 type ReviewAnswer struct {
-	Verdict           string   `json:"verdict" enum:"approve,concerns" desc:"approve when you would merge it as it is, concerns otherwise"`
+	Verdict           string   `json:"verdict" enum:"approve,concerns" desc:"approve when you would merge it as is, concerns otherwise"`
 	Summary           string   `json:"summary" max:"maxReviewSummary" desc:"what the change does and what you found"`
 	Findings          []string `json:"findings" max:"maxReviewFindings" item:"maxReviewFinding" desc:"each one concrete issue naming the file; empty for approve without remarks"`
 	StrictImprovement bool     `json:"strict_improvement" desc:"true only when the change fixes a real fault and is a strict improvement with no drawback (nothing anyone could rely on gets worse)"`
-	Claims            []Claim  `json:"claims,omitempty" desc:"one for every finding that says a name is absent, undefined, never called or not implemented, or that a named Go test passes or fails at the base or at the head; the factory searches the repository at the head and at main for a symbol, runs a test at its ref, and drops a finding the search or the run contradicts; none for any other finding"`
+	Claims            []Claim  `json:"claims,omitempty" desc:"one per finding that says a name is absent, undefined, never called or not implemented, or that a named Go test passes or fails at the base or the head; the factory searches the repository at the head and at main for a symbol, runs a test at its ref, and drops a finding the search or run contradicts; none for other findings"`
 }
 
 // AuditAnswer is the security audit's answer.
@@ -50,7 +50,7 @@ type AuditAnswer struct {
 
 // AuditAnswerFinding is one checklist item a change touches.
 type AuditAnswerFinding struct {
-	Item int    `json:"item" desc:"the checklist item's number, 1 to 6, by this fixed checklist:\n1. secrets: keys, passwords, bearer tokens, API tokens, private keys, connection strings with credentials, in code, configuration or tests (a credential-shaped literal in a test counts: the human decides whether it is a fixture).\n2. network egress: new hosts or URLs the code reaches, NetworkPolicies, egress allowlists, proxies.\n3. RBAC and ServiceAccounts: Roles, ClusterRoles, bindings, ServiceAccounts, service account tokens.\n4. policy and workflow files: by path, the factory's policy, workflow and project files (factory/**), CI workflows (.forgejo/**, .gitea/**, .github/**), CODEOWNERS, the agents' instruction and harness files (AGENTS.md, CLAUDE.md, opencode.json). Source code is not this item, even code that names policy, workflow or risk types, functions or constants: the model review judges code.\n5. migrations: only those that drop or widen (DROP TABLE or COLUMN, a widened or removed CHECK, removed NOT NULL, UNIQUE or foreign key constraints, widened grants).\n6. sandbox contract: the worker image, pod specs, securityContext (privileged, capabilities, runAsNonRoot, readOnlyRootFilesystem), host paths and mounts, the agent harness configuration."`
+	Item int    `json:"item" desc:"the item's number, 1 to 6, in this fixed checklist:\n1. secrets: keys, passwords, bearer tokens, API tokens, private keys, connection strings with credentials, in code, configuration or tests (a credential-shaped literal in a test counts: the human decides whether it is a fixture).\n2. network egress: new hosts or URLs the code reaches, NetworkPolicies, egress allowlists, proxies.\n3. RBAC and ServiceAccounts: Roles, ClusterRoles, bindings, ServiceAccounts, service account tokens.\n4. policy and workflow files: by path, the factory's policy, workflow and project files (factory/**), CI workflows (.forgejo/**, .gitea/**, .github/**), CODEOWNERS, the agents' instruction and harness files (AGENTS.md, CLAUDE.md, opencode.json). Source code is not this item, even code that names policy, workflow or risk types, functions or constants: the model review judges code.\n5. migrations: only those that drop or widen (DROP TABLE or COLUMN, a widened or removed CHECK, removed NOT NULL, UNIQUE or foreign key constraints, widened grants).\n6. sandbox contract: the worker image, pod specs, securityContext (privileged, capabilities, runAsNonRoot, readOnlyRootFilesystem), host paths and mounts, the agent harness configuration."`
 	File string `json:"file,omitempty" max:"maxAuditField" desc:"the path; never quote a secret's value"`
 	Line int    `json:"line,omitempty" desc:"the line in the new file, 0 for none"`
 	Why  string `json:"why" max:"maxAuditWhy"`
@@ -58,10 +58,10 @@ type AuditAnswerFinding struct {
 
 // GateDecisionAnswer is the gate supervisor's decision.
 type GateDecisionAnswer struct {
-	Action         string `json:"action" enum:"wait,retry,cancel,escalate" desc:"wait: the activity makes progress and needs more time (checks queued or running, a pod pulling its image); its bound is extended once by its own length. retry: the attempt is stuck and a fresh attempt is likely to succeed (a hung poll, a lost connection); the attempt is stopped and runs again. cancel: it cannot succeed and no human could change that; the task fails with your diagnosis as the reason. escalate: a human must decide or act (access, infrastructure, a judgement); the task waits for a human with your diagnosis and recommendation."`
+	Action         string `json:"action" enum:"wait,retry,cancel,escalate" desc:"wait: the activity makes progress and needs more time (checks queued or running, a pod pulling its image); its bound extends once by its own length. retry: the attempt is stuck and a fresh one likely succeeds (a hung poll, a lost connection); it is stopped and runs again. cancel: it cannot succeed and no human could change that; the task fails with your diagnosis as the reason. escalate: a human must decide or act (access, infrastructure, a judgement); the task waits for a human with your diagnosis and recommendation."`
 	Diagnosis      string `json:"diagnosis" max:"maxGateText" desc:"what is happening and why"`
 	Recommendation string `json:"recommendation,omitempty" max:"maxGateText" desc:"what a human should do; required for escalate"`
-	Answer         string `json:"answer,omitempty" desc:"the key of the one of human_answers you recommend"`
+	Answer         string `json:"answer,omitempty" desc:"the key of the human_answers entry you recommend"`
 }
 
 // DeltaAnswer is the delta planner's answer: one card.
@@ -97,8 +97,8 @@ type JudgementAnswer struct {
 
 // BriefAnswer is the brief writer's brief and detail.
 type BriefAnswer struct {
-	Brief  string `json:"brief" max:"briefChars" desc:"one to three sentences: what is being decided and why it needs a human; lead with what makes this card its own, not the boilerplate"`
-	Detail string `json:"detail" max:"detailChars" desc:"the same facts in plain language: the numbers (costs, lease, revisions), the recommendation and the reasons a human decides, one line per fact, \"- \" before each; names the card itself shows (task, project, pull request, filed at) are not detail; a log's raw lines are never detail: state what a line found, not the line"`
+	Brief  string `json:"brief" max:"briefChars" desc:"one to three sentences: what is decided and why it needs a human; lead with what makes this card its own, not boilerplate"`
+	Detail string `json:"detail" max:"detailChars" desc:"the same facts in plain words: the numbers (costs, lease, revisions), the recommendation and the reasons a human decides, one line per fact, each after \"- \"; names the card itself shows (task, project, pull request, filed at) are not detail, nor are a log's raw lines: state what a line found, not the line"`
 }
 
 // CaseBriefAnswer is the case writer's two story lines.
@@ -109,7 +109,7 @@ type CaseBriefAnswer struct {
 
 // NameAnswer is the plan namer's name.
 type NameAnswer struct {
-	Name string `json:"name" max:"planNameMax" desc:"short plain words that say what the plan does, fixes or enables, one line, no trailing period"`
+	Name string `json:"name" max:"planNameMax" desc:"short plain words saying what the plan does, fixes or enables, one line, no trailing period"`
 }
 
 // LivenessAnswer is the small class's answer to a rollout's liveness ask.

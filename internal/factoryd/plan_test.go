@@ -683,7 +683,7 @@ func TestPlanGuideRounds(t *testing.T) {
 // The foundation's brief names the contracts every other card builds on,
 // where the shape has a foundation card.
 func TestPlanGuideFoundationContractsSentence(t *testing.T) {
-	want := "The foundation's brief names the contracts every card builds on: how a handler gets the logged-in user (the function and its package), " +
+	want := "Its brief names the contracts every other card builds on: how a handler gets the logged-in user (the function and its package), " +
 		"the store (its interface, its implementation's package, the methods stubbed), and the server constructor tests import (internal/server.New unless the template says otherwise)."
 	if got := planGuide(stepPlanCards, testShape, nil, ""); !strings.Contains(got, want) {
 		t.Fatalf("planGuide = %q, want it to contain %q", got, want)
@@ -2984,7 +2984,7 @@ func TestCarryCardCloneSuppliesThePullRef(t *testing.T) {
 	if clone["PULL"] != "9" || env["PULL"] != "" {
 		t.Fatalf("clone PULL %q, worker PULL %q, want 9 and none", clone["PULL"], env["PULL"])
 	}
-	if want := " This card carries pull request #9: its head is in your clone as branch pull/9. The sandbox holds no git credential and cannot fetch it, so work from that branch."; !strings.HasSuffix(env["FACTS"], want) {
+	if want := " This card carries pull request #9: its head is in your clone as branch pull/9. The sandbox has no git credential to fetch it, so work from that branch."; !strings.HasSuffix(env["FACTS"], want) {
 		t.Fatalf("FACTS %q, want it to end with the carry sentence", env["FACTS"])
 	}
 }

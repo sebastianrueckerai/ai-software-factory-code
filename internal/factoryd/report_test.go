@@ -633,9 +633,9 @@ func TestFileSizeStoresTheSizeCanonical(t *testing.T) {
 // of the risk bound, rounded.
 func TestSizingBoundsRenderAsFacts(t *testing.T) {
 	for bound, want := range map[int]string{
-		1000: "Sizes by changed lines: small is at most 300, medium at most 600, large anything more.",
-		500:  "Sizes by changed lines: small is at most 150, medium at most 300, large anything more.",
-		600:  "Sizes by changed lines: small is at most 180, medium at most 360, large anything more.",
+		1000: "Sizes by changed lines: small at most 300, medium at most 600, large anything more.",
+		500:  "Sizes by changed lines: small at most 150, medium at most 300, large anything more.",
+		600:  "Sizes by changed lines: small at most 180, medium at most 360, large anything more.",
 	} {
 		if got := sizingFacts(sizeLines(bound)); got != want {
 			t.Errorf("bound %d: %q, want %q", bound, got, want)
@@ -682,7 +682,7 @@ func TestRunReportOfASizingTaskCarriesTheBoundsAndStoresItsFiling(t *testing.T) 
 	if err := <-done; err != nil {
 		t.Fatalf("RunReport: %v", err)
 	}
-	if guide := podEnv(kube.podAt(0))["REPORT_GUIDE"]; !strings.Contains(guide, "small is at most 300,") || strings.Contains(guide, "do not change code") {
+	if guide := podEnv(kube.podAt(0))["REPORT_GUIDE"]; !strings.Contains(guide, "small at most 300,") || strings.Contains(guide, "do not change code") {
 		t.Fatalf("REPORT_GUIDE = %q", guide)
 	}
 	if got, _, _ := store.Task(context.Background(), "t1"); got.AgentSummary != answer {

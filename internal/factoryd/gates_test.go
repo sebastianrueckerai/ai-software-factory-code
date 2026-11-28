@@ -827,7 +827,7 @@ func TestModelReviewCarriesTheCostState(t *testing.T) {
 			if want := map[string]int{"one part": 1, "in parts": 2}[name]; len(chats) != want {
 				t.Fatalf("calls = %d, want %d", len(chats), want)
 			}
-			if !strings.Contains(systemMessage(chats[0]), "the task's cost and state block (its budget, spend and remaining euros, its model calls and tokens, and its status) factoryd read from its store") {
+			if !strings.Contains(systemMessage(chats[0]), "the task's cost and state block (budget, spend and remaining euros, model calls and tokens, status) factoryd read from its store") {
 				t.Fatalf("the review prompt does not name the block: %s", systemMessage(chats[0]))
 			}
 			for i, chat := range chats {

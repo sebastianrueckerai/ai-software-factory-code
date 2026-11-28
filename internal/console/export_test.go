@@ -177,8 +177,8 @@ func TestChatGithubExport(t *testing.T) {
 		}
 	}
 	equal(t, "the tool's parameters", params, map[string]any{"type": "object", "required": []any{"remote"},
-		"properties": map[string]any{"remote": map[string]any{"type": "string", "description": "the GitHub repository, owner/name"},
-			"mode": map[string]any{"type": "string", "enum": []any{"mirror", "pull_requests"}, "default": "mirror", "description": "the export's mode"}}})
+		"properties": map[string]any{"remote": map[string]any{"type": "string", "description": "GitHub repository, owner/name"},
+			"mode": map[string]any{"type": "string", "enum": []any{"mirror", "pull_requests"}, "default": "mirror", "description": "export mode"}}})
 	equal(t, "Forgejo calls without a token", r.mirrors.took(), []string(nil))
 
 	r.mirrors.rows["demo-app export"] = factoryd.Mirror{Project: "demo-app", Direction: factoryd.MirrorExport, Remote: "acme/old",

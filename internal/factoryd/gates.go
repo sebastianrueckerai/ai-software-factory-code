@@ -1516,7 +1516,7 @@ const reviewVerdicts = `When last_review is present, it holds your last review o
 
 // reviewCore is the review prompt's text that holds for every call on the
 // first part; reviewNotes add what only some inputs need.
-const reviewCore = `Read the task brief, the pull request's diff and the results of the factory's gates (the risk class of the changed paths under the factory's policy, and schema migrations). The input also carries the task's cost and state block (its budget, spend and remaining euros, its model calls and tokens, and its status) factoryd read from its store. The pull request's checks (build, vet, the race tests) already ran and passed before this review. The input's checks field carries these check runs too — the loop's own check runs the merge needs green — each with its context and state: a red one with its description, a pending one named pending.`
+const reviewCore = `Read the task brief, the pull request's diff and the factory's gate results (the changed paths' risk class under the factory's policy, and schema migrations). The input also carries the task's cost and state block (budget, spend and remaining euros, model calls and tokens, status) factoryd read from its store. The pull request's checks (build, vet, the race tests) already ran and passed before this review. The input's checks field carries these check runs — the loop's own check runs the merge needs green — each with its context and state: a red one with its description, a pending one named pending.`
 
 // reviewNote is a paragraph of the review prompt that renders only when its
 // input field is set.

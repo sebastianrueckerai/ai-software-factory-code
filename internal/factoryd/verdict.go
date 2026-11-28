@@ -1344,7 +1344,7 @@ func (r *Runner) reviewCriteriaStep(ctx context.Context, t Task, p Plan, revisio
 // deltaSystem is the delta round's facts: the criteria's states, what the
 // card keeps to and the refusals of the round; the card's fields are the
 // answer type's.
-const deltaSystem = `Each criterion carries its state, unmet or never_judged, and the reason the criteria gate gave when it holds one. acceptance carries every criterion the card closes, its text the criterion's claim, inputs and expected numbers. Keep the card small: it closes the gap, nothing else.`
+const deltaSystem = `Each criterion carries its state, unmet or never_judged, and the criteria gate's reason when it gave one. acceptance carries every criterion the card closes, its text the criterion's claim, inputs and expected numbers. Keep the card small: it closes the gap, nothing else.`
 
 // deltaRefused is the delta round's sentence on its refused answers, told
 // once the input carries some.

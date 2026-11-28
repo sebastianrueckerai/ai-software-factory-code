@@ -4204,7 +4204,7 @@ func TestRunSessionStatesTheFactsInThePodEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := podEnv(kube.podAt(0))["FACTS"]
-	if !regexp.MustCompile(`^factoryd's facts for this session: 2\.80 of the 5\.00 EUR budget left for its calls \(the model review and the audit hold 0\.40 EUR of it\); \d+ minutes of agent time left; this is session 1 of the 4 `).MatchString(got) {
+	if !regexp.MustCompile(`^factoryd's facts for this session: 2\.80 of the 5\.00 EUR budget left for its calls \(the model review and the audit hold 0\.40 EUR of it\); \d+ minutes of agent time left; session 1 of the 4 `).MatchString(got) {
 		t.Fatalf("FACTS = %q", got)
 	}
 }
@@ -4497,7 +4497,7 @@ func TestRunSessionWithoutASessionsCapStatesThePolicyLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := podEnv(kube.podAt(0))["FACTS"]
-	if !strings.Contains(got, "this is session 3 of the 3 the policy allows before a human is asked. This card has no size, so it is planned at most 1000 changed lines, the policy's large_lines. It is the last one") {
+	if !strings.Contains(got, "session 3 of the 3 the policy allows before a human is asked. This card has no size: it is planned at most 1000 changed lines, the policy's large_lines. It is the last one") {
 		t.Fatalf("FACTS = %q", got)
 	}
 }

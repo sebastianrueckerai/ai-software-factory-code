@@ -618,7 +618,7 @@ func questionBounds(qs []PlanQuestion) []string {
 			add("%d choices, want 2 to %d, as the human's own words are the fourth answer", n, maxPlanChoices)
 		}
 		if len(q.Changes) != len(q.Choices) {
-			add("changes: %d lines for %d choices; write one short line per choice, in its order, saying what the choice changes in the plan", len(q.Changes), len(q.Choices))
+			add("changes: %d lines for %d choices: write one short line per choice, in its order, saying what it changes in the plan", len(q.Changes), len(q.Choices))
 		}
 		for j, line := range q.Changes {
 			if j >= len(q.Choices) {
@@ -629,7 +629,7 @@ func questionBounds(qs []PlanQuestion) []string {
 			}
 			switch n := utf8.RuneCountInString(line); {
 			case strings.TrimSpace(line) == "":
-				change("empty: say in one short line what the choice changes in the plan")
+				change("empty: say in one short line what it changes in the plan")
 			case n > maxChange:
 				change("%d characters, at most %d", n, maxChange)
 			case strings.ContainsAny(line, "\r\n"):
@@ -1470,8 +1470,8 @@ func planGuide(step string, shape policy.PlanShape, pins map[string]policy.Image
 func cardGuide(shape policy.PlanShape, pins map[string]policy.ImagePin) string {
 	g := imagesLine(pins)
 	if shape.Foundation {
-		g += "The foundation card holds the layout, the API contract, the schema and one end-to-end test, which every other card builds on. " +
-			"The foundation's brief names the contracts every card builds on: how a handler gets the logged-in user (the function and its package), " +
+		g += "The foundation card holds the layout, the API contract, the schema and one end-to-end test. " +
+			"Its brief names the contracts every other card builds on: how a handler gets the logged-in user (the function and its package), " +
 			"the store (its interface, its implementation's package, the methods stubbed), and the server constructor tests import (internal/server.New unless the template says otherwise). " +
 			"Every card adds its routes in its own internal/server/routes_<key>.go, so no two cards edit one route list. "
 	}
@@ -1490,8 +1490,6 @@ func cardGuide(shape policy.PlanShape, pins map[string]policy.ImagePin) string {
 	}
 	if shape.Foundation || shape.Integration {
 		g += "factoryd adds the foundation and integration edges itself: list in depends_on only the dependencies among feature cards. "
-	} else {
-		g += "depends_on lists the keys of the cards a card needs merged first. "
 	}
 	return g + "Every card's agent and CI run bash check; do not ask a card to verify with a tool the check does not run."
 }
