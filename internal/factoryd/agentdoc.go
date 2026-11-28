@@ -798,7 +798,11 @@ func (agentDocPod) PodIP(context.Context, string, string) (string, error) { retu
 // on the call body the gateway hands it, with the session's worker
 // serving file out of its workspace.
 func agentDocSessionTool(ctx context.Context, v policy.Version, door func(*Runner) http.HandlerFunc, file []byte, body string) error {
-	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/size" {
+			fmt.Fprint(w, len(file))
+			return
+		}
 		w.Write(file) // #nosec G104 -- the capture's own reader, and a short write fails the call it serves
 	}))
 	defer worker.Close()
