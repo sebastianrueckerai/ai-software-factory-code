@@ -530,6 +530,31 @@ func TestRequestInfo(t *testing.T) {
 	}
 }
 
+// The thin-issue check's question goes to the author of a card no session
+// started, queued: factoryd's own words, no fenced request of an agent,
+// the card waiting on its author and the alert factoryd's.
+func TestRequestInfoAsksTheThinIssuesQuestion(t *testing.T) {
+	task := Task{ID: "t1", Status: "queued", Objective: "the page is broken", Repository: "sf/repo", IssueNumber: 4, Kind: "agent", Author: "visitor", Track: "direct"}
+	r, store, _ := newActivityRunner(t, task, &prForgejo{})
+	fj := &requestInfoForgejo{}
+	r.forgejo = &Forgejo{BaseURL: fj.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
+	v := testPolicyVersion()
+	v.Document.Approvers = []string{"sebastian"}
+	r.cfg.Policy = func() policy.Version { return v }
+	val, err := execActivity(t, r, ActivityRequestInfo, "t1", thinIssueAsk)
+	if id := getInto[int64](t, val, err); id != 901 || store.tasks["t1"].Status != "waiting-poster" {
+		t.Fatalf("comment id %d, status %s; want 901 and waiting-poster", id, store.tasks["t1"].Status)
+	}
+	want := "Before an agent starts on this issue, it needs to reproduce the problem: the steps that show it, what you expected and what happened instead, and where it happens.\n\n" +
+		"Reply on this issue with what is asked, and the card goes on with your comment. Without an answer in 14 days the issue closes as not reproducible.\n\ncc @visitor @sebastian"
+	if len(fj.comments) != 1 || fj.comments[0] != want {
+		t.Fatalf("comment =\n%q\nwant\n%q", fj.comments, want)
+	}
+	if a := store.alertRows(); len(a) != 1 || a[0].Kind != AlertInfoRequest || a[0].Source != "factoryd" {
+		t.Fatalf("alerts = %+v, want factoryd's info_request", a)
+	}
+}
+
 // After 14 days the issue gets the comment and is closed, once.
 func TestCloseNotReproduced(t *testing.T) {
 	task := Task{ID: "t1", Status: "waiting-poster", Repository: "sf/repo", IssueNumber: 4, Kind: "agent", Track: "direct"}

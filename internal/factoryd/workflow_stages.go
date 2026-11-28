@@ -1519,6 +1519,28 @@ func (t *taskRun) size() (final, why string, findings []string, toPlan *PlanSwit
 	return "", "", nil, res.ToPlan
 }
 
+// askThin runs the thin-issue check before the first session: a thin
+// issue's author is asked what a reproduction needs, and the card waits
+// for the answer, which the next session reads as poster information. A
+// check that fails is recorded, and the card runs as filed.
+func (t *taskRun) askThin() (final, why string, changes []string) {
+	var ask string
+	v, decided, err := t.gateActivity(true, reviewOptions(), &ask, ActivityThinIssue, t.taskID)
+	switch {
+	case decided:
+		return v.final, v.reason, v.findings
+	case err != nil:
+		detail := map[string]any{"thin": false, "reason": "the thin-issue check failed: " + errMessage(err)}
+		if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, StepThinIssue, detail).Get(t.ctx, nil); err != nil {
+			workflow.GetLogger(t.ctx).Warn("record "+StepThinIssue, "task", t.taskID, "error", err)
+		}
+		return "", "", nil
+	case ask == "":
+		return "", "", nil
+	}
+	return t.awaitPoster(ask)
+}
+
 // screenAnswers screens the answers of the issue's author the screening
 // has not read, on a task whose author is not a
 // writer and whose screening stage applies: one ScreenAnswer each, then

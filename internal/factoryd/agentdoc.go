@@ -40,7 +40,7 @@ var agentDocClasses = []string{"coder"}
 func AgentDocDirectIDs() []string {
 	return []string{"checkin", "model-review", "security-audit", "gate-supervisor",
 		"judgement", "delta-planner", "holdout-proposer",
-		"answer-screener", "sizing", "brief-writer", "case-brief-writer",
+		"answer-screener", "sizing", "thin-issue", "brief-writer", "case-brief-writer",
 		"case-checkin", "plan-namer", "digest", "image-look", "follow-liveness"}
 }
 
@@ -73,6 +73,8 @@ func AgentDocDirectAnswer(id string) string {
 		return `{"clear":true}`
 	case "sizing":
 		return `{"size":"small"}`
+	case "thin-issue":
+		return `{"thin":false}`
 	case "brief-writer":
 		return `{"brief":"A plan waits for its approval.","detail":"- one card"}`
 	case "case-brief-writer":
@@ -104,6 +106,8 @@ func AgentDocDirect(ctx context.Context, id, gwURL string, v policy.Version, hc 
 		return agentDocAnswer(ctx, gwURL, v, hc)
 	case "sizing":
 		return agentDocSizing(ctx, gwURL, v, hc)
+	case "thin-issue":
+		return agentDocThinIssue(ctx, gwURL, v, hc)
 	case "brief-writer":
 		return agentDocBrief(ctx, gwURL, v, hc)
 	case "case-brief-writer":
@@ -524,8 +528,31 @@ func agentDocSizing(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	return agentDocWithAnswer(p, []agentdoc.Span{
 		agentDocStanding(p),
 		{Name: "the sizing's bounds and question", Symbol: "factoryd.sizingText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: p.Facts()},
-		{Name: "the card's issue", Symbol: "factoryd.sizingInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
-			Text: marshalled(map[string]any{"state": sizingInput{card.Repository, card.Objective}})},
+		{Name: "the card's issue", Symbol: "factoryd.issueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+			Text: marshalled(map[string]any{"state": issueInput{card.Repository, card.Objective}})},
+	})
+}
+
+// agentDocThinIssue drives the thin-issue check of the fixture card on its
+// chat model: the capture's policy names no label model.
+func agentDocThinIssue(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
+	m, _, err := agentDocModel(gwURL, v, policy.PurposeThinIssue, hc)
+	if err != nil {
+		return nil, err
+	}
+	card := agentDocCard()
+	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	if _, err := r.thinIssue(ctx, card); err != nil {
+		return nil, err
+	}
+	p, err := prompts.Build("thin-issue", "")
+	if err != nil {
+		return nil, err
+	}
+	return agentDocWithAnswer(p, []agentdoc.Span{
+		agentDocStanding(p),
+		{Name: "the card's issue", Symbol: "factoryd.issueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+			Text: marshalled(map[string]any{"state": issueInput{card.Repository, card.Objective}})},
 	})
 }
 

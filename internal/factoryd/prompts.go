@@ -67,6 +67,7 @@ func init() {
 	prompts.RegisterStep("judgement", []string{"factoryd.(*Runner).judgeArtifacts"}, judgementFacts{"Does the page read calm?"})
 	prompts.RegisterStep("answer-screener", []string{"factoryd.(*Runner).ScreenAnswer"}, screenMarkers{"===ANSWER-T", "ANSWER-T==="})
 	prompts.RegisterStep("sizing", []string{"factoryd.(*Runner).sizing"}, sizeLines(600))
+	prompts.RegisterStep("thin-issue", []string{"factoryd.(*Runner).thinIssue"}, "")
 	prompts.RegisterStep("plan-namer", []string{"factoryd.(*Namer).Name"}, "")
 	prompts.RegisterStep("follow-liveness", []string{"factoryd.(*Runner).followModelAnswers"}, followModelSystem)
 

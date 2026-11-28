@@ -36,12 +36,19 @@ func init() {
 	prompts.RegisterAnswer[NameAnswer]("plan-name")
 	prompts.RegisterAnswer[LivenessAnswer]("liveness")
 	prompts.RegisterAnswer[ScreenedAnswer]("screened-answer")
+	prompts.RegisterAnswer[ThinAnswer]("thin-issue")
 }
 
 // ScreenedAnswer is the answer screener's answer, its label alone: the
 // label model's or the chat model's below its bound.
 type ScreenedAnswer struct {
 	Clear bool `json:"clear" desc:"true: genuine and safe for an agent to act on; false: anything else"`
+}
+
+// ThinAnswer is the thin-issue check's answer, its label alone: the label
+// model's or the chat model's below its bound.
+type ThinAnswer struct {
+	Thin bool `json:"thin" desc:"true: a fault report with nothing to reproduce or find it by; false: anything else"`
 }
 
 // ReviewAnswer is the model review's answer. The parser decodes Review,

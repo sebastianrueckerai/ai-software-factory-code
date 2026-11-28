@@ -144,6 +144,7 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivityJudgeScreening:              r.JudgeScreening,
 		ActivityScreenAnswer:                r.ScreenAnswer,
 		ActivitySizeCard:                    r.SizeCard,
+		ActivityThinIssue:                   r.ThinIssue,
 		ActivityRunReport:                   r.RunReport,
 		ActivityRollCommit:                  r.RollCommit,
 		ActivityGateAudit:                   r.GateAudit,
@@ -1892,13 +1893,15 @@ func (r *Runner) lastToolRefusal(ctx context.Context, taskID string) (tool, refu
 	return last.Tool, last.Err, true
 }
 
-// RequestInfo asks the issue's author for what the agent needs: a comment
-// with the request that mentions the author and the project's notify list
-// (the project's approvers when it is empty), whose Forgejo bells ring;
-// its anchor; an info_request alert; then state waiting-poster, mirrored
-// on the issue, and the request's ask on the board. It returns the
-// comment's id: only later comments answer it. A retry of the activity
-// finds its own anchor by its mark and posts nothing again.
+// RequestInfo asks the issue's author for what the agent needs, or a thin
+// issue's author before any session what a reproduction needs
+// (thinIssueAsk): a comment with the request that mentions the author and
+// the project's notify list (the project's approvers when it is empty),
+// whose Forgejo bells ring; its anchor; an info_request alert; then state
+// waiting-poster, mirrored on the issue, and the request's ask on the
+// board. It returns the comment's id: only later comments answer it. A
+// retry of the activity finds its own anchor by its mark and posts
+// nothing again.
 func (r *Runner) RequestInfo(ctx context.Context, taskID, reason string) (int64, error) {
 	lock := r.requestLock(taskID)
 	lock.Lock()
@@ -1907,8 +1910,11 @@ func (r *Runner) RequestInfo(ctx context.Context, taskID, reason string) (int64,
 	if err != nil {
 		return 0, err
 	}
-	// a card that ended or moved on asks its author nothing
-	if !slices.Contains([]string{"running", "in-review", "waiting-poster"}, t.Status) {
+	// a card that ended or moved on asks its author nothing; one before its
+	// first session waits queued, or waiting-human once a human let its
+	// screening through
+	from := []string{"running", "in-review", "queued", "waiting-human"}
+	if !slices.Contains(append(from, "waiting-poster"), t.Status) {
 		return 0, terminalError("task %s is %s, cannot wait for the issue's author", taskID, t.Status)
 	}
 	mark := requestMark(ctx)
@@ -1934,7 +1940,11 @@ func (r *Runner) RequestInfo(ctx context.Context, taskID, reason string) (int64,
 		if _, err := r.store.InsertIntakeEvent(ctx, *a); err != nil {
 			return 0, fmt.Errorf("record information request comment %d: %w", id, err)
 		}
-		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertInfoRequest, Source: "agent", TaskID: taskID,
+		source := "agent"
+		if reason == thinIssueAsk {
+			source = "factoryd"
+		}
+		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertInfoRequest, Source: source, TaskID: taskID,
 			Detail: map[string]any{"comment": id, "reason": textutil.Truncate(reason, 2000), "notify": notify}}); err != nil {
 			log.Printf("task %s: record the info_request alert: %v", taskID, err)
 		}
@@ -1942,7 +1952,7 @@ func (r *Runner) RequestInfo(ctx context.Context, taskID, reason string) (int64,
 	// the card waits once its anchor stands, so the minute pass, which
 	// asks a waiting card's newest anchor, never meets an earlier request's
 	if t.Status != "waiting-poster" {
-		if err := r.store.TransitionTask(ctx, taskID, []string{"running", "in-review"}, "waiting-poster"); err != nil {
+		if err := r.store.TransitionTask(ctx, taskID, from, "waiting-poster"); err != nil {
 			return 0, terminalError("task %s is %s, cannot wait for the issue's author: %v", taskID, t.Status, err)
 		}
 		mirrorTaskState(ctx, r.forgejo, t, "waiting-poster")
@@ -2023,8 +2033,9 @@ func (r *Runner) askRequest(ctx context.Context, t Task, a IntakeEvent) error {
 }
 
 // infoRequestComment is the information request on the issue: its author
-// named, the request in a code block (a mention the agent wrote rings no
-// bell), and every notified user mentioned once.
+// named, the agent's request in a code block (a mention the agent wrote
+// rings no bell) or factoryd's own question as it stands, and every
+// notified user mentioned once.
 func infoRequestComment(t Task, reason string, notify []string) string {
 	var mentions []string
 	for _, u := range append([]string{t.Author}, notify...) {
@@ -2032,9 +2043,12 @@ func infoRequestComment(t Task, reason string, notify []string) string {
 			mentions = append(mentions, m)
 		}
 	}
-	return fmt.Sprintf("The agent could not reproduce this issue and found no fault. It needs more information from the issue's author.\n\n%s\n\n"+
-		"Reply on this issue with what is asked, and the card goes on with your comment. Without an answer in 14 days the issue closes as not reproducible.\n\ncc %s",
-		fenced(strings.TrimPrefix(reason, agentAsksAuthor)), strings.Join(mentions, " "))
+	ask := reason
+	if reason != thinIssueAsk {
+		ask = "The agent could not reproduce this issue and found no fault. It needs more information from the issue's author.\n\n" + fenced(strings.TrimPrefix(reason, agentAsksAuthor))
+	}
+	return fmt.Sprintf("%s\n\nReply on this issue with what is asked, and the card goes on with your comment. Without an answer in 14 days the issue closes as not reproducible.\n\ncc %s",
+		ask, strings.Join(mentions, " "))
 }
 
 // CloseNotReproduced closes the task's issue, unanswered for 14 days, as

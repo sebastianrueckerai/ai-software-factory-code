@@ -82,16 +82,16 @@ var activityGates = map[string]string{
 }
 
 // defaultBoundActivities are the activities policy.BoundActivities does
-// not name: RunPlan takes a session's bound, SizeCard a screening's, one
-// with a policy.DefaultBounds entry that entry, and the rest the policy's
-// default bound. Naming one in BoundActivities would change the
+// not name: RunPlan takes a session's bound, SizeCard and ThinIssue a
+// supervisor call's, one with a policy.DefaultBounds entry that entry,
+// and the rest the policy's default bound. Naming one in BoundActivities would change the
 // configuration tree's schema, which only an infra commit follows.
 var defaultBoundActivities = []string{ActivityDependencies, ActivityRunPlan, ActivityRequestPlan,
 	ActivityEnterQueue, ActivityAdmitResume, ActivitySyncWithMain, ActivityLeaveQueue, ActivityWithdrawApproval, ActivityBranchHead, ActivityChangeSet, ActivityScreenAnswer,
 	ActivityAwaitRollout, ActivityProviderWait, ActivityOpenPlanQuestions,
 	ActivityAlertPreCheck, ActivitySessionFunded, ActivitySessionAnswered, ActivityCapResume, ActivityLimitResume, ActivityHeadChecks, ActivitySetGate, ActivityDropTrip,
 	ActivityWithdrawQuestion, ActivityRoutineRun, ActivityRoutineRunFailed, ActivityHoldoutSettlement, ActivityParkForTool, ActivityImageArrived, ActivityLeaveImagePark,
-	ActivityBecomePlan, ActivitySizeCard, ActivityReplanChild, ActivityReplanStopped, ActivitySupersedeApproval, ActivityReadUsage,
+	ActivityBecomePlan, ActivitySizeCard, ActivityThinIssue, ActivityReplanChild, ActivityReplanStopped, ActivitySupersedeApproval, ActivityReadUsage,
 	ActivitySuccessor, ActivityUnjudged, ActivityHoldMerge, ActivityEndCase, ActivityCaseState, ActivityOpenTrip, ActivityRecordGrant, ActivityAuditDraw,
 	ActivityAgentDraw, ActivityRecordNotRun, ActivityCopyUpstreamImages,
 	ActivityFollowChecks, ActivityFollowLand, ActivityFollowJudge, ActivityFollowEnd, ActivityFollowAsk, ActivityFollowPR, ActivityFollowClose, ActivityFollowReturn, ActivityFollowFail}

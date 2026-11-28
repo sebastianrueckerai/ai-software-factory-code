@@ -43,8 +43,10 @@ func (l labeled) line() string {
 
 // labelWords are the words a line shows a step's labels in, by purpose,
 // where its labels are no words a human reads: the screener's yes and no
-// are its verdicts. Any other label shows as it is.
-var labelWords = map[string]map[string]string{policy.PurposeAnswerScreener: {"true": ScreenClear, "false": ScreenSuspect}}
+// are its verdicts, the thin-issue check's thin and not thin. Any other
+// label shows as it is.
+var labelWords = map[string]map[string]string{policy.PurposeAnswerScreener: {"true": ScreenClear, "false": ScreenSuspect},
+	policy.PurposeThinIssue: {"true": "thin", "false": "not thin"}}
 
 // underBound is p under its bound as a line shows them: at two
 // decimals, or at as many more as tell them apart, so the p shown stays

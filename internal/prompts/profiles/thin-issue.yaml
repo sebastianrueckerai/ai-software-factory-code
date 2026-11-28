@@ -1,0 +1,15 @@
+step: thin-issue
+purpose: thin-issue
+reader: code
+guide: false
+forms: []
+chunks: []
+paragraph: thin-issue
+facts: text
+answer: thin-issue
+tools:
+  builtin: []
+  gateway: []
+  chat: []
+agents_md: false
+budget_words: 87

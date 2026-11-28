@@ -2,6 +2,7 @@ graph LR
   signals["signals: issues, telemetry, alerts"]
   subgraph intake["intake"]
     screening["screening"]
+    thin-issue["thin-issue"]
     sizing["sizing"]
     answer-screener["answer-screener"]
   end
@@ -47,7 +48,7 @@ graph LR
   follow-liveness["follow-liveness"]
   telemetry["telemetry"]
 
-  signals --> screening --> sizing --> repo-map --> planner --> coding
+  signals --> screening --> thin-issue --> sizing --> repo-map --> planner --> coding
   signals -.-> answer-screener
   planner --> prover
   planner -.-> plan-namer

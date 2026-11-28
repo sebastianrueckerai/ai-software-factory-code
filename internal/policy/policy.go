@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // Document is policy.yaml, schema version 1: budgets, limits, capability
@@ -913,7 +915,7 @@ func (d Document) PartsBound(activity string, parts int) time.Duration {
 	case activity == "Screen":
 		// a screening's report session, and its pod start
 		return d.Limits.AgentTime + 2*time.Minute
-	case activity == "SuperviseGate" || activity == "SizeCard":
+	case activity == "SuperviseGate" || activity == "SizeCard" || activity == "ThinIssue":
 		return d.Limits.SupervisorTimeout + 2*time.Minute
 	case activity == "ModelReview" || activity == "GateAudit":
 		return time.Duration(parts)*d.Limits.SupervisorTimeout + 2*time.Minute
@@ -1086,12 +1088,15 @@ const (
 	// class's supervisor model: the one call a card that waits on a person
 	// may make.
 	PurposeBrief = "brief"
-	// PurposeSizing is a card's sizing before its first session, and
+	// PurposeSizing is a card's sizing before its first session,
 	// PurposeAnswerScreener the screening of a later answer of an
-	// outsider's issue: label steps (LabelPurposes) on the label model,
-	// below their bound on the class's review model.
+	// outsider's issue, and PurposeThinIssue the check before a card's
+	// first session that its issue gives something to reproduce: label
+	// steps (LabelPurposes) on the label model, below their bound on the
+	// class's review model.
 	PurposeSizing         = "sizing"
 	PurposeAnswerScreener = "answer-screener"
+	PurposeThinIssue      = "thin-issue"
 )
 
 // LookTypes are the image types a look takes, sniffed from its bytes.
@@ -1105,7 +1110,7 @@ const MaxLookBytes = 8 << 20
 const MaxDigestBytes = 128 << 10
 
 // Purposes are the factoryd purposes the gateway admits.
-var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeSizing, PurposeAnswerScreener}
+var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue}
 
 // The model classes every text call names (Sebastian, 2026-10-20). Big
 // and Small are LiteLLM aliases routed to their z.ai model. Premium is a pay-per-token
@@ -1140,7 +1145,7 @@ func AnswerLadder(purpose, alias string) []string {
 // AnswerPurposes are the purposes whose typed answers climb, each of whose
 // aliases the gateway admits with its AnswerLadder. The digest's typed
 // answer, the follow move's liveness probe, stays on its alias.
-var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeSizing, PurposeAnswerScreener}
+var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue}
 
 // Label is the label model's alias: Jev, TypeSafe AI's model, which
 // answers a yes or no or a choice with its probability and writes no text.
@@ -1151,12 +1156,13 @@ const Label = "label"
 // LabelPurposes are the purposes whose answer is a label alone, with no
 // text field anyone reads: the only ones the policy may name the label
 // model for (Document.Labels).
-var LabelPurposes = []string{PurposeSizing, PurposeAnswerScreener}
+var LabelPurposes = []string{PurposeSizing, PurposeAnswerScreener, PurposeThinIssue}
 
 // LabelChoices are the labels each label step answers, the keys its
-// label_bounds may name: the card sizes, and the screener's yes (true, a
-// genuine and safe answer) or no.
-var LabelChoices = map[string][]string{PurposeSizing: CardSizes, PurposeAnswerScreener: {"true", "false"}}
+// label_bounds may name: the card sizes, the screener's yes (true, a
+// genuine and safe answer) or no, and the thin-issue check's yes (true,
+// nothing to reproduce) or no.
+var LabelChoices = map[string][]string{PurposeSizing: CardSizes, PurposeAnswerScreener: {"true", "false"}, PurposeThinIssue: {"true", "false"}}
 
 // DefaultLabelBound is the least probability a label stands at when its
 // step names no bound.
@@ -1203,7 +1209,7 @@ func (d Document) validateLabels() error {
 	for _, purpose := range slices.Sorted(maps.Keys(d.Labels)) {
 		if !slices.Contains(LabelPurposes, purpose) {
 			return fmt.Errorf("policy: labels.%s: %s answers with a text field someone reads, which the label model cannot write: name it for %s alone",
-				purpose, purpose, strings.Join(LabelPurposes, " and "))
+				purpose, purpose, textutil.AndList(LabelPurposes))
 		}
 		s := d.Labels[purpose]
 		if s.Bound != nil && outside(*s.Bound) {
@@ -1756,7 +1762,7 @@ func (d Document) FactoryModel(classes []string, purpose string) string {
 		cl := d.Classes[c]
 		var alias string
 		switch purpose {
-		case PurposeReview, PurposeSizing, PurposeAnswerScreener:
+		case PurposeReview, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue:
 			alias = cl.ReviewModel
 		case PurposeSupervisor, PurposeGateSupervisor, PurposeBrief:
 			alias = cl.SupervisorModel

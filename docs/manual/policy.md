@@ -126,8 +126,8 @@ running session the message "You repeated the same call three times
 once per repetition, counted only when the session took it; the next such
 run trips `same_call` to the check-in. A harness without messages gets the redirect with that text,
 decided in code. The activity bound of `RunSession` is a large card's agent time (one and a half of `agent_time`) plus a minute, of
-`SuperviseGate` and the sizing's `SizeCard` the supervisor timeout plus
-two, unless `bounds` names them.
+`SuperviseGate`, the sizing's `SizeCard` and the thin-issue check's
+`ThinIssue` the supervisor timeout plus two, unless `bounds` names them.
 
 The checks wait (`WaitChecks`, the poll of a pull request head's combined
 status) takes its bound from the policy field `waits.checks`, which a project
@@ -235,7 +235,7 @@ person for a card's brief, a card before its session (queued, waiting on
 a human or on its poster) for its label steps, checked with the hold), the alias (an agent's must be in its classes' `models`, factoryd's
 must be the class's alias for the purpose, or under a typed answer's
 purpose that climbs (`review`, `audit`, `gate-supervisor`, `brief`,
-`title`, `sizing`, `answer-screener`) a rung of its answer ladder: that
+`title`, `sizing`, `answer-screener`, `thin-issue`) a rung of its answer ladder: that
 alias, `big` above `small`, and `premium`; the digest's liveness probe
 stays on `small`; else 403 `refused_capability`),
 the task headroom (else 402 `refused_budget`), the day headroom (else
@@ -244,8 +244,8 @@ the task headroom (else 402 `refused_budget`), the day headroom (else
 `refused_project_cap`). The agent's key names the class's `models`
 only; a purpose's call rides factoryd's token.
 
-The label steps, whose answer is a label alone (purposes `sizing` and
-`answer-screener`), ask the label model first: Jev, TypeSafe AI's model,
+The label steps, whose answer is a label alone (purposes `sizing`,
+`answer-screener` and `thin-issue`), ask the label model first: Jev, TypeSafe AI's model,
 alias `label`, the one model the gateway calls itself instead of through
 LiteLLM, behind the key `TYPESAFE_AI_KEY` (secret `gateway-tool-keys`).
 policy.yaml's `labels` names it for a purpose with its bounds:
@@ -255,9 +255,9 @@ higher: sizing's `small`, which skips the planner, and the screener's
 yes, `"true"` (quoted, a YAML key), which lets the answer through, at 0.9.
 Each bound is a probability above 0 and at most 1, and
 a `label_bounds` key is a label of its step (`small`, `medium`, `large`
-for `sizing`, `true` and `false` for `answer-screener`); anything else
-fails the load with a line that names it. A purpose outside the two is
-refused: its answer keeps a text field someone reads, which the label
+for `sizing`, `true` and `false` for `answer-screener` and `thin-issue`);
+anything else fails the load with a line that names it. A purpose outside
+the three is refused: its answer keeps a text field someone reads, which the label
 model cannot write. `labels` needs the label model's price,
 `prices: {label: {eur_per_million_input_tokens: 0.042}}`, or the load
 fails. factoryd

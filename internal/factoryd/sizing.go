@@ -27,8 +27,9 @@ type SizeResult struct {
 	Size   string // the card's size after the step, "" for a card no size binds
 }
 
-// sizingInput is the sizing's state: the card's repository and its issue.
-type sizingInput struct {
+// issueInput is the state of a label step on a card's issue, the sizing's
+// and the thin-issue check's: the card's repository and its issue.
+type issueInput struct {
 	Repository string `json:"repository"`
 	Issue      string `json:"issue"`
 }
@@ -123,7 +124,7 @@ func (r *Runner) sizing(ctx context.Context, t Task) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	v, by, err := labelAnswer[answers.SizeAnswer](ctx, r, t, doc.Limits.SupervisorTimeout, p, sizeChoices(lines), sizingInput{t.Repository, t.Objective})
+	v, by, err := labelAnswer[answers.SizeAnswer](ctx, r, t, doc.Limits.SupervisorTimeout, p, sizeChoices(lines), issueInput{t.Repository, t.Objective})
 	var refusal *policy.Refusal
 	var bad *badAnswerError
 	switch {

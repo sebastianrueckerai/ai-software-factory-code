@@ -272,3 +272,81 @@ func TestSizingTakesAPersonsSwitchIntoItsOwn(t *testing.T) {
 		t.Fatalf("coding sessions %d, planner sessions %d; want 0, 1", len(h.sessions), len(h.plans))
 	}
 }
+
+// onThinIssue answers ThinIssue with ask and counts its calls.
+func (h *workflowHarness) onThinIssue(ask string) *int {
+	n := 0
+	h.env.OnActivity(ActivityThinIssue, mock.Anything, "t1").Return(
+		func(ctx context.Context, taskID string) (string, error) {
+			n++
+			return ask, nil
+		})
+	return &n
+}
+
+// A thin issue (the label model's yes at 0.9) files the fixed question to
+// its author and starts no session: no answer in 14 days closes it as not
+// reproducible, unsized.
+func TestAThinIssueFilesTheQuestionAndStartsNoSession(t *testing.T) {
+	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
+	g.taskConfig, g.state.Source = sizedConfig(), "webhook"
+	checked := g.onThinIssue(thinIssueAsk)
+	sized := g.onSizeCard(nil, SizeResult{}, nil)
+	g.onSessions(pushed("s1", "c1"))
+
+	if final := g.run(t); final != "closed" || g.finals[0][1] != notReproducedClose {
+		t.Fatalf("final = %q, finals %v; want closed as not reproducible", final, g.finals)
+	}
+	if *checked != 1 || !slices.Equal(g.infoAsked, []string{thinIssueAsk}) || len(*sized) != 0 || len(g.sessions) != 0 {
+		t.Fatalf("checks %d, info requests %q, SizeCard calls %d, sessions %d; want one check, the fixed question, no sizing, no session",
+			*checked, g.infoAsked, len(*sized), len(g.sessions))
+	}
+}
+
+// The author's answer lets a thin issue on: the sizing runs, then the
+// first session with the answer as poster information, and the answer
+// buys no session, as none was spent.
+func TestAThinIssuesAnswerReachesItsFirstSession(t *testing.T) {
+	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
+	g.taskConfig, g.state.Source = sizedConfig(), "webhook"
+	g.onThinIssue(thinIssueAsk)
+	sized := g.onSizeCard(nil, SizeResult{}, nil)
+	g.onSessions(pushed("s1", "c1"))
+	g.onChecks(ChecksResult{State: ChecksSuccess})
+	g.signalAfter(time.Hour, SignalPosterComment, TaskSignal{Author: "visitor", Body: "Save on /settings answers 500.", Comment: 700})
+	g.signalAfter(3*time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+
+	if final := g.run(t); final != "done" {
+		t.Fatalf("final = %q, finals %v", final, g.finals)
+	}
+	if want := []sizeCall{{sessions: 0}}; !slices.Equal(*sized, want) || len(g.sessions) != 1 ||
+		!slices.Equal(g.sessions[0].PosterInfo, []string{"visitor: Save on /settings answers 500."}) {
+		t.Fatalf("SizeCard calls %+v, sessions %+v; want one sizing, then one session with the answer", *sized, g.sessions)
+	}
+	if u := g.usage[len(g.usage)-1]; u.ExtraAttempts != 0 || u.PosterAttempts != 0 {
+		t.Fatalf("usage = %+v, want no attempt bought", u)
+	}
+}
+
+// A healed run waiting on a thin issue's author asks nothing again: the
+// answer starts the first session, which it buys no attempt for.
+func TestAHealedThinIssueWaitAsksNothingAgain(t *testing.T) {
+	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
+	g.taskConfig = sizedConfig()
+	g.state = RunState{Status: "waiting-poster", Source: "webhook", InfoRequest: 651, InfoRequestedAt: g.env.Now()}
+	checked := g.onThinIssue(thinIssueAsk)
+	g.onSessions(pushed("s1", "c1"))
+	g.onChecks(ChecksResult{State: ChecksSuccess})
+	g.signalAfter(time.Hour, SignalPosterComment, TaskSignal{Author: "visitor", Body: "Firefox 131", Comment: 700})
+	g.signalAfter(3*time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+
+	if final := g.run(t); final != "done" {
+		t.Fatalf("final = %q, finals %v", final, g.finals)
+	}
+	if *checked != 0 || len(g.infoAsked) != 0 || len(g.sessions) != 1 || !slices.Equal(g.sessions[0].PosterInfo, []string{"visitor: Firefox 131"}) {
+		t.Fatalf("checks %d, info requests %q, sessions %+v; want no check, no request, one session with the answer", *checked, g.infoAsked, g.sessions)
+	}
+	if u := g.usage[len(g.usage)-1]; u.ExtraAttempts != 0 || u.PosterAttempts != 0 {
+		t.Fatalf("usage = %+v, want no attempt bought", u)
+	}
+}

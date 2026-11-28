@@ -1772,8 +1772,8 @@ prices: {label: {eur_per_million_input_tokens: 0.042}}
 	if _, ok := plain.LabelBound(PurposeSizing, "small"); ok {
 		t.Fatal("a policy without labels grants the label model to sizing")
 	}
-	if Label != "label" || !slices.Contains(LabelPurposes, PurposeSizing) || !slices.Contains(LabelPurposes, PurposeAnswerScreener) {
-		t.Fatalf("Label %q, LabelPurposes %v: want the alias label for sizing and the answer screener", Label, LabelPurposes)
+	if Label != "label" || !slices.Equal(LabelPurposes, []string{PurposeSizing, PurposeAnswerScreener, PurposeThinIssue}) {
+		t.Fatalf("Label %q, LabelPurposes %v: want the alias label for sizing, the answer screener and the thin-issue check", Label, LabelPurposes)
 	}
 	if got := d.PurposeModels([]string{"coder"}, PurposeSizing); !reflect.DeepEqual(got, []string{Big, Premium}) {
 		t.Fatalf("PurposeModels(coder, sizing) = %v, want the review model big and its ladder's premium", got)
@@ -1788,7 +1788,7 @@ func TestLabelsRefuseATextAnswer(t *testing.T) {
 	const price = "\nprices: {label: {eur_per_million_input_tokens: 0.042}}"
 	for block, want := range map[string]string{
 		"labels: {review: {}}" + price:                                             "labels.review",
-		"labels: {gate-supervisor: {}}" + price:                                    "a text field someone reads",
+		"labels: {gate-supervisor: {}}" + price:                                    "a text field someone reads, which the label model cannot write: name it for sizing, answer-screener and thin-issue alone",
 		"labels: {sizing: {bound: 1.2}}" + price:                                   "labels.sizing: bound 1.2 is not above 0 and at most 1",
 		"labels: {sizing: {bound: 0}}" + price:                                     "labels.sizing: bound 0 is not above 0 and at most 1: give such a probability, or leave bound out for 0.7",
 		"labels: {sizing: {bound: 1}}" + price:                                     "",
@@ -1797,6 +1797,8 @@ func TestLabelsRefuseATextAnswer(t *testing.T) {
 		"labels: {sizing: {label_bounds: {smal: 0.9}}}" + price:                    "labels.sizing: label_bounds.smal names no label of sizing: name one of small, medium, large",
 		"labels: {answer-screener: {label_bounds: {maybe: 0.8}}}" + price:          "labels.answer-screener: label_bounds.maybe names no label of answer-screener: name one of true, false",
 		"labels: {answer-screener: {label_bounds: {\"true\": 0.9}}}" + price:       "",
+		"labels: {thin-issue: {bound: 0.7}}" + price:                               "",
+		"labels: {thin-issue: {label_bounds: {thin: 0.8}}}" + price:                "labels.thin-issue: label_bounds.thin names no label of thin-issue: name one of true, false",
 		"labels: {sizing: {}}":                                                     "labels name the label model, which prices.label.eur_per_million_input_tokens prices",
 		"labels: {sizing: {}}\nprices: {label: {eur_per_million_input_tokens: 0}}": "prices.label.eur_per_million_input_tokens",
 	} {

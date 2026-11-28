@@ -168,6 +168,7 @@ const (
 	ActivityJudgeScreening              = "JudgeScreening"
 	ActivityScreenAnswer                = "ScreenAnswer"
 	ActivitySizeCard                    = "SizeCard"
+	ActivityThinIssue                   = "ThinIssue"
 	ActivityRunReport                   = "RunReport"
 	ActivityRollCommit                  = "RollCommit"
 	ActivityRerunChecks                 = "RerunChecks"
@@ -1013,6 +1014,11 @@ const (
 	// no wait read. A held stop counts toward no ask of sessions with no
 	// model answer. A run from before runs each session to its end.
 	versionHoldStop workflow.Version = 1
+	// versionThinIssue (change id "thin-issue"): a fresh card a person or
+	// the chat filed takes the thin-issue check before its sizing, and a
+	// thin issue's author is asked what a reproduction needs before any
+	// session (askThin). A run from before sizes the card at once.
+	versionThinIssue workflow.Version = 1
 )
 
 // keysCard tells whether the run's card is its key's card in its plan: a
@@ -1725,7 +1731,11 @@ func (t *taskRun) lifecycle() (string, error) {
 			}
 			setFindings(answer, "changes")
 		}
-		t.grantPoster(&u)
+		// a card asked before its first session spent none: the answer
+		// buys none
+		if u.Attempts > 0 {
+			t.grantPoster(&u)
+		}
 	case t.wipStart >= versionWipStart && st.PR.Number != 0 && st.Unfinished:
 		// the pull request's head is a session's interim push: the work
 		// goes on from it in a session, not to the gates
@@ -1765,6 +1775,12 @@ func (t *taskRun) lifecycle() (string, error) {
 			return t.finish(final, why)
 		}
 		addFindings(more, "changes")
+	}
+	if u.Attempts == 0 && st.PR.Number == 0 && st.InfoRequest == 0 && slices.Contains(sizedSources, st.Source) &&
+		workflow.GetVersion(t.ctx, "thin-issue", workflow.DefaultVersion, versionThinIssue) >= versionThinIssue {
+		if final, why := held(t.askThin()); final != "" {
+			return t.finish(final, why)
+		}
 	}
 	if u.Attempts == 0 && st.PR.Number == 0 && t.cfg.Task.PlanShape != nil && slices.Contains(sizedSources, st.Source) {
 		final, why, more, toPlan := t.size()
