@@ -15,7 +15,7 @@
     "factory-tools": {
       "enabled": true,
       "oauth": false,
-      "timeout": 150000,
+      "timeout": 600000,
       "type": "remote",
       "url": "http://127.0.0.1:45678/mcp"
     }
