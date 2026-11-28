@@ -1159,6 +1159,23 @@ func TestModelReviewNamesAVerdictAtLowThinkingDepth(t *testing.T) {
 	}
 }
 
+// A review whose reasoning ate its whole answer — cut at the output limit
+// with no text and no tool call — is asked once more on the same model
+// with thinking off (reasoning_effort low), and that answer is the
+// review's.
+func TestModelReviewAsksAReplyCutWithNoToolCallOnceMoreWithThinkingOff(t *testing.T) {
+	ll := &fakeLiteLLM{finishes: []string{"length"}, contents: []string{"", `{"verdict":"concerns","summary":"s","findings":["Makefile: check skips vet"],"strict_improvement":false}`}}
+	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
+	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, nil, 1)
+	if rv := getInto[Review](t, val, err); rv.Verdict != "concerns" || rv.Summary != "s" {
+		t.Fatalf("review = %+v, want the second answer's verdict", rv)
+	}
+	if !slices.Equal(asked(ll), []string{"big", "big"}) || ll.chats[0]["reasoning_effort"] != nil || ll.chats[1]["reasoning_effort"] != "low" {
+		t.Fatalf("calls on %v at reasoning_effort %v then %v; want two on big, the second low", asked(ll), ll.chats[0]["reasoning_effort"], ll.chats[1]["reasoning_effort"])
+	}
+}
+
 // An answer that does not parse — the model's JSON ending inside its
 // summary — takes the answer ladder's rung 1 inside its round: the same
 // part on the same model, the answer as the assistant's text and the
