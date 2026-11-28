@@ -67,8 +67,8 @@ type checkMeta struct {
 
 // runCheckTool runs the plugin's check tool as the sandbox's opencode
 // loads it, from the baked home, in repo with the command the session
-// start resolves for it from mapCheck.
-func runCheckTool(t *testing.T, repo, mapCheck string) checkRun {
+// start resolves for it from mapCheck, and env on top.
+func runCheckTool(t *testing.T, repo, mapCheck string, env ...string) checkRun {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -83,7 +83,7 @@ func runCheckTool(t *testing.T, repo, mapCheck string) checkRun {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(node, driver, filepath.Join(bake, "plugins", "check.js"), repo)
-	cmd.Env = append(os.Environ(), "CHECK_COMMAND="+checkCommand(repo, mapCheck))
+	cmd.Env = append(append(os.Environ(), "CHECK_COMMAND="+checkCommand(repo, mapCheck)), env...)
 	start := time.Now()
 	out, err := cmd.Output()
 	if err != nil {
@@ -256,6 +256,19 @@ func TestCheckToolCutsALongOutput(t *testing.T) {
 	lines, saved = whole(answer)
 	if len(answer) > 51200 || len(lines) != 29 || lines[3] != "076"+strings.Repeat("0", 1997) || lines[27] != "100"+strings.Repeat("0", 1997) || len(saved) != 100*2001 {
 		t.Fatalf("the answer holds %d bytes in %d lines, the first output line %.8q, the file %d bytes", len(answer), len(lines), lines[3], len(saved))
+	}
+}
+
+// A cut output whose file cannot be written names no file: the answer says
+// the whole output could not be saved, and why.
+func TestCheckToolSaysWhenTheOutputCannotBeSaved(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	answer, _ := runCheckTool(t, checkRepo(t, "for i in $(seq 1 3000); do echo \"line $i\"; done\nexit 2\n"), "", "TMPDIR="+missing).answer(t)
+	lines := strings.Split(answer, "\n")
+	if len(lines) != 2000 || lines[1] != "...output truncated..." ||
+		!strings.HasPrefix(lines[2], "Full output could not be saved: ENOENT: no such file or directory, open '"+missing+"/check-") ||
+		lines[3] != "line 1005" || lines[1999] != "fix the cause and run check again" {
+		t.Fatalf("the answer holds %d lines: %q … %q", len(lines), lines[:min(4, len(lines))], lines[len(lines)-1])
 	}
 }
 

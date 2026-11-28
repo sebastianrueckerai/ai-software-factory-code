@@ -42,14 +42,17 @@ function tail(text, lines, bytes) {
 // run runs command in dir in its own process group, which a timeout or an
 // abort ends whole, SIGTERM first and SIGKILL 3 s later, its errors on its
 // output's pipe in the order they come. The whole output streams to file,
-// outside the workspace; a pipe a leftover holds open is let go 2 s after
-// the shell's exit.
+// outside the workspace, and a write that fails is kept as saveError; a
+// pipe a leftover holds open is let go 2 s after the shell's exit.
 function run(command, dir, abort, file) {
   return new Promise((resolve) => {
     const start = Date.now()
     const child = spawn("bash", ["-c", "exec 2>&1\n" + command], { cwd: dir, detached: true, stdio: ["ignore", "pipe", "pipe"] })
     const saved = createWriteStream(file)
-    saved.on("error", () => {})
+    let saveError = null
+    saved.on("error", (err) => {
+      saveError ??= err
+    })
     let out = ""
     let dropped = false
     let timedOut = false
@@ -70,9 +73,20 @@ function run(command, dir, abort, file) {
         process.kill(-child.pid, name)
       } catch {}
     }
+    let killer = null
     const kill = () => {
       signal("SIGTERM")
-      setTimeout(() => signal("SIGKILL"), 3000).unref()
+      killer ??= setTimeout(() => signal("SIGKILL"), 3000)
+      killer.unref()
+    }
+    // the group has no member left, none to kill
+    const gone = () => {
+      try {
+        process.kill(-child.pid, 0)
+        return false
+      } catch {
+        return true
+      }
     }
     const timer = setTimeout(() => {
       timedOut = true
@@ -84,15 +98,16 @@ function run(command, dir, abort, file) {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      if (killer && gone()) clearTimeout(killer)
       abort?.removeEventListener("abort", kill)
       child.stdout.destroy()
       child.stderr.destroy()
       const took = Math.round((Date.now() - start) / 1000)
-      finished(saved, () => resolve({ code, signal, timedOut, out, dropped, took }))
+      finished(saved, () => resolve({ code, signal, timedOut, out, dropped, took, saveError }))
       saved.end()
     }
     child.on("error", (err) => {
-      out += String(err)
+      add(String(err))
       done(null, null)
     })
     child.on("exit", (code, signal) => setTimeout(() => done(code, signal), 2000).unref())
@@ -117,11 +132,11 @@ export default async () => ({
         let around = [head, verdict]
         let t = tail(r.out, maxLines - around.length, room(around))
         if (t.cut || r.dropped) {
-          around = [head, "...output truncated...", `Full output saved to: ${file}`, verdict]
+          const saved = r.saveError ? `Full output could not be saved: ${r.saveError.message}` : `Full output saved to: ${file}`
+          around = [head, "...output truncated...", saved, verdict]
           t = tail(r.out, maxLines - around.length, room(around))
-        } else {
-          rmSync(file, { force: true })
         }
+        if (!(t.cut || r.dropped) || r.saveError) rmSync(file, { force: true })
         const output = [...around.slice(0, -1), t.text, verdict].filter((line) => line !== "").join("\n")
         return { title: command, output, metadata: { command, exit: r.timedOut ? null : r.code } }
       },
