@@ -59,11 +59,15 @@ func (r *Runner) ThinIssue(ctx context.Context, taskID string) (string, error) {
 }
 
 // thinIssue is card t's thin-issue step: the label step on its issue. A
-// card that carries a pull request is not checked, and a check the
-// gateway refused or no rung answered lets the card run as filed.
+// card that carries a pull request is not checked, nor one whose classes
+// name no review model to answer below the bound, and a check the gateway
+// refused or no rung answered lets the card run as filed.
 func (r *Runner) thinIssue(ctx context.Context, t Task) (map[string]any, error) {
-	if t.CarryPR > 0 {
+	switch {
+	case t.CarryPR > 0:
 		return map[string]any{"thin": false, "reason": fmt.Sprintf("the card carries pull request #%d, whose work exists", t.CarryPR)}, nil
+	case r.callModel(t, policy.PurposeThinIssue) == "":
+		return map[string]any{"thin": false, "reason": "the card's classes name no review model, which answers the check below its bound"}, nil
 	}
 	p, err := prompts.Build("thin-issue", "")
 	if err != nil {

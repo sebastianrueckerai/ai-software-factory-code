@@ -117,3 +117,22 @@ func TestThinIssueAnswersFromItsStep(t *testing.T) {
 		t.Fatalf("thin-issue step %v, want the carried pull request's", step)
 	}
 }
+
+// A class that names no review model cannot answer the check below the
+// bound: the check is not made, no call goes out, and its step says why,
+// so the card runs as filed at once.
+func TestThinIssueWithoutAReviewModel(t *testing.T) {
+	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.9}`}}
+	r, _, objects := thinRig(t, sizingCard(), ll)
+	v := r.cfg.Policy()
+	coder := v.Document.Classes[policy.ClassCoder]
+	coder.ReviewModel = ""
+	v.Document.Classes = map[string]policy.Class{policy.ClassCoder: coder}
+	r.cfg.Policy = func() policy.Version { return v }
+	if got := thinIssue(t, r); got != "" || len(ll.labelCalls)+len(ll.chats) != 0 {
+		t.Fatalf("ask %q after %d calls, want none", got, len(ll.labelCalls)+len(ll.chats))
+	}
+	if step := timelineStep(t, objects, "t1", StepThinIssue); step["thin"] != false || step["reason"] != "the card's classes name no review model, which answers the check below its bound" {
+		t.Fatalf("thin-issue step %v, want the missing review model", step)
+	}
+}

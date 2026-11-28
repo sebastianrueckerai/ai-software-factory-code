@@ -296,7 +296,7 @@ where it happens; the card waits (`waiting-poster`) and no session starts
 until the answer comes, which the next session reads as poster information
 and which buys no session, as none was spent. Without an answer in 14 days
 the issue closes as not reproducible. A check that fails lets the card run
-as filed. Then, for a direct card in a process with a plan track,
+as filed, and a card whose classes name no review model is not checked. Then, for a direct card in a process with a plan track,
 the sizing step runs (gate `sizing`, `SizeCard`). A
 writer's filed `medium` or `large` is not sized: the card goes to the
 planner. Otherwise factoryd asks the label model (policy `labels`) the
