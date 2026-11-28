@@ -48,6 +48,9 @@ type Delegation struct {
 	Why     string `json:"why"`
 	Summary string `json:"summary"`
 	Brief   string `json:"brief"`
+	// Acceptance lists the tests or checks that show the work is done, which
+	// factoryd files as the brief's closing section.
+	Acceptance []string `json:"acceptance"`
 }
 
 // Delegated is the child card factoryd filed.
@@ -62,8 +65,13 @@ type DelegateIn struct {
 	Title   string `json:"title"`
 	Why     string `json:"why"`
 	Summary string `json:"summary"`
-	Brief   string `json:"brief" jsonschema:"the brief a weaker model acts on alone: the files, the change, and an 'Acceptance:' section listing how the work is checked (one '- item' per test)"`
+	Brief   string `json:"brief" jsonschema:"the brief a weaker model acts on alone: the files and the change"`
+	// Acceptance is one item per test or check
+	Acceptance []string `json:"acceptance" jsonschema:"how the work is checked: one test or check per item"`
 }
+
+// NoAcceptance is delegate's refusal of a call without an acceptance list.
+const NoAcceptance = "delegate: the acceptance list is empty: add one item for each test or check that shows the work is done"
 
 // maxDelegateBrief bounds a delegate call's brief.
 const maxDelegateBrief = 16 << 10
@@ -113,9 +121,10 @@ type ImageLooker interface {
 }
 
 // Digester has the Small model answer an ask over one workspace file (the
-// digest tool). Implemented by Factoryd; tests substitute a fake.
+// digest tool): its answer and the number of Small calls it took.
+// Implemented by Factoryd; tests substitute a fake.
 type Digester interface {
-	Digest(ctx context.Context, taskID string, in DigestIn) (string, error)
+	Digest(ctx context.Context, taskID string, in DigestIn) (string, int, error)
 }
 
 // Briefer reads a session's card brief at factoryd (GET /worker/brief)
@@ -288,14 +297,24 @@ func (f *Factoryd) LookAtImage(ctx context.Context, taskID string, in AnalyzeIma
 
 // Digest returns the Small model's answer over the workspace file in in,
 // as LookAtImage its look.
-func (f *Factoryd) Digest(ctx context.Context, taskID string, in DigestIn) (string, error) {
+func (f *Factoryd) Digest(ctx context.Context, taskID string, in DigestIn) (string, int, error) {
 	b, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/digest",
 		http.Header{"Authorization": {"Bearer " + f.Token}},
 		struct {
 			TaskID string `json:"task_id"`
 			DigestIn
 		}{taskID, in})
-	return factorydText(b, err)
+	if err != nil {
+		return "", 0, factorydErr(err)
+	}
+	var res struct {
+		Text  string `json:"text"`
+		Calls int    `json:"calls"`
+	}
+	if err := json.Unmarshal(b, &res); err != nil {
+		return "", 0, err
+	}
+	return res.Text, res.Calls, nil
 }
 
 // Brief returns factoryd's text of task taskID's card brief, which its
@@ -506,7 +525,7 @@ type taskCostsAnswer struct {
 	OutputTokens int     `json:"output_tokens"`
 }
 
-// The bounds of a digest's arguments; the file's is policy.MaxDigestBytes.
+// The bounds of a digest's arguments.
 const (
 	maxDigestPath = 4096
 	maxDigestAsk  = 2000
@@ -564,42 +583,39 @@ const (
 // the reason, as a tool error the agent reads.
 func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "factory-tools", Version: "1"}, nil)
-	caps := " Paid and capped per task; a refusal names the cap."
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolWebScrape, Description: "Fetch one web page as markdown (Firecrawl)." + caps},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolWebScrape, Description: "A page holds the answer - changelog, docs, an error's explanation? Fetch it as markdown."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ScrapeIn) (*mcp.CallToolResult, any, error) {
 			return s.paid(ctx, c, policy.ToolWebScrape, s.scrape(c, in)), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolWebSearch, Description: "Search the web: url, title and description per result (Firecrawl)." + caps},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolWebSearch, Description: "Repository and module proxy do not settle a library's current behaviour? Search the web here."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in SearchIn) (*mcp.CallToolResult, any, error) {
 			return s.paid(ctx, c, policy.ToolWebSearch, s.search(c, in)), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolReplicate, Description: "Run a Replicate model on an input and wait up to about a minute for its output." + caps},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolReplicate, Description: "Run a Replicate model on an input and wait up to about a minute for its output. Paid and capped per task; a refusal names the cap."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ReplicateIn) (*mcp.CallToolResult, any, error) {
 			return s.paid(ctx, c, policy.ToolReplicate, s.replicate(c, in)), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolFal, Description: "Run a fal.ai endpoint on an input and return its output." + caps},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolFal, Description: "Run a fal.ai endpoint on an input and return its output. Paid and capped per task; a refusal names the cap."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in FalIn) (*mcp.CallToolResult, any, error) {
 			return s.paid(ctx, c, policy.ToolFal, s.fal(c, in)), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolEscalate, Description: "Escalate when the task cannot be completed without a decision, access or information you lack. " +
-		"Who answers first is policy, the project agent or a human; an ask nothing settles always reaches a human. " +
-		"This session ends; the task resumes with the answer. Free.", InputSchema: escalateSchema},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolEscalate, Description: "Decision, access or information only a human can give? Ask here with 2 to 5 choices. Session ends, card resumes with the answer.", InputSchema: escalateSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in EscalateIn) (*mcp.CallToolResult, any, error) {
 			return s.escalate(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestInfo, Description: "Ask the issue's author for information instead of guessing, when you could not reproduce the problem: what you tried and what you need. This session ends. The task resumes with the answer or closes after 14 days. Free."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestInfo, Description: "Issue lacks what you need to reproduce the fault? Ask its author here, do not guess. Say what you tried, what you need."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestInfoIn) (*mcp.CallToolResult, any, error) {
 			return s.requestInfo(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestTool, Description: "Ask for a tool the sandbox lacks, such as chromium, ffmpeg or python3, instead of installing it. Your work is pushed, a card adds the tool to a project image, and this card restarts on it. Name the Debian package or binary and why."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestTool, Description: "Check needs a binary the sandbox lacks? Name its Debian package and why. Work pushed, image gains it, card restarts."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestToolIn) (*mcp.CallToolResult, any, error) {
 			return s.requestTool(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestCut, Description: "Ask to cut this card when its work is bigger than one card should be: give why and 2 to 5 parts. The check-in judges it. If it cuts, this session stops, your work is pushed and the planner plans the rest. Free.", InputSchema: cutSchema},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestCut, Description: "Card bigger than one card should be? Say why, name 2 to 5 parts. Your work is pushed, the planner plans the rest.", InputSchema: cutSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestCutIn) (*mcp.CallToolResult, any, error) {
 			return s.requestCut(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDelegate, Description: "File a follow-up card for routine work this card need not do. It runs on the cheap rung after this card lands and builds on its merge. Give a title, why, summary and a brief a weaker model acts on alone. Free.", InputSchema: delegateSchema},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDelegate, Description: "Found work this card does not need, but someone should? File here, move on. Cheaper card does it after this one lands.", InputSchema: delegateSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DelegateIn) (*mcp.CallToolResult, any, error) {
 			return s.delegate(ctx, c, in), nil, nil
 		})
@@ -635,7 +651,7 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.RevertAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileRevert, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolManual, Description: "Read the factory manual: what the factory is, the card states, the gates your pull request passes. Free."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolManual, Description: "The factory, card states, the gates your pull request passes - read here."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			return s.manualRead(c), nil, nil
 		})
@@ -643,15 +659,15 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in TaskCostsIn) (*mcp.CallToolResult, any, error) {
 			return s.taskCosts(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDeploymentHealth, Description: "Read a Deployment of this card's project as the cluster reports it now: replicas, pods with each container's restarts, state and last termination, and the last hour's events. No logs, no Secrets. Omit namespace to search the project's namespaces."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDeploymentHealth, Description: "Pod of this project crashing or restarting? Read the deployment's state: pods, restarts, last terminations, the hour's events."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DeploymentHealthIn) (*mcp.CallToolResult, any, error) {
 			return s.deploymentHealth(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolAnalyzeImage, Description: "Have a vision model describe one image: a workspace file or an image of the card's issue. Name exactly one of path and card_image. ask says what to look for. PNG, JPEG, WebP or GIF, at most 8 MiB. Books as a model call."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolAnalyzeImage, Description: "Image in the issue or your work? Vision model describes it - say what to look for."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in AnalyzeImageIn) (*mcp.CallToolResult, any, error) {
 			return s.analyzeImage(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDigest, Description: "Have a small model read one UTF-8 text file of your workspace, at most 128 KiB, and answer your ask. Only the answer enters your context. Use it on a big file with a pointed ask. Books as a cheap-model call."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDigest, Description: "File too long to read whole? Ask one question about it here. Small model reads it - only the answer enters your context."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DigestIn) (*mcp.CallToolResult, any, error) {
 			return s.digest(ctx, c, in), nil, nil
 		})
@@ -1164,6 +1180,11 @@ func (s *Server) escalate(ctx context.Context, c *toolCaller, in EscalateIn) *mc
 			"question, reason and recommendation are required: question and reason at most %d bytes, recommendation at most %d", maxQuestion, maxRecommendation))
 	}
 	choices, size := in.Choices, 0
+	if n := len(choices); n == 1 {
+		return s.refuseTool(c, tool, "refused_arguments", "escalate: 1 choice given, 2 to 5 take: add the other answers a human might pick, or leave choices out to ask an open question")
+	} else if n > maxChoices {
+		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("escalate: %d choices given, 2 to %d take: keep the %d answers that matter", n, maxChoices, maxChoices))
+	}
 	for _, ch := range choices {
 		size += len(ch)
 		// a choice is a button a human reads: the agent writes it again
@@ -1176,9 +1197,9 @@ func (s *Server) escalate(ctx context.Context, c *toolCaller, in EscalateIn) *mc
 	if refusal != "" {
 		return s.refuseTool(c, tool, "refused_arguments", refusal)
 	}
-	if len(choices) > maxChoices || size > maxChoicesBytes {
+	if size > maxChoicesBytes {
 		// factoryd's body cap would refuse the question with them
-		log.Printf("task %s: escalate's choices are dropped: more than %d, or over %d bytes in all", c.task.ID, maxChoices, maxChoicesBytes) // #nosec G706 -- the task id is the stored row's, found by the verified JWT
+		log.Printf("task %s: escalate's choices are dropped: over %d bytes in all", c.task.ID, maxChoicesBytes) // #nosec G706 -- the task id is the stored row's, found by the verified JWT
 		choices, pick = nil, 0
 	}
 	return s.handOver(ctx, c, tool, Escalation{Kind: KindEscalation, Question: q, Reason: why, Recommendation: rec, Choices: choices, Choice: pick}, "escalated",
@@ -1427,12 +1448,12 @@ func (s *Server) digest(ctx context.Context, c *toolCaller, in DigestIn) *mcp.Ca
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), digestTimeout)
 	defer cancel()
-	text, err := s.opts.Digester.Digest(ctx, c.task.ID, in)
+	text, calls, err := s.opts.Digester.Digest(ctx, c.task.ID, in)
 	if err != nil {
 		s.auditTool(c, tool, "error_digest", textutil.Truncate(err.Error(), 500), &c.task.SpentEUR, nil)
 		return toolError(err.Error())
 	}
-	s.auditTool(c, tool, "digested", in.Path, &c.task.SpentEUR, nil)
+	s.auditTool(c, tool, "digested", fmt.Sprintf("%s, calls: %d", in.Path, calls), &c.task.SpentEUR, nil)
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
@@ -1542,12 +1563,16 @@ func (s *Server) delegate(ctx context.Context, c *toolCaller, in DelegateIn) *mc
 	if title == "" || len(title) > 255 || brief == "" || len(brief) > maxDelegateBrief {
 		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("title (1 to 255 characters) and brief (at most %d bytes) are required", maxDelegateBrief))
 	}
+	acceptance := slices.DeleteFunc(slices.Clone(in.Acceptance), func(item string) bool { return strings.TrimSpace(item) == "" })
+	if len(acceptance) == 0 {
+		return s.refuseTool(c, tool, "refused_arguments", NoAcceptance)
+	}
 	if s.opts.Delegator == nil {
 		return s.refuseTool(c, tool, "refused_capability", "no delegation hand-over is wired")
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), escalationTimeout)
 	defer cancel()
-	res, err := s.opts.Delegator.Delegate(ctx, c.task.ID, Delegation{Title: in.Title, Why: in.Why, Summary: in.Summary, Brief: brief})
+	res, err := s.opts.Delegator.Delegate(ctx, c.task.ID, Delegation{Title: in.Title, Why: in.Why, Summary: in.Summary, Brief: brief, Acceptance: acceptance})
 	var pe *providerError
 	if errors.As(err, &pe) && pe.decision == RefusedBrief {
 		return s.refuseBrief(c, tool, strings.TrimSpace(pe.body))

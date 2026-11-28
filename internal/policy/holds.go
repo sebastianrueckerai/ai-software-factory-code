@@ -229,7 +229,7 @@ func Fit(f Free, r HoldRequest) (Hold, error) {
 func FitTool(f Free, requests int, usedEUR float64, r HoldRequest) (Hold, error) {
 	if requests >= r.Cap.MaxRequests {
 		return Hold{}, &Refusal{Decision: "refused_tool_requests", Reason: fmt.Sprintf(
-			"%s: %d of the task's %d requests used", r.Ref, requests, r.Cap.MaxRequests)}
+			"%s: %d of %d calls used on this card: go on without it", r.Ref, requests, r.Cap.MaxRequests)}
 	}
 	if usedEUR+r.EUR > r.Cap.MaxEUR+1e-12 {
 		return Hold{}, &Refusal{Decision: "refused_tool_eur", Reason: fmt.Sprintf(

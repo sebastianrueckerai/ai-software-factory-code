@@ -321,10 +321,10 @@ func (c *checkinServe) image(path string) ([]byte, int, error) {
 	case err != nil:
 		return nil, status, err
 	case len(b) > policy.MaxLookBytes:
-		return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("%s is larger than %d MiB", path, policy.MaxLookBytes>>20)
+		return nil, http.StatusRequestEntityTooLarge, errors.New(policy.LookSizeRefusal(path))
 	}
 	if ct := http.DetectContentType(b); !slices.Contains(policy.LookTypes, ct) {
-		return nil, http.StatusUnsupportedMediaType, fmt.Errorf("%s is %s, not a PNG, JPEG, WebP or GIF image", path, ct)
+		return nil, http.StatusUnsupportedMediaType, errors.New(policy.LookTypeRefusal(path, ct))
 	}
 	return b, http.StatusOK, nil
 }
@@ -337,12 +337,11 @@ func (c *checkinServe) text(path string) ([]byte, int, error) {
 	case err != nil:
 		return nil, status, err
 	case len(b) > policy.MaxDigestBytes:
-		return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("%s is larger than %d KiB, more than one digest reads: read the part you need with the read tool's offset and limit",
-			path, policy.MaxDigestBytes>>10)
+		return nil, http.StatusRequestEntityTooLarge, errors.New(policy.DigestSizeRefusal(path))
 	case len(b) == 0:
 		return nil, http.StatusBadRequest, fmt.Errorf("%s is empty: there is nothing to digest", path)
 	case !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0:
-		return nil, http.StatusUnsupportedMediaType, fmt.Errorf("%s is not UTF-8 text, which a digest reads", path)
+		return nil, http.StatusUnsupportedMediaType, fmt.Errorf("digest: %s is not UTF-8 text: name a text file", path)
 	}
 	return b, http.StatusOK, nil
 }

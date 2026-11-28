@@ -216,7 +216,7 @@ tool-cap and envelope matrices one row per block.
 | escalation.card_draw.agent_time | the agent time the code and the check-in may draw from the pool for one medium card over its whole life, sized with the card | 0 and absent read the same: the part takes policy.yaml's figure, there 1h | "the card's draw bound leaves room for %s" |
 | escalation.card_draw.eur | the money the code and the check-in may draw from the pool for one medium card over its whole life, sized with the card | 0 and absent read the same: the part takes policy.yaml's figure, there 4 EUR | "the card's draw bound leaves room for %s" |
 | chat.monthly_eur | the judgment budget: the project's chat task's budget each UTC month, which pays the chat, rung 1, rung 2, the check-in's judgment and the brief writer | 0 and absent read the same: the policy's figure, which DefaultChat sets at 10 | a wake reads "the chat of %s stands at its judgment budget of %s EUR: the judgment budget is used up". The board shows "the judgment budget is spent: the chat stands until it is raised or the month turns". A chat call the budget cannot fit meets the gateway's refused_budget |
-| classes.<c>.tools | the gateway tools a task of the class may call: a paid tool with its per-task caps (max_requests, max_eur), a free tool as {} | a tool the class does not list is not allowed at all, which is not a cap of 0. A paid tool's caps are refused at load when not positive | the requests cap: "%s: %d of the task's %d requests used", decision refused_tool_requests. The money cap: "%s: %s EUR used and a worst case of %s EUR exceed the task's cap of %s EUR on it by %s EUR", decision refused_tool_eur |
+| classes.<c>.tools | the gateway tools a task of the class may call: a paid tool with its per-task caps (max_requests, max_eur), a free tool as {} | a tool the class does not list is not allowed at all, which is not a cap of 0. A paid tool's caps are refused at load when not positive | the requests cap: "%s: %d of %d calls used on this card: go on without it", decision refused_tool_requests. The money cap: "%s: %s EUR used and a worst case of %s EUR exceed the task's cap of %s EUR on it by %s EUR", decision refused_tool_eur |
 | envelope_default | what a project's tasks may commission in the agent cloud without a human: EUR per calendar month (reservations and accrued cost together), the server types, how many servers at once, the longest lease, the largest volume. It is also the most any project file's envelope may set | monthly_eur 0 is refused at load: "envelope_default.monthly_eur must be positive". volume_max_gb 0 means no volumes | "pending human approval %d: the request is beyond the project's envelope (%s). Nothing was created or charged. Poll with resource_request_status (request_id %d); once approved, call commission_server again with the same arguments." with the violation, e.g. "the project already holds %d of its %d servers" or "the reservation of %s EUR on top of %s EUR this month exceeds the envelope's %s EUR a month by %s EUR" |
 <!-- spend-rail: end -->
 
@@ -564,13 +564,17 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   `path: answer`; the file's bytes never do. The gateway checks the
   arguments and posts the digest to factoryd's `POST /internal/digest`
   (bearer `gateway-factoryd`, `{task_id, path, ask}`), which answers
-  `{"text"}`. The `path` is a file of the running session's workspace,
+  `{"text", "calls"}`. The `path` is a file of the running session's workspace,
   absolute under `/workspace` or relative to the repository, which
   factoryd asks the pod's worker for (`POST /file` under the session's
   message bearer), through the same `os.Root` open as `POST /image`. The
   file must be UTF-8 text without a NUL byte, not empty, of at most
-  128 KiB (`policy.MaxDigestBytes`); a bigger one refuses naming the read
-  tool's offset and limit. A refusal is one sentence (400, 403 outside the
+  16 MiB (`policy.MaxDigestBytes`, the memory bound of one read); a bigger
+  one refuses naming grep. A file the Small window holds, less the ask and
+  a fiftieth of the window, is one call; a longer one is read in parts,
+  each call asking the same question over the digest so far and the next
+  lines, each part sized so digest, part and ask fit the window. The last
+  digest is the answer, and the audit row counts the calls. A refusal is one sentence (400, 403 outside the
   workspace, 404 no such file, 409 a final task, no live session, a
   session's worker from before the read, or a refused hold, 413, 415, 502
   a read or the model did not answer, or the model answered nothing), the

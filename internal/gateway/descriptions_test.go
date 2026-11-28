@@ -51,3 +51,53 @@ func TestGatewayDescriptionsAreCapped(t *testing.T) {
 		}
 	}
 }
+
+// The eleven session tools say the situation first and the gain second;
+// their limits live in the refusals.
+func TestSessionToolDescriptions(t *testing.T) {
+	want := map[string]string{
+		policy.ToolDelegate:         "Found work this card does not need, but someone should? File here, move on. Cheaper card does it after this one lands.",
+		policy.ToolDigest:           "File too long to read whole? Ask one question about it here. Small model reads it - only the answer enters your context.",
+		policy.ToolRequestInfo:      "Issue lacks what you need to reproduce the fault? Ask its author here, do not guess. Say what you tried, what you need.",
+		policy.ToolAnalyzeImage:     "Image in the issue or your work? Vision model describes it - say what to look for.",
+		policy.ToolWebSearch:        "Repository and module proxy do not settle a library's current behaviour? Search the web here.",
+		policy.ToolWebScrape:        "A page holds the answer - changelog, docs, an error's explanation? Fetch it as markdown.",
+		policy.ToolEscalate:         "Decision, access or information only a human can give? Ask here with 2 to 5 choices. Session ends, card resumes with the answer.",
+		policy.ToolRequestCut:       "Card bigger than one card should be? Say why, name 2 to 5 parts. Your work is pushed, the planner plans the rest.",
+		policy.ToolRequestTool:      "Check needs a binary the sandbox lacks? Name its Debian package and why. Work pushed, image gains it, card restarts.",
+		policy.ToolDeploymentHealth: "Pod of this project crashing or restarting? Read the deployment's state: pods, restarts, last terminations, the hour's events.",
+		policy.ToolManual:           "The factory, card states, the gates your pull request passes - read here.",
+	}
+	caps := map[string]policy.ToolCap{}
+	for _, tool := range slices.Concat(policy.PaidTools, policy.FreeTools) {
+		caps[tool] = policy.ToolCap{}
+	}
+	pv := &policy.Version{Tree: policy.Tree{
+		Document: policy.Document{Classes: map[string]policy.Class{"all": {Tools: caps}}},
+		Projects: map[string]policy.ProjectConfig{"code": {Repository: "sf/code", Namespaces: []string{"code"}}},
+	}}
+	c := &toolCaller{pv: pv, task: Task{ID: "t-1", Classes: []string{"all"}, Repository: "sf/code"}}
+	server, client := mcp.NewInMemoryTransports()
+	ctx := context.Background()
+	if _, err := NewServer(ServerOptions{Cloud: &Cloud{}}).toolServer(c).Connect(ctx, server, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, client, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	res, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, tl := range res.Tools {
+		got[tl.Name] = tl.Description
+	}
+	for tool, text := range want {
+		if got[tool] != text {
+			t.Errorf("%s: description %q, want %q", tool, got[tool], text)
+		}
+	}
+}

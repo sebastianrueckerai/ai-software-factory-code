@@ -135,8 +135,8 @@ func delegateRig(t *testing.T) (func(b BriefText) *httptest.ResponseRecorder, *f
 			return policy.Budget{TaskDefaultEUR: 5, TaskMaxEUR: 15, DayEUR: 20, MonthEUR: 50}
 		}})
 	return func(b BriefText) *httptest.ResponseRecorder {
-		body, _ := json.Marshal(map[string]string{"task_id": "t-parent", "title": b.Title, "why": b.Why, "summary": b.Summary,
-			"brief": "In store.go add an index on the priority column; a test reads it."})
+		body, _ := json.Marshal(map[string]any{"task_id": "t-parent", "title": b.Title, "why": b.Why, "summary": b.Summary,
+			"brief": "In store.go add an index on the priority column; a test reads it.", "acceptance": []string{"TestPriorityIndex passes"}})
 		rr := httptest.NewRecorder()
 		h(rr, httptest.NewRequest(http.MethodPost, "/internal/delegations", strings.NewReader(string(body))))
 		return rr

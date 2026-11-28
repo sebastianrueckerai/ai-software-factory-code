@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -17,6 +18,7 @@ import (
 // purpose digest: OperatorModel.Digest, the chat's digest.
 type Digester interface {
 	Digest(ctx context.Context, taskID, thread, ask, text string) (string, error)
+	Window(ctx context.Context, taskID, alias string) (int, error)
 }
 
 // refusedSentence is a session tool's words for its call the gateway
@@ -46,12 +48,22 @@ func refusalWords(what string, refused *policy.Refusal) string {
 // fileDigestAsk is a session's digest's ask when the session gives none.
 const fileDigestAsk = "Summarise this file."
 
+// digestMargin is the share of the Small window a digest call leaves free
+// for the message's framing and the estimate's error.
+const digestMargin = 50
+
+// estimateTokens is the codebase's token estimate: a quarter of the bytes.
+func estimateTokens(text string) int { return (len(text) + 3) / 4 }
+
 // DigestHandler is POST /internal/digest, the gateway's hand-over of a
-// session's digest: {task_id, path, ask} answers {"text"}, the path and
-// what the Small model answered over the file's text, read from the
-// task's running session's workspace (POST /file). The file's bytes go to
-// the model, never back to the session. Every refusal is one sentence, and
-// one inside a provider freeze adds what ends the freeze.
+// session's digest: {task_id, path, ask} answers {"text", "calls"}, the
+// path and what the Small model answered over the file's text, read from
+// the task's running session's workspace (POST /file), and the number of
+// Small calls it took. A file the window holds is one call; a longer one is
+// read in parts, each call asking the same question over the digest so far
+// and the next lines. The file's bytes go to the model, never back to the
+// session. Every refusal is one sentence, and one inside a provider freeze
+// adds what ends the freeze.
 func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		var in struct {
@@ -82,8 +94,7 @@ func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
 			return
 		}
 		rctx, cancel := context.WithTimeout(ctx, fileReadTimeout)
-		data, err := r.workspaceFile(rctx, t, "/file", in.Path, policy.MaxDigestBytes,
-			fmt.Sprintf("%s is larger than %d KiB, more than one digest reads: read the part you need with the read tool's offset and limit", in.Path, policy.MaxDigestBytes>>10))
+		data, err := r.workspaceFile(rctx, t, "/file", in.Path, policy.MaxDigestBytes, policy.DigestSizeRefusal(in.Path))
 		cancel()
 		var no *lookRefusal
 		if errors.As(err, &no) {
@@ -95,7 +106,26 @@ func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
 			http.Error(w, fmt.Sprintf("the session's sandbox did not answer the read of %s: try again shortly", in.Path), http.StatusBadGateway)
 			return
 		}
-		text, err := d.Digest(ctx, t.ID, "", cmp.Or(in.Ask, fileDigestAsk), string(data))
+		ask := cmp.Or(in.Ask, fileDigestAsk)
+		window, err := d.Window(ctx, t.ID, policy.Small)
+		part := window - window/digestMargin - estimateTokens(ask) - compactTokens
+		if err != nil || part < 1 {
+			log.Printf("digest of task %s at %s: small window %d: %v", t.ID, in.Path, window, err)
+			http.Error(w, fmt.Sprintf("the small model's window is not known for %s: ask again shortly", in.Path), http.StatusBadGateway)
+			return
+		}
+		text, calls := "", 0
+		for rest := string(data); rest != "" && err == nil; calls++ {
+			var next string
+			next, rest = cutPart(rest, part*4)
+			if calls > 0 {
+				next = "The digest so far:\n" + text + "\n\nThe next lines:\n" + next
+			}
+			text, err = d.Digest(ctx, t.ID, "", ask, next)
+			if err == nil && strings.TrimSpace(text) == "" {
+				break
+			}
+		}
 		var refused *policy.Refusal
 		switch {
 		case errors.As(err, &refused):
@@ -110,6 +140,23 @@ func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"text": in.Path + ": " + text}) // #nosec G104 -- best-effort response write
+		json.NewEncoder(w).Encode(map[string]any{"text": in.Path + ": " + text, "calls": calls}) // #nosec G104 -- best-effort response write
 	}
+}
+
+// cutPart is the head of text of at most max bytes, cut after a newline or
+// at a rune's start, and the rest.
+func cutPart(text string, max int) (string, string) {
+	if len(text) <= max {
+		return text, ""
+	}
+	cut := max
+	if i := strings.LastIndexByte(text[:cut], '\n'); i >= 0 {
+		cut = i + 1
+	} else {
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+	}
+	return text[:cut], text[cut:]
 }

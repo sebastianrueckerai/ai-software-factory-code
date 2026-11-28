@@ -123,10 +123,12 @@ func newLookEnv(t *testing.T) *lookEnv {
 			w.Write(pngBytes)
 		case "docs/plan.md":
 			io.WriteString(w, planText)
+		case "docs/long.md":
+			io.WriteString(w, longDigestFile())
 		case "docs/big.md":
 			w.Write(bytes.Repeat([]byte("x"), policy.MaxDigestBytes+1))
 		case "docs/huge.md":
-			http.Error(w, "docs/huge.md is larger than 128 KiB, more than one digest reads: read the part you need with the read tool's offset and limit", http.StatusRequestEntityTooLarge)
+			http.Error(w, "digest: docs/huge.md is over 16 MiB: read a part with grep", http.StatusRequestEntityTooLarge)
 		case "/etc/hostname":
 			http.Error(w, "/etc/hostname is outside the workspace", http.StatusForbidden)
 		case "old.png":
@@ -265,11 +267,11 @@ func TestImageLookRefusals(t *testing.T) {
 	e := newLookEnv(t)
 	e.serve[uuidA] = []byte("<html>not a picture</html>")
 	if code, body := e.look(t, `{"task_id":"t-1","card_image":"img1"}`); code != http.StatusUnsupportedMediaType ||
-		body != "img1.png is text/html; charset=utf-8, not a PNG, JPEG, WebP or GIF image" {
+		body != "analyze_image: img1.png is text/html; charset=utf-8, not PNG, JPEG, WebP or GIF: name an image file of one of those types" {
 		t.Fatalf("not an image = %d %q", code, body)
 	}
 	e.serve[uuidA] = bytes.Repeat([]byte{1}, policy.MaxLookBytes+1)
-	if code, body := e.look(t, `{"task_id":"t-1","card_image":"img1"}`); code != http.StatusRequestEntityTooLarge || body != "img1.png on card sf/app#12 is larger than 8 MiB" {
+	if code, body := e.look(t, `{"task_id":"t-1","card_image":"img1"}`); code != http.StatusRequestEntityTooLarge || body != "analyze_image: img1.png on card sf/app#12 is larger than 8 MiB: look at a smaller image" {
 		t.Fatalf("too large = %d %q", code, body)
 	}
 	e.serve[uuidA] = pngBytes

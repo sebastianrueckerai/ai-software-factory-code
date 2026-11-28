@@ -1105,9 +1105,25 @@ var LookTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
 // MaxLookBytes is the largest image a look takes.
 const MaxLookBytes = 8 << 20
 
-// MaxDigestBytes is the largest file a session's digest reads: about 40K
-// tokens of text, which one Small call takes beside the ask.
-const MaxDigestBytes = 128 << 10
+// MaxDigestBytes is the largest file a session's digest reads, in as many
+// parts as the small model's window needs: the memory bound of one read.
+const MaxDigestBytes = 16 << 20
+
+// LookTypeRefusal is analyze_image's refusal of the file or image name
+// that is of type ct.
+func LookTypeRefusal(name, ct string) string {
+	return fmt.Sprintf("analyze_image: %s is %s, not PNG, JPEG, WebP or GIF: name an image file of one of those types", name, ct)
+}
+
+// LookSizeRefusal is analyze_image's refusal of an image over MaxLookBytes.
+func LookSizeRefusal(name string) string {
+	return fmt.Sprintf("analyze_image: %s is larger than %d MiB: look at a smaller image", name, MaxLookBytes>>20)
+}
+
+// DigestSizeRefusal is the digest's refusal of a file over MaxDigestBytes.
+func DigestSizeRefusal(path string) string {
+	return fmt.Sprintf("digest: %s is over %d MiB: read a part with grep", path, MaxDigestBytes>>20)
+}
 
 // Purposes are the factoryd purposes the gateway admits.
 var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue}

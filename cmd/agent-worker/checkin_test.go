@@ -598,8 +598,8 @@ func TestImageEndpoint(t *testing.T) {
 		"a FIFO, never opened for a read that blocks": {"fifo.png", 400, "", "fifo.png is not a regular file\n"},
 		"missing":             {"shots/none.png", 404, "", "no file shots/none.png in the workspace\n"},
 		"directory":           {"shots", 400, "", "shots is a directory, not an image file\n"},
-		"text":                {"notes.txt", 415, "", "notes.txt is text/plain; charset=utf-8, not a PNG, JPEG, WebP or GIF image\n"},
-		"over the size limit": {"huge.png", 413, "", "huge.png is larger than 8 MiB\n"},
+		"text":                {"notes.txt", 415, "", "analyze_image: notes.txt is text/plain; charset=utf-8, not PNG, JPEG, WebP or GIF: name an image file of one of those types\n"},
+		"over the size limit": {"huge.png", 413, "", "analyze_image: huge.png is larger than 8 MiB: look at a smaller image\n"},
 	} {
 		code, ctype, body := postImage(t, h, auth, tc.path)
 		if code != tc.status || body != tc.body || (tc.ctype != "" && ctype != tc.ctype) {
@@ -664,11 +664,11 @@ func TestFileEndpoint(t *testing.T) {
 		"symlink out":           {"link.md", 403, "link.md goes through a symlink that is absolute or leaves the workspace: name the file by its own path\n"},
 		"missing":               {"docs/none.md", 404, "no file docs/none.md in the workspace\n"},
 		"directory":             {"docs", 400, "docs is a directory: digest one file in it\n"},
-		"over the byte cap":     {"huge.md", 413, "huge.md is larger than 128 KiB, more than one digest reads: read the part you need with the read tool's offset and limit\n"},
+		"over the byte cap":     {"huge.md", 413, "digest: huge.md is over 16 MiB: read a part with grep\n"},
 		"empty":                 {"empty.md", 400, "empty.md is empty: there is nothing to digest\n"},
-		"an image":              {"shot.png", 415, "shot.png is not UTF-8 text, which a digest reads\n"},
-		"a NUL byte":            {"nul.txt", 415, "nul.txt is not UTF-8 text, which a digest reads\n"},
-		"not UTF-8":             {"latin1.txt", 415, "latin1.txt is not UTF-8 text, which a digest reads\n"},
+		"an image":              {"shot.png", 415, "digest: shot.png is not UTF-8 text: name a text file\n"},
+		"a NUL byte":            {"nul.txt", 415, "digest: nul.txt is not UTF-8 text: name a text file\n"},
+		"not UTF-8":             {"latin1.txt", 415, "digest: latin1.txt is not UTF-8 text: name a text file\n"},
 		"under a file":          {"docs/plan.md/x", 404, "no file docs/plan.md/x in the workspace\n"},
 		"a name too long":       {longName, 400, longName + " is not a path a file can have: name a file of the workspace\n"},
 		"a NUL in the path":     {"docs/plan\x00.md", 400, "docs/plan\x00.md is not a path a file can have: name a file of the workspace\n"},

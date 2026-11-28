@@ -214,14 +214,15 @@ type fakeDigester struct {
 	mu    sync.Mutex
 	calls []string
 	text  string
+	parts int
 	err   error
 }
 
-func (f *fakeDigester) Digest(_ context.Context, taskID string, in DigestIn) (string, error) {
+func (f *fakeDigester) Digest(_ context.Context, taskID string, in DigestIn) (string, int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, taskID+"|"+in.Path+"|"+in.Ask)
-	return f.text, f.err
+	return f.text, f.parts, f.err
 }
 
 type toolEnv struct {
@@ -255,7 +256,7 @@ func newToolEnvAs(t *testing.T, task Task, pv policy.Version, session string) *t
 	delegator := &fakeDelegator{}
 	deployments := &fakeDeploymentReader{text: "deployment web: 2/2 ready"}
 	looker := &fakeImageLooker{text: "img1.png (Screenshot.png): a login form, the button grey"}
-	digester := &fakeDigester{text: "docs/plan.md: two cards, the store first"}
+	digester := &fakeDigester{text: "docs/plan.md: two cards, the store first", parts: 1}
 	s := NewServer(ServerOptions{
 		Auth: fakeAuth{id: Identity{TaskID: task.ID, SAUID: "u", Session: session}}, Store: store, Minter: &fakeMinter{}, Prices: testPrices,
 		Firecrawl: &Firecrawl{BaseURL: providers.URL, Key: "fc-key", HTTP: providers.Client()},
@@ -368,43 +369,6 @@ func TestEscalateSchemaOffersChoices(t *testing.T) {
 	}
 	if !slices.Equal(schema.Required, []string{"question", "reason", "recommendation"}) {
 		t.Fatalf("required = %q, want the three without choices", schema.Required)
-	}
-}
-
-// Roadmap 201: when to call request_info and
-// escalate is their descriptions' alone; factoryd's guides no
-// longer say it.
-func TestAskToolsSayWhenToCallThem(t *testing.T) {
-	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
-	res, err := e.session.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for tool, want := range map[string]string{
-		policy.ToolRequestInfo: "Ask the issue's author for information instead of guessing, when you could not reproduce the problem",
-		policy.ToolEscalate:    "Escalate when the task cannot be completed without a decision, access or information you lack.",
-	} {
-		i := slices.IndexFunc(res.Tools, func(tl *mcp.Tool) bool { return tl.Name == tool })
-		if i < 0 || !strings.HasPrefix(res.Tools[i].Description, want) {
-			t.Errorf("%s: description does not open with %q", tool, want)
-		}
-	}
-}
-
-// The escalate description holds the reach-a-human sentence: whoever
-// answers first, an ask nothing settles always reaches a human.
-func TestEscalateDescriptionReachesAHuman(t *testing.T) {
-	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
-	res, err := e.session.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	i := slices.IndexFunc(res.Tools, func(tl *mcp.Tool) bool { return tl.Name == policy.ToolEscalate })
-	if i < 0 {
-		t.Fatal("escalate is not listed")
-	}
-	if !strings.Contains(res.Tools[i].Description, "an ask nothing settles always reaches a human") {
-		t.Errorf("escalate: description does not hold %q", "an ask nothing settles always reaches a human")
 	}
 }
 
@@ -624,7 +588,7 @@ func TestToolRefusedByRequestCount(t *testing.T) {
 		t.Fatal("first call refused")
 	}
 	text, isErr := e.call(t, policy.ToolWebScrape, map[string]any{"url": "https://example.com"})
-	if !isErr || !strings.Contains(text, "refused_tool_requests") || !strings.Contains(text, "1 of the task's 1 requests used") {
+	if want := "refused by policy (refused_tool_requests): web_scrape: 1 of 1 calls used on this card: go on without it. The tool did not run. Do not retry this call."; !isErr || text != want {
 		t.Fatalf("second call = %q", text)
 	}
 	if n := e.providers.called("POST /v2/scrape"); n != 1 {
@@ -762,22 +726,43 @@ func TestEscalateToHuman(t *testing.T) {
 	}
 }
 
-// A choice list of more than 5 entries or over 1 KiB is dropped before
-// factoryd, whose body cap would refuse the question with it: the question
-// is delivered without choices. 1024 bytes pass.
+// One choice, or more than 5, is refused with the count and the fitting
+// action, before anything reaches factoryd; none is an open question.
+func TestEscalateRefusesTheWrongNumberOfChoices(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	for choices, want := range map[string]string{
+		"1": "escalate: 1 choice given, 2 to 5 take: add the other answers a human might pick, or leave choices out to ask an open question",
+		"6": "escalate: 6 choices given, 2 to 5 take: keep the 5 answers that matter",
+	} {
+		n := 1
+		if choices == "6" {
+			n = 6
+		}
+		list := make([]string, n)
+		for i := range list {
+			list[i] = fmt.Sprintf("answer %c", 'a'+i)
+		}
+		text, isErr := e.call(t, policy.ToolEscalate, map[string]any{"question": "Which license?", "reason": "none named", "recommendation": "MIT", "choices": list})
+		if wantText := "refused by policy (refused_arguments): " + want + ". The tool did not run. Do not retry this call."; !isErr || text != wantText {
+			t.Errorf("%s choices: %q, want %q", choices, text, wantText)
+		}
+	}
+	if len(e.escalator.calls) != 0 {
+		t.Fatalf("a refused call reached factoryd: %v", e.escalator.calls)
+	}
+}
+
+// A choice list over 1 KiB is dropped before factoryd, whose body cap
+// would refuse the question with it: the question is delivered without
+// choices. 1024 bytes pass.
 func TestEscalateDropsAnOversizedChoiceList(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
-	many := make([]string, 300)
-	for i := range many {
-		many[i] = "x"
-	}
 	wide := strings.Repeat("😀", 60) // 240 bytes
 	for _, tc := range []struct {
 		name    string
 		choices []string
 		want    []string
 	}{
-		{"300 choices", many, nil},
 		{"1200 bytes", []string{wide, wide, wide, wide, wide}, nil},
 		{"960 bytes", []string{wide, wide, wide, wide}, []string{wide, wide, wide, wide}},
 	} {
@@ -913,10 +898,6 @@ func TestRequestTool(t *testing.T) {
 	if i < 0 {
 		t.Fatal("no request_tool")
 	}
-	if want := "Ask for a tool the sandbox lacks, such as chromium, ffmpeg or python3, instead of installing it. " +
-		"Your work is pushed, a card adds the tool to a project image, and this card restarts on it. Name the Debian package or binary and why."; res.Tools[i].Description != want {
-		t.Fatalf("description = %q, want %q", res.Tools[i].Description, want)
-	}
 	b, _ := json.Marshal(res.Tools[i].InputSchema)
 	var schema struct {
 		Required   []string
@@ -1023,10 +1004,6 @@ func TestRequestCut(t *testing.T) {
 	i := slices.IndexFunc(res.Tools, func(tl *mcp.Tool) bool { return tl.Name == policy.ToolRequestCut })
 	if i < 0 {
 		t.Fatal("no request_cut")
-	}
-	if want := "Ask to cut this card when its work is bigger than one card should be: give why and 2 to 5 parts. The check-in judges it. " +
-		"If it cuts, this session stops, your work is pushed and the planner plans the rest. Free."; res.Tools[i].Description != want {
-		t.Fatalf("description = %q, want %q", res.Tools[i].Description, want)
 	}
 	b, _ := json.Marshal(res.Tools[i].InputSchema)
 	var schema struct {
@@ -1656,14 +1633,15 @@ func TestDelegateTool(t *testing.T) {
 		}
 	}
 	in := map[string]any{"title": "Add the rung index", "why": "So the board reads cards by rung at once.",
-		"summary": "An index on tasks.rung. A test reads the plan.", "brief": "In store.go add an index on tasks.rung; a test reads it."}
+		"summary": "An index on tasks.rung. A test reads the plan.", "brief": "In store.go add an index on tasks.rung; a test reads it.",
+		"acceptance": []string{"TestRungIndex passes"}}
 	text, isErr := e.call(t, policy.ToolDelegate, in)
 	if isErr || !strings.Contains(text, "issue #77 (card t-child) on the cheap rung") {
 		t.Fatalf("delegate = %q (%v)", text, isErr)
 	}
 	d := e.delegator
-	if len(d.calls) != 1 || d.calls[0] != (Delegation{Title: "Add the rung index", Why: "So the board reads cards by rung at once.",
-		Summary: "An index on tasks.rung. A test reads the plan.", Brief: "In store.go add an index on tasks.rung; a test reads it."}) {
+	if len(d.calls) != 1 || !reflect.DeepEqual(d.calls[0], Delegation{Title: "Add the rung index", Why: "So the board reads cards by rung at once.",
+		Summary: "An index on tasks.rung. A test reads the plan.", Brief: "In store.go add an index on tasks.rung; a test reads it.", Acceptance: []string{"TestRungIndex passes"}}) {
 		t.Fatalf("hand-over = %+v", d.calls)
 	}
 	if a := e.lastAudit(t); a.Decision != "delegated" || a.Tool != policy.ToolDelegate {
@@ -1671,6 +1649,13 @@ func TestDelegateTool(t *testing.T) {
 	}
 	if text, isErr := e.call(t, policy.ToolDelegate, map[string]any{"title": "Add the index", "why": "w", "summary": "s"}); !isErr || len(d.calls) != 1 {
 		t.Fatalf("a delegate without a brief = %q (%v), calls %d; want refused", text, isErr, len(d.calls))
+	}
+	const noAcceptance = "refused by policy (refused_arguments): delegate: the acceptance list is empty: add one item for each test or check that shows the work is done. The tool did not run. Do not retry this call."
+	for _, list := range [][]string{{}, {" ", ""}} {
+		bad := map[string]any{"title": "Add the index", "why": "w", "summary": "s", "brief": "In store.go add an index.", "acceptance": list}
+		if text, isErr := e.call(t, policy.ToolDelegate, bad); !isErr || text != noAcceptance || len(d.calls) != 1 {
+			t.Fatalf("a delegate with acceptance %q = %q (%v), calls %d; want the refusal", list, text, isErr, len(d.calls))
+		}
 	}
 	const lines = "The title has 103 characters. Keep it under 70."
 	d.err = &providerError{status: http.StatusBadRequest, body: lines + "\n", decision: RefusedBrief}
@@ -1703,8 +1688,8 @@ func TestFactorydDelegateClient(t *testing.T) {
 	}))
 	defer srv.Close()
 	f := &Factoryd{BaseURL: srv.URL, Token: "shared", HTTP: srv.Client()}
-	res, err := f.Delegate(context.Background(), "t-1", Delegation{Title: "x", Why: "w", Summary: "s", Brief: "y"})
-	if err != nil || res.Issue != 77 || res.TaskID != "t-child" || body != `{"task_id":"t-1","title":"x","why":"w","summary":"s","brief":"y"}` {
+	res, err := f.Delegate(context.Background(), "t-1", Delegation{Title: "x", Why: "w", Summary: "s", Brief: "y", Acceptance: []string{"a"}})
+	if err != nil || res.Issue != 77 || res.TaskID != "t-child" || body != `{"task_id":"t-1","title":"x","why":"w","summary":"s","brief":"y","acceptance":["a"]}` {
 		t.Fatalf("res %+v err %v body %s", res, err, body)
 	}
 	// the door's refusal names its decision, which the error carries
@@ -1938,13 +1923,21 @@ func TestDigestTool(t *testing.T) {
 	if !slices.Equal(e.digester.calls, []string{"42|docs/plan.md|which cards, in which order?"}) {
 		t.Fatalf("calls = %v", e.digester.calls)
 	}
-	if a := e.lastAudit(t); a.Decision != "digested" || a.Tool != policy.ToolDigest || a.Reason != "docs/plan.md" || len(e.toolLedger()) != 0 {
+	if a := e.lastAudit(t); a.Decision != "digested" || a.Tool != policy.ToolDigest || a.Reason != "docs/plan.md, calls: 1" || len(e.toolLedger()) != 0 {
 		t.Fatalf("audit = %+v, tool ledger %v", a, e.toolLedger())
 	}
 
-	e.digester.err = errors.New("docs/huge.md is larger than 128 KiB, more than one digest reads: read the part you need with the read tool's offset and limit")
-	if text, isErr := e.call(t, policy.ToolDigest, map[string]any{"path": "docs/huge.md"}); !isErr ||
-		text != "docs/huge.md is larger than 128 KiB, more than one digest reads: read the part you need with the read tool's offset and limit" {
+	e.digester.parts = 4
+	if _, isErr := e.call(t, policy.ToolDigest, map[string]any{"path": "docs/long.md"}); isErr {
+		t.Fatal("a long file refused")
+	}
+	if a := e.lastAudit(t); a.Reason != "docs/long.md, calls: 4" {
+		t.Fatalf("audit = %+v, want the part count", a)
+	}
+
+	e.digester.err = errors.New("digest: logo.bin is not UTF-8 text: name a text file")
+	if text, isErr := e.call(t, policy.ToolDigest, map[string]any{"path": "logo.bin"}); !isErr ||
+		text != "digest: logo.bin is not UTF-8 text: name a text file" {
 		t.Fatalf("refusal = %q, %v", text, isErr)
 	}
 	if a := e.lastAudit(t); a.Decision != "error_digest" {
@@ -2005,7 +1998,7 @@ func TestDigestToolNeedsARunningTaskWhoseClassListsIt(t *testing.T) {
 
 func TestFactorydDigestClient(t *testing.T) {
 	var path, auth, body string
-	status, reply := http.StatusOK, `{"text":"docs/plan.md: two cards"}`
+	status, reply := http.StatusOK, `{"text":"docs/plan.md: two cards","calls":3}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		path, auth, body = r.URL.Path, r.Header.Get("Authorization"), string(b)
@@ -2014,19 +2007,19 @@ func TestFactorydDigestClient(t *testing.T) {
 	}))
 	defer srv.Close()
 	f := &Factoryd{BaseURL: srv.URL, Token: "shared", HTTP: srv.Client()}
-	text, err := f.Digest(context.Background(), "t-1", DigestIn{Path: "docs/plan.md", Ask: "the cards"})
-	if err != nil || text != "docs/plan.md: two cards" {
-		t.Fatalf("text %q err %v", text, err)
+	text, calls, err := f.Digest(context.Background(), "t-1", DigestIn{Path: "docs/plan.md", Ask: "the cards"})
+	if err != nil || text != "docs/plan.md: two cards" || calls != 3 {
+		t.Fatalf("text %q calls %d err %v", text, calls, err)
 	}
 	if path != "/internal/digest" || auth != "Bearer shared" || body != `{"task_id":"t-1","path":"docs/plan.md","ask":"the cards"}` {
 		t.Fatalf("%s auth %q body %s", path, auth, body)
 	}
 	status, reply = http.StatusNotFound, "no file docs/x.md in the workspace\n"
-	if _, err := f.Digest(context.Background(), "t-1", DigestIn{Path: "docs/x.md"}); err == nil || err.Error() != "no file docs/x.md in the workspace" {
+	if _, _, err := f.Digest(context.Background(), "t-1", DigestIn{Path: "docs/x.md"}); err == nil || err.Error() != "no file docs/x.md in the workspace" {
 		t.Fatalf("404: err = %v", err)
 	}
 	status, reply = http.StatusInternalServerError, "boom"
-	if _, err := f.Digest(context.Background(), "t-1", DigestIn{Path: "docs/plan.md"}); err == nil || err.Error() != "factoryd answered 500" {
+	if _, _, err := f.Digest(context.Background(), "t-1", DigestIn{Path: "docs/plan.md"}); err == nil || err.Error() != "factoryd answered 500" {
 		t.Fatalf("5xx err = %v", err)
 	}
 }

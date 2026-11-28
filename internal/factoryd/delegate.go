@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 )
@@ -57,6 +58,8 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 			Why     string `json:"why"`
 			Summary string `json:"summary"`
 			Brief   string `json:"brief"`
+			// Acceptance is the items of the brief's closing section
+			Acceptance []string `json:"acceptance"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
 			http.Error(w, "body: "+err.Error(), http.StatusBadRequest)
@@ -66,6 +69,16 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 		in.Title, in.Brief = strings.TrimSpace(in.Title), strings.TrimSpace(in.Brief)
 		if in.TaskID == "" || in.Title == "" || utf8.RuneCountInString(in.Title) > 255 || in.Brief == "" {
 			http.Error(w, required, http.StatusBadRequest)
+			return
+		}
+		var items []string
+		for _, item := range in.Acceptance {
+			if item = strings.Join(strings.Fields(item), " "); item != "" {
+				items = append(items, item)
+			}
+		}
+		if len(items) == 0 {
+			http.Error(w, gateway.NoAcceptance, http.StatusBadRequest)
 			return
 		}
 		ctx := r.Context()
@@ -85,7 +98,7 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 		}
 		hosts := OutboundHosts(tree, d.Forgejo.PublicURL, parent.Repository)
 		b := BriefText{Title: sanitize.Outbound(in.Title, hosts), Why: sanitize.Outbound(in.Why, hosts), Summary: sanitize.Outbound(in.Summary, hosts),
-			Body: sanitize.Outbound(in.Brief, hosts)}
+			Body: sanitize.Outbound(in.Brief+"\n\nAcceptance:\n- "+strings.Join(items, "\n- "), hosts)}
 		if n := utf8.RuneCountInString(b.Title); n > 255 {
 			http.Error(w, fmt.Sprintf("the title is %d characters with its links defanged (hxxps://host[.]example), over the 255 a title takes: shorten it or drop the links", n),
 				http.StatusBadRequest)

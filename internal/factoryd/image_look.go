@@ -94,7 +94,7 @@ func (r *Runner) ImageLookHandler(v Visioner) http.HandlerFunc {
 		var data []byte
 		if in.Path != "" {
 			from, name = "the session's sandbox", in.Path
-			data, err = r.workspaceFile(rctx, t, "/image", in.Path, policy.MaxLookBytes, in.Path+" is larger than 8 MiB")
+			data, err = r.workspaceFile(rctx, t, "/image", in.Path, policy.MaxLookBytes, policy.LookSizeRefusal(in.Path))
 		} else {
 			from = "Forgejo"
 			name, data, err = r.cardImage(rctx, t, in.CardImage)
@@ -112,7 +112,7 @@ func (r *Runner) ImageLookHandler(v Visioner) http.HandlerFunc {
 		}
 		ct := http.DetectContentType(data)
 		if !slices.Contains(policy.LookTypes, ct) {
-			http.Error(w, fmt.Sprintf("%s is %s, not a PNG, JPEG, WebP or GIF image", name, ct), http.StatusUnsupportedMediaType)
+			http.Error(w, policy.LookTypeRefusal(name, ct), http.StatusUnsupportedMediaType)
 			return
 		}
 		text, err := v.Vision(ctx, t.ID, alias, "", in.Ask, data, ct)
@@ -200,11 +200,11 @@ func (r *Runner) cardImage(ctx context.Context, t Task, ref string) (string, []b
 	}
 	a := found[0]
 	if a.Size > policy.MaxLookBytes {
-		return a.Name, nil, &lookRefusal{http.StatusRequestEntityTooLarge, fmt.Sprintf("%s on %s is larger than 8 MiB", a.Name, card)}
+		return a.Name, nil, &lookRefusal{http.StatusRequestEntityTooLarge, policy.LookSizeRefusal(a.Name + " on " + card)}
 	}
 	data, err := r.forgejo.Attachment(ctx, a.UUID, policy.MaxLookBytes)
 	if errors.Is(err, ErrAnswerTooLong) {
-		return a.Name, nil, &lookRefusal{http.StatusRequestEntityTooLarge, fmt.Sprintf("%s on %s is larger than 8 MiB", a.Name, card)}
+		return a.Name, nil, &lookRefusal{http.StatusRequestEntityTooLarge, policy.LookSizeRefusal(a.Name + " on " + card)}
 	}
 	return a.Name, data, err
 }

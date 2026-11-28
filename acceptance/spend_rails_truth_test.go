@@ -85,7 +85,7 @@ var wantTrip = map[string][]string{
 	"escalation.card_draw.sessions":   {`"the card's draw bound leaves room for %s"`},
 	"escalation.card_draw.agent_time": {`"the card's draw bound leaves room for %s"`},
 	"escalation.card_draw.eur":        {`"the card's draw bound leaves room for %s"`},
-	"classes.<c>.tools": {`"%s: %d of the task's %d requests used"`,
+	"classes.<c>.tools": {`"%s: %d of %d calls used on this card: go on without it"`,
 		`"%s: %s EUR used and a worst case of %s EUR exceed the task's cap of %s EUR on it by %s EUR"`},
 	"envelope_default": {`"pending human approval %d: the request is beyond the project's envelope (%s). Nothing was created or charged. Poll with resource_request_status (request_id %d); once approved, call commission_server again with the same arguments."`,
 		`"the project already holds %d of its %d servers"`,
