@@ -211,6 +211,24 @@ func StillRedQuestion(index int64, sha, remedy, link string) HumanQuestion {
 	}
 }
 
+// AnswerRepairQuestion is the card of step's typed answer for card that no
+// rung of its answer ladder gave in the step's shape: refusal is the last
+// refusal's lines, fallback what the step does without the answer.
+func AnswerRepairQuestion(step, card string, refusal []string, fallback string) HumanQuestion {
+	b := SourceBriefs[SourceAnswerRepair](BriefFacts{Name: step})
+	return HumanQuestion{
+		Ask: b.Title,
+		Why: b.Why,
+		Info: fmt.Sprintf("Step %s answered for card %s, and no rung of its answer ladder gave an answer of the step's shape. "+
+			"The last refusal:\n\n%s\n\nMeanwhile %s. Fix the step's prompt, its answer type or the model map, then close this card.",
+			step, card, fenced(strings.Join(refusal, "\n")), fallback),
+		Choices:  humanDoneChoices,
+		Happened: fmt.Sprintf("Step %s gave no answer of its shape for card %s.", step, card),
+		Waits:    "Nothing waits on this card: " + fallback + ".",
+		Check:    "Closes the card. The step's next miss files a new one.",
+	}
+}
+
 // ConfigRejectedQuestion is the card of a configuration tree dir factoryd
 // refused at commit short: stays says which version holds, link is the
 // tree, reasons the loader's refusal.

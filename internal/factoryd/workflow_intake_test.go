@@ -838,9 +838,9 @@ func TestModelReviewCarriesTheLastRoundOnly(t *testing.T) {
 }
 
 // A review in parts joins its parts' summaries; as the next round's last
-// review its summary is capped as one answer's. The round the workflow
+// review its summary is fed back as stored. The round the workflow
 // passes is the one the timeline counts.
-func TestModelReviewCapsTheLastSummary(t *testing.T) {
+func TestModelReviewFeedsTheLastSummaryAsStored(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/main.go b/main.go\n"}
 	r, _, objects := newGateRunner(t, gateTask, fj)
 	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","strict_improvement":true,"findings":[]}`}
@@ -855,7 +855,7 @@ func TestModelReviewCapsTheLastSummary(t *testing.T) {
 	if err := json.Unmarshal([]byte(userMessage(ll.chats[0])), &in); err != nil {
 		t.Fatal(err)
 	}
-	if want := strings.Repeat("a", 500) + "…"; in.LastReview.Summary != want {
+	if want := last.Summary; in.LastReview.Summary != want {
 		t.Fatalf("last review's summary = %d bytes, want %d", len(in.LastReview.Summary), len(want))
 	}
 	if timeline := string(objGet(objects, "sessions/t1/timeline.jsonl")); !strings.Contains(timeline, `"round":3`) {

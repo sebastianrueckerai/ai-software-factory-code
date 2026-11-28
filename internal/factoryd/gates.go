@@ -1783,7 +1783,7 @@ func lastVerdict(reviews []Review) []Review {
 }
 
 // lastReview is the review model's view of the last earlier review with a
-// verdict: its summary capped as one answer's, a review in parts having
+// verdict: its summary as stored, a review in parts having
 // joined its parts', and no adjudication (roadmap 192), so a finding an
 // approval covered reads as any other. Its findings go by part, each to
 // the part holding the file it names (partOf), so the call that reads the
@@ -1795,7 +1795,7 @@ func lastReview(earlier []Review, parts [][]fileDiff) (*Review, [][]string) {
 		return nil, byPart
 	}
 	last := found[0]
-	last.Summary, last.Adjudicated, last.Claims, last.Dropped, last.Unsettled, last.Upheld = textutil.Truncate(last.Summary, maxReviewSummary), nil, nil, nil, nil, nil
+	last.Adjudicated, last.Claims, last.Dropped, last.Unsettled, last.Upheld = nil, nil, nil, nil, nil
 	// the carried claims and the turn run before this review's model
 	// call: the model sees their run facts in carried_runs, not the
 	// claims themselves
@@ -1822,7 +1822,8 @@ const (
 
 // parseReview validates the model's verdict: one JSON object, a known
 // verdict, a summary, no field beyond claims; a markdown fence is
-// tolerated. An invalid answer is a note, never a failure.
+// tolerated. An invalid answer is a note, never a failure. The answer
+// ladder held each text and list to its cap and slack already.
 func parseReview(content string) Review {
 	s := strings.TrimSpace(content)
 	if strings.HasPrefix(s, "```") && strings.HasSuffix(s, "```") && len(s) >= 6 {
@@ -1867,15 +1868,15 @@ func parseReview(content string) Review {
 	if rv.GateCriteria != nil {
 		return invalid("gate_criteria is not an answer field")
 	}
-	if rv.Summary = textutil.Truncate(strings.TrimSpace(rv.Summary), maxReviewSummary); rv.Summary == "" {
+	if rv.Summary = strings.TrimSpace(rv.Summary); rv.Summary == "" {
 		return invalid("no summary")
 	}
 	var findings []string
 	at := map[int]int{}
 	for i, f := range rv.Findings {
-		if f = strings.TrimSpace(f); f != "" && len(findings) < maxReviewFindings {
+		if f = strings.TrimSpace(f); f != "" {
 			at[i] = len(findings)
-			findings = append(findings, textutil.Truncate(f, maxReviewFinding))
+			findings = append(findings, f)
 		}
 	}
 	var claims []Claim
@@ -1993,11 +1994,11 @@ func reviewAnswer(content string, err error) Review {
 // without the gateway refusing it: the same part, the same prompt and the
 // same model. The retry's cost books to the card like the first call; its
 // answer is the review's, and a second failure, or a refused call, is the
-// note. low: the answer came from a rung at low thinking depth.
-func (r *Runner) reviewRetry(ctx context.Context, taskID, model string, timeout time.Duration, began time.Time, call reviewCall) (rv Review, low bool) {
+// note. a is the call's answer as the ladder gave it.
+func (r *Runner) reviewRetry(ctx context.Context, taskID, model string, timeout time.Duration, began time.Time, call reviewCall) (rv Review, a answered) {
 	boundByParts(ctx, wavesSince(began, timeout)+1)
-	content, _, low, err := r.supervisor.chat(ctx, taskID, model, timeout, call.Prompt, call.Input())
-	return reviewAnswer(content, err), low
+	a, err := r.supervisor.chat(ctx, taskID, model, timeout, call.Prompt, call.Input())
+	return reviewAnswer(a.Content, err), a
 }
 
 // combineReviews joins the verdicts of a diff's parts: concerns with every
@@ -2222,9 +2223,9 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 		return Review{}, err
 	}
 	var answers []Review
-	low := false
+	low, by := false, model
 	for i, res := range results {
-		a, aLow := reviewAnswer(res.Content, res.Err), res.Low
+		a, got := reviewAnswer(res.Content, res.Err), res.answered
 		// a call that failed without the gateway refusing it (a transport
 		// EOF, say) is asked once more on the same part and the same model
 		// (reviewRetry). An answer of no shape took the answer ladder's
@@ -2232,7 +2233,7 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 		// called again: its note says what lifts it (reviewUnblocks)
 		var bad *badAnswerError
 		if res.Err != nil && refusalOf(a.Note) == "" && !errors.As(res.Err, &bad) {
-			a, aLow = r.reviewRetry(ctx, t.ID, model, pinned.Limits.SupervisorTimeout, began, calls[i])
+			a, got = r.reviewRetry(ctx, t.ID, model, pinned.Limits.SupervisorTimeout, began, calls[i])
 		}
 		if a.Verdict == "" {
 			if len(parts) > 1 {
@@ -2249,7 +2250,7 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 			rv = a
 			break
 		}
-		low = low || aLow
+		low, by = low || got.Low, answeredBy(policy.PurposeReview, model, by, got.Model)
 		answers = append(answers, a)
 	}
 	if rv.Note == "" {
@@ -2280,10 +2281,10 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 		rv.Findings = append(rv.Findings, findings...)
 		rv.Verdict = "concerns"
 	}
-	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr.Number, r.untrusted(t, reviewComment(model, commit, rv, read))); err != nil {
+	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr.Number, r.untrusted(t, reviewComment(by, commit, rv, read))); err != nil {
 		log.Printf("task %s: comment the model review: %v", t.ID, err)
 	}
-	detail := reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "model": model,
+	detail := reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "model": by,
 		"verdict": rv.Verdict, "summary": rv.Summary, "findings": rv.Findings, "note": rv.Note, "round": round})
 	if len(rv.Dropped) > 0 {
 		detail["dropped"] = rv.Dropped
@@ -2304,7 +2305,7 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 		detail["thinking"] = thinkingLow
 	}
 	r.record(ctx, t.ID, "model_review", detail)
-	if err := r.reviewFact(ctx, t, ReviewAttemptFact{PR: pr.Number, Commit: commit, Round: round, Model: model,
+	if err := r.reviewFact(ctx, t, ReviewAttemptFact{PR: pr.Number, Commit: commit, Round: round, Model: by,
 		Verdict: rv.Verdict, TurnedFrom: rv.TurnedFrom, Note: rv.Note}); err != nil {
 		return Review{}, err
 	}

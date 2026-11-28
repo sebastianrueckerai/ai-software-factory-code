@@ -54,6 +54,8 @@ type NameStore interface {
 	UnnamedOpenPlans(ctx context.Context) ([]Task, error)
 	// PlanRevision reads revision n of plan id, the newest for 0.
 	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
+	// the repair card of a name no rung gave (fileAnswerRepair)
+	answerRepairStore
 }
 
 // Namer names a project's plans.
@@ -66,7 +68,8 @@ type Namer struct {
 // Name names t's plan and records the name. The small model proposes,
 // at most three asks; a failed ask, or one no rung of the ladder made a
 // name, is not asked again, as a filing never waits on a broken gateway.
-// The return is the name, "" when no answer held.
+// Each is logged, and the latter files the step's repair card
+// (fileAnswerRepair). The return is the name, "" when no answer held.
 func (n *Namer) Name(ctx context.Context, t Task, title, outcome, summary string) string {
 	taken, err := n.Store.OpenPlanNames(ctx, t.Repository, t.ID)
 	if err != nil {
@@ -83,6 +86,8 @@ func (n *Namer) Name(ctx context.Context, t Task, title, outcome, summary string
 	for attempt := 1; attempt <= nameAttempts; attempt++ {
 		answer, _, err := ChatAnswer[NameAnswer](ctx, n.Model, t.ID, alias, v.Document.Limits.SupervisorTimeout, system, nameFacts(title, outcome, summary, taken))
 		if err != nil {
+			log.Printf("names: plan %s: %v", t.ID, err)
+			fileAnswerRepair(ctx, n.Store, t, err, "each plan keeps its title as its name")
 			break
 		}
 		if name, ok := PlanName(answer.Name, taken); ok {

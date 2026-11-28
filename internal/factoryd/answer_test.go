@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -187,31 +188,31 @@ func left(s string) string {
 	return fmt.Sprintf(`{"happened":"The check-in found a fault.","left":%q}`, s)
 }
 
-// The case writer's left caps at 87: 93 is within a tenth over (95.7) and
-// passes as it is; 98 is past it and goes to rung 1, the same model, with
-// its own answer as the assistant's tool call and the refusal as that
-// call's result. The retry fits, which ends the ladder.
+// The case writer's left caps at 79, and its slack of a tenth, rounded
+// down, at 86: 86 passes as it is; 87 is past it and goes to rung 1, the
+// same model, with its own answer as the assistant's tool call and the
+// refusal as that call's result. The retry fits, which ends the ladder.
 func TestAnswerPastTheSlackGoesToRungOne(t *testing.T) {
-	ninetyThree := strings.Repeat("a", 93)
-	got, err := caseBrief(t, &fakeLiteLLM{arguments: []string{left(ninetyThree)}}, &fakeObjectStore{})
-	if err != nil || got.Left != ninetyThree {
-		t.Fatalf("a left of 93 = %q, %v; want it as it is", got.Left, err)
+	atSlack := strings.Repeat("a", 86)
+	got, err := caseBrief(t, &fakeLiteLLM{arguments: []string{left(atSlack)}}, &fakeObjectStore{})
+	if err != nil || got.Left != atSlack {
+		t.Fatalf("a left of 86 = %q, %v; want it as it is", got.Left, err)
 	}
-	ninetyEight, fits := left(strings.Repeat("a", 98)), left("The fix waits for its review.")
-	ll, objects := &fakeLiteLLM{arguments: []string{ninetyEight, fits}}, &fakeObjectStore{}
+	past, fits := left(strings.Repeat("a", 87)), left("The fix waits for its review.")
+	ll, objects := &fakeLiteLLM{arguments: []string{past, fits}}, &fakeObjectStore{}
 	got, err = caseBrief(t, ll, objects)
 	if err != nil || got.Left != "The fix waits for its review." || !slices.Equal(asked(ll), []string{"small", "small"}) {
 		t.Fatalf("answer = %+v, %v on %v; want the retry's left on small twice", got, err, asked(ll))
 	}
 	msgs := messages(ll, 1)
 	call := msgs[2]["tool_calls"].([]any)[0].(map[string]any)
-	if len(msgs) != 4 || msgs[2]["role"] != "assistant" || call["function"].(map[string]any)["arguments"] != ninetyEight ||
-		msgs[3]["role"] != "tool" || msgs[3]["tool_call_id"] != call["id"] || !strings.Contains(refusal(ll, 1), "\nleft: 98 characters, at most 87") {
+	if len(msgs) != 4 || msgs[2]["role"] != "assistant" || call["function"].(map[string]any)["arguments"] != past ||
+		msgs[3]["role"] != "tool" || msgs[3]["tool_call_id"] != call["id"] || !strings.Contains(refusal(ll, 1), "\nleft: 87 characters, at most 79") {
 		t.Fatalf("rung 1's messages = %v, want the answer as the assistant's call and the refusal as its result", msgs)
 	}
 	steps := rungSteps(objects)
 	if len(steps) != 1 || steps[0]["rung"] != 1.0 || steps[0]["model"] != "small" || steps[0]["answer"] != "case-brief-writer" ||
-		!reflect.DeepEqual(steps[0]["refusal"], []any{"left: 98 characters, at most 87"}) {
+		!reflect.DeepEqual(steps[0]["refusal"], []any{"left: 87 characters, at most 79"}) {
 		t.Fatalf("rung steps = %v, want rung 1 on small with its refusal", steps)
 	}
 }
@@ -235,13 +236,14 @@ func TestAnswerRungsClimbToPremium(t *testing.T) {
 }
 
 // Three misses on left past rung 3 cut it at its cap at a word boundary:
-// 17 words of 4 letters and "ab" make 87 characters, and a space follows.
+// 15 words of 4 letters and "abcd" make 79 characters, and a space
+// follows; the whole left is 90, past the slack of 86.
 func TestAnswerCutsALongTextAfterRungThree(t *testing.T) {
-	long := strings.Repeat("word ", 17) + "ab cdefgh ijk"
+	long := strings.Repeat("word ", 15) + "abcd efgh ijklm"
 	miss := left(long)
 	ll, objects := &fakeLiteLLM{arguments: []string{miss, miss, miss, miss}}, &fakeObjectStore{}
 	got, err := caseBrief(t, ll, objects)
-	if want := strings.Repeat("word ", 17) + "ab"; err != nil || got.Left != want || len(ll.chats) != 4 {
+	if want := strings.Repeat("word ", 15) + "abcd"; err != nil || got.Left != want || len(ll.chats) != 4 {
 		t.Fatalf("answer = %+v, %v after %d calls; want left %q", got, err, len(ll.chats), want)
 	}
 	steps := rungSteps(objects)
@@ -250,10 +252,67 @@ func TestAnswerCutsALongTextAfterRungThree(t *testing.T) {
 	}
 }
 
+// A rung whose call fails keeps the answer before it a cut fixes: a left of
+// 90 runes on small, then rung 1's call refused with a 503, is cut at its
+// cap of 79, and rung 1's step names the failure. A failed rung after an
+// answer no cut fixes is the call's error, as a failed first call is.
+func TestAnswerCutsALongTextWhenARungFails(t *testing.T) {
+	miss := left(strings.Repeat("word ", 15) + "abcd efgh ijklm")
+	ll, objects := &fakeLiteLLM{arguments: []string{miss}, statuses: []int{0, http.StatusServiceUnavailable}}, &fakeObjectStore{}
+	got, err := caseBrief(t, ll, objects)
+	if want := strings.Repeat("word ", 15) + "abcd"; err != nil || got.Left != want || len(ll.chats) != 2 {
+		t.Fatalf("answer = %+v, %v after %d calls; want left %q", got, err, len(ll.chats), want)
+	}
+	steps := rungSteps(objects)
+	if len(steps) != 2 || steps[0]["rung"] != 1.0 || !strings.HasPrefix(steps[0]["outcome"].(string), "the call failed: ") ||
+		steps[1]["rung"] != 4.0 || steps[1]["outcome"] != "cut at the cap" {
+		t.Fatalf("rung steps = %v, want rung 1's failure and rung 4's cut", steps)
+	}
+	ll = &fakeLiteLLM{arguments: []string{`{"happened":"","left":"The fix waits."}`}, statuses: []int{0, http.StatusServiceUnavailable}}
+	_, err = caseBrief(t, ll, &fakeObjectStore{})
+	var bad *badAnswerError
+	if err == nil || errors.As(err, &bad) || len(ll.chats) != 2 {
+		t.Fatalf("err = %v after %d calls, want rung 1's failed call", err, len(ll.chats))
+	}
+}
+
+// A repair rung 0 makes to a rung's answer is that rung's: rung 1's answer
+// with a key one letter off names its rename on rung 1's step.
+func TestAnswerLogsARungsRepairOnItsRung(t *testing.T) {
+	ll, objects := &fakeLiteLLM{arguments: []string{left(strings.Repeat("a", 87)), `{"happened":"The check-in found a fault.","lft":"The fix waits."}`}}, &fakeObjectStore{}
+	got, err := caseBrief(t, ll, objects)
+	if err != nil || got.Left != "The fix waits." {
+		t.Fatalf("answer = %+v, %v; want the renamed left", got, err)
+	}
+	steps := rungSteps(objects)
+	if len(steps) != 1 || steps[0]["rung"] != 1.0 || !reflect.DeepEqual(steps[0]["repair"], []any{"lft renamed to left"}) ||
+		!reflect.DeepEqual(steps[0]["refusal"], []any{"left: 87 characters, at most 79"}) {
+		t.Fatalf("rung steps = %v, want rung 1 with its refusal and its repair", steps)
+	}
+}
+
+// A value inside its slack passes the doors as the ladder passed it: a
+// review's summary of 550 runes beside its 11 findings of 1100 stand whole.
+func TestTheDoorsKeepAnAnswerInsideTheSlack(t *testing.T) {
+	summary := strings.Repeat("s", 550)
+	var texts []string
+	for i := range 11 {
+		texts = append(texts, fmt.Sprintf("f%02d.go: %s", i, strings.Repeat("x", 1092)))
+	}
+	review, _ := json.Marshal(map[string]any{"verdict": "concerns", "summary": summary, "findings": texts, "strict_improvement": false})
+	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
+	ll := &fakeLiteLLM{arguments: []string{string(review)}}
+	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
+	if rv := getInto[Review](t, val, err); rv.Summary != summary || !slices.Equal(rv.Findings, texts) || len(ll.chats) != 1 {
+		t.Fatalf("review of %d calls = %d-byte summary and %d findings, want the answer whole", len(ll.chats), len(rv.Summary), len(rv.Findings))
+	}
+}
+
 // Misses that no cut fixes reach a human: the answer screener on big, with
-// no label model in the policy, asks big twice and premium once, then its
-// suspect verdict asks a human, the reason naming the step, the card and
-// the last refusal.
+// no label model in the policy, asks
+// big twice and premium once, then its suspect verdict asks a human, the
+// reason naming the step, the card and the last refusal.
 func TestAnswerAHumanDecidesWhatNoRungFixes(t *testing.T) {
 	r, store, _ := newGateRunner(t, gateTask, &gateForgejo{})
 	ll := &fakeLiteLLM{arguments: []string{`{"clear":"maybe"}`, `{"clear":"maybe"}`, `{"clear":"maybe"}`}}
@@ -347,4 +406,27 @@ func TestAnswerEmptyReasonsOfASuspectVerdict(t *testing.T) {
 	if _, err := screening(t, ll, "big"); err != nil || len(ll.chats) != 1 {
 		t.Fatalf("a clear verdict without reasons: %v after %d calls", err, len(ll.chats))
 	}
+}
+
+// answerRepairs is the store side of the answer repair cards: the cards
+// filed, each standing while it waits, as PGStore.StandingQuestion reads
+// them.
+type answerRepairs struct{ filed []Task }
+
+func (c *answerRepairs) CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error) {
+	c.filed = append(c.filed, t)
+	return t, true, nil
+}
+
+func (c *answerRepairs) TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error) {
+	return Task{}, false, nil
+}
+
+func (c *answerRepairs) StandingQuestion(ctx context.Context, repository, marker string) (Task, bool, error) {
+	for _, t := range c.filed {
+		if t.Repository == repository && slices.Contains(humanCardWaits, t.Status) && strings.Contains(t.Objective, marker) {
+			return t, true, nil
+		}
+	}
+	return Task{}, false, nil
 }

@@ -87,25 +87,35 @@ activities, each with a timeline step and a comment on the pull request:
    the one missing key is renamed and an answer's JSON in its text is
    taken without a call; rung 1 asks the same model again, rung 2 the
    class's bigger one (`big` above `small`), rung 3 `premium`, each with
-   the model's own answer and the refusal lines after it ("left: 98
-   characters, at most 87", "answered in text, not through the answer
+   the model's own answer and the refusal lines after it ("left: 87
+   characters, at most 79", "answered in text, not through the answer
    tool", "cut at the output limit"), a rung on the model of the one
-   before skipped. A rung after an answer that stopped at its limit
+   before skipped; the follow move's liveness probe, under `digest`,
+   asks `small` on every rung. A rung after an answer that stopped at its limit
    (`finish_reason` `length`: the model thought the limit away) thinks at
    low depth (`reasoning_effort` `low`), and a verdict that rung gave
    carries `thinking: low` beside the model on the `model_review` and
-   `audit` steps. Past rung 3 a text over its cap is cut at it at a word
-   boundary; any other fault is the note "model review answer invalid:
-   step <step> on card <task>: no answer of its shape after <n> calls,
-   the last on <alias>: <refusal>", which goes to the approver. Each rung
-   is an `answer_rung` step on the card's timeline with its refusal. A
+   `audit` steps, and the review, the audit and the judgement name the
+   alias that answered. Past rung 3, or when a rung has no time left or
+   its call fails, a text over its cap is cut at it at a word boundary;
+   a failed call is otherwise the call's failure, and any other fault is
+   the note "model review answer invalid: step <step> on card <task>: no
+   answer of its shape after <n> calls, the last on <alias>: <refusal>",
+   which goes to the approver. Each rung is an `answer_rung` step on the
+   card's timeline with its refusal and the repairs made to its answer. A
+   value inside the slack passes each door as the ladder passed it. A
    call its timeout cut is the note "model review failed: the model did
    not answer within <d>". The audit, the gate supervisor (whose escalate
-   names its recommendation), the delta round, the judgement, the
-   hold-outs, the plan name, the briefs and the label steps below their
-   bound (the sizing and the screening of an answer, each a label alone,
-   policy.md's label model) take the same ladder, and
-   their callers take rung 4 to the human their stop already asks. The
+   names its recommendation), the label steps below their bound (the
+   sizing and the screening of an answer, each a label alone, policy.md's
+   label model; a suspect verdict names its reasons), the delta round, the
+   judgement, the hold-outs, the plan name and the briefs take the same
+   ladder. The first five take rung 4 to the human their stop already
+   asks; no human waits on the last three, so each keeps its fallback (no
+   hold-outs, the plan's title as its name, the text without a brief) and
+   files a human card "Fix the <step> step's answers, then close this
+   card", one per step and project while it waits, naming the card and the
+   last refusal. The
    activity's bound follows the waves of four calls, plus one for each
    retried call and one call's timeout for each rung, and stays ten
    minutes under the six hours of its attempt. The parts'

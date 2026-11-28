@@ -30,13 +30,10 @@ type reviewCall struct {
 	Input  func() any
 }
 
-// callResult is one call's answer, or why it has none; Low: the answer
-// came from the call once more at low thinking depth.
+// callResult is one call's answer, or why it has none.
 type callResult struct {
-	Content    string
-	Deployment string
-	Low        bool
-	Err        error
+	answered
+	Err error
 }
 
 // callAll makes calls in order of index, at most reviewParallel at once,
@@ -65,8 +62,8 @@ func (r *Runner) callAll(ctx context.Context, taskID, model string, timeout time
 				return
 			}
 		}
-		content, deployment, low, err := r.supervisor.chat(ctx, taskID, model, limit, calls[i].Prompt, calls[i].Input())
-		results[i] = callResult{content, deployment, low, err}
+		a, err := r.supervisor.chat(ctx, taskID, model, limit, calls[i].Prompt, calls[i].Input())
+		results[i] = callResult{a, err}
 	}
 	next := make(chan int, len(calls))
 	for i := range calls {

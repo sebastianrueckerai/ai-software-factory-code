@@ -754,6 +754,37 @@ func TestModelReviewPostsTheVerdict(t *testing.T) {
 	startedWithin(t, objects, "model_review", from)
 }
 
+// A review names the alias that answered: big misses twice, premium's
+// verdict is the review's, and the comment, the step and the fact name
+// premium.
+func TestModelReviewNamesTheAliasThatAnswered(t *testing.T) {
+	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
+	r, store, objects := newGateRunner(t, gateTask, fj)
+	ll := &fakeLiteLLM{contents: []string{`{"verdict":"maybe"}`, `{"verdict":"maybe"}`,
+		`{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}}
+	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
+	rv := getInto[Review](t, val, err)
+	if rv.Verdict != "approve" || !slices.Equal(asked(ll), []string{"big", "big", "premium"}) {
+		t.Fatalf("review = %+v on %v, want premium's approve after big twice", rv, asked(ll))
+	}
+	if len(fj.comments) != 1 || !strings.Contains(fj.comments[0], "The model review (premium) of c1") {
+		t.Fatalf("comments = %q, want premium named", fj.comments)
+	}
+	if step := timelineStep(t, objects, "t1", "model_review"); step["model"] != "premium" {
+		t.Fatalf("model_review step = %v, want premium", step)
+	}
+	var facts []any
+	for _, e := range store.events {
+		if e.Kind == EventModelReview {
+			facts = append(facts, e.Detail["model"])
+		}
+	}
+	if !reflect.DeepEqual(facts, []any{"premium"}) {
+		t.Fatalf("review facts name %v, want premium", facts)
+	}
+}
+
 // A review beside the checks wait leaves the task's row in gate checks,
 // which the wait holds; its step starts at its own schedule.
 func TestModelReviewBesideTheChecksStartsAtItsSchedule(t *testing.T) {

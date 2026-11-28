@@ -157,6 +157,10 @@ var SourceBriefs = map[string]func(BriefFacts) BriefText{
 		return BriefText{Title: "The platform keeps ending the factory's work. Check the nodes.",
 			Why: "A fix of the nodes needs their admin key, which no agent holds, so only a human can make it."}
 	},
+	SourceAnswerRepair: func(f BriefFacts) BriefText {
+		return BriefText{Title: "Fix the " + f.Name + " step's answers, then close this card",
+			Why: "No rung of the step's answer ladder gave an answer of its shape, so the step goes on without one."}
+	},
 	SourceConfig: func(f BriefFacts) BriefText {
 		return BriefText{Title: "Fix the rejected configuration in " + f.Name + " and push",
 			Why: "The factory refused the newest configuration, so the version before it stays in force."}

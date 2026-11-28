@@ -204,6 +204,7 @@ func (r *Runner) proposeHoldouts(ctx context.Context, t Task, revision int, p Pl
 	}
 	answer, _, err := ChatAnswer[HoldoutAnswer](ctx, r.supervisor, t.ID, alias, r.cfg.Policy().Document.Limits.SupervisorTimeout, system, input)
 	if err != nil {
+		fileAnswerRepair(ctx, r.store, t, err, "the plan's confirmation rounds propose no hold-outs")
 		return nil, err
 	}
 	takenRows, err := r.store.PlanProofs(ctx, t.ID)

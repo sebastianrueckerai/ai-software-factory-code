@@ -1121,11 +1121,15 @@ const (
 // TextClasses are the model classes, as the metrics page sorts spend.
 var TextClasses = []string{Big, Small, Premium}
 
-// AnswerLadder are the aliases of a typed answer's rungs 1 to 3 on alias:
-// alias again, the class's bigger alias (Big above Small, Premium above
-// any other), then Premium. A rung on the alias of the rung before it is
-// skipped.
-func AnswerLadder(alias string) []string {
+// AnswerLadder are the aliases of a typed answer's rungs 1 to 3 on alias
+// under purpose: alias again, the class's bigger alias (Big above Small,
+// Premium above any other), then Premium; under a purpose not of
+// AnswerPurposes alias alone, so every rung stays on it. A rung on the
+// alias of the rung before it is skipped.
+func AnswerLadder(purpose, alias string) []string {
+	if !slices.Contains(AnswerPurposes, purpose) {
+		return []string{alias}
+	}
 	bigger := Premium
 	if alias == Small {
 		bigger = Big
@@ -1133,9 +1137,10 @@ func AnswerLadder(alias string) []string {
 	return []string{alias, bigger, Premium}
 }
 
-// AnswerPurposes are the purposes a typed answer runs under, each of whose
-// aliases the gateway admits with its AnswerLadder.
-var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeDigest, PurposeSizing, PurposeAnswerScreener}
+// AnswerPurposes are the purposes whose typed answers climb, each of whose
+// aliases the gateway admits with its AnswerLadder. The digest's typed
+// answer, the follow move's liveness probe, stays on its alias.
+var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeSizing, PurposeAnswerScreener}
 
 // Label is the label model's alias: Jev, TypeSafe AI's model, which
 // answers a yes or no or a choice with its probability and writes no text.
@@ -1769,7 +1774,7 @@ func (d Document) PurposeModels(classes []string, purpose string) []string {
 	}
 	var out []string
 	for _, a := range aliases {
-		out = append(out, AnswerLadder(a)...)
+		out = append(out, AnswerLadder(purpose, a)...)
 	}
 	slices.Sort(out)
 	return slices.Compact(out)

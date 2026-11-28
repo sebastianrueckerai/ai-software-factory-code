@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
@@ -64,6 +65,15 @@ type fakeBriefStore struct {
 	caseBrief map[int64][2]string
 	// caseFailed marks the cases the writer failed on
 	caseFailed map[int64]string
+	repairs    answerRepairs
+}
+
+func (f *fakeBriefStore) CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error) {
+	return f.repairs.CreateHumanCard(ctx, t, ask)
+}
+
+func (f *fakeBriefStore) StandingQuestion(ctx context.Context, repository, marker string) (Task, bool, error) {
+	return f.repairs.StandingQuestion(ctx, repository, marker)
 }
 
 func (f *fakeBriefStore) Task(ctx context.Context, id string) (Task, bool, error) {
@@ -461,12 +471,13 @@ func TestCaseBriefPromptWritesTheStoryAndNamesNoButton(t *testing.T) {
 	}
 }
 
-// The writer's left line at its cap fits beside the longest left line the
-// card composes, so the face joins the two whole: 999 open findings,
-// failed checks, both gates unchecked and a price of 9999.99 EUR make 152
-// runes, and 152 + 1 + 87 is the story's bound of 240. A longer composed
-// clause breaks this test, not a face. The door takes a left a tenth over
-// its cap, 95 runes, as the answer ladder passes it.
+// The writer's left line at its cap's slack fits beside the longest left
+// line the card composes, so the face joins the two whole: 999 open
+// findings, failed checks, both gates unchecked and a price of 9999.99 EUR
+// make 152 runes, and 152 + 1 + 86 (79 and its tenth, 7) is 239, within
+// the story's bound of 240. A longer composed clause breaks this test, not
+// a face. The door takes a left at the slack, 86 runes, as the answer
+// ladder passes it.
 func TestTheWritersLeftFitsBesideTheLongestComposedLeft(t *testing.T) {
 	var ids []string
 	for i := range 999 {
@@ -475,12 +486,12 @@ func TestTheWritersLeftFitsBesideTheLongestComposedLeft(t *testing.T) {
 	f := Facts{CaseFacts: CaseFacts{Attempts: 9, Head: "h2", Checks: "red", Findings: ids, ReviewFindings: ids,
 		LastSession: &LastSessionFacts{CostEUR: 9999.99, Pushed: true, Audit: ids[:1]}}}
 	longest := leftLine(f)
-	if n := utf8.RuneCountInString(longest); n != 152 || n+1+writerLeftMax > StoryMax {
-		t.Errorf("the longest composed left %q has %d runes; with the writer's %d and a space it passes %d", longest, n, writerLeftMax, StoryMax)
+	if n, slack := utf8.RuneCountInString(longest), prompts.Slack(writerLeftMax); n != 152 || slack != 86 || n+1+slack > StoryMax {
+		t.Errorf("the longest composed left %q has %d runes; with the writer's %d and a space it passes %d", longest, n, slack, StoryMax)
 	}
-	left := strings.Repeat("a", 95)
+	left := strings.Repeat("a", 86)
 	if _, got, err := checkCaseBrief(CaseBriefAnswer{Happened: "The check-in found a fault.", Left: left}); err != nil || got != left {
-		t.Errorf("a 95-rune left = %q, %v; want it taken as it is", got, err)
+		t.Errorf("an 86-rune left = %q, %v; want it taken as it is", got, err)
 	}
 }
 
@@ -506,7 +517,7 @@ func TestBriefWriterRefusesAStoryLinePastItsBound(t *testing.T) {
 	if err := w.Pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(bodies) != 2 || !strings.Contains(bodies[1], "happened: 252 characters, at most 160") {
+	if len(bodies) != 2 || !strings.Contains(bodies[1], "happened: 252 characters, at most 159") {
 		t.Fatalf("rung 1 lacks the refusal: %v", bodies)
 	}
 	if got := store.caseBrief[5]; got != [2]string{"The check-in found a fault in the importer.", "The tests of the importer are left."} || len(store.caseFailed) != 0 {

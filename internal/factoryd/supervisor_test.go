@@ -381,9 +381,9 @@ func testSupervisorModel(url string) *SupervisorModel {
 // asked once, with neither field.
 func TestChatAsksACutAnswerOnceMoreAtLowThinkingDepth(t *testing.T) {
 	ll := &fakeLiteLLM{finishes: []string{"length", "stop"}, contents: []string{`{"`, `{"findings":[]}`}}
-	got, _, low, err := testSupervisorModel(ll.srv(t).URL).chat(context.Background(), "t1", "big", time.Minute, testPrompt(t, "security-audit", auditFacts{}), map[string]any{})
-	if err != nil || got != `{"findings":[]}` || !low || len(ll.chats) != 2 {
-		t.Fatalf("chat = %q, low %v, %v after %d calls; want the second answer, low", got, low, err, len(ll.chats))
+	a, err := testSupervisorModel(ll.srv(t).URL).chat(context.Background(), "t1", "big", time.Minute, testPrompt(t, "security-audit", auditFacts{}), map[string]any{})
+	if err != nil || a.Content != `{"findings":[]}` || !a.Low || a.Model != "big" || len(ll.chats) != 2 {
+		t.Fatalf("chat = %+v, %v after %d calls; want the second answer, low, on big", a, err, len(ll.chats))
 	}
 	first, second := ll.chats[0], ll.chats[1]
 	if first["max_tokens"] != 9000.0 || first["reasoning_effort"] != nil || first["allowed_openai_params"] != nil {
@@ -393,10 +393,10 @@ func TestChatAsksACutAnswerOnceMoreAtLowThinkingDepth(t *testing.T) {
 		t.Fatalf("rung 1 = %v, want 9000 tokens and reasoning_effort low, no allowed_openai_params", second)
 	}
 	ll = &fakeLiteLLM{finishes: []string{"stop"}, content: `{"findings":[]}`}
-	got, _, low, err = testSupervisorModel(ll.srv(t).URL).chat(context.Background(), "t1", "big", time.Minute, testPrompt(t, "security-audit", auditFacts{}), map[string]any{})
-	if err != nil || got != `{"findings":[]}` || low || len(ll.chats) != 1 || ll.chats[0]["max_tokens"] != 9000.0 ||
+	a, err = testSupervisorModel(ll.srv(t).URL).chat(context.Background(), "t1", "big", time.Minute, testPrompt(t, "security-audit", auditFacts{}), map[string]any{})
+	if err != nil || a.Content != `{"findings":[]}` || a.Low || len(ll.chats) != 1 || ll.chats[0]["max_tokens"] != 9000.0 ||
 		ll.chats[0]["reasoning_effort"] != nil || ll.chats[0]["allowed_openai_params"] != nil {
-		t.Fatalf("chat = %q, low %v, %v after calls %v; want the one answer at 9000 tokens with neither field", got, low, err, ll.chats)
+		t.Fatalf("chat = %+v, %v after calls %v; want the one answer at 9000 tokens with neither field", a, err, ll.chats)
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 // fakeNameStore records the namer's writes; open are the names the
 // project's other open plans hold.
 type fakeNameStore struct {
+	answerRepairs
 	open  []string
 	names map[string]string
 	// plans are the project's plan tasks; closed holds the ids of the
@@ -168,6 +169,33 @@ func TestNamePlanLeavesThePlanUnnamed(t *testing.T) {
 	}
 	if name, ok := store.names["p1"]; ok {
 		t.Fatalf("stored %q, want nothing", name)
+	}
+}
+
+// Three namings whose every rung answers an empty name file one human
+// card: its text names the step, the plan and the last refusal, and the
+// misses while it waits file none. The plan keeps its title.
+func TestNamePlanFilesOneRepairCardForAFaultNoRungFixes(t *testing.T) {
+	ll := &fakeLiteLLM{content: `{"name":""}`}
+	n, store := newNamer(t, ll, nil)
+	for range 3 {
+		if got := n.Name(context.Background(), nameTask(), "Fix the check!", "the check passes", "it fails on rerun"); got != "" {
+			t.Fatalf("name %q, want none", got)
+		}
+	}
+	if len(ll.chats) != 12 || len(store.filed) != 1 {
+		t.Fatalf("%d calls and %d cards, want three ladders of 4 calls and one card", len(ll.chats), len(store.filed))
+	}
+	card := store.filed[0]
+	if card.Source != SourceAnswerRepair || card.Kind != "human" || card.Status != "waiting-agent" || card.Repository != "o/r" ||
+		!strings.HasPrefix(card.Objective, "Fix the plan-namer step's answers, then close this card\n\n") ||
+		!strings.Contains(card.Objective, "Step plan-namer answered for card p1, and no rung") ||
+		!strings.Contains(card.Objective, "The last refusal:\n\n```\nname: empty\n```") ||
+		!strings.Contains(card.Objective, "Meanwhile each plan keeps its title as its name.") {
+		t.Fatalf("card = %+v, want the plan-namer's repair card naming plan p1 and its last refusal", card)
+	}
+	if name, ok := store.names["p1"]; ok {
+		t.Fatalf("stored %q, want the title to stand", name)
 	}
 }
 

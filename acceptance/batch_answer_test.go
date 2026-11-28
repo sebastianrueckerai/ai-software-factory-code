@@ -735,6 +735,9 @@ func (s *accBatchStore) TakeLiveSession(ctx context.Context, taskID, from, to st
 func (s *accBatchStore) CreateHumanCard(context.Context, factoryd.Task, factoryd.HumanAsk) (factoryd.Task, bool, error) {
 	panic("unused")
 }
+func (s *accBatchStore) StandingQuestion(context.Context, string, string) (factoryd.Task, bool, error) {
+	panic("unused")
+}
 func (s *accBatchStore) SwitchToPlan(ctx context.Context, id string, capabilities []string) (bool, error) {
 	panic("unused")
 }

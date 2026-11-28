@@ -1700,14 +1700,18 @@ func TestBriefClasses(t *testing.T) {
 }
 
 // A typed answer climbs its alias, the class's bigger one and premium
-// (small, big, premium; big, premium; premium alone), so the gateway
-// admits that ladder for each purpose a typed answer runs under, and no
-// other purpose's alias climbs.
+// (small, big, premium; big, premium; premium alone) under the purposes
+// whose answers climb, and stays on its alias under any other, the
+// digest's liveness probe among them; the gateway admits that ladder for
+// each purpose that climbs, and no other purpose's alias climbs.
 func TestPurposeModelsAdmitTheAnswerLadder(t *testing.T) {
 	for alias, want := range map[string][]string{Small: {Small, Big, Premium}, Big: {Big, Premium, Premium}, Premium: {Premium, Premium, Premium}} {
-		if got := AnswerLadder(alias); !reflect.DeepEqual(got, want) {
-			t.Errorf("AnswerLadder(%s) = %v, want %v", alias, got, want)
+		if got := AnswerLadder(PurposeTitle, alias); !reflect.DeepEqual(got, want) {
+			t.Errorf("AnswerLadder(title, %s) = %v, want %v", alias, got, want)
 		}
+	}
+	if got := AnswerLadder(PurposeDigest, Small); !reflect.DeepEqual(got, []string{Small}) {
+		t.Errorf("AnswerLadder(digest, small) = %v, want small alone", got)
 	}
 	d, err := Parse([]byte(withFactoryModels))
 	if err != nil {
@@ -1723,6 +1727,7 @@ func TestPurposeModelsAdmitTheAnswerLadder(t *testing.T) {
 		{[]string{"coder"}, PurposeGateSupervisor, []string{Premium, "supervisor"}},
 		{[]string{ClassChat}, PurposeBrief, []string{Premium, "supervisor"}},
 		{[]string{ClassChat}, PurposeCompact, []string{Small}},
+		{[]string{"coder"}, PurposeDigest, []string{Small}},
 		{[]string{ClassChat}, PurposeCheckin, []string{"checkin", "review-cheap"}},
 	} {
 		if got := d.PurposeModels(tc.classes, tc.purpose); !reflect.DeepEqual(got, tc.want) {

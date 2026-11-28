@@ -58,6 +58,7 @@ func (b *BriefWriter) askCase(ctx context.Context, c Case, t, bill Task) (happen
 		v.Document.Limits.SupervisorTimeout, system, json.RawMessage(facts))
 	var bad *badAnswerError
 	if errors.As(err, &bad) {
+		fileAnswerRepair(ctx, b.Store, t, err, "each case's story shows only the lines its facts compose")
 		return "", "", &noBriefError{bad.Error()}
 	}
 	if err != nil {
@@ -217,15 +218,15 @@ func NamedLabel(line string) string {
 	return ""
 }
 
-// writerHappenedMax bounds the writer's happened line, in runes: it fits
-// whole after the money line, which is at most 64.
-const writerHappenedMax = 160
+// writerHappenedMax bounds the writer's happened line, in runes: with the
+// answer's slack of a tenth, 174 runes, it fits whole after the money
+// line, which is at most 64, within the story's 240.
+const writerHappenedMax = 159
 
-// writerLeftMax bounds the writer's left line, in runes: at the cap it
-// fits whole before the longest left line the card composes, 152 runes,
-// within the story's 240 (a test pins it); the answer's slack of a tenth
-// runs that longest story up to 8 runes past.
-const writerLeftMax = 87
+// writerLeftMax bounds the writer's left line, in runes: with the answer's
+// slack of a tenth, 86 runes, it fits whole before the longest left line
+// the card composes, 152 runes, within the story's 240 (a test pins it).
+const writerLeftMax = 79
 
 // storyWriterKinds are the case kinds whose stop a model's judgment holds
 // in words the facts cannot compose: the writer tells what happened and

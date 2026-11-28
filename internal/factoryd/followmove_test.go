@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -251,6 +252,19 @@ func TestFollowJudgeFailures(t *testing.T) {
 		want := "after the 10m0s of settling, the small model class does not answer through the gateway: "
 		if v := m.judge(t); v.Ok || !strings.HasPrefix(v.Why, want) {
 			t.Fatalf("verdict = %+v, want %q", v, want)
+		}
+	})
+	// the probe's answer does not climb: every rung asks small, and past
+	// them the move fails on the last refusal
+	t.Run("a model answer of no shape", func(t *testing.T) {
+		m := newMoveRun(t)
+		m.forge.statuses["merge40"] = m.forge.mergeStatus
+		ll := &fakeLiteLLM{content: `{"ok":"yes"}`}
+		m.r.supervisor = testSupervisorModel(ll.srv(t).URL)
+		want := "the small model class does not answer through the gateway: step follow-liveness on card "
+		if v := m.judge(t); v.Ok || !strings.HasPrefix(v.Why, want) || !strings.HasSuffix(v.Why, ": no answer of its shape after 2 calls, the last on small: ok: not true or false") ||
+			!slices.Equal(asked(ll), []string{"small", "small"}) {
+			t.Fatalf("verdict = %+v after calls on %v, want %q after small twice", v, asked(ll), want)
 		}
 	})
 	t.Run("alerts that do not count", func(t *testing.T) {

@@ -558,7 +558,7 @@ var censusCardKinds = []string{
 var humanCardSources = []string{
 	factoryd.SourceRollRefused, factoryd.SourceRollFailed, factoryd.SourceFollowFailed, factoryd.SourceRerun, factoryd.SourceStillRed, factoryd.SourceChainStall,
 	factoryd.SourceChat, factoryd.SourceChatBudget, factoryd.SourceMonthCap, factoryd.SourceFreezeCard, factoryd.SourceConfig, factoryd.SourceProductionHeld,
-	factoryd.SourcePlatformDeaths,
+	factoryd.SourcePlatformDeaths, factoryd.SourceAnswerRepair,
 }
 
 // galleryColumns are the board's columns as a source entry's kind names

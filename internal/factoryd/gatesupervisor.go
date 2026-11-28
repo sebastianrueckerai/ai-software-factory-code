@@ -503,8 +503,7 @@ func invalidDecision(why string) GateDecision {
 // words.
 func checkGateDecision(a GateDecisionAnswer, allowed []SupervisorAction, answers []string) GateDecision {
 	d := GateDecision{Action: SupervisorAction(a.Action), Diagnosis: a.Diagnosis, Recommendation: a.Recommendation, Answer: a.Answer}
-	d.Diagnosis = textutil.Truncate(strings.TrimSpace(d.Diagnosis), maxGateText)
-	d.Recommendation = textutil.Truncate(strings.TrimSpace(d.Recommendation), maxGateText)
+	d.Diagnosis, d.Recommendation = strings.TrimSpace(d.Diagnosis), strings.TrimSpace(d.Recommendation)
 	if d.Action != ActionEscalate || !slices.Contains(answers, d.Answer) {
 		d.Answer = ""
 	}

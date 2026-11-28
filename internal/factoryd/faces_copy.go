@@ -945,7 +945,7 @@ func writerLines(s Story, c Case) Story {
 		s.Happened = both(firstSentence(s.Happened), h)
 	}
 	if l := line(c.BriefDetail); l != "" && !strings.Contains(s.Left, l) {
-		// the writer's door bounds l to fit (writerLeftMax)
+		// the answer ladder holds l to writerLeftMax and its slack, which fit
 		s.Left = strings.TrimSpace(l + " " + s.Left)
 	}
 	return s

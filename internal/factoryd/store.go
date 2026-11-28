@@ -622,6 +622,9 @@ type Store interface {
 	// or for a plan's card the row of its key that exists. It answers the
 	// stored card.
 	CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
+	// StandingQuestion is the human card of repository whose objective
+	// holds marker and that still waits, false for none.
+	StandingQuestion(ctx context.Context, repository, marker string) (Task, bool, error)
 	// SwitchToPlan moves direct card id to the plan track with
 	// capabilities and without its pull request's number: a card of no
 	// plan, not merged, queued, waiting on its dependencies or running.

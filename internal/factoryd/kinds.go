@@ -30,6 +30,7 @@ func CardSources() []string {
 		SourceGroupRevert, SourceChainRepair, SourceChainStall, SourceAlert,
 		SourceGitHubSync, SourceSchemaCopy, SourceTemplateUpdate, SourceFollow, SourceFollowFailed, SourceImageRemoval,
 		SourceChat, SourceChatBudget, SourceMonthCap, SourceFreezeCard, SourceConfig, SourceProductionHeld, SourcePlatformDeaths,
+		SourceAnswerRepair,
 	}
 }
 

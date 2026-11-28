@@ -3056,9 +3056,8 @@ func TestFactorydVisionCallOnACodersTask(t *testing.T) {
 }
 
 // A session's digest is factoryd's Small call on the card's own task,
-// whatever its classes: small and its answer ladder's big and premium are
-// the aliases it may name, on the key beside the class's other factoryd
-// models.
+// whatever its classes: small is the one alias it may name, on the key
+// beside the class's other factoryd models.
 func TestFactorydDigestCallOnACodersTask(t *testing.T) {
 	stub := newStubUpstream(t)
 	stub.setResp(stubResp{status: 200, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0001"}})
@@ -3078,8 +3077,8 @@ func TestFactorydDigestCallOnACodersTask(t *testing.T) {
 	if calls := minter.mintCalls(); len(calls) != 1 || calls[0].models != "big,premium,small,supervisor" {
 		t.Fatalf("mints = %+v, want one key on the coder's factoryd aliases, small among them", calls)
 	}
-	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeDigest, digest("supervisor")); rr.Code != http.StatusForbidden || rr.Header().Get(HeaderDecision) != "refused_capability" {
-		t.Fatalf("a digest on supervisor = %d %q: %s, want 403 refused_capability", rr.Code, rr.Header().Get(HeaderDecision), rr.Body)
+	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeDigest, digest("big")); rr.Code != http.StatusForbidden || rr.Header().Get(HeaderDecision) != "refused_capability" {
+		t.Fatalf("a digest on big = %d %q: %s, want 403 refused_capability", rr.Code, rr.Header().Get(HeaderDecision), rr.Body)
 	}
 }
 

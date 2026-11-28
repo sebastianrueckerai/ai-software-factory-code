@@ -719,6 +719,9 @@ var humanSources = []humanSource{
 		fx.Task.Objective = factoryd.IssueObjective(q.Ask, q.Info)
 		return fx
 	}, factoryd.BriefFacts{Name: "coder"}},
+	{factoryd.SourceAnswerRepair, escalates(factoryd.SourceAnswerRepair, "factoryd", func(*builder) factoryd.HumanQuestion {
+		return factoryd.AnswerRepairQuestion("plan-namer", "#1947", []string{"name: empty"}, "each plan keeps its title as its name")
+	}), factoryd.BriefFacts{Name: "plan-namer"}},
 	{factoryd.SourceConfig, escalates(factoryd.SourceConfig, "factoryd", func(*builder) factoryd.HumanQuestion {
 		bad := policy.ProjectConfig{Repository: Repository, MergeRule: policy.MergeHuman, Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder,
 			Budget: &policy.ProjectBudget{MonthEUR: -5}}

@@ -538,8 +538,10 @@ func AnswerFileHandler(r *Runner) http.HandlerFunc {
 	}
 }
 
-// screenResult is verdict v as the screening's result; invalid is the
-// result of a verdict that is neither clear nor suspect.
+// screenResult is verdict v as the screening's result, its reasons held
+// to their caps' slack, as the answer ladder holds them, for a session's
+// filing too; invalid is the result of a verdict that is neither clear nor
+// suspect.
 func screenResult(v answers.ScreeningAnswer, invalid ScreenResult) ScreenResult {
 	switch v.Verdict {
 	case ScreenClear:
@@ -547,8 +549,8 @@ func screenResult(v answers.ScreeningAnswer, invalid ScreenResult) ScreenResult 
 	case ScreenSuspect:
 		res := ScreenResult{Verdict: ScreenSuspect}
 		for _, reason := range v.Reasons {
-			if reason = strings.TrimSpace(reason); reason != "" && len(res.Reasons) < answers.MaxScreeningReasons {
-				res.Reasons = append(res.Reasons, textutil.Truncate(reason, answers.MaxScreeningReason))
+			if reason = strings.TrimSpace(reason); reason != "" && len(res.Reasons) < prompts.Slack(answers.MaxScreeningReasons) {
+				res.Reasons = append(res.Reasons, cut(reason, prompts.Slack(answers.MaxScreeningReason)))
 			}
 		}
 		if len(res.Reasons) == 0 {

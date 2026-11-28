@@ -369,8 +369,8 @@ func noAnswerType(p prompts.Prompt) error {
 // under its own timeout, a minute clear of ctx's deadline, and one no rung
 // fixes is a *badAnswerError; a call its timeout cut is an answerTimeout.
 func (m *SupervisorModel) Chat(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, input any) (content, deployment string, err error) {
-	content, deployment, _, err = m.chat(ctx, taskID, alias, timeout, p, input)
-	return content, deployment, err
+	a, err := m.chat(ctx, taskID, alias, timeout, p, input)
+	return a.Content, a.Deployment, err
 }
 
 // thinkingLow is the reasoning_effort of a rung after an answer cut at
@@ -378,12 +378,12 @@ func (m *SupervisorModel) Chat(ctx context.Context, taskID, alias string, timeou
 // that rung gave.
 const thinkingLow = "low"
 
-// chat is Chat with low: the answer came from a rung at low thinking
-// depth, which a gate records beside its model.
-func (m *SupervisorModel) chat(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, input any) (content, deployment string, low bool, err error) {
+// chat is Chat with the alias that answered and whether a rung at low
+// thinking depth did, which a gate records as its model.
+func (m *SupervisorModel) chat(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, input any) (answered, error) {
 	tool, ok := p.Answer()
 	if !ok {
-		return "", "", false, noAnswerType(p)
+		return answered{}, noAnswerType(p)
 	}
 	return m.answer(ctx, taskID, alias, timeout, p, tool, input, nil)
 }

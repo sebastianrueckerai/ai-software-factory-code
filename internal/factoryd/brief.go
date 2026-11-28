@@ -34,8 +34,8 @@ const briefBatch = 20
 // can fix it, so a pass takes the row no more.
 const BriefTerminal = "terminal: "
 
-// briefChars and detailChars bound what a card shows of the writer's
-// answer, marked when cut.
+// briefChars and detailChars bound the writer's answer, which the answer
+// ladder holds to each and its slack.
 const (
 	briefChars  = 600
 	detailChars = 4000
@@ -69,6 +69,8 @@ type BriefStore interface {
 	// budget.
 	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (Task, error)
 	Record(ctx context.Context, e Event) (int64, error)
+	// the repair card of a brief no rung gave (fileAnswerRepair)
+	answerRepairStore
 }
 
 // BriefWriter writes the briefs of the needs-you cases. CardDigest is the
@@ -300,6 +302,7 @@ func (b *BriefWriter) ask(ctx context.Context, a ApprovalRequest, t, bill Task) 
 		v.Document.Limits.SupervisorTimeout, system, json.RawMessage(raw))
 	var bad *badAnswerError
 	if errors.As(err, &bad) {
+		fileAnswerRepair(ctx, b.Store, t, err, "each request shows its own text without a brief")
 		return "", "", &noBriefError{bad.Error()}
 	}
 	if err != nil {
@@ -362,7 +365,7 @@ State no fact the message does not carry, or say it is missing. The card's texts
 // briefAnswer is the model's answer as a brief and a detail, each one
 // paragraph of non-empty lines.
 func briefAnswer(a BriefAnswer) (brief, detail string) {
-	return cut(oneLine(a.Brief), briefChars), cut(lines(a.Detail), detailChars)
+	return oneLine(a.Brief), lines(a.Detail)
 }
 
 // noBriefMark prefixes the brief_error of a row whose model answered no
