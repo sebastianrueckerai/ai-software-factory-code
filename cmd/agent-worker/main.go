@@ -356,7 +356,7 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	// the check-in runs before the coding conversation; its handover, when
 	// one arrives within the wait, is the brief's first section
 	push := checkin.waitBrief(log)
-	s.brief.Handover, s.brief.Digest, s.brief.Prior, s.brief.Proofs = push.Handover, push.Digest, push.Prior, push.InClone
+	s.brief.Handover, s.brief.Digest, s.brief.Prior, s.brief.Proofs, s.brief.Images = push.Handover, push.Digest, push.Prior, push.InClone, push.Images
 	if !s.env.report {
 		if s.ck, err = newCheckpointer(s.repoDir, s.env, s.base, s.mainHead); err != nil {
 			return s, startError{"checkpoint store", err}

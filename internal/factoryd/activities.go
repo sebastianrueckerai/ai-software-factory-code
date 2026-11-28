@@ -1342,6 +1342,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 			res.Model = s.model
 			return res, nil
 		}
+		s.images = r.issueImages(ctx, t, s.policy)
 		// least privilege: read on the task's repository, the
 		// bot's fork (a resumed branch's head is on the fork) and the
 		// project's document repository for the clone init container,

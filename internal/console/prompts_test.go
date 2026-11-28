@@ -278,6 +278,8 @@ var noPromptCalls = func() []struct{ Call, What, Why string } {
 		{"console.(*turn).withDigest", "the digest of a read", consoleTool},
 		{"factoryd.(*Runner).DigestHandler", "the digest tool's summary", sessionTool},
 		{"factoryd.(*Runner).ImageLookHandler", "the analyze_image tool's look", sessionTool},
+		{"factoryd.(*Runner).describeImage", "the look at an image of the card's issue",
+			"a look as the analyze_image tool's, one sentence of ask beside the image, whose answer the session's brief quotes as information"},
 		{"gateway.(*Server).digest", "the digest tool's call", sessionTool},
 		{"gateway.(*Server).analyzeImage", "the analyze_image tool's call", sessionTool},
 		{"gateway.(*Server).replicate", "the replicate_predict tool's run of a hosted model", sessionTool},

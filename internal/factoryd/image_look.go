@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -270,4 +271,95 @@ func (r *Runner) workspaceFile(ctx context.Context, t Task, route, p string, max
 		return nil, &lookRefusal{resp.StatusCode, strings.TrimSpace(string(data))}
 	}
 	return nil, fmt.Errorf("worker answered %d: %s", resp.StatusCode, textutil.Truncate(string(bytes.TrimSpace(data)), 300))
+}
+
+// issueImageAsk is the ask of the look at an image of a card's issue,
+// whose answer its sessions' briefs carry.
+const issueImageAsk = "Describe this image from an issue for a coding agent that cannot see it, and copy every text and error message in it word for word."
+
+// StepImageDescribed is the timeline step of an image of a card's issue
+// the vision model described for its sessions' briefs: the attachment's
+// name and uuid, and the text.
+const StepImageDescribed = "image_described"
+
+// issueImages are the images attached to card t's issue, each as the
+// vision model described it for the session's brief: once per image,
+// kept on the card's timeline, by the class's vision_model of doc on the
+// card's account, as a session's analyze_image looks. A class without a
+// vision model, and an issue Forgejo does not list, describe none; an
+// image without a description names why.
+func (r *Runner) issueImages(ctx context.Context, t Task, doc policy.Document) []harness.IssueImage {
+	alias := doc.FactoryModel(t.RequiredCapabilities, policy.PurposeVision)
+	if alias == "" || t.IssueNumber == 0 || r.Vision == nil {
+		return nil
+	}
+	repo, err := SplitRepo(t.Repository)
+	if err != nil {
+		return nil
+	}
+	rctx, cancel := context.WithTimeout(ctx, fileReadTimeout)
+	assets, err := r.forgejo.IssueAssets(rctx, repo.Owner, repo.Name, t.IssueNumber)
+	cancel()
+	if err != nil {
+		log.Printf("task %s: the images of issue #%d for the brief: %v", t.ID, t.IssueNumber, err)
+		return nil
+	}
+	described := map[string]string{}
+	tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
+	if err != nil {
+		log.Printf("task %s: the timeline, for the images described: %v", t.ID, err)
+	}
+	for _, line := range bytes.Split(tl, []byte("\n")) {
+		var s struct{ Step, UUID, Text string }
+		if json.Unmarshal(line, &s) == nil && s.Step == StepImageDescribed {
+			described[s.UUID] = s.Text
+		}
+	}
+	var out []harness.IssueImage
+	for _, a := range assets {
+		if !slices.Contains(imageExts, strings.ToLower(path.Ext(a.Name))) {
+			continue
+		}
+		text, ok := described[a.UUID]
+		if !ok {
+			var missing string
+			if text, missing = r.describeImage(ctx, t, alias, a); missing != "" {
+				out = append(out, harness.IssueImage{Name: a.Name, Missing: missing})
+				continue
+			}
+			r.record(ctx, t.ID, StepImageDescribed, map[string]any{"image": a.Name, "uuid": a.UUID, "text": text})
+		}
+		out = append(out, harness.IssueImage{Name: a.Name, Text: text})
+	}
+	return out
+}
+
+// describeImage is the vision model's description of card t's image a by
+// alias, the look a session's analyze_image takes with issueImageAsk, or
+// why there is none.
+func (r *Runner) describeImage(ctx context.Context, t Task, alias string, a IssueAsset) (text, missing string) {
+	const tooLarge = "it is larger than 8 MiB"
+	if a.Size > policy.MaxLookBytes {
+		return "", tooLarge
+	}
+	rctx, cancel := context.WithTimeout(ctx, fileReadTimeout)
+	data, err := r.forgejo.Attachment(rctx, a.UUID, policy.MaxLookBytes)
+	cancel()
+	switch {
+	case errors.Is(err, ErrAnswerTooLong):
+		return "", tooLarge
+	case err != nil:
+		log.Printf("task %s: read image %s for the brief: %v", t.ID, a.Name, err)
+		return "", "Forgejo did not answer its read"
+	}
+	ct := http.DetectContentType(data)
+	if !slices.Contains(policy.LookTypes, ct) {
+		return "", "it is " + ct + ", not a PNG, JPEG, WebP or GIF image"
+	}
+	text, err = r.Vision.Vision(ctx, t.ID, alias, "", issueImageAsk, data, ct)
+	if err != nil {
+		log.Printf("task %s: describe image %s for the brief: %s", t.ID, a.Name, r.scrub(err.Error()))
+		return "", "the vision model's call failed"
+	}
+	return text, ""
 }

@@ -562,6 +562,7 @@ func main() {
 	// the gateway's hand-over of a session's analyze_image: the chat's look,
 	// on the card's account
 	operator := &factoryd.OperatorModel{GatewayURL: gatewayURL, Token: gatewayToken}
+	runner.Vision = operator
 	mux.Handle("POST /internal/image-look", requireBearer(gatewayToken, runner.ImageLookHandler(operator)))
 	// the gateway's hand-over of a session's digest: the chat's Small
 	// digest, on the card's account
