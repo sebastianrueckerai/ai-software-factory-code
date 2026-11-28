@@ -329,6 +329,31 @@ func TestFitTool(t *testing.T) {
 	}
 }
 
+// The refusal names the owner of the cap: the card for a session's call, the
+// task for any other, and the fitting action.
+func TestFitToolRefusalNamesItsOwner(t *testing.T) {
+	free := Free{Task: 1, Day: 1, Month: 1, Project: inf}
+	for _, tc := range []struct {
+		session, requests, money string
+	}{
+		{"s1", "web_scrape: 3 of 3 calls used on this card: go on without it",
+			"web_scrape: 0.08 EUR used and a worst case of 0.03 EUR exceed the cap of 0.10 EUR on this card by 0.01 EUR: go on without it"},
+		{"", "web_scrape: 3 of 3 calls used on this task: go on without it",
+			"web_scrape: 0.08 EUR used and a worst case of 0.03 EUR exceed the cap of 0.10 EUR on this task by 0.01 EUR: go on without it"},
+	} {
+		r := HoldRequest{TaskID: "t", Kind: KindTool, Ref: ToolWebScrape, Session: tc.session, EUR: 0.03, Cap: ToolCap{MaxRequests: 3, MaxEUR: 0.1}}
+		_, err := FitTool(free, 3, 0, r)
+		var ref *Refusal
+		if !errors.As(err, &ref) || ref.Reason != tc.requests {
+			t.Errorf("session %q requests: %v, want %q", tc.session, err, tc.requests)
+		}
+		_, err = FitTool(free, 2, 0.08, r)
+		if !errors.As(err, &ref) || ref.Reason != tc.money {
+			t.Errorf("session %q money: %v, want %q", tc.session, err, tc.money)
+		}
+	}
+}
+
 // A premium call under its cap fits the premium month headroom too,
 // with its whole output or not at all: a call the premium
 // headroom would clamp is refused refused_premium_cap, which the gateway

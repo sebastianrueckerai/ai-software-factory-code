@@ -227,14 +227,18 @@ func Fit(f Free, r HoldRequest) (Hold, error) {
 // and euros left on the tool (used so far: requests, usedEUR, holds
 // included) and the free headroom pays for it.
 func FitTool(f Free, requests int, usedEUR float64, r HoldRequest) (Hold, error) {
+	owner := "this task"
+	if r.Session != "" {
+		owner = "this card"
+	}
 	if requests >= r.Cap.MaxRequests {
 		return Hold{}, &Refusal{Decision: "refused_tool_requests", Reason: fmt.Sprintf(
-			"%s: %d of %d calls used on this card: go on without it", r.Ref, requests, r.Cap.MaxRequests)}
+			"%s: %d of %d calls used on %s: go on without it", r.Ref, requests, r.Cap.MaxRequests, owner)}
 	}
 	if usedEUR+r.EUR > r.Cap.MaxEUR+1e-12 {
 		return Hold{}, &Refusal{Decision: "refused_tool_eur", Reason: fmt.Sprintf(
-			"%s: %s EUR used and a worst case of %s EUR exceed the task's cap of %s EUR on it by %s EUR", r.Ref, textutil.EUR(usedEUR), textutil.EUR(r.EUR), textutil.EUR(r.Cap.MaxEUR),
-			textutil.EUR(usedEUR+r.EUR-r.Cap.MaxEUR))}
+			"%s: %s EUR used and a worst case of %s EUR exceed the cap of %s EUR on %s by %s EUR: go on without it", r.Ref, textutil.EUR(usedEUR), textutil.EUR(r.EUR), textutil.EUR(r.Cap.MaxEUR),
+			owner, textutil.EUR(usedEUR+r.EUR-r.Cap.MaxEUR))}
 	}
 	return FitResource(f, r)
 }

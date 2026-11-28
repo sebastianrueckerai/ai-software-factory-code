@@ -169,3 +169,18 @@ func TestRunsOfACardsLifeNotesARefusedSwitch(t *testing.T) {
 		t.Fatalf("runs %+v, want queued with the sizing, then building with the refusal", runs)
 	}
 }
+
+// A session's digest is a note on the run it falls in: the path and the
+// small calls it took.
+func TestRunsOfACardsLifeNotesADigest(t *testing.T) {
+	at := func(h, m int) time.Time { return time.Date(2026, 10, 29, h, m, 0, 0, time.UTC) }
+	task := factoryd.Task{ID: "t-s", Kind: "agent", Status: "running", Track: "direct", CreatedAt: at(10, 0)}
+	events := []factoryd.Event{{TaskID: "t-s", Kind: factoryd.EventTaskStatus, At: at(10, 4), Detail: map[string]any{"status": "running"}}}
+	for calls, want := range map[int]string{1: "digest of docs/big.md, 1 small call", 4: "digest of docs/big.md, 4 small calls"} {
+		steps := []map[string]any{{"step": factoryd.StepDigest, "time": at(10, 5).Format(time.RFC3339), "path": "docs/big.md", "calls": float64(calls)}}
+		runs := runsOf(task, events, steps, nil, at(10, 30))
+		if len(runs) != 2 || runs[1].Note() != want {
+			t.Errorf("%d calls: runs %+v, want the note %q", calls, runs, want)
+		}
+	}
+}

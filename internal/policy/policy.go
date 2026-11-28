@@ -1105,9 +1105,16 @@ var LookTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
 // MaxLookBytes is the largest image a look takes.
 const MaxLookBytes = 8 << 20
 
-// MaxDigestBytes is the largest file a session's digest reads, in as many
-// parts as the small model's window needs: the memory bound of one read.
-const MaxDigestBytes = 16 << 20
+// MaxCardAcceptance is the most acceptance items a card carries.
+const MaxCardAcceptance = 10
+
+// DigestBudget is the time one digest call has for all its parts, inside
+// the 600 s an MCP call gets (factoryd's mcpTimeoutMS), and DigestPartTime
+// the time one part is planned at: no more parts than fit the budget.
+const (
+	DigestBudget   = 570 * time.Second
+	DigestPartTime = 30 * time.Second
+)
 
 // LookTypeRefusal is analyze_image's refusal of the file or image name
 // that is of type ct.
@@ -1118,11 +1125,6 @@ func LookTypeRefusal(name, ct string) string {
 // LookSizeRefusal is analyze_image's refusal of an image over MaxLookBytes.
 func LookSizeRefusal(name string) string {
 	return fmt.Sprintf("analyze_image: %s is larger than %d MiB: look at a smaller image", name, MaxLookBytes>>20)
-}
-
-// DigestSizeRefusal is the digest's refusal of a file over MaxDigestBytes.
-func DigestSizeRefusal(path string) string {
-	return fmt.Sprintf("digest: %s is over %d MiB: read a part with grep", path, MaxDigestBytes>>20)
 }
 
 // Purposes are the factoryd purposes the gateway admits.

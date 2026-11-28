@@ -67,11 +67,17 @@ type DelegateIn struct {
 	Summary string `json:"summary"`
 	Brief   string `json:"brief" jsonschema:"the brief a weaker model acts on alone: the files and the change"`
 	// Acceptance is one item per test or check
-	Acceptance []string `json:"acceptance" jsonschema:"how the work is checked: one test or check per item"`
+	Acceptance []string `json:"acceptance,omitempty" jsonschema:"how the work is checked: one test or check per item, 1 to 10"`
 }
 
 // NoAcceptance is delegate's refusal of a call without an acceptance list.
 const NoAcceptance = "delegate: the acceptance list is empty: add one item for each test or check that shows the work is done"
+
+// TooMuchAcceptance is delegate's refusal of a list past
+// policy.MaxCardAcceptance items.
+func TooMuchAcceptance(n int) string {
+	return fmt.Sprintf("delegate: the acceptance list holds %d items, at most %d: keep the %d checks that show the work is done", n, policy.MaxCardAcceptance, policy.MaxCardAcceptance)
+}
 
 // maxDelegateBrief bounds a delegate call's brief.
 const maxDelegateBrief = 16 << 10
@@ -187,7 +193,7 @@ type Factoryd struct {
 // A restarting factoryd (a roll) is unreachable or has no live session for
 // a minute or two, within which the retried session reattaches (roadmap
 // 222, item 2): an escalation raised meanwhile waits for it, inside the
-// MCP tool's 150 s timeout.
+// MCP tool's timeout.
 const (
 	escalateRetryFor   = 2 * time.Minute
 	escalateRetryEvery = 5 * time.Second
@@ -935,10 +941,15 @@ func toolError(msg string) *mcp.CallToolResult {
 }
 
 // refuseTool audits a refusal and tells the agent it was the policy, not
-// the tool.
+// the tool. A refusal of the call's arguments names the corrected call,
+// which is the fitting action; any other is not retried.
 func (s *Server) refuseTool(c *toolCaller, tool, decision, reason string) *mcp.CallToolResult {
 	s.auditTool(c, tool, decision, reason, &c.task.SpentEUR, nil)
-	return toolError("refused by policy (" + decision + "): " + reason + ". The tool did not run. Do not retry this call.")
+	tail := ". The tool did not run. Do not retry this call."
+	if decision == "refused_arguments" {
+		tail = ". The tool did not run."
+	}
+	return toolError("refused by policy (" + decision + "): " + reason + tail)
 }
 
 // refuseBrief audits factoryd's refusal of a brief and hands its lines to
@@ -1145,12 +1156,13 @@ const deploymentHealthTimeout = 20 * time.Second
 
 // imageLookTimeout bounds an image look at factoryd: the image's read and
 // the vision call (factoryd's operatorTimeout, 2 minutes), inside
-// opencode's 150 s on an MCP call.
+// opencode's MCP timeout.
 const imageLookTimeout = 145 * time.Second
 
-// digestTimeout bounds a digest at factoryd as imageLookTimeout a look:
-// the file's read and the Small call.
-const digestTimeout = 145 * time.Second
+// digestTimeout bounds a digest at factoryd: its parts' budget
+// (policy.DigestBudget), which factoryd keeps itself, and the file's read
+// and the hand-over, inside opencode's 600 s on an MCP call.
+const digestTimeout = policy.DigestBudget + 20*time.Second
 
 // admitTool refuses a tool none of the task's classes lists in the policy.
 func (s *Server) admitTool(c *toolCaller, tool string) *mcp.CallToolResult {
@@ -1180,10 +1192,8 @@ func (s *Server) escalate(ctx context.Context, c *toolCaller, in EscalateIn) *mc
 			"question, reason and recommendation are required: question and reason at most %d bytes, recommendation at most %d", maxQuestion, maxRecommendation))
 	}
 	choices, size := in.Choices, 0
-	if n := len(choices); n == 1 {
-		return s.refuseTool(c, tool, "refused_arguments", "escalate: 1 choice given, 2 to 5 take: add the other answers a human might pick, or leave choices out to ask an open question")
-	} else if n > maxChoices {
-		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("escalate: %d choices given, 2 to %d take: keep the %d answers that matter", n, maxChoices, maxChoices))
+	if n := len(choices); n < 2 || n > maxChoices {
+		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("escalate: choices holds %d, 2 to %d take: give 2 to %d short answers, each a button a human picks with one click", n, maxChoices, maxChoices))
 	}
 	for _, ch := range choices {
 		size += len(ch)
@@ -1198,9 +1208,7 @@ func (s *Server) escalate(ctx context.Context, c *toolCaller, in EscalateIn) *mc
 		return s.refuseTool(c, tool, "refused_arguments", refusal)
 	}
 	if size > maxChoicesBytes {
-		// factoryd's body cap would refuse the question with them
-		log.Printf("task %s: escalate's choices are dropped: over %d bytes in all", c.task.ID, maxChoicesBytes) // #nosec G706 -- the task id is the stored row's, found by the verified JWT
-		choices, pick = nil, 0
+		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("escalate: the choices hold %d bytes, at most %d: shorten them", size, maxChoicesBytes))
 	}
 	return s.handOver(ctx, c, tool, Escalation{Kind: KindEscalation, Question: q, Reason: why, Recommendation: rec, Choices: choices, Choice: pick}, "escalated",
 		"escalated; this session will end. Policy decides who answers; an ask nothing settles always reaches a human, and the task resumes with the answer. Stop working now.")
@@ -1218,9 +1226,6 @@ func pickOf(pick string, choices []string) (int, string) {
 	}
 	if i := slices.IndexFunc(choices, func(c string) bool { return strings.TrimSpace(c) == pick }); i >= 0 {
 		return i + 1, ""
-	}
-	if len(choices) == 0 {
-		return 0, fmt.Sprintf("choice %q names none of your choices: you offered none.", pick)
 	}
 	named := make([]string, len(choices))
 	for i, c := range choices {
@@ -1566,6 +1571,9 @@ func (s *Server) delegate(ctx context.Context, c *toolCaller, in DelegateIn) *mc
 	acceptance := slices.DeleteFunc(slices.Clone(in.Acceptance), func(item string) bool { return strings.TrimSpace(item) == "" })
 	if len(acceptance) == 0 {
 		return s.refuseTool(c, tool, "refused_arguments", NoAcceptance)
+	}
+	if len(acceptance) > policy.MaxCardAcceptance {
+		return s.refuseTool(c, tool, "refused_arguments", TooMuchAcceptance(len(acceptance)))
 	}
 	if s.opts.Delegator == nil {
 		return s.refuseTool(c, tool, "refused_capability", "no delegation hand-over is wired")

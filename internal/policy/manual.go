@@ -178,7 +178,7 @@ var spendRailMatrix = []spendRow{
 	{"classes.<c>.tools",
 		"the gateway tools a task of the class may call: a paid tool with its per-task caps (max_requests, max_eur), a free tool as {}",
 		"a tool the class does not list is not allowed at all, which is not a cap of 0. A paid tool's caps are refused at load when not positive",
-		"the requests cap: \"%s: %d of %d calls used on this card: go on without it\", decision refused_tool_requests. The money cap: \"%s: %s EUR used and a worst case of %s EUR exceed the task's cap of %s EUR on it by %s EUR\", decision refused_tool_eur"},
+		"the requests cap: \"%s: %d of %d calls used on %s: go on without it\", decision refused_tool_requests. The money cap: \"%s: %s EUR used and a worst case of %s EUR exceed the cap of %s EUR on %s by %s EUR: go on without it\", decision refused_tool_eur"},
 	{"envelope_default",
 		"what a project's tasks may commission in the agent cloud without a human: EUR per calendar month (reservations and accrued cost together), the server types, how many servers at once, the longest lease, the largest volume. It is also the most any project file's envelope may set",
 		"monthly_eur 0 is refused at load: \"envelope_default.monthly_eur must be positive\". volume_max_gb 0 means no volumes",

@@ -71,6 +71,17 @@ func TestDelegationFilesAChildWithADependency(t *testing.T) {
 	if rr := post(`{"task_id":"t-parent","title":"","brief":"x","acceptance":["a"]}`); rr.Code != http.StatusBadRequest {
 		t.Fatalf("empty title: %d", rr.Code)
 	}
+	ten := `"acceptance":["a1","a2","a3","a4","a5","a6","a7","a8","a9","a10"]`
+	if rr := post(`{"task_id":"t-parent","title":"Add it","why":"The board reads cards by priority, and the scan is slow.","summary":"It adds an index on the priority column. A test reads cards by priority.","brief":"Do y.\n\nAcceptance:\n- own1\n- own2",` + ten + `}`); rr.Code != http.StatusCreated {
+		t.Fatalf("ten items beside a brief with a section of its own: %d %s", rr.Code, rr.Body)
+	}
+	if body := store.tasks[lastTaskID(t, store, "t-parent")].Objective; strings.Contains(body, "own1") || !strings.Contains(body, "Do y.\n\nAcceptance:\n- a1\n") {
+		t.Fatalf("objective = %q, want the brief's own section replaced by the list", body)
+	}
+	if rr := post(`{"task_id":"t-parent","title":"Add it","brief":"y","acceptance":["a1","a2","a3","a4","a5","a6","a7","a8","a9","a10","a11"]}`); rr.Code != http.StatusBadRequest ||
+		strings.TrimSpace(rr.Body.String()) != "delegate: the acceptance list holds 11 items, at most 10: keep the 10 checks that show the work is done" {
+		t.Fatalf("eleven items: %d %q", rr.Code, rr.Body)
+	}
 	for _, none := range []string{`"acceptance":[]`, `"acceptance":[" "]`, `"x":0`} {
 		rr := post(`{"task_id":"t-parent","title":"Add it","brief":"y",` + none + `}`)
 		if want := "delegate: the acceptance list is empty: add one item for each test or check that shows the work is done"; rr.Code != http.StatusBadRequest || strings.TrimSpace(rr.Body.String()) != want {
@@ -118,4 +129,19 @@ func TestDelegationNeutralisesTheAgentsText(t *testing.T) {
 		"over the 255 a title takes: shorten it or drop the links" || len(rf.issues) != 1 {
 		t.Fatalf("a title the links push past 255 = %d %q, issues %d", rr.Code, body, len(rf.issues))
 	}
+}
+
+// lastTaskID is the newest child of parent in store.
+func lastTaskID(t *testing.T, store *fakeStore, parent string) string {
+	t.Helper()
+	var id string
+	for k, task := range store.tasks {
+		if task.Parent == parent && (id == "" || task.CreatedAt.After(store.tasks[id].CreatedAt) || k > id && task.CreatedAt.Equal(store.tasks[id].CreatedAt)) {
+			id = k
+		}
+	}
+	if id == "" {
+		t.Fatal("no child filed")
+	}
+	return id
 }

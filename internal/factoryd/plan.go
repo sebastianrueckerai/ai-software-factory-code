@@ -81,7 +81,7 @@ const (
 // length in runes.
 const (
 	maxCardDirs       = 10
-	MaxCardAcceptance = 10
+	MaxCardAcceptance = policy.MaxCardAcceptance
 	maxQuestions      = 5
 	MaxQuestion       = 300
 	maxOutline        = 10

@@ -77,8 +77,12 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 				items = append(items, item)
 			}
 		}
-		if len(items) == 0 {
+		switch {
+		case len(items) == 0:
 			http.Error(w, gateway.NoAcceptance, http.StatusBadRequest)
+			return
+		case len(items) > policy.MaxCardAcceptance:
+			http.Error(w, gateway.TooMuchAcceptance(len(items)), http.StatusBadRequest)
 			return
 		}
 		ctx := r.Context()
@@ -98,7 +102,7 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 		}
 		hosts := OutboundHosts(tree, d.Forgejo.PublicURL, parent.Repository)
 		b := BriefText{Title: sanitize.Outbound(in.Title, hosts), Why: sanitize.Outbound(in.Why, hosts), Summary: sanitize.Outbound(in.Summary, hosts),
-			Body: sanitize.Outbound(in.Brief+"\n\nAcceptance:\n- "+strings.Join(items, "\n- "), hosts)}
+			Body: sanitize.Outbound(withoutAcceptance(in.Brief)+"\n\nAcceptance:\n- "+strings.Join(items, "\n- "), hosts)}
 		if n := utf8.RuneCountInString(b.Title); n > 255 {
 			http.Error(w, fmt.Sprintf("the title is %d characters with its links defanged (hxxps://host[.]example), over the 255 a title takes: shorten it or drop the links", n),
 				http.StatusBadRequest)
@@ -184,4 +188,23 @@ func fileDelegation(ctx context.Context, d DelegationDeps, p Project, parent Tas
 		log.Printf("task %s: start workflow: %v", t.ID, err)
 	}
 	return t, ref, nil
+}
+
+// withoutAcceptance is brief without an "Acceptance:" section of its own,
+// which the list the call carries replaces: the list alone counts.
+func withoutAcceptance(brief string) string {
+	var kept []string
+	in := false
+	for l := range strings.Lines(brief) {
+		l = strings.TrimRight(l, "\n")
+		switch {
+		case strings.TrimSpace(l) == "Acceptance:":
+			in = true
+		case in && strings.HasPrefix(l, "- "):
+		default:
+			in = false
+			kept = append(kept, l)
+		}
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
 }

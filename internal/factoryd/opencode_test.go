@@ -274,7 +274,7 @@ func TestOpencodeConfigTargetsLocalProxy(t *testing.T) {
 	}
 	// the entry the step 0 smoke test proved against v1.18.32, with the
 	// timeout above the slowest connector
-	want := map[string]any{"type": "remote", "url": "http://127.0.0.1:45678/mcp", "enabled": true, "oauth": false, "timeout": float64(150000)}
+	want := map[string]any{"type": "remote", "url": "http://127.0.0.1:45678/mcp", "enabled": true, "oauth": false, "timeout": float64(600000)}
 	if got := cfg["mcp"].(map[string]any)["factory-tools"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("mcp factory-tools = %v, want %v", got, want)
 	}

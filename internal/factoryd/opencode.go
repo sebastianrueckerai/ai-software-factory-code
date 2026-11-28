@@ -928,10 +928,11 @@ func installLine(m *imagegen.Manifest, tools []string) string {
 }
 
 // mcpTimeoutMS is opencode's per-request timeout on the gateway's MCP
-// tools, which also cuts a tool call (5000 ms by default): above the
-// gateway's slowest connector, fal's 120 s client timeout (Replicate:
-// a 60 s wait, a cancel and a read within 75 s).
-const mcpTimeoutMS = 150000
+// tools, which also cuts a tool call (5000 ms by default): the backstop
+// above the slowest tool, a digest's parts (policy.DigestBudget, 570 s).
+// Each connector keeps its own client timeout, fal's 120 s the longest
+// (Replicate: a 60 s wait, a cancel and a read within 75 s).
+const mcpTimeoutMS = 600000
 
 // servedWindow asks the gateway for alias's served context window on a ctx
 // whose deadline the caller set: one bound for every model's ask. A

@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // Digester is one Small call over text under ask on a task's account,
@@ -49,11 +52,24 @@ func refusalWords(what string, refused *policy.Refusal) string {
 const fileDigestAsk = "Summarise this file."
 
 // digestMargin is the share of the Small window a digest call leaves free
-// for the message's framing and the estimate's error.
+// for the message's framing.
 const digestMargin = 50
 
-// estimateTokens is the codebase's token estimate: a quarter of the bytes.
-func estimateTokens(text string) int { return (len(text) + 3) / 4 }
+// readSlack is the room a worker's one-sentence refusal needs beyond a
+// file's own size.
+const readSlack = 4 << 10
+
+// minDigestPart is the smallest part a digest halves to after the model
+// refuses one as past its window.
+const minDigestPart = 1 << 10
+
+// digestBudget is policy.DigestBudget, held in a variable for the test of a
+// budget that runs out.
+var digestBudget = policy.DigestBudget
+
+// StepDigest is the timeline step of a session's digest: detail {"path",
+// "calls"}, the small calls it took.
+const StepDigest = "digest"
 
 // DigestHandler is POST /internal/digest, the gateway's hand-over of a
 // session's digest: {task_id, path, ask} answers {"text", "calls"}, the
@@ -61,8 +77,11 @@ func estimateTokens(text string) int { return (len(text) + 3) / 4 }
 // the task's running session's workspace (POST /file), and the number of
 // Small calls it took. A file the window holds is one call; a longer one is
 // read in parts, each call asking the same question over the digest so far
-// and the next lines. The file's bytes go to the model, never back to the
-// session. Every refusal is one sentence, and one inside a provider freeze
+// and the next lines, each part sized for the densest text. A part the
+// model still refuses as past its window is halved and tried again. The
+// parts a call's time budget (policy.DigestBudget) allows are counted from
+// the file's size before a byte is read, and a file that needs more is
+// refused. The file's bytes go to the model, never back to the session. Every refusal is one sentence, and one inside a provider freeze
 // adds what ends the freeze.
 func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
@@ -93,65 +112,106 @@ func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
 			http.Error(w, "task "+in.TaskID+" is "+t.Status, http.StatusConflict)
 			return
 		}
-		rctx, cancel := context.WithTimeout(ctx, fileReadTimeout)
-		data, err := r.workspaceFile(rctx, t, "/file", in.Path, policy.MaxDigestBytes, policy.DigestSizeRefusal(in.Path))
-		cancel()
-		var no *lookRefusal
-		if errors.As(err, &no) {
-			http.Error(w, no.sentence, no.status)
-			return
-		}
-		if err != nil {
-			log.Printf("digest of task %s at %s: %v", t.ID, in.Path, err)
-			http.Error(w, fmt.Sprintf("the session's sandbox did not answer the read of %s: try again shortly", in.Path), http.StatusBadGateway)
-			return
-		}
 		ask := cmp.Or(in.Ask, fileDigestAsk)
 		window, err := d.Window(ctx, t.ID, policy.Small)
-		part := window - window/digestMargin - estimateTokens(ask) - compactTokens
-		if err != nil || part < 1 {
-			log.Printf("digest of task %s at %s: small window %d: %v", t.ID, in.Path, window, err)
-			http.Error(w, fmt.Sprintf("the small model's window is not known for %s: ask again shortly", in.Path), http.StatusBadGateway)
-			return
-		}
-		text, calls := "", 0
-		for rest := string(data); rest != "" && err == nil; calls++ {
-			var next string
-			next, rest = cutPart(rest, part*4)
-			if calls > 0 {
-				next = "The digest so far:\n" + text + "\n\nThe next lines:\n" + next
-			}
-			text, err = d.Digest(ctx, t.ID, "", ask, next)
-			if err == nil && strings.TrimSpace(text) == "" {
-				break
-			}
-		}
-		var refused *policy.Refusal
+		partTokens := window - window/digestMargin - (len(ask)+textutil.DenseTokenBytes-1)/textutil.DenseTokenBytes - compactTokens
 		switch {
-		case errors.As(err, &refused):
-			http.Error(w, refusedSentence("the digest of "+in.Path, refused), http.StatusConflict)
-			return
 		case err != nil:
-			log.Printf("digest of task %s at %s: %v", t.ID, in.Path, err)
-			http.Error(w, fmt.Sprintf("the small model did not answer on %s: ask again shortly", in.Path), http.StatusBadGateway)
+			log.Printf("digest of task %s at %s: small window: %v", t.ID, in.Path, err)
+			http.Error(w, fmt.Sprintf("digest: the small model's window could not be read for %s: ask again shortly", in.Path), http.StatusBadGateway)
 			return
-		case strings.TrimSpace(text) == "":
-			http.Error(w, fmt.Sprintf("the small model answered nothing on %s: ask again, or read the part you need", in.Path), http.StatusBadGateway)
+		case window <= 0:
+			http.Error(w, fmt.Sprintf("digest: the gateway reports no window for the small model, so %s cannot be sized: read it with grep", in.Path), http.StatusBadGateway)
+			return
+		case partTokens < 1:
+			http.Error(w, fmt.Sprintf("digest: the small model's window of %d tokens leaves no room for your ask and its answer: shorten the ask, or read %s with grep", window, in.Path), http.StatusConflict)
 			return
 		}
+		partBytes := partTokens * textutil.DenseTokenBytes
+		refuse := func(err error) bool {
+			var no *lookRefusal
+			if errors.As(err, &no) {
+				http.Error(w, no.sentence, no.status)
+				return true
+			}
+			if err != nil {
+				log.Printf("digest of task %s at %s: %v", t.ID, in.Path, err)
+				http.Error(w, fmt.Sprintf("the session's sandbox did not answer the read of %s: try again shortly", in.Path), http.StatusBadGateway)
+				return true
+			}
+			return false
+		}
+		rctx, cancel := context.WithTimeout(ctx, fileReadTimeout)
+		sized, err := r.workspaceFile(rctx, t, "/size", in.Path, readSlack, "")
+		cancel()
+		if refuse(err) {
+			return
+		}
+		size, err := strconv.Atoi(string(sized))
+		if err != nil {
+			log.Printf("digest of task %s at %s: size %q: %v", t.ID, in.Path, sized, err)
+			http.Error(w, fmt.Sprintf("the session's sandbox did not answer the size of %s: try again shortly", in.Path), http.StatusBadGateway)
+			return
+		}
+		parts, fits := (size+partBytes-1)/partBytes, int(policy.DigestBudget/policy.DigestPartTime)
+		if parts > fits {
+			http.Error(w, fmt.Sprintf("digest: %s needs %d parts, at most %d fit one call: ask about a part of it, found with grep", in.Path, parts, fits), http.StatusRequestEntityTooLarge)
+			return
+		}
+		rctx, cancel = context.WithTimeout(ctx, fileReadTimeout)
+		data, err := r.workspaceFile(rctx, t, "/file", in.Path, size+readSlack, fmt.Sprintf("digest: %s grew while it was read: ask again", in.Path))
+		cancel()
+		if refuse(err) {
+			return
+		}
+		bctx, stop := context.WithTimeout(ctx, digestBudget)
+		defer stop()
+		text, calls, rest, cut := "", 0, string(data), partBytes
+		for rest != "" {
+			head, tail := cutPart(rest, cut)
+			if calls > 0 {
+				head = "The digest so far:\n" + text + "\n\nThe next lines:\n" + head
+			}
+			answer, err := d.Digest(bctx, t.ID, "", ask, head)
+			var refused *policy.Refusal
+			switch {
+			case errors.As(err, &refused) && refused.Decision == gateway.RefusedContext && cut/2 >= minDigestPart:
+				cut /= 2
+				continue
+			case errors.As(err, &refused) && refused.Decision == gateway.RefusedContext:
+				http.Error(w, fmt.Sprintf("digest: the small model refuses even a part of %d bytes of %s as past its window: read it with grep", cut, in.Path), http.StatusConflict)
+				return
+			case errors.As(err, &refused):
+				http.Error(w, refusedSentence("the digest of "+in.Path, refused), http.StatusConflict)
+				return
+			case bctx.Err() != nil && ctx.Err() == nil:
+				http.Error(w, fmt.Sprintf("digest: %s ran past its %d s after %d of %d parts: ask about a part of it, found with grep", in.Path, int(digestBudget.Seconds()), calls, parts), http.StatusRequestTimeout)
+				return
+			case err != nil:
+				log.Printf("digest of task %s at %s: %v", t.ID, in.Path, err)
+				http.Error(w, fmt.Sprintf("the small model did not answer on %s: ask again shortly", in.Path), http.StatusBadGateway)
+				return
+			case strings.TrimSpace(answer) == "":
+				http.Error(w, fmt.Sprintf("the small model answered nothing on %s: ask again, or read the part you need", in.Path), http.StatusBadGateway)
+				return
+			}
+			text, rest, calls = answer, tail, calls+1
+		}
+		r.record(ctx, t.ID, StepDigest, map[string]any{"path": in.Path, "calls": calls})
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"text": in.Path + ": " + text, "calls": calls}) // #nosec G104 -- best-effort response write
 	}
 }
 
-// cutPart is the head of text of at most max bytes, cut after a newline or
-// at a rune's start, and the rest.
+// cutPart is the head of text of at most max bytes and the rest: cut after
+// a newline when one lies in the head's second half, else at the byte
+// bound, on a rune's start.
 func cutPart(text string, max int) (string, string) {
 	if len(text) <= max {
 		return text, ""
 	}
 	cut := max
-	if i := strings.LastIndexByte(text[:cut], '\n'); i >= 0 {
+	if i := strings.LastIndexByte(text[:cut], '\n'); i >= max/2 {
 		cut = i + 1
 	} else {
 		for cut > 0 && !utf8.RuneStart(text[cut]) {

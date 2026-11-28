@@ -11,7 +11,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -23,16 +25,28 @@ type fakeDigester struct {
 	window int
 	// reply, when set, answers each call from its text, the way a model reads it
 	reply func(text string) string
+	// refuseOnce answers the first call with the gateway's refusal of a prompt past the window
+	refuseOnce bool
+	// block holds each call until its context ends
+	block bool
 }
 
 func (f *fakeDigester) Window(context.Context, string, string) (int, error) {
 	return cmp.Or(f.window, 100_000), nil
 }
 
-func (f *fakeDigester) Digest(_ context.Context, taskID, thread, ask, text string) (string, error) {
+func (f *fakeDigester) Digest(ctx context.Context, taskID, thread, ask, text string) (string, error) {
+	if f.block {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, taskID+"|"+thread+"|"+ask+"|"+text)
+	if f.refuseOnce {
+		f.refuseOnce = false
+		return "", &policy.Refusal{Decision: gateway.RefusedContext, Reason: "the prompt is past the model's context window"}
+	}
 	if f.reply != nil {
 		return f.reply(text), f.err
 	}
@@ -57,7 +71,7 @@ func TestDigestOfAWorkspaceFile(t *testing.T) {
 	if code != http.StatusOK || body != `{"calls":1,"text":"docs/plan.md: The store card, then the page card."}` {
 		t.Fatalf("digest = %d %s", code, body)
 	}
-	if len(e.workerIn) != 1 || e.workerIn[0] != `/file Bearer msg-tok {"path":"docs/plan.md"}` {
+	if len(e.workerIn) != 2 || e.workerIn[0] != `/size Bearer msg-tok {"path":"docs/plan.md"}` || e.workerIn[1] != `/file Bearer msg-tok {"path":"docs/plan.md"}` {
 		t.Fatalf("worker = %v", e.workerIn)
 	}
 	if code, _ := e.digest(t, d, `{"task_id":"t-1","path":"docs/plan.md"}`); code != http.StatusOK {
@@ -87,10 +101,8 @@ func TestDigestRefusals(t *testing.T) {
 		{`{"task_id":"t-1","path":"docs/none.md"}`, http.StatusNotFound, "no file docs/none.md in the workspace"},
 		{`{"task_id":"t-1","path":"/etc/hostname"}`, http.StatusForbidden, "/etc/hostname is outside the workspace"},
 		{`{"task_id":"t-1","path":"old.png"}`, http.StatusConflict, "task t-1's session runs a worker without the workspace read: its next session has it"},
-		{`{"task_id":"t-1","path":"docs/huge.md"}`, http.StatusRequestEntityTooLarge,
-			"digest: docs/huge.md is over 16 MiB: read a part with grep"},
 		{`{"task_id":"t-1","path":"docs/big.md"}`, http.StatusRequestEntityTooLarge,
-			"digest: docs/big.md is over 16 MiB: read a part with grep"},
+			"digest: docs/big.md needs 348 parts, at most 19 fit one call: ask about a part of it, found with grep"},
 	} {
 		if code, body := e.digest(t, d, tc.in); code != tc.status || body != tc.want {
 			t.Errorf("%s = %d %q, want %d %q", tc.in, code, body, tc.status, tc.want)
@@ -115,7 +127,7 @@ func TestDigestRefusals(t *testing.T) {
 	}
 }
 
-const longDigestLines = 1200
+const longDigestLines = 900
 
 // longDigestFile is 1200 lines of exactly 100 bytes each, 30,000 tokens, with
 // a fact on line 1 and another among the last 50.
@@ -126,7 +138,7 @@ func longDigestFile() string {
 		switch i {
 		case 1:
 			line = "FACT-first " + line
-		case 1190:
+		case 890:
 			line = "FACT-last " + line
 		}
 		fmt.Fprintf(&b, "%-99s\n", line)
@@ -146,27 +158,30 @@ func factsIn(text string) string {
 	return "facts: " + strings.Join(facts, " ")
 }
 
-// With a window of 10,000 tokens, an ask of 100 tokens and a digest capped at
-// 2,048, a part is 10,000 - 200 margin - 100 - 2,048 = 7,652 tokens, 30,608
-// bytes, 306 lines of 100 bytes. A file of 30,000 tokens (120,000 bytes) is
-// 306 + 306 + 306 + 282 lines: 4 parts, each one small call. The second call
+// With a window of 10,000 tokens, an ask of 300 bytes (100 tokens at 3 bytes)
+// and a digest capped at 2,048, a part is 10,000 - 200 margin - 100 - 2,048 =
+// 7,652 tokens, 22,956 bytes, cut after a newline in its second half: 229
+// lines of 100 bytes. A file of 30,000 tokens at 3 bytes (90,000 bytes) is
+// 229 + 229 + 229 + 213 lines: 4 parts, each one small call. The second call
 // holds the first digest and the lines after the first part's last, and a
 // fact of the last 50 lines is in the answer.
 func TestDigestReadsALongFileInParts(t *testing.T) {
 	e := newLookEnv(t)
+	e.runner.timeline = &Timeline{Objects: &fakeObjectStore{}}
 	d := &fakeDigester{window: 10_000, reply: factsIn}
-	ask := strings.Repeat("a", 399) + "?"
+	ask := strings.Repeat("a", 299) + "?"
 	code, body := e.digest(t, d, `{"task_id":"t-1","path":"docs/long.md","ask":"`+ask+`"}`)
 	if code != http.StatusOK || body != `{"calls":4,"text":"docs/long.md: facts: FACT-first FACT-last"}` {
 		t.Fatalf("digest = %d %s", code, body)
 	}
 	lines := strings.SplitAfter(longDigestFile(), "\n")
 	part := func(from, to int) string { return strings.Join(lines[from:to], "") }
+	const so = "The digest so far:\nfacts: FACT-first\n\nThe next lines:\n"
 	want := []string{
-		"t-1||" + ask + "|" + part(0, 306),
-		"t-1||" + ask + "|The digest so far:\nfacts: FACT-first\n\nThe next lines:\n" + part(306, 612),
-		"t-1||" + ask + "|The digest so far:\nfacts: FACT-first\n\nThe next lines:\n" + part(612, 918),
-		"t-1||" + ask + "|The digest so far:\nfacts: FACT-first\n\nThe next lines:\n" + part(918, 1200),
+		"t-1||" + ask + "|" + part(0, 229),
+		"t-1||" + ask + "|" + so + part(229, 458),
+		"t-1||" + ask + "|" + so + part(458, 687),
+		"t-1||" + ask + "|" + so + part(687, 900),
 	}
 	if len(d.calls) != 4 {
 		t.Fatalf("%d calls, want 4", len(d.calls))
@@ -174,6 +189,63 @@ func TestDigestReadsALongFileInParts(t *testing.T) {
 	for i := range want {
 		if d.calls[i] != want[i] {
 			t.Errorf("call %d = %.120q, want %.120q", i+1, d.calls[i], want[i])
+		}
+	}
+	puts := e.runner.timeline.Objects.(*fakeObjectStore).puts
+	if len(puts) != 1 || !strings.Contains(string(puts[0].body), `"step":"digest"`) || !strings.Contains(string(puts[0].body), `"calls":4`) || !strings.Contains(string(puts[0].body), `"path":"docs/long.md"`) {
+		t.Fatalf("timeline = %+v, want one digest step with the path and 4 calls", puts)
+	}
+}
+
+// A part the model refuses as past its window is halved and read again: the
+// first call of 229 lines is refused once, then each part is 11,478 bytes cut
+// after a newline in its second half, 114 lines, so 900 lines are 7 parts of
+// 114 and one of 102: 8 calls that answer, 9 asked.
+func TestDigestHalvesAPartTheModelRefusesAsTooLong(t *testing.T) {
+	e := newLookEnv(t)
+	d := &fakeDigester{window: 10_000, reply: factsIn, refuseOnce: true}
+	code, body := e.digest(t, d, `{"task_id":"t-1","path":"docs/long.md","ask":"`+strings.Repeat("a", 299)+`?"}`)
+	if code != http.StatusOK || body != `{"calls":8,"text":"docs/long.md: facts: FACT-first FACT-last"}` || len(d.calls) != 9 {
+		t.Fatalf("digest = %d %s after %d asks", code, body, len(d.calls))
+	}
+	lines := strings.SplitAfter(longDigestFile(), "\n")
+	if want := strings.Join(lines[:229], ""); !strings.HasSuffix(d.calls[0], "|"+want) {
+		t.Errorf("the first ask is not the 229 lines")
+	}
+	if want := strings.Join(lines[:114], ""); !strings.HasSuffix(d.calls[1], "|"+want) {
+		t.Errorf("the second ask is not the first 114 lines")
+	}
+}
+
+// All parts share one time budget: a call that outlasts it answers a refusal
+// naming the parts read and the action, never the deadline.
+func TestDigestRefusesWhenItsBudgetRunsOut(t *testing.T) {
+	was := digestBudget
+	digestBudget = time.Second
+	defer func() { digestBudget = was }()
+	e := newLookEnv(t)
+	d := &fakeDigester{block: true}
+	code, body := e.digest(t, d, `{"task_id":"t-1","path":"docs/plan.md"}`)
+	if want := "digest: docs/plan.md ran past its 1 s after 0 of 1 parts: ask about a part of it, found with grep"; code != http.StatusRequestTimeout || body != want {
+		t.Fatalf("digest = %d %q, want %q", code, body, want)
+	}
+}
+
+// A window of 0 and a window with no room for the ask and the answer are
+// refused apart, each with an action that helps.
+func TestDigestRefusesAWindowThatCannotSizeAPart(t *testing.T) {
+	e := newLookEnv(t)
+	for _, tc := range []struct {
+		window int
+		code   int
+		want   string
+	}{
+		{-1, http.StatusBadGateway, "digest: the gateway reports no window for the small model, so docs/plan.md cannot be sized: read it with grep"},
+		{2000, http.StatusConflict, "digest: the small model's window of 2000 tokens leaves no room for your ask and its answer: shorten the ask, or read docs/plan.md with grep"},
+	} {
+		d := &fakeDigester{window: tc.window}
+		if code, body := e.digest(t, d, `{"task_id":"t-1","path":"docs/plan.md"}`); code != tc.code || body != tc.want || len(d.calls) != 0 {
+			t.Errorf("window %d: %d %q, want %d %q with no call", tc.window, code, body, tc.code, tc.want)
 		}
 	}
 }

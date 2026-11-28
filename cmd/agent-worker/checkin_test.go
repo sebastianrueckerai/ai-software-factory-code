@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -630,11 +631,10 @@ func TestFileEndpoint(t *testing.T) {
 		}
 	}
 	plan := "# Plan\n\nThe cards: één, two.\n"
-	full := strings.Repeat("x", policy.MaxDigestBytes)
+	big := strings.Repeat("x", 3<<20)
 	write(filepath.Join(repo, "docs", "plan.md"), plan)
 	write(filepath.Join(ws, "docs", "spec.md"), plan)
-	write(filepath.Join(repo, "cap.md"), full)
-	write(filepath.Join(repo, "huge.md"), full+"x")
+	write(filepath.Join(repo, "big.md"), big)
 	write(filepath.Join(repo, "empty.md"), "")
 	write(filepath.Join(repo, "shot.png"), "\x89PNG\r\n\x1a\npixels")
 	write(filepath.Join(repo, "nul.txt"), "a\x00b")
@@ -659,12 +659,11 @@ func TestFileEndpoint(t *testing.T) {
 	}{
 		"relative to the repo":  {"docs/plan.md", 200, plan},
 		"absolute in workspace": {filepath.Join(ws, "docs", "spec.md"), 200, plan},
-		"at the byte cap":       {"cap.md", 200, full},
+		"a file of any size":    {"big.md", 200, big},
 		"absolute outside":      {"/etc/hostname", 403, "/etc/hostname is outside the workspace\n"},
 		"symlink out":           {"link.md", 403, "link.md goes through a symlink that is absolute or leaves the workspace: name the file by its own path\n"},
 		"missing":               {"docs/none.md", 404, "no file docs/none.md in the workspace\n"},
 		"directory":             {"docs", 400, "docs is a directory: digest one file in it\n"},
-		"over the byte cap":     {"huge.md", 413, "digest: huge.md is over 16 MiB: read a part with grep\n"},
 		"empty":                 {"empty.md", 400, "empty.md is empty: there is nothing to digest\n"},
 		"an image":              {"shot.png", 415, "digest: shot.png is not UTF-8 text: name a text file\n"},
 		"a NUL byte":            {"nul.txt", 415, "digest: nul.txt is not UTF-8 text: name a text file\n"},
@@ -679,6 +678,18 @@ func TestFileEndpoint(t *testing.T) {
 		if code != tc.status || body != tc.body {
 			t.Errorf("%s: status %d, body %.120q; want %d, %.120q", name, code, body, tc.status, tc.body)
 		}
+	}
+	// the size answers before a byte is read, by the same checks
+	for path, want := range map[string]string{"docs/plan.md": strconv.Itoa(len(plan)), "big.md": strconv.Itoa(3 << 20)} {
+		if code, _, body := postRead(t, h, "/size", auth, path); code != 200 || body != want {
+			t.Errorf("size of %s: status %d, body %q, want 200, %q", path, code, body, want)
+		}
+	}
+	if code, _, body := postRead(t, h, "/size", auth, "docs"); code != 400 || body != "docs is a directory: digest one file in it\n" {
+		t.Errorf("size of a directory: status %d, body %q", code, body)
+	}
+	if code, _, body := postRead(t, h, "/size", auth, "/etc/hostname"); code != 403 || body != "/etc/hostname is outside the workspace\n" {
+		t.Errorf("size outside: status %d, body %q", code, body)
 	}
 	if code, _, body := postRead(t, h, "/file", "", "docs/plan.md"); code != http.StatusUnauthorized || body != "unauthorized\n" {
 		t.Errorf("no bearer: status %d, body %q, want 401 unauthorized", code, body)
