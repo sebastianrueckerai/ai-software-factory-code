@@ -247,12 +247,15 @@ type PlanCard struct {
 	Summary string `json:"summary"`
 	// Section is the part of a document the card builds: a path in the
 	// project's document repository with its #heading, "" for none
-	Section     string     `json:"section,omitempty"`
-	Brief       string     `json:"brief"`
-	Directories []string   `json:"directories"`
-	DependsOn   []string   `json:"depends_on"`
-	Acceptance  []PlanItem `json:"acceptance"`
-	Size        string     `json:"size"`
+	Section     string   `json:"section,omitempty"`
+	Brief       string   `json:"brief"`
+	Directories []string `json:"directories"`
+	DependsOn   []string `json:"depends_on"`
+	// FollowUps are the work the card leaves to other cards of its filing,
+	// each by the key of the card that does it
+	FollowUps  []answers.FollowUp `json:"follow_ups,omitempty"`
+	Acceptance []PlanItem         `json:"acceptance"`
+	Size       string             `json:"size"`
 	// Rung and RungReason: the model rung the card starts on and why,
 	// cheap or frontier; "" lets intake derive it (roadmap 222, item 5)
 	Rung       string `json:"rung,omitempty"`

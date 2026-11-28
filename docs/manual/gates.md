@@ -775,7 +775,11 @@ the plan track runs report-mode sessions of its class (the `planner`) on the
 stronger rung with the plan guide: the issue is the spec, the answer one
 fenced json block (a summary and `min_cards` to `max_cards` cards, each with key,
 role, title, brief, directories, depends_on, acceptance and size), a card
-one session of the pinned `agent_time` and `steps`. A plan bigger than
+one session of the pinned `agent_time` and `steps`. A card's
+`follow_ups` name the work it leaves to another card of the same filing,
+each with that card's key: the filing door refuses a key the filing
+lacks, and the card's brief lists each part with the card that does it,
+so its session leaves that work alone. A plan bigger than
 one round of cards runs in rounds: the answer carries an `outline` of
 the parts its later rounds plan, one line each, and the planner files
 the first round's cards. `Plan.Round` and each card's `round` are

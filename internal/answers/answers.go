@@ -142,21 +142,28 @@ type Question struct {
 // Card is one card of a plan, as the planner writes it: one pull request,
 // one session. The stamps factoryd adds are not here.
 type Card struct {
-	Key         string   `json:"key" desc:"lowercase letters, digits and dashes, 2 to 32"`
-	Role        string   `json:"role" enum:"foundation,feature,integration"`
-	Title       string   `json:"title"`
-	Why         string   `json:"why"`
-	Summary     string   `json:"summary"`
-	Section     string   `json:"section,omitempty" desc:"the part of a document the card builds: its path in the document repository and #heading"`
-	Brief       string   `json:"brief" desc:"markdown: what to build and how it is checked"`
-	Directories []string `json:"directories,omitempty" desc:"paths relative to the repository's root, guidance for the card's agent"`
-	DependsOn   []string `json:"depends_on,omitempty" desc:"keys of the cards this card needs merged first"`
-	Acceptance  []Item   `json:"acceptance"`
-	Size        string   `json:"size" enum:"small,medium,large" desc:"anything bigger is two cards"`
-	Rung        string   `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model rung the card starts on: cheap for routine, well-specified work, frontier for a large change; omit it to derive it from the size"`
-	RungReason  string   `json:"rung_reason,omitempty" desc:"one line"`
-	Image       string   `json:"image,omitempty" desc:"the project's pinned image the card runs on; omit it for the default"`
-	From        string   `json:"from,omitempty" desc:"the key of the old card whose work this card starts from"`
+	Key         string     `json:"key" desc:"lowercase letters, digits and dashes, 2 to 32"`
+	Role        string     `json:"role" enum:"foundation,feature,integration"`
+	Title       string     `json:"title"`
+	Why         string     `json:"why"`
+	Summary     string     `json:"summary"`
+	Section     string     `json:"section,omitempty" desc:"the part of a document the card builds: its path in the document repository and #heading"`
+	Brief       string     `json:"brief" desc:"markdown: what to build and how it is checked"`
+	Directories []string   `json:"directories,omitempty" desc:"paths relative to the repository's root, guidance for the card's agent"`
+	DependsOn   []string   `json:"depends_on,omitempty" desc:"keys of the cards this card needs merged first"`
+	FollowUps   []FollowUp `json:"follow_ups,omitempty" desc:"work this card leaves to another card of this filing, one line each; omit it when it leaves none"`
+	Acceptance  []Item     `json:"acceptance"`
+	Size        string     `json:"size" enum:"small,medium,large" desc:"anything bigger is two cards"`
+	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model rung the card starts on: cheap for routine, well-specified work, frontier for a large change; omit it to derive it from the size"`
+	RungReason  string     `json:"rung_reason,omitempty" desc:"one line"`
+	Image       string     `json:"image,omitempty" desc:"the project's pinned image the card runs on; omit it for the default"`
+	From        string     `json:"from,omitempty" desc:"the key of the old card whose work this card starts from"`
+}
+
+// FollowUp is work a card leaves to another card of its filing.
+type FollowUp struct {
+	What string `json:"what" desc:"the work, one short line"`
+	Card string `json:"card" desc:"the key of the card that does it"`
 }
 
 // Item is one acceptance item of a card.

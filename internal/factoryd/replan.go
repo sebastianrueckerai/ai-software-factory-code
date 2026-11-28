@@ -1454,11 +1454,11 @@ func metStill(next Plan, met []string) []string {
 // sameEntry tells whether a and b are one card entry; a list left out is
 // an empty one.
 func sameEntry(a, b PlanCard) bool {
-	if !slices.Equal(a.Directories, b.Directories) || !slices.Equal(a.DependsOn, b.DependsOn) || !slices.Equal(a.Acceptance, b.Acceptance) {
+	if !slices.Equal(a.Directories, b.Directories) || !slices.Equal(a.DependsOn, b.DependsOn) || !slices.Equal(a.FollowUps, b.FollowUps) || !slices.Equal(a.Acceptance, b.Acceptance) {
 		return false
 	}
-	a.Directories, a.DependsOn, a.Acceptance = nil, nil, nil
-	b.Directories, b.DependsOn, b.Acceptance = nil, nil, nil
+	a.Directories, a.DependsOn, a.FollowUps, a.Acceptance = nil, nil, nil, nil
+	b.Directories, b.DependsOn, b.FollowUps, b.Acceptance = nil, nil, nil, nil
 	return reflect.DeepEqual(a, b)
 }
 

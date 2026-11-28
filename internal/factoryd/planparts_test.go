@@ -3,6 +3,8 @@ package factoryd
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -275,6 +277,66 @@ func TestFilePartRefusesAStepOffThePath(t *testing.T) {
 	res, err = r.FilePart(ctx, "t-plan", stepPlanSpec, json.RawMessage(`{"spec":{"outcome":"o"},"summary":"s","round":1}`))
 	if err != nil || len(res.Findings) != 1 || !strings.HasPrefix(res.Findings[0], "file_spec: the answer does not decode") {
 		t.Fatalf("an unknown field: %q, %v", res.Findings, err)
+	}
+}
+
+// A card names the work it leaves out by another card of its filing: the
+// plan files both, and the card's brief names the card that does the work,
+// so its session has nothing to hand on.
+func TestAFollowUpNamesTheCardOfItsFilingThatDoesIt(t *testing.T) {
+	r, store, _ := draftRig(t)
+	fj := &planForgejo{issues: map[int64]*planIssue{1: {title: "Link shortener", poster: "alice", state: "open"}}, next: 1}
+	r.forgejo = &Forgejo{BaseURL: fj.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
+	ctx := context.Background()
+	p := testPlan()
+	p.Cards[1].FollowUps = []answers.FollowUp{{What: "the redirect a slug answers", Card: "redirects"}}
+	if res, err := fileWholePlan(r, ctx, "t-plan", planJSON(t, p)); err != nil || len(res.Findings) != 0 || res.Revision != 1 {
+		t.Fatalf("the filing: %+v, %v; want revision 1", res, err)
+	}
+	stored, _, err := r.planAt(ctx, "t-plan", 0)
+	if err != nil || !slices.Equal(stored.Cards[1].FollowUps, p.Cards[1].FollowUps) {
+		t.Fatalf("the stored follow-ups %+v, %v; want %+v", stored.Cards[1].FollowUps, err, p.Cards[1].FollowUps)
+	}
+	plan, repo, err := r.task(ctx, "t-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.fileChildren(ctx, plan, repo, r.cfg.Policy(), "spec", "plan #1", *stored, FactoryDecider, true, 1, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	cards := cardsByKey(t, store)
+	if cards["links-api"].ID == "" || cards["redirects"].ID == "" {
+		t.Fatalf("cards filed %v, want links-api and redirects", slices.Sorted(maps.Keys(cards)))
+	}
+	b, err := store.CardBrief(ctx, cards["links-api"].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("\nWork this card leaves to other cards of the plan, each with the card that does it:\n- the redirect a slug answers: card #%d Redirects and clicks (queued)",
+		cards["redirects"].IssueNumber)
+	if !strings.Contains(b.AgentText(), want) {
+		t.Fatalf("links-api's brief:\n%s\nwant it to hold %q", b.AgentText(), want)
+	}
+	if b, _ := store.CardBrief(ctx, cards["redirects"].ID); strings.Contains(b.AgentText(), "leaves to other cards") {
+		t.Fatalf("redirects' brief names follow-up work it has none of:\n%s", b.AgentText())
+	}
+}
+
+// A follow-up names another card of its filing and says what that card
+// does: one naming a card the filing lacks, the card itself, or no work is
+// refused with what to do.
+func TestFileCardsRefusesAFollowUpOfNoOtherCard(t *testing.T) {
+	r, _, _ := draftRig(t)
+	p := testPlan()
+	p.Cards[1].FollowUps = []answers.FollowUp{{What: "click stats", Card: "stats"}, {What: "the list", Card: "links-api"}, {What: " ", Card: "redirects"}}
+	res, err := fileWholePlan(r, context.Background(), "t-plan", planJSON(t, p))
+	want := []string{
+		"file_cards: card links-api names follow-up work for card stats, which the plan lacks: add that card or drop the line",
+		"file_cards: card links-api names follow-up work for itself: name the other card of this filing that does it, or drop the line",
+		"file_cards: card links-api names follow-up work for card redirects in no words: say what that card does, or drop the line",
+	}
+	if err != nil || !slices.Equal(res.Findings, want) || res.Revision != 0 {
+		t.Fatalf("findings %q, revision %d, %v; want %q", res.Findings, res.Revision, err, want)
 	}
 }
 
