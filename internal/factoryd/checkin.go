@@ -314,7 +314,7 @@ func checkinStatement(ask *CheckInAsk, tail []byte, callsLeft int, eurLeft float
 			}
 		}
 		if ask.Trip.Detector == TripSize {
-			b.WriteString("The size trip asks one question: will the rest of the card fit in its bound, its budget and its time? Answer continue if it will, with the guidance if the agent should wrap up.")
+			b.WriteString("The size trip asks: will the rest of the card fit its bound, budget and time? Answer continue if it will, with guidance if the agent should wrap up.")
 			if ask.Replan {
 				b.WriteString(" Answer replan if it will not.")
 			}

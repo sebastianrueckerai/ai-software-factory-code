@@ -63,7 +63,7 @@ func TestBriefSaysWhereTheCompanionsAre(t *testing.T) {
 		t.Fatalf("brief without companions mentions them:\n%s", got)
 	}
 	base.Companions = []string{"infra at /workspace/companions/infra"}
-	if got := firstTurn(t, base); !strings.Contains(got, "The project's companion repositories are cloned read-only, for reading; changes go in /workspace/repo") ||
+	if got := firstTurn(t, base); !strings.Contains(got, "The project's companion repositories are cloned read-only; changes go in /workspace/repo") ||
 		!strings.Contains(got, "- infra at /workspace/companions/infra") {
 		t.Fatalf("brief = %s, want the companions' place", got)
 	}

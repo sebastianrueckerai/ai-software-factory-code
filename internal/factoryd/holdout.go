@@ -259,8 +259,7 @@ func (r *Runner) proposeHoldouts(ctx context.Context, t Task, revision int, p Pl
 
 var holdoutSystem = `Rules:
 - Prefer none over a weak one.
-- The claim is a plain statement a human can judge true or false at the feature's surface. State the behaviour, not why it matters.
-- State each claim at the feature's surface: what it does for a caller through its HTTP API, its command line, its store or the files it writes.
+- The claim is a plain statement a human can judge true or false at the feature's surface: what it does for a caller through its HTTP API, its command line, its store or the files it writes. State the behaviour, not why it matters.
 - A hold-out may come from one of the project's past failures; a gap in the spec itself is drafted from the spec.`
 
 // DecideHoldout is the console's okay or drop of hold-out idx of round

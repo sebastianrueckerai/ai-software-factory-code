@@ -193,7 +193,7 @@ func TestAgentDocLoopMessageLabelsTheRespondersTurn(t *testing.T) {
 // lines it derives from the risk bound.
 func TestAgentDocLoopSizingCarriesThePolicyBound(t *testing.T) {
 	b := agentDocLoopBrief("sizing", agentDocLoopPolicy())
-	if !strings.Contains(b.Report, "small is at most 300") || !strings.Contains(b.Report, "medium at most 600") {
+	if !strings.Contains(b.Report, "small at most 300") || !strings.Contains(b.Report, "medium at most 600") {
 		t.Fatalf("the sizing guide lacks the policy's bounds: %q", b.Report)
 	}
 }
@@ -204,7 +204,7 @@ func TestAgentDocLoopFactsFollowTheMode(t *testing.T) {
 	v := agentDocLoopPolicy()
 	coding := agentDocLoopBrief("coding", v).Facts
 	screening := agentDocLoopBrief("screening", v).Facts
-	if !strings.Contains(coding, "this is session 2 of the 3") {
+	if !strings.Contains(coding, "; session 2 of the 3 ") {
 		t.Errorf("the coding facts name no attempt: %q", coding)
 	}
 	if strings.Contains(screening, "session 2") {

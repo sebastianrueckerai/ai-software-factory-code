@@ -1355,7 +1355,7 @@ func TestPaceLineFloorsTheMinutesLeftAtZero(t *testing.T) {
 }
 
 func TestCheckinStatementOfASizeTripAsksWhetherTheRestFits(t *testing.T) {
-	const question = "The size trip asks one question: will the rest of the card fit in its bound, its budget and its time?"
+	const question = "The size trip asks: will the rest of the card fit its bound, budget and time?"
 	statement := func(detector TripKind) string {
 		return checkinStatement(&CheckInAsk{Moment: CheckInSession, ParentSession: "s1", Replan: true,
 			Trip: &TripReport{Detector: detector, Detail: "d"}}, []byte("the tail"), 7, 1.5, 2000)
@@ -1428,7 +1428,7 @@ func TestCheckinOffersReplanOnlyWhenTheCardCanBeCut(t *testing.T) {
 // The size trip's question has the card's own answer: replan when the rest
 // will not fit, and the wrap-up instruction riding the continue.
 func TestSizeTripAsksForReplanWhenItWillNotFit(t *testing.T) {
-	const question = "The size trip asks one question: will the rest of the card fit in its bound, its budget and its time? Answer continue if it will, with the guidance if the agent should wrap up. Answer replan if it will not."
+	const question = "The size trip asks: will the rest of the card fit its bound, budget and time? Answer continue if it will, with guidance if the agent should wrap up. Answer replan if it will not."
 	statement := func(replan bool) string {
 		return checkinStatement(&CheckInAsk{Moment: CheckInSession, ParentSession: "s1", Replan: replan,
 			Trip: &TripReport{Detector: TripSize, Detail: "d"}}, []byte("the tail"), 7, 1.5, 2000)
@@ -1437,7 +1437,7 @@ func TestSizeTripAsksForReplanWhenItWillNotFit(t *testing.T) {
 		t.Fatalf("size statement lacks the replan question:\n%s", got)
 	}
 	got := statement(false)
-	if !strings.Contains(got, "with the guidance if the agent should wrap up.\n") || strings.Contains(got, "Answer replan") {
+	if !strings.Contains(got, "with guidance if the agent should wrap up.\n") || strings.Contains(got, "Answer replan") {
 		t.Fatalf("size statement of a card that cannot be cut offers replan:\n%s", got)
 	}
 }

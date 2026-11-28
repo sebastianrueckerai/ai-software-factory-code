@@ -592,7 +592,7 @@ func TestSizingLoadsNoProjectConfig(t *testing.T) {
 
 // The line bounds are the sizing's facts, for a risk bound of 600.
 func TestSizingBoundsRenderAsFacts(t *testing.T) {
-	const want = "small is at most 180, medium at most 360, large anything more."
+	const want = "small at most 180, medium at most 360, large anything more."
 	if p := built(t, "sizing"); !strings.Contains(p.Facts(), want) || strings.Contains(p.Standing(), "at most") {
 		t.Errorf("the sizing's facts lack %q or its standing names a bound:\n%s", want, p.Text())
 	}
