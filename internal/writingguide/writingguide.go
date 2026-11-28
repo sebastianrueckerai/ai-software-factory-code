@@ -15,7 +15,7 @@ var Guide string
 // each, and BriefLines, the three as one prompt's sentences.
 const (
 	TitleLine   = "the work, verb first, plain words, under 70 characters"
-	WhyLine     = "one sentence, the reason this work exists"
+	WhyLine     = "one sentence: why this work exists"
 	SummaryLine = "what gets built, what it changes, how it is checked, under 600 characters"
 	BriefLines  = "title: " + TitleLine + ". why: " + WhyLine + ". summary: " + SummaryLine + "."
 )

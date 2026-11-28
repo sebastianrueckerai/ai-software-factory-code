@@ -1650,7 +1650,7 @@ func (f *fakeDelegator) Delegate(ctx context.Context, taskID string, d Delegatio
 func TestDelegateTool(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 3, MaxEUR: 0.2}))
 	for field, line := range map[string]string{"title": "the work, verb first, plain words, under 70 characters",
-		"why": "one sentence, the reason this work exists", "summary": "what gets built, what it changes, how it is checked, under 600 characters"} {
+		"why": "one sentence: why this work exists", "summary": "what gets built, what it changes, how it is checked, under 600 characters"} {
 		if got := delegateSchema.Properties[field].Description; got != line {
 			t.Errorf("the schema's %s = %q, want %q", field, got, line)
 		}
