@@ -172,3 +172,81 @@ func TestBuildCarriesTheAnswerTool(t *testing.T) {
 		t.Error("a prompt with no answer type has one")
 	}
 }
+
+// lines are the refusal lines of faults.
+func lines(faults []Fault) []string {
+	out := []string{}
+	for _, f := range faults {
+		out = append(out, f.Line)
+	}
+	return out
+}
+
+// The check names each fault on its own line: a value outside its enum, a
+// required field missing or blank, a field the schema lacks, a list or a
+// text past a tenth over its cap, a value of the wrong kind; an optional
+// field left empty is no fault. Reasons cap at 5 items of 200 characters,
+// so 5 items and 220 characters still pass.
+func TestCheckNamesEachFault(t *testing.T) {
+	tool := AnswerTool(reflect.TypeFor[verdictAnswer]())
+	long := strings.Repeat("a", 221)
+	for name, c := range map[string]struct {
+		args string
+		want []string
+	}{
+		"fits":              {`{"verdict":"clear","reasons":["x","` + strings.Repeat("a", 220) + `","x","x","x"]}`, []string{}},
+		"an enum miss":      {`{"verdict":"maybe","reasons":[]}`, []string{"verdict: maybe is not one of clear, suspect"}},
+		"missing":           {`{"reasons":["x"]}`, []string{"verdict: empty"}},
+		"blank":             {`{"verdict":"  ","reasons":["x"]}`, []string{"verdict: empty"}},
+		"unknown":           {`{"verdict":"clear","reasons":["x"],"extra":1}`, []string{`unknown field "extra"`}},
+		"six items":         {`{"verdict":"clear","reasons":["a","b","c","d","e","f"]}`, []string{"reasons: 6 items, at most 5"}},
+		"a long item":       {`{"verdict":"clear","reasons":["x","` + long + `"]}`, []string{"reasons[1]: 221 characters, at most 200"}},
+		"a number":          {`{"verdict":3,"reasons":["x"]}`, []string{"verdict: not a string"}},
+		"an empty optional": {`{"verdict":"clear","reasons":["x"],"note":""}`, []string{}},
+		"no object":         {`["clear"]`, []string{"not one JSON object: json: cannot unmarshal array into Go value of type map[string]interface {}"}},
+	} {
+		_, faults, _ := tool.Check([]byte(c.args), false)
+		if got := lines(faults); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: faults = %q, want %q", name, got, c.want)
+		}
+	}
+	nested := AnswerTool(reflect.TypeFor[kindsAnswer]())
+	_, faults, _ := nested.Check([]byte(`{"step":"s","n":1.5,"inner":{"id":""},"items":[{"id":"a","sene":true}]}`), false)
+	if got, want := lines(faults), []string{"inner.id: empty", `unknown field "items[0].sene"`, "n: not an integer"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("nested faults = %q, want %q", got, want)
+	}
+}
+
+// An unknown key one letter from exactly one missing required key is
+// taken as that key, a repair without a call; with two such keys it stays
+// unknown.
+func TestCheckRenamesAKeyOneLetterFromOneMissingKey(t *testing.T) {
+	tool := AnswerTool(reflect.TypeFor[verdictAnswer]())
+	fixed, faults, repairs := tool.Check([]byte(`{"verdict":"clear","reasones":["no link"]}`), false)
+	if len(faults) != 0 || string(fixed) != `{"reasons":["no link"],"verdict":"clear"}` || !reflect.DeepEqual(repairs, []string{"reasones renamed to reasons"}) {
+		t.Errorf("check = %s, %q, %q; want reasons with no fault", fixed, lines(faults), repairs)
+	}
+	type twin struct {
+		Reasons []string `json:"reasons"`
+		Reasins []string `json:"reasins"`
+	}
+	_, faults, repairs = AnswerTool(reflect.TypeFor[twin]()).Check([]byte(`{"reasns":["x"]}`), false)
+	if got, want := lines(faults), []string{`unknown field "reasns"`, "reasins: empty", "reasons: empty"}; !reflect.DeepEqual(got, want) || len(repairs) != 0 {
+		t.Errorf("faults = %q, repairs %q; want reasns unknown and both missing", got, repairs)
+	}
+}
+
+// With cut, a text past its cap is cut at the cap at a word boundary: 50
+// words of 4 letters cut at 200 keep the first 40, 199 characters.
+func TestCheckCutsALongTextAtAWordBoundary(t *testing.T) {
+	tool := AnswerTool(reflect.TypeFor[verdictAnswer]())
+	args := `{"verdict":"clear","reasons":["` + strings.Repeat("word ", 50) + `"]}`
+	fixed, faults, repairs := tool.Check([]byte(args), true)
+	want := `{"reasons":["` + strings.TrimSpace(strings.Repeat("word ", 40)) + `"],"verdict":"clear"}`
+	if len(faults) != 0 || string(fixed) != want || !reflect.DeepEqual(repairs, []string{"reasons[0] cut at 200 characters"}) {
+		t.Errorf("cut = %s, %q, %q; want the first 40 words", fixed, lines(faults), repairs)
+	}
+	if _, faults, _ := tool.Check([]byte(args), false); len(faults) != 1 || !faults[0].Long {
+		t.Errorf("faults = %+v, want one long text", faults)
+	}
+}

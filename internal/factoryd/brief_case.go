@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -158,25 +157,16 @@ func caseBriefPrompt(f caseBriefFacts) (string, error) {
 	return text, nil
 }
 
-// checkCaseBrief is the model's answer as the two story lines. A line past
-// the story's bound or one that names an answer refuses the answer,
-// naming each fault.
+// checkCaseBrief is the model's answer as the two story lines, which the
+// answer ladder holds to their bounds. A line that names an amount or an
+// answer refuses the answer, naming each fault.
 func checkCaseBrief(a CaseBriefAnswer) (happened, left string, err error) {
 	happened, left = oneLine(a.Happened), oneLine(a.Left)
-	if happened == "" {
-		return "", "", &noBriefError{"the happened line is empty"}
-	}
 	var faults []string
 	if m := currencyAmount.FindString(happened); m != "" {
 		faults = append(faults, fmt.Sprintf("happened names the amount %q, which the card shows with the money spent: tell what stopped the card in words of the work", m))
 	}
-	for _, l := range []struct {
-		name, text string
-		max        int
-	}{{"happened", happened, writerHappenedMax}, {"left", left, writerLeftMax}} {
-		if n := utf8.RuneCountInString(l.text); n > l.max {
-			faults = append(faults, fmt.Sprintf("%s has %d characters, at most %d", l.name, n, l.max))
-		}
+	for _, l := range []struct{ name, text string }{{"happened", happened}, {"left", left}} {
 		if label := NamedLabel(l.text); label != "" {
 			faults = append(faults, fmt.Sprintf("%s names the answer \u201c%s\u201d, which the card shows below the story: tell what happened in words of the work", l.name, label))
 		}
@@ -231,9 +221,10 @@ func NamedLabel(line string) string {
 // whole after the money line, which is at most 64.
 const writerHappenedMax = 160
 
-// writerLeftMax bounds the writer's left line, in runes: it fits whole
-// before the longest left line the card composes, 152 runes, within the
-// story's 240 (a test pins it).
+// writerLeftMax bounds the writer's left line, in runes: at the cap it
+// fits whole before the longest left line the card composes, 152 runes,
+// within the story's 240 (a test pins it); the answer's slack of a tenth
+// runs that longest story up to 8 runes past.
 const writerLeftMax = 87
 
 // storyWriterKinds are the case kinds whose stop a model's judgment holds

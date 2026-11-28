@@ -388,16 +388,17 @@ func TestScreenAnswerAsksTheReviewModel(t *testing.T) {
 	}
 }
 
-// An answer the screening model cut at its limit of 9000 tokens twice is
-// no verdict: suspect, the reason naming the cut.
+// An answer the screening model cut at its limit on every rung — big,
+// big again and premium — is no verdict: suspect, the reason naming the
+// cut.
 func TestScreenAnswerOfACutAnswerIsSuspect(t *testing.T) {
 	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{})
-	ll := &fakeLiteLLM{content: `{"`, finishes: []string{"length", "length"}}
+	ll := &fakeLiteLLM{content: `{"`, finishes: []string{"length", "length", "length"}}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityScreenAnswer, "t1", "the log says X", int64(7))
 	res := getInto[ScreenResult](t, val, err)
-	want := []string{"the screening's answer is no verdict: the model used its whole answer limit of 9000 tokens before it answered"}
-	if res.Verdict != ScreenSuspect || !slices.Equal(res.Reasons, want) || len(ll.chats) != 2 {
+	want := []string{"the screening's answer is no verdict: step answer-screener on card t1: no answer of its shape after 3 calls, the last on premium: cut at the output limit"}
+	if res.Verdict != ScreenSuspect || !slices.Equal(res.Reasons, want) || len(ll.chats) != 3 {
 		t.Fatalf("result = %+v after %d calls, want suspect for %q", res, len(ll.chats), want)
 	}
 }

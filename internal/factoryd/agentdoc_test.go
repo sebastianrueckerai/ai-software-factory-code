@@ -222,7 +222,7 @@ func TestAgentDocJudgementDrivesTheJudgeCall(t *testing.T) {
 	if !slices.Contains(ids, "judgement") || slices.Contains(ids, "review-criteria") {
 		t.Fatalf("ids = %q, want judgement and no review-criteria", ids)
 	}
-	g := agentdoc.NewGateway(`{"decision":"continue"}`)
+	g := agentdoc.NewGateway(AgentDocDirectAnswer("judgement"))
 	defer g.Close()
 	spans, err := AgentDocDirect(context.Background(), "judgement", g.URL, agentDocPolicy(), nil)
 	if err != nil {

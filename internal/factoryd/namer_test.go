@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -97,17 +98,16 @@ func TestNamePlanTakesTheFirstValidAnswer(t *testing.T) {
 	}
 }
 
+// A name of 40 characters, past its cap of 24 and the tenth over it, is
+// rung 1 of the answer ladder, whose refusal names the length.
 func TestNamePlanShrinksALongAnswer(t *testing.T) {
 	ll := &fakeLiteLLM{contents: []string{`{"name":"fix the latency of the production system"}`, `{"name":"fix prod latency"}`}}
 	n, store := newNamer(t, ll, nil)
 	if got := n.Name(context.Background(), nameTask(), "Fix the check!", "the check passes", "it fails on rerun"); got != "fix prod latency" {
 		t.Fatalf("name %q, want %q", got, "fix prod latency")
 	}
-	if !strings.Contains(nameAsk(t, ll, 2), "Shorter") {
-		t.Fatalf("the retry asks for a shorter name: %q", nameAsk(t, ll, 2))
-	}
-	if strings.Contains(nameAsk(t, ll, 1), "Shorter") {
-		t.Fatal("the first ask already says Shorter")
+	if len(ll.chats) != 2 || !strings.Contains(refusal(ll, 1), "\nname: 40 characters, at most 24") {
+		t.Fatalf("rung 1's refusal = %q, want the length named", refusal(ll, 1))
 	}
 	if store.names["p1"] != "fix prod latency" {
 		t.Fatalf("stored %q, want %q", store.names["p1"], "fix prod latency")
@@ -142,17 +142,29 @@ func TestNamePlanSurvivesABadShape(t *testing.T) {
 	}
 }
 
-// Past three bad answers the plan stays unnamed, and the next start asks
-// again: no slug stands in for a name.
+// A plan always gets a name: past rung 3 a name still over its cap is cut
+// at its 24 characters at a word boundary, "plan" cut off after "a".
+func TestNamePlanCutsALongNameAfterRungThree(t *testing.T) {
+	ll := &fakeLiteLLM{content: `{"name":"way too long to be a plan name at all"}`}
+	n, store := newNamer(t, ll, nil)
+	if got := n.Name(context.Background(), nameTask(), "Fix the check!", "the check passes", "it fails on rerun"); got != "way too long to be a" {
+		t.Fatalf("name %q, want way too long to be a", got)
+	}
+	if !slices.Equal(asked(ll), []string{"small", "small", "big", "premium"}) || store.names["p1"] != "way too long to be a" {
+		t.Fatalf("calls on %v, stored %q; want small, small, big, premium and the cut name", asked(ll), store.names["p1"])
+	}
+}
+
+// Past three answers no rung of the ladder makes a name the plan stays
+// unnamed, and the next start asks again: no slug stands in for a name.
 func TestNamePlanLeavesThePlanUnnamed(t *testing.T) {
-	tooLong := `{"name":"way too long to be a plan name at all"}`
-	ll := &fakeLiteLLM{contents: []string{tooLong, tooLong, tooLong}}
+	ll := &fakeLiteLLM{content: "fix prod latency"}
 	n, store := newNamer(t, ll, nil)
 	if got := n.Name(context.Background(), nameTask(), "Fix the check!", "the check passes", "it fails on rerun"); got != "" {
 		t.Fatalf("name %q, want none", got)
 	}
-	if len(ll.chats) != 3 {
-		t.Fatalf("%d calls, want 3", len(ll.chats))
+	if len(ll.chats) != 4 {
+		t.Fatalf("%d calls, want the ladder's 4", len(ll.chats))
 	}
 	if name, ok := store.names["p1"]; ok {
 		t.Fatalf("stored %q, want nothing", name)
@@ -208,7 +220,9 @@ func TestPlanName(t *testing.T) {
 		want: "fix prod latency",
 		ok:   true,
 	}, {
-		in: "abcdefghijklmnopqrstuvwxy", // 25 runes
+		in:   "abcdefghijklmnopqrstuvwxyz", // 26 runes, a tenth over the cap, as the ladder passes it
+		want: "abcdefghijklmnopqrstuvwxyz",
+		ok:   true,
 	}, {
 		in: "fix\nprod",
 	}, {

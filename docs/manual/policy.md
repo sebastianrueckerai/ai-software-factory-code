@@ -232,7 +232,10 @@ JWT, or factoryd's `gateway-factoryd` token with its `X-Factory-*`
 headers, which are read only behind that token), the task status (an
 agent's task running; factoryd's running or in review, or waiting on a
 person for a card's brief, checked with the hold), the alias (an agent's must be in its classes' `models`, factoryd's
-must be the class's alias for the purpose; else 403 `refused_capability`),
+must be the class's alias for the purpose, or under a typed answer's
+purpose (`review`, `audit`, `gate-supervisor`, `brief`, `title`,
+`digest`) a rung of its answer ladder: that alias, `big` above `small`,
+and `premium`; else 403 `refused_capability`),
 the task headroom (else 402 `refused_budget`), the day headroom (else
 402 `refused_day_cap`), the month headroom (else 402
 `refused_month_cap`) and the project's month headroom (else 402
@@ -324,12 +327,12 @@ a field drops it unless the call names it, and JSON mode would come back
 as free text. An
 admitted call's answer names the output limit the call got in
 `X-Gateway-Output-Limit`. A reasoning model can think a whole limit
-away, so factoryd's JSON-mode calls read why the answer stopped: an
-answer cut at its limit is asked once more at the same limit with
-`reasoning_effort` `low`, a second hold and a second booking, and the
-second cut is no answer with the reason "the model used its whole answer
-limit of <n> tokens before it answered". The check-in asks no limit; its
-cut answer gets the conversation's one repair round with that reason. `holds` has kinds `model`,
+away, so factoryd's typed calls read why the answer stopped: an answer
+cut at its limit is the refusal "cut at the output limit" of the answer
+ladder (see [Gates](gates.md)), whose next rung asks with
+`reasoning_effort` `low`, each rung a hold and a booking of its own. The
+check-in asks no limit; its cut answer gets the conversation's one repair
+round with that reason. `holds` has kinds `model`,
 `tool` (see "Tools") and `resource`. During a superseded key's grace (the
 calls still in flight on it when a new run or policy version mints its
 replacement), a task briefly has two live keys; the holds cap both. LiteLLM's

@@ -1,11 +1,15 @@
 package prompts
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // AnswerToolName is the forced answer tool's name.
@@ -239,4 +243,204 @@ func clone(v any) any {
 		return slices.Clone(x)
 	}
 	return v
+}
+
+// Slack is the most characters or items a value capped at n holds and
+// still passes as it is: a tenth over the cap.
+func Slack(n int) int { return n + n/10 }
+
+// Fault is one refusal line of an answer; Long marks a text past its
+// cap, the one fault a cut fixes.
+type Fault struct {
+	Line string
+	Long bool
+}
+
+// Check reads args, the arguments a model answered t with, against t's
+// schema: every required field present and a required text not blank,
+// every enum, maxLength and maxItems kept up to Slack, no field the schema
+// lacks. An optional field left empty is absent. An unknown key one
+// letter from exactly one missing required key is taken as that key.
+// With cut, a text past its slack is cut at its cap at a word boundary
+// instead of a fault. It returns the arguments with those repairs, one
+// fault per line and one line per repair.
+func (t Tool) Check(args []byte, cut bool) ([]byte, []Fault, []string) {
+	dec := json.NewDecoder(bytes.NewReader(args))
+	dec.UseNumber()
+	var v map[string]any
+	if err := dec.Decode(&v); err != nil {
+		return args, []Fault{{Line: "not one JSON object: " + err.Error()}}, nil
+	}
+	if dec.More() {
+		return args, []Fault{{Line: "not one JSON object: text after it"}}, nil
+	}
+	c := &checker{cut: cut}
+	c.object("", t.Parameters, v)
+	fixed, err := json.Marshal(v)
+	if err != nil {
+		return args, []Fault{{Line: "not one JSON object: " + err.Error()}}, nil
+	}
+	return fixed, c.faults, c.repairs
+}
+
+// checker walks an answer against its schema.
+type checker struct {
+	cut     bool
+	faults  []Fault
+	repairs []string
+}
+
+func (c *checker) fault(format string, a ...any) {
+	c.faults = append(c.faults, Fault{Line: fmt.Sprintf(format, a...)})
+}
+
+// object checks obj against object schema s at path.
+func (c *checker) object(path string, s map[string]any, obj map[string]any) {
+	props, _ := s["properties"].(map[string]any)
+	required, _ := s["required"].([]string)
+	var missing []string
+	for _, name := range required {
+		if obj[name] == nil {
+			missing = append(missing, name)
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(obj)) {
+		if _, ok := props[key]; ok {
+			continue
+		}
+		near := slices.DeleteFunc(slices.Clone(missing), func(m string) bool { return !oneEdit(key, m) })
+		if len(near) != 1 {
+			c.fault("unknown field %q", at(path, key))
+			continue
+		}
+		obj[near[0]] = obj[key]
+		delete(obj, key)
+		missing = slices.DeleteFunc(missing, func(m string) bool { return m == near[0] })
+		c.repairs = append(c.repairs, at(path, key)+" renamed to "+at(path, near[0]))
+	}
+	for _, name := range slices.Sorted(maps.Keys(props)) {
+		v, req := obj[name], slices.Contains(required, name)
+		switch {
+		case v == nil && req:
+			c.fault("%s: empty", at(path, name))
+		case v == nil || !req && empty(v):
+		default:
+			obj[name] = c.value(at(path, name), props[name].(map[string]any), v)
+		}
+	}
+}
+
+// value checks v against schema s at path and returns it, cut when the
+// checker cuts.
+func (c *checker) value(path string, s map[string]any, v any) any {
+	switch s["type"] {
+	case "string":
+		str, ok := v.(string)
+		switch {
+		case !ok:
+			c.fault("%s: not a string", path)
+		case strings.TrimSpace(str) == "":
+			c.fault("%s: empty", path)
+		case s["enum"] != nil && !slices.Contains(s["enum"].([]string), str):
+			c.fault("%s: %s is not one of %s", path, str, strings.Join(s["enum"].([]string), ", "))
+		case s["maxLength"] != nil:
+			limit := s["maxLength"].(int)
+			if n := utf8.RuneCountInString(str); n > Slack(limit) {
+				if c.cut {
+					c.repairs = append(c.repairs, fmt.Sprintf("%s cut at %d characters", path, limit))
+					return cutWords(str, limit)
+				}
+				c.faults = append(c.faults, Fault{Line: fmt.Sprintf("%s: %d characters, at most %d", path, n, limit), Long: true})
+			}
+		}
+	case "array":
+		list, ok := v.([]any)
+		if !ok {
+			c.fault("%s: not a list", path)
+			return v
+		}
+		if limit, ok := s["maxItems"].(int); ok && len(list) > Slack(limit) {
+			c.fault("%s: %d items, at most %d", path, len(list), limit)
+		}
+		for i, e := range list {
+			list[i] = c.value(fmt.Sprintf("%s[%d]", path, i), s["items"].(map[string]any), e)
+		}
+	case "object":
+		obj, ok := v.(map[string]any)
+		if !ok {
+			c.fault("%s: not an object", path)
+			return v
+		}
+		c.object(path, s, obj)
+	case "integer":
+		if n, ok := v.(json.Number); !ok || strings.ContainsAny(string(n), ".eE") {
+			c.fault("%s: not an integer", path)
+		}
+	case "number":
+		if _, ok := v.(json.Number); !ok {
+			c.fault("%s: not a number", path)
+		}
+	case "boolean":
+		if _, ok := v.(bool); !ok {
+			c.fault("%s: not true or false", path)
+		}
+	}
+	return v
+}
+
+// at is key's path under path.
+func at(path, key string) string {
+	if path == "" {
+		return key
+	}
+	return path + "." + key
+}
+
+// empty: v is an empty text or list.
+func empty(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x) == ""
+	case []any:
+		return len(x) == 0
+	}
+	return false
+}
+
+// oneEdit: a and b differ by at most one letter added, dropped or changed.
+func oneEdit(a, b string) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(b)-len(a) > 1 {
+		return false
+	}
+	i := 0
+	for i < len(a) && a[i] == b[i] {
+		i++
+	}
+	switch {
+	case i == len(a):
+		return true
+	case len(a) == len(b):
+		return a[i+1:] == b[i+1:]
+	}
+	return a[i:] == b[i+1:]
+}
+
+// cutWords is s cut to at most n characters at a word boundary, or at n
+// within a first word longer than that.
+func cutWords(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	cut := r[:n]
+	for i := n; !unicode.IsSpace(r[i]) && i > 0; i-- {
+		if unicode.IsSpace(r[i-1]) {
+			cut = r[:i-1]
+			break
+		}
+	}
+	return strings.TrimRightFunc(string(cut), unicode.IsSpace)
 }

@@ -87,7 +87,7 @@ func TestRunSettlesAFalseTestOutcomeClaim(t *testing.T) {
 		"claims":[
 			{"finding":0,"kind":"test","symbol":"TestY","package":"internal/x","ref":"head","outcome":"fail"},
 			{"finding":0,"kind":"test","symbol":"TestZ","package":"internal/x","ref":"head","outcome":"fail"},
-			{"finding":0,"kind":"test","symbol":"TestW","package":"internal/x","ref":"head","outcome":"fail"}]}`})
+			{"finding":0,"kind":"test","symbol":"TestW","package":"internal/x","ref":"head","outcome":"fail"}],"strict_improvement":false}`})
 	rv, err := r.ModelReview(ctx, "t-run-1", factoryd.PullRequest{Number: 9}, "c1", factoryd.GateResults{}, nil, 1)
 	if err != nil {
 		t.Fatal(err)

@@ -49,6 +49,15 @@ type ScreeningAnswer struct {
 	Reasons []string `json:"reasons" max:"maxScreeningReasons" item:"maxScreeningReason" desc:"one reason each, the text it rests on quoted"`
 }
 
+// Faults are what a's schema cannot say: a suspect verdict names its
+// reasons.
+func (a ScreeningAnswer) Faults() []string {
+	if a.Verdict == "suspect" && len(a.Reasons) == 0 {
+		return []string{"reasons: empty"}
+	}
+	return nil
+}
+
 // SizeAnswer is a sizing's answer: a session files it with file_size.
 type SizeAnswer struct {
 	Size   string   `json:"size" enum:"small,medium,large"`

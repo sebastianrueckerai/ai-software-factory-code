@@ -1111,6 +1111,22 @@ const (
 // TextClasses are the model classes, as the metrics page sorts spend.
 var TextClasses = []string{Big, Small, Premium}
 
+// AnswerLadder are the aliases of a typed answer's rungs 1 to 3 on alias:
+// alias again, the class's bigger alias (Big above Small, Premium above
+// any other), then Premium. A rung on the alias of the rung before it is
+// skipped.
+func AnswerLadder(alias string) []string {
+	bigger := Premium
+	if alias == Small {
+		bigger = Big
+	}
+	return []string{alias, bigger, Premium}
+}
+
+// AnswerPurposes are the purposes a typed answer runs under, each of whose
+// aliases the gateway admits with its AnswerLadder.
+var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeDigest}
+
 // withFallback is aliases with Big beside Premium: the alias the gateway
 // serves a premium call on at the premium cap, and LiteLLM's on a provider
 // failure.
@@ -1665,18 +1681,27 @@ func (d Document) BriefClasses(classes []string) []string {
 // of classes: the chat's turn classes for the chat's operator calls, every
 // class's alias of the purpose for the rungs' check-in calls and the brief
 // writer's on the chat task,
-// FactoryModel's one otherwise, none where it names none.
+// FactoryModel's one otherwise, none where it names none; under an
+// AnswerPurposes purpose each with its AnswerLadder, sorted, once each.
 func (d Document) PurposeModels(classes []string, purpose string) []string {
 	if purpose == PurposeOperator && slices.Contains(classes, ClassChat) {
 		return d.ChatOf(ProjectConfig{}).Models()
 	}
+	var aliases []string
 	if forCard(classes, purpose) {
-		return d.classModels(purpose)
+		aliases = d.classModels(purpose)
+	} else if m := d.FactoryModel(classes, purpose); m != "" {
+		aliases = []string{m}
 	}
-	if m := d.FactoryModel(classes, purpose); m != "" {
-		return []string{m}
+	if !slices.Contains(AnswerPurposes, purpose) {
+		return aliases
 	}
-	return nil
+	var out []string
+	for _, a := range aliases {
+		out = append(out, AnswerLadder(a)...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // forCard reports whether a call of purpose on a task of classes runs on

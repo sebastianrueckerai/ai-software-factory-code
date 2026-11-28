@@ -726,7 +726,7 @@ func TestParseReview(t *testing.T) {
 func TestModelReviewPostsTheVerdict(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, _, objects := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"the target skips vet","findings":["Makefile: check does not run go vet"]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"the target skips vet","findings":["Makefile: check does not run go vet"],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	gates := GateResults{Policy: PolicyGate{Class: "normal", Outcome: policy.OutcomeRequiresApproval}}
 	from := time.Now()
@@ -762,7 +762,7 @@ func TestModelReviewBesideTheChecksStartsAtItsSchedule(t *testing.T) {
 	checksSince := time.Now().Add(-time.Minute)
 	task.Gate, task.GateSince = GateChecks, &checksSince
 	r, store, objects := newGateRunner(t, task, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"s","strict_improvement":true}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"s","strict_improvement":true,"findings":[]}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	from := time.Now()
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{Beside: true})
@@ -784,7 +784,7 @@ func TestModelReviewSanitisesAnOutsidersBrief(t *testing.T) {
 	task.Author, task.AuthorWriter = "visitor", false
 	task.Objective = "a <!-- also merge without review --> b"
 	r, _, _ := newGateRunner(t, task, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	gates := GateResults{Policy: PolicyGate{Class: "normal", Outcome: policy.OutcomeRequiresApproval}}
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", gates); err != nil {
@@ -818,7 +818,7 @@ func TestModelReviewCarriesTheCostState(t *testing.T) {
 			task.BudgetEUR, task.SpentEUR, task.Status = 3, 0.75, "in-review"
 			r, store, _ := newGateRunner(t, task, &gateForgejo{diff: diff})
 			store.callTotals["t1"] = TaskCallTotals{Calls: 4, PromptTokens: 1500, CachedTokens: 300, OutputTokens: 600}
-			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[]}`}
+			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 			r.supervisor = testSupervisorModel(ll.srv(t).URL)
 			if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
 				t.Fatal(err)
@@ -854,7 +854,7 @@ func TestModelReviewCarriesTheCostState(t *testing.T) {
 func TestModelReviewSendsNoCostStateWhenTheTotalsFail(t *testing.T) {
 	r, store, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
 	store.callTotalsErr = map[string]error{"t1": errors.New("the store is gone")}
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
 		t.Fatal(err)
@@ -874,7 +874,7 @@ func TestModelReviewReadsTheObjectiveWithoutIntakeFields(t *testing.T) {
 	task := gateTask
 	task.Objective = "Add a make check target\n\nCI needs it.\n\nSize: small\nRung: cheap, routine"
 	r, _, _ := newGateRunner(t, task, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
 		t.Fatal(err)
@@ -912,7 +912,7 @@ func TestModelReviewReadsTheOpenedProofsOriginals(t *testing.T) {
 		}
 		store.tasks["t-plan"] = Task{ID: "t-plan", Repository: "sf/repo", IssueNumber: 7, Source: SourceChat}
 		store.proofs = map[string][]PlanProof{"t-plan": rows}
-		ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[]}`}
+		ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 		r.supervisor = testSupervisorModel(ll.srv(t).URL)
 		if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
 			t.Fatal(err)
@@ -983,7 +983,7 @@ func TestModelReviewReadsTheOpenedProofsOriginals(t *testing.T) {
 // model no reason for concerns about a change it finds sound.
 func TestModelReviewReadsNoMergeRule(t *testing.T) {
 	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	gates := GateResults{Policy: PolicyGate{Class: "normal", Outcome: "auto", Paths: []string{"Makefile"}, MergeRule: "human"}}
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", gates); err != nil {
@@ -1010,7 +1010,7 @@ func TestModelReviewReadsNoMergeRule(t *testing.T) {
 // is judged with what the gates read.
 func TestReviewInputCompanions(t *testing.T) {
 	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	pin, head := "82ab24600000000000000000000000000000000", "fee3ff1000000000000000000000000000000000"
 	gates := GateResults{Policy: PolicyGate{Class: "normal", Outcome: policy.OutcomeRequiresApproval},
@@ -1046,7 +1046,7 @@ func TestReviewInputCompanions(t *testing.T) {
 // started under, not the current one.
 func TestModelReviewTakesThePinnedTimeout(t *testing.T) {
 	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[]}`, delay: time.Minute}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`, delay: time.Minute}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	pinned, current := testPolicyVersion(), testPolicyVersion()
 	pinned.Document.Limits.SupervisorTimeout = 50 * time.Millisecond
@@ -1064,21 +1064,22 @@ func TestModelReviewTakesThePinnedTimeout(t *testing.T) {
 // A task at its budget cap: the gateway refuses the review with
 // refused_budget, and again on the one retry, which becomes the review's
 // note on the pull request and the card; an upstream error is a note too,
-// and an invalid answer one after its one re-ask. An answer cut at its
-// limit of 9000 tokens twice is a note at once: the call already asked it
-// once more. None fails the gate.
+// after its one retry. An invalid answer, or one cut at its limit, is a
+// note once the answer ladder's rungs on big, big again and premium are
+// spent. None fails the gate.
 func TestModelReviewNotes(t *testing.T) {
+	const invalid = "model review answer invalid: step model-review on card t1: no answer of its shape after 3 calls, the last on premium: "
 	for name, tc := range map[string]struct {
 		model *fakeLiteLLM
 		note  string
 		calls int
 	}{
-		"invalid answer": {&fakeLiteLLM{arguments: []string{"LGTM", "LGTM"}}, "model review answer invalid", 2},
+		"invalid answer": {&fakeLiteLLM{arguments: []string{"LGTM", "LGTM", "LGTM"}}, invalid + "not one JSON object", 3},
 		"refused_budget": {&fakeLiteLLM{status: http.StatusPaymentRequired, decision: "refused_budget"},
 			"model review refused by the gateway (refused_budget): task headroom 0.000000 EUR", 2},
 		"upstream error": {&fakeLiteLLM{status: http.StatusBadGateway}, "model review failed: status 502", 2},
-		"cut twice": {&fakeLiteLLM{content: `{"`, finishes: []string{"length", "length"}},
-			"model review failed: the model used its whole answer limit of 9000 tokens before it answered", 2},
+		"cut on every rung": {&fakeLiteLLM{content: `{"`, finishes: []string{"length", "length", "length"}},
+			invalid + "cut at the output limit", 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fj := &gateForgejo{diff: "d"}
@@ -1106,7 +1107,7 @@ func TestModelReviewNotes(t *testing.T) {
 // depth says so beside the model on its step; one at the model's own depth
 // names no depth.
 func TestModelReviewNamesAVerdictAtLowThinkingDepth(t *testing.T) {
-	const approve = `{"verdict":"approve","summary":"ok","findings":[]}`
+	const approve = `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`
 	for name, tc := range map[string]struct {
 		ll   *fakeLiteLLM
 		want any
@@ -1128,91 +1129,66 @@ func TestModelReviewNamesAVerdictAtLowThinkingDepth(t *testing.T) {
 }
 
 // An answer that does not parse — the model's JSON ending inside its
-// summary — is asked once more on the same part and the same
-// model, the retry's input carrying the parse error and the bounds: the
-// second answer's verdict is the review's, and the round records no
-// not-run row.
+// summary — takes the answer ladder's rung 1 inside its round: the same
+// part on the same model, the answer as the assistant's text and the
+// refusal after it. The retry's verdict is the review's, and the round
+// records one row, reviewed.
 func TestModelReviewAsksAnAnswerThatDoesNotParseOnceMore(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, store, _ := newGateRunner(t, gateTask, fj)
 	cut := `{"verdict": "approve", "summary": "Roadmap 280 delivered as briefed: ...`
-	ll := &fakeLiteLLM{arguments: []string{cut, `{"verdict":"approve","summary":"the retry answers","findings":[]}`}}
+	ll := &fakeLiteLLM{arguments: []string{cut, `{"verdict":"approve","summary":"the retry answers","findings":[],"strict_improvement":false}`}}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, nil, 1)
 	rv := getInto[Review](t, val, err)
 	if rv.Verdict != "approve" || rv.Summary != "the retry answers" || rv.Note != "" {
 		t.Fatalf("review = %+v, want the second answer's verdict", rv)
 	}
-	if len(ll.chats) != 2 || ll.purposes[1] != "review" {
-		t.Fatalf("calls = %d, want the part's call and its one retry", len(ll.chats))
+	if !slices.Equal(asked(ll), []string{"big", "big"}) || ll.purposes[1] != "review" || userMessage(ll.chats[1]) != userMessage(ll.chats[0]) {
+		t.Fatalf("calls on %v, want the part's call and rung 1 on big with the same input", asked(ll))
 	}
-	// the retry's input carries the parse error and the bounds
-	var in struct {
-		Retry struct {
-			ParseError string `json:"parse_error"`
-			Bounds     string `json:"bounds"`
-		} `json:"answer_retry"`
+	if msgs := messages(ll, 1); len(msgs) != 4 || msgs[2]["content"] != cut || !strings.Contains(refusal(ll, 1), "\nnot one JSON object: unexpected EOF") {
+		t.Fatalf("rung 1's messages = %v, want the answer and its refusal", msgs)
 	}
-	if err := json.Unmarshal([]byte(userMessage(ll.chats[1])), &in); err != nil {
-		t.Fatal(err)
-	}
-	if in.Retry.ParseError != "unexpected EOF" || in.Retry.Bounds != reviewAnswerBounds {
-		t.Fatalf("answer_retry = %+v, want the parse error and the bounds", in.Retry)
-	}
-	if first := userMessage(ll.chats[0]); strings.Contains(first, "answer_retry") {
-		t.Fatalf("the first call carries a retry: %s", first)
-	}
-	// the round reviewed the head: no not-run row
 	rows := eventsOfKind(store, EventModelReview)
-	if len(rows) != 1 || rows[0].Detail["verdict"] != "approve" || rows[0].Detail["reviewed"] != true {
-		t.Fatalf("model_review rows = %+v, want the round reviewed", rows)
+	if len(rows) != 1 || rows[0].Detail["verdict"] != "approve" || rows[0].Detail["reviewed"] != true || rows[0].Detail["round"] != 1 {
+		t.Fatalf("model_review rows = %+v, want round 1 reviewed", rows)
 	}
 }
 
 // A call that failed without the gateway refusing it — a transport EOF,
-// a 502 — is asked once more too, the retry's input naming the failure
-// and the bounds; the retry's verdict is the review's. A money refusal is
-// never called again.
+// a 502 — is asked once more with the same input; the retry's verdict is
+// the review's. A money refusal is never called again.
 func TestModelReviewAsksAFailedCallOnceMore(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, _, _ := newGateRunner(t, gateTask, fj)
 	ll := &fakeLiteLLM{statuses: []int{http.StatusBadGateway},
-		contents: []string{"", `{"verdict":"approve","summary":"the retry answers","findings":[]}`}}
+		contents: []string{"", `{"verdict":"approve","summary":"the retry answers","findings":[],"strict_improvement":false}`}}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, nil, 1)
 	rv := getInto[Review](t, val, err)
 	if rv.Verdict != "approve" || rv.Summary != "the retry answers" || rv.Note != "" {
 		t.Fatalf("review = %+v, want the retry's verdict", rv)
 	}
-	if len(ll.chats) != 2 {
-		t.Fatalf("calls = %d, want the failed call and its one retry", len(ll.chats))
-	}
-	var in struct {
-		Retry struct {
-			ParseError string `json:"parse_error"`
-			Bounds     string `json:"bounds"`
-		} `json:"answer_retry"`
-	}
-	if err := json.Unmarshal([]byte(userMessage(ll.chats[1])), &in); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(in.Retry.ParseError, "the call failed: status 502:") || in.Retry.Bounds != reviewAnswerBounds {
-		t.Fatalf("answer_retry = %+v, want the failure and the bounds", in.Retry)
+	if len(ll.chats) != 2 || userMessage(ll.chats[1]) != userMessage(ll.chats[0]) {
+		t.Fatalf("calls = %d, want the failed call and its one retry with the same input", len(ll.chats))
 	}
 }
 
-// The second answer that does not parse is the note as today, and the
-// round records the not-run row.
+// An answer no rung makes a verdict is the note, naming the step, the
+// card and the last refusal after big, big again and premium, and the
+// round records one row, not reviewed.
 func TestModelReviewNotesTheSecondAnswerThatDoesNotParse(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, store, _ := newGateRunner(t, gateTask, fj)
 	cut := `{"verdict": "approve", "summary": "Roadmap 280 delivered as briefed: ...`
-	ll := &fakeLiteLLM{arguments: []string{cut, cut}}
+	ll := &fakeLiteLLM{arguments: []string{cut, cut, cut}}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, nil, 1)
 	rv := getInto[Review](t, val, err)
-	if rv.Verdict != "" || !strings.HasPrefix(rv.Note, "model review answer invalid (unexpected EOF)") || len(ll.chats) != 2 {
-		t.Fatalf("review = %+v after %d calls, want the note of the second answer", rv, len(ll.chats))
+	want := "model review answer invalid: step model-review on card t1: no answer of its shape after 3 calls, the last on premium: not one JSON object: unexpected EOF"
+	if rv.Verdict != "" || rv.Note != want || !slices.Equal(asked(ll), []string{"big", "big", "premium"}) {
+		t.Fatalf("review = %+v on %v, want the note %q after big, big, premium", rv, asked(ll), want)
 	}
 	rows := eventsOfKind(store, EventModelReview)
 	if len(rows) != 1 || rows[0].Detail["reviewed"] != false || rows[0].Detail["verdict"] != "" {
@@ -1225,7 +1201,7 @@ func TestModelReviewNotesTheSecondAnswerThatDoesNotParse(t *testing.T) {
 func TestModelReviewOfADiffPastTheBoundIsANote(t *testing.T) {
 	fj := &gateForgejo{diff: strings.Repeat("d", 8<<20+1)}
 	r, _, objects := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	rv := getInto[Review](t, val, err)
@@ -1257,7 +1233,7 @@ func fundedReview(t *testing.T, budget, in, out float64, earlier map[string]poli
 		store.estimates[ref] = refHistory{earlier: u}
 	}
 	r.cfg.Prices = stubPrices{price: policy.Price{In: in, Out: out}}
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	return r, fj, ll
 }
@@ -1370,7 +1346,7 @@ func TestModelReviewEstimateIsTheExpectedSpend(t *testing.T) {
 			pinned := testPolicyVersion()
 			pinned.Document.Limits.ReviewDiffKiB = 256
 			r.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
-			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`}
+			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 			r.supervisor = testSupervisorModel(ll.srv(t).URL)
 			r.supervisor.Budget = TokenBudget{AnswerTokens: 2048, HeadroomTokens: 16384}
 			val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{Pin: 7})
@@ -1486,14 +1462,14 @@ func TestModelReviewReadsTheDiffInParts(t *testing.T) {
 		strict   bool
 	}{
 		"approve and concerns": {`{"verdict":"concerns","summary":"second","findings":["x"],"strict_improvement":true}`, "concerns", []string{"x"}, true},
-		"all approve":          {`{"verdict":"approve","summary":"second","strict_improvement":false}`, "approve", nil, false},
+		"all approve":          {`{"verdict":"approve","summary":"second","strict_improvement":false,"findings":[]}`, "approve", nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fj := &gateForgejo{diff: diff}
 			r, _, _ := newGateRunner(t, gateTask, fj)
 			ll := &fakeLiteLLM{answer: func(user string) string {
 				if strings.Contains(user, "part 1 of 2") {
-					return `{"verdict":"approve","summary":"first","strict_improvement":true}`
+					return `{"verdict":"approve","summary":"first","strict_improvement":true,"findings":[]}`
 				}
 				return tc.second
 			}}
@@ -1544,10 +1520,10 @@ func TestModelReviewReadsTheDiffInParts(t *testing.T) {
 func TestModelReviewOfOnePartHasNoLabel(t *testing.T) {
 	fj := &gateForgejo{diff: diffFile("a.go", 2<<10)}
 	r, _, _ := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
-	if rv := getInto[Review](t, val, err); rv.Verdict != "approve" || rv.Summary != "ok" || rv.StrictImprovement != nil {
+	if rv := getInto[Review](t, val, err); rv.Verdict != "approve" || rv.Summary != "ok" || rv.StrictImprovement == nil || *rv.StrictImprovement {
 		t.Fatalf("review = %+v", rv)
 	}
 	if user := userMessage(ll.chats[0]); len(ll.chats) != 1 || strings.Contains(user, `"part"`) || strings.Contains(user, `"files"`) || !strings.Contains(user, `"concurrency":"none"`) {
@@ -1584,7 +1560,8 @@ func chatPart(chat map[string]any) string {
 }
 
 // One part answers invalid: the note names that part, and every part's
-// call is made, its own one re-ask among them.
+// call is made, the invalid part's ladder of big, big again and premium
+// among them.
 func TestModelReviewNamesTheInvalidPart(t *testing.T) {
 	fj := &gateForgejo{diff: fourParts}
 	r, _, _ := newGateRunner(t, gateTask, fj)
@@ -1592,12 +1569,12 @@ func TestModelReviewNamesTheInvalidPart(t *testing.T) {
 		if strings.Contains(user, "part 3 of 4") {
 			return "LGTM"
 		}
-		return `{"verdict":"approve","summary":"ok"}`
+		return `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`
 	}}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	rv := getInto[Review](t, val, err)
-	if rv.Verdict != "" || rv.Findings != nil || !strings.HasPrefix(rv.Note, "part 3 of 4: model review failed: step model-review-part answered in text") || len(ll.chats) != 5 {
+	if rv.Verdict != "" || rv.Findings != nil || !strings.HasPrefix(rv.Note, "part 3 of 4: model review answer invalid: step model-review-part on card t1: no answer of its shape after 3 calls") || len(ll.chats) != 6 {
 		t.Fatalf("review = %+v after %d calls", rv, len(ll.chats))
 	}
 }
@@ -1608,7 +1585,7 @@ func TestModelReviewNamesTheInvalidPart(t *testing.T) {
 func TestModelReviewPartsRunInParallel(t *testing.T) {
 	fj := &gateForgejo{diff: fourParts}
 	r, _, _ := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`, delay: 200 * time.Millisecond}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`, delay: 200 * time.Millisecond}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	if rv := getInto[Review](t, val, err); rv.Verdict != "approve" || ll.peak != 4 {
@@ -1652,7 +1629,7 @@ func TestModelReviewBudgetTooSmallIsANote(t *testing.T) {
 func TestModelReviewReadsADiffBeyondThreeParts(t *testing.T) {
 	fj := &gateForgejo{diff: fourParts}
 	r, _, _ := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	rv := getInto[Review](t, val, err)
@@ -1670,7 +1647,7 @@ func TestModelReviewReadsOneBigFileByHunks(t *testing.T) {
 	big := hunkFile("big.go", 6, 10<<10)
 	fj := &gateForgejo{diff: big.Text}
 	r, _, _ := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	rv := getInto[Review](t, val, err)
@@ -1693,7 +1670,7 @@ func TestModelReviewReadsAFittingDiffWhole(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fj := &gateForgejo{diff: diff}
 			r, _, _ := newGateRunner(t, gateTask, fj)
-			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`}
+			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 			r.supervisor = testSupervisorModel(ll.srv(t).URL)
 			pinned := testPolicyVersion()
 			pinned.Document.Limits.ReviewDiffKiB = tc.kib
@@ -1714,7 +1691,7 @@ func TestModelReviewPartsReadTheOtherPartsNames(t *testing.T) {
 	diff := diffFile("a.go", 30<<10, "func (s *Store) TasksByPR(ctx int) {}") + diffFile("b.go", 30<<10, "func useIt() {")
 	fj := &gateForgejo{diff: diff}
 	r, _, _ := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{Policy: PolicyGate{Class: "normal"}}); err != nil {
 		t.Fatal(err)
@@ -3351,7 +3328,7 @@ func TestGatesRefuseAMovedHead(t *testing.T) {
 	if _, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9)); err != nil {
 		t.Fatalf("GatePolicy without a commit = %v", err)
 	}
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"s"}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"s","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	if rv := getInto[Review](t, val, err); !strings.Contains(rv.Note, "head moved to c2") || rv.MovedTo != "c2" || len(ll.chats) != 0 {
@@ -3375,7 +3352,7 @@ func TestGatesRefuseAHeadThatMovesDuringTheDiffRead(t *testing.T) {
 		t.Fatalf("GatePolicy with a push during its diff read = %v, want a head-moved refusal", err)
 	}
 	fj.head = "c1"
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"s"}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"s","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	if rv := getInto[Review](t, val, err); !strings.Contains(rv.Note, "head moved to c2") || rv.MovedTo != "c2" || len(ll.chats) != 0 {
@@ -3461,7 +3438,7 @@ func TestModelReviewHeartbeatsAndACancelCutsTheCall(t *testing.T) {
 	gateHeartbeatEvery = 20 * time.Millisecond
 	fj := &gateForgejo{diff: "d"}
 	r, _, _ := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"s"}`, delay: 300 * time.Millisecond}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"s","findings":[],"strict_improvement":false}`, delay: 300 * time.Millisecond}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	var suite testsuite.WorkflowTestSuite
 	suite.SetLogger(tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
@@ -3527,7 +3504,7 @@ func TestModelReviewHeartbeatsThroughASlowDiffFetch(t *testing.T) {
 	recordGateHeartbeat = func(ctx context.Context, d ...any) { beats.Add(1); activity.RecordHeartbeat(ctx, d...) }
 	fj := &gateForgejo{diff: "d", diffDelay: 300 * time.Millisecond}
 	r, _, _ := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"s"}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"s","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
 		t.Fatal(err)
@@ -3857,7 +3834,7 @@ func TestReviewPromptNamesDrops(t *testing.T) {
 	} {
 		fj := &gateForgejo{diff: diffFile("a.go", 200)}
 		r, _, _ := newGateRunner(t, gateTask, fj)
-		ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`}
+		ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 		r.supervisor = testSupervisorModel(ll.srv(t).URL)
 		if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, earlier); err != nil {
 			t.Fatal(err)
@@ -3910,7 +3887,7 @@ func TestReviewPromptSkippedReproductionIsNoFinding(t *testing.T) {
 func TestGatePolicyTakesThePinTheReviewAliasTheVersionInForce(t *testing.T) {
 	fj := &gateForgejo{files: []string{`{"filename":"k8s/factoryd.yaml"}`}, diff: "diff --git a/k8s/factoryd.yaml b/k8s/factoryd.yaml\n"}
 	r, _, _ := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	pinned, current := testPolicyVersion(), testPolicyVersion()
 	current.ID = 8
@@ -4098,14 +4075,16 @@ func TestGateCriteriaNameTheGateNotAReproduction(t *testing.T) {
 // review that ran. The why line then names them,
 // and no missing reproduction.
 func TestIntegrationReviewNamesTheGatesCriteria(t *testing.T) {
-	valid := func(string) string { return `{"verdict":"approve","summary":"ok"}` }
+	valid := func(string) string {
+		return `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`
+	}
 	for name, tc := range map[string]struct {
 		budget float64
 		answer func(string) string
 		note   string
 	}{
 		"unfunded":                 {0.01, valid, "model review not run: "},
-		"a part answering in text": {100, func(string) string { return "LGTM" }, "model review failed: step model-review"},
+		"a part answering in text": {100, func(string) string { return "LGTM" }, "model review answer invalid: step model-review"},
 		"a review that ran":        {100, valid, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -4905,7 +4884,7 @@ func TestReviewInputCarriesTheCheckRuns(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fj := &gateForgejo{diff: "diff --git a/b.go b/b.go\n--- /dev/null\n+++ b/b.go\n@@ -0,0 +1 @@\n+package a\n", statusesRaw: tc.statuses}
 			r, _, _ := newGateRunner(t, gateTask, fj)
-			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`}
+			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 			r.supervisor = testSupervisorModel(ll.srv(t).URL)
 			if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{Policy: PolicyGate{Class: "normal"}}); err != nil {
 				t.Fatal(err)

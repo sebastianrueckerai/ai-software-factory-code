@@ -846,14 +846,15 @@ envelope_default: {monthly_eur: 10, server_types: [cx23], max_count: 2, max_leas
 
 // The brief writer reads a card's case on the project's chat task: the
 // chat class takes the brief purpose with the supervisor alias of every
-// class that names one, and a card's own class only its own.
+// class that names one, beside its answer ladder's premium, and a card's
+// own class only its own.
 func TestPurposeModelsLetTheChatTaskBrief(t *testing.T) {
 	d, err := Parse([]byte(withFactoryModels))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := d.PurposeModels([]string{ClassChat}, PurposeBrief); !reflect.DeepEqual(got, []string{"supervisor"}) {
-		t.Fatalf("PurposeModels(chat, brief) = %v, want supervisor (coder) alone", got)
+	if got := d.PurposeModels([]string{ClassChat}, PurposeBrief); !reflect.DeepEqual(got, []string{Premium, "supervisor"}) {
+		t.Fatalf("PurposeModels(chat, brief) = %v, want supervisor (coder) and premium", got)
 	}
 	if got := d.PurposeModels([]string{"researcher"}, PurposeBrief); got != nil {
 		t.Fatalf("PurposeModels(researcher, brief) = %v, want none", got)
@@ -921,10 +922,10 @@ func TestFactoryModel(t *testing.T) {
 	if d.AllowsModel([]string{"coder"}, "checkin") || d.AllowsModel([]string{"coder"}, "supervisor") {
 		t.Fatal("a factory model is not an agent model")
 	}
-	if got := d.FactoryModels([]string{"researcher", "coder"}); !reflect.DeepEqual(got, []string{"big", "review-cheap", "small", "supervisor"}) {
+	if got := d.FactoryModels([]string{"researcher", "coder"}); !reflect.DeepEqual(got, []string{"big", "premium", "review-cheap", "small", "supervisor"}) {
 		t.Fatalf("FactoryModels = %v", got)
 	}
-	if got := d.FactoryModels([]string{"coder"}); !reflect.DeepEqual(got, []string{"big", "checkin", "small", "supervisor"}) {
+	if got := d.FactoryModels([]string{"coder"}); !reflect.DeepEqual(got, []string{"big", "checkin", "premium", "small", "supervisor"}) {
 		t.Fatalf("FactoryModels(coder) = %v, want the check-in alias once", got)
 	}
 }
@@ -956,8 +957,8 @@ func TestChatTurnModels(t *testing.T) {
 	if got := d.PurposeModels([]string{"coder"}, PurposeOperator); got != nil {
 		t.Fatalf("PurposeModels(coder, operator) = %v, want none", got)
 	}
-	if got := d.PurposeModels([]string{"coder"}, PurposeReview); !reflect.DeepEqual(got, []string{"big"}) {
-		t.Fatalf("PurposeModels(coder, review) = %v, want big", got)
+	if got := d.PurposeModels([]string{"coder"}, PurposeReview); !reflect.DeepEqual(got, []string{"big", "premium"}) {
+		t.Fatalf("PurposeModels(coder, review) = %v, want big and its ladder's premium", got)
 	}
 	// operator premium and small, compaction, digest and title small,
 	// research big, the look the chat's vision model, and the rungs'
@@ -1694,6 +1695,38 @@ func TestBriefClasses(t *testing.T) {
 	for _, own := range [][]string{nil, {}} {
 		if got := doc.BriefClasses(own); !slices.Equal(got, want) {
 			t.Errorf("BriefClasses(%q) = %q, want %q", own, got, want)
+		}
+	}
+}
+
+// A typed answer climbs its alias, the class's bigger one and premium
+// (small, big, premium; big, premium; premium alone), so the gateway
+// admits that ladder for each purpose a typed answer runs under, and no
+// other purpose's alias climbs.
+func TestPurposeModelsAdmitTheAnswerLadder(t *testing.T) {
+	for alias, want := range map[string][]string{Small: {Small, Big, Premium}, Big: {Big, Premium, Premium}, Premium: {Premium, Premium, Premium}} {
+		if got := AnswerLadder(alias); !reflect.DeepEqual(got, want) {
+			t.Errorf("AnswerLadder(%s) = %v, want %v", alias, got, want)
+		}
+	}
+	d, err := Parse([]byte(withFactoryModels))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		classes []string
+		purpose string
+		want    []string
+	}{
+		{[]string{"coder"}, PurposeReview, []string{Big, Premium}},
+		{[]string{"coder"}, PurposeTitle, []string{Big, Premium, Small}},
+		{[]string{"coder"}, PurposeGateSupervisor, []string{Premium, "supervisor"}},
+		{[]string{ClassChat}, PurposeBrief, []string{Premium, "supervisor"}},
+		{[]string{ClassChat}, PurposeCompact, []string{Small}},
+		{[]string{ClassChat}, PurposeCheckin, []string{"checkin", "review-cheap"}},
+	} {
+		if got := d.PurposeModels(tc.classes, tc.purpose); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("PurposeModels(%v, %s) = %v, want %v", tc.classes, tc.purpose, got, tc.want)
 		}
 	}
 }

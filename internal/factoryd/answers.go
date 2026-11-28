@@ -1,6 +1,10 @@
 package factoryd
 
-import "github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+import (
+	"strings"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+)
 
 func init() {
 	for name, n := range map[string]int{
@@ -62,6 +66,15 @@ type GateDecisionAnswer struct {
 	Diagnosis      string `json:"diagnosis" max:"maxGateText" desc:"what is happening and why"`
 	Recommendation string `json:"recommendation,omitempty" max:"maxGateText" desc:"what a human should do; required for escalate"`
 	Answer         string `json:"answer,omitempty" desc:"the key of the human_answers entry you recommend"`
+}
+
+// Faults are what a's schema cannot say: escalate names its
+// recommendation.
+func (a GateDecisionAnswer) Faults() []string {
+	if a.Action == string(ActionEscalate) && strings.TrimSpace(a.Recommendation) == "" {
+		return []string{"recommendation: empty"}
+	}
+	return nil
 }
 
 // DeltaAnswer is the delta planner's answer: one card.

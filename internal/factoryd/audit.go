@@ -329,11 +329,15 @@ func (r *Runner) GateAudit(ctx context.Context, taskID string, pr PullRequest, c
 		}
 		res.Deployment = cmp.Or(got.Deployment, res.Deployment)
 		var refusal *policy.Refusal
+		var bad *badAnswerError
 		gap, text := "", ""
 		switch {
 		case errors.As(got.Err, &refusal):
 			gap = "the audit call was refused by the gateway (" + refusal.Decision + "): " + refusal.Reason
 			text = gap
+		case errors.As(got.Err, &bad):
+			noVerdict(label + "the audit's answer is invalid: " + got.Err.Error())
+			continue
 		case got.Err != nil:
 			gap, text = "the audit call failed: "+cmp.Or(failedStatus.FindString(got.Err.Error()), got.Err.Error()), "the audit call failed: "+got.Err.Error()
 		default:

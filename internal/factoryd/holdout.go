@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -184,10 +183,10 @@ func (r *Runner) askHoldouts(ctx context.Context, t Task, revision int, p Plan) 
 
 // proposeHoldouts is the one model call: the confirmed spec, the plan's
 // criteria and the project's past failures in, the proposals out, each a
-// proposed row of origin hold-out. Ids off the charset and claims, inputs
-// or expected numbers empty or past maxHoldoutText runes are dropped, as
-// is a claim holding a question mark, an ask rather than a claim; an id
-// a plan criterion or an earlier row holds gains _h.
+// proposed row of origin hold-out; the answer ladder holds each text to
+// maxHoldoutText. Ids off the charset are dropped, as is a claim holding a
+// question mark, an ask rather than a claim; an id a plan criterion or an
+// earlier row holds gains _h.
 func (r *Runner) proposeHoldouts(ctx context.Context, t Task, revision int, p Plan, alias string, reverts []string) ([]PlanProof, error) {
 	spec := p.Spec
 	if spec == nil {
@@ -222,10 +221,7 @@ func (r *Runner) proposeHoldouts(ctx context.Context, t Task, revision int, p Pl
 	for _, c := range p.Criteria {
 		taken[c.ID] = true
 	}
-	field := func(s string) (string, bool) {
-		s = strings.Join(strings.Fields(s), " ")
-		return s, s != "" && utf8.RuneCountInString(s) <= maxHoldoutText
-	}
+	field := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 	out := []PlanProof{}
 	for _, pr := range answer.Holdouts {
 		if len(out) >= maxHoldouts {
@@ -242,14 +238,9 @@ func (r *Runner) proposeHoldouts(ctx context.Context, t Task, revision int, p Pl
 			continue
 		}
 		taken[id] = true
-		claim, ok1 := field(pr.Claim)
-		inputs, ok2 := field(pr.Inputs)
-		expected, ok3 := field(pr.Expected)
-		if ok1 && (strings.ContainsRune(claim, '?') || len(sentenceBreaks(claim)) > 0) {
-			ok1 = false // a claim is one statement: a question is an ask, and a second sentence a background or a compound
-		}
-		if !ok1 || !ok2 || !ok3 {
-			continue
+		claim, inputs, expected := field(pr.Claim), field(pr.Inputs), field(pr.Expected)
+		if strings.ContainsRune(claim, '?') || len(sentenceBreaks(claim)) > 0 {
+			continue // a claim is one statement: a question is an ask, and a second sentence a background or a compound
 		}
 		out = append(out, PlanProof{Idx: next + len(out), Round: revision, ID: id, Origin: ProofOriginHoldout,
 			Claim: r.untrusted(t, claim), Inputs: r.untrusted(t, inputs), Expected: r.untrusted(t, expected), State: ProofProposed})

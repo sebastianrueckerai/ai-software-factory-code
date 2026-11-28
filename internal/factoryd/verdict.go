@@ -1496,15 +1496,14 @@ func (r *Runner) draftDelta(ctx context.Context, t Task, repo Repo, dues []PlanC
 		}
 		tool := deltaAnswerTool(system, projectPins(v, t.Repository))
 		answer, _, err := answerWith[DeltaAnswer](ctx, r.supervisor, t.ID, alias, bound, system, tool, input)
-		var cut *cutAnswerError
 		var bad *badAnswerError
 		switch {
 		case errors.As(err, &bad):
-			why = "the answer is not a card: " + bad.Error()
+			// the answer ladder's rungs are spent: the human grants or waives
+			r.refuseDelta(ctx, t, repo, dues, "the answer is not a card: "+bad.Error())
+			return
 		case errors.Is(err, context.DeadlineExceeded):
 			why = fmt.Sprintf("the model call ran past its bound of %s", DurationText(bound))
-		case errors.As(err, &cut):
-			why = cut.Error()
 		case err != nil:
 			log.Printf("plan %s: the delta round's call: %v", t.ID, err)
 			return

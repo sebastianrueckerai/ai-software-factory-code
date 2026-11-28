@@ -22,11 +22,10 @@ import (
 
 func TestBriefAnswer(t *testing.T) {
 	for _, tt := range []struct {
-		name    string
-		answer  BriefAnswer
-		brief   string
-		detail  string
-		wantErr bool
+		name   string
+		answer BriefAnswer
+		brief  string
+		detail string
 	}{{
 		name:   "plain",
 		answer: BriefAnswer{Brief: "PR #12 asks to merge the token refresh.", Detail: "- risk class small\n- review: pass"},
@@ -37,22 +36,9 @@ func TestBriefAnswer(t *testing.T) {
 		answer: BriefAnswer{Brief: "B", Detail: "\n  - a  \n\n- b \n"},
 		brief:  "B",
 		detail: "- a\n- b",
-	}, {
-		name:    "no brief",
-		answer:  BriefAnswer{Detail: "- x"},
-		wantErr: true,
 	}} {
 		t.Run(tt.name, func(t *testing.T) {
-			brief, detail, err := briefAnswer(tt.answer)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatalf("want an error, got %q / %q", brief, detail)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			brief, detail := briefAnswer(tt.answer)
 			if brief != tt.brief || detail != tt.detail {
 				t.Fatalf("got %q / %q, want %q / %q", brief, detail, tt.brief, tt.detail)
 			}
@@ -475,11 +461,12 @@ func TestCaseBriefPromptWritesTheStoryAndNamesNoButton(t *testing.T) {
 	}
 }
 
-// The writer's left line fits beside the longest left line the card
-// composes, so the face joins the two whole: 999 open findings, failed
-// checks, both gates unchecked and a price of 9999.99 EUR make 152 runes,
-// and 152 + 1 + 87 is the story's bound of 240. A longer composed clause
-// breaks this test, not a face.
+// The writer's left line at its cap fits beside the longest left line the
+// card composes, so the face joins the two whole: 999 open findings,
+// failed checks, both gates unchecked and a price of 9999.99 EUR make 152
+// runes, and 152 + 1 + 87 is the story's bound of 240. A longer composed
+// clause breaks this test, not a face. The door takes a left a tenth over
+// its cap, 95 runes, as the answer ladder passes it.
 func TestTheWritersLeftFitsBesideTheLongestComposedLeft(t *testing.T) {
 	var ids []string
 	for i := range 999 {
@@ -491,18 +478,15 @@ func TestTheWritersLeftFitsBesideTheLongestComposedLeft(t *testing.T) {
 	if n := utf8.RuneCountInString(longest); n != 152 || n+1+writerLeftMax > StoryMax {
 		t.Errorf("the longest composed left %q has %d runes; with the writer's %d and a space it passes %d", longest, n, writerLeftMax, StoryMax)
 	}
-	left := strings.Repeat("a", 87)
+	left := strings.Repeat("a", 95)
 	if _, got, err := checkCaseBrief(CaseBriefAnswer{Happened: "The check-in found a fault.", Left: left}); err != nil || got != left {
-		t.Errorf("an 87-rune left = %q, %v; want it taken", got, err)
-	}
-	if _, _, err := checkCaseBrief(CaseBriefAnswer{Happened: "The check-in found a fault.", Left: left + "a"}); err == nil ||
-		!strings.Contains(err.Error(), "left has 88 characters, at most 87") {
-		t.Errorf("an 88-rune left = %v, want the door's refusal naming its bound", err)
+		t.Errorf("a 95-rune left = %q, %v; want it taken as it is", got, err)
 	}
 }
 
-// A story line past 160 characters refuses the answer: nothing is stored, so the template's story stands, the mark
-// names each fault, and the next call reads the refusal and its answer is
+// A story line past its cap of 160 characters goes to rung 1 of the
+// answer ladder within the pass: "The check-in found a fault. " nine times
+// is 252 characters, the refusal names them, and the retry's answer is
 // stored.
 func TestBriefWriterRefusesAStoryLinePastItsBound(t *testing.T) {
 	var bodies []string
@@ -522,18 +506,11 @@ func TestBriefWriterRefusesAStoryLinePastItsBound(t *testing.T) {
 	if err := w.Pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	mark := store.caseFailed[5]
-	if len(store.caseBrief) != 0 || !strings.HasPrefix(mark, noBriefMark) || !strings.Contains(mark, "happened has 251 characters, at most 160") {
-		t.Fatalf("story %v, mark %q; want none stored and the mark naming the long line", store.caseBrief, mark)
+	if len(bodies) != 2 || !strings.Contains(bodies[1], "happened: 252 characters, at most 160") {
+		t.Fatalf("rung 1 lacks the refusal: %v", bodies)
 	}
-	if err := w.Pass(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(bodies) != 2 || !strings.Contains(bodies[1], `\"last_refusal\"`) || !strings.Contains(bodies[1], "happened has 251 characters") {
-		t.Fatalf("the second call's facts lack the refusal: %v", bodies)
-	}
-	if got := store.caseBrief[5]; got != [2]string{"The check-in found a fault in the importer.", "The tests of the importer are left."} {
-		t.Fatalf("the story after the second call = %q", got)
+	if got := store.caseBrief[5]; got != [2]string{"The check-in found a fault in the importer.", "The tests of the importer are left."} || len(store.caseFailed) != 0 {
+		t.Fatalf("the story after rung 1 = %q, marks %v", got, store.caseFailed)
 	}
 }
 
@@ -681,7 +658,7 @@ func TestBriefWriterSkipsASpentProjectAndTakesItUpAgain(t *testing.T) {
 	calls := 0
 	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		_, _ = w.Write([]byte(answerReply(`{"happened": "All told.", "left": ""}`)))
+		_, _ = w.Write([]byte(answerReply(`{"happened": "All told.", "left": "Nothing is left."}`)))
 	}))
 	defer gw.Close()
 	c := Case{ID: 5, TaskID: "t1", Repository: "o/r", Kind: CaseCheckinHuman, Status: CaseAtHuman}
@@ -709,7 +686,8 @@ func TestBriefWriterSkipsASpentProjectAndTakesItUpAgain(t *testing.T) {
 	}
 }
 
-// A model answer that is no brief marks the case once and is tried again on
+// A model answer no rung of the answer ladder makes a brief — supervisor,
+// supervisor again and premium — marks the case once and is tried again on
 // the next pass; a second one is terminal.
 func TestBriefWriterRetriesANoBriefAnswerOnce(t *testing.T) {
 	calls := 0
@@ -730,14 +708,14 @@ func TestBriefWriterRetriesANoBriefAnswerOnce(t *testing.T) {
 			store.cases = nil
 		}
 	}
-	if calls != 2 || !strings.HasPrefix(marks[0], noBriefMark) || !strings.HasPrefix(marks[1], BriefTerminal) {
-		t.Fatalf("calls %d, marks %q; want two calls, the first mark %q and the second terminal", calls, marks, noBriefMark)
+	if calls != 6 || !strings.HasPrefix(marks[0], noBriefMark) || !strings.HasPrefix(marks[1], BriefTerminal) {
+		t.Fatalf("calls %d, marks %q; want three calls a pass, the first mark %q and the second terminal", calls, marks, noBriefMark)
 	}
 }
 
-// An answer cut at its limit of 1024 tokens in both of a call's asks is no
-// brief too: the case is marked once with the cause, the next pass hands
-// the cause to the model as its last refusal, and its second cut answer is
+// An answer cut at its limit of 1024 tokens on every rung is no brief
+// too: the case is marked once with the cause, the next pass hands the
+// cause to the model as its last refusal, and its second cut answer is
 // terminal.
 func TestBriefWriterNamesAnAnswerCutAtItsLimit(t *testing.T) {
 	var limits []float64
@@ -764,12 +742,12 @@ func TestBriefWriterNamesAnAnswerCutAtItsLimit(t *testing.T) {
 			store.cases = nil
 		}
 	}
-	const cause = "the model used its whole answer limit of 1024 tokens before it answered"
-	if !slices.Equal(limits, []float64{1024, 1024, 1024, 1024}) || marks[0] != noBriefMark+cause || marks[1] != BriefTerminal+cause {
-		t.Fatalf("asked %v, marks %q; want two calls of 1024 tokens a pass, the first mark %q and the second terminal", limits, marks, noBriefMark+cause)
+	const cause = "the model's answer is no brief: step case-brief-writer on card t1: no answer of its shape after 3 calls, the last on premium: cut at the output limit"
+	if !slices.Equal(limits, []float64{1024, 1024, 1024, 1024, 1024, 1024}) || marks[0] != noBriefMark+cause || marks[1] != BriefTerminal+cause {
+		t.Fatalf("asked %v, marks %q; want three calls of 1024 tokens a pass, the first mark %q and the second terminal", limits, marks, noBriefMark+cause)
 	}
-	if !strings.Contains(users[2], `"last_refusal":"`+cause+`"`) {
-		t.Fatalf("the second pass's facts carry no last refusal of the cut: %s", users[2])
+	if !strings.Contains(users[3], `"last_refusal":"`+cause+`"`) {
+		t.Fatalf("the second pass's facts carry no last refusal of the cut: %s", users[3])
 	}
 }
 
@@ -792,7 +770,7 @@ func TestBriefWriterMasksLineStartTokensAndQuotedHeaders(t *testing.T) {
 				user = m.Content
 			}
 		}
-		_, _ = w.Write([]byte(answerReply(`{"happened": "ok", "left": ""}`)))
+		_, _ = w.Write([]byte(answerReply(`{"happened": "ok", "left": "The fix is left."}`)))
 	}))
 	defer gw.Close()
 	const token, bearer = "0123456789abcdef0123456789abcdef01234567", "abc123def456ghi789"

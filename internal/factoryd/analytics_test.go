@@ -109,16 +109,16 @@ func TestModelReviewCountsEachAnswer(t *testing.T) {
 		}
 	}
 	concerns := Review{Verdict: "concerns", Summary: "s"}
-	review(gateTask, `{"verdict":"concerns","summary":"no test","findings":["x: add a test"]}`)
-	review(gateTask, `{"verdict":"approve","summary":"tested","strict_improvement":true}`, concerns)
-	review(gateTask, `{"verdict":"approve","summary":"tested","strict_improvement":false}`, concerns, concerns)
+	review(gateTask, `{"verdict":"concerns","summary":"no test","findings":["x: add a test"],"strict_improvement":false}`)
+	review(gateTask, `{"verdict":"approve","summary":"tested","strict_improvement":true,"findings":[]}`, concerns)
+	review(gateTask, `{"verdict":"approve","summary":"tested","strict_improvement":false,"findings":[]}`, concerns, concerns)
 	review(gateTask, "LGTM")
 	roll := gateTask
 	roll.Source = SourceRoll
-	review(roll, `{"verdict":"approve","summary":"never asked"}`)
+	review(roll, `{"verdict":"approve","summary":"never asked","findings":[],"strict_improvement":false}`)
 
 	wantSums(t, sums(t, reader, "factory.review.verdict"), map[string]float64{
-		"process=none,round=1,strict_improvement=unset,track=direct,verdict=concerns": 1,
+		"process=none,round=1,strict_improvement=false,track=direct,verdict=concerns": 1,
 		"process=none,round=2,strict_improvement=true,track=direct,verdict=approve":   1,
 		"process=none,round=3,strict_improvement=false,track=direct,verdict=approve":  1,
 		"process=none,round=1,strict_improvement=unset,track=direct,verdict=none":     1,
@@ -441,12 +441,12 @@ func TestMetricsCarryProcessAndTrack(t *testing.T) {
 	reviewed.Process = "maintenance"
 	g, _, _ := newGateRunner(t, reviewed, &gateForgejo{diff: "diff --git a/x b/x\n+x\n"})
 	g.cfg.Metrics = m
-	g.supervisor = testSupervisorModel((&fakeLiteLLM{content: `{"verdict":"concerns","summary":"no test"}`}).srv(t).URL)
+	g.supervisor = testSupervisorModel((&fakeLiteLLM{content: `{"verdict":"concerns","summary":"no test","findings":[],"strict_improvement":false}`}).srv(t).URL)
 	if _, err := execActivity(t, g, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, []Review(nil)); err != nil {
 		t.Fatal(err)
 	}
 	wantSums(t, sums(t, reader, "factory.review.verdict"), map[string]float64{
-		"process=maintenance,round=1,strict_improvement=unset,track=direct,verdict=concerns": 1,
+		"process=maintenance,round=1,strict_improvement=false,track=direct,verdict=concerns": 1,
 	})
 
 	in, istore, _ := newTestIntake(t)

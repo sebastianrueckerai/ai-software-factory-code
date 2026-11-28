@@ -2068,6 +2068,7 @@ func TestWriterTaskAnswersNotScreened(t *testing.T) {
 // verdict is ScreenAnswer's suspect verdict, and an activity that fails is
 // the workflow's, as the screening stage's own failure is.
 func TestScreenAnswerFailsClosed(t *testing.T) {
+	const noVerdict = "the screening's answer is no verdict: step answer-screener on card t1: no answer of its shape after 3 calls, the last on premium: "
 	task := gateTask
 	task.Author = "visitor"
 	for name, tc := range map[string]struct {
@@ -2076,9 +2077,9 @@ func TestScreenAnswerFailsClosed(t *testing.T) {
 	}{
 		"refused_budget": {&fakeLiteLLM{status: http.StatusPaymentRequired, decision: "refused_budget"},
 			"the screening failed: refused by the gateway (refused_budget): task headroom 0.000000 EUR"},
-		"no verdict":                {&fakeLiteLLM{content: "LGTM"}, "the screening's answer is no verdict: step answer-screener answered in text, not through its answer tool: LGTM"},
-		"neither clear nor suspect": {&fakeLiteLLM{content: `{"verdict":"maybe","reasons":[]}`}, `the screening's answer is no verdict: the verdict "maybe" is neither clear nor suspect`},
-		"unknown field":             {&fakeLiteLLM{content: `{"verdict":"clear","reasons":[],"note":"x"}`}, `the screening's answer is no verdict: step answer-screener: its answer does not decode: json: unknown field "note"`},
+		"no verdict":                {&fakeLiteLLM{content: "LGTM"}, noVerdict + "answered in text, not through the answer tool"},
+		"neither clear nor suspect": {&fakeLiteLLM{content: `{"verdict":"maybe","reasons":[]}`}, noVerdict + "verdict: maybe is not one of clear, suspect"},
+		"unknown field":             {&fakeLiteLLM{content: `{"verdict":"clear","reasons":[],"note":"x"}`}, noVerdict + `unknown field "note"`},
 	} {
 		r, store, _ := newGateRunner(t, task, &gateForgejo{})
 		r.supervisor = testSupervisorModel(tc.model.srv(t).URL)

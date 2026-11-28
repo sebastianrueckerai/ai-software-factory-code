@@ -497,10 +497,10 @@ func invalidDecision(why string) GateDecision {
 		Recommendation: "read the bundle on the alert's timeline and decide"}
 }
 
-// checkGateDecision validates the answer: a known and allowed action, a
-// diagnosis, a recommendation for escalate. Anything else escalates. A
-// recommended answer the stop's face cannot hold is dropped, and the
-// recommendation stands as words.
+// checkGateDecision is the answer the ladder checked as the decision: an
+// action not allowed on this run any more escalates. A recommended answer
+// the stop's face cannot hold is dropped, and the recommendation stands as
+// words.
 func checkGateDecision(a GateDecisionAnswer, allowed []SupervisorAction, answers []string) GateDecision {
 	d := GateDecision{Action: SupervisorAction(a.Action), Diagnosis: a.Diagnosis, Recommendation: a.Recommendation, Answer: a.Answer}
 	d.Diagnosis = textutil.Truncate(strings.TrimSpace(d.Diagnosis), maxGateText)
@@ -509,12 +509,6 @@ func checkGateDecision(a GateDecisionAnswer, allowed []SupervisorAction, answers
 		d.Answer = ""
 	}
 	switch {
-	case !slices.Contains([]SupervisorAction{ActionWait, ActionRetry, ActionCancel, ActionEscalate}, d.Action):
-		return invalidDecision(fmt.Sprintf("unknown action %q", d.Action))
-	case d.Diagnosis == "":
-		return invalidDecision("no diagnosis")
-	case d.Action == ActionEscalate && d.Recommendation == "":
-		return invalidDecision("escalate without a recommendation")
 	case !slices.Contains(allowed, d.Action):
 		return GateDecision{Action: ActionEscalate, Diagnosis: fmt.Sprintf("%q is not allowed on this run any more; the supervisor's diagnosis: %s", d.Action, d.Diagnosis),
 			Recommendation: cmp.Or(d.Recommendation, "decide whether the activity may run on")}

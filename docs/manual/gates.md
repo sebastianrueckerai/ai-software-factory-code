@@ -77,27 +77,37 @@ activities, each with a timeline step and a comment on the pull request:
    what the approval card offers: read the diff, then “Merge it” or “Send
    it back” (“Reject and close it” on a pull request the factory opened). A call the gateway refuses for
    headroom (the task's budget, the day's, the month's or the project's
-   cap) is made again after the others, one at a time. An answer that does
-   not parse is asked once more on the same part and the same model, the
-   retry's input carrying the parse error and the bounds (one JSON object,
-   a summary under 1000 characters, at most 10 findings), and its cost
-   booked to the card like the first call; the second answer that does
-   not parse is the note. An answer cut at its output limit is not such an
-   answer: every gate call reads why its answer stopped, and one that
-   stopped at the limit (`finish_reason` `length`: the model thought the
-   limit away) is asked once more at the same limit and low thinking
-   depth (`reasoning_effort` `low`). A verdict that call gave carries
-   `thinking: low` beside the model on the `model_review` and `audit`
-   steps. The second cut answer is
-   the note "model review failed: the model used its whole answer limit of
-   <n> tokens before it answered", `n` the limit the gateway named, and no
-   retry follows it; a call its timeout cut is the note "model review
-   failed: the model did not answer within <d>". The audit, the gate
-   supervisor, the screening of an answer, the delta round and the
-   briefs name a cut answer the same way. The activity's
-   bound follows the waves of four calls, plus one for each retried call
-   and one call's timeout for each call asked once more at low depth, and
-   stays ten minutes under the six hours of its attempt. The parts'
+   cap) is made again after the others, one at a time, and a call that
+   failed without a refusal (a transport EOF, a 502) once more on the same
+   part and the same model, its cost booked to the card like the first
+   call. Every typed answer of factoryd takes the answer ladder, the
+   review's inside its round: the answer is checked against its tool's
+   schema (every required field, enum, cap and no unknown field, a text
+   or list a tenth over its cap passing as it is); a key one letter from
+   the one missing key is renamed and an answer's JSON in its text is
+   taken without a call; rung 1 asks the same model again, rung 2 the
+   class's bigger one (`big` above `small`), rung 3 `premium`, each with
+   the model's own answer and the refusal lines after it ("left: 98
+   characters, at most 87", "answered in text, not through the answer
+   tool", "cut at the output limit"), a rung on the model of the one
+   before skipped. A rung after an answer that stopped at its limit
+   (`finish_reason` `length`: the model thought the limit away) thinks at
+   low depth (`reasoning_effort` `low`), and a verdict that rung gave
+   carries `thinking: low` beside the model on the `model_review` and
+   `audit` steps. Past rung 3 a text over its cap is cut at it at a word
+   boundary; any other fault is the note "model review answer invalid:
+   step <step> on card <task>: no answer of its shape after <n> calls,
+   the last on <alias>: <refusal>", which goes to the approver. Each rung
+   is an `answer_rung` step on the card's timeline with its refusal. A
+   call its timeout cut is the note "model review failed: the model did
+   not answer within <d>". The audit, the gate supervisor (whose escalate
+   names its recommendation), the screening of an answer (whose suspect
+   verdict names its reasons), the delta round, the judgement, the
+   hold-outs, the plan name and the briefs take the same ladder, and
+   their callers take rung 4 to the human their stop already asks. The
+   activity's bound follows the waves of four calls, plus one for each
+   retried call and one call's timeout for each rung, and stays ten
+   minutes under the six hours of its attempt. The parts'
    findings keep the first 50 and a line that counts the rest; their
    summaries keep 8 KiB. The review of an integration card or a delta
    card adds one call, for the feature's behaviours: it reads the cards'

@@ -1675,9 +1675,6 @@ type reviewInput struct {
 	OpenedProofs []reviewProof `json:"opened_proofs,omitempty"`
 	AgentSummary string        `json:"agent_summary,omitempty"`
 	Cost         *CostState    `json:"cost,omitempty"` // the deterministic cost and state block, read from the store
-	// AnswerRetry, on the one retry of an answer that did not parse,
-	// carries the parse error and the bounds the answer must keep.
-	AnswerRetry *answerRetry `json:"answer_retry,omitempty"`
 }
 
 // reviewProof is an opened proof as the review reads it.
@@ -1716,16 +1713,6 @@ type reviewPartInput struct {
 	// CarriedRuns are the last review's carried claims on this part's
 	// files and what their runs on this head showed
 	CarriedRuns []reviewCarried `json:"carried_runs,omitempty"`
-	// AnswerRetry, on the one retry of an answer that did not parse,
-	// carries the parse error and the bounds the answer must keep.
-	AnswerRetry *answerRetry `json:"answer_retry,omitempty"`
-}
-
-// answerRetry is the review's one retry of an answer that did not parse:
-// why it did not, and the bounds the answer must keep.
-type answerRetry struct {
-	ParseError string `json:"parse_error"` // why the first answer did not parse
-	Bounds     string `json:"bounds"`      // the bounds the answer must keep (reviewAnswerBounds)
 }
 
 // reviewGates are the gate results as the review reads them: the checks'
@@ -1837,19 +1824,12 @@ const (
 // verdict, a summary, no field beyond claims; a markdown fence is
 // tolerated. An invalid answer is a note, never a failure.
 func parseReview(content string) Review {
-	rv, _ := parseReviewWhy(content)
-	return rv
-}
-
-// parseReviewWhy is parseReview that also names why an invalid answer
-// does not parse, for the review's one retry of it.
-func parseReviewWhy(content string) (Review, string) {
 	s := strings.TrimSpace(content)
 	if strings.HasPrefix(s, "```") && strings.HasSuffix(s, "```") && len(s) >= 6 {
 		s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(s, "```")[3:], "json"))
 	}
-	invalid := func(why string) (Review, string) {
-		return Review{Note: invalidNote(why, content)}, why
+	invalid := func(why string) Review {
+		return Review{Note: invalidNote(why, content)}
 	}
 	dec := json.NewDecoder(strings.NewReader(s))
 	dec.DisallowUnknownFields()
@@ -1916,7 +1896,7 @@ func parseReviewWhy(content string) (Review, string) {
 		}
 	}
 	rv.Findings, rv.Claims = findings, claims
-	return rv, ""
+	return rv
 }
 
 // invalidNote is the note on a review call's answer that does not parse,
@@ -1930,12 +1910,16 @@ func invalidNote(why, content string) string {
 const refusedByGateway = "model review refused by the gateway ("
 
 // callNote says why a review call has no answer: the gateway refused it,
-// or it failed; "" when it answered.
+// no rung of the answer ladder made it a verdict, or it failed; "" when
+// it answered.
 func callNote(err error) string {
 	var refusal *policy.Refusal
+	var bad *badAnswerError
 	switch {
 	case errors.As(err, &refusal):
 		return refusedByGateway + refusal.Decision + "): " + refusal.Reason
+	case errors.As(err, &bad):
+		return "model review answer invalid: " + textutil.Truncate(err.Error(), 500)
 	case err != nil:
 		return "model review failed: " + textutil.Truncate(err.Error(), 500)
 	}
@@ -2005,38 +1989,14 @@ func reviewAnswer(content string, err error) Review {
 	return parseReview(content)
 }
 
-// reviewAnswerBounds are the bounds the review's one retry of an answer
-// that does not parse names in its input, the answer tool's own.
-var reviewAnswerBounds = fmt.Sprintf("a summary of at most %d characters, at most %d findings", maxReviewSummary, maxReviewFindings)
-
-// retriedInput is a review call's input carrying the retry of its answer
-// that did not parse.
-func retriedInput(in any, retry *answerRetry) any {
-	switch v := in.(type) {
-	case reviewInput:
-		v.AnswerRetry = retry
-		return v
-	case reviewPartInput:
-		v.AnswerRetry = retry
-		return v
-	}
-	return in
-}
-
-// reviewRetry makes the review's one more call on an answer that did not
-// parse, or on a call that failed without the gateway refusing it, why
-// naming the parse error or the failure: the same part, the same prompt and
-// the same model, and the input carrying the parse error and the bounds
-// the answer must keep (reviewAnswerBounds), so the model answers within
-// them — the review's own step checks its work and corrects itself. The
-// retry's cost books to the card like the first call; an answer that
-// parses is the review's, and the second miss, or a refused call, is the
-// note as today. low: the answer came from the call once more at low
-// thinking depth.
-func (r *Runner) reviewRetry(ctx context.Context, taskID, model string, timeout time.Duration, began time.Time, call reviewCall, why string) (rv Review, low bool) {
+// reviewRetry makes the review's one more call on a call that failed
+// without the gateway refusing it: the same part, the same prompt and the
+// same model. The retry's cost books to the card like the first call; its
+// answer is the review's, and a second failure, or a refused call, is the
+// note. low: the answer came from a rung at low thinking depth.
+func (r *Runner) reviewRetry(ctx context.Context, taskID, model string, timeout time.Duration, began time.Time, call reviewCall) (rv Review, low bool) {
 	boundByParts(ctx, wavesSince(began, timeout)+1)
-	content, _, low, err := r.supervisor.chat(ctx, taskID, model, timeout, call.Prompt,
-		retriedInput(call.Input(), &answerRetry{ParseError: why, Bounds: reviewAnswerBounds}))
+	content, _, low, err := r.supervisor.chat(ctx, taskID, model, timeout, call.Prompt, call.Input())
 	return reviewAnswer(content, err), low
 }
 
@@ -2265,26 +2225,14 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 	low := false
 	for i, res := range results {
 		a, aLow := reviewAnswer(res.Content, res.Err), res.Low
-		if a.Verdict == "" {
-			// an answer that does not parse — the model's JSON two
-			// characters short of a verdict, say — or a call that failed
-			// without the gateway refusing it (a transport EOF, say) is
-			// asked once more on the same part and the same model, the
-			// input carrying the why and the bounds the answer must keep
-			// (reviewRetry); the second miss is the note as today. A money
-			// refusal is never called again: its note says what lifts it
-			// (reviewUnblocks); nor is an answer cut at its limit, which
-			// Chat already asked once more at low thinking depth
-			var cut *cutAnswerError
-			why := ""
-			if res.Err == nil {
-				_, why = parseReviewWhy(res.Content)
-			} else if refusalOf(a.Note) == "" && !errors.As(res.Err, &cut) {
-				why = "the call failed: " + textutil.Truncate(res.Err.Error(), 300)
-			}
-			if why != "" {
-				a, aLow = r.reviewRetry(ctx, t.ID, model, pinned.Limits.SupervisorTimeout, began, calls[i], why)
-			}
+		// a call that failed without the gateway refusing it (a transport
+		// EOF, say) is asked once more on the same part and the same model
+		// (reviewRetry). An answer of no shape took the answer ladder's
+		// rungs inside this round already, and a money refusal is never
+		// called again: its note says what lifts it (reviewUnblocks)
+		var bad *badAnswerError
+		if res.Err != nil && refusalOf(a.Note) == "" && !errors.As(res.Err, &bad) {
+			a, aLow = r.reviewRetry(ctx, t.ID, model, pinned.Limits.SupervisorTimeout, began, calls[i])
 		}
 		if a.Verdict == "" {
 			if len(parts) > 1 {

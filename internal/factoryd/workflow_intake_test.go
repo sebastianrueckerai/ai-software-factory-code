@@ -806,7 +806,7 @@ func TestStandingOfAnAuthorlessTask(t *testing.T) {
 func TestModelReviewCarriesTheLastRoundOnly(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/main.go b/main.go\n"}
 	r, _, objects := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"the flag is checked now","strict_improvement":true}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"the flag is checked now","strict_improvement":true,"findings":[]}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	earlier := []Review{
 		{Verdict: "concerns", Summary: "round one", Findings: []string{"main.go: name the flag"}},
@@ -843,7 +843,7 @@ func TestModelReviewCarriesTheLastRoundOnly(t *testing.T) {
 func TestModelReviewCapsTheLastSummary(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/main.go b/main.go\n"}
 	r, _, objects := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","strict_improvement":true}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","strict_improvement":true,"findings":[]}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	last := Review{Verdict: "concerns", Summary: strings.Repeat("a", 600) + "\n\n" + strings.Repeat("b", 600), Findings: []string{"main.go: x"}}
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, []Review{last}, 3); err != nil {
@@ -890,7 +890,7 @@ func TestLastVerdict(t *testing.T) {
 func TestModelReviewSendsEachLastFindingToItsPart(t *testing.T) {
 	fj := &gateForgejo{diff: diffFile("a.go", 30<<10) + diffFile("b.go", 30<<10)}
 	r, _, _ := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	last := Review{Verdict: "concerns", Summary: "s", Findings: []string{"a.go:3: unchecked error", "b.go:7: the lock is never released", "the change lacks a test"}}
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, []Review{last}); err != nil {

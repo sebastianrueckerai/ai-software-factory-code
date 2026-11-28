@@ -263,8 +263,8 @@ func TestReviewAndAuditBoundThemselvesByTheirWaves(t *testing.T) {
 		name, activity, diff, answer string
 		want                         []int
 	}{
-		{"a review of four parts", ActivityModelReview, fourParts, `{"verdict":"approve","summary":"ok"}`, []int{3, 1}},
-		{"a review of five parts", ActivityModelReview, five, `{"verdict":"approve","summary":"ok"}`, []int{3, 2}},
+		{"a review of four parts", ActivityModelReview, fourParts, `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`, []int{3, 1}},
+		{"a review of five parts", ActivityModelReview, five, `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`, []int{3, 2}},
 		{"an audit of four parts", ActivityGateAudit, fourParts, `{"findings":[]}`, []int{3, 1}},
 		{"an audit of five parts", ActivityGateAudit, five, `{"findings":[]}`, []int{3, 2}},
 	} {
@@ -772,9 +772,9 @@ func TestGateWatchTellKeepsTheExtendedDeadline(t *testing.T) {
 	}
 }
 
-// A call asked once more (SupervisorModel.Chat) moves the run's end out by
-// its timeout: one wave of 200 ms, a call of 200 ms asked again at 50 ms,
-// and a run to 300 ms is not tripped at 200 ms.
+// A call asked once more (a rung of the answer ladder) moves the run's end
+// out by its timeout: one wave of 200 ms, a call of 200 ms asked again at
+// 50 ms, and a run to 300 ms is not tripped at 200 ms.
 func TestGateWatchCallAskedOnceMoreMovesTheEndOut(t *testing.T) {
 	trips, _ := watchRun(t, 200*time.Millisecond, 0, func(ctx context.Context) {
 		boundByParts(ctx, 1)

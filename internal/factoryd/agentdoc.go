@@ -45,8 +45,9 @@ func AgentDocDirectIDs() []string {
 }
 
 // AgentDocDirectAnswer is the answer the fake gateway scripts for direct
-// agent id: the one answer that ends its capture on its first call. The
-// gateway gives it as the arguments of the answer tool a call forces.
+// agent id: the one answer that ends its capture on its first call, a
+// typed step's fitting its answer type. The gateway gives it as the
+// arguments of the answer tool a call forces.
 func AgentDocDirectAnswer(id string) string {
 	switch id {
 	case "case-checkin":
@@ -57,6 +58,23 @@ func AgentDocDirectAnswer(id string) string {
 		return `{"holdouts":[]}`
 	case "follow-liveness":
 		return `{"ok":true}`
+	case "model-review":
+		return `{"verdict":"approve","summary":"The change counts the skipped rows as briefed.","findings":[],"strict_improvement":false}`
+	case "security-audit":
+		return `{"findings":[]}`
+	case "gate-supervisor":
+		return `{"action":"wait","diagnosis":"The checks are still running."}`
+	case "judgement":
+		return `{"verdict":"met","reason":"The artifact shows the skipped rows counted."}`
+	case "delta-planner":
+		return `{"card":{"title":"Count the skipped rows","why":"The criterion is unmet.","summary":"Counts the rows the import skips.",` +
+			`"brief":"Count the skipped rows.","directories":[],"depends_on":[],"acceptance":[{"text":"A test counts 3 skipped rows."}],"size":"small"}}`
+	case "answer-screener":
+		return `{"verdict":"clear","reasons":[]}`
+	case "brief-writer":
+		return `{"brief":"A plan waits for its approval.","detail":"- one card"}`
+	case "case-brief-writer":
+		return `{"happened":"The check-in found a fault.","left":"The fix waits for its review."}`
 	}
 	return `{"decision":"continue"}`
 }
@@ -686,7 +704,7 @@ func agentDocNamer(ctx context.Context, gwURL string, v policy.Version, hc *http
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
 		{Name: "the plan's facts", Symbol: "factoryd.nameFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
-			Text: agentDocJSON(nameFacts(title, p.Spec.Outcome, p.Summary, taken, 1))},
+			Text: agentDocJSON(nameFacts(title, p.Spec.Outcome, p.Summary, taken))},
 	})
 }
 

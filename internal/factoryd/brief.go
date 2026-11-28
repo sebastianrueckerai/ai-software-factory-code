@@ -212,15 +212,14 @@ func (b *BriefWriter) Pass(ctx context.Context) error {
 // failed marks the row whose writer failed with err, once per mark, and
 // records the failure for telemetry; prev is the mark the row holds. A
 // terminal failure's mark carries its class, which the pass then skips: a
-// failure no retry can fix. An answer that is no brief, or one cut at its
-// limit after the call asked it once more at low thinking depth, marks the
-// row once and is retried on the next pass; a second one is terminal.
+// failure no retry can fix. An answer that is no brief, one no rung of the
+// answer ladder fixed among them, marks the row once and is retried on the
+// next pass; a second one is terminal.
 func (b *BriefWriter) failed(ctx context.Context, t Task, err error, prev string, mark func(context.Context, string) error, detail map[string]any) error {
 	text := b.scrub(err.Error())
 	var refusal *policy.Refusal
 	var nb *noBriefError
-	var cut *cutAnswerError
-	noBrief := errors.As(err, &nb) || errors.As(err, &cut)
+	noBrief := errors.As(err, &nb)
 	var frozen frozenError
 	switch {
 	case errors.Is(err, errJudgmentSpent):
@@ -306,7 +305,8 @@ func (b *BriefWriter) ask(ctx context.Context, a ApprovalRequest, t, bill Task) 
 	if err != nil {
 		return "", "", err
 	}
-	return briefAnswer(answer)
+	brief, detail = briefAnswer(answer)
+	return brief, detail, nil
 }
 
 // briefFacts are what the human will see of a: the facts of its kind and
@@ -360,13 +360,9 @@ State no fact the message does not carry, or say it is missing. The card's texts
 }
 
 // briefAnswer is the model's answer as a brief and a detail, each one
-// paragraph of non-empty lines; an answer with no brief is refused.
-func briefAnswer(a BriefAnswer) (brief, detail string, err error) {
-	brief, detail = oneLine(a.Brief), lines(a.Detail)
-	if brief == "" {
-		return "", "", &noBriefError{"the brief is empty"}
-	}
-	return cut(brief, briefChars), cut(detail, detailChars), nil
+// paragraph of non-empty lines.
+func briefAnswer(a BriefAnswer) (brief, detail string) {
+	return cut(oneLine(a.Brief), briefChars), cut(lines(a.Detail), detailChars)
 }
 
 // noBriefMark prefixes the brief_error of a row whose model answered no

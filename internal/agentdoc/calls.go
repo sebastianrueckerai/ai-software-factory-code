@@ -37,11 +37,11 @@ var unreadTransports = map[string]string{
 
 // carriers hand a prompt their caller wrote on to a model call, so the
 // walk goes on to their callers: OperatorModel's methods, SupervisorModel's
-// Chat, the typed ChatAnswer and the check-in's gateway, all over postChat, the review's
+// Chat and its answer ladder, the typed ChatAnswer and the check-in's gateway, all over postChat, the review's
 // fan-out and retry, the check-in's conversation, the report session, and
 // the gateway's handler that relays each client's call to its provider.
 var carriers = []string{
-	"factoryd.(*SupervisorModel).Chat", "factoryd.(*SupervisorModel).chat", "factoryd.(*SupervisorModel).chatWith", "factoryd.(*SupervisorModel).call",
+	"factoryd.(*SupervisorModel).Chat", "factoryd.(*SupervisorModel).chat", "factoryd.(*SupervisorModel).answer", "factoryd.(*SupervisorModel).call",
 	"factoryd.ChatAnswer", "factoryd.answerWith", "factoryd.(*checkinGateway).Call",
 	"factoryd.(*OperatorModel).call", "factoryd.(*OperatorModel).stream", "factoryd.(*OperatorModel).Stream",
 	"factoryd.(*OperatorModel).Compact", "factoryd.(*OperatorModel).Digest", "factoryd.(*OperatorModel).Research",

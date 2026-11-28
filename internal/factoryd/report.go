@@ -598,8 +598,8 @@ type answerInput struct {
 // one call of the review model the task's pinned version (pin) names,
 // through the gateway on the task's account, with the screening's
 // criteria and the answer sanitised between markers of a random tag. A
-// gateway refusal or an answer that is no verdict, one cut at its limit
-// among them, is suspect, and a suspect verdict opens the task's
+// gateway refusal or an answer no rung of the answer ladder made a
+// verdict is suspect, and a suspect verdict opens the task's
 // screening alert unless it has one; a failed call is an error, retried,
 // which the workflow takes as suspect.
 func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text string, pin int64) (ScreenResult, error) {
@@ -626,14 +626,11 @@ func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text string, pin int6
 	verdict, _, err := ChatAnswer[answers.ScreeningAnswer](ctx, r.supervisor, t.ID, model, pinned.Limits.SupervisorTimeout,
 		system, answerInput{Repository: t.Repository, Answer: open + "\n" + text + "\n" + closing})
 	var refusal *policy.Refusal
-	var cut *cutAnswerError
 	var bad *badAnswerError
 	var res ScreenResult
 	switch {
 	case errors.As(err, &refusal):
 		res = ScreenResult{Verdict: ScreenSuspect, Reasons: []string{"the screening failed: refused by the gateway (" + refusal.Decision + "): " + refusal.Reason}}
-	case errors.As(err, &cut):
-		res = ScreenResult{Verdict: ScreenSuspect, Reasons: []string{screeningNoVerdict + cut.Error()}}
 	case errors.As(err, &bad):
 		res = ScreenResult{Verdict: ScreenSuspect, Reasons: []string{screeningNoVerdict + bad.Error()}}
 	case err != nil:

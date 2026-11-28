@@ -252,7 +252,7 @@ func taskHistoryHits(t *testing.T, summary string) []string {
 	fj := &histForgejo{nextID: 100}
 	runner.forgejo = &Forgejo{BaseURL: fj.srv(t).URL, PublicURL: "https://git.example", BotUser: "factory-agent", BotPassword: "bot-password-7f3a9c", Seeded: histSeeded}
 	runner.completion.Forgejo = runner.forgejo
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"the target runs the tests","findings":[]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"the target runs the tests","findings":[],"strict_improvement":false}`}
 	runner.supervisor = testSupervisorModel(ll.srv(t).URL)
 	kube.sourceData["factory/forgejo-registry"] = map[string]string{".dockerconfigjson": `{"auths":{"reg":{"auth":"cmVnOnNlY3JldC1yZWdpc3RyeS1wYXNz"}}}`}
 

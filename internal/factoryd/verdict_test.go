@@ -375,7 +375,7 @@ var featureDiffs = map[int64]string{
 
 // featureAnswer answers the card's own review approve.
 func featureAnswer(string) string {
-	return `{"verdict":"approve","summary":"the wiring is sound","strict_improvement":true}`
+	return `{"verdict":"approve","summary":"the wiring is sound","strict_improvement":true,"findings":[]}`
 }
 
 // The integration card's review reads its own diff in one call. It judges

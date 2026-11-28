@@ -219,7 +219,7 @@ func main() {
 		// kernel kill lines
 		Cluster: store,
 		Kernel:  signoz,
-	}, store, kube, forgejo, completion, objects, supervisorModel(gatewayURL, gatewayToken))
+	}, store, kube, forgejo, completion, objects, supervisorModel(gatewayURL, gatewayToken, timeline))
 	if err != nil {
 		log.Fatalf("runner: %v", err)
 	}
@@ -406,7 +406,7 @@ func main() {
 	go imager.Run(ctx, time.Minute)
 	// a plan is named when its first revision files; the open plans this
 	// build inherits are named once now, off the startup path
-	runner.Namer = &factoryd.Namer{Store: store, Model: supervisorModel(gatewayURL, gatewayToken), Current: policyLoader.Current}
+	runner.Namer = &factoryd.Namer{Store: store, Model: supervisorModel(gatewayURL, gatewayToken, timeline), Current: policyLoader.Current}
 	go func() {
 		sweepCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
@@ -817,7 +817,7 @@ func main() {
 		RoadmapHead: consoleHandler.RoadmapHead, Statement: runner.RungTwoStatement, Board: runner.BoardText}).Loop(ctx, 5*time.Second)
 	// the needs-you cards' briefs: one small model call each, a pass after
 	// they file, so filing never waits on the writer
-	go (&factoryd.BriefWriter{Store: store, Current: policyLoader.Current, Model: supervisorModel(gatewayURL, gatewayToken),
+	go (&factoryd.BriefWriter{Store: store, Current: policyLoader.Current, Model: supervisorModel(gatewayURL, gatewayToken, timeline),
 		CardDigest: runner.CardDigest, Scrub: runner.Scrub}).Loop(ctx, 5*time.Second)
 	consoleServer := &http.Server{
 		Addr:              *consoleAddr,
@@ -1244,11 +1244,13 @@ func envDuration(name string, def time.Duration) time.Duration {
 }
 
 // supervisorModel is factoryd's model client for the runner and the
-// needs-you cards' brief writer: one constructor, one configuration.
-func supervisorModel(gatewayURL, gatewayToken string) *factoryd.SupervisorModel {
+// needs-you cards' brief writer: one constructor, one configuration, the
+// typed answers' rungs on timeline.
+func supervisorModel(gatewayURL, gatewayToken string, timeline *factoryd.Timeline) *factoryd.SupervisorModel {
 	return &factoryd.SupervisorModel{
 		GatewayURL: gatewayURL,
 		Token:      gatewayToken,
+		Timeline:   timeline,
 		Budget: factoryd.TokenBudget{
 			AnswerTokens:   envInt("SUPERVISOR_ANSWER_TOKENS", 2048),
 			HeadroomTokens: envInt("SUPERVISOR_HEADROOM_TOKENS", 16384),

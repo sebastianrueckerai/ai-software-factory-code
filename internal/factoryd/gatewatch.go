@@ -390,7 +390,8 @@ func boundByParts(ctx context.Context, waves int) {
 type oneMoreKey struct{}
 
 // oneMoreCall tells the running activity that one of its calls is asked
-// once more (SupervisorModel.Chat): its wave runs up to timeout longer.
+// once more (a rung of the answer ladder): its wave runs up to timeout
+// longer.
 func oneMoreCall(ctx context.Context, timeout time.Duration) {
 	if f, ok := ctx.Value(oneMoreKey{}).(func(time.Duration)); ok {
 		f(timeout)

@@ -307,6 +307,9 @@ type SupervisorModel struct {
 	Token      string // the gateway-factoryd token
 	Budget     TokenBudget
 	HTTP       *http.Client // nil = http.DefaultClient
+	// Timeline receives a typed answer's rungs on the task it calls for;
+	// nil records none.
+	Timeline *Timeline
 }
 
 // wireTool is t as a request's tools list carries it, in the OpenAI form.
@@ -316,16 +319,17 @@ func wireTool(t prompts.Tool) map[string]any {
 }
 
 // chatPayload builds one call's body; low asks the model to think at low
-// depth (reasoning_effort low). The call forces the answer tool, and the
-// user message is the input alone.
-func chatPayload(alias, system string, user []byte, limit int, low bool, answer prompts.Tool) ([]byte, error) {
+// depth (reasoning_effort low). The call forces the answer tool, the user
+// message is the input alone, and more follow it: a rung's answer and its
+// refusal.
+func chatPayload(alias, system string, user []byte, limit int, low bool, answer prompts.Tool, more ...map[string]any) ([]byte, error) {
 	body := map[string]any{"model": alias, "max_tokens": limit,
 		"tools":       []any{wireTool(answer)},
 		"tool_choice": ForcedToolChoice(answer.Name),
-		"messages": []map[string]string{
+		"messages": append([]map[string]any{
 			{"role": "system", "content": system},
 			{"role": "user", "content": string(user)},
-		},
+		}, more...),
 	}
 	if low {
 		body["reasoning_effort"] = thinkingLow
@@ -360,79 +364,34 @@ func noAnswerType(p prompts.Prompt) error {
 // limits.supervisor_timeout: a reasoning model thinks before it answers);
 // deployment is the one that answered, as the gateway names it. A gateway
 // refusal is a *policy.Refusal in the chain; alias "" (the policy names
-// none) makes no call. A reasoning model's thinking counts against the
-// answer limit: an answer cut at its limit is asked once more at the same
-// limit and low thinking depth, under its own timeout, a minute clear of
-// ctx's deadline. A second cut answer, or a first with no time left for
-// another call, is a *cutAnswerError; a call its timeout cut is an
-// answerTimeout.
+// none) makes no call. The answer takes the answer ladder (answer): an
+// answer that does not fit the tool's schema is asked again, each call
+// under its own timeout, a minute clear of ctx's deadline, and one no rung
+// fixes is a *badAnswerError; a call its timeout cut is an answerTimeout.
 func (m *SupervisorModel) Chat(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, input any) (content, deployment string, err error) {
 	content, deployment, _, err = m.chat(ctx, taskID, alias, timeout, p, input)
 	return content, deployment, err
 }
 
-// thinkingLow is the reasoning_effort of the call once more, and the
-// depth a gate records beside its model for an answer that call gave.
+// thinkingLow is the reasoning_effort of a rung after an answer cut at
+// its limit, and the depth a gate records beside its model for an answer
+// that rung gave.
 const thinkingLow = "low"
 
-// chat is Chat with low: the answer came from the call once more at low
-// thinking depth, which a gate records beside its model.
+// chat is Chat with low: the answer came from a rung at low thinking
+// depth, which a gate records beside its model.
 func (m *SupervisorModel) chat(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, input any) (content, deployment string, low bool, err error) {
 	tool, ok := p.Answer()
 	if !ok {
 		return "", "", false, noAnswerType(p)
 	}
-	return m.chatWith(ctx, taskID, alias, timeout, p, tool, input)
-}
-
-// chatWith is chat forcing answer: its arguments are the content, and an
-// answer in text is an error that names the step.
-func (m *SupervisorModel) chatWith(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, answer prompts.Tool, input any) (content, deployment string, low bool, err error) {
-	purpose, system := p.Purpose(), p.Text()
-	if alias == "" {
-		return "", "", false, fmt.Errorf("the policy names no %s model for the task's capability classes", purpose)
-	}
-	limit, err := m.Budget.OutputLimit()
-	if err != nil {
-		return "", "", false, err
-	}
-	user, err := json.Marshal(input)
-	if err != nil {
-		return "", "", false, err
-	}
-	if timeout <= 0 {
-		return "", "", false, fmt.Errorf("no timeout for the %s call", purpose)
-	}
-	c, deployment, err := m.call(ctx, taskID, alias, purpose, timeout, system, user, limit, false, answer)
-	if err != nil {
-		return "", "", false, err
-	}
-	if !c.cut() {
-		content, err := c.content(p.Step(), answer)
-		return content, deployment, false, err
-	}
-	wait := timeout
-	if d, ok := ctx.Deadline(); ok {
-		wait = callTimeout(time.Now(), d, timeout)
-	}
-	if wait <= 0 {
-		return "", "", false, &cutAnswerError{c.limit(limit)}
-	}
-	oneMoreCall(ctx, wait)
-	if c, deployment, err = m.call(ctx, taskID, alias, purpose, wait, system, user, limit, true, answer); err != nil {
-		return "", "", false, err
-	}
-	if c.cut() {
-		return "", "", false, &cutAnswerError{c.limit(limit)}
-	}
-	content, err = c.content(p.Step(), answer)
-	return content, deployment, true, err
+	return m.answer(ctx, taskID, alias, timeout, p, tool, input, nil)
 }
 
 // call is one call of Chat asking limit output tokens, low at low
-// thinking depth, cut after timeout.
-func (m *SupervisorModel) call(ctx context.Context, taskID, alias, purpose string, timeout time.Duration, system string, user []byte, limit int, low bool, answer prompts.Tool) (completion, string, error) {
-	payload, err := chatPayload(alias, system, user, limit, low, answer)
+// thinking depth, more after the input, cut after timeout.
+func (m *SupervisorModel) call(ctx context.Context, taskID, alias, purpose string, timeout time.Duration, system string, user []byte, limit int, low bool, answer prompts.Tool, more ...map[string]any) (completion, string, error) {
+	payload, err := chatPayload(alias, system, user, limit, low, answer, more...)
 	if err != nil {
 		return completion{}, "", err
 	}
@@ -453,6 +412,7 @@ type completion struct {
 		Message struct {
 			Content   string `json:"content"`
 			ToolCalls []struct {
+				ID       string `json:"id"`
 				Function struct {
 					Name      string `json:"name"`
 					Arguments string `json:"arguments"`
@@ -469,16 +429,6 @@ type completion struct {
 
 // cut says the answer stopped at its output limit (finish_reason length).
 func (c completion) cut() bool { return c.Choices[0].FinishReason == "length" }
-
-// content is the answer: the first tool call's arguments. A call that
-// forced answer and got text alone is an error that names step.
-func (c completion) content(step string, answer prompts.Tool) (string, error) {
-	msg := c.Choices[0].Message
-	if len(msg.ToolCalls) == 0 {
-		return "", &badAnswerError{fmt.Sprintf("step %s answered in text, not through its %s tool: %s", step, answer.Name, textutil.Truncate(msg.Content, 300))}
-	}
-	return msg.ToolCalls[0].Function.Arguments, nil
-}
 
 // limit is the output limit the call got, asked when the gateway named
 // none.
@@ -542,22 +492,31 @@ func (d answerTimeout) Error() string {
 
 func (answerTimeout) Unwrap() error { return context.DeadlineExceeded }
 
-// cardClassesKey carries the classes of the card a call on the project's
-// chat task runs for.
-type cardClassesKey struct{}
+// forCardKey carries the card a call on the project's chat task runs for.
+type forCardKey struct{}
 
 // forCard marks ctx's gateway calls as made for card t: a brief or a
 // check-in on the project's chat task names t's classes, so the gateway's
-// provider-limit hold holds it under t's class.
+// provider-limit hold holds it under t's class, and a typed answer's
+// refusal names t.
 func forCard(ctx context.Context, t Task) context.Context {
-	return context.WithValue(ctx, cardClassesKey{}, t.RequiredCapabilities)
+	return context.WithValue(ctx, forCardKey{}, t)
+}
+
+// cardOf is the card ctx's calls run for, taskID when they run for their
+// own task.
+func cardOf(ctx context.Context, taskID string) string {
+	if t, ok := ctx.Value(forCardKey{}).(Task); ok {
+		return t.ID
+	}
+	return taskID
 }
 
 // cardHeader is the X-Factory-Card value of the card ctx carries: its
 // classes, comma-separated, "" for none.
 func cardHeader(ctx context.Context) string {
-	classes, _ := ctx.Value(cardClassesKey{}).([]string)
-	return strings.Join(classes, ",")
+	t, _ := ctx.Value(forCardKey{}).(Task)
+	return strings.Join(t.RequiredCapabilities, ",")
 }
 
 // setCard names the card ctx carries on req, when it carries one.

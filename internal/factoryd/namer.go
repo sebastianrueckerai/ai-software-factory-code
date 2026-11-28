@@ -3,7 +3,6 @@ package factoryd
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log"
 	"slices"
 	"strings"
@@ -18,22 +17,24 @@ import (
 // Plan names: every plan carries a short name a person reads at a
 // glance — the child card's plan chip, the approval header, the find
 // box — written when the plan's first revision files. The small model
-// proposes; code decides. The answer is normalized (one line, 3 to 24
-// runes, single spaces) and checked against the project's open plans'
-// names; a bad answer is asked again, at most three attempts, each
-// carrying what the last one got wrong. When no answer holds, the plan
-// stays unnamed and shows its title, and the next start names it again.
-// Naming never fails and never blocks a filing.
+// proposes; code decides. The answer ladder holds the name to its cap,
+// cutting it there at last, so a plan always gets a name; the name is
+// normalized (one line, 3 runes at least, single spaces) and checked
+// against the project's open plans' names, and a name taken is asked
+// again, at most three attempts. When no answer holds, the plan stays
+// unnamed and shows its title, and the next start names it again. Naming
+// never fails and never blocks a filing.
 
-// planNameMin and planNameMax bound a name after normalization: three
-// runes at least, twenty-four at most — a chip, not a sentence.
+// planNameMin and planNameMax bound a name: three runes at least after
+// normalization, twenty-four at most, the answer's cap — a chip, not a
+// sentence.
 const (
 	planNameMin = 3
 	planNameMax = 24
 )
 
-// nameAttempts bounds the naming asks: past the third bad answer the
-// plan stays unnamed.
+// nameAttempts bounds the naming asks: past the third name that does not
+// hold the plan stays unnamed.
 const nameAttempts = 3
 
 // recordWindow bounds the write of a name.
@@ -63,9 +64,9 @@ type Namer struct {
 }
 
 // Name names t's plan and records the name. The small model proposes,
-// at most three asks, each told what the last answer got wrong; a
-// failed ask is not retried, as a filing never waits on a broken
-// gateway. The return is the name, "" when no answer held.
+// at most three asks; a failed ask, or one no rung of the ladder made a
+// name, is not asked again, as a filing never waits on a broken gateway.
+// The return is the name, "" when no answer held.
 func (n *Namer) Name(ctx context.Context, t Task, title, outcome, summary string) string {
 	taken, err := n.Store.OpenPlanNames(ctx, t.Repository, t.ID)
 	if err != nil {
@@ -80,9 +81,8 @@ func (n *Namer) Name(ctx context.Context, t Task, title, outcome, summary string
 		return ""
 	}
 	for attempt := 1; attempt <= nameAttempts; attempt++ {
-		answer, _, err := ChatAnswer[NameAnswer](ctx, n.Model, t.ID, alias, v.Document.Limits.SupervisorTimeout, system, nameFacts(title, outcome, summary, taken, attempt))
-		var bad *badAnswerError
-		if err != nil && !errors.As(err, &bad) {
+		answer, _, err := ChatAnswer[NameAnswer](ctx, n.Model, t.ID, alias, v.Document.Limits.SupervisorTimeout, system, nameFacts(title, outcome, summary, taken))
+		if err != nil {
 			break
 		}
 		if name, ok := PlanName(answer.Name, taken); ok {
@@ -144,15 +144,12 @@ func (n *Namer) record(ctx context.Context, t Task, name string) {
 }
 
 // nameFacts is the naming ask's user message: the facts that name the
-// plan, and from the second ask what the last answer got wrong.
-func nameFacts(title, outcome, summary string, taken []string, attempt int) string {
+// plan, and the names taken.
+func nameFacts(title, outcome, summary string, taken []string) string {
 	var b strings.Builder
 	b.WriteString("Issue title: " + textutil.Truncate(title, nameFactsBytes))
 	b.WriteString("\nSpec outcome: " + textutil.Truncate(outcome, nameFactsBytes))
 	b.WriteString("\nSummary: " + textutil.Truncate(summary, nameFactsBytes))
-	if attempt > 1 {
-		b.WriteString("\nShorter: at most 24 characters.")
-	}
 	if len(taken) > 0 {
 		b.WriteString("\nAlready taken by other open plans: " + strings.Join(taken, ", "))
 	}
@@ -168,7 +165,8 @@ func PlanName(s string, taken []string) (string, bool) {
 }
 
 // normalizePlanName is a model answer as a plan name: one line of
-// single-spaced words, 3 to 24 runes. A control or format character —
+// single-spaced words, 3 runes at least; the answer ladder bounds its
+// length. A control or format character —
 // a newline, a bidi override among them — refuses the answer outright:
 // shrinking never cuts meaning into gibberish.
 func normalizePlanName(s string) (string, bool) {
@@ -178,7 +176,7 @@ func normalizePlanName(s string) (string, bool) {
 		}
 	}
 	s = strings.Join(strings.Fields(s), " ")
-	if n := len([]rune(s)); n < planNameMin || n > planNameMax {
+	if len([]rune(s)) < planNameMin {
 		return "", false
 	}
 	return s, true
