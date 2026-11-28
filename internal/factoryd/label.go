@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -39,6 +40,11 @@ func (l labeled) line() string {
 	}
 	return "by " + l.Model + ": " + l.Why
 }
+
+// labelWords are the words a line shows a step's labels in, by purpose,
+// where its labels are no words a human reads: the screener's yes and no
+// are its verdicts. Any other label shows as it is.
+var labelWords = map[string]map[string]string{policy.PurposeAnswerScreener: {"true": ScreenClear, "false": ScreenSuspect}}
 
 // underBound is p under its bound as a line shows them: at two
 // decimals, or at as many more as tell them apart, so the p shown stays
@@ -84,7 +90,7 @@ func labelAnswer[T any](ctx context.Context, r *Runner, t Task, timeout time.Dur
 				out, err := fromLabel[T](field, boolean, choice)
 				return out, labeled{Model: policy.Label, P: prob}, err
 			}
-			why = "label " + choice + " " + underBound(prob, bound)
+			why = "label " + cmp.Or(labelWords[purpose][choice], choice) + " " + underBound(prob, bound)
 		}
 	}
 	alias := r.callModel(t, purpose)

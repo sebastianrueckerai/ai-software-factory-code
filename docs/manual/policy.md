@@ -271,10 +271,13 @@ its bound, a purpose the policy leaves out and a failed call send the same
 question to the class's review model as a typed answer; the `label`
 timeline step names the alias that answered and why, as `label medium p
 0.55 below 0.70` (a p that reads as its bound at two decimals shows with
-as many more as tell them apart, `p 0.6996 below 0.7000`). The card's line
-is factoryd's: `sized medium, p 0.91` or `sized medium, by big: label
-small p 0.80 below 0.90`, and for a suspect answer of an outsider
-`suspect, p 0.98` beside the answer quoted whole.
+as many more as tell them apart, `p 0.6996 below 0.7000`). The
+screener's yes and no read as its verdicts, `clear` and `suspect`:
+`label clear p 0.85 below 0.90`. The card's line is factoryd's: `sized
+medium, p 0.91` or `sized medium, by big: label small p 0.80 below
+0.90`, and for a suspect answer of an outsider `suspect, p 0.98` or
+`suspect, by big: label clear p 0.85 below 0.90` beside the answer
+quoted whole.
 
 Intake gives every agent task the capability class `coder`
 (`tasks.required_capabilities`; a one-shot backfill gave it to older

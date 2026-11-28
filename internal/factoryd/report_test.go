@@ -409,7 +409,7 @@ func TestScreenAnswerAsksTheLabelModel(t *testing.T) {
 
 // A clear label at 0.97 stands: no alert. A clear label at 0.85 is below
 // the yes's 0.90: the review model answers the same question, suspect,
-// and the line names it, the label and why.
+// and the line names it, the label in the verdict's word and why.
 func TestScreenAnswerBelowTheBoundAsksTheReviewModel(t *testing.T) {
 	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.97}`}}
 	r, store, _ := screenerRig(t, ll)
@@ -422,13 +422,13 @@ func TestScreenAnswerBelowTheBoundAsksTheReviewModel(t *testing.T) {
 	r, _, objects := screenerRig(t, ll)
 	val, err = execActivity(t, r, ActivityScreenAnswer, "t1", "visitor: Firefox 131", int64(7))
 	res := getInto[ScreenResult](t, val, err)
-	if res.Verdict != ScreenSuspect || !slices.Equal(res.Reasons, []string{"suspect, by big: label true p 0.85 below 0.90"}) {
+	if res.Verdict != ScreenSuspect || !slices.Equal(res.Reasons, []string{"suspect, by big: label clear p 0.85 below 0.90"}) {
 		t.Fatalf("result = %+v, want suspect by big below the bound", res)
 	}
 	if len(ll.chats) != 1 || ll.chats[0]["model"] != "big" || ll.purposes[0] != policy.PurposeAnswerScreener {
 		t.Fatalf("chats %v under %v, want one on big under answer-screener", ll.chats, ll.purposes)
 	}
-	if step := timelineStep(t, objects, "t1", StepLabel); step["answer"] != "answer-screener" || step["label"] != "true" || step["model"] != "big" || step["outcome"] != "label true p 0.85 below 0.90" {
+	if step := timelineStep(t, objects, "t1", StepLabel); step["answer"] != "answer-screener" || step["label"] != "true" || step["model"] != "big" || step["outcome"] != "label clear p 0.85 below 0.90" {
 		t.Fatalf("label step = %v", step)
 	}
 }
