@@ -19,22 +19,22 @@ import (
 
 // ChatAnswer is the direct transport's typed call: alias on p through the
 // answer ladder, forcing the answer tool p's profile names, whose
-// arguments decode into T, the type the step registered. deployment is
-// the one that answered.
-func ChatAnswer[T any](ctx context.Context, m *SupervisorModel, taskID, alias string, timeout time.Duration, p prompts.Prompt, input any) (out T, deployment string, err error) {
+// arguments decode into T, the type the step registered. by is who
+// answered: its deployment and its alias.
+func ChatAnswer[T any](ctx context.Context, m *SupervisorModel, taskID, alias string, timeout time.Duration, p prompts.Prompt, input any) (out T, by answered, err error) {
 	tool, ok := p.Answer()
 	switch {
 	case !ok:
-		return out, "", fmt.Errorf("step %s: its profile names no answer type", p.Step())
+		return out, by, fmt.Errorf("step %s: its profile names no answer type", p.Step())
 	case p.AnswerType() != reflect.TypeFor[T]():
-		return out, "", fmt.Errorf("step %s answers %s, not %s", p.Step(), p.AnswerType(), reflect.TypeFor[T]())
+		return out, by, fmt.Errorf("step %s answers %s, not %s", p.Step(), p.AnswerType(), reflect.TypeFor[T]())
 	}
 	return answerWith[T](ctx, m, taskID, alias, timeout, p, tool, input)
 }
 
 // answerWith is ChatAnswer's ladder forcing tool, the answer decoded into
 // T, whose own Faults, when it has them, join the schema's.
-func answerWith[T any](ctx context.Context, m *SupervisorModel, taskID, alias string, timeout time.Duration, p prompts.Prompt, tool prompts.Tool, input any) (out T, deployment string, err error) {
+func answerWith[T any](ctx context.Context, m *SupervisorModel, taskID, alias string, timeout time.Duration, p prompts.Prompt, tool prompts.Tool, input any) (out T, by answered, err error) {
 	a, err := m.answer(ctx, taskID, alias, timeout, p, tool, input, func(args []byte) []string {
 		var v T
 		if err := decodeStrict(args, &v); err != nil {
@@ -46,13 +46,13 @@ func answerWith[T any](ctx context.Context, m *SupervisorModel, taskID, alias st
 		return nil
 	})
 	if err != nil {
-		return out, "", err
+		return out, answered{}, err
 	}
 	if err := decodeStrict([]byte(a.Content), &out); err != nil {
 		line := "its answer does not decode: " + err.Error()
-		return out, "", &badAnswerError{p.Step(), []string{line}, fmt.Sprintf("step %s on card %s: %s", p.Step(), cardOf(ctx, taskID), line)}
+		return out, answered{}, &badAnswerError{p.Step(), []string{line}, fmt.Sprintf("step %s on card %s: %s", p.Step(), cardOf(ctx, taskID), line)}
 	}
-	return out, a.Deployment, nil
+	return out, a, nil
 }
 
 // decodeStrict decodes args into v, refusing a field v lacks.

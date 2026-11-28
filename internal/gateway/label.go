@@ -25,10 +25,6 @@ type Labeler struct {
 // a new release is measured before it replaces this one.
 const jevModel = "jev-1.14.0"
 
-// LabelEURPerToken is Jev's price per input token (0.042 USD per million,
-// booked 1:1 as EUR); its output is free.
-const LabelEURPerToken = 0.042e-6
-
 // Choice is one answer a label question offers: its name and what it
 // means.
 type Choice struct {
@@ -133,9 +129,11 @@ const maxLabelChoices = 255
 // cent a call.
 var labelCap = policy.ToolCap{MaxRequests: math.MaxInt, MaxEUR: math.Inf(1)}
 
-// label is one label call of in: its worst case every byte a token, its
-// cost the input tokens Jev billed, none for a refusal.
-func (s *Server) label(in LabelIn, size int) paidCall {
+// label is one label call of in for c: its worst case every byte a
+// token, its cost the input tokens Jev billed, none for a refusal, at the
+// policy's prices.label.
+func (s *Server) label(c *toolCaller, in LabelIn, size int) paidCall {
+	perToken := c.pv.Document.Prices.Label.EURPerMillionInputTokens / 1e6
 	return paidCall{
 		prepare: func(context.Context) (float64, string, string) {
 			if strings.TrimSpace(in.Question) == "" {
@@ -157,7 +155,7 @@ func (s *Server) label(in LabelIn, size int) paidCall {
 			if !json.Valid(in.Input) {
 				return refusedArgs("label: the input is no JSON value: send the state the question asks about")
 			}
-			return float64(size) * LabelEURPerToken, "", ""
+			return float64(size) * perToken, "", ""
 		},
 		run: func(ctx context.Context) (string, *float64, error) {
 			choice, p, tokens, err := s.opts.Labeler.Label(ctx, in.Question, in.Choices, in.Input)
@@ -167,7 +165,7 @@ func (s *Server) label(in LabelIn, size int) paidCall {
 				}
 				return "", nil, err
 			}
-			cost := float64(tokens) * LabelEURPerToken
+			cost := float64(tokens) * perToken
 			out, err := json.Marshal(LabelOut{choice, p})
 			return string(out), &cost, err
 		},

@@ -34,7 +34,7 @@ var screenTool = prompts.AnswerTool(reflect.TypeFor[screenAnswer]())
 
 // typedCall runs the typed call on the plan namer's prompt, forcing the
 // screen answer, against ll.
-func typedCall(t *testing.T, ll *fakeLiteLLM) (screenAnswer, string, error) {
+func typedCall(t *testing.T, ll *fakeLiteLLM) (screenAnswer, answered, error) {
 	t.Helper()
 	return answerWith[screenAnswer](context.Background(), testSupervisorModel(ll.srv(t).URL), "t1", "small", time.Minute,
 		testPrompt(t, "plan-namer", ""), screenTool, map[string]any{"title": "Count rows"})
@@ -64,12 +64,12 @@ func TestAnswerSendsAForcedTool(t *testing.T) {
 }
 
 // The tool call's arguments decode into the answer type, beside the
-// deployment that answered.
+// deployment and the alias that answered.
 func TestAnswerReturnsTheParsedStruct(t *testing.T) {
 	ll := &fakeLiteLLM{arguments: []string{`{"verdict":"suspect","reasons":["links a lure"]}`}, deployment: "zai/glm-small"}
-	got, deployment, err := typedCall(t, ll)
-	if err != nil || !reflect.DeepEqual(got, screenAnswer{Verdict: "suspect", Reasons: []string{"links a lure"}}) || deployment != "zai/glm-small" {
-		t.Fatalf("answer = %+v from %q, %v; want suspect for links a lure from zai/glm-small", got, deployment, err)
+	got, by, err := typedCall(t, ll)
+	if err != nil || !reflect.DeepEqual(got, screenAnswer{Verdict: "suspect", Reasons: []string{"links a lure"}}) || by.Deployment != "zai/glm-small" || by.Model != "small" {
+		t.Fatalf("answer = %+v from %+v, %v; want suspect for links a lure from small on zai/glm-small", got, by, err)
 	}
 }
 

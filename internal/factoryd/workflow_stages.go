@@ -1504,7 +1504,7 @@ func (t *taskRun) screen() (final, why string, findings []string) {
 func (t *taskRun) size() (final, why string, findings []string, toPlan *PlanSwitch) {
 	var res SizeResult
 	began := workflow.Now(t.ctx)
-	v, decided, err := t.gateActivity(true, screenOptions(t.cfg.WallClockCap), &res, ActivitySizeCard, t.taskID)
+	v, decided, err := t.gateActivity(true, reviewOptions(), &res, ActivitySizeCard, t.taskID)
 	if decided {
 		return v.final, v.reason, v.findings, nil
 	}

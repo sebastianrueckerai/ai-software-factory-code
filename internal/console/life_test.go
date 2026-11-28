@@ -114,7 +114,8 @@ func TestRunsOfACardsLifeNoteAWithdrawnQuestion(t *testing.T) {
 	}
 }
 
-// The sizing step is a note on the run it falls in: the size and why, the
+// The sizing step is a note on the run it falls in: the size and why, for
+// a sizing session of before the label step as for a label step, the
 // filer's size where no sizing ran, or that the card runs as filed; a card
 // that carries a pull request has none. No note claims the planner took
 // the card.
@@ -126,12 +127,16 @@ func TestRunsOfACardsLifeNotesTheSizing(t *testing.T) {
 		step map[string]any
 		want string
 	}{
-		{map[string]any{"size": "medium", "filed": "", "sized": "medium", "plan": true, "reason": "sized medium, p 0.91", "model": "label", "p": 0.91},
+		{map[string]any{"size": "medium", "filed": "", "sized": "medium", "plan": true, "reason": "p 0.91", "model": "label", "p": 0.91},
 			"sized medium, p 0.91"},
+		{map[string]any{"size": "medium", "filed": "", "sized": "medium", "plan": true, "reason": "touches the scheduler and the store"},
+			"sized medium, touches the scheduler and the store"},
 		{map[string]any{"size": "large", "filed": "large", "plan": true, "reason": "its filer sized it large"},
 			"filed large, not small, so no sizing ran"},
-		{map[string]any{"size": "small", "sized": "small", "plan": false, "reason": "sized small by big: label p 0.85 below 0.90", "model": "big", "p": 0.85},
-			"sized small by big: label p 0.85 below 0.90"},
+		{map[string]any{"size": "medium", "sized": "medium", "plan": true, "reason": "by big: label small p 0.85 below 0.90", "model": "big", "p": 0.85},
+			"sized medium, by big: label small p 0.85 below 0.90"},
+		{map[string]any{"size": "small", "sized": "small", "plan": false, "reason": "one handler and its test"},
+			"sized small, one handler and its test"},
 		{map[string]any{"size": "", "plan": false, "reason": "the gateway refused the sizing (refused_budget): task headroom 0.000000 EUR"},
 			"not sized, it runs as filed: the gateway refused the sizing (refused_budget): task headroom 0.000000 EUR"},
 		{map[string]any{"reason": "the sizing step failed: boom"},
@@ -155,7 +160,7 @@ func TestRunsOfACardsLifeNotesARefusedSwitch(t *testing.T) {
 	events := []factoryd.Event{{TaskID: "t-s", Kind: factoryd.EventTaskStatus, At: at(10, 4), Detail: map[string]any{"status": "running"}}}
 	refused := "Card #1 is closed, so its work cannot go back to the planner: switch it while it is queued, waiting on its dependencies or running."
 	steps := []map[string]any{
-		{"step": factoryd.StepSizing, "time": at(10, 3).Format(time.RFC3339), "size": "medium", "sized": "medium", "plan": true, "reason": "sized medium, p 0.91"},
+		{"step": factoryd.StepSizing, "time": at(10, 3).Format(time.RFC3339), "size": "medium", "sized": "medium", "plan": true, "reason": "p 0.91"},
 		{"step": "to_plan_refused", "time": at(10, 5).Format(time.RFC3339), "reason": refused},
 	}
 	runs := runsOf(task, events, steps, nil, at(10, 30))

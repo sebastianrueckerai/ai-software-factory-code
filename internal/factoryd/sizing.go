@@ -12,8 +12,9 @@ import (
 )
 
 // StepSizing is the timeline step of a card's sizing: the size it goes on
-// with, the filer's and the sizing's, the card's line (reason), who sized
-// it (model) at the label's p, and whether it goes to the planner (plan).
+// with, the filer's and the sizing's, its line after the size (reason,
+// SizedLine), who sized it (model) at the label's p, and whether it goes
+// to the planner (plan).
 const StepSizing = "sizing"
 
 // sizedSources are the sources of the cards a person or the chat files.
@@ -103,11 +104,12 @@ func (r *Runner) sizingStep(ctx context.Context, taskID string) (map[string]any,
 }
 
 // sizing is card t's sizing step, its gate's end included. Only a step
-// that answered a size carries it as sized, with the card's line as its
-// reason, who answered and the label's probability. A sized step that
-// changes the card's size carries held_cents, the budget the card holds,
-// and budget_eur, the budget the write sets: the sized size's when the
-// card asked no budget and holds its filing's, else the one it holds.
+// that answered a size carries it as sized, with who answered as its
+// reason (SizedLine), the alias and the label's probability. A sized
+// step that changes the card's size carries held_cents, the budget the
+// card holds, and budget_eur, the budget the write sets: the sized size's
+// when the card asked no budget and holds its filing's, else the one it
+// holds.
 func (r *Runner) sizing(ctx context.Context, t Task) (map[string]any, error) {
 	if t.CarryPR > 0 {
 		return gateEnd(t, GateSizing, map[string]any{"skipped": fmt.Sprintf("the card carries pull request #%d, whose work exists", t.CarryPR)}), nil
@@ -133,7 +135,7 @@ func (r *Runner) sizing(ctx context.Context, t Task) (map[string]any, error) {
 	case err != nil:
 		return nil, err
 	}
-	detail := map[string]any{"size": v.Size, "filed": t.Size, "sized": v.Size, "reason": "sized " + by.line(v.Size), "model": by.Model, "plan": v.Size != "small"}
+	detail := map[string]any{"size": v.Size, "filed": t.Size, "sized": v.Size, "reason": by.line(), "model": by.Model, "plan": v.Size != "small"}
 	if by.P > 0 {
 		detail["p"] = by.P
 	}
@@ -168,5 +170,12 @@ func (r *Runner) sized(ctx context.Context, taskID string, step map[string]any) 
 		return SizeResult{Size: size}, nil
 	}
 	reason, _ := step["reason"].(string)
+	if sized, _ := step["sized"].(string); sized != "" {
+		reason = SizedLine(sized, reason)
+	}
 	return SizeResult{ToPlan: &PlanSwitch{Reason: reason}, Size: size}, nil
 }
+
+// SizedLine is the card's line of a sizing step that sized it size, whose
+// reason is the part after the size: "sized medium, p 0.91".
+func SizedLine(size, reason string) string { return "sized " + size + ", " + reason }

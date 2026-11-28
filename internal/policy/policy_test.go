@@ -1120,12 +1120,14 @@ func TestBounds(t *testing.T) {
 	}
 }
 
-// A sizing is a report session and its pod start, as a screening is.
-func TestSizeCardIsBoundLikeTheScreening(t *testing.T) {
+// A sizing is a label call and its answer ladder, bound as the gate
+// supervisor's call is: its timeout plus two minutes, whatever the agent
+// time.
+func TestSizeCardIsBoundLikeTheGateSupervisor(t *testing.T) {
 	var d Document
-	d.Limits.AgentTime = 10 * time.Minute
-	if got := d.Bound("SizeCard"); got != 12*time.Minute {
-		t.Fatalf("Bound(SizeCard) under agent_time 10m = %s, want 12m", got)
+	d.Limits.AgentTime, d.Limits.SupervisorTimeout = 10*time.Minute, 3*time.Minute
+	if got := d.Bound("SizeCard"); got != 5*time.Minute {
+		t.Fatalf("Bound(SizeCard) under supervisor_timeout 3m = %s, want 5m", got)
 	}
 }
 
@@ -1741,8 +1743,9 @@ func TestPurposeModelsAdmitTheAnswerLadder(t *testing.T) {
 // least probability a label stands at, by label or for the step.
 func TestLabelBounds(t *testing.T) {
 	d, err := Parse([]byte(withFactoryModels + `labels:
-  sizing: {bound: 0.7, label_bounds: {small: 0.9}}
-  answer-screener: {}
+  sizing: {bound: 0.8, label_bounds: {small: 0.9}}
+  answer-screener: {label_bounds: {"true": 0.95}}
+prices: {label: {eur_per_million_input_tokens: 0.042}}
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -1753,8 +1756,9 @@ func TestLabelBounds(t *testing.T) {
 		ok             bool
 	}{
 		{PurposeSizing, "small", 0.9, true},
-		{PurposeSizing, "medium", 0.7, true},
-		{PurposeAnswerScreener, "true", 0.7, true},
+		{PurposeSizing, "medium", 0.8, true},
+		{PurposeAnswerScreener, "true", 0.95, true},
+		{PurposeAnswerScreener, "false", 0.7, true},
 		{PurposeReview, "met", 0, false},
 	} {
 		if bound, ok := d.LabelBound(tc.purpose, tc.label); bound != tc.bound || ok != tc.ok {
@@ -1777,14 +1781,24 @@ func TestLabelBounds(t *testing.T) {
 }
 
 // The label model writes no text, so the policy refuses it for a purpose
-// whose answer keeps a text field someone reads, and a bound outside 0 to 1.
+// whose answer keeps a text field someone reads. A bound is a probability
+// above 0 and at most 1, a label bound names a label of its step, and
+// labels need the label model's price.
 func TestLabelsRefuseATextAnswer(t *testing.T) {
+	const price = "\nprices: {label: {eur_per_million_input_tokens: 0.042}}"
 	for block, want := range map[string]string{
-		"labels: {review: {}}":                                    "labels.review",
-		"labels: {gate-supervisor: {}}":                           "a text field someone reads",
-		"labels: {sizing: {bound: 1.2}}":                          "labels.sizing: bound 1.2",
-		"labels: {sizing: {label_bounds: {small: -0.1}}}":         "labels.sizing: label_bounds.small -0.1",
-		"labels: {answer-screener: {label_bounds: {maybe: 0.8}}}": "",
+		"labels: {review: {}}" + price:                                             "labels.review",
+		"labels: {gate-supervisor: {}}" + price:                                    "a text field someone reads",
+		"labels: {sizing: {bound: 1.2}}" + price:                                   "labels.sizing: bound 1.2 is not above 0 and at most 1",
+		"labels: {sizing: {bound: 0}}" + price:                                     "labels.sizing: bound 0 is not above 0 and at most 1: give such a probability, or leave bound out for 0.7",
+		"labels: {sizing: {bound: 1}}" + price:                                     "",
+		"labels: {sizing: {label_bounds: {small: -0.1}}}" + price:                  "labels.sizing: label_bounds.small -0.1",
+		"labels: {sizing: {label_bounds: {small: 0}}}" + price:                     "labels.sizing: label_bounds.small 0 is not above 0",
+		"labels: {sizing: {label_bounds: {smal: 0.9}}}" + price:                    "labels.sizing: label_bounds.smal names no label of sizing: name one of small, medium, large",
+		"labels: {answer-screener: {label_bounds: {maybe: 0.8}}}" + price:          "labels.answer-screener: label_bounds.maybe names no label of answer-screener: name one of true, false",
+		"labels: {answer-screener: {label_bounds: {\"true\": 0.9}}}" + price:       "",
+		"labels: {sizing: {}}":                                                     "labels name the label model, which prices.label.eur_per_million_input_tokens prices",
+		"labels: {sizing: {}}\nprices: {label: {eur_per_million_input_tokens: 0}}": "prices.label.eur_per_million_input_tokens",
 	} {
 		_, err := Parse([]byte(withFactoryModels + block + "\n"))
 		switch {

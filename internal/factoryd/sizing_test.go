@@ -32,7 +32,7 @@ func sizingRig(t *testing.T, card Task, ll *fakeLiteLLM) (*Runner, *fakeStore, *
 	r.supervisor.Timeline = r.timeline
 	v := r.cfg.Policy()
 	v.Document.Budget.TaskDefaultEUR, v.Document.Budget.TaskMaxEUR = 5, 15
-	v.Document.Labels = map[string]policy.LabelStep{policy.PurposeSizing: {Bound: 0.7, LabelBounds: map[string]float64{"small": 0.9}}}
+	v.Document.Labels = map[string]policy.LabelStep{policy.PurposeSizing: {Bound: new(0.7), LabelBounds: map[string]float64{"small": 0.9}}}
 	r.cfg.Policy = func() policy.Version { return v }
 	return r, store, objects
 }
@@ -92,7 +92,7 @@ func TestSizeCardKeepsASmallCardDirect(t *testing.T) {
 	if card := store.tasks["t1"]; card.Size != "small" || card.BudgetEUR != 4 {
 		t.Fatalf("card size %q, budget %v, want small and 4", card.Size, card.BudgetEUR)
 	}
-	wantSizingStep(t, objects, map[string]any{"size": "small", "filed": "", "sized": "small", "reason": "sized small, p 0.96",
+	wantSizingStep(t, objects, map[string]any{"size": "small", "filed": "", "sized": "small", "reason": "p 0.96",
 		"model": "label", "p": 0.96, "plan": false, "held_cents": 500.0, "budget_eur": 4.0})
 	want := gateway.LabelIn{Question: wantSizingQuestion, Choices: []gateway.Choice{
 		{Name: "small", Means: "at most 300 changed lines, added plus deleted"},
@@ -122,39 +122,47 @@ func TestSizeCardSendsAMediumCardToThePlanner(t *testing.T) {
 	if card := store.tasks["t1"]; card.Size != "medium" || card.BudgetEUR != 5 {
 		t.Fatalf("card size %q, budget %v, want medium and 5", card.Size, card.BudgetEUR)
 	}
-	wantSizingStep(t, objects, map[string]any{"size": "medium", "filed": "", "sized": "medium", "reason": "sized medium, p 0.91",
+	wantSizingStep(t, objects, map[string]any{"size": "medium", "filed": "", "sized": "medium", "reason": "p 0.91",
 		"model": "label", "p": 0.91, "plan": true, "held_cents": 500.0, "budget_eur": 5.0})
 }
 
 // A label below its bound never stands alone: the class's review model
 // answers the same question as a typed answer, on the card's account
-// under sizing, and the card's line names it and why. Medium at 0.55 is
-// below 0.70, small at 0.85 below small's 0.90.
+// under sizing, and the card's line names the alias that answered, the
+// label and why. Medium at 0.55 is below 0.70, small at 0.85 below
+// small's 0.90; 0.6996 reads 0.70 at two decimals, so it shows at four
+// below 0.7000. Big's size huge, twice, is no size: premium answers it.
 func TestSizeCardAsksTheChatModelBelowTheBound(t *testing.T) {
 	for _, tc := range []struct {
-		label, answer, why string
-		p, bound           float64
+		label, answer, why, by string
+		p, bound               float64
+		answers                []string
 	}{
-		{"medium", "large", "label p 0.55 below 0.70", 0.55, 0.7},
-		{"small", "medium", "label p 0.85 below 0.90", 0.85, 0.9},
+		{"medium", "large", "label medium p 0.55 below 0.70", "big", 0.55, 0.7, nil},
+		{"small", "medium", "label small p 0.85 below 0.90", "big", 0.85, 0.9, nil},
+		{"medium", "large", "label medium p 0.6996 below 0.7000", "big", 0.6996, 0.7, nil},
+		{"medium", "large", "label medium p 0.55 below 0.70", "premium", 0.55, 0.7, []string{`{"size":"huge"}`, `{"size":"huge"}`}},
 	} {
 		ll := sizedBy(tc.label, tc.p)
-		ll.arguments = []string{`{"size":"` + tc.answer + `"}`}
+		ll.arguments = append(tc.answers, `{"size":"`+tc.answer+`"}`)
 		r, store, objects := sizingRig(t, sizingCard(), ll)
-		sizeCard(t, r)
+		res := sizeCard(t, r)
 		if got := store.tasks["t1"].Size; got != tc.answer {
 			t.Fatalf("%s at %v: size %q, want the chat model's %s", tc.label, tc.p, got, tc.answer)
 		}
-		reason := "sized " + tc.answer + " by big: " + tc.why
-		if step := sizingSteps(t, objects)[0]; step["reason"] != reason || step["model"] != "big" || step["p"] != tc.p {
-			t.Fatalf("%s at %v: sizing step %v, want %q by big at the label's p", tc.label, tc.p, step, reason)
+		reason := "by " + tc.by + ": " + tc.why
+		if step := sizingSteps(t, objects)[0]; step["reason"] != reason || step["model"] != tc.by || step["p"] != tc.p {
+			t.Fatalf("%s at %v: sizing step %v, want %q by %s at the label's p", tc.label, tc.p, step, reason, tc.by)
 		}
-		if step := timelineStep(t, objects, "t1", StepLabel); step["model"] != "big" || step["label"] != tc.label || step["p"] != tc.p ||
+		if want := "sized " + tc.answer + ", " + reason; res.ToPlan == nil || res.ToPlan.Reason != want {
+			t.Fatalf("%s at %v: to plan %+v, want the reason %q", tc.label, tc.p, res.ToPlan, want)
+		}
+		if step := timelineStep(t, objects, "t1", StepLabel); step["model"] != tc.by || step["label"] != tc.label || step["p"] != tc.p ||
 			step["bound"] != tc.bound || step["outcome"] != tc.why {
-			t.Fatalf("%s at %v: label step %v, want %q", tc.label, tc.p, step, tc.why)
+			t.Fatalf("%s at %v: label step %v, want %q by %s", tc.label, tc.p, step, tc.why, tc.by)
 		}
-		if len(ll.chats) != 1 || ll.chats[0]["model"] != "big" || ll.purposes[0] != policy.PurposeSizing {
-			t.Fatalf("%s at %v: chat calls %v under %v, want one on big under sizing", tc.label, tc.p, ll.chats, ll.purposes)
+		if len(ll.chats) != len(tc.answers)+1 || ll.chats[0]["model"] != "big" || ll.purposes[0] != policy.PurposeSizing {
+			t.Fatalf("%s at %v: chat calls %v under %v, want the first on big under sizing", tc.label, tc.p, ll.chats, ll.purposes)
 		}
 		system := ll.chats[0]["messages"].([]any)[0].(map[string]any)["content"]
 		if system != wantSizingQuestion || userMessage(ll.chats[0]) != `{"state":{"repository":"sf/r","issue":"Fix the cache\n\nCount hits."}}` {
@@ -185,8 +193,8 @@ func TestSizeCardWithoutTheLabelModel(t *testing.T) {
 		if store.tasks["t1"].Size != "medium" {
 			t.Fatalf("%s: size %q, want medium", name, store.tasks["t1"].Size)
 		}
-		if step := sizingSteps(t, objects)[0]; step["reason"] != "sized medium by big: "+tc.why || step["model"] != "big" || step["p"] != nil {
-			t.Fatalf("%s: sizing step %v, want sized medium by big: %s", name, step, tc.why)
+		if step := sizingSteps(t, objects)[0]; step["reason"] != "by big: "+tc.why || step["model"] != "big" || step["p"] != nil {
+			t.Fatalf("%s: sizing step %v, want by big: %s", name, step, tc.why)
 		}
 		if want := map[bool]int{true: 0, false: 1}[tc.labels == nil]; len(ll.labelCalls) != want {
 			t.Fatalf("%s: %d label calls, want %d", name, len(ll.labelCalls), want)
@@ -233,7 +241,7 @@ func TestSizeCardSizesAnOutsidersCard(t *testing.T) {
 	if got := store.tasks["t1"]; got.Size != "small" || got.BudgetEUR != 5 {
 		t.Fatalf("size %q, budget %v, want small and 5", got.Size, got.BudgetEUR)
 	}
-	wantSizingStep(t, objects, map[string]any{"size": "small", "filed": "large", "sized": "small", "reason": "sized small, p 0.99",
+	wantSizingStep(t, objects, map[string]any{"size": "small", "filed": "large", "sized": "small", "reason": "p 0.99",
 		"model": "label", "p": 0.99, "plan": false, "held_cents": 1000.0, "budget_eur": 5.0})
 }
 

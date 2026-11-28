@@ -126,8 +126,8 @@ running session the message "You repeated the same call three times
 once per repetition, counted only when the session took it; the next such
 run trips `same_call` to the check-in. A harness without messages gets the redirect with that text,
 decided in code. The activity bound of `RunSession` is a large card's agent time (one and a half of `agent_time`) plus a minute, of
-`SuperviseGate` the supervisor timeout plus two, unless `bounds` names
-them.
+`SuperviseGate` and the sizing's `SizeCard` the supervisor timeout plus
+two, unless `bounds` names them.
 
 The checks wait (`WaitChecks`, the poll of a pull request head's combined
 status) takes its bound from the policy field `waits.checks`, which a project
@@ -250,20 +250,31 @@ alias `label`, the one model the gateway calls itself instead of through
 LiteLLM, behind the key `TYPESAFE_AI_KEY` (secret `gateway-tool-keys`).
 policy.yaml's `labels` names it for a purpose with its bounds:
 `labels: {sizing: {bound: 0.7, label_bounds: {small: 0.9}}}` (`bound`
-absent reads 0.7). A purpose outside the two is refused: its answer keeps
-a text field someone reads, which the label model cannot write. factoryd
+absent reads 0.7). The factory's puts the labels that skip a safeguard
+higher: sizing's `small`, which skips the planner, and the screener's
+yes, `"true"` (quoted, a YAML key), which lets the answer through, at 0.9.
+Each bound is a probability above 0 and at most 1, and
+a `label_bounds` key is a label of its step (`small`, `medium`, `large`
+for `sizing`, `true` and `false` for `answer-screener`); anything else
+fails the load with a line that names it. A purpose outside the two is
+refused: its answer keeps a text field someone reads, which the label
+model cannot write. `labels` needs the label model's price,
+`prices: {label: {eur_per_million_input_tokens: 0.042}}`, or the load
+fails. factoryd
 asks it through the tool door, `POST /v1/tools/label` behind its token
 with `X-Factory-Purpose`, on the card's account: the step's question, its
 choices in one fixed order (`true` and `false` ask yes or no) and the
 state; the answer is the label and its probability. The call is held at
-its body's bytes as tokens and booked at 0.042 EUR per million input
-tokens (USD 1:1), ref `<purpose>/label`, kind `tool`, with no cap of its
-own. A label below its bound, a purpose the policy leaves out and a failed
-call send the same question to the class's review model as a typed
-answer; the `label` timeline step says which, as `label p 0.55 below
-0.70`. The card's line is factoryd's: `sized medium, p 0.91`, and for a
-suspect answer of an outsider `suspect, p 0.98` beside the answer quoted
-whole.
+its body's bytes as tokens and booked at `prices.label` per input token,
+ref `<purpose>/label`, kind `tool`, with no cap of its own. A label below
+its bound, a purpose the policy leaves out and a failed call send the same
+question to the class's review model as a typed answer; the `label`
+timeline step names the alias that answered and why, as `label medium p
+0.55 below 0.70` (a p that reads as its bound at two decimals shows with
+as many more as tell them apart, `p 0.6996 below 0.7000`). The card's line
+is factoryd's: `sized medium, p 0.91` or `sized medium, by big: label
+small p 0.80 below 0.90`, and for a suspect answer of an outsider
+`suspect, p 0.98` beside the answer quoted whole.
 
 Intake gives every agent task the capability class `coder`
 (`tasks.required_capabilities`; a one-shot backfill gave it to older

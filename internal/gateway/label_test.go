@@ -90,10 +90,12 @@ func TestLabelRefusedBillsNothing(t *testing.T) {
 	}
 }
 
-// labelPolicy is testPolicy with the label model named for sizing.
+// labelPolicy is testPolicy with the label model named for sizing, at
+// 0.05 EUR per million input tokens.
 func labelPolicy() policy.Version {
 	v := testPolicy(7, 20)
-	v.Document.Labels = map[string]policy.LabelStep{policy.PurposeSizing: {Bound: 0.7, LabelBounds: map[string]float64{"small": 0.9}}}
+	v.Document.Labels = map[string]policy.LabelStep{policy.PurposeSizing: {Bound: new(0.7), LabelBounds: map[string]float64{"small": 0.9}}}
+	v.Document.Prices.Label.EURPerMillionInputTokens = 0.05
 	return v
 }
 
@@ -141,8 +143,8 @@ const sizingCall = `{"question":"Which size fits?","choices":[{"name":"small","m
 
 // factoryd asks the label model through the tool door on a queued card's
 // account for a purpose the policy names it for: the answer is the label
-// and its probability, the call booked at 0.042 per million input tokens
-// on the card under purpose/label and audited.
+// and its probability, the call booked at the policy's price per million
+// input tokens on the card under purpose/label and audited.
 func TestLabelDoorBooksTheCall(t *testing.T) {
 	card := Task{ID: "42", BudgetEUR: 1, Status: "queued", Classes: []string{"coder"}, Repository: "sf/code"}
 	e := newLabelDoorEnv(t, labelPolicy(), card)
@@ -153,8 +155,8 @@ func TestLabelDoorBooksTheCall(t *testing.T) {
 	e.store.mu.Lock()
 	ledger := e.store.ledger
 	e.store.mu.Unlock()
-	if len(ledger) != 1 || ledger[0].kind != policy.KindTool || ledger[0].ref != "sizing/label" || !near6(ledger[0].eur, 1290*0.042e-6) {
-		t.Fatalf("ledger = %+v, want one tool row sizing/label at 0.00005418 EUR", ledger)
+	if len(ledger) != 1 || ledger[0].kind != policy.KindTool || ledger[0].ref != "sizing/label" || !near6(ledger[0].eur, 0.0000645) {
+		t.Fatalf("ledger = %+v, want one tool row sizing/label at 1290 tokens times 0.05 EUR per million, 0.0000645 EUR", ledger)
 	}
 	rows := e.store.auditRows()
 	if last := rows[len(rows)-1]; last.Tool != "sizing/label" || last.Decision != "allowed" {

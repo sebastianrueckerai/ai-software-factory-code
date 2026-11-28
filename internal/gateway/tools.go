@@ -889,7 +889,7 @@ func (s *Server) handleChatTool(w http.ResponseWriter, r *http.Request) {
 			refuseArgs("label: the body is not a label call: send `{\"question\": string, \"choices\": [{\"name\", \"means\"}], \"input\": the state}`")
 			return
 		}
-		p = s.label(in, len(body))
+		p = s.label(c, in, len(body))
 	}
 	text, err := run(ctx, c, ref, toolCap, p)
 	var refused *toolRefusal

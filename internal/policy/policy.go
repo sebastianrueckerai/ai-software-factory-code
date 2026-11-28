@@ -889,8 +889,8 @@ var BoundActivities = []string{
 // Bound is how long one run of activity may take before it alerts: the
 // policy's bound for it; else for a session the agent time plus a minute
 // (a session at the cap is stopped by the cap already), for a screening
-// or a sizing the agent time plus two (its pod start), for the gate
-// supervisor its call's timeout plus two and for the model review and the
+// the agent time plus two (its pod start), for the gate supervisor and
+// the sizing their call's timeout plus two and for the model review and the
 // audit their ReviewParts calls' timeouts plus two (PartsBound); for the
 // checks wait the waits row waits.checks, its default DefaultWaits.Checks;
 // else DefaultBounds' for it, else the policy's default, else DefaultBounds'
@@ -910,10 +910,10 @@ func (d Document) PartsBound(activity string, parts int) time.Duration {
 		return cmp.Or(d.Waits.Checks, DefaultWaits.Checks)
 	case activity == "RunSession" || activity == "RunReport" || activity == "RunPlan":
 		return SizeAgentTime("large", d.Limits.AgentTime) + time.Minute
-	case activity == "Screen" || activity == "SizeCard":
-		// a screening's or a sizing's report session, and its pod start
+	case activity == "Screen":
+		// a screening's report session, and its pod start
 		return d.Limits.AgentTime + 2*time.Minute
-	case activity == "SuperviseGate":
+	case activity == "SuperviseGate" || activity == "SizeCard":
 		return d.Limits.SupervisorTimeout + 2*time.Minute
 	case activity == "ModelReview" || activity == "GateAudit":
 		return time.Duration(parts)*d.Limits.SupervisorTimeout + 2*time.Minute
@@ -1153,6 +1153,11 @@ const Label = "label"
 // model for (Document.Labels).
 var LabelPurposes = []string{PurposeSizing, PurposeAnswerScreener}
 
+// LabelChoices are the labels each label step answers, the keys its
+// label_bounds may name: the card sizes, and the screener's yes (true, a
+// genuine and safe answer) or no.
+var LabelChoices = map[string][]string{PurposeSizing: CardSizes, PurposeAnswerScreener: {"true", "false"}}
+
 // DefaultLabelBound is the least probability a label stands at when its
 // step names no bound.
 const DefaultLabelBound = 0.7
@@ -1161,10 +1166,13 @@ const DefaultLabelBound = 0.7
 // its bound or above, else the step asks the class's chat model the same
 // question.
 type LabelStep struct {
-	// Bound is the step's bound. Absent: DefaultLabelBound.
-	Bound float64 `yaml:"bound,omitempty" json:"bound,omitempty"`
-	// LabelBounds are the bounds of single labels, by the label, over
-	// Bound: a small size, which skips the planner, stands only higher.
+	// Bound is the step's bound, above 0 and at most 1. Absent:
+	// DefaultLabelBound.
+	Bound *float64 `yaml:"bound,omitempty" json:"bound,omitempty"`
+	// LabelBounds are the bounds of single labels of the step
+	// (LabelChoices), each above 0 and at most 1, over Bound: a small
+	// size, which skips the planner, or the screener's yes, which skips
+	// the safeguard, stands only higher.
 	LabelBounds map[string]float64 `yaml:"label_bounds,omitempty" json:"label_bounds,omitempty"`
 }
 
@@ -1178,24 +1186,37 @@ func (d Document) LabelBound(purpose, label string) (float64, bool) {
 	if b, ok := s.LabelBounds[label]; ok {
 		return b, true
 	}
-	return cmp.Or(s.Bound, DefaultLabelBound), true
+	if s.Bound != nil {
+		return *s.Bound, true
+	}
+	return DefaultLabelBound, true
 }
 
-// validateLabels refuses a label step outside LabelPurposes, and a bound
-// outside 0 to 1.
+// validateLabels refuses a label step outside LabelPurposes, a label
+// bound of a label the step does not answer, a bound not above 0 and at
+// most 1, and labels without the label model's price.
 func (d Document) validateLabels() error {
+	if len(d.Labels) > 0 && d.Prices.Label.EURPerMillionInputTokens <= 0 {
+		return errors.New("policy: labels name the label model, which prices.label.eur_per_million_input_tokens prices: give it a positive price")
+	}
+	outside := func(b float64) bool { return b <= 0 || b > 1 }
 	for _, purpose := range slices.Sorted(maps.Keys(d.Labels)) {
 		if !slices.Contains(LabelPurposes, purpose) {
 			return fmt.Errorf("policy: labels.%s: %s answers with a text field someone reads, which the label model cannot write: name it for %s alone",
 				purpose, purpose, strings.Join(LabelPurposes, " and "))
 		}
 		s := d.Labels[purpose]
-		if s.Bound < 0 || s.Bound > 1 {
-			return fmt.Errorf("policy: labels.%s: bound %g lies outside 0 to 1", purpose, s.Bound)
+		if s.Bound != nil && outside(*s.Bound) {
+			return fmt.Errorf("policy: labels.%s: bound %g is not above 0 and at most 1: give such a probability, or leave bound out for %g",
+				purpose, *s.Bound, DefaultLabelBound)
 		}
 		for _, label := range slices.Sorted(maps.Keys(s.LabelBounds)) {
-			if b := s.LabelBounds[label]; b < 0 || b > 1 {
-				return fmt.Errorf("policy: labels.%s: label_bounds.%s %g lies outside 0 to 1", purpose, label, b)
+			if !slices.Contains(LabelChoices[purpose], label) {
+				return fmt.Errorf("policy: labels.%s: label_bounds.%s names no label of %s: name one of %s",
+					purpose, label, purpose, strings.Join(LabelChoices[purpose], ", "))
+			}
+			if b := s.LabelBounds[label]; outside(b) {
+				return fmt.Errorf("policy: labels.%s: label_bounds.%s %g is not above 0 and at most 1: give such a probability", purpose, label, b)
 			}
 		}
 	}
@@ -1361,6 +1382,8 @@ type ToolPrices struct {
 	Replicate ReplicatePrices `yaml:"replicate,omitempty" json:"replicate"`
 	// Fal bounds fal_run.
 	Fal FalPrices `yaml:"fal,omitempty" json:"fal"`
+	// Label prices the label model (Label), which labels requires.
+	Label LabelPrices `yaml:"label,omitempty" json:"label"`
 	// MaxOutputTokens is each model alias's output limit, the most output
 	// tokens a call asks for and is held at (Document.Limited). The tree's
 	// check requires one for every alias a class or the chat calls.
@@ -1424,6 +1447,14 @@ type FalPrices struct {
 	// MaxMegapixels is how many megapixels a call priced per megapixel is
 	// held at.
 	MaxMegapixels float64 `yaml:"max_megapixels" json:"max_megapixels"`
+}
+
+// LabelPrices: a label call costs the input tokens the label model
+// billed; its output is free. A call is held at a token a byte of its
+// body.
+type LabelPrices struct {
+	// EURPerMillionInputTokens is what a million input tokens cost.
+	EURPerMillionInputTokens float64 `yaml:"eur_per_million_input_tokens" json:"eur_per_million_input_tokens"`
 }
 
 // Validate judges d as a whole: schema version 1, a sane budget, and

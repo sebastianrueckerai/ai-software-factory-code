@@ -294,9 +294,13 @@ step's question on the card's issue, on the card's account under purpose
 the step's bound or above (`small` 0.9, any other 0.7 in the factory), and
 below it, or with no label model in the policy, the class's review model
 answers the same question as a typed answer of the size alone. The card's
-line is factoryd's: `sized medium, p 0.91`, or `sized medium by big: label
-p 0.55 below 0.70`; a `label` step on the timeline keeps the label, its
-probability and its bound. An outsider's filed size is no floor. The step is recorded first, then the
+line is factoryd's: `sized medium, p 0.91`, or `sized large, by big: label
+medium p 0.55 below 0.70`, naming the alias that answered; the step keeps
+the part after the size, so a sizing recorded before the label model reads
+the same way. A `label` step on the timeline keeps the label, its
+probability and its bound. The step is bound as the gate supervisor's call
+is, `limits.supervisor_timeout` plus two minutes. An outsider's filed size
+is no floor. The step is recorded first, then the
 size is written, so a retry completes the write. The write sets the size,
 and the budget of that size (`small` 4, `medium` 5, `large` 10 EUR) when
 the card still holds the budget its filing's size gave it; a `Budget:` line

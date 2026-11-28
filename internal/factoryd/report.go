@@ -641,7 +641,7 @@ func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text string, pin int6
 	case v.Clear:
 		res = ScreenResult{Verdict: ScreenClear}
 	default:
-		res = ScreenResult{Verdict: ScreenSuspect, Reasons: []string{by.line(ScreenSuspect)}}
+		res = ScreenResult{Verdict: ScreenSuspect, Reasons: []string{ScreenSuspect + ", " + by.line()}}
 	}
 	step := map[string]any{"answer": true, "model": by.Model, "verdict": res.Verdict, "reasons": res.Reasons}
 	if by.P > 0 {

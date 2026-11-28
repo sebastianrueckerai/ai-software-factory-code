@@ -24,19 +24,31 @@ const StepLabel = "label"
 const labelTimeout = time.Minute
 
 // labeled is who answered a label step: Model policy.Label at P, or the
-// class's chat alias, with Why it answered; P is the label model's
+// chat alias that answered, with Why it answered; P is the label model's
 // probability, 0 when none came.
 type labeled struct {
 	Model, Why string
 	P          float64
 }
 
-// line is the card's line of a step that answered label.
-func (l labeled) line(label string) string {
+// line is the card's line of who answered a label step, the part after
+// its label: "p 0.91", or "by big: label small p 0.80 below 0.90".
+func (l labeled) line() string {
 	if l.Model == policy.Label {
-		return fmt.Sprintf("%s, p %.2f", label, l.P)
+		return fmt.Sprintf("p %.2f", l.P)
 	}
-	return label + " by " + l.Model + ": " + l.Why
+	return "by " + l.Model + ": " + l.Why
+}
+
+// underBound is p under its bound as a line shows them: at two
+// decimals, or at as many more as tell them apart, so the p shown stays
+// under the bound shown.
+func underBound(p, bound float64) string {
+	d := 2
+	for strconv.FormatFloat(p, 'f', d, 64) == strconv.FormatFloat(bound, 'f', d, 64) {
+		d++
+	}
+	return fmt.Sprintf("p %.*f below %.*f", d, p, d, bound)
 }
 
 // labelAnswer answers p's step, whose answer type T is a label alone, on
@@ -45,7 +57,8 @@ func (l labeled) line(label string) string {
 // the step's bound or above. Below it, without the label model in the
 // policy, or when it fails, the class's chat model answers the same
 // question as a typed answer (ChatAnswer, timeout each call), so a
-// doubtful label never stands alone.
+// doubtful label never stands alone; the step is recorded once it is
+// answered.
 func labelAnswer[T any](ctx context.Context, r *Runner, t Task, timeout time.Duration, p prompts.Prompt, choices []gateway.Choice, input any) (T, labeled, error) {
 	var out T
 	field, boolean, err := labelField(p, choices)
@@ -71,15 +84,16 @@ func labelAnswer[T any](ctx context.Context, r *Runner, t Task, timeout time.Dur
 				out, err := fromLabel[T](field, boolean, choice)
 				return out, labeled{Model: policy.Label, P: prob}, err
 			}
-			why = fmt.Sprintf("label p %.2f below %.2f", prob, bound)
+			why = "label " + choice + " " + underBound(prob, bound)
 		}
 	}
 	alias := r.callModel(t, purpose)
-	step["model"], step["outcome"] = alias, why
+	out, got, err := ChatAnswer[T](ctx, r.supervisor, t.ID, alias, timeout, p, map[string]any{"state": input})
+	by := answeredBy(purpose, alias, got.Model)
+	step["model"], step["outcome"] = by, why
 	r.record(ctx, t.ID, StepLabel, step)
 	prob, _ := step["p"].(float64)
-	out, _, err = ChatAnswer[T](ctx, r.supervisor, t.ID, alias, timeout, p, map[string]any{"state": input})
-	return out, labeled{Model: alias, Why: why, P: prob}, err
+	return out, labeled{Model: by, Why: why, P: prob}, err
 }
 
 // labelField is the one field of p's answer type, the label: a closed

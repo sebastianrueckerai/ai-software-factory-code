@@ -345,8 +345,8 @@ func awaitPod(t *testing.T, kube *fakeKube, done chan error) {
 }
 
 // screenerRig is a gate runner on an outsider's card under a policy that
-// names the label model for the answer screener at 0.7; ll is the
-// gateway.
+// names the label model for the answer screener at 0.7, its yes at 0.9;
+// ll is the gateway.
 func screenerRig(t *testing.T, ll *fakeLiteLLM) (*Runner, *fakeStore, *fakeObjectStore) {
 	t.Helper()
 	task := gateTask
@@ -354,7 +354,7 @@ func screenerRig(t *testing.T, ll *fakeLiteLLM) (*Runner, *fakeStore, *fakeObjec
 	r, store, objects := newGateRunner(t, task, &gateForgejo{})
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	v := r.cfg.Policy()
-	v.Document.Labels = map[string]policy.LabelStep{policy.PurposeAnswerScreener: {Bound: 0.7}}
+	v.Document.Labels = map[string]policy.LabelStep{policy.PurposeAnswerScreener: {Bound: new(0.7), LabelBounds: map[string]float64{"true": 0.9}}}
 	r.cfg.Policy = func() policy.Version { return v }
 	return r, store, objects
 }
@@ -407,9 +407,9 @@ func TestScreenAnswerAsksTheLabelModel(t *testing.T) {
 	}
 }
 
-// A clear label at 0.97 stands: no alert. A clear label at 0.55 is below
-// 0.70: the review model answers the same question, suspect, and the line
-// names it and why.
+// A clear label at 0.97 stands: no alert. A clear label at 0.85 is below
+// the yes's 0.90: the review model answers the same question, suspect,
+// and the line names it, the label and why.
 func TestScreenAnswerBelowTheBoundAsksTheReviewModel(t *testing.T) {
 	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.97}`}}
 	r, store, _ := screenerRig(t, ll)
@@ -418,17 +418,17 @@ func TestScreenAnswerBelowTheBoundAsksTheReviewModel(t *testing.T) {
 		t.Fatalf("result = %+v, alerts %v, %d chats; want clear, no alert and no chat", res, store.alertRows(), len(ll.chats))
 	}
 
-	ll = &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.55}`}, arguments: []string{`{"clear":false}`}}
+	ll = &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.85}`}, arguments: []string{`{"clear":false}`}}
 	r, _, objects := screenerRig(t, ll)
 	val, err = execActivity(t, r, ActivityScreenAnswer, "t1", "visitor: Firefox 131", int64(7))
 	res := getInto[ScreenResult](t, val, err)
-	if res.Verdict != ScreenSuspect || !slices.Equal(res.Reasons, []string{"suspect by big: label p 0.55 below 0.70"}) {
+	if res.Verdict != ScreenSuspect || !slices.Equal(res.Reasons, []string{"suspect, by big: label true p 0.85 below 0.90"}) {
 		t.Fatalf("result = %+v, want suspect by big below the bound", res)
 	}
 	if len(ll.chats) != 1 || ll.chats[0]["model"] != "big" || ll.purposes[0] != policy.PurposeAnswerScreener {
 		t.Fatalf("chats %v under %v, want one on big under answer-screener", ll.chats, ll.purposes)
 	}
-	if step := timelineStep(t, objects, "t1", StepLabel); step["answer"] != "answer-screener" || step["label"] != "true" || step["outcome"] != "label p 0.55 below 0.70" {
+	if step := timelineStep(t, objects, "t1", StepLabel); step["answer"] != "answer-screener" || step["label"] != "true" || step["model"] != "big" || step["outcome"] != "label true p 0.85 below 0.90" {
 		t.Fatalf("label step = %v", step)
 	}
 }
