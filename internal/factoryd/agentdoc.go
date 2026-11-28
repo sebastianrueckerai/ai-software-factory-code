@@ -40,7 +40,7 @@ var agentDocClasses = []string{"coder"}
 func AgentDocDirectIDs() []string {
 	return []string{"checkin", "model-review", "security-audit", "gate-supervisor",
 		"judgement", "delta-planner", "holdout-proposer",
-		"answer-screener", "brief-writer", "case-brief-writer",
+		"answer-screener", "sizing", "brief-writer", "case-brief-writer",
 		"case-checkin", "plan-namer", "digest", "image-look", "follow-liveness"}
 }
 
@@ -71,6 +71,8 @@ func AgentDocDirectAnswer(id string) string {
 			`"brief":"Count the skipped rows.","directories":[],"depends_on":[],"acceptance":[{"text":"A test counts 3 skipped rows."}],"size":"small"}}`
 	case "answer-screener":
 		return `{"verdict":"clear","reasons":[]}`
+	case "sizing":
+		return `{"size":"small"}`
 	case "brief-writer":
 		return `{"brief":"A plan waits for its approval.","detail":"- one card"}`
 	case "case-brief-writer":
@@ -100,6 +102,8 @@ func AgentDocDirect(ctx context.Context, id, gwURL string, v policy.Version, hc 
 		return agentDocHoldout(ctx, gwURL, v, hc)
 	case "answer-screener":
 		return agentDocAnswer(ctx, gwURL, v, hc)
+	case "sizing":
+		return agentDocSizing(ctx, gwURL, v, hc)
 	case "brief-writer":
 		return agentDocBrief(ctx, gwURL, v, hc)
 	case "case-brief-writer":
@@ -501,6 +505,30 @@ func agentDocAnswer(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	})
 }
 
+// agentDocSizing drives the sizing of the fixture card on its chat model:
+// the capture's policy names no label model.
+func agentDocSizing(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
+	m, _, err := agentDocModel(gwURL, v, policy.PurposeSizing, hc)
+	if err != nil {
+		return nil, err
+	}
+	card := agentDocCard()
+	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	if _, err := r.sizing(ctx, card); err != nil {
+		return nil, err
+	}
+	p, err := prompts.Build("sizing", sizeLines(v.Document.Risk.LargeLines))
+	if err != nil {
+		return nil, err
+	}
+	return agentDocWithAnswer(p, []agentdoc.Span{
+		agentDocStanding(p),
+		{Name: "the sizing's bounds and question", Symbol: "factoryd.sizingText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: p.Facts()},
+		{Name: "the card's issue", Symbol: "factoryd.sizingInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+			Text: marshalled(map[string]any{"state": sizingInput{card.Repository, card.Objective}})},
+	})
+}
+
 // agentDocBrief drives the approval brief writer on a resource request, the
 // kind no case carries.
 func agentDocBrief(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
@@ -717,6 +745,10 @@ func (agentDocCardStore) Task(_ context.Context, id string) (Task, bool, error) 
 }
 
 func (agentDocCardStore) InsertAlert(context.Context, Alert) (int64, error) { return 0, nil }
+
+func (agentDocCardStore) ProjectByRepository(context.Context, string) (Project, bool, error) {
+	return Project{}, false, nil
+}
 
 func (agentDocCardStore) PlanProofs(context.Context, string) ([]PlanProof, error) { return nil, nil }
 

@@ -1730,3 +1730,92 @@ func TestPurposeModelsAdmitTheAnswerLadder(t *testing.T) {
 		}
 	}
 }
+
+// The label steps ask the label model first: the policy names it by its
+// alias for the purposes whose answer is a label alone, each with the
+// least probability a label stands at, by label or for the step.
+func TestLabelBounds(t *testing.T) {
+	d, err := Parse([]byte(withFactoryModels + `labels:
+  sizing: {bound: 0.7, label_bounds: {small: 0.9}}
+  answer-screener: {}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		purpose, label string
+		bound          float64
+		ok             bool
+	}{
+		{PurposeSizing, "small", 0.9, true},
+		{PurposeSizing, "medium", 0.7, true},
+		{PurposeAnswerScreener, "true", 0.7, true},
+		{PurposeReview, "met", 0, false},
+	} {
+		if bound, ok := d.LabelBound(tc.purpose, tc.label); bound != tc.bound || ok != tc.ok {
+			t.Errorf("LabelBound(%s, %s) = %v, %v, want %v, %v", tc.purpose, tc.label, bound, ok, tc.bound, tc.ok)
+		}
+	}
+	plain, err := Parse([]byte(withFactoryModels))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := plain.LabelBound(PurposeSizing, "small"); ok {
+		t.Fatal("a policy without labels grants the label model to sizing")
+	}
+	if Label != "label" || !slices.Contains(LabelPurposes, PurposeSizing) || !slices.Contains(LabelPurposes, PurposeAnswerScreener) {
+		t.Fatalf("Label %q, LabelPurposes %v: want the alias label for sizing and the answer screener", Label, LabelPurposes)
+	}
+	if got := d.PurposeModels([]string{"coder"}, PurposeSizing); !reflect.DeepEqual(got, []string{Big, Premium}) {
+		t.Fatalf("PurposeModels(coder, sizing) = %v, want the review model big and its ladder's premium", got)
+	}
+}
+
+// The label model writes no text, so the policy refuses it for a purpose
+// whose answer keeps a text field someone reads, and a bound outside 0 to 1.
+func TestLabelsRefuseATextAnswer(t *testing.T) {
+	for block, want := range map[string]string{
+		"labels: {review: {}}":                                    "labels.review",
+		"labels: {gate-supervisor: {}}":                           "a text field someone reads",
+		"labels: {sizing: {bound: 1.2}}":                          "labels.sizing: bound 1.2",
+		"labels: {sizing: {label_bounds: {small: -0.1}}}":         "labels.sizing: label_bounds.small -0.1",
+		"labels: {answer-screener: {label_bounds: {maybe: 0.8}}}": "",
+	} {
+		_, err := Parse([]byte(withFactoryModels + block + "\n"))
+		switch {
+		case want == "" && err != nil:
+			t.Errorf("%s: %v, want it read", block, err)
+		case want != "" && (err == nil || !strings.Contains(err.Error(), want)):
+			t.Errorf("%s: err = %v, want one naming %q", block, err, want)
+		}
+	}
+}
+
+// factoryd's label steps run for a card before its session: its sizing
+// while it is queued or a human let its screening through, its poster's
+// answer screened while it waits on the poster. A running or in-review
+// task takes any hold, a done one factoryd's review alone, and no
+// sandbox call takes one outside running and in-review.
+func TestTakesHold(t *testing.T) {
+	for _, tc := range []struct {
+		status, session, ref string
+		want                 bool
+	}{
+		{"running", "s-1", "small", true},
+		{"in-review", "", "review/big", true},
+		{"queued", "", "sizing/label", true},
+		{"queued", "", "sizing/big", true},
+		{"waiting-human", "", "sizing/premium", true},
+		{"waiting-poster", "", "answer-screener/label", true},
+		{"queued", "s-1", "sizing/label", false},
+		{"queued", "", "review/big", false},
+		{"waiting-poster", "", "screening/big", false},
+		{"done", "", "review/big", true},
+		{"done", "", "sizing/label", false},
+		{"closed", "", "answer-screener/label", false},
+	} {
+		if got := TakesHold(tc.status, HoldRequest{Session: tc.session, Ref: tc.ref}); got != tc.want {
+			t.Errorf("TakesHold(%s, session %q, %s) = %v, want %v", tc.status, tc.session, tc.ref, got, tc.want)
+		}
+	}
+}

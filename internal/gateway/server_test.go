@@ -119,7 +119,7 @@ func (m *memStore) TakeHold(_ context.Context, r policy.HoldRequest) (policy.Hol
 	if !ok {
 		return policy.Hold{}, fmt.Errorf("hold: no task row for %s", r.TaskID)
 	}
-	if t.Status != "running" && t.Status != "in-review" {
+	if !policy.TakesHold(t.Status, r) {
 		return policy.Hold{}, &policy.Refusal{Decision: "refused_task_status", Reason: "task " + t.ID + " is " + t.Status}
 	}
 	for i, l := range m.ledger {
@@ -2022,9 +2022,10 @@ func TestFactorydReviewCall(t *testing.T) {
 			purpose: "review", model: "supervisor",
 			want: want{status: 403, decision: "refused_capability", header: "refused_capability", spent: 2},
 		},
+		// a done task takes factoryd's review alone (policy.TakesHold)
 		"a finished task": {
 			task: Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "done"}, token: testFactorydToken,
-			purpose: "review", model: "big",
+			purpose: "audit", model: "big",
 			want: want{status: 402, decision: "refused_task_status", header: "refused_task_status", spent: 2},
 		},
 		"unknown purpose": {

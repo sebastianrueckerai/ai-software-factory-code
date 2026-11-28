@@ -25,11 +25,9 @@ import (
 // Report tasks are sessions of a report class in report mode
 // on their parent's issue: the read token only, no push, the last message
 // kept on the task. SourceScreening reads an issue before the coder
-// starts; SourceSizing sizes a card before its first coding
-// session; SourceProver writes a plan's blind proofs on main.
+// starts; SourceProver writes a plan's blind proofs on main.
 const (
 	SourceScreening = "screening"
-	SourceSizing    = "sizing"
 	SourceProver    = "prover"
 )
 
@@ -100,13 +98,6 @@ func (r *Runner) RunReport(ctx context.Context, taskID, model string, pin int64,
 		began := time.Now()
 		guide, step, extra, session := "", "screening", reportExtra{}, true
 		switch t.Source {
-		case SourceSizing:
-			step = "sizing"
-			doc, err := r.pinned(ctx, pin)
-			if err != nil {
-				return ReportResult{}, err
-			}
-			guide = sizingFacts(sizeLines(doc.Risk.LargeLines))
 		case SourceProver:
 			step = "prover"
 			if session, err = r.proverSessionDue(ctx, t); err != nil {
@@ -148,14 +139,14 @@ func (r *Runner) RunReport(ctx context.Context, taskID, model string, pin int64,
 			}
 		}
 		// the prover's answer is its filing, which outlives a session that
-		// ended without a last message; a screening's and a sizing's is the
-		// answer its session filed, if it filed one
+		// ended without a last message; a screening's is the answer its
+		// session filed, if it filed one
 		switch t.Source {
 		case SourceProver:
 			if text, err = r.proverSummary(ctx, t); err != nil {
 				return ReportResult{}, err
 			}
-		case SourceScreening, SourceSizing:
+		case SourceScreening:
 			if filed, _, err := r.task(ctx, t.ID); err != nil {
 				return ReportResult{}, err
 			} else {
@@ -465,8 +456,6 @@ func (r *Runner) FileAnswer(ctx context.Context, taskID, tool string, raw json.R
 		return r.fileMap(ctx, t, raw)
 	case policy.ToolFileScreening:
 		source, check = SourceScreening, checkScreeningFiling
-	case policy.ToolFileSize:
-		source, check = SourceSizing, checkSizeFiling
 	default:
 		return []string{tool + " files no answer"}, nil
 	}
@@ -648,52 +637,7 @@ func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text string, pin int6
 	return res, nil
 }
 
-// parseSizing reads the sizing's answer, the one its session filed (the
-// summary of the report task). ok only for an object whose size a card may
-// have.
-func parseSizing(text string) (answers.SizeAnswer, bool) {
-	var v answers.SizeAnswer
-	if err := json.Unmarshal([]byte(text), &v); err != nil || !slices.Contains(policy.CardSizes, v.Size) {
-		return answers.SizeAnswer{}, false
-	}
-	if len(v.Files) == 0 {
-		v.Files = nil
-	}
-	return v, true
-}
-
-// checkSizeFiling is the sizing's filed answer checked, and the text it is
-// stored as: a size a card may have and a reason, the reason cut at its
-// bound and the files trimmed, blank ones dropped and the rest cut at theirs.
-func checkSizeFiling(raw json.RawMessage) (string, []string) {
-	var a answers.SizeAnswer
-	if found := decodeFiling(policy.ToolFileSize, raw, &a); found != nil {
-		return "", found
-	}
-	switch reason := strings.TrimSpace(a.Reason); {
-	case !slices.Contains(policy.CardSizes, a.Size):
-		return "", []string{fmt.Sprintf("file_size: the size %q is none of %s: file one of them", a.Size, strings.Join(policy.CardSizes, ", "))}
-	case reason == "":
-		return "", []string{"file_size: the reason is empty: file the one line a person reads on the card"}
-	default:
-		a.Reason = textutil.Truncate(reason, answers.MaxSizeReason)
-	}
-	files := []string{}
-	for _, f := range a.Files {
-		if f = strings.TrimSpace(f); f != "" && len(files) < answers.MaxSizeFiles {
-			files = append(files, textutil.Truncate(f, answers.MaxSizeFile))
-		}
-	}
-	a.Files = files
-	b, err := json.Marshal(a)
-	if err != nil {
-		return "", []string{"file_size: " + err.Error()}
-	}
-	return string(b), nil
-}
-
-// sizingFacts is the changed-line bounds of lines, the one value of the
-// sizing's call.
+// sizingFacts is the changed-line bounds of lines.
 func sizingFacts(lines map[string]int) string {
 	return fmt.Sprintf("Sizes by changed lines: small at most %d, medium at most %d, large anything more.", lines["small"], lines["medium"])
 }

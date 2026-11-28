@@ -98,15 +98,15 @@ func sessionProfiles(t *testing.T) map[string]prompts.Profile {
 			out[p.Step] = p
 		}
 	}
-	if want := []string{"coding", "coding-card", "planner-cards", "planner-criteria", "planner-replan", "planner-revert", "planner-spec", "prover", "repo-map", "screening", "sizing"}; !slices.Equal(slices.Sorted(maps.Keys(out)), want) {
+	if want := []string{"coding", "coding-card", "planner-cards", "planner-criteria", "planner-replan", "planner-revert", "planner-spec", "prover", "repo-map", "screening"}; !slices.Equal(slices.Sorted(maps.Keys(out)), want) {
 		t.Fatalf("the session steps are %q, want %q", slices.Sorted(maps.Keys(out)), want)
 	}
 	return out
 }
 
 // Each session step keeps the built-in tools its job uses: the coder
-// all six, the prover no todo list, the planner no edit, and screening,
-// sizing and the map step only the three that read.
+// all six, the prover no todo list, the planner no edit, and screening
+// and the map step only the three that read.
 func TestSessionToolSets(t *testing.T) {
 	want := map[string][]string{
 		"coding":       {"bash", "edit", "glob", "grep", "read", "todowrite"},
@@ -115,7 +115,6 @@ func TestSessionToolSets(t *testing.T) {
 		"planner-spec": {"bash", "glob", "grep", "read"}, "planner-criteria": {"bash", "glob", "grep", "read"}, "planner-cards": {"bash", "glob", "grep", "read"},
 		"planner-replan": {"bash", "glob", "grep", "read"}, "planner-revert": {"bash", "glob", "grep", "read"},
 		"repo-map":  {"glob", "grep", "read"},
-		"sizing":    {"glob", "grep", "read"},
 		"screening": {"glob", "grep", "read"},
 	}
 	for step, p := range sessionProfiles(t) {
@@ -125,17 +124,17 @@ func TestSessionToolSets(t *testing.T) {
 	}
 }
 
-// The steps that only read cannot write: screening, sizing, the planner and
-// the map step have no edit, and screening, sizing and the map step, which
-// read text an outsider wrote, no shell.
+// The steps that only read cannot write: screening, the planner and the
+// map step have no edit, and screening and the map step, which read text
+// an outsider wrote, no shell.
 func TestReadOnlyStepsCannotWrite(t *testing.T) {
 	profiles := sessionProfiles(t)
-	for _, step := range []string{"screening", "sizing", "planner-spec", "planner-criteria", "planner-cards", "planner-replan", "planner-revert", "repo-map"} {
+	for _, step := range []string{"screening", "planner-spec", "planner-criteria", "planner-cards", "planner-replan", "planner-revert", "repo-map"} {
 		if slices.Contains(profiles[step].Tools.Builtin, "edit") {
 			t.Errorf("step %s keeps edit", step)
 		}
 	}
-	for _, step := range []string{"screening", "sizing", "repo-map"} {
+	for _, step := range []string{"screening", "repo-map"} {
 		if slices.Contains(profiles[step].Tools.Builtin, "bash") {
 			t.Errorf("step %s keeps bash", step)
 		}
@@ -146,7 +145,7 @@ func TestReadOnlyStepsCannotWrite(t *testing.T) {
 var stepClass = map[string]string{
 	"coding": "coder", "coding-card": "coder", "prover": policy.ClassProver,
 	"planner-spec": "planner", "planner-criteria": "planner", "planner-cards": "planner", "planner-replan": "planner", "planner-revert": "planner",
-	"repo-map": "planner", "screening": "analyzer", "sizing": "analyzer",
+	"repo-map": "planner", "screening": "analyzer",
 }
 
 // shippedClassTools are the gateway tools of the session classes in the
@@ -155,7 +154,7 @@ var shippedClassTools = map[string][]string{
 	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "list_resources",
 		"manual", "release_resource", "replicate_predict", "request_cut", "request_info", "request_tool", "resource_request_status", "ssh_certificate",
 		"web_scrape", "web_search"},
-	"analyzer":         {"analyze_image", "deployment_health", "digest", "escalate", "file_screening", "file_size", "manual", "request_info", "web_scrape", "web_search"},
+	"analyzer":         {"analyze_image", "deployment_health", "digest", "escalate", "file_screening", "manual", "request_info", "web_scrape", "web_search"},
 	"planner":          {"analyze_image", "digest", "escalate", "file_cards", "file_criteria", "file_map", "file_replan", "file_revert", "file_spec", "manual", "web_scrape", "web_search"},
 	policy.ClassProver: {"file_proofs", "manual"},
 }
@@ -196,8 +195,8 @@ func TestShippedClassToolsAreTheCopy(t *testing.T) {
 }
 
 // Each session step is offered the gateway tools its job uses: the coder
-// eleven, the planner six, the prover two, and screening and sizing a look
-// at an image, their filing and the manual.
+// eleven, the planner six, the prover two, and screening a look at an
+// image, its filing and the manual.
 func TestSessionGatewaySets(t *testing.T) {
 	coder := []string{"analyze_image", "delegate", "deployment_health", "digest", "escalate", "manual", "request_cut", "request_info", "request_tool", "web_scrape", "web_search"}
 	want := map[string][]string{
@@ -209,7 +208,6 @@ func TestSessionGatewaySets(t *testing.T) {
 		"planner-revert":   {"analyze_image", "digest", "file_revert", "manual", "web_scrape", "web_search"},
 		"prover":           {"file_proofs", "manual"},
 		"repo-map":         {"file_map", "manual"},
-		"sizing":           {"analyze_image", "file_size", "manual"},
 		"screening":        {"analyze_image", "file_screening", "manual"},
 	}
 	for step, p := range sessionProfiles(t) {
@@ -375,15 +373,15 @@ func TestEveryProfileHasAStep(t *testing.T) {
 // The factory chunk goes to the steps that act across the factory's flow,
 // the narration chunk to the sessions that write most.
 func TestChunkCarriers(t *testing.T) {
-	producers := []string{"coding", "coding-card", "prover", "repo-map", "screening", "sizing"}
+	producers := []string{"coding", "coding-card", "prover", "repo-map", "screening"}
 	planner := []string{"planner-cards", "planner-criteria", "planner-replan", "planner-revert", "planner-spec"}
 	want := map[string][]string{
 		"factory": slices.Sorted(slices.Values(slices.Concat([]string{"case-checkin", "checkin-dead", "checkin-gate", "checkin-session",
 			"delta-planner", "project-agent"}, producers, planner))),
 		"narration": slices.Sorted(slices.Values(slices.Concat(producers, planner))),
 	}
-	if len(want["factory"]) != 17 || len(want["narration"]) != 11 {
-		t.Fatalf("the lists hold %d and %d steps, want 17 and 11", len(want["factory"]), len(want["narration"]))
+	if len(want["factory"]) != 16 || len(want["narration"]) != 10 {
+		t.Fatalf("the lists hold %d and %d steps, want 16 and 10", len(want["factory"]), len(want["narration"]))
 	}
 	for chunk, steps := range want {
 		var got []string
@@ -577,19 +575,6 @@ func TestScreeningStandingWords(t *testing.T) {
 	}
 }
 
-// A sizing reads an issue and edits nothing: no project config, so no
-// AGENTS.md, and no prompt text of the fixture's own.
-func TestSizingLoadsNoProjectConfig(t *testing.T) {
-	env, err := prompts.SessionEnv("sizing")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(env, "OPENCODE_DISABLE_PROJECT_CONFIG=1") {
-		t.Errorf("the sizing's environment is %q, want OPENCODE_DISABLE_PROJECT_CONFIG=1", env)
-	}
-	lacks(t, "sizing", "Rules of this repository", "You read: do not change code", "Answer with one JSON object")
-}
-
 // The line bounds are the sizing's facts, for a risk bound of 600.
 func TestSizingBoundsRenderAsFacts(t *testing.T) {
 	const want = "small at most 180, medium at most 360, large anything more."
@@ -598,16 +583,13 @@ func TestSizingBoundsRenderAsFacts(t *testing.T) {
 	}
 }
 
-// Standing words, counted from the files: the line form 71, factory 55 and
-// narration 59 (114 chunks), paragraph 102: 287.
+// Standing words, counted from the file: a label step carries no form and
+// no chunk, its paragraph 61 words.
 func TestSizingStandingWords(t *testing.T) {
 	parts := built(t, "sizing").Parts()
 	got := [4]int{parts.Guide, parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [4]int{0, 71, 114, 102}; got != want {
+	if want := [4]int{0, 0, 0, 61}; got != want {
 		t.Errorf("guide, forms, chunks, paragraph = %v, want %v", got, want)
-	}
-	if total := got[0] + got[1] + got[2] + got[3]; total != 287 {
-		t.Errorf("standing words = %d, want 287", total)
 	}
 }
 

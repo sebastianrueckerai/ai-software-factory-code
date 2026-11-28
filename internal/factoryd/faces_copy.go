@@ -139,7 +139,6 @@ var Vocabulary = []Answer{
 	{Action: ActClose, Variant: variantNoted, Label: "Noted", Effect: "Ends this notice."},
 	{Action: ActClose, Variant: variantIssue, Label: "Close the issue", Effect: "Closes the card's issue."},
 	{Action: ActClose, Variant: SourceScreening, Label: "End the screening", Effect: "Ends the screening. You then decide whether an agent may work on this card."},
-	{Action: ActClose, Variant: SourceSizing, Label: "End the sizing", Effect: "Ends the sizing. This card goes on at the size it was filed with."},
 	{Action: ActClose, Variant: SourceProver, Label: "End the proof writing", Effect: "Ends the proof writing. The plan goes on without its tests."},
 	{Action: ActClose, Variant: variantDismiss, Label: "End the card", Effect: "Ends the card and stops watching the chain until main moves."},
 	{Action: ActClose, Variant: variantPlanWait, Label: "End the failed card", Effect: "Ends the failed card. The plan goes on without it.",

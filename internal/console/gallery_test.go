@@ -544,7 +544,7 @@ func galleryPage(t *testing.T) []galleryFace {
 // into one kind per name it holds.
 var censusCardKinds = []string{
 	"direct work card", "plan card", "plan child: foundation", "plan child: feature", "plan child: integration", "delta card",
-	"retry replacement", "successor", "delegated card", "helper task: screening", "helper task: sizing", "helper task: prover",
+	"retry replacement", "successor", "delegated card", "helper task: screening", "helper task: prover",
 	"tool request", "roll", "main fix", "revert", "group revert", "chain repair (agent)", "alert (agent)", "routine (agent)",
 	"template update", "schema copy", "GitHub sync", "image removal",
 	"human issue", "reproduction-rule card", "workflow-files card", "card moved to a human", "factory pull request on a project without agents",

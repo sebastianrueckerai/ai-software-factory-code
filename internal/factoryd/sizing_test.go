@@ -2,14 +2,15 @@ package factoryd
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"reflect"
-	"slices"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -21,22 +22,24 @@ func sizingCard() Task {
 }
 
 // sizingRig runs card under a test policy of default budget 5 and task
-// maximum 15; the sizing task it starts ends status with answer.
-func sizingRig(t *testing.T, card Task, status, answer string) (*Runner, *fakeStore, *fakeObjectStore, *fakeWorkflows) {
+// maximum 15 that names the label model for sizing at 0.7, a small size
+// at 0.9; ll is the gateway.
+func sizingRig(t *testing.T, card Task, ll *fakeLiteLLM) (*Runner, *fakeStore, *fakeObjectStore) {
 	t.Helper()
 	objects := &fakeObjectStore{}
 	r, _, store := newTestRunner(t, card, newFakeKube(), objects)
-	wf := &fakeWorkflows{}
-	wf.onStart = func(id string) {
-		child := store.tasks[id]
-		child.Status, child.AgentSummary = status, answer
-		store.tasks[id] = child
-	}
-	r.cfg.Workflows = wf
+	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r.supervisor.Timeline = r.timeline
 	v := r.cfg.Policy()
 	v.Document.Budget.TaskDefaultEUR, v.Document.Budget.TaskMaxEUR = 5, 15
+	v.Document.Labels = map[string]policy.LabelStep{policy.PurposeSizing: {Bound: 0.7, LabelBounds: map[string]float64{"small": 0.9}}}
 	r.cfg.Policy = func() policy.Version { return v }
-	return r, store, objects, wf
+	return r, store, objects
+}
+
+// sizedBy is a gateway whose label model sizes the card size at p.
+func sizedBy(size string, p float64) *fakeLiteLLM {
+	return &fakeLiteLLM{labels: []string{fmt.Sprintf(`{"choice":%q,"p":%v}`, size, p)}}
 }
 
 func sizeCard(t *testing.T, r *Runner) SizeResult {
@@ -69,101 +72,193 @@ func wantSizingStep(t *testing.T, objects *fakeObjectStore, want map[string]any)
 	}
 }
 
+// wantSizingQuestion is the sizing's question at large_lines 1000: the
+// step's paragraph and its bounds.
+const wantSizingQuestion = "Your step sizes one card before any coding session runs on it. A small card goes to a coding agent at once. " +
+	"A card that is not small goes to the planner, which cuts it into smaller cards. Read the issue. Count the changed lines the whole change needs, " +
+	"added plus deleted. Answer small only when the change is obviously small.\n\n" +
+	"Sizes by changed lines: small at most 300, medium at most 600, large anything more. Which size fits the whole change the card in `state` needs?"
+
+// The label model sizes a small card at 0.96, above small's 0.9: the
+// card stays direct at a small card's budget, and the card's line is
+// code's, with the probability. The question is the step's paragraph and
+// bounds, the sizes in their fixed order, the state the card's issue.
 func TestSizeCardKeepsASmallCardDirect(t *testing.T) {
-	r, store, objects, wf := sizingRig(t, sizingCard(), "done",
-		`{"size": "small", "reason": "one handler and its test", "files": ["internal/x/h.go", "internal/x/h_test.go"]}`)
+	ll := sizedBy("small", 0.96)
+	r, store, objects := sizingRig(t, sizingCard(), ll)
 	if res := sizeCard(t, r); res != (SizeResult{Size: "small"}) {
 		t.Fatalf("result = %+v, want the card to stay direct", res)
 	}
 	if card := store.tasks["t1"]; card.Size != "small" || card.BudgetEUR != 4 {
 		t.Fatalf("card size %q, budget %v, want small and 4", card.Size, card.BudgetEUR)
 	}
-	if len(wf.started) != 1 {
-		t.Fatalf("started %v, want one sizing task", wf.started)
+	wantSizingStep(t, objects, map[string]any{"size": "small", "filed": "", "sized": "small", "reason": "sized small, p 0.96",
+		"model": "label", "p": 0.96, "plan": false, "held_cents": 500.0, "budget_eur": 4.0})
+	want := gateway.LabelIn{Question: wantSizingQuestion, Choices: []gateway.Choice{
+		{Name: "small", Means: "at most 300 changed lines, added plus deleted"},
+		{Name: "medium", Means: "more than 300 and at most 600 changed lines"},
+		{Name: "large", Means: "more than 600 changed lines"},
+	}, Input: json.RawMessage(`{"repository":"sf/r","issue":"Fix the cache\n\nCount hits."}`)}
+	if len(ll.labelCalls) != 1 || !reflect.DeepEqual(ll.labelCalls[0], want) || ll.labelPurposes[0] != policy.PurposeSizing || len(ll.chats) != 0 {
+		t.Fatalf("label calls %+v under %v, %d chat calls; want one %+v under sizing and no chat", ll.labelCalls, ll.labelPurposes, len(ll.chats), want)
 	}
-	child := store.tasks[wf.started[0]]
-	if child.Parent != "t1" || child.Source != SourceSizing || !slices.Equal(child.RequiredCapabilities, []string{policy.ClassAnalyzer}) || child.SHA != "abc123" {
-		t.Fatalf("sizing task = %+v", child)
+	if step := timelineStep(t, objects, "t1", StepLabel); step["answer"] != "sizing" || step["model"] != "label" || step["label"] != "small" ||
+		step["p"] != 0.96 || step["bound"] != 0.9 || step["outcome"] != "stands" {
+		t.Fatalf("label step %v, want small at 0.96 standing over 0.9", step)
 	}
-	wantSizingStep(t, objects, map[string]any{"size": "small", "filed": "", "sized": "small", "reason": "one handler and its test",
-		"files": []any{"internal/x/h.go", "internal/x/h_test.go"}, "report": child.ID, "plan": false, "held_cents": 500.0, "budget_eur": 4.0})
 	if step := timelineStep(t, objects, "t1", StepSizing); step["started"] == nil {
 		t.Fatalf("sizing step %v, want the gate's start", step)
 	}
 }
 
+// A medium size at 0.91 stands over 0.7: the card goes to the planner,
+// which reads the repository itself, with the card's line.
 func TestSizeCardSendsAMediumCardToThePlanner(t *testing.T) {
-	r, store, objects, wf := sizingRig(t, sizingCard(), "done",
-		`{"size": "medium", "reason": "touches the scheduler and the store", "files": ["a.go", "b.go"]}`)
+	r, store, objects := sizingRig(t, sizingCard(), sizedBy("medium", 0.91))
 	res := sizeCard(t, r)
-	want := PlanSwitch{Reason: "medium, not small: touches the scheduler and the store",
-		Work: "The sizing step expects the change to touch these files:\n- a.go\n- b.go"}
-	if res.ToPlan == nil || *res.ToPlan != want {
+	if want := (PlanSwitch{Reason: "sized medium, p 0.91"}); res.ToPlan == nil || *res.ToPlan != want {
 		t.Fatalf("to plan = %+v, want %+v", res.ToPlan, want)
 	}
 	if card := store.tasks["t1"]; card.Size != "medium" || card.BudgetEUR != 5 {
 		t.Fatalf("card size %q, budget %v, want medium and 5", card.Size, card.BudgetEUR)
 	}
-	wantSizingStep(t, objects, map[string]any{"size": "medium", "filed": "", "sized": "medium", "reason": "touches the scheduler and the store",
-		"files": []any{"a.go", "b.go"}, "report": wf.started[0], "plan": true, "held_cents": 500.0, "budget_eur": 5.0})
+	wantSizingStep(t, objects, map[string]any{"size": "medium", "filed": "", "sized": "medium", "reason": "sized medium, p 0.91",
+		"model": "label", "p": 0.91, "plan": true, "held_cents": 500.0, "budget_eur": 5.0})
+}
+
+// A label below its bound never stands alone: the class's review model
+// answers the same question as a typed answer, on the card's account
+// under sizing, and the card's line names it and why. Medium at 0.55 is
+// below 0.70, small at 0.85 below small's 0.90.
+func TestSizeCardAsksTheChatModelBelowTheBound(t *testing.T) {
+	for _, tc := range []struct {
+		label, answer, why string
+		p, bound           float64
+	}{
+		{"medium", "large", "label p 0.55 below 0.70", 0.55, 0.7},
+		{"small", "medium", "label p 0.85 below 0.90", 0.85, 0.9},
+	} {
+		ll := sizedBy(tc.label, tc.p)
+		ll.arguments = []string{`{"size":"` + tc.answer + `"}`}
+		r, store, objects := sizingRig(t, sizingCard(), ll)
+		sizeCard(t, r)
+		if got := store.tasks["t1"].Size; got != tc.answer {
+			t.Fatalf("%s at %v: size %q, want the chat model's %s", tc.label, tc.p, got, tc.answer)
+		}
+		reason := "sized " + tc.answer + " by big: " + tc.why
+		if step := sizingSteps(t, objects)[0]; step["reason"] != reason || step["model"] != "big" || step["p"] != tc.p {
+			t.Fatalf("%s at %v: sizing step %v, want %q by big at the label's p", tc.label, tc.p, step, reason)
+		}
+		if step := timelineStep(t, objects, "t1", StepLabel); step["model"] != "big" || step["label"] != tc.label || step["p"] != tc.p ||
+			step["bound"] != tc.bound || step["outcome"] != tc.why {
+			t.Fatalf("%s at %v: label step %v, want %q", tc.label, tc.p, step, tc.why)
+		}
+		if len(ll.chats) != 1 || ll.chats[0]["model"] != "big" || ll.purposes[0] != policy.PurposeSizing {
+			t.Fatalf("%s at %v: chat calls %v under %v, want one on big under sizing", tc.label, tc.p, ll.chats, ll.purposes)
+		}
+		system := ll.chats[0]["messages"].([]any)[0].(map[string]any)["content"]
+		if system != wantSizingQuestion || userMessage(ll.chats[0]) != `{"state":{"repository":"sf/r","issue":"Fix the cache\n\nCount hits."}}` {
+			t.Fatalf("%s at %v: system %q, user %q, want the label's question and state", tc.label, tc.p, system, userMessage(ll.chats[0]))
+		}
+	}
+}
+
+// Under a policy that names no label model for sizing, as today's, and
+// when the label door fails, the chat model sizes the card on the same
+// path.
+func TestSizeCardWithoutTheLabelModel(t *testing.T) {
+	for name, tc := range map[string]struct {
+		labels []string
+		why    string
+	}{
+		"not named": {nil, "the policy names no label model for sizing"},
+		"failed":    {[]string{}, "label failed: status 502: jev failed: provider answered 503"},
+	} {
+		ll := &fakeLiteLLM{arguments: []string{`{"size":"medium"}`}, labels: tc.labels}
+		r, store, objects := sizingRig(t, sizingCard(), ll)
+		if tc.labels == nil {
+			v := r.cfg.Policy()
+			v.Document.Labels = nil
+			r.cfg.Policy = func() policy.Version { return v }
+		}
+		sizeCard(t, r)
+		if store.tasks["t1"].Size != "medium" {
+			t.Fatalf("%s: size %q, want medium", name, store.tasks["t1"].Size)
+		}
+		if step := sizingSteps(t, objects)[0]; step["reason"] != "sized medium by big: "+tc.why || step["model"] != "big" || step["p"] != nil {
+			t.Fatalf("%s: sizing step %v, want sized medium by big: %s", name, step, tc.why)
+		}
+		if want := map[bool]int{true: 0, false: 1}[tc.labels == nil]; len(ll.labelCalls) != want {
+			t.Fatalf("%s: %d label calls, want %d", name, len(ll.labelCalls), want)
+		}
+	}
 }
 
 func TestSizeCardTakesTheFilersSizeAsAFloor(t *testing.T) {
 	card := sizingCard()
 	card.Size = "large"
-	r, _, objects, wf := sizingRig(t, card, "done", `{"size": "small", "reason": "r"}`)
+	ll := sizedBy("small", 0.97)
+	r, _, objects := sizingRig(t, card, ll)
 	res := sizeCard(t, r)
-	if len(wf.started) != 0 {
-		t.Fatalf("started %v, want no sizing session for a filer's large", wf.started)
+	if len(ll.labelCalls) != 0 {
+		t.Fatalf("label calls %v, want no sizing for a filer's large", ll.labelCalls)
 	}
-	if want := (PlanSwitch{Reason: "large, not small: its filer sized it large"}); res.ToPlan == nil || *res.ToPlan != want {
+	if want := (PlanSwitch{Reason: "its filer sized it large"}); res.ToPlan == nil || *res.ToPlan != want {
 		t.Fatalf("to plan = %+v, want %+v", res.ToPlan, want)
 	}
 	wantSizingStep(t, objects, map[string]any{"size": "large", "filed": "large", "reason": "its filer sized it large", "plan": true})
 
 	card.Size = "small"
-	r, store, _, wf := sizingRig(t, card, "done", `{"size": "medium", "reason": "two packages", "files": ["a.go"]}`)
-	if res := sizeCard(t, r); len(wf.started) != 1 || res.ToPlan == nil {
-		t.Fatalf("a filer's small: started %v, result %+v, want one sizing and the switch", wf.started, res)
+	ll = sizedBy("medium", 0.8)
+	r, store, _ := sizingRig(t, card, ll)
+	if res := sizeCard(t, r); len(ll.labelCalls) != 1 || res.ToPlan == nil {
+		t.Fatalf("a filer's small: label calls %v, result %+v, want one sizing and the switch", ll.labelCalls, res)
 	}
 	if got := store.tasks["t1"].Size; got != "medium" {
 		t.Fatalf("size = %q, want medium", got)
 	}
 }
 
-// An outsider's filed size is no floor: the session sizes the card. Filed
-// large on the frontier rung it holds 10 EUR, its filing's; sized small it
-// goes to a strong card's 5.
+// An outsider's filed size is no floor: the label step sizes the card.
+// Filed large on the frontier rung it holds 10 EUR, its filing's; sized
+// small it goes to a strong card's 5.
 func TestSizeCardSizesAnOutsidersCard(t *testing.T) {
 	card := sizingCard()
 	card.Author, card.AuthorWriter, card.Size, card.Rung, card.BudgetEUR = "mallory", false, "large", RungFrontier, 10
-	r, store, objects, wf := sizingRig(t, card, "done", `{"size": "small", "reason": "one handler", "files": ["h.go"]}`)
-	if res := sizeCard(t, r); res != (SizeResult{Size: "small"}) || len(wf.started) != 1 {
-		t.Fatalf("result %+v, started %v, want one sizing and the card to stay direct", res, wf.started)
+	ll := sizedBy("small", 0.99)
+	r, store, objects := sizingRig(t, card, ll)
+	if res := sizeCard(t, r); res != (SizeResult{Size: "small"}) || len(ll.labelCalls) != 1 {
+		t.Fatalf("result %+v, label calls %v, want one sizing and the card to stay direct", res, ll.labelCalls)
 	}
 	if got := store.tasks["t1"]; got.Size != "small" || got.BudgetEUR != 5 {
 		t.Fatalf("size %q, budget %v, want small and 5", got.Size, got.BudgetEUR)
 	}
-	wantSizingStep(t, objects, map[string]any{"size": "small", "filed": "large", "sized": "small", "reason": "one handler",
-		"files": []any{"h.go"}, "report": wf.started[0], "plan": false, "held_cents": 1000.0, "budget_eur": 5.0})
+	wantSizingStep(t, objects, map[string]any{"size": "small", "filed": "large", "sized": "small", "reason": "sized small, p 0.99",
+		"model": "label", "p": 0.99, "plan": false, "held_cents": 1000.0, "budget_eur": 5.0})
 }
 
+// A sizing the gateway refuses, or whose chat answer no rung made a
+// size, keeps the card as filed.
 func TestSizeCardWithoutAVerdictKeepsTheCardAsFiled(t *testing.T) {
-	// reason "": the failed sizing task's own line
-	for name, tc := range map[string]struct{ status, answer, reason string }{
-		"failed":  {"failed", "", ""},
-		"no size": {"done", "it is big", "the sizing's answer is no size: it is big"},
+	for name, tc := range map[string]struct {
+		ll     *fakeLiteLLM
+		reason string
+	}{
+		"refused": {&fakeLiteLLM{labels: []string{`{"error":{"message":"task headroom 0.000000 EUR","type":"budget_exceeded"}}`}, labelStatus: http.StatusPaymentRequired,
+			status: http.StatusPaymentRequired, decision: "refused_budget"},
+			"the gateway refused the sizing (refused_budget): task headroom 0.000000 EUR"},
+		"no size": {&fakeLiteLLM{labels: []string{`{"choice":"medium","p":0.5}`}, content: "it is big"},
+			"the sizing's answer is no size: step sizing on card t1: no answer of its shape after 3 calls, the last on premium: answered in text, not through the answer tool"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r, store, objects, wf := sizingRig(t, sizingCard(), tc.status, tc.answer)
-			if res := sizeCard(t, r); res != (SizeResult{}) || len(wf.started) != 1 {
-				t.Fatalf("result = %+v, started %v, want one sizing and the card to stay direct", res, wf.started)
+			r, store, objects := sizingRig(t, sizingCard(), tc.ll)
+			if res := sizeCard(t, r); res != (SizeResult{}) {
+				t.Fatalf("result = %+v, want the card to stay direct", res)
 			}
 			if card := store.tasks["t1"]; card.Size != "" || card.BudgetEUR != 5 {
 				t.Fatalf("card size %q, budget %v, want as filed", card.Size, card.BudgetEUR)
 			}
-			reason := cmp.Or(tc.reason, "the sizing task "+wf.started[0]+" ended failed")
-			wantSizingStep(t, objects, map[string]any{"size": "", "filed": "", "reason": reason, "report": wf.started[0], "plan": false})
+			wantSizingStep(t, objects, map[string]any{"size": "", "filed": "", "reason": tc.reason, "plan": false})
 		})
 	}
 }
@@ -171,37 +266,34 @@ func TestSizeCardWithoutAVerdictKeepsTheCardAsFiled(t *testing.T) {
 func TestSizeCardSkipsACardThatCarriesAPullRequest(t *testing.T) {
 	card := sizingCard()
 	card.CarryPR = 9
-	r, _, objects, wf := sizingRig(t, card, "done", `{"size": "medium", "reason": "r"}`)
-	if res := sizeCard(t, r); res != (SizeResult{}) || len(wf.started) != 0 {
-		t.Fatalf("result %+v, started %v, want no sizing", res, wf.started)
+	ll := sizedBy("medium", 0.9)
+	r, _, objects := sizingRig(t, card, ll)
+	if res := sizeCard(t, r); res != (SizeResult{}) || len(ll.labelCalls) != 0 {
+		t.Fatalf("result %+v, label calls %v, want no sizing", res, ll.labelCalls)
 	}
 	wantSizingStep(t, objects, map[string]any{"skipped": "the card carries pull request #9, whose work exists"})
 }
 
 func TestSizeCardIsRetrySafe(t *testing.T) {
-	r, store, objects, _ := sizingRig(t, sizingCard(), "done", `{"size": "medium", "reason": "two packages", "files": ["a.go"]}`)
+	ll := sizedBy("medium", 0.91)
+	r, _, objects := sizingRig(t, sizingCard(), ll)
 	first := sizeCard(t, r)
 	// the size is stored: a call that finds the step writes nothing more
 	again := sizeCard(t, r)
 	if first.ToPlan == nil || again.ToPlan == nil || *first.ToPlan != *again.ToPlan {
 		t.Fatalf("first %+v, again %+v, want the same switch", first.ToPlan, again.ToPlan)
 	}
-	n := 0
-	for _, task := range store.tasks {
-		if task.Parent == "t1" {
-			n++
-		}
-	}
-	if steps := sizingSteps(t, objects); n != 1 || len(steps) != 1 {
-		t.Fatalf("%d sizing tasks, steps %v, want one of each", n, steps)
+	if steps := sizingSteps(t, objects); len(ll.labelCalls) != 1 || len(steps) != 1 {
+		t.Fatalf("%d label calls, steps %v, want one of each", len(ll.labelCalls), steps)
 	}
 
-	r, _, objects, wf := sizingRig(t, sizingCard(), "done", `{"size": "medium", "reason": "r"}`)
+	ll = sizedBy("medium", 0.91)
+	r, _, objects = sizingRig(t, sizingCard(), ll)
 	if err := r.timeline.Append(context.Background(), "t1", StepSizing, map[string]any{"size": "small", "reason": "one file", "plan": false}); err != nil {
 		t.Fatal(err)
 	}
-	if res := sizeCard(t, r); res != (SizeResult{Size: "small"}) || len(wf.started) != 0 || len(sizingSteps(t, objects)) != 1 {
-		t.Fatalf("a card sized small: result %+v, started %v, steps %v", res, wf.started, sizingSteps(t, objects))
+	if res := sizeCard(t, r); res != (SizeResult{Size: "small"}) || len(ll.labelCalls) != 0 || len(sizingSteps(t, objects)) != 1 {
+		t.Fatalf("a card sized small: result %+v, label calls %v, steps %v", res, ll.labelCalls, sizingSteps(t, objects))
 	}
 }
 
@@ -220,9 +312,10 @@ func (s *flakyObjects) Put(ctx context.Context, key string, body []byte) error {
 }
 
 // The step is recorded before the size write: a retry after a failed write
-// completes it from the step, the sizing's files kept.
+// completes it from the step.
 func TestSizeCardCompletesAFailedWriteOnTheRetry(t *testing.T) {
-	r, store, objects, wf := sizingRig(t, sizingCard(), "done", `{"size": "medium", "reason": "two packages", "files": ["a.go"]}`)
+	ll := sizedBy("medium", 0.91)
+	r, store, objects := sizingRig(t, sizingCard(), ll)
 	store.sizeFails = 1
 	if _, err := execActivity(t, r, ActivitySizeCard, "t1"); err == nil {
 		t.Fatal("a sizing whose size write failed succeeded")
@@ -231,23 +324,23 @@ func TestSizeCardCompletesAFailedWriteOnTheRetry(t *testing.T) {
 		t.Fatalf("after the failed write: size %q, budget %v, steps %v, want as filed and the step", card.Size, card.BudgetEUR, steps)
 	}
 	res := sizeCard(t, r)
-	want := PlanSwitch{Reason: "medium, not small: two packages", Work: "The sizing step expects the change to touch these files:\n- a.go"}
-	if res.ToPlan == nil || *res.ToPlan != want {
+	if want := (PlanSwitch{Reason: "sized medium, p 0.91"}); res.ToPlan == nil || *res.ToPlan != want {
 		t.Fatalf("to plan = %+v, want %+v", res.ToPlan, want)
 	}
 	if card := store.tasks["t1"]; card.Size != "medium" || card.BudgetEUR != 5 {
 		t.Fatalf("card size %q, budget %v, want medium and 5", card.Size, card.BudgetEUR)
 	}
-	if steps := sizingSteps(t, objects); len(wf.started) != 1 || len(steps) != 1 {
-		t.Fatalf("started %v, steps %v, want one of each", wf.started, steps)
+	if steps := sizingSteps(t, objects); len(ll.labelCalls) != 1 || len(steps) != 1 {
+		t.Fatalf("label calls %v, steps %v, want one of each", ll.labelCalls, steps)
 	}
 }
 
-// A record that fails writes nothing: the retry sizes against the same
-// sizing task.
+// A record that fails writes nothing: the retry sizes the card again.
 func TestSizeCardRetriesAFailedRecord(t *testing.T) {
-	r, store, objects, wf := sizingRig(t, sizingCard(), "done", `{"size": "medium", "reason": "two packages", "files": ["a.go"]}`)
-	flaky := &flakyObjects{fakeObjectStore: objects, fails: 1}
+	ll := &fakeLiteLLM{labels: []string{`{"choice":"medium","p":0.91}`, `{"choice":"medium","p":0.88}`}}
+	r, store, objects := sizingRig(t, sizingCard(), ll)
+	// the label step's record fails first, then the sizing's
+	flaky := &flakyObjects{fakeObjectStore: objects, fails: 2}
 	r.objects, r.timeline.Objects = flaky, flaky
 	if _, err := execActivity(t, r, ActivitySizeCard, "t1"); err == nil {
 		t.Fatal("a sizing whose record failed succeeded")
@@ -256,22 +349,21 @@ func TestSizeCardRetriesAFailedRecord(t *testing.T) {
 		t.Fatalf("after the failed record: size %q, budget %v, steps %v, want nothing written", card.Size, card.BudgetEUR, steps)
 	}
 	res := sizeCard(t, r)
-	want := PlanSwitch{Reason: "medium, not small: two packages", Work: "The sizing step expects the change to touch these files:\n- a.go"}
-	if res.ToPlan == nil || *res.ToPlan != want {
+	if want := (PlanSwitch{Reason: "sized medium, p 0.88"}); res.ToPlan == nil || *res.ToPlan != want {
 		t.Fatalf("to plan = %+v, want %+v", res.ToPlan, want)
 	}
 	if card := store.tasks["t1"]; card.Size != "medium" || card.BudgetEUR != 5 {
 		t.Fatalf("card size %q, budget %v, want medium and 5", card.Size, card.BudgetEUR)
 	}
-	if steps := sizingSteps(t, objects); len(wf.started) != 1 || len(steps) != 1 {
-		t.Fatalf("started %v, steps %v, want one sizing task and one step", wf.started, steps)
+	if steps := sizingSteps(t, objects); len(ll.labelCalls) != 2 || len(steps) != 1 {
+		t.Fatalf("label calls %v, steps %v, want two calls and one step", ll.labelCalls, steps)
 	}
 }
 
 // sizedBudget sizes t1 (filed as card) to size and answers the card.
 func sizedBudget(t *testing.T, card Task, size string) Task {
 	t.Helper()
-	r, store, _, _ := sizingRig(t, card, "done", `{"size": "`+size+`", "reason": "r"}`)
+	r, store, _ := sizingRig(t, card, sizedBy(size, 0.95))
 	sizeCard(t, r)
 	return store.tasks["t1"]
 }
@@ -312,7 +404,7 @@ func TestSizeCardUnderAProjectMaximum(t *testing.T) {
 	for _, size := range []string{"small", "medium", "large"} {
 		card := sizingCard()
 		card.BudgetEUR = 3
-		r, store, _, _ := sizingRig(t, card, "done", `{"size": "`+size+`", "reason": "r"}`)
+		r, store, _ := sizingRig(t, card, sizedBy(size, 0.95))
 		store.projects = []Project{{Name: "r", Repository: "sf/r", Budget: &policy.ProjectBudget{MonthEUR: 50, TaskMaxEUR: 3}}}
 		sizeCard(t, r)
 		if got := store.tasks["t1"]; got.Size != size || got.BudgetEUR != 3 {
@@ -336,7 +428,7 @@ func TestSizeCardKeepsAskedBudgetEqualToTheDefault(t *testing.T) {
 
 // A person raises the budget after the write, onto the held cents; a new run leaves it.
 func TestSizeCardKeepsARaiseOfANewRun(t *testing.T) {
-	r, store, _, _ := sizingRig(t, sizingCard(), "done", `{"size": "small", "reason": "r"}`)
+	r, store, _ := sizingRig(t, sizingCard(), sizedBy("small", 0.95))
 	sizeCard(t, r)
 	card := store.tasks["t1"]
 	card.BudgetEUR = 5
@@ -349,7 +441,7 @@ func TestSizeCardKeepsARaiseOfANewRun(t *testing.T) {
 
 // A raise between the record and the write keeps its value.
 func TestSizeCardKeepsARaiseBeforeTheWrite(t *testing.T) {
-	r, store, _, _ := sizingRig(t, sizingCard(), "done", `{"size": "small", "reason": "r"}`)
+	r, store, _ := sizingRig(t, sizingCard(), sizedBy("small", 0.95))
 	store.sizeFails = 1
 	if _, err := execActivity(t, r, ActivitySizeCard, "t1"); err == nil {
 		t.Fatal("a sizing whose write failed succeeded")
@@ -368,7 +460,7 @@ func TestSizeCardKeepsARaiseBeforeTheWrite(t *testing.T) {
 func TestSizeCardWritesNothingForTheFiledSize(t *testing.T) {
 	card := sizingCard()
 	card.Size, card.BudgetEUR = "small", 4
-	r, store, objects, _ := sizingRig(t, card, "done", `{"size": "small", "reason": "r"}`)
+	r, store, objects := sizingRig(t, card, sizedBy("small", 0.95))
 	store.sizeFails = 1
 	sizeCard(t, r)
 	if got := store.tasks["t1"]; got.Size != "small" || got.BudgetEUR != 4 || store.sizeFails != 1 {

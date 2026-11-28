@@ -27,8 +27,8 @@ func main() {
 	if cfg.LiteLLMURL == "" || cfg.LiteLLMMasterKey == "" {
 		log.Fatal("LITELLM_URL and LITELLM_MASTER_KEY are required")
 	}
-	if cfg.FirecrawlKey == "" || cfg.ReplicateKey == "" || cfg.FalKey == "" || cfg.FactorydToken == "" || cfg.HetznerAgentKey == "" {
-		log.Fatal("FIRECRAWL_KEY, REPLICATE_KEY, FAL_AI_KEY, FACTORYD_TOKEN and HETZNER_AGENT_KEY are required")
+	if cfg.FirecrawlKey == "" || cfg.ReplicateKey == "" || cfg.FalKey == "" || cfg.LabelKey == "" || cfg.FactorydToken == "" || cfg.HetznerAgentKey == "" {
+		log.Fatal("FIRECRAWL_KEY, REPLICATE_KEY, FAL_AI_KEY, TYPESAFE_AI_KEY, FACTORYD_TOKEN and HETZNER_AGENT_KEY are required")
 	}
 	sshSources, err := cloudres.IPv4Sources(strings.Split(cfg.AgentSSHSources, ","))
 	if err != nil {
@@ -44,7 +44,7 @@ func main() {
 		log.Fatalf("telemetry: %v", err)
 	}
 	tel, err := gateway.NewTelemetry(otelProviders.Tracer, otelProviders.Meter, otelProviders.Logger,
-		cfg.LiteLLMMasterKey, cfg.FirecrawlKey, cfg.ReplicateKey, cfg.FalKey, cfg.FactorydToken, cfg.HetznerAgentKey)
+		cfg.LiteLLMMasterKey, cfg.FirecrawlKey, cfg.ReplicateKey, cfg.FalKey, cfg.LabelKey, cfg.FactorydToken, cfg.HetznerAgentKey)
 	if err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
@@ -101,6 +101,8 @@ func main() {
 			HTTP: egress.Client(75 * time.Second)},
 		Fal: &gateway.Fal{RunURL: "https://fal.run", APIURL: "https://api.fal.ai", Key: cfg.FalKey,
 			HTTP: egress.Client(120 * time.Second)},
+		// Jev answers in under a second up to 32k tokens
+		Labeler:          &gateway.Labeler{BaseURL: "https://api.typesafe.ai", Key: cfg.LabelKey, HTTP: egress.Client(30 * time.Second)},
 		Escalator:        factoryd,
 		ProofsFiler:      factoryd,
 		AnswerFiler:      factoryd,

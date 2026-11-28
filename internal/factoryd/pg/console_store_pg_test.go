@@ -620,7 +620,7 @@ func TestBoardTaskReadNetsHolds(t *testing.T) {
 }
 
 // A helper task is a step of its parent's life, never a card: the board's
-// reads leave the screening, sizing and prover tasks out and put each one
+// reads leave the screening and prover tasks out and put each one
 // that has not ended on its parent's Helpers, oldest first. A plan whose
 // prover still runs stays in the finished page past the window, so the
 // prover's ask always has its card to stand on, and a finished helper is
@@ -643,8 +643,7 @@ func TestTheBoardsReadsPutHelperTasksOnTheirParent(t *testing.T) {
 		{"t-plan", "done", SourceWebhook, "", policy.TrackPlan, 40 * 24 * time.Hour, 30 * 24 * time.Hour},
 		{"t-prove", "running", SourceProver, "t-plan", policy.TrackDirect, time.Hour, 0},
 		{"t-c", "running", SourceWebhook, "", policy.TrackDirect, 2 * time.Hour, 0},
-		{"t-screen", "done", SourceScreening, "t-c", policy.TrackDirect, 110 * time.Minute, time.Minute},
-		{"t-size", "waiting-human", SourceSizing, "t-c", policy.TrackDirect, 100 * time.Minute, 0},
+		{"t-screen", "waiting-human", SourceScreening, "t-c", policy.TrackDirect, 100 * time.Minute, 0},
 	} {
 		tk := Task{ID: c.id, Status: c.status, BudgetEUR: 1, Repository: "sf/r", Kind: "agent", Objective: "x", Track: c.track, Source: c.source, Parent: c.parent}
 		if err := s.CreateTask(ctx, tk); err != nil {
@@ -659,23 +658,23 @@ func TestTheBoardsReadsPutHelperTasksOnTheirParent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// the sizing asks: its case opens and climbs, rung 2 hands it up, and
+	// the screening asks: its case opens and climbs, rung 2 hands it up, and
 	// its face's row carries its ask as a card's does, which its parent's
 	// page reads
-	sizingAsk := map[string]any{"question": "the sizing ran out of sessions", "ask": "the sizing ran out of sessions", "why": "it has no size yet",
-		"source": "agent", "reason": "the sizing used its sessions"}
-	if _, err := s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-size", Kind: EventQuestionAsked, Actor: FactoryDecider, Via: ViaFactoryd, Detail: maps.Clone(sizingAsk)}); err != nil {
+	screeningAsk := map[string]any{"question": "the screening ran out of sessions", "ask": "the screening ran out of sessions", "why": "it has no size yet",
+		"source": "agent", "reason": "the screening used its sessions"}
+	if _, err := s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-screen", Kind: EventQuestionAsked, Actor: FactoryDecider, Via: ViaFactoryd, Detail: maps.Clone(screeningAsk)}); err != nil {
 		t.Fatal(err)
 	}
-	sizing, err := s.NewestAskCase(ctx, "t-size")
-	if err != nil || sizing.Status != CaseOpen {
-		t.Fatalf("the sizing's case = %+v, %v; want it open", sizing, err)
+	screening, err := s.NewestAskCase(ctx, "t-screen")
+	if err != nil || screening.Status != CaseOpen {
+		t.Fatalf("the screening's case = %+v, %v; want it open", screening, err)
 	}
-	if _, err := s.AppendCaseStep(ctx, CaseStep{CaseID: sizing.ID, Rung: 2, Actor: ChatUser, Outcome: StepHandedUp}); err != nil {
+	if _, err := s.AppendCaseStep(ctx, CaseStep{CaseID: screening.ID, Rung: 2, Actor: ChatUser, Outcome: StepHandedUp}); err != nil {
 		t.Fatal(err)
 	}
-	sizingAsk["case_id"], sizingAsk["comment"] = sizing.ID, 51
-	if _, err := s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-size", Kind: EventQuestionAsked, Actor: FactoryDecider, Via: ViaFactoryd, Detail: sizingAsk}); err != nil {
+	screeningAsk["case_id"], screeningAsk["comment"] = screening.ID, 51
+	if _, err := s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-screen", Kind: EventQuestionAsked, Actor: FactoryDecider, Via: ViaFactoryd, Detail: screeningAsk}); err != nil {
 		t.Fatal(err)
 	}
 	ids := func(tasks []BoardTask) []string {
@@ -686,19 +685,19 @@ func TestTheBoardsReadsPutHelperTasksOnTheirParent(t *testing.T) {
 		return out
 	}
 	board, err := s.BoardTasks(ctx, "sf/r")
-	if err != nil || !slices.Equal(ids(board), []string{"t-c"}) || !slices.Equal(ids(board[0].Helpers), []string{"t-size"}) {
-		t.Fatalf("BoardTasks = %v, %v; want t-c alone, its sizing on it", ids(board), err)
+	if err != nil || !slices.Equal(ids(board), []string{"t-c"}) || !slices.Equal(ids(board[0].Helpers), []string{"t-screen"}) {
+		t.Fatalf("BoardTasks = %v, %v; want t-c alone, its screening on it", ids(board), err)
 	}
-	if h := board[0].Helpers[0]; h.Status != "waiting-human" || h.Source != SourceSizing || h.AskCase == 0 || h.QuestionComment != 51 ||
-		h.Escalation != "the sizing used its sessions" || h.Question == nil || h.Question.Ask != "the sizing ran out of sessions" {
-		t.Errorf("t-c's helper = %+v, ask case %d, comment %d, reason %q, question %+v; want the waiting sizing with its ask",
+	if h := board[0].Helpers[0]; h.Status != "waiting-human" || h.Source != SourceScreening || h.AskCase == 0 || h.QuestionComment != 51 ||
+		h.Escalation != "the screening used its sessions" || h.Question == nil || h.Question.Ask != "the screening ran out of sessions" {
+		t.Errorf("t-c's helper = %+v, ask case %d, comment %d, reason %q, question %+v; want the waiting screening with its ask",
 			h.Task, h.AskCase, h.QuestionComment, h.Escalation, h.Question)
 	}
 	finished, _, err := s.FinishedTasks(ctx, FinishedQuery{Repository: "sf/r", Statuses: FinalStatuses, Since: now.Add(-7 * 24 * time.Hour)})
 	if err != nil || !slices.Equal(ids(finished), []string{"t-plan"}) || !slices.Equal(ids(finished[0].Helpers), []string{"t-prove"}) {
 		t.Fatalf("FinishedTasks = %v, %v; want the done plan alone, its running prover on it", ids(finished), err)
 	}
-	for id, want := range map[string]string{"t-plan": "t-prove", "t-c": "t-size"} {
+	for id, want := range map[string]string{"t-plan": "t-prove", "t-c": "t-screen"} {
 		b, ok, err := s.BoardTask(ctx, id)
 		if err != nil || !ok || !slices.Equal(ids(b.Helpers), []string{want}) {
 			t.Errorf("BoardTask(%s) = %v %v, helpers %v; want %s on it", id, ok, err, ids(b.Helpers), want)

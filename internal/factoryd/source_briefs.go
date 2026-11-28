@@ -128,12 +128,6 @@ var SourceBriefs = map[string]func(BriefFacts) BriefText{
 			Summary: "A model reads the issue and answers whether an agent may work on it. " +
 				"Its report goes on the issue, and the card starts or waits on a human by its answer."}
 	},
-	SourceSizing: func(BriefFacts) BriefText {
-		return BriefText{Title: "Size the card before its first session",
-			Why: "A card that is not small is planned first, so its size is judged before it starts.",
-			Summary: "A model reads the card and answers its size. " +
-				"The size sets the card's bounds, and a card too big for one session goes to the plan track."}
-	},
 	SourceProver: func(BriefFacts) BriefText {
 		return BriefText{Title: "Write the tests that prove the plan's criteria",
 			Why: "The plan's criteria need proofs written apart from the cards that build the work.",

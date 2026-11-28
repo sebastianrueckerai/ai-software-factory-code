@@ -85,8 +85,8 @@ type ProofsFiled struct {
 }
 
 // AnswerFiler files a session's answer object (the file_screening,
-// file_size, file_map and the planner's file_spec, file_criteria,
-// file_cards, file_replan and file_revert tools):
+// file_map and the planner's file_spec, file_criteria, file_cards,
+// file_replan and file_revert tools):
 // factoryd checks it and stores it as the session's answer. Implemented by
 // Factoryd; tests substitute a fake.
 type AnswerFiler interface {
@@ -611,10 +611,6 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ScreeningAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileScreening, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.SizeAnswer](policy.ToolFileSize, "File your size for the card. A refusal names what to fix: file again. A stored size is your answer: end the session. Free."),
-		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.SizeAnswer) (*mcp.CallToolResult, any, error) {
-			return s.fileAnswer(ctx, c, policy.ToolFileSize, in), nil, nil
-		})
 	mcp.AddTool(srv, filingTool[answers.MapAnswer](policy.ToolFileMap, "File your map of the repository. A refusal names what to fix: file again. A stored map is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.MapAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileMap, in), nil, nil
@@ -726,6 +722,13 @@ func (s *Server) runPaid(ctx context.Context, c *toolCaller, tool string, toolCa
 	if c.task.Status != "running" {
 		return "", &toolRefusal{"refused_task_status", "the task is " + c.task.Status}
 	}
+	return s.runHeld(ctx, c, tool, toolCap, p)
+}
+
+// runHeld is runPaid on a task of any status the hold takes
+// (policy.TakesHold): a label step's call runs for a card before its
+// session.
+func (s *Server) runHeld(ctx context.Context, c *toolCaller, tool string, toolCap policy.ToolCap, p paidCall) (string, error) {
 	worst, decision, reason := p.prepare(ctx)
 	if decision != "" {
 		return "", &toolRefusal{decision, reason}
@@ -790,11 +793,12 @@ func (e *toolRefusal) Error() string { return e.decision + ": " + e.reason }
 // maxDoorBody bounds a chat tool door request body: a query or a URL.
 const maxDoorBody = maxURL + 1024
 
-// handleChatTool is the chat's tool door: the factoryd shared token on
+// handleChatTool is factoryd's tool door: the factoryd shared token on
 // the factory-task header, as the completions door's identity check, runs
 // one of the chat block's web tools on the chat task's account under its
-// chat.tools caps. The agent door at /mcp admits sandbox JWTs only; no
-// sandbox opens this one.
+// chat.tools caps, or a label step's call of the label model (policy.Label)
+// on its card's account for a purpose the policy's labels name. The agent
+// door at /mcp admits sandbox JWTs only; no sandbox opens this one.
 func (s *Server) handleChatTool(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	pv, polErr := s.currentPolicy(ctx)
@@ -830,28 +834,36 @@ func (s *Server) handleChatTool(w http.ResponseWriter, r *http.Request) {
 	name, project, _ := pv.ProjectOf(task.Repository)
 	c := &toolCaller{pv: pv, task: task}
 	toolCap, listed := pv.Document.ChatOf(project).Tools[tool]
+	ref, limit, run, where := tool, int64(maxDoorBody), s.runPaid, "chat.tools of "+cmp.Or(name, "the policy")
 	reason := ""
 	switch {
+	case tool == policy.Label:
+		// factoryd's label steps, on the card's own account
+		purpose := r.Header.Get(HeaderFactoryPurpose)
+		ref, limit, run, toolCap, where = policy.LedgerRef(purpose, policy.Label), maxLabelBody, s.runHeld, labelCap, "labels"
+		if _, ok := pv.Document.Labels[purpose]; !ok {
+			reason = fmt.Sprintf("the policy names the label model for no purpose %q: labels.%s in policy.yaml names it", purpose, purpose)
+		}
 	case !slices.Contains(task.Classes, policy.ClassChat):
 		reason = "the web tools serve the chat task, and " + task.ID + " is not one"
 	case !listed:
 		reason = tool + " is not in the chat block's tools (chat.tools)"
 	}
 	if reason != "" {
-		s.auditTool(c, tool, "refused_capability",
-			fmt.Sprintf("%s on %s: %s (chat.tools of %s under policy version %d)", tool, task.ID, reason, cmp.Or(name, "the policy"), pv.ID),
+		s.auditTool(c, ref, "refused_capability",
+			fmt.Sprintf("%s on %s: %s (%s under policy version %d)", ref, task.ID, reason, where, pv.ID),
 			&task.SpentEUR, nil)
 		w.Header().Set(HeaderDecision, "refused_capability")
 		writeError(w, http.StatusForbidden, "permission_error", reason)
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxDoorBody))
+	body, err := io.ReadAll(io.LimitReader(r.Body, limit))
 	if err != nil {
 		s.refuse(w, pid, taskID, auditFactoryd, "refused_arguments", err.Error(), "", http.StatusBadRequest, "invalid_request_error")
 		return
 	}
 	refuseArgs := func(reason string) {
-		s.auditTool(c, tool, "refused_arguments", reason, &task.SpentEUR, nil)
+		s.auditTool(c, ref, "refused_arguments", reason, &task.SpentEUR, nil)
 		w.Header().Set(HeaderDecision, "refused_arguments")
 		writeError(w, http.StatusBadRequest, "invalid_request_error", reason)
 	}
@@ -871,8 +883,15 @@ func (s *Server) handleChatTool(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p = s.scrape(c, in)
+	case policy.Label:
+		var in LabelIn
+		if json.Unmarshal(body, &in) != nil {
+			refuseArgs("label: the body is not a label call: send `{\"question\": string, \"choices\": [{\"name\", \"means\"}], \"input\": the state}`")
+			return
+		}
+		p = s.label(in, len(body))
 	}
-	text, err := s.runPaid(ctx, c, tool, toolCap, p)
+	text, err := run(ctx, c, ref, toolCap, p)
 	var refused *toolRefusal
 	switch {
 	case err == nil:
@@ -880,7 +899,7 @@ func (s *Server) handleChatTool(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		io.WriteString(w, text) // #nosec G104,G705 -- best-effort response write; served as text/plain, a browser renders the answer as text, not HTML
 	case errors.As(err, &refused):
-		s.auditTool(c, tool, refused.decision, refused.reason, &task.SpentEUR, nil)
+		s.auditTool(c, ref, refused.decision, refused.reason, &task.SpentEUR, nil)
 		w.Header().Set(HeaderDecision, refused.decision)
 		status, typ := http.StatusPaymentRequired, "budget_exceeded"
 		switch refused.decision {

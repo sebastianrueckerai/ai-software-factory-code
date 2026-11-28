@@ -15,6 +15,7 @@ type Config struct {
 	FirecrawlKey  string
 	ReplicateKey  string
 	FalKey        string
+	LabelKey      string // TypeSafe AI's, the label model's
 	FactorydURL   string
 	FactorydToken string
 	// the commissioning connector: the agent Hetzner project's token
@@ -35,6 +36,7 @@ func ConfigFromEnv() Config {
 		FirecrawlKey:     os.Getenv("FIRECRAWL_KEY"),
 		ReplicateKey:     os.Getenv("REPLICATE_KEY"),
 		FalKey:           os.Getenv("FAL_AI_KEY"),
+		LabelKey:         os.Getenv("TYPESAFE_AI_KEY"),
 		FactorydURL:      getEnv("FACTORYD_URL", "http://factoryd.factory.svc.cluster.local:8080"),
 		FactorydToken:    os.Getenv("FACTORYD_TOKEN"),
 		HetznerAgentKey:  os.Getenv("HETZNER_AGENT_KEY"),

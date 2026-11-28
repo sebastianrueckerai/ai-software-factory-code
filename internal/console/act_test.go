@@ -66,7 +66,7 @@ func runTool(t *testing.T, r *rig, name, decider string, in toolInput) (string, 
 // waiting on a human at its gate stop, case 7.
 func reportCard(r *rig) {
 	r.tasks.set("The gate supervisor stopped RunReport (attempt 1) past its bound of 10m0s: the session made no call",
-		factoryd.Task{ID: "t-r", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Source: factoryd.SourceSizing, Parent: "t-p", BudgetEUR: 2})
+		factoryd.Task{ID: "t-r", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Source: factoryd.SourceScreening, Parent: "t-p", BudgetEUR: 2})
 	r.openCases = map[string][]factoryd.Case{"t-r": {{ID: 7, TaskID: "t-r", Kind: factoryd.CaseGateStop, Status: factoryd.CaseAtHuman}}}
 }
 

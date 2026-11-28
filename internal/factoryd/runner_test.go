@@ -5980,7 +5980,7 @@ func TestCuttable(t *testing.T) {
 		"a report session":                   {child, sessionSpec{report: true}, false},
 		"a planner session":                  {child, sessionSpec{planner: true}, false},
 		"a human card":                       {Task{Kind: "human"}, sessionSpec{planTrack: true}, false},
-		"an unbound sizing card":             {Task{Kind: "agent", Source: SourceSizing}, sessionSpec{planTrack: true}, false},
+		"an unbound screening card":          {Task{Kind: "agent", Source: SourceScreening}, sessionSpec{planTrack: true}, false},
 	} {
 		if got := cuttable(tc.t, tc.s); got != tc.want {
 			t.Errorf("%s: cuttable = %v, want %v", name, got, tc.want)

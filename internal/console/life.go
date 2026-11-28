@@ -38,8 +38,9 @@ func (r run) Duration() string { return minutes(time.Duration(r.Minutes) * time.
 // Note is the run's notes on one line.
 func (r run) Note() string { return strings.Join(r.Notes, " · ") }
 
-// sizingNote is the sizing step's note on its run: the size and why, the
-// filer's size where no sizing ran, "" for a step that was skipped.
+// sizingNote is the sizing step's note on its run: the card's line of a
+// sizing, the filer's size where no sizing ran, "" for a step that was
+// skipped.
 func sizingNote(m map[string]any) string {
 	sized, plan, reason := textAt(m, "sized"), m["plan"] == true, textAt(m, "reason")
 	switch {
@@ -49,10 +50,8 @@ func sizingNote(m map[string]any) string {
 		return "filed " + textAt(m, "size") + ", not small, so no sizing ran"
 	case sized == "":
 		return "not sized, it runs as filed: " + reason
-	case plan:
-		return "sized " + sized + ", not small: " + reason
 	}
-	return "sized " + sized + ": " + reason
+	return reason
 }
 
 // Costs is whether the run shows a cost: a building or planning run.

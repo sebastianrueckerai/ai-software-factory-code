@@ -126,14 +126,14 @@ func TestRunsOfACardsLifeNotesTheSizing(t *testing.T) {
 		step map[string]any
 		want string
 	}{
-		{map[string]any{"size": "medium", "filed": "", "sized": "medium", "plan": true, "reason": "touches the scheduler and the store"},
-			"sized medium, not small: touches the scheduler and the store"},
+		{map[string]any{"size": "medium", "filed": "", "sized": "medium", "plan": true, "reason": "sized medium, p 0.91", "model": "label", "p": 0.91},
+			"sized medium, p 0.91"},
 		{map[string]any{"size": "large", "filed": "large", "plan": true, "reason": "its filer sized it large"},
 			"filed large, not small, so no sizing ran"},
-		{map[string]any{"size": "small", "sized": "small", "plan": false, "reason": "one handler and its test"},
-			"sized small: one handler and its test"},
-		{map[string]any{"size": "", "plan": false, "reason": "the sizing task t-s ended failed"},
-			"not sized, it runs as filed: the sizing task t-s ended failed"},
+		{map[string]any{"size": "small", "sized": "small", "plan": false, "reason": "sized small by big: label p 0.85 below 0.90", "model": "big", "p": 0.85},
+			"sized small by big: label p 0.85 below 0.90"},
+		{map[string]any{"size": "", "plan": false, "reason": "the gateway refused the sizing (refused_budget): task headroom 0.000000 EUR"},
+			"not sized, it runs as filed: the gateway refused the sizing (refused_budget): task headroom 0.000000 EUR"},
 		{map[string]any{"reason": "the sizing step failed: boom"},
 			"not sized, it runs as filed: the sizing step failed: boom"},
 		{map[string]any{"skipped": "the card carries pull request #9, whose work exists"}, ""},
@@ -155,11 +155,11 @@ func TestRunsOfACardsLifeNotesARefusedSwitch(t *testing.T) {
 	events := []factoryd.Event{{TaskID: "t-s", Kind: factoryd.EventTaskStatus, At: at(10, 4), Detail: map[string]any{"status": "running"}}}
 	refused := "Card #1 is closed, so its work cannot go back to the planner: switch it while it is queued, waiting on its dependencies or running."
 	steps := []map[string]any{
-		{"step": factoryd.StepSizing, "time": at(10, 3).Format(time.RFC3339), "size": "medium", "sized": "medium", "plan": true, "reason": "two packages"},
+		{"step": factoryd.StepSizing, "time": at(10, 3).Format(time.RFC3339), "size": "medium", "sized": "medium", "plan": true, "reason": "sized medium, p 0.91"},
 		{"step": "to_plan_refused", "time": at(10, 5).Format(time.RFC3339), "reason": refused},
 	}
 	runs := runsOf(task, events, steps, nil, at(10, 30))
-	if len(runs) != 2 || runs[0].Note() != "sized medium, not small: two packages" ||
+	if len(runs) != 2 || runs[0].Note() != "sized medium, p 0.91" ||
 		runs[1].Kind != "building" || runs[1].Note() != "the switch to the planner was refused: "+refused {
 		t.Fatalf("runs %+v, want queued with the sizing, then building with the refusal", runs)
 	}

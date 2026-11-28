@@ -534,7 +534,6 @@ var agentSources = []agentSource{
 		return t
 	}, factoryd.BriefFacts{Name: weeklyBump.Title, Of: weeklyBump.Name, Why: weeklyBump.Why}},
 	{factoryd.SourceScreening, helper(factoryd.SourceScreening), factoryd.BriefFacts{}},
-	{factoryd.SourceSizing, helper(factoryd.SourceSizing), factoryd.BriefFacts{}},
 	{factoryd.SourceProver, helper(factoryd.SourceProver), factoryd.BriefFacts{}},
 	{policy.SourceToolRequest, func(b *builder, n int64, status string) factoryd.Task {
 		parent := b.parentCard()
@@ -1650,7 +1649,7 @@ func (b *builder) cards() {
 	})
 	agent("successor", "queued", factoryd.SourceSuccessor, sourced(factoryd.SourceSuccessor))
 	agent("delegated card", "queued", factoryd.SourceDelegate, sourced(factoryd.SourceDelegate))
-	for _, s := range []string{factoryd.SourceScreening, factoryd.SourceSizing, factoryd.SourceProver} {
+	for _, s := range []string{factoryd.SourceScreening, factoryd.SourceProver} {
 		card := helper(s)
 		agent("helper task: "+s, "done", s, func(n int64) factoryd.Task { return card(b, n, "done") })
 	}

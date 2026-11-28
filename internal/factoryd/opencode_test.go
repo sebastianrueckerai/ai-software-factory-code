@@ -1585,9 +1585,9 @@ func TestObjectiveTextCarriesTheDigestAfterTheHandover(t *testing.T) {
 
 // Every session's config turns the title call and the skill tool off,
 // keeps the question tool denied, and carries its own step's standing
-// text as the build agent's prompt: the sizing's, never the coding's.
+// text as the build agent's prompt: the screening's, never the coding's.
 func TestBuildOpencodeConfigHasTheConstants(t *testing.T) {
-	raw, err := buildOpencodeConfig("sizing", "http://127.0.0.1:45678", "factory", "small", 10000, 40, nil)
+	raw, err := buildOpencodeConfig("screening", "http://127.0.0.1:45678", "factory", "small", 10000, 40, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1605,9 +1605,9 @@ func TestBuildOpencodeConfigHasTheConstants(t *testing.T) {
 		t.Errorf("agent.title %+v, permission skill %v, question %v; want the title off, skill and question denied",
 			cfg.Agent["title"], cfg.Permission["skill"], cfg.Permission["question"])
 	}
-	sizing, coding := testPrompt(t, "sizing", nil).Standing(), testPrompt(t, "coding", nil).Standing()
-	if got := cfg.Agent["build"].Prompt; got != sizing || got == coding {
-		t.Errorf("agent.build.prompt = %q, want the sizing's standing text %q", got, sizing)
+	screening, coding := testPrompt(t, "screening", nil).Standing(), testPrompt(t, "coding", nil).Standing()
+	if got := cfg.Agent["build"].Prompt; got != screening || got == coding {
+		t.Errorf("agent.build.prompt = %q, want the screening's standing text %q", got, screening)
 	}
 }
 

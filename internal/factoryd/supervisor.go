@@ -439,9 +439,25 @@ func (c completion) limit(asked int) int { return cmp.Or(c.outputLimit, asked) }
 // completion; deployment is the one that answered, as the gateway names
 // it. A gateway refusal is a *policy.Refusal in the chain.
 func postChat(ctx context.Context, client *http.Client, url, token, taskID, purpose string, payload []byte) (completion, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url+"/v1/chat/completions", bytes.NewReader(payload))
+	body, header, err := postDoor(ctx, client, url+"/v1/chat/completions", token, taskID, purpose, payload)
 	if err != nil {
 		return completion{}, "", err
+	}
+	var c completion
+	if err := json.Unmarshal(body, &c); err != nil || len(c.Choices) == 0 {
+		return completion{}, "", fmt.Errorf("unreadable completion: %s", textutil.Truncate(string(body), 300))
+	}
+	c.outputLimit, _ = strconv.Atoi(header.Get(gateway.HeaderOutputLimit))
+	return c, header.Get(gateway.HeaderDeployment), nil
+}
+
+// postDoor posts payload to the gateway door at target as token, on task
+// taskID's account under purpose, and answers the body of its 200 and its
+// header. A gateway refusal is a *policy.Refusal in the chain.
+func postDoor(ctx context.Context, client *http.Client, target, token, taskID, purpose string, payload []byte) ([]byte, http.Header, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(payload))
+	if err != nil {
+		return nil, nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
@@ -453,25 +469,20 @@ func postChat(ctx context.Context, client *http.Client, url, token, taskID, purp
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return completion{}, "", err
+		return nil, nil, err
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
-		return completion{}, "", err
+		return nil, nil, err
 	}
 	if res.StatusCode != http.StatusOK {
 		if err := gatewayRefused(res.Header, body); err != nil {
-			return completion{}, "", err
+			return nil, nil, err
 		}
-		return completion{}, "", fmt.Errorf("status %d: %s", res.StatusCode, textutil.Truncate(string(bytes.TrimSpace(body)), 300))
+		return nil, nil, fmt.Errorf("status %d: %s", res.StatusCode, textutil.Truncate(string(bytes.TrimSpace(body)), 300))
 	}
-	var c completion
-	if err := json.Unmarshal(body, &c); err != nil || len(c.Choices) == 0 {
-		return completion{}, "", fmt.Errorf("unreadable completion: %s", textutil.Truncate(string(body), 300))
-	}
-	c.outputLimit, _ = strconv.Atoi(res.Header.Get(gateway.HeaderOutputLimit))
-	return c, res.Header.Get(gateway.HeaderDeployment), nil
+	return body, res.Header, nil
 }
 
 // cutAnswerError is a model call whose answer stopped at its output limit:

@@ -287,25 +287,31 @@ its checks and the review wait, with no new session. Before the first
 session of a direct card that a person or the chat filed (source `webhook`
 or `api`) in a process with a plan track, and that carries no pull request,
 the sizing step runs (gate `sizing`, `SizeCard`). A
-writer's filed `medium` or `large` runs no session: the card goes to the
-planner. Otherwise an `analyzer` report task of source `sizing` reads the
-issue and the repository and answers a size, a reason and the files; an
-outsider's filed size is no floor. The step is recorded first, then the
+writer's filed `medium` or `large` is not sized: the card goes to the
+planner. Otherwise factoryd asks the label model (policy `labels`) the
+step's question on the card's issue, on the card's account under purpose
+`sizing`, with the three sizes in one fixed order; its label stands at
+the step's bound or above (`small` 0.9, any other 0.7 in the factory), and
+below it, or with no label model in the policy, the class's review model
+answers the same question as a typed answer of the size alone. The card's
+line is factoryd's: `sized medium, p 0.91`, or `sized medium by big: label
+p 0.55 below 0.70`; a `label` step on the timeline keeps the label, its
+probability and its bound. An outsider's filed size is no floor. The step is recorded first, then the
 size is written, so a retry completes the write. The write sets the size,
 and the budget of that size (`small` 4, `medium` 5, `large` 10 EUR) when
 the card still holds the budget its filing's size gave it; a `Budget:` line
 or a fund keeps its value. A `small`
 card runs the coder. A `medium` or `large` card turns plan-track through
-`BecomePlan`, and the planner starts from the files the sizing named. A
+`BecomePlan`, and the planner reads the repository itself. A
 `to_plan` a person sent during the sizing joins that switch. If
 `BecomePlan` refuses, the card runs as filed. If the sizing fails or
 answers no size, the card runs as filed, and the Time section shows the
-size and the reason, or why there is none. Then: up to
+card's line, or why there is none. Then: up to
 `limits.sessions` (3) attempts, each `SetState running` then
 `RunSession`, the first on `MODEL` (default `factory/small`), or
 on `STRONGER_MODEL` when the task is a coding card (`session: code`) of
-a project whose file sets `model: stronger` (the planner, the screening
-and the sizing keep their own rungs); every session starts from the task branch's head on the fork when the
+a project whose file sets `model: stronger` (the planner and the screening
+keep their own rungs); every session starts from the task branch's head on the fork when the
 branch exists, else from the base SHA. After a pushed commit
 `OpenPullRequest` (head `factory-agent:factory/<id>`, base `main`,
 `Closes #<issue>`, reusing an open PR for that fork branch and recording

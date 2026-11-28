@@ -539,8 +539,8 @@ func helperSteps(scrub *redact.Scrubber, helpers []Task) []DigestStep {
 }
 
 // helperResult is helper task h's report on one line: a screening's
-// verdict with its first reason, a sizing's size with its reason, else
-// the report's first line; "" for none.
+// verdict with its first reason, else the report's first line; "" for
+// none.
 func helperResult(h Task) string {
 	report := strings.TrimSpace(h.AgentSummary)
 	switch {
@@ -549,10 +549,6 @@ func helperResult(h Task) string {
 	case h.Source == SourceScreening:
 		res := parseScreening(report)
 		return strings.Join(append([]string{res.Verdict}, res.Reasons...)[:min(2, len(res.Reasons)+1)], ": ")
-	case h.Source == SourceSizing:
-		if v, ok := parseSizing(report); ok {
-			return v.Size + ": " + v.Reason
-		}
 	}
 	return FirstLine(report)
 }

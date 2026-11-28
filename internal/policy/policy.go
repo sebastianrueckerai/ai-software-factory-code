@@ -86,6 +86,10 @@ type Document struct {
 	// project it applies to: the template pass for every project with a
 	// template.
 	Routines []Routine `yaml:"routines,omitempty" json:"routines,omitempty"`
+	// Labels name the label model (Label) for the label steps, by their
+	// purpose (LabelPurposes), with their bounds. A step it leaves out asks
+	// the class's chat model alone.
+	Labels map[string]LabelStep `yaml:"labels,omitempty" json:"labels,omitempty"`
 }
 
 // ProviderLimit is one provider's limit reading: how its words become a
@@ -1082,6 +1086,12 @@ const (
 	// class's supervisor model: the one call a card that waits on a person
 	// may make.
 	PurposeBrief = "brief"
+	// PurposeSizing is a card's sizing before its first session, and
+	// PurposeAnswerScreener the screening of a later answer of an
+	// outsider's issue: label steps (LabelPurposes) on the label model,
+	// below their bound on the class's review model.
+	PurposeSizing         = "sizing"
+	PurposeAnswerScreener = "answer-screener"
 )
 
 // LookTypes are the image types a look takes, sniffed from its bytes.
@@ -1095,7 +1105,7 @@ const MaxLookBytes = 8 << 20
 const MaxDigestBytes = 128 << 10
 
 // Purposes are the factoryd purposes the gateway admits.
-var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief}
+var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeSizing, PurposeAnswerScreener}
 
 // The model classes every text call names (Sebastian, 2026-10-20). Big
 // and Small are LiteLLM aliases routed to their z.ai model. Premium is a pay-per-token
@@ -1125,7 +1135,67 @@ func AnswerLadder(alias string) []string {
 
 // AnswerPurposes are the purposes a typed answer runs under, each of whose
 // aliases the gateway admits with its AnswerLadder.
-var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeDigest}
+var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeDigest, PurposeSizing, PurposeAnswerScreener}
+
+// Label is the label model's alias: Jev, TypeSafe AI's model, which
+// answers a yes or no or a choice with its probability and writes no text.
+// It is no chat model: the gateway calls it itself, the one model outside
+// LiteLLM's map.
+const Label = "label"
+
+// LabelPurposes are the purposes whose answer is a label alone, with no
+// text field anyone reads: the only ones the policy may name the label
+// model for (Document.Labels).
+var LabelPurposes = []string{PurposeSizing, PurposeAnswerScreener}
+
+// DefaultLabelBound is the least probability a label stands at when its
+// step names no bound.
+const DefaultLabelBound = 0.7
+
+// LabelStep is one label step's use of the label model: a label stands at
+// its bound or above, else the step asks the class's chat model the same
+// question.
+type LabelStep struct {
+	// Bound is the step's bound. Absent: DefaultLabelBound.
+	Bound float64 `yaml:"bound,omitempty" json:"bound,omitempty"`
+	// LabelBounds are the bounds of single labels, by the label, over
+	// Bound: a small size, which skips the planner, stands only higher.
+	LabelBounds map[string]float64 `yaml:"label_bounds,omitempty" json:"label_bounds,omitempty"`
+}
+
+// LabelBound is the least probability label stands at for purpose's
+// step; false when the policy names no label model for purpose.
+func (d Document) LabelBound(purpose, label string) (float64, bool) {
+	s, ok := d.Labels[purpose]
+	if !ok {
+		return 0, false
+	}
+	if b, ok := s.LabelBounds[label]; ok {
+		return b, true
+	}
+	return cmp.Or(s.Bound, DefaultLabelBound), true
+}
+
+// validateLabels refuses a label step outside LabelPurposes, and a bound
+// outside 0 to 1.
+func (d Document) validateLabels() error {
+	for _, purpose := range slices.Sorted(maps.Keys(d.Labels)) {
+		if !slices.Contains(LabelPurposes, purpose) {
+			return fmt.Errorf("policy: labels.%s: %s answers with a text field someone reads, which the label model cannot write: name it for %s alone",
+				purpose, purpose, strings.Join(LabelPurposes, " and "))
+		}
+		s := d.Labels[purpose]
+		if s.Bound < 0 || s.Bound > 1 {
+			return fmt.Errorf("policy: labels.%s: bound %g lies outside 0 to 1", purpose, s.Bound)
+		}
+		for _, label := range slices.Sorted(maps.Keys(s.LabelBounds)) {
+			if b := s.LabelBounds[label]; b < 0 || b > 1 {
+				return fmt.Errorf("policy: labels.%s: label_bounds.%s %g lies outside 0 to 1", purpose, label, b)
+			}
+		}
+	}
+	return nil
+}
 
 // withFallback is aliases with Big beside Premium: the alias the gateway
 // serves a premium call on at the premium cap, and LiteLLM's on a provider
@@ -1219,8 +1289,6 @@ const (
 	ToolFileProofs = "file_proofs"
 	// ToolFileScreening is the screening's filing of its verdict.
 	ToolFileScreening = "file_screening"
-	// ToolFileSize is the sizing's filing of its size.
-	ToolFileSize = "file_size"
 	// ToolFileMap is the repository map step's filing of its map.
 	ToolFileMap = "file_map"
 	// The planner's filings, one tool for each of its steps.
@@ -1278,7 +1346,7 @@ func CutAskRefusal(reason string, parts []string) string {
 }
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileSize, ToolFileMap, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileMap, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {
@@ -1475,6 +1543,9 @@ func (d Document) Validate() error {
 	if _, err := d.Location(); err != nil {
 		return fmt.Errorf("policy: time_zone %q: %v, want an IANA zone such as Europe/Berlin", d.TimeZone, err)
 	}
+	if err := d.validateLabels(); err != nil {
+		return err
+	}
 	for i, r := range d.Routines {
 		if err := r.Validate("policy"); err != nil {
 			return err
@@ -1649,7 +1720,7 @@ func (d Document) FactoryModel(classes []string, purpose string) string {
 		cl := d.Classes[c]
 		var alias string
 		switch purpose {
-		case PurposeReview:
+		case PurposeReview, PurposeSizing, PurposeAnswerScreener:
 			alias = cl.ReviewModel
 		case PurposeSupervisor, PurposeGateSupervisor, PurposeBrief:
 			alias = cl.SupervisorModel

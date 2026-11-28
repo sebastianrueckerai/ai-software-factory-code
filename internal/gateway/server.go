@@ -87,11 +87,14 @@ type ServerOptions struct {
 	Firecrawl *Firecrawl
 	Replicate *Replicate
 	Fal       *Fal
+	// Labeler is the label model factoryd's label steps ask through the
+	// tool door.
+	Labeler   *Labeler
 	Escalator Escalator
 	// ProofsFiler is the file_proofs tool's hand-over to factoryd.
 	ProofsFiler ProofsFiler
 	// AnswerFiler is the hand-over of the filing tools that store one answer
-	// object: file_screening, file_size, file_map and the planner's five.
+	// object: file_screening, file_map and the planner's five.
 	AnswerFiler AnswerFiler
 	// DeploymentReader is the deployment_health tool's read at factoryd.
 	DeploymentReader DeploymentReader

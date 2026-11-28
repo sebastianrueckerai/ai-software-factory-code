@@ -68,7 +68,6 @@ classes:
       escalate: {}
       request_info: {}
       file_screening: {}
-      file_size: {}
       manual: {}
   planner:
     session: plan
@@ -133,10 +132,10 @@ func agentDocLoopPolicy() policy.Version {
 	return policy.Version{Commit: "fixture", Tree: tree}
 }
 
-// The loop's modes: coding, screening, sizing, the map step, the planner, the
+// The loop's modes: coding, screening, the map step, the planner, the
 // prover and the message responder.
 func TestAgentDocLoopIDs(t *testing.T) {
-	if got, want := AgentDocLoopIDs(), []string{"coding", "screening", "sizing", "repo-map", "planner", "prover", "message-responder"}; !slices.Equal(got, want) {
+	if got, want := AgentDocLoopIDs(), []string{"coding", "screening", "repo-map", "planner", "prover", "message-responder"}; !slices.Equal(got, want) {
 		t.Fatalf("AgentDocLoopIDs() = %q, want %q", got, want)
 	}
 }
@@ -186,15 +185,6 @@ func TestAgentDocLoopMessageLabelsTheRespondersTurn(t *testing.T) {
 		if c.Unlabelled {
 			t.Errorf("%d unlabelled bytes: %q", c.End-c.Start, text[c.Start:c.End])
 		}
-	}
-}
-
-// The fixture policy's bounds reach the guides: the sizing names the
-// lines it derives from the risk bound.
-func TestAgentDocLoopSizingCarriesThePolicyBound(t *testing.T) {
-	b := agentDocLoopBrief("sizing", agentDocLoopPolicy())
-	if !strings.Contains(b.Report, "small at most 300") || !strings.Contains(b.Report, "medium at most 600") {
-		t.Fatalf("the sizing guide lacks the policy's bounds: %q", b.Report)
 	}
 }
 
@@ -326,10 +316,10 @@ func TestAgentDocLoopWireSpansForAStepWithoutAgents(t *testing.T) {
 
 // The repository's AGENTS.md reaches the request of a step whose profile
 // loads it and no other: the coding request holds the fixture file, the
-// screening's and the sizing's none.
+// screening's none.
 func TestAgentDocLoopRequestsHoldAgentsOnlyWhereTheProfileLoadsIt(t *testing.T) {
 	v := agentDocLoopPolicy()
-	for id, want := range map[string]bool{"coding": true, "screening": false, "sizing": false} {
+	for id, want := range map[string]bool{"coding": true, "screening": false} {
 		_, rec := fakeCapture(t, id, v, "Wed Nov 04 2026")
 		if got := bytes.Contains(rec.Raw, []byte("Rules of this repository")); got != want {
 			t.Errorf("%s: the request holds the AGENTS.md text = %v, want %v", id, got, want)
@@ -420,8 +410,6 @@ func TestAgentDocLoopRecord(t *testing.T) {
 				want = "factory-tools_file_proofs"
 			case "screening":
 				want = "factory-tools_file_screening"
-			case "sizing":
-				want = "factory-tools_file_size"
 			}
 			if !slices.Contains(names, want) {
 				t.Errorf("%s: the wire offers no %s: %v", id, want, names)
@@ -618,7 +606,7 @@ func TestAgentDocLoopNamesTheModelThePolicyGives(t *testing.T) {
 		t.Fatal("the fixture policy has no premium session_model to replace")
 	}
 	assertLoopModels(t, agentDocLoopPolicyFrom(t, yaml), map[string]string{
-		"planner": "small", "repo-map": "small", "prover": "big", "screening": "small", "sizing": "small", "coding": "small", "message-responder": "small"})
+		"planner": "small", "repo-map": "small", "prover": "big", "screening": "small", "coding": "small", "message-responder": "small"})
 }
 
 // Without any session_model the base choice shows: the planner on big, the
@@ -629,7 +617,7 @@ func TestAgentDocLoopNamesTheRunnersBaseModel(t *testing.T) {
 		t.Fatal("a session_model line is left in the fixture policy")
 	}
 	assertLoopModels(t, agentDocLoopPolicyFrom(t, yaml), map[string]string{
-		"planner": "big", "repo-map": "small", "prover": "small", "screening": "small", "sizing": "small", "coding": "small", "message-responder": "small"})
+		"planner": "big", "repo-map": "small", "prover": "small", "screening": "small", "coding": "small", "message-responder": "small"})
 }
 
 // session_model is for plan and report classes only; a code session runs on

@@ -203,16 +203,16 @@ func TestPokeOf(t *testing.T) {
 }
 
 // A helper's poke names its step on the parent, the card the step stands
-// on: a withdrawn ask, a flag's and a failure say "the sizing of #2003",
+// on: a withdrawn ask, a flag's and a failure say "the screening of #2003",
 // never the parent alone, and a failed helper offers no retry, which
 // files no report again. Its ask names the parent and says which step
 // asks; its end done is the parent's to tell.
 func TestAHelpersPokesNameItsStep(t *testing.T) {
 	parent := Task{ID: "t-c", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2003, Objective: "Board export: import a snapshot back"}
-	sizing := Task{ID: "t-size", Kind: "agent", Status: "failed", Repository: "sf/code", Source: SourceSizing, Parent: "t-c"}
+	screening := Task{ID: "t-screen", Kind: "agent", Status: "failed", Repository: "sf/code", Source: SourceScreening, Parent: "t-c"}
 	const of = "#2003 (Board export: import a snapshot back)"
 	event := func(kind string, detail map[string]any) Event {
-		return Event{Kind: kind, TaskID: "t-size", IssueNumber: 2003, Detail: detail}
+		return Event{Kind: kind, TaskID: "t-screen", IssueNumber: 2003, Detail: detail}
 	}
 	for _, tt := range []struct {
 		name    string
@@ -220,27 +220,27 @@ func TestAHelpersPokesNameItsStep(t *testing.T) {
 		want    string
 		choices []string
 	}{
-		{"its ask", event(EventQuestionAsked, map[string]any{"ask": "No machine could start the sizing's session. Try again, or end the sizing?",
+		{"its ask", event(EventQuestionAsked, map[string]any{"ask": "No machine could start the screening's session. Try again, or end the screening?",
 			"why": "Several starts in a row waited for a machine with room, and no agent ran."}),
-			of + " needs you. The sizing asks. Several starts in a row waited for a machine with room, and no agent ran.", nil},
-		{"its withdrawn ask", event(EventQuestionWithdrawn, map[string]any{"reason": "the sizing ended"}),
-			"The sizing of " + of + " needs you no more: the sizing ended.", nil},
+			of + " needs you. The screening asks. Several starts in a row waited for a machine with room, and no agent ran.", nil},
+		{"its withdrawn ask", event(EventQuestionWithdrawn, map[string]any{"reason": "the screening ended"}),
+			"The screening of " + of + " needs you no more: the screening ended.", nil},
 		{"its withdrawn flag", event(EventQuestionWithdrawn, map[string]any{"reason": "the issue is closed", "case_kind": string(CaseMonitorFlag)}),
-			"The flag on the sizing of " + of + " needs you no more: the issue is closed.", nil},
+			"The flag on the screening of " + of + " needs you no more: the issue is closed.", nil},
 		{"its failure", event(EventTaskEnded, map[string]any{"state": "failed", "reason": "checks: the session found no plan."}),
-			"The sizing of " + of + " failed: the session found no plan.", nil},
-		{"the agent's grant", Event{Kind: EventSessionGranted, TaskID: "t-size", IssueNumber: 2003, Detail: map[string]any{"autonomy": "assisted", "merge_rule": "human", "decider": "agent"}},
-			"Nothing for you. The agent gave the sizing of " + of + " one more session.", nil},
+			"The screening of " + of + " failed: the session found no plan.", nil},
+		{"the agent's grant", Event{Kind: EventSessionGranted, TaskID: "t-screen", IssueNumber: 2003, Detail: map[string]any{"autonomy": "assisted", "merge_rule": "human", "decider": "agent"}},
+			"Nothing for you. The agent gave the screening of " + of + " one more session.", nil},
 	} {
-		m, ok := PokeOf(tt.e, sizing, parent)
+		m, ok := PokeOf(tt.e, screening, parent)
 		if !ok || m.Content != tt.want || !slices.Equal(m.Choices, tt.choices) {
 			t.Errorf("%s: the poke = %q, choices %v (ok %v); want %q, choices %v", tt.name, m.Content, m.Choices, ok, tt.want, tt.choices)
 		}
 	}
-	done := sizing
+	done := screening
 	done.Status = "done"
 	if m, ok := PokeOf(event(EventTaskEnded, map[string]any{"state": "done"}), done, parent); ok {
-		t.Errorf("the sizing's done end pokes %q, want no poke", m.Content)
+		t.Errorf("the screening's done end pokes %q, want no poke", m.Content)
 	}
 }
 

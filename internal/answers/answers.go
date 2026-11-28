@@ -4,13 +4,10 @@ package answers
 
 import "github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 
-// The bounds of the screening's, the sizing's and the map's answers.
+// The bounds of the screening's and the map's answers.
 const (
 	MaxScreeningReasons = 10
 	MaxScreeningReason  = 1000
-	MaxSizeReason       = 300
-	MaxSizeFiles        = 50
-	MaxSizeFile         = 200
 	MaxMapDirs          = 40
 	MaxMapDirPath       = 200
 	MaxMapRole          = 160
@@ -22,9 +19,6 @@ const (
 func init() {
 	prompts.RegisterLimit("maxScreeningReasons", MaxScreeningReasons)
 	prompts.RegisterLimit("maxScreeningReason", MaxScreeningReason)
-	prompts.RegisterLimit("maxSizeReason", MaxSizeReason)
-	prompts.RegisterLimit("maxSizeFiles", MaxSizeFiles)
-	prompts.RegisterLimit("maxSizeFile", MaxSizeFile)
 	prompts.RegisterLimit("maxMapDirs", MaxMapDirs)
 	prompts.RegisterLimit("maxMapDirPath", MaxMapDirPath)
 	prompts.RegisterLimit("maxMapRole", MaxMapRole)
@@ -58,11 +52,10 @@ func (a ScreeningAnswer) Faults() []string {
 	return nil
 }
 
-// SizeAnswer is a sizing's answer: a session files it with file_size.
+// SizeAnswer is a sizing's answer, its label alone: the label model's or
+// the chat model's below its bound.
 type SizeAnswer struct {
-	Size   string   `json:"size" enum:"small,medium,large"`
-	Reason string   `json:"reason" max:"maxSizeReason" desc:"one line a person reads on the card"`
-	Files  []string `json:"files" max:"maxSizeFiles" item:"maxSizeFile" desc:"each repository path the change touches"`
+	Size string `json:"size" enum:"small,medium,large"`
 }
 
 // MapAnswer is the repository map step's answer: a session files it with

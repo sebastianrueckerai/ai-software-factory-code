@@ -88,7 +88,7 @@ own (a roll, a factory pull request's card) the process of the task's
 project, with the row's track, its stages, merge queue and dependency
 block, and the session mode of the track's class, or of a report task's
 own class, which chooses the program: `code` the lifecycle, `report` the
-screening, the sizing and the prover, `plan` the plan loop); and in every session, report session,
+screening and the prover, `plan` the plan loop); and in every session, report session,
 gate-supervisor call and model review the agent time, `steps`, the check-in limits,
 `supervisor_timeout` and the `supervisor` detectors (`no_write`,
 `no_progress`, `open_call`), the risk rules
@@ -231,16 +231,36 @@ The gateway checks a model call in this order: the caller (a sandbox's
 JWT, or factoryd's `gateway-factoryd` token with its `X-Factory-*`
 headers, which are read only behind that token), the task status (an
 agent's task running; factoryd's running or in review, or waiting on a
-person for a card's brief, checked with the hold), the alias (an agent's must be in its classes' `models`, factoryd's
+person for a card's brief, a card before its session (queued, waiting on
+a human or on its poster) for its label steps, checked with the hold), the alias (an agent's must be in its classes' `models`, factoryd's
 must be the class's alias for the purpose, or under a typed answer's
 purpose (`review`, `audit`, `gate-supervisor`, `brief`, `title`,
-`digest`) a rung of its answer ladder: that alias, `big` above `small`,
+`digest`, `sizing`, `answer-screener`) a rung of its answer ladder: that alias, `big` above `small`,
 and `premium`; else 403 `refused_capability`),
 the task headroom (else 402 `refused_budget`), the day headroom (else
 402 `refused_day_cap`), the month headroom (else 402
 `refused_month_cap`) and the project's month headroom (else 402
 `refused_project_cap`). The agent's key names the class's `models`
 only; a purpose's call rides factoryd's token.
+
+The label steps, whose answer is a label alone (purposes `sizing` and
+`answer-screener`), ask the label model first: Jev, TypeSafe AI's model,
+alias `label`, the one model the gateway calls itself instead of through
+LiteLLM, behind the key `TYPESAFE_AI_KEY` (secret `gateway-tool-keys`).
+policy.yaml's `labels` names it for a purpose with its bounds:
+`labels: {sizing: {bound: 0.7, label_bounds: {small: 0.9}}}` (`bound`
+absent reads 0.7). A purpose outside the two is refused: its answer keeps
+a text field someone reads, which the label model cannot write. factoryd
+asks it through the tool door, `POST /v1/tools/label` behind its token
+with `X-Factory-Purpose`, on the card's account: the step's question, its
+choices in one fixed order (`true` and `false` ask yes or no) and the
+state; the answer is the label and its probability. The call is held at
+its body's bytes as tokens and booked at 0.042 EUR per million input
+tokens (USD 1:1), ref `<purpose>/label`, kind `tool`, with no cap of its
+own. A label below its bound, a purpose the policy leaves out and a failed
+call send the same question to the class's review model as a typed
+answer; the `label` timeline step says which, as `label p 0.55 below
+0.70`.
 
 Intake gives every agent task the capability class `coder`
 (`tasks.required_capabilities`; a one-shot backfill gave it to older
@@ -631,7 +651,7 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   card the planner can cut may ask: a plan's child, or a direct card whose
   project's process has a plan track. Report and planner sessions cannot
   be cut, nor cards of the unbound sources (`roll`, `github-sync`,
-  `schema-copy`, `template-update`, `revert`, `screening`, `sizing`).
+  `schema-copy`, `template-update`, `revert`, `screening`).
   factoryd refuses any other session's ask ("this card cannot be cut:
   finish it as it is, or escalate").
 
@@ -676,7 +696,7 @@ is default-deny plus LiteLLM, the `sf-cluster` Postgres instances,
 factoryd on 8080, OpenBao on 8200 (the SSH CA), the API server (by
 entity on 6443, the backend port behind the Service's 443, dialled at the
 injected `KUBERNETES_SERVICE_HOST` for the JWKS), and `api.firecrawl.dev`,
-`api.replicate.com`, `fal.run`, `api.fal.ai` and `api.hetzner.cloud` by
+`api.replicate.com`, `fal.run`, `api.fal.ai`, `api.typesafe.ai` and `api.hetzner.cloud` by
 name on 443, SigNoz's collector on 4318, with kube-dns for exactly those
 names (`ndots: 1`, every callee named in full). factoryd's ingress admits the gateway on 8080. Its ingress (`factory-gateway-ingress`) admits the node (probes), factoryd and the `opencode-worker` pods of namespaces labelled `factory.ai/task`, each on 8081.
 

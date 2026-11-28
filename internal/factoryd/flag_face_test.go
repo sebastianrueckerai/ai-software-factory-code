@@ -147,8 +147,8 @@ func TestNoAnswerOnAnEndedCardIsRefused(t *testing.T) {
 }
 
 // A helper's ask stands as a page of its parent, so its face names the
-// step where it would name the card: the sizing's session, "End the
-// sizing" with what its end leaves the card, the step's wait, and the
+// step where it would name the card: the screening's session, "End the
+// screening" with what its end leaves the card, the step's wait, and the
 // session an extra answer starts. Its
 // inbox message names the parent, the card the page stands on, and the
 // step that asks.
@@ -156,8 +156,6 @@ func TestAHelpersPageNamesItsStep(t *testing.T) {
 	want := map[string]struct{ ask, end, effect string }{
 		factoryd.SourceScreening: {"No machine could start the screening's session. Try again, or end the screening?", "End the screening",
 			"Ends the screening. You then decide whether an agent may work on this card."},
-		factoryd.SourceSizing: {"No machine could start the sizing's session. Try again, or end the sizing?", "End the sizing",
-			"Ends the sizing. This card goes on at the size it was filed with."},
 		factoryd.SourceProver: {"No machine could start the proof writing's session. Try again, or end the proof writing?", "End the proof writing",
 			"Ends the proof writing. The plan goes on without its tests."},
 	}

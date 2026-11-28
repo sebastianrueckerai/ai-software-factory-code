@@ -45,6 +45,9 @@ spec:
           valueFrom: {secretKeyRef: {name: gateway-tool-keys, key: REPLICATE_KEY}}
         - name: FAL_AI_KEY
           valueFrom: {secretKeyRef: {name: gateway-tool-keys, key: FAL_AI_KEY}}
+        # the label model's (Jev, TypeSafe AI's), for factoryd's label steps
+        - name: TYPESAFE_AI_KEY
+          valueFrom: {secretKeyRef: {name: gateway-tool-keys, key: TYPESAFE_AI_KEY}}
         # escalate's hand-over to factoryd's internal endpoint
         - name: FACTORYD_URL
           value: http://factoryd.factory.svc.cluster.local:8080
@@ -115,6 +118,7 @@ spec:
         - matchName: api.replicate.com
         - matchName: fal.run
         - matchName: api.fal.ai
+        - matchName: api.typesafe.ai
         - matchName: api.hetzner.cloud
         - matchName: openbao.platform.svc.cluster.local
         - matchName: signoz-otel-collector.platform.svc.cluster.local
@@ -158,6 +162,7 @@ spec:
     - matchName: api.replicate.com
     - matchName: fal.run
     - matchName: api.fal.ai
+    - matchName: api.typesafe.ai
     - matchName: api.hetzner.cloud
     toPorts:
     - ports: [{port: "443", protocol: TCP}]

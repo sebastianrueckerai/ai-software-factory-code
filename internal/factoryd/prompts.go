@@ -44,6 +44,7 @@ func init() {
 	prompts.RegisterFacts("delta", deltaPrompt)
 	prompts.RegisterFacts("judgement", judgementText)
 	prompts.RegisterFacts("answer", answerSystem)
+	prompts.RegisterFacts("sizing", sizingText)
 	prompts.RegisterFacts("brief", briefPrompt)
 	prompts.RegisterFacts("case-brief", caseBriefPrompt)
 
@@ -65,6 +66,7 @@ func init() {
 	prompts.RegisterStep("holdout-proposer", []string{"factoryd.(*Runner).proposeHoldouts"}, holdoutSystem)
 	prompts.RegisterStep("judgement", []string{"factoryd.(*Runner).judgeArtifacts"}, judgementFacts{"Does the page read calm?"})
 	prompts.RegisterStep("answer-screener", []string{"factoryd.(*Runner).ScreenAnswer"}, screenMarkers{"===ANSWER-T", "ANSWER-T==="})
+	prompts.RegisterStep("sizing", []string{"factoryd.(*Runner).sizing"}, sizeLines(600))
 	prompts.RegisterStep("plan-namer", []string{"factoryd.(*Namer).Name"}, "")
 	prompts.RegisterStep("follow-liveness", []string{"factoryd.(*Runner).followModelAnswers"}, followModelSystem)
 
@@ -82,8 +84,6 @@ func init() {
 		sessionFixture("screening", harness.TaskBrief{ReportMode: true}))
 	prompts.RegisterStep("repo-map", []string{"factoryd.(*Runner).planMap"},
 		sessionFixture("repo-map", harness.TaskBrief{ReportMode: true, Map: agentDocLoopMap}))
-	prompts.RegisterStep("sizing", []string{"factoryd.(*Runner).RunReport"},
-		sessionFixture("sizing", harness.TaskBrief{ReportMode: true, Report: sizingFacts(sizeLines(600))}))
 	prompts.RegisterStep("message-responder", []string{"factoryd.(*Runner).MessageSession"}, sessionMessage("sebastian", "Why is the check red?"))
 	prompts.RegisterStep("supervisor-guidance", []string{"factoryd.(*Runner).message"}, "Run bash check changed before you end the session.")
 	prompts.RegisterStep("nudge", []string{"factoryd.(*Runner).nudge"}, Nudge{Tool: "bash", Call: "go test ./...", Count: 3}.Text())

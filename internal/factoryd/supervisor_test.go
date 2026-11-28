@@ -189,6 +189,15 @@ type fakeLiteLLM struct {
 	// ceiling, when set, clamps a call's max_tokens as the gateway does;
 	// the answer's output-limit header names the limit the call got
 	ceiling int
+	// labels are the label door's answers in order of arrival, each a
+	// LabelOut's JSON or, with labelStatus, the refusal's body; past the
+	// last, a 502
+	labels      []string
+	labelStatus int
+	// labelCalls are the label door's requests and labelPurposes their
+	// purposes, in order of arrival
+	labelCalls    []gateway.LabelIn
+	labelPurposes []string
 }
 
 // running is the number of chat calls in the handler now.
@@ -211,6 +220,24 @@ func (f *fakeLiteLLM) srv(t *testing.T) *httptest.Server {
 				return
 			}
 			io.WriteString(w, f.keys)
+		case "/v1/tools/" + policy.Label:
+			var in gateway.LabelIn
+			json.Unmarshal(b, &in)
+			f.mu.Lock()
+			f.labelCalls = append(f.labelCalls, in)
+			f.labelPurposes = append(f.labelPurposes, r.Header.Get(gateway.HeaderFactoryPurpose))
+			n := len(f.labelCalls)
+			f.mu.Unlock()
+			switch {
+			case n > len(f.labels):
+				http.Error(w, "jev failed: provider answered 503", http.StatusBadGateway)
+			case f.labelStatus != 0:
+				w.Header().Set(gateway.HeaderDecision, "refused_budget")
+				w.WriteHeader(f.labelStatus)
+				io.WriteString(w, f.labels[n-1])
+			default:
+				io.WriteString(w, f.labels[n-1])
+			}
 		case "/v1/chat/completions":
 			f.mu.Lock()
 			f.chats = append(f.chats, body)

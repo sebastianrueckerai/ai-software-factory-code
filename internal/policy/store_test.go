@@ -990,6 +990,36 @@ func TestHoldsOnlyForWorkingTasks(t *testing.T) {
 	}
 }
 
+// factoryd's label steps run for a card before its session: a queued
+// card's sizing and a card's screened answer while it waits on its poster
+// take their holds, on the label model and on the chat model below it; a
+// queued card's review and a sandbox's call take none.
+func TestHoldsForTheLabelStepsBeforeASession(t *testing.T) {
+	db := testDB(t)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status) VALUES
+		('queued', 1, 0, 'queued'), ('poster', 1, 0, 'waiting-poster')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id, kind, ref, session string
+		held                   bool
+	}{
+		{"queued", KindTool, "sizing/label", "", true},
+		{"queued", KindModel, "sizing/big", "", true},
+		{"poster", KindTool, "answer-screener/label", "", true},
+		{"queued", KindModel, "review/big", "", false},
+		{"queued", KindTool, "sizing/label", "s-1", false},
+	} {
+		_, err := TakeHold(ctx, db, HoldRequest{TaskID: tc.id, Kind: tc.kind, Ref: tc.ref, Session: tc.session, Bytes: 10, Price: testPrice,
+			DayEUR: 20, MonthEUR: 50, ProjectEUR: inf, EUR: 0.001, Cap: ToolCap{MaxRequests: 5, MaxEUR: 1}})
+		var r *Refusal
+		if tc.held && err != nil || !tc.held && (!errors.As(err, &r) || r.Decision != "refused_task_status") {
+			t.Errorf("%s %s %q: err = %v, want held %v", tc.id, tc.ref, tc.session, err, tc.held)
+		}
+	}
+}
+
 // A finished plan's own review (its criteria card, the delta round) takes a
 // hold on a done task and reopens its final settlement, which then books the
 // call; no other purpose, the brief included, no sandbox call and no other

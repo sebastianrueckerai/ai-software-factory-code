@@ -40,8 +40,8 @@ func TestSessionConfigDeniesWhatTheProfileDrops(t *testing.T) {
 		t.Errorf("agent.build.prompt = %q, want S", got)
 	}
 	permission := cfg["permission"].(map[string]any)
-	if len(permission) != 35 {
-		t.Errorf("permission holds %d keys, want 35: %v", len(permission), permission)
+	if len(permission) != 34 {
+		t.Errorf("permission holds %d keys, want 34: %v", len(permission), permission)
 	}
 	for _, tool := range []string{"edit", "glob", "grep", "todowrite", "skill", "task", "webfetch", "factory-tools_web_search", "factory-tools_escalate"} {
 		if permission[tool] != "deny" {
@@ -83,7 +83,7 @@ func TestSessionConfigAlwaysDeniesTheConstants(t *testing.T) {
 			}
 		}
 	}
-	if sessions != 11 {
-		t.Errorf("%d profiles list built-in tools, want the 11 session steps", sessions)
+	if sessions != 10 {
+		t.Errorf("%d profiles list built-in tools, want the 10 session steps", sessions)
 	}
 }
