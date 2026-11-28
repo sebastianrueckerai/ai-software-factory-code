@@ -232,7 +232,7 @@ func TestDigestRefusesWhenItsBudgetRunsOut(t *testing.T) {
 		e := newLookEnv(t)
 		d := &fakeDigester{block: tc.block, answer: "x"}
 		rr := httptest.NewRecorder()
-		e.runner.digestHandler(d, tc.budget)(rr, httptest.NewRequest(http.MethodPost, "/internal/digest", strings.NewReader(`{"task_id":"t-1","path":"docs/plan.md"}`)))
+		e.runner.serveDigest(rr, httptest.NewRequest(http.MethodPost, "/internal/digest", strings.NewReader(`{"task_id":"t-1","path":"docs/plan.md"}`)), d, tc.budget)
 		if got := strings.TrimSpace(rr.Body.String()); rr.Code != http.StatusRequestTimeout || got != tc.want {
 			t.Errorf("%s: %d %q, want %q", name, rr.Code, got, tc.want)
 		}

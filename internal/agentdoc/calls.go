@@ -39,8 +39,9 @@ var unreadTransports = map[string]string{
 // walk goes on to their callers: OperatorModel's methods, SupervisorModel's
 // Chat and its answer ladder, the typed ChatAnswer and the check-in's gateway, all over postChat, the label
 // steps' labelAnswer over the label door and ChatAnswer, the review's
-// fan-out and retry, the check-in's conversation, the report session, and
-// the gateway's handler that relays each client's call to its provider.
+// fan-out and retry, the check-in's conversation, the report session, the
+// digest's answer under the time budget DigestHandler gives it, and the
+// gateway's handler that relays each client's call to its provider.
 var carriers = []string{
 	"factoryd.(*SupervisorModel).Chat", "factoryd.(*SupervisorModel).chat", "factoryd.(*SupervisorModel).answer", "factoryd.(*SupervisorModel).call",
 	"factoryd.ChatAnswer", "factoryd.answerWith", "factoryd.(*checkinGateway).Call", "factoryd.labelAnswer",
@@ -48,7 +49,7 @@ var carriers = []string{
 	"factoryd.(*OperatorModel).Compact", "factoryd.(*OperatorModel).Digest", "factoryd.(*OperatorModel).Research",
 	"factoryd.(*OperatorModel).Vision", "factoryd.(*OperatorModel).Title",
 	"factoryd.(*Runner).callAll", "factoryd.(*Runner).reviewRetry", "factoryd.converse", "factoryd.(*Runner).runRung",
-	"factoryd.(*Runner).reportSession",
+	"factoryd.(*Runner).reportSession", "factoryd.(*Runner).serveDigest",
 	"gateway.(*Server).handleChat",
 }
 
