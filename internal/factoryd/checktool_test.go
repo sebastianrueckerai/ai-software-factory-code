@@ -1,0 +1,234 @@
+package factoryd
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+)
+
+// checkDriver loads the baked check plugin under node and calls its tool
+// once in the repository it is given. Timers of the check tool's 600 s
+// fire after 300 ms; every delay asked is reported.
+const checkDriver = `import { pathToFileURL } from "node:url"
+const [plugin, repo] = process.argv.slice(2)
+const timers = []
+const later = globalThis.setTimeout
+globalThis.setTimeout = (fn, ms, ...rest) => { timers.push(ms); return later(fn, ms === 600000 ? 300 : ms, ...rest) }
+const hooks = await (await import(pathToFileURL(plugin))).default({})
+const tool = hooks.tool.check
+const result = await tool.execute({}, { directory: repo, worktree: repo, abort: new AbortController().signal, metadata() {} })
+console.log(JSON.stringify({ result, timers, description: tool.description, args: tool.args }))
+`
+
+type checkRun struct {
+	Result      json.RawMessage `json:"result"`
+	Timers      []int           `json:"timers"`
+	Description string          `json:"description"`
+	Args        map[string]any  `json:"args"`
+	took        time.Duration
+}
+
+// answer is the text the model reads: a plain string, or the output of
+// a result with a title and metadata.
+func (r checkRun) answer(t *testing.T) (string, checkMeta) {
+	t.Helper()
+	var s string
+	if json.Unmarshal(r.Result, &s) == nil {
+		return s, checkMeta{}
+	}
+	var res struct {
+		Title    string    `json:"title"`
+		Output   string    `json:"output"`
+		Metadata checkMeta `json:"metadata"`
+	}
+	if err := json.Unmarshal(r.Result, &res); err != nil {
+		t.Fatalf("the tool's result %s: %v", r.Result, err)
+	}
+	if res.Title != res.Metadata.Command {
+		t.Errorf("the result's title %q, want its command %q", res.Title, res.Metadata.Command)
+	}
+	return res.Output, res.Metadata
+}
+
+type checkMeta struct {
+	Command string `json:"command"`
+	Exit    *int   `json:"exit"`
+}
+
+// runCheckTool runs the plugin's check tool as the sandbox's opencode
+// loads it, from the baked home, in repo with the command the session
+// start resolves for it from mapCheck.
+func runCheckTool(t *testing.T, repo, mapCheck string) checkRun {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node")
+	}
+	bake := t.TempDir()
+	if err := AgentDocBake(filepath.Join("..", ".."), bake); err != nil {
+		t.Fatal(err)
+	}
+	driver := filepath.Join(t.TempDir(), "driver.mjs")
+	if err := os.WriteFile(driver, []byte(checkDriver), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, driver, filepath.Join(bake, "plugins", "check.js"), repo)
+	cmd.Env = append(os.Environ(), "CHECK_COMMAND="+checkCommand(repo, mapCheck))
+	start := time.Now()
+	out, err := cmd.Output()
+	if err != nil {
+		stderr := ""
+		if e, ok := err.(*exec.ExitError); ok {
+			stderr = string(e.Stderr)
+		}
+		t.Fatalf("node: %v\n%s", err, stderr)
+	}
+	var run checkRun
+	if err := json.Unmarshal(out, &run); err != nil {
+		t.Fatalf("the driver's line %q: %v", out, err)
+	}
+	run.took = time.Since(start)
+	return run
+}
+
+// checkRepo is a repository whose root holds a check file with script.
+func checkRepo(t *testing.T, script string) string {
+	t.Helper()
+	repo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, "check"), []byte("#!/usr/bin/env bash\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return repo
+}
+
+var tookLine = regexp.MustCompile(`^exit (\d+) after \d+s$`)
+
+// The tool takes no argument and carries the pinned description.
+func TestCheckToolTakesNothing(t *testing.T) {
+	run := runCheckTool(t, checkRepo(t, "exit 0\n"), "")
+	want, _ := prompts.ToolText("check")
+	if run.Description != want || len(run.Args) != 0 {
+		t.Fatalf("description %q, args %v; want %q and none", run.Description, run.Args, want)
+	}
+}
+
+// A root check file runs bash check changed, whatever the map names, in
+// the foreground under a 600 s timer; its exit 0 answers the exit, the
+// output and the pass line.
+func TestCheckToolPassesOnTheCheckFile(t *testing.T) {
+	run := runCheckTool(t, checkRepo(t, "echo \"mode: $1\"\necho all green\n"), "go test ./...")
+	answer, meta := run.answer(t)
+	lines := strings.Split(answer, "\n")
+	if len(lines) != 4 || !tookLine.MatchString(lines[0]) || tookLine.FindStringSubmatch(lines[0])[1] != "0" ||
+		!slices.Equal(lines[1:], []string{"mode: changed", "all green", "passed: end the session with your last message"}) {
+		t.Fatalf("answer = %q", answer)
+	}
+	if meta.Command != "bash check changed" || meta.Exit == nil || *meta.Exit != 0 {
+		t.Errorf("metadata = %+v, want bash check changed and exit 0", meta)
+	}
+	if !slices.Contains(run.Timers, 600000) {
+		t.Errorf("timers %v, want one of 600000 ms", run.Timers)
+	}
+}
+
+// A failing check answers its exit and its last lines, and the fix line.
+func TestCheckToolFailsWithItsLastLines(t *testing.T) {
+	run := runCheckTool(t, checkRepo(t, "echo '--- FAIL: TestSum'\necho '    sum_test.go:9: 2+2 = 5' >&2\necho FAIL\nexit 1\n"), "")
+	answer, meta := run.answer(t)
+	lines := strings.Split(answer, "\n")
+	if len(lines) != 5 || !tookLine.MatchString(lines[0]) || tookLine.FindStringSubmatch(lines[0])[1] != "1" ||
+		!slices.Equal(lines[1:], []string{"--- FAIL: TestSum", "    sum_test.go:9: 2+2 = 5", "FAIL", "fix the cause and run check again"}) {
+		t.Fatalf("answer = %q", answer)
+	}
+	if meta.Exit == nil || *meta.Exit != 1 {
+		t.Errorf("metadata = %+v, want exit 1", meta)
+	}
+}
+
+// Without a check file the map's command runs.
+func TestCheckToolRunsTheMapsCommand(t *testing.T) {
+	repo := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod":      "module m\n\ngo 1.21\n",
+		"sum.go":      "package m\n\nfunc Sum(a, b int) int { return a + b }\n",
+		"sum_test.go": "package m\n\nimport \"testing\"\n\nfunc TestSum(t *testing.T) {\n\tif Sum(2, 2) != 4 {\n\t\tt.Fatal(Sum(2, 2))\n\t}\n}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answer, meta := runCheckTool(t, repo, "go test ./...").answer(t)
+	lines := strings.Split(answer, "\n")
+	if len(lines) != 3 || tookLine.FindStringSubmatch(lines[0]) == nil || tookLine.FindStringSubmatch(lines[0])[1] != "0" ||
+		!strings.HasPrefix(lines[1], "ok  \tm\t") || lines[2] != "passed: end the session with your last message" {
+		t.Fatalf("answer = %q", answer)
+	}
+	if meta.Command != "go test ./..." {
+		t.Errorf("metadata = %+v, want the map's command", meta)
+	}
+}
+
+// With neither a check file nor a map's command the tool refuses, naming
+// what to do instead.
+func TestCheckToolRefusesWithoutACommand(t *testing.T) {
+	answer, meta := runCheckTool(t, t.TempDir(), "").answer(t)
+	if want := "check: this repository names no check command: run its tests the way its CI does"; answer != want || meta != (checkMeta{}) {
+		t.Fatalf("answer = %q, %+v; want %q alone", answer, meta, want)
+	}
+}
+
+// A check past its 600 s answers the timeout and the last lines at once,
+// and the processes it started end with it.
+func TestCheckToolTimesOut(t *testing.T) {
+	repo := checkRepo(t, "echo started\nsleep 30 &\necho $! > sleeper\necho waiting\nwait\n")
+	run := runCheckTool(t, repo, "")
+	answer, meta := run.answer(t)
+	if want := "timed out after 600s\nstarted\nwaiting\nfix the cause and run check again"; answer != want {
+		t.Fatalf("answer = %q, want %q", answer, want)
+	}
+	if meta.Exit != nil {
+		t.Errorf("metadata exit %d, want none", *meta.Exit)
+	}
+	if run.took > 10*time.Second {
+		t.Errorf("the timed-out check answered after %s", run.took)
+	}
+	b, err := os.ReadFile(filepath.Join(repo, "sleeper"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	fmt.Sscan(string(b), &pid)
+	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the check's sleep %d outlived its timeout", pid)
+		}
+	}
+}
+
+// A long output is cut as the bash tool cuts it: the answer holds at most
+// 2000 lines, the output's last ones between the exit and the fix line.
+func TestCheckToolCutsALongOutput(t *testing.T) {
+	answer, _ := runCheckTool(t, checkRepo(t, "for i in $(seq 1 3000); do echo \"line $i\"; done\nexit 2\n"), "").answer(t)
+	lines := strings.Split(answer, "\n")
+	if len(lines) != 2000 || tookLine.FindStringSubmatch(lines[0]) == nil || tookLine.FindStringSubmatch(lines[0])[1] != "2" ||
+		lines[1] != "line 1003" || lines[1998] != "line 3000" || lines[1999] != "fix the cause and run check again" {
+		t.Fatalf("the answer holds %d lines: %q … %q", len(lines), lines[:2], lines[len(lines)-2:])
+	}
+	// 100 lines of 1000 bytes: 51 of them, 51,050 bytes with their
+	// newlines, fit the 51,200 beside the exit and the fix line
+	answer, _ = runCheckTool(t, checkRepo(t, "for i in $(seq -w 1 100); do printf '%s%0997d\\n' $i 0; done\nexit 2\n"), "").answer(t)
+	lines = strings.Split(answer, "\n")
+	if len(answer) > 51200 || len(lines) != 53 || lines[1] != "050"+strings.Repeat("0", 997) || lines[51] != "100"+strings.Repeat("0", 997) {
+		t.Fatalf("the answer holds %d bytes in %d lines, the first output line %.8q", len(answer), len(lines), lines[1])
+	}
+}

@@ -1246,6 +1246,9 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 		return SessionResult{}, named("start ref", err)
 	}
 	s.base = t.SHA
+	if s.mapCheck, err = r.mapCheck(ctx, t); err != nil {
+		return SessionResult{}, named("repository map", err)
+	}
 	var dead sessionProgress
 	if activity.HasHeartbeatDetails(ctx) && activity.GetHeartbeatDetails(ctx, &dead) == nil && dead.SessionID != "" {
 		if dead.Events > 0 {

@@ -67,6 +67,10 @@ type Opencode struct {
 	Budget   TokenBudget
 	Steps    int // the agent's step cap, policy limits.steps
 	HTTP     *http.Client
+	// MapCheck is the check command of the repository map filed for the
+	// card's base commit, "" for none: the check tool's command where the
+	// clone has no check file (checkCommand)
+	MapCheck string
 
 	mu        sync.Mutex
 	base      string    // the running server's URL
@@ -212,7 +216,7 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 	// the server takes its directory from the process's cwd
 	// (server/routes/instance/httpapi/middleware/workspace-routing.ts:87);
 	// PWD keeps an inherited one from pointing the agent elsewhere
-	cmd.Env = append(append(os.Environ(), "PWD="+o.WorkDir, "OPENCODE_CONFIG_CONTENT="+string(cfg)), stepEnv...)
+	cmd.Env = append(append(os.Environ(), "PWD="+o.WorkDir, "OPENCODE_CONFIG_CONTENT="+string(cfg), "CHECK_COMMAND="+checkCommand(o.WorkDir, o.MapCheck)), stepEnv...)
 	cmd.Stdout = stdout
 	stderr := &capWriter{max: 64 << 10}
 	cmd.Stderr = stderr
@@ -269,6 +273,16 @@ const serveListening = "opencode server listening on "
 // serveStartTimeout bounds the server's start, its first-run database
 // migration included.
 const serveStartTimeout = 60 * time.Second
+
+// checkCommand is the command the plugin's check tool runs in the clone
+// at dir (CHECK_COMMAND): bash check changed where a check file sits at its
+// root, else mapCheck, "" for none.
+func checkCommand(dir, mapCheck string) string {
+	if fi, err := os.Stat(filepath.Join(dir, "check")); err == nil && fi.Mode().IsRegular() {
+		return "bash check changed"
+	}
+	return mapCheck
+}
 
 // runDenies are the rules `opencode run` puts on a session nobody watches
 // (run.ts:430-448): the question tool and the plan mode switches.
@@ -1215,8 +1229,9 @@ func (p *opencodeParser) toolUse(partJSON []byte, at time.Time, emit func(harnes
 			Output   string         `json:"output"`
 			Error    string         `json:"error"`
 			Metadata struct {
-				Exit  *int `json:"exit"`
-				Files []struct {
+				Exit    *int   `json:"exit"`
+				Command string `json:"command"`
+				Files   []struct {
 					FilePath     string `json:"filePath"`
 					RelativePath string `json:"relativePath"`
 					MovePath     string `json:"movePath"`
@@ -1250,14 +1265,25 @@ func (p *opencodeParser) toolUse(partJSON []byte, at time.Time, emit func(harnes
 		}})
 		return
 	}
-	switch part.Tool {
-	case "bash":
-		detail := map[string]any{"command": part.State.Input["command"], "status": "completed", "output": outputTail(part.State.Output),
+	command := func(cmd any) map[string]any {
+		detail := map[string]any{"command": cmd, "status": "completed", "output": outputTail(part.State.Output),
 			"duration_ms": duration, "bytes": len(part.State.Output)}
 		if part.State.Metadata.Exit != nil {
 			detail["exit"] = *part.State.Metadata.Exit
 		}
+		return detail
+	}
+	// the plugin's check tool runs the repository's check command: its run
+	// is that command's, as the supervision and the session time read it
+	if part.Tool == "check" && part.State.Metadata.Command != "" {
+		detail := command(part.State.Metadata.Command)
+		detail["tool"] = part.Tool
 		emit(harness.Event{Time: at, Kind: harness.EventCommand, Detail: detail})
+		return
+	}
+	switch part.Tool {
+	case "bash":
+		emit(harness.Event{Time: at, Kind: harness.EventCommand, Detail: command(part.State.Input["command"])})
 	case "write", "edit", "patch":
 		path, _ := part.State.Input["filePath"].(string)
 		emit(p.fileChange(path, part.Tool, duration, at))

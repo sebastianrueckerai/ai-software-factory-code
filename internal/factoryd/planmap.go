@@ -142,6 +142,20 @@ func (r *Runner) planMap(ctx context.Context, t Task, repo Repo, head string, ru
 	return renderMap(filed.Answer), nil
 }
 
+// mapCheck is the check command of the map card t's plan filed for t's
+// base commit, "" for none.
+func (r *Runner) mapCheck(ctx context.Context, t Task) (string, error) {
+	plan, _, _, err := cardPlan(ctx, r.store, t)
+	if err != nil || plan.ID == "" {
+		return "", err
+	}
+	held, err := r.heldMap(ctx, plan.ID)
+	if err != nil || held == nil || held.Head != t.SHA {
+		return "", err
+	}
+	return held.Answer.Check, nil
+}
+
 // renderMap is the planner's text of a map: the directories with their
 // roles, the conventions and the check, a section left out when it is empty.
 func renderMap(a answers.MapAnswer) string {

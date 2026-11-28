@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"sync"
@@ -103,7 +104,8 @@ func (s *sessionTelemetry) observe(ev harness.Event) {
 	attrs := []attribute.KeyValue{s.task}
 	switch ev.Kind {
 	case harness.EventCommand:
-		name, status = "bash", "error"
+		name, _ = ev.Detail["tool"].(string)
+		name, status = cmp.Or(name, "bash"), "error"
 		if exit, ok := number(ev.Detail["exit"]); ok {
 			attrs = append(attrs, attribute.Int64("tool.exit_code", exit))
 			if exit == 0 {

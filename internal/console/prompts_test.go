@@ -104,13 +104,14 @@ func sessionProfiles(t *testing.T) map[string]prompts.Profile {
 	return out
 }
 
-// Each session step keeps the built-in tools its job uses: the coder
-// all six, the prover no todo list, the planner no edit, and screening
-// and the map step only the three that read.
+// Each session step keeps the harness tools its job uses: the coder all
+// seven, check among them, the prover no todo list and no check, the
+// planner no edit, and screening and the map step only the three that
+// read.
 func TestSessionToolSets(t *testing.T) {
 	want := map[string][]string{
-		"coding":       {"bash", "edit", "glob", "grep", "read", "todowrite"},
-		"coding-card":  {"bash", "edit", "glob", "grep", "read", "todowrite"},
+		"coding":       {"bash", "check", "edit", "glob", "grep", "read", "todowrite"},
+		"coding-card":  {"bash", "check", "edit", "glob", "grep", "read", "todowrite"},
 		"prover":       {"bash", "edit", "glob", "grep", "read"},
 		"planner-spec": {"bash", "glob", "grep", "read"}, "planner-criteria": {"bash", "glob", "grep", "read"}, "planner-cards": {"bash", "glob", "grep", "read"},
 		"planner-replan": {"bash", "glob", "grep", "read"}, "planner-revert": {"bash", "glob", "grep", "read"},

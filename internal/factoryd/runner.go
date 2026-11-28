@@ -731,6 +731,9 @@ type sessionSpec struct {
 	// repoMap is the map step's map, which a planner's brief carries
 	// instead of a map the worker reads
 	repoMap string
+	// mapCheck is the check command of the map the card's plan filed for
+	// its base commit, "" for none
+	mapCheck string
 	// pull is the pull request a carry card carries, whose head the clone
 	// holds as branch pull/<pull>; 0 for none
 	pull int64
@@ -3097,6 +3100,9 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 	}
 	if s.repoMap != "" {
 		env = append(env, map[string]any{"name": "REPO_MAP", "value": fit.text("REPO_MAP", s.repoMap, "the repository map")})
+	}
+	if s.mapCheck != "" {
+		env = append(env, map[string]any{"name": "MAP_CHECK", "value": s.mapCheck})
 	}
 	// the worker's migration-name guard reads these (roadmap 186), where
 	// the guide's naming sentence used to be

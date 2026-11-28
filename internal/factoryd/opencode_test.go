@@ -655,6 +655,53 @@ func parseLines(p *opencodeParser, lines ...string) []harness.Event {
 	return events
 }
 
+// checkToolLine is a completed call of the plugin's check tool as the
+// adapter reads it: the command and its exit in the metadata, none for a
+// refused call.
+func checkToolLine(id string, exit any, answer string) string {
+	meta := map[string]any{"truncated": false}
+	if exit != nil {
+		meta["command"], meta["exit"] = "bash check changed", exit
+	}
+	part, _ := json.Marshal(map[string]any{"id": id, "tool": "check", "state": map[string]any{"status": "completed", "input": map[string]any{},
+		"output": answer, "metadata": meta, "time": map[string]any{"start": 1000, "end": 4000}}})
+	return `{"type":"tool_use","part":` + string(part) + `}`
+}
+
+// The check tool's run is a command, as a bash call of it was: its event
+// names the command, the tool, the exit and the answer, and a refused
+// call is the tool's call. The supervision reads the runs so: four failing
+// runs, an edit before each, are no repeated call (as four calls of one
+// tool would be after the fourth), and three in a row are check's nudge.
+func TestOpencodeCheckToolIsACommand(t *testing.T) {
+	fail := "exit 1 after 3s\n--- FAIL: TestSum\nfix the cause and run check again"
+	events := parseLines(&opencodeParser{}, checkToolLine("prt_1", 1, fail))
+	want := map[string]any{"command": "bash check changed", "tool": "check", "status": "completed", "exit": 1, "output": fail,
+		"duration_ms": int64(3000), "bytes": len(fail), "call_id": "prt_1"}
+	if len(events) != 1 || events[0].Kind != harness.EventCommand || !reflect.DeepEqual(events[0].Detail, want) {
+		t.Fatalf("events = %+v, want one command %v", events, want)
+	}
+	refusal := "check: this repository names no check command: run its tests the way its CI does"
+	if events := parseLines(&opencodeParser{}, checkToolLine("prt_2", nil, refusal)); len(events) != 1 || events[0].Kind != harness.EventToolCall || events[0].Detail["tool"] != "check" {
+		t.Fatalf("refused call = %+v, want the tool's call", events)
+	}
+	d := newTraces()
+	for i := range 4 {
+		d.observe(fileEvent("sum.go", fmt.Sprint("h", i)))
+		ev := parseLines(&opencodeParser{}, checkToolLine(fmt.Sprint("prt_", i), 1, fmt.Sprintf("exit 1 after 3s\n--- FAIL: TestSum%d\nfix the cause and run check again", i)))[0]
+		if trip := d.observe(ev); trip != nil || d.nudge != nil {
+			t.Fatalf("run %d after an edit: trip %+v, nudge %+v", i+1, trip, d.nudge)
+		}
+	}
+	d.observe(fileEvent("sum.go", "h4"))
+	for range 3 {
+		d.observe(parseLines(&opencodeParser{}, checkToolLine("prt_5", 0, "exit 0 after 3s\npassed: end the session with your last message"))[0])
+	}
+	if d.nudge == nil || d.nudge.Tool != "check" || d.nudge.Text() != "You repeated the same call three times (check). Change approach, then continue." {
+		t.Fatalf("nudge = %+v, want check's after three runs in a row", d.nudge)
+	}
+}
+
 // Roadmap 201: the command event carries a bash command whole, since
 // factoryd decides on it (the detectors, the acceptance runs);
 // CommandLine cuts it only where a model reads it.
@@ -1256,10 +1303,11 @@ func TestGuideEndNoLongerForbidsRace(t *testing.T) {
 }
 
 // The texts factoryd writes name verify commands the sandbox's shell tool
-// can run: no planner guide and no coding text names bash check static, a
-// mode the template lacks, and none names a shell timeout past the tool's
-// 600000 ms maximum (the plan's cards are clamped at the filing door,
-// TestPlanBriefTimeoutIsClamped).
+// can run: no planner guide names bash check static, a mode the template
+// lacks, and none names a shell timeout past the tool's 600000 ms maximum
+// (the plan's cards are clamped at the filing door,
+// TestPlanBriefTimeoutIsClamped). The coding paragraphs name no check
+// command, mode or timeout: the check tool's description carries it.
 func TestGuidesNameRunnableChecks(t *testing.T) {
 	for _, step := range plannerSteps {
 		if got := planGuide(step, testShape, nil, ""); strings.Contains(got, "bash check static") {
@@ -1268,18 +1316,17 @@ func TestGuidesNameRunnableChecks(t *testing.T) {
 	}
 	for _, step := range []string{"coding", "coding-card"} {
 		standing := codingStanding(t, step)
-		if strings.Contains(standing, "bash check static") {
-			t.Errorf("the %s standing names bash check static", step)
-		}
-		if !strings.Contains(standing, "run bash check changed in the foreground with a timeout of 600000 ms") {
-			t.Errorf("the %s standing lacks the check sentence", step)
+		for _, rule := range []string{"bash check", "600000"} {
+			if strings.Contains(standing, rule) {
+				t.Errorf("the %s standing names %s", step, rule)
+			}
 		}
 		if over := timeoutOverShellCap(standing); over != "" {
 			t.Errorf("the %s standing names a timeout past the shell tool's cap: %s", step, over)
 		}
 	}
-	if over := timeoutOverShellCap(codingWrapUp); over != "" {
-		t.Errorf("codingWrapUp names a timeout past the shell tool's cap: %s", over)
+	if want := "Finish what runs, run the check tool if it is quick, and end the session with your last message, so the factory pushes your work."; codingWrapUp != want {
+		t.Errorf("codingWrapUp = %q, want %q", codingWrapUp, want)
 	}
 }
 
@@ -1760,12 +1807,12 @@ func TestCodingKeepsItsForms(t *testing.T) {
 
 // Standing words, counted from the files: the five forms 1,182 (summary
 // 162, ask 434, title 71, why 157, brief 358), factory 55 and narration 59
-// (114 chunks), then the paragraph: coding 173 makes 1,469, coding-card
-// 177 makes 1,473.
+// (114 chunks), then the paragraph: coding 131 makes 1,427, coding-card
+// 135 makes 1,431.
 func TestCodingStandingWords(t *testing.T) {
 	for step, want := range map[string][5]int{
-		"coding":      {0, 1182, 114, 173, 1469},
-		"coding-card": {0, 1182, 114, 177, 1473},
+		"coding":      {0, 1182, 114, 131, 1427},
+		"coding-card": {0, 1182, 114, 135, 1431},
 	} {
 		p, err := prompts.Build(step, sessionBrief{Brief: harness.TaskBrief{Step: step}, Tag: "T"})
 		if err != nil {

@@ -2913,6 +2913,38 @@ func TestChildBriefCarriesItsRole(t *testing.T) {
 	}
 }
 
+// A plan's card's session carries the check command of the repository map
+// its plan filed for the card's base commit (the pod's MAP_CHECK), which
+// the check tool runs where the clone has no check file; a map of another
+// commit gives none.
+func TestCardSessionCarriesTheMapsCheck(t *testing.T) {
+	ctx := context.Background()
+	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
+		IssueNumber: 4, Source: SourcePlan, Parent: "t-plan", PlanKey: "integration", Author: "sebastian", AuthorWriter: true,
+		RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Objective: "Integration: acceptance tests\n\nTurn A1 to A9 into tests."}
+	kube := newFakeKube()
+	runner, _, store := newTestRunner(t, card, kube, &fakeObjectStore{})
+	store.CreateTask(ctx, Task{ID: "t-plan", Kind: "agent", Status: "done", Repository: "sf/r", IssueNumber: 1, Objective: "Link shortener", Track: "direct"})
+	raw, sha, _ := planSHA(testPlan())
+	store.AddPlanRevision(ctx, "t-plan", raw, sha)
+	m := testMap()
+	m.Check = "go test ./..."
+	for i, head := range []string{"abc123", "def456"} {
+		if err := runner.setMap(ctx, "t-plan", &draftMap{Head: head, Answer: m}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: i + 1, Model: "factory/small"}, nil, resultLine(true, "built")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if check, ok := podEnv(kube.podAt(0))["MAP_CHECK"]; check != "go test ./..." {
+		t.Errorf("the map of the card's commit: MAP_CHECK %q, %v; want go test ./...", check, ok)
+	}
+	if check, ok := podEnv(kube.podAt(1))["MAP_CHECK"]; ok {
+		t.Errorf("the map of another commit: MAP_CHECK %q, want none", check)
+	}
+}
+
 // A plan's card whose key the plan's newest revision no longer holds still
 // builds its part of the plan: its session ends with the feature guide.
 func TestAPlanCardItsPlanNoLongerHoldsKeepsTheFeatureGuide(t *testing.T) {

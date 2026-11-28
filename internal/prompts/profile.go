@@ -58,10 +58,11 @@ const (
 	PurposeSession = "session" // the purpose of a step the harness runs
 )
 
-// BuiltinTools are opencode's built-in tools a profile can keep. `edit`
-// stands for edit and write, which one permission switches. The tools of
-// alwaysDenied are off for every step and are not listed.
-var BuiltinTools = []string{"bash", "edit", "glob", "grep", "read", "todowrite"}
+// BuiltinTools are the harness's tools a profile can keep: opencode's
+// built-in tools and check, the factory plugin's. `edit` stands for edit
+// and write, which one permission switches. The tools of alwaysDenied are
+// off for every step and are not listed.
+var BuiltinTools = []string{"bash", "check", "edit", "glob", "grep", "read", "todowrite"}
 
 // writing is the guide and the forms a catalog joins.
 type writing struct {
@@ -80,9 +81,9 @@ type catalog struct {
 //go:embed chunks profiles all:steps tools
 var embedded embed.FS
 
-// ToolText is the text internal/prompts/tools gives built-in tool name,
-// which the sandbox's plugin puts in place of the harness's own, and
-// whether there is one.
+// ToolText is the text internal/prompts/tools gives harness tool name, and
+// whether there is one: a built-in's, which the sandbox's plugin puts in
+// place of the harness's own, or the description of check, the plugin's.
 func ToolText(name string) (string, bool) {
 	b, err := fs.ReadFile(embedded, "tools/"+name+".md")
 	return strings.TrimSpace(string(b)), err == nil
