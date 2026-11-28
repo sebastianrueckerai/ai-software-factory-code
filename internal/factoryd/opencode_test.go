@@ -789,7 +789,7 @@ func TestBriefPutsTheFindingsAboveTheAnswers(t *testing.T) {
 	if got != want {
 		t.Fatalf("objective =\n%s\nwant\n%s", got, want)
 	}
-	if !strings.Contains(answersHeading, "A request for changes above dated after an answer replaces it") {
+	if !strings.Contains(answersHeading, "A request for changes above, dated after an answer, replaces it") {
 		t.Fatalf("heading = %q, want it to say that a newer request for changes replaces an older answer", answersHeading)
 	}
 }

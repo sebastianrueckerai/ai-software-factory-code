@@ -3748,14 +3748,14 @@ func TestReviewNotesRenderOnlyWhenTheirFieldIsSet(t *testing.T) {
 // with Ran false means the issue carried no reproduction command: that is
 // no finding by itself.). The prompt with every note on holds instead the
 // reproduction note (105 words), companions (51), part (80), standing (63)
-// and last review (58 with its closing sentence): 357 words. The prompt
-// with every note on is 357 - 18 = 339 words longer than the fixture's.
+// and last review (59 with its closing sentence): 358 words. The prompt
+// with every note on is 358 - 18 = 340 words longer than the fixture's.
 func TestReviewFixturePromptIsTheNotesShorter(t *testing.T) {
 	g := GateResults{ChecksPassed: true}
 	fixture := testPrompt(t, "model-review", reviewFacts{Gates: g}).Text()
 	all := testPrompt(t, "model-review", reviewFacts{Gates: g, Input: reviewAllNotes()}).Text()
-	if got := len(strings.Fields(all)) - len(strings.Fields(fixture)); got != 339 {
-		t.Errorf("the prompt with every note on is %d words longer than the fixture's, want 339", got)
+	if got := len(strings.Fields(all)) - len(strings.Fields(fixture)); got != 340 {
+		t.Errorf("the prompt with every note on is %d words longer than the fixture's, want 340", got)
 	}
 }
 

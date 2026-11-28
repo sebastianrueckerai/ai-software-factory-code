@@ -844,7 +844,7 @@ func briefText(brief harness.TaskBrief, tag string) string {
 const answersHeading = "Answers to this task's escalations (newest first, each with who answered, its date and the question it answered): " +
 	"a person's login, or the project agent " + ChatUser + ", which answers when no person does. " +
 	"They settle those questions: act on them, do not escalate them again. " +
-	"A request for changes above dated after an answer replaces it, " +
+	"A request for changes above, dated after an answer, replaces it, " +
 	"and a newer answer replaces the older one to the same question."
 
 // toolsLine names where the factory's tools come from; which are open and

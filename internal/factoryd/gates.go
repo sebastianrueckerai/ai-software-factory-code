@@ -1507,7 +1507,7 @@ const reviewDiffMax = policy.DefaultReviewDiffKiB << 10
 // reviewRepeat is the review prompt's instruction on an earlier review
 // whose findings went back to the agent; reviewWithDrops replaces it with
 // reviewVerdicts when the earlier review carries the check-in's verdicts.
-const reviewRepeat = `When last_review is present, it holds your last review of an earlier head of this task, whose findings went back to the agent: say in your summary which of its findings the new head addressed, and list each one it did not as a finding again.`
+const reviewRepeat = `When last_review is present, it holds your last review of an earlier head of this task, whose findings went back to the agent: say in your summary which of its findings the new head addressed, and list each one it did not address as a finding again.`
 
 // reviewVerdicts is reviewRepeat for a re-review on the drop record: a
 // dropped finding is named again only against new evidence, and a
@@ -1552,7 +1552,7 @@ const reviewPartPrompt = `part names the part you read, and files lists every fi
 // reviewVerdicts for the part's call, which sees the earlier review's
 // findings on its files, not the review.
 const (
-	reviewPartRepeat  = `When last_findings is present, it holds the findings on this part's files of your last review of an earlier head of this task, which went back to the agent: say in your summary which of them the new head addressed, and list each one it did not as a finding again.`
+	reviewPartRepeat  = `When last_findings is present, it holds the findings on this part's files of your last review of an earlier head of this task, which went back to the agent: say in your summary which of them the new head addressed, and list each one it did not address as a finding again.`
 	reviewPartVerdict = `When last_findings is present, it holds the findings on this part's files of your last review of an earlier head of this task, which went back to the agent, and verdicts holds what the check-in made of each: a finding marked dropped carries the evidence that dropped it — judge the head again on what you see now; list such a finding again only against new evidence, and say in your summary when you do, for a re-raised drop goes to a human with both records.`
 )
 
