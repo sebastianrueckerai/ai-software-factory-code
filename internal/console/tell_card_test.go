@@ -218,7 +218,7 @@ func TestTellCardIsAChatTool(t *testing.T) {
 			about = f["description"]
 		}
 	}
-	equal(t, "tell_card's sentence", about, "Tell a card one text, routed by its state to its session, its merge request or its question (needs OK).")
+	equal(t, "tell_card's sentence", about, "Tell a card one text, routed by its state to its session, merge request or question (needs OK).")
 	msgs := messages(t, g.calls()[1])
 	sys, _ := msgs[len(msgs)-1]["content"].(string)
 	if want := "\n  tell_card routes by the card's state: to its running session as a message, at its pending merge request as changes requested (deny_merge), " +
