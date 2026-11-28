@@ -67,9 +67,9 @@ type Opencode struct {
 	Budget   TokenBudget
 	Steps    int // the agent's step cap, policy limits.steps
 	HTTP     *http.Client
-	// MapCheck is the check command of the repository map filed for the
-	// card's base commit, "" for none: the check tool's command where the
-	// clone has no check file (checkCommand)
+	// MapCheck is the check command of the repository map the card's plan
+	// filed, "" for none: the check tool's command where the clone has no
+	// check file (checkCommand)
 	MapCheck string
 
 	mu        sync.Mutex

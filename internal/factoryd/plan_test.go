@@ -2914,9 +2914,9 @@ func TestChildBriefCarriesItsRole(t *testing.T) {
 }
 
 // A plan's card's session carries the check command of the repository map
-// its plan filed for the card's base commit (the pod's MAP_CHECK), which
-// the check tool runs where the clone has no check file; a map of another
-// commit gives none.
+// its plan filed (the pod's MAP_CHECK), which the check tool runs where the
+// clone has no check file: a map filed at another commit gives it too, as a
+// repository's check seldom changes.
 func TestCardSessionCarriesTheMapsCheck(t *testing.T) {
 	ctx := context.Background()
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
@@ -2940,8 +2940,8 @@ func TestCardSessionCarriesTheMapsCheck(t *testing.T) {
 	if check, ok := podEnv(kube.podAt(0))["MAP_CHECK"]; check != "go test ./..." {
 		t.Errorf("the map of the card's commit: MAP_CHECK %q, %v; want go test ./...", check, ok)
 	}
-	if check, ok := podEnv(kube.podAt(1))["MAP_CHECK"]; ok {
-		t.Errorf("the map of another commit: MAP_CHECK %q, want none", check)
+	if check, ok := podEnv(kube.podAt(1))["MAP_CHECK"]; check != "go test ./..." {
+		t.Errorf("the map of another commit: MAP_CHECK %q, %v; want go test ./...", check, ok)
 	}
 }
 

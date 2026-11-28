@@ -1325,7 +1325,7 @@ func TestGuidesNameRunnableChecks(t *testing.T) {
 			t.Errorf("the %s standing names a timeout past the shell tool's cap: %s", step, over)
 		}
 	}
-	if want := "Finish what runs, run the check tool if it is quick, and end the session with your last message, so the factory pushes your work."; codingWrapUp != want {
+	if want := "Finish what runs and end the session with your last message, so the factory pushes your work."; codingWrapUp != want {
 		t.Errorf("codingWrapUp = %q, want %q", codingWrapUp, want)
 	}
 }

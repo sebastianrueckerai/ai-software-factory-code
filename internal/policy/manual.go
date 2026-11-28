@@ -100,7 +100,7 @@ var spendRailRows = []spendRow{
 	{"limits.warn_at",
 		"the percent of a card's budget spent when factoryd tells the running agent to wrap up and push, 1 to 99",
 		"0 and absent read DefaultWarnAt 80",
-		"\"factoryd: %.0f percent of this card's budget is spent, %s of %s EUR are left for its calls (the model review and the audit hold %s EUR of it). Finish what runs, run the check tool if it is quick, and end the session with your last message, so the factory pushes your work.\""},
+		"\"factoryd: %.0f percent of this card's budget is spent, %s of %s EUR are left for its calls (the model review and the audit hold %s EUR of it). Finish what runs and end the session with your last message, so the factory pushes your work.\""},
 	{"limits.plan_warn_at",
 		"the same for a planner session",
 		"0 and absent read DefaultPlanWarnAt 67",

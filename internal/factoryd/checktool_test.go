@@ -188,9 +188,10 @@ func TestCheckToolRefusesWithoutACommand(t *testing.T) {
 }
 
 // A check past its 600 s answers the timeout and the last lines at once,
-// and the processes it started end with it.
+// and the processes it started end with it: a SIGTERM first, which runs
+// their cleanup.
 func TestCheckToolTimesOut(t *testing.T) {
-	repo := checkRepo(t, "echo started\nsleep 30 &\necho $! > sleeper\necho waiting\nwait\n")
+	repo := checkRepo(t, "trap 'echo cleaned > cleaned' TERM\necho started\nsleep 30 &\necho $! > sleeper\necho waiting\nwait\n")
 	run := runCheckTool(t, repo, "")
 	answer, meta := run.answer(t)
 	if want := "timed out after 600s\nstarted\nwaiting\nfix the cause and run check again"; answer != want {
@@ -213,22 +214,57 @@ func TestCheckToolTimesOut(t *testing.T) {
 			t.Fatalf("the check's sleep %d outlived its timeout", pid)
 		}
 	}
+	if b, err := os.ReadFile(filepath.Join(repo, "cleaned")); err != nil || string(b) != "cleaned\n" {
+		t.Errorf("the check's TERM trap left %q, %v; want it run", b, err)
+	}
 }
 
 // A long output is cut as the bash tool cuts it: the answer holds at most
-// 2000 lines, the output's last ones between the exit and the fix line.
+// 2000 lines and 51200 bytes, the output's last lines between the exit, the
+// two lines naming the file that holds the whole output, and the fix line.
 func TestCheckToolCutsALongOutput(t *testing.T) {
-	answer, _ := runCheckTool(t, checkRepo(t, "for i in $(seq 1 3000); do echo \"line $i\"; done\nexit 2\n"), "").answer(t)
-	lines := strings.Split(answer, "\n")
-	if len(lines) != 2000 || tookLine.FindStringSubmatch(lines[0]) == nil || tookLine.FindStringSubmatch(lines[0])[1] != "2" ||
-		lines[1] != "line 1003" || lines[1998] != "line 3000" || lines[1999] != "fix the cause and run check again" {
-		t.Fatalf("the answer holds %d lines: %q … %q", len(lines), lines[:2], lines[len(lines)-2:])
+	whole := func(answer string) (lines []string, saved string) {
+		t.Helper()
+		lines = strings.Split(answer, "\n")
+		path, ok := strings.CutPrefix(lines[2], "Full output saved to: ")
+		if len(lines) < 4 || lines[1] != "...output truncated..." || !ok || filepath.Dir(path) != filepath.Clean(os.TempDir()) {
+			t.Fatalf("answer opens %q, want the exit and the saved file under %s", lines[:min(3, len(lines))], os.TempDir())
+		}
+		t.Cleanup(func() { os.Remove(path) })
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return lines, string(b)
 	}
-	// 100 lines of 1000 bytes: 51 of them, 51,050 bytes with their
-	// newlines, fit the 51,200 beside the exit and the fix line
-	answer, _ = runCheckTool(t, checkRepo(t, "for i in $(seq -w 1 100); do printf '%s%0997d\\n' $i 0; done\nexit 2\n"), "").answer(t)
-	lines = strings.Split(answer, "\n")
-	if len(answer) > 51200 || len(lines) != 53 || lines[1] != "050"+strings.Repeat("0", 997) || lines[51] != "100"+strings.Repeat("0", 997) {
-		t.Fatalf("the answer holds %d bytes in %d lines, the first output line %.8q", len(answer), len(lines), lines[1])
+	answer, _ := runCheckTool(t, checkRepo(t, "for i in $(seq 1 3000); do echo \"line $i\"; done\nexit 2\n"), "").answer(t)
+	lines, saved := whole(answer)
+	var all strings.Builder
+	for i := 1; i <= 3000; i++ {
+		fmt.Fprintf(&all, "line %d\n", i)
+	}
+	if len(lines) != 2000 || tookLine.FindStringSubmatch(lines[0]) == nil || tookLine.FindStringSubmatch(lines[0])[1] != "2" ||
+		lines[3] != "line 1005" || lines[1998] != "line 3000" || lines[1999] != "fix the cause and run check again" {
+		t.Fatalf("the answer holds %d lines: %q … %q", len(lines), lines[:4], lines[len(lines)-2:])
+	}
+	if saved != all.String() {
+		t.Errorf("the saved file holds %d bytes, want the whole output's %d", len(saved), all.Len())
+	}
+	// 100 lines of 2000 bytes: 25 of them, 50,024 bytes with their
+	// newlines, fit the 51,200 beside the other four lines; 26 would not
+	answer, _ = runCheckTool(t, checkRepo(t, "for i in $(seq -w 1 100); do printf '%s%01997d\\n' $i 0; done\nexit 2\n"), "").answer(t)
+	lines, saved = whole(answer)
+	if len(answer) > 51200 || len(lines) != 29 || lines[3] != "076"+strings.Repeat("0", 1997) || lines[27] != "100"+strings.Repeat("0", 1997) || len(saved) != 100*2001 {
+		t.Fatalf("the answer holds %d bytes in %d lines, the first output line %.8q, the file %d bytes", len(answer), len(lines), lines[3], len(saved))
+	}
+}
+
+// An output that fits leaves no file behind: the answer names none.
+func TestCheckToolSavesNothingWhole(t *testing.T) {
+	before, _ := filepath.Glob(filepath.Join(os.TempDir(), "check-*.log"))
+	answer, _ := runCheckTool(t, checkRepo(t, "echo short\n"), "").answer(t)
+	after, _ := filepath.Glob(filepath.Join(os.TempDir(), "check-*.log"))
+	if strings.Contains(answer, "Full output saved") || len(after) != len(before) {
+		t.Fatalf("answer %q, files %d before and %d after", answer, len(before), len(after))
 	}
 }

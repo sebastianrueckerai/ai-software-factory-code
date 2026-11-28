@@ -617,7 +617,7 @@ type workerEnv struct {
 	directories []string
 	repoMap     string
 	// mapCheck (MAP_CHECK) is the check command of the repository map the
-	// card's plan filed for its base commit, "" for none
+	// card's plan filed, "" for none
 	mapCheck string
 	// migrationGlobs are the policy's migration directory globs
 	// (MIGRATION_GLOBS) the push guard judges migration names against
