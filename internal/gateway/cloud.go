@@ -168,10 +168,10 @@ type CloudPricesIn struct{}
 type CommissionIn struct {
 	ServerType   string `json:"server_type" jsonschema:"a Hetzner server type the project's envelope allows (see cloud_prices), e.g. cx23"`
 	Purpose      string `json:"purpose" jsonschema:"what the server is for, shown to the human on approval cards"`
-	LeaseMinutes int    `json:"lease_minutes" jsonschema:"how long the server may live, at least 5; billed per started hour; access ends and it is deleted shortly before the lease ends, or when the task finishes"`
-	VolumeGB     int    `json:"volume_gb,omitempty" jsonschema:"an optional block volume in GB (at least 10), mounted on the server"`
-	SSHPublicKey string `json:"ssh_public_key,omitempty" jsonschema:"optional: your SSH public key (one line); the answer then carries a certificate for it"`
-	Lifetime     string `json:"lifetime,omitempty" jsonschema:"lease (the default and the only one a task may ask for): the server ends with its lease or the task"`
+	LeaseMinutes int    `json:"lease_minutes" jsonschema:"how long the server may live, at least 5, billed per started hour; access ends and it is deleted shortly before the lease ends, or when the task finishes"`
+	VolumeGB     int    `json:"volume_gb,omitempty" jsonschema:"optional block volume in GB, at least 10, mounted on the server"`
+	SSHPublicKey string `json:"ssh_public_key,omitempty" jsonschema:"optional: your SSH public key, one line; the answer then carries its certificate"`
+	Lifetime     string `json:"lifetime,omitempty" jsonschema:"lease (default, the only one a task may ask for): the server ends with its lease or the task"`
 }
 
 type ResourceIn struct {
@@ -189,16 +189,16 @@ type RequestStatusIn struct {
 
 // addCloudTools lists the commissioning tools on srv.
 func (s *Server) addCloudTools(srv *mcp.Server, c *toolCaller) {
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolCloudPrices, Description: "The server types your project may commission, with EUR per hour and month (net, incl. the IPv4), " +
-		"the volume price and the project's envelope (monthly cap, count, longest lease). Free."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolCloudPrices, Description: "Server types your project may commission, with EUR per hour and month (net, incl. IPv4), " +
+		"the volume price and its envelope (monthly cap, count, longest lease). Free."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ CloudPricesIn) (*mcp.CallToolResult, any, error) {
 			return s.cloudPrices(ctx, c), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolCommission, Description: "Commission a throwaway Debian 12 server for lease_minutes, reachable by SSH certificate from this sandbox only. Its cost is reserved on the task budget. Release it when done. Beyond the envelope it becomes a human approval request."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolCommission, Description: "Commission a throwaway Debian 12 server for lease_minutes, reachable by SSH certificate from this sandbox only. Cost is reserved on the task budget; release it when done. Beyond the envelope it becomes a human approval request."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in CommissionIn) (*mcp.CallToolResult, any, error) {
 			return s.commission(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolListResources, Description: "List this task's commissioned resources: id, type, address, state, lease end and cost so far. Free."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolListResources, Description: "List this task's commissioned resources: id, type, address, state, lease end, cost so far. Free."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ CloudPricesIn) (*mcp.CallToolResult, any, error) {
 			return s.listResources(ctx, c), nil, nil
 		})
@@ -206,12 +206,12 @@ func (s *Server) addCloudTools(srv *mcp.Server, c *toolCaller) {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ResourceIn) (*mcp.CallToolResult, any, error) {
 			return s.releaseResource(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolSSHCertificate, Description: "Sign your SSH public key for a commissioned server: a certificate that logs in as root on that server only, valid at most 30 minutes " +
-		"and never past the lease. Save it next to the private key as <key>-cert.pub. Free."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolSSHCertificate, Description: "Sign your SSH public key for a commissioned server: the certificate logs in as root on that server only, valid at most 30 minutes, " +
+		"never past the lease. Save it beside the private key as <key>-cert.pub. Free."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in CertificateIn) (*mcp.CallToolResult, any, error) {
 			return s.sshCertificate(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestStatus, Description: "The status of a resource approval request: pending, approved (then call commission_server again with the same arguments) or denied. Free."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestStatus, Description: "A resource approval request's status: pending, approved (then call commission_server again with the same arguments) or denied. Free."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestStatusIn) (*mcp.CallToolResult, any, error) {
 			return s.requestStatus(ctx, c, in), nil, nil
 		})

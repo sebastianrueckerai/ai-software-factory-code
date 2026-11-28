@@ -360,10 +360,10 @@ func TestEscalateSchemaOffersChoices(t *testing.T) {
 	}
 	choices := schema.Properties["choices"]
 	if fmt.Sprint(choices.Type) != "array" || fmt.Sprint(choices.Items.Type) != "string" ||
-		choices.Description != "offer 2 to 5 short answers the human can pick with one click, each at most 60 characters in plain words; always leave free text possible" {
+		choices.Description != "2 to 5 short answers in plain words, each at most 60 characters, the human picks with one click; always leave free text possible" {
 		t.Fatalf("choices = %+v in %s", choices, b)
 	}
-	if got, want := schema.Properties["reason"].Description, "why the question comes up now and what waiting for the answer costs"; got != want {
+	if got, want := schema.Properties["reason"].Description, "why the question comes up now, what waiting costs"; got != want {
 		t.Fatalf("reason = %q, want %q", got, want)
 	}
 	if !slices.Equal(schema.Required, []string{"question", "reason", "recommendation"}) {
@@ -551,7 +551,7 @@ func TestReplicateBooksPredictTime(t *testing.T) {
 func TestReplicateUnknownHardwareRefusedBeforeTheCall(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	text, isErr := e.call(t, policy.ToolReplicate, map[string]any{"model": "stability-ai/sdxl", "input": map[string]any{}})
-	if !isErr || !strings.Contains(text, "refused by the factory policy (refused_price)") || !strings.Contains(text, "no hardware in the policy") {
+	if !isErr || !strings.Contains(text, "refused by policy (refused_price)") || !strings.Contains(text, "no hardware in the policy") {
 		t.Fatalf("result = %q", text)
 	}
 	if n := len(e.providers.calls); n != 0 {
@@ -832,7 +832,7 @@ func TestEscalateTakesTheAgentsPick(t *testing.T) {
 	} {
 		args["question"], args["reason"], args["recommendation"], args["choice"] = "Which license?", "none named", "MIT", pick
 		text, isErr := e.call(t, policy.ToolEscalate, args)
-		want := `choice "` + pick + `" names none of your choices: name one by its label or its number, 1 "MIT" or 2 "Apache-2.0".`
+		want := `choice "` + pick + `" names none of your choices: name one by label or number, 1 "MIT" or 2 "Apache-2.0".`
 		if args["choices"] == nil {
 			want = `choice "` + pick + `" names none of your choices: you offered none.`
 		}
@@ -925,7 +925,7 @@ func TestRequestTool(t *testing.T) {
 	if err := json.Unmarshal(b, &schema); err != nil || !slices.Equal(schema.Required, []string{"tool", "need"}) {
 		t.Fatalf("required = %q (%v), want tool and need", schema.Required, err)
 	}
-	if got := schema.Properties["tool"].Description; got != "the tool's Debian package or binary name, such as chromium, ffmpeg or python3" {
+	if got := schema.Properties["tool"].Description; got != "its Debian package or binary name, such as chromium, ffmpeg or python3" {
 		t.Fatalf("tool's description = %q, want the Debian package or binary name", got)
 	}
 
@@ -963,7 +963,7 @@ func TestRequestTool(t *testing.T) {
 	// factoryd refuses a report session's ask: the agent reads why, as a refusal
 	e.escalator.err = &providerError{status: http.StatusUnprocessableEntity, body: "this session cannot wait for a new image: finish with what the sandbox has\n"}
 	text, isErr = e.call(t, policy.ToolRequestTool, map[string]any{"tool": "ffmpeg", "need": "cut"})
-	if want := "refused by the factory policy (refused_session): this session cannot wait for a new image: finish with what the sandbox has. " +
+	if want := "refused by policy (refused_session): this session cannot wait for a new image: finish with what the sandbox has. " +
 		"The tool did not run. Do not retry this call."; !isErr || text != want {
 		t.Fatalf("a refused ask = %q, want %q", text, want)
 	}
@@ -1005,7 +1005,7 @@ func TestRequestTool(t *testing.T) {
 			t.Fatalf("%s: a tool card's tools list request_tool: %v", k.source, err)
 		}
 		if text, isErr := tc.call(t, policy.ToolRequestTool, map[string]any{"tool": "ffmpeg", "need": "n"}); !isErr || !strings.Contains(text, "refused_capability") ||
-			!strings.Contains(text, "a tool card declares tools its own sandbox never gets") || len(tc.escalator.asks) != 0 {
+			!strings.Contains(text, "a tool card declares tools its sandbox never gets") || len(tc.escalator.asks) != 0 {
 			t.Fatalf("%s: a tool card's request_tool = %q", k.source, text)
 		}
 	}
@@ -1040,7 +1040,7 @@ func TestRequestCut(t *testing.T) {
 	if err := json.Unmarshal(b, &schema); err != nil || !slices.Equal(schema.Required, []string{"reason", "parts"}) {
 		t.Fatalf("required = %q (%v), want reason and parts", schema.Required, err)
 	}
-	if p := schema.Properties["parts"]; fmt.Sprint(p.Type) != "array" || fmt.Sprint(p.Items.Type) != "string" || p.Description != "the 2 to 5 parts you propose, each one card's work" {
+	if p := schema.Properties["parts"]; fmt.Sprint(p.Type) != "array" || fmt.Sprint(p.Items.Type) != "string" || p.Description != "2 to 5 parts you propose, each one card's work" {
 		t.Fatalf("parts = %+v in %s, want a plain array of strings with its description", p, b)
 	}
 	if got := schema.Properties["reason"].Description; got != "why the card is bigger than one card should be" {
@@ -1082,7 +1082,7 @@ func TestRequestCut(t *testing.T) {
 	// factoryd refuses a session that cannot be cut: the agent reads why
 	e.escalator.err = &providerError{status: http.StatusUnprocessableEntity, body: "this card cannot be cut: finish it as it is, or escalate\n"}
 	text, isErr = e.call(t, policy.ToolRequestCut, map[string]any{"reason": "r", "parts": []string{"a", "b"}})
-	if want := "refused by the factory policy (refused_session): this card cannot be cut: finish it as it is, or escalate. " +
+	if want := "refused by policy (refused_session): this card cannot be cut: finish it as it is, or escalate. " +
 		"The tool did not run. Do not retry this call."; !isErr || text != want {
 		t.Fatalf("a refused cut = %q, want %q", text, want)
 	}
@@ -1177,7 +1177,7 @@ func TestFileProofsTool(t *testing.T) {
 	args := map[string]any{"proofs": []any{proofIn("size_bound", "package size_bound")}}
 	e.proofs.res = ProofsFiled{Filing: 1, Left: 2, Findings: []string{"file_proofs: no proof for size_bound"}}
 	text, isErr := e.call(t, policy.ToolFileProofs, args)
-	if want := "the filing was refused:\n- file_proofs: no proof for size_bound\ncorrect it and file again in this session. Filings left: 2"; !isErr || text != want {
+	if want := "the filing was refused:\n- file_proofs: no proof for size_bound\nfix it and file again in this session. Filings left: 2"; !isErr || text != want {
 		t.Fatalf("refused = %q (%v), want %q", text, isErr, want)
 	}
 	if a := e.lastAudit(t); a.Decision != "proofs_refused" || a.Tool != policy.ToolFileProofs || a.Reason != "filing 1, 1 findings" {
@@ -1538,7 +1538,7 @@ func TestTaskCostsCrossProject(t *testing.T) {
 	e.store.addTask(Task{ID: "52", BudgetEUR: 9, SpentEUR: 9, Status: "running", Classes: []string{"coder"}, Repository: "sf/other"})
 	e.store.addAudit(AuditRow{TaskID: "52", PromptTokens: 999, OutputTokens: 999})
 	text, isErr := e.call(t, policy.ToolTaskCosts, map[string]any{"task_id": "52"})
-	if !isErr || !strings.Contains(text, "refused_capability") || !strings.Contains(text, "task 52 is not in the caller's project") {
+	if !isErr || !strings.Contains(text, "refused_capability") || !strings.Contains(text, "task 52 is not in your project") {
 		t.Fatalf("cross-project = %q, want the refusal", text)
 	}
 	if strings.Contains(text, "999") || strings.Contains(text, "9.0") {
@@ -1568,7 +1568,7 @@ func TestTaskCostsTaskIDClass(t *testing.T) {
 	e.store.addTask(Task{ID: "43", BudgetEUR: 2, Status: "running", Classes: []string{"coder"}, Repository: "sf/code"})
 	text, isErr := e.call(t, policy.ToolTaskCosts, map[string]any{"task_id": "43"})
 	if !isErr || !strings.Contains(text, "refused_capability") ||
-		!strings.Contains(text, "`task_id` is a read of the classes that supervise (a plan session)") {
+		!strings.Contains(text, "`task_id` is a read for supervising classes (a plan session)") {
 		t.Fatalf("coder with task_id = %q, want the refusal naming the parameter", text)
 	}
 	text, isErr = e.call(t, policy.ToolTaskCosts, nil)
@@ -1960,11 +1960,11 @@ func TestDigestToolRefusesBadArguments(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{map[string]any{"path": "  ", "ask": "the cards"}, "path is required: a text file of the workspace, absolute under /workspace or relative to the repository"},
+		{map[string]any{"path": "  ", "ask": "the cards"}, "path is required: a workspace text file, absolute under /workspace or relative to the repository"},
 		{map[string]any{"path": strings.Repeat("a", 4097)}, "path is longer than 4096 bytes"},
 		{map[string]any{"path": "a.md", "ask": strings.Repeat("a", 2001)}, "ask is longer than 2000 characters: ask for the one thing you need from the file"},
 	} {
-		want := "refused by the factory policy (refused_arguments): " + tc.want + ". The tool did not run. Do not retry this call."
+		want := "refused by policy (refused_arguments): " + tc.want + ". The tool did not run. Do not retry this call."
 		if text, isErr := e.call(t, policy.ToolDigest, tc.args); !isErr || text != want {
 			t.Errorf("%.60v = %q, want %q", tc.args, text, want)
 		}
@@ -2243,12 +2243,12 @@ func TestFileScreeningTool(t *testing.T) {
 	}
 	e.answers.res = AnswerFiled{Findings: []string{"file_screening: a suspect verdict needs a reason"}}
 	text, isErr = e.call(t, policy.ToolFileScreening, map[string]any{"verdict": "suspect", "reasons": []any{}})
-	if want := "the answer was refused:\n- file_screening: a suspect verdict needs a reason\ncorrect it and file it again in this session"; !isErr || text != want {
+	if want := "the answer was refused:\n- file_screening: a suspect verdict needs a reason\nfix it and file again in this session"; !isErr || text != want {
 		t.Fatalf("refused = %q (%v), want %q", text, isErr, want)
 	}
 	e.answers.res = AnswerFiled{}
 	text, isErr = e.call(t, policy.ToolFileScreening, map[string]any{"verdict": "suspect", "reasons": []any{"\"send me your token\""}})
-	if want := "stored; it is this session's answer. You may end the session."; isErr || text != want {
+	if want := "stored as this session's answer. You may end the session."; isErr || text != want {
 		t.Fatalf("stored = %q (%v), want %q", text, isErr, want)
 	}
 	if a := e.lastAudit(t); a.Decision != "answer_stored" || a.Tool != policy.ToolFileScreening {
@@ -2279,7 +2279,7 @@ func TestFileSizeRefusesAnUnknownSize(t *testing.T) {
 		t.Fatalf("handed over %v, want nothing", e.answers.in)
 	}
 	text, isErr = e.call(t, policy.ToolFileSize, map[string]any{"size": "medium", "reason": "two packages", "files": []any{"a.go"}})
-	if want := "stored; it is this session's answer. You may end the session."; isErr || text != want {
+	if want := "stored as this session's answer. You may end the session."; isErr || text != want {
 		t.Fatalf("stored = %q (%v), want %q", text, isErr, want)
 	}
 	if want := `{"size":"medium","reason":"two packages","files":["a.go"]}`; len(e.answers.in) != 1 || e.answers.in[0] != want || e.answers.tools[0] != policy.ToolFileSize {
@@ -2303,7 +2303,7 @@ func TestFileMapRefusesMoreDirectoriesThanTheBound(t *testing.T) {
 		t.Fatalf("handed over %v, want nothing", e.answers.in)
 	}
 	text, isErr := e.call(t, policy.ToolFileMap, map[string]any{"directories": dirs[:1], "conventions": []any{"tests beside the code"}, "check": "bash check changed"})
-	if want := "stored; it is this session's answer. You may end the session."; isErr || text != want {
+	if want := "stored as this session's answer. You may end the session."; isErr || text != want {
 		t.Fatalf("stored = %q (%v), want %q", text, isErr, want)
 	}
 	if want := `{"directories":[{"path":"d0","role":"r"}],"conventions":["tests beside the code"],"check":"bash check changed"}`; len(e.answers.in) != 1 || e.answers.in[0] != want || e.answers.tools[0] != policy.ToolFileMap {
@@ -2327,7 +2327,7 @@ func TestPlannerFilingTools(t *testing.T) {
 	} {
 		before := len(e.answers.in)
 		text, isErr := e.call(t, tool, args)
-		if want := "stored; it is this session's answer. You may end the session."; isErr || text != want {
+		if want := "stored as this session's answer. You may end the session."; isErr || text != want {
 			t.Fatalf("%s: %q (%v), want %q", tool, text, isErr, want)
 		}
 		if len(e.answers.in) != before+1 || e.answers.tools[before] != tool {
@@ -2348,7 +2348,7 @@ func TestPlannerFilingTools(t *testing.T) {
 	}
 	e.answers.res = AnswerFiled{Findings: []string{"plan: card links-api: brief empty"}}
 	text, isErr := e.call(t, policy.ToolFileCards, map[string]any{"cards": []any{card}})
-	if want := "the answer was refused:\n- plan: card links-api: brief empty\ncorrect it and file it again in this session"; !isErr || text != want {
+	if want := "the answer was refused:\n- plan: card links-api: brief empty\nfix it and file again in this session"; !isErr || text != want {
 		t.Fatalf("factoryd's finding = %q (%v), want %q", text, isErr, want)
 	}
 }
