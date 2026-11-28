@@ -658,7 +658,7 @@ func TestModelReviewRecordsUnsettledTestClaims(t *testing.T) {
 
 func TestReviewSchemaNamesTestClaims(t *testing.T) {
 	claims := prompts.AnswerTool(reflect.TypeFor[ReviewAnswer]()).Parameters["properties"].(map[string]any)["claims"].(map[string]any)
-	if d, _ := claims["description"].(string); !strings.Contains(d, "or that a named Go test passes or fails at the base or at the head") {
+	if d, _ := claims["description"].(string); !strings.Contains(d, "or that a named Go test passes or fails at the base or the head") {
 		t.Fatal("the claims field's description does not name test claims")
 	}
 }
