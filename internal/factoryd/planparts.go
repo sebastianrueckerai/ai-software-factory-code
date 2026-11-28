@@ -154,10 +154,12 @@ func followUpFindings(tool string, cards []answers.Card) []string {
 	for _, c := range cards {
 		for _, f := range c.FollowUps {
 			switch {
+			case strings.TrimSpace(f.Card) == "":
+				found = append(found, fmt.Sprintf("%s: card %s names follow-up work for no card: name the other card of this filing that does it, or drop the line", tool, c.Key))
 			case f.Card == c.Key:
 				found = append(found, fmt.Sprintf("%s: card %s names follow-up work for itself: name the other card of this filing that does it, or drop the line", tool, c.Key))
 			case !slices.ContainsFunc(cards, func(o answers.Card) bool { return o.Key == f.Card }):
-				found = append(found, fmt.Sprintf("%s: card %s names follow-up work for card %s, which the plan lacks: add that card or drop the line", tool, c.Key, f.Card))
+				found = append(found, fmt.Sprintf("%s: card %s names follow-up work for card %s, which this filing lacks: add that card or drop the line", tool, c.Key, f.Card))
 			case strings.TrimSpace(f.What) == "":
 				found = append(found, fmt.Sprintf("%s: card %s names follow-up work for card %s in no words: say what that card does, or drop the line", tool, c.Key, f.Card))
 			}

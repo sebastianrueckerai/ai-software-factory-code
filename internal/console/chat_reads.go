@@ -435,6 +435,9 @@ func (t *turn) planText(in toolInput) (string, error) {
 			issue = fmt.Sprintf("issue #%d", n)
 		}
 		fmt.Fprintf(&b, "\n%s %s %q %s depends on %s %s", row.Key, row.Role, row.Title, row.Size, cmp.Or(strings.Join(row.DependsOn, ", "), "none"), issue)
+		for _, f := range row.FollowUps {
+			b.WriteString(" " + f.Line())
+		}
 	}
 	for _, c := range cards {
 		b.WriteString("\n" + cardLine(c))

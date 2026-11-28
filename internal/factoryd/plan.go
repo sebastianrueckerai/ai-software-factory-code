@@ -1212,18 +1212,44 @@ func cardMarker(taskID, key string) string {
 type PlanRow struct {
 	Key, Role, Title, Size string
 	DependsOn              []string
+	FollowUps              []PlanFollowUp
+}
+
+// PlanFollowUp is work a plan's card leaves to another of its cards, that
+// card by its key and title.
+type PlanFollowUp struct{ What, Key, Title string }
+
+// Line is f as the plan's comment and the console list it under the card
+// that leaves it.
+func (f PlanFollowUp) Line() string {
+	return fmt.Sprintf("Leaves %s to %s (%s).", strings.TrimSpace(f.What), f.Title, f.Key)
 }
 
 // PlanRows are p's cards in filing order, each with its dependencies, the
-// edges factoryd adds included, as the plan comment lists them.
+// edges factoryd adds included, and the work it leaves to other cards, as
+// the plan comment lists them.
 func PlanRows(p Plan) []PlanRow {
 	edges := planEdges(p)
 	order := planOrder(p, edges)
 	rows := make([]PlanRow, len(order))
 	for i, c := range order {
-		rows[i] = PlanRow{Key: c.Key, Role: c.Role, Title: c.Title, Size: c.Size, DependsOn: dependsOn(order, edges, c.Key)}
+		rows[i] = PlanRow{Key: c.Key, Role: c.Role, Title: c.Title, Size: c.Size, DependsOn: dependsOn(order, edges, c.Key), FollowUps: planFollowUps(p, c)}
 	}
 	return rows
+}
+
+// planFollowUps are the work card c leaves to other cards of p, each with
+// that card's title.
+func planFollowUps(p Plan, c PlanCard) []PlanFollowUp {
+	var out []PlanFollowUp
+	for _, f := range c.FollowUps {
+		title := ""
+		if i := slices.IndexFunc(p.Cards, func(o PlanCard) bool { return o.Key == f.Card }); i >= 0 {
+			title = p.Cards[i].Title
+		}
+		out = append(out, PlanFollowUp{What: f.What, Key: f.Card, Title: title})
+	}
+	return out
 }
 
 // cell is s as one Markdown table cell.
@@ -1334,7 +1360,11 @@ func planComment(t Task, revision int, p Plan, issues map[string]int64) string {
 		if c.Round != p.Round {
 			continue
 		}
-		fmt.Fprintf(&b, "\n<details><summary>%s: %s</summary>\n\n%s\n\n%s</details>\n", cell(c.Key), cell(c.Title), strings.TrimSpace(c.Brief), cardFacts(c, p.Criteria))
+		var leaves strings.Builder
+		for _, f := range planFollowUps(p, c) {
+			leaves.WriteString(f.Line() + "\n")
+		}
+		fmt.Fprintf(&b, "\n<details><summary>%s: %s</summary>\n\n%s\n\n%s%s</details>\n", cell(c.Key), cell(c.Title), strings.TrimSpace(c.Brief), cardFacts(c, p.Criteria), leaves.String())
 	}
 	return b.String()
 }

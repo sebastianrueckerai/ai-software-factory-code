@@ -778,8 +778,11 @@ role, title, brief, directories, depends_on, acceptance and size), a card
 one session of the pinned `agent_time` and `steps`. A card's
 `follow_ups` name the work it leaves to another card of the same filing,
 each with that card's key: the filing door refuses a key the filing
-lacks, and the card's brief lists each part with the card that does it,
-so its session leaves that work alone. A plan bigger than
+lacks, the card's own and an empty one. The plan's approval comment and
+its card on the console list each part under the card that leaves it,
+the leaving card's brief lists each part with the card that does it, so
+its session leaves that work alone, and the other card's brief names the
+work left to it and the card that leaves it. A plan bigger than
 one round of cards runs in rounds: the answer carries an `outline` of
 the parts its later rounds plan, one line each, and the planner files
 the first round's cards. `Plan.Round` and each card's `round` are
