@@ -431,7 +431,7 @@ func TestEveryRefusalKeepsADraft(t *testing.T) {
 			off.Cards[1].Brief = "Create and list links."
 			off.TakeOffMain = []string{"links-api"}
 			return r, store, planJSON(t, off)
-		}, "the card links-api has no reason"},
+		}, "plan: card links-api has no reason"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, store, plan := tc.rig(t)

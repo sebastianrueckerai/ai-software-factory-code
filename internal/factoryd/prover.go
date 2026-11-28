@@ -314,9 +314,9 @@ func (r *Runner) FileProofs(ctx context.Context, taskID string, proofs []FiledPr
 		return ProofsFiled{}, err
 	}
 	if filings >= maxFilings {
-		limit := "file_proofs: the prover's third filing was its last, and none of the three passed: end the session"
+		limit := "file_proofs: the third filing was the last, and none passed: end the session"
 		if passed > 0 {
-			limit = fmt.Sprintf("file_proofs: the prover's third filing was its last, and filing %d, the last one that passed, stands: end the session", passed)
+			limit = fmt.Sprintf("file_proofs: the third filing was the last, and filing %d, the last that passed, stands: end the session", passed)
 		}
 		return ProofsFiled{Filing: filings, Findings: []string{limit}}, nil
 	}

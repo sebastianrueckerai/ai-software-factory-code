@@ -281,7 +281,7 @@ func TestFileProofsKeepsTheFilingAndCountsThree(t *testing.T) {
 	}
 	r = &Runner{store: store, cfg: r.cfg, timeline: &Timeline{Objects: objects, Events: store, Store: store}}
 	check(4, []FiledProof{filedEntry("size_bound", "TestSizeBound")}, ProofsFiled{Filing: 3, Left: 0,
-		Findings: []string{"file_proofs: the prover's third filing was its last, and filing 3, the last one that passed, stands: end the session"}})
+		Findings: []string{"file_proofs: the third filing was the last, and filing 3, the last that passed, stands: end the session"}})
 	if rows, _ := store.PlanProofs(ctx, "t-plan"); !slices.Equal(rows, []PlanProof{row}) {
 		t.Fatalf("rows after the cap = %+v, want them as they were", rows)
 	}
@@ -883,7 +883,7 @@ func TestFileProofsCapNamesNoFilingThatPassed(t *testing.T) {
 		}
 	}
 	got, err := r.FileProofs(context.Background(), "t-prove", validFiling())
-	if want := (ProofsFiled{Filing: 3, Findings: []string{"file_proofs: the prover's third filing was its last, and none of the three passed: end the session"}}); err != nil ||
+	if want := (ProofsFiled{Filing: 3, Findings: []string{"file_proofs: the third filing was the last, and none passed: end the session"}}); err != nil ||
 		!reflect.DeepEqual(got, want) {
 		t.Fatalf("the fourth = %+v, %v; want %+v", got, err, want)
 	}

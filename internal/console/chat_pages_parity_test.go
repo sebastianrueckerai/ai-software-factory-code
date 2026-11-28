@@ -410,7 +410,7 @@ func TestDeploymentHealthIsScopedToTheTurnsProject(t *testing.T) {
 	r, _, g := newChatRig(t)
 	equal(t, "the reads", reads(t, r, g, "deployment_health", `{"deployment":"factoryd"}`, "deployment_health", `{"deployment":"forgejo","namespace":"forgejo"}`), []string{
 		"Deployment factoryd in namespace factory: 1 of 1 ready (1 updated, 1 available)\nReplicaSets: none\nPods: none\nEvents of the last hour: none",
-		"Refused: namespace forgejo is not one of project ai-software-factory-code's namespaces (factory): name one of them or leave namespace out",
+		"Refused: namespace forgejo is none of project ai-software-factory-code's namespaces (factory): name one or leave namespace out",
 	})
 }
 

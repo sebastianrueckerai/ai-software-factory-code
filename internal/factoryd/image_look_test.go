@@ -286,7 +286,7 @@ func TestImageLookRefusals(t *testing.T) {
 	}
 
 	if code, body := e.look(t, `{"task_id":"t-3","card_image":"img1"}`); code != http.StatusConflict ||
-		body != "the comments of card sf/app#14 are longer than 1 MiB, so their images are not read: look at an image of the issue itself or a workspace file" {
+		body != "the comments of card sf/app#14 are over 1 MiB, so their images are not read: look at an image of the issue itself or a workspace file" {
 		t.Fatalf("long comments = %d %q", code, body)
 	}
 	if code, body := e.look(t, `{"task_id":"t-4","card_image":"img1"}`); code != http.StatusBadGateway ||

@@ -618,7 +618,7 @@ func questionBounds(qs []PlanQuestion) []string {
 			add("%d choices, want 2 to %d, as the human's own words are the fourth answer", n, maxPlanChoices)
 		}
 		if len(q.Changes) != len(q.Choices) {
-			add("changes: %d lines for %d choices; write one short line per choice, in its order, saying what the choice changes in the plan", len(q.Changes), len(q.Choices))
+			add("changes: %d lines for %d choices: write one short line per choice, in its order, saying what it changes in the plan", len(q.Changes), len(q.Choices))
 		}
 		for j, line := range q.Changes {
 			if j >= len(q.Choices) {
@@ -629,7 +629,7 @@ func questionBounds(qs []PlanQuestion) []string {
 			}
 			switch n := utf8.RuneCountInString(line); {
 			case strings.TrimSpace(line) == "":
-				change("empty: say in one short line what the choice changes in the plan")
+				change("empty: say in one short line what it changes in the plan")
 			case n > maxChange:
 				change("%d characters, at most %d", n, maxChange)
 			case strings.ContainsAny(line, "\r\n"):

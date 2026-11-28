@@ -558,7 +558,7 @@ func TestAPlanQuestionSaysWhatEachChoiceChanges(t *testing.T) {
 	}
 	none := q
 	none.Changes = nil
-	if got, want := file(none), []string{"plan: question 1: changes: 0 lines for 2 choices; write one short line per choice, in its order, saying what the choice changes in the plan"}; !slices.Equal(got, want) {
+	if got, want := file(none), []string{"plan: question 1: changes: 0 lines for 2 choices: write one short line per choice, in its order, saying what it changes in the plan"}; !slices.Equal(got, want) {
 		t.Errorf("no lines: findings %q, want %q", got, want)
 	}
 	plan := Task{ID: "t-plan", Track: policy.TrackPlan, Status: "waiting-human", PlanName: "feed"}

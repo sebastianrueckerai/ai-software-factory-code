@@ -436,10 +436,10 @@ func DeploymentHealthText(ctx context.Context, r DeploymentHealthReader, p Proje
 		return &HealthRefusal{Status: status, Msg: fmt.Sprintf(f, args...)}
 	}
 	if len(deployment) == 0 || len(deployment) > 253 || !dnsSubdomain.MatchString(deployment) {
-		return "", refuse(http.StatusBadRequest, "deployment must be a Deployment's name (lower-case letters, digits, '-' and '.', at most 253 characters): give the name as the cluster lists it")
+		return "", refuse(http.StatusBadRequest, "deployment must be a Deployment's name (lower-case letters, digits, '-' and '.', at most 253 characters), as the cluster lists it")
 	}
 	if namespace != "" && !dnsLabel.MatchString(namespace) {
-		return "", refuse(http.StatusBadRequest, "namespace must be a namespace's name (lower-case letters, digits and '-', at most 63 characters): give one or leave it out")
+		return "", refuse(http.StatusBadRequest, "namespace must be a namespace's name (lower-case letters, digits and '-', at most 63 characters), or be left out")
 	}
 	if len(p.Namespaces) == 0 {
 		return "", refuse(http.StatusForbidden, "project %s has no namespaces: add one to the project's file before reading a Deployment", p.Name)
@@ -447,7 +447,7 @@ func DeploymentHealthText(ctx context.Context, r DeploymentHealthReader, p Proje
 	search := p.Namespaces
 	if namespace != "" {
 		if !slices.Contains(p.Namespaces, namespace) {
-			return "", refuse(http.StatusForbidden, "namespace %s is not one of project %s's namespaces (%s): name one of them or leave namespace out", namespace, p.Name, strings.Join(p.Namespaces, ", "))
+			return "", refuse(http.StatusForbidden, "namespace %s is none of project %s's namespaces (%s): name one or leave namespace out", namespace, p.Name, strings.Join(p.Namespaces, ", "))
 		}
 		search = []string{namespace}
 	}

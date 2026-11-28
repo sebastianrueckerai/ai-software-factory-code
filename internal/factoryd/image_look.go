@@ -162,7 +162,7 @@ func (r *Runner) cardImage(ctx context.Context, t Task, ref string) (string, []b
 		}
 		comments, err := r.forgejo.ListIssueComments(ctx, repo.Owner, repo.Name, n)
 		if errors.Is(err, ErrAnswerTooLong) {
-			return ref, nil, &lookRefusal{http.StatusConflict, fmt.Sprintf("the comments of card %s#%d are longer than 1 MiB, so their images are not read: look at an image of the issue itself or a workspace file", t.Repository, n)}
+			return ref, nil, &lookRefusal{http.StatusConflict, fmt.Sprintf("the comments of card %s#%d are over 1 MiB, so their images are not read: look at an image of the issue itself or a workspace file", t.Repository, n)}
 		}
 		if err != nil {
 			return ref, nil, err
