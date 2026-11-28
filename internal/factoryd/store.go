@@ -206,7 +206,7 @@ func (t Task) Left() float64 { return policy.Left(t.BudgetEUR, t.SpentEUR, t.Hel
 // reportSources are the sources of the report tasks; reportSourcesSQL
 // is the same list in SQL.
 var (
-	reportSources    = []string{SourceScreening, SourceProver}
+	reportSources    = []string{SourceScreening, SourceSizing, SourceProver}
 	reportSourcesSQL = "('" + strings.Join(reportSources, "', '") + "')"
 )
 
@@ -1341,8 +1341,7 @@ func (s *PGStore) RoadmapHolder(ctx context.Context, repository string, item int
 // source — the partial unique conflict clause — and answers the parent's
 // report task of that source. openReport, the screening and prover
 // sessions' opener, is its sole caller; a re-read that finds none errors.
-// The clause names the index's predicate, whose 'sizing' holds the rows
-// of the sizing sessions that ran before the sizing became a label step.
+// The clause names the index's predicate, reportSources.
 func (s *PGStore) OpenReportTask(ctx context.Context, t Task) (Task, error) {
 	if err := s.InsertTask(ctx, t, `ON CONFLICT (parent_task, source) WHERE parent_task IS NOT NULL AND source IN ('screening', 'sizing', 'prover') DO NOTHING`); err != nil {
 		return Task{}, err

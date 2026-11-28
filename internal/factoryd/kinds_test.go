@@ -154,7 +154,8 @@ func TestKindListsHoldEveryConstant(t *testing.T) {
 		cases = append(cases, string(k))
 	}
 	sameSet(t, "case kinds", values("case kinds", func(c pkgConst) bool { return slices.Contains(c.blockTypes, "CaseKind") }), cases)
-	sameSet(t, "card sources", values("card sources", func(c pkgConst) bool { return grouped(c.name, "Source") }), CardSources())
+	// SourceSizing names the old sizing sessions' rows, which no card has
+	sameSet(t, "card sources", values("card sources", func(c pkgConst) bool { return grouped(c.name, "Source") && c.name != "SourceSizing" }), CardSources())
 	sameSet(t, "approval kinds", values("approval kinds", func(c pkgConst) bool { return grouped(c.name, "Approval") }), ApprovalKinds())
 	var actions []string
 	for _, a := range Actions {

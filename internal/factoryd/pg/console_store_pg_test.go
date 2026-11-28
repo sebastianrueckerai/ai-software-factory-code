@@ -620,10 +620,11 @@ func TestBoardTaskReadNetsHolds(t *testing.T) {
 }
 
 // A helper task is a step of its parent's life, never a card: the board's
-// reads leave the screening and prover tasks out and put each one
-// that has not ended on its parent's Helpers, oldest first. A plan whose
-// prover still runs stays in the finished page past the window, so the
-// prover's ask always has its card to stand on, and a finished helper is
+// reads leave the screening, prover and old sizing tasks out and put each
+// one that has not ended on its parent's Helpers, oldest first. A plan
+// whose prover still runs stays in the finished page past the window, so
+// the prover's ask always has its card to stand on, and a finished
+// helper, as the sizing sessions' rows of before the label step are, is
 // in no page. Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestTheBoardsReadsPutHelperTasksOnTheirParent(t *testing.T) {
 	ctx := context.Background()
@@ -643,6 +644,7 @@ func TestTheBoardsReadsPutHelperTasksOnTheirParent(t *testing.T) {
 		{"t-plan", "done", SourceWebhook, "", policy.TrackPlan, 40 * 24 * time.Hour, 30 * 24 * time.Hour},
 		{"t-prove", "running", SourceProver, "t-plan", policy.TrackDirect, time.Hour, 0},
 		{"t-c", "running", SourceWebhook, "", policy.TrackDirect, 2 * time.Hour, 0},
+		{"t-size", "done", SourceSizing, "t-c", policy.TrackDirect, 110 * time.Minute, time.Minute},
 		{"t-screen", "waiting-human", SourceScreening, "t-c", policy.TrackDirect, 100 * time.Minute, 0},
 	} {
 		tk := Task{ID: c.id, Status: c.status, BudgetEUR: 1, Repository: "sf/r", Kind: "agent", Objective: "x", Track: c.track, Source: c.source, Parent: c.parent}

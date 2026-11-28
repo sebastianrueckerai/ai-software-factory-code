@@ -237,6 +237,7 @@ var (
 	SettleOf                  = factoryd.SettleOf
 	SignalCaseFaced           = factoryd.SignalCaseFaced
 	SignalApproved            = factoryd.SignalApproved
+	SourceSizing              = factoryd.SourceSizing
 	resendCaseSignals         = factoryd.PgResendCaseSignals
 	sessionRoom               = factoryd.PgSessionRoom
 	minutesWord               = factoryd.PgMinutesWord

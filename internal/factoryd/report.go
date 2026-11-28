@@ -26,10 +26,14 @@ import (
 // Report tasks are sessions of a report class in report mode
 // on their parent's issue: the read token only, no push, the last message
 // kept on the task. SourceScreening reads an issue before the coder
-// starts; SourceProver writes a plan's blind proofs on main.
+// starts; SourceProver writes a plan's blind proofs on main. SourceSizing
+// is the source of the sizing sessions that ran before the sizing became
+// a label step: no task is opened with it, and its rows stay report
+// tasks.
 const (
 	SourceScreening = "screening"
 	SourceProver    = "prover"
+	SourceSizing    = "sizing"
 )
 
 // SourcePlan is a card a plan filed; its parent is the plan task.
