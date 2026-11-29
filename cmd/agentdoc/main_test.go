@@ -112,3 +112,32 @@ func TestPinnedOpencodeIsTheSandboxs(t *testing.T) {
 		t.Errorf("AgentDocOpencodeVersion = %q, the sandbox runs %q", factoryd.AgentDocOpencodeVersion, want)
 	}
 }
+
+// The sweep walks the agents' folders: a moment file the registry no
+// longer names goes, a kept one stays.
+func TestSweepRemovesStrayMomentFiles(t *testing.T) {
+	out := t.TempDir()
+	for _, f := range []string{filepath.Join("coding", "start.md"), filepath.Join("coding", "gone.md"),
+		filepath.Join("raw", "coding", "start.json"), filepath.Join("raw", "coding", "gone.json")} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(out, f)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(out, f), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep := map[string]bool{filepath.Join("coding", "start.md"): true, filepath.Join("raw", "coding", "start.json"): true}
+	if err := sweep(out, keep); err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{filepath.Join("coding", "gone.md"), filepath.Join("raw", "coding", "gone.json")} {
+		if _, err := os.Stat(filepath.Join(out, gone)); !os.IsNotExist(err) {
+			t.Errorf("%s survived the sweep", gone)
+		}
+	}
+	for _, stays := range []string{filepath.Join("coding", "start.md"), filepath.Join("raw", "coding", "start.json")} {
+		if _, err := os.Stat(filepath.Join(out, stays)); err != nil {
+			t.Errorf("%s was swept: %v", stays, err)
+		}
+	}
+}
