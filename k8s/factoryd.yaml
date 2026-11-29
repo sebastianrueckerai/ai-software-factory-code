@@ -591,7 +591,7 @@ spec:
       containers:
       - name: factoryd
         # same image as the gateway; the deployment picks the other binary
-        image: git.aisoftwarefactory.world/sf/factory-gateway@sha256:68f226327388b7b978ab658560372e4930b72e08a9be788d409244ed25c0d7f8
+        image: git.aisoftwarefactory.world/sf/factory-gateway@sha256:2976f60e6d1efb0173641ecbb102e8220d25452bec56840df20e6157caf369a7
         command: [factoryd]
         ports: [{name: http, containerPort: 8080}, {name: console, containerPort: 8090}]
         env:
@@ -707,7 +707,7 @@ spec:
         - name: SIGNOZ_WEBHOOK_PASSWORD
           valueFrom: {secretKeyRef: {name: signoz-webhook, key: password}}
         - name: CI_RUNNER_IMAGE
-          value: git.aisoftwarefactory.world/sf/ci-runner@sha256:616086d7df268590ba163a629927bea3eed80df609ecc77ee1a9794e38f54ce3
+          value: git.aisoftwarefactory.world/sf/ci-runner@sha256:3ba17cb4aa86e0fee95d9a3e0443a08e8156d97bac451d3c28f30f81f0e68f04
         - name: LITELLM_MASTER_KEY
           valueFrom: {secretKeyRef: {name: litellm-master-key, key: masterkey}}
         - name: S3_ENDPOINT
@@ -721,11 +721,11 @@ spec:
         # the commit factoryd's image comes from, which a roll writes with
         # its digest: the schema copier orders main's copies by it
         - name: FACTORY_COMMIT
-          value: "a9dea6a670ebd8417e6b266435361054da39c215"
+          value: "716689437e11de80616d0c4b8dc02639843d763d"
         - name: WORKER_IMAGE
-          value: git.aisoftwarefactory.world/sf/opencode-worker@sha256:10192d682ef3a690616c494a263bdbc3cb1888a8a1192a823bd5fd73ced02161
+          value: git.aisoftwarefactory.world/sf/opencode-worker@sha256:760597676107620725aea16a639278d9d0302a94a052ad0d7fee453e3d35544d
         - name: SANDBOX_BASE_IMAGE
-          value: git.aisoftwarefactory.world/sf/sandbox-base@sha256:9d44a512528a05b4e89843c6565fc3e1e6b7eb949da5d9db9ce8b1a6c7bded4c
+          value: git.aisoftwarefactory.world/sf/sandbox-base@sha256:53d4bd2126366e8c13b5319121e71ee0d93aeed4b619dd13951f20b7075d4de8
         - name: GATEWAY_URL
           value: http://factory-gateway.factory.svc.cluster.local:8081
         - name: INTAKE_TOKEN
