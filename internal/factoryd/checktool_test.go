@@ -17,13 +17,15 @@ import (
 )
 
 // checkDriver loads the baked check plugin under node and calls its tool
-// once in the repository it is given. Timers of the check tool's 600 s
-// fire after 300 ms; every delay asked is reported.
+// once in the repository it is given. The check tool's 600 s timer fires
+// after CHECK_TEST_TIMEOUT_MS only, the one test that provokes a timeout;
+// every other run keeps the real 600 s, and every delay asked is reported.
 const checkDriver = `import { pathToFileURL } from "node:url"
 const [plugin, repo] = process.argv.slice(2)
 const timers = []
+const fast = Number(process.env.CHECK_TEST_TIMEOUT_MS) || null
 const later = globalThis.setTimeout
-globalThis.setTimeout = (fn, ms, ...rest) => { timers.push(ms); return later(fn, ms === 600000 ? 300 : ms, ...rest) }
+globalThis.setTimeout = (fn, ms, ...rest) => { timers.push(ms); return later(fn, ms === 600000 && fast ? fast : ms, ...rest) }
 const hooks = await (await import(pathToFileURL(plugin))).default({})
 const tool = hooks.tool.check
 const result = await tool.execute({}, { directory: repo, worktree: repo, abort: new AbortController().signal, metadata() {} })
@@ -187,12 +189,30 @@ func TestCheckToolRefusesWithoutACommand(t *testing.T) {
 	}
 }
 
+// A check that runs longer than a fraction of a second still has its full
+// 600 s: the timeout belongs to the check, not to whatever else the driver
+// accelerates (CI's map command, a go test compile, takes past 300 ms on a
+// cold cache).
+func TestCheckToolKeepsItsTimeoutWhileTheCheckRuns(t *testing.T) {
+	run := runCheckTool(t, checkRepo(t, "sleep 1\necho done\n"), "")
+	answer, meta := run.answer(t)
+	if want := "exit 0 after 1s\ndone\npassed: end the session with your last message"; answer != want {
+		t.Fatalf("answer = %q, want %q", answer, want)
+	}
+	if meta.Exit == nil || *meta.Exit != 0 {
+		t.Errorf("metadata exit %v, want 0", meta.Exit)
+	}
+	if run.took < time.Second {
+		t.Errorf("the check answered after %s, want it ran its second", run.took)
+	}
+}
+
 // A check past its 600 s answers the timeout and the last lines at once,
 // and the processes it started end with it: a SIGTERM first, which runs
 // their cleanup.
 func TestCheckToolTimesOut(t *testing.T) {
 	repo := checkRepo(t, "trap 'echo cleaned > cleaned' TERM\necho started\nsleep 30 &\necho $! > sleeper\necho waiting\nwait\n")
-	run := runCheckTool(t, repo, "")
+	run := runCheckTool(t, repo, "", "CHECK_TEST_TIMEOUT_MS=300")
 	answer, meta := run.answer(t)
 	if want := "timed out after 600s\nstarted\nwaiting\nfix the cause and run check again"; answer != want {
 		t.Fatalf("answer = %q, want %q", answer, want)
