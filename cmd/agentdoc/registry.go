@@ -43,10 +43,12 @@ type Agent struct {
 }
 
 // Moment is one whole-request file: the file it lands in, under
-// docs/agents/<agent>/, and the testdata card whose data drives the
-// capture.
+// docs/agents/<agent>/, the testdata card whose data drives the capture,
+// and whether the capture shows the card's console thread, whose fallback
+// the file's header names.
 type Moment struct {
 	File, Card string
+	Thread     bool
 }
 
 // registry lists every agent the map documents, in page order. The
@@ -83,7 +85,7 @@ var registry = []Agent{
 	{ID: "image-look", NoPrompt: true, Pkg: "internal/factoryd", Family: "B", Job: "Looks at one image a session names", Runs: "factoryd direct, behind a session's analyze_image tool", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).ImageLookHandler"}},
 	{ID: "follow-liveness", Steps: []string{"follow-liveness"}, Pkg: "internal/factoryd", Family: "B", Job: "Asks the small model for one word after a move rolls out", Runs: "factoryd direct, in the follow judgment", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).followModelAnswers"}},
 	{ID: "project-agent", Steps: []string{"project-agent"}, Pkg: "internal/console", Family: "B", Job: "The always-on repo chat agent; also answers escalations", Runs: "console, own tool loop", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*turn).run"},
-		Moments: []Moment{{File: "card-thread", Card: "code-card"}}},
+		Moments: []Moment{{File: "card-thread", Card: "code-card", Thread: true}}},
 	{ID: "research", Steps: []string{"research"}, Pkg: "internal/console", Family: "B", Job: "Researches one question for the project agent", Runs: "console, own tool loop behind the chat's research tool", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*turn).research"}},
 	{ID: "compact", Steps: []string{"compact"}, Pkg: "internal/console", Family: "B", Job: "Summarises a chat thread's older turns", Runs: "console", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*turn).compact"}},
 	{ID: "title", Steps: []string{"title"}, Pkg: "internal/console", Family: "B", Job: "Names a chat thread from its first message", Runs: "console, the naming call", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*Console).nameThread"}},

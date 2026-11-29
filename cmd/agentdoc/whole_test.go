@@ -53,7 +53,7 @@ func TestWholeFileFailsOnUnlabelledBytes(t *testing.T) {
 func TestWholeFileNamesTheThreadFallback(t *testing.T) {
 	rec, spans := pageFixture()
 	a := pageAgent()
-	a.Moments = []Moment{{File: "card-thread", Card: "code-card"}}
+	a.Moments = []Moment{{File: "card-thread", Card: "code-card", Thread: true}}
 	card := factoryd.ContextFixture{Card: factoryd.ContextCard{Repository: "owner/name", Issue: 42},
 		Thread: &factoryd.ContextThread{Login: "controller", Conversation: 5}}
 	md, failures := wholeFile(a, a.Moments[0], card, "deadbeef", "policyhash", "opencode 1.19.6", rec, spans)

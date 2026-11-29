@@ -35,7 +35,7 @@ func wholeFile(a Agent, m Moment, card factoryd.ContextFixture, sha, policyCommi
 	var md strings.Builder
 	fmt.Fprintf(&md, "<!-- agentdoc: whole id=%s moment=%s -->\n\n# %s — %s\n\n", a.ID, m.File, a.ID, m.File)
 	fmt.Fprintf(&md, "agent: %s\nmoment: %s\n", a.ID, m.File)
-	if card.Thread != nil && !card.Thread.Bound {
+	if m.Thread && card.Thread != nil && !card.Thread.Bound {
 		fmt.Fprintf(&md, "card: `%s#%d` (the store holds no card-bound thread; the thread below is %s's, number %d)\n",
 			card.Card.Repository, card.Card.Issue, card.Thread.Login, card.Thread.Conversation)
 	} else {
