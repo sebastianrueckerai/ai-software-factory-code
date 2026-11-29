@@ -167,8 +167,8 @@ func agentDocWithAnswer(p prompts.Prompt, spans []agentdoc.Span) ([]agentdoc.Spa
 }
 
 // agentDocStanding is the span of what p's profile joins before its
-// facts: the guide, the forms, the chunks and the paragraph, and the blank
-// line Build puts before the facts.
+// facts: the forms, the chunks and the paragraph, and the blank line Build
+// puts before the facts.
 func agentDocStanding(p prompts.Prompt) agentdoc.Span {
 	text := p.Standing()
 	if text != "" && p.Facts() != "" {

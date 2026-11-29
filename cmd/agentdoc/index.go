@@ -87,7 +87,7 @@ func splitBytes(spans []agentdoc.Span) (fixed, example int) {
 // and example input, the example parts by name.
 func (d *doc) writeFixedAndExample(md *strings.Builder, rows []indexRow) {
 	md.WriteString("## Fixed text and example input\n\n")
-	md.WriteString("Fixed text is the same bytes in every run under one code SHA, policy and harness: the forms, the chunks, the paragraphs, the tool texts, the environment block, the sandbox facts line. Example input is rendered from the card or drawn per run: the facts, the brief, the issue, the findings, `AGENTS.md`, the transcript, the map. The bytes are the spans' text, not the wire's raw body.\n\n")
+	md.WriteString("Fixed text is the same bytes in every run under one code SHA, policy and harness: the forms, the chunks, the paragraphs, the tool texts, the sandbox facts line, and the environment block, whose model line names whatever the gateway's model map serves behind the alias. Example input is rendered from the card or drawn per run: the facts, the brief, the issue, the findings, `AGENTS.md`, the transcript, the map. The bytes are the spans' text, not the wire's raw body.\n\n")
 	md.WriteString("| agent | fixed bytes | example bytes | example parts |\n|---|---|---|---|\n")
 	for _, r := range rows {
 		fixed, example := splitBytes(r.spans)

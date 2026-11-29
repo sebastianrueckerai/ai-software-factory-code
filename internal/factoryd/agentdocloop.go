@@ -240,16 +240,16 @@ func agentDocLoopSpans(id string, b harness.TaskBrief, tag string) []agentdoc.Sp
 const agentDocLoopMessageText = "The counter fix reads well. Carry the skipped-row line into the release note before you end."
 
 // agentDocLoopMessage is the responder fixture's second user turn: a
-// writer's first message into the running coding session, the guide and
-// the chat form over it, as the session reads them the first time — the
-// runner's own composer, fixture words.
+// writer's first message into the running coding session, the chat form
+// over it, as the session reads it the first time — the runner's own
+// composer, fixture words.
 func agentDocLoopMessage() (prompts.Prompt, []agentdoc.Span, error) {
 	p, err := prompts.Build("message-responder", sessionMessage("fixture-writer", agentDocLoopMessageText))
 	if err != nil {
 		return p, nil, err
 	}
 	return p, []agentdoc.Span{
-		{Name: "the guide and the chat form", Symbol: "prompts.Build", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the chat form", Symbol: "prompts.Build", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
 			Text: p.Standing() + "\n\n"},
 		{Name: "the speaker", Symbol: "sessionMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: strings.TrimSuffix(p.Facts(), agentDocLoopMessageText)},
@@ -740,13 +740,8 @@ func agentDocGuidanceMessage(guidance string) (prompts.Prompt, []agentdoc.Span, 
 	if err != nil {
 		return p, nil, err
 	}
-	spans := []agentdoc.Span{{Name: "the check-in's guidance", Symbol: "factoryd.(*Runner).message", Kind: agentdoc.KindFixture,
-		Place: agentdoc.PlaceUser, PerCard: true, Text: guidance}}
-	if standing := p.Standing(); standing != "" {
-		spans = append(spans, agentdoc.Span{Name: "the guide and the chat form", Symbol: "prompts.Build", Kind: agentdoc.KindBuilder,
-			Place: agentdoc.PlaceUser, Text: standing + "\n\n"})
-	}
-	return p, spans, nil
+	return p, []agentdoc.Span{{Name: "the check-in's guidance", Symbol: "factoryd.(*Runner).message", Kind: agentdoc.KindFixture,
+		Place: agentdoc.PlaceUser, PerCard: true, Text: guidance}}, nil
 }
 
 // AgentDocLoopMoment captures one moment of a loop agent's session from a
