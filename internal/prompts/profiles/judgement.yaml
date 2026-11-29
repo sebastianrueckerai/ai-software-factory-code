@@ -1,7 +1,6 @@
 step: judgement
 purpose: review
 reader: human
-guide: false
 forms: [line]
 chunks: []
 paragraph: judgement

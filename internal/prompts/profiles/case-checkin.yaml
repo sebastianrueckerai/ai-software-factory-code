@@ -1,7 +1,6 @@
 step: case-checkin
 purpose: checkin
 reader: human
-guide: false
 forms: [line]
 chunks: [factory]
 paragraph: case-checkin

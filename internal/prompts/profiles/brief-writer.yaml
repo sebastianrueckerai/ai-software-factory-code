@@ -1,7 +1,6 @@
 step: brief-writer
 purpose: brief
 reader: human
-guide: false
 forms: [ask]
 chunks: []
 paragraph: brief-writer

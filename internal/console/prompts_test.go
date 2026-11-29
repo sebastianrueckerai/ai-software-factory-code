@@ -341,9 +341,6 @@ func TestEveryStepCarriesItsForms(t *testing.T) {
 			continue
 		}
 		text := built.Text()
-		if p.Guide && !strings.Contains(text, strings.TrimSpace(writingguide.Guide)) {
-			t.Errorf("step %s lacks the guide", p.Step)
-		}
 		for _, name := range writingguide.FormNames {
 			form, _ := writingguide.Form(name)
 			if want := p.Reader == prompts.ReaderHuman && slices.Contains(p.Forms, name); strings.Contains(text, form) != want {
@@ -521,17 +518,17 @@ func TestProjectAgentHasNoOwnSentences(t *testing.T) {
 	lacks(t, "project-agent", "You run no code and change no file", "Answer briefly.", "fix that and file again")
 }
 
-// Standing words, counted from the files: guide 948, the six forms
-// 228 chat + 71 title + 157 why + 162 summary + 358 brief + 434 ask = 1,410,
-// factory 55, paragraph 102: 2,515.
+// Standing words, counted from the files: the six forms
+// 1044 chat + 71 title + 157 why + 162 summary + 358 brief + 434 ask = 2,226,
+// factory 55, paragraph 102: 2,383.
 func TestProjectAgentStandingWords(t *testing.T) {
 	parts := built(t, "project-agent").Parts()
-	got := [4]int{parts.Guide, parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [4]int{948, 1410, 55, 102}; got != want {
-		t.Errorf("guide, forms, chunks, paragraph = %v, want %v", got, want)
+	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
+	if want := [3]int{2226, 55, 102}; got != want {
+		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2] + got[3]; total != 2515 {
-		t.Errorf("standing words = %d, want 2515", total)
+	if total := got[0] + got[1] + got[2]; total != 2383 {
+		t.Errorf("standing words = %d, want 2383", total)
 	}
 }
 
@@ -570,11 +567,11 @@ func TestScreeningPromptHasNoShape(t *testing.T) {
 // narration 59 (114 chunks), paragraph 105: 290.
 func TestScreeningStandingWords(t *testing.T) {
 	parts := built(t, "screening").Parts()
-	got := [4]int{parts.Guide, parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [4]int{0, 71, 114, 105}; got != want {
-		t.Errorf("guide, forms, chunks, paragraph = %v, want %v", got, want)
+	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
+	if want := [3]int{71, 114, 105}; got != want {
+		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2] + got[3]; total != 290 {
+	if total := got[0] + got[1] + got[2]; total != 290 {
 		t.Errorf("standing words = %d, want 290", total)
 	}
 }
@@ -591,9 +588,9 @@ func TestSizingBoundsRenderAsFacts(t *testing.T) {
 // no chunk, its paragraph 135 words.
 func TestSizingStandingWords(t *testing.T) {
 	parts := built(t, "sizing").Parts()
-	got := [4]int{parts.Guide, parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [4]int{0, 0, 0, 135}; got != want {
-		t.Errorf("guide, forms, chunks, paragraph = %v, want %v", got, want)
+	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
+	if want := [3]int{0, 0, 135}; got != want {
+		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
 }
 
@@ -615,11 +612,11 @@ func TestProverKeepsTheRunCommand(t *testing.T) {
 // narration 59 (114 chunks), paragraph 148: 262.
 func TestProverStandingWords(t *testing.T) {
 	parts := built(t, "prover").Parts()
-	got := [4]int{parts.Guide, parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [4]int{0, 0, 114, 148}; got != want {
-		t.Errorf("guide, forms, chunks, paragraph = %v, want %v", got, want)
+	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
+	if want := [3]int{0, 114, 148}; got != want {
+		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2] + got[3]; total != 262 {
+	if total := got[0] + got[1] + got[2]; total != 262 {
 		t.Errorf("standing words = %d, want 262", total)
 	}
 	env, err := prompts.SessionEnv("prover")
@@ -648,9 +645,9 @@ func TestRepoMapLoadsProjectConfig(t *testing.T) {
 // chunks), paragraph 63: 177.
 func TestRepoMapStandingWords(t *testing.T) {
 	parts := built(t, "repo-map").Parts()
-	got := [4]int{parts.Guide, parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [4]int{0, 0, 114, 63}; got != want {
-		t.Errorf("guide, forms, chunks, paragraph = %v, want %v", got, want)
+	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
+	if want := [3]int{0, 114, 63}; got != want {
+		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
 }
 
@@ -671,8 +668,8 @@ func TestEachPlannerStepKeepsItsForms(t *testing.T) {
 		if !slices.Equal(p.Forms, forms) {
 			t.Errorf("step %s: forms %q, want %q", step, p.Forms, forms)
 		}
-		if p.Guide || p.AgentsMD || p.Reader != prompts.ReaderHuman {
-			t.Errorf("step %s: guide %v, agents_md %v, reader %s, want a human reader, no guide and no AGENTS.md", step, p.Guide, p.AgentsMD, p.Reader)
+		if p.AgentsMD || p.Reader != prompts.ReaderHuman {
+			t.Errorf("step %s: agents_md %v, reader %s, want a human reader and no AGENTS.md", step, p.AgentsMD, p.Reader)
 		}
 		if env, err := prompts.SessionEnv(step); err != nil || !slices.Contains(env, "OPENCODE_DISABLE_PROJECT_CONFIG=1") {
 			t.Errorf("step %s: environment %q (%v), want the project config off", step, env, err)
@@ -686,17 +683,17 @@ func TestEachPlannerStepKeepsItsForms(t *testing.T) {
 // 71 + 114 + 114 = 299, cards 1,182 + 114 + 111 = 1,407, replan
 // 1,253 + 114 + 106 = 1,473 and revert 71 + 114 + 62 = 247.
 func TestPlannerStepsStandingWords(t *testing.T) {
-	for step, want := range map[string][5]int{
-		"planner-spec":     {0, 667, 114, 106, 887},
-		"planner-criteria": {0, 71, 114, 114, 299},
-		"planner-cards":    {0, 1182, 114, 111, 1407},
-		"planner-replan":   {0, 1253, 114, 106, 1473},
-		"planner-revert":   {0, 71, 114, 62, 247},
+	for step, want := range map[string][4]int{
+		"planner-spec":     {667, 114, 106, 887},
+		"planner-criteria": {71, 114, 114, 299},
+		"planner-cards":    {1182, 114, 111, 1407},
+		"planner-replan":   {1253, 114, 106, 1473},
+		"planner-revert":   {71, 114, 62, 247},
 	} {
 		parts := built(t, step).Parts()
-		got := [5]int{parts.Guide, parts.Forms, parts.Chunks, parts.Paragraph, parts.Guide + parts.Forms + parts.Chunks + parts.Paragraph}
+		got := [4]int{parts.Forms, parts.Chunks, parts.Paragraph, parts.Forms + parts.Chunks + parts.Paragraph}
 		if got != want {
-			t.Errorf("step %s: guide, forms, chunks, paragraph, standing = %v, want %v", step, got, want)
+			t.Errorf("step %s: forms, chunks, paragraph, standing = %v, want %v", step, got, want)
 		}
 	}
 }

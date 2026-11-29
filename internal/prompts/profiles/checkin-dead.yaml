@@ -1,7 +1,6 @@
 step: checkin-dead
 purpose: checkin
 reader: human
-guide: false
 forms: [why]
 chunks: [factory]
 paragraph: checkin-dead

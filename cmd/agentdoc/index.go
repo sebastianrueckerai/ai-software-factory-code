@@ -87,7 +87,7 @@ func splitBytes(spans []agentdoc.Span) (fixed, example int) {
 // and example input, the example parts by name.
 func (d *doc) writeFixedAndExample(md *strings.Builder, rows []indexRow) {
 	md.WriteString("## Fixed text and example input\n\n")
-	md.WriteString("Fixed text is the same bytes in every run under one code SHA, policy and harness: the guide, the forms, the chunks, the paragraphs, the tool texts, the environment block, the sandbox facts line. Example input is rendered from the card or drawn per run: the facts, the brief, the issue, the findings, `AGENTS.md`, the transcript, the map. The bytes are the spans' text, not the wire's raw body.\n\n")
+	md.WriteString("Fixed text is the same bytes in every run under one code SHA, policy and harness: the forms, the chunks, the paragraphs, the tool texts, the environment block, the sandbox facts line. Example input is rendered from the card or drawn per run: the facts, the brief, the issue, the findings, `AGENTS.md`, the transcript, the map. The bytes are the spans' text, not the wire's raw body.\n\n")
 	md.WriteString("| agent | fixed bytes | example bytes | example parts |\n|---|---|---|---|\n")
 	for _, r := range rows {
 		fixed, example := splitBytes(r.spans)
@@ -147,8 +147,8 @@ func (d *doc) writeSelfCheck(md *strings.Builder, rows []indexRow, opencodeVersi
 
 func (d *doc) writeInventory(md *strings.Builder, rows []indexRow) {
 	md.WriteString("## The inventory\n\n")
-	md.WriteString("The table counts each agent's first request: every word the model reads before its first answer. `tools` is the number of tools offered, and for the project agent also the rare tools that come on request through tool_schema. `words` is the total. `harness` is opencode's own text, which a direct call has none of. `guide and forms` is the writing guide and the forms of the job. `job` is the two factory chunks, the step's paragraph and the card's facts. `tool text` is the descriptions of the offered tools. Each agent's page shows every part with the code that wrote it.\n\n")
-	md.WriteString("| agent | model | tools | words | harness | guide and forms | job | tool text |\n|---|---|---|---|---|---|---|---|\n")
+	md.WriteString("The table counts each agent's first request: every word the model reads before its first answer. `tools` is the number of tools offered, and for the project agent also the rare tools that come on request through tool_schema. `words` is the total. `harness` is opencode's own text, which a direct call has none of. `forms` is the forms of the job. `job` is the two factory chunks, the step's paragraph and the card's facts. `tool text` is the descriptions of the offered tools. Each agent's page shows every part with the code that wrote it.\n\n")
+	md.WriteString("| agent | model | tools | words | harness | forms | job | tool text |\n|---|---|---|---|---|---|---|---|\n")
 	for _, r := range rows {
 		model := r.model
 		if model == "" {
@@ -162,7 +162,7 @@ func (d *doc) writeInventory(md *strings.Builder, rows []indexRow) {
 		if len(r.agent.Steps) == 0 {
 			p = prompts.Parts{}
 		}
-		writing, job := p.Guide+p.Forms, p.Chunks+p.Paragraph+p.Facts
+		writing, job := p.Forms, p.Chunks+p.Paragraph+p.Facts
 		cells := fmt.Sprintf("%d | %d | %d | %d | %d", r.harness+writing+job+r.toolWords, r.harness, writing, job, r.toolWords)
 		if r.requestBytes == 0 {
 			cells = "— | — | — | — | —"

@@ -1,7 +1,7 @@
 // Package prompts makes every text that enters an agent's context. Each
-// step has a profile under profiles/, which names the guide, the forms,
-// the chunks, the paragraph and the facts renderer its prompt joins, and
-// the tools the step may call. Build is the one way to a Prompt.
+// step has a profile under profiles/, which names the forms, the chunks,
+// the paragraph and the facts renderer its prompt joins, and the tools the
+// step may call. Build is the one way to a Prompt.
 package prompts
 
 import (
@@ -27,7 +27,6 @@ type Profile struct {
 	Step        string   `yaml:"step"`      // the step's id, equal to the file name
 	Purpose     string   `yaml:"purpose"`   // a policy.Purposes entry, or PurposeSession
 	Reader      string   `yaml:"reader"`    // ReaderHuman, ReaderModel or ReaderCode
-	Guide       bool     `yaml:"guide"`     // Sebastian's whole guide
 	Forms       []string `yaml:"forms"`     // writingguide form names, in output order
 	Chunks      []string `yaml:"chunks"`    // names of chunks/<name>.md, in output order
 	Paragraph   string   `yaml:"paragraph"` // name of steps/<name>.md, "" for none
@@ -64,10 +63,9 @@ const (
 // off for every step and are not listed.
 var BuiltinTools = []string{"bash", "check", "edit", "glob", "grep", "read", "todowrite"}
 
-// writing is the guide and the forms a catalog joins.
+// writing is the forms a catalog joins.
 type writing struct {
-	Guide string
-	Form  func(string) (string, bool)
+	Form func(string) (string, bool)
 }
 
 // catalog is every profile with the texts they name.
@@ -90,7 +88,7 @@ func ToolText(name string) (string, bool) {
 }
 
 var texts = func() *catalog {
-	c, err := load(embedded, writing{writingguide.Guide, writingguide.Form})
+	c, err := load(embedded, writing{Form: writingguide.Form})
 	if err != nil {
 		panic(err)
 	}
@@ -197,16 +195,14 @@ func (c *catalog) check(p Profile) error {
 		}
 	}
 	switch {
-	case p.Reader == ReaderHuman && !p.Guide && len(p.Forms) == 0:
-		return bad("reader %s carries neither the guide nor a form", p.Reader)
+	case p.Reader == ReaderHuman && len(p.Forms) == 0:
+		return bad("reader %s carries no form", p.Reader)
 	case p.Reader != ReaderHuman && len(p.Forms) > 0:
 		return bad("reader %s carries forms", p.Reader)
-	case p.Reader != ReaderHuman && p.Guide:
-		return bad("reader %s carries the guide", p.Reader)
 	}
 	for _, f := range p.Forms {
 		if _, ok := c.Form(f); !ok {
-			return bad("form %q is not a form of the writing guide", f)
+			return bad("form %q is no form", f)
 		}
 	}
 	for _, name := range p.Chunks {

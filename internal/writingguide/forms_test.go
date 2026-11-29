@@ -35,15 +35,20 @@ func TestChatFormCarriesTheReferenceBullets(t *testing.T) {
 	}
 }
 
-// The guide is the owner's skill body with nothing of the code copy's own.
-func TestGuideHasNoAdditions(t *testing.T) {
-	for _, not := range []string{"writingguide.For", "A human is a human", "Readers, references and titles", "the owner's OK"} {
-		if strings.Contains(Guide, not) {
-			t.Errorf("the guide holds %q", not)
+// The chat form is every guide section a chat reply can break, in the
+// guide's own order, its lead before them.
+func TestChatFormSections(t *testing.T) {
+	chat, _ := Form("chat")
+	at := 0
+	for _, h := range []string{"## Orwell's rules", "## Words", "## Verbs", "## Sentences", "## Punctuation", "## Structure", "## Questions", "## Guard"} {
+		i := strings.Index(chat[at:], h)
+		if i < 0 {
+			t.Fatalf("the chat form holds no %s after byte %d", h, at)
 		}
+		at += i + len(h)
 	}
-	if !strings.HasPrefix(Guide, "**Changes to this guide need the user's OK.**") {
-		t.Errorf("the guide opens with %.60q", Guide)
+	if strings.HasPrefix(chat, "#") {
+		t.Errorf("the chat form opens with a heading: %.40q", chat)
 	}
 }
 

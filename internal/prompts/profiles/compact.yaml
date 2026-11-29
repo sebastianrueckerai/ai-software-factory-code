@@ -1,7 +1,6 @@
 step: compact
 purpose: compact
 reader: human
-guide: false
 forms: [line]
 chunks: []
 paragraph: compact

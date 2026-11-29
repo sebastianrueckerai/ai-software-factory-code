@@ -1,7 +1,6 @@
 step: planner-revert
 purpose: session
 reader: human
-guide: false
 forms: [line]
 chunks: [factory, narration]
 paragraph: planner-revert

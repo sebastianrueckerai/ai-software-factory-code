@@ -1,7 +1,6 @@
 step: answer-screener
 purpose: answer-screener
 reader: code
-guide: false
 forms: []
 chunks: []
 paragraph: answer-screener

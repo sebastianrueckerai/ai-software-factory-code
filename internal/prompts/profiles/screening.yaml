@@ -1,7 +1,6 @@
 step: screening
 purpose: session
 reader: human
-guide: false
 forms: [line]
 chunks: [factory, narration]
 paragraph: screening

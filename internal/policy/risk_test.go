@@ -135,7 +135,7 @@ func TestRiskClassApprovers(t *testing.T) {
 	}
 }
 
-// The prompts and the writing guide are class prompts, and a pull request
+// The prompts and the forms are class prompts, and a pull request
 // that also changes the policy tree is class policy, which ranks higher.
 func TestClassifyPromptsPaths(t *testing.T) {
 	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]

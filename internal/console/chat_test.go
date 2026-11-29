@@ -1605,7 +1605,7 @@ func TestChatTextReply(t *testing.T) {
 		forms = append(forms, form)
 	}
 	for _, want := range []string{
-		strings.TrimSpace(writingguide.Guide) + "\n\n" + strings.Join(forms, "\n\n"),
+		strings.Join(forms, "\n\n"),
 		"You are the project agent. You work for a human of the project and act as them through the console: each tool runs on their account.",
 		"Project: ai-software-factory-code\nHuman: sebastian\nAutonomy: manual\nA card is named to the human by its title with its issue number, as #12.\n\nThe project now:",
 	} {
@@ -2599,7 +2599,7 @@ func TestSystemTool(t *testing.T) {
 		at = i
 	}
 	if strings.Contains(got, "## Orwell's rules") {
-		t.Errorf("the manual holds the writing guide, which the standing prompt carries:\n%s", got)
+		t.Errorf("the manual holds the chat form, which the standing prompt carries:\n%s", got)
 	}
 	for _, not := range []string{"\n  steer", "month cap", "needs OK", "\n  card, ", "\n  approve_merge"} {
 		if strings.Contains(got, not) {

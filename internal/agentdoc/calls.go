@@ -3,8 +3,8 @@ package agentdoc
 // The model-call walk reads the module's source for every function that
 // makes a model call: from the transports that send a request to a model,
 // through the carriers that hand a caller's prompt on, to the callers that
-// write one. Two lists hold every such function to a decision: the writing
-// guide's writers, and the map's registry, which gives each a page.
+// write one. Two lists hold every such function to a decision: the
+// prompts' writers, and the map's registry, which gives each a page.
 
 import (
 	"errors"

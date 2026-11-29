@@ -1,7 +1,6 @@
 step: planner-spec
 purpose: session
 reader: human
-guide: false
 forms: [line, summary, ask]
 chunks: [factory, narration]
 paragraph: planner-spec

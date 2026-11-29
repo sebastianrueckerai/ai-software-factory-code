@@ -1782,8 +1782,8 @@ func pushedNote(t testing.TB, text string) prompts.Prompt {
 
 // A session reads a step's standing text once: the run's own sits in its
 // system prompt, so its prompt is the facts alone; the message responder's
-// first message carries the guide and the chat form before the writer's
-// words, a later one the words alone; a note carries no standing text.
+// first message carries the chat form before the writer's words, a later
+// one the words alone; a note carries no standing text.
 func TestOpencodeMessageSendsAStepsStandingTextOnce(t *testing.T) {
 	var got []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1804,17 +1804,17 @@ func TestOpencodeMessageSendsAStepsStandingTextOnce(t *testing.T) {
 		}
 	}
 	chat, _ := writingguide.Form("chat")
-	want := []string{run.Facts(), strings.TrimSpace(writingguide.Guide) + "\n\n" + chat + "\n\n" + sessionMessage("Ann", "carry on"),
+	want := []string{run.Facts(), chat + "\n\n" + sessionMessage("Ann", "carry on"),
 		sessionMessage("Ann", "and push"), "periodic check-in"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("the session read %q, want %q", got, want)
 	}
-	const guideFirst = "**Changes to this guide need the user's OK.**"
+	const orwellFirst = "Never use a metaphor, simile or other figure of speech you are used to seeing in print."
 	const lead = "Lead with what the human must do"
-	if !strings.Contains(got[1], guideFirst) || !strings.Contains(got[1], lead) {
-		t.Errorf("the first message lacks the guide's first sentence or %q: %q", lead, got[1])
+	if !strings.Contains(got[1], orwellFirst) || !strings.Contains(got[1], lead) {
+		t.Errorf("the first message lacks the form's Orwell first rule or %q: %q", lead, got[1])
 	}
-	if strings.Contains(got[2], guideFirst) || strings.Contains(got[2], lead) || !strings.Contains(got[2], "A message from Ann, a writer of this project: ") {
+	if strings.Contains(got[2], orwellFirst) || strings.Contains(got[2], lead) || !strings.Contains(got[2], "A message from Ann, a writer of this project: ") {
 		t.Errorf("the second message = %q, want the speaker's line alone", got[2])
 	}
 	for i, m := range got[1:3] {
@@ -1861,18 +1861,18 @@ func TestCodingKeepsItsForms(t *testing.T) {
 // (114 chunks), then the paragraph: coding 131 makes 1,427, coding-card
 // 135 makes 1,431.
 func TestCodingStandingWords(t *testing.T) {
-	for step, want := range map[string][5]int{
-		"coding":      {0, 1182, 114, 131, 1427},
-		"coding-card": {0, 1182, 114, 135, 1431},
+	for step, want := range map[string][4]int{
+		"coding":      {1182, 114, 131, 1427},
+		"coding-card": {1182, 114, 135, 1431},
 	} {
 		p, err := prompts.Build(step, sessionBrief{Brief: harness.TaskBrief{Step: step}, Tag: "T"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		parts := p.Parts()
-		got := [5]int{parts.Guide, parts.Forms, parts.Chunks, parts.Paragraph, parts.Guide + parts.Forms + parts.Chunks + parts.Paragraph}
+		got := [4]int{parts.Forms, parts.Chunks, parts.Paragraph, parts.Forms + parts.Chunks + parts.Paragraph}
 		if got != want {
-			t.Errorf("step %s: guide, forms, chunks, paragraph, standing = %v, want %v", step, got, want)
+			t.Errorf("step %s: forms, chunks, paragraph, standing = %v, want %v", step, got, want)
 		}
 	}
 }

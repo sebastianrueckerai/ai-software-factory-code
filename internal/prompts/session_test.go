@@ -9,7 +9,6 @@ import (
 const sessionProfile = `step: s
 purpose: session
 reader: model
-guide: false
 forms: []
 chunks: [s]
 paragraph: ""

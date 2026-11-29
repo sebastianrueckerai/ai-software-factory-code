@@ -1,7 +1,6 @@
 step: model-review
 purpose: review
 reader: human
-guide: false
 forms: [finding]
 chunks: []
 paragraph: model-review
