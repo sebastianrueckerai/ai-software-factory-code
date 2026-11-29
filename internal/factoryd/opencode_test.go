@@ -312,6 +312,11 @@ func TestOpencodeConfigGolden(t *testing.T) {
 
 func TestOpencodePrepareWritesBriefAndRunDrivesServe(t *testing.T) {
 	oc, dir := fakeServeOpencode(t, "")
+	fixture, err := os.ReadFile(filepath.Join("testdata", "opencode-serve.sse"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, ask := serveFixtureIDs(fixture)
 	brief := harness.TaskBrief{
 		Step:       "coding",
 		Objective:  "Add the store",
@@ -366,13 +371,13 @@ func TestOpencodePrepareWritesBriefAndRunDrivesServe(t *testing.T) {
 		Parts []map[string]string `json:"parts"`
 	}
 	json.Unmarshal([]byte(reqs[2].Body), &prompt)
-	if reqs[2].Path != "/session/ses_f111daf97ffeEpTXXz2p2WARoR/prompt_async" ||
+	if reqs[2].Path != "/session/"+session+"/prompt_async" ||
 		!reflect.DeepEqual(prompt.Model, map[string]string{"providerID": "factory", "modelID": "factory-main"}) ||
 		len(prompt.Parts) != 1 || prompt.Parts[0]["type"] != "text" ||
 		!strings.Contains(prompt.Parts[0]["text"], "Add the store") || !strings.Contains(prompt.Parts[0]["text"], "repo cloned at abc123") {
 		t.Errorf("prompt = %+v", reqs[2])
 	}
-	if reqs[3].Path != "/permission/per_0eee25394001C7STG5t65eIZKB/reply" || reqs[3].Body != `{"reply":"once"}` {
+	if reqs[3].Path != "/permission/"+ask+"/reply" || reqs[3].Body != `{"reply":"once"}` {
 		t.Errorf("permission reply = %+v, want once, as run --auto answers", reqs[3])
 	}
 }
@@ -608,6 +613,11 @@ func TestSkippedLineNote(t *testing.T) {
 // arrive, and the session's timeline holds one note on the drop.
 func TestOpencodeRunSurvivesAnOversizeLine(t *testing.T) {
 	oc, _ := fakeServeOpencode(t, "oversize")
+	fixture, err := os.ReadFile(filepath.Join("testdata", "opencode-serve.sse"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, _ := serveFixtureIDs(fixture)
 	var events []harness.Event
 	res := oc.Run(context.Background(), sessionPrompt(t, "x"), func(ev harness.Event) { events = append(events, ev) })
 	if !res.Success {
@@ -617,7 +627,7 @@ func TestOpencodeRunSurvivesAnOversizeLine(t *testing.T) {
 		t.Fatalf("events start with %v, want the event before the drop, then the note", kinds(events))
 	}
 	note := events[1].Detail
-	if note["bytes"] != oversizeLen || note["event"] != "message.part.updated" || note["part"] != "prt_2mib" {
+	if note["bytes"] != oversizeLen(session) || note["event"] != "message.part.updated" || note["part"] != "prt_2mib" {
 		t.Fatalf("note = %v, want the dropped line's size, event type and part id", note)
 	}
 	// the fixture's own three steps still arrive after the dropped line

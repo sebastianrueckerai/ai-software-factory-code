@@ -291,7 +291,7 @@ func TestRecordOpencodeServeFixture(t *testing.T) {
 	if !res.Success {
 		t.Fatalf("Run = %+v", res)
 	}
-	if err := os.WriteFile(filepath.Join("testdata", "opencode-serve.sse"), tap.Bytes(), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join("testdata", "opencode-serve.sse"), tapAtIdle(tap.Bytes()), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	fake.mu.Lock()
@@ -434,4 +434,19 @@ func TestRecordCheckTool(t *testing.T) {
 		}
 		t.Logf("%s: tools %v; the check's event %v", c.prompt.Step(), tools[0], events[i].Detail)
 	}
+}
+
+// tapAtIdle is the recording cut at its last session.idle: events the
+// harness emits after the session went idle leave the replay-based
+// captures waiting for an end that never comes, so the recorded stream
+// ends where the session did.
+func tapAtIdle(tap []byte) []byte {
+	at := bytes.LastIndex(tap, []byte("\"type\":\"session.idle\""))
+	if at < 0 {
+		return tap
+	}
+	if end := bytes.IndexByte(tap[at:], '\n'); end >= 0 {
+		return tap[:at+end+1]
+	}
+	return tap[:at]
 }
