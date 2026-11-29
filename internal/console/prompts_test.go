@@ -587,11 +587,11 @@ func TestSizingBoundsRenderAsFacts(t *testing.T) {
 }
 
 // Standing words, counted from the file: a label step carries no form and
-// no chunk, its paragraph 61 words.
+// no chunk, its paragraph 135 words.
 func TestSizingStandingWords(t *testing.T) {
 	parts := built(t, "sizing").Parts()
 	got := [4]int{parts.Guide, parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [4]int{0, 0, 0, 61}; got != want {
+	if want := [4]int{0, 0, 0, 135}; got != want {
 		t.Errorf("guide, forms, chunks, paragraph = %v, want %v", got, want)
 	}
 }
