@@ -611,7 +611,15 @@ func AgentDocLoop(ctx context.Context, id, bin, bake string, v policy.Version) (
 	if mode == "message-responder" {
 		push = agentDocLoopMessage
 	}
-	return agentDocLoopRun(ctx, mode, bin, bake, v, agentDocLoopBrief(mode, v), agentDocLoopAgents, push)
+	spans, rec, err := agentDocLoopRun(ctx, mode, bin, bake, v, agentDocLoopBrief(mode, v), agentDocLoopAgents, push)
+	if err != nil || push == nil {
+		return spans, rec, err
+	}
+	_, msgSpans, err := push()
+	if err != nil {
+		return nil, rec, err
+	}
+	return append(spans, msgSpans...), rec, nil
 }
 
 // agentDocLoopRun drives one session on brief — the fixture task's or a
