@@ -2273,7 +2273,7 @@ func init() {
 			}},
 		{name: "escalate", title: "Escalate to the humans", write: true,
 			params: map[string]any{"ask": str("question the humans answer"),
-				"why":            str(writingguide.WhyLine),
+				"why":            str(writingguide.AskWhyLine),
 				"info":           str("facts a reader needs, with what would change your mind"),
 				"recommendation": str("answer you would pick and where you read it"),
 				"choice":         str("which of choices you would pick, as written"),

@@ -1996,23 +1996,25 @@ func phrases(schema map[string]any) []param {
 // which only a plan's question takes, is not required either. The thread
 // of the turn has fetched every rare tool and carries an attachment, so
 // every tool's schema stands in the list.
-func TestChatToolSentences(t *testing.T) {
-	offered := func(r *rig, chat *fakeChat, g *chatGateway) []map[string]any {
-		t.Helper()
-		ck, s := r.loggedIn(t)
-		seedFetch(t, chat, "sf/code", "sebastian", chatTiers().Rare...)
-		g.replies = [][]string{{say("ok")}}
-		chatPostDocs(t, r, ck, s, chatPath, url.Values{"message": {"what is open?"}}, testFile{name: "spec.md", data: []byte("one line\n")})
-		var fs []map[string]any
-		for _, d := range g.calls()[0]["tools"].([]any) {
-			fs = append(fs, d.(map[string]any)["function"].(map[string]any))
-		}
-		return fs
+// offeredTools are the tool definitions one chat turn offered the model.
+func offeredTools(t *testing.T, r *rig, chat *fakeChat, g *chatGateway) []map[string]any {
+	t.Helper()
+	ck, s := r.loggedIn(t)
+	seedFetch(t, chat, "sf/code", "sebastian", chatTiers().Rare...)
+	g.replies = [][]string{{say("ok")}}
+	chatPostDocs(t, r, ck, s, chatPath, url.Values{"message": {"what is open?"}}, testFile{name: "spec.md", data: []byte("one line\n")})
+	var fs []map[string]any
+	for _, d := range g.calls()[0]["tools"].([]any) {
+		fs = append(fs, d.(map[string]any)["function"].(map[string]any))
 	}
+	return fs
+}
+
+func TestChatToolSentences(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	var marked []string
 	required, defaults := map[string]any{}, map[string]any{}
-	all := offered(r, chat, g)
+	all := offeredTools(t, r, chat, g)
 	equal(t, "the tools offered", len(all), len(policy.ChatTools))
 	for _, f := range all {
 		name, about := f["name"].(string), f["description"].(string)
@@ -2027,9 +2029,9 @@ func TestChatToolSentences(t *testing.T) {
 		}
 		required[name] = f["parameters"].(map[string]any)["required"]
 		for _, p := range phrases(f["parameters"].(map[string]any)) {
-			// the brief's field lines are every filing door's schema
-			brief := p.about == writingguide.TitleLine || p.about == writingguide.WhyLine || p.about == writingguide.SummaryLine
-			if !brief && len(p.about) > 60 || strings.Contains(p.about, ". ") || strings.ContainsAny(p.about, ";\n") {
+			// the guide's pinned lines are every door's schema
+			pinned := p.about == writingguide.TitleLine || p.about == writingguide.WhyLine || p.about == writingguide.SummaryLine || p.about == writingguide.AskWhyLine
+			if !pinned && len(p.about) > 60 || strings.Contains(p.about, ". ") || strings.ContainsAny(p.about, ";\n") {
 				t.Errorf("%s's %s: %q is no short phrase", name, p.name, p.about)
 			}
 			if p.fallback != nil {
@@ -2050,12 +2052,29 @@ func TestChatToolSentences(t *testing.T) {
 	// an empty confirm list marks only the always-confirm set
 	r, chat, g = newChatRig(t)
 	r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
-	for _, f := range offered(r, chat, g) {
+	for _, f := range offeredTools(t, r, chat, g) {
 		about := f["description"].(string)
 		if always := slices.Contains(policy.AlwaysConfirm, f["name"].(string)) || f["name"] == "give_room"; always != strings.Contains(about, "(needs OK)") {
 			t.Errorf("%s: %q: an empty confirm list marks the always-confirm set and give_room, nothing else", f["name"], about)
 		}
 	}
+}
+
+// Both escalate doors describe their reason with the guide's ask line:
+// the console chat's here, the session tool's in the gateway.
+func TestChatEscalateReasonIsTheAskLine(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	for _, f := range offeredTools(t, r, chat, g) {
+		if f["name"] != "escalate" {
+			continue
+		}
+		why := f["parameters"].(map[string]any)["properties"].(map[string]any)["why"].(map[string]any)
+		if about, _ := why["description"].(string); about != writingguide.AskWhyLine {
+			t.Errorf("escalate's why = %q, want the guide's ask line %q", about, writingguide.AskWhyLine)
+		}
+		return
+	}
+	t.Fatal("no escalate among the offered tools")
 }
 
 // The agent is offered the tools its member holds the access table's

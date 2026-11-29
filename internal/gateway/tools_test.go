@@ -23,6 +23,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
 // toolPolicy prices the tools: Firecrawl 0.005 EUR per credit (a scrape
@@ -364,7 +365,7 @@ func TestEscalateSchemaOffersChoices(t *testing.T) {
 		choices.Description != "2 to 5 short answers in plain words, each at most 60 characters, the human picks with one click; always leave free text possible" {
 		t.Fatalf("choices = %+v in %s", choices, b)
 	}
-	if got, want := schema.Properties["reason"].Description, "why the question comes up now, what waiting costs"; got != want {
+	if got, want := schema.Properties["reason"].Description, writingguide.AskWhyLine; got != want {
 		t.Fatalf("reason = %q, want %q", got, want)
 	}
 	if !slices.Equal(schema.Required, []string{"question", "reason", "recommendation"}) {

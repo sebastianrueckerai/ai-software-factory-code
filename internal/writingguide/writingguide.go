@@ -19,3 +19,7 @@ const (
 	SummaryLine = "what gets built, what it changes, how it is checked, under 600 characters"
 	BriefLines  = "title: " + TitleLine + ". why: " + WhyLine + ". summary: " + SummaryLine + "."
 )
+
+// AskWhyLine is the schema text of an escalate call's reason, the same
+// line at both escalate doors: the session tool and the console chat's.
+const AskWhyLine = "why the question comes up now and what waiting for the answer costs"
