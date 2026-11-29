@@ -26,7 +26,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
-// The loop's seven modes are one session shape — the same brief builder, the
+// The loop's six modes are one session shape — the same brief builder, the
 // same sandbox facts, the same markers — with the guide swapped: a coding
 // session works, the five report sessions read, the responder answers a
 // writer. Each mode is one page of the map; these fixtures build the brief

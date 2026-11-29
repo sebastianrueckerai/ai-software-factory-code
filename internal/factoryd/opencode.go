@@ -668,6 +668,7 @@ func (o *Opencode) finish(emit func(harness.Event), success bool, summary string
 // reviewer's, CI's lines) pass as written. The document links repeat the
 // author's link targets outside the markers, so an untrusted brief has
 // none.
+
 // standingLine is the brief's sentence on the issue's author and the
 // standing of their answers, as the brief writes it and the agent map
 // spans it.
