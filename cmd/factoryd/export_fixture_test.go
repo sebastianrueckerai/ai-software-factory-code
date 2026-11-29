@@ -228,3 +228,19 @@ func TestCommittedFixturesHoldNoDaemonHostAndNoLedgerPath(t *testing.T) {
 		}
 	}
 }
+
+// The context export parses its arguments as the fixture export does and
+// prints the fixture the exporter answers.
+func TestExportContextRuns(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := runExportContext(context.Background(), []string{"sf/r"}, &out, &errOut, redact.New(), neverOpened(t)); code != 2 || !strings.Contains(errOut.String(), "the issue number is missing") {
+		t.Errorf("exit %d, stderr %q; want exit 2 naming the missing issue", code, errOut.String())
+	}
+	out, errOut = bytes.Buffer{}, bytes.Buffer{}
+	code := runExportContext(context.Background(), []string{"sf/r", "7"}, &out, &errOut, redact.New(), func(context.Context) (*factoryd.FixtureExporter, func(), error) {
+		return nil, nil, errors.New("open store: dial postgres://factory:hunter2pw@db.internal:5432/f failed")
+	})
+	if code != 1 || !strings.Contains(errOut.String(), "open store") || strings.Contains(errOut.String(), "hunter2pw") {
+		t.Fatalf("exit %d, stderr %q; want exit 1 naming the failure with its secret masked", code, errOut.String())
+	}
+}

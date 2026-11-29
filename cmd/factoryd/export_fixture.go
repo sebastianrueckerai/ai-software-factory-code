@@ -118,8 +118,9 @@ func newFixtureExporter(store factoryd.Store, objects factoryd.ObjectStore, tree
 	if u, err := url.Parse(databaseURL); err == nil && u.Hostname() != "" {
 		hosts = append(hosts, u.Hostname())
 	}
-	return &factoryd.FixtureExporter{Store: store, Objects: objects, Policy: tree, Scrub: scrub, Hosts: hosts, Repositories: []string{configRepo},
-		Mask: envList("FIXTURE_MASK"), Keep: envList("FIXTURE_KEEP"), Now: time.Now}
+	chat, _ := store.(factoryd.ContextChat)
+	return &factoryd.FixtureExporter{Store: store, Chat: chat, Objects: objects, Policy: tree, Scrub: scrub, Hosts: hosts, Repositories: []string{configRepo},
+		Mask: envList("FIXTURE_MASK"), Keep: envList("FIXTURE_KEEP"), Clone: os.Getenv("EXPORT_CLONE"), Now: time.Now}
 }
 
 // envList is the comma-separated variable name as its terms, trimmed.
@@ -133,10 +134,62 @@ func envList(name string) []string {
 	return terms
 }
 
+const exportContextUsage = "usage: factoryd export-context <owner/repo> <issue>"
+
+// runExportContext is `factoryd export-context <owner/repo> <issue>`: the
+// card's context fixture on stdout, for the agent context map's captures.
+// It returns the exit code: 0 done, 1 failed, 2 usage. open builds the
+// exporter once the arguments parse.
+func runExportContext(ctx context.Context, args []string, stdout, stderr io.Writer, scrub *redact.Scrubber, open func(context.Context) (*factoryd.FixtureExporter, func(), error)) int {
+	fail := func(code int, err error) int {
+		fmt.Fprintln(stderr, scrub.String(err.Error()))
+		return code
+	}
+	if len(args) != 2 {
+		missing := "the issue number is missing"
+		switch {
+		case len(args) == 0:
+			missing = "the repository and the issue number are missing"
+		case len(args) > 2:
+			missing = "too many arguments"
+		}
+		return fail(2, fmt.Errorf("%s: %s", exportContextUsage, missing))
+	}
+	issue, err := strconv.ParseInt(args[1], 10, 64)
+	if err != nil || issue <= 0 {
+		return fail(2, fmt.Errorf("%s: issue %q is not a number", exportContextUsage, args[1]))
+	}
+	ex, done, err := open(ctx)
+	if err != nil {
+		return fail(1, err)
+	}
+	defer done()
+	f, err := ex.ExportContext(ctx, args[0], issue)
+	if err != nil {
+		return fail(1, err)
+	}
+	body, err := f.JSON()
+	if err != nil {
+		return fail(1, err)
+	}
+	if _, err := stdout.Write(body); err != nil {
+		return fail(1, err)
+	}
+	return 0
+}
+
 func exportFixtureMain(args []string) {
 	secrets := loadSecrets(false)
 	scrub := redact.New(bootSecrets...)
 	if code := runExportFixture(context.Background(), args, os.Stdout, os.Stderr, scrub, fixtureExporterFrom(secrets, scrub)); code != 0 {
+		os.Exit(code)
+	}
+}
+
+func exportContextMain(args []string) {
+	secrets := loadSecrets(false)
+	scrub := redact.New(bootSecrets...)
+	if code := runExportContext(context.Background(), args, os.Stdout, os.Stderr, scrub, fixtureExporterFrom(secrets, scrub)); code != 0 {
 		os.Exit(code)
 	}
 }

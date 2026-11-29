@@ -34,7 +34,14 @@ type FixtureExporter struct {
 	// card's records name; a term with a dot is masked as a host too. Keep
 	// are words after an @ that name no person, such as code annotations.
 	Mask, Keep []string
-	Now        func() time.Time
+	// Chat is the chat store the context export reads a card's thread
+	// through; nil reads no thread.
+	Chat ContextChat
+	// Clone is the repository's local clone the context export reads
+	// AGENTS.md and the repository map from at the card's SHA; "" reads
+	// neither.
+	Clone string
+	Now   func() time.Time
 }
 
 // maxFixtureSummary bounds a session's stop summary.

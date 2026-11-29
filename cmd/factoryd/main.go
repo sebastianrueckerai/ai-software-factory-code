@@ -62,6 +62,9 @@ func main() {
 		case "export-fixture":
 			exportFixtureMain(os.Args[2:])
 			return
+		case "export-context":
+			exportContextMain(os.Args[2:])
+			return
 		}
 	}
 	addr := flag.String("addr", ":8080", "listen address")
