@@ -726,7 +726,7 @@ func TestParseModelInfo(t *testing.T) {
 		// an OpenAI deployment without data_residency: the service tiers,
 		// the batch API, the 12-hour cache, web search and the regional
 		// uplifts bill no gateway call; the long-context rates do
-		"openai-tiers": {In: 4e-6, CacheRead: 1e-7, Out: 1.5e-5, MaxOutput: 128000},
+		"openai-tiers": {In: 4e-6, CacheRead: 1e-7, Out: 1.5e-5, MaxOutput: 128000, Model: "openai/gpt-6.1-sol"},
 		// LiteLLM's /model/info writes an OpenAI deployment's long-context
 		// tiers and max_output_tokens as strings
 		"string-rates": {In: 5e-6, CacheRead: 2e-7, Out: 1.5e-5, MaxOutput: 128000},
@@ -766,6 +766,34 @@ func TestParseModelInfoWindow(t *testing.T) {
 	for alias, w := range want {
 		if prices[alias].Window != w {
 			t.Errorf("%s window = %d, want %d", alias, prices[alias].Window, w)
+		}
+	}
+}
+
+// The price book reads beside the rates the exact model each deployment
+// names: one deployment of an alias names it straight, an alias whose
+// deployments name different models answers them sorted and joined by
+// " or ", since the router may serve any, and a deployment that names
+// none leaves the alias without one.
+func TestParseModelInfoModel(t *testing.T) {
+	body := `{"data":[
+	 {"model_name":"small","model_info":{"input_cost_per_token":1e-7,"output_cost_per_token":2e-7},"litellm_params":{"model":"zai/glm-5.3-flash"}},
+	 {"model_name":"big","model_info":{"input_cost_per_token":1e-6,"output_cost_per_token":4e-6},"litellm_params":{"model":"zai/glm-5.3"}},
+	 {"model_name":"big","model_info":{"input_cost_per_token":1e-6,"output_cost_per_token":4e-6},"litellm_params":{"model":"openai/gpt-x"}},
+	 {"model_name":"big","model_info":{"input_cost_per_token":1e-6,"output_cost_per_token":4e-6},"litellm_params":{"model":"zai/glm-5.3"}},
+	 {"model_name":"bare","model_info":{"input_cost_per_token":1e-6,"output_cost_per_token":4e-6}}]}`
+	prices, _, err := parseModelInfo([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"small": "zai/glm-5.3-flash",
+		"big":   "openai/gpt-x or zai/glm-5.3",
+		"bare":  "",
+	}
+	for alias, model := range want {
+		if prices[alias].Model != model {
+			t.Errorf("%s model = %q, want %q", alias, prices[alias].Model, model)
 		}
 	}
 }

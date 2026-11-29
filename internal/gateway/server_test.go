@@ -1515,9 +1515,10 @@ func TestRoutes(t *testing.T) {
 
 func ptr(f float64) *float64 { return &f }
 
-// The window route serves the alias's context window from the price
-// book's own /model/info poll: the chat's and the worker's compaction
-// read it. A priced alias no deployment gives a window serves 0, an
+// The window route serves the alias's context window and the exact model
+// its deployments name from the price book's own /model/info poll: the
+// chat's and the worker's compaction read the window, the worker's model
+// line the model. A priced alias no deployment gives a window serves 0, an
 // unknown or unpriced alias answers 404 with the price book's reason, and
 // a caller the gateway cannot identify answers 401. No task row and no
 // hold: it answers a question, no call is made.
@@ -1527,7 +1528,7 @@ func TestWindowRoute(t *testing.T) {
 		Store:         newMemStore(),
 		Minter:        &fakeMinter{},
 		LiteLLMURL:    "http://127.0.0.1:1",
-		Prices:        fakePrices{"premium": {In: 2e-6, Out: 1e-5, MaxOutput: 128000, Window: 128000}, "big": testPrice},
+		Prices:        fakePrices{"premium": {In: 2e-6, Out: 1e-5, MaxOutput: 128000, Window: 128000, Model: "zai/glm-5.3-flash"}, "big": testPrice},
 		FactorydToken: testFactorydToken,
 	})
 	h := s.Routes("test")
@@ -1548,8 +1549,8 @@ func TestWindowRoute(t *testing.T) {
 		status int
 		body   string
 	}{
-		"the alias's window":   {alias: "premium", token: testFactorydToken, status: 200, body: `{"window":128000}`},
-		"a window nobody sets": {alias: "big", token: testFactorydToken, status: 200, body: `{"window":0}`},
+		"the alias's window":   {alias: "premium", token: testFactorydToken, status: 200, body: `{"window":128000,"model":"zai/glm-5.3-flash"}`},
+		"a window nobody sets": {alias: "big", token: testFactorydToken, status: 200, body: `{"window":0,"model":""}`},
 		"an unknown alias":     {alias: "nope", token: testFactorydToken, status: 404, body: `has no model`},
 		"an unidentified call": {alias: "premium", status: 401, body: `not a JWT`},
 	} {

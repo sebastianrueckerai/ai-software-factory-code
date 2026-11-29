@@ -440,12 +440,13 @@ func (agentDocLoopAuth) Authenticate(r *http.Request) (gateway.Identity, error) 
 	}, nil
 }
 
-// agentDocLoopPrices serves the window the session asks of the gateway for
-// every model it declares before it starts: the fake gateway's one window.
+// agentDocLoopPrices serves the window and the named model the session
+// asks of the gateway for every model it declares before it starts: the
+// fake gateway's one window, and its own name behind the alias.
 type agentDocLoopPrices struct{}
 
-func (agentDocLoopPrices) Price(context.Context, string) (policy.Price, error) {
-	return policy.Price{Window: agentdoc.Window}, nil
+func (agentDocLoopPrices) Price(_ context.Context, alias string) (policy.Price, error) {
+	return policy.Price{Window: agentdoc.Window, Model: "fake/" + alias}, nil
 }
 
 // agentDocLoopStore is the capture's task row and policy version: the

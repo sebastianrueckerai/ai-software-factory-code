@@ -1,4 +1,5 @@
 6b6e6a209bf7c98d7ac6dacf33b27a693121f0d3f8ac7bf124865fa0fbcb339d  ../opencode-plugin/plugins/check.js
+cc293a64e668c15e9812bc0c7ee066dfcd88b343e3d17771754401b7eeb675da  ../opencode-plugin/plugins/model-line.js
 f0567069fb2c298c6b6f9c583b512670ae3180e50f1f6f853edc3725bc46af0b  ../opencode-plugin/plugins/tool-text.js
 da86ffcaafd7ac7f20610225ea229f54b211cbb32951723a22fb18c3ac49423a  prompts/chunks/factory.md
 02f8b1786551ab5dda0cba72135fb7a552b8354a3258e3c02edba54c69f50c91  prompts/chunks/narration.md

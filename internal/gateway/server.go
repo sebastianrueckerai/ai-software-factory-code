@@ -615,12 +615,13 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	s.proxy(w, r, call, body, chatReq.Stream)
 }
 
-// handleWindow serves the alias's context window out of the price book's
-// /model/info poll: the figure the chat's and the worker's compaction
-// read. A caller the gateway cannot identify answers 401, an alias the
-// book cannot price 404 with its reason; the caller decides how it runs
-// without a window. No task row and no hold: it answers a question, no
-// call is made.
+// handleWindow serves the alias's context window and the exact model its
+// deployments name out of the price book's /model/info poll: the window
+// is the figure the chat's and the worker's compaction read, the model
+// the one its own line names. A caller the gateway cannot identify
+// answers 401, an alias the book cannot price 404 with its reason; the
+// caller decides how it runs without a window. No task row and no hold:
+// it answers a question, no call is made.
 func (s *Server) handleWindow(w http.ResponseWriter, r *http.Request) {
 	if _, _, err := s.identify(r); err != nil {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
@@ -634,8 +635,9 @@ func (s *Server) handleWindow(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(struct { // #nosec G104 -- best-effort response write
-		Window int `json:"window"`
-	}{price.Window})
+		Window int    `json:"window"`
+		Model  string `json:"model"`
+	}{price.Window, price.Model})
 }
 
 // handleWorkerBrief answers a session's worker its card's brief, read at

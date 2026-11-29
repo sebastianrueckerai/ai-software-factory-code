@@ -1411,7 +1411,7 @@ func TestBriefStatesTheSessionsFacts(t *testing.T) {
 // window.
 func TestOpencodeConfigDerivesLimitsFromTheServedWindows(t *testing.T) {
 	raw, err := buildOpencodeConfig("coding", "http://127.0.0.1:45678", "factory", "big", 10000, 40,
-		map[string]int{"big": 1000000, "premium": 128000}, "premium")
+		map[string]servedModel{"big": {Window: 1000000}, "premium": {Window: 128000}}, "premium")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1436,6 +1436,47 @@ func TestOpencodeConfigDerivesLimitsFromTheServedWindows(t *testing.T) {
 	}
 	if cfg.Compaction["auto"] != true || cfg.Compaction["reserved"] != float64(0) {
 		t.Fatalf("compaction = %v, want auto with reserved 0", cfg.Compaction)
+	}
+}
+
+// The model's name is the exact model the gateway serves behind the
+// alias, and the id stays the alias: the wire refuses any other id, and
+// opencode changes its tools on some. A gateway that names no model
+// leaves the alias as the name.
+func TestOpencodeConfigNamesTheServedModel(t *testing.T) {
+	for name, tc := range map[string]struct {
+		windows map[string]servedModel
+		want    string
+	}{
+		"the gateway's model":       {map[string]servedModel{"small": {Window: 128000, Model: "zai/glm-5.3-flash"}}, "zai/glm-5.3-flash"},
+		"a gateway that names none": {map[string]servedModel{"small": {Window: 128000}}, "small"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := buildOpencodeConfig("coding", "http://127.0.0.1:45678", "factory", "small", 10000, 40, tc.windows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var cfg struct {
+				Provider map[string]struct {
+					Models map[string]struct {
+						Name string `json:"name"`
+					} `json:"models"`
+				} `json:"provider"`
+			}
+			if err := json.Unmarshal(raw, &cfg); err != nil {
+				t.Fatal(err)
+			}
+			models := cfg.Provider["factory"].Models
+			if len(models) != 1 {
+				t.Fatalf("models = %v, want the alias alone", models)
+			}
+			if models["small"].Name != tc.want {
+				t.Errorf("small's name = %q, want %q", models["small"].Name, tc.want)
+			}
+			if _, ok := models[tc.want]; tc.want != "small" && ok {
+				t.Errorf("the config declares %q as an id, want the id small alone", tc.want)
+			}
+		})
 	}
 }
 

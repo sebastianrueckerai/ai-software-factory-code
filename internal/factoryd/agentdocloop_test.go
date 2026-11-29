@@ -375,6 +375,16 @@ func TestAgentDocLoopRecord(t *testing.T) {
 				if place == agentdoc.PlaceUser {
 					userText = joined
 				}
+				if place == agentdoc.PlaceSystem {
+					// the baked plugin folds the harness's two model sentences
+					// into the one naming the exact model the gateway serves
+					if !strings.Contains(joined, "You are powered by fake/") {
+						t.Errorf("%s: the system prompt holds no model line naming the gateway's model", id)
+					}
+					if strings.Contains(joined, "The exact model ID") {
+						t.Errorf("%s: the system prompt still names the exact model ID", id)
+					}
+				}
 				var placeSpans []agentdoc.Span
 				for _, sp := range spans {
 					if sp.Place == place {
@@ -554,7 +564,8 @@ func TestAgentDocLoopCaptureIsByteStable(t *testing.T) {
 // The capture's gateway answers the window ask a session makes of every
 // declared model before it starts, as the real gateway does, so the
 // session runs under its models' windows and the auto compaction they
-// turn on, never on the trust cap a refused ask leaves.
+// turn on, never on the trust cap a refused ask leaves; the model it
+// answers is the fake's own name behind the alias.
 func TestAgentDocLoopGatewayServesTheWindow(t *testing.T) {
 	srv := httptest.NewServer(agentDocLoopMux(&agentDocLoopModel{}, agentDocLoopPolicy(), "coding"))
 	defer srv.Close()
@@ -564,8 +575,12 @@ func TestAgentDocLoopGatewayServesTheWindow(t *testing.T) {
 	}
 	oc := &Opencode{GatewayURL: srv.URL, TokenFile: token}
 	for _, alias := range []string{policy.Small, policy.Big, policy.Premium} {
-		if w, err := oc.servedWindow(context.Background(), alias); err != nil || w != 128000 {
-			t.Errorf("the window of %s: %d, %v, want 128000", alias, w, err)
+		sv, err := oc.served(context.Background(), alias)
+		if err != nil || sv.Window != 128000 {
+			t.Errorf("the window of %s: %d, %v, want 128000", alias, sv.Window, err)
+		}
+		if sv.Model != "fake/"+alias {
+			t.Errorf("the model of %s: %q, want %q", alias, sv.Model, "fake/"+alias)
 		}
 	}
 }
