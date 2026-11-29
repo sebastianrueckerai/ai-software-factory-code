@@ -42,7 +42,11 @@ func FactoryStack() policy.ImageSpec {
 			factoryGo(),
 			{Name: "node", URL: node.URL, SHA256: node.SHA256, To: "/usr/local", Strip: 1},
 		},
-		Env:    map[string]string{"GOTOOLCHAIN": "local", "GOPROXY": "https://proxy.golang.org", "GOSUMDB": "sum.golang.org"},
+		Env: map[string]string{
+			"GOTOOLCHAIN": "local",
+			"GOPROXY":     "http://" + athensHost + ":3000",
+			"GOSUMDB":     "sum.golang.org+033de0ae+Ac4zctda0e5eza+HJyk9SxEdh+s3Ux18htTTAD8OuAn8 http://" + athensHost + ":3000/sumdb/sum.golang.org",
+		},
 		Path:   []string{"/usr/local/go/bin", "/home/worker/go/bin"},
 		Egress: slices.Clone(sandboxRegistries),
 	}
@@ -67,7 +71,8 @@ var sandboxIncidental = []string{"ca-certificates", "tzdata", "xz-utils", "libc6
 // SandboxFacts is the brief's statement of what the sandbox has and
 // reaches: the factory's image for a nil m, else the base's tools, m's and
 // m's registries. The names are those the sandbox's egress policy and DNS
-// allowlist are built from (sandboxRegistries for the factory's image).
+// allowlist are built from (sandboxRegistries and the module proxy for
+// the factory's image).
 func SandboxFacts(m *imagegen.Manifest) string {
 	const noInstall = "A tool those hosts do not serve cannot be installed at runtime."
 	has := make([]string, len(sandboxTools))
@@ -76,12 +81,12 @@ func SandboxFacts(m *imagegen.Manifest) string {
 	}
 	if m == nil {
 		return "The sandbox has " + strings.Join(append(has, factoryTools...), ", ") + ". It reaches the factory's gateway and Git server and " +
-			strings.Join(sandboxRegistries, ", ") + " (the Go module proxy and the npm registry); every other name fails to resolve. " + noInstall
+			athensHost + ", " + strings.Join(sandboxRegistries, ", ") + " (the Go module proxy and the npm registry); every other name fails to resolve. " + noInstall
 	}
 	reach := "no package registries"
 	if len(m.Egress) > 0 {
 		reach = strings.Join(m.Egress, ", ")
 	}
-	return "The sandbox has " + strings.Join(append(has, m.Tools...), ", ") + ". It reaches the factory's gateway and Git server and " +
-		reach + "; every other name fails to resolve. " + noInstall
+	return "The sandbox has " + strings.Join(append(has, m.Tools...), ", ") + ". It reaches the factory's gateway and Git server and its Go module proxy " +
+		athensHost + ", and " + reach + "; every other name fails to resolve. " + noInstall
 }

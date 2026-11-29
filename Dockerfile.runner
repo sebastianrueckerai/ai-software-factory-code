@@ -201,4 +201,9 @@ RUN --mount=type=bind,source=go.mod,target=/tmp/src/go.mod --mount=type=bind,sou
 USER root
 RUN cp /home/runner/go/bin/govulncheck /home/runner/go/bin/upstream-bump /usr/local/bin/
 USER 1000:1000
+# The jobs' Go fetches: the factory's module proxy (infra
+# k8s/platform/athens) and its sumdb, so a job never reaches
+# proxy.golang.org, sum.golang.org or storage.googleapis.com.
+ENV GOPROXY=http://athens.platform.svc.cluster.local:3000 \
+    GOSUMDB="sum.golang.org+033de0ae+Ac4zctda0e5eza+HJyk9SxEdh+s3Ux18htTTAD8OuAn8 http://athens.platform.svc.cluster.local:3000/sumdb/sum.golang.org"
 ENTRYPOINT ["forgejo-runner"]

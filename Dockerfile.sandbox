@@ -181,13 +181,15 @@ COPY --from=build /out/agent-worker /usr/local/bin/agent-worker
 # and the worker into the emptyDir the pod mounts over /home/worker.
 COPY --from=opencode-plugin --chown=1000:1000 /opencode-home/.config/opencode /opt/opencode-home/.config/opencode
 USER 1000:1000
-# GOTOOLCHAIN=local: go never fetches another toolchain; GOPROXY without the
-# "direct" fallback: only the module proxy is reachable, a fallback would
-# hang on the drop. opencode's own switches are the session pod's env.
+# GOTOOLCHAIN=local: go never fetches another toolchain; GOPROXY is the
+# factory's module proxy (infra k8s/platform/athens) with no "direct"
+# fallback, and GOSUMDB names sum.golang.org's key with the proxy's sumdb
+# URL, so a checksum query also stays inside the cluster. opencode's own
+# switches are the session pod's env.
 ENV PATH=/usr/local/go/bin:/home/worker/go/bin:$PATH \
     GOTOOLCHAIN=local \
-    GOPROXY=https://proxy.golang.org \
-    GOSUMDB=sum.golang.org
+    GOPROXY=http://athens.platform.svc.cluster.local:3000 \
+    GOSUMDB="sum.golang.org+033de0ae+Ac4zctda0e5eza+HJyk9SxEdh+s3Ux18htTTAD8OuAn8 http://athens.platform.svc.cluster.local:3000/sumdb/sum.golang.org"
 # Go telemetry off before the first go call, as in the build stage.
 RUN mkdir -p "$HOME/.config/go/telemetry" && printf off > "$HOME/.config/go/telemetry/mode" && /usr/local/go/bin/go version
 ENTRYPOINT ["/usr/local/bin/opencode"]

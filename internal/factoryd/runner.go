@@ -3307,12 +3307,12 @@ func requestEmptyDirs(pod map[string]any) map[string]any {
 
 // workerEgressSpec is the sandbox network policy (architecture 6.4, research
 // Q4): default-deny egress for workers, a hard deny to the cloud metadata
-// address, and exactly four allows: the model gateway's port, Forgejo's
-// HTTP port, the image's registries by name on 443 (the factory image's
-// are the Go module proxy, its checksum database and the npm registry:
-// the image carries the Go toolchain and Node, and a registry
-// joins by name with the toolchain that needs it; a project image's are
-// its egress), and kube-dns for exactly those
+// address, and exactly five allows: the model gateway's port, Forgejo's
+// HTTP port, the factory's Go module proxy (infra k8s/platform/athens) on
+// its HTTP port, the image's registries by name on 443 (the factory
+// image's is the npm registry: the image carries the Go toolchain and
+// Node, and a registry joins by name with the toolchain that needs it; a
+// project image's are its egress), and kube-dns for exactly those
 // names. DNS is allowlisted by name because an open resolver is itself an
 // exfiltration channel. No other registry is reachable. opencode's first-run
 // npm install (its @opencode-ai/plugin dependency) is baked into the image at
@@ -3341,17 +3341,8 @@ func (r *Runner) workerEgressSpec(registries, leased []string) map[string]any {
 				"ports": []any{map[string]any{"port": "8081", "protocol": "TCP"}},
 			}},
 		},
-		map[string]any{
-			"toEndpoints": []any{map[string]any{
-				"matchLabels": map[string]string{
-					"k8s:io.kubernetes.pod.namespace": "forgejo",
-					"k8s:app.kubernetes.io/name":      "forgejo",
-				},
-			}},
-			"toPorts": []any{map[string]any{
-				"ports": []any{map[string]any{"port": "3000", "protocol": "TCP"}},
-			}},
-		},
+		forgejoHTTPEgress(),
+		athensEgress(),
 	}
 	// an empty toFQDNs would admit 443 to every destination
 	if len(registries) > 0 {
@@ -3420,19 +3411,21 @@ func (r *Runner) workerEgressSpec(registries, leased []string) map[string]any {
 const workerEgress = "worker-egress"
 
 // sandboxRegistries are the public names a sandbox on the factory's image
-// reaches on 443; storage.googleapis.com: proxy.golang.org redirects zip
-// downloads there. A project image's sandbox reaches its own egress
-// instead.
-var sandboxRegistries = []string{"proxy.golang.org", "sum.golang.org", "storage.googleapis.com", "registry.npmjs.org"}
+// reaches on 443: the npm registry alone, for the image carries Node. Its
+// Go modules come from the factory's own proxy, athensEgress. A project
+// image's sandbox reaches its own egress instead.
+var sandboxRegistries = []string{"registry.npmjs.org"}
 
 // sandboxNames are the names the sandbox's DNS allowlist answers: the
-// gateway's, Forgejo's, registries and the collector's.
+// gateway's, Forgejo's, the module proxy's, registries and the
+// collector's.
 func (r *Runner) sandboxNames(registries []string) []string {
 	var names []string
 	for _, raw := range []string{r.cfg.GatewayURL, r.cfg.GitBaseURL} {
 		u, _ := url.Parse(raw) // validated in NewRunner
 		names = append(names, u.Hostname())
 	}
+	names = append(names, athensHost)
 	names = append(names, registries...)
 	if r.cfg.OTLPEndpoint != "" {
 		u, _ := url.Parse(r.cfg.OTLPEndpoint) // validated in NewRunner

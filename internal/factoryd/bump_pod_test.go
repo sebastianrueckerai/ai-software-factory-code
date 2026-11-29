@@ -69,7 +69,7 @@ func TestBumpPodRunsUpstreamBumpOverMainsFilesWithoutALogin(t *testing.T) {
 	if c["image"] != runnerImage || !reflect.DeepEqual(c["command"], []any{"bash", "-c", bumpProgram}) || c["name"] != "bump" {
 		t.Errorf("container %v %v %v", c["name"], c["image"], c["command"])
 	}
-	if env, _ := json.Marshal(c["env"]); string(env) != `[{"name":"GOTOOLCHAIN","value":"local"},{"name":"GOPROXY","value":"https://proxy.golang.org"}]` {
+	if env, _ := json.Marshal(c["env"]); string(env) != `[{"name":"GOTOOLCHAIN","value":"local"},{"name":"GOPROXY","value":"https://proxy.golang.org"},{"name":"GOSUMDB","value":"sum.golang.org"}]` {
 		t.Errorf("env %s: want the local Go and the module proxy alone", env)
 	}
 	if pod["runtimeClassName"] != "gvisor" || pod["automountServiceAccountToken"] != false || pod["activeDeadlineSeconds"] != int64(bumpDeadline.Seconds()) {

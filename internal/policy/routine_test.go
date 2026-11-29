@@ -253,7 +253,7 @@ func TestTreeRefusesRoutines(t *testing.T) {
 			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "weekly-bump": given twice`},
 		"a bad routine": {code, `cron: "0 6 * * 1"`, `cron: "0 6 * * 9"`,
 			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "weekly-bump": cron "0 6 * * 9"`},
-		"an unknown key": {code, "tell: inbox", "poke: inbox", `field poke not found`},
+		"an unknown key":           {code, "tell: inbox", "poke: inbox", `field poke not found`},
 		"a routine naming a skill": {code, "files: agent", "files: agent\n    skill: audit", `field skill not found`},
 		"an unknown time zone": {policyFile, "time_zone: Europe/Berlin", "time_zone: Mars/Olympus",
 			`policy.yaml: policy: time_zone "Mars/Olympus"`},

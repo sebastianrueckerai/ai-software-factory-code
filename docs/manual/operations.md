@@ -190,9 +190,9 @@ and creates a namespace `factory-agents-ci-<job id>` (at most
 queue for a later tick) holding one
 `runtimeClassName: gvisor` pod running `forgejo-runner one-job --wait` —
 non-root, no automounted ServiceAccount token, dropped capabilities,
-default-deny egress (`ciEgressSpec`: the in-cluster Forgejo, the Go
-module proxy and checksum DB, `storage.googleapis.com` (proxy.golang.org
-redirects zip downloads there), `data.forgejo.org`, and for a build job
+default-deny egress (`ciEgressSpec`: the in-cluster Forgejo, Athens, the
+factory's Go module proxy (infra k8s/platform/athens) on its HTTP port
+3000, `data.forgejo.org`, `registry.npmjs.org`, and for a build job
 `auth.docker.io` (BuildKit fetches the build VM's registry tokens through
 the `buildctl` session) and the build cache on tcp 5000; nothing else, `169.254.169.254/32` explicitly denied; the module proxy remains
 the covert channel named above, accepted as the price of a usable Go

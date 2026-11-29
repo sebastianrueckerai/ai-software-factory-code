@@ -15,7 +15,7 @@ images:
         strip: 1
     env:
       GOTOOLCHAIN: local
-      GOPROXY: https://proxy.golang.org
-      GOSUMDB: sum.golang.org
+      GOPROXY: http://athens.platform.svc.cluster.local:3000
+      GOSUMDB: sum.golang.org+033de0ae+Ac4zctda0e5eza+HJyk9SxEdh+s3Ux18htTTAD8OuAn8 http://athens.platform.svc.cluster.local:3000/sumdb/sum.golang.org
     path: [/usr/local/go/bin, /home/worker/go/bin]
-    egress: [proxy.golang.org, sum.golang.org, storage.googleapis.com, registry.npmjs.org]
+    egress: [registry.npmjs.org]
