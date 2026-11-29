@@ -194,6 +194,10 @@ func TestRecordOpencodeFixture(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(work, "two.txt")); err != nil {
 		t.Errorf("the loop did not continue past the denial: %v", err)
 	}
+	// the capture the golden holds: no skill of the harness is offered
+	if slices.Contains(fake.loop[0].tools, "customize-opencode") {
+		t.Errorf("the coding capture offers customize-opencode: %v", fake.loop[0].tools)
+	}
 	t.Logf("tools offered: %v", fake.loop[0].tools)
 }
 
