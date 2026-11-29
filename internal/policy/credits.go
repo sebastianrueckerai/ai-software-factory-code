@@ -16,8 +16,10 @@ type CreditRate struct {
 }
 
 // creditRates are the plan's models by the deployment's model, as
-// LiteLLM names it after the provider (z.ai's names, 2026-10-13).
+// LiteLLM names it after the provider (z.ai's names; glm-5.4 read
+// 2026-11-29).
 var creditRates = map[string]CreditRate{
+	"glm-5.4":       {Input: 4.6, Cached: 1.1, Output: 16},
 	"glm-5.3":       {Input: 6.9, Cached: 1.7, Output: 24},
 	"glm-5.3-flash": {Input: 2.3, Cached: 0.56, Output: 8},
 }
