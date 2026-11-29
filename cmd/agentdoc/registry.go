@@ -44,11 +44,12 @@ type Agent struct {
 
 // Moment is one whole-request file: the file it lands in, under
 // docs/agents/<agent>/, the testdata card whose data drives the capture,
-// and whether the capture shows the card's console thread, whose fallback
-// the file's header names.
+// the step pushed after the first answer ("guidance": the check-in's,
+// "writer": a writer's message, "": none), and whether the capture shows
+// the card's console thread, whose fallback the file's header names.
 type Moment struct {
-	File, Card string
-	Thread     bool
+	File, Card, Push string
+	Thread           bool
 }
 
 // registry lists every agent the map documents, in page order. The
@@ -57,7 +58,7 @@ type Moment struct {
 // factoryd and console clients.
 var registry = []Agent{
 	{ID: "coding", Steps: []string{"coding"}, Pkg: "internal/factoryd", Family: "A", Job: "Implements the card: reads repo, edits, commits in sandbox", Runs: "agent-worker, the opencode loop in a gVisor pod", Loop: true, Calls: []string{"factoryd.(*Runner).RunSession"},
-		Moments: []Moment{{File: "start", Card: "code-card"}, {File: "after-checkin", Card: "code-card"}}},
+		Moments: []Moment{{File: "start", Card: "code-card"}, {File: "after-checkin", Card: "code-card", Push: "guidance"}}},
 	{ID: "screening", Steps: []string{"screening"}, Pkg: "internal/factoryd", Family: "A", Job: "Reads an issue pre-code, answers clear/suspect JSON", Runs: "agent-worker, report mode", Loop: true, Calls: []string{"factoryd.(*Runner).RunReport"},
 		Moments: []Moment{{File: "issue", Card: "outsider-issue"}}},
 	{ID: "repo-map", Steps: []string{"repo-map"}, Pkg: "internal/factoryd", Family: "A", Job: "Maps the repository for the planner and files the map via the file_map MCP tool", Runs: "agent-worker, report mode, on the small alias", Loop: true, Calls: []string{"factoryd.(*Runner).planMap"}},
@@ -65,7 +66,7 @@ var registry = []Agent{
 		Moments: []Moment{{File: "spec", Card: "plan-issue"}}},
 	{ID: "prover", Steps: []string{"prover"}, Pkg: "internal/factoryd", Family: "A", Job: "Writes one blind test per criterion on main, files them via file_proofs", Runs: "agent-worker, report mode", Loop: true, Calls: []string{"factoryd.(*Runner).RunReport"}},
 	{ID: "message-responder", Steps: []string{"coding", "message-responder"}, Pkg: "internal/factoryd", Family: "A", Job: "Answers POST /message pushes mid-session", Runs: "agent-worker, the session's next turn in the sandbox", Loop: true, Calls: []string{"factoryd.(*Runner).MessageSession"},
-		Moments: []Moment{{File: "turn", Card: "code-card"}}},
+		Moments: []Moment{{File: "turn", Card: "code-card", Push: "writer"}}},
 	{ID: "checkin", Steps: []string{"checkin-session"}, Pkg: "internal/factoryd", Family: "B", Job: "Decides continue, message, handover, human or replan on a session trip", Runs: "factoryd, in-process loop, tools executed in the sandbox", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).runCheckin"},
 		Moments: []Moment{{File: "session-trip", Card: "code-card"}}},
 	{ID: "case-checkin", Steps: []string{"case-checkin"}, Pkg: "internal/factoryd", Family: "B", Job: "Judges a case at rung 1: acts on it, or hands it up with a recommendation", Runs: "factoryd, in-process loop on the project's chat task, tools read by factoryd", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).rung1Converse"}},

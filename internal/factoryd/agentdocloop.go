@@ -695,16 +695,6 @@ func agentDocLoopRun(ctx context.Context, id, bin, bake string, v policy.Version
 	return append(agentDocLoopSpans(id, brief, agentDocLoopTag), wire...), rec, nil
 }
 
-// AgentDocLoopIDsOfMoment answers the moments a loop agent's whole-request
-// files cover: which file, from which card, with which step pushed after
-// the first answer.
-var agentDocLoopMoments = map[string][]struct{ file, card, push string }{
-	"coding":            {{"start", "code-card", ""}, {"after-checkin", "code-card", "guidance"}},
-	"message-responder": {{"turn", "code-card", "writer"}},
-	"planner":           {{"spec", "plan-issue", ""}},
-	"screening":         {{"issue", "outsider-issue", ""}},
-}
-
 // agentDocMomentBrief is the card's brief as the moment's session reads
 // it: the card's own objective, facts, answers, findings and map, the
 // moment's step and its guide.
@@ -763,19 +753,12 @@ func agentDocGuidanceMessage(guidance string) (prompts.Prompt, []agentdoc.Span, 
 // real card: the brief the card's session reads, and — for a moment with
 // a pushed step — the request after the push, the call the wire records.
 // No LLM runs: the scripted model answers, the pinned binary drives.
-func AgentDocLoopMoment(ctx context.Context, id, moment, bin, bake string, v policy.Version, card ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
-	var pushKind string
-	found := false
-	for _, m := range agentDocLoopMoments[id] {
-		if m.file == moment {
-			pushKind, found = m.push, true
-		}
-	}
-	if !found {
-		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: no moment %s of %s", moment, id)
+func AgentDocLoopMoment(ctx context.Context, id, moment, pushed, bin, bake string, v policy.Version, card ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
+	if !slices.Contains(AgentDocLoopIDs(), id) {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: no loop mode %q", id)
 	}
 	var push func() (prompts.Prompt, []agentdoc.Span, error)
-	switch pushKind {
+	switch pushed {
 	case "guidance":
 		if card.CheckIn == nil || card.CheckIn.Guidance == "" {
 			return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: %s/%s: the card's check-in holds no guidance", id, moment)
@@ -784,8 +767,11 @@ func AgentDocLoopMoment(ctx context.Context, id, moment, bin, bake string, v pol
 		push = func() (prompts.Prompt, []agentdoc.Span, error) { return agentDocGuidanceMessage(guidance) }
 	case "writer":
 		push = agentDocLoopMessage
+	case "":
+	default:
+		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: %s/%s: no pushed step %q", id, moment, pushed)
 	}
-	spansMom, rec, err := agentDocLoopRun(ctx, id, bin, bake, v, agentDocMomentBrief(id, moment, v, card), card.AgentsMD, push)
+	spans, rec, err := agentDocLoopRun(ctx, id, bin, bake, v, agentDocMomentBrief(id, moment, v, card), card.AgentsMD, push)
 	if err != nil {
 		return nil, agentdoc.Recorded{}, err
 	}
@@ -794,7 +780,7 @@ func AgentDocLoopMoment(ctx context.Context, id, moment, bin, bake string, v pol
 		if err != nil {
 			return nil, agentdoc.Recorded{}, err
 		}
-		spansMom = append(spansMom, msgSpans...)
+		spans = append(spans, msgSpans...)
 	}
-	return spansMom, rec, nil
+	return spans, rec, nil
 }

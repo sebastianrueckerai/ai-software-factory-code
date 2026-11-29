@@ -178,7 +178,7 @@ func run() int {
 			var rec agentdoc.Recorded
 			switch {
 			case a.Loop:
-				spans, rec, err = factoryd.AgentDocLoopMoment(ctx, a.ID, m.File, *opencode, bake, v, card)
+				spans, rec, err = factoryd.AgentDocLoopMoment(ctx, a.ID, m.File, m.Push, *opencode, bake, v, card)
 			case a.Pkg == "internal/console":
 				g := agentdoc.NewGateway(console.AgentDocConsoleAnswer(a.ID))
 				spans, rec, err = console.AgentDocConsoleMoment(ctx, a.ID, m.File, g.URL, v, nil, card)

@@ -668,7 +668,7 @@ func TestAgentDocLoopMomentRecord(t *testing.T) {
 	v := agentDocLoopPolicy()
 	run := func(t *testing.T) ([]agentdoc.Span, agentdoc.Recorded) {
 		t.Helper()
-		spans, rec, err := AgentDocLoopMoment(context.Background(), "coding", "after-checkin", bin, repoBake(t), v, card)
+		spans, rec, err := AgentDocLoopMoment(context.Background(), "coding", "after-checkin", "guidance", bin, repoBake(t), v, card)
 		if err != nil {
 			t.Fatalf("capture: %v", err)
 		}
@@ -738,18 +738,18 @@ func TestAgentDocLoopMomentsRecord(t *testing.T) {
 		t.Skip("OPENCODE_RECORD_BIN not set")
 	}
 	v := agentDocLoopPolicy()
-	for _, tc := range []struct{ id, moment, card string }{
-		{"coding", "start", "code-card"},
-		{"message-responder", "turn", "code-card"},
-		{"planner", "spec", "plan-issue"},
-		{"screening", "issue", "outsider-issue"},
+	for _, tc := range []struct{ id, moment, push, card string }{
+		{"coding", "start", "", "code-card"},
+		{"message-responder", "turn", "writer", "code-card"},
+		{"planner", "spec", "", "plan-issue"},
+		{"screening", "issue", "", "outsider-issue"},
 	} {
 		t.Run(tc.id+"/"+tc.moment, func(t *testing.T) {
 			card, err := LoadContextFixture(filepath.Join("..", "..", "cmd", "agentdoc", "testdata", "cards", tc.card+".json"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			spans, rec, err := AgentDocLoopMoment(context.Background(), tc.id, tc.moment, bin, repoBake(t), v, card)
+			spans, rec, err := AgentDocLoopMoment(context.Background(), tc.id, tc.moment, tc.push, bin, repoBake(t), v, card)
 			if err != nil {
 				t.Fatalf("capture: %v", err)
 			}
