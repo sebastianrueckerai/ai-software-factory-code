@@ -40,7 +40,7 @@ func soonBump() factoryd.RoutineView {
 // audit is an agent routine every 20 merges at 14 of them.
 func audit() factoryd.RoutineView {
 	return factoryd.RoutineView{Project: "ai-software-factory-code",
-		Routine: policy.Routine{Name: "audit", Title: "Audit", Files: policy.FilesAgent, Skill: "audit", Schedule: []policy.Trigger{{Merges: 20}}},
+		Routine: policy.Routine{Name: "audit", Title: "Audit", Files: policy.FilesAgent, Schedule: []policy.Trigger{{Merges: 20}}},
 		State:   factoryd.RoutineState{Project: "ai-software-factory-code", Routine: "audit", Merges: 14}, MergesLeft: 6,
 		NextWords: "after 6 more merges", Column: "queued"}
 }
@@ -144,12 +144,12 @@ func TestBoardRoutinesFilter(t *testing.T) {
 	r := newRig(t)
 	queuedAt := func(name string, next time.Duration) factoryd.RoutineView {
 		return factoryd.RoutineView{Project: "ai-software-factory-code",
-			Routine: policy.Routine{Name: name, Title: name, Files: policy.FilesAgent, Skill: "deps", Schedule: []policy.Trigger{{Cron: "0 6 * * 4"}}},
+			Routine: policy.Routine{Name: name, Title: name, Files: policy.FilesAgent, Schedule: []policy.Trigger{{Cron: "0 6 * * 4"}}},
 			Next:    time.Now().Add(next), NextWords: "Thu 06:00", Column: "queued"}
 	}
 	deps, pass := queuedAt("dependency-update", 10*24*time.Hour), queuedAt("template-pass", 5*time.Hour)
 	onConfig := factoryd.RoutineView{Project: "ai-software-factory-code",
-		Routine: policy.Routine{Name: "on-config", Title: "On config", Files: policy.FilesAgent, Skill: "audit", Schedule: []policy.Trigger{{On: policy.OnConfigurationVersion}}},
+		Routine: policy.Routine{Name: "on-config", Title: "On config", Files: policy.FilesAgent, Schedule: []policy.Trigger{{On: policy.OnConfigurationVersion}}},
 		Column:  "queued"}
 	r.routines.views = []factoryd.RoutineView{deps, pass, onConfig, audit(), soonBump()}
 	r.tasks.set("", factoryd.Task{ID: "t-455", Status: "queued", Repository: "sf/code", IssueNumber: 455, Track: policy.TrackDirect})

@@ -24,5 +24,4 @@ routines:
     schedule:
       - merges: 20
     files: agent
-    skill: audit
     tell: inbox

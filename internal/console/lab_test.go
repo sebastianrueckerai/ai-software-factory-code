@@ -1464,8 +1464,8 @@ var (
 		{On: policy.OnConfigurationVersion}}, Files: policy.FilesPullRequest, Pass: policy.PassTemplate, WhileOpen: policy.WhileOpenFold, Tell: policy.TellQuiet}
 	labDeps = policy.Routine{Name: "dependency-update", Title: "Dependency update", Why: "Outside libraries fall behind their fixes unless someone updates them.",
 		Schedule: []policy.Trigger{{Cron: "0 6 * * 4"}},
-		Files:    policy.FilesAgent, Skill: "dependency-update", Tell: policy.TellQuiet}
-	labAudit = policy.Routine{Name: "audit", Title: "Audit", Schedule: []policy.Trigger{{Merges: 20}}, Files: policy.FilesAgent, Skill: "audit"}
+		Files:    policy.FilesAgent, Tell: policy.TellQuiet}
+	labAudit = policy.Routine{Name: "audit", Title: "Audit", Schedule: []policy.Trigger{{Merges: 20}}, Files: policy.FilesAgent}
 )
 
 // labNext sets v's next run to its first cron run after the design time
@@ -1552,7 +1552,7 @@ func (s *labScene) addRoutines(now time.Time, held bool) {
 	}
 	k781 := card(labBump, bump[0], status781, "Update the fixed versions of outside software every week", labBumpBrief)
 	s.tasks = append(s.tasks, factoryd.BoardTask{Task: k781}, factoryd.BoardTask{Task: card(labDeps, s.runs[labDeps.Name][0], "done",
-		"Dependency update: go.mod and package.json, patch and minor", "Run the skill dependency-update.")})
+		"Dependency update: go.mod and package.json, patch and minor", "Update the dependencies and run the tests.")})
 	var open *factoryd.Task
 	if held {
 		s.runs[labBump.Name] = append([]factoryd.RoutineRun{run(labBump, 15, "cron", labMonday, 0, "held", "held: #781 is still open", 0)}, bump...)

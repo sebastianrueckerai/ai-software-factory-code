@@ -145,7 +145,6 @@ type toolInput struct {
 	Name      string           `json:"name,omitempty"`
 	Schedule  []policy.Trigger `json:"schedule,omitempty"`
 	Files     string           `json:"files,omitempty"`
-	Skill     string           `json:"skill,omitempty"`
 	BriefText string           `json:"brief_text,omitempty"`
 	WhileOpen string           `json:"while_open,omitempty"`
 	Missed    string           `json:"missed,omitempty"`
@@ -2224,7 +2223,6 @@ func init() {
 						"merges": map[string]any{"type": "integer", "description": "a run every n merged cards of the project", "minimum": 1},
 						"on":     enum("a run on each such event", policy.RoutineEvents...)}}},
 				"files":      enum("what a run files", policy.FilesHuman, policy.FilesAgent, policy.FilesReport),
-				"skill":      str("skill an agent routine's card runs, unset keeps it"),
 				"brief_text": str("each filed card's body, Markdown, unset keeps it"),
 				"while_open": enum("what a run does while the last card is open, unset keeps it", policy.WhileOpenHold, policy.WhileOpenFile),
 				"missed":     enum("what a run does when the factory was down, unset keeps it", policy.MissedValues...),

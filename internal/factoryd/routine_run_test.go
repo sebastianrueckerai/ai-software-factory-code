@@ -453,7 +453,7 @@ func TestGoRefusedAndAPlainCard(t *testing.T) {
 	r, store, issues, wf := routineRunner(t, humanBumpTree(t))
 	if err := store.CreateTask(ctx, Task{ID: "t-agent", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
 		Repository: "sf/ai-software-factory-code", IssueNumber: 5, Source: SourceRoutine, RiskClass: "standard", BudgetEUR: 2,
-		Objective: "Audit\n\nRun the skill audit."}); err != nil {
+		Objective: "Audit\n\nHunt bugs in the code changed since the last audit."}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.CreateTask(ctx, Task{ID: "t-back", Kind: "human", Status: "waiting-human", Repository: "sf/ai-software-factory-code",
@@ -629,7 +629,7 @@ func TestRoutineRunMissed(t *testing.T) {
 // The audit at its twentieth merge: an agent card through the intake
 // every agent card the factory files takes, on the project's direct track,
 // queued and started, labelled routine, a label every repository carries.
-// Its objective is the routine's title, the skill to run and the brief,
+// Its objective is the routine's title and the brief,
 // its budget the policy's default (2 EUR in the fixture), and its issue
 // names the run. Tell inbox pokes the filing.
 func TestRoutineRunFilesAnAgentCard(t *testing.T) {
@@ -647,12 +647,12 @@ func TestRoutineRunFilesAnAgentCard(t *testing.T) {
 	card := onlyTask(t, store)
 	if card.Kind != "agent" || card.Status != "queued" || card.Track != policy.TrackDirect || card.Process != "maintenance" || card.Source != SourceRoutine ||
 		card.BudgetEUR != 2 || card.RiskClass != "standard" || card.IssueNumber != 71 || card.Author != "" ||
-		card.Objective != "Audit: bug hunt and architecture review\n\nRun the skill audit.\n\nHunt bugs in the code changed since the last audit." {
+		card.Objective != "Audit: bug hunt and architecture review\n\nHunt bugs in the code changed since the last audit." {
 		t.Fatalf("card %+v", card)
 	}
 	if want := []string{"Audit: bug hunt and architecture review\n\nWhy: The routine audit files this card on its schedule.\n\n" +
 		"Summary: The agent works the routine's brief and opens one pull request. The card's checks and its review judge the work before it merges.\n\n---\n\n" +
-		"Run the skill audit.\n\nHunt bugs in the code changed since the last audit.\n\nfiled by the factory · routine audit · run 1"}; !slices.Equal(issues.issues, want) {
+		"Hunt bugs in the code changed since the last audit.\n\nfiled by the factory · routine audit · run 1"}; !slices.Equal(issues.issues, want) {
 		t.Fatalf("issues %q, want %q", issues.issues, want)
 	}
 	if got := issues.labels[71]; !slices.Equal(got, []string{"routine", "state/queued"}) {
@@ -676,26 +676,6 @@ func TestRoutineRunFilesAnAgentCard(t *testing.T) {
 		Content: `Nothing for you. Filed #71 "Audit: bug hunt and architecture review".`, TaskID: card.ID, Decider: "routine audit · run 1 · every 20 merges", BirthKind: EventRoutineRan}}
 	if pokes := routinePokes(t, r, store); !reflect.DeepEqual(pokes, []fakePoke{want}) {
 		t.Fatalf("pokes %+v,\nwant %+v", pokes, want)
-	}
-}
-
-// An agent routine may run on its brief alone: without a skill the card
-// body is the brief, with no "Run the skill" line.
-func TestRoutineRunFilesAnAgentCardWithoutSkill(t *testing.T) {
-	ctx := context.Background()
-	tree := humanBumpTree(t)
-	audit, _ := tree.Routine(codeProject, "audit")
-	audit.Skill = ""
-	audit.Brief = "routines/audit.md"
-	tree.Briefs = maps.Clone(tree.Briefs)
-	tree.Briefs[audit.Brief] = "Hunt bugs in the code changed since the last audit.\n"
-	r, store, _, _ := routineRunner(t, withRoutines(tree, codeProject, audit))
-	if _, err := r.RoutineRun(ctx, RoutineRunInput{Project: codeProject, Routine: "audit", Trigger: "merges", Due: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	card := onlyTask(t, store)
-	if want := "Audit: bug hunt and architecture review\n\nHunt bugs in the code changed since the last audit."; card.Objective != want {
-		t.Fatalf("objective %q, want %q", card.Objective, want)
 	}
 }
 

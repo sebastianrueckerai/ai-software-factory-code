@@ -756,9 +756,6 @@ func (r *Runner) Go(ctx context.Context, taskID, by string) (int64, error) {
 	if filed {
 		// a card with no issue continues none, and its text may be empty
 		parts := slices.DeleteFunc([]string{b.Body}, func(s string) bool { return s == "" })
-		if rt, ok := v.Routine(run.Project, run.Routine); ok && rt.Skill != "" {
-			parts = append(parts, "Run the skill "+rt.Skill+".")
-		}
 		b.Body = strings.Join(append(parts, "handed over by "+by), "\n\n")
 	}
 	// the agent card keeps what a retry's replacement keeps: the work's
