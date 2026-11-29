@@ -2256,7 +2256,9 @@ func (t *taskRun) planLoop() (string, error) {
 			if final != "" {
 				return t.finish(final, why)
 			}
-			findings = next
+			// the re-request's findings join the screening's words, they
+			// do not replace them
+			findings = slices.Concat(findings, next)
 		}
 		t.escalation = ref.Comment
 	}

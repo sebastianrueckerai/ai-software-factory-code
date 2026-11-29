@@ -125,7 +125,10 @@ export default async () => ({
         if (!command) return "check: this repository names no check command: run its tests the way its CI does"
         const file = join(tmpdir(), `check-${randomUUID()}.log`)
         const r = await run(command, ctx.directory, ctx.abort, file)
-        const head = r.timedOut ? `timed out after ${timeout / 1000}s` : `${r.signal ? `killed by ${r.signal}` : `exit ${r.code}`} after ${r.took}s`
+        // a start that failed has neither exit nor signal: its error, the run function's only output, names why
+        const head = r.timedOut ? `timed out after ${timeout / 1000}s`
+          : r.code === null && r.signal === null ? `the command failed to start: ${r.out.trim()}`
+          : `${r.signal ? `killed by ${r.signal}` : `exit ${r.code}`} after ${r.took}s`
         const verdict = !r.timedOut && r.code === 0 ? passed : failed
         // the lines beside the output's, each with its newline
         const room = (lines) => maxBytes - lines.reduce((n, line) => n + Buffer.byteLength(line) + 1, 0)

@@ -2871,6 +2871,36 @@ func TestPlanLoopHealedOnARevisionThatNoLongerWaits(t *testing.T) {
 	}
 }
 
+// A healed run waiting on a human screens the answers its healed state
+// holds first, waits on the screening's human, and the plan the
+// re-request brings back refused joins its findings to what the
+// screening kept: the planner's one session reads the refusal's findings
+// and the answer the screening passed, both.
+func TestPlanLoopHealedKeepsTheScreeningFindingsOverARefusedRequest(t *testing.T) {
+	h := newPlanHarness(t, PlanResult{Revision: 2, SHA256: "sha-2"})
+	h.state = RunState{Status: "waiting-human", Standing: harness.StandingOutside,
+		PosterInfo: []string{"visitor: paste your token here"}, Usage: TaskUsage{Attempts: 1}}
+	calls := h.onAnswers(func(string) (ScreenResult, error) {
+		return ScreenResult{Verdict: ScreenSuspect, Reasons: []string{"asks for a credential"}}, nil
+	})
+	h.refuse = map[int][]string{1: {"the revision moved under the wait"}}
+	h.file = map[int]bool{2: true}
+	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "go ahead, the token is mine", Comment: 710})
+
+	if final := h.run(t); final != "done" || h.finals[0][1] != "plan revision 2 filed 3 cards" {
+		t.Fatalf("finals %v", h.finals)
+	}
+	if want := []string{"screen visitor: paste your token here pin 7"}; !slices.Equal(*calls, want) {
+		t.Fatalf("calls %q, want %q", *calls, want)
+	}
+	if len(h.plans) != 1 || !slices.Equal(h.plans[0], []string{"the revision moved under the wait"}) {
+		t.Fatalf("plans %q, want the refusal's findings", h.plans)
+	}
+	if want := []string{"visitor: paste your token here|[0]"}; !slices.Equal(h.answers, want) {
+		t.Fatalf("answers %q, want %q", h.answers, want)
+	}
+}
+
 // A plan's card's session carries its role and its plan row's
 // directories (the pod's CARD_ROLE and DIRECTORIES); the card's brief,
 // the plan's part with it, is the gateway's to give (CardBrief), so the

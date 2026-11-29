@@ -272,6 +272,20 @@ func TestCheckToolSaysWhenTheOutputCannotBeSaved(t *testing.T) {
 	}
 }
 
+// A command whose process cannot start (no bash, a directory gone)
+// names that state and its error, not an exit it never had.
+func TestCheckToolSaysWhenItCannotStart(t *testing.T) {
+	answer, meta := runCheckTool(t, filepath.Join(t.TempDir(), "gone"), "true").answer(t)
+	lines := strings.Split(answer, "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "the command failed to start: Error: spawn") ||
+		lines[1] != strings.TrimPrefix(lines[0], "the command failed to start: ") || lines[2] != "fix the cause and run check again" {
+		t.Fatalf("answer = %q", answer)
+	}
+	if meta.Command != "true" || meta.Exit != nil {
+		t.Errorf("metadata = %+v, want true and no exit", meta)
+	}
+}
+
 // An output that fits leaves no file behind: the answer names none.
 func TestCheckToolSavesNothingWhole(t *testing.T) {
 	before, _ := filepath.Glob(filepath.Join(os.TempDir(), "check-*.log"))
