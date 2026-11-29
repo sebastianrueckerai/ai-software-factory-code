@@ -110,8 +110,6 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		// decider line, tell quiet or not
 		return filed(t.ID, issue, "")
 	case policy.FilesAgent:
-		// the skill is the objective's first line until the prompt pack
-		// maps skills (roadmap 226)
 		b := RoutineCard(rt, brief)
 		objective := IssueObjective(b.Title, b.Body)
 		b.Body += "\n\n" + provenance

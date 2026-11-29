@@ -691,8 +691,7 @@ func (e ErrNoGo) Error() string { return string(e) }
 
 // Go files human card taskID's work as an agent card (the go action) and
 // returns its issue: the card's own brief becomes the agent's, its text
-// opening with "Continues #N.", a routine's card with the skill it names
-// and who handed it over, and
+// opening with "Continues #N.", a routine's card with who handed it over, and
 // the run's row moves to the new card, so the hold keeps holding and the
 // run ends with the card that ran the work. The hand-over is claimed
 // before the filing, so of two racing goes only the first files; a
