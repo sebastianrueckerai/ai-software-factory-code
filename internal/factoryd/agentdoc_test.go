@@ -356,9 +356,7 @@ func TestAgentDocDirectMomentSessionTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := agentdoc.NewGateway(AgentDocDirectAnswer("checkin"))
-	defer g.Close()
-	spans, rec, err := AgentDocDirectMoment(context.Background(), "checkin", "session-trip", g.URL, agentDocPolicy(), nil, card)
+	spans, rec, err := AgentDocDirectMoment(context.Background(), "checkin", "session-trip", agentDocPolicy(), nil, card)
 	if err != nil {
 		t.Fatalf("capture: %v", err)
 	}

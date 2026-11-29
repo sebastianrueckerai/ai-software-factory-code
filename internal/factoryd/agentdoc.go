@@ -903,7 +903,7 @@ var agentDocDirectMoments = map[string][]string{"checkin": {"session-trip"}}
 // card: the check-in's session trip, its statement over the card's session
 // tail and the trip the card's timeline kept. No LLM runs: the fake
 // gateway scripts the answer that ends the loop after one call.
-func AgentDocDirectMoment(ctx context.Context, id, moment, gwURL string, v policy.Version, hc *http.Client, card ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
+func AgentDocDirectMoment(ctx context.Context, id, moment string, v policy.Version, hc *http.Client, card ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
 	if !slices.Contains(agentDocDirectMoments[id], moment) {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: no moment %s of %s", moment, id)
 	}

@@ -180,13 +180,9 @@ func run() int {
 			case a.Loop:
 				spans, rec, err = factoryd.AgentDocLoopMoment(ctx, a.ID, m.File, m.Push, *opencode, bake, v, card)
 			case a.Pkg == "internal/console":
-				g := agentdoc.NewGateway(console.AgentDocConsoleAnswer(a.ID))
-				spans, rec, err = console.AgentDocConsoleMoment(ctx, a.ID, m.File, g.URL, v, nil, card)
-				g.Close()
+				spans, rec, err = console.AgentDocConsoleMoment(ctx, a.ID, m.File, v, nil, card)
 			default:
-				g := agentdoc.NewGateway(factoryd.AgentDocDirectAnswer(a.ID))
-				spans, rec, err = factoryd.AgentDocDirectMoment(ctx, a.ID, m.File, g.URL, v, nil, card)
-				g.Close()
+				spans, rec, err = factoryd.AgentDocDirectMoment(ctx, a.ID, m.File, v, nil, card)
 			}
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "agentdoc: %s/%s: capture: %v\n", a.ID, m.File, err)

@@ -252,9 +252,7 @@ func TestAgentDocConsoleMomentCardThread(t *testing.T) {
 	if card.Thread == nil || len(card.Thread.Rows) == 0 {
 		t.Fatal("the code card holds no thread rows")
 	}
-	g := agentdoc.NewGateway(AgentDocConsoleAnswer("project-agent"))
-	defer g.Close()
-	spans, rec, err := AgentDocConsoleMoment(context.Background(), "project-agent", "card-thread", g.URL, agentDocConsolePolicy(), nil, card)
+	spans, rec, err := AgentDocConsoleMoment(context.Background(), "project-agent", "card-thread", agentDocConsolePolicy(), nil, card)
 	if err != nil {
 		t.Fatalf("capture: %v", err)
 	}

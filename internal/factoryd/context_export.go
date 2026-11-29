@@ -262,46 +262,57 @@ func (e *FixtureExporter) scrubContext(f *ContextFixture) error {
 		terms = append(terms, f.Thread.Login)
 	}
 	terms = slices.DeleteFunc(terms, func(t string) bool { return t == "" })
-	var walk func(v reflect.Value, path string) error
-	walk = func(v reflect.Value, path string) error {
-		switch v.Kind() {
-		case reflect.String:
-			out, err := e.contextText(v.String(), path, terms)
-			if err != nil {
+	return e.scrubValue(reflect.ValueOf(f).Elem(), "$", terms)
+}
+
+// scrubValue walks v of the fixture tree, scrubbing every string it holds.
+// A map's values are scrubbed into a rebuilt map: a value read out of a map
+// cannot be written in place.
+func (e *FixtureExporter) scrubValue(v reflect.Value, path string, terms []string) error {
+	switch v.Kind() {
+	case reflect.String:
+		out, err := e.contextText(v.String(), path, terms)
+		if err != nil {
+			return err
+		}
+		v.SetString(out)
+	case reflect.Struct:
+		for i := range v.NumField() {
+			field := v.Type().Field(i)
+			if field.PkgPath != "" || field.Tag.Get("json") == "-" {
+				continue // unexported fields never marshal, so never leave
+			}
+			name := strings.Split(cmp.Or(field.Tag.Get("json"), field.Name), ",")[0]
+			if err := e.scrubValue(v.Field(i), path+"."+name, terms); err != nil {
 				return err
 			}
-			v.SetString(out)
-		case reflect.Struct:
-			for i := range v.NumField() {
-				field := v.Type().Field(i)
-				if field.PkgPath != "" || field.Tag.Get("json") == "-" {
-					continue // unexported fields never marshal, so never leave
-				}
-				name := strings.Split(cmp.Or(field.Tag.Get("json"), field.Name), ",")[0]
-				if err := walk(v.Field(i), path+"."+name); err != nil {
-					return err
-				}
-			}
-		case reflect.Slice, reflect.Array:
-			for i := range v.Len() {
-				if err := walk(v.Index(i), fmt.Sprintf("%s[%d]", path, i)); err != nil {
-					return err
-				}
-			}
-		case reflect.Map:
-			for _, k := range v.MapKeys() {
-				if err := walk(v.MapIndex(k), fmt.Sprintf("%s[%v]", path, k)); err != nil {
-					return err
-				}
-			}
-		case reflect.Pointer, reflect.Interface:
-			if !v.IsNil() {
-				return walk(v.Elem(), path)
+		}
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			if err := e.scrubValue(v.Index(i), fmt.Sprintf("%s[%d]", path, i), terms); err != nil {
+				return err
 			}
 		}
-		return nil
+	case reflect.Map:
+		if v.IsNil() {
+			return nil
+		}
+		scrubbed := reflect.MakeMapWithSize(v.Type(), v.Len())
+		for _, k := range v.MapKeys() {
+			nv := reflect.New(v.Type().Elem()).Elem()
+			nv.Set(v.MapIndex(k))
+			if err := e.scrubValue(nv, fmt.Sprintf("%s[%v]", path, k), terms); err != nil {
+				return err
+			}
+			scrubbed.SetMapIndex(k, nv)
+		}
+		v.Set(scrubbed)
+	case reflect.Pointer, reflect.Interface:
+		if !v.IsNil() {
+			return e.scrubValue(v.Elem(), path, terms)
+		}
 	}
-	return walk(reflect.ValueOf(f).Elem(), "$")
+	return nil
 }
 
 // contextText is one string of the fixture: scrubbed of tokens, its known

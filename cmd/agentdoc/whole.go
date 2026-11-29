@@ -55,6 +55,6 @@ func wholeFile(a Agent, m Moment, card factoryd.ContextFixture, sha, policyCommi
 		}
 		fmt.Fprintf(&md, "### tools\n\n%s\n\n", strings.Join(names, "\n"))
 	}
-	fmt.Fprintf(&md, "The literal wire body sits in [`raw/%s/%s.json`](raw/%s/%s.json), byte for byte.\n", a.ID, m.File, a.ID, m.File)
+	fmt.Fprintf(&md, "The literal wire body sits in [`../raw/%s/%s.json`](../raw/%s/%s.json), byte for byte.\n", a.ID, m.File, a.ID, m.File)
 	return md.String(), d.failures
 }

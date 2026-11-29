@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -72,6 +73,25 @@ func TestExportContextRefusesAnUnknownEmail(t *testing.T) {
 	_, err := ex.ExportContext(context.Background(), "sf/r", 1777)
 	if err == nil || !strings.Contains(err.Error(), "$.brief.Text.Body") {
 		t.Fatalf("an email in the brief refuses with its JSON path, got %v", err)
+	}
+}
+
+// The walk scrubs the values of a map field, not only the fields of a
+// struct and the rows of a slice: a map that joins the fixture tree cannot
+// carry a token or an email out.
+func TestScrubContextScrubsMapValues(t *testing.T) {
+	type withMap struct {
+		Notes map[string]string `json:"notes"`
+	}
+	v := withMap{Notes: map[string]string{
+		"owner": "reach me at dev@womb.example, key ghp_" + strings.Repeat("a1", 16) + ".",
+	}}
+	ex := &FixtureExporter{Scrub: redact.New()}
+	if err := ex.scrubValue(reflect.ValueOf(&v).Elem(), "$", []string{"womb.example"}); err != nil {
+		t.Fatalf("scrub: %v", err)
+	}
+	if got := v.Notes["owner"]; got != "reach me at human@example.invalid, key [redacted]." {
+		t.Errorf("notes[owner] = %q, want the email masked and the token scrubbed", got)
 	}
 }
 
