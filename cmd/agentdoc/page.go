@@ -24,6 +24,11 @@ const codeBase = "https://github.com/sebastianrueckerai/ai-software-factory-code
 // collapsed block at.
 const collapseOver = 1024
 
+// perCardHeading wraps a per-card part's heading, which renders yellow on
+// GitHub, in VS Code and on Forgejo, whose sanitiser keeps mark. If
+// Forgejo drops it, "> %s" is the blockquote switch.
+const perCardHeading = "<mark>%s</mark>"
+
 // section is one message of one place, as a locatable string: plain
 // content, or a part list joined in order.
 type section struct {
@@ -124,10 +129,21 @@ func sectionsOf(b agentdoc.Body) []section {
 	return out
 }
 
-// writeRequest renders the messages part by part, each part located.
-func (d *doc) writeRequest(md *strings.Builder, spans []agentdoc.Span) {
+// located is one message of the captured request with the claims its
+// bytes tiled into.
+type located struct {
+	section
+	claims []agentdoc.Claim
+}
+
+// locate tiles the captured request, message by message, with the spans:
+// each place's messages joined, located and cut back into the sections
+// they fell in. Failures land in d.failures, so a renderer that shows no
+// part at all — a whole-request file — still fails on a byte no span
+// claims.
+func (d *doc) locate(spans []agentdoc.Span) []located {
 	sections := sectionsOf(d.body)
-	fmt.Fprintf(md, "## The first request\n\nVerbatim, part by part, top to bottom as it crossed the wire. Sizes are bytes of the decoded part.\n\n")
+	var out []located
 	for _, place := range []string{agentdoc.PlaceSystem, agentdoc.PlaceUser} {
 		var placeSpans []agentdoc.Span
 		for _, sp := range spans {
@@ -179,8 +195,17 @@ func (d *doc) writeRequest(md *strings.Builder, spans []agentdoc.Span) {
 			claimsOf[who] = append(claimsOf[who], rebase(c, at))
 		}
 		for n, i := range idx {
-			d.writeSection(md, sections[i], claimsOf[n])
+			out = append(out, located{sections[i], claimsOf[n]})
 		}
+	}
+	return out
+}
+
+// writeRequest renders the messages part by part, each part located.
+func (d *doc) writeRequest(md *strings.Builder, spans []agentdoc.Span) {
+	fmt.Fprintf(md, "## The first request\n\nVerbatim, part by part, top to bottom as it crossed the wire. Sizes are bytes of the decoded part. Yellow headings are example input, rendered from the card. Plain parts are fixed text every run carries.\n\n")
+	for _, l := range d.locate(spans) {
+		d.writeSection(md, l.section, l.claims)
 	}
 }
 
@@ -204,8 +229,16 @@ func (d *doc) writeClaim(md *strings.Builder, s section, c agentdoc.Claim, depth
 		d.fail("%s %s message: %d unlabelled bytes %q", d.agent.ID, s.role, len(text), clip(text))
 		return
 	}
-	fmt.Fprintf(md, "%s#### %s — %s\n\n", indent, c.Name, c.Kind)
-	fmt.Fprintf(md, "%s%s · %d bytes\n\n", indent, d.provenance(c.Span), len(text))
+	heading := fmt.Sprintf("#### %s — %s", c.Name, c.Kind)
+	if c.PerCard {
+		heading = fmt.Sprintf(perCardHeading, heading+" · example input")
+	}
+	fmt.Fprintf(md, "%s%s\n\n", indent, heading)
+	origin := ""
+	if c.PerCard {
+		origin = " · example input from the fixture task"
+	}
+	fmt.Fprintf(md, "%s%s · %d bytes%s\n\n", indent, d.provenance(c.Span), len(text), origin)
 	d.writeText(md, indent, text)
 	if len(c.Within) > 0 {
 		var nested []string

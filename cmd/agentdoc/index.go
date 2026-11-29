@@ -61,11 +61,49 @@ func index(rows []indexRow, sha, policyCommit, opencodeVersion string) (string, 
 	md.WriteString("One page per agent: the first model request verbatim, every part pinned to the builder that wrote it, the offered tools under their server's provenance. This index is computed from the same captures as the pages — sizes, hashes and counts, no verdicts.\n\n")
 	d.writeSelfCheck(&md, rows, opencodeVersion)
 	d.writeInventory(&md, rows)
+	d.writeFixedAndExample(&md, rows)
 	d.writeOneLiners(&md, rows)
 	d.writeTrunk(&md, rows)
 	d.writeMatrix(&md, rows)
 	d.writeMermaid(&md)
 	return md.String(), d.failures
+}
+
+// splitBytes is the fixed and the example bytes of an agent's spans: the
+// example parts are the card's own data, drawn from the card, the
+// session, the thread or the clock.
+func splitBytes(spans []agentdoc.Span) (fixed, example int) {
+	for _, sp := range spans {
+		if sp.PerCard {
+			example += len(sp.Text)
+			continue
+		}
+		fixed += len(sp.Text)
+	}
+	return fixed, example
+}
+
+// writeFixedAndExample splits each agent's request bytes into fixed text
+// and example input, the example parts by name.
+func (d *doc) writeFixedAndExample(md *strings.Builder, rows []indexRow) {
+	md.WriteString("## Fixed text and example input\n\n")
+	md.WriteString("Fixed text is the same bytes in every run under one code SHA, policy and harness: the guide, the forms, the chunks, the paragraphs, the tool texts, the environment block, the sandbox facts line. Example input is rendered from the card or drawn per run: the facts, the brief, the issue, the findings, `AGENTS.md`, the transcript, the map. The bytes are the spans' text, not the wire's raw body.\n\n")
+	md.WriteString("| agent | fixed bytes | example bytes | example parts |\n|---|---|---|---|\n")
+	for _, r := range rows {
+		fixed, example := splitBytes(r.spans)
+		var names []string
+		for _, sp := range r.spans {
+			if sp.PerCard {
+				names = append(names, sp.Name)
+			}
+		}
+		parts := strings.Join(names, ", ")
+		if r.requestBytes == 0 {
+			parts = "—"
+		}
+		fmt.Fprintf(md, "| [%s](%s.md) | %d | %d | %s |\n", r.agent.ID, r.agent.ID, fixed, example, parts)
+	}
+	md.WriteString("\n")
 }
 
 func (d *doc) writeSelfCheck(md *strings.Builder, rows []indexRow, opencodeVersion string) {

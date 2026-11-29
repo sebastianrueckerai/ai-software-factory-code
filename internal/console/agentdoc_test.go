@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -205,5 +206,36 @@ func TestAgentDocConsoleMessages(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Every fixture span carries PerCard — the card's own data — and the
+// profile's texts never.
+func TestAgentDocConsoleSpansMarkExampleInput(t *testing.T) {
+	for _, id := range AgentDocConsoleIDs() {
+		g := agentdoc.NewGateway(AgentDocConsoleAnswer(id))
+		spans, err := AgentDocConsole(context.Background(), id, g.URL, agentDocConsolePolicy(), nil)
+		g.Close()
+		if err != nil {
+			t.Fatalf("%s: capture: %v", id, err)
+		}
+		for _, sp := range spans {
+			if sp.Kind == agentdoc.KindFixture && !sp.PerCard {
+				t.Errorf("%s: the fixture span %s carries no PerCard", id, sp.Name)
+			}
+			if sp.Name == "the profile's texts" && sp.PerCard {
+				t.Errorf("%s: the profile's texts are marked per card", id)
+			}
+		}
+	}
+}
+
+// agentFacts reads the console's clock, not the wall's, so a capture pins
+// the day.
+func TestAgentFactsReadTheConsoleClock(t *testing.T) {
+	c := &Console{clock: func() time.Time { return time.Date(2026, 11, 4, 9, 0, 0, 0, time.UTC) }}
+	tt := &turn{c: c, a: actor{s: &session{user: "fixture-user"}}, p: agentDocProject()}
+	if got := tt.agentFacts("the project now").Today; got != "2026-11-04" {
+		t.Errorf("Today = %q, want 2026-11-04", got)
 	}
 }

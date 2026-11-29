@@ -33,7 +33,17 @@ const (
 	agentDocUser = "fixture-user"
 	agentDocTask = "t-chat-fixture-2026-11"
 	agentDocAsk  = "What blocks the staging deploy?"
+	// agentDocDay is the day the captures pin: the console's clock reads
+	// it, so a page regenerated on another day keeps its bytes.
+	agentDocDay = "2026-11-04"
 )
+
+// agentDocClock is the console's clock as the captures wire it: the pinned
+// day, so Today and every stamp the replay writes stay the same bytes.
+func agentDocClock() time.Time {
+	at, _ := time.Parse("2006-01-02", agentDocDay)
+	return at
+}
 
 // AgentDocConsoleIDs are the console agents the map captures.
 func AgentDocConsoleIDs() []string {
@@ -114,13 +124,13 @@ func agentDocChatAgent(ctx context.Context, op *factoryd.OperatorModel, v policy
 
 	spans := []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "project, human and autonomy", Symbol: "agentIdentity", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem,
+		{Name: "project, human and autonomy", Symbol: "agentIdentity", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true,
 			Text: agentIdentity(f)},
-		{Name: "the project now", Symbol: "agentText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem,
+		{Name: "the project now", Symbol: "agentText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true,
 			Text: "\n\nThe project now:\nToday is " + f.Today + " UTC.\n" + now},
-		{Name: "board status", Symbol: "(*turn).snapshot", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: status},
-		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: images},
-		{Name: "the human's message", Symbol: "(*Console).chatPost", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, Text: agentDocAsk},
+		{Name: "board status", Symbol: "(*turn).snapshot", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true, Text: status},
+		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true, Text: images},
+		{Name: "the human's message", Symbol: "(*Console).chatPost", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocAsk},
 	}
 	if images == "" {
 		spans = append(spans[:4], spans[5:]...)
@@ -144,7 +154,7 @@ func agentDocCompact(ctx context.Context, op *factoryd.OperatorModel, v policy.V
 		{Role: "user", Content: "Good. Keep an eye on the chain."},
 	} {
 		chat.next++
-		m.ID, m.At = chat.next, time.Now()
+		m.ID, m.At = chat.next, agentDocClock()
 		chat.rows = append(chat.rows, m)
 		chat.thread.Messages++
 	}
@@ -170,9 +180,9 @@ func agentDocCompact(ctx context.Context, op *factoryd.OperatorModel, v policy.V
 	}
 	return []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the compaction frame", Symbol: "(*turn).compact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the compaction frame", Symbol: "(*turn).compact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: "The summary so far:\n(none yet)\n\nThe turns after it:\n"},
-		{Name: "the folded turns", Symbol: "transcript", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, Text: chunk[0]},
+		{Name: "the folded turns", Symbol: "transcript", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: chunk[0]},
 	}, nil
 }
 
@@ -189,8 +199,8 @@ func agentDocVision(ctx context.Context, op *factoryd.OperatorModel, v policy.Ve
 		return nil, err
 	}
 	return []agentdoc.Span{
-		{Name: "the agent's ask", Symbol: "(*turn).lookImage", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, Text: agentDocAsk},
-		{Name: "the image", Symbol: "(*turn).lookImage", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser,
+		{Name: "the agent's ask", Symbol: "(*turn).lookImage", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocAsk},
+		{Name: "the image", Symbol: "(*turn).lookImage", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)},
 	}, nil
 }
@@ -207,7 +217,7 @@ func agentDocTitle(ctx context.Context, op *factoryd.OperatorModel, v policy.Ver
 	return []agentdoc.Span{
 		agentDocStanding(system),
 		{Name: "the naming rules", Symbol: "factoryd.TitlePrompt", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: factoryd.TitlePrompt},
-		{Name: "the thread's first message", Symbol: "(*Console).nameThread", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, Text: first},
+		{Name: "the thread's first message", Symbol: "(*Console).nameThread", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: first},
 	}, nil
 }
 
@@ -224,10 +234,10 @@ func agentDocAttachmentDigest(ctx context.Context, op *factoryd.OperatorModel, v
 		return nil, err
 	}
 	return []agentdoc.Span{
-		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: factoryd.DigestMessage(documentDigestAsk, agentDocDocument)},
 		{Name: "the default ask", Symbol: "documentDigestAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: documentDigestAsk},
-		{Name: "the document", Symbol: "(*turn).summarizeAttachment", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, Text: agentDocDocument},
+		{Name: "the document", Symbol: "(*turn).summarizeAttachment", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocDocument},
 	}, nil
 }
 
@@ -248,10 +258,10 @@ func agentDocReadDigest(ctx context.Context, op *factoryd.OperatorModel, v polic
 		return nil, err
 	}
 	return []agentdoc.Span{
-		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: factoryd.DigestMessage(pageDigestAsk, agentDocPage)},
 		{Name: "the default ask", Symbol: "pageDigestAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: pageDigestAsk},
-		{Name: "the page", Symbol: "(*turn).webScrape", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, Text: agentDocPage},
+		{Name: "the page", Symbol: "(*turn).webScrape", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocPage},
 	}, nil
 }
 
@@ -302,7 +312,7 @@ func agentDocResearch(ctx context.Context, op *factoryd.OperatorModel, v policy.
 	}
 	spans := []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the agent's question", Symbol: "(*turn).researchTool", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, Text: agentDocQuestion},
+		{Name: "the agent's question", Symbol: "(*turn).researchTool", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocQuestion},
 	}
 	for _, name := range researchTools() {
 		tool, ok := c.chatTool(name)
@@ -328,7 +338,7 @@ func agentDocProject() factoryd.Project {
 // production's. The capture runs none of them.
 func agentDocConsole(op *factoryd.OperatorModel, chat Chat, v policy.Version) *Console {
 	noTool := errors.New("the capture runs no tools")
-	return &Console{turns: newTurnGate(), stops: newStopGate(), ended: make(chan struct{}), clock: time.Now, cfg: Config{
+	return &Console{turns: newTurnGate(), stops: newStopGate(), ended: make(chan struct{}), clock: agentDocClock, cfg: Config{
 		Chat: chat, Operator: op, Policies: agentDocPolicies{v}, Projects: agentDocProjects{},
 		Writers: func(context.Context) (string, map[string][]string, error) {
 			return agentDocRepo, map[string][]string{agentDocRepo: {agentDocUser}}, nil
@@ -425,7 +435,7 @@ func (s *agentDocChat) EnsureChatTask(context.Context, string, string, float64, 
 
 func (s *agentDocChat) AddChatMessage(_ context.Context, _ string, _ string, m factoryd.ChatMessage) (int64, error) {
 	s.next++
-	m.ID, m.At = s.next, time.Now()
+	m.ID, m.At = s.next, agentDocClock()
 	s.rows = append(s.rows, m)
 	s.thread.Messages++
 	return m.ID, nil

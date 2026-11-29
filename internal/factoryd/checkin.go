@@ -229,6 +229,7 @@ type CheckInRecord struct {
 	Decision       string        `json:"decision"`
 	ReasonKind     string        `json:"reason_kind"`
 	Reason         string        `json:"reason"`
+	Guidance       string        `json:"guidance,omitempty"`
 	CostEUR        float64       `json:"cost_eur"`
 	Duration       time.Duration `json:"duration"`
 }
@@ -1157,7 +1158,7 @@ func checkinOutcome(rec *CheckInRecord, ask *CheckInAsk, a checkinAnswer, handov
 	if decision == CheckHandover {
 		out.Handover = cutHandover(a.Handover, handoverCap)
 	}
-	rec.Decision, rec.ReasonKind, rec.Reason = out.Decision, out.ReasonKind, out.Reason
+	rec.Decision, rec.ReasonKind, rec.Reason, rec.Guidance = out.Decision, out.ReasonKind, out.Reason, out.Guidance
 	return out
 }
 

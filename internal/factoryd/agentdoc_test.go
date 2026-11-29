@@ -300,3 +300,49 @@ func TestAgentDocDirectIsDeterministic(t *testing.T) {
 		}
 	}
 }
+
+// Every fixture span carries PerCard — the card's own data — and the
+// profile's texts never: fixed text every run carries under one code SHA,
+// policy and harness.
+func TestAgentDocSpansMarkExampleInput(t *testing.T) {
+	seen := func(spans []agentdoc.Span, where string) {
+		t.Helper()
+		for _, sp := range spans {
+			if sp.Kind == agentdoc.KindFixture && !sp.PerCard {
+				t.Errorf("%s: the fixture span %s carries no PerCard", where, sp.Name)
+			}
+			if sp.Name == "the profile's texts" && sp.PerCard {
+				t.Errorf("%s: the profile's texts are marked per card", where)
+			}
+		}
+	}
+	for _, id := range AgentDocDirectIDs() {
+		g := agentdoc.NewGateway(AgentDocDirectAnswer(id))
+		spans, err := AgentDocDirect(context.Background(), id, g.URL, agentDocPolicy(), nil)
+		g.Close()
+		if err != nil {
+			t.Fatalf("%s: capture: %v", id, err)
+		}
+		seen(spans, id)
+	}
+	v := agentDocLoopPolicy()
+	for _, id := range AgentDocLoopIDs() {
+		seen(agentDocLoopSpans(id, agentDocLoopBrief(id, v), agentDocLoopTag), id)
+	}
+	_, msg, err := agentDocLoopMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen(msg, "message-responder")
+}
+
+// The check-in's timeline record keeps its guidance text: a continue that
+// steers carries the exact instruction the agent takes next.
+func TestCheckInRecordKeepsItsGuidance(t *testing.T) {
+	rec := &CheckInRecord{}
+	out := checkinOutcome(rec, &CheckInAsk{Moment: CheckInSession}, checkinAnswer{sessionAnswer: sessionAnswer{
+		Decision: ActContinue, Guidance: "Run bash check changed before you end the session."}}, 800, 3)
+	if out.Record.Guidance != "Run bash check changed before you end the session." {
+		t.Errorf("the record's guidance = %q, want the answer's", out.Record.Guidance)
+	}
+}

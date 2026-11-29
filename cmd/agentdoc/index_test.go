@@ -218,3 +218,27 @@ func TestIndexPrintsToolTiers(t *testing.T) {
 		t.Errorf("the index lacks the row's 44 and 21:\n%s", md)
 	}
 }
+
+// The index splits each agent's bytes into fixed text and example input:
+// a fixed span "text" (4 bytes) and a per-card span "the ask" holding
+// "hi" give the row's cells and the example parts by name.
+func TestIndexSplitsFixedFromExample(t *testing.T) {
+	rows := []indexRow{{
+		agent: Agent{ID: "fake", Family: "B", Job: "a job", Runs: "factoryd"},
+		model: "big", requestBytes: 6,
+		spans: []agentdoc.Span{
+			{Name: "the rules", Symbol: "(*R).M", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: "text"},
+			{Name: "the ask", Symbol: "askConst", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: "hi"},
+		},
+	}}
+	md, failures := index(rows, "localsha", "policyhash", "opencode 1.19.6")
+	if len(failures) != 0 {
+		t.Fatalf("failures: %v", failures)
+	}
+	if !strings.Contains(md, "| [fake](fake.md) | 4 | 2 | the ask |") {
+		t.Errorf("the index holds no fixed/example row for fake:\n%s", md)
+	}
+	if !strings.Contains(md, "## Fixed text and example input") {
+		t.Error("the index holds no fixed/example section")
+	}
+}
