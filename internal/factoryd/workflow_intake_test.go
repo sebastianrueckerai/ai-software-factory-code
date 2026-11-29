@@ -618,7 +618,8 @@ func TestCloseNotReproduced(t *testing.T) {
 
 // A healed run rebuilds both waits from the intake events and the asks: an
 // ask's answers are the trusted comments before the information request,
-// the request's answers the author's and the writers' after it.
+// the request's answers the author's and the writers' after it, until the
+// card's next stage began.
 func TestReconcileRebuildsTheInfoRequest(t *testing.T) {
 	at := time.Date(2026, 9, 20, 10, 0, 0, 0, time.UTC)
 	asks := []AskAnchor{askAt(100, "The agent asks: q?\nWhy: w\nRecommendation: r")}
@@ -634,12 +635,18 @@ func TestReconcileRebuildsTheInfoRequest(t *testing.T) {
 	if len(answers) != 1 || !strings.Contains(answers[0], "answer") {
 		t.Fatalf("answers = %q, want only the writer's before the information request", answers)
 	}
-	req, when, info, comments, answered := posterInfoFrom(events, asks)
+	req, when, info, comments, answered := posterInfoFrom(events, asks, nil)
 	if req != 200 || !when.Equal(at) || !slices.Equal(info, []string{"visitor: Firefox", "sebastian: on Linux"}) || !slices.Equal(comments, []int64{201, 203}) || !answered {
 		t.Fatalf("request %d at %s, info %q, comments %v, answered %v", req, when, info, comments, answered)
 	}
-	if _, _, _, _, answered := posterInfoFrom(append(events, IntakeEvent{Kind: IntakeInfoRequest, CommentID: 300}), asks); answered {
+	if _, _, _, _, answered := posterInfoFrom(append(events, IntakeEvent{Kind: IntakeInfoRequest, CommentID: 300}), asks, nil); answered {
 		t.Fatal("a newer request is not answered by the older answers")
+	}
+	// the card's next stage after the request ends its answers; one that
+	// began before the request does not
+	events[3].CreatedAt, events[4].CreatedAt, events[5].CreatedAt = at.Add(time.Hour), at.Add(2*time.Hour), at.Add(3*time.Hour)
+	if _, _, info, comments, _ := posterInfoFrom(events, asks, []time.Time{at.Add(-time.Hour), at.Add(90 * time.Minute)}); !slices.Equal(info, []string{"visitor: Firefox"}) || !slices.Equal(comments, []int64{201}) {
+		t.Fatalf("bounded by a stage at 11:30: info %q, comments %v; want Firefox alone", info, comments)
 	}
 }
 

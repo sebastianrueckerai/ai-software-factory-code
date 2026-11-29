@@ -2229,6 +2229,21 @@ func (t *taskRun) planLoop() (string, error) {
 	u := st.Usage
 	var ref PlanRef
 	var findings []string
+	// the planner reads the author's answers the screening passed: the
+	// run's own, which a switch in the middle of a wait has not screened
+	// yet, or in a fresh run the healed state's
+	if (len(t.posterInfo) > 0 || len(st.PosterInfo) > 0) &&
+		workflow.GetVersion(t.ctx, "planner-screens-answers", workflow.DefaultVersion, versionPlanAnswers) >= versionPlanAnswers {
+		if len(t.posterInfo) == 0 {
+			t.posterInfo, t.answerComments = st.answers()
+			t.standing = st.Standing
+		}
+		final, why, answer := t.screenAnswers()
+		if final != "" {
+			return t.finish(final, why)
+		}
+		findings = answer
+	}
 	healed := st.Status == "waiting-human"
 	if healed {
 		if err := t.awaitFilingStops(); err != nil {

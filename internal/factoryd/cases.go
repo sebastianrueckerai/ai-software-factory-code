@@ -109,7 +109,7 @@ const (
 	choicesAnswer    = "its question's choices answer it, and rung 1 answers with the action table's actions"
 	noRungRunsBudget = "the judgment budget that pays the rungs is spent, so no rung can run"
 	noRungRunsCap    = "the factory's month cap refuses the agent's own model calls, so no rung can run"
-	authorAnswers    = "the agent asks its issue's author, whose answer alone the card's wait takes"
+	authorAnswers    = "the card asks its issue's author, whose answer alone the card's wait takes"
 	humanClosedPlan  = "a human closed the plan's card, and only a human says whether its open promises are dropped"
 	limitHoldsRungs  = "the provider's limit holds a model class, the rungs' own calls among its waiters, so no rung is sure to run"
 	platformNoRung1  = "the check-in cannot judge the platform"

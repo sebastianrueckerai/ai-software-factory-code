@@ -594,6 +594,13 @@ type RunState struct {
 	ClosingReason string `json:",omitempty"`
 }
 
+// answers are PosterInfo and the comment of each: a state from before
+// the comments, which a replay reads, names 0 for each, so the two stay
+// aligned.
+func (st RunState) answers() ([]string, []int64) {
+	return st.PosterInfo, append(slices.Clone(st.AnswerComments), make([]int64, max(0, len(st.PosterInfo)-len(st.AnswerComments)))...)
+}
+
 // closingEnd is the end a run restarted at closing finishes with: the one
 // stored with the move there, or a failure for a card that stores none.
 func (st RunState) closingEnd() (final, reason string) {
@@ -1024,6 +1031,12 @@ const (
 	// (askThin), and the answer is screened before the sizing reads it. A
 	// run from before sizes the card at once.
 	versionThinIssue workflow.Version = 1
+	// versionPlanAnswers (change id "planner-screens-answers"): the plan loop screens
+	// the author's answers before its first planner run, the run's own or,
+	// in a run that holds none, the healed state's, so the planner reads
+	// the passed ones in every path. A run from before gives it what the
+	// run passed.
+	versionPlanAnswers workflow.Version = 1
 )
 
 // keysCard tells whether the run's card is its key's card in its plan: a
@@ -1521,7 +1534,8 @@ func (t *taskRun) lifecycle() (string, error) {
 	}
 	t.sizeAgentTime(st.Size)
 	t.answers = st.Answers
-	t.posterInfo, t.answerComments, t.infoRequest = st.PosterInfo, st.AnswerComments, st.InfoRequest
+	t.posterInfo, t.answerComments = st.answers()
+	t.infoRequest = st.InfoRequest
 	t.standing, t.source, t.planCard = st.Standing, st.Source, st.PlanCard
 	t.orphanPR = st.FactoryPR && st.PR.Number != 0
 	if st.PR.Number != 0 && (t.wipStart < versionWipStart || !st.Unfinished) {

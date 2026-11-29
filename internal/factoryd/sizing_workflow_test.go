@@ -415,3 +415,48 @@ func TestAThinIssuesLaterCommentReachesNeitherTheSizingNorThePlanner(t *testing.
 		t.Fatalf("RunPlan's answers %q, want the screened answer and its comment", h.answers)
 	}
 }
+
+// A fresh run of a plan card screens the answers its healed state holds
+// before its first planner run, which reads the passed ones with their
+// comments; a state from before the comments names comment 0 for each.
+func TestAFreshPlanRunScreensTheHealedAnswers(t *testing.T) {
+	const answer = "visitor: Save on /settings answers 500."
+	for _, tc := range []struct {
+		comments []int64
+		want     string
+	}{{[]int64{700}, answer + "|[700]"}, {nil, answer + "|[0]"}} {
+		h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"})
+		h.file = map[int]bool{1: true}
+		h.state = RunState{Status: "queued", Standing: harness.StandingOutside, PosterInfo: []string{answer}, AnswerComments: tc.comments}
+		calls := h.onAnswers(clearAnswer)
+
+		if final := h.run(t); final != "done" || h.finals[0][1] != "plan revision 1 filed 3 cards" {
+			t.Fatalf("finals %v", h.finals)
+		}
+		if !slices.Equal(*calls, []string{"screen " + answer + " pin 7"}) || !slices.Equal(h.answers, []string{tc.want}) {
+			t.Fatalf("comments %v: calls %q, RunPlan's answers %q; want the one screening, then %q", tc.comments, *calls, h.answers, tc.want)
+		}
+	}
+}
+
+// A person's to_plan in the burst of a thin issue's answer sends the card
+// to the planner before any screening read the answer: the plan loop
+// screens it first, and the planner reads it.
+func TestAToPlanInTheAnswersBurstScreensTheAnswerFirst(t *testing.T) {
+	h, _ := toPlanHarness(t, becomeSwitched, timedSession{res: pushed("s1", "c1")})
+	h.taskConfig, h.state.Source, h.state.Standing = sizedConfig(), "webhook", harness.StandingOutside
+	h.env.OnActivity(ActivityScreen, mock.Anything, "t1").Return(ScreenResult{Verdict: ScreenClear}, nil)
+	h.onThinIssue(thinIssueAsk)
+	calls := h.onAnswers(clearAnswer)
+	sized := h.onSizeCard(nil, SizeResult{}, nil)
+	h.signalAfter(time.Hour, SignalPosterComment, TaskSignal{Author: "visitor", Body: "Save on /settings answers 500.", Comment: 700})
+	h.toPlanAfter(time.Hour+10*time.Second, TaskSignal{Author: "ana", Body: "a person asks for a plan"})
+
+	if final := h.run(t); final != "done" || h.finals[0][1] != "plan revision 1 filed 3 cards" {
+		t.Fatalf("finals %v", h.finals)
+	}
+	answer := "visitor: Save on /settings answers 500."
+	if !slices.Equal(*calls, []string{"screen " + answer + " pin 7"}) || !slices.Equal(h.answers, []string{answer + "|[700]"}) || len(*sized) != 0 {
+		t.Fatalf("calls %q, RunPlan's answers %q, sizings %d; want the one screening, the answer, no sizing", *calls, h.answers, len(*sized))
+	}
+}

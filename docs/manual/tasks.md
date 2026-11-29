@@ -293,12 +293,16 @@ nothing to reproduce or find it by. A thin issue's author is asked, through
 the information request a session's `request_info` takes, for the steps
 that show the problem, what was expected and what happened instead, and
 where it happens; the card waits (`waiting-poster`) and no session starts
-until the answer comes. An outsider's answer is screened before anything
-reads it, and the workflow hands on only the answers the screening
-passed: the sizing reads them beside the issue, and the planner steps'
-and the coding sessions' briefs quote them as poster information. A
-comment posted after the wait is no answer: neither the sizing nor a
-brief reads it. The
+until the answer comes. The answer is what the author, or a writer,
+posts during the wait. A healed or fresh run rebuilds it from the
+recorded comments: those after the request and before the card's next
+step, its next ask or the first stage that began after the request (the
+sizing, the planner or a session). A comment posted later is no answer.
+An outsider's answer is screened before anything reads it, and the run
+hands on only the answers the screening passed: the sizing reads them
+beside the issue, and the planner steps' and the coding sessions'
+briefs quote them as poster information; the plan loop screens them
+before its first planner run, also in a fresh run. The
 answer buys no session, as none was spent. Without an answer in 14 days
 the issue closes as not reproducible. A check that fails lets the card run
 as filed, and so does a label under its bound when the card's classes

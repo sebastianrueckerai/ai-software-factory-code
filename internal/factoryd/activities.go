@@ -2565,7 +2565,13 @@ func (r *Runner) Reconcile(ctx context.Context, taskID string) (RunState, error)
 	st.Cap, st.CapUntil = capWaitOf(asks)
 	st.Screening = waitsOnScreening(asks)
 	st.ScreeningAnswered = st.Screening && screeningAnswered(events, asks)
-	st.InfoRequest, st.InfoRequestedAt, st.PosterInfo, st.AnswerComments, st.InfoAnswered = posterInfoFrom(events, asks)
+	tl, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
+	if err != nil {
+		// without it the answers go unbounded: the run screens them before
+		// any step reads them
+		log.Printf("task %s: the timeline, for the stages that bound the answers: %v", taskID, err)
+	}
+	st.InfoRequest, st.InfoRequestedAt, st.PosterInfo, st.AnswerComments, st.InfoAnswered = posterInfoFrom(events, asks, stageStarts(tl))
 	if p, ok, err := r.store.ImagePark(ctx, taskID); err != nil {
 		return RunState{}, err
 	} else if ok {
@@ -2807,16 +2813,24 @@ func (k answerKey) compare(o answerKey) int {
 // posterInfoFrom rebuilds the answers to the task's information requests
 // from its intake events (oldest first), with the comment of each: every
 // comment of the issue's author, or a trusted one, newer than an
-// information request's comment and before the next face of an ask; and
-// the last request's comment and time.
-func posterInfoFrom(events []IntakeEvent, asks []AskAnchor) (request int64, at time.Time, info []string, comments []int64, answered bool) {
+// information request's comment and before the card's next step after
+// it, the next face of an ask or the first of starts, the times its
+// stages began (stageStarts), after the request; and the last request's
+// comment and time.
+func posterInfoFrom(events []IntakeEvent, asks []AskAnchor, starts []time.Time) (request int64, at time.Time, info []string, comments []int64, answered bool) {
 	var since int64
+	var until time.Time
 	for _, e := range events {
 		switch {
 		case e.Kind == IntakeInfoRequest:
 			since, request, at, answered = e.CommentID, e.CommentID, e.CreatedAt, false
+			until = time.Time{}
+			if i := slices.IndexFunc(starts, e.CreatedAt.Before); i >= 0 {
+				until = starts[i]
+			}
 		case since != 0 && e.CommentID > since && (e.Kind == IntakePosterComment || e.Kind == "issue_comment" && e.Trusted):
-			if slices.ContainsFunc(asks, func(a AskAnchor) bool { return a.Comment > since && a.Comment < e.CommentID }) {
+			if slices.ContainsFunc(asks, func(a AskAnchor) bool { return a.Comment > since && a.Comment < e.CommentID }) ||
+				!until.IsZero() && !e.CreatedAt.Before(until) {
 				continue
 			}
 			info, comments = append(info, posterText(e.Author, e.Body)), append(comments, e.CommentID)
@@ -2824,6 +2838,33 @@ func posterInfoFrom(events []IntakeEvent, asks []AskAnchor) (request int64, at t
 		}
 	}
 	return request, at, info, comments, answered
+}
+
+// stageStarts are the times the stages of a card's timeline tl began,
+// oldest first: each sizing's start and each session's, the planner's
+// included.
+func stageStarts(tl []byte) []time.Time {
+	var starts []time.Time
+	for _, line := range bytes.Split(tl, []byte("\n")) {
+		var s struct {
+			Step, Started string
+			Time          time.Time
+		}
+		if json.Unmarshal(line, &s) != nil {
+			continue
+		}
+		switch s.Step {
+		case StepSizing:
+			if at, err := time.Parse(time.RFC3339Nano, s.Started); err == nil {
+				s.Time = at
+			}
+			starts = append(starts, s.Time)
+		case "session_start":
+			starts = append(starts, s.Time)
+		}
+	}
+	slices.SortFunc(starts, time.Time.Compare)
+	return starts
 }
 
 // FirstLine is an objective's first line: the issue and pull request title.

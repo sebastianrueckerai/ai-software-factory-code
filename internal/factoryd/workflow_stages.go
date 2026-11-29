@@ -1575,9 +1575,9 @@ func (t *taskRun) screenAnswers() (final, why string, findings []string) {
 // passedAnswers are the author's answers the screening passed, or let
 // through as a writer's or under a stage that does not apply, oldest
 // first, and the comments they came in: the ones a step or a session
-// reads. A run healed from a state without the comments has fewer.
+// reads.
 func (t *taskRun) passedAnswers() ([]string, []int64) {
-	return t.posterInfo[:t.screened], t.answerComments[:min(t.screened, len(t.answerComments))]
+	return t.posterInfo[:t.screened], t.answerComments[:t.screened]
 }
 
 // suspectReasons are what a screening's verdict, or its failure err, puts
