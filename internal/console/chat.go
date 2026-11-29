@@ -2561,7 +2561,7 @@ func (t *turn) since(at time.Time) string {
 // begin starts the turn after any queue: its clock, and upto, the
 // thread's newest row.
 func (t *turn) begin() error {
-	t.freshRead = time.Now()
+	t.freshRead = t.c.clock()
 	rows, err := t.c.cfg.Chat.ChatMessages(t.r.Context(), t.p.Repository, t.owner, t.conv, 1)
 	if err != nil {
 		return err

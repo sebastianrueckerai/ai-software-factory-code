@@ -7,6 +7,7 @@ package factoryd
 // the wire. Fixtures are data standing in for live cards, never live data.
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"time"
 
@@ -891,4 +893,67 @@ func marshalled(v any) string {
 		return ""
 	}
 	return string(b)
+}
+
+// AgentDocDirectIDsOfMoment answers the moments a direct agent's
+// whole-request files cover.
+var agentDocDirectMoments = map[string][]string{"checkin": {"session-trip"}}
+
+// AgentDocDirectMoment captures one moment of a direct agent from a real
+// card: the check-in's session trip, its statement over the card's session
+// tail and the trip the card's timeline kept. No LLM runs: the fake
+// gateway scripts the answer that ends the loop after one call.
+func AgentDocDirectMoment(ctx context.Context, id, moment, gwURL string, v policy.Version, hc *http.Client, card ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
+	if !slices.Contains(agentDocDirectMoments[id], moment) {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: no moment %s of %s", moment, id)
+	}
+	if card.CheckIn == nil {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: %s/%s: the card holds no check-in", id, moment)
+	}
+	ck := card.CheckIn
+	alias := v.Document.FactoryModel(agentDocClasses, policy.PurposeCheckin)
+	if alias == "" {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: the policy names no %s model for class %v", policy.PurposeCheckin, agentDocClasses)
+	}
+	ask := &CheckInAsk{Moment: cmp.Or(ck.Moment, CheckInSession), ParentSession: ck.ParentSession,
+		Trip: &TripReport{Detector: TripKind(ck.Detector), Detail: ck.Trip}}
+	parent := []byte(ck.Tail)
+	callsLeft, eurLeft, handoverCap := v.Document.Limits.CheckinCallCap(), card.Card.BudgetEUR-card.Card.SpentEUR, v.Document.Limits.CheckinHandoverCap()
+	timeCap := v.Document.Limits.CheckinTimeCap()
+	system, err := prompts.Build(checkinPromptStep(ask.Moment), nil)
+	if err != nil {
+		return nil, agentdoc.Recorded{}, err
+	}
+	spans := []agentdoc.Span{
+		agentDocStanding(system),
+		{Name: "the statement", Symbol: "factoryd.checkinStatement", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: checkinStatement(ask, parent, callsLeft, eurLeft, handoverCap)},
+		{Name: "the answer deadline", Symbol: "factoryd.checkinDueLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: checkinDueLine(checkinAnswerDue(timeCap, 0))},
+		{Name: "the parent session's tail", Symbol: "factoryd.agentDocCheckin", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: ck.Tail},
+	}
+	for _, tool := range checkinTools {
+		raw, err := json.Marshal(tool)
+		if err != nil {
+			return nil, agentdoc.Recorded{}, err
+		}
+		spans = append(spans, agentdoc.Span{Name: "tool " + tool.Name, Symbol: "factoryd.checkinTools", Kind: agentdoc.KindBuilder,
+			Place: agentdoc.PlaceTools, Text: string(raw)})
+	}
+	answerTool, err := json.Marshal(momentAnswerTool(ask))
+	if err != nil {
+		return nil, agentdoc.Recorded{}, err
+	}
+	spans = append(spans, agentdoc.Span{Name: "tool " + CheckinAnswerTool, Symbol: "factoryd.momentAnswerTool", Kind: agentdoc.KindBuilder,
+		Place: agentdoc.PlaceTools, Text: string(answerTool)})
+	g := agentdoc.NewGateway(AgentDocDirectAnswer(id))
+	defer g.Close()
+	(&Runner{}).runCheckin(ctx, agentDocTask, alias, ask, parent,
+		&checkinGateway{URL: g.URL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, 1, handoverCap, timeCap)
+	recs := g.Bodies()
+	if len(recs) != 1 {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: %s: %d calls crossed the wire, want one", id, len(recs))
+	}
+	return spans, recs[0], nil
 }

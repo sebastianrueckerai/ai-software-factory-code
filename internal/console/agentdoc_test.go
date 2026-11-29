@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -237,5 +238,63 @@ func TestAgentFactsReadTheConsoleClock(t *testing.T) {
 	tt := &turn{c: c, a: actor{s: &session{user: "fixture-user"}}, p: agentDocProject()}
 	if got := tt.agentFacts("the project now").Today; got != "2026-11-04" {
 		t.Errorf("Today = %q, want 2026-11-04", got)
+	}
+}
+
+// The project agent's card-thread moment captures from the real code
+// card: the request tiles with no unlabelled byte and holds the thread's
+// rows with their tool calls.
+func TestAgentDocConsoleMomentCardThread(t *testing.T) {
+	card, err := factoryd.LoadContextFixture(filepath.Join("..", "..", "cmd", "agentdoc", "testdata", "cards", "code-card.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card.Thread == nil || len(card.Thread.Rows) == 0 {
+		t.Fatal("the code card holds no thread rows")
+	}
+	g := agentdoc.NewGateway(AgentDocConsoleAnswer("project-agent"))
+	defer g.Close()
+	spans, rec, err := AgentDocConsoleMoment(context.Background(), "project-agent", "card-thread", g.URL, agentDocConsolePolicy(), nil, card)
+	if err != nil {
+		t.Fatalf("capture: %v", err)
+	}
+	b, err := agentdoc.ParseBody(rec.Raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var anyTool bool
+	for _, m := range b.Messages {
+		anyTool = anyTool || len(m.ToolCalls) > 0
+	}
+	if !anyTool {
+		t.Error("the card-thread request holds no tool call of the thread's rows")
+	}
+	taken := make([]bool, len(spans))
+	for _, m := range b.Messages {
+		text := m.Content + m.ToolCallText()
+		for _, p := range m.Parts {
+			text += p.Text + p.ImageURL
+		}
+		if text == "" {
+			continue
+		}
+		var mine []agentdoc.Span
+		var took []string
+		for i, sp := range spans {
+			if (sp.Place == agentdoc.PlaceSystem) == (m.Role == "system") && strings.Contains(text, sp.Text) && !taken[i] && !slices.Contains(took, sp.Text) {
+				taken[i] = true
+				took = append(took, sp.Text)
+				mine = append(mine, sp)
+			}
+		}
+		claims, err := agentdoc.Locate(text, mine)
+		if err != nil {
+			t.Fatalf("%s message: %v", m.Role, err)
+		}
+		for _, c := range claims {
+			if c.Unlabelled {
+				t.Errorf("%s message: %d unlabelled bytes: %q", m.Role, c.End-c.Start, text[c.Start:c.End])
+			}
+		}
 	}
 }

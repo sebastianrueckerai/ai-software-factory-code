@@ -112,6 +112,15 @@ func (d *doc) writeSelfCheck(md *strings.Builder, rows []indexRow, opencodeVersi
 	fmt.Fprintf(md, "- policy `%s`, the tree the captures read.\n", d.policy)
 	fmt.Fprintf(md, "- harness `%s`, the pinned opencode the loop captures drove.\n", opencodeVersion)
 	fmt.Fprintf(md, "- unlabelled spans: 0 — the tool exits non-zero on any unlabelled byte, so an index that shipped means none.\n")
+	var wholes int
+	cards := map[string]bool{}
+	for _, r := range rows {
+		wholes += len(r.agent.Moments)
+		for _, m := range r.agent.Moments {
+			cards[m.Card] = true
+		}
+	}
+	fmt.Fprintf(md, "- %d whole-request files from %d cards.\n", wholes, len(cards))
 	fmt.Fprintf(md, "- %d pages. Regenerate: `go run ./cmd/agentdoc -out docs/agents -policy <factory tree> -opencode <pinned binary>`; no LLM runs.\n\n", len(rows))
 	md.WriteString("Fixture ids: ")
 	byTask := map[string][]string{}

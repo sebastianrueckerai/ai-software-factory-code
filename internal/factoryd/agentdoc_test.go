@@ -3,6 +3,7 @@ package factoryd
 import (
 	"cmp"
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -344,5 +345,56 @@ func TestCheckInRecordKeepsItsGuidance(t *testing.T) {
 		Decision: ActContinue, Guidance: "Run bash check changed before you end the session."}}, 800, 3)
 	if out.Record.Guidance != "Run bash check changed before you end the session." {
 		t.Errorf("the record's guidance = %q, want the answer's", out.Record.Guidance)
+	}
+}
+
+// The check-in's session-trip moment captures from the real code card: the
+// request tiles with no unlabelled byte, holds the card's session tail and
+// the trip its timeline kept.
+func TestAgentDocDirectMomentSessionTrip(t *testing.T) {
+	card, err := LoadContextFixture(filepath.Join("..", "..", "cmd", "agentdoc", "testdata", "cards", "code-card.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := agentdoc.NewGateway(AgentDocDirectAnswer("checkin"))
+	defer g.Close()
+	spans, rec, err := AgentDocDirectMoment(context.Background(), "checkin", "session-trip", g.URL, agentDocPolicy(), nil, card)
+	if err != nil {
+		t.Fatalf("capture: %v", err)
+	}
+	b, err := agentdoc.ParseBody(rec.Raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded strings.Builder
+	for _, m := range b.Messages {
+		decoded.WriteString(m.Content)
+	}
+	if !strings.Contains(decoded.String(), `"moment":"session"`) && !strings.Contains(decoded.String(), card.CheckIn.Tail[:40]) {
+		t.Error("the check-in request holds no byte of the card's session tail")
+	}
+	for _, m := range b.Messages {
+		text := m.Content + m.ToolCallText()
+		if text == "" {
+			continue
+		}
+		var mine []agentdoc.Span
+		for _, sp := range spans {
+			if sp.Place != agentdoc.PlaceSystem && sp.Place != agentdoc.PlaceUser {
+				continue
+			}
+			if (sp.Place == agentdoc.PlaceSystem) == (m.Role == "system") && strings.Contains(text, sp.Text) {
+				mine = append(mine, sp)
+			}
+		}
+		claims, err := agentdoc.Locate(text, mine)
+		if err != nil {
+			t.Fatalf("%s message: %v", m.Role, err)
+		}
+		for _, c := range claims {
+			if c.Unlabelled {
+				t.Errorf("%s message: %d unlabelled bytes: %q", m.Role, c.End-c.Start, text[c.Start:c.End])
+			}
+		}
 	}
 }

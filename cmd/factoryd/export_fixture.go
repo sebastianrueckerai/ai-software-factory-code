@@ -120,6 +120,7 @@ func newFixtureExporter(store factoryd.Store, objects factoryd.ObjectStore, tree
 	}
 	chat, _ := store.(factoryd.ContextChat)
 	return &factoryd.FixtureExporter{Store: store, Chat: chat, Objects: objects, Policy: tree, Scrub: scrub, Hosts: hosts, Repositories: []string{configRepo},
+		ForgejoURL: daemonURL("FORGEJO_PUBLIC_URL"),
 		Mask: envList("FIXTURE_MASK"), Keep: envList("FIXTURE_KEEP"), Clone: os.Getenv("EXPORT_CLONE"), Now: time.Now}
 }
 

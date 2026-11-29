@@ -19,6 +19,8 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
@@ -43,6 +45,20 @@ const (
 func agentDocClock() time.Time {
 	at, _ := time.Parse("2006-01-02", agentDocDay)
 	return at
+}
+
+// agentDocThreadClock is the console's clock for a real card's thread: a
+// minute past its newest row, so Today and every "min ago" the replay
+// stamps name the thread's own times and stay the same bytes.
+func agentDocThreadClock(rows []factoryd.ChatMessage) func() time.Time {
+	var last time.Time
+	for _, r := range rows {
+		if r.At.After(last) {
+			last = r.At
+		}
+	}
+	at := last.Add(time.Minute)
+	return func() time.Time { return at }
 }
 
 // AgentDocConsoleIDs are the console agents the map captures.
@@ -337,8 +353,13 @@ func agentDocProject() factoryd.Project {
 // factoryd wires that gates a chat tool is set, so the tools offered are
 // production's. The capture runs none of them.
 func agentDocConsole(op *factoryd.OperatorModel, chat Chat, v policy.Version) *Console {
+	return agentDocConsoleAt(agentDocClock, op, chat, v)
+}
+
+// agentDocConsoleAt is agentDocConsole under the clock the capture pins.
+func agentDocConsoleAt(clock func() time.Time, op *factoryd.OperatorModel, chat Chat, v policy.Version) *Console {
 	noTool := errors.New("the capture runs no tools")
-	return &Console{turns: newTurnGate(), stops: newStopGate(), ended: make(chan struct{}), clock: agentDocClock, cfg: Config{
+	return &Console{turns: newTurnGate(), stops: newStopGate(), ended: make(chan struct{}), clock: clock, cfg: Config{
 		Chat: chat, Operator: op, Policies: agentDocPolicies{v}, Projects: agentDocProjects{},
 		Writers: func(context.Context) (string, map[string][]string, error) {
 			return agentDocRepo, map[string][]string{agentDocRepo: {agentDocUser}}, nil
@@ -565,4 +586,119 @@ type agentDocApprovals struct{ Approvals }
 
 func (agentDocApprovals) ApprovalRequests(context.Context, string) ([]factoryd.ApprovalRequest, error) {
 	return nil, nil
+}
+
+// AgentDocConsoleIDsOfMoment answers the moments a console agent's
+// whole-request files cover.
+var agentDocConsoleMoments = map[string][]string{"project-agent": {"card-thread"}}
+
+// AgentDocConsoleMoment captures one moment of a console agent from a real
+// card: the project agent's turn on the card's thread, the context the
+// turn itself assembles — its rows replayed with their tool calls, the
+// human's message that started it — sent whole through the real client.
+// The console's pinned clock keeps the stamps the same bytes.
+func AgentDocConsoleMoment(ctx context.Context, id, moment, gwURL string, v policy.Version, hc *http.Client, card factoryd.ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
+	if !slices.Contains(agentDocConsoleMoments[id], moment) {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("no moment %s of %s", moment, id)
+	}
+	if card.Thread == nil {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("the card holds no thread")
+	}
+	th := card.Thread
+	g := agentdoc.NewGateway(AgentDocConsoleAnswer(id))
+	defer g.Close()
+	op := &factoryd.OperatorModel{GatewayURL: g.URL, Token: "agentdoc", HTTP: hc}
+	conv := factoryd.ChatConversation{Number: th.Conversation, Login: th.Login, State: factoryd.ThreadActive, TaskID: card.Card.ID, Summary: th.Summary}
+	chat := newAgentDocCardChat(conv, th.Rows)
+	c := agentDocConsoleAt(agentDocThreadClock(th.Rows), op, chat, v)
+	p := agentDocProject()
+	if _, err := chat.AddChatMessage(ctx, p.Repository, agentDocUser, factoryd.ChatMessage{Role: "user", Content: agentDocAsk}); err != nil {
+		return nil, agentdoc.Recorded{}, err
+	}
+	pr := agentDocRequest(ctx, "GET", "/projects/"+agentDocName+"/chat", nil, "")
+	pt, ok := c.chatTurn(httptest.NewRecorder(), pr)
+	if !ok {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("the card's thread did not open a turn")
+	}
+	if err := pt.begin(); err != nil {
+		return nil, agentdoc.Recorded{}, err
+	}
+	pt.presetCompact(agentDocTask)
+	msgs, err := pt.context()
+	if err != nil {
+		return nil, agentdoc.Recorded{}, err
+	}
+	status, err := pt.snapshot()
+	if err != nil {
+		return nil, agentdoc.Recorded{}, err
+	}
+	now := status
+	if images := imagesFact(p); images != "" {
+		now += "\n" + images
+	}
+	f := pt.agentFacts(now)
+	system, err := prompts.Build("project-agent", f)
+	if err != nil {
+		return nil, agentdoc.Recorded{}, err
+	}
+	defs := pt.offered()
+	if _, err := op.Stream(ctx, agentDocTask, pt.model(), pt.threadRef(), msgs, defs, func(string) {}, nil); err != nil {
+		return nil, agentdoc.Recorded{}, err
+	}
+	recs := g.Bodies()
+	if len(recs) != 1 {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("%d calls crossed the wire, want one", len(recs))
+	}
+	spans := []agentdoc.Span{
+		agentDocStanding(system),
+		{Name: "project, human and autonomy", Symbol: "agentIdentity", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true,
+			Text: agentIdentity(f)},
+		{Name: "the project now", Symbol: "agentText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true,
+			Text: "\n\nThe project now:\nToday is " + f.Today + " UTC.\n" + now},
+		{Name: "board status", Symbol: "(*turn).snapshot", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true, Text: status},
+		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true, Text: imagesFact(p)},
+	}
+	for _, om := range msgs[1:] {
+		text := om.Content + callsText(om.ToolCalls)
+		if text == "" {
+			continue
+		}
+		spans = append(spans, agentdoc.Span{Name: "the thread's row", Symbol: "(*turn).replay", Kind: agentdoc.KindFixture,
+			Place: agentdoc.PlaceUser, PerCard: true, Text: text})
+	}
+	for _, d := range defs {
+		spans = append(spans, agentdoc.Span{Name: "tool " + d.Name, Symbol: "(*turn).offered",
+			Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceTools, Text: agentDocJSON(d), Tier: chatTier(d.Name)})
+	}
+	return spans, recs[0], nil
+}
+
+// callsText is the wire's own bytes of the calls a replayed row made, as
+// the decoded request joins them under its content.
+func callsText(calls []factoryd.OperatorCall) string {
+	if len(calls) == 0 {
+		return ""
+	}
+	var texts []string
+	for _, c := range calls {
+		b, err := c.MarshalJSON()
+		if err != nil {
+			continue
+		}
+		texts = append(texts, string(b))
+	}
+	return strings.Join(texts, "\n")
+}
+
+// agentDocCardChat is the chat store over a real card's thread: the
+// conversation and its rows as the export kept them.
+type agentDocCardChat struct {
+	agentDocChat
+}
+
+func newAgentDocCardChat(conv factoryd.ChatConversation, rows []factoryd.ChatMessage) *agentDocCardChat {
+	c := &agentDocCardChat{}
+	c.thread, c.rows = conv, rows
+	c.thread.Messages = int64(len(rows))
+	return c
 }

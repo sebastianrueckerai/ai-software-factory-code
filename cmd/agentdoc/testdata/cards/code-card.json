@@ -2,6 +2,7 @@
   "card": {
     "id": "t-2440d5208fb3",
     "issue": 1805,
+    "issue_url": "https://git.aisoftwarefactory.world/sf/ai-software-factory-code/issues/1805",
     "repository": "sf/ai-software-factory-code",
     "sha": "3cfe279e9831e2efcf12e748969ca7a434fe59ef",
     "status": "done",

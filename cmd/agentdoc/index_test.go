@@ -224,7 +224,7 @@ func TestIndexPrintsToolTiers(t *testing.T) {
 // "hi" give the row's cells and the example parts by name.
 func TestIndexSplitsFixedFromExample(t *testing.T) {
 	rows := []indexRow{{
-		agent: Agent{ID: "fake", Family: "B", Job: "a job", Runs: "factoryd"},
+		agent: Agent{ID: "fake", Family: "B", Job: "a job", Runs: "factoryd", Moments: []Moment{{File: "start", Card: "code-card"}, {File: "turn", Card: "code-card"}}},
 		model: "big", requestBytes: 6,
 		spans: []agentdoc.Span{
 			{Name: "the rules", Symbol: "(*R).M", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: "text"},
@@ -240,5 +240,8 @@ func TestIndexSplitsFixedFromExample(t *testing.T) {
 	}
 	if !strings.Contains(md, "## Fixed text and example input") {
 		t.Error("the index holds no fixed/example section")
+	}
+	if !strings.Contains(md, "- 2 whole-request files from 1 cards.") {
+		t.Error("the self-check does not count the whole-request files by card")
 	}
 }

@@ -37,6 +37,9 @@ type FixtureExporter struct {
 	// Chat is the chat store the context export reads a card's thread
 	// through; nil reads no thread.
 	Chat ContextChat
+	// ForgejoURL is the public Forgejo the card's issues live on, for the
+	// context export's issue links; "" names the fixture host.
+	ForgejoURL string
 	// Clone is the repository's local clone the context export reads
 	// AGENTS.md and the repository map from at the card's SHA; "" reads
 	// neither.

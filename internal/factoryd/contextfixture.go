@@ -32,6 +32,7 @@ type ContextFixture struct {
 type ContextCard struct {
 	ID                   string   `json:"id"`
 	Issue                int64    `json:"issue"`
+	IssueURL             string   `json:"issue_url,omitempty"`
 	Repository           string   `json:"repository"`
 	SHA                  string   `json:"sha,omitempty"`
 	Status               string   `json:"status"`
@@ -70,6 +71,7 @@ type ContextThread struct {
 	Conversation int64         `json:"conversation"`
 	Bound        bool          `json:"bound"`
 	Title        string        `json:"title,omitempty"`
+	Summary      string        `json:"summary,omitempty"`
 	Rows         []ChatMessage `json:"rows,omitempty"`
 }
 

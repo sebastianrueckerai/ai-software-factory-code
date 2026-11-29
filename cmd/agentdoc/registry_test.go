@@ -79,7 +79,7 @@ var noPage = map[string]string{
 
 // captureSites are the map's own captures that call a model client
 // themselves: no step of the factory, so they need no page.
-var captureSites = []string{"factoryd.agentDocAudit", "factoryd.agentDocDelta",
+var captureSites = []string{"factoryd.agentDocAudit", "factoryd.agentDocDelta", "console.AgentDocConsoleMoment",
 	"factoryd.agentDocGateSupervisor", "factoryd.agentDocJudgement", "factoryd.agentDocReview"}
 
 // builderCaptures are the direct pages whose capture drives the step's

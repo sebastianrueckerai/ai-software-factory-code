@@ -39,7 +39,7 @@ func (e *FixtureExporter) ExportContext(ctx context.Context, repository string, 
 	if !ok {
 		return ContextFixture{}, fmt.Errorf("%s#%d: no card has this issue: %w", repository, issue, ErrNotFound)
 	}
-	f := ContextFixture{Card: contextCard(t), Facts: e.contextFacts(t)}
+	f := ContextFixture{Card: e.contextCard(t), Facts: e.contextFacts(t)}
 	if f.Brief, err = ReadCardBrief(ctx, e.Store, t.ID); err != nil {
 		return ContextFixture{}, err
 	}
@@ -74,8 +74,8 @@ func (e *FixtureExporter) ExportContext(ctx context.Context, repository string, 
 }
 
 // contextCard is the card's own row.
-func contextCard(t Task) ContextCard {
-	return ContextCard{ID: t.ID, Issue: t.IssueNumber, Repository: t.Repository, SHA: t.SHA, Status: t.Status, Source: t.Source,
+func (e *FixtureExporter) contextCard(t Task) ContextCard {
+	return ContextCard{ID: t.ID, Issue: t.IssueNumber, IssueURL: e.issueURL(t), Repository: t.Repository, SHA: t.SHA, Status: t.Status, Source: t.Source,
 		Author: t.Author, AuthorWriter: t.AuthorWriter, Standing: t.Standing(), BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(),
 		Attempt: t.Usage.Attempts + t.Usage.ExtraAttempts, Size: t.Size, RequiredCapabilities: t.RequiredCapabilities}
 }
@@ -118,6 +118,14 @@ func cardDirectoriesOf(body string) []string {
 		return dirs
 	}
 	return nil
+}
+
+// issueURL is the card's issue's public link, the one its brief carries.
+func (e *FixtureExporter) issueURL(t Task) string {
+	if t.IssueNumber == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s/%s/issues/%d", cmp.Or(e.ForgejoURL, "https://git.example"), t.Repository, t.IssueNumber)
 }
 
 // contextPosterInfo is what the issue's author answered the agent's
@@ -240,7 +248,7 @@ func (e *FixtureExporter) contextThread(ctx context.Context, t Task) (*ContextTh
 	}
 	th := &ContextThread{Login: login, Conversation: conv, Bound: bound, Rows: rows}
 	if c, ok, err := e.Chat.Conversation(ctx, t.Repository, login, conv); err == nil && ok {
-		th.Title = c.Title
+		th.Title, th.Summary = c.Title, c.Summary
 	}
 	return th, nil
 }
