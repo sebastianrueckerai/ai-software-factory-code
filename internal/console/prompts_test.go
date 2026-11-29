@@ -287,7 +287,8 @@ var noPromptCalls = func() []struct{ Call, What, Why string } {
 		{"gateway.(*Server).fal", "the fal_run tool's run of a hosted model", sessionTool},
 	}
 	for _, capture := range []string{"factoryd.agentDocAudit", "factoryd.agentDocDelta",
-		"factoryd.agentDocGateSupervisor", "factoryd.agentDocJudgement", "factoryd.agentDocReview"} {
+		"factoryd.agentDocGateSupervisor", "factoryd.agentDocJudgement", "factoryd.agentDocReview",
+		"console.AgentDocConsoleMoment"} {
 		calls = append(calls, struct{ Call, What, Why string }{capture, "the agent map's capture",
 			"a capture of a step against a fake gateway, whose answer no one reads"})
 	}
