@@ -33,7 +33,8 @@ type CardBrief struct {
 // filing order (card Index of Of; Index 0 for a card that is none of the
 // plan's cards), the plan's outcome, glossary and summary, the part of a
 // document the card builds, the plan's own brief, its cards in filing
-// order and the answers humans gave to its questions.
+// order, the work the card leaves to other cards and they to it, and the
+// answers humans gave to its questions.
 type BriefPlan struct {
 	Task            string
 	Issue           int
@@ -45,7 +46,17 @@ type BriefPlan struct {
 	Section         string
 	Brief           BriefText
 	Cards           []CardRef
+	FollowUps       []FollowUpRef
+	LeftHere        []FollowUpRef
 	Answers         []AnsweredQuestion
+}
+
+// FollowUpRef is work a card leaves to another card of its plan, and the
+// other card: the one that does it (FollowUps), or the one that leaves it
+// to this card (LeftHere).
+type FollowUpRef struct {
+	What string
+	Card CardRef
 }
 
 // CardRef is a card as another names it: its issue, 0 for a plan's card
@@ -181,6 +192,18 @@ func planOfBrief(ctx context.Context, s BriefReads, t, plan Task, p Plan, revisi
 		for _, k := range p.Criteria {
 			if slices.ContainsFunc(c.Acceptance, func(it PlanItem) bool { return it.Criterion == k.ID }) {
 				b.Criteria = append(b.Criteria, k)
+			}
+		}
+		for _, f := range c.FollowUps {
+			if j := slices.IndexFunc(order, func(o PlanCard) bool { return o.Key == f.Card }); j >= 0 {
+				bp.FollowUps = append(bp.FollowUps, FollowUpRef{What: strings.TrimSpace(f.What), Card: bp.Cards[j]})
+			}
+		}
+	}
+	for j, o := range order {
+		for _, f := range o.FollowUps {
+			if t.PlanKey != "" && f.Card == t.PlanKey && o.Key != t.PlanKey {
+				bp.LeftHere = append(bp.LeftHere, FollowUpRef{What: strings.TrimSpace(f.What), Card: bp.Cards[j]})
 			}
 		}
 	}
@@ -325,6 +348,18 @@ func (p *BriefPlan) agentText() string {
 			if i+1 == p.Index {
 				b.WriteString(", this card")
 			}
+		}
+	}
+	if len(p.FollowUps) > 0 {
+		b.WriteString("\nWork this card leaves to other cards of the plan, each with the card that does it:")
+		for _, f := range p.FollowUps {
+			fmt.Fprintf(&b, "\n- %s: card %s", f.What, f.Card.text())
+		}
+	}
+	if len(p.LeftHere) > 0 {
+		b.WriteString("\nWork other cards of the plan leave to this card, each with the card that leaves it:")
+		for _, f := range p.LeftHere {
+			fmt.Fprintf(&b, "\n- %s: from card %s", f.What, f.Card.text())
 		}
 	}
 	if len(p.Answers) > 0 {

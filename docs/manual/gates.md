@@ -77,27 +77,48 @@ activities, each with a timeline step and a comment on the pull request:
    what the approval card offers: read the diff, then “Merge it” or “Send
    it back” (“Reject and close it” on a pull request the factory opened). A call the gateway refuses for
    headroom (the task's budget, the day's, the month's or the project's
-   cap) is made again after the others, one at a time. An answer that does
-   not parse is asked once more on the same part and the same model, the
-   retry's input carrying the parse error and the bounds (one JSON object,
-   a summary under 1000 characters, at most 10 findings), and its cost
-   booked to the card like the first call; the second answer that does
-   not parse is the note. An answer cut at its output limit is not such an
-   answer: every gate call reads why its answer stopped, and one that
-   stopped at the limit (`finish_reason` `length`: the model thought the
-   limit away) is asked once more at the same limit and low thinking
-   depth (`reasoning_effort` `low`). A verdict that call gave carries
-   `thinking: low` beside the model on the `model_review` and `audit`
-   steps. The second cut answer is
-   the note "model review failed: the model used its whole answer limit of
-   <n> tokens before it answered", `n` the limit the gateway named, and no
-   retry follows it; a call its timeout cut is the note "model review
-   failed: the model did not answer within <d>". The audit, the gate
-   supervisor, the screening of an answer, the delta round and the
-   briefs name a cut answer the same way. The activity's
-   bound follows the waves of four calls, plus one for each retried call
-   and one call's timeout for each call asked once more at low depth, and
-   stays ten minutes under the six hours of its attempt. The parts'
+   cap) is made again after the others, one at a time, and a call that
+   failed without a refusal (a transport EOF, a 502) once more on the same
+   part and the same model, its cost booked to the card like the first
+   call. Every typed answer of factoryd takes the answer ladder, the
+   review's inside its round: the answer is checked against its tool's
+   schema (every required field, enum, cap and no unknown field, a text
+   or list a tenth over its cap passing as it is); a key one letter from
+   the one missing key is renamed and an answer's JSON in its text is
+   taken without a call; rung 1 asks the same model again, rung 2 the
+   class's bigger one (`big` above `small`), rung 3 `premium`, each with
+   the model's own answer and the refusal lines after it ("left: 87
+   characters, at most 79", "answered in text, not through the answer
+   tool", "cut at the output limit"), a rung on the model of the one
+   before skipped; the follow move's liveness probe, under `digest`,
+   asks `small` on every rung. A rung after an answer that stopped at its limit
+   (`finish_reason` `length`: the model thought the limit away) thinks at
+   low depth (`reasoning_effort` `low`), and a verdict that rung gave
+   carries `thinking: low` beside the model on the `model_review` and
+   `audit` steps, and the review, the audit and the judgement name the
+   alias that answered. Past rung 3, or when a rung has no time left or
+   its call fails, a text over its cap is cut at it at a word boundary;
+   a failed call is otherwise the call's failure, and any other fault is
+   the note "model review answer invalid: step <step> on card <task>: no
+   answer of its shape after <n> calls, the last on <alias>: <refusal>",
+   which goes to the approver. Each rung is an `answer_rung` step on the
+   card's timeline with its refusal and the repairs made to its answer. A
+   value inside the slack passes each door as the ladder passed it. A
+   call its timeout cut is the note "model review failed: the model did
+   not answer within <d>". The audit, the gate supervisor (whose escalate
+   names its recommendation), the label steps below their bound (the
+   sizing and the screening of an answer, each a label alone, policy.md's
+   label model; a suspect verdict names its reasons), the delta round, the
+   judgement, the hold-outs, the plan name and the briefs take the same
+   ladder. The first five take rung 4 to the human their stop already
+   asks; no human waits on the last three, so each keeps its fallback (no
+   hold-outs, the plan's title as its name, the text without a brief) and
+   files a human card "Fix the <step> step's answers, then close this
+   card", one per step and project while it waits, naming the card and the
+   last refusal. The
+   activity's bound follows the waves of four calls, plus one for each
+   retried call and one call's timeout for each rung, and stays ten
+   minutes under the six hours of its attempt. The parts'
    findings keep the first 50 and a line that counts the rest; their
    summaries keep 8 KiB. The review of an integration card or a delta
    card adds one call, for the feature's behaviours: it reads the cards'
@@ -754,7 +775,14 @@ the plan track runs report-mode sessions of its class (the `planner`) on the
 stronger rung with the plan guide: the issue is the spec, the answer one
 fenced json block (a summary and `min_cards` to `max_cards` cards, each with key,
 role, title, brief, directories, depends_on, acceptance and size), a card
-one session of the pinned `agent_time` and `steps`. A plan bigger than
+one session of the pinned `agent_time` and `steps`. A card's
+`follow_ups` name the work it leaves to another card of the same filing,
+each with that card's key: the filing door refuses a key the filing
+lacks, the card's own and an empty one. The plan's approval comment and
+its card on the console list each part under the card that leaves it,
+the leaving card's brief lists each part with the card that does it, so
+its session leaves that work alone, and the other card's brief names the
+work left to it and the card that leaves it. A plan bigger than
 one round of cards runs in rounds: the answer carries an `outline` of
 the parts its later rounds plan, one line each, and the planner files
 the first round's cards. `Plan.Round` and each card's `round` are

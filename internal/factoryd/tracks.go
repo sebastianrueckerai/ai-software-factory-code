@@ -55,7 +55,7 @@ func IssueTrack(names []string, tracks policy.Tracks) string {
 // screening reads an issue, a plan's prover writes its blind proofs and
 // files no issue, a group revert's agent card works while the merge queue
 // stands paused, and none waits for a work slot.
-var unboundSources = []string{SourceRoll, SourceGitHubSync, SourceSchemaCopy, SourceTemplateUpdate, SourceRevert, SourceScreening, SourceSizing, SourceProver, SourceGroupRevert}
+var unboundSources = []string{SourceRoll, SourceGitHubSync, SourceSchemaCopy, SourceTemplateUpdate, SourceRevert, SourceScreening, SourceProver, SourceGroupRevert}
 
 // Unbound reports whether agent card t runs outside the work bound.
 func (t Task) Unbound() bool { return slices.Contains(unboundSources, t.Source) }

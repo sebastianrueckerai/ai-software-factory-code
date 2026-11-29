@@ -117,7 +117,7 @@ func (g *switchGateway) Mint(_ context.Context, _, taskID string, _ []string) (s
 func (g *switchGateway) Block(context.Context, string) error { return nil }
 
 func (g *switchGateway) Price(context.Context, string) (policy.Price, error) {
-	return policy.Price{In: 1e-6, Out: 4e-6, MaxOutput: 32768}, nil
+	return policy.Price{In: 1e-6, Out: 4e-6, MaxOutput: 32768, Window: 128000}, nil
 }
 
 // call is card id's model call through the gateway, as its session's

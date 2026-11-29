@@ -497,7 +497,7 @@ func TestReviewReadsTheWhy(t *testing.T) {
 	if _, err := store.AddPlanRevision(ctx, "t-rp", raw, sha); err != nil {
 		t.Fatal(err)
 	}
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
 		t.Fatal(err)

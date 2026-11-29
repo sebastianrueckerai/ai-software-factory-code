@@ -763,6 +763,19 @@ func (s *acceptanceStore) TakeLiveSession(context.Context, string, string, strin
 // CreateHumanCard writes the card, in the status its source files in, and
 // records its ask, as the store's one transaction does: an ask that is not
 // recorded leaves no card.
+// StandingQuestion is repository's human card still waiting whose
+// objective holds marker, as PGStore.StandingQuestion reads it.
+func (s *acceptanceStore) StandingQuestion(ctx context.Context, repository, marker string) (factoryd.Task, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.tasks {
+		if t.Repository == repository && t.Kind == "human" && (t.Status == "waiting-agent" || t.Status == "waiting-human") && strings.Contains(t.Objective, marker) {
+			return t, true, nil
+		}
+	}
+	return factoryd.Task{}, false, nil
+}
+
 func (s *acceptanceStore) CreateHumanCard(ctx context.Context, t factoryd.Task, ask factoryd.HumanAsk) (factoryd.Task, bool, error) {
 	t.Kind, t.Status = "human", factoryd.HumanCardStatus(t.Source)
 	s.mu.Lock()

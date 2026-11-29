@@ -298,6 +298,7 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 		Stronger:   s.env.strongerModel,
 		Budget:     factoryd.TokenBudget{AnswerTokens: s.env.answerTokens, HeadroomTokens: s.env.headroomTokens},
 		Steps:      s.env.steps,
+		MapCheck:   s.env.mapCheck,
 	}
 	briefCtx, cancel := context.WithTimeout(ctx, briefWait)
 	card, err := s.oc.CardText(briefCtx)
@@ -356,7 +357,7 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	// the check-in runs before the coding conversation; its handover, when
 	// one arrives within the wait, is the brief's first section
 	push := checkin.waitBrief(log)
-	s.brief.Handover, s.brief.Digest, s.brief.Prior, s.brief.Proofs = push.Handover, push.Digest, push.Prior, push.InClone
+	s.brief.Handover, s.brief.Digest, s.brief.Prior, s.brief.Proofs, s.brief.Images = push.Handover, push.Digest, push.Prior, push.InClone, push.Images
 	if !s.env.report {
 		if s.ck, err = newCheckpointer(s.repoDir, s.env, s.base, s.mainHead); err != nil {
 			return s, startError{"checkpoint store", err}
@@ -615,6 +616,9 @@ type workerEnv struct {
 	// repoMap (REPO_MAP) is a finished map, which replaces it
 	directories []string
 	repoMap     string
+	// mapCheck (MAP_CHECK) is the check command of the repository map the
+	// card's plan filed, "" for none
+	mapCheck string
 	// migrationGlobs are the policy's migration directory globs
 	// (MIGRATION_GLOBS) the push guard judges migration names against
 	migrationGlobs []string
@@ -679,6 +683,7 @@ func loadEnv() (workerEnv, error) {
 	e.docsDir = str("DOCS_DIR")
 	e.companionDirs = strings.Fields(str("COMPANION_DIRS"))
 	e.facts = str("FACTS")
+	e.mapCheck = str("MAP_CHECK")
 	e.egressCanary, e.egressDirectIP = str("EGRESS_CANARY"), str("EGRESS_DIRECT_IP")
 	required := map[string]string{
 		"TASK_ID": e.taskID, "REPOSITORY": e.repository, "STEP": e.step,

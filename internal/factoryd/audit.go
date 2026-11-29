@@ -138,7 +138,7 @@ func parseAudit(content string) ([]AuditFinding, string) {
 		if json.Unmarshal(f.Item, &n) != nil || n < 1 || n > len(auditItems) {
 			return nil, fmt.Sprintf("the answer named checklist item %s, which is not a number from 1 to %d", cmp.Or(string(f.Item), "none"), len(auditItems))
 		}
-		out = append(out, AuditFinding{Item: auditItems[n-1], File: strings.TrimSpace(f.File), Line: max(f.Line, 0), Why: textutil.Truncate(strings.TrimSpace(f.Why), maxAuditWhy)})
+		out = append(out, AuditFinding{Item: auditItems[n-1], File: strings.TrimSpace(f.File), Line: max(f.Line, 0), Why: strings.TrimSpace(f.Why)})
 	}
 	return out, ""
 }
@@ -322,6 +322,7 @@ func (r *Runner) GateAudit(ctx context.Context, taskID string, pr PullRequest, c
 	var gaps []string
 	gapParts, gapText := map[string][]int{}, map[string]string{}
 	var found []AuditFinding
+	alias := res.Model
 	for i, got := range results {
 		label := ""
 		if len(calls) > 1 {
@@ -329,17 +330,22 @@ func (r *Runner) GateAudit(ctx context.Context, taskID string, pr PullRequest, c
 		}
 		res.Deployment = cmp.Or(got.Deployment, res.Deployment)
 		var refusal *policy.Refusal
+		var bad *badAnswerError
 		gap, text := "", ""
 		switch {
 		case errors.As(got.Err, &refusal):
 			gap = "the audit call was refused by the gateway (" + refusal.Decision + "): " + refusal.Reason
 			text = gap
+		case errors.As(got.Err, &bad):
+			noVerdict(label + "the audit's answer is invalid: " + got.Err.Error())
+			continue
 		case got.Err != nil:
 			gap, text = "the audit call failed: "+cmp.Or(failedStatus.FindString(got.Err.Error()), got.Err.Error()), "the audit call failed: "+got.Err.Error()
 		default:
 			if got.Low {
 				res.Thinking = thinkingLow
 			}
+			res.Model = answeredBy(policy.PurposeAudit, alias, res.Model, got.Model)
 			parsed, why := parseAudit(got.Content)
 			if why != "" {
 				noVerdict(fmt.Sprintf("%s%s (an answer of %d bytes)", label, why, len(got.Content)))

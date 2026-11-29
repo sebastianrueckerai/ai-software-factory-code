@@ -17,11 +17,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -123,6 +125,7 @@ func (c *checkinServe) serve(mux *http.ServeMux, authorized func(http.ResponseWr
 	})
 	mux.HandleFunc("POST /image", serveRead(authorized, c.image))
 	mux.HandleFunc("POST /file", serveRead(authorized, c.text))
+	mux.HandleFunc("POST /size", serveRead(authorized, c.size))
 	mux.HandleFunc("POST /brief", func(w http.ResponseWriter, r *http.Request) {
 		if !authorized(w, r) {
 			return
@@ -321,39 +324,67 @@ func (c *checkinServe) image(path string) ([]byte, int, error) {
 	case err != nil:
 		return nil, status, err
 	case len(b) > policy.MaxLookBytes:
-		return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("%s is larger than %d MiB", path, policy.MaxLookBytes>>20)
+		return nil, http.StatusRequestEntityTooLarge, errors.New(policy.LookSizeRefusal(path))
 	}
 	if ct := http.DetectContentType(b); !slices.Contains(policy.LookTypes, ct) {
-		return nil, http.StatusUnsupportedMediaType, fmt.Errorf("%s is %s, not a PNG, JPEG, WebP or GIF image", path, ct)
+		return nil, http.StatusUnsupportedMediaType, errors.New(policy.LookTypeRefusal(path, ct))
 	}
 	return b, http.StatusOK, nil
 }
 
 // text reads the text file at path for a digest: UTF-8 without a NUL
-// byte, not empty, of at most policy.MaxDigestBytes.
+// byte, not empty. The file's own size is its bound: factoryd asked its
+// size (size) and refused one that takes too many parts before it asks
+// for the bytes.
 func (c *checkinServe) text(path string) ([]byte, int, error) {
-	b, status, err := c.read(path, policy.MaxDigestBytes, path+" is a directory: digest one file in it")
+	b, status, err := c.read(path, math.MaxInt32, path+" is a directory: digest one file in it")
 	switch {
 	case err != nil:
 		return nil, status, err
-	case len(b) > policy.MaxDigestBytes:
-		return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("%s is larger than %d KiB, more than one digest reads: read the part you need with the read tool's offset and limit",
-			path, policy.MaxDigestBytes>>10)
 	case len(b) == 0:
 		return nil, http.StatusBadRequest, fmt.Errorf("%s is empty: there is nothing to digest", path)
 	case !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0:
-		return nil, http.StatusUnsupportedMediaType, fmt.Errorf("%s is not UTF-8 text, which a digest reads", path)
+		return nil, http.StatusUnsupportedMediaType, fmt.Errorf("digest: %s is not UTF-8 text: name a text file", path)
 	}
 	return b, http.StatusOK, nil
 }
 
-// read reads at most max+1 bytes of the file at path, absolute inside the
-// workspace or relative to the repo, through the workspace's os.Root: a
-// symlink out of it refuses at the open itself, so the agent cannot swap
-// one in after a check. A FIFO or another non-regular file refuses
-// without a read, a directory with dir. A refusal is one sentence for the
-// agent, with the status to answer it by.
+// size is the byte size of the regular file at path, in decimal, read as
+// text reads it but never opened for its bytes.
+func (c *checkinServe) size(path string) ([]byte, int, error) {
+	f, status, err := c.open(path, path+" is a directory: digest one file in it")
+	if err != nil {
+		return nil, status, err
+	}
+	defer f.Close() // #nosec G307 -- a read-only file's close failure is not worth an answer
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, http.StatusBadRequest, fmt.Errorf("%s: %w", path, err)
+	}
+	return []byte(strconv.FormatInt(fi.Size(), 10)), http.StatusOK, nil
+}
+
+// read reads at most max+1 bytes of the file at path (open). A refusal is
+// one sentence for the agent, with the status to answer it by.
 func (c *checkinServe) read(path string, max int, dir string) ([]byte, int, error) {
+	f, status, err := c.open(path, dir)
+	if err != nil {
+		return nil, status, err
+	}
+	defer f.Close() // #nosec G307 -- a read-only file's close failure is not worth an answer
+	b, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
+	if err != nil {
+		return nil, http.StatusBadRequest, fmt.Errorf("%s: %w", path, err)
+	}
+	return b, http.StatusOK, nil
+}
+
+// open opens the regular file at path, absolute inside the workspace or
+// relative to the repo, through the workspace's os.Root: a symlink out of
+// it refuses at the open itself, so the agent cannot swap one in after a
+// check. A FIFO or another non-regular file refuses without a read, a
+// directory with dir.
+func (c *checkinServe) open(path, dir string) (*os.File, int, error) {
 	p := path
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(c.repo(), p)
@@ -379,21 +410,19 @@ func (c *checkinServe) read(path string, max int, dir string) ([]byte, int, erro
 	case err != nil:
 		return nil, http.StatusForbidden, fmt.Errorf("%s goes through a symlink that is absolute or leaves the workspace: name the file by its own path", path)
 	}
-	defer f.Close() // #nosec G307 -- a read-only file's close failure is not worth an answer
 	fi, err := f.Stat()
 	switch {
 	case err != nil:
+		f.Close() // #nosec G104 -- the stat's error is the answer
 		return nil, http.StatusBadRequest, fmt.Errorf("%s: %w", path, err)
 	case fi.IsDir():
+		f.Close() // #nosec G104 -- the refusal is the answer
 		return nil, http.StatusBadRequest, errors.New(dir)
 	case !fi.Mode().IsRegular():
+		f.Close() // #nosec G104 -- the refusal is the answer
 		return nil, http.StatusBadRequest, fmt.Errorf("%s is not a regular file", path)
 	}
-	b, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
-	if err != nil {
-		return nil, http.StatusBadRequest, fmt.Errorf("%s: %w", path, err)
-	}
-	return b, http.StatusOK, nil
+	return f, http.StatusOK, nil
 }
 
 // readFile reads the file at path as grep prints it, relative to the

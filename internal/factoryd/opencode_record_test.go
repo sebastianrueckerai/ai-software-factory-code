@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -321,4 +322,116 @@ func TestRecordOpencodeServeFixture(t *testing.T) {
 		t.Error("Message after the session accepted")
 	}
 	t.Logf("%d events, summary %q", len(events), res.Summary)
+}
+
+// fakeCheckModel plays the check tool to `opencode serve`: the first loop
+// call with the tool offered calls it, every other call ends the session.
+// It records each loop call's tool names and its last message.
+type fakeCheckModel struct {
+	mu    sync.Mutex
+	tools [][]string
+	last  []string
+}
+
+func (f *fakeCheckModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Stream   bool `json:"stream"`
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+		Tools []struct {
+			Function struct {
+				Name string `json:"name"`
+			} `json:"function"`
+		} `json:"tools"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+		http.Error(w, "no chat completion", http.StatusBadRequest)
+		return
+	}
+	if len(req.Tools) == 0 {
+		writeCompletion(w, req.Stream, 0, "", "", "Recorded check fixture")
+		return
+	}
+	var names []string
+	for _, t := range req.Tools {
+		names = append(names, t.Function.Name)
+	}
+	last := req.Messages[len(req.Messages)-1]
+	f.mu.Lock()
+	f.tools, f.last = append(f.tools, names), append(f.last, last.Role+": "+string(last.Content))
+	n := len(f.tools)
+	f.mu.Unlock()
+	if n == 1 && slices.Contains(names, "check") {
+		writeCompletion(w, req.Stream, n, "check", "", "")
+		return
+	}
+	writeCompletion(w, req.Stream, n, "", "", "Checked.")
+}
+
+// TestRecordCheckTool runs the pinned `opencode serve` (OPENCODE_RECORD_BIN)
+// on the sandbox's baked plugins: a coding session is offered the check
+// tool, its call runs the clone's check file as bash check changed and
+// reaches the session as that command's run, and the model reads the
+// pass; the prover's config denies the tool.
+func TestRecordCheckTool(t *testing.T) {
+	bin := os.Getenv("OPENCODE_RECORD_BIN")
+	if bin == "" {
+		t.Skip("OPENCODE_RECORD_BIN not set")
+	}
+	home := t.TempDir()
+	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), "XDG_DATA_HOME": filepath.Join(home, ".local/share"),
+		"XDG_CACHE_HOME": filepath.Join(home, ".cache"), "XDG_STATE_HOME": filepath.Join(home, ".local/state")} {
+		t.Setenv(k, v)
+	}
+	if err := AgentDocBake(filepath.Join("..", ".."), filepath.Join(home, ".config", "opencode")); err != nil {
+		t.Fatal(err)
+	}
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	os.WriteFile(tokenFile, []byte("jwt"), 0o600)
+	prover, err := objectiveText(harness.TaskBrief{Step: "prover", ReportMode: true, Objective: "Prove the criteria."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		prompt prompts.Prompt
+		check  bool
+	}{{sessionPrompt(t, "Fix the sum."), true}, {prover, false}} {
+		work := t.TempDir()
+		if out, err := exec.Command("git", "init", "-q", work).CombinedOutput(); err != nil {
+			t.Fatalf("git init: %v %s", err, out)
+		}
+		if err := os.WriteFile(filepath.Join(work, "check"), []byte("echo \"mode: $1\"\necho green\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fake := &fakeCheckModel{}
+		srv := httptest.NewServer(fake)
+		oc := &Opencode{Binary: bin, WorkDir: work, GatewayURL: srv.URL, TokenFile: tokenFile, Model: "factory/factory-main",
+			Budget: TokenBudget{AnswerTokens: 8000, HeadroomTokens: 2000}, Steps: 20, MapCheck: "go test ./..."}
+		var events []harness.Event
+		res := oc.Run(context.Background(), c.prompt, func(ev harness.Event) { events = append(events, ev) })
+		srv.Close()
+		if !res.Success {
+			t.Fatalf("%s: Run = %+v", c.prompt.Step(), res)
+		}
+		fake.mu.Lock()
+		offered := len(fake.tools) > 0 && slices.Contains(fake.tools[0], "check")
+		tools, last := fake.tools, fake.last
+		fake.mu.Unlock()
+		if offered != c.check {
+			t.Fatalf("%s: tools %q, check offered %v, want %v", c.prompt.Step(), tools, offered, c.check)
+		}
+		if !c.check {
+			continue
+		}
+		if len(last) != 2 || !strings.HasPrefix(last[1], "tool: ") || !strings.Contains(last[1], `mode: changed\ngreen\npassed: end the session with your last message`) {
+			t.Fatalf("the model read %q after the call, want the check's pass", last)
+		}
+		i := slices.IndexFunc(events, func(ev harness.Event) bool { return ev.Kind == harness.EventCommand })
+		if i < 0 || events[i].Detail["command"] != "bash check changed" || events[i].Detail["tool"] != "check" || events[i].Detail["exit"] != 0 {
+			t.Fatalf("events = %+v, want the check's run as bash check changed, exit 0", events)
+		}
+		t.Logf("%s: tools %v; the check's event %v", c.prompt.Step(), tools[0], events[i].Detail)
+	}
 }

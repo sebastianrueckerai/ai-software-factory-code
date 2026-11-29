@@ -72,8 +72,8 @@ resources page, a period that recurs and no instant.
   project. Needs you holds approval requests, escalations with their
   reason, read from the escalation's intake event, and an answer box,
   human tasks, and cards waiting on their author. A helper task (a card's
-  screening or sizing, a plan's proof writing) is no card: while it runs
-  its card's state reads screening, sizing or writing the proofs, its ask
+  screening, a plan's proof writing) is no card: while it runs
+  its card's state reads screening or writing the proofs, its ask
   is a page of its card's asks in Needs you, and the card's life lists
   it with its result. A finished helper task is in no column. htmx
   polls `/board` every 10 s. Above the columns the board names the

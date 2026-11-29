@@ -113,7 +113,7 @@ func TestDivideConquerReviewFacts(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, store, objects := newGateRunner(t, gateTask, fj)
 
-	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"the target skips vet","findings":["Makefile: check does not run go vet"]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"the target skips vet","findings":["Makefile: check does not run go vet"],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, nil, 1)
 	if rv := getInto[Review](t, val, err); rv.Verdict != "concerns" {
@@ -191,7 +191,7 @@ func TestDivideConquerReviewFacts(t *testing.T) {
 func TestDivideConquerSessionReviewRetries(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, store, _ := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"s","findings":["f"]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"s","findings":["f"],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	store.recordFails = map[string]int{EventModelReview: 1}
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, nil, 1); err == nil || !strings.Contains(err.Error(), "the store is down") {
@@ -260,7 +260,7 @@ func TestDivideConquerSessionReviewRetries(t *testing.T) {
 func TestDivideConquerReviewAttemptEvidence(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, store, _ := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"s","findings":["f"]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"s","findings":["f"],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	// round 1 of head c1: a genuine negative answer that judged the head
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, nil, 1); err != nil {
@@ -455,7 +455,7 @@ func TestReviewAndAuditFactsAreEachCards(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r.supervisor = testSupervisorModel((&fakeLiteLLM{content: `{"verdict":"approve","summary":"fine","findings":[]}`}).srv(t).URL)
+	r.supervisor = testSupervisorModel((&fakeLiteLLM{content: `{"verdict":"approve","summary":"fine","findings":[],"strict_improvement":false}`}).srv(t).URL)
 	for _, id := range []string{"t1", "t2"} {
 		if _, err := execActivity(t, r, ActivityModelReview, id, PullRequest{Number: 9}, "c1", GateResults{}, nil, 1); err != nil {
 			t.Fatal(err)

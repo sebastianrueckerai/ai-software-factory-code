@@ -234,3 +234,21 @@ func TestResultLineComesAfterTheSessionSpan(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// The check tool's run is a command event that names its tool: its span
+// and its count go by check, not bash.
+func TestSessionTelemetryNamesTheCheckTool(t *testing.T) {
+	rec := tracetest.NewSpanRecorder()
+	tel, err := newSessionTelemetry(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)),
+		sdkmetric.NewMeterProvider(sdkmetric.WithReader(sdkmetric.NewManualReader())), "t1", "s-1", "factory/small")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tel.start()
+	tel.observe(harness.Event{Time: time.Now(), Kind: harness.EventCommand, Detail: map[string]any{
+		"command": "bash check changed", "tool": "check", "status": "completed", "exit": 1, "duration_ms": int64(90000), "bytes": 40}})
+	spans := rec.Ended()
+	if len(spans) != 1 || spans[0].Name() != "check" || attrs(spans[0])["tool.name"] != "check" || attrs(spans[0])["tool.exit_code"] != "1" {
+		t.Fatalf("spans %v, want one check span with exit 1", spans)
+	}
+}

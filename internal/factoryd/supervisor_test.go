@@ -189,6 +189,15 @@ type fakeLiteLLM struct {
 	// ceiling, when set, clamps a call's max_tokens as the gateway does;
 	// the answer's output-limit header names the limit the call got
 	ceiling int
+	// labels are the label door's answers in order of arrival, each a
+	// LabelOut's JSON or, with labelStatus, the refusal's body; past the
+	// last, a 502
+	labels      []string
+	labelStatus int
+	// labelCalls are the label door's requests and labelPurposes their
+	// purposes, in order of arrival
+	labelCalls    []gateway.LabelIn
+	labelPurposes []string
 }
 
 // running is the number of chat calls in the handler now.
@@ -211,6 +220,24 @@ func (f *fakeLiteLLM) srv(t *testing.T) *httptest.Server {
 				return
 			}
 			io.WriteString(w, f.keys)
+		case "/v1/tools/" + policy.Label:
+			var in gateway.LabelIn
+			json.Unmarshal(b, &in)
+			f.mu.Lock()
+			f.labelCalls = append(f.labelCalls, in)
+			f.labelPurposes = append(f.labelPurposes, r.Header.Get(gateway.HeaderFactoryPurpose))
+			n := len(f.labelCalls)
+			f.mu.Unlock()
+			switch {
+			case n > len(f.labels):
+				http.Error(w, "jev failed: provider answered 503", http.StatusBadGateway)
+			case f.labelStatus != 0:
+				w.Header().Set(gateway.HeaderDecision, "refused_budget")
+				w.WriteHeader(f.labelStatus)
+				io.WriteString(w, f.labels[n-1])
+			default:
+				io.WriteString(w, f.labels[n-1])
+			}
 		case "/v1/chat/completions":
 			f.mu.Lock()
 			f.chats = append(f.chats, body)
@@ -345,68 +372,67 @@ func testSupervisorModel(url string) *SupervisorModel {
 	}
 }
 
-// A JSON-mode answer that stops at its answer limit (finish_reason
-// length: a reasoning model thought the limit away and two bytes of
-// answer are left) is asked once more at the same limit, 1000 + 8000
-// tokens, at low thinking depth: reasoning_effort low, and no
+// An answer that stops at its answer limit (finish_reason length: a
+// reasoning model thought the limit away and two bytes of answer are
+// left) is rung 1 of the answer ladder, at the same limit, 1000 + 8000
+// tokens, and low thinking depth: reasoning_effort low, and no
 // allowed_openai_params, which the gateway sets and refuses from a
-// caller. The second answer is Chat's, marked low. An answer that ends is
+// caller. The second answer is chat's, marked low. An answer that ends is
 // asked once, with neither field.
 func TestChatAsksACutAnswerOnceMoreAtLowThinkingDepth(t *testing.T) {
-	ll := &fakeLiteLLM{finishes: []string{"length", "stop"}, contents: []string{`{"`, `{"verdict":"clear"}`}}
-	got, _, low, err := testSupervisorModel(ll.srv(t).URL).chat(context.Background(), "t1", "big", time.Minute, testPrompt(t, "security-audit", auditFacts{}), map[string]any{})
-	if err != nil || got != `{"verdict":"clear"}` || !low || len(ll.chats) != 2 {
-		t.Fatalf("chat = %q, low %v, %v after %d calls; want the second answer, low", got, low, err, len(ll.chats))
+	ll := &fakeLiteLLM{finishes: []string{"length", "stop"}, contents: []string{`{"`, `{"findings":[]}`}}
+	a, err := testSupervisorModel(ll.srv(t).URL).chat(context.Background(), "t1", "big", time.Minute, testPrompt(t, "security-audit", auditFacts{}), map[string]any{})
+	if err != nil || a.Content != `{"findings":[]}` || !a.Low || a.Model != "big" || len(ll.chats) != 2 {
+		t.Fatalf("chat = %+v, %v after %d calls; want the second answer, low, on big", a, err, len(ll.chats))
 	}
 	first, second := ll.chats[0], ll.chats[1]
 	if first["max_tokens"] != 9000.0 || first["reasoning_effort"] != nil || first["allowed_openai_params"] != nil {
 		t.Fatalf("the first call = %v, want 9000 tokens at the model's own depth", first)
 	}
 	if second["max_tokens"] != 9000.0 || second["reasoning_effort"] != "low" || second["allowed_openai_params"] != nil {
-		t.Fatalf("the call once more = %v, want 9000 tokens and reasoning_effort low, no allowed_openai_params", second)
+		t.Fatalf("rung 1 = %v, want 9000 tokens and reasoning_effort low, no allowed_openai_params", second)
 	}
-	ll = &fakeLiteLLM{finishes: []string{"stop"}, content: `{"verdict":"clear"}`}
-	got, _, low, err = testSupervisorModel(ll.srv(t).URL).chat(context.Background(), "t1", "big", time.Minute, testPrompt(t, "security-audit", auditFacts{}), map[string]any{})
-	if err != nil || got != `{"verdict":"clear"}` || low || len(ll.chats) != 1 || ll.chats[0]["max_tokens"] != 9000.0 ||
+	ll = &fakeLiteLLM{finishes: []string{"stop"}, content: `{"findings":[]}`}
+	a, err = testSupervisorModel(ll.srv(t).URL).chat(context.Background(), "t1", "big", time.Minute, testPrompt(t, "security-audit", auditFacts{}), map[string]any{})
+	if err != nil || a.Content != `{"findings":[]}` || a.Low || len(ll.chats) != 1 || ll.chats[0]["max_tokens"] != 9000.0 ||
 		ll.chats[0]["reasoning_effort"] != nil || ll.chats[0]["allowed_openai_params"] != nil {
-		t.Fatalf("chat = %q, low %v, %v after calls %v; want the one answer at 9000 tokens with neither field", got, low, err, ll.chats)
+		t.Fatalf("chat = %+v, %v after calls %v; want the one answer at 9000 tokens with neither field", a, err, ll.chats)
 	}
 }
 
-// A second answer cut at its limit is no answer: the error names the limit
-// the gateway gave, as its output-limit header says; a first call the
-// headroom clamped is asked once more all the same, since the call at low
-// thinking depth needs less room. With no minute left before the caller's
-// deadline the cut answer is not asked again.
-func TestChatNamesTheAnswerLimitACutAnswerSpent(t *testing.T) {
+// An answer cut at its limit on every rung is no answer: on big, big
+// again and premium, the error naming the step, the card and the cut.
+// With no minute left before the caller's deadline the cut answer is not
+// asked again.
+func TestChatNamesACutAnswerNoRungFixed(t *testing.T) {
 	soon, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for name, tc := range map[string]struct {
 		ctx   context.Context
 		ll    *fakeLiteLLM
 		calls int
-		limit int
+		want  string
 	}{
-		"cut twice":                  {context.Background(), &fakeLiteLLM{finishes: []string{"length", "length"}, content: `{"`}, 2, 9000},
-		"cut twice under a headroom": {context.Background(), &fakeLiteLLM{finishes: []string{"length", "length"}, content: `{"`, ceiling: 5000}, 2, 5000},
-		"cut with no time left":      {soon, &fakeLiteLLM{finishes: []string{"length"}, content: `{"`}, 1, 9000},
+		"cut on every rung":     {context.Background(), &fakeLiteLLM{finishes: []string{"length", "length", "length"}, content: `{"`}, 3, "after 3 calls, the last on premium"},
+		"cut with no time left": {soon, &fakeLiteLLM{finishes: []string{"length"}, content: `{"`}, 1, "no time for rung 1 after 1 calls"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, _, err := testSupervisorModel(tc.ll.srv(t).URL).Chat(tc.ctx, "t1", "big", time.Minute, testPrompt(t, "model-review", reviewFacts{}), map[string]any{})
-			want := fmt.Sprintf("the model used its whole answer limit of %d tokens before it answered", tc.limit)
-			if err == nil || err.Error() != want || got != "" || len(tc.ll.chats) != tc.calls {
+			want := "step model-review on card t1: no answer of its shape " + tc.want + ": cut at the output limit"
+			var bad *badAnswerError
+			if !errors.As(err, &bad) || err.Error() != want || got != "" || len(tc.ll.chats) != tc.calls {
 				t.Fatalf("Chat = %q, %v after %d calls; want %q after %d", got, err, len(tc.ll.chats), want, tc.calls)
 			}
 		})
 	}
 }
 
-// The call once more holds its wave one more call's timeout: Chat tells
-// the activity's watch so before it asks again.
+// Each rung holds its wave one more call's timeout: the ladder tells the
+// activity's watch so before it asks again.
 func TestChatTellsTheWatchOfTheCallOnceMore(t *testing.T) {
 	var told []time.Duration
 	ctx := context.WithValue(context.Background(), oneMoreKey{}, func(d time.Duration) { told = append(told, d) })
-	ll := &fakeLiteLLM{finishes: []string{"length", "stop"}, contents: []string{`{"`, `{}`}}
+	ll := &fakeLiteLLM{finishes: []string{"length", "stop"}, contents: []string{`{"`, `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}}
 	if _, _, err := testSupervisorModel(ll.srv(t).URL).Chat(ctx, "t1", "big", time.Minute, testPrompt(t, "model-review", reviewFacts{}), map[string]any{}); err != nil || !slices.Equal(told, []time.Duration{time.Minute}) {
 		t.Fatalf("Chat: %v, told %v; want one more call of a minute told", err, told)
 	}

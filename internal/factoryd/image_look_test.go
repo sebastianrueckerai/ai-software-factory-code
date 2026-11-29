@@ -9,11 +9,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -33,6 +36,8 @@ type fakeVision struct {
 	calls []string
 	image []byte
 	err   error
+	// empty answers no words
+	empty bool
 }
 
 func (f *fakeVision) Vision(_ context.Context, taskID, alias, thread, ask string, image []byte, contentType string) (string, error) {
@@ -40,6 +45,9 @@ func (f *fakeVision) Vision(_ context.Context, taskID, alias, thread, ask string
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, taskID+"|"+alias+"|"+thread+"|"+ask+"|"+contentType)
 	f.image = image
+	if f.empty {
+		return " ", f.err
+	}
 	return "a login form, the button grey", f.err
 }
 
@@ -61,9 +69,8 @@ const planText = "# Plan\n\nTwo cards: the store, then the page.\n"
 // task t-1 on card sf/app#12 running a session in pod factory-agents-x/p1,
 // and child t-2 (card #13, no images of its own) of parent t-1. Card #12
 // carries img1.png on its issue and two image.png and a notes.txt on a
-// comment; the workspace holds shots/home.png, docs/plan.md, docs/big.md
-// a byte over the digest's cap (a worker that ignores it) and docs/huge.md,
-// which the worker refuses as too large.
+// comment; the workspace holds shots/home.png, docs/plan.md, docs/long.md and
+// docs/big.md, which is 100 MB by its size and never read.
 func newLookEnv(t *testing.T) *lookEnv {
 	t.Helper()
 	e := &lookEnv{store: newFakeStore(), vision: &fakeVision{}, serve: map[string][]byte{
@@ -109,16 +116,27 @@ func newLookEnv(t *testing.T) *lookEnv {
 		e.mu.Unlock()
 		var in struct{ Path string }
 		json.Unmarshal(b, &in)
+		if r.URL.Path == "/size" {
+			switch in.Path {
+			case "docs/plan.md":
+				io.WriteString(w, strconv.Itoa(len(planText)))
+				return
+			case "docs/long.md":
+				io.WriteString(w, strconv.Itoa(len(longDigestFile())))
+				return
+			case "docs/big.md":
+				io.WriteString(w, "100000000")
+				return
+			}
+		}
 		switch in.Path {
 		case "shots/home.png":
 			w.Header().Set("Content-Type", "image/png")
 			w.Write(pngBytes)
 		case "docs/plan.md":
 			io.WriteString(w, planText)
-		case "docs/big.md":
-			w.Write(bytes.Repeat([]byte("x"), policy.MaxDigestBytes+1))
-		case "docs/huge.md":
-			http.Error(w, "docs/huge.md is larger than 128 KiB, more than one digest reads: read the part you need with the read tool's offset and limit", http.StatusRequestEntityTooLarge)
+		case "docs/long.md":
+			io.WriteString(w, longDigestFile())
 		case "/etc/hostname":
 			http.Error(w, "/etc/hostname is outside the workspace", http.StatusForbidden)
 		case "old.png":
@@ -257,11 +275,11 @@ func TestImageLookRefusals(t *testing.T) {
 	e := newLookEnv(t)
 	e.serve[uuidA] = []byte("<html>not a picture</html>")
 	if code, body := e.look(t, `{"task_id":"t-1","card_image":"img1"}`); code != http.StatusUnsupportedMediaType ||
-		body != "img1.png is text/html; charset=utf-8, not a PNG, JPEG, WebP or GIF image" {
+		body != "analyze_image: img1.png is text/html; charset=utf-8, not PNG, JPEG, WebP or GIF: name an image file of one of those types" {
 		t.Fatalf("not an image = %d %q", code, body)
 	}
 	e.serve[uuidA] = bytes.Repeat([]byte{1}, policy.MaxLookBytes+1)
-	if code, body := e.look(t, `{"task_id":"t-1","card_image":"img1"}`); code != http.StatusRequestEntityTooLarge || body != "img1.png on card sf/app#12 is larger than 8 MiB" {
+	if code, body := e.look(t, `{"task_id":"t-1","card_image":"img1"}`); code != http.StatusRequestEntityTooLarge || body != "analyze_image: img1.png on card sf/app#12 is larger than 8 MiB: look at a smaller image" {
 		t.Fatalf("too large = %d %q", code, body)
 	}
 	e.serve[uuidA] = pngBytes
@@ -299,5 +317,102 @@ func TestImageLookRefusals(t *testing.T) {
 	if code, body := e.look(t, `{"task_id":"t-1","card_image":"img1"}`); code != http.StatusConflict ||
 		body != `the classes ["coder"] of task t-1 name no vision_model, which a look calls` {
 		t.Fatalf("no vision model = %d %q", code, body)
+	}
+}
+
+// briefLooks is newLookEnv with a timeline and the vision model wired for
+// the briefs' images, and card t-1's request for information answered by
+// comment 5, which holds two images and a text file, as its intake events
+// keep the answer.
+func briefLooks(t *testing.T) *lookEnv {
+	t.Helper()
+	e := newLookEnv(t)
+	objects := &fakeObjectStore{}
+	e.runner.objects, e.runner.timeline, e.runner.Vision = objects, &Timeline{Objects: objects}, e.vision
+	e.store.intakeEvents = []IntakeEvent{{TaskID: "t-1", Kind: IntakeInfoRequest, Author: "factoryd", CommentID: 4},
+		{TaskID: "t-1", Kind: IntakePosterComment, Author: "visitor", Body: "see", CommentID: 5}}
+	return e
+}
+
+// A card's brief carries the images of its issue and of the answers'
+// comments it is given, each looked at once: given only comment 6, which
+// holds none, comment 5 adds none, though the intake events hold it as an
+// answer. Its plan's card takes its parent's issue's images, as the
+// parent's looks described them.
+func TestIssueImagesTakeTheAnswersAndTheParentsImages(t *testing.T) {
+	e := briefLooks(t)
+	ctx := context.Background()
+	doc := e.runner.cfg.Policy().Document
+	card, _, _ := e.store.Task(ctx, "t-1")
+	grey := "a login form, the button grey"
+	issue := []harness.IssueImage{{Name: "img1.png", Text: grey}}
+	if got := e.runner.issueImages(ctx, card, doc, []int64{6}); !slices.Equal(got, issue) {
+		t.Fatalf("t-1's images without comment 5 passed %+v, want its issue's alone", got)
+	}
+	want := append(issue, harness.IssueImage{Name: "image.png", Text: grey}, harness.IssueImage{Name: "image.png", Text: grey})
+	for range 2 {
+		if got := e.runner.issueImages(ctx, card, doc, []int64{5}); !slices.Equal(got, want) {
+			t.Fatalf("t-1's images %+v, want %+v", got, want)
+		}
+	}
+	if len(e.vision.calls) != 3 {
+		t.Fatalf("vision calls %q, want one per image", e.vision.calls)
+	}
+	child, _, _ := e.store.Task(ctx, "t-2")
+	if got := e.runner.issueImages(ctx, child, doc, nil); !slices.Equal(got, issue) || len(e.vision.calls) != 3 {
+		t.Fatalf("t-2's images %+v after %d looks, want its parent's img1.png as described", got, len(e.vision.calls))
+	}
+}
+
+// The screening of a card looks at the card's issue images first; the
+// look is the card's, so the card's own brief looks no more.
+func TestIssueImagesOfAScreeningAreTheCards(t *testing.T) {
+	e := briefLooks(t)
+	ctx := context.Background()
+	doc := e.runner.cfg.Policy().Document
+	screening := Task{ID: "t-5", Repository: "sf/app", Status: "running", RequiredCapabilities: []string{"coder"}, Parent: "t-1", Source: SourceScreening, Track: "direct"}
+	if err := e.store.CreateTask(ctx, screening); err != nil {
+		t.Fatal(err)
+	}
+	want := []harness.IssueImage{{Name: "img1.png", Text: "a login form, the button grey"}}
+	if got := e.runner.issueImages(ctx, screening, doc, nil); !slices.Equal(got, want) {
+		t.Fatalf("the screening's images %+v, want %+v", got, want)
+	}
+	card, _, _ := e.store.Task(ctx, "t-1")
+	if got := e.runner.issueImages(ctx, card, doc, nil); !slices.Equal(got, want) || len(e.vision.calls) != 1 {
+		t.Fatalf("the card's images %+v after %d looks, want the screening's one look", got, len(e.vision.calls))
+	}
+}
+
+// A look that gives no description names why: a refusal by its decision
+// and reason, a frozen class's with the reset and no answer for an
+// approver, a failed call, an empty answer. It is booked, so the next
+// brief within the hour looks no more.
+func TestIssueImagesBookALookWithoutADescription(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err     error
+		empty   bool
+		missing string
+	}{
+		"refused": {&policy.Refusal{Decision: policy.RefusedBudget, Reason: "task headroom 0.000000 EUR"}, false,
+			"the look was refused (refused_budget): task headroom 0.000000 EUR"},
+		"frozen": {&policy.Refusal{Decision: "refused_provider_limit", Reason: "zai's limit holds until 10:00 UTC.", Until: time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)}, false,
+			"the look was refused (refused_provider_limit): zai's limit holds until 10:00 UTC. The class is frozen until 2026-11-28T10:00:00Z"},
+		"failed": {errors.New("stream ended before [DONE]"), false, "the vision model's call failed"},
+		"empty":  {nil, true, "the vision model gave no description"},
+	} {
+		e := briefLooks(t)
+		e.store.intakeEvents = nil
+		e.vision.err, e.vision.empty = tc.err, tc.empty
+		ctx := context.Background()
+		card, _, _ := e.store.Task(ctx, "t-1")
+		for range 2 {
+			if got := e.runner.issueImages(ctx, card, e.runner.cfg.Policy().Document, nil); !slices.Equal(got, []harness.IssueImage{{Name: "img1.png", Missing: tc.missing}}) {
+				t.Fatalf("%s: images %+v, want img1.png missing %q", name, got, tc.missing)
+			}
+		}
+		if len(e.vision.calls) != 1 {
+			t.Fatalf("%s: vision calls %q, want the one look booked", name, e.vision.calls)
+		}
 	}
 }

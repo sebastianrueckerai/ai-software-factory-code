@@ -270,8 +270,8 @@ var allDoneMu sync.Mutex
 const ReasonCardGone = "its card is gone: "
 
 // cardGone tells why report task c's card is gone, "" while it is not:
-// closed, or failed for a screening or a sizing, whose gate belongs to
-// the card's run. A failed plan keeps its prover, which a replan of the
+// closed, or failed for a screening, whose gate belongs to the card's
+// run. A failed plan keeps its prover, which a replan of the
 // plan takes up again, and a done plan's prover still writes its proofs.
 func cardGone(ctx context.Context, store Store, c Task) (string, error) {
 	parent, ok, err := store.Task(ctx, c.Parent)

@@ -345,7 +345,7 @@ func TestOpenTripHealedOnAReportCardFindsItsStop(t *testing.T) {
 	ctx := context.Background()
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
-	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET source = $1, issue_number = 0 WHERE id = 't1'`, SourceSizing); err != nil {
+	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET source = $1, issue_number = 0 WHERE id = 't1'`, SourceScreening); err != nil {
 		t.Fatal(err)
 	}
 	asked := g.faced(t, GateStopped+"RunReport (attempt 1) past its bound of 10m0s: the session made no call\nRecommendation: run it again")

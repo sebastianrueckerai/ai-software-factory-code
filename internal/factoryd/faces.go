@@ -779,10 +779,10 @@ func Overruled(f CaseFacts, reason string) map[string]CheckVerdict {
 
 // stepNames are the steps of a card its helper tasks are, as a line
 // names them.
-var stepNames = map[string]string{SourceScreening: "the screening", SourceSizing: "the sizing", SourceProver: "the proof writing"}
+var stepNames = map[string]string{SourceScreening: "the screening", SourceProver: "the proof writing"}
 
 // HelperStep is the step of its parent a helper task of source is, as a
-// line names it ("the sizing"); "" for a source of no helper.
+// line names it ("the screening"); "" for a source of no helper.
 func HelperStep(source string) string { return stepNames[source] }
 
 // theCard finds "the card" and "this card", not "the cards"; aSession

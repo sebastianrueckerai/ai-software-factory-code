@@ -530,6 +530,75 @@ func TestRequestInfo(t *testing.T) {
 	}
 }
 
+// The thin-issue check's question goes to the author of a card no session
+// started, queued: factoryd's own words, no fenced request of an agent,
+// the card waiting on its author and the alert factoryd's.
+func TestRequestInfoAsksTheThinIssuesQuestion(t *testing.T) {
+	task := Task{ID: "t1", Status: "queued", Objective: "the page is broken", Repository: "sf/repo", IssueNumber: 4, Kind: "agent", Author: "visitor", Track: "direct"}
+	r, store, _ := newActivityRunner(t, task, &prForgejo{})
+	fj := &requestInfoForgejo{}
+	r.forgejo = &Forgejo{BaseURL: fj.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
+	v := testPolicyVersion()
+	v.Document.Approvers = []string{"sebastian"}
+	r.cfg.Policy = func() policy.Version { return v }
+	val, err := execActivity(t, r, ActivityRequestInfo, "t1", thinIssueAsk)
+	if id := getInto[int64](t, val, err); id != 901 || store.tasks["t1"].Status != "waiting-poster" {
+		t.Fatalf("comment id %d, status %s; want 901 and waiting-poster", id, store.tasks["t1"].Status)
+	}
+	want := "Please reply on this issue with the steps that show the problem, what you expected and what happened instead, and where it happens.\n\n" +
+		"No agent starts on this issue until then. Without an answer in 14 days the issue closes as not reproducible.\n\ncc @visitor @sebastian"
+	if len(fj.comments) != 1 || fj.comments[0] != want {
+		t.Fatalf("comment =\n%q\nwant\n%q", fj.comments, want)
+	}
+	if a := store.alertRows(); len(a) != 1 || a[0].Kind != AlertInfoRequest || a[0].Source != "factoryd" {
+		t.Fatalf("alerts = %+v, want factoryd's info_request", a)
+	}
+}
+
+// The board asks factoryd's thin-issue request as the author's request
+// for information: its row's source is the author and its case
+// agent_request_info, which only the author's answer decides. Its face
+// asks what reproduces the fault, in an ask the board takes as one, and
+// its why, its own-words answer and its kind's words name no agent; an
+// agent's request keeps its own.
+func TestTheThinRequestsCaseAsksWhatReproducesTheFault(t *testing.T) {
+	card := Task{ID: "t1", Kind: "agent", Status: "waiting-poster", Repository: "sf/repo", IssueNumber: 4, Author: "visitor", Track: "direct"}
+	same := func(s string) string { return s }
+	room := CaseFacts{SessionCap: 3, AgentTimeCapS: 3600, SessionLeastS: 600, BudgetEUR: 5}
+	row := InfoRequestRow(card, room, thinIssueAsk, 901, time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), same, same)
+	if row["source"] != "author" {
+		t.Fatalf("row source %v, want author", row["source"])
+	}
+	c, err := CaseFromAsk(card, Event{Detail: row}, "")
+	if err != nil || c.Kind != CaseAgentRequestInfo {
+		t.Fatalf("case %s, %v; want %s", c.Kind, err, CaseAgentRequestInfo)
+	}
+	face := FaceRow(c, card, FactsOf(c), "", nil, same, same)
+	if face["ask"] != "What reproduces the fault this issue reports: the steps, what was expected and what happened, and where?" ||
+		face["why"] != "The issue gives nothing to reproduce its fault by, so no session starts until someone says how." {
+		t.Fatalf("face ask %q, why %q", face["ask"], face["why"])
+	}
+	if ask, _ := face["ask"].(string); !readsAsAsk(ask) {
+		t.Fatalf("ask %q does not read as one ask", ask)
+	}
+	own := AskOffer{Value: ActContinue + "/" + variantOwnWords, Label: "Answer in my words", Effect: "Posts your answer on the issue as you, and the card starts."}
+	if offers, _ := row["offers"].([]AskOffer); !slices.Contains(offers, own) {
+		t.Fatalf("offers %+v, want %+v", row["offers"], own)
+	}
+	if words := caseWords("#4", c); !strings.HasPrefix(words, "the request for reproduction steps on #4 (") {
+		t.Fatalf("case words %q", words)
+	}
+	agent := InfoRequestRow(card, room, InfoRequestReason("Which browser?", "the steps", "the version"), 902, time.Now(), same, same)
+	c, _ = CaseFromAsk(card, Event{Detail: agent}, "")
+	if face := FaceRow(c, card, FactsOf(c), "", nil, same, same); face["ask"] != "Which browser?" || face["why"] != "The agent cannot go on without this answer." {
+		t.Fatalf("an agent's request: ask %q, why %q; want its own words", face["ask"], face["why"])
+	}
+	own.Effect = "Sends your words to the agent as its answer."
+	if offers, _ := agent["offers"].([]AskOffer); !slices.Contains(offers, own) || !strings.HasPrefix(caseWords("#4", c), "the agent's request for information on #4 (") {
+		t.Fatalf("an agent's request: offers %+v, case words %q", agent["offers"], caseWords("#4", c))
+	}
+}
+
 // After 14 days the issue gets the comment and is closed, once.
 func TestCloseNotReproduced(t *testing.T) {
 	task := Task{ID: "t1", Status: "waiting-poster", Repository: "sf/repo", IssueNumber: 4, Kind: "agent", Track: "direct"}
@@ -549,7 +618,8 @@ func TestCloseNotReproduced(t *testing.T) {
 
 // A healed run rebuilds both waits from the intake events and the asks: an
 // ask's answers are the trusted comments before the information request,
-// the request's answers the author's and the writers' after it.
+// the request's answers the author's and the writers' after it, until the
+// card's next stage began.
 func TestReconcileRebuildsTheInfoRequest(t *testing.T) {
 	at := time.Date(2026, 9, 20, 10, 0, 0, 0, time.UTC)
 	asks := []AskAnchor{askAt(100, "The agent asks: q?\nWhy: w\nRecommendation: r")}
@@ -565,12 +635,18 @@ func TestReconcileRebuildsTheInfoRequest(t *testing.T) {
 	if len(answers) != 1 || !strings.Contains(answers[0], "answer") {
 		t.Fatalf("answers = %q, want only the writer's before the information request", answers)
 	}
-	req, when, info, answered := posterInfoFrom(events, asks)
-	if req != 200 || !when.Equal(at) || !slices.Equal(info, []string{"visitor: Firefox", "sebastian: on Linux"}) || !answered {
-		t.Fatalf("request %d at %s, info %q, answered %v", req, when, info, answered)
+	req, when, info, comments, answered := posterInfoFrom(events, asks, nil)
+	if req != 200 || !when.Equal(at) || !slices.Equal(info, []string{"visitor: Firefox", "sebastian: on Linux"}) || !slices.Equal(comments, []int64{201, 203}) || !answered {
+		t.Fatalf("request %d at %s, info %q, comments %v, answered %v", req, when, info, comments, answered)
 	}
-	if _, _, _, answered := posterInfoFrom(append(events, IntakeEvent{Kind: IntakeInfoRequest, CommentID: 300}), asks); answered {
+	if _, _, _, _, answered := posterInfoFrom(append(events, IntakeEvent{Kind: IntakeInfoRequest, CommentID: 300}), asks, nil); answered {
 		t.Fatal("a newer request is not answered by the older answers")
+	}
+	// the card's next stage after the request ends its answers; one that
+	// began before the request does not
+	events[3].CreatedAt, events[4].CreatedAt, events[5].CreatedAt = at.Add(time.Hour), at.Add(2*time.Hour), at.Add(3*time.Hour)
+	if _, _, info, comments, _ := posterInfoFrom(events, asks, []time.Time{at.Add(-time.Hour), at.Add(90 * time.Minute)}); !slices.Equal(info, []string{"visitor: Firefox"}) || !slices.Equal(comments, []int64{201}) {
+		t.Fatalf("bounded by a stage at 11:30: info %q, comments %v; want Firefox alone", info, comments)
 	}
 }
 
@@ -806,7 +882,7 @@ func TestStandingOfAnAuthorlessTask(t *testing.T) {
 func TestModelReviewCarriesTheLastRoundOnly(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/main.go b/main.go\n"}
 	r, _, objects := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"the flag is checked now","strict_improvement":true}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"the flag is checked now","strict_improvement":true,"findings":[]}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	earlier := []Review{
 		{Verdict: "concerns", Summary: "round one", Findings: []string{"main.go: name the flag"}},
@@ -838,12 +914,12 @@ func TestModelReviewCarriesTheLastRoundOnly(t *testing.T) {
 }
 
 // A review in parts joins its parts' summaries; as the next round's last
-// review its summary is capped as one answer's. The round the workflow
+// review its summary is fed back as stored. The round the workflow
 // passes is the one the timeline counts.
-func TestModelReviewCapsTheLastSummary(t *testing.T) {
+func TestModelReviewFeedsTheLastSummaryAsStored(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/main.go b/main.go\n"}
 	r, _, objects := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","strict_improvement":true}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","strict_improvement":true,"findings":[]}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	last := Review{Verdict: "concerns", Summary: strings.Repeat("a", 600) + "\n\n" + strings.Repeat("b", 600), Findings: []string{"main.go: x"}}
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, []Review{last}, 3); err != nil {
@@ -855,7 +931,7 @@ func TestModelReviewCapsTheLastSummary(t *testing.T) {
 	if err := json.Unmarshal([]byte(userMessage(ll.chats[0])), &in); err != nil {
 		t.Fatal(err)
 	}
-	if want := strings.Repeat("a", 500) + "…"; in.LastReview.Summary != want {
+	if want := last.Summary; in.LastReview.Summary != want {
 		t.Fatalf("last review's summary = %d bytes, want %d", len(in.LastReview.Summary), len(want))
 	}
 	if timeline := string(objGet(objects, "sessions/t1/timeline.jsonl")); !strings.Contains(timeline, `"round":3`) {
@@ -890,7 +966,7 @@ func TestLastVerdict(t *testing.T) {
 func TestModelReviewSendsEachLastFindingToItsPart(t *testing.T) {
 	fj := &gateForgejo{diff: diffFile("a.go", 30<<10) + diffFile("b.go", 30<<10)}
 	r, _, _ := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	last := Review{Verdict: "concerns", Summary: "s", Findings: []string{"a.go:3: unchecked error", "b.go:7: the lock is never released", "the change lacks a test"}}
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, []Review{last}); err != nil {

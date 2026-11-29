@@ -439,21 +439,21 @@ func TestGateAuditClear(t *testing.T) {
 // refusal, a failed call and a policy without an audit model are each a
 // finding that names why.
 func TestGateAuditWithoutAVerdictIsAFinding(t *testing.T) {
+	const invalidAudit = "the audit's answer is invalid: step security-audit on card t1: no answer of its shape after 3 calls, the last on premium: "
 	for name, tc := range map[string]struct {
 		ll      *fakeLiteLLM
 		model   bool
 		why     string
 		timeout time.Duration
 	}{
-		"unparseable arguments": {&fakeLiteLLM{arguments: []string{"LGTM"}}, true, "the answer is not one JSON object", 0},
-		"text":                  {&fakeLiteLLM{content: "LGTM"}, true, "answered in text, not through its answer tool", 0},
-		"empty":                 {&fakeLiteLLM{content: ""}, true, "answered in text, not through its answer tool", 0},
-		"cut twice": {&fakeLiteLLM{content: `{"`, finishes: []string{"length", "length"}}, true,
-			"the audit call failed: the model used its whole answer limit of 9000 tokens before it answered", 0},
-		"timed out":      {&fakeLiteLLM{content: `{}`, delay: time.Second}, true, "the audit call failed: the model did not answer within 50ms", 50 * time.Millisecond},
-		"refused_budget": {&fakeLiteLLM{status: http.StatusPaymentRequired, decision: "refused_budget"}, true, "refused by the gateway (refused_budget)", 0},
-		"upstream error": {&fakeLiteLLM{status: http.StatusBadGateway}, true, "status 502", 0},
-		"no audit model": {&fakeLiteLLM{content: "{}"}, false, "the policy names no audit model", 0},
+		"unparseable arguments": {&fakeLiteLLM{arguments: []string{"LGTM", "LGTM", "LGTM"}}, true, invalidAudit + "not one JSON object", 0},
+		"text":                  {&fakeLiteLLM{content: "LGTM"}, true, invalidAudit + "answered in text, not through the answer tool", 0},
+		"empty":                 {&fakeLiteLLM{content: ""}, true, invalidAudit + "answered in text, not through the answer tool", 0},
+		"cut on every rung":     {&fakeLiteLLM{content: `{"`, finishes: []string{"length", "length", "length"}}, true, invalidAudit + "cut at the output limit", 0},
+		"timed out":             {&fakeLiteLLM{content: `{}`, delay: time.Second}, true, "the audit call failed: the model did not answer within 50ms", 50 * time.Millisecond},
+		"refused_budget":        {&fakeLiteLLM{status: http.StatusPaymentRequired, decision: "refused_budget"}, true, "refused by the gateway (refused_budget)", 0},
+		"upstream error":        {&fakeLiteLLM{status: http.StatusBadGateway}, true, "status 502", 0},
+		"no audit model":        {&fakeLiteLLM{content: "{}"}, false, "the policy names no audit model", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, _ := newAuditRunner(t, &gateForgejo{diff: "d"}, tc.ll, true)
@@ -602,7 +602,8 @@ func TestGateAuditCountsThePartsFindingsByText(t *testing.T) {
 // silent: 25 findings are all listed, and clear once a human confirmed the
 // 25. An answer of 50, the most one answer lists, may have left findings
 // out, and one more finding at no file says so: confirming the 50 leaves
-// the verdict at findings. 60 keep the first 50 and count the other 10.
+// the verdict at findings. 60, past a tenth over the 50 (55), are no
+// answer: the answer ladder refuses them on every rung.
 func TestGateAuditNeverClearsPastWhatTheModelListed(t *testing.T) {
 	diff := ""
 	for f := range 10 {
@@ -654,11 +655,10 @@ func TestGateAuditNeverClearsPastWhatTheModelListed(t *testing.T) {
 		t.Fatalf("50 findings, all confirmed: %v %+v, want findings, the maximum's alone", res.Verdict, res.Findings)
 	}
 
-	content, listed = answer(6, 10)
+	content, _ = answer(6, 10)
 	r, _ = newAuditRunner(t, &gateForgejo{diff: diff}, &fakeLiteLLM{content: content}, true)
-	want := append(append([]AuditFinding{full(60)}, listed[:50]...), AuditFinding{Item: "... and 10 more", Why: "the card lists the first 50 of the parts' findings"})
-	if res := run(r); !slices.Equal(res.Findings, want) {
-		t.Fatalf("60 findings: %d findings, the first %+v, the last %+v", len(res.Findings), res.Findings[0], res.Findings[len(res.Findings)-1])
+	if res := run(r); len(res.Findings) != 1 || res.Findings[0].Item != auditNoVerdict || !strings.HasSuffix(res.Findings[0].Why, "findings: 60 items, at most 50") {
+		t.Fatalf("60 findings: %+v, want the no-verdict finding naming the 60", res.Findings)
 	}
 }
 
@@ -805,7 +805,7 @@ func TestGateAuditPartWithoutAVerdict(t *testing.T) {
 	r, _ := newAuditRunner(t, &gateForgejo{diff: diff}, ll, true)
 	val, err := execActivity(t, r, ActivityGateAudit, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	res := getInto[AuditResult](t, val, err)
-	if len(res.Findings) != 2 || res.Findings[0].Item != auditNoVerdict || !strings.HasPrefix(res.Findings[0].Why, "part 1 of 2: the audit call failed: step security-audit answered in text") ||
+	if len(res.Findings) != 2 || res.Findings[0].Item != auditNoVerdict || !strings.HasPrefix(res.Findings[0].Why, "part 1 of 2: the audit's answer is invalid: step security-audit on card t1: no answer of its shape") ||
 		res.Findings[1] != (AuditFinding{Item: "secrets", File: "b.go", Line: 1, Why: "w"}) {
 		t.Fatalf("audit = %+v", res)
 	}
@@ -832,7 +832,7 @@ func TestGateAuditKeepsAPartsNoVerdictPastTheCap(t *testing.T) {
 	val, err := execActivity(t, r, ActivityGateAudit, "t1", PullRequest{Number: 9}, "c1", GateResults{}, 1)
 	res := getInto[AuditResult](t, val, err)
 	if len(res.Findings) != 52 || res.Findings[0].Item != auditListFull || res.Findings[1].Item != auditNoVerdict ||
-		!strings.HasPrefix(res.Findings[1].Why, "part 2 of 2: the audit call failed: step security-audit-part answered in text") || res.Findings[51].Why != `w (at "n49.go", no path of the diff)` {
+		!strings.HasPrefix(res.Findings[1].Why, "part 2 of 2: the audit's answer is invalid: step security-audit-part on card t1: no answer of its shape") || res.Findings[51].Why != `w (at "n49.go", no path of the diff)` {
 		t.Fatalf("audit = %d findings %+v, want the maximum, part 2's no-verdict and the 50", len(res.Findings), res.Findings)
 	}
 	rows := eventsOfKind(r.store.(*fakeStore), EventGateAudit)

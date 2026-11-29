@@ -420,23 +420,23 @@ func TestFindMatchesWhatTheFaceShows(t *testing.T) {
 	}
 }
 
-// A card whose helper task works reads no "stale": the sizing filed 3 min
-// ago is the card's activity, though the card's own newest event is two
+// A card whose helper task works reads no "stale": the screening filed 3
+// min ago is the card's activity, though the card's own newest event is two
 // hours old. A helper as quiet as its card leaves the mark.
 func TestAHelperAtWorkKeepsItsCardFresh(t *testing.T) {
 	r, ck, _ := helperRig(t)
 	if face := smallCard(t, r, ck, "t-c"); strings.Contains(face, "stale") {
-		t.Errorf("the card whose sizing works reads stale:\n%s", face)
+		t.Errorf("the card whose screening works reads stale:\n%s", face)
 	}
 	r.tasks.mu.Lock()
 	for i := range r.tasks.tasks {
-		if r.tasks.tasks[i].ID == "t-size" {
+		if r.tasks.tasks[i].ID == "t-rescreen" {
 			r.tasks.tasks[i].CreatedAt = time.Now().Add(-2 * time.Hour)
 		}
 	}
 	r.tasks.mu.Unlock()
 	if face := smallCard(t, r, ck, "t-c"); !strings.Contains(face, "stale") {
-		t.Errorf("the card whose sizing is quiet for two hours does not read stale:\n%s", face)
+		t.Errorf("the card whose screening is quiet for two hours does not read stale:\n%s", face)
 	}
 }
 

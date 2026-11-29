@@ -40,13 +40,14 @@ var agentDocClasses = []string{"coder"}
 func AgentDocDirectIDs() []string {
 	return []string{"checkin", "model-review", "security-audit", "gate-supervisor",
 		"judgement", "delta-planner", "holdout-proposer",
-		"answer-screener", "brief-writer", "case-brief-writer",
+		"answer-screener", "sizing", "thin-issue", "brief-writer", "case-brief-writer",
 		"case-checkin", "plan-namer", "digest", "image-look", "follow-liveness"}
 }
 
 // AgentDocDirectAnswer is the answer the fake gateway scripts for direct
-// agent id: the one answer that ends its capture on its first call. The
-// gateway gives it as the arguments of the answer tool a call forces.
+// agent id: the one answer that ends its capture on its first call, a
+// typed step's fitting its answer type. The gateway gives it as the
+// arguments of the answer tool a call forces.
 func AgentDocDirectAnswer(id string) string {
 	switch id {
 	case "case-checkin":
@@ -57,6 +58,27 @@ func AgentDocDirectAnswer(id string) string {
 		return `{"holdouts":[]}`
 	case "follow-liveness":
 		return `{"ok":true}`
+	case "model-review":
+		return `{"verdict":"approve","summary":"The change counts the skipped rows as briefed.","findings":[],"strict_improvement":false}`
+	case "security-audit":
+		return `{"findings":[]}`
+	case "gate-supervisor":
+		return `{"action":"wait","diagnosis":"The checks are still running."}`
+	case "judgement":
+		return `{"verdict":"met","reason":"The artifact shows the skipped rows counted."}`
+	case "delta-planner":
+		return `{"card":{"title":"Count the skipped rows","why":"The criterion is unmet.","summary":"Counts the rows the import skips.",` +
+			`"brief":"Count the skipped rows.","directories":[],"depends_on":[],"acceptance":[{"text":"A test counts 3 skipped rows."}],"size":"small"}}`
+	case "answer-screener":
+		return `{"clear":true}`
+	case "sizing":
+		return `{"size":"small"}`
+	case "thin-issue":
+		return `{"thin":false}`
+	case "brief-writer":
+		return `{"brief":"A plan waits for its approval.","detail":"- one card"}`
+	case "case-brief-writer":
+		return `{"happened":"The check-in found a fault.","left":"The fix waits for its review."}`
 	}
 	return `{"decision":"continue"}`
 }
@@ -82,6 +104,10 @@ func AgentDocDirect(ctx context.Context, id, gwURL string, v policy.Version, hc 
 		return agentDocHoldout(ctx, gwURL, v, hc)
 	case "answer-screener":
 		return agentDocAnswer(ctx, gwURL, v, hc)
+	case "sizing":
+		return agentDocSizing(ctx, gwURL, v, hc)
+	case "thin-issue":
+		return agentDocThinIssue(ctx, gwURL, v, hc)
 	case "brief-writer":
 		return agentDocBrief(ctx, gwURL, v, hc)
 	case "case-brief-writer":
@@ -453,7 +479,7 @@ const agentDocAnswerTag = "answerdoc1"
 // agentDocAnswer drives the answer screening on a late answer of the
 // issue's author, with the markers the capture scripts.
 func agentDocAnswer(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
-	m, _, err := agentDocModel(gwURL, v, policy.PurposeReview, hc)
+	m, _, err := agentDocModel(gwURL, v, policy.PurposeAnswerScreener, hc)
 	if err != nil {
 		return nil, err
 	}
@@ -477,9 +503,56 @@ func agentDocAnswer(ctx context.Context, gwURL string, v policy.Version, hc *htt
 		agentDocStanding(system),
 		{Name: "the screening prompt", Symbol: "factoryd.answerSystem", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: system.Facts()},
 		{Name: "the screening call's facts", Symbol: "factoryd.answerInput", Kind: agentdoc.KindBuilder,
-			Place: agentdoc.PlaceUser, Text: marshalled(in)},
+			Place: agentdoc.PlaceUser, Text: marshalled(map[string]any{"state": in})},
 		{Name: "the answer between markers", Symbol: "sanitize.Inbound", Kind: agentdoc.KindBuilder,
 			Place: agentdoc.PlaceUser, Text: agentDocJSON(in.Answer)},
+	})
+}
+
+// agentDocSizing drives the sizing of the fixture card on its chat model:
+// the capture's policy names no label model.
+func agentDocSizing(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
+	m, _, err := agentDocModel(gwURL, v, policy.PurposeSizing, hc)
+	if err != nil {
+		return nil, err
+	}
+	card := agentDocCard()
+	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	if _, err := r.sizing(ctx, card, nil); err != nil {
+		return nil, err
+	}
+	p, err := prompts.Build("sizing", sizeLines(v.Document.Risk.LargeLines))
+	if err != nil {
+		return nil, err
+	}
+	return agentDocWithAnswer(p, []agentdoc.Span{
+		agentDocStanding(p),
+		{Name: "the sizing's bounds and question", Symbol: "factoryd.sizingText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: p.Facts()},
+		{Name: "the card's issue", Symbol: "factoryd.issueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+			Text: marshalled(map[string]any{"state": issueInput{Repository: card.Repository, Issue: card.Objective}})},
+	})
+}
+
+// agentDocThinIssue drives the thin-issue check of the fixture card on its
+// chat model: the capture's policy names no label model.
+func agentDocThinIssue(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
+	m, _, err := agentDocModel(gwURL, v, policy.PurposeThinIssue, hc)
+	if err != nil {
+		return nil, err
+	}
+	card := agentDocCard()
+	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	if _, err := r.thinIssue(ctx, card); err != nil {
+		return nil, err
+	}
+	p, err := prompts.Build("thin-issue", "")
+	if err != nil {
+		return nil, err
+	}
+	return agentDocWithAnswer(p, []agentdoc.Span{
+		agentDocStanding(p),
+		{Name: "the card's issue", Symbol: "factoryd.issueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+			Text: marshalled(map[string]any{"state": issueInput{Repository: card.Repository, Issue: card.Objective}})},
 	})
 }
 
@@ -686,7 +759,7 @@ func agentDocNamer(ctx context.Context, gwURL string, v policy.Version, hc *http
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
 		{Name: "the plan's facts", Symbol: "factoryd.nameFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
-			Text: agentDocJSON(nameFacts(title, p.Spec.Outcome, p.Summary, taken, 1))},
+			Text: agentDocJSON(nameFacts(title, p.Spec.Outcome, p.Summary, taken))},
 	})
 }
 
@@ -699,6 +772,10 @@ func (agentDocCardStore) Task(_ context.Context, id string) (Task, bool, error) 
 }
 
 func (agentDocCardStore) InsertAlert(context.Context, Alert) (int64, error) { return 0, nil }
+
+func (agentDocCardStore) ProjectByRepository(context.Context, string) (Project, bool, error) {
+	return Project{}, false, nil
+}
 
 func (agentDocCardStore) PlanProofs(context.Context, string) ([]PlanProof, error) { return nil, nil }
 
@@ -721,7 +798,11 @@ func (agentDocPod) PodIP(context.Context, string, string) (string, error) { retu
 // on the call body the gateway hands it, with the session's worker
 // serving file out of its workspace.
 func agentDocSessionTool(ctx context.Context, v policy.Version, door func(*Runner) http.HandlerFunc, file []byte, body string) error {
-	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/size" {
+			fmt.Fprint(w, len(file))
+			return
+		}
 		w.Write(file) // #nosec G104 -- the capture's own reader, and a short write fails the call it serves
 	}))
 	defer worker.Close()

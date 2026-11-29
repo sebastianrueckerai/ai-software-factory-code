@@ -81,7 +81,7 @@
 {{end}}{{else if eq .Kind "plan"}}<h4>The plan</h4>{{with .PlanSummary}}<div class="info">{{markup .}}</div>
 {{end}}{{with .PlanOutcome}}<p>{{.}}</p>
 {{end}}{{with .PlanGlossary}}<ul class="glossary">{{range .}}<li>{{.}}</li>{{end}}</ul>
-{{end}}{{with .PlanRows}}<ul>{{range .}}<li>{{.Title}}</li>{{end}}</ul>
+{{end}}{{with .PlanRows}}<ul>{{range .}}<li>{{.Title}}{{with .FollowUps}}<ul>{{range .}}<li>{{.Line}}</li>{{end}}</ul>{{end}}</li>{{end}}</ul>
 {{end}}{{with .PlanStill}}<p>Still to plan: {{join . ", "}}.</p>
 {{end}}{{with .TakeOffWhys}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>
 {{end}}{{range .Questions}}{{if .Answered}}<p class="answered">{{if eq .Kind "confirmation"}}{{askline .Text}}{{else}}{{.Text}}{{end}}: {{.Reply}} ({{.AnsweredBy}})</p>

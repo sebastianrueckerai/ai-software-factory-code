@@ -18,7 +18,7 @@ const (
 )
 
 const (
-	codingWrapUp = "Finish what runs, run bash check changed if it is quick, and end the session with your last message, so the factory pushes your work."
+	codingWrapUp = "Finish what runs and end the session with your last message, so the factory pushes your work."
 	planWrapUp   = "File your answer now with the filing tool of your step, with what you have read: an answer filed late is better than none."
 )
 

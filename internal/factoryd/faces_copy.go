@@ -139,7 +139,6 @@ var Vocabulary = []Answer{
 	{Action: ActClose, Variant: variantNoted, Label: "Noted", Effect: "Ends this notice."},
 	{Action: ActClose, Variant: variantIssue, Label: "Close the issue", Effect: "Closes the card's issue."},
 	{Action: ActClose, Variant: SourceScreening, Label: "End the screening", Effect: "Ends the screening. You then decide whether an agent may work on this card."},
-	{Action: ActClose, Variant: SourceSizing, Label: "End the sizing", Effect: "Ends the sizing. This card goes on at the size it was filed with."},
 	{Action: ActClose, Variant: SourceProver, Label: "End the proof writing", Effect: "Ends the proof writing. The plan goes on without its tests."},
 	{Action: ActClose, Variant: variantDismiss, Label: "End the card", Effect: "Ends the card and stops watching the chain until main moves."},
 	{Action: ActClose, Variant: variantPlanWait, Label: "End the failed card", Effect: "Ends the failed card. The plan goes on without it.",
@@ -302,6 +301,12 @@ func openDependency(f Facts) string {
 // effectFills are the effect lines the facts write, by answer key.
 var effectFills = map[string]func(Facts) string{
 	ActNote: waitEffect, KeyPark: waitEffect,
+	ActContinue + "/" + variantOwnWords: func(f Facts) string {
+		if thinCase(f.Case) {
+			return thinAnswerEffect
+		}
+		return ""
+	},
 	ActClose + "/" + variantDone: func(f Facts) string { return factString(f.Case, "check") },
 	ActApproveMerge: func(f Facts) string {
 		if ChoiceKind(f.Case.Kind) {
@@ -526,8 +531,8 @@ func init() {
 			Suggest: func(f Facts) (string, string, string) {
 				return agentPick(f), "the agent", agentLine(f, "Recommendation")
 			}}),
-		CaseAgentRequestInfo: work(FaceSpec{Ask: agentAsk("The agent needs an answer to go on. What should it know?"),
-			Why: fixed("The agent cannot go on without this answer."), Story: infoStory,
+		CaseAgentRequestInfo: work(FaceSpec{Ask: thinOr(thinFaceAsk, agentAsk("The agent needs an answer to go on. What should it know?")),
+			Why: thinOr(thinFaceWhy, fixed("The agent cannot go on without this answer.")), Story: infoStory,
 			Answers: keys(ActContinue+"/"+variantOwnWords, ActNote, ActClose)}),
 		CasePlanQuestion:     planQuestionFace,
 		CasePlanConfirmation: planConfirmFace,
@@ -946,7 +951,7 @@ func writerLines(s Story, c Case) Story {
 		s.Happened = both(firstSentence(s.Happened), h)
 	}
 	if l := line(c.BriefDetail); l != "" && !strings.Contains(s.Left, l) {
-		// the writer's door bounds l to fit (writerLeftMax)
+		// the answer ladder holds l to writerLeftMax and its slack, which fit
 		s.Left = strings.TrimSpace(l + " " + s.Left)
 	}
 	return s
@@ -1368,6 +1373,17 @@ func depWhy(f Facts) string {
 func agentQuestion(f Facts) string {
 	q := EscalationQuestion(cmp.Or(factString(f.Case, "face"), factString(f.Case, "reason"), f.Case.Problem))
 	return strings.TrimSpace(strings.TrimPrefix(q, agentAsksAuthor))
+}
+
+// thinOr is thin for the case of factoryd's thin-issue request
+// (thinAsked), else agent's words.
+func thinOr(thin string, agent func(Facts) string) func(Facts) string {
+	return func(f Facts) string {
+		if thinCase(f.Case) {
+			return thin
+		}
+		return agent(f)
+	}
 }
 
 // agentAsk is the agent's question when it reads as an ask, else its last

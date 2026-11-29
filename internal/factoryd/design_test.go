@@ -186,7 +186,7 @@ func reviewShips(t *testing.T, task Task, siblings []Task, doc string) Review {
 	}
 	v.Document.Chat.DocRepo = "sf/docs"
 	r.cfg.Policy = func() policy.Version { return v }
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, task.ID, PullRequest{Number: 9}, "c1", GateResults{})
 	return getInto[Review](t, val, err)

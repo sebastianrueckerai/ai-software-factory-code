@@ -58,10 +58,6 @@ func (t *turn) window() int {
 	return w
 }
 
-// estimate is text's tokens as a compaction counts them: four characters
-// a token.
-func estimate(text string) int { return (len(text) + 3) / 4 }
-
 // weight is the estimated tokens of summary and rows as the turn's
 // context carries them (replay): this turn's reads whole, an earlier
 // turn's as its line.
@@ -74,7 +70,7 @@ func (t *turn) weight(summary string, rows []factoryd.ChatMessage) int {
 			b.WriteString(c.Name + c.Arguments)
 		}
 	}
-	return estimate(b.String())
+	return textutil.EstimateTokens(b.String())
 }
 
 // liveRows are thread th's rows after its summary, the queued left out.
@@ -233,7 +229,7 @@ func (t *turn) presetCompact(taskID string) {
 	if len(rows) > 0 {
 		newest := rows[len(rows)-1]
 		if projected > 0 {
-			projected += estimate(newest.Content)
+			projected += textutil.EstimateTokens(newest.Content)
 		} else {
 			projected = t.weight(th.Summary, rows)
 		}

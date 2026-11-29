@@ -101,18 +101,17 @@ func TestAskHoldoutsProposesClaimsWithoutCode(t *testing.T) {
 	}
 }
 
-// The bounds, one proposal each: an id off the charset, an empty field
-// and a claim past 200 runes are dropped, as is a claim holding a
-// question mark — an ask, not a claim — and an id a plan criterion
-// holds gains _h. The bound counts runes, not bytes, and a proposal
-// that cites a past failure decodes.
+// The door, one proposal each: an id off the charset is dropped, as is a
+// claim holding a question mark — an ask, not a claim — and an id a plan
+// criterion holds gains _h. A claim of 220 runes, a tenth over its cap of
+// 200 (runes, not bytes), stays as the answer ladder passed it, and a
+// proposal that cites a past failure decodes.
 func TestProposeHoldoutsKeepsWhatTheBoundsAdmit(t *testing.T) {
 	r, _, _ := newTestRunner(t, holdoutPlanTask(), newFakeKube(), &fakeObjectStore{})
 	answer, _ := json.Marshal(map[string]any{"holdouts": []map[string]string{
 		{"id": "door_state", "claim": "The door stays shut", "inputs": "key 9", "expected": "403", "from": "the slug broke on BAD000"},
 		{"id": "Bad Id", "claim": "c", "inputs": "i", "expected": "e"},
-		{"id": "no_expected", "claim": "c", "inputs": "i", "expected": ""},
-		{"id": "long_claim", "claim": strings.Repeat("é", 201), "inputs": "i", "expected": "e"},
+		{"id": "long_claim", "claim": strings.Repeat("é", 220), "inputs": "i", "expected": "e"},
 		{"id": "slug_403", "claim": "The issue names no replacement for the slug. Is the 403 the right answer?", "inputs": "GET /slugs/gone", "expected": "403"},
 		{"id": "green_login", "claim": strings.Repeat("é", 200), "inputs": "i", "expected": "e"},
 	}})
@@ -127,8 +126,8 @@ func TestProposeHoldoutsKeepsWhatTheBoundsAdmit(t *testing.T) {
 	for _, h := range rows {
 		ids = append(ids, h.ID)
 	}
-	if !slices.Equal(ids, []string{"door_state", "green_login_h"}) {
-		t.Fatalf("ids = %v, want door_state and green_login_h", ids)
+	if !slices.Equal(ids, []string{"door_state", "long_claim", "green_login_h"}) || len(ll.chats) != 1 {
+		t.Fatalf("ids = %v after %d calls, want door_state, long_claim and green_login_h from one", ids, len(ll.chats))
 	}
 }
 
@@ -170,10 +169,11 @@ func TestAskHoldoutsRecordsARefusalAndLeavesTheRoundEmpty(t *testing.T) {
 	if rows, _ := store.PlanProofs(context.Background(), "plan1"); len(rows) != 0 {
 		t.Fatalf("rows = %+v, want none", rows)
 	}
-	if len(kube.podOrder) != 0 || len(ll.chats) != 1 {
-		t.Fatalf("pods %d, chats %d", len(kube.podOrder), len(ll.chats))
+	if len(kube.podOrder) != 0 || len(ll.chats) != 3 {
+		t.Fatalf("pods %d, chats %d; want the ladder's big, big and premium", len(kube.podOrder), len(ll.chats))
 	}
-	if reason, _ := timelineStep(t, objects, "plan1", "holdouts_not_drafted")["reason"].(string); !strings.HasPrefix(reason, "step holdout-proposer answered in text, not through its answer tool: ") {
+	if reason, _ := timelineStep(t, objects, "plan1", "holdouts_not_drafted")["reason"].(string); reason !=
+		"step holdout-proposer on card plan1: no answer of its shape after 3 calls, the last on premium: answered in text, not through the answer tool" {
 		t.Fatalf("reason = %q", reason)
 	}
 }

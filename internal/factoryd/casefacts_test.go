@@ -280,12 +280,12 @@ func TestTripFactsReadsTheCard(t *testing.T) {
 	if again, err := g.r.tripFacts(context.Background(), g.store.tasks["t1"], "", ""); err != nil || !again.RerunOnHead {
 		t.Errorf("after a case on h2 ran its checks again: rerun on head %v (%v), want true", again.RerunOnHead, err)
 	}
-	// the same card as a sizing card is a report card, and its facts say
-	// so for the actions that refuse one
+	// the same card as a screening card is a report card, and its facts
+	// say so for the actions that refuse one
 	report := g.store.tasks["t1"]
-	report.Source = SourceSizing
+	report.Source = SourceScreening
 	if f, err := g.r.tripFacts(context.Background(), report, "", ""); err != nil || !f.Report {
-		t.Errorf("a sizing card's facts: report %v (%v), want true", f.Report, err)
+		t.Errorf("a screening card's facts: report %v (%v), want true", f.Report, err)
 	}
 }
 
@@ -731,7 +731,6 @@ func TestNoIssueHoldsOnlyForAQueuedWorkCardNeverLinked(t *testing.T) {
 	}{
 		"a queued row with no issue":    {Task{Status: "queued"}, true},
 		"a queued row with an issue":    {Task{Status: "queued", IssueNumber: 12}, false},
-		"a running sizing card":         {Task{Status: "running", Source: SourceSizing}, false},
 		"a queued screening card":       {Task{Status: "queued", Source: SourceScreening}, false},
 		"a running prover card":         {Task{Status: "running", Source: SourceProver}, false},
 		"a running work card, no issue": {Task{Status: "running"}, false},

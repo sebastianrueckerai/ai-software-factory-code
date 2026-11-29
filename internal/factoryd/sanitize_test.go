@@ -66,12 +66,12 @@ func TestPostedTextIsSanitised(t *testing.T) {
 		fj := &gateForgejo{diff: "d"}
 		r, _, _ := newGateRunner(t, gateTask, fj)
 		linkPolicy(r)
-		ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"` + hostile + `","findings":["resolves #2"]}`}
+		ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"` + hostile + `","findings":["resolves #2"],"strict_improvement":false}`}
 		r.supervisor = testSupervisorModel(ll.srv(t).URL)
 		if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
 			t.Fatal(err)
 		}
-		if len(fj.comments) != 1 || !strings.Contains(fj.comments[0], "Verdict: **approve**. "+hostileOut+"\n\n- (resolves) #2") {
+		if len(fj.comments) != 1 || !strings.Contains(fj.comments[0], "Verdict: **approve**. "+hostileOut+"\n\nStrict improvement: **false**.\n\n- (resolves) #2") {
 			t.Fatalf("comment = %q", fj.comments)
 		}
 	})

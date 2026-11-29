@@ -168,6 +168,7 @@ const (
 	ActivityJudgeScreening              = "JudgeScreening"
 	ActivityScreenAnswer                = "ScreenAnswer"
 	ActivitySizeCard                    = "SizeCard"
+	ActivityThinIssue                   = "ThinIssue"
 	ActivityRunReport                   = "RunReport"
 	ActivityRollCommit                  = "RollCommit"
 	ActivityRerunChecks                 = "RerunChecks"
@@ -383,9 +384,12 @@ type SessionInput struct {
 	// Answers are every human answer to the task's escalations, newest
 	// first.
 	Answers []string
-	// PosterInfo is what the issue's author answered the agent's
-	// information requests, oldest first.
-	PosterInfo      []string
+	// PosterInfo is what the issue's author answered the card's
+	// information requests, the answers the screening passed, oldest first.
+	PosterInfo []string
+	// AnswerComments are the comments PosterInfo came in, whose images
+	// the brief describes.
+	AnswerComments  []int64 `json:",omitempty"`
 	StartRef        string
 	ParentSessionID string
 	// ParentStop, ParentOutcome and ParentTrip are how the parent session
@@ -525,6 +529,7 @@ type RunState struct {
 	InfoRequest     int64
 	InfoRequestedAt time.Time
 	PosterInfo      []string
+	AnswerComments  []int64 // the comment of each of PosterInfo
 	// InfoAnswered: an answer to the last information request is among
 	// PosterInfo already; the healed run resumes without waiting.
 	InfoAnswered bool
@@ -587,6 +592,13 @@ type RunState struct {
 	// with its move there: the restarted run finishes with it.
 	ClosingFinal  string `json:",omitempty"`
 	ClosingReason string `json:",omitempty"`
+}
+
+// answers are PosterInfo and the comment of each: a state from before
+// the comments, which a replay reads, names 0 for each, so the two stay
+// aligned.
+func (st RunState) answers() ([]string, []int64) {
+	return st.PosterInfo, append(slices.Clone(st.AnswerComments), make([]int64, max(0, len(st.PosterInfo)-len(st.AnswerComments)))...)
 }
 
 // closingEnd is the end a run restarted at closing finishes with: the one
@@ -1013,6 +1025,18 @@ const (
 	// no wait read. A held stop counts toward no ask of sessions with no
 	// model answer. A run from before runs each session to its end.
 	versionHoldStop workflow.Version = 1
+	// versionThinIssue (change id "thin-issue"): a fresh card a person or
+	// the chat filed takes the thin-issue check before its sizing, a thin
+	// issue's author is asked what a reproduction needs before any session
+	// (askThin), and the answer is screened before the sizing reads it. A
+	// run from before sizes the card at once.
+	versionThinIssue workflow.Version = 1
+	// versionPlanAnswers (change id "planner-screens-answers"): the plan loop screens
+	// the author's answers before its first planner run, the run's own or,
+	// in a run that holds none, the healed state's, so the planner reads
+	// the passed ones in every path. A run from before gives it what the
+	// run passed.
+	versionPlanAnswers workflow.Version = 1
 )
 
 // keysCard tells whether the run's card is its key's card in its plan: a
@@ -1100,7 +1124,7 @@ type taskRun struct {
 	deadFrom          string   // the session that ended without a push and without a check-in (plan E); not rebuilt by Reconcile
 	lastGates         GateResults
 	checkinVerdicts   []map[string]CheckVerdict // every check-in's verdicts, the priors the guards read
-	screened          int                       // how many of posterInfo the screening read
+	screened          int                       // how many of posterInfo passed the screening, or need none
 	providerFreeze    workflow.Version          // versionProviderFreeze: the provider-limit hold to a named reset
 	noTypedSuccessor  workflow.Version          // versionNoTypedSuccessor: a typed successor answer continues
 	retryPressDrop    workflow.Version          // versionRetryPressDrop: a session's start drops the presses before it
@@ -1145,6 +1169,7 @@ type taskRun struct {
 	escalation        int64          // the escalation comment human answers must be newer than
 	infoRequest       int64          // the information request comment the author's answers must be newer than
 	posterInfo        []string       // the author's answers, oldest first
+	answerComments    []int64        // the comment of each of posterInfo
 	standing          string         // the issue author's, for a stage's when
 	lastRound         bool           // the session that pushed the commit in the stages is the task's last
 	round             int            // the stages' pass, from 1
@@ -1509,7 +1534,8 @@ func (t *taskRun) lifecycle() (string, error) {
 	}
 	t.sizeAgentTime(st.Size)
 	t.answers = st.Answers
-	t.posterInfo, t.infoRequest = st.PosterInfo, st.InfoRequest
+	t.posterInfo, t.answerComments = st.answers()
+	t.infoRequest = st.InfoRequest
 	t.standing, t.source, t.planCard = st.Standing, st.Source, st.PlanCard
 	t.orphanPR = st.FactoryPR && st.PR.Number != 0
 	if st.PR.Number != 0 && (t.wipStart < versionWipStart || !st.Unfinished) {
@@ -1725,7 +1751,11 @@ func (t *taskRun) lifecycle() (string, error) {
 			}
 			setFindings(answer, "changes")
 		}
-		t.grantPoster(&u)
+		// a card asked before its first session spent none: the answer
+		// buys none
+		if u.Attempts > 0 {
+			t.grantPoster(&u)
+		}
 	case t.wipStart >= versionWipStart && st.PR.Number != 0 && st.Unfinished:
 		// the pull request's head is a session's interim push: the work
 		// goes on from it in a session, not to the gates
@@ -1765,6 +1795,19 @@ func (t *taskRun) lifecycle() (string, error) {
 			return t.finish(final, why)
 		}
 		addFindings(more, "changes")
+	}
+	if u.Attempts == 0 && st.PR.Number == 0 && slices.Contains(sizedSources, st.Source) &&
+		workflow.GetVersion(t.ctx, "thin-issue", workflow.DefaultVersion, versionThinIssue) >= versionThinIssue {
+		if st.InfoRequest == 0 {
+			if final, why := held(t.askThin()); final != "" {
+				return t.finish(final, why)
+			}
+		}
+		// an outsider's answer is screened before the sizing or the planner
+		// reads it
+		if final, why := held(t.screenAnswers()); final != "" {
+			return t.finish(final, why)
+		}
 	}
 	if u.Attempts == 0 && st.PR.Number == 0 && t.cfg.Task.PlanShape != nil && slices.Contains(sizedSources, st.Source) {
 		final, why, more, toPlan := t.size()
@@ -1910,9 +1953,10 @@ func (t *taskRun) lifecycle() (string, error) {
 			workflow.GetVersion(t.ctx, "session-time", workflow.DefaultVersion, versionSessionTime) >= versionSessionTime {
 			agentTime = card
 		}
+		info, comments := t.passedAnswers()
 		in := SessionInput{
 			TaskID: t.taskID, Attempt: attempt, Sessions: t.cfg.MaxSessions + u.SessionsAdded(), Model: model,
-			Findings: slices.Concat(findings, own), Answers: t.answers, PosterInfo: t.posterInfo, StartRef: startRef, ParentSessionID: parent,
+			Findings: slices.Concat(findings, own), Answers: t.answers, PosterInfo: info, AnswerComments: comments, StartRef: startRef, ParentSessionID: parent,
 			ParentStop: parentStop, ParentOutcome: parentOutcome, ParentTrip: parentTrip, ParentDeadEnd: parentDeadEnd,
 			PolicyVersion: t.cfg.PolicyVersion, AgentTime: agentTime, CheckIn: t.cfg.Task.CheckIn, HoldStop: t.holdStop >= versionHoldStop,
 		}
@@ -4914,7 +4958,7 @@ func (t *taskRun) waitPoster(since time.Time) (final, why string, changes []stri
 			for workflow.GetSignalChannel(t.ctx, n).ReceiveAsync(&sig) {
 				if t.answersInfoRequest(n, sig) {
 					heard = append(heard, sig.Comment)
-					t.posterInfo = append(t.posterInfo, posterText(sig.Author, sig.Body))
+					t.posterInfo, t.answerComments = append(t.posterInfo, posterText(sig.Author, sig.Body)), append(t.answerComments, sig.Comment)
 				}
 			}
 		}

@@ -219,7 +219,7 @@ func main() {
 		// kernel kill lines
 		Cluster: store,
 		Kernel:  signoz,
-	}, store, kube, forgejo, completion, objects, supervisorModel(gatewayURL, gatewayToken))
+	}, store, kube, forgejo, completion, objects, supervisorModel(gatewayURL, gatewayToken, timeline))
 	if err != nil {
 		log.Fatalf("runner: %v", err)
 	}
@@ -406,7 +406,7 @@ func main() {
 	go imager.Run(ctx, time.Minute)
 	// a plan is named when its first revision files; the open plans this
 	// build inherits are named once now, off the startup path
-	runner.Namer = &factoryd.Namer{Store: store, Model: supervisorModel(gatewayURL, gatewayToken), Current: policyLoader.Current}
+	runner.Namer = &factoryd.Namer{Store: store, Model: supervisorModel(gatewayURL, gatewayToken, timeline), Current: policyLoader.Current}
 	go func() {
 		sweepCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
@@ -557,11 +557,12 @@ func main() {
 	mux.Handle("POST /internal/deployment-health", requireBearer(gatewayToken, factoryd.DeploymentHealthHandler(store, kube, time.Now)))
 	// the gateway's hand-over of a prover's file_proofs
 	mux.Handle("POST /internal/proofs", requireBearer(gatewayToken, factoryd.ProofsFileHandler(runner)))
-	// the gateway's hand-over of a session's answer object: the screening, sizing, map and planner filings
+	// the gateway's hand-over of a session's answer object: the screening, map and planner filings
 	mux.Handle("POST /internal/answers", requireBearer(gatewayToken, factoryd.AnswerFileHandler(runner)))
 	// the gateway's hand-over of a session's analyze_image: the chat's look,
 	// on the card's account
 	operator := &factoryd.OperatorModel{GatewayURL: gatewayURL, Token: gatewayToken}
+	runner.Vision = operator
 	mux.Handle("POST /internal/image-look", requireBearer(gatewayToken, runner.ImageLookHandler(operator)))
 	// the gateway's hand-over of a session's digest: the chat's Small
 	// digest, on the card's account
@@ -817,7 +818,7 @@ func main() {
 		RoadmapHead: consoleHandler.RoadmapHead, Statement: runner.RungTwoStatement, Board: runner.BoardText}).Loop(ctx, 5*time.Second)
 	// the needs-you cards' briefs: one small model call each, a pass after
 	// they file, so filing never waits on the writer
-	go (&factoryd.BriefWriter{Store: store, Current: policyLoader.Current, Model: supervisorModel(gatewayURL, gatewayToken),
+	go (&factoryd.BriefWriter{Store: store, Current: policyLoader.Current, Model: supervisorModel(gatewayURL, gatewayToken, timeline),
 		CardDigest: runner.CardDigest, Scrub: runner.Scrub}).Loop(ctx, 5*time.Second)
 	consoleServer := &http.Server{
 		Addr:              *consoleAddr,
@@ -1244,11 +1245,13 @@ func envDuration(name string, def time.Duration) time.Duration {
 }
 
 // supervisorModel is factoryd's model client for the runner and the
-// needs-you cards' brief writer: one constructor, one configuration.
-func supervisorModel(gatewayURL, gatewayToken string) *factoryd.SupervisorModel {
+// needs-you cards' brief writer: one constructor, one configuration, the
+// typed answers' rungs on timeline.
+func supervisorModel(gatewayURL, gatewayToken string, timeline *factoryd.Timeline) *factoryd.SupervisorModel {
 	return &factoryd.SupervisorModel{
 		GatewayURL: gatewayURL,
 		Token:      gatewayToken,
+		Timeline:   timeline,
 		Budget: factoryd.TokenBudget{
 			AnswerTokens:   envInt("SUPERVISOR_ANSWER_TOKENS", 2048),
 			HeadroomTokens: envInt("SUPERVISOR_HEADROOM_TOKENS", 16384),

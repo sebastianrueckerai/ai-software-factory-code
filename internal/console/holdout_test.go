@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
@@ -282,4 +283,22 @@ func TestRefusalNamesTheCount(t *testing.T) {
 	one.tasks.proofs["t-plan"][2].State = factoryd.ProofDropped
 	ck1, s1 := one.loggedIn(t)
 	refuse(t, one, ck1, s1, "1 extra promise of plan #1 waits for Keep it or Drop it on its page before the confirmation.")
+}
+
+// The plan's opened card lists the work a card leaves to another under
+// that card, naming the other card by title and key.
+func TestThePlansCardListsTheFollowUps(t *testing.T) {
+	r := newRig(t)
+	holdoutsRig(r, factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation})
+	var p factoryd.Plan
+	if err := json.Unmarshal(r.tasks.plans["t-plan"][1].Plan, &p); err != nil {
+		t.Fatal(err)
+	}
+	p.Cards[1].FollowUps = []answers.FollowUp{{What: "the links table", Card: "links-api"}}
+	r.tasks.plans["t-plan"][1].Plan, _ = json.Marshal(p)
+	ck, _ := r.loggedIn(t)
+	drawer := getAs(r, ck, "/cards/t-plan/drawer?tab=overview", false).Body.String()
+	if want := "<li>Foundation<ul><li>Leaves the links table to Links API (links-api).</li></ul></li>"; !strings.Contains(drawer, want) {
+		t.Fatalf("the opened plan card lacks %q:\n%s", want, drawer)
+	}
 }

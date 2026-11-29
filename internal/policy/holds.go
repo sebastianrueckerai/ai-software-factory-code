@@ -227,14 +227,18 @@ func Fit(f Free, r HoldRequest) (Hold, error) {
 // and euros left on the tool (used so far: requests, usedEUR, holds
 // included) and the free headroom pays for it.
 func FitTool(f Free, requests int, usedEUR float64, r HoldRequest) (Hold, error) {
+	owner := "this task"
+	if r.Session != "" {
+		owner = "this card"
+	}
 	if requests >= r.Cap.MaxRequests {
 		return Hold{}, &Refusal{Decision: "refused_tool_requests", Reason: fmt.Sprintf(
-			"%s: %d of the task's %d requests used", r.Ref, requests, r.Cap.MaxRequests)}
+			"%s: %d of %d calls used on %s: go on without it", r.Ref, requests, r.Cap.MaxRequests, owner)}
 	}
 	if usedEUR+r.EUR > r.Cap.MaxEUR+1e-12 {
 		return Hold{}, &Refusal{Decision: "refused_tool_eur", Reason: fmt.Sprintf(
-			"%s: %s EUR used and a worst case of %s EUR exceed the task's cap of %s EUR on it by %s EUR", r.Ref, textutil.EUR(usedEUR), textutil.EUR(r.EUR), textutil.EUR(r.Cap.MaxEUR),
-			textutil.EUR(usedEUR+r.EUR-r.Cap.MaxEUR))}
+			"%s: %s EUR used and a worst case of %s EUR exceed the cap of %s EUR on %s by %s EUR: go on without it", r.Ref, textutil.EUR(usedEUR), textutil.EUR(r.EUR), textutil.EUR(r.Cap.MaxEUR),
+			owner, textutil.EUR(usedEUR+r.EUR-r.Cap.MaxEUR))}
 	}
 	return FitResource(f, r)
 }
@@ -693,14 +697,37 @@ func PremiumMonthSpentSQL(at string) string {
 	return ledgerSumSQL(monthRowsSQL(at) + ` AND ` + premiumRef + ` AND ` + CountedSQL(CapPremium, "''", at, rowFinishedSQL))
 }
 
+// preSession are the statuses a card waits in before its session, in
+// which factoryd's label steps run for it: its sizing while it is queued
+// or a human let its screening through, its poster's answer screened while
+// it waits on the poster.
+var preSession = []string{"queued", "waiting-human", "waiting-poster"}
+
+// TakesHold reports whether a task of status takes r's hold: a running or
+// in-review task any; for factoryd (no session), a card before its
+// session the calls of its label steps (LabelPurposes) and a done task its
+// review.
+func TakesHold(status string, r HoldRequest) bool {
+	purpose, _, _ := strings.Cut(r.Ref, "/")
+	switch {
+	case slices.Contains(holdStatuses, status):
+		return true
+	case r.Session != "" || !strings.Contains(r.Ref, "/"):
+		return false
+	case status == "done":
+		return purpose == PurposeReview
+	}
+	return slices.Contains(preSession, status) && slices.Contains(LabelPurposes, purpose)
+}
+
 // now is the clock of the day's and the month's headroom.
 var now = time.Now
 
 // FreeHeadroom reads r's task's, the UTC day's, the UTC calendar month's
 // and the task's project's month headroom inside tx (under LockHeadroom),
-// as ReadFree does. A task that is neither running nor in review is
-// refused, but for factoryd's review on a done task (a finished plan's
-// criteria card and delta round): that hold reopens the task's final settlement in tx, which
+// as ReadFree does. A task TakesHold refuses is refused. factoryd's review
+// on a done task (a finished plan's criteria card and delta round)
+// reopens the task's final settlement in tx, which
 // books the call once the hold is gone, so a finished task still settles
 // its last figure after every call it took.
 func FreeHeadroom(ctx context.Context, tx *sql.Tx, r HoldRequest) (Free, error) {
@@ -708,11 +735,10 @@ func FreeHeadroom(ctx context.Context, tx *sql.Tx, r HoldRequest) (Free, error) 
 	if err != nil {
 		return Free{}, err
 	}
-	late := t.Status == "done" && r.Session == "" && strings.HasPrefix(r.Ref, PurposeReview+"/")
-	if !slices.Contains(holdStatuses, t.Status) && !late {
-		return Free{}, &Refusal{Decision: "refused_task_status", Reason: fmt.Sprintf("task %s is %s; only a running or in-review task takes a hold, and a done task its review", r.TaskID, t.Status)}
+	if !TakesHold(t.Status, r) {
+		return Free{}, &Refusal{Decision: "refused_task_status", Reason: fmt.Sprintf("task %s is %s; only a running or in-review task takes a hold, a card before its session its label steps, and a done task its review", r.TaskID, t.Status)}
 	}
-	if late {
+	if t.Status == "done" {
 		if _, err := tx.ExecContext(ctx, `UPDATE tasks SET settled_at = NULL WHERE id = $1`, r.TaskID); err != nil {
 			return Free{}, err
 		}

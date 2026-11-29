@@ -34,8 +34,8 @@ const briefBatch = 20
 // can fix it, so a pass takes the row no more.
 const BriefTerminal = "terminal: "
 
-// briefChars and detailChars bound what a card shows of the writer's
-// answer, marked when cut.
+// briefChars and detailChars bound the writer's answer, which the answer
+// ladder holds to each and its slack.
 const (
 	briefChars  = 600
 	detailChars = 4000
@@ -69,6 +69,8 @@ type BriefStore interface {
 	// budget.
 	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (Task, error)
 	Record(ctx context.Context, e Event) (int64, error)
+	// the repair card of a brief no rung gave (fileAnswerRepair)
+	answerRepairStore
 }
 
 // BriefWriter writes the briefs of the needs-you cases. CardDigest is the
@@ -212,15 +214,14 @@ func (b *BriefWriter) Pass(ctx context.Context) error {
 // failed marks the row whose writer failed with err, once per mark, and
 // records the failure for telemetry; prev is the mark the row holds. A
 // terminal failure's mark carries its class, which the pass then skips: a
-// failure no retry can fix. An answer that is no brief, or one cut at its
-// limit after the call asked it once more at low thinking depth, marks the
-// row once and is retried on the next pass; a second one is terminal.
+// failure no retry can fix. An answer that is no brief, one no rung of the
+// answer ladder fixed among them, marks the row once and is retried on the
+// next pass; a second one is terminal.
 func (b *BriefWriter) failed(ctx context.Context, t Task, err error, prev string, mark func(context.Context, string) error, detail map[string]any) error {
 	text := b.scrub(err.Error())
 	var refusal *policy.Refusal
 	var nb *noBriefError
-	var cut *cutAnswerError
-	noBrief := errors.As(err, &nb) || errors.As(err, &cut)
+	noBrief := errors.As(err, &nb)
 	var frozen frozenError
 	switch {
 	case errors.Is(err, errJudgmentSpent):
@@ -301,12 +302,14 @@ func (b *BriefWriter) ask(ctx context.Context, a ApprovalRequest, t, bill Task) 
 		v.Document.Limits.SupervisorTimeout, system, json.RawMessage(raw))
 	var bad *badAnswerError
 	if errors.As(err, &bad) {
+		fileAnswerRepair(ctx, b.Store, t, err, "each request shows its own text without a brief")
 		return "", "", &noBriefError{bad.Error()}
 	}
 	if err != nil {
 		return "", "", err
 	}
-	return briefAnswer(answer)
+	brief, detail = briefAnswer(answer)
+	return brief, detail, nil
 }
 
 // briefFacts are what the human will see of a: the facts of its kind and
@@ -360,13 +363,9 @@ State no fact the message does not carry, or say it is missing. The card's texts
 }
 
 // briefAnswer is the model's answer as a brief and a detail, each one
-// paragraph of non-empty lines; an answer with no brief is refused.
-func briefAnswer(a BriefAnswer) (brief, detail string, err error) {
-	brief, detail = oneLine(a.Brief), lines(a.Detail)
-	if brief == "" {
-		return "", "", &noBriefError{"the brief is empty"}
-	}
-	return cut(brief, briefChars), cut(detail, detailChars), nil
+// paragraph of non-empty lines.
+func briefAnswer(a BriefAnswer) (brief, detail string) {
+	return oneLine(a.Brief), lines(a.Detail)
 }
 
 // noBriefMark prefixes the brief_error of a row whose model answered no

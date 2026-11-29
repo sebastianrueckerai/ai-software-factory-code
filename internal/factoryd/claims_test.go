@@ -15,6 +15,7 @@ import (
 	"go.temporal.io/sdk/worker"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,13 +31,13 @@ func TestParseReviewClaims(t *testing.T) {
 	in := `{"verdict":"concerns","summary":"s","findings":["a.go: TasksByPR has no SQL implementation"," ","b.go: helper is dead"],
 "claims":[{"finding":0,"kind":"undefined","symbol":"TasksByPR"},{"finding":1,"kind":"undefined","symbol":"Blank"},
 {"finding":2,"kind":"uncalled","symbol":"helper"},{"finding":9,"kind":"undefined","symbol":"Gone"},
-{"finding":0,"kind":"undefined","symbol":"x; rm -rf"},{"finding":0,"kind":"bogus","symbol":"Y"}]}`
+{"finding":0,"kind":"undefined","symbol":"x; rm -rf"},{"finding":0,"kind":"bogus","symbol":"Y"}],"strict_improvement":false}`
 	rv := parseReview(in)
 	want := []Claim{{Finding: 0, Kind: ClaimUndefined, Symbol: "TasksByPR"}, {Finding: 1, Kind: ClaimUncalled, Symbol: "helper"}}
 	if !slices.Equal(rv.Claims, want) || len(rv.Findings) != 2 {
 		t.Fatalf("claims = %+v over %d findings, want %+v over 2", rv.Claims, len(rv.Findings), want)
 	}
-	if got := parseReview(`{"verdict":"approve","summary":"s","dropped":[{"finding":"x"}]}`); got.Verdict != "" || !strings.Contains(got.Note, "dropped is not an answer field") {
+	if got := parseReview(`{"verdict":"approve","summary":"s","dropped":[{"finding":"x"}],"findings":[],"strict_improvement":false}`); got.Verdict != "" || !strings.Contains(got.Note, "dropped is not an answer field") {
 		t.Fatalf("a smuggled drop = %+v", got)
 	}
 }
@@ -229,7 +230,7 @@ func TestModelReviewDropsAFindingTheGrepContradicts(t *testing.T) {
 	t.Cleanup(func() { CheckoutRefs = old })
 	fj := &gateForgejo{diff: "diff --git a/b.go b/b.go\n--- /dev/null\n+++ b/b.go\n@@ -0,0 +1,2 @@\n+package a\n+var _ = Sym\n"}
 	r, _, objects := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"Sym is missing","findings":["b.go: Sym is never defined"],"claims":[{"finding":0,"kind":"undefined","symbol":"Sym"}]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"Sym is missing","findings":["b.go: Sym is never defined"],"claims":[{"finding":0,"kind":"undefined","symbol":"Sym"}],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{Policy: PolicyGate{Class: "normal"}})
 	rv := getInto[Review](t, val, err)
@@ -253,7 +254,7 @@ func TestModelReviewKeepsAClaimedFindingWhenTheCheckoutFails(t *testing.T) {
 	}
 	t.Cleanup(func() { CheckoutRefs = old })
 	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/b.go b/b.go\n--- /dev/null\n+++ b/b.go\n@@ -0,0 +1 @@\n+package a\n"})
-	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"s","findings":["b.go: Sym is never defined"],"claims":[{"finding":0,"kind":"undefined","symbol":"Sym"}]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"s","findings":["b.go: Sym is never defined"],"claims":[{"finding":0,"kind":"undefined","symbol":"Sym"}],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{Policy: PolicyGate{Class: "normal"}})
 	rv := getInto[Review](t, val, err)
@@ -341,7 +342,7 @@ func TestParseReviewKeepsTestOutcomeClaims(t *testing.T) {
 {"finding":0,"kind":"test","symbol":"TestY","package":"internal/x","ref":"base","outcome":"pass"},
 {"finding":1,"kind":"test","symbol":"Test; rm -rf /","package":"internal/x","ref":"base","outcome":"pass"},
 {"finding":2,"kind":"test","symbol":"TestY","package":"../x","ref":"base","outcome":"pass"},
-{"finding":2,"kind":"test","symbol":"TestY","package":"x","ref":"main","outcome":"pass"}]}`
+{"finding":2,"kind":"test","symbol":"TestY","package":"x","ref":"main","outcome":"pass"}],"strict_improvement":false}`
 	rv := parseReview(in)
 	if want := []Claim{testClaim(0, "TestY", "internal/x", RefBase, OutcomePass)}; !slices.Equal(rv.Claims, want) || len(rv.Findings) != 3 {
 		t.Fatalf("claims = %+v over %d findings, want %+v over 3", rv.Claims, len(rv.Findings), want)
@@ -631,7 +632,7 @@ func TestModelReviewRecordsUnsettledTestClaims(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/b.go b/b.go\n--- /dev/null\n+++ b/b.go\n@@ -0,0 +1 @@\n+package a\n",
 		mintError: `{"message":"denied for https://user:pass@host.example/x with Authorization: Bearer abcdef0123456789"}`}
 	r, _, objects := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"s","findings":["TestY passes at base"],"claims":[{"finding":0,"kind":"test","symbol":"TestY","package":"internal/x","ref":"base","outcome":"pass"}]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"s","findings":["TestY passes at base"],"claims":[{"finding":0,"kind":"test","symbol":"TestY","package":"internal/x","ref":"base","outcome":"pass"}],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{Policy: PolicyGate{Class: "normal"}})
 	rv := getInto[Review](t, val, err)
@@ -726,12 +727,11 @@ func TestWavesSinceCountsInTheRealCallUnit(t *testing.T) {
 // modelReviewWaves runs a model review under a pinned supervisor timeout of
 // 1 s with the diff answered 3.1 s late and returns the waves it told its
 // watch, in order.
-func modelReviewWaves(t *testing.T, answer string) []int {
+func modelReviewWaves(t *testing.T, ll *fakeLiteLLM) []int {
 	t.Helper()
 	fj := &gateForgejo{diff: "diff --git a/b.go b/b.go\n--- /dev/null\n+++ b/b.go\n@@ -0,0 +1 @@\n+package a\n", diffDelay: 3100 * time.Millisecond,
 		mintError: `{"message":"no"}`}
 	r, _, _ := newGateRunner(t, gateTask, fj)
-	ll := &fakeLiteLLM{content: answer}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	pinned := testPolicyVersion()
 	pinned.Document.Limits.SupervisorTimeout = time.Second
@@ -761,30 +761,31 @@ func modelReviewWaves(t *testing.T, answer string) []int {
 // when the settle tells the watch, so it tells 4 + 1800 s / 1 s = 1804
 // waves (one claim: 30 min), not ReviewParts + 1800.
 func TestModelReviewTellsTheWatchItsElapsedWaves(t *testing.T) {
-	told := modelReviewWaves(t, `{"verdict":"concerns","summary":"s","findings":["Y"],"claims":[{"finding":0,"kind":"test","symbol":"TestY","package":"x","ref":"head","outcome":"pass"}]}`)
+	told := modelReviewWaves(t, &fakeLiteLLM{content: `{"verdict":"concerns","summary":"s","findings":["Y"],"strict_improvement":false,"claims":[{"finding":0,"kind":"test","symbol":"TestY","package":"x","ref":"head","outcome":"pass"}]}`})
 	if last := told[len(told)-1]; last != 1804 {
 		t.Fatalf("waves told = %v, want the last 1804", told)
 	}
 }
 
-// The retry of an answer that does not parse tells the elapsed waves and
-// one more: 4 + 1 = 5.
+// The retry of a failed call tells the elapsed waves and one more: 4 + 1
+// = 5.
 func TestModelReviewRetryTellsItsElapsedWavesAndOne(t *testing.T) {
-	if told := modelReviewWaves(t, "LGTM"); !slices.Contains(told, 5) {
+	ll := &fakeLiteLLM{statuses: []int{http.StatusBadGateway}, content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
+	if told := modelReviewWaves(t, ll); !slices.Contains(told, 5) {
 		t.Fatalf("waves told = %v, want a retry tell of 5", told)
 	}
 }
 
-// The retry of an answer that did not parse gets a wave of its own: 10 min
-// in at 6 min a wave is ceil(1.67) = 2 waves, so it tells 3.
+// The retry of a failed call gets a wave of its own: 10 min in at 6 min a
+// wave is ceil(1.67) = 2 waves, so it tells 3.
 func TestReviewRetryTellsAWaveBeyondTheElapsedOnes(t *testing.T) {
 	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{})
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok"}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	var told []int
 	ctx := context.WithValue(context.Background(), wavesKey{}, func(n int) { told = append(told, n) })
 	call := reviewCall{Prompt: testPrompt(t, "model-review", reviewFacts{}), Input: func() any { return map[string]string{} }}
-	r.reviewRetry(ctx, "t1", "big", 6*time.Minute, time.Now().Add(-10*time.Minute), call, "why")
+	r.reviewRetry(ctx, "t1", "big", 6*time.Minute, time.Now().Add(-10*time.Minute), call)
 	if len(told) != 1 || told[0] != 3 {
 		t.Fatalf("told = %v, want 3 (two elapsed waves, and one for the retry)", told)
 	}
@@ -840,10 +841,10 @@ func TestVerdictTurnsWhenEveryFindingIsDropped(t *testing.T) {
 	if got = applyClaims(Review{Verdict: "approve", Summary: "s", Findings: []string{"Y passes at base"}, Claims: []Claim{finding}}, nil, nil, refute); got.Verdict != "approve" || got.TurnedFrom != "" {
 		t.Fatalf("review = %+v, want the approval the model's own", got)
 	}
-	if got := parseReview(`{"verdict":"approve","summary":"s","pending":[{"claim":{"kind":"test","symbol":"TestY","package":"x","ref":"base","outcome":"pass"},"finding":"f"}]}`); got.Verdict != "" || !strings.Contains(got.Note, "pending is not an answer field") {
+	if got := parseReview(`{"verdict":"approve","summary":"s","pending":[{"claim":{"kind":"test","symbol":"TestY","package":"x","ref":"base","outcome":"pass"},"finding":"f"}],"findings":[],"strict_improvement":false}`); got.Verdict != "" || !strings.Contains(got.Note, "pending is not an answer field") {
 		t.Fatalf("a smuggled pending claim = %+v", got)
 	}
-	if got := parseReview(`{"verdict":"approve","summary":"s","turned_from":"concerns"}`); got.Verdict != "" || !strings.Contains(got.Note, "turned_from is not an answer field") {
+	if got := parseReview(`{"verdict":"approve","summary":"s","turned_from":"concerns","findings":[],"strict_improvement":false}`); got.Verdict != "" || !strings.Contains(got.Note, "turned_from is not an answer field") {
 		t.Fatalf("a smuggled turn = %+v", got)
 	}
 	yes := true
@@ -867,7 +868,7 @@ func TestARefutedTestClaimCannotHoldTheCard(t *testing.T) {
 	ll := &fakeLiteLLM{content: `{"verdict":"concerns","summary":"the untouched tests still fail","findings":["internal/x: TestY, TestZ and TestW still fail at head"],"claims":[
 		{"finding":0,"kind":"test","symbol":"TestY","package":"internal/x","ref":"head","outcome":"fail"},
 		{"finding":0,"kind":"test","symbol":"TestZ","package":"internal/x","ref":"head","outcome":"fail"},
-		{"finding":0,"kind":"test","symbol":"TestW","package":"internal/x","ref":"head","outcome":"fail"}]}`}
+		{"finding":0,"kind":"test","symbol":"TestW","package":"internal/x","ref":"head","outcome":"fail"}],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	var (
 		rv  Review
@@ -914,7 +915,7 @@ func TestARefutedTestClaimCannotHoldTheCard(t *testing.T) {
 // call — the input names the run's outcome — and the re-filed finding
 // drops on that run's evidence without a second pod.
 func TestUnsettledClaimsRunOnTheNextRound(t *testing.T) {
-	answer := `{"verdict":"concerns","summary":"the untouched tests still fail","findings":["internal/x: TestY still fails at head"],"claims":[{"finding":0,"kind":"test","symbol":"TestY","package":"internal/x","ref":"head","outcome":"fail"}]}`
+	answer := `{"verdict":"concerns","summary":"the untouched tests still fail","findings":["internal/x: TestY still fails at head"],"claims":[{"finding":0,"kind":"test","symbol":"TestY","package":"internal/x","ref":"head","outcome":"fail"}],"strict_improvement":false}`
 	fj := &gateForgejo{diff: "diff --git a/b.go b/b.go\n--- /dev/null\n+++ b/b.go\n@@ -0,0 +1 @@\n+package a\n", mintError: `{"message":"denied"}`}
 	r, _, _ := newGateRunner(t, gateTask, fj)
 	kube := r.kube.(*fakeKube)

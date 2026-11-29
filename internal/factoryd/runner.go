@@ -148,6 +148,9 @@ type Runner struct {
 	// ChatBudget files the one money case when the judgment budget is
 	// spent; nil files none
 	ChatBudget *ChatBudgetCards
+	// Vision describes the images of a card's issue for its sessions'
+	// briefs (issueImages); nil describes none
+	Vision Visioner
 	// DeployNow releases a held repository's main to production for by, via
 	// what and decided by whom, and answers the commit sent
 	// (ReleaseKeeper.DeployNow); Act's deploy_now runs it
@@ -728,6 +731,9 @@ type sessionSpec struct {
 	// repoMap is the map step's map, which a planner's brief carries
 	// instead of a map the worker reads
 	repoMap string
+	// mapCheck is the check command of the map the card's plan filed, ""
+	// for none
+	mapCheck string
 	// pull is the pull request a carry card carries, whose head the clone
 	// holds as branch pull/<pull>; 0 for none
 	pull int64
@@ -755,6 +761,9 @@ type sessionSpec struct {
 	// clone, each file the row's code: an integration or delta card's
 	// alone
 	proofs []harness.ProofFile
+	// images are the card's issue's images the brief push carries, as the
+	// vision model described them
+	images []harness.IssueImage
 	// holdStop is SessionInput.HoldStop
 	holdStop bool
 }
@@ -994,7 +1003,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 				}
 			}
 		} else {
-			r.pushBrief(ctx, workerStop, t.ID, ns, podName, s.messageToken, s.handover, r.sessionDigest(ctx, t, s), priorState(s, parentRecord), s.proofs)
+			r.pushBrief(ctx, workerStop, t.ID, ns, podName, s.messageToken, s.handover, r.sessionDigest(ctx, t, s), priorState(s, parentRecord), s.proofs, s.images)
 		}
 	}
 
@@ -1675,7 +1684,7 @@ func (r *Runner) checkinBlock(ctx context.Context, t Task, s sessionSpec, ns, po
 	ask := *s.checkInAsk
 	ask.ParentSession = s.parent
 	brief := func(note string) {
-		r.pushBrief(ctx, workerStop, t.ID, ns, pod, s.messageToken, note, r.sessionDigest(ctx, t, s), priorState(s, parentRecord), s.proofs)
+		r.pushBrief(ctx, workerStop, t.ID, ns, pod, s.messageToken, note, r.sessionDigest(ctx, t, s), priorState(s, parentRecord), s.proofs, s.images)
 	}
 	if r.callModel(t, policy.PurposeCheckin) == "" {
 		brief("")
@@ -1984,11 +1993,11 @@ func (r *Runner) sessionDigest(ctx context.Context, t Task, s sessionSpec) strin
 }
 
 // pushBrief delivers the session's brief: its handover note, "" for none,
-// the parent's working state when carry holds one, and the opened proofs
-// the worker writes into the clone. The worker holds its conversation's
-// start for it.
-func (r *Runner) pushBrief(ctx context.Context, workerStop <-chan struct{}, taskID, ns, pod, token, handover, digest string, carry *carryState, proofs []harness.ProofFile) {
-	push := harness.BriefPush{Handover: handover, Digest: digest, Proofs: proofs}
+// the parent's working state when carry holds one, the opened proofs the
+// worker writes into the clone and the issue's images. The worker holds
+// its conversation's start for it.
+func (r *Runner) pushBrief(ctx context.Context, workerStop <-chan struct{}, taskID, ns, pod, token, handover, digest string, carry *carryState, proofs []harness.ProofFile, images []harness.IssueImage) {
+	push := harness.BriefPush{Handover: handover, Digest: digest, Proofs: proofs, Images: images}
 	if carry != nil {
 		push.Prior, push.Files = &carry.Prior, carry.Files
 	}
@@ -3091,6 +3100,9 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 	}
 	if s.repoMap != "" {
 		env = append(env, map[string]any{"name": "REPO_MAP", "value": fit.text("REPO_MAP", s.repoMap, "the repository map")})
+	}
+	if s.mapCheck != "" {
+		env = append(env, map[string]any{"name": "MAP_CHECK", "value": s.mapCheck})
 	}
 	// the worker's migration-name guard reads these (roadmap 186), where
 	// the guide's naming sentence used to be

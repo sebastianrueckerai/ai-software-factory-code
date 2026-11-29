@@ -57,7 +57,10 @@
   task in `X-Factory-Task` and the purpose (`supervisor`,
   `gate-supervisor`, `review`, `audit`, `brief`) in `X-Factory-Purpose`. Such a call may use
   only the alias the task's class names for the purpose
-  (`supervisor_model`, `review_model`, `audit_model`; 403 `refused_capability` else),
+  (`supervisor_model`, `review_model`, `audit_model`), under a typed
+  answer's purpose that climbs (`review`, `audit`, `gate-supervisor`,
+  `brief`, `title`) also the answer ladder's rungs above it (`big` above
+  `small`, then `premium`; 403 `refused_capability` else),
   runs while the task is running or in review (a `brief` call, a needs-you
   card's brief, also while it waits on a person), is held and booked like an
   agent's under the ref `<purpose>/<alias>` (e.g. `review/big`),

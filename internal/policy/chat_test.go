@@ -26,8 +26,8 @@ func TestChatDefaults(t *testing.T) {
 	if got := tree.Document.FactoryModel([]string{ClassChat}, PurposeOperator); got != Big {
 		t.Fatalf("FactoryModel(chat, operator) = %q, want operator", got)
 	}
-	if got := tree.Document.FactoryModels([]string{ClassChat}); !reflect.DeepEqual(got, []string{Big, Small, "supervisor", "vision"}) {
-		t.Fatalf("FactoryModels(chat) = %v, want the operator and pulse models, the classes' supervisor and the look", got)
+	if got := tree.Document.FactoryModels([]string{ClassChat}); !reflect.DeepEqual(got, []string{Big, Premium, Small, "supervisor", "vision"}) {
+		t.Fatalf("FactoryModels(chat) = %v, want the operator and pulse models, the typed answers' ladder, the classes' supervisor and the look", got)
 	}
 	if got := tree.Document.FactoryModel([]string{ClassChat}, PurposeVision); got != "vision" {
 		t.Fatalf("FactoryModel(chat, vision) = %q, want vision", got)
@@ -71,8 +71,8 @@ func TestClassVisionModel(t *testing.T) {
 	if got := d.FactoryModel([]string{"coder"}, PurposeVision); got != "vision" {
 		t.Fatalf("FactoryModel(coder, vision) = %q, want vision", got)
 	}
-	if got := d.FactoryModels([]string{"coder"}); !reflect.DeepEqual(got, []string{"big", "small", "supervisor", "vision"}) {
-		t.Fatalf("FactoryModels(coder) = %v, want [big small supervisor vision]", got)
+	if got := d.FactoryModels([]string{"coder"}); !reflect.DeepEqual(got, []string{"big", "premium", "small", "supervisor", "vision"}) {
+		t.Fatalf("FactoryModels(coder) = %v, want [big premium small supervisor vision]", got)
 	}
 	if !d.AllowsTool([]string{"coder"}, ToolAnalyzeImage) {
 		t.Fatal("coder does not allow analyze_image")

@@ -109,7 +109,7 @@ const (
 	choicesAnswer    = "its question's choices answer it, and rung 1 answers with the action table's actions"
 	noRungRunsBudget = "the judgment budget that pays the rungs is spent, so no rung can run"
 	noRungRunsCap    = "the factory's month cap refuses the agent's own model calls, so no rung can run"
-	authorAnswers    = "the agent asks its issue's author, whose answer alone the card's wait takes"
+	authorAnswers    = "the card asks its issue's author, whose answer alone the card's wait takes"
 	humanClosedPlan  = "a human closed the plan's card, and only a human says whether its open promises are dropped"
 	limitHoldsRungs  = "the provider's limit holds a model class, the rungs' own calls among its waiters, so no rung is sure to run"
 	platformNoRung1  = "the check-in cannot judge the platform"
@@ -217,10 +217,19 @@ func kindRow(k CaseKind) caseKindRow {
 	return caseKindRow{}
 }
 
+// kindWords say case c's kind as a human reads it: its row's words, and a
+// thin issue's request its own.
+func kindWords(c Case) string {
+	if thinCase(c) {
+		return thinKindWords
+	}
+	return kindRow(c.Kind).Words
+}
+
 // caseWords says case c of card as a human reads it, with no case id: the
 // kind in words, the card, and the problem cut short.
 func caseWords(card string, c Case) string {
-	kind := cmp.Or(kindRow(c.Kind).Words, strings.ReplaceAll(string(c.Kind), "_", " "), "ask")
+	kind := cmp.Or(kindWords(c), strings.ReplaceAll(string(c.Kind), "_", " "), "ask")
 	words := "the " + kind
 	if card != "" {
 		words += " on " + card

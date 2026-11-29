@@ -144,6 +144,7 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivityJudgeScreening:              r.JudgeScreening,
 		ActivityScreenAnswer:                r.ScreenAnswer,
 		ActivitySizeCard:                    r.SizeCard,
+		ActivityThinIssue:                   r.ThinIssue,
 		ActivityRunReport:                   r.RunReport,
 		ActivityRollCommit:                  r.RollCommit,
 		ActivityGateAudit:                   r.GateAudit,
@@ -1245,6 +1246,9 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 		return SessionResult{}, named("start ref", err)
 	}
 	s.base = t.SHA
+	if s.mapCheck, err = r.mapCheck(ctx, t); err != nil {
+		return SessionResult{}, named("repository map", err)
+	}
 	var dead sessionProgress
 	if activity.HasHeartbeatDetails(ctx) && activity.GetHeartbeatDetails(ctx, &dead) == nil && dead.SessionID != "" {
 		if dead.Events > 0 {
@@ -1341,6 +1345,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 			res.Model = s.model
 			return res, nil
 		}
+		s.images = r.issueImages(ctx, t, s.policy, in.AnswerComments)
 		// least privilege: read on the task's repository, the
 		// bot's fork (a resumed branch's head is on the fork) and the
 		// project's document repository for the clone init container,
@@ -1892,13 +1897,15 @@ func (r *Runner) lastToolRefusal(ctx context.Context, taskID string) (tool, refu
 	return last.Tool, last.Err, true
 }
 
-// RequestInfo asks the issue's author for what the agent needs: a comment
-// with the request that mentions the author and the project's notify list
-// (the project's approvers when it is empty), whose Forgejo bells ring;
-// its anchor; an info_request alert; then state waiting-poster, mirrored
-// on the issue, and the request's ask on the board. It returns the
-// comment's id: only later comments answer it. A retry of the activity
-// finds its own anchor by its mark and posts nothing again.
+// RequestInfo asks the issue's author for what the agent needs, or a thin
+// issue's author before any session what a reproduction needs
+// (thinIssueAsk): a comment with the request that mentions the author and
+// the project's notify list (the project's approvers when it is empty),
+// whose Forgejo bells ring; its anchor; an info_request alert; then state
+// waiting-poster, mirrored on the issue, and the request's ask on the
+// board. It returns the comment's id: only later comments answer it. A
+// retry of the activity finds its own anchor by its mark and posts
+// nothing again.
 func (r *Runner) RequestInfo(ctx context.Context, taskID, reason string) (int64, error) {
 	lock := r.requestLock(taskID)
 	lock.Lock()
@@ -1907,8 +1914,11 @@ func (r *Runner) RequestInfo(ctx context.Context, taskID, reason string) (int64,
 	if err != nil {
 		return 0, err
 	}
-	// a card that ended or moved on asks its author nothing
-	if !slices.Contains([]string{"running", "in-review", "waiting-poster"}, t.Status) {
+	// a card that ended or moved on asks its author nothing; one before its
+	// first session waits queued, or waiting-human once a human let its
+	// screening through
+	from := []string{"running", "in-review", "queued", "waiting-human"}
+	if !slices.Contains(append(from, "waiting-poster"), t.Status) {
 		return 0, terminalError("task %s is %s, cannot wait for the issue's author", taskID, t.Status)
 	}
 	mark := requestMark(ctx)
@@ -1934,7 +1944,11 @@ func (r *Runner) RequestInfo(ctx context.Context, taskID, reason string) (int64,
 		if _, err := r.store.InsertIntakeEvent(ctx, *a); err != nil {
 			return 0, fmt.Errorf("record information request comment %d: %w", id, err)
 		}
-		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertInfoRequest, Source: "agent", TaskID: taskID,
+		source := "agent"
+		if thinAsked(reason) {
+			source = "factoryd"
+		}
+		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertInfoRequest, Source: source, TaskID: taskID,
 			Detail: map[string]any{"comment": id, "reason": textutil.Truncate(reason, 2000), "notify": notify}}); err != nil {
 			log.Printf("task %s: record the info_request alert: %v", taskID, err)
 		}
@@ -1942,7 +1956,7 @@ func (r *Runner) RequestInfo(ctx context.Context, taskID, reason string) (int64,
 	// the card waits once its anchor stands, so the minute pass, which
 	// asks a waiting card's newest anchor, never meets an earlier request's
 	if t.Status != "waiting-poster" {
-		if err := r.store.TransitionTask(ctx, taskID, []string{"running", "in-review"}, "waiting-poster"); err != nil {
+		if err := r.store.TransitionTask(ctx, taskID, from, "waiting-poster"); err != nil {
 			return 0, terminalError("task %s is %s, cannot wait for the issue's author: %v", taskID, t.Status, err)
 		}
 		mirrorTaskState(ctx, r.forgejo, t, "waiting-poster")
@@ -2023,14 +2037,19 @@ func (r *Runner) askRequest(ctx context.Context, t Task, a IntakeEvent) error {
 }
 
 // infoRequestComment is the information request on the issue: its author
-// named, the request in a code block (a mention the agent wrote rings no
-// bell), and every notified user mentioned once.
+// named, the agent's request in a code block (a mention the agent wrote
+// rings no bell), or factoryd's own thin-issue request first, and every
+// notified user mentioned once.
 func infoRequestComment(t Task, reason string, notify []string) string {
 	var mentions []string
 	for _, u := range append([]string{t.Author}, notify...) {
 		if m := "@" + u; u != "" && !slices.Contains(mentions, m) {
 			mentions = append(mentions, m)
 		}
+	}
+	if thinAsked(reason) {
+		return fmt.Sprintf("%s\n\nNo agent starts on this issue until then. Without an answer in 14 days the issue closes as not reproducible.\n\ncc %s",
+			reason, strings.Join(mentions, " "))
 	}
 	return fmt.Sprintf("The agent could not reproduce this issue and found no fault. It needs more information from the issue's author.\n\n%s\n\n"+
 		"Reply on this issue with what is asked, and the card goes on with your comment. Without an answer in 14 days the issue closes as not reproducible.\n\ncc %s",
@@ -2549,7 +2568,13 @@ func (r *Runner) Reconcile(ctx context.Context, taskID string) (RunState, error)
 	st.Cap, st.CapUntil = capWaitOf(asks)
 	st.Screening = waitsOnScreening(asks)
 	st.ScreeningAnswered = st.Screening && screeningAnswered(events, asks)
-	st.InfoRequest, st.InfoRequestedAt, st.PosterInfo, st.InfoAnswered = posterInfoFrom(events, asks)
+	tl, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
+	if err != nil {
+		// without it the answers go unbounded: the run screens them before
+		// any step reads them
+		log.Printf("task %s: the timeline, for the stages that bound the answers: %v", taskID, err)
+	}
+	st.InfoRequest, st.InfoRequestedAt, st.PosterInfo, st.AnswerComments, st.InfoAnswered = posterInfoFrom(events, asks, stageStarts(tl))
 	if p, ok, err := r.store.ImagePark(ctx, taskID); err != nil {
 		return RunState{}, err
 	} else if ok {
@@ -2789,25 +2814,60 @@ func (k answerKey) compare(o answerKey) int {
 }
 
 // posterInfoFrom rebuilds the answers to the task's information requests
-// from its intake events (oldest first): every comment of the issue's
-// author, or a trusted one, newer than an information request's comment
-// and before the next face of an ask; and the last request's comment and
-// time.
-func posterInfoFrom(events []IntakeEvent, asks []AskAnchor) (request int64, at time.Time, info []string, answered bool) {
+// from its intake events (oldest first), with the comment of each: every
+// comment of the issue's author, or a trusted one, newer than an
+// information request's comment and before the card's next step after
+// it, the next face of an ask or the first of starts, the times its
+// stages began (stageStarts), after the request; and the last request's
+// comment and time.
+func posterInfoFrom(events []IntakeEvent, asks []AskAnchor, starts []time.Time) (request int64, at time.Time, info []string, comments []int64, answered bool) {
 	var since int64
+	var until time.Time
 	for _, e := range events {
 		switch {
 		case e.Kind == IntakeInfoRequest:
 			since, request, at, answered = e.CommentID, e.CommentID, e.CreatedAt, false
+			until = time.Time{}
+			if i := slices.IndexFunc(starts, e.CreatedAt.Before); i >= 0 {
+				until = starts[i]
+			}
 		case since != 0 && e.CommentID > since && (e.Kind == IntakePosterComment || e.Kind == "issue_comment" && e.Trusted):
-			if slices.ContainsFunc(asks, func(a AskAnchor) bool { return a.Comment > since && a.Comment < e.CommentID }) {
+			if slices.ContainsFunc(asks, func(a AskAnchor) bool { return a.Comment > since && a.Comment < e.CommentID }) ||
+				!until.IsZero() && !e.CreatedAt.Before(until) {
 				continue
 			}
-			info = append(info, posterText(e.Author, e.Body))
+			info, comments = append(info, posterText(e.Author, e.Body)), append(comments, e.CommentID)
 			answered = since == request
 		}
 	}
-	return request, at, info, answered
+	return request, at, info, comments, answered
+}
+
+// stageStarts are the times the stages of a card's timeline tl began,
+// oldest first: each sizing's start and each session's, the planner's
+// included.
+func stageStarts(tl []byte) []time.Time {
+	var starts []time.Time
+	for _, line := range bytes.Split(tl, []byte("\n")) {
+		var s struct {
+			Step, Started string
+			Time          time.Time
+		}
+		if json.Unmarshal(line, &s) != nil {
+			continue
+		}
+		switch s.Step {
+		case StepSizing:
+			if at, err := time.Parse(time.RFC3339Nano, s.Started); err == nil {
+				s.Time = at
+			}
+			starts = append(starts, s.Time)
+		case "session_start":
+			starts = append(starts, s.Time)
+		}
+	}
+	slices.SortFunc(starts, time.Time.Compare)
+	return starts
 }
 
 // FirstLine is an objective's first line: the issue and pull request title.

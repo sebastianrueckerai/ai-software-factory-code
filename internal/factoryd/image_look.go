@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -93,7 +94,7 @@ func (r *Runner) ImageLookHandler(v Visioner) http.HandlerFunc {
 		var data []byte
 		if in.Path != "" {
 			from, name = "the session's sandbox", in.Path
-			data, err = r.workspaceFile(rctx, t, "/image", in.Path, policy.MaxLookBytes, in.Path+" is larger than 8 MiB")
+			data, err = r.workspaceFile(rctx, t, "/image", in.Path, policy.MaxLookBytes, policy.LookSizeRefusal(in.Path))
 		} else {
 			from = "Forgejo"
 			name, data, err = r.cardImage(rctx, t, in.CardImage)
@@ -111,7 +112,7 @@ func (r *Runner) ImageLookHandler(v Visioner) http.HandlerFunc {
 		}
 		ct := http.DetectContentType(data)
 		if !slices.Contains(policy.LookTypes, ct) {
-			http.Error(w, fmt.Sprintf("%s is %s, not a PNG, JPEG, WebP or GIF image", name, ct), http.StatusUnsupportedMediaType)
+			http.Error(w, policy.LookTypeRefusal(name, ct), http.StatusUnsupportedMediaType)
 			return
 		}
 		text, err := v.Vision(ctx, t.ID, alias, "", in.Ask, data, ct)
@@ -199,11 +200,11 @@ func (r *Runner) cardImage(ctx context.Context, t Task, ref string) (string, []b
 	}
 	a := found[0]
 	if a.Size > policy.MaxLookBytes {
-		return a.Name, nil, &lookRefusal{http.StatusRequestEntityTooLarge, fmt.Sprintf("%s on %s is larger than 8 MiB", a.Name, card)}
+		return a.Name, nil, &lookRefusal{http.StatusRequestEntityTooLarge, policy.LookSizeRefusal(a.Name + " on " + card)}
 	}
 	data, err := r.forgejo.Attachment(ctx, a.UUID, policy.MaxLookBytes)
 	if errors.Is(err, ErrAnswerTooLong) {
-		return a.Name, nil, &lookRefusal{http.StatusRequestEntityTooLarge, fmt.Sprintf("%s on %s is larger than 8 MiB", a.Name, card)}
+		return a.Name, nil, &lookRefusal{http.StatusRequestEntityTooLarge, policy.LookSizeRefusal(a.Name + " on " + card)}
 	}
 	return a.Name, data, err
 }
@@ -270,4 +271,166 @@ func (r *Runner) workspaceFile(ctx context.Context, t Task, route, p string, max
 		return nil, &lookRefusal{resp.StatusCode, strings.TrimSpace(string(data))}
 	}
 	return nil, fmt.Errorf("worker answered %d: %s", resp.StatusCode, textutil.Truncate(string(bytes.TrimSpace(data)), 300))
+}
+
+// issueImageAsk is the ask of the look at an image of a card's issue,
+// whose answer its sessions' briefs carry.
+const issueImageAsk = "Describe this image from an issue for a coding agent that cannot see it, and copy every text and error message in it word for word."
+
+// StepImageDescribed is the timeline step of an image of a card's issue
+// the vision model looked at for its sessions' briefs: the attachment's
+// name and uuid, and the text, or why there is none (missing).
+const StepImageDescribed = "image_described"
+
+// lookAgainAfter is how long a look that gave no description stands
+// before a session's brief asks for it again.
+const lookAgainAfter = time.Hour
+
+// issueImages are the images of card t for the session's brief, each as
+// the vision model described it: those attached to its issue, to its
+// parent's issue (a plan's card, a report task) and to its issue's
+// comments, the answers the workflow's screening passed, whose text the
+// brief quotes. Each is looked at once per uuid, by the class's
+// vision_model of doc on the card's account, as a session's analyze_image
+// looks, and kept on the timeline of the card whose issue holds it, where
+// its report tasks and its plan's cards find it; a look that gave no
+// description stands for lookAgainAfter. A class without a vision model
+// describes none, and an issue Forgejo does not list adds none.
+func (r *Runner) issueImages(ctx context.Context, t Task, doc policy.Document, comments []int64) []harness.IssueImage {
+	alias := doc.FactoryModel(t.RequiredCapabilities, policy.PurposeVision)
+	if alias == "" || r.Vision == nil {
+		return nil
+	}
+	repo, err := SplitRepo(t.Repository)
+	if err != nil {
+		return nil
+	}
+	var parent Task
+	if t.Parent != "" {
+		if p, ok, err := r.store.Task(ctx, t.Parent); err == nil && ok && p.Repository == t.Repository && p.IssueNumber != t.IssueNumber {
+			parent = p
+		}
+	}
+	rctx, cancel := context.WithTimeout(ctx, fileReadTimeout)
+	defer cancel()
+	type owned struct {
+		IssueAsset
+		card string
+	}
+	var assets []owned
+	for _, c := range []Task{t, parent} {
+		if c.IssueNumber == 0 {
+			continue
+		}
+		a, err := r.forgejo.IssueAssets(rctx, repo.Owner, repo.Name, c.IssueNumber)
+		if err != nil {
+			log.Printf("task %s: the images of issue #%d for the brief: %v", t.ID, c.IssueNumber, err)
+			continue
+		}
+		for _, x := range a {
+			assets = append(assets, owned{x, c.ID})
+		}
+	}
+	if len(comments) > 0 && t.IssueNumber != 0 {
+		all, err := r.forgejo.ListIssueComments(rctx, repo.Owner, repo.Name, t.IssueNumber)
+		if err != nil {
+			log.Printf("task %s: the answers' comments, for their images: %v", t.ID, err)
+		}
+		for _, c := range all {
+			if slices.Contains(comments, c.ID) {
+				for _, x := range c.Assets {
+					assets = append(assets, owned{x, t.ID})
+				}
+			}
+		}
+	}
+	looks := map[string]map[string]imageLook{t.ID: r.imageLooks(ctx, t.ID)}
+	if parent.ID != "" {
+		looks[parent.ID] = r.imageLooks(ctx, parent.ID)
+	}
+	var out []harness.IssueImage
+	seen := map[string]bool{}
+	for _, a := range assets {
+		if seen[a.UUID] || !slices.Contains(imageExts, strings.ToLower(path.Ext(a.Name))) {
+			continue
+		}
+		seen[a.UUID] = true
+		l, ok := looks[a.card][a.UUID]
+		if !ok || l.Text == "" && time.Since(l.Time) >= lookAgainAfter {
+			l.Text, l.Missing = r.describeImage(ctx, t, alias, a.IssueAsset)
+			step := map[string]any{"image": a.Name, "uuid": a.UUID}
+			if l.Text != "" {
+				step["text"] = l.Text
+			} else {
+				step["missing"] = l.Missing
+			}
+			r.record(ctx, a.card, StepImageDescribed, step)
+		}
+		out = append(out, harness.IssueImage{Name: a.Name, Text: l.Text, Missing: l.Missing})
+	}
+	return out
+}
+
+// imageLook is one look of a card's timeline at an image: its text, or
+// why there is none, and when.
+type imageLook struct {
+	Time          time.Time
+	Text, Missing string
+}
+
+// imageLooks are task taskID's latest looks at images by uuid, as its
+// timeline keeps them.
+func (r *Runner) imageLooks(ctx context.Context, taskID string) map[string]imageLook {
+	looks := map[string]imageLook{}
+	tl, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
+	if err != nil {
+		log.Printf("task %s: the timeline, for the images described: %v", taskID, err)
+		return looks
+	}
+	for _, line := range bytes.Split(tl, []byte("\n")) {
+		var s struct {
+			Step, UUID, Text, Missing string
+			Time                      time.Time
+		}
+		if json.Unmarshal(line, &s) == nil && s.Step == StepImageDescribed {
+			looks[s.UUID] = imageLook{Time: s.Time, Text: s.Text, Missing: s.Missing}
+		}
+	}
+	return looks
+}
+
+// describeImage is the vision model's description of card t's image a by
+// alias, the look a session's analyze_image takes with issueImageAsk, or
+// why there is none.
+func (r *Runner) describeImage(ctx context.Context, t Task, alias string, a IssueAsset) (text, missing string) {
+	const tooLarge = "it is larger than 8 MiB"
+	if a.Size > policy.MaxLookBytes {
+		return "", tooLarge
+	}
+	rctx, cancel := context.WithTimeout(ctx, fileReadTimeout)
+	data, err := r.forgejo.Attachment(rctx, a.UUID, policy.MaxLookBytes)
+	cancel()
+	switch {
+	case errors.Is(err, ErrAnswerTooLong):
+		return "", tooLarge
+	case err != nil:
+		log.Printf("task %s: read image %s for the brief: %v", t.ID, a.Name, err)
+		return "", "Forgejo did not answer its read"
+	}
+	ct := http.DetectContentType(data)
+	if !slices.Contains(policy.LookTypes, ct) {
+		return "", "it is " + ct + ", not a PNG, JPEG, WebP or GIF image"
+	}
+	text, err = r.Vision.Vision(ctx, t.ID, alias, "", issueImageAsk, data, ct)
+	var refused *policy.Refusal
+	switch {
+	case errors.As(err, &refused):
+		return "", refusalWords("the look", refused)
+	case err != nil:
+		log.Printf("task %s: describe image %s for the brief: %s", t.ID, a.Name, r.scrub(err.Error()))
+		return "", "the vision model's call failed"
+	case strings.TrimSpace(text) == "":
+		return "", "the vision model gave no description"
+	}
+	return text, ""
 }

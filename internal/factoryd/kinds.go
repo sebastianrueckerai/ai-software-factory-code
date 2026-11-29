@@ -25,11 +25,12 @@ func CaseKinds() []CaseKind {
 func CardSources() []string {
 	return []string{
 		SourceWebhook, SourceAPI, SourcePlan, SourceSuccessor, SourceDelegate, SourceRoutine,
-		SourceScreening, SourceSizing, SourceProver, policy.SourceToolRequest,
+		SourceScreening, SourceProver, policy.SourceToolRequest,
 		SourceRoll, SourceRollRefused, SourceRollFailed, SourceMainFix, SourceRerun, SourceRevert, SourceStillRed,
 		SourceGroupRevert, SourceChainRepair, SourceChainStall, SourceAlert,
 		SourceGitHubSync, SourceSchemaCopy, SourceTemplateUpdate, SourceFollow, SourceFollowFailed, SourceImageRemoval,
 		SourceChat, SourceChatBudget, SourceMonthCap, SourceFreezeCard, SourceConfig, SourceProductionHeld, SourcePlatformDeaths,
+		SourceAnswerRepair,
 	}
 }
 

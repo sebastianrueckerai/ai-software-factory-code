@@ -622,6 +622,9 @@ type Store interface {
 	// or for a plan's card the row of its key that exists. It answers the
 	// stored card.
 	CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error)
+	// StandingQuestion is the human card of repository whose objective
+	// holds marker and that still waits, false for none.
+	StandingQuestion(ctx context.Context, repository, marker string) (Task, bool, error)
 	// SwitchToPlan moves direct card id to the plan track with
 	// capabilities and without its pull request's number: a card of no
 	// plan, not merged, queued, waiting on its dependencies or running.
@@ -1336,9 +1339,9 @@ func (s *PGStore) RoadmapHolder(ctx context.Context, repository string, item int
 
 // OpenReportTask inserts report task t unless its parent has one of its
 // source — the partial unique conflict clause — and answers the parent's
-// report task of that source. openReport, the screening, sizing and
-// prover sessions' opener, is its sole caller; a re-read that finds none
-// errors.
+// report task of that source. openReport, the screening and prover
+// sessions' opener, is its sole caller; a re-read that finds none errors.
+// The clause names the index's predicate, reportSources.
 func (s *PGStore) OpenReportTask(ctx context.Context, t Task) (Task, error) {
 	if err := s.InsertTask(ctx, t, `ON CONFLICT (parent_task, source) WHERE parent_task IS NOT NULL AND source IN ('screening', 'sizing', 'prover') DO NOTHING`); err != nil {
 		return Task{}, err

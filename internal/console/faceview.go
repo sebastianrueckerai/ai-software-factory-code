@@ -381,7 +381,7 @@ type planRead struct {
 
 // helperWords are the states a card reads while its helper task of each
 // source runs.
-var helperWords = map[string]string{factoryd.SourceScreening: "screening", factoryd.SourceSizing: "sizing", factoryd.SourceProver: "writing the proofs"}
+var helperWords = map[string]string{factoryd.SourceScreening: "screening", factoryd.SourceProver: "writing the proofs"}
 
 // helperNote is what the opened card says of a page of helper task h:
 // whose ask it is and what its answers act on.

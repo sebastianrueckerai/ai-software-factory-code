@@ -681,6 +681,10 @@ type forgejoHub struct {
 	// commit, each one main reaches; the compare of an unlisted commit
 	// fails
 	mergeBases map[string]string
+	// issue is the GET of the card's issue, "" for none; attachments are
+	// its attachments' bytes by uuid
+	issue       string
+	attachments map[string][]byte
 }
 
 func (h *forgejoHub) minted() []string {
@@ -818,6 +822,10 @@ func (h *forgejoHub) srv(t *testing.T) *httptest.Server {
 			}
 		case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/files") && h.prFiles != "":
 			io.WriteString(w, h.prFiles)
+		case r.Method == "GET" && path.Base(path.Dir(r.URL.Path)) == "issues" && h.issue != "":
+			io.WriteString(w, h.issue)
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/attachments/") && h.attachments != nil:
+			w.Write(h.attachments[strings.TrimPrefix(r.URL.Path, "/attachments/")])
 		default:
 			t.Errorf("unexpected forgejo call %s %s", r.Method, r.URL.Path)
 		}
@@ -5980,7 +5988,7 @@ func TestCuttable(t *testing.T) {
 		"a report session":                   {child, sessionSpec{report: true}, false},
 		"a planner session":                  {child, sessionSpec{planner: true}, false},
 		"a human card":                       {Task{Kind: "human"}, sessionSpec{planTrack: true}, false},
-		"an unbound sizing card":             {Task{Kind: "agent", Source: SourceSizing}, sessionSpec{planTrack: true}, false},
+		"an unbound screening card":          {Task{Kind: "agent", Source: SourceScreening}, sessionSpec{planTrack: true}, false},
 	} {
 		if got := cuttable(tc.t, tc.s); got != tc.want {
 			t.Errorf("%s: cuttable = %v, want %v", name, got, tc.want)
@@ -6565,6 +6573,44 @@ func TestRunSessionRaisesTheBoundByTheOpenedProofsLines(t *testing.T) {
 		if got := podEnv(kube.podAt(i))["LINE_BOUND"]; got != "600" {
 			t.Fatalf("session %d: LINE_BOUND = %q, want 600: 300 for size small and 300 for the proofs", i+1, got)
 		}
+	}
+}
+
+// The images of a card's issue are described before its session, once
+// each: the class's vision alias looks at each on the card's account with
+// the brief's ask, a text attachment is no image, the brief push carries
+// the description under the image's name, and the next session's brief
+// takes it from the card's timeline with no second look.
+func TestRunSessionDescribesTheIssuesImagesOnce(t *testing.T) {
+	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/r", SHA: "abc123", IssueNumber: 4,
+		Author: "sebastian", AuthorWriter: true, RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Objective: "The login button is grey"}
+	runner, hub, _ := newTestRunner(t, card, newFakeKube(), &fakeObjectStore{})
+	hub.issue = `{"number":4,"assets":[{"name":"login.png","size":72,"uuid":"` + uuidA + `"},{"name":"notes.txt","size":10,"uuid":"` + uuidD + `"}]}`
+	hub.attachments = map[string][]byte{uuidA: pngBytes, uuidD: []byte("just words")}
+	v := runner.cfg.Policy()
+	coder := v.Document.Classes[policy.ClassCoder]
+	coder.VisionModel = "vision"
+	v.Document.Classes[policy.ClassCoder] = coder
+	runner.cfg.Policy = func() policy.Version { return v }
+	vision := &fakeVision{}
+	runner.Vision = vision
+	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
+	worker.start(t, runner)
+	want := []harness.IssueImage{{Name: "login.png", Text: "a login form, the button grey"}}
+	for i := range 2 {
+		if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: i + 1, Model: "factory/small"}, nil, resultLine(true, "built")); err != nil {
+			t.Fatal(err)
+		}
+		worker.mu.Lock()
+		raw := worker.briefs[i]
+		worker.mu.Unlock()
+		var b harness.BriefPush
+		if err := json.Unmarshal([]byte(raw), &b); err != nil || !slices.Equal(b.Images, want) {
+			t.Fatalf("session %d: pushed images %+v (%v), want %+v", i+1, b.Images, err, want)
+		}
+	}
+	if len(vision.calls) != 1 || vision.calls[0] != "t1|vision||"+issueImageAsk+"|image/png" || !bytes.Equal(vision.image, pngBytes) {
+		t.Fatalf("vision calls %q, want one look at login.png on t1's account", vision.calls)
 	}
 }
 

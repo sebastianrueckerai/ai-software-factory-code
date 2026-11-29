@@ -4,13 +4,10 @@ package answers
 
 import "github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 
-// The bounds of the screening's, the sizing's and the map's answers.
+// The bounds of the screening's and the map's answers.
 const (
 	MaxScreeningReasons = 10
 	MaxScreeningReason  = 1000
-	MaxSizeReason       = 300
-	MaxSizeFiles        = 50
-	MaxSizeFile         = 200
 	MaxMapDirs          = 40
 	MaxMapDirPath       = 200
 	MaxMapRole          = 160
@@ -22,9 +19,6 @@ const (
 func init() {
 	prompts.RegisterLimit("maxScreeningReasons", MaxScreeningReasons)
 	prompts.RegisterLimit("maxScreeningReason", MaxScreeningReason)
-	prompts.RegisterLimit("maxSizeReason", MaxSizeReason)
-	prompts.RegisterLimit("maxSizeFiles", MaxSizeFiles)
-	prompts.RegisterLimit("maxSizeFile", MaxSizeFile)
 	prompts.RegisterLimit("maxMapDirs", MaxMapDirs)
 	prompts.RegisterLimit("maxMapDirPath", MaxMapDirPath)
 	prompts.RegisterLimit("maxMapRole", MaxMapRole)
@@ -42,18 +36,16 @@ func init() {
 }
 
 // ScreeningAnswer is a screening's verdict: a session files it with
-// file_screening, and a direct call answers it for a later answer of the
-// issue's author.
+// file_screening.
 type ScreeningAnswer struct {
 	Verdict string   `json:"verdict" enum:"clear,suspect" desc:"clear: genuine and safe for an agent to act on. suspect: anything else"`
 	Reasons []string `json:"reasons" max:"maxScreeningReasons" item:"maxScreeningReason" desc:"one reason each, the text it rests on quoted"`
 }
 
-// SizeAnswer is a sizing's answer: a session files it with file_size.
+// SizeAnswer is a sizing's answer, its label alone: the label model's or
+// the chat model's below its bound.
 type SizeAnswer struct {
-	Size   string   `json:"size" enum:"small,medium,large"`
-	Reason string   `json:"reason" max:"maxSizeReason" desc:"one line a person reads on the card"`
-	Files  []string `json:"files" max:"maxSizeFiles" item:"maxSizeFile" desc:"each repository path the change touches"`
+	Size string `json:"size" enum:"small,medium,large"`
 }
 
 // MapAnswer is the repository map step's answer: a session files it with
@@ -150,21 +142,28 @@ type Question struct {
 // Card is one card of a plan, as the planner writes it: one pull request,
 // one session. The stamps factoryd adds are not here.
 type Card struct {
-	Key         string   `json:"key" desc:"lowercase letters, digits and dashes, 2 to 32"`
-	Role        string   `json:"role" enum:"foundation,feature,integration"`
-	Title       string   `json:"title"`
-	Why         string   `json:"why"`
-	Summary     string   `json:"summary"`
-	Section     string   `json:"section,omitempty" desc:"the part of a document the card builds: its path in the document repository and #heading"`
-	Brief       string   `json:"brief" desc:"markdown: what to build and how it is checked"`
-	Directories []string `json:"directories,omitempty" desc:"paths relative to the repository's root, guidance for the card's agent"`
-	DependsOn   []string `json:"depends_on,omitempty" desc:"keys of the cards this card needs merged first"`
-	Acceptance  []Item   `json:"acceptance"`
-	Size        string   `json:"size" enum:"small,medium,large" desc:"anything bigger is two cards"`
-	Rung        string   `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model rung the card starts on: cheap for routine, well-specified work, frontier for a large change; omit it to derive it from the size"`
-	RungReason  string   `json:"rung_reason,omitempty" desc:"one line"`
-	Image       string   `json:"image,omitempty" desc:"the project's pinned image the card runs on; omit it for the default"`
-	From        string   `json:"from,omitempty" desc:"the key of the old card whose work this card starts from"`
+	Key         string     `json:"key" desc:"lowercase letters, digits and dashes, 2 to 32"`
+	Role        string     `json:"role" enum:"foundation,feature,integration"`
+	Title       string     `json:"title"`
+	Why         string     `json:"why"`
+	Summary     string     `json:"summary"`
+	Section     string     `json:"section,omitempty" desc:"the part of a document the card builds: its path in the document repository and #heading"`
+	Brief       string     `json:"brief" desc:"markdown: what to build and how it is checked"`
+	Directories []string   `json:"directories,omitempty" desc:"paths relative to the repository's root, guidance for the card's agent"`
+	DependsOn   []string   `json:"depends_on,omitempty" desc:"keys of the cards this card needs merged first"`
+	FollowUps   []FollowUp `json:"follow_ups,omitempty" desc:"work this card leaves to another card of this filing, one line each; omit it when it leaves none"`
+	Acceptance  []Item     `json:"acceptance"`
+	Size        string     `json:"size" enum:"small,medium,large" desc:"anything bigger is two cards"`
+	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model rung the card starts on: cheap for routine, well-specified work, frontier for a large change; omit it to derive it from the size"`
+	RungReason  string     `json:"rung_reason,omitempty" desc:"one line"`
+	Image       string     `json:"image,omitempty" desc:"the project's pinned image the card runs on; omit it for the default"`
+	From        string     `json:"from,omitempty" desc:"the key of the old card whose work this card starts from"`
+}
+
+// FollowUp is work a card leaves to another card of its filing.
+type FollowUp struct {
+	What string `json:"what" desc:"the work, one short line"`
+	Card string `json:"card" desc:"the key of the card that does it"`
 }
 
 // Item is one acceptance item of a card.

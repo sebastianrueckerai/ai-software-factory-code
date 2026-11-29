@@ -329,6 +329,31 @@ func TestFitTool(t *testing.T) {
 	}
 }
 
+// The refusal names the owner of the cap: the card for a session's call, the
+// task for any other, and the fitting action.
+func TestFitToolRefusalNamesItsOwner(t *testing.T) {
+	free := Free{Task: 1, Day: 1, Month: 1, Project: inf}
+	for _, tc := range []struct {
+		session, requests, money string
+	}{
+		{"s1", "web_scrape: 3 of 3 calls used on this card: go on without it",
+			"web_scrape: 0.08 EUR used and a worst case of 0.03 EUR exceed the cap of 0.10 EUR on this card by 0.01 EUR: go on without it"},
+		{"", "web_scrape: 3 of 3 calls used on this task: go on without it",
+			"web_scrape: 0.08 EUR used and a worst case of 0.03 EUR exceed the cap of 0.10 EUR on this task by 0.01 EUR: go on without it"},
+	} {
+		r := HoldRequest{TaskID: "t", Kind: KindTool, Ref: ToolWebScrape, Session: tc.session, EUR: 0.03, Cap: ToolCap{MaxRequests: 3, MaxEUR: 0.1}}
+		_, err := FitTool(free, 3, 0, r)
+		var ref *Refusal
+		if !errors.As(err, &ref) || ref.Reason != tc.requests {
+			t.Errorf("session %q requests: %v, want %q", tc.session, err, tc.requests)
+		}
+		_, err = FitTool(free, 2, 0.08, r)
+		if !errors.As(err, &ref) || ref.Reason != tc.money {
+			t.Errorf("session %q money: %v, want %q", tc.session, err, tc.money)
+		}
+	}
+}
+
 // A premium call under its cap fits the premium month headroom too,
 // with its whole output or not at all: a call the premium
 // headroom would clamp is refused refused_premium_cap, which the gateway
@@ -846,14 +871,15 @@ envelope_default: {monthly_eur: 10, server_types: [cx23], max_count: 2, max_leas
 
 // The brief writer reads a card's case on the project's chat task: the
 // chat class takes the brief purpose with the supervisor alias of every
-// class that names one, and a card's own class only its own.
+// class that names one, beside its answer ladder's premium, and a card's
+// own class only its own.
 func TestPurposeModelsLetTheChatTaskBrief(t *testing.T) {
 	d, err := Parse([]byte(withFactoryModels))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := d.PurposeModels([]string{ClassChat}, PurposeBrief); !reflect.DeepEqual(got, []string{"supervisor"}) {
-		t.Fatalf("PurposeModels(chat, brief) = %v, want supervisor (coder) alone", got)
+	if got := d.PurposeModels([]string{ClassChat}, PurposeBrief); !reflect.DeepEqual(got, []string{Premium, "supervisor"}) {
+		t.Fatalf("PurposeModels(chat, brief) = %v, want supervisor (coder) and premium", got)
 	}
 	if got := d.PurposeModels([]string{"researcher"}, PurposeBrief); got != nil {
 		t.Fatalf("PurposeModels(researcher, brief) = %v, want none", got)
@@ -921,10 +947,10 @@ func TestFactoryModel(t *testing.T) {
 	if d.AllowsModel([]string{"coder"}, "checkin") || d.AllowsModel([]string{"coder"}, "supervisor") {
 		t.Fatal("a factory model is not an agent model")
 	}
-	if got := d.FactoryModels([]string{"researcher", "coder"}); !reflect.DeepEqual(got, []string{"big", "review-cheap", "small", "supervisor"}) {
+	if got := d.FactoryModels([]string{"researcher", "coder"}); !reflect.DeepEqual(got, []string{"big", "premium", "review-cheap", "small", "supervisor"}) {
 		t.Fatalf("FactoryModels = %v", got)
 	}
-	if got := d.FactoryModels([]string{"coder"}); !reflect.DeepEqual(got, []string{"big", "checkin", "small", "supervisor"}) {
+	if got := d.FactoryModels([]string{"coder"}); !reflect.DeepEqual(got, []string{"big", "checkin", "premium", "small", "supervisor"}) {
 		t.Fatalf("FactoryModels(coder) = %v, want the check-in alias once", got)
 	}
 }
@@ -956,8 +982,8 @@ func TestChatTurnModels(t *testing.T) {
 	if got := d.PurposeModels([]string{"coder"}, PurposeOperator); got != nil {
 		t.Fatalf("PurposeModels(coder, operator) = %v, want none", got)
 	}
-	if got := d.PurposeModels([]string{"coder"}, PurposeReview); !reflect.DeepEqual(got, []string{"big"}) {
-		t.Fatalf("PurposeModels(coder, review) = %v, want big", got)
+	if got := d.PurposeModels([]string{"coder"}, PurposeReview); !reflect.DeepEqual(got, []string{"big", "premium"}) {
+		t.Fatalf("PurposeModels(coder, review) = %v, want big and its ladder's premium", got)
 	}
 	// operator premium and small, compaction, digest and title small,
 	// research big, the look the chat's vision model, and the rungs'
@@ -1119,12 +1145,14 @@ func TestBounds(t *testing.T) {
 	}
 }
 
-// A sizing is a report session and its pod start, as a screening is.
-func TestSizeCardIsBoundLikeTheScreening(t *testing.T) {
+// A sizing is a label call and its answer ladder, bound as the gate
+// supervisor's call is: its timeout plus two minutes, whatever the agent
+// time.
+func TestSizeCardIsBoundLikeTheGateSupervisor(t *testing.T) {
 	var d Document
-	d.Limits.AgentTime = 10 * time.Minute
-	if got := d.Bound("SizeCard"); got != 12*time.Minute {
-		t.Fatalf("Bound(SizeCard) under agent_time 10m = %s, want 12m", got)
+	d.Limits.AgentTime, d.Limits.SupervisorTimeout = 10*time.Minute, 3*time.Minute
+	if got := d.Bound("SizeCard"); got != 5*time.Minute {
+		t.Fatalf("Bound(SizeCard) under supervisor_timeout 3m = %s, want 5m", got)
 	}
 }
 
@@ -1694,6 +1722,146 @@ func TestBriefClasses(t *testing.T) {
 	for _, own := range [][]string{nil, {}} {
 		if got := doc.BriefClasses(own); !slices.Equal(got, want) {
 			t.Errorf("BriefClasses(%q) = %q, want %q", own, got, want)
+		}
+	}
+}
+
+// A typed answer climbs its alias, the class's bigger one and premium
+// (small, big, premium; big, premium; premium alone) under the purposes
+// whose answers climb, and stays on its alias under any other, the
+// digest's liveness probe among them; the gateway admits that ladder for
+// each purpose that climbs, and no other purpose's alias climbs.
+func TestPurposeModelsAdmitTheAnswerLadder(t *testing.T) {
+	for alias, want := range map[string][]string{Small: {Small, Big, Premium}, Big: {Big, Premium, Premium}, Premium: {Premium, Premium, Premium}} {
+		if got := AnswerLadder(PurposeTitle, alias); !reflect.DeepEqual(got, want) {
+			t.Errorf("AnswerLadder(title, %s) = %v, want %v", alias, got, want)
+		}
+	}
+	if got := AnswerLadder(PurposeDigest, Small); !reflect.DeepEqual(got, []string{Small}) {
+		t.Errorf("AnswerLadder(digest, small) = %v, want small alone", got)
+	}
+	d, err := Parse([]byte(withFactoryModels))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		classes []string
+		purpose string
+		want    []string
+	}{
+		{[]string{"coder"}, PurposeReview, []string{Big, Premium}},
+		{[]string{"coder"}, PurposeTitle, []string{Big, Premium, Small}},
+		{[]string{"coder"}, PurposeGateSupervisor, []string{Premium, "supervisor"}},
+		{[]string{ClassChat}, PurposeBrief, []string{Premium, "supervisor"}},
+		{[]string{ClassChat}, PurposeCompact, []string{Small}},
+		{[]string{"coder"}, PurposeDigest, []string{Small}},
+		{[]string{ClassChat}, PurposeCheckin, []string{"checkin", "review-cheap"}},
+	} {
+		if got := d.PurposeModels(tc.classes, tc.purpose); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("PurposeModels(%v, %s) = %v, want %v", tc.classes, tc.purpose, got, tc.want)
+		}
+	}
+}
+
+// The label steps ask the label model first: the policy names it by its
+// alias for the purposes whose answer is a label alone, each with the
+// least probability a label stands at, by label or for the step.
+func TestLabelBounds(t *testing.T) {
+	d, err := Parse([]byte(withFactoryModels + `labels:
+  sizing: {bound: 0.8, label_bounds: {small: 0.9}}
+  answer-screener: {label_bounds: {"true": 0.95}}
+prices: {label: {eur_per_million_input_tokens: 0.042}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		purpose, label string
+		bound          float64
+		ok             bool
+	}{
+		{PurposeSizing, "small", 0.9, true},
+		{PurposeSizing, "medium", 0.8, true},
+		{PurposeAnswerScreener, "true", 0.95, true},
+		{PurposeAnswerScreener, "false", 0.7, true},
+		{PurposeReview, "met", 0, false},
+	} {
+		if bound, ok := d.LabelBound(tc.purpose, tc.label); bound != tc.bound || ok != tc.ok {
+			t.Errorf("LabelBound(%s, %s) = %v, %v, want %v, %v", tc.purpose, tc.label, bound, ok, tc.bound, tc.ok)
+		}
+	}
+	plain, err := Parse([]byte(withFactoryModels))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := plain.LabelBound(PurposeSizing, "small"); ok {
+		t.Fatal("a policy without labels grants the label model to sizing")
+	}
+	if Label != "label" || !slices.Equal(LabelPurposes, []string{PurposeSizing, PurposeAnswerScreener, PurposeThinIssue}) {
+		t.Fatalf("Label %q, LabelPurposes %v: want the alias label for sizing, the answer screener and the thin-issue check", Label, LabelPurposes)
+	}
+	if got := d.PurposeModels([]string{"coder"}, PurposeSizing); !reflect.DeepEqual(got, []string{Big, Premium}) {
+		t.Fatalf("PurposeModels(coder, sizing) = %v, want the review model big and its ladder's premium", got)
+	}
+}
+
+// The label model writes no text, so the policy refuses it for a purpose
+// whose answer keeps a text field someone reads. A bound is a probability
+// above 0 and at most 1, a label bound names a label of its step, and
+// labels need the label model's price.
+func TestLabelsRefuseATextAnswer(t *testing.T) {
+	const price = "\nprices: {label: {eur_per_million_input_tokens: 0.042}}"
+	for block, want := range map[string]string{
+		"labels: {review: {}}" + price:                                             "labels.review",
+		"labels: {gate-supervisor: {}}" + price:                                    "a text field someone reads, which the label model cannot write: name it for sizing, answer-screener and thin-issue alone",
+		"labels: {sizing: {bound: 1.2}}" + price:                                   "labels.sizing: bound 1.2 is not above 0 and at most 1",
+		"labels: {sizing: {bound: 0}}" + price:                                     "labels.sizing: bound 0 is not above 0 and at most 1: give such a probability, or leave bound out for 0.7",
+		"labels: {sizing: {bound: 1}}" + price:                                     "",
+		"labels: {sizing: {label_bounds: {small: -0.1}}}" + price:                  "labels.sizing: label_bounds.small -0.1",
+		"labels: {sizing: {label_bounds: {small: 0}}}" + price:                     "labels.sizing: label_bounds.small 0 is not above 0",
+		"labels: {sizing: {label_bounds: {smal: 0.9}}}" + price:                    "labels.sizing: label_bounds.smal names no label of sizing: name one of small, medium, large",
+		"labels: {answer-screener: {label_bounds: {maybe: 0.8}}}" + price:          "labels.answer-screener: label_bounds.maybe names no label of answer-screener: name one of true, false",
+		"labels: {answer-screener: {label_bounds: {\"true\": 0.9}}}" + price:       "",
+		"labels: {thin-issue: {bound: 0.7}}" + price:                               "",
+		"labels: {thin-issue: {label_bounds: {thin: 0.8}}}" + price:                "labels.thin-issue: label_bounds.thin names no label of thin-issue: name one of true, false",
+		"labels: {sizing: {}}":                                                     "labels name the label model, which prices.label.eur_per_million_input_tokens prices",
+		"labels: {sizing: {}}\nprices: {label: {eur_per_million_input_tokens: 0}}": "prices.label.eur_per_million_input_tokens",
+	} {
+		_, err := Parse([]byte(withFactoryModels + block + "\n"))
+		switch {
+		case want == "" && err != nil:
+			t.Errorf("%s: %v, want it read", block, err)
+		case want != "" && (err == nil || !strings.Contains(err.Error(), want)):
+			t.Errorf("%s: err = %v, want one naming %q", block, err, want)
+		}
+	}
+}
+
+// factoryd's label steps run for a card before its session: its sizing
+// while it is queued or a human let its screening through, its poster's
+// answer screened while it waits on the poster. A running or in-review
+// task takes any hold, a done one factoryd's review alone, and no
+// sandbox call takes one outside running and in-review.
+func TestTakesHold(t *testing.T) {
+	for _, tc := range []struct {
+		status, session, ref string
+		want                 bool
+	}{
+		{"running", "s-1", "small", true},
+		{"in-review", "", "review/big", true},
+		{"queued", "", "sizing/label", true},
+		{"queued", "", "sizing/big", true},
+		{"waiting-human", "", "sizing/premium", true},
+		{"waiting-poster", "", "answer-screener/label", true},
+		{"queued", "s-1", "sizing/label", false},
+		{"queued", "", "review/big", false},
+		{"waiting-poster", "", "screening/big", false},
+		{"done", "", "review/big", true},
+		{"done", "", "sizing/label", false},
+		{"closed", "", "answer-screener/label", false},
+	} {
+		if got := TakesHold(tc.status, HoldRequest{Session: tc.session, Ref: tc.ref}); got != tc.want {
+			t.Errorf("TakesHold(%s, session %q, %s) = %v, want %v", tc.status, tc.session, tc.ref, got, tc.want)
 		}
 	}
 }

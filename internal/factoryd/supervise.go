@@ -783,8 +783,8 @@ func callText(ev harness.Event) string {
 }
 
 // callKey names a call by its tool and input: a tool call's arguments, a
-// command's line (the bash tool), a file change's path and content. Other
-// events are no call.
+// command's line (the bash tool's, or the check tool's), a file change's
+// path and content. Other events are no call.
 func callKey(ev harness.Event) (tool, key string) {
 	switch ev.Kind {
 	case harness.EventToolCall:
@@ -795,7 +795,8 @@ func callKey(ev harness.Event) (tool, key string) {
 		}
 		return tool, tool + "\x00" + h
 	case harness.EventCommand:
-		return "bash", "bash\x00" + argsHash(map[string]any{"command": detailString(ev, "command")})
+		tool = cmp.Or(detailString(ev, "tool"), "bash")
+		return tool, tool + "\x00" + argsHash(map[string]any{"command": detailString(ev, "command")})
 	case harness.EventFileChange:
 		tool = cmp.Or(detailString(ev, "tool"), "write")
 		return tool, tool + "\x00" + detailString(ev, "path") + "\x00" + detailString(ev, "sha256")

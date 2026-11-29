@@ -343,16 +343,16 @@ func TestTheWritersWordsStandBesideTheNumbers(t *testing.T) {
 	}
 }
 
-// The writer's left line, within its bound, stands whole beside the
-// longest left line the card composes: 87 runes, a space and 152 make the
-// story's 240. A row stored with the writer's lines in it, as the base
+// The writer's left line, within its bound's slack, stands whole beside
+// the longest left line the card composes: 86 runes, a space and 152 make
+// 239, within the story's 240. A row stored with the writer's lines in it, as the base
 // stored them, shows each line once.
 func TestTheWritersLeftStandsWholeBesideTheNumbers(t *testing.T) {
 	var ids []string
 	for i := range 999 {
 		ids = append(ids, factoryd.FindingID(fmt.Sprint(i)))
 	}
-	l := "Where the nightly snapshots live is open: Postgres, or the object store the plan names."
+	l := "Where the nightly snapshots live is open: Postgres, or the object store the plan sets."
 	c := factoryd.Case{Kind: factoryd.CaseCheckinHuman, BriefDetail: l}
 	f := factoryd.Facts{CaseFacts: factoryd.CaseFacts{Kind: factoryd.CaseCheckinHuman, Attempts: 9, BudgetEUR: 20000, SpentEUR: 14, LeftEUR: 19986, FloorEUR: 0.3,
 		CeilingEUR: 40000, Head: "h2", Checks: "red", Findings: ids, ReviewFindings: ids,
@@ -360,7 +360,7 @@ func TestTheWritersLeftStandsWholeBesideTheNumbers(t *testing.T) {
 		Card: factoryd.Task{Kind: "agent", Objective: "Keep the nightly snapshots"}}
 	got := factoryd.CaseFace(c, f.Card, factoryd.CaseAsk{Detail: factoryd.FaceKeys(factoryd.FaceOf(c, f))}).Story.Left
 	want := l + " 999 findings are open, and the checks failed. The review and the audit have not checked the newest change yet. One more session costs about 9999.99 EUR."
-	if got != want || utf8.RuneCountInString(l) != 87 || utf8.RuneCountInString(got) != 240 {
+	if got != want || utf8.RuneCountInString(l) != 86 || utf8.RuneCountInString(got) != 239 {
 		t.Errorf("left\n %q\nwant\n %q", got, want)
 	}
 	h, l := "The check found that the card keeps the snapshots in Postgres.", "Where the snapshots live is still open."

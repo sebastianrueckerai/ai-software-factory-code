@@ -5,36 +5,29 @@ import (
 	"testing"
 )
 
-// Each bound is one constant. textutil.Truncate keeps n bytes and marks the
-// cut with "…", so a text cut at n is n characters of text and the mark.
-func cutAt(c byte, n int) string { return strings.Repeat(string(c), n) + "…" }
+// The answer ladder holds each text to its cap and a tenth over it
+// (TestAnswerToolsCarryTheLimits), so a door keeps what it passed whole.
 
-func TestReviewSummaryIsCutAt500(t *testing.T) {
-	rv := parseReview(`{"verdict":"concerns","summary":"` + strings.Repeat("s", 600) + `","findings":["f.go: a fault"]}`)
-	if rv.Summary != cutAt('s', 500) {
-		t.Fatalf("summary of 600 characters parsed to %d runes (Note %q), want 500 and the mark", len([]rune(rv.Summary)), rv.Note)
+func TestReviewSummaryStandsWholeInsideTheSlack(t *testing.T) {
+	summary := strings.Repeat("s", 550)
+	if rv := parseReview(`{"verdict":"concerns","summary":"` + summary + `","findings":["f.go: a fault"]}`); rv.Summary != summary {
+		t.Fatalf("summary of 550 characters parsed to %d runes (Note %q), want it whole", len([]rune(rv.Summary)), rv.Note)
 	}
 }
 
-func TestAuditWhyIsCutAt300AndFileKeeps500(t *testing.T) {
-	answer := `{"findings":[{"item":1,"file":"` + strings.Repeat("f", 400) + `","line":3,"why":"` + strings.Repeat("w", 400) + `"}]}`
-	fs, why := parseAudit(answer)
-	if len(fs) != 1 {
-		t.Fatalf("parseAudit = %v, %q, want one finding", fs, why)
-	}
-	if fs[0].Why != cutAt('w', 300) {
-		t.Errorf("why of 400 characters parsed to %d runes, want 300 and the mark", len([]rune(fs[0].Why)))
-	}
-	if fs[0].File != strings.Repeat("f", 400) {
-		t.Errorf("file of 400 characters parsed to %d, want 400 whole", len(fs[0].File))
+func TestAuditWhyAndFileStandWholeInsideTheSlack(t *testing.T) {
+	why, file := strings.Repeat("w", 330), strings.Repeat("f", 400)
+	fs, reason := parseAudit(`{"findings":[{"item":1,"file":"` + file + `","line":3,"why":"` + why + `"}]}`)
+	if len(fs) != 1 || fs[0].Why != why || fs[0].File != file {
+		t.Fatalf("parseAudit = %v, %q; want one finding whose why of 330 and file of 400 stand whole", fs, reason)
 	}
 }
 
-func TestGateDecisionTextIsCutAt1000(t *testing.T) {
-	long := strings.Repeat("d", 1500)
+func TestGateDecisionTextStandsWholeInsideTheSlack(t *testing.T) {
+	long := strings.Repeat("d", 1100)
 	d := checkGateDecision(GateDecisionAnswer{Action: "escalate", Diagnosis: long, Recommendation: long}, []SupervisorAction{ActionEscalate}, nil)
-	if d.Diagnosis != cutAt('d', 1000) || d.Recommendation != cutAt('d', 1000) {
-		t.Errorf("1500 characters parsed to %d and %d runes, want 1000 and the mark each", len([]rune(d.Diagnosis)), len([]rune(d.Recommendation)))
+	if d.Diagnosis != long || d.Recommendation != long {
+		t.Errorf("1100 characters parsed to %d and %d runes, want each whole", len([]rune(d.Diagnosis)), len([]rune(d.Recommendation)))
 	}
 }
 

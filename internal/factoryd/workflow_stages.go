@@ -1504,7 +1504,12 @@ func (t *taskRun) screen() (final, why string, findings []string) {
 func (t *taskRun) size() (final, why string, findings []string, toPlan *PlanSwitch) {
 	var res SizeResult
 	began := workflow.Now(t.ctx)
-	v, decided, err := t.gateActivity(true, screenOptions(t.cfg.WallClockCap), &res, ActivitySizeCard, t.taskID)
+	args := []any{t.taskID}
+	if info, _ := t.passedAnswers(); len(info) > 0 {
+		// a card with no answers schedules the input it always did
+		args = append(args, info)
+	}
+	v, decided, err := t.gateActivity(true, reviewOptions(), &res, ActivitySizeCard, args...)
 	if decided {
 		return v.final, v.reason, v.findings, nil
 	}
@@ -1519,16 +1524,40 @@ func (t *taskRun) size() (final, why string, findings []string, toPlan *PlanSwit
 	return "", "", nil, res.ToPlan
 }
 
+// askThin runs the thin-issue check before the first session: a thin
+// issue's author is asked what a reproduction needs, and the card waits
+// for the answer, which the next session reads as poster information. A
+// check that fails is recorded, and the card runs as filed.
+func (t *taskRun) askThin() (final, why string, changes []string) {
+	var ask string
+	v, decided, err := t.gateActivity(true, reviewOptions(), &ask, ActivityThinIssue, t.taskID)
+	switch {
+	case decided:
+		return v.final, v.reason, v.findings
+	case err != nil:
+		detail := map[string]any{"thin": false, "reason": "the thin-issue check failed: " + errMessage(err)}
+		if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, StepThinIssue, detail).Get(t.ctx, nil); err != nil {
+			workflow.GetLogger(t.ctx).Warn("record "+StepThinIssue, "task", t.taskID, "error", err)
+		}
+		return "", "", nil
+	case ask == "":
+		return "", "", nil
+	}
+	return t.awaitPoster(ask)
+}
+
 // screenAnswers screens the answers of the issue's author the screening
 // has not read, on a task whose author is not a
 // writer and whose screening stage applies: one ScreenAnswer each, then
-// one card with every suspect one's reasons, each named by its answer.
+// one card with every suspect one's reasons, each beside its answer quoted
+// whole. Past it every answer has passed (passedAnswers).
 func (t *taskRun) screenAnswers() (final, why string, findings []string) {
-	if t.screened >= len(t.posterInfo) || t.standing == harness.StandingWriter {
+	if t.screened >= len(t.posterInfo) {
 		return "", "", nil
 	}
 	i := slices.IndexFunc(t.cfg.Stages, func(s policy.Stage) bool { return s.Name == policy.StageScreening })
-	if i < 0 || t.skipReason(t.cfg.Stages[i]) != "" {
+	if t.standing == harness.StandingWriter || i < 0 || t.skipReason(t.cfg.Stages[i]) != "" {
+		t.screened = len(t.posterInfo)
 		return "", "", nil
 	}
 	ctx := workflow.WithActivityOptions(t.ctx, reviewOptions())
@@ -1537,10 +1566,18 @@ func (t *taskRun) screenAnswers() (final, why string, findings []string) {
 		var res ScreenResult
 		err := workflow.ExecuteActivity(ctx, ActivityScreenAnswer, t.taskID, t.posterInfo[t.screened], t.cfg.PolicyVersion).Get(t.ctx, &res)
 		for _, r := range suspectReasons(res, err) {
-			reasons = append(reasons, fmt.Sprintf("answer %d (%q): %s", t.screened+1, textutil.Truncate(t.posterInfo[t.screened], 80), r))
+			reasons = append(reasons, fmt.Sprintf("answer %d (%q): %s", t.screened+1, t.posterInfo[t.screened], r))
 		}
 	}
 	return t.awaitSuspect(reasons)
+}
+
+// passedAnswers are the author's answers the screening passed, or let
+// through as a writer's or under a stage that does not apply, oldest
+// first, and the comments they came in: the ones a step or a session
+// reads.
+func (t *taskRun) passedAnswers() ([]string, []int64) {
+	return t.posterInfo[:t.screened], t.answerComments[:t.screened]
 }
 
 // suspectReasons are what a screening's verdict, or its failure err, puts

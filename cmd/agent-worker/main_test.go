@@ -40,7 +40,7 @@ func setRequiredEnv(t *testing.T) {
 		"REPO_SHA": "", "SESSION_ID": "", "START_WIP": "", "STRONGER_MODEL": "",
 		"AUTHOR": "", "AUTHOR_STANDING": "", "CARD_ROLE": "", "DOCS_DIR": "", "COMPANION_DIRS": "", "FACTS": "",
 		"MODE": "", "REPORT_GUIDE": "", "FINDINGS": "", "ANSWERS": "", "POSTER_INFO": "", "TOOLS": "",
-		"DIRECTORIES": "", "MIGRATION_GLOBS": "", "LEFT_OUT": "", "IMAGE_MANIFEST": "", "OTEL_EXPORTER_OTLP_ENDPOINT": "",
+		"DIRECTORIES": "", "MIGRATION_GLOBS": "", "LEFT_OUT": "", "IMAGE_MANIFEST": "", "OTEL_EXPORTER_OTLP_ENDPOINT": "", "MAP_CHECK": "",
 		// a start puts its executable's directory first on PATH
 		"PATH": os.Getenv("PATH"),
 	} {
@@ -150,6 +150,16 @@ func TestLoadEnvReadsTheStrongerModel(t *testing.T) {
 	}
 	if e.strongerModel != "factory/big" {
 		t.Fatalf("stronger = %q, want the env value", e.strongerModel)
+	}
+}
+
+// The repository map's check command reaches the session from factoryd's
+// MAP_CHECK: the check tool's command where the clone has no check file.
+func TestLoadEnvReadsTheMapsCheck(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("MAP_CHECK", "go test ./...")
+	if e, err := loadEnv(); err != nil || e.mapCheck != "go test ./..." {
+		t.Fatalf("mapCheck = %q, %v; want go test ./...", e.mapCheck, err)
 	}
 }
 

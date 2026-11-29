@@ -120,19 +120,21 @@ func TestJudgeCallsTheModelWithThePromptAndTheArtifactAlone(t *testing.T) {
 }
 
 // An answer that is not the verdict, a verdict that is neither met nor
-// unmet, a gateway that refuses and a call cut at the supervisor timeout
-// give no verdict, and none of them is the builder's: the criterion has
+// unmet past the answer ladder's rungs, a gateway that refuses and a call
+// cut at the supervisor timeout give no verdict, and none of them is the
+// builder's: the criterion has
 // no judgement row, so the gate has not settled it and the next press
 // calls again, and a card line names the criterion and the reason.
 func TestJudgeWithoutAVerdictLeavesNoRow(t *testing.T) {
+	const noJudgement = "step judgement on card t1: no answer of its shape after 3 calls, the last on premium: "
 	for name, tc := range map[string]struct {
 		ll     *fakeLiteLLM
 		reason string
 		prefix bool
 	}{
-		"prose":           {&fakeLiteLLM{content: "it reads calm"}, "step judgement answered in text, not through its answer tool: ", true},
-		"not the verdict": {&fakeLiteLLM{arguments: []string{`{"verdict":"met","why":"x"}`}}, "the answer is not the verdict json: ", true},
-		"partly":          {&fakeLiteLLM{content: `{"verdict": "partly"}`}, `the verdict "partly" is neither met nor unmet`, false},
+		"prose":           {&fakeLiteLLM{content: "it reads calm"}, noJudgement + "answered in text, not through the answer tool", false},
+		"not the verdict": {&fakeLiteLLM{content: `{"verdict":"met","why":"x"}`}, noJudgement + `unknown field "why"; reason: empty`, false},
+		"partly":          {&fakeLiteLLM{content: `{"verdict": "partly"}`}, noJudgement + "reason: empty; verdict: partly is not one of met, unmet", false},
 		"no gateway":      {&fakeLiteLLM{status: http.StatusInternalServerError}, `status 500: {"error":{"message":"task headroom 0.000000 EUR","type":"budget_exceeded"}}`, false},
 		"timed out":       {&fakeLiteLLM{content: `{"verdict":"met","reason":"late"}`, delay: 5 * time.Second}, "timed out", false},
 	} {
@@ -417,7 +419,7 @@ func TestGateCriteriaLeavesAJudgementTheCallFailedUnsettled(t *testing.T) {
 	if got := rowsOf(store, "reads_calm"); len(got) != 0 {
 		t.Fatalf("reads_calm rows = %+v, want none", got)
 	}
-	const line = "criterion reads_calm: the judgement over reads_calm.html at c1 gave no verdict: step judgement answered in text, not through its answer tool: "
+	const line = "criterion reads_calm: the judgement over reads_calm.html at c1 gave no verdict: step judgement on card t1: no answer of its shape after 3 calls, the last on premium: answered in text, not through the answer tool"
 	if !slices.ContainsFunc(res.Card, func(l string) bool { return strings.HasPrefix(l, line) }) ||
 		slices.ContainsFunc(res.Findings, func(f string) bool { return strings.Contains(f, "judgement over") }) {
 		t.Fatalf("card %q, findings %q: want the failed call on the card alone", res.Card, res.Findings)

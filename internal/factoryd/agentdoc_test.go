@@ -222,7 +222,7 @@ func TestAgentDocJudgementDrivesTheJudgeCall(t *testing.T) {
 	if !slices.Contains(ids, "judgement") || slices.Contains(ids, "review-criteria") {
 		t.Fatalf("ids = %q, want judgement and no review-criteria", ids)
 	}
-	g := agentdoc.NewGateway(`{"decision":"continue"}`)
+	g := agentdoc.NewGateway(AgentDocDirectAnswer("judgement"))
 	defer g.Close()
 	spans, err := AgentDocDirect(context.Background(), "judgement", g.URL, agentDocPolicy(), nil)
 	if err != nil {
@@ -253,7 +253,7 @@ func TestAgentDocDirectSendsThePurpose(t *testing.T) {
 		"security-audit": policy.PurposeAudit, "gate-supervisor": policy.PurposeGateSupervisor,
 		"judgement":     policy.PurposeReview,
 		"delta-planner": policy.PurposeReview, "holdout-proposer": policy.PurposeReview,
-		"answer-screener": policy.PurposeReview, "brief-writer": policy.PurposeBrief, "case-brief-writer": policy.PurposeBrief,
+		"answer-screener": policy.PurposeAnswerScreener, "sizing": policy.PurposeSizing, "thin-issue": policy.PurposeThinIssue, "brief-writer": policy.PurposeBrief, "case-brief-writer": policy.PurposeBrief,
 		"case-checkin": policy.PurposeCheckin, "plan-namer": policy.PurposeTitle,
 		"digest": policy.PurposeDigest, "image-look": policy.PurposeVision, "follow-liveness": policy.PurposeDigest,
 	}

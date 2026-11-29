@@ -55,11 +55,13 @@ func judgementCall(c PlanCriterion, a GateArtifact) (reviewCall, error) {
 		Input: func() any { return map[string]string{"artifact": a.Name, "content": a.Content} }}, nil
 }
 
-// judge reads the result of c's judgement call over a on model: the row,
-// none when the call or its answer gave no verdict, and the judgement
-// line's detail but its cost, whose reason says why.
+// judge reads the result of c's judgement call over a on model, named by
+// the alias that answered it: the row, none when the call or its answer
+// gave no verdict, and the judgement line's detail but its cost, whose
+// reason says why.
 func judge(c PlanCriterion, a GateArtifact, model string, res callResult) (CriterionVerdict, map[string]any) {
 	hash := promptHash(c.Prompt)
+	model = answeredBy(policy.PurposeReview, model, res.Model)
 	detail := map[string]any{"criterion": c.ID, "artifact": a.Name, "model": model, "prompt_hash": hash, "verdict": "", "reason": ""}
 	var answer JudgementAnswer
 	err := res.Err
@@ -77,7 +79,7 @@ func judge(c PlanCriterion, a GateArtifact, model string, res callResult) (Crite
 	case answer.Verdict != "met" && answer.Verdict != "unmet":
 		reason = fmt.Sprintf("the verdict %q is neither met nor unmet", answer.Verdict)
 	default:
-		reason = textutil.Truncate(strings.TrimSpace(answer.Reason), maxReviewFinding)
+		reason = strings.TrimSpace(answer.Reason)
 		detail["verdict"], detail["reason"] = answer.Verdict, reason
 		return CriterionVerdict{Criterion: c.ID, Verdict: answer.Verdict, Kind: CriterionJudgement,
 			Evidence: fmt.Sprintf("%s (model %s, prompt %s)", reason, aliasOf(model), hash)}, detail

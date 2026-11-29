@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -59,6 +58,7 @@ func (b *BriefWriter) askCase(ctx context.Context, c Case, t, bill Task) (happen
 		v.Document.Limits.SupervisorTimeout, system, json.RawMessage(facts))
 	var bad *badAnswerError
 	if errors.As(err, &bad) {
+		fileAnswerRepair(ctx, b.Store, t, err, "each case's story shows only the lines its facts compose")
 		return "", "", &noBriefError{bad.Error()}
 	}
 	if err != nil {
@@ -98,7 +98,7 @@ func (b *BriefWriter) caseFacts(ctx context.Context, c Case, t Task) ([]byte, er
 	}
 	m := map[string]any{
 		"The card's life": life.Render(),
-		"case_kind":       kindRow(c.Kind).Words,
+		"case_kind":       kindWords(c),
 		"problem":         c.Problem,
 		"facts":           c.Facts,
 		"money":           c.Money,
@@ -158,25 +158,16 @@ func caseBriefPrompt(f caseBriefFacts) (string, error) {
 	return text, nil
 }
 
-// checkCaseBrief is the model's answer as the two story lines. A line past
-// the story's bound or one that names an answer refuses the answer,
-// naming each fault.
+// checkCaseBrief is the model's answer as the two story lines, which the
+// answer ladder holds to their bounds. A line that names an amount or an
+// answer refuses the answer, naming each fault.
 func checkCaseBrief(a CaseBriefAnswer) (happened, left string, err error) {
 	happened, left = oneLine(a.Happened), oneLine(a.Left)
-	if happened == "" {
-		return "", "", &noBriefError{"the happened line is empty"}
-	}
 	var faults []string
 	if m := currencyAmount.FindString(happened); m != "" {
 		faults = append(faults, fmt.Sprintf("happened names the amount %q, which the card shows with the money spent: tell what stopped the card in words of the work", m))
 	}
-	for _, l := range []struct {
-		name, text string
-		max        int
-	}{{"happened", happened, writerHappenedMax}, {"left", left, writerLeftMax}} {
-		if n := utf8.RuneCountInString(l.text); n > l.max {
-			faults = append(faults, fmt.Sprintf("%s has %d characters, at most %d", l.name, n, l.max))
-		}
+	for _, l := range []struct{ name, text string }{{"happened", happened}, {"left", left}} {
 		if label := NamedLabel(l.text); label != "" {
 			faults = append(faults, fmt.Sprintf("%s names the answer \u201c%s\u201d, which the card shows below the story: tell what happened in words of the work", l.name, label))
 		}
@@ -227,14 +218,15 @@ func NamedLabel(line string) string {
 	return ""
 }
 
-// writerHappenedMax bounds the writer's happened line, in runes: it fits
-// whole after the money line, which is at most 64.
-const writerHappenedMax = 160
+// writerHappenedMax bounds the writer's happened line, in runes: with the
+// answer's slack of a tenth, 174 runes, it fits whole after the money
+// line, which is at most 64, within the story's 240.
+const writerHappenedMax = 159
 
-// writerLeftMax bounds the writer's left line, in runes: it fits whole
-// before the longest left line the card composes, 152 runes, within the
-// story's 240 (a test pins it).
-const writerLeftMax = 87
+// writerLeftMax bounds the writer's left line, in runes: with the answer's
+// slack of a tenth, 86 runes, it fits whole before the longest left line
+// the card composes, 152 runes, within the story's 240 (a test pins it).
+const writerLeftMax = 79
 
 // storyWriterKinds are the case kinds whose stop a model's judgment holds
 // in words the facts cannot compose: the writer tells what happened and

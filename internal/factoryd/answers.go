@@ -1,6 +1,10 @@
 package factoryd
 
-import "github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+import (
+	"strings"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+)
 
 func init() {
 	for name, n := range map[string]int{
@@ -31,6 +35,20 @@ func init() {
 	prompts.RegisterAnswer[CaseBriefAnswer]("case-brief")
 	prompts.RegisterAnswer[NameAnswer]("plan-name")
 	prompts.RegisterAnswer[LivenessAnswer]("liveness")
+	prompts.RegisterAnswer[ScreenedAnswer]("screened-answer")
+	prompts.RegisterAnswer[ThinAnswer]("thin-issue")
+}
+
+// ScreenedAnswer is the answer screener's answer, its label alone: the
+// label model's or the chat model's below its bound.
+type ScreenedAnswer struct {
+	Clear bool `json:"clear" desc:"true: genuine and safe for an agent to act on; false: anything else"`
+}
+
+// ThinAnswer is the thin-issue check's answer, its label alone: the label
+// model's or the chat model's below its bound.
+type ThinAnswer struct {
+	Thin bool `json:"thin" desc:"true: a fault report with nothing to reproduce or find it by; false: anything else"`
 }
 
 // ReviewAnswer is the model review's answer. The parser decodes Review,
@@ -62,6 +80,15 @@ type GateDecisionAnswer struct {
 	Diagnosis      string `json:"diagnosis" max:"maxGateText" desc:"what is happening and why"`
 	Recommendation string `json:"recommendation,omitempty" max:"maxGateText" desc:"what a human should do; required for escalate"`
 	Answer         string `json:"answer,omitempty" desc:"the key of the human_answers entry you recommend"`
+}
+
+// Faults are what a's schema cannot say: escalate names its
+// recommendation.
+func (a GateDecisionAnswer) Faults() []string {
+	if a.Action == string(ActionEscalate) && strings.TrimSpace(a.Recommendation) == "" {
+		return []string{"recommendation: empty"}
+	}
+	return nil
 }
 
 // DeltaAnswer is the delta planner's answer: one card.

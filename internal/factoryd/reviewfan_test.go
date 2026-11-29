@@ -22,9 +22,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
-// labelledCalls are n calls whose input is their label, "part i of n".
+// labelledCalls are n judgement calls whose input is their label, "part i
+// of n".
 func labelledCalls(n int) []reviewCall {
-	p, err := prompts.Build("follow-liveness", "p")
+	p, err := prompts.Build("judgement", judgementFacts{"p"})
 	if err != nil {
 		panic(err)
 	}
@@ -36,7 +37,12 @@ func labelledCalls(n int) []reviewCall {
 	return calls
 }
 
-func echo(user string) string { return user }
+// echo answers a labelled call met, its label the reason.
+func echo(user string) string { return `{"verdict":"met","reason":` + user + `}` }
+
+// echoed is echo's answer to the call labelled label, as the ladder checked
+// it.
+func echoed(label string) string { return fmt.Sprintf(`{"reason":%q,"verdict":"met"}`, label) }
 
 func fanRunner(t *testing.T, ll *fakeLiteLLM) *Runner {
 	t.Helper()
@@ -64,7 +70,7 @@ func TestCallAllRunsFourAtOnce(t *testing.T) {
 		t.Fatalf("peak %d over %d calls, %d results, waves told %v: want 4 over 8, 8, [2]", ll.peak, len(ll.chats), len(results), *told)
 	}
 	for i, res := range results {
-		if want := fmt.Sprintf("%q", calls[i].Label); res.Err != nil || res.Content != want {
+		if want := echoed(calls[i].Label); res.Err != nil || res.Content != want {
 			t.Fatalf("result %d = %+v, want %s", i, res, want)
 		}
 	}
@@ -85,7 +91,7 @@ func TestCallAllRetriesHeadroomRefusalsOneByOne(t *testing.T) {
 				t.Fatal(err)
 			}
 			for i, res := range results {
-				if want := fmt.Sprintf("%q", calls[i].Label); res.Err != nil || res.Content != want {
+				if want := echoed(calls[i].Label); res.Err != nil || res.Content != want {
 					t.Fatalf("result %d = %+v, want %s: a call alone is answered", i, res, want)
 				}
 			}
@@ -244,7 +250,7 @@ func TestReviewAndAuditHeapOfAnEightMiBDiff(t *testing.T) {
 	diff := b.String()
 	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
-		content := `{"verdict":"approve","summary":"ok"}`
+		content := `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`
 		if r.Header.Get(gateway.HeaderFactoryPurpose) == policy.PurposeAudit {
 			content = `{"findings":[]}`
 		}
@@ -300,7 +306,7 @@ func TestGateRetryPinnedToTheFreezeReset(t *testing.T) {
 			fmt.Fprintf(w, `{"error":{"message":"Usage limit reached for 5 hour"},"reset":%q}`, reset.Format(time.RFC3339))
 			return
 		}
-		_, _ = w.Write([]byte(answerReply("review answer")))
+		_, _ = w.Write([]byte(answerReply(echo(`"review answer"`))))
 	}))
 	defer srv.Close()
 	r := &Runner{supervisor: testSupervisorModel(srv.URL)}
@@ -318,7 +324,7 @@ func TestGateRetryPinnedToTheFreezeReset(t *testing.T) {
 		t.Fatalf("the pinned retry made %d calls in all, want two refusals and one re-call each", n)
 	}
 	for i, res := range results {
-		if res.Err != nil || res.Content != "review answer" {
+		if res.Err != nil || res.Content != echoed("review answer") {
 			t.Fatalf("call %d = %q, %v; want the answer after the re-call at the reset", i, res.Content, res.Err)
 		}
 	}

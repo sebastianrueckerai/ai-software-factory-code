@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // Document is policy.yaml, schema version 1: budgets, limits, capability
@@ -86,6 +88,10 @@ type Document struct {
 	// project it applies to: the template pass for every project with a
 	// template.
 	Routines []Routine `yaml:"routines,omitempty" json:"routines,omitempty"`
+	// Labels name the label model (Label) for the label steps, by their
+	// purpose (LabelPurposes), with their bounds. A step it leaves out asks
+	// the class's chat model alone.
+	Labels map[string]LabelStep `yaml:"labels,omitempty" json:"labels,omitempty"`
 }
 
 // ProviderLimit is one provider's limit reading: how its words become a
@@ -885,8 +891,8 @@ var BoundActivities = []string{
 // Bound is how long one run of activity may take before it alerts: the
 // policy's bound for it; else for a session the agent time plus a minute
 // (a session at the cap is stopped by the cap already), for a screening
-// or a sizing the agent time plus two (its pod start), for the gate
-// supervisor its call's timeout plus two and for the model review and the
+// the agent time plus two (its pod start), for the gate supervisor and
+// the sizing their call's timeout plus two and for the model review and the
 // audit their ReviewParts calls' timeouts plus two (PartsBound); for the
 // checks wait the waits row waits.checks, its default DefaultWaits.Checks;
 // else DefaultBounds' for it, else the policy's default, else DefaultBounds'
@@ -906,10 +912,10 @@ func (d Document) PartsBound(activity string, parts int) time.Duration {
 		return cmp.Or(d.Waits.Checks, DefaultWaits.Checks)
 	case activity == "RunSession" || activity == "RunReport" || activity == "RunPlan":
 		return SizeAgentTime("large", d.Limits.AgentTime) + time.Minute
-	case activity == "Screen" || activity == "SizeCard":
-		// a screening's or a sizing's report session, and its pod start
+	case activity == "Screen":
+		// a screening's report session, and its pod start
 		return d.Limits.AgentTime + 2*time.Minute
-	case activity == "SuperviseGate":
+	case activity == "SuperviseGate" || activity == "SizeCard" || activity == "ThinIssue":
 		return d.Limits.SupervisorTimeout + 2*time.Minute
 	case activity == "ModelReview" || activity == "GateAudit":
 		return time.Duration(parts)*d.Limits.SupervisorTimeout + 2*time.Minute
@@ -1082,6 +1088,15 @@ const (
 	// class's supervisor model: the one call a card that waits on a person
 	// may make.
 	PurposeBrief = "brief"
+	// PurposeSizing is a card's sizing before its first session,
+	// PurposeAnswerScreener the screening of a later answer of an
+	// outsider's issue, and PurposeThinIssue the check before a card's
+	// first session that its issue gives something to reproduce: label
+	// steps (LabelPurposes) on the label model, below their bound on the
+	// class's review model.
+	PurposeSizing         = "sizing"
+	PurposeAnswerScreener = "answer-screener"
+	PurposeThinIssue      = "thin-issue"
 )
 
 // LookTypes are the image types a look takes, sniffed from its bytes.
@@ -1090,12 +1105,30 @@ var LookTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
 // MaxLookBytes is the largest image a look takes.
 const MaxLookBytes = 8 << 20
 
-// MaxDigestBytes is the largest file a session's digest reads: about 40K
-// tokens of text, which one Small call takes beside the ask.
-const MaxDigestBytes = 128 << 10
+// MaxCardAcceptance is the most acceptance items a card carries.
+const MaxCardAcceptance = 10
+
+// DigestBudget is the time one digest call has for all its parts, inside
+// the 600 s an MCP call gets (factoryd's mcpTimeoutMS), and DigestPartTime
+// the time one part is planned at: no more parts than fit the budget.
+const (
+	DigestBudget   = 570 * time.Second
+	DigestPartTime = 30 * time.Second
+)
+
+// LookTypeRefusal is analyze_image's refusal of the file or image name
+// that is of type ct.
+func LookTypeRefusal(name, ct string) string {
+	return fmt.Sprintf("analyze_image: %s is %s, not PNG, JPEG, WebP or GIF: name an image file of one of those types", name, ct)
+}
+
+// LookSizeRefusal is analyze_image's refusal of an image over MaxLookBytes.
+func LookSizeRefusal(name string) string {
+	return fmt.Sprintf("analyze_image: %s is larger than %d MiB: look at a smaller image", name, MaxLookBytes>>20)
+}
 
 // Purposes are the factoryd purposes the gateway admits.
-var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief}
+var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue}
 
 // The model classes every text call names (Sebastian, 2026-10-20). Big
 // and Small are LiteLLM aliases routed to their z.ai model. Premium is a pay-per-token
@@ -1110,6 +1143,109 @@ const (
 
 // TextClasses are the model classes, as the metrics page sorts spend.
 var TextClasses = []string{Big, Small, Premium}
+
+// AnswerLadder are the aliases of a typed answer's rungs 1 to 3 on alias
+// under purpose: alias again, the class's bigger alias (Big above Small,
+// Premium above any other), then Premium; under a purpose not of
+// AnswerPurposes alias alone, so every rung stays on it. A rung on the
+// alias of the rung before it is skipped.
+func AnswerLadder(purpose, alias string) []string {
+	if !slices.Contains(AnswerPurposes, purpose) {
+		return []string{alias}
+	}
+	bigger := Premium
+	if alias == Small {
+		bigger = Big
+	}
+	return []string{alias, bigger, Premium}
+}
+
+// AnswerPurposes are the purposes whose typed answers climb, each of whose
+// aliases the gateway admits with its AnswerLadder. The digest's typed
+// answer, the follow move's liveness probe, stays on its alias.
+var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue}
+
+// Label is the label model's alias: Jev, TypeSafe AI's model, which
+// answers a yes or no or a choice with its probability and writes no text.
+// It is no chat model: the gateway calls it itself, the one model outside
+// LiteLLM's map.
+const Label = "label"
+
+// LabelPurposes are the purposes whose answer is a label alone, with no
+// text field anyone reads: the only ones the policy may name the label
+// model for (Document.Labels).
+var LabelPurposes = []string{PurposeSizing, PurposeAnswerScreener, PurposeThinIssue}
+
+// LabelChoices are the labels each label step answers, the keys its
+// label_bounds may name: the card sizes, the screener's yes (true, a
+// genuine and safe answer) or no, and the thin-issue check's yes (true,
+// nothing to reproduce) or no.
+var LabelChoices = map[string][]string{PurposeSizing: CardSizes, PurposeAnswerScreener: {"true", "false"}, PurposeThinIssue: {"true", "false"}}
+
+// DefaultLabelBound is the least probability a label stands at when its
+// step names no bound.
+const DefaultLabelBound = 0.7
+
+// LabelStep is one label step's use of the label model: a label stands at
+// its bound or above, else the step asks the class's chat model the same
+// question.
+type LabelStep struct {
+	// Bound is the step's bound, above 0 and at most 1. Absent:
+	// DefaultLabelBound.
+	Bound *float64 `yaml:"bound,omitempty" json:"bound,omitempty"`
+	// LabelBounds are the bounds of single labels of the step
+	// (LabelChoices), each above 0 and at most 1, over Bound: a small
+	// size, which skips the planner, or the screener's yes, which skips
+	// the safeguard, stands only higher.
+	LabelBounds map[string]float64 `yaml:"label_bounds,omitempty" json:"label_bounds,omitempty"`
+}
+
+// LabelBound is the least probability label stands at for purpose's
+// step; false when the policy names no label model for purpose.
+func (d Document) LabelBound(purpose, label string) (float64, bool) {
+	s, ok := d.Labels[purpose]
+	if !ok {
+		return 0, false
+	}
+	if b, ok := s.LabelBounds[label]; ok {
+		return b, true
+	}
+	if s.Bound != nil {
+		return *s.Bound, true
+	}
+	return DefaultLabelBound, true
+}
+
+// validateLabels refuses a label step outside LabelPurposes, a label
+// bound of a label the step does not answer, a bound not above 0 and at
+// most 1, and labels without the label model's price.
+func (d Document) validateLabels() error {
+	if len(d.Labels) > 0 && d.Prices.Label.EURPerMillionInputTokens <= 0 {
+		return errors.New("policy: labels name the label model, which prices.label.eur_per_million_input_tokens prices: give it a positive price")
+	}
+	outside := func(b float64) bool { return b <= 0 || b > 1 }
+	for _, purpose := range slices.Sorted(maps.Keys(d.Labels)) {
+		if !slices.Contains(LabelPurposes, purpose) {
+			return fmt.Errorf("policy: labels.%s: %s answers with a text field someone reads, which the label model cannot write: name it for %s alone",
+				purpose, purpose, textutil.AndList(LabelPurposes))
+		}
+		s := d.Labels[purpose]
+		if s.Bound != nil && outside(*s.Bound) {
+			return fmt.Errorf("policy: labels.%s: bound %g is not above 0 and at most 1: give such a probability, or leave bound out for %g",
+				purpose, *s.Bound, DefaultLabelBound)
+		}
+		for _, label := range slices.Sorted(maps.Keys(s.LabelBounds)) {
+			if !slices.Contains(LabelChoices[purpose], label) {
+				return fmt.Errorf("policy: labels.%s: label_bounds.%s names no label of %s: name one of %s",
+					purpose, label, purpose, strings.Join(LabelChoices[purpose], ", "))
+			}
+			if b := s.LabelBounds[label]; outside(b) {
+				return fmt.Errorf("policy: labels.%s: label_bounds.%s %g is not above 0 and at most 1: give such a probability", purpose, label, b)
+			}
+		}
+	}
+	return nil
+}
 
 // withFallback is aliases with Big beside Premium: the alias the gateway
 // serves a premium call on at the premium cap, and LiteLLM's on a provider
@@ -1203,8 +1339,6 @@ const (
 	ToolFileProofs = "file_proofs"
 	// ToolFileScreening is the screening's filing of its verdict.
 	ToolFileScreening = "file_screening"
-	// ToolFileSize is the sizing's filing of its size.
-	ToolFileSize = "file_size"
 	// ToolFileMap is the repository map step's filing of its map.
 	ToolFileMap = "file_map"
 	// The planner's filings, one tool for each of its steps.
@@ -1262,7 +1396,7 @@ func CutAskRefusal(reason string, parts []string) string {
 }
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileSize, ToolFileMap, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileMap, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {
@@ -1272,6 +1406,8 @@ type ToolPrices struct {
 	Replicate ReplicatePrices `yaml:"replicate,omitempty" json:"replicate"`
 	// Fal bounds fal_run.
 	Fal FalPrices `yaml:"fal,omitempty" json:"fal"`
+	// Label prices the label model (Label), which labels requires.
+	Label LabelPrices `yaml:"label,omitempty" json:"label"`
 	// MaxOutputTokens is each model alias's output limit, the most output
 	// tokens a call asks for and is held at (Document.Limited). The tree's
 	// check requires one for every alias a class or the chat calls.
@@ -1335,6 +1471,14 @@ type FalPrices struct {
 	// MaxMegapixels is how many megapixels a call priced per megapixel is
 	// held at.
 	MaxMegapixels float64 `yaml:"max_megapixels" json:"max_megapixels"`
+}
+
+// LabelPrices: a label call costs the input tokens the label model
+// billed; its output is free. A call is held at a token a byte of its
+// body.
+type LabelPrices struct {
+	// EURPerMillionInputTokens is what a million input tokens cost.
+	EURPerMillionInputTokens float64 `yaml:"eur_per_million_input_tokens" json:"eur_per_million_input_tokens"`
 }
 
 // Validate judges d as a whole: schema version 1, a sane budget, and
@@ -1458,6 +1602,9 @@ func (d Document) Validate() error {
 	}
 	if _, err := d.Location(); err != nil {
 		return fmt.Errorf("policy: time_zone %q: %v, want an IANA zone such as Europe/Berlin", d.TimeZone, err)
+	}
+	if err := d.validateLabels(); err != nil {
+		return err
 	}
 	for i, r := range d.Routines {
 		if err := r.Validate("policy"); err != nil {
@@ -1633,7 +1780,7 @@ func (d Document) FactoryModel(classes []string, purpose string) string {
 		cl := d.Classes[c]
 		var alias string
 		switch purpose {
-		case PurposeReview:
+		case PurposeReview, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue:
 			alias = cl.ReviewModel
 		case PurposeSupervisor, PurposeGateSupervisor, PurposeBrief:
 			alias = cl.SupervisorModel
@@ -1665,18 +1812,27 @@ func (d Document) BriefClasses(classes []string) []string {
 // of classes: the chat's turn classes for the chat's operator calls, every
 // class's alias of the purpose for the rungs' check-in calls and the brief
 // writer's on the chat task,
-// FactoryModel's one otherwise, none where it names none.
+// FactoryModel's one otherwise, none where it names none; under an
+// AnswerPurposes purpose each with its AnswerLadder, sorted, once each.
 func (d Document) PurposeModels(classes []string, purpose string) []string {
 	if purpose == PurposeOperator && slices.Contains(classes, ClassChat) {
 		return d.ChatOf(ProjectConfig{}).Models()
 	}
+	var aliases []string
 	if forCard(classes, purpose) {
-		return d.classModels(purpose)
+		aliases = d.classModels(purpose)
+	} else if m := d.FactoryModel(classes, purpose); m != "" {
+		aliases = []string{m}
 	}
-	if m := d.FactoryModel(classes, purpose); m != "" {
-		return []string{m}
+	if !slices.Contains(AnswerPurposes, purpose) {
+		return aliases
 	}
-	return nil
+	var out []string
+	for _, a := range aliases {
+		out = append(out, AnswerLadder(purpose, a)...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // forCard reports whether a call of purpose on a task of classes runs on

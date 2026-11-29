@@ -284,28 +284,59 @@ move to closing, which `Finish` makes before its cleanup (failed when
 none is stored); a closed issue or a PR closed without merge finish it
 failed; an open PR is adopted, and the run goes straight to
 its checks and the review wait, with no new session. Before the first
-session of a direct card that a person or the chat filed (source `webhook`
-or `api`) in a process with a plan track, and that carries no pull request,
+session of a card that a person or the chat filed (source `webhook` or
+`api`), that carries no pull request and asked its author nothing yet, the
+thin-issue check runs (`ThinIssue`, timeline `thin_issue`): the label
+model, or below its bound (0.7) the class's review model, answers on the
+card's issue under purpose `thin-issue` whether it reports a fault with
+nothing to reproduce or find it by. A thin issue's author is asked, through
+the information request a session's `request_info` takes, for the steps
+that show the problem, what was expected and what happened instead, and
+where it happens; the card waits (`waiting-poster`) and no session starts
+until the answer comes. The answer is what the author, or a writer,
+posts during the wait. A healed or fresh run rebuilds it from the
+recorded comments: those after the request and before the card's next
+step, its next ask or the first stage that began after the request (the
+sizing, the planner or a session). A comment posted later is no answer.
+An outsider's answer is screened before anything reads it, and the run
+hands on only the answers the screening passed: the sizing reads them
+beside the issue, and the planner steps' and the coding sessions'
+briefs quote them as poster information; the plan loop screens them
+before its first planner run, also in a fresh run. The
+answer buys no session, as none was spent. Without an answer in 14 days
+the issue closes as not reproducible. A check that fails lets the card run
+as filed, and so does a label under its bound when the card's classes
+name no review model to answer it, for the sizing as well. Then, for a direct card in a process with a plan track,
 the sizing step runs (gate `sizing`, `SizeCard`). A
-writer's filed `medium` or `large` runs no session: the card goes to the
-planner. Otherwise an `analyzer` report task of source `sizing` reads the
-issue and the repository and answers a size, a reason and the files; an
-outsider's filed size is no floor. The step is recorded first, then the
+writer's filed `medium` or `large` is not sized: the card goes to the
+planner. Otherwise factoryd asks the label model (policy `labels`) the
+step's question on the card's issue, on the card's account under purpose
+`sizing`, with the three sizes in one fixed order; its label stands at
+the step's bound or above (`small` 0.9, any other 0.7 in the factory), and
+below it, or with no label model in the policy, the class's review model
+answers the same question as a typed answer of the size alone. The card's
+line is factoryd's: `sized medium, p 0.91`, or `sized large, by big: label
+medium p 0.55 below 0.70`, naming the alias that answered; the step keeps
+the part after the size, so a sizing recorded before the label model reads
+the same way. A `label` step on the timeline keeps the label, its
+probability and its bound. The step is bound as the gate supervisor's call
+is, `limits.supervisor_timeout` plus two minutes. An outsider's filed size
+is no floor. The step is recorded first, then the
 size is written, so a retry completes the write. The write sets the size,
 and the budget of that size (`small` 4, `medium` 5, `large` 10 EUR) when
 the card still holds the budget its filing's size gave it; a `Budget:` line
 or a fund keeps its value. A `small`
 card runs the coder. A `medium` or `large` card turns plan-track through
-`BecomePlan`, and the planner starts from the files the sizing named. A
+`BecomePlan`, and the planner reads the repository itself. A
 `to_plan` a person sent during the sizing joins that switch. If
 `BecomePlan` refuses, the card runs as filed. If the sizing fails or
 answers no size, the card runs as filed, and the Time section shows the
-size and the reason, or why there is none. Then: up to
+card's line, or why there is none. Then: up to
 `limits.sessions` (3) attempts, each `SetState running` then
 `RunSession`, the first on `MODEL` (default `factory/small`), or
 on `STRONGER_MODEL` when the task is a coding card (`session: code`) of
-a project whose file sets `model: stronger` (the planner, the screening
-and the sizing keep their own rungs); every session starts from the task branch's head on the fork when the
+a project whose file sets `model: stronger` (the planner and the screening
+keep their own rungs); every session starts from the task branch's head on the fork when the
 branch exists, else from the base SHA. After a pushed commit
 `OpenPullRequest` (head `factory-agent:factory/<id>`, base `main`,
 `Closes #<issue>`, reusing an open PR for that fork branch and recording

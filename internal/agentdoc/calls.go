@@ -23,9 +23,9 @@ import (
 )
 
 // modelPaths are the request paths that run a model: the gateway's chat
-// completions, and Replicate's predictions, which the replicate_predict
-// tool runs.
-var modelPaths = []string{"/chat/completions", "/v1/predictions"}
+// completions, its label door, which asks the label model, and
+// Replicate's predictions, which the replicate_predict tool runs.
+var modelPaths = []string{"/chat/completions", "/v1/tools/label", "/v1/predictions"}
 
 // unreadTransports run a model by a request whose path the walk cannot
 // read, each with why.
@@ -37,17 +37,19 @@ var unreadTransports = map[string]string{
 
 // carriers hand a prompt their caller wrote on to a model call, so the
 // walk goes on to their callers: OperatorModel's methods, SupervisorModel's
-// Chat, the typed ChatAnswer and the check-in's gateway, all over postChat, the review's
-// fan-out and retry, the check-in's conversation, the report session, and
-// the gateway's handler that relays each client's call to its provider.
+// Chat and its answer ladder, the typed ChatAnswer and the check-in's gateway, all over postChat, the label
+// steps' labelAnswer over the label door and ChatAnswer, the review's
+// fan-out and retry, the check-in's conversation, the report session, the
+// digest's answer under the time budget DigestHandler gives it, and the
+// gateway's handler that relays each client's call to its provider.
 var carriers = []string{
-	"factoryd.(*SupervisorModel).Chat", "factoryd.(*SupervisorModel).chat", "factoryd.(*SupervisorModel).chatWith", "factoryd.(*SupervisorModel).call",
-	"factoryd.ChatAnswer", "factoryd.answerWith", "factoryd.(*checkinGateway).Call",
+	"factoryd.(*SupervisorModel).Chat", "factoryd.(*SupervisorModel).chat", "factoryd.(*SupervisorModel).answer", "factoryd.(*SupervisorModel).call",
+	"factoryd.ChatAnswer", "factoryd.answerWith", "factoryd.(*checkinGateway).Call", "factoryd.labelAnswer",
 	"factoryd.(*OperatorModel).call", "factoryd.(*OperatorModel).stream", "factoryd.(*OperatorModel).Stream",
 	"factoryd.(*OperatorModel).Compact", "factoryd.(*OperatorModel).Digest", "factoryd.(*OperatorModel).Research",
 	"factoryd.(*OperatorModel).Vision", "factoryd.(*OperatorModel).Title",
 	"factoryd.(*Runner).callAll", "factoryd.(*Runner).reviewRetry", "factoryd.converse", "factoryd.(*Runner).runRung",
-	"factoryd.(*Runner).reportSession",
+	"factoryd.(*Runner).reportSession", "factoryd.(*Runner).serveDigest",
 	"gateway.(*Server).handleChat",
 }
 

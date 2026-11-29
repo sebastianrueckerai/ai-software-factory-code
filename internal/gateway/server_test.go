@@ -119,7 +119,7 @@ func (m *memStore) TakeHold(_ context.Context, r policy.HoldRequest) (policy.Hol
 	if !ok {
 		return policy.Hold{}, fmt.Errorf("hold: no task row for %s", r.TaskID)
 	}
-	if t.Status != "running" && t.Status != "in-review" {
+	if !policy.TakesHold(t.Status, r) {
 		return policy.Hold{}, &policy.Refusal{Decision: "refused_task_status", Reason: "task " + t.ID + " is " + t.Status}
 	}
 	for i, l := range m.ledger {
@@ -2022,9 +2022,10 @@ func TestFactorydReviewCall(t *testing.T) {
 			purpose: "review", model: "supervisor",
 			want: want{status: 403, decision: "refused_capability", header: "refused_capability", spent: 2},
 		},
+		// a done task takes factoryd's review alone (policy.TakesHold)
 		"a finished task": {
 			task: Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "done"}, token: testFactorydToken,
-			purpose: "review", model: "big",
+			purpose: "audit", model: "big",
 			want: want{status: 402, decision: "refused_task_status", header: "refused_task_status", spent: 2},
 		},
 		"unknown purpose": {
@@ -2091,7 +2092,7 @@ func TestFactorydReviewCall(t *testing.T) {
 				t.Fatalf("upstream calls = %d, want %d", len(auths), tc.want.upstream)
 			}
 			if tc.want.upstream > 0 {
-				if calls := minter.mintCalls(); len(calls) != 1 || calls[0].models != "big,small,supervisor" || calls[0].taskID != "42" {
+				if calls := minter.mintCalls(); len(calls) != 1 || calls[0].models != "big,premium,small,supervisor" || calls[0].taskID != "42" {
 					t.Fatalf("mints = %+v, want one key for task 42 on the factory aliases only", calls)
 				}
 			}
@@ -2150,7 +2151,7 @@ func TestOperatorCallOnTheChatTask(t *testing.T) {
 			if !reflect.DeepEqual(store.ledger, tc.ledger) {
 				t.Fatalf("ledger = %+v, want %+v", store.ledger, tc.ledger)
 			}
-			if calls := minter.mintCalls(); tc.status == 200 && (len(calls) != 1 || calls[0].models != "big,small,supervisor,vision") {
+			if calls := minter.mintCalls(); tc.status == 200 && (len(calls) != 1 || calls[0].models != "big,premium,small,supervisor,vision") {
 				t.Fatalf("mints = %+v, want one key on the chat task's aliases, the classes' supervisor alias among them", calls)
 			}
 		})
@@ -2189,7 +2190,7 @@ func TestFactorydKeyIsNotTheSessionKey(t *testing.T) {
 		t.Fatalf("agent call = %d", rr.Code)
 	}
 	calls := minter.mintCalls()
-	if len(calls) != 2 || calls[0].models != "big,small" || calls[1].models != "big,small,supervisor" {
+	if len(calls) != 2 || calls[0].models != "big,small" || calls[1].models != "big,premium,small,supervisor" {
 		t.Fatalf("mints = %+v, want the session's key and factoryd's", calls)
 	}
 	if b := minter.blockedKeys(); len(b) != 0 {
@@ -3011,7 +3012,7 @@ func TestFactorydVisionCallStripsThePayloadFromTheHold(t *testing.T) {
 	if got := stub.bodies[0]; !strings.Contains(got, "data:image/png;base64,") {
 		t.Fatalf("LiteLLM received %q, want the data URL forwarded whole", got)
 	}
-	if calls := minter.mintCalls(); len(calls) != 1 || calls[0].models != "big,small,supervisor,vision" {
+	if calls := minter.mintCalls(); len(calls) != 1 || calls[0].models != "big,premium,small,supervisor,vision" {
 		t.Fatalf("mints = %+v, want one key on the chat task's aliases, the classes' supervisor alias among them", calls)
 	}
 	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeOperator, body); rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "only text parts") {
@@ -3041,7 +3042,7 @@ func TestFactorydVisionCallOnACodersTask(t *testing.T) {
 	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeVision, body); rr.Code != http.StatusOK {
 		t.Fatalf("the vision call = %d: %s", rr.Code, rr.Body)
 	}
-	if calls := minter.mintCalls(); len(calls) != 1 || calls[0].models != "big,small,supervisor,vision" {
+	if calls := minter.mintCalls(); len(calls) != 1 || calls[0].models != "big,premium,small,supervisor,vision" {
 		t.Fatalf("mints = %+v, want one key on the coder's factoryd aliases", calls)
 	}
 
@@ -3073,7 +3074,7 @@ func TestFactorydDigestCallOnACodersTask(t *testing.T) {
 	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeDigest, digest("small")); rr.Code != http.StatusOK {
 		t.Fatalf("the digest call = %d: %s", rr.Code, rr.Body)
 	}
-	if calls := minter.mintCalls(); len(calls) != 1 || calls[0].models != "big,small,supervisor" {
+	if calls := minter.mintCalls(); len(calls) != 1 || calls[0].models != "big,premium,small,supervisor" {
 		t.Fatalf("mints = %+v, want one key on the coder's factoryd aliases, small among them", calls)
 	}
 	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeDigest, digest("big")); rr.Code != http.StatusForbidden || rr.Header().Get(HeaderDecision) != "refused_capability" {
@@ -3082,7 +3083,8 @@ func TestFactorydDigestCallOnACodersTask(t *testing.T) {
 }
 
 // A plan's naming is factoryd's Small title call on the plan's own task,
-// whatever its classes, booked under the task; no other alias names it.
+// whatever its classes, booked under the task; big, its answer ladder's
+// rung 2, is admitted too, and an alias off the ladder is not.
 func TestFactorydTitleCallOnAPlansTask(t *testing.T) {
 	stub := newStubUpstream(t)
 	stub.setResp(stubResp{status: 200, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.0001"}})
@@ -3098,8 +3100,11 @@ func TestFactorydTitleCallOnAPlansTask(t *testing.T) {
 	if want := []ledgerRow{{"42", "title/small", 0.0001, policy.KindModel}}; !reflect.DeepEqual(store.ledger, want) {
 		t.Fatalf("ledger = %+v, want %+v", store.ledger, want)
 	}
-	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeTitle, chatBody(policy.Big)); rr.Code != http.StatusForbidden || rr.Header().Get(HeaderDecision) != "refused_capability" {
-		t.Fatalf("a naming call on big = %d %q: %s, want 403 refused_capability", rr.Code, rr.Header().Get(HeaderDecision), rr.Body)
+	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeTitle, chatBody(policy.Big)); rr.Code != http.StatusOK {
+		t.Fatalf("a naming call on big = %d %q: %s, want the ladder's rung 2 admitted", rr.Code, rr.Header().Get(HeaderDecision), rr.Body)
+	}
+	if rr := doFactorydChat(t, h, testFactorydToken, "42", policy.PurposeTitle, chatBody("supervisor")); rr.Code != http.StatusForbidden || rr.Header().Get(HeaderDecision) != "refused_capability" {
+		t.Fatalf("a naming call on supervisor = %d %q: %s, want 403 refused_capability", rr.Code, rr.Header().Get(HeaderDecision), rr.Body)
 	}
 }
 

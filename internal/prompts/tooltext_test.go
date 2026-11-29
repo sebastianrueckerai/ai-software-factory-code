@@ -47,8 +47,8 @@ func toolTexts(t *testing.T) map[string]string {
 		}
 		out[strings.TrimSuffix(path.Base(file), ".md")] = string(b)
 	}
-	if len(out) != 7 {
-		t.Fatalf("tools/ holds %d texts, want the 7 of bash, edit, glob, grep, read, todowrite and write", len(out))
+	if len(out) != 8 {
+		t.Fatalf("tools/ holds %d texts, want the 8 of bash, check, edit, glob, grep, read, todowrite and write", len(out))
 	}
 	return out
 }
@@ -96,6 +96,15 @@ func TestToolTextsKeepTheirSemantics(t *testing.T) {
 				t.Errorf("tools/%s.md lacks %q", name, w)
 			}
 		}
+	}
+}
+
+// The check tool, which the factory's plugin adds, says the situation first
+// and the gain second.
+func TestCheckToolText(t *testing.T) {
+	want := "Change done? Run the repository's checks here, as the pull request's CI runs them. A failure caught here costs one fix, not a new round."
+	if got, ok := ToolText("check"); !ok || got != want {
+		t.Fatalf("ToolText(check) = %q, %v; want %q", got, ok, want)
 	}
 }
 

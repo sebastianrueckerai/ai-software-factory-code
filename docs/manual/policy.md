@@ -88,7 +88,7 @@ own (a roll, a factory pull request's card) the process of the task's
 project, with the row's track, its stages, merge queue and dependency
 block, and the session mode of the track's class, or of a report task's
 own class, which chooses the program: `code` the lifecycle, `report` the
-screening, the sizing and the prover, `plan` the plan loop); and in every session, report session,
+screening and the prover, `plan` the plan loop); and in every session, report session,
 gate-supervisor call and model review the agent time, `steps`, the check-in limits,
 `supervisor_timeout` and the `supervisor` detectors (`no_write`,
 `no_progress`, `open_call`), the risk rules
@@ -126,8 +126,8 @@ running session the message "You repeated the same call three times
 once per repetition, counted only when the session took it; the next such
 run trips `same_call` to the check-in. A harness without messages gets the redirect with that text,
 decided in code. The activity bound of `RunSession` is a large card's agent time (one and a half of `agent_time`) plus a minute, of
-`SuperviseGate` the supervisor timeout plus two, unless `bounds` names
-them.
+`SuperviseGate`, the sizing's `SizeCard` and the thin-issue check's
+`ThinIssue` the supervisor timeout plus two, unless `bounds` names them.
 
 The checks wait (`WaitChecks`, the poll of a pull request head's combined
 status) takes its bound from the policy field `waits.checks`, which a project
@@ -198,7 +198,7 @@ tool-cap and envelope matrices one row per block.
 | limits.checkin_tail_kib | the parent session record's tail cut into the check-in's statement | 0 and absent read DefaultCheckinTailKiB 24 | no trip: it shapes the statement the check-in reads |
 | limits.checkin_handover_chars | the cap of a note that starts a session, a check-in's handover or a rung's or a human's answer (code-written parts after the note stay whole), matching the session's last-message cut | 0 and absent read DefaultCheckinHandoverChars 2000 | no trip: the handover note is cut at the cap |
 | limits.checkin_sessions | how many fresh sessions one confirmed finding gets before the human is asked for it | 0 and absent read DefaultCheckinSessions 1 | past the sessions the ask goes to the human on the finding's card |
-| limits.warn_at | the percent of a card's budget spent when factoryd tells the running agent to wrap up and push, 1 to 99 | 0 and absent read DefaultWarnAt 80 | "factoryd: %.0f percent of this card's budget is spent, %s of %s EUR are left for its calls (the model review and the audit hold %s EUR of it). Finish what runs, run bash check changed if it is quick, and end the session with your last message, so the factory pushes your work." |
+| limits.warn_at | the percent of a card's budget spent when factoryd tells the running agent to wrap up and push, 1 to 99 | 0 and absent read DefaultWarnAt 80 | "factoryd: %.0f percent of this card's budget is spent, %s of %s EUR are left for its calls (the model review and the audit hold %s EUR of it). Finish what runs and end the session with your last message, so the factory pushes your work." |
 | limits.plan_warn_at | the same for a planner session | 0 and absent read DefaultPlanWarnAt 67 | "factoryd: %.0f percent of this card's budget is spent, %s of %s EUR are left for its calls (the model review and the audit hold %s EUR of it). File your answer now with the filing tool of your step, with what you have read: an answer filed late is better than none." |
 | limits.no_push_spend | the percent of what a card had left at a session's start that the session spends with nothing pushed, at which the session supervisor is called, 1 to 99 | 0 and absent read DefaultNoPushSpend 60 | the supervisor is called on "this session spent %s EUR of the %s EUR the card had left at its start (%.0f percent, the line is %.0f) and no work is pushed" |
 | limits.gate_reserve_eur | the EUR held out of a card's budget for its gates: the whole of a model review and of an audit at the models the gates use. A session's calls fit budget - spent - this reserve; factoryd's gate calls see the full budget - spent | 0 and absent read DefaultGateReserveEUR 0.40 | the session's call is refused with decision refused_budget, the reason ending "; the card spent %s EUR, and %s EUR is held for the review and the audit". The card's money stop reads "the remaining budget cannot fund a call" with the state naming the spent and held EUR; the review and the audit run without a fund |
@@ -216,7 +216,7 @@ tool-cap and envelope matrices one row per block.
 | escalation.card_draw.agent_time | the agent time the code and the check-in may draw from the pool for one medium card over its whole life, sized with the card | 0 and absent read the same: the part takes policy.yaml's figure, there 1h | "the card's draw bound leaves room for %s" |
 | escalation.card_draw.eur | the money the code and the check-in may draw from the pool for one medium card over its whole life, sized with the card | 0 and absent read the same: the part takes policy.yaml's figure, there 4 EUR | "the card's draw bound leaves room for %s" |
 | chat.monthly_eur | the judgment budget: the project's chat task's budget each UTC month, which pays the chat, rung 1, rung 2, the check-in's judgment and the brief writer | 0 and absent read the same: the policy's figure, which DefaultChat sets at 10 | a wake reads "the chat of %s stands at its judgment budget of %s EUR: the judgment budget is used up". The board shows "the judgment budget is spent: the chat stands until it is raised or the month turns". A chat call the budget cannot fit meets the gateway's refused_budget |
-| classes.<c>.tools | the gateway tools a task of the class may call: a paid tool with its per-task caps (max_requests, max_eur), a free tool as {} | a tool the class does not list is not allowed at all, which is not a cap of 0. A paid tool's caps are refused at load when not positive | the requests cap: "%s: %d of the task's %d requests used", decision refused_tool_requests. The money cap: "%s: %s EUR used and a worst case of %s EUR exceed the task's cap of %s EUR on it by %s EUR", decision refused_tool_eur |
+| classes.<c>.tools | the gateway tools a task of the class may call: a paid tool with its per-task caps (max_requests, max_eur), a free tool as {} | a tool the class does not list is not allowed at all, which is not a cap of 0. A paid tool's caps are refused at load when not positive | the requests cap: "%s: %d of %d calls used on %s: go on without it", decision refused_tool_requests. The money cap: "%s: %s EUR used and a worst case of %s EUR exceed the cap of %s EUR on %s by %s EUR: go on without it", decision refused_tool_eur |
 | envelope_default | what a project's tasks may commission in the agent cloud without a human: EUR per calendar month (reservations and accrued cost together), the server types, how many servers at once, the longest lease, the largest volume. It is also the most any project file's envelope may set | monthly_eur 0 is refused at load: "envelope_default.monthly_eur must be positive". volume_max_gb 0 means no volumes | "pending human approval %d: the request is beyond the project's envelope (%s). Nothing was created or charged. Poll with resource_request_status (request_id %d); once approved, call commission_server again with the same arguments." with the violation, e.g. "the project already holds %d of its %d servers" or "the reservation of %s EUR on top of %s EUR this month exceeds the envelope's %s EUR a month by %s EUR" |
 <!-- spend-rail: end -->
 
@@ -231,13 +231,53 @@ The gateway checks a model call in this order: the caller (a sandbox's
 JWT, or factoryd's `gateway-factoryd` token with its `X-Factory-*`
 headers, which are read only behind that token), the task status (an
 agent's task running; factoryd's running or in review, or waiting on a
-person for a card's brief, checked with the hold), the alias (an agent's must be in its classes' `models`, factoryd's
-must be the class's alias for the purpose; else 403 `refused_capability`),
+person for a card's brief, a card before its session (queued, waiting on
+a human or on its poster) for its label steps, checked with the hold), the alias (an agent's must be in its classes' `models`, factoryd's
+must be the class's alias for the purpose, or under a typed answer's
+purpose that climbs (`review`, `audit`, `gate-supervisor`, `brief`,
+`title`, `sizing`, `answer-screener`, `thin-issue`) a rung of its answer ladder: that
+alias, `big` above `small`, and `premium`; the digest's liveness probe
+stays on `small`; else 403 `refused_capability`),
 the task headroom (else 402 `refused_budget`), the day headroom (else
 402 `refused_day_cap`), the month headroom (else 402
 `refused_month_cap`) and the project's month headroom (else 402
 `refused_project_cap`). The agent's key names the class's `models`
 only; a purpose's call rides factoryd's token.
+
+The label steps, whose answer is a label alone (purposes `sizing`,
+`answer-screener` and `thin-issue`), ask the label model first: Jev, TypeSafe AI's model,
+alias `label`, the one model the gateway calls itself instead of through
+LiteLLM, behind the key `TYPESAFE_AI_KEY` (secret `gateway-tool-keys`).
+policy.yaml's `labels` names it for a purpose with its bounds:
+`labels: {sizing: {bound: 0.7, label_bounds: {small: 0.9}}}` (`bound`
+absent reads 0.7). The factory's puts the labels that skip a safeguard
+higher: sizing's `small`, which skips the planner, and the screener's
+yes, `"true"` (quoted, a YAML key), which lets the answer through, at 0.9.
+Each bound is a probability above 0 and at most 1, and
+a `label_bounds` key is a label of its step (`small`, `medium`, `large`
+for `sizing`, `true` and `false` for `answer-screener` and `thin-issue`);
+anything else fails the load with a line that names it. A purpose outside
+the three is refused: its answer keeps a text field someone reads, which the label
+model cannot write. `labels` needs the label model's price,
+`prices: {label: {eur_per_million_input_tokens: 0.042}}`, or the load
+fails. factoryd
+asks it through the tool door, `POST /v1/tools/label` behind its token
+with `X-Factory-Purpose`, on the card's account: the step's question, its
+choices in one fixed order (`true` and `false` ask yes or no) and the
+state; the answer is the label and its probability. The call is held at
+its body's bytes as tokens and booked at `prices.label` per input token,
+ref `<purpose>/label`, kind `tool`, with no cap of its own. A label below
+its bound, a purpose the policy leaves out and a failed call send the same
+question to the class's review model as a typed answer; the `label`
+timeline step names the alias that answered and why, as `label medium p
+0.55 below 0.70` (a p that reads as its bound at two decimals shows with
+as many more as tell them apart, `p 0.6996 below 0.7000`). The
+screener's yes and no read as its verdicts, `clear` and `suspect`:
+`label clear p 0.85 below 0.90`. The card's line is factoryd's: `sized
+medium, p 0.91` or `sized medium, by big: label small p 0.80 below
+0.90`, and for a suspect answer of an outsider `suspect, p 0.98` or
+`suspect, by big: label clear p 0.85 below 0.90` beside the answer
+quoted whole.
 
 Intake gives every agent task the capability class `coder`
 (`tasks.required_capabilities`; a one-shot backfill gave it to older
@@ -324,12 +364,12 @@ a field drops it unless the call names it, and JSON mode would come back
 as free text. An
 admitted call's answer names the output limit the call got in
 `X-Gateway-Output-Limit`. A reasoning model can think a whole limit
-away, so factoryd's JSON-mode calls read why the answer stopped: an
-answer cut at its limit is asked once more at the same limit with
-`reasoning_effort` `low`, a second hold and a second booking, and the
-second cut is no answer with the reason "the model used its whole answer
-limit of <n> tokens before it answered". The check-in asks no limit; its
-cut answer gets the conversation's one repair round with that reason. `holds` has kinds `model`,
+away, so factoryd's typed calls read why the answer stopped: an answer
+cut at its limit is the refusal "cut at the output limit" of the answer
+ladder (see [Gates](gates.md)), whose next rung asks with
+`reasoning_effort` `low`, each rung a hold and a booking of its own. The
+check-in asks no limit; its cut answer gets the conversation's one repair
+round with that reason. `holds` has kinds `model`,
 `tool` (see "Tools") and `resource`. During a superseded key's grace (the
 calls still in flight on it when a new run or policy version mints its
 replacement), a task briefly has two live keys; the holds cap both. LiteLLM's
@@ -501,7 +541,21 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   403 outside the workspace, 404 no such image, 409 a final task, no live
   session, a session's worker from before the read, comments past 1 MiB,
   a class without `vision_model`, or a refused hold, 413, 415, 502 a read
-  or the model did not answer), the agent's tool error.
+  or the model did not answer), the agent's tool error. The images
+  attached to the card's issue, to its parent card's issue (a plan's card,
+  a report task) and to the comments of the answers the screening passed
+  are described before a session, a coding or a report one, so its brief
+  carries them: factoryd makes the same look at each (the class's vision
+  alias on the card's account, the same reads and bounds) with its own
+  ask, once per uuid, keeps the text on the timeline of the card whose
+  issue holds the image (`image_described`), where the card's screening
+  and prover and its plan's cards find it, and the brief push carries
+  each under a heading of its name, between markers as information, or
+  why it has none: the refusal's decision and reason (a frozen class's
+  with its reset), a failed call, an empty answer, a size or a type. A
+  look without a description is booked too and stands for an hour. A message a human
+  sends a running session carries no image. The tool stays for an image
+  the agent finds or makes itself.
 - `digest` (`path`, required, at most 4096 bytes, and an optional `ask`
   of at most 2000 characters; none asks for a summary): free, listed as
   `digest: {}`, and needs no model key: the call is one Small call on the
@@ -510,17 +564,29 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   `path: answer`; the file's bytes never do. The gateway checks the
   arguments and posts the digest to factoryd's `POST /internal/digest`
   (bearer `gateway-factoryd`, `{task_id, path, ask}`), which answers
-  `{"text"}`. The `path` is a file of the running session's workspace,
+  `{"text", "calls"}`. The `path` is a file of the running session's workspace,
   absolute under `/workspace` or relative to the repository, which
-  factoryd asks the pod's worker for (`POST /file` under the session's
-  message bearer), through the same `os.Root` open as `POST /image`. The
-  file must be UTF-8 text without a NUL byte, not empty, of at most
-  128 KiB (`policy.MaxDigestBytes`); a bigger one refuses naming the read
-  tool's offset and limit. A refusal is one sentence (400, 403 outside the
-  workspace, 404 no such file, 409 a final task, no live session, a
-  session's worker from before the read, or a refused hold, 413, 415, 502
-  a read or the model did not answer, or the model answered nothing), the
-  agent's tool error.
+  factoryd asks the pod's worker for (`POST /size`, then `POST /file`,
+  under the session's message bearer), through the same `os.Root` open as
+  `POST /image`. The file must be UTF-8 text without a NUL byte, not
+  empty. One part is the window of `small` less a fiftieth of it, less the
+  ask and less the answer's 2,048 tokens (reserved on every call, the
+  window may count input and output together), at 3 bytes a token, the
+  densest text. A file of one part is one call; a longer one is read in
+  parts, cut after a newline in the part's second half, else at its byte
+  bound, each call asking the same question over the digest so far and the
+  next lines; the last digest is the answer. A part the model refuses as
+  past its window is halved and tried again. All parts share
+  `policy.DigestBudget`, 570 s inside the 600 s an MCP call gets, planned
+  at `policy.DigestPartTime`, 30 s a part: from the file's size, before a
+  byte is read, a file that needs more parts than fit (19) is refused with
+  the count and a grep. The audit row and the card's timeline step
+  `digest` count the calls. A refusal is one sentence (400, 403 outside
+  the workspace, 404 no such file, 408 past the budget, 409 a final task,
+  no live session, a session's worker from before the read, a window with
+  no room for the ask, or a refused hold, 413 too many parts, 415, 502 a
+  read, the window or the model did not answer, or the model answered
+  nothing), the agent's tool error.
 - `request_tool` (`tool`, 1 to 80 characters, and `need`, 1 to 600; both
   required, each one line without control characters): free, through the
   class's tool list (`request_tool: {}`), never a tool card's session; a
@@ -628,7 +694,7 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   card the planner can cut may ask: a plan's child, or a direct card whose
   project's process has a plan track. Report and planner sessions cannot
   be cut, nor cards of the unbound sources (`roll`, `github-sync`,
-  `schema-copy`, `template-update`, `revert`, `screening`, `sizing`).
+  `schema-copy`, `template-update`, `revert`, `screening`).
   factoryd refuses any other session's ask ("this card cannot be cut:
   finish it as it is, or escalate").
 
@@ -673,7 +739,7 @@ is default-deny plus LiteLLM, the `sf-cluster` Postgres instances,
 factoryd on 8080, OpenBao on 8200 (the SSH CA), the API server (by
 entity on 6443, the backend port behind the Service's 443, dialled at the
 injected `KUBERNETES_SERVICE_HOST` for the JWKS), and `api.firecrawl.dev`,
-`api.replicate.com`, `fal.run`, `api.fal.ai` and `api.hetzner.cloud` by
+`api.replicate.com`, `fal.run`, `api.fal.ai`, `api.typesafe.ai` and `api.hetzner.cloud` by
 name on 443, SigNoz's collector on 4318, with kube-dns for exactly those
 names (`ndots: 1`, every callee named in full). factoryd's ingress admits the gateway on 8080. Its ingress (`factory-gateway-ingress`) admits the node (probes), factoryd and the `opencode-worker` pods of namespaces labelled `factory.ai/task`, each on 8081.
 

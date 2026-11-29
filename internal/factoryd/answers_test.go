@@ -3,9 +3,11 @@ package factoryd
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
@@ -29,7 +31,8 @@ func property(t *testing.T, tool prompts.Tool, path ...string) map[string]any {
 
 // Each bound the parser keeps is the schema's too: one constant, hand
 // derived from the prompts' numbers before the move (summary 500, why 300,
-// diagnosis 1000, happened 160, left 87).
+// diagnosis 1000), and the writer's lines at 159 and 79, which with their
+// slack of a tenth fit the story's 240.
 func TestAnswerToolsCarryTheLimits(t *testing.T) {
 	review := prompts.AnswerTool(reflect.TypeFor[ReviewAnswer]())
 	audit := prompts.AnswerTool(reflect.TypeFor[AuditAnswer]())
@@ -46,8 +49,8 @@ func TestAnswerToolsCarryTheLimits(t *testing.T) {
 		"audit file":          {property(t, audit, "findings", "file"), "maxLength", 500},
 		"gate diagnosis":      {property(t, gate, "diagnosis"), "maxLength", 1000},
 		"gate recommendation": {property(t, gate, "recommendation"), "maxLength", 1000},
-		"case happened":       {property(t, caseBrief, "happened"), "maxLength", 160},
-		"case left":           {property(t, caseBrief, "left"), "maxLength", 87},
+		"case happened":       {property(t, caseBrief, "happened"), "maxLength", 159},
+		"case left":           {property(t, caseBrief, "left"), "maxLength", 79},
 	} {
 		if tc.got[tc.key] != tc.want {
 			t.Errorf("%s: %s = %v, want %d", name, tc.key, tc.got[tc.key], tc.want)
@@ -104,5 +107,30 @@ func TestNoPromptSpellsJSON(t *testing.T) {
 		if _, ok := p.Answer(); !ok {
 			t.Errorf("the %s profile names no answer type", step)
 		}
+	}
+}
+
+// Every typed step answers under a purpose whose answers climb, so the
+// gateway admits its rungs (policy.AnswerPurposes), but the follow move's
+// liveness probe, the one typed step of the digest, which stays on its
+// alias; and each purpose of the list has a typed step.
+func TestEveryTypedStepsPurposeClimbs(t *testing.T) {
+	used := map[string]bool{}
+	for _, p := range prompts.Profiles() {
+		if p.Answer == "" {
+			continue
+		}
+		used[p.Purpose] = true
+		if climbs := slices.Contains(policy.AnswerPurposes, p.Purpose); climbs == (p.Purpose == policy.PurposeDigest) {
+			t.Errorf("step %s answers under purpose %s: climbs %v", p.Step, p.Purpose, climbs)
+		}
+	}
+	for _, purpose := range policy.AnswerPurposes {
+		if !used[purpose] {
+			t.Errorf("purpose %s climbs, and no typed step answers under it", purpose)
+		}
+	}
+	if !used[policy.PurposeDigest] {
+		t.Error("no typed step answers under the digest")
 	}
 }

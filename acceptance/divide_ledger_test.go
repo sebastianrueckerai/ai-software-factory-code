@@ -293,8 +293,8 @@ func accDriveReviews(t *testing.T, s *factoryd.PGStore, db *sql.DB) {
 		_, err := r.ModelReview(ctx, task, factoryd.PullRequest{Number: 9}, head, factoryd.GateResults{}, nil, round)
 		return err
 	}
-	concerns := accReply{content: `{"verdict":"concerns","summary":"the target skips vet","findings":["Makefile: check does not run go vet"]}`}
-	approve := accReply{content: `{"verdict":"approve","summary":"fine"}`}
+	concerns := accReply{content: `{"verdict":"concerns","summary":"the target skips vet","findings":["Makefile: check does not run go vet"],"strict_improvement":false}`}
+	approve := accReply{content: `{"verdict":"approve","summary":"fine","findings":[],"strict_improvement":false}`}
 	refused := accReply{status: http.StatusPaymentRequired, decision: "refused_budget"}
 	failed := accReply{status: http.StatusInternalServerError}
 	invalid := accReply{content: "LGTM"}

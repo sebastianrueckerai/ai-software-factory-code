@@ -261,7 +261,7 @@ func TestFactoryPRCardRealActivitiesMergeTheAdoptedPR(t *testing.T) {
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Objective: "Copy the schemas of abc123", Repository: "demo-app/demo-app",
 		SHA: "base", IssueNumber: 4, Source: SourceSchemaCopy, PRNumber: 9, Track: "direct", RequiredCapabilities: []string{policy.ClassCoder}}
 	r, store, _ := newActivityRunner(t, card, &fj.prForgejo)
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"the copy matches upstream","findings":[]}`}
+	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"the copy matches upstream","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	pinned := fixtureVersion(t)
 	r.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }

@@ -81,7 +81,7 @@ const (
 // length in runes.
 const (
 	maxCardDirs       = 10
-	MaxCardAcceptance = 10
+	MaxCardAcceptance = policy.MaxCardAcceptance
 	maxQuestions      = 5
 	MaxQuestion       = 300
 	maxOutline        = 10
@@ -247,12 +247,15 @@ type PlanCard struct {
 	Summary string `json:"summary"`
 	// Section is the part of a document the card builds: a path in the
 	// project's document repository with its #heading, "" for none
-	Section     string     `json:"section,omitempty"`
-	Brief       string     `json:"brief"`
-	Directories []string   `json:"directories"`
-	DependsOn   []string   `json:"depends_on"`
-	Acceptance  []PlanItem `json:"acceptance"`
-	Size        string     `json:"size"`
+	Section     string   `json:"section,omitempty"`
+	Brief       string   `json:"brief"`
+	Directories []string `json:"directories"`
+	DependsOn   []string `json:"depends_on"`
+	// FollowUps are the work the card leaves to other cards of its filing,
+	// each by the key of the card that does it
+	FollowUps  []answers.FollowUp `json:"follow_ups,omitempty"`
+	Acceptance []PlanItem         `json:"acceptance"`
+	Size       string             `json:"size"`
 	// Rung and RungReason: the model rung the card starts on and why,
 	// cheap or frontier; "" lets intake derive it (roadmap 222, item 5)
 	Rung       string `json:"rung,omitempty"`
@@ -1209,18 +1212,44 @@ func cardMarker(taskID, key string) string {
 type PlanRow struct {
 	Key, Role, Title, Size string
 	DependsOn              []string
+	FollowUps              []PlanFollowUp
+}
+
+// PlanFollowUp is work a plan's card leaves to another of its cards, that
+// card by its key and title.
+type PlanFollowUp struct{ What, Key, Title string }
+
+// Line is f as the plan's comment and the console list it under the card
+// that leaves it.
+func (f PlanFollowUp) Line() string {
+	return fmt.Sprintf("Leaves %s to %s (%s).", strings.TrimSpace(f.What), f.Title, f.Key)
 }
 
 // PlanRows are p's cards in filing order, each with its dependencies, the
-// edges factoryd adds included, as the plan comment lists them.
+// edges factoryd adds included, and the work it leaves to other cards, as
+// the plan comment lists them.
 func PlanRows(p Plan) []PlanRow {
 	edges := planEdges(p)
 	order := planOrder(p, edges)
 	rows := make([]PlanRow, len(order))
 	for i, c := range order {
-		rows[i] = PlanRow{Key: c.Key, Role: c.Role, Title: c.Title, Size: c.Size, DependsOn: dependsOn(order, edges, c.Key)}
+		rows[i] = PlanRow{Key: c.Key, Role: c.Role, Title: c.Title, Size: c.Size, DependsOn: dependsOn(order, edges, c.Key), FollowUps: planFollowUps(p, c)}
 	}
 	return rows
+}
+
+// planFollowUps are the work card c leaves to other cards of p, each with
+// that card's title.
+func planFollowUps(p Plan, c PlanCard) []PlanFollowUp {
+	var out []PlanFollowUp
+	for _, f := range c.FollowUps {
+		title := ""
+		if i := slices.IndexFunc(p.Cards, func(o PlanCard) bool { return o.Key == f.Card }); i >= 0 {
+			title = p.Cards[i].Title
+		}
+		out = append(out, PlanFollowUp{What: f.What, Key: f.Card, Title: title})
+	}
+	return out
 }
 
 // cell is s as one Markdown table cell.
@@ -1331,7 +1360,11 @@ func planComment(t Task, revision int, p Plan, issues map[string]int64) string {
 		if c.Round != p.Round {
 			continue
 		}
-		fmt.Fprintf(&b, "\n<details><summary>%s: %s</summary>\n\n%s\n\n%s</details>\n", cell(c.Key), cell(c.Title), strings.TrimSpace(c.Brief), cardFacts(c, p.Criteria))
+		var leaves strings.Builder
+		for _, f := range planFollowUps(p, c) {
+			leaves.WriteString(f.Line() + "\n")
+		}
+		fmt.Fprintf(&b, "\n<details><summary>%s: %s</summary>\n\n%s\n\n%s%s</details>\n", cell(c.Key), cell(c.Title), strings.TrimSpace(c.Brief), cardFacts(c, p.Criteria), leaves.String())
 	}
 	return b.String()
 }
@@ -2196,6 +2229,21 @@ func (t *taskRun) planLoop() (string, error) {
 	u := st.Usage
 	var ref PlanRef
 	var findings []string
+	// the planner reads the author's answers the screening passed: the
+	// run's own, which a switch in the middle of a wait has not screened
+	// yet, or in a fresh run the healed state's
+	if (len(t.posterInfo) > 0 || len(st.PosterInfo) > 0) &&
+		workflow.GetVersion(t.ctx, "planner-screens-answers", workflow.DefaultVersion, versionPlanAnswers) >= versionPlanAnswers {
+		if len(t.posterInfo) == 0 {
+			t.posterInfo, t.answerComments = st.answers()
+			t.standing = st.Standing
+		}
+		final, why, answer := t.screenAnswers()
+		if final != "" {
+			return t.finish(final, why)
+		}
+		findings = answer
+	}
 	healed := st.Status == "waiting-human"
 	if healed {
 		if err := t.awaitFilingStops(); err != nil {
@@ -2208,7 +2256,9 @@ func (t *taskRun) planLoop() (string, error) {
 			if final != "" {
 				return t.finish(final, why)
 			}
-			findings = next
+			// the re-request's findings join the screening's words, they
+			// do not replace them
+			findings = slices.Concat(findings, next)
 		}
 		t.escalation = ref.Comment
 	}
@@ -2359,9 +2409,17 @@ func (t *taskRun) planLoop() (string, error) {
 		var res PlanResult
 		t.dropRetryPresses()
 		window, args := remaining, []any{t.taskID, t.cfg.Models.Stronger, t.cfg.PolicyVersion, findings}
+		var room, added time.Duration
 		if t.roomWindow >= versionRoomWindow {
-			room := t.roomExtra(u)
-			window, args = window+room, append(args, room, u.TimeAdded())
+			room, added = t.roomExtra(u), u.TimeAdded()
+			window += room
+		}
+		// a run with no answers schedules the inputs it always did
+		switch info, comments := t.passedAnswers(); {
+		case len(info) > 0:
+			args = append(args, room, added, info, comments)
+		case t.roomWindow >= versionRoomWindow:
+			args = append(args, room, added)
 		}
 		v, decided, err := t.race(t.sessionOptions(window), &res, ActivityRunPlan, args...)
 		if err == nil && !decided && res.Refused.Status != 0 {
@@ -2840,8 +2898,11 @@ func planShape(v policy.Version, t Task) (policy.PlanShape, string, error) {
 // from an earlier run is not run again, unless its part was refused.
 // room is the time the workflow added to the activity's window for raises
 // during the run (versionRoomWindow), 0 for none, and added the agent time
-// added to the card's cap when the run was scheduled.
-func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration) (PlanResult, error) {
+// added to the card's cap when the run was scheduled. info are the
+// author's answers the workflow's screening passed and comments the
+// comments they came in, which the planner steps' briefs quote and whose
+// images they carry.
+func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64) (PlanResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return PlanResult{}, err
@@ -2907,7 +2968,7 @@ func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, f
 	if err != nil {
 		return PlanResult{}, err
 	}
-	extra.room, extra.added = room, added
+	extra.room, extra.added, extra.posterInfo, extra.answerComments = room, added, info, comments
 	head := t.SHA
 	if head == "" {
 		if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase); err != nil {

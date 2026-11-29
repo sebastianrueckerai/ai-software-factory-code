@@ -85,6 +85,18 @@ type TaskBrief struct {
 	// Proofs are the opened proofs the clone holds, by path: the ones the
 	// worker wrote and the ones whose path held a file already.
 	Proofs []string `json:"proofs,omitempty"`
+	// Images are the images of the card's issue, which factoryd had the
+	// vision model describe; nil for none.
+	Images []IssueImage `json:"images,omitempty"`
+}
+
+// IssueImage is one image of a card's issue: its attachment's name, and
+// the vision model's description of it, or Missing, factoryd's words on
+// why there is none.
+type IssueImage struct {
+	Name    string `json:"name"`
+	Text    string `json:"text,omitempty"`
+	Missing string `json:"missing,omitempty"`
 }
 
 // PriorState is the previous session's working state as factoryd copied it.
@@ -117,6 +129,7 @@ type BriefPush struct {
 	Files    []RecordFile `json:"files,omitempty"`
 	Proofs   []ProofFile  `json:"proofs,omitempty"`   // the plan's opened proofs, which the worker writes into the clone where the path holds no file
 	InClone  []string     `json:"in_clone,omitempty"` // set by the worker: the proofs' paths the clone holds, written now or there already
+	Images   []IssueImage `json:"images,omitempty"`   // the issue's images, as the vision model described them
 }
 
 // Author standings.
