@@ -1,7 +1,6 @@
 step: prover
 purpose: session
 reader: code
-guide: false
 forms: []
 chunks: [factory, narration]
 paragraph: prover

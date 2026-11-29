@@ -20,7 +20,7 @@ func indexFixture() []indexRow {
 			spans: []agentdoc.Span{
 				{Name: "the sandbox facts", Symbol: "sandboxFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: "Sandbox: gVisor pod"},
 				{Name: "the guide", Symbol: "workGuide", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: "Work the card."},
-				{Name: "the writing guide", Symbol: "writingguide.Guide", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: shared},
+				{Name: "the chat form", Symbol: "writingguide.Form", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: shared},
 			},
 		},
 		{
@@ -35,7 +35,7 @@ func indexFixture() []indexRow {
 			agent: Agent{ID: "checkin", Family: "B", Job: "Decides continue", Runs: "factoryd"},
 			model: "big", purpose: "checkin", task: "t-fixture", tools: 4, requestBytes: 5120,
 			spans: []agentdoc.Span{
-				{Name: "the writing guide", Symbol: "writingguide.Guide", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: shared},
+				{Name: "the chat form", Symbol: "writingguide.Form", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: shared},
 			},
 		},
 	}
@@ -52,7 +52,7 @@ func TestIndexRendersInventoryMatrixSelfCheck(t *testing.T) {
 		"`policyhash`",
 		"`opencode 1.18.32`",
 		"unlabelled spans: 0",
-		"| agent | model | tools | words | harness | guide and forms | job | tool text |",
+		"| agent | model | tools | words | harness | forms | job | tool text |",
 		"[coding](coding.md)",
 		"`small`",
 		"`agentdoc-fixture`",
@@ -63,7 +63,7 @@ func TestIndexRendersInventoryMatrixSelfCheck(t *testing.T) {
 		}
 	}
 	// the duplication matrix names the block both agents carry
-	if !strings.Contains(md, "writingguide.Guide") || !strings.Contains(md, "[coding](coding.md)") || !strings.Contains(md, "[checkin](checkin.md)") {
+	if !strings.Contains(md, "writingguide.Form") || !strings.Contains(md, "[coding](coding.md)") || !strings.Contains(md, "[checkin](checkin.md)") {
 		t.Error("the matrix does not name the shared block and both its carriers")
 	}
 	// the trunk's bullets name the shared parts and drop the guide the
@@ -103,7 +103,7 @@ func TestIndexMatrixGroupsByTextAcrossAgents(t *testing.T) {
 		t.Fatal("no matrix section")
 	}
 	section := md[i:]
-	if !strings.Contains(section, "[coding](coding.md) — the writing guide") || !strings.Contains(section, "[checkin](checkin.md) — the writing guide") {
+	if !strings.Contains(section, "[coding](coding.md) — the chat form") || !strings.Contains(section, "[checkin](checkin.md) — the chat form") {
 		t.Errorf("the matrix rows do not name agent and part:\n%s", section)
 	}
 }
@@ -137,7 +137,7 @@ func TestIndexPrintsWordsByPart(t *testing.T) {
 	rows := []indexRow{{
 		agent: Agent{ID: "fake", Family: "B", Job: "fakes", Runs: "nowhere", Steps: []string{"x"}},
 		model: "small", purpose: "review", task: "agentdoc-fixture", requestBytes: 100,
-		parts: prompts.Parts{Guide: 10, Forms: 20, Chunks: 3, Paragraph: 40, Facts: 7}, harness: 100, toolWords: 50,
+		parts: prompts.Parts{Forms: 20, Chunks: 3, Paragraph: 40, Facts: 7}, harness: 100, toolWords: 50,
 		spans: []agentdoc.Span{{Name: "the text", Symbol: "x", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: "text"}},
 	}}
 	md, failures := index(rows, "deadbeef", "policyhash", "opencode 1.19.6")
@@ -145,8 +145,8 @@ func TestIndexPrintsWordsByPart(t *testing.T) {
 		t.Fatalf("failures: %v", failures)
 	}
 	for _, want := range []string{
-		"| agent | model | tools | words | harness | guide and forms | job | tool text |",
-		"| [fake](fake.md) | `small` | 0 | 230 | 100 | 30 | 50 | 50 |",
+		"| agent | model | tools | words | harness | forms | job | tool text |",
+		"| [fake](fake.md) | `small` | 0 | 220 | 100 | 20 | 50 | 50 |",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("index lacks %q:\n%s", want, md)
@@ -216,5 +216,32 @@ func TestIndexPrintsToolTiers(t *testing.T) {
 	}
 	if !strings.Contains(md, " | 44 + 21 on request | ") {
 		t.Errorf("the index lacks the row's 44 and 21:\n%s", md)
+	}
+}
+
+// The index splits each agent's bytes into fixed text and example input:
+// a fixed span "text" (4 bytes) and a per-card span "the ask" holding
+// "hi" give the row's cells and the example parts by name.
+func TestIndexSplitsFixedFromExample(t *testing.T) {
+	rows := []indexRow{{
+		agent: Agent{ID: "fake", Family: "B", Job: "a job", Runs: "factoryd", Moments: []Moment{{File: "start", Card: "code-card"}, {File: "turn", Card: "code-card"}}},
+		model: "big", requestBytes: 6,
+		spans: []agentdoc.Span{
+			{Name: "the rules", Symbol: "(*R).M", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: "text"},
+			{Name: "the ask", Symbol: "askConst", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: "hi"},
+		},
+	}}
+	md, failures := index(rows, "localsha", "policyhash", "opencode 1.19.6")
+	if len(failures) != 0 {
+		t.Fatalf("failures: %v", failures)
+	}
+	if !strings.Contains(md, "| [fake](fake.md) | 4 | 2 | the ask |") {
+		t.Errorf("the index holds no fixed/example row for fake:\n%s", md)
+	}
+	if !strings.Contains(md, "## Fixed text and example input") {
+		t.Error("the index holds no fixed/example section")
+	}
+	if !strings.Contains(md, "- 2 whole-request files from 1 cards.") {
+		t.Error("the self-check does not count the whole-request files by card")
 	}
 }

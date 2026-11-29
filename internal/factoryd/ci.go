@@ -1360,6 +1360,24 @@ func forgejoHTTPEgress() map[string]any {
 	}
 }
 
+// athensEgress admits the factory's Go module proxy (infra
+// k8s/platform/athens) on its HTTP port: every sandbox and the CI runner
+// fetch Go modules from it, never from the public proxy, whose downloads
+// storage.googleapis.com serves.
+func athensEgress() map[string]any {
+	return map[string]any{
+		"toEndpoints": []any{map[string]any{
+			"matchLabels": map[string]string{
+				"k8s:io.kubernetes.pod.namespace": "platform",
+				"k8s:app.kubernetes.io/name":      "athens",
+			},
+		}},
+		"toPorts": []any{map[string]any{
+			"ports": []any{map[string]any{"port": "3000", "protocol": "TCP"}},
+		}},
+	}
+}
+
 // edgeGatewayEgress admits the edge gateway, entity ingress, on 443: where
 // in-cluster DNS sends the store's public host. The gateway's Envoy holds the
 // pod's own policy on its upstream leg too, so a pod that reaches the store
@@ -1543,6 +1561,10 @@ const (
 // layer caches from (infra k8s/platform/build-cache).
 const buildCacheHost = "build-cache.forgejo.svc.cluster.local"
 
+// athensHost is the factory's Go module proxy (infra k8s/platform/athens):
+// every sandbox and the CI runner fetch Go modules from it.
+const athensHost = "athens.platform.svc.cluster.local"
+
 // A project run's further callees: Forgejo's SSH (its Service's port 22
 // is the pod's 2222) and factoryd.
 const (
@@ -1562,9 +1584,9 @@ const (
 
 // ciEgressSpec allows exactly what a host-mode Actions job needs:
 // the in-cluster Forgejo service (checkout, job protocol — same
-// toEndpoints reasoning as workerEgressSpec, not toFQDNs), the Go module
-// proxy and checksum database, the npm registry, and the host
-// actions/checkout resolves against. No Kubernetes API, no other
+// toEndpoints reasoning as workerEgressSpec, not toFQDNs), the factory's
+// Go module proxy (infra k8s/platform/athens), the npm registry, and the
+// host actions/checkout resolves against. No Kubernetes API, no other
 // namespace, no LiteLLM, no gateway.
 // A build job additionally reaches its own VM's buildkitd, the read-only
 // build cache (its own policy refuses writes) and, since BuildKit fetches
@@ -1580,15 +1602,13 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo CIRepo, staging string) map[s
 	project := repo.Project != ""
 	u, _ := url.Parse(s.cfg.GitBaseURL) // validated in NewCISpawner
 	fqdns := []string{
-		"proxy.golang.org", "sum.golang.org", // go module proxy + checksum db
-		"storage.googleapis.com", // proxy.golang.org redirects zip downloads there
-		"data.forgejo.org",       // DEFAULT_ACTIONS_URL: where actions/checkout resolves from
-		"registry.npmjs.org",     // npm ci
+		"data.forgejo.org",   // DEFAULT_ACTIONS_URL: where actions/checkout resolves from
+		"registry.npmjs.org", // npm ci
 	}
 	if vm != nil {
 		fqdns = append(fqdns, "auth.docker.io") // buildctl's session fetches the build VM's registry tokens
 	}
-	hosts := append(slices.Clone(fqdns), u.Hostname())
+	hosts := append(slices.Clone(fqdns), u.Hostname(), athensHost)
 	if vm != nil {
 		hosts = append(hosts, buildCacheHost, s.cfg.RegistryHost)
 	}
@@ -1600,7 +1620,7 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo CIRepo, staging string) map[s
 		dnsNames = append(dnsNames, map[string]any{"matchPattern": "*." + staging + ".svc.cluster.local"})
 	}
 
-	egress := []any{forgejoHTTPEgress(), fqdnEgress(matchNames(fqdns...)), dnsEgress(dnsNames)}
+	egress := []any{forgejoHTTPEgress(), athensEgress(), fqdnEgress(matchNames(fqdns...)), dnsEgress(dnsNames)}
 	if project {
 		// a project's main workflow pushes its roll commits with its deploy
 		// key over Forgejo's SSH and asks factoryd's alerts endpoint

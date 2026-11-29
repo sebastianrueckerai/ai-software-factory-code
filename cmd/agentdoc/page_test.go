@@ -289,3 +289,36 @@ func TestEveryWireToolHasAProvenance(t *testing.T) {
 		}
 	}
 }
+
+// A per-card part's heading is wrapped in <mark> and ends with "example
+// input"; a fixed part's heading stays plain. The page holds the legend.
+func TestPageMarksExampleInput(t *testing.T) {
+	_, syms := writeFixtureModule(t)
+	rec, spans := pageFixture()
+	spans[1].PerCard = true
+	md, failures := page(pageAgent(), "deadbeef", "policyhash", syms, rec, spans)
+	if len(failures) != 0 {
+		t.Fatalf("failures: %v", failures)
+	}
+	var mark, rules string
+	for _, line := range strings.Split(md, "\n") {
+		if strings.Contains(line, "#### the ask") {
+			mark = line
+		}
+		if strings.Contains(line, "#### the rules") {
+			rules = line
+		}
+	}
+	if !strings.HasPrefix(mark, "<mark>") || !strings.HasSuffix(mark, "example input</mark>") {
+		t.Errorf("the per-card heading = %q, want wrapped in <mark> and ending with example input", mark)
+	}
+	if strings.Contains(rules, "<mark>") {
+		t.Errorf("the fixed heading = %q, want no mark", rules)
+	}
+	if !strings.Contains(md, "Yellow headings are example input, rendered from the card. Plain parts are fixed text every run carries") {
+		t.Error("the page holds no legend")
+	}
+	if !strings.Contains(md, "example input from the fixture task") {
+		t.Error("the per-card part's provenance names the fixture task")
+	}
+}

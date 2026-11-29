@@ -1,7 +1,6 @@
 step: case-brief-writer
 purpose: brief
 reader: human
-guide: false
 forms: [line]
 chunks: []
 paragraph: case-brief-writer

@@ -110,8 +110,6 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		// decider line, tell quiet or not
 		return filed(t.ID, issue, "")
 	case policy.FilesAgent:
-		// the skill is the objective's first line until the prompt pack
-		// maps skills (roadmap 226)
 		b := RoutineCard(rt, brief)
 		objective := IssueObjective(b.Title, b.Body)
 		b.Body += "\n\n" + provenance
@@ -241,15 +239,11 @@ func RoutineBrief(rt policy.Routine) BriefText {
 }
 
 // RoutineCard is the brief of the agent card routine rt files with
-// brief: the routine's brief (RoutineBrief), and as its text its skill's
-// line first, until the prompt pack maps skills (roadmap 226), then the
+// brief: the routine's brief (RoutineBrief), and as its text the
 // brief.
 func RoutineCard(rt policy.Routine, brief string) BriefText {
 	b := RoutineBrief(rt)
 	b.Body = strings.TrimSpace(brief)
-	if rt.Skill != "" {
-		b.Body = strings.TrimSpace("Run the skill " + rt.Skill + ".\n\n" + b.Body)
-	}
 	return b
 }
 

@@ -55,7 +55,7 @@
             "context": 200000,
             "output": 10000
           },
-          "name": "Factory model",
+          "name": "factory-main",
           "reasoning": true
         }
       },

@@ -1222,8 +1222,8 @@ func TestSessionStepsTakeNoTextOfOurs(t *testing.T) {
 	for _, p := range prompts.Profiles() {
 		switch p.Step {
 		case "supervisor-guidance", "nudge", "limit-note", "workflow-warning":
-			if p.Reader != prompts.ReaderModel || p.Guide || len(p.Forms) > 0 {
-				t.Errorf("step %s: reader %s, guide %v, forms %v; want a model's text with neither", p.Step, p.Reader, p.Guide, p.Forms)
+			if p.Reader != prompts.ReaderModel || len(p.Forms) > 0 {
+				t.Errorf("step %s: reader %s, forms %v; want a model's text with neither", p.Step, p.Reader, p.Forms)
 			}
 		}
 	}

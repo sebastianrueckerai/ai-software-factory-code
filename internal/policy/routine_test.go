@@ -48,7 +48,7 @@ func TestRoutineRefusesBadCron(t *testing.T) {
 }
 
 func TestRoutineValidate(t *testing.T) {
-	ok := Routine{Name: "audit", Title: "Audit", Files: FilesAgent, Skill: "audit", Schedule: []Trigger{{Merges: 20}}}
+	ok := Routine{Name: "audit", Title: "Audit", Files: FilesAgent, Schedule: []Trigger{{Merges: 20}}}
 	if err := ok.Validate("p"); err != nil {
 		t.Fatal(err)
 	}
@@ -78,10 +78,9 @@ func TestRoutineValidate(t *testing.T) {
 		// Temporal matches both day fields: no 30 February is a Monday
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: []Trigger{{Cron: "0 0 30 2 1"}}}, `cron "0 0 30 2 1": never fires`},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, WhileOpen: WhileOpenFold}, "while_open fold is a pull-request routine's"},
-		{Routine{Name: "a", Title: "t", Files: FilesAgent, Skill: "audit", Schedule: merges, WhileOpen: WhileOpenFold}, "this one files agent, so hold or file"},
+		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, WhileOpen: WhileOpenFold}, "this one files agent, so hold or file"},
 		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Tell: TellQuiet}, "a report routine with tell quiet tells nobody"},
-		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Skill: "audit"}, "skill is an agent routine's, this one files human"},
-		{Routine{Name: "a", Title: "t", Files: FilesAgent, Skill: "audit", Schedule: merges, Pass: PassTemplate}, "pass is a pull-request or report routine's, this one files agent"},
+		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, Pass: PassTemplate}, "pass is a pull-request or report routine's, this one files agent"},
 		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassTemplate}, `a report routine's pass is long-waits, not "template"`},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassLongWaits}, "a pull-request routine names its pass, template, bump or follow"},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassBump, WhileOpen: WhileOpenFold}, "while_open fold is the template pass's, which folds into its open pull request: the bump files a card each run, so hold or file"},
@@ -178,7 +177,7 @@ func TestTreeParsesRoutinesAndBriefs(t *testing.T) {
 	// the code project has its own routines and no template
 	rs := tr.ProjectRoutines("ai-software-factory-code")
 	if len(rs) != 2 || rs[0].Name != "weekly-bump" || rs[0].Words() != "every Monday 06:00" || rs[0].Brief != "routines/weekly-bump.md" ||
-		rs[1].Name != "audit" || rs[1].Words() != "every 20 merges" || rs[1].Skill != "audit" {
+		rs[1].Name != "audit" || rs[1].Words() != "every 20 merges" {
 		t.Fatalf("code: got %+v", rs)
 	}
 	// linkshort has a template, so policy.yaml's template pass runs for it
@@ -254,7 +253,8 @@ func TestTreeRefusesRoutines(t *testing.T) {
 			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "weekly-bump": given twice`},
 		"a bad routine": {code, `cron: "0 6 * * 1"`, `cron: "0 6 * * 9"`,
 			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "weekly-bump": cron "0 6 * * 9"`},
-		"an unknown key": {code, "tell: inbox", "poke: inbox", `field poke not found`},
+		"an unknown key":           {code, "tell: inbox", "poke: inbox", `field poke not found`},
+		"a routine naming a skill": {code, "files: agent", "files: agent\n    skill: audit", `field skill not found`},
 		"an unknown time zone": {policyFile, "time_zone: Europe/Berlin", "time_zone: Mars/Olympus",
 			`policy.yaml: policy: time_zone "Mars/Olympus"`},
 		"the host's time zone": {policyFile, "time_zone: Europe/Berlin", "time_zone: Local",
@@ -275,7 +275,7 @@ func TestTreeRefusesRoutines(t *testing.T) {
 		"a bump in policy.yaml": {policyFile, "pass: template\n    while_open: fold", "pass: bump\n    while_open: hold",
 			`policy.yaml: policy: routine "template-pass": a routine of policy.yaml is a pass over the projects, files pull-request with pass template`},
 		"an agent routine on a project without agents": {"projects/ai-software-factory-infra.yaml", "agents: none",
-			"agents: none\nroutines:\n  - {name: audit, title: t, schedule: [{merges: 20}], files: agent, skill: audit}",
+			"agents: none\nroutines:\n  - {name: audit, title: t, schedule: [{merges: 20}], files: agent}",
 			`projects/ai-software-factory-infra.yaml: project ai-software-factory-infra: routine "audit": files agent, and the project's agents are none, so its card would never start`},
 		"a project routine named as the factory's that runs for it": {"projects/linkshort.yaml", "namespaces: [linkshort-staging]",
 			"namespaces: [linkshort-staging]\nroutines:\n  - {name: template-pass, title: t, schedule: [{merges: 3}], files: human}",

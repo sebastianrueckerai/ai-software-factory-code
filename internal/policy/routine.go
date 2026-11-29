@@ -47,8 +47,6 @@ type Routine struct {
 	// Brief is the path of the card's body in the tree,
 	// routines/<name>.md.
 	Brief string `yaml:"brief,omitempty" json:"brief,omitempty"`
-	// Skill is the skill an agent routine's card runs.
-	Skill string `yaml:"skill,omitempty" json:"skill,omitempty"`
 	// Pass names the pass a pull-request routine runs: template,
 	// policy.yaml's over every project, or bump, a project's own lookup of
 	// the newest releases of its pinned outside inputs, whose pull request
@@ -137,17 +135,14 @@ func (r Routine) Validate(where string) error {
 			return fmt.Errorf("%s: a report routine's pass is long-waits, not %q", at, r.Pass)
 		}
 	case FilesAgent:
-		// an agent routine may name a skill or run on its brief alone:
-		// the card body is the brief, and a named skill prefixes it
+		// an agent routine runs on its brief alone: the card body is
+		// the brief
 	case FilesPullRequest:
 		if r.Pass != PassTemplate && r.Pass != PassBump && r.Pass != PassFollow {
 			return fmt.Errorf("%s: a pull-request routine names its pass, template, bump or follow", at)
 		}
 	default:
 		return fmt.Errorf("%s: files is %q, not one of %v", at, r.Files, RoutineFiles)
-	}
-	if r.Skill != "" && r.Files != FilesAgent {
-		return fmt.Errorf("%s: skill is an agent routine's, this one files %s", at, r.Files)
 	}
 	if r.Pass != "" && r.Files != FilesPullRequest && r.Files != FilesReport {
 		return fmt.Errorf("%s: pass is a pull-request or report routine's, this one files %s", at, r.Files)

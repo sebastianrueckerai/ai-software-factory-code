@@ -15,23 +15,19 @@ type Prompt struct {
 }
 
 // Parts are the words of each part, whitespace-separated.
-type Parts struct{ Guide, Forms, Chunks, Paragraph, Facts int }
+type Parts struct{ Forms, Chunks, Paragraph, Facts int }
 
-func (p Parts) Total() int { return p.Guide + p.Forms + p.Chunks + p.Paragraph + p.Facts }
+func (p Parts) Total() int { return p.Forms + p.Chunks + p.Paragraph + p.Facts }
 
 // Build joins, in this order, each part separated by one blank line: the
-// guide if set, the forms, the chunks, the paragraph, the rendered facts.
-// A nil facts renders nothing. A facts value of the wrong type is an error.
+// forms, the chunks, the paragraph, the rendered facts. A nil facts
+// renders nothing. A facts value of the wrong type is an error.
 func Build(step string, facts any) (Prompt, error) { return texts.build(step, facts) }
 
 func (c *catalog) build(step string, facts any) (Prompt, error) {
 	p, ok := c.profiles[step]
 	if !ok {
 		return Prompt{}, fmt.Errorf("step %s has no profile: write internal/prompts/profiles/%s.yaml", step, step)
-	}
-	var guide string
-	if p.Guide {
-		guide = strings.TrimSpace(c.Guide)
 	}
 	var forms, chunks []string
 	for _, name := range p.Forms {
@@ -58,10 +54,9 @@ func (c *catalog) build(step string, facts any) (Prompt, error) {
 		answer:   answer,
 		step:     step,
 		purpose:  p.Purpose,
-		standing: join(guide, join(forms...), join(chunks...), paragraph),
+		standing: join(join(forms...), join(chunks...), paragraph),
 		facts:    rendered,
 		parts: Parts{
-			Guide:     words(guide),
 			Forms:     words(join(forms...)),
 			Chunks:    words(join(chunks...)),
 			Paragraph: words(paragraph),
@@ -86,7 +81,7 @@ func words(s string) int { return len(strings.Fields(s)) }
 func (p Prompt) Step() string    { return p.step }
 func (p Prompt) Purpose() string { return p.purpose }
 
-// Standing is the guide, the forms, the chunks and the paragraph: what a
+// Standing is the forms, the chunks and the paragraph: what a
 // session carries as its system prompt.
 func (p Prompt) Standing() string { return p.standing }
 

@@ -9,6 +9,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
@@ -23,6 +24,11 @@ const codeBase = "https://github.com/sebastianrueckerai/ai-software-factory-code
 // collapseOver is the byte size a part's verbatim text folds into a
 // collapsed block at.
 const collapseOver = 1024
+
+// perCardHeading wraps a per-card part's heading, which renders yellow on
+// GitHub, in VS Code and on Forgejo, whose sanitiser keeps mark. If
+// Forgejo drops it, "> %s" is the blockquote switch.
+const perCardHeading = "<mark>%s</mark>"
 
 // section is one message of one place, as a locatable string: plain
 // content, or a part list joined in order.
@@ -124,10 +130,21 @@ func sectionsOf(b agentdoc.Body) []section {
 	return out
 }
 
-// writeRequest renders the messages part by part, each part located.
-func (d *doc) writeRequest(md *strings.Builder, spans []agentdoc.Span) {
-	sections := sectionsOf(d.body)
-	fmt.Fprintf(md, "## The first request\n\nVerbatim, part by part, top to bottom as it crossed the wire. Sizes are bytes of the decoded part.\n\n")
+// located is one message of the captured request with the claims its
+// bytes tiled into.
+type located struct {
+	section
+	claims []agentdoc.Claim
+}
+
+// locate tiles the captured request, message by message, with the spans:
+// each span's text must sit inside one message — a text two messages
+// repeat needs two spans — and bytes no span claims come back as an
+// unlabelled claim. Failures land in d.failures, so a renderer that shows
+// no part at all — a whole-request file — still fails on a byte no span
+// claims.
+func (d *doc) locate(spans []agentdoc.Span) []located {
+	var out []located
 	for _, place := range []string{agentdoc.PlaceSystem, agentdoc.PlaceUser} {
 		var placeSpans []agentdoc.Span
 		for _, sp := range spans {
@@ -135,52 +152,57 @@ func (d *doc) writeRequest(md *strings.Builder, spans []agentdoc.Span) {
 				placeSpans = append(placeSpans, sp)
 			}
 		}
-		var texts []string
+		sections := sectionsOf(d.body)
 		var idx []int
-		for i, s := range sections {
-			if s.place == place {
-				texts = append(texts, s.text)
+		for i, sec := range sections {
+			if sec.place == place {
 				idx = append(idx, i)
 			}
 		}
-		if len(texts) == 0 {
+		if len(idx) == 0 {
 			if len(placeSpans) > 0 {
 				d.fail("%s: %s place: %d registered spans, but no such message crossed the wire", d.agent.ID, place, len(placeSpans))
 			}
 			continue
 		}
-		joined := strings.Join(texts, "\x00")
-		claims, err := agentdoc.Locate(joined, placeSpans)
-		if err != nil {
-			d.fail("%s %s place: %v", d.agent.ID, place, err)
-			continue
-		}
-		// map the joined offsets back onto the sections they belong to
-		claimsOf := make([][]agentdoc.Claim, len(texts))
-		at, who := 0, 0
-		for _, c := range claims {
-			// the \x00 between messages is this renderer's own join, not
-			// a wire byte: it holds no provenance and claims none
-			if strings.Trim(joined[c.Start:c.End], "\x00") == "" {
-				continue
-			}
-			for who+1 < len(texts) && c.Start >= at+len(texts[who])+1 {
-				at += len(texts[who]) + 1
-				who++
-			}
-			if c.End > at+len(texts[who]) {
-				name := c.Name
-				if name == "" {
-					name = "unlabelled bytes"
+		// assign each span to the messages its text sits in, in wire
+		// order: a repeated text takes one span per message that holds it
+		assigned := make([][]agentdoc.Span, len(idx))
+		left := slices.Clone(placeSpans)
+		for n := range idx {
+			text := sections[idx[n]].text
+			var rest []agentdoc.Span
+			var took []string
+			for _, sp := range left {
+				if sp.Text != "" && strings.Contains(text, sp.Text) && !slices.Contains(took, sp.Text) {
+					assigned[n] = append(assigned[n], sp)
+					took = append(took, sp.Text)
+					continue
 				}
-				d.fail("%s %s place: span %s crosses a message boundary", d.agent.ID, place, name)
-				continue
+				rest = append(rest, sp)
 			}
-			claimsOf[who] = append(claimsOf[who], rebase(c, at))
+			left = rest
+		}
+		for _, sp := range left {
+			d.fail("%s %s place: span %s (%s) not found in the captured request", d.agent.ID, place, sp.Name, sp.Symbol)
 		}
 		for n, i := range idx {
-			d.writeSection(md, sections[i], claimsOf[n])
+			claims, err := agentdoc.Locate(sections[i].text, assigned[n])
+			if err != nil {
+				d.fail("%s %s place: %v", d.agent.ID, place, err)
+				continue
+			}
+			out = append(out, located{sections[i], claims})
 		}
+	}
+	return out
+}
+
+// writeRequest renders the messages part by part, each part located.
+func (d *doc) writeRequest(md *strings.Builder, spans []agentdoc.Span) {
+	fmt.Fprintf(md, "## The first request\n\nVerbatim, part by part, top to bottom as it crossed the wire. Sizes are bytes of the decoded part. Yellow headings are example input, rendered from the card. Plain parts are fixed text every run carries.\n\n")
+	for _, l := range d.locate(spans) {
+		d.writeSection(md, l.section, l.claims)
 	}
 }
 
@@ -204,8 +226,16 @@ func (d *doc) writeClaim(md *strings.Builder, s section, c agentdoc.Claim, depth
 		d.fail("%s %s message: %d unlabelled bytes %q", d.agent.ID, s.role, len(text), clip(text))
 		return
 	}
-	fmt.Fprintf(md, "%s#### %s — %s\n\n", indent, c.Name, c.Kind)
-	fmt.Fprintf(md, "%s%s · %d bytes\n\n", indent, d.provenance(c.Span), len(text))
+	heading := fmt.Sprintf("#### %s — %s", c.Name, c.Kind)
+	if c.PerCard {
+		heading = fmt.Sprintf(perCardHeading, heading+" · example input")
+	}
+	fmt.Fprintf(md, "%s%s\n\n", indent, heading)
+	origin := ""
+	if c.PerCard {
+		origin = " · example input from the fixture task"
+	}
+	fmt.Fprintf(md, "%s%s · %d bytes%s\n\n", indent, d.provenance(c.Span), len(text), origin)
 	d.writeText(md, indent, text)
 	if len(c.Within) > 0 {
 		var nested []string
@@ -340,7 +370,15 @@ func (d *doc) writeTools(md *strings.Builder, spans []agentdoc.Span) {
 }
 
 func (d *doc) footer() string {
-	return fmt.Sprintf("The literal wire body sits in [`raw/%s.json`](raw/%s.json), byte for byte.\n", d.agent.ID, d.agent.ID)
+	var files string
+	if len(d.agent.Moments) > 0 {
+		var links []string
+		for _, m := range d.agent.Moments {
+			links = append(links, fmt.Sprintf("[`%s`](%s/%s.md)", m.File, d.agent.ID, m.File))
+		}
+		files = fmt.Sprintf("Whole-request files from real cards: %s.\n", strings.Join(links, ", "))
+	}
+	return files + fmt.Sprintf("The literal wire body sits in [`raw/%s.json`](raw/%s.json), byte for byte.\n", d.agent.ID, d.agent.ID)
 }
 
 // fence is a backtick fence the text cannot break.

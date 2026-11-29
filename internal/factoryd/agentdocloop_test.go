@@ -375,6 +375,16 @@ func TestAgentDocLoopRecord(t *testing.T) {
 				if place == agentdoc.PlaceUser {
 					userText = joined
 				}
+				if place == agentdoc.PlaceSystem {
+					// the baked plugin folds the harness's two model sentences
+					// into the one naming the exact model the gateway serves
+					if !strings.Contains(joined, "You are powered by fake/") {
+						t.Errorf("%s: the system prompt holds no model line naming the gateway's model", id)
+					}
+					if strings.Contains(joined, "The exact model ID") {
+						t.Errorf("%s: the system prompt still names the exact model ID", id)
+					}
+				}
 				var placeSpans []agentdoc.Span
 				for _, sp := range spans {
 					if sp.Place == place {
@@ -554,7 +564,8 @@ func TestAgentDocLoopCaptureIsByteStable(t *testing.T) {
 // The capture's gateway answers the window ask a session makes of every
 // declared model before it starts, as the real gateway does, so the
 // session runs under its models' windows and the auto compaction they
-// turn on, never on the trust cap a refused ask leaves.
+// turn on, never on the trust cap a refused ask leaves; the model it
+// answers is the fake's own name behind the alias.
 func TestAgentDocLoopGatewayServesTheWindow(t *testing.T) {
 	srv := httptest.NewServer(agentDocLoopMux(&agentDocLoopModel{}, agentDocLoopPolicy(), "coding"))
 	defer srv.Close()
@@ -564,8 +575,12 @@ func TestAgentDocLoopGatewayServesTheWindow(t *testing.T) {
 	}
 	oc := &Opencode{GatewayURL: srv.URL, TokenFile: token}
 	for _, alias := range []string{policy.Small, policy.Big, policy.Premium} {
-		if w, err := oc.servedWindow(context.Background(), alias); err != nil || w != 128000 {
-			t.Errorf("the window of %s: %d, %v, want 128000", alias, w, err)
+		sv, err := oc.served(context.Background(), alias)
+		if err != nil || sv.Window != 128000 {
+			t.Errorf("the window of %s: %d, %v, want 128000", alias, sv.Window, err)
+		}
+		if sv.Model != "fake/"+alias {
+			t.Errorf("the model of %s: %q, want %q", alias, sv.Model, "fake/"+alias)
 		}
 	}
 }
@@ -631,4 +646,166 @@ func TestAgentDocLoopCodeSessionsIgnoreSessionModel(t *testing.T) {
 	classes["coder"] = coder
 	v.Document.Classes = classes
 	assertLoopModels(t, v, map[string]string{"coding": "small", "message-responder": "small"})
+}
+
+// TestAgentDocLoopMomentRecord drives the coding after-checkin moment
+// against the pinned opencode binary on the real code card: the recorded
+// request is the call after the check-in's guidance was pushed into the
+// session, its last user message ends with the guidance, every byte of
+// both places is claimed, and two runs record the same bytes.
+func TestAgentDocLoopMomentRecord(t *testing.T) {
+	bin := os.Getenv("OPENCODE_RECORD_BIN")
+	if bin == "" {
+		t.Skip("OPENCODE_RECORD_BIN not set")
+	}
+	card, err := LoadContextFixture(filepath.Join("..", "..", "cmd", "agentdoc", "testdata", "cards", "code-card.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card.CheckIn == nil || card.CheckIn.Guidance == "" {
+		t.Fatal("the code card's check-in holds no guidance")
+	}
+	v := agentDocLoopPolicy()
+	run := func(t *testing.T) ([]agentdoc.Span, agentdoc.Recorded) {
+		t.Helper()
+		spans, rec, err := AgentDocLoopMoment(context.Background(), "coding", "after-checkin", "guidance", bin, repoBake(t), v, card)
+		if err != nil {
+			t.Fatalf("capture: %v", err)
+		}
+		return spans, rec
+	}
+	spans, rec := run(t)
+	b, err := agentdoc.ParseBody(rec.Raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lastUser string
+	for _, m := range b.Messages {
+		if m.Role == "user" {
+			lastUser = loopText(m)
+		}
+	}
+	if !strings.HasSuffix(lastUser, card.CheckIn.Guidance) {
+		t.Errorf("the recorded call's last user message ends with %q, want the card's guidance", clipRun(lastUser))
+	}
+	for _, place := range []string{agentdoc.PlaceSystem, agentdoc.PlaceUser} {
+		var texts []string
+		for _, m := range b.Messages {
+			if (place == agentdoc.PlaceSystem) == (m.Role == "system") {
+				texts = append(texts, loopText(m)+m.ToolCallText())
+			}
+		}
+		if len(texts) == 0 {
+			continue
+		}
+		joined := strings.Join(texts, "\x00")
+		var placeSpans []agentdoc.Span
+		for _, sp := range spans {
+			if sp.Place == place {
+				placeSpans = append(placeSpans, sp)
+			}
+		}
+		claims, err := agentdoc.Locate(joined, placeSpans)
+		if err != nil {
+			t.Fatalf("%s place: %v", place, err)
+		}
+		for _, c := range claims {
+			if c.Unlabelled && strings.Trim(joined[c.Start:c.End], "\x00") != "" {
+				t.Errorf("%s place: %d unlabelled bytes: %q", place, c.End-c.Start, joined[c.Start:c.End])
+			}
+		}
+	}
+	_, second := run(t)
+	if string(second.Raw) != string(rec.Raw) {
+		t.Error("two runs of one commit record different bytes")
+	}
+}
+
+// clipRun quotes a message's last bytes for a failure line.
+func clipRun(s string) string {
+	if len(s) > 96 {
+		return "…" + s[len(s)-96:]
+	}
+	return s
+}
+
+// TestAgentDocLoopMomentsRecord drives every other loop moment against the
+// pinned binary on its card: the recorded request tiles with no
+// unlabelled byte and holds the part the moment is named for.
+func TestAgentDocLoopMomentsRecord(t *testing.T) {
+	bin := os.Getenv("OPENCODE_RECORD_BIN")
+	if bin == "" {
+		t.Skip("OPENCODE_RECORD_BIN not set")
+	}
+	v := agentDocLoopPolicy()
+	for _, tc := range []struct{ id, moment, push, card string }{
+		{"coding", "start", "", "code-card"},
+		{"message-responder", "turn", "writer", "code-card"},
+		{"planner", "spec", "", "plan-issue"},
+		{"screening", "issue", "", "outsider-issue"},
+	} {
+		t.Run(tc.id+"/"+tc.moment, func(t *testing.T) {
+			card, err := LoadContextFixture(filepath.Join("..", "..", "cmd", "agentdoc", "testdata", "cards", tc.card+".json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			spans, rec, err := AgentDocLoopMoment(context.Background(), tc.id, tc.moment, tc.push, bin, repoBake(t), v, card)
+			if err != nil {
+				t.Fatalf("capture: %v", err)
+			}
+			b, err := agentdoc.ParseBody(rec.Raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var user strings.Builder
+			for _, place := range []string{agentdoc.PlaceSystem, agentdoc.PlaceUser} {
+				var texts []string
+				for _, m := range b.Messages {
+					if (place == agentdoc.PlaceSystem) == (m.Role == "system") {
+						texts = append(texts, loopText(m)+m.ToolCallText())
+					}
+				}
+				if len(texts) == 0 {
+					continue
+				}
+				joined := strings.Join(texts, "\x00")
+				if place == agentdoc.PlaceUser {
+					user.WriteString(joined)
+				}
+				var placeSpans []agentdoc.Span
+				for _, sp := range spans {
+					if sp.Place == place {
+						placeSpans = append(placeSpans, sp)
+					}
+				}
+				claims, err := agentdoc.Locate(joined, placeSpans)
+				if err != nil {
+					t.Fatalf("%s place: %v", place, err)
+				}
+				for _, c := range claims {
+					if c.Unlabelled && strings.Trim(joined[c.Start:c.End], "\x00") != "" {
+						t.Errorf("%s place: %d unlabelled bytes: %q", place, c.End-c.Start, joined[c.Start:c.End])
+					}
+				}
+			}
+			switch tc.moment {
+			case "start":
+				if !strings.Contains(user.String(), card.Brief.Text.Title) {
+					t.Error("the coding start request holds no byte of the card's brief")
+				}
+			case "turn":
+				if !strings.Contains(user.String(), "A message from fixture-writer, a writer of this project") {
+					t.Error("the turn request holds no writer's message")
+				}
+			case "spec":
+				if !strings.Contains(user.String(), "Repository map of the card's directories") {
+					t.Error("the spec request holds no repository map")
+				}
+			case "issue":
+				if !strings.Contains(user.String(), "an outside account without write access") {
+					t.Error("the issue request holds no outside standing")
+				}
+			}
+		})
+	}
 }

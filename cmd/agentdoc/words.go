@@ -26,8 +26,8 @@ func stepParts(a Agent) (sum prompts.Parts, standing int, err error) {
 			return prompts.Parts{}, 0, err
 		}
 		got := p.Parts()
-		sum.Guide, sum.Forms, sum.Chunks, sum.Paragraph, sum.Facts =
-			sum.Guide+got.Guide, sum.Forms+got.Forms, sum.Chunks+got.Chunks, sum.Paragraph+got.Paragraph, sum.Facts+got.Facts
+		sum.Forms, sum.Chunks, sum.Paragraph, sum.Facts =
+			sum.Forms+got.Forms, sum.Chunks+got.Chunks, sum.Paragraph+got.Paragraph, sum.Facts+got.Facts
 		if harness[step] {
 			standing += got.Total() - got.Facts
 		}

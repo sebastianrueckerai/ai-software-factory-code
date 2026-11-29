@@ -312,6 +312,11 @@ func TestOpencodeConfigGolden(t *testing.T) {
 
 func TestOpencodePrepareWritesBriefAndRunDrivesServe(t *testing.T) {
 	oc, dir := fakeServeOpencode(t, "")
+	fixture, err := os.ReadFile(filepath.Join("testdata", "opencode-serve.sse"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, ask := serveFixtureIDs(fixture)
 	brief := harness.TaskBrief{
 		Step:       "coding",
 		Objective:  "Add the store",
@@ -366,13 +371,13 @@ func TestOpencodePrepareWritesBriefAndRunDrivesServe(t *testing.T) {
 		Parts []map[string]string `json:"parts"`
 	}
 	json.Unmarshal([]byte(reqs[2].Body), &prompt)
-	if reqs[2].Path != "/session/ses_f111daf97ffeEpTXXz2p2WARoR/prompt_async" ||
+	if reqs[2].Path != "/session/"+session+"/prompt_async" ||
 		!reflect.DeepEqual(prompt.Model, map[string]string{"providerID": "factory", "modelID": "factory-main"}) ||
 		len(prompt.Parts) != 1 || prompt.Parts[0]["type"] != "text" ||
 		!strings.Contains(prompt.Parts[0]["text"], "Add the store") || !strings.Contains(prompt.Parts[0]["text"], "repo cloned at abc123") {
 		t.Errorf("prompt = %+v", reqs[2])
 	}
-	if reqs[3].Path != "/permission/per_0eee25394001C7STG5t65eIZKB/reply" || reqs[3].Body != `{"reply":"once"}` {
+	if reqs[3].Path != "/permission/"+ask+"/reply" || reqs[3].Body != `{"reply":"once"}` {
 		t.Errorf("permission reply = %+v, want once, as run --auto answers", reqs[3])
 	}
 }
@@ -608,6 +613,11 @@ func TestSkippedLineNote(t *testing.T) {
 // arrive, and the session's timeline holds one note on the drop.
 func TestOpencodeRunSurvivesAnOversizeLine(t *testing.T) {
 	oc, _ := fakeServeOpencode(t, "oversize")
+	fixture, err := os.ReadFile(filepath.Join("testdata", "opencode-serve.sse"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, _ := serveFixtureIDs(fixture)
 	var events []harness.Event
 	res := oc.Run(context.Background(), sessionPrompt(t, "x"), func(ev harness.Event) { events = append(events, ev) })
 	if !res.Success {
@@ -617,7 +627,7 @@ func TestOpencodeRunSurvivesAnOversizeLine(t *testing.T) {
 		t.Fatalf("events start with %v, want the event before the drop, then the note", kinds(events))
 	}
 	note := events[1].Detail
-	if note["bytes"] != oversizeLen || note["event"] != "message.part.updated" || note["part"] != "prt_2mib" {
+	if note["bytes"] != oversizeLen(session) || note["event"] != "message.part.updated" || note["part"] != "prt_2mib" {
 		t.Fatalf("note = %v, want the dropped line's size, event type and part id", note)
 	}
 	// the fixture's own three steps still arrive after the dropped line
@@ -1411,7 +1421,7 @@ func TestBriefStatesTheSessionsFacts(t *testing.T) {
 // window.
 func TestOpencodeConfigDerivesLimitsFromTheServedWindows(t *testing.T) {
 	raw, err := buildOpencodeConfig("coding", "http://127.0.0.1:45678", "factory", "big", 10000, 40,
-		map[string]int{"big": 1000000, "premium": 128000}, "premium")
+		map[string]servedModel{"big": {Window: 1000000}, "premium": {Window: 128000}}, "premium")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1436,6 +1446,47 @@ func TestOpencodeConfigDerivesLimitsFromTheServedWindows(t *testing.T) {
 	}
 	if cfg.Compaction["auto"] != true || cfg.Compaction["reserved"] != float64(0) {
 		t.Fatalf("compaction = %v, want auto with reserved 0", cfg.Compaction)
+	}
+}
+
+// The model's name is the exact model the gateway serves behind the
+// alias, and the id stays the alias: the wire refuses any other id, and
+// opencode changes its tools on some. A gateway that names no model
+// leaves the alias as the name.
+func TestOpencodeConfigNamesTheServedModel(t *testing.T) {
+	for name, tc := range map[string]struct {
+		windows map[string]servedModel
+		want    string
+	}{
+		"the gateway's model":       {map[string]servedModel{"small": {Window: 128000, Model: "zai/glm-5.3-flash"}}, "zai/glm-5.3-flash"},
+		"a gateway that names none": {map[string]servedModel{"small": {Window: 128000}}, "small"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := buildOpencodeConfig("coding", "http://127.0.0.1:45678", "factory", "small", 10000, 40, tc.windows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var cfg struct {
+				Provider map[string]struct {
+					Models map[string]struct {
+						Name string `json:"name"`
+					} `json:"models"`
+				} `json:"provider"`
+			}
+			if err := json.Unmarshal(raw, &cfg); err != nil {
+				t.Fatal(err)
+			}
+			models := cfg.Provider["factory"].Models
+			if len(models) != 1 {
+				t.Fatalf("models = %v, want the alias alone", models)
+			}
+			if models["small"].Name != tc.want {
+				t.Errorf("small's name = %q, want %q", models["small"].Name, tc.want)
+			}
+			if _, ok := models[tc.want]; tc.want != "small" && ok {
+				t.Errorf("the config declares %q as an id, want the id small alone", tc.want)
+			}
+		})
 	}
 }
 
@@ -1731,8 +1782,8 @@ func pushedNote(t testing.TB, text string) prompts.Prompt {
 
 // A session reads a step's standing text once: the run's own sits in its
 // system prompt, so its prompt is the facts alone; the message responder's
-// first message carries the guide and the chat form before the writer's
-// words, a later one the words alone; a note carries no standing text.
+// first message carries the chat form before the writer's words, a later
+// one the words alone; a note carries no standing text.
 func TestOpencodeMessageSendsAStepsStandingTextOnce(t *testing.T) {
 	var got []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1753,17 +1804,17 @@ func TestOpencodeMessageSendsAStepsStandingTextOnce(t *testing.T) {
 		}
 	}
 	chat, _ := writingguide.Form("chat")
-	want := []string{run.Facts(), strings.TrimSpace(writingguide.Guide) + "\n\n" + chat + "\n\n" + sessionMessage("Ann", "carry on"),
+	want := []string{run.Facts(), chat + "\n\n" + sessionMessage("Ann", "carry on"),
 		sessionMessage("Ann", "and push"), "periodic check-in"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("the session read %q, want %q", got, want)
 	}
-	const guideFirst = "**Changes to this guide need the user's OK.**"
+	const orwellFirst = "Never use a metaphor, simile or other figure of speech you are used to seeing in print."
 	const lead = "Lead with what the human must do"
-	if !strings.Contains(got[1], guideFirst) || !strings.Contains(got[1], lead) {
-		t.Errorf("the first message lacks the guide's first sentence or %q: %q", lead, got[1])
+	if !strings.Contains(got[1], orwellFirst) || !strings.Contains(got[1], lead) {
+		t.Errorf("the first message lacks the form's Orwell first rule or %q: %q", lead, got[1])
 	}
-	if strings.Contains(got[2], guideFirst) || strings.Contains(got[2], lead) || !strings.Contains(got[2], "A message from Ann, a writer of this project: ") {
+	if strings.Contains(got[2], orwellFirst) || strings.Contains(got[2], lead) || !strings.Contains(got[2], "A message from Ann, a writer of this project: ") {
 		t.Errorf("the second message = %q, want the speaker's line alone", got[2])
 	}
 	for i, m := range got[1:3] {
@@ -1810,18 +1861,18 @@ func TestCodingKeepsItsForms(t *testing.T) {
 // (114 chunks), then the paragraph: coding 131 makes 1,427, coding-card
 // 135 makes 1,431.
 func TestCodingStandingWords(t *testing.T) {
-	for step, want := range map[string][5]int{
-		"coding":      {0, 1182, 114, 131, 1427},
-		"coding-card": {0, 1182, 114, 135, 1431},
+	for step, want := range map[string][4]int{
+		"coding":      {1182, 114, 131, 1427},
+		"coding-card": {1182, 114, 135, 1431},
 	} {
 		p, err := prompts.Build(step, sessionBrief{Brief: harness.TaskBrief{Step: step}, Tag: "T"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		parts := p.Parts()
-		got := [5]int{parts.Guide, parts.Forms, parts.Chunks, parts.Paragraph, parts.Guide + parts.Forms + parts.Chunks + parts.Paragraph}
+		got := [4]int{parts.Forms, parts.Chunks, parts.Paragraph, parts.Forms + parts.Chunks + parts.Paragraph}
 		if got != want {
-			t.Errorf("step %s: guide, forms, chunks, paragraph, standing = %v, want %v", step, got, want)
+			t.Errorf("step %s: forms, chunks, paragraph, standing = %v, want %v", step, got, want)
 		}
 	}
 }

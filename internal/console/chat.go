@@ -2561,7 +2561,7 @@ func (t *turn) since(at time.Time) string {
 // begin starts the turn after any queue: its clock, and upto, the
 // thread's newest row.
 func (t *turn) begin() error {
-	t.freshRead = time.Now()
+	t.freshRead = t.c.clock()
 	rows, err := t.c.cfg.Chat.ChatMessages(t.r.Context(), t.p.Repository, t.owner, t.conv, 1)
 	if err != nil {
 		return err
@@ -2615,10 +2615,11 @@ func (u *unstamper) flush() {
 }
 
 // agentFacts are the project agent's facts at the turn's start, now the
-// project's status as the context reads it.
+// project's status as the context reads it. The day is the console's
+// clock's, so a capture pins it.
 func (t *turn) agentFacts(now string) agentFacts {
 	return agentFacts{Project: t.p.Name, Human: t.a.s.user, Level: cmp.Or(t.a.level, policy.AutonomyManual),
-		Today: time.Now().UTC().Format("2006-01-02"), Now: now}
+		Today: t.c.clock().UTC().Format("2006-01-02"), Now: now}
 }
 
 // imagesFact is the context's line on project p's sandbox images, pins in

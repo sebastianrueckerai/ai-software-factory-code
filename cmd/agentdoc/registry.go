@@ -37,6 +37,19 @@ type Agent struct {
 	// NoPrompt marks an agent whose request carries no prompt a profile
 	// builds: a digest's or a look's ask over what it reads.
 	NoPrompt bool
+	// Moments are the agent's whole-request files: one file per named
+	// moment of a real card's life, driven by that testdata card.
+	Moments []Moment
+}
+
+// Moment is one whole-request file: the file it lands in, under
+// docs/agents/<agent>/, the testdata card whose data drives the capture,
+// the step pushed after the first answer ("guidance": the check-in's,
+// "writer": a writer's message, "": none), and whether the capture shows
+// the card's console thread, whose fallback the file's header names.
+type Moment struct {
+	File, Card, Push string
+	Thread           bool
 }
 
 // registry lists every agent the map documents, in page order. The
@@ -44,13 +57,18 @@ type Agent struct {
 // harness's own calls the pinned binary captures, then B, the direct
 // factoryd and console clients.
 var registry = []Agent{
-	{ID: "coding", Steps: []string{"coding"}, Pkg: "internal/factoryd", Family: "A", Job: "Implements the card: reads repo, edits, commits in sandbox", Runs: "agent-worker, the opencode loop in a gVisor pod", Loop: true, Calls: []string{"factoryd.(*Runner).RunSession"}},
-	{ID: "screening", Steps: []string{"screening"}, Pkg: "internal/factoryd", Family: "A", Job: "Reads an issue pre-code, answers clear/suspect JSON", Runs: "agent-worker, report mode", Loop: true, Calls: []string{"factoryd.(*Runner).RunReport"}},
+	{ID: "coding", Steps: []string{"coding"}, Pkg: "internal/factoryd", Family: "A", Job: "Implements the card: reads repo, edits, commits in sandbox", Runs: "agent-worker, the opencode loop in a gVisor pod", Loop: true, Calls: []string{"factoryd.(*Runner).RunSession"},
+		Moments: []Moment{{File: "start", Card: "code-card"}, {File: "after-checkin", Card: "code-card", Push: "guidance"}}},
+	{ID: "screening", Steps: []string{"screening"}, Pkg: "internal/factoryd", Family: "A", Job: "Reads an issue pre-code, answers clear/suspect JSON", Runs: "agent-worker, report mode", Loop: true, Calls: []string{"factoryd.(*Runner).RunReport"},
+		Moments: []Moment{{File: "issue", Card: "outsider-issue"}}},
 	{ID: "repo-map", Steps: []string{"repo-map"}, Pkg: "internal/factoryd", Family: "A", Job: "Maps the repository for the planner and files the map via the file_map MCP tool", Runs: "agent-worker, report mode, on the small alias", Loop: true, Calls: []string{"factoryd.(*Runner).planMap"}},
-	{ID: "planner", Steps: []string{"planner-replan"}, Pkg: "internal/factoryd", Family: "A", Job: "Files a plan in steps: a spec, criteria and cards, a round, or a replan with the cards that come off main, each by its own MCP tool; the page captures the replan step, the largest", Runs: "agent-worker, report mode", Loop: true, Calls: []string{"factoryd.(*Runner).planStep"}},
+	{ID: "planner", Steps: []string{"planner-replan"}, Pkg: "internal/factoryd", Family: "A", Job: "Files a plan in steps: a spec, criteria and cards, a round, or a replan with the cards that come off main, each by its own MCP tool; the page captures the replan step, the largest", Runs: "agent-worker, report mode", Loop: true, Calls: []string{"factoryd.(*Runner).planStep"},
+		Moments: []Moment{{File: "spec", Card: "plan-issue"}}},
 	{ID: "prover", Steps: []string{"prover"}, Pkg: "internal/factoryd", Family: "A", Job: "Writes one blind test per criterion on main, files them via file_proofs", Runs: "agent-worker, report mode", Loop: true, Calls: []string{"factoryd.(*Runner).RunReport"}},
-	{ID: "message-responder", Steps: []string{"coding", "message-responder"}, Pkg: "internal/factoryd", Family: "A", Job: "Answers POST /message pushes mid-session", Runs: "agent-worker, the session's next turn in the sandbox", Loop: true, Calls: []string{"factoryd.(*Runner).MessageSession"}},
-	{ID: "checkin", Steps: []string{"checkin-session"}, Pkg: "internal/factoryd", Family: "B", Job: "Decides continue, message, handover, human or replan on a session trip", Runs: "factoryd, in-process loop, tools executed in the sandbox", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).runCheckin"}},
+	{ID: "message-responder", Steps: []string{"coding", "message-responder"}, Pkg: "internal/factoryd", Family: "A", Job: "Answers POST /message pushes mid-session", Runs: "agent-worker, the session's next turn in the sandbox", Loop: true, Calls: []string{"factoryd.(*Runner).MessageSession"},
+		Moments: []Moment{{File: "turn", Card: "code-card", Push: "writer"}}},
+	{ID: "checkin", Steps: []string{"checkin-session"}, Pkg: "internal/factoryd", Family: "B", Job: "Decides continue, message, handover, human or replan on a session trip", Runs: "factoryd, in-process loop, tools executed in the sandbox", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).runCheckin"},
+		Moments: []Moment{{File: "session-trip", Card: "code-card"}}},
 	{ID: "case-checkin", Steps: []string{"case-checkin"}, Pkg: "internal/factoryd", Family: "B", Job: "Judges a case at rung 1: acts on it, or hands it up with a recommendation", Runs: "factoryd, in-process loop on the project's chat task, tools read by factoryd", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).rung1Converse"}},
 	{ID: "model-review", Steps: []string{"model-review"}, Pkg: "internal/factoryd", Family: "B", Job: "Reviews a diff part against the card's objective", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).ModelReview"}},
 	{ID: "security-audit", Steps: []string{"security-audit"}, Pkg: "internal/factoryd", Family: "B", Job: "Audits changes against the security checklist", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).GateAudit"}},
@@ -67,7 +85,8 @@ var registry = []Agent{
 	{ID: "digest", NoPrompt: true, Pkg: "internal/factoryd", Family: "B", Job: "Summarises one big read under an ask", Runs: "factoryd direct, behind a session's digest tool", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).DigestHandler"}},
 	{ID: "image-look", NoPrompt: true, Pkg: "internal/factoryd", Family: "B", Job: "Looks at one image a session names", Runs: "factoryd direct, behind a session's analyze_image tool", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).ImageLookHandler"}},
 	{ID: "follow-liveness", Steps: []string{"follow-liveness"}, Pkg: "internal/factoryd", Family: "B", Job: "Asks the small model for one word after a move rolls out", Runs: "factoryd direct, in the follow judgment", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).followModelAnswers"}},
-	{ID: "project-agent", Steps: []string{"project-agent"}, Pkg: "internal/console", Family: "B", Job: "The always-on repo chat agent; also answers escalations", Runs: "console, own tool loop", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*turn).run"}},
+	{ID: "project-agent", Steps: []string{"project-agent"}, Pkg: "internal/console", Family: "B", Job: "The always-on repo chat agent; also answers escalations", Runs: "console, own tool loop", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*turn).run"},
+		Moments: []Moment{{File: "card-thread", Card: "code-card", Thread: true}}},
 	{ID: "research", Steps: []string{"research"}, Pkg: "internal/console", Family: "B", Job: "Researches one question for the project agent", Runs: "console, own tool loop behind the chat's research tool", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*turn).research"}},
 	{ID: "compact", Steps: []string{"compact"}, Pkg: "internal/console", Family: "B", Job: "Summarises a chat thread's older turns", Runs: "console", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*turn).compact"}},
 	{ID: "title", Steps: []string{"title"}, Pkg: "internal/console", Family: "B", Job: "Names a chat thread from its first message", Runs: "console, the naming call", Answer: console.AgentDocConsoleAnswer, Capture: console.AgentDocConsole, Calls: []string{"console.(*Console).nameThread"}},

@@ -52,6 +52,9 @@ docker.io/alpine/kubectl:1.36.4@sha256:8c43e5a81f279abdcb795516afd0c4f6012fdf41e
 docker.io/alpine/k8s:1.36.6@sha256:2b33c17a9e7fa4a7bc25b3194fefbc3363c863e6c073a5a81bf07fb00b99d92b patch
 docker.io/amazon/aws-cli:2.42.4@sha256:21285021b0cf91696c7ca948781ab3356e7aa596f30f229693fdb079b749a0c8
 quay.io/openbao/openbao:2.7.3@sha256:b9418c63e2185157d8ee8689a8a93265d5aadad677d6320156172bd42ad3b10b
+# the factory's Go module proxy (k8s/platform/athens): sandboxes and the
+# CI runner fetch every Go module from its store copy
+docker.io/gomods/athens:v0.20.0@sha256:c5f8bf703716a603d65c71ec03c426a1466c91c4d061ec8f84e93cb2f963f6ba
 # LiteLLM stays in its minor: the bump moves this line within it, and the
 # follow routine moves the cluster to the line, its chart with it
 ghcr.io/berriai/litellm:1.108.19@sha256:91ffe5f486ed35397d96c4e672692bed0e43fe7738a4d78eac87108cbe86be91 patch

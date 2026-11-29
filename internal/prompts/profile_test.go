@@ -7,7 +7,7 @@ import (
 )
 
 // testWriting is a guide G and the forms line and chat, L and H.
-var testWriting = writing{Guide: "G", Form: func(name string) (string, bool) {
+var testWriting = writing{Form: func(name string) (string, bool) {
 	text, ok := map[string]string{"line": "L", "chat": "H"}[name]
 	return text, ok
 }}
@@ -15,7 +15,6 @@ var testWriting = writing{Guide: "G", Form: func(name string) (string, bool) {
 const validProfile = `step: x
 purpose: review
 reader: human
-guide: false
 forms: [line]
 chunks: [c]
 paragraph: p
@@ -54,10 +53,10 @@ func TestProfileRules(t *testing.T) {
 		"no reader":                 {"reader: human", "reader: \"\"", `step x: reader "", want human, model or code`},
 		"no facts":                  {"facts: x", "facts: \"\"", "step x: facts names no renderer"},
 		"no budget":                 {"budget_words: 10", "budget_words: 0", "step x: budget_words is 0, want the most words its fixture prompt holds"},
-		"human with nothing":        {"forms: [line]", "forms: []", "step x: reader human carries neither the guide nor a form"},
+		"human with nothing":        {"forms: [line]", "forms: []", "step x: reader human carries no form"},
 		"model with forms":          {"reader: human", "reader: model", "step x: reader model carries forms"},
-		"code with the guide":       {"reader: human\nguide: false\nforms: [line]", "reader: code\nguide: true\nforms: []", "step x: reader code carries the guide"},
-		"unknown form":              {"forms: [line]", "forms: [poem]", `step x: form "poem" is not a form of the writing guide`},
+		"code with forms":           {"reader: human", "reader: code", "step x: reader code carries forms"},
+		"unknown form":              {"forms: [line]", "forms: [poem]", `step x: form "poem" is no form`},
 		"unknown chunk":             {"chunks: [c]", "chunks: [d]", `step x: chunk "d" has no file chunks/d.md`},
 		"unknown paragraph":         {"paragraph: p", "paragraph: q", `step x: paragraph "q" has no file steps/q.md`},
 		"form twice":                {"forms: [line]", "forms: [line, chat, line]", `step x: forms name "line" twice`},

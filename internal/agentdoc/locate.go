@@ -43,6 +43,10 @@ type Span struct {
 	Place  string
 	Text   string
 	Tier   string // a chat tool's tier: TierCore, TierRare or TierAttached; "" for a span that is no chat tool
+	// PerCard marks a part whose bytes the card, the session, the thread
+	// or the clock drew: example input, not the fixed text every run
+	// carries under one code SHA, policy and harness.
+	PerCard bool
 }
 
 // A chat tool's tiers: full schema on every request, behind tool_schema

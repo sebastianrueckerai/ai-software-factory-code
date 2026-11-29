@@ -447,7 +447,7 @@ type FalIn struct {
 
 type EscalateIn struct {
 	Question       string `json:"question" jsonschema:"what the human must answer or decide"`
-	Reason         string `json:"reason" jsonschema:"why the question comes up now, what waiting costs"`
+	Reason         string `json:"reason"`
 	Recommendation string `json:"recommendation" jsonschema:"what you would do and why, at most 2000 bytes"`
 	// a choice a button cannot carry is refused; a list factoryd cannot offer is
 	// dropped there
@@ -563,9 +563,16 @@ func withBriefLines(s *jsonschema.Schema) *jsonschema.Schema {
 	return s
 }
 
+// withAskLine is s with the escalate reason's ask line, the same line at
+// both escalate doors.
+func withAskLine(s *jsonschema.Schema) *jsonschema.Schema {
+	s.Properties["reason"].Description = writingguide.AskWhyLine
+	return s
+}
+
 var (
 	delegateSchema = withBriefLines(plainArrays[DelegateIn]())
-	escalateSchema = plainArrays[EscalateIn]()
+	escalateSchema = withAskLine(plainArrays[EscalateIn]())
 	cutSchema      = plainArrays[RequestCutIn]()
 	proofsSchema   = plainArrays[ProofsIn]()
 )

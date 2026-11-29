@@ -1,7 +1,6 @@
 step: plan-namer
 purpose: title
 reader: human
-guide: false
 forms: [title]
 chunks: []
 paragraph: plan-namer

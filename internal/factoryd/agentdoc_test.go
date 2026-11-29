@@ -3,6 +3,7 @@ package factoryd
 import (
 	"cmp"
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -296,6 +297,101 @@ func TestAgentDocDirectIsDeterministic(t *testing.T) {
 			a, b := first[i], second[i]
 			if a.Name != b.Name || a.Symbol != b.Symbol || a.Place != b.Place || a.Text != b.Text || a.Kind != b.Kind {
 				t.Errorf("%s: span %s differs between captures:\n%+v\n%+v", id, a.Name, a, b)
+			}
+		}
+	}
+}
+
+// Every fixture span carries PerCard — the card's own data — and the
+// profile's texts never: fixed text every run carries under one code SHA,
+// policy and harness.
+func TestAgentDocSpansMarkExampleInput(t *testing.T) {
+	seen := func(spans []agentdoc.Span, where string) {
+		t.Helper()
+		for _, sp := range spans {
+			if sp.Kind == agentdoc.KindFixture && !sp.PerCard {
+				t.Errorf("%s: the fixture span %s carries no PerCard", where, sp.Name)
+			}
+			if sp.Name == "the profile's texts" && sp.PerCard {
+				t.Errorf("%s: the profile's texts are marked per card", where)
+			}
+		}
+	}
+	for _, id := range AgentDocDirectIDs() {
+		g := agentdoc.NewGateway(AgentDocDirectAnswer(id))
+		spans, err := AgentDocDirect(context.Background(), id, g.URL, agentDocPolicy(), nil)
+		g.Close()
+		if err != nil {
+			t.Fatalf("%s: capture: %v", id, err)
+		}
+		seen(spans, id)
+	}
+	v := agentDocLoopPolicy()
+	for _, id := range AgentDocLoopIDs() {
+		seen(agentDocLoopSpans(id, agentDocLoopBrief(id, v), agentDocLoopTag), id)
+	}
+	_, msg, err := agentDocLoopMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen(msg, "message-responder")
+}
+
+// The check-in's timeline record keeps its guidance text: a continue that
+// steers carries the exact instruction the agent takes next.
+func TestCheckInRecordKeepsItsGuidance(t *testing.T) {
+	rec := &CheckInRecord{}
+	out := checkinOutcome(rec, &CheckInAsk{Moment: CheckInSession}, checkinAnswer{sessionAnswer: sessionAnswer{
+		Decision: ActContinue, Guidance: "Run bash check changed before you end the session."}}, 800, 3)
+	if out.Record.Guidance != "Run bash check changed before you end the session." {
+		t.Errorf("the record's guidance = %q, want the answer's", out.Record.Guidance)
+	}
+}
+
+// The check-in's session-trip moment captures from the real code card: the
+// request tiles with no unlabelled byte, holds the card's session tail and
+// the trip its timeline kept.
+func TestAgentDocDirectMomentSessionTrip(t *testing.T) {
+	card, err := LoadContextFixture(filepath.Join("..", "..", "cmd", "agentdoc", "testdata", "cards", "code-card.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spans, rec, err := AgentDocDirectMoment(context.Background(), "checkin", "session-trip", agentDocPolicy(), nil, card)
+	if err != nil {
+		t.Fatalf("capture: %v", err)
+	}
+	b, err := agentdoc.ParseBody(rec.Raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded strings.Builder
+	for _, m := range b.Messages {
+		decoded.WriteString(m.Content)
+	}
+	if !strings.Contains(decoded.String(), `"moment":"session"`) && !strings.Contains(decoded.String(), card.CheckIn.Tail[:40]) {
+		t.Error("the check-in request holds no byte of the card's session tail")
+	}
+	for _, m := range b.Messages {
+		text := m.Content + m.ToolCallText()
+		if text == "" {
+			continue
+		}
+		var mine []agentdoc.Span
+		for _, sp := range spans {
+			if sp.Place != agentdoc.PlaceSystem && sp.Place != agentdoc.PlaceUser {
+				continue
+			}
+			if (sp.Place == agentdoc.PlaceSystem) == (m.Role == "system") && strings.Contains(text, sp.Text) {
+				mine = append(mine, sp)
+			}
+		}
+		claims, err := agentdoc.Locate(text, mine)
+		if err != nil {
+			t.Fatalf("%s message: %v", m.Role, err)
+		}
+		for _, c := range claims {
+			if c.Unlabelled {
+				t.Errorf("%s message: %d unlabelled bytes: %q", m.Role, c.End-c.Start, text[c.Start:c.End])
 			}
 		}
 	}

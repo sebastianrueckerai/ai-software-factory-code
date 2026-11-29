@@ -1,7 +1,6 @@
 step: holdout-proposer
 purpose: review
 reader: human
-guide: false
 forms: [line]
 chunks: []
 paragraph: holdout-proposer

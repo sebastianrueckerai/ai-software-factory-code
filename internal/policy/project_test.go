@@ -546,7 +546,7 @@ func TestPartsAndTheFollowPass(t *testing.T) {
 		"no parts":      {follow, `routine "follow": pass follow moves the project's parts, and none is of lane alone or human`},
 		"only hand":     {"parts: [{name: a, lane: hand}]\n" + follow, `routine "follow": pass follow moves the project's parts`},
 		"while open":    {"parts: [{name: a, lane: alone, paths: [x]}]\nroutines:\n  - {name: follow, title: t, schedule: [{cron: \"0 6 * * 2\"}], files: pull-request, pass: follow, while_open: hold}\n", "the follow pass files no card"},
-		"agent routine": {"routines:\n  - {name: audit, title: t, schedule: [{merges: 20}], files: agent, skill: audit}\n", "files agent, and the project's agents are none"},
+		"agent routine": {"routines:\n  - {name: audit, title: t, schedule: [{merges: 20}], files: agent}\n", "files agent, and the project's agents are none"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := ParseTree(with(tc.block)); err == nil || !strings.Contains(err.Error(), tc.want) {

@@ -1,7 +1,6 @@
 step: security-audit-part
 purpose: audit
 reader: human
-guide: false
 forms: [line]
 chunks: []
 paragraph: security-audit-part

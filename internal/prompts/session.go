@@ -9,7 +9,9 @@ import (
 
 // alwaysDenied are the built-in tools no step is offered: task runs a
 // subsession the gates cannot see, webfetch reaches hosts the sandbox
-// cannot resolve, and skill lists skills no step has.
+// cannot resolve, and skill, denied, also hides the home and project
+// skill folders, skills.paths and skills.urls, so no harness skill
+// (opencode's own customize-opencode) reaches a session.
 var alwaysDenied = []string{"skill", "task", "webfetch"}
 
 // SessionConfig is the opencode config fragment for harness step: agent.build.prompt

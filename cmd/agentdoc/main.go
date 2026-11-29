@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -94,11 +95,17 @@ func run() int {
 	ctx := context.Background()
 	var failed bool
 	var rows []indexRow
+	cards := map[string]factoryd.ContextFixture{}
 	type pageFile struct {
 		id, md string
 		raw    []byte
 	}
 	var pages []pageFile
+	type whole struct {
+		id, file, md string
+		raw          []byte
+	}
+	var wholes []whole
 	for _, a := range registry {
 		var md string
 		var raw []byte
@@ -154,6 +161,45 @@ func run() int {
 		pages = append(pages, pageFile{a.ID, md, raw})
 		rows = append(rows, row)
 	}
+	for _, a := range registry {
+		for _, m := range a.Moments {
+			card, ok := cards[m.Card]
+			if !ok {
+				path := filepath.Join(root, "cmd", "agentdoc", "testdata", "cards", m.Card+".json")
+				card, err = factoryd.LoadContextFixture(path)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "agentdoc: %s/%s: load card %s: %v\n", a.ID, m.File, m.Card, err)
+					failed = true
+					continue
+				}
+				cards[m.Card] = card
+			}
+			var spans []agentdoc.Span
+			var rec agentdoc.Recorded
+			switch {
+			case a.Loop:
+				spans, rec, err = factoryd.AgentDocLoopMoment(ctx, a.ID, m.File, m.Push, *opencode, bake, v, card)
+			case a.Pkg == "internal/console":
+				spans, rec, err = console.AgentDocConsoleMoment(ctx, a.ID, m.File, v, nil, card)
+			default:
+				spans, rec, err = factoryd.AgentDocDirectMoment(ctx, a.ID, m.File, v, nil, card)
+			}
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "agentdoc: %s/%s: capture: %v\n", a.ID, m.File, err)
+				failed = true
+				continue
+			}
+			md, failures := wholeFile(a, m, card, sha, v.Commit, factoryd.AgentDocOpencodeVersion, rec, spans)
+			if len(failures) > 0 {
+				for _, f := range failures {
+					fmt.Fprintf(os.Stderr, "agentdoc: %s\n", f)
+				}
+				failed = true
+				continue
+			}
+			wholes = append(wholes, whole{a.ID, m.File, md, rec.Raw})
+		}
+	}
 	if failed {
 		fmt.Fprintln(os.Stderr, "agentdoc: the map rotted; nothing shipped")
 		return 1
@@ -177,6 +223,14 @@ func run() int {
 		keep[p.id+".md"] = true
 		keep[filepath.Join("raw", p.id+".json")] = true
 	}
+	for _, w := range wholes {
+		if err := writeWhole(*out, w.id, w.file, w.md, w.raw); err != nil {
+			fmt.Fprintf(os.Stderr, "agentdoc: %s/%s: %v\n", w.id, w.file, err)
+			return 1
+		}
+		keep[filepath.Join(w.id, w.file+".md")] = true
+		keep[filepath.Join("raw", w.id, w.file+".json")] = true
+	}
 	if err := writeIndex(*out, imd); err != nil {
 		fmt.Fprintf(os.Stderr, "agentdoc: index: %v\n", err)
 		return 1
@@ -185,8 +239,23 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "agentdoc: sweep: %v\n", err)
 		return 1
 	}
-	fmt.Printf("agentdoc: %d pages and the index into %s\n", len(pages), *out)
+	fmt.Printf("agentdoc: %d pages, %d whole-request files and the index into %s\n", len(pages), len(wholes), *out)
 	return 0
+}
+
+// writeWhole lands one whole-request file and its raw wire body.
+func writeWhole(out, id, file, md string, raw []byte) error {
+	if err := os.MkdirAll(filepath.Join(out, "raw", id), 0o750); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(out, id), 0o750); err != nil {
+		return err
+	}
+	// #nosec G703 -- -out is the operator's own target directory; the map writes only where the operator pointed it
+	if err := os.WriteFile(filepath.Join(out, id, file+".md"), []byte(md), 0o600); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(out, "raw", id, file+".json"), raw, 0o600)
 }
 
 // loadPolicy reads the factory tree the loader itself reads and answers
@@ -269,8 +338,17 @@ func checkOpencodeVersion(bin, want string) error {
 // retired agent leaves no stale page behind. Only pages and raw twins
 // go; anything else in the directory stays.
 func sweep(out string, keep map[string]bool) error {
-	for _, dir := range []struct{ dir, prefix string }{{out, ""}, {filepath.Join(out, "raw"), "raw"}} {
+	dirs := []struct{ dir, prefix string }{{out, ""}, {filepath.Join(out, "raw"), "raw"}}
+	for _, a := range registry {
+		dirs = append(dirs,
+			struct{ dir, prefix string }{filepath.Join(out, a.ID), a.ID},
+			struct{ dir, prefix string }{filepath.Join(out, "raw", a.ID), filepath.Join("raw", a.ID)})
+	}
+	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir.dir)
+		if os.IsNotExist(err) {
+			continue // an agent whose folder holds nothing yet
+		}
 		if err != nil {
 			return err
 		}

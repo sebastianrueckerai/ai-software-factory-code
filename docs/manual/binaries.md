@@ -122,15 +122,15 @@
   harness, Go and Node and keeps gotestsum, apt's dated sources kept
   for the images built on it; its
   egress (`workerEgressSpec`) is default-deny plus the
-  gateway, the in-cluster Forgejo, the Go module proxy and checksum DB,
-  and `storage.googleapis.com` (proxy.golang.org redirects zip downloads
-  there) by name on 443, SigNoz's collector pods on 4318 when factoryd has
+  gateway, the in-cluster Forgejo, Athens, the factory's Go module proxy
+  (infra k8s/platform/athens) on its HTTP port 3000, and
+  `registry.npmjs.org` by name on 443, SigNoz's collector pods on 4318 when factoryd has
   an `OTEL_EXPORTER_OTLP_ENDPOINT` (the worker's own spans and metrics;
   the pod gets the same variable), and kube-dns for exactly
   those names; the cloud metadata address is denied outright. The module proxy is a covert
-  channel: a `go get` of a made-up module path carries that path to
-  proxy.golang.org, so an agent can leak a few hundred bytes per request
-  through it. The factory accepts this as the price of a usable Go
+  channel: a `go get` of a made-up module path carries that path out
+  through Athens's upstream fetch on a miss, so an agent can leak a few
+  hundred bytes per request through it. The factory accepts this as the price of a usable Go
   toolchain in the sandbox. Before the agent starts, or a reproduction's
   command runs, the worker probes that egress (roadmap 42), every probe
   at once and each bounded at 2 s: the gateway's `/healthz` answers,

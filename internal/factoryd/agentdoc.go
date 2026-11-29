@@ -7,6 +7,7 @@ package factoryd
 // the wire. Fixtures are data standing in for live cards, never live data.
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"time"
 
@@ -165,8 +167,8 @@ func agentDocWithAnswer(p prompts.Prompt, spans []agentdoc.Span) ([]agentdoc.Spa
 }
 
 // agentDocStanding is the span of what p's profile joins before its
-// facts: the guide, the forms, the chunks and the paragraph, and the blank
-// line Build puts before the facts.
+// facts: the forms, the chunks and the paragraph, and the blank line Build
+// puts before the facts.
 func agentDocStanding(p prompts.Prompt) agentdoc.Span {
 	text := p.Standing()
 	if text != "" && p.Facts() != "" {
@@ -228,11 +230,11 @@ func agentDocCheckin(ctx context.Context, gwURL string, v policy.Version, hc *ht
 	}
 	spans := []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the statement", Symbol: "factoryd.checkinStatement", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the statement", Symbol: "factoryd.checkinStatement", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: checkinStatement(ask, parent, callsLeft, eurLeft, handoverCap)},
-		{Name: "the answer deadline", Symbol: "factoryd.checkinDueLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the answer deadline", Symbol: "factoryd.checkinDueLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: checkinDueLine(checkinAnswerDue(timeCap, 0))},
-		{Name: "the parent session's tail", Symbol: "factoryd.agentDocCheckin", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser,
+		{Name: "the parent session's tail", Symbol: "factoryd.agentDocCheckin", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: string(parent)},
 	}
 	for _, tool := range checkinTools {
@@ -293,14 +295,14 @@ func agentDocReview(ctx context.Context, gwURL string, v policy.Version, hc *htt
 		agentDocStanding(system),
 		{Name: "the review prompt", Symbol: "factoryd.reviewCallPrompt", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem,
 			Text: system.Facts()},
-		{Name: "the review's facts", Symbol: "factoryd.reviewInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the review's facts", Symbol: "factoryd.reviewInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(in)},
-		{Name: "the task brief", Symbol: "factoryd.InboundBrief", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the task brief", Symbol: "factoryd.InboundBrief", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(in.Brief)},
-		{Name: "the diff", Symbol: "factoryd.joinFiles", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: agentDocJSON(diff)},
-		{Name: "the concurrency summary", Symbol: "factoryd.concurrencyBlock", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the diff", Symbol: "factoryd.joinFiles", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocJSON(diff)},
+		{Name: "the concurrency summary", Symbol: "factoryd.concurrencyBlock", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: agentDocJSON(concurrencyBlock(concurrencySites(files)))},
-		{Name: "the gates' results", Symbol: "factoryd.reviewGates", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the gates' results", Symbol: "factoryd.reviewGates", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(in.Gates)},
 	})
 }
@@ -327,10 +329,10 @@ func agentDocAudit(ctx context.Context, gwURL string, v policy.Version, hc *http
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the audit's facts", Symbol: "factoryd.auditInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the audit's facts", Symbol: "factoryd.auditInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(in)},
-		{Name: "the diff", Symbol: "factoryd.joinFiles", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: agentDocJSON(diff)},
-		{Name: "the concurrency summary", Symbol: "factoryd.concurrencyBlock", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the diff", Symbol: "factoryd.joinFiles", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocJSON(diff)},
+		{Name: "the concurrency summary", Symbol: "factoryd.concurrencyBlock", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: agentDocJSON(concurrencyBlock(concurrencySites(files)))},
 	})
 }
@@ -363,7 +365,7 @@ func agentDocGateSupervisor(ctx context.Context, gwURL string, v policy.Version,
 		agentDocStanding(system),
 		{Name: "the gate supervisor prompt", Symbol: "factoryd.gateSupervisorPrompt", Kind: agentdoc.KindBuilder,
 			Place: agentdoc.PlaceSystem, Text: gateSupervisorPrompt},
-		{Name: "the diagnosis bundle", Symbol: "factoryd.scrubbed", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the diagnosis bundle", Symbol: "factoryd.scrubbed", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(user)},
 	})
 }
@@ -409,8 +411,8 @@ func agentDocJudgement(ctx context.Context, gwURL string, v policy.Version, hc *
 	}
 	return agentDocWithAnswer(call.Prompt, []agentdoc.Span{
 		agentDocStanding(call.Prompt),
-		{Name: "the criterion's prompt", Symbol: "factoryd.PlanCriterion.Prompt", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: c.Prompt},
-		{Name: "the artifact", Symbol: "factoryd.GateArtifact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: marshalled(call.Input())},
+		{Name: "the criterion's prompt", Symbol: "factoryd.PlanCriterion.Prompt", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true, Text: c.Prompt},
+		{Name: "the artifact", Symbol: "factoryd.GateArtifact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: marshalled(call.Input())},
 	})
 }
 
@@ -436,9 +438,9 @@ func agentDocDelta(ctx context.Context, gwURL string, v policy.Version, hc *http
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
 		{Name: "the delta prompt", Symbol: "factoryd.deltaPrompt", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: system.Facts()},
-		{Name: "the delta call's facts", Symbol: "factoryd.deltaInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the delta call's facts", Symbol: "factoryd.deltaInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(in)},
-		{Name: "the spec", Symbol: "factoryd.Spec", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: marshalled(p.Spec)},
+		{Name: "the spec", Symbol: "factoryd.Spec", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: marshalled(p.Spec)},
 	})
 }
 
@@ -466,9 +468,9 @@ func agentDocHoldout(ctx context.Context, gwURL string, v policy.Version, hc *ht
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
 		{Name: "the proposer prompt", Symbol: "factoryd.holdoutSystem", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: holdoutSystem},
-		{Name: "the hold-out call's facts", Symbol: "factoryd.(*Runner).proposeHoldouts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the hold-out call's facts", Symbol: "factoryd.(*Runner).proposeHoldouts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(input)},
-		{Name: "the spec", Symbol: "factoryd.Spec", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: marshalled(p.Spec)},
+		{Name: "the spec", Symbol: "factoryd.Spec", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: marshalled(p.Spec)},
 	})
 }
 
@@ -502,9 +504,9 @@ func agentDocAnswer(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
 		{Name: "the screening prompt", Symbol: "factoryd.answerSystem", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: system.Facts()},
-		{Name: "the screening call's facts", Symbol: "factoryd.answerInput", Kind: agentdoc.KindBuilder,
+		{Name: "the screening call's facts", Symbol: "factoryd.answerInput", Kind: agentdoc.KindBuilder, PerCard: true,
 			Place: agentdoc.PlaceUser, Text: marshalled(map[string]any{"state": in})},
-		{Name: "the answer between markers", Symbol: "sanitize.Inbound", Kind: agentdoc.KindBuilder,
+		{Name: "the answer between markers", Symbol: "sanitize.Inbound", Kind: agentdoc.KindBuilder, PerCard: true,
 			Place: agentdoc.PlaceUser, Text: agentDocJSON(in.Answer)},
 	})
 }
@@ -528,7 +530,7 @@ func agentDocSizing(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	return agentDocWithAnswer(p, []agentdoc.Span{
 		agentDocStanding(p),
 		{Name: "the sizing's bounds and question", Symbol: "factoryd.sizingText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: p.Facts()},
-		{Name: "the card's issue", Symbol: "factoryd.issueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the card's issue", Symbol: "factoryd.issueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(map[string]any{"state": issueInput{Repository: card.Repository, Issue: card.Objective}})},
 	})
 }
@@ -551,7 +553,7 @@ func agentDocThinIssue(ctx context.Context, gwURL string, v policy.Version, hc *
 	}
 	return agentDocWithAnswer(p, []agentdoc.Span{
 		agentDocStanding(p),
-		{Name: "the card's issue", Symbol: "factoryd.issueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the card's issue", Symbol: "factoryd.issueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(map[string]any{"state": issueInput{Repository: card.Repository, Issue: card.Objective}})},
 	})
 }
@@ -598,8 +600,8 @@ func agentDocBrief(ctx context.Context, gwURL string, v policy.Version, hc *http
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
 		{Name: "the brief prompt", Symbol: "factoryd.briefPrompt", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: system.Facts()},
-		{Name: "the request's facts", Symbol: "factoryd.briefFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: string(raw)},
-		{Name: "the card's life", Symbol: "factoryd.CardDigest.Render", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: agentDocJSON(life)},
+		{Name: "the request's facts", Symbol: "factoryd.briefFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: string(raw)},
+		{Name: "the card's life", Symbol: "factoryd.CardDigest.Render", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocJSON(life)},
 	})
 }
 
@@ -661,8 +663,8 @@ func agentDocCaseBrief(ctx context.Context, gwURL string, v policy.Version, hc *
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
 		{Name: "the case brief prompt", Symbol: "factoryd.caseBriefPrompt", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: system.Facts()},
-		{Name: "the case's facts", Symbol: "factoryd.(*BriefWriter).caseFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: string(facts)},
-		{Name: "the card's life", Symbol: "factoryd.CardDigest.Render", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: agentDocJSON(life)},
+		{Name: "the case's facts", Symbol: "factoryd.(*BriefWriter).caseFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: string(facts)},
+		{Name: "the card's life", Symbol: "factoryd.CardDigest.Render", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocJSON(life)},
 	})
 }
 
@@ -705,10 +707,10 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 	}
 	spans := []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the statement", Symbol: "factoryd.(*Runner).rungStatement", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the statement", Symbol: "factoryd.(*Runner).rungStatement", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: r.rungStatement(c, f, digest, nil, 1)},
-		{Name: "the card's life", Symbol: "factoryd.CardDigest.Render", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: agentDocLife().Render()},
-		{Name: "the calls left and the answer's due time", Symbol: "factoryd.dueOwnLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the card's life", Symbol: "factoryd.CardDigest.Render", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocLife().Render()},
+		{Name: "the calls left and the answer's due time", Symbol: "factoryd.dueOwnLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: dueOwnLine(v.Document.Limits.CheckinCallCap(), checkinAnswerDue(v.Document.Limits.CheckinTimeCap(), 0))},
 	}
 	for _, tool := range CaseEvidence() {
@@ -758,7 +760,7 @@ func agentDocNamer(ctx context.Context, gwURL string, v policy.Version, hc *http
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the plan's facts", Symbol: "factoryd.nameFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the plan's facts", Symbol: "factoryd.nameFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: agentDocJSON(nameFacts(title, p.Spec.Outcome, p.Summary, taken))},
 	})
 }
@@ -829,10 +831,10 @@ func agentDocDigest(ctx context.Context, gwURL string, v policy.Version, hc *htt
 		return nil, err
 	}
 	return []agentdoc.Span{
-		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
+		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: DigestMessage(fileDigestAsk, agentDocDigestFile)},
 		{Name: "the default ask", Symbol: "factoryd.fileDigestAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: fileDigestAsk},
-		{Name: "the file's text", Symbol: "factoryd.agentDocDigest", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, Text: agentDocDigestFile},
+		{Name: "the file's text", Symbol: "factoryd.agentDocDigest", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocDigestFile},
 	}, nil
 }
 
@@ -850,7 +852,7 @@ func agentDocImageLook(ctx context.Context, gwURL string, v policy.Version, hc *
 	}
 	return []agentdoc.Span{
 		{Name: "the default ask", Symbol: "factoryd.VisionAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: VisionAsk},
-		{Name: "the image", Symbol: "factoryd.agentDocImageLook", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser,
+		{Name: "the image", Symbol: "factoryd.agentDocImageLook", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)},
 	}, nil
 }
@@ -879,7 +881,7 @@ func agentDocFollow(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		{Name: "the liveness ask", Symbol: "factoryd.followModelSystem", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: followModelSystem},
-		{Name: "the liveness input", Symbol: "factoryd.followModelInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: marshalled(followModelInput)},
+		{Name: "the liveness input", Symbol: "factoryd.followModelInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: marshalled(followModelInput)},
 	})
 }
 
@@ -891,4 +893,67 @@ func marshalled(v any) string {
 		return ""
 	}
 	return string(b)
+}
+
+// AgentDocDirectIDsOfMoment answers the moments a direct agent's
+// whole-request files cover.
+var agentDocDirectMoments = map[string][]string{"checkin": {"session-trip"}}
+
+// AgentDocDirectMoment captures one moment of a direct agent from a real
+// card: the check-in's session trip, its statement over the card's session
+// tail and the trip the card's timeline kept. No LLM runs: the fake
+// gateway scripts the answer that ends the loop after one call.
+func AgentDocDirectMoment(ctx context.Context, id, moment string, v policy.Version, hc *http.Client, card ContextFixture) ([]agentdoc.Span, agentdoc.Recorded, error) {
+	if !slices.Contains(agentDocDirectMoments[id], moment) {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: no moment %s of %s", moment, id)
+	}
+	if card.CheckIn == nil {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: %s/%s: the card holds no check-in", id, moment)
+	}
+	ck := card.CheckIn
+	alias := v.Document.FactoryModel(agentDocClasses, policy.PurposeCheckin)
+	if alias == "" {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: the policy names no %s model for class %v", policy.PurposeCheckin, agentDocClasses)
+	}
+	ask := &CheckInAsk{Moment: cmp.Or(ck.Moment, CheckInSession), ParentSession: ck.ParentSession,
+		Trip: &TripReport{Detector: TripKind(ck.Detector), Detail: ck.Trip}}
+	parent := []byte(ck.Tail)
+	callsLeft, eurLeft, handoverCap := v.Document.Limits.CheckinCallCap(), card.Card.BudgetEUR-card.Card.SpentEUR, v.Document.Limits.CheckinHandoverCap()
+	timeCap := v.Document.Limits.CheckinTimeCap()
+	system, err := prompts.Build(checkinPromptStep(ask.Moment), nil)
+	if err != nil {
+		return nil, agentdoc.Recorded{}, err
+	}
+	spans := []agentdoc.Span{
+		agentDocStanding(system),
+		{Name: "the statement", Symbol: "factoryd.checkinStatement", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: checkinStatement(ask, parent, callsLeft, eurLeft, handoverCap)},
+		{Name: "the answer deadline", Symbol: "factoryd.checkinDueLine", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: checkinDueLine(checkinAnswerDue(timeCap, 0))},
+		{Name: "the parent session's tail", Symbol: "factoryd.agentDocCheckin", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: ck.Tail},
+	}
+	for _, tool := range checkinTools {
+		raw, err := json.Marshal(tool)
+		if err != nil {
+			return nil, agentdoc.Recorded{}, err
+		}
+		spans = append(spans, agentdoc.Span{Name: "tool " + tool.Name, Symbol: "factoryd.checkinTools", Kind: agentdoc.KindBuilder,
+			Place: agentdoc.PlaceTools, Text: string(raw)})
+	}
+	answerTool, err := json.Marshal(momentAnswerTool(ask))
+	if err != nil {
+		return nil, agentdoc.Recorded{}, err
+	}
+	spans = append(spans, agentdoc.Span{Name: "tool " + CheckinAnswerTool, Symbol: "factoryd.momentAnswerTool", Kind: agentdoc.KindBuilder,
+		Place: agentdoc.PlaceTools, Text: string(answerTool)})
+	g := agentdoc.NewGateway(AgentDocDirectAnswer(id))
+	defer g.Close()
+	(&Runner{}).runCheckin(ctx, agentDocTask, alias, ask, parent,
+		&checkinGateway{URL: g.URL, Token: "agentdoc", HTTP: hc}, agentDocPodTools{}, callsLeft, eurLeft, 1, handoverCap, timeCap)
+	recs := g.Bodies()
+	if len(recs) != 1 {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: %s: %d calls crossed the wire, want one", id, len(recs))
+	}
+	return spans, recs[0], nil
 }

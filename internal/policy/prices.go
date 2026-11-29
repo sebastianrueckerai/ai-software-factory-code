@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +32,10 @@ type Price struct {
 	// deployment reports one: the smallest across the alias's
 	// deployments, because the router may serve any of them.
 	Window int
+	// Model is the exact model the alias's deployments name, sorted and
+	// joined by " or " where they name more than one, since the router
+	// may serve any; "" where none names one.
+	Model string
 
 	inSet, cacheSet bool // parsing: an input, a cache-read rate was seen
 }
@@ -134,6 +140,7 @@ func parseModelInfo(body []byte) (map[string]Price, map[string]bool, error) {
 			ModelName     string                     `json:"model_name"`
 			ModelInfo     map[string]json.RawMessage `json:"model_info"`
 			LiteLLMParams struct {
+				Model         string `json:"model"`
 				DataResidency string `json:"data_residency"`
 			} `json:"litellm_params"`
 		} `json:"data"`
@@ -142,12 +149,19 @@ func parseModelInfo(body []byte) (map[string]Price, map[string]bool, error) {
 		return nil, nil, fmt.Errorf("GET /model/info: %w", err)
 	}
 	prices, unpriced := map[string]Price{}, map[string]bool{}
+	named := map[string]map[string]bool{}
 	for _, d := range info.Data {
 		dp, err := deploymentPrice(d.ModelInfo, d.LiteLLMParams.DataResidency != "")
 		if err != nil {
 			log.Printf("LiteLLM prices: a deployment of %q is unpriced: %v", d.ModelName, err)
 			unpriced[d.ModelName] = true
 			continue
+		}
+		if m := d.LiteLLMParams.Model; m != "" {
+			if named[d.ModelName] == nil {
+				named[d.ModelName] = map[string]bool{}
+			}
+			named[d.ModelName][m] = true
 		}
 		p := prices[d.ModelName]
 		p.In = max(p.In, dp.In)
@@ -161,6 +175,11 @@ func parseModelInfo(body []byte) (map[string]Price, map[string]bool, error) {
 			p.Window = dp.Window
 		}
 		prices[d.ModelName] = p
+	}
+	for alias, set := range named {
+		p := prices[alias]
+		p.Model = strings.Join(slices.Sorted(maps.Keys(set)), " or ")
+		prices[alias] = p
 	}
 	for alias := range unpriced {
 		delete(prices, alias)

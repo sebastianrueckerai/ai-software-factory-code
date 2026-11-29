@@ -1,7 +1,6 @@
 step: follow-liveness
 purpose: digest
 reader: code
-guide: false
 forms: []
 chunks: []
 paragraph: ""

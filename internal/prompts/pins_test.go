@@ -21,7 +21,7 @@ const sumsFile = "texts.sha256"
 // pinned are the text files the sums file covers, from internal/, and the
 // plugins: the one that hands the tool texts to the harness and the check
 // tool with its answers.
-var pinned = []string{"writingguide/writing-guide.md", "writingguide/forms/*.md", "prompts/chunks/*.md", "prompts/steps/*.md", "prompts/tools/*.md", "../opencode-plugin/plugins/*.js"}
+var pinned = []string{"writingguide/forms/*.md", "prompts/chunks/*.md", "prompts/steps/*.md", "prompts/tools/*.md", "../opencode-plugin/plugins/*.js"}
 
 // A text changes only with its new sum in the same commit, so its review
 // sees the change.

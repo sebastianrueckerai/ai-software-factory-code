@@ -27,7 +27,7 @@ func TestOpencodeMapsRecordedServeSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const session = "ses_f111daf97ffeEpTXXz2p2WARoR"
+	session, ask := serveFixtureIDs(b)
 	m := &serveMapper{session: session}
 	p := &opencodeParser{workDir: t.TempDir()}
 	var events []harness.Event
@@ -55,15 +55,14 @@ func TestOpencodeMapsRecordedServeSession(t *testing.T) {
 	if got := kinds(events); !reflect.DeepEqual(got, want) {
 		t.Fatalf("kinds = %v, want %v", got, want)
 	}
-	for i, call := range map[int]struct {
-		id      string
-		started int64
-	}{1: {"prt_0eee2534a001UI6rr86hg19U4q", 1790714205006}, 5: {"prt_0eee25392001OT0LTJXo3uyFvk", 1790714205077}} {
-		if d := events[i].Detail; d["call_id"] != call.id || d["tool"] != "bash" || d["started"] != call.started {
-			t.Errorf("start %d = %v, want call %s of bash started at %d", i, d, call.id, call.started)
+	for _, i := range []int{1, 5} {
+		d := events[i].Detail
+		started, ok := d["started"].(int64)
+		if d["tool"] != "bash" || !ok || started < 1_700_000_000_000 {
+			t.Errorf("start %d = %v, want a bash call with its epoch in milliseconds", i, d)
 		}
-		if got := events[i+1].Detail["call_id"]; got != call.id {
-			t.Errorf("end %d's call_id = %v, want %s", i+1, got, call.id)
+		if got := events[i+1].Detail["call_id"]; got != d["call_id"] {
+			t.Errorf("end %d's call_id = %v, want %v", i+1, got, d["call_id"])
 		}
 	}
 	for i, cmd := range map[int]string{2: "echo one > one.txt", 6: "echo two > two.txt"} {
@@ -76,8 +75,8 @@ func TestOpencodeMapsRecordedServeSession(t *testing.T) {
 			t.Errorf("model call %d reason = %v, want %s", i, events[i].Detail["reason"], reason)
 		}
 	}
-	if !reflect.DeepEqual(asks, []string{"per_0eee25394001C7STG5t65eIZKB"}) {
-		t.Errorf("permission asks = %v", asks)
+	if len(asks) != 1 || asks[0] != ask {
+		t.Errorf("permission asks = %v, want the fixture's one ask %q", asks, ask)
 	}
 	if !m.idle || !p.stopped || p.errMessage() != "" || p.summary() != "Wrote one.txt and two.txt after the nudge." {
 		t.Errorf("idle %v, stopped %v, error %q, summary %q", m.idle, p.stopped, p.errMessage(), p.summary())
@@ -136,22 +135,60 @@ func TestServeMapperMapsTheCompactionEvent(t *testing.T) {
 
 // The serve stream's line past the reader's 1 MiB cap: a text part whose
 // text alone is 2 MiB, its type and part id in its head. The fake server
-// streams its filler in chunks and the test names its size as a constant,
-// so neither process buffers the whole 2 MiB line at once.
+// streams its filler in chunks and the test names its size by the same
+// rule, so neither process buffers the whole 2 MiB line at once.
 const (
-	oversizeHead = "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_2mib\",\"sessionID\":\"ses_f111daf97ffeEpTXXz2p2WARoR\",\"type\":\"text\",\"text\":\""
 	oversizeTail = "\"}}"
 	oversizeFill = 2 << 20
-	oversizeLen  = len(oversizeHead) + oversizeFill + len(oversizeTail)
 )
 
-func writeOversizeLine(w io.Writer) {
-	fmt.Fprint(w, oversizeHead)
+// oversizeHead carries the replay's session id, and oversizeLen names the
+// whole line's size, so both follow a re-recorded fixture.
+func oversizeHead(session string) string {
+	return "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_2mib\",\"sessionID\":\"" + session + "\",\"type\":\"text\",\"text\":\""
+}
+
+func oversizeLen(session string) int {
+	return len(oversizeHead(session)) + oversizeFill + len(oversizeTail)
+}
+
+func writeOversizeLine(w io.Writer, session string) {
+	fmt.Fprint(w, oversizeHead(session))
 	chunk := strings.Repeat("x", 64<<10)
 	for sent := 0; sent < oversizeFill; sent += len(chunk) {
 		fmt.Fprint(w, chunk)
 	}
 	fmt.Fprint(w, oversizeTail)
+}
+
+// serveFixtureIDs reads the session and the permission ask ids out of a
+// recorded serve stream, so a re-recorded fixture needs no edit here: the
+// replays and their assertions follow whatever session the recording
+// holds, which is also the id the fake serve hands out.
+func serveFixtureIDs(events []byte) (session, ask string) {
+	for _, line := range strings.Split(string(events), "\n") {
+		data, ok := strings.CutPrefix(line, "data:")
+		if !ok {
+			continue
+		}
+		var ev struct {
+			Type       string `json:"type"`
+			Properties struct {
+				ID        string `json:"id"`
+				SessionID string `json:"sessionID"`
+			} `json:"properties"`
+		}
+		if json.Unmarshal([]byte(data), &ev) != nil {
+			continue
+		}
+		if session == "" {
+			session = ev.Properties.SessionID
+		}
+		if ev.Type == "permission.asked" {
+			ask = ev.Properties.ID
+		}
+	}
+	return session, ask
 }
 
 // fakeServeEnv makes the test binary a fake `opencode serve`
@@ -180,6 +217,7 @@ func fakeServe(fixture string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
+	session, _ := serveFixtureIDs(events)
 	record, _ := os.OpenFile("requests.jsonl", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	pwd, _ := os.Getwd()
 	fmt.Fprintf(record, "{\"cwd\":%q,\"pwd\":%q,\"config\":%q}\n", pwd, os.Getenv("PWD"), os.Getenv("OPENCODE_CONFIG_CONTENT"))
@@ -199,8 +237,8 @@ func fakeServe(fixture string) int {
 		case "oversize":
 			// a normal event, one line past the reader's cap, then the
 			// session's own events: the reader must survive the middle one
-			fmt.Fprint(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_step\",\"sessionID\":\"ses_f111daf97ffeEpTXXz2p2WARoR\",\"type\":\"step-start\"}}}\n\n")
-			writeOversizeLine(w)
+			fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_step\",\"sessionID\":\"%s\",\"type\":\"step-start\"}}}\n\n", session)
+			writeOversizeLine(w, session)
 			fmt.Fprint(w, "\n\n")
 		case "hold":
 			// a leftover the agent started, one holding the output pipe
@@ -211,7 +249,7 @@ func fakeServe(fixture string) int {
 			<-release
 		case "permission":
 			// one permission ask, whose reply the server holds open
-			fmt.Fprint(w, "data: {\"type\":\"permission.asked\",\"properties\":{\"id\":\"per_held\",\"sessionID\":\"ses_f111daf97ffeEpTXXz2p2WARoR\",\"permission\":\"bash\",\"patterns\":[\"ls\"]}}\n\n")
+			fmt.Fprintf(w, "data: {\"type\":\"permission.asked\",\"properties\":{\"id\":\"per_held\",\"sessionID\":\"%s\",\"permission\":\"bash\",\"patterns\":[\"ls\"]}}\n\n", session)
 			w.(http.Flusher).Flush()
 			<-r.Context().Done()
 			return
@@ -229,7 +267,7 @@ func fakeServe(fixture string) int {
 			os.WriteFile("reply-held", nil, 0o600)
 			<-r.Context().Done()
 		case r.URL.Path == "/session":
-			fmt.Fprint(w, `{"id":"ses_f111daf97ffeEpTXXz2p2WARoR"}`)
+			fmt.Fprintf(w, "{\"id\":%q}", session)
 		case strings.HasSuffix(r.URL.Path, "/prompt_async"):
 			if mode == "capture" {
 				fakeModelCall(body)

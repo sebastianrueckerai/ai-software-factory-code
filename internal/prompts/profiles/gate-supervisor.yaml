@@ -1,7 +1,6 @@
 step: gate-supervisor
 purpose: gate-supervisor
 reader: human
-guide: false
 forms: [line]
 chunks: []
 paragraph: gate-supervisor

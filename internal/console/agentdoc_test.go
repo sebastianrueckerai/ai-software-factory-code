@@ -2,9 +2,11 @@ package console
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -205,5 +207,92 @@ func TestAgentDocConsoleMessages(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Every fixture span carries PerCard — the card's own data — and the
+// profile's texts never.
+func TestAgentDocConsoleSpansMarkExampleInput(t *testing.T) {
+	for _, id := range AgentDocConsoleIDs() {
+		g := agentdoc.NewGateway(AgentDocConsoleAnswer(id))
+		spans, err := AgentDocConsole(context.Background(), id, g.URL, agentDocConsolePolicy(), nil)
+		g.Close()
+		if err != nil {
+			t.Fatalf("%s: capture: %v", id, err)
+		}
+		for _, sp := range spans {
+			if sp.Kind == agentdoc.KindFixture && !sp.PerCard {
+				t.Errorf("%s: the fixture span %s carries no PerCard", id, sp.Name)
+			}
+			if sp.Name == "the profile's texts" && sp.PerCard {
+				t.Errorf("%s: the profile's texts are marked per card", id)
+			}
+		}
+	}
+}
+
+// agentFacts reads the console's clock, not the wall's, so a capture pins
+// the day.
+func TestAgentFactsReadTheConsoleClock(t *testing.T) {
+	c := &Console{clock: func() time.Time { return time.Date(2026, 11, 4, 9, 0, 0, 0, time.UTC) }}
+	tt := &turn{c: c, a: actor{s: &session{user: "fixture-user"}}, p: agentDocProject()}
+	if got := tt.agentFacts("the project now").Today; got != "2026-11-04" {
+		t.Errorf("Today = %q, want 2026-11-04", got)
+	}
+}
+
+// The project agent's card-thread moment captures from the real code
+// card: the request tiles with no unlabelled byte and holds the thread's
+// rows with their tool calls.
+func TestAgentDocConsoleMomentCardThread(t *testing.T) {
+	card, err := factoryd.LoadContextFixture(filepath.Join("..", "..", "cmd", "agentdoc", "testdata", "cards", "code-card.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card.Thread == nil || len(card.Thread.Rows) == 0 {
+		t.Fatal("the code card holds no thread rows")
+	}
+	spans, rec, err := AgentDocConsoleMoment(context.Background(), "project-agent", "card-thread", agentDocConsolePolicy(), nil, card)
+	if err != nil {
+		t.Fatalf("capture: %v", err)
+	}
+	b, err := agentdoc.ParseBody(rec.Raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var anyTool bool
+	for _, m := range b.Messages {
+		anyTool = anyTool || len(m.ToolCalls) > 0
+	}
+	if !anyTool {
+		t.Error("the card-thread request holds no tool call of the thread's rows")
+	}
+	taken := make([]bool, len(spans))
+	for _, m := range b.Messages {
+		text := m.Content + m.ToolCallText()
+		for _, p := range m.Parts {
+			text += p.Text + p.ImageURL
+		}
+		if text == "" {
+			continue
+		}
+		var mine []agentdoc.Span
+		var took []string
+		for i, sp := range spans {
+			if (sp.Place == agentdoc.PlaceSystem) == (m.Role == "system") && strings.Contains(text, sp.Text) && !taken[i] && !slices.Contains(took, sp.Text) {
+				taken[i] = true
+				took = append(took, sp.Text)
+				mine = append(mine, sp)
+			}
+		}
+		claims, err := agentdoc.Locate(text, mine)
+		if err != nil {
+			t.Fatalf("%s message: %v", m.Role, err)
+		}
+		for _, c := range claims {
+			if c.Unlabelled {
+				t.Errorf("%s message: %d unlabelled bytes: %q", m.Role, c.End-c.Start, text[c.Start:c.End])
+			}
+		}
 	}
 }

@@ -59,9 +59,12 @@ func (g *Gateway) Bodies() []Recorded {
 
 func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 	// the window ask is no chat call: it is not recorded, and the served
-	// window answers it
+	// window and the fake's model behind the alias answer it
 	if strings.HasPrefix(r.URL.Path, "/v1/window/") {
-		fmt.Fprintf(w, `{"window":%d}`, Window)
+		json.NewEncoder(w).Encode(struct { // #nosec G104 -- a handler whose write fails has no reader to tell
+			Window int    `json:"window"`
+			Model  string `json:"model"`
+		}{Window, "fake/" + strings.TrimPrefix(r.URL.Path, "/v1/window/")})
 		return
 	}
 	raw, err := io.ReadAll(r.Body)

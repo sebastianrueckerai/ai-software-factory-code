@@ -41,12 +41,12 @@ func (t *turn) routinesText() (string, error) {
 }
 
 // routineLine is v on one line: its name, title, schedule in words, what
-// it files, the keys it sets of skill, while_open, missed and tell, its
+// it files, the keys it sets of while_open, missed and tell, its
 // next run, its last run with the card, and the open card.
 func routineLine(v factoryd.RoutineView) string {
 	rt := v.Routine
 	parts := []string{rt.Name, rt.Title, rt.Words(), "files " + rt.Files}
-	for _, key := range []struct{ name, v string }{{"skill", rt.Skill}, {"while open", rt.WhileOpen}, {"missed", rt.Missed}, {"tell", rt.Tell}} {
+	for _, key := range []struct{ name, v string }{{"while open", rt.WhileOpen}, {"missed", rt.Missed}, {"tell", rt.Tell}} {
 		if key.v != "" {
 			parts = append(parts, key.name+" "+key.v)
 		}
@@ -80,8 +80,8 @@ type routineChange struct {
 
 // routineChange reads in for tool against the configuration in force. A
 // write's routine keeps the keys of the routine it changes that in leaves
-// out: its brief, while_open, missed, tell, and its skill while it files
-// agent. brief_text writes its own brief file, unless the file holds that
+// out: its brief, while_open, missed and tell. brief_text writes its own
+// brief file, unless the file holds that
 // text, and Routine.Validate judges the routine, the filing door its
 // card's brief (routineBrief). A routine of policy.yaml
 // is refused, and so is a deletion of a routine the project lacks. A
@@ -101,11 +101,8 @@ func (t *turn) routineChange(tool string, in toolInput) (routineChange, error) {
 		for i := range schedule {
 			schedule[i].Cron = strings.Join(strings.Fields(schedule[i].Cron), " ")
 		}
-		ch.rt = policy.Routine{Name: in.Name, Title: in.Title, Why: in.Why, Schedule: schedule, Files: in.Files, Brief: ch.old.Brief, Skill: in.Skill,
+		ch.rt = policy.Routine{Name: in.Name, Title: in.Title, Why: in.Why, Schedule: schedule, Files: in.Files, Brief: ch.old.Brief,
 			WhileOpen: cmp.Or(in.WhileOpen, ch.old.WhileOpen), Missed: cmp.Or(in.Missed, ch.old.Missed), Tell: cmp.Or(in.Tell, ch.old.Tell)}
-		if in.Files == policy.FilesAgent {
-			ch.rt.Skill = cmp.Or(in.Skill, ch.old.Skill)
-		}
 		if in.BriefText != "" {
 			// a dot joins them, which no project's or routine's name holds
 			ch.rt.Brief = policy.DirRoutines + "/" + t.p.Name + "." + in.Name + ".md"

@@ -14,7 +14,7 @@ import (
 
 func testCatalog(t *testing.T, facts string) *catalog {
 	t.Helper()
-	profile := strings.NewReplacer("step: x", "step: "+facts, "facts: x", "facts: "+facts, "guide: false", "guide: true").Replace(validProfile)
+	profile := strings.NewReplacer("step: x", "step: "+facts, "facts: x", "facts: "+facts).Replace(validProfile)
 	fsys := profileFS(profile)
 	fsys["profiles/"+facts+".yaml"] = fsys["profiles/x.yaml"]
 	delete(fsys, "profiles/x.yaml")
@@ -36,19 +36,19 @@ func TestBuildJoinsInFixedOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := p.Text(), "G\n\nL\n\nC\n\nP\n\nF"; got != want {
+	if got, want := p.Text(), "L\n\nC\n\nP\n\nF"; got != want {
 		t.Errorf("Text = %q, want %q", got, want)
 	}
-	if got, want := p.Standing(), "G\n\nL\n\nC\n\nP"; got != want {
+	if got, want := p.Standing(), "L\n\nC\n\nP"; got != want {
 		t.Errorf("Standing = %q, want %q", got, want)
 	}
 	if got := p.Facts(); got != "F" {
 		t.Errorf("Facts = %q, want F", got)
 	}
-	if got, want := p.Parts(), (Parts{1, 1, 1, 1, 1}); got != want {
+	if got, want := p.Parts(), (Parts{1, 1, 1, 1}); got != want {
 		t.Errorf("Parts = %+v, want %+v", got, want)
 	}
-	if got := p.Parts().Total(); got != 5 {
+	if got := p.Parts().Total(); got != 4 {
 		t.Errorf("Total = %d, want 5", got)
 	}
 	if p.Step() != "test-join" || p.Purpose() != "review" {

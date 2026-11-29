@@ -1,7 +1,6 @@
 step: checkin-gate
 purpose: checkin
 reader: human
-guide: false
 forms: [why]
 chunks: [factory]
 paragraph: checkin-gate

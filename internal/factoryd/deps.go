@@ -691,8 +691,7 @@ func (e ErrNoGo) Error() string { return string(e) }
 
 // Go files human card taskID's work as an agent card (the go action) and
 // returns its issue: the card's own brief becomes the agent's, its text
-// opening with "Continues #N.", a routine's card with the skill it names
-// and who handed it over, and
+// opening with "Continues #N.", a routine's card with who handed it over, and
 // the run's row moves to the new card, so the hold keeps holding and the
 // run ends with the card that ran the work. The hand-over is claimed
 // before the filing, so of two racing goes only the first files; a
@@ -756,9 +755,6 @@ func (r *Runner) Go(ctx context.Context, taskID, by string) (int64, error) {
 	if filed {
 		// a card with no issue continues none, and its text may be empty
 		parts := slices.DeleteFunc([]string{b.Body}, func(s string) bool { return s == "" })
-		if rt, ok := v.Routine(run.Project, run.Routine); ok && rt.Skill != "" {
-			parts = append(parts, "Run the skill "+rt.Skill+".")
-		}
 		b.Body = strings.Join(append(parts, "handed over by "+by), "\n\n")
 	}
 	// the agent card keeps what a retry's replacement keeps: the work's

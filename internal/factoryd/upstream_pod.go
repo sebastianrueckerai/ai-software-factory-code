@@ -258,7 +258,10 @@ func (u *UpstreamPod) Bump(ctx context.Context, files map[string][]byte) (bump.R
 	job := podRun{pod: bumpPodName, container: "bump", program: bumpProgram, files: files, egress: bumpEgressSpec(),
 		env: []any{
 			map[string]any{"name": "GOTOOLCHAIN", "value": "local"},
+			// the lookup reads the outside world's latest, so its go get
+			// overrides the image's Athens proxy and its sumdb
 			map[string]any{"name": "GOPROXY", "value": "https://proxy.golang.org"},
+			map[string]any{"name": "GOSUMDB", "value": "sum.golang.org"},
 		},
 		deadline: bumpDeadline}
 	_, err := u.run(ctx, job, AdminAuth{}, func(ns, phase string, exit int32) error {

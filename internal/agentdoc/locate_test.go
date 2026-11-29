@@ -66,20 +66,20 @@ func TestLocateRefusesAnAmbiguousSpan(t *testing.T) {
 // Nested provenance: a shared block inside a larger builder stays a claim of
 // its own, nested under its parent, so the duplication matrix can hash it.
 func TestLocateNestsASharedBlockInsideItsParent(t *testing.T) {
-	guide := "the writing guide text"
+	shared := "the chat form text"
 	spans := []Span{
-		{Name: "statement", Symbol: "factoryd.checkinStatement", Kind: "builder", Text: "head\n" + guide + "\ntail"},
-		{Name: "writing guide", Symbol: "writingguide.Guide", Kind: "builder", Text: guide},
+		{Name: "statement", Symbol: "factoryd.checkinStatement", Kind: "builder", Text: "head\n" + shared + "\ntail"},
+		{Name: "chat form", Symbol: "writingguide.Form", Kind: "builder", Text: shared},
 	}
-	claims, err := Locate("head\n"+guide+"\ntail", spans)
+	claims, err := Locate("head\n"+shared+"\ntail", spans)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(claims) != 1 || claims[0].Name != "statement" {
 		t.Fatalf("one top claim, got %v", claims)
 	}
-	if len(claims[0].Within) != 1 || claims[0].Within[0].Name != "writing guide" {
-		t.Fatalf("the guide nests inside the statement, got %v", claims[0].Within)
+	if len(claims[0].Within) != 1 || claims[0].Within[0].Name != "chat form" {
+		t.Fatalf("the form nests inside the statement, got %v", claims[0].Within)
 	}
 }
 

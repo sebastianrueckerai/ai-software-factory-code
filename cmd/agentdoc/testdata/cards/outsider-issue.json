@@ -1,0 +1,641 @@
+{
+  "card": {
+    "id": "t-59848664b38c",
+    "issue": 179,
+    "issue_url": "https://git.aisoftwarefactory.world/sf/ai-software-factory-code/issues/179",
+    "repository": "sf/ai-software-factory-code",
+    "sha": "f8bb38632064463ad4e49bcd7c5d2ac31550cb00",
+    "status": "failed",
+    "source": "webhook",
+    "author": "t74-outsider",
+    "standing": "outside account",
+    "budget_eur": 2,
+    "spent_eur": 0.008234,
+    "attempt": 1,
+    "required_capabilities": [
+      "coder"
+    ]
+  },
+  "brief": {
+    "Text": {
+      "Title": "README lists the alert kinds without screening",
+      "Why": "",
+      "Summary": "",
+      "Body": "The README section on alerts names the kinds gate_bound, supervisor_trip, escalation, info_request and alert, but the alerts panel also shows screening rows. Please add screening to that list with one sentence on what it means."
+    },
+    "Acceptance": null,
+    "Criteria": null,
+    "Plan": null,
+    "DependsOn": null,
+    "Delivered": null
+  },
+  "facts": {
+    "BudgetEUR": 2,
+    "SpentEUR": 0.008234,
+    "ReserveEUR": 0.4,
+    "TimeLeft": 7168575360943,
+    "Attempt": 2,
+    "Sessions": 3,
+    "Size": "",
+    "LargeLines": 1000,
+    "Usage": {
+      "AgentTime": 31424639057,
+      "Attempts": 1,
+      "ExtraTime": 0,
+      "ExtraAttempts": 0,
+      "PosterAttempts": 0,
+      "LastUncounted": false,
+      "RetryTime": 0,
+      "RaisedSessions": 0,
+      "RaisedTime": 0,
+      "ProofLines": 0
+    },
+    "Carries": 0
+  },
+  "thread": {
+    "login": "controller",
+    "conversation": 5,
+    "bound": false,
+    "title": "Wake line singular/plural asks fix",
+    "rows": [
+      {
+        "id": 13735,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_ea3e8373e2994c90aa21a95e",
+            "name": "session",
+            "arguments": "{\"n\":2,\"task_id\":\"#2002\"}",
+            "result": "session 2 of 2 (s-024edbce496b), attempt 2, model factory/big: replan\nstarted because: the human's answer (controller)\nstarted 2026-11-15 15:41 UTC, took 14 min\nsummary: check-in: replan after replan: a person asked for the replan\nsupervisor and messages:\n  4:00 the supervisor's message\n  14:09 replan tripped: stopped for the replan of plan #1990\ncost: big, 27 calls, prompt tokens per call median 35,749 max 53,100, 95% cached, 0.0126 EUR per call\n11,990,385 prompt · 11,641,728 cached · 84,118 output tokens · €3.8851 modeled to date\nfiles changed: none\ndiff: 0 files, +0 -0\n87 steps",
+            "read_at": "2026-11-15T15:55:47.266253757Z",
+            "at": "2026-11-15T15:56:11.998567289Z",
+            "ms": 20
+          }
+        ],
+        "at": "2026-11-15T16:56:12.019529+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 13736,
+        "role": "assistant",
+        "content": "**#2002 closed — replanned, not merged.** Session 2 (my resume) spent 14 minutes and €0.34 on 27 calls, changed no files, and tripped the replan: *\"a person asked for the replan\"* → **stopped for the replan of plan #1990** at +7:08. The card is closed with `grant_bought_nothing` flags on both sessions (session 1's €3.54 draw bought a commit that died unpushed; session 2 bought nothing at all).\n\nWhat this means for the plan:\n\n- **The floor-ask work is lost** — commit `ccef4279` died with the sandbox, session 2 rebuilt nothing, and the replan supersedes the card rather than retrying it.\n- **Plan #1990 now stands**: #2001 own-opening done (€2.25), #2002 floor-ask closed-unreplaced, #2003 fund-guard closed, #2004 floor-acceptance still queued. The planner will re-cut the floor-ask work on top of what #2001 landed — the replan is queued with a planner slot (queue 26 deep, 5-of-4 bound).\n- **Nothing for you to press**: the replan runs itself when a slot opens, and the replacement card will come back to the board fresh. The watch on #2002 ends with its closure.\n\nThe push-token fault that killed the original work is still unfixed in a landed card — #2036 sits in the same bound queue — so the replacement card may hit the same refusal until that lands. I'll flag it if the successor's push is refused the same way.",
+        "at": "2026-11-15T16:56:35.896574+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 14966,
+        "role": "user",
+        "content": "Remove one wrong dependency edge now, with set_dependency and remove=true: task_id t-dde5b807519a (delta card #2146 of plan #1939), depends_on t-8b2de3b6e65f (the plan task #1939 itself). The edge came from #1948's key run-settles-claims: #1948 failed, but its successor #2067 (t-bd01fbfeb33c) is done, so #2146 waits on nothing. While the edge stands, #2146 waits for its own plan. Do not retry #1948 and change nothing else.",
+        "at": "2026-11-17T05:03:38.592401+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 14967,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_MRW84JRTGwHut2Zty0TzbVda",
+            "name": "card",
+            "arguments": "{\"task_id\":\"t-dde5b807519a\"}",
+            "result": "#2146 · plan #1939 a-review-s-test-outcome · budget 4.00 spent 0.00 holds 0.00 EUR · queued, intake\n   1 +0:00   filed by planner       → depends on #1939 (running)\nflags: none\n\n#2146 t-dde5b807519a \"delta-1dfd93be\" queued (waits for a free work slot, in filing order), gate intake (the issue becomes a card), €0.00 of €4.00\ntrack direct of process spec\nissue https://git.aisoftwarefactory.world/sf/ai-software-factory-code/issues/2146\nsessions: 0 of 3\ncost: no model calls\ndepends on #1939 (runs an agent session)\nneeded by #1949 (was closed)\nplan: see plan\nobjective: The ./... suite stops timing out: bound the hang the settle-run work left so bash check writes its report green\n\nCard delta-1dfd93be of plan #1939 (2 of 3), filed for factoryd. Written by the planner.\n\nOnly one gate holds the plan open: `bash check` timed out after 15m0s and wrote no report, while every criterion's own test passes — so something the two landed cards added blocks or accumulates past the suite's budget rather than failing. This card reproduces the timeout, finds the blocker, and bounds it; it changes no settled semantics.\n\nReproduce under `bash check` / `make test` (./... with Postgres) and read where it stalls. Suspects, in order: (1) a settle-run pod read with no deadline — a scripted reproduction pod whose expected lines never arrive (the unsettled path's broken sandbox, the carried-claim pre-model run, or the acceptance rig's accKube pods) blocks the package forever; give every pod read in testSettler's path the existing per-run deadline so a stuck or never-serving pod fails its own test with evidence instead of hanging the suite. (2) The gate-watch waves scaled by claim count sleeping cumulatively in a many-claim test — the watch must scale the bound it announces, not add wall-clock waits. (3) The acceptance rig's TestRunSettlesAFalseTestOutcomeClaim waiting on accForgejo's combined status or the real store without a bound. (4) Environmental: the check's wait-for-Postgres never resolving — give it a deadline that fails loudly.\n\nFix with bounds and prompt fixtures only: scripted pods answer at once, identical claims are not re-run (the landed cache), verdict flow, drops, prompt facts and every landed test's asserted behavior stay as the foundation card left them — the only re-baselined assertions are ones that encoded an unbounded wait. Land nothing else.\n\nDirectories (guidance, not a boundary): internal/factoryd, ./acceptance\nDepends on: #1948 (run-settles-claims)\nAcceptance:\n- `bash check` runs the full ./... suite with Postgres and co...",
+            "read_at": "2026-11-17T04:03:38.615603227Z",
+            "at": "2026-11-17T04:03:45.373548305Z",
+            "ms": 71
+          }
+        ],
+        "at": "2026-11-17T05:03:45.445491+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 14968,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_d7SGEQpvpx3Jg2w5qjbs6HN7",
+            "name": "set_dependency",
+            "arguments": "{\"task_id\":\"t-dde5b807519a\",\"depends_on\":\"t-8b2de3b6e65f\",\"remove\":true}",
+            "result": "#2146 no longer depends on #1939. The human may undo it.",
+            "read_at": "2026-11-17T04:03:38.615603227Z",
+            "at": "2026-11-17T04:03:52.927798741Z",
+            "ms": 353
+          }
+        ],
+        "at": "2026-11-17T05:03:53.281169+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 14969,
+        "role": "assistant",
+        "content": "Removed the dependency from #2146 (`t-dde5b807519a`) to plan #1939 (`t-8b2de3b6e65f`). Changed nothing else; did not retry #1948.",
+        "at": "2026-11-17T05:03:56.921585+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15072,
+        "role": "user",
+        "content": "Remove one dependency edge now, with set_dependency and remove=true: task_id t-27ebff820970 (acceptance card #2149 of plan #1939), depends_on t-e410c1de2cde (#2155). Sebastian decided this: #2155 hunts the 15-minute suite timeout from the criteria gate's old reason, and since the 03:49 deploy the gate reads the invariant existing_suites_stay_green from the head's required checks, so #2149 does not need #2155's run. #2155 goes on by itself. Change nothing else.",
+        "at": "2026-11-17T10:21:00.1845+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15073,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_mHqq08waYwTcovumq5ztdXNQ",
+            "name": "card",
+            "arguments": "{\"task_id\":\"t-27ebff820970\"}",
+            "result": "#2149 · plan #1939 a-review-s-test-outcome · budget 5.00 spent 0.00 holds 0.00 EUR · queued, intake\n   1 +0:00   filed by planner       → depends on #2155 (running), #1939 (done), #2147 (done)\nflags: none\n\n#2149 t-27ebff820970 \"acceptance-run-settles-again\" queued (waits for a free work slot, in filing order), gate intake (the issue becomes a card), €0.00 of €5.00\ntrack direct of process spec\nissue https://git.aisoftwarefactory.world/sf/ai-software-factory-code/issues/2149\nsessions: 0 of 3\ncost: no model calls\ndepends on #2155 (runs an agent session)\ndepends on #1939 (is done)\ndepends on #2147 (is done)\nplan: see plan\nobjective: Acceptance: every criterion of the plan holds on the landed head\n\nCard acceptance-run-settles-again of plan #1939 (2 of 2), filed for controller. Written by the planner.\n\nYour own branch already holds the refinement. **Start from branch card/2149 (tip 51278a82)** - cut from the closed card #1949's branch at its tip, it holds the four-file refinement that session wrote and proved: the note() accumulate in internal/factoryd/claims.go (a finding several claims refute keeps ONE drop whose evidence names each refuting run or grep hit in claim order, where main's map-assignment keeps only the last), the strengthened claims_test.go and gates_test.go, and the bundled acceptance fixture (one finding holding TestY, TestZ and TestW, each go test run at the head named in the one drop's evidence). The criteria's expected text asks for exactly that drop.\n\n**Merge current main into it first** (main holds the foundation through PR #2082, the join 113c77ba and the harness change #2130, and by this card's turn the foundation card's suite bound; where the four files differ, keep main's foundation semantics and the branch's accumulate). Land the refinement and read every assertion against its criterion's expected text - a surface that still falls short gets its test extended, never a criterion weakened. Touch nothing else in the settle path's semantics.\n\nThen turn every criterion of the plan into checked reality at the landed head. Verify within the shell tool's 600000 ms ceiling (no single command may exceed it): `bash check static`; the seven criteria tests by name through `bash check test` (the five in ./internal/factoryd and TestRunSettlesAFalseTestOutcomeClaim in ./acceptance, each with CHECK_REPORT under /tmp/opencode); then `bash check changed` detached with its log under /tmp/opencode, every affected package green with no fail or error line. For existing_suites_stay_green: since the harness change #2130 an invariant criterion is judged by the head's required checks, not by a lo...",
+            "read_at": "2026-11-17T09:21:00.259432928Z",
+            "at": "2026-11-17T09:21:07.005061413Z",
+            "ms": 134
+          }
+        ],
+        "at": "2026-11-17T10:21:07.139388+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15074,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_RNcWVGMOZTPLvuHf6G80go5u",
+            "name": "set_dependency",
+            "arguments": "{\"task_id\":\"t-27ebff820970\",\"depends_on\":\"t-e410c1de2cde\",\"remove\":true}",
+            "result": "#2149 no longer depends on #2155. The human may undo it.",
+            "read_at": "2026-11-17T09:21:00.259432928Z",
+            "at": "2026-11-17T09:21:12.056891839Z",
+            "ms": 532
+          }
+        ],
+        "at": "2026-11-17T10:21:12.590553+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15075,
+        "role": "assistant",
+        "content": "Removed #2149’s dependency on #2155. Changed nothing else; #2155 continues independently.",
+        "at": "2026-11-17T10:21:16.171505+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15120,
+        "role": "user",
+        "content": "Sebastian decided to close plan #1806's export chain as superseded by plan #1915's pg package (main reaches those names through the Pg* shim). Do exactly these steps, in this order, and nothing else:\n1. set_dependency: task_id t-9f164945783f (#1960) depends_on t-a6d1b902fc1c (#2062, plan #1915's pg-split-prove-3).\n2. set_dependency with remove=true for #1960 (t-9f164945783f) on each of: t-b2fb67791579 (#1957), t-65060f00d727 (#1984), t-2fc373fccf1e (#1985), t-0088ec874a81 (#1986), t-df54b71dffdc (#1987), t-4879508ab6aa (#1988).\n3. close each of #1957 (t-b2fb67791579), #1985 (t-2fc373fccf1e), #1986 (t-0088ec874a81), #1987 (t-df54b71dffdc), #1988 (t-4879508ab6aa) with the note: Superseded by plan #1915's pg package: main reaches these names through the Pg* shim; Sebastian closed the export chain with #1984.\nThen say which steps applied.",
+        "at": "2026-11-17T11:19:47.680506+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15121,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_gotExVe7bTvWzd9tQlRQfpeo",
+            "name": "card",
+            "arguments": "{\"task_id\":\"t-9f164945783f\"}",
+            "result": "#1960 · plan #1806 an-evidence-receipt-per · budget 5.00 spent 0.00 holds 0.00 EUR · queued, intake\n   1 +0:00   filed by planner       → depends on #1957 (queued), #1984 (closed), #1985 (queued), #1986 (queued), #1987 (queued), #1988 (queued), #1806 (done), #1958 (done), #1959 (done), #1981 (done), #1982 (done), #1983 (done)\n   2 +2:00   answer by sebastian    → Standing ruling (cases 3708, 3806, 4641, 4649, 4650, 4664): the wait is the plan's own serialisation, not neglect. #1960...\n   3 +4:25   answer by sebastian    → Standing ruling (cases 3708, 3806, 4641, 4678–4681): the wait is the plan's own serialisation, not neglect. #1960 (rec...\n   4 +11:31  answer by sebastian    → Standing serialisation ruling (cases 3708, 3806, 4641, 4664, 4678–4681, 4823, 4903), third flag on this card: #1960 (r...\nflags: none\n\n#1960 t-9f164945783f \"receipt-close-2\" queued (waits for a free work slot, in filing order), gate intake (the issue becomes a card), €0.00 of €5.00\ntrack direct of process spec\nissue https://git.aisoftwarefactory.world/sf/ai-software-factory-code/issues/1960\nsessions: 0 of 3\ncost: no model calls\ndepends on #1957 (waits for a free work slot, in filing order)\ndepends on #1984 (was closed)\ndepends on #1985 (waits for a free work slot, in filing order)\ndepends on #1986 (waits for a free work slot, in filing order)\ndepends on #1987 (waits for a free work slot, in filing order)\ndepends on #1988 (waits for a free work slot, in filing order)\ndepends on #1806 (is done)\ndepends on #1958 (is done)\ndepends on #1959 (is done)\ndepends on #1981 (is done)\ndepends on #1982 (is done)\ndepends on #1983 (is done)\nplan: see plan\nobjective: Run every proof and every suite row on the split packages, and close the plan\n\nCard receipt-close-2 of plan #1806 (12 of 12), filed for controller. Written by the planner.\n\nOn the head that holds the landed work — the export chain's, the split card's, the posting card's and the assessments card's, all merged to main — close the plan: run every proof — receipt_pr_comment (now with the webhook case), receipt_on_task_page, receipt_facts_from_records, receipt_format_version, assessments_audit_and_summary — and every suite row: ./acceptance, ./cmd/..., ./internal/console, ./internal/factoryd and ./internal/factoryd/pg. Fix whatever drift the merged work caused, without weakening a proof's assertion. If any row the caps still cut appears, report it as a finding for a further split; never weaken or skip a proof to fit. If the export chain reported a remainder past its finisher, this card waits behind the successor slices a replan adds before it starts.\n\nRun the long rows the way the stopped session learned to: detached via `setsid nohup ... \u0026` and poll the log — never /usr/bin/time or pgrep (the shell tool kills the process group at 120s); `bash check` serializes on a lock, one row at a time; never re-run a green row; on any failure read `rg -n \"^--- FAIL\" -A 12` off the log before concluding anything. #1885's three unread factoryd failures were the 10-minute package alarm's cascade, not real failures — with check's -timeout 30m and the split landed, the row must complete and pass on its own merits; if a real failure shows, fix it without widening scope past the plan.\n\nRecord every criterion's proof and report the measured row timings with the close-out, noting that branch card/1885's work landed through the assessments card and the older draft on card/1900 was superseded. Checked with `bash check` and `bash check test ./acceptance`.\n\nDirectories (guidance, not a boundary): internal/factoryd, acceptance\nDepends on: factoryd-export-prep-2, factoryd-export-slice-...",
+            "read_at": "2026-11-17T10:19:47.703350267Z",
+            "at": "2026-11-17T10:19:57.721060262Z",
+            "ms": 93
+          }
+        ],
+        "at": "2026-11-17T11:19:57.814384+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15122,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_MuU98gsuJqlTcjrlhZcDB8sY",
+            "name": "set_dependency",
+            "arguments": "{\"task_id\":\"t-9f164945783f\",\"depends_on\":\"t-a6d1b902fc1c\"}",
+            "result": "Refused: #1960 is in plan #1806 and #2062 is in plan #1915. A dependency joins cards of one plan only. Ask for the change in plan #1806.",
+            "read_at": "2026-11-17T10:19:47.703350267Z",
+            "at": "2026-11-17T10:20:08.978235828Z",
+            "ms": 87,
+            "status": 409
+          }
+        ],
+        "at": "2026-11-17T11:20:09.066267+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15123,
+        "role": "assistant",
+        "content": "**No changes applied.** Step 1 was refused because #1960 and #2062 belong to different plans; dependencies can only join cards within one plan.\n\nI stopped before steps 2–3 to avoid unblocking #1960 without its replacement dependency.",
+        "at": "2026-11-17T11:20:29.545673+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15124,
+        "role": "user",
+        "content": "Thanks, the cross-plan edge is not possible; do this instead, exactly and in order, nothing else:\n1. set_dependency with remove=true for #1960 (t-9f164945783f) on each of: t-b2fb67791579 (#1957), t-2fc373fccf1e (#1985), t-0088ec874a81 (#1986), t-df54b71dffdc (#1987), t-4879508ab6aa (#1988). Keep #1960's edge on #1984 (t-65060f00d727): it holds #1960 until plan #1915's #2062 merges, and then it is removed.\n2. close each of #1957 (t-b2fb67791579), #1985 (t-2fc373fccf1e), #1986 (t-0088ec874a81), #1987 (t-df54b71dffdc), #1988 (t-4879508ab6aa) with the note: Superseded by plan #1915's pg package: main reaches these names through the Pg* shim; Sebastian closed the export chain with #1984.\nThen say which steps applied.",
+        "at": "2026-11-17T11:21:55.335979+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15125,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_j8MVnsx2cMwguzG0Oex4wAKV",
+            "name": "card",
+            "arguments": "{\"task_id\":\"t-9f164945783f\"}",
+            "result": "#1960 · plan #1806 an-evidence-receipt-per · budget 5.00 spent 0.00 holds 0.00 EUR · queued, intake\n   1 +0:00   filed by planner       → depends on #1957 (queued), #1984 (closed), #1985 (queued), #1986 (queued), #1987 (queued), #1988 (queued), #1806 (done), #1958 (done), #1959 (done), #1981 (done), #1982 (done), #1983 (done)\n   2 +2:00   answer by sebastian    → Standing ruling (cases 3708, 3806, 4641, 4649, 4650, 4664): the wait is the plan's own serialisation, not neglect. #1960...\n   3 +4:25   answer by sebastian    → Standing ruling (cases 3708, 3806, 4641, 4678–4681): the wait is the plan's own serialisation, not neglect. #1960 (rec...\n   4 +11:31  answer by sebastian    → Standing serialisation ruling (cases 3708, 3806, 4641, 4664, 4678–4681, 4823, 4903), third flag on this card: #1960 (r...\nflags: none\n\n#1960 t-9f164945783f \"receipt-close-2\" queued (waits for a free work slot, in filing order), gate intake (the issue becomes a card), €0.00 of €5.00\ntrack direct of process spec\nissue https://git.aisoftwarefactory.world/sf/ai-software-factory-code/issues/1960\nsessions: 0 of 3\ncost: no model calls\ndepends on #1957 (waits for a free work slot, in filing order)\ndepends on #1984 (was closed)\ndepends on #1985 (waits for a free work slot, in filing order)\ndepends on #1986 (waits for a free work slot, in filing order)\ndepends on #1987 (waits for a free work slot, in filing order)\ndepends on #1988 (waits for a free work slot, in filing order)\ndepends on #1806 (is done)\ndepends on #1958 (is done)\ndepends on #1959 (is done)\ndepends on #1981 (is done)\ndepends on #1982 (is done)\ndepends on #1983 (is done)\nplan: see plan\nobjective: Run every proof and every suite row on the split packages, and close the plan\n\nCard receipt-close-2 of plan #1806 (12 of 12), filed for controller. Written by the planner.\n\nOn the head that holds the landed work — the export chain's, the split card's, the posting card's and the assessments card's, all merged to main — close the plan: run every proof — receipt_pr_comment (now with the webhook case), receipt_on_task_page, receipt_facts_from_records, receipt_format_version, assessments_audit_and_summary — and every suite row: ./acceptance, ./cmd/..., ./internal/console, ./internal/factoryd and ./internal/factoryd/pg. Fix whatever drift the merged work caused, without weakening a proof's assertion. If any row the caps still cut appears, report it as a finding for a further split; never weaken or skip a proof to fit. If the export chain reported a remainder past its finisher, this card waits behind the successor slices a replan adds before it starts.\n\nRun the long rows the way the stopped session learned to: detached via `setsid nohup ... \u0026` and poll the log — never /usr/bin/time or pgrep (the shell tool kills the process group at 120s); `bash check` serializes on a lock, one row at a time; never re-run a green row; on any failure read `rg -n \"^--- FAIL\" -A 12` off the log before concluding anything. #1885's three unread factoryd failures were the 10-minute package alarm's cascade, not real failures — with check's -timeout 30m and the split landed, the row must complete and pass on its own merits; if a real failure shows, fix it without widening scope past the plan.\n\nRecord every criterion's proof and report the measured row timings with the close-out, noting that branch card/1885's work landed through the assessments card and the older draft on card/1900 was superseded. Checked with `bash check` and `bash check test ./acceptance`.\n\nDirectories (guidance, not a boundary): internal/factoryd, acceptance\nDepends on: factoryd-export-prep-2, factoryd-export-slice-...",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:22:07.013644855Z",
+            "ms": 66
+          }
+        ],
+        "at": "2026-11-17T11:22:07.08041+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15126,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_ychysqrtXyD1pPfD0H5FHQOs",
+            "name": "set_dependency",
+            "arguments": "{\"task_id\":\"t-9f164945783f\",\"depends_on\":\"t-b2fb67791579\",\"remove\":true}",
+            "result": "#1960 no longer depends on #1957. The human may undo it.",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:22:14.576557052Z",
+            "ms": 464
+          }
+        ],
+        "at": "2026-11-17T11:22:15.040773+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15127,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_p3yvdjkliEN1KH62qJ8MZK62",
+            "name": "set_dependency",
+            "arguments": "{\"task_id\":\"t-9f164945783f\",\"depends_on\":\"t-2fc373fccf1e\",\"remove\":true}",
+            "result": "#1960 no longer depends on #1985. The human may undo it.",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:22:21.146155543Z",
+            "ms": 444
+          }
+        ],
+        "at": "2026-11-17T11:22:21.590596+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15128,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_JDFEjuXCbzsneZkqteSDgTcp",
+            "name": "set_dependency",
+            "arguments": "{\"task_id\":\"t-9f164945783f\",\"depends_on\":\"t-0088ec874a81\",\"remove\":true}",
+            "result": "#1960 no longer depends on #1986. The human may undo it.",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:22:25.770583691Z",
+            "ms": 426
+          }
+        ],
+        "at": "2026-11-17T11:22:26.197167+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15129,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_lEp4335qe3BjRkabK5Qd0dSW",
+            "name": "set_dependency",
+            "arguments": "{\"task_id\":\"t-9f164945783f\",\"depends_on\":\"t-df54b71dffdc\",\"remove\":true}",
+            "result": "#1960 no longer depends on #1987. The human may undo it.",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:22:29.89328519Z",
+            "ms": 403
+          }
+        ],
+        "at": "2026-11-17T11:22:30.296744+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15130,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_oxMtsh4bblsiexAYKhspK6zg",
+            "name": "set_dependency",
+            "arguments": "{\"task_id\":\"t-9f164945783f\",\"depends_on\":\"t-4879508ab6aa\",\"remove\":true}",
+            "result": "#1960 no longer depends on #1988. The human may undo it.",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:22:36.31965669Z",
+            "ms": 441
+          }
+        ],
+        "at": "2026-11-17T11:22:36.761125+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15131,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_64VCoqAFgYplPgz6rxdCvlxP",
+            "name": "card",
+            "arguments": "{\"task_id\":\"t-b2fb67791579\"}",
+            "result": "#1957 · plan #1806 an-evidence-receipt-per · budget 10.00 spent 0.00 holds 0.00 EUR · queued, intake\n   1 +0:00   filed by planner       → depends on #1988 (queued), #1806 (done), #1981 (done)\n   2 +2:00   answer by sebastian    → Standing ruling (cases 3708, 3806, 4641, 4649, 4650, 4664): the wait is the plan's own serialisation, not neglect. #1957...\n   3 +4:25   answer by sebastian    → Standing ruling (cases 3708, 3806, 4641, 4678–4681): the wait is the plan's own serialisation, not neglect. #1957 (fac...\n   4 +11:31  answer by sebastian    → Standing serialisation ruling (cases 3708, 3806, 4641, 4664, 4678–4681, 4823, 4903), third flag on this card: #1957 (f...\n   5 +19:04  answer by sebastian    → Standing serialisation ruling (cases 3708, 3806, 4641, 4664, 4678–4681, 4823, 4903, 5255, 5267), fourth flag on this c...\nflags: queued_over_bound(waits on #1988 for 42h41m), wait_over_bound(queued since +17:01)\n\n#1957 t-b2fb67791579 \"factoryd-pg-split\" queued (waits for a free work slot, in filing order), gate intake (the issue becomes a card), €0.00 of €10.00\ntrack direct of process spec\nissue https://git.aisoftwarefactory.world/sf/ai-software-factory-code/issues/1957\nsessions: 0 of 3\ncost: no model calls\ndepends on #1988 (waits for a free work slot, in filing order)\ndepends on #1806 (is done)\ndepends on #1981 (is done)\nplan: see plan\nobjective: Move the Postgres-backed tests into internal/factoryd/pg, and measure both packages inside the caps\n\nCard factoryd-pg-split of plan #1806 (11 of 12), filed for controller. Written by the planner.\n\nRuns only when internal/factoryd/pg exists to move into — that is, after the export chain (factoryd-export-prep-2 through factoryd-export-slice-8, plus any successor slices the chain's finisher reported at check-in) has converged; if your base still shows the trial-move loop undefined on names, stop and report rather than widen anything.\n\nThe move the chain paid for, then the measurement the caps demand. `git mv` the whole *_pg_test.go group (28 files, about 275 tests) plus the fixtures and helpers only they use into the new internal/factoryd/pg, `package pg` importing factoryd. The edits are package clauses and import lines only — the chain's exports are what make that compile; shared unexported helpers move with the files or turn exported with the smallest edit that compiles, inside this card's bound, measured before every push as the chain cards measure. Nothing a moved file asserts may weaken; each moved test runs as itself, against the same throwaway Postgres (scripts/pg-test.sh), in its new package. This card lands the package the receipt_suite_factoryd_pg criterion names.\n\nThen measure: time `bash check test ./internal/factoryd` and `bash check test ./internal/factoryd/pg` and report both numbers against the caps — go test's ceiling (30m after the chain's fix) and the proofs pod's per-entry REPRO_TIMEOUT of 15 minutes (k8s/factoryd.yaml); the unsplit suite measured ~848s. Each package must land with minutes to spare under the 15-minute entry cap, or the row stays fragile on the slower gate pod. If either package still runs long, widen the move by measurement — next in line store_test.go's Postgres cases, then the workflow/runner pg-backed tests — never weakening, skipping or collapsing a test; if no honest two-way split fits, report that as a finding for a...",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:22:42.595735064Z",
+            "ms": 43
+          }
+        ],
+        "at": "2026-11-17T11:22:42.639513+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15132,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_9goHVcSrTHguTVmBYZczG0W9",
+            "name": "close",
+            "arguments": "{\"task_id\":\"t-b2fb67791579\",\"note\":\"Superseded by plan #1915's pg package: main reaches these names through the Pg* shim; Sebastian closed the export chain with #1984.\"}",
+            "result": "Closed #1957; factoryd ends the card. It cannot be undone.",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:22:47.751681315Z",
+            "ms": 286
+          }
+        ],
+        "at": "2026-11-17T11:22:48.038072+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15133,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_PjCFheFqKObaNWwj6Jtr1SZo",
+            "name": "card",
+            "arguments": "{\"task_id\":\"t-2fc373fccf1e\"}",
+            "result": "#1985 · plan #1806 an-evidence-receipt-per · budget 10.00 spent 0.00 holds 0.00 EUR · queued, intake\n   1 +0:00   filed by planner       → depends on #1984 (closed), #1981 (done)\n   2 +2:01   answer by sebastian    → Standing serialisation ruling (cases 3708, 3806, 4641, 4441, 4664, 4678–4681, 4823, 4903): #1985 (slice-5) waits on li...\n   3 +9:34   answer by sebastian    → Standing serialisation ruling (cases 3708, 3806, 4641, 4664, 4678–4681, 4823, 4903, 5255, 5267): #1985 (slice-5) waits...\nflags: none\n\n#1985 t-2fc373fccf1e \"factoryd-export-slice-5\" queued (waits for a free work slot, in filing order), gate intake (the issue becomes a card), €0.00 of €10.00\ntrack direct of process spec\nissue https://git.aisoftwarefactory.world/sf/ai-software-factory-code/issues/1985\nsessions: 0 of 3\ncost: no model calls\ndepends on #1984 (was closed)\ndepends on #1981 (is done)\nneeded by #1986 (waits for a free work slot, in filing order)\nplan: see plan\nobjective: Export the next measured slice of the pg list (chain card 5 of 8)\n\nCard factoryd-export-slice-5 of plan #1806 (5 of 12), filed for controller. Written by the planner.\n\nChain card of the export prep: the contract — list, tool, traps, scratch, bound — is the one factoryd-export-prep-2 lands in internal/factoryd/pg_export_notes.txt; follow it exactly. Cut from current main (which holds every earlier slice's merges) and export the next slice of the 130-name list: cold names first, the nine hot names (cfg, store, forgejo, timeline, objects, git, now, line, job) last, as many names as measure under the card's ~1,000-line bound — `git diff --stat` against the base before every push, insertions and deletions together. Renames through the AST-object-precise tool only (a name whose diff passes ~2x its compiler-counted sites is rewriting bystanders: stop, fix the tool, redo); the known traps ride with their names (ScrubText, fakeStore.budgetRefusedMark, gates_test timelineRows, Registrar.reconcileRotate, faceStop in internal/factoryd/face_stop.go, task-local unshadowing). The pgtrial scratch stays out of every commit: .git/info/exclude verified immediately before every git add, never `git add -A`. gofmt and `go vet ./internal/factoryd` green per batch, an interim push per green batch; a slice that measures over sheds names to the next card; if the list is exhausted before this card's turn, land nothing and report the chain complete at check-in — never invent exports. Land the card green: `go vet ./...`, `go build ./...`, `bash check test ./internal/factoryd`. No test moves and no internal/factoryd/pg is created by any chain card.\n\nDirectories (guidance, not a boundary): internal/factoryd\nDepends on: #1981 (factoryd-export-prep-2), #1984 (factoryd-export-slice-4)\nAcceptance:\n- `bash check test ./internal/factoryd` green at this card's head: the slice's renames keep the suite green in-package. [receipt_suite_factoryd]\n- The slice's measured diff (insertions+deletions) st...",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:22:53.9582313Z",
+            "ms": 227
+          }
+        ],
+        "at": "2026-11-17T11:22:54.185409+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15134,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_e1fakZsf33Ni5LskII6g94ZP",
+            "name": "close",
+            "arguments": "{\"task_id\":\"t-2fc373fccf1e\",\"note\":\"Superseded by plan #1915's pg package: main reaches these names through the Pg* shim; Sebastian closed the export chain with #1984.\"}",
+            "result": "Closed #1985; factoryd ends the card. It cannot be undone.",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:22:58.251545302Z",
+            "ms": 355
+          }
+        ],
+        "at": "2026-11-17T11:22:58.607425+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15135,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_nw32Cxzy0Qsn5dYbRgWXrfq8",
+            "name": "card",
+            "arguments": "{\"task_id\":\"t-0088ec874a81\"}",
+            "result": "#1986 · plan #1806 an-evidence-receipt-per · budget 10.00 spent 0.00 holds 0.00 EUR · queued, intake\n   1 +0:00   filed by planner       → depends on #1985 (closing), #1981 (done)\n   2 +2:01   answer by sebastian    → Standing serialisation ruling (cases 3708, 3806, 4641, 4441, 4664, 4678–4681, 4823, 4889): the wait is plan #1806's ow...\n   3 +9:34   answer by sebastian    → Standing serialisation ruling (cases 3708, 3806, 4641, 4664, 4678–4681, 4823, 4903, 5255, 5267): #1986 (slice-6) waits...\nflags: queued_over_bound(waits on #1985 for 42h42m), wait_over_bound(queued since +7:31)\n\n#1986 t-0088ec874a81 \"factoryd-export-slice-6\" queued (waits for a free work slot, in filing order), gate intake (the issue becomes a card), €0.00 of €10.00\ntrack direct of process spec\nissue https://git.aisoftwarefactory.world/sf/ai-software-factory-code/issues/1986\nsessions: 0 of 3\ncost: no model calls\ndepends on #1985 (is being closed)\ndepends on #1981 (is done)\nneeded by #1987 (waits for a free work slot, in filing order)\nplan: see plan\nobjective: Export the next measured slice of the pg list (chain card 6 of 8)\n\nCard factoryd-export-slice-6 of plan #1806 (6 of 12), filed for controller. Written by the planner.\n\nChain card of the export prep: the contract — list, tool, traps, scratch, bound — is the one factoryd-export-prep-2 lands in internal/factoryd/pg_export_notes.txt; follow it exactly. Cut from current main (which holds every earlier slice's merges) and export the next slice of the 130-name list: cold names first, the nine hot names (cfg, store, forgejo, timeline, objects, git, now, line, job) last, as many names as measure under the card's ~1,000-line bound — `git diff --stat` against the base before every push, insertions and deletions together. By this card's turn the list may have reached the hot names: they collide with same-named locals (task, store, now, line are common locals), which is exactly why the AST-object-precise tool is mandatory and the ~2x-sites guard is watched. Renames through that tool only; the known traps ride with their names (ScrubText, fakeStore.budgetRefusedMark, gates_test timelineRows, Registrar.reconcileRotate, faceStop in internal/factoryd/face_stop.go, task-local unshadowing). The pgtrial scratch stays out of every commit: .git/info/exclude verified immediately before every git add, never `git add -A`. gofmt and `go vet ./internal/factoryd` green per batch, an interim push per green batch; a slice that measures over sheds names to the next card; if the list is exhausted before this card's turn, land nothing and report the chain complete at check-in — never invent exports. Land the card green: `go vet ./...`, `go build ./...`, `bash check test ./internal/factoryd`. No test moves and no internal/factoryd/pg is created by any chain card.\n\nDirectories (guidance, not a boundary): internal/factoryd\nDepends on: #1981 (factoryd-export-prep-2), #1985 (factoryd-export-slice-5)\nAcceptance:\n- `bash check test ./internal/factoryd` green at this card's head: the slice's rename...",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:23:02.321036679Z",
+            "ms": 124
+          }
+        ],
+        "at": "2026-11-17T11:23:02.44526+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15136,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_AsUu7QCZG5cUKnsDbB1wdWNv",
+            "name": "close",
+            "arguments": "{\"task_id\":\"t-0088ec874a81\",\"note\":\"Superseded by plan #1915's pg package: main reaches these names through the Pg* shim; Sebastian closed the export chain with #1984.\"}",
+            "result": "Closed #1986; factoryd ends the card. It cannot be undone.",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:23:06.028582027Z",
+            "ms": 381
+          }
+        ],
+        "at": "2026-11-17T11:23:06.409759+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15137,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_2OT8t7gSiRWTh1ba93rJ80Vz",
+            "name": "card",
+            "arguments": "{\"task_id\":\"t-df54b71dffdc\"}",
+            "result": "#1987 · plan #1806 an-evidence-receipt-per · budget 10.00 spent 0.00 holds 0.00 EUR · queued, intake\n   1 +0:00   filed by planner       → depends on #1986 (closing), #1981 (done)\n   2 +2:01   answer by sebastian    → Standing serialisation ruling (cases 3708, 3806, 4641, 4441, 4664, 4678–4681, 4823, 4903): #1987 (slice-7) waits on li...\n   3 +9:34   answer by sebastian    → Standing serialisation ruling (cases 3708, 3806, 4641, 4664, 4678–4681, 4823, 4903, 5255, 5267): #1987 (slice-7) waits...\nflags: queued_over_bound(waits on #1986 for 42h42m), wait_over_bound(queued since +7:31)\n\n#1987 t-df54b71dffdc \"factoryd-export-slice-7\" queued (waits for a free work slot, in filing order), gate intake (the issue becomes a card), €0.00 of €10.00\ntrack direct of process spec\nissue https://git.aisoftwarefactory.world/sf/ai-software-factory-code/issues/1987\nsessions: 0 of 3\ncost: no model calls\ndepends on #1986 (is being closed)\ndepends on #1981 (is done)\nneeded by #1988 (waits for a free work slot, in filing order)\nplan: see plan\nobjective: Export the next measured slice of the pg list (chain card 7 of 8)\n\nCard factoryd-export-slice-7 of plan #1806 (7 of 12), filed for controller. Written by the planner.\n\nChain card of the export prep: the contract — list, tool, traps, scratch, bound — is the one factoryd-export-prep-2 lands in internal/factoryd/pg_export_notes.txt; follow it exactly. Cut from current main (which holds every earlier slice's merges) and export the next slice of the 130-name list: cold names first, the nine hot names (cfg, store, forgejo, timeline, objects, git, now, line, job) last, as many names as measure under the card's ~1,000-line bound — `git diff --stat` against the base before every push, insertions and deletions together. Expect hot names here: they collide with same-named locals (task, store, now, line are common locals), which is exactly why the AST-object-precise tool is mandatory and the ~2x-sites guard is watched. Renames through that tool only; the known traps ride with their names (ScrubText, fakeStore.budgetRefusedMark, gates_test timelineRows, Registrar.reconcileRotate, faceStop in internal/factoryd/face_stop.go, task-local unshadowing). The pgtrial scratch stays out of every commit: .git/info/exclude verified immediately before every git add, never `git add -A`. gofmt and `go vet ./internal/factoryd` green per batch, an interim push per green batch; a slice that measures over sheds names to the next card; if the list is exhausted before this card's turn, land nothing and report the chain complete at check-in — never invent exports. Land the card green: `go vet ./...`, `go build ./...`, `bash check test ./internal/factoryd`. No test moves and no internal/factoryd/pg is created by any chain card.\n\nDirectories (guidance, not a boundary): internal/factoryd\nDepends on: #1981 (factoryd-export-prep-2), #1986 (factoryd-export-slice-6)\nAcceptance:\n- `bash check test ./internal/factoryd` green at this card's head: the slice's renames keep the suite green in-package. [re...",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:23:10.422395681Z",
+            "ms": 133
+          }
+        ],
+        "at": "2026-11-17T11:23:10.555443+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15138,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_0xi4WhTCO3wtnOFRDHhYA5G5",
+            "name": "close",
+            "arguments": "{\"task_id\":\"t-df54b71dffdc\",\"note\":\"Superseded by plan #1915's pg package: main reaches these names through the Pg* shim; Sebastian closed the export chain with #1984.\"}",
+            "result": "Closed #1987; factoryd ends the card. It cannot be undone.",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:23:15.000706386Z",
+            "ms": 188
+          }
+        ],
+        "at": "2026-11-17T11:23:15.18926+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15139,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_BdmzVC5OlzyhYzP8t4kCpyfl",
+            "name": "card",
+            "arguments": "{\"task_id\":\"t-4879508ab6aa\"}",
+            "result": "#1988 · plan #1806 an-evidence-receipt-per · budget 10.00 spent 0.00 holds 0.00 EUR · queued, intake\n   1 +0:00   filed by planner       → depends on #1987 (closed), #1981 (done)\n   2 +2:01   answer by sebastian    → Standing serialisation ruling (cases 3708, 3806, 4641, 4441, 4664, 4678–4681, 4823, 4903): #1988 (slice-8, the chain's...\n   3 +9:34   answer by sebastian    → Standing serialisation ruling (cases 3708, 3806, 4641, 4664, 4678–4681, 4823, 4903, 5255, 5267): #1988 (slice-8, the c...\nflags: none\n\n#1988 t-4879508ab6aa \"factoryd-export-slice-8\" queued (waits for a free work slot, in filing order), gate intake (the issue becomes a card), €0.00 of €10.00\ntrack direct of process spec\nissue https://git.aisoftwarefactory.world/sf/ai-software-factory-code/issues/1988\nsessions: 0 of 3\ncost: no model calls\ndepends on #1987 (was closed)\ndepends on #1981 (is done)\nneeded by #1957 (was closed)\nplan: see plan\nobjective: Export the last measured slice of the pg list and converge the trial-move loop (chain card 8 of 8)\n\nCard factoryd-export-slice-8 of plan #1806 (8 of 12), filed for controller. Written by the planner.\n\nThe chain's finisher. The contract — list, tool, traps, scratch, bound — is the one factoryd-export-prep-2 lands in internal/factoryd/pg_export_notes.txt; follow it exactly. Cut from current main (which holds every earlier slice's merges) and export the next slice of the 130-name list — hot names last (cfg, store, forgejo, timeline, objects, git, now, line, job), as many as measure under the card's ~1,000-line bound (`git diff --stat` against the base before every push, insertions and deletions together; the AST-object-precise tool only, the ~2x-sites guard watched, the known traps riding with their names). Then converge: with this card's slice landed, the trial-move compile loop over the whole 130-name list must come back empty — internal/factoryd/pgtrial as `package pg` importing factoryd builds with zero undefined names (the scratch still excluded from every commit, .git/info/exclude verified before every add). If names remain that cannot fit under this card's bound, land what fits, verify it, and report the remainder at check-in as a finding for one more identical successor card — never a push over the bound, never a force, never a skipped name. Land the card green: `go vet ./...`, `go build ./...`, `bash check test ./internal/factoryd`. No test moves and no internal/factoryd/pg is created by any chain card.\n\nDirectories (guidance, not a boundary): internal/factoryd\nDepends on: #1981 (factoryd-export-prep-2), #1987 (factoryd-export-slice-7)\nAcceptance:\n- `bash check test ./internal/factoryd` green at this card's head: the slice's renames keep the suite green in-package. [receipt_suite_factoryd]\n- Either the trial-move compile loop converges empty over the whole 130-name list at this card's head, or the unfittable remainder is reported at check-in for a su...",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:23:19.475242977Z",
+            "ms": 49
+          }
+        ],
+        "at": "2026-11-17T11:23:19.524962+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15140,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_dNsLWJNp7Wuns4OvXTi5dlsw",
+            "name": "close",
+            "arguments": "{\"task_id\":\"t-4879508ab6aa\",\"note\":\"Superseded by plan #1915's pg package: main reaches these names through the Pg* shim; Sebastian closed the export chain with #1984.\"}",
+            "result": "Closed #1988; factoryd ends the card. It cannot be undone.",
+            "read_at": "2026-11-17T10:21:55.358551068Z",
+            "at": "2026-11-17T10:23:23.504993608Z",
+            "ms": 219
+          }
+        ],
+        "at": "2026-11-17T11:23:23.724671+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15141,
+        "role": "assistant",
+        "content": "Applied both steps in order:\n1. Removed #1960’s dependencies on #1957, #1985, #1986, #1987 and #1988. Kept its edge on #1984.\n2. Closed those five cards with your exact note.\n\nNothing else changed.",
+        "at": "2026-11-17T11:23:30.711173+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15149,
+        "role": "user",
+        "content": "Two more steps, nothing else:\n1. comment on #1960 (t-9f164945783f): Hold: this card waits for plan #1915's #2062 (t-a6d1b902fc1c, pg-split-prove-3) to merge, because its rows ./internal/factoryd and ./internal/factoryd/pg need the finished pg split. A dependency cannot cross plans, so the edge on the closed #1984 holds it. Do not start it anyway and do not close it while #2062 is open. When #2062 merges, remove the edge on #1984.\n2. watch_card #2062 (t-a6d1b902fc1c). When a wake shows #2062 merged (done), run set_dependency remove=true for #1960 on t-65060f00d727 (#1984) and then unwatch_card #2062. If #2062 ends any other way, do nothing and tell me in this thread.",
+        "at": "2026-11-17T11:27:09.89725+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15150,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_gNHzn167fJBj0GkAOvKMDkDR",
+            "name": "card",
+            "arguments": "{\"task_id\":\"t-9f164945783f\"}",
+            "result": "#1960 · plan #1806 an-evidence-receipt-per · budget 5.00 spent 0.00 holds 0.00 EUR · queued, intake\n   1 +0:00   filed by planner       → depends on #1984 (closed), #1806 (done), #1958 (done), #1959 (done), #1981 (done), #1982 (done), #1983 (done)\n   2 +2:00   answer by sebastian    → Standing ruling (cases 3708, 3806, 4641, 4649, 4650, 4664): the wait is the plan's own serialisation, not neglect. #1960...\n   3 +4:25   answer by sebastian    → Standing ruling (cases 3708, 3806, 4641, 4678–4681): the wait is the plan's own serialisation, not neglect. #1960 (rec...\n   4 +11:31  answer by sebastian    → Standing serialisation ruling (cases 3708, 3806, 4641, 4664, 4678–4681, 4823, 4903), third flag on this card: #1960 (r...\n   5 +59:42  dependency by controller → no longer depends on t-b2fb67791579\n   6 +59:42  dependency by controller → no longer depends on t-2fc373fccf1e\n   7 +59:42  dependency by controller → no longer depends on t-0088ec874a81\n   8 +59:42  dependency by controller → no longer depends on t-df54b71dffdc\n   9 +59:42  dependency by controller → no longer depends on t-4879508ab6aa\nflags: none\n\n#1960 t-9f164945783f \"receipt-close-2\" queued (waits for a free work slot, in filing order), gate intake (the issue becomes a card), €0.00 of €5.00\ntrack direct of process spec\nissue https://git.aisoftwarefactory.world/sf/ai-software-factory-code/issues/1960\nsessions: 0 of 3\ncost: no model calls\ndepends on #1984 (was closed)\ndepends on #1806 (is done)\ndepends on #1958 (is done)\ndepends on #1959 (is done)\ndepends on #1981 (is done)\ndepends on #1982 (is done)\ndepends on #1983 (is done)\nplan: see plan\nobjective: Run every proof and every suite row on the split packages, and close the plan\n\nCard receipt-close-2 of plan #1806 (12 of 12), filed for controller. Written by the planner.\n\nOn the head that holds the landed work — the export chain's, the split card's, the posting card's and the assessments card's, all merged to main — close the plan: run every proof — receipt_pr_comment (now with the webhook case), receipt_on_task_page, receipt_facts_from_records, receipt_format_version, assessments_audit_and_summary — and every suite row: ./acceptance, ./cmd/..., ./internal/console, ./internal/factoryd and ./internal/factoryd/pg. Fix whatever drift the merged work caused, without weakening a proof's assertion. If any row the caps still cut appears, report it as a finding for a further split; never weaken or skip a proof to fit. If the export chain reported a remainder past its finisher, this card waits behind the successor slices a replan adds before it starts.\n\nRun the long rows the way the stopped session learned to: detached via `setsid nohup ... \u0026` and poll the log — never /usr/bin/time or pgrep (the shell tool kills the process group at 120s); `bash check` serializes on a lock, one row at a time; never re-run a green row; on any failure read `rg -n \"^--- FAIL\" -A 12` off the log before concluding anything. #1885's three unread factoryd failures were the 10-minute package alarm's cascade, not real failures — with check's -timeout 30m and the split landed, the row must complete and pass on its own merits; if a real failure shows, fix it without widening scope past the plan.\n\nRecord every criterion's proof and report the measured row timings with the close-out, noting that branch card/1885's work landed through the assessments card and the older draft on card/1900 was superseded. Checked with `bash check` and `bash check test ./acceptance`.\n\nDirectories (guidance, not a boundary): internal/factoryd, acceptance\nDepends on: factoryd-export-prep-2, factoryd-export-slice-...",
+            "read_at": "2026-11-17T10:27:09.908869504Z",
+            "at": "2026-11-17T10:27:21.624118999Z",
+            "ms": 213
+          }
+        ],
+        "at": "2026-11-17T11:27:21.837743+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15151,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_xZFZUzn2dADZeDqiNVE2u9ct",
+            "name": "comment",
+            "arguments": "{\"task_id\":\"t-9f164945783f\",\"text\":\"Hold: this card waits for plan #1915's #2062 (t-a6d1b902fc1c, pg-split-prove-3) to merge, because its rows ./internal/factoryd and ./internal/factoryd/pg need the finished pg split. A dependency cannot cross plans, so the edge on the closed #1984 holds it. Do not start it anyway and do not close it while #2062 is open. When #2062 merges, remove the edge on #1984.\"}",
+            "result": "Commented on #1960. The human may undo it.",
+            "read_at": "2026-11-17T10:27:09.908869504Z",
+            "at": "2026-11-17T10:27:31.149177809Z",
+            "ms": 184
+          }
+        ],
+        "at": "2026-11-17T11:27:31.333513+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15152,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_NPWSpI9B1z2Y5nEAL7TGwFGD",
+            "name": "watch_card",
+            "arguments": "{\"task_id\":\"t-a6d1b902fc1c\"}",
+            "result": "Watching #2062 t-a6d1b902fc1c \"pg-split-prove-3\": its moves wake this thread.",
+            "read_at": "2026-11-17T10:27:09.908869504Z",
+            "at": "2026-11-17T10:27:35.13343493Z",
+            "ms": 3
+          }
+        ],
+        "at": "2026-11-17T11:27:35.136945+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15153,
+        "role": "assistant",
+        "content": "Posted your exact comment on #1960 and started watching #2062. If #2062 merges, I’ll remove #1960’s edge on #1984, then unwatch #2062; if it ends otherwise, I’ll change nothing and tell you here.",
+        "at": "2026-11-17T11:27:46.737566+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15175,
+        "role": "user",
+        "content": "#1960 was closed at 10:47 (case 6678), so the hold is void. Do only this: unwatch_card #2062 (t-a6d1b902fc1c). Nothing else.",
+        "at": "2026-11-17T12:00:33.890173+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15176,
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_EL94ASLlGxdqYYe5mZHabUHu",
+            "name": "unwatch_card",
+            "arguments": "{\"task_id\":\"t-a6d1b902fc1c\"}",
+            "result": "Watch ended on #2062 t-a6d1b902fc1c \"pg-split-prove-3\".",
+            "read_at": "2026-11-17T11:00:33.90738181Z",
+            "at": "2026-11-17T11:00:41.909723477Z",
+            "ms": 4
+          }
+        ],
+        "at": "2026-11-17T12:00:41.913954+01:00",
+        "conversation": 5
+      },
+      {
+        "id": 15177,
+        "role": "assistant",
+        "content": "Stopped watching #2062. Nothing else changed.",
+        "at": "2026-11-17T12:00:48.457287+01:00",
+        "conversation": 5
+      }
+    ]
+  }
+}

@@ -67,6 +67,16 @@ func TestSandboxToolsAreTheImages(t *testing.T) {
 // final stage's Go env and PATH, and the factory image's registries; it
 // passes the file's checks. A bump that moves one of the files and not
 // the other fails here.
+// The factory image's egress holds none of the three public hosts the
+// module proxy replaced: its Go modules come from Athens, in-cluster.
+func TestFactoryStackEgressHoldsNoPublicGoHost(t *testing.T) {
+	for _, gone := range []string{"proxy.golang.org", "sum.golang.org", "storage.googleapis.com"} {
+		if slices.Contains(FactoryStack().Egress, gone) {
+			t.Errorf("the factory image's egress still holds %s", gone)
+		}
+	}
+}
+
 func TestFactoryStackIsTheFactoryImage(t *testing.T) {
 	dockerfile := sandboxDockerfile(t)
 	golang := regexp.MustCompile(`golang:(\d+\.\d+\.\d+)-alpine@`).FindStringSubmatch(dockerfile)
@@ -87,12 +97,22 @@ func TestFactoryStackIsTheFactoryImage(t *testing.T) {
 		t.Fatalf("upstream = %+v, want %+v: factory/images.yaml's go line follows Dockerfile.sandbox's golang base", s.Upstream, want)
 	}
 	for k, v := range s.Env {
-		if !strings.Contains(dockerfile, k+"="+v) {
+		// a value with a space is quoted in the Dockerfile
+		if !strings.Contains(dockerfile, k+"="+v) && !strings.Contains(dockerfile, k+"=\""+v+"\"") {
 			t.Errorf("env %s=%s is not Dockerfile.sandbox's", k, v)
 		}
 	}
 	if len(s.Env) != 3 || !strings.Contains(dockerfile, "ENV PATH="+strings.Join(s.Path, ":")+":$PATH") || !slices.Equal(s.Egress, sandboxRegistries) || len(s.Apt) != 0 {
 		t.Fatalf("stack = %+v: want the final stage's three Go variables, its PATH and the factory image's registries", s)
+	}
+	if got := s.Env["GOPROXY"]; got != "http://"+athensHost+":3000" {
+		t.Errorf("GOPROXY = %q, want the factory's module proxy", got)
+	}
+	if sum := s.Env["GOSUMDB"]; !strings.HasPrefix(sum, "sum.golang.org+") || !strings.HasSuffix(sum, "http://"+athensHost+":3000/sumdb/sum.golang.org") {
+		t.Errorf("GOSUMDB = %q, want sum.golang.org's key with the proxy's sumdb URL", sum)
+	}
+	if slices.Contains(s.Egress, "storage.googleapis.com") {
+		t.Error("FactoryStack().Egress holds storage.googleapis.com")
 	}
 	if f := (policy.ImagesFile{Images: map[string]policy.ImageSpec{"default": s}}).Validate(); len(f) > 0 {
 		t.Fatalf("findings = %q", f)
@@ -145,11 +165,13 @@ func TestSandboxFactsFollowTheImage(t *testing.T) {
 		want string
 	}{
 		"factory": {nil, base + ", Go 1.26, Node 24 with npm. It reaches the factory's gateway and Git server and " +
-			"proxy.golang.org, sum.golang.org, storage.googleapis.com, registry.npmjs.org (the Go module proxy and the npm registry); every other name fails to resolve. "},
+			"athens.platform.svc.cluster.local, registry.npmjs.org (the Go module proxy and the npm registry); every other name fails to resolve. "},
 		"browser": {&imagegen.Manifest{Tools: []string{"chromium", "fonts-liberation"}, Egress: []string{"cdn.example.org", "registry.npmjs.org"}},
-			base + ", chromium, fonts-liberation. It reaches the factory's gateway and Git server and cdn.example.org, registry.npmjs.org; every other name fails to resolve. "},
+			base + ", chromium, fonts-liberation. It reaches the factory's gateway and Git server and its Go module proxy " +
+				"athens.platform.svc.cluster.local, and cdn.example.org, registry.npmjs.org; every other name fails to resolve. "},
 		"offline": {&imagegen.Manifest{Tools: []string{"jq"}},
-			base + ", jq. It reaches the factory's gateway and Git server and no package registries; every other name fails to resolve. "},
+			base + ", jq. It reaches the factory's gateway and Git server and its Go module proxy " +
+				"athens.platform.svc.cluster.local, and no package registries; every other name fails to resolve. "},
 	} {
 		if got := SandboxFacts(c.m); got != c.want+noTool {
 			t.Errorf("%s:\n got %q\nwant %q", name, got, c.want+noTool)
@@ -288,7 +310,7 @@ func TestSandboxRunsOnTheCardsImage(t *testing.T) {
 	}
 	fqdns, dns := egressNames(kube.cnps["factory-agents-t1/worker-egress"])
 	if !slices.Equal(fqdns, []string{"cdn.example.org"}) ||
-		!slices.Equal(dns, []string{"factory-gateway.factory.svc.cluster.local", "forgejo-http.forgejo.svc.cluster.local", "cdn.example.org"}) {
+		!slices.Equal(dns, []string{"factory-gateway.factory.svc.cluster.local", "forgejo-http.forgejo.svc.cluster.local", athensHost, "cdn.example.org"}) {
 		t.Fatalf("egress reaches %q, resolves %q; want the image's registry beside the gateway and Git", fqdns, dns)
 	}
 	if err := r.AdmitLeases(ctx); err != nil || len(kube.applies) != 1 {
@@ -337,8 +359,8 @@ func TestEgressLessImageReachesNoRegistry(t *testing.T) {
 		}
 	}
 	if _, dns := egressNames(spec); !slices.Equal(dns, []string{"factory-gateway.factory.svc.cluster.local",
-		"forgejo-http.forgejo.svc.cluster.local", "signoz-otel-collector.platform.svc.cluster.local"}) {
-		t.Fatalf("DNS answers %q, want the gateway, Git and the collector", dns)
+		"forgejo-http.forgejo.svc.cluster.local", athensHost, "signoz-otel-collector.platform.svc.cluster.local"}) {
+		t.Fatalf("DNS answers %q, want the gateway, Git, the module proxy and the collector", dns)
 	}
 }
 
@@ -365,7 +387,7 @@ func egressNames(spec map[string]any) (fqdns, dns []string) {
 func TestSandboxFactsNameTheToolsAndNoToolOfTheSession(t *testing.T) {
 	got := SandboxFacts(nil)
 	for _, want := range []string{"git", "ripgrep (rg)", "gcc and make", "Go 1.26", "Node 24 with npm", "PostgreSQL 17",
-		"proxy.golang.org", "registry.npmjs.org"} {
+		athensHost, "registry.npmjs.org"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("SandboxFacts lacks %q:\n%s", want, got)
 		}

@@ -1121,13 +1121,16 @@ func TestRunSessionHappyPathPushesInOwnSandbox(t *testing.T) {
 			dnsRule = r
 		}
 	}
-	for _, name := range []string{"matchName:proxy.golang.org", "matchName:sum.golang.org", "matchName:storage.googleapis.com", "matchName:registry.npmjs.org"} {
+	for _, name := range []string{"matchName:" + athensHost, "matchName:registry.npmjs.org"} {
 		if dnsRule == nil || !strings.Contains(fmt.Sprint(dnsRule), name) {
 			t.Fatalf("DNS rule lacks %s (the sandbox carries the Go toolchain): %v", name, dnsRule)
 		}
 	}
-	if fqdn == nil || fmt.Sprint(fqdn["toFQDNs"]) != "[map[matchName:proxy.golang.org] map[matchName:sum.golang.org] map[matchName:storage.googleapis.com] map[matchName:registry.npmjs.org]]" || fmt.Sprint(fqdn["toPorts"]) != "[map[ports:[map[port:443 protocol:TCP]]]]" {
-		t.Fatalf("toFQDNs rule = %v, want exactly the Go module proxy, its checksum DB and the npm registry on 443", fqdn)
+	if athens := fmt.Sprint(cnp["egress"]); !strings.Contains(athens, "k8s:app.kubernetes.io/name:athens") {
+		t.Fatalf("the module proxy has no allow of its own: %v", athens)
+	}
+	if fqdn == nil || fmt.Sprint(fqdn["toFQDNs"]) != "[map[matchName:registry.npmjs.org]]" || fmt.Sprint(fqdn["toPorts"]) != "[map[ports:[map[port:443 protocol:TCP]]]]" {
+		t.Fatalf("toFQDNs rule = %v, want exactly the npm registry on 443", fqdn)
 	}
 	gw := cnp["egress"].([]any)[0].(map[string]any)
 	if !strings.Contains(fmt.Sprint(gw["toEndpoints"]), "app:factory-gateway") || fmt.Sprint(gw["toPorts"]) != "[map[ports:[map[port:8081 protocol:TCP]]]]" {
@@ -4009,7 +4012,7 @@ func TestNewRunnerRefusesEgressProbeTargetsTheProbeCannotUse(t *testing.T) {
 		{"", "192.0.2.7:443", `runner: the egress canary must be a name and a port, is ""`},
 		{"example.com:443", "one.one.one.one:443", `runner: the egress direct IP must be an IP and a port, is "one.one.one.one:443"`},
 		{"example.com:443", "192.0.2.7", `runner: the egress direct IP must be an IP and a port, is "192.0.2.7"`},
-		{"proxy.golang.org:443", "192.0.2.7:443", "runner: the egress canary proxy.golang.org is on the sandbox's DNS allowlist, so its probe would fail every session's start"},
+		{"athens.platform.svc.cluster.local:3000", "192.0.2.7:443", "runner: the egress canary athens.platform.svc.cluster.local is on the sandbox's DNS allowlist, so its probe would fail every session's start"},
 		{"Factory-Gateway.factory.svc.cluster.local.:8081", "192.0.2.7:443", "runner: the egress canary Factory-Gateway.factory.svc.cluster.local. is on the sandbox's DNS allowlist, so its probe would fail every session's start"},
 	} {
 		cfg := testRunnerConfig()

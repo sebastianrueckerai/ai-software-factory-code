@@ -1,7 +1,6 @@
 step: repo-map
 purpose: session
 reader: model
-guide: false
 forms: []
 chunks: [factory, narration]
 paragraph: repo-map
