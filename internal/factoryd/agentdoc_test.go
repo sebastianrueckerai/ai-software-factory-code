@@ -334,7 +334,7 @@ func TestAgentDocSpansMarkExampleInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen(msg, "message-responder")
+	seen(msg, "message-responder-human")
 }
 
 // The check-in's timeline record keeps its guidance text: a continue that

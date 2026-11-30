@@ -205,7 +205,11 @@ func (r *Runner) MessageSession(ctx context.Context, taskID, user, text string) 
 		return ErrNoLiveSession
 	}
 	w := ls.worker
-	p, err := prompts.Build("message-responder", sessionMessage(user, text))
+	step := "message-responder-human"
+	if user == ChatUser {
+		step = "message-responder"
+	}
+	p, err := prompts.Build(step, sessionMessage(user, text))
 	if err == nil {
 		err = r.messageWorker(ctx, w.ns, w.pod, w.token, p)
 	}

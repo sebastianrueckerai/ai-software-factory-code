@@ -85,7 +85,8 @@ func init() {
 		sessionFixture("screening", harness.TaskBrief{ReportMode: true}))
 	prompts.RegisterStep("repo-map", []string{"factoryd.(*Runner).planMap"},
 		sessionFixture("repo-map", harness.TaskBrief{ReportMode: true, Map: agentDocLoopMap}))
-	prompts.RegisterStep("message-responder", []string{"factoryd.(*Runner).MessageSession"}, sessionMessage("sebastian", "Why is the check red?"))
+	prompts.RegisterStep("message-responder", []string{"factoryd.(*Runner).MessageSession"}, sessionMessage(ChatUser, "Why is the check red?"))
+	prompts.RegisterStep("message-responder-human", []string{"factoryd.(*Runner).MessageSession"}, sessionMessage("sebastian", "Why is the check red?"))
 	prompts.RegisterStep("supervisor-guidance", []string{"factoryd.(*Runner).message"}, "Run bash check changed before you end the session.")
 	prompts.RegisterStep("nudge", []string{"factoryd.(*Runner).nudge"}, Nudge{Tool: "bash", Call: "go test ./...", Count: 3}.Text())
 	prompts.RegisterStep("limit-note", []string{"factoryd.(*Runner).watchLimits"},

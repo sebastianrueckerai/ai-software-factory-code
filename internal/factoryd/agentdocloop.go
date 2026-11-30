@@ -244,7 +244,7 @@ const agentDocLoopMessageText = "The counter fix reads well. Carry the skipped-r
 // over it, as the session reads it the first time — the runner's own
 // composer, fixture words.
 func agentDocLoopMessage() (prompts.Prompt, []agentdoc.Span, error) {
-	p, err := prompts.Build("message-responder", sessionMessage("fixture-writer", agentDocLoopMessageText))
+	p, err := prompts.Build("message-responder-human", sessionMessage("fixture-writer", agentDocLoopMessageText))
 	if err != nil {
 		return p, nil, err
 	}

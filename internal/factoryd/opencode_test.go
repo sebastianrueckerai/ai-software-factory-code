@@ -1797,14 +1797,14 @@ func TestOpencodeMessageSendsAStepsStandingTextOnce(t *testing.T) {
 	defer srv.Close()
 	run := sessionPrompt(t, "o")
 	oc := &Opencode{base: srv.URL, sessionID: "ses_1", read: map[string]bool{run.Step(): true}}
-	for _, p := range []prompts.Prompt{run, testPrompt(t, "message-responder", sessionMessage("Ann", "carry on")),
-		testPrompt(t, "message-responder", sessionMessage("Ann", "and push")), pushedNote(t, "periodic check-in")} {
+	first := testPrompt(t, "message-responder-human", sessionMessage("Ann", "carry on"))
+	second := testPrompt(t, "message-responder-human", sessionMessage("Ann", "and push"))
+	for _, p := range []prompts.Prompt{run, first, second, pushedNote(t, "periodic check-in")} {
 		if err := oc.Message(context.Background(), p); err != nil {
 			t.Fatal(err)
 		}
 	}
-	chat, _ := writingguide.Form("chat")
-	want := []string{run.Facts(), chat + "\n\n" + sessionMessage("Ann", "carry on"),
+	want := []string{run.Facts(), first.Text(),
 		sessionMessage("Ann", "and push"), "periodic check-in"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("the session read %q, want %q", got, want)
