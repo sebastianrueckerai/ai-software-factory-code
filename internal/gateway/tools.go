@@ -383,6 +383,7 @@ type toolCaller struct {
 	pv      *policy.Version
 	task    Task
 	session string
+	step    string
 }
 
 type callerKey struct{}
@@ -421,7 +422,7 @@ func (s *Server) mcpHandler() http.Handler {
 			s.refuse(w, pid, id.TaskID, "", "refused_task_unknown", "no task row for "+id.TaskID, "", http.StatusNotFound, "invalid_request_error")
 			return
 		}
-		h.ServeHTTP(w, r.WithContext(context.WithValue(ctx, callerKey{}, &toolCaller{pv: pv, task: task, session: id.Session})))
+		h.ServeHTTP(w, r.WithContext(context.WithValue(ctx, callerKey{}, &toolCaller{pv: pv, task: task, session: id.Session, step: r.Header.Get("X-Factory-Step")})))
 	})
 }
 
@@ -686,6 +687,20 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		})
 	if s.opts.Cloud != nil {
 		s.addCloudTools(srv, c)
+	}
+	if t, ok := prompts.GuideTool(c.step); ok {
+		input := new(jsonschema.Schema)
+		if b, err := json.Marshal(t.Parameters); err == nil {
+			json.Unmarshal(b, input) // #nosec G104 -- the bytes are a marshalled schema, which always parse
+		}
+		srv.AddTool(&mcp.Tool{Name: policy.ToolGuide, Description: t.Description, InputSchema: input},
+			func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				var in struct {
+					Name string `json:"name"`
+				}
+				json.Unmarshal(req.Params.Arguments, &in) // #nosec G104 -- a non-object answer is a name that is no skill of the job
+				return s.guide(ctx, c, in.Name), nil
+			})
 	}
 	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -1318,6 +1333,25 @@ func (s *Server) manualRead(c *toolCaller) *mcp.CallToolResult {
 		return r
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: manual.Text()}}}
+}
+
+// guide answers the guide tool: one of the caller's step's skills, its body
+// under its trigger line; a name that is no skill of the job gets the
+// refusal that names the skills to read instead.
+func (s *Server) guide(ctx context.Context, c *toolCaller, name string) *mcp.CallToolResult {
+	tool := policy.ToolGuide
+	if c.task.Status != "running" {
+		return s.refuseTool(c, tool, "refused_task_status", "the task is "+c.task.Status)
+	}
+	if r := s.admitTool(c, tool); r != nil {
+		return r
+	}
+	body, ok := prompts.Skill(c.step, name)
+	if !ok {
+		return s.refuseTool(c, tool, "refused_arguments", body)
+	}
+	s.auditTool(c, tool, "skill_read", name, &c.task.SpentEUR, nil)
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: body}}}
 }
 
 // taskCosts answers the caller's own figures, or those of a named task

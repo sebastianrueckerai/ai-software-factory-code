@@ -130,3 +130,30 @@ func TestIdentityProxyForwardsMCP(t *testing.T) {
 		t.Fatalf("forwarded %s with auth %q accept %q, status %d", path, auth, accept, rec.Code)
 	}
 }
+
+// The proxy forwards the session's step as X-Factory-Step, so the gateway
+// reads the step's pinned texts; an incoming one of the agent's own cannot
+// survive the proxy.
+func TestIdentityProxySetsTheStepHeader(t *testing.T) {
+	var seen []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("X-Factory-Step"))
+	}))
+	defer upstream.Close()
+
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte("jwt-one\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := &IdentityProxy{GatewayURL: upstream.URL, TokenFile: tokenFile, Step: "coding"}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	req.Header.Set("X-Factory-Step", "forged")
+	p.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if strings.Join(seen, ",") != "coding" {
+		t.Fatalf("upstream steps = %v, want the proxy's step", seen)
+	}
+}

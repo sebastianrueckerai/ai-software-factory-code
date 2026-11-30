@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -2321,5 +2322,60 @@ func TestPlannerFilingTools(t *testing.T) {
 	text, isErr := e.call(t, policy.ToolFileCards, map[string]any{"cards": []any{card}})
 	if want := "the answer was refused:\n- plan: card links-api: brief empty\nfix it and file again in this session"; !isErr || text != want {
 		t.Fatalf("factoryd's finding = %q (%v), want %q", text, isErr, want)
+	}
+}
+
+// guideSession is an MCP session of a caller whose task runs and whose
+// class allows guide, with the worker's X-Factory-Step in its caller's step.
+func guideSession(t *testing.T, step string) *mcp.ClientSession {
+	t.Helper()
+	pv := testPolicy(7, 20)
+	pv.Document.Classes["all"] = policy.Class{Tools: map[string]policy.ToolCap{policy.ToolGuide: {}}}
+	pv.Projects = map[string]policy.ProjectConfig{"code": {Repository: "sf/code", Namespaces: []string{"factory"}}}
+	task := Task{ID: "t-1", BudgetEUR: 1, Status: "running", Classes: []string{"all"}, Repository: "sf/code"}
+	c := &toolCaller{pv: &pv, task: task, session: "s-1", step: step}
+	server, client := mcp.NewInMemoryTransports()
+	ctx := context.Background()
+	if _, err := NewServer(ServerOptions{Store: newMemStore(task), Prices: testPrices}).toolServer(c).Connect(ctx, server, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, client, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { session.Close() })
+	return session
+}
+
+// The guide tool answers a skill of the step with the file's body, under
+// its trigger line, and refuses a name that is no skill of the job with the
+// skills it may read.
+func TestGuideAnswersASkillAndRefusesANameOfAnotherJob(t *testing.T) {
+	session := guideSession(t, "coding")
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: policy.ToolGuide, Arguments: map[string]any{"name": "request-tool"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("a skill of the job is refused: %v", res.Content[0].(*mcp.TextContent).Text)
+	}
+	full, err := os.ReadFile("../prompts/skills/coding/request-tool.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, _ := strings.Cut(strings.TrimSpace(string(full)), "\n\n")
+	if got := res.Content[0].(*mcp.TextContent).Text; got != body {
+		t.Errorf("guide = %q, want the file without its first two lines", got)
+	}
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{Name: policy.ToolGuide, Arguments: map[string]any{"name": "tables"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IsError {
+		t.Fatal("a name that is no skill of the job is answered")
+	}
+	const want = "guide: tables is no skill of this job: read one of debugging, delegate-card, ask-human, request-tool"
+	if got := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(got, want) {
+		t.Errorf("the refusal = %q, want it to hold %q", got, want)
 	}
 }

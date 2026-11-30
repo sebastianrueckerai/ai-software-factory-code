@@ -17,6 +17,10 @@ type IdentityProxy struct {
 	GatewayURL string
 	TokenFile  string
 	HTTP       *http.Client // nil = no timeout, streaming-safe
+	// Step is the session's prompt step (TaskBrief.Step), forwarded as
+	// X-Factory-Step. The gateway reads it only to pick the step's pinned
+	// texts, so the agent cannot raise its standing by forging the header.
+	Step string
 }
 
 func (p *IdentityProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -54,6 +58,9 @@ func (p *IdentityProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
+	if p.Step != "" {
+		req.Header.Set("X-Factory-Step", p.Step)
+	}
 
 	client := p.HTTP
 	if client == nil {
