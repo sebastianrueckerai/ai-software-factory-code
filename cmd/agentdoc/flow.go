@@ -141,7 +141,7 @@ func writeFlow(path string, v policy.Version) error {
 	if err != nil {
 		return err
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- -flow is the operator's own file; the flow writes only where the operator pointed it
 	if err != nil {
 		return err
 	}
@@ -153,7 +153,7 @@ func writeFlow(path string, v policy.Version) error {
 		return fmt.Errorf("flow: %s holds no %s..%s markers", path, begin, end)
 	}
 	out := string(raw)[:i+len(begin)] + "\n```mermaid\n" + block + "```\n" + string(raw)[j:]
-	return os.WriteFile(path, []byte(out), 0o600)
+	return os.WriteFile(path, []byte(out), 0o600) // #nosec G703 -- -flow is the operator's own file; the flow writes only where the operator pointed it
 }
 
 // flowStageRefusal runs the stage-wording check over one stage, so the
