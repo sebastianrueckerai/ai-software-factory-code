@@ -278,7 +278,7 @@ func TestPoolEscalationFallback(t *testing.T) {
 	// the analysis of two verified findings, on the card
 	found := "Two verified findings: the replica doubles the p99 latency, and the escalation pool is spent."
 	analysis := `{"task_id":"t-e","found":"` + found + `","recommendation":"Grant one sizing exception"}`
-	equal(t, "the attach_analysis turn", agentCall(t, r, path, ck, csrf, "attach_analysis", analysis, "analysis attached"), []string{
+	equal(t, "the attach_analysis turn", afterFetch(t, agentCall(t, r, path, ck, csrf, "attach_analysis", analysis, "analysis attached"), "attach_analysis"), []string{
 		`tool {"arguments":` + analysis + `,"duration_ms":0,"name":"attach_analysis","result":"Recorded the analysis on the card #13; the humans read it beside its ask there."}`,
 		`applied {"result":"Recorded the analysis on the card #13; the humans read it beside its ask there.","tool":"attach_analysis"}`,
 		`text {"text":"analysis attached"}`, `done {}`})
