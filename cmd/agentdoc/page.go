@@ -321,6 +321,8 @@ func toolOrigin(sp agentdoc.Span, name, description string) string {
 		return "the gateway's description"
 	case name == console.ToolSchemaName:
 		return "a core chat tool: the index of the rare tools"
+	case name == prompts.GuideToolName:
+		return "a core chat tool: the index of the step's skills"
 	case sp.Tier == agentdoc.TierCore:
 		return "a core chat tool"
 	case sp.Tier == agentdoc.TierRare:

@@ -27,7 +27,7 @@ func chatTiers() prompts.Tools {
 func chatTier(name string) string {
 	tiers := chatTiers()
 	switch {
-	case name == ToolSchemaName || slices.Contains(tiers.Chat, name):
+	case name == ToolSchemaName || name == prompts.GuideToolName || slices.Contains(tiers.Chat, name):
 		return agentdoc.TierCore
 	case slices.Contains(tiers.Rare, name):
 		return agentdoc.TierRare

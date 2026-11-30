@@ -264,8 +264,8 @@ func TestPageListsRareToolsBehindToolSchema(t *testing.T) {
 	if j := strings.Index(section[1:], "\n## "); j >= 0 {
 		section = section[:j+1]
 	}
-	if n := strings.Count(section, "\n- `"); n != 21 {
-		t.Errorf("the section lists %d tools, want 21:\n%s", n, section)
+	if n := strings.Count(section, "\n- `"); n != 23 {
+		t.Errorf("the section lists %d tools, want 23:\n%s", n, section)
 	}
 	if !strings.Contains(section, "\n- `board`: ") || strings.Contains(section, "\n- `card`: ") {
 		t.Errorf("the section does not list the rare board alone of the two:\n%s", section)
