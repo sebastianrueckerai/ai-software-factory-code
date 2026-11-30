@@ -4919,7 +4919,7 @@ func (t *taskRun) awaitPoster(reason string) (final, why string, changes []strin
 	if err := workflow.ExecuteActivity(t.short, ActivityRequestInfo, t.taskID, reason).Get(t.ctx, &t.infoRequest); err != nil {
 		return "failed", "request information: " + errMessage(err), nil
 	}
-	t.anchors = append(t.anchors, anchor{comment: t.infoRequest, request: true})
+	t.anchors = append(t.anchors, anchor{comment: t.infoRequest, request: true, question: reason})
 	return t.waitPoster(workflow.Now(t.ctx))
 }
 

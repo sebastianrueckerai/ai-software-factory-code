@@ -2769,7 +2769,7 @@ func escalationAnchors(events []IntakeEvent, asks []AskAnchor) (anchors []anchor
 	}
 	for _, e := range events {
 		if e.Kind == IntakeInfoRequest {
-			anchors = append(anchors, anchor{comment: e.CommentID, request: true})
+			anchors = append(anchors, anchor{comment: e.CommentID, request: true, question: e.Body})
 		}
 	}
 	return anchors, question, choices

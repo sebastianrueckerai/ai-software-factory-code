@@ -430,7 +430,7 @@ func besideTheChecks(t *testing.T, review time.Duration) *gateHarness {
 // workflow's clock from the start.
 func (g *gateHarness) onSetGate() *[]string {
 	var got []string
-	g.env.OnActivity(ActivitySetGate, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
+	g.env.OnActivity(ActivitySetGate, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).Return(
 		func(ctx context.Context, taskID, gate string, since time.Time) error {
 			got = append(got, fmt.Sprintf("%s since %s at %s", gate, since.Sub(g.started), g.env.Now().Sub(g.started)))
 			return nil
@@ -1957,8 +1957,8 @@ func TestProgramBySessionMode(t *testing.T) {
 // "session <attempt>", in the order they ran.
 func (h *workflowHarness) onAnswers(verdict func(text string) (ScreenResult, error), sessions ...SessionResult) *[]string {
 	var calls []string
-	h.env.OnActivity(ActivityScreenAnswer, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID, text string, pin int64) (ScreenResult, error) {
+	h.env.OnActivity(ActivityScreenAnswer, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, text, question string, pin int64) (ScreenResult, error) {
 			calls = append(calls, fmt.Sprintf("screen %s pin %d", text, pin))
 			return verdict(text)
 		})
@@ -2084,7 +2084,7 @@ func TestScreenAnswerFailsClosed(t *testing.T) {
 	} {
 		r, store, _ := newGateRunner(t, task, &gateForgejo{})
 		r.supervisor = testSupervisorModel(tc.model.srv(t).URL)
-		val, err := execActivity(t, r, ActivityScreenAnswer, "t1", "visitor: Firefox 131", int64(7))
+		val, err := execActivity(t, r, ActivityScreenAnswer, "t1", "visitor: Firefox 131", "Which Firefox version runs?", int64(7))
 		res := getInto[ScreenResult](t, val, err)
 		if res.Verdict != ScreenSuspect || !slices.Equal(res.Reasons, []string{tc.reason}) {
 			t.Fatalf("%s: result %+v, want suspect %q", name, res, tc.reason)

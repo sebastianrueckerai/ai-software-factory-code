@@ -111,18 +111,13 @@ func AnswerSchema(f CaseFacts, rung int) map[string]any {
 		verdicts["properties"] = props
 		verdicts["required"] = slices.Clone(f.Findings)
 	}
-	return map[string]any{
+	s := map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"decision": map[string]any{
 				"type":        "string",
 				"enum":        decisionEnum(f, rung),
 				"description": "the action this rung takes, one of the offered actions, or hand_up when the rung cannot resolve",
-			},
-			"reason_kind": map[string]any{
-				"type":        "string",
-				"enum":        slices.Clone(answerReasonKinds),
-				"description": "the kind of reason the answer answers",
 			},
 			"model": map[string]any{
 				"type":        "string",
@@ -151,9 +146,18 @@ func AnswerSchema(f CaseFacts, rung int) map[string]any {
 				"additionalProperties": false,
 			},
 		},
-		"required":             []string{"decision", "reason_kind", "verdicts", "note", "recommendation"},
+		"required":             []string{"decision", "verdicts", "note", "recommendation"},
 		"additionalProperties": false,
 	}
+	if rung != 1 {
+		s["properties"].(map[string]any)["reason_kind"] = map[string]any{
+			"type":        "string",
+			"enum":        slices.Clone(answerReasonKinds),
+			"description": "the kind of reason the answer answers",
+		}
+		s["required"] = []string{"decision", "reason_kind", "verdicts", "note", "recommendation"}
+	}
+	return s
 }
 
 // RungAnswer is a rung's answer as the model's tool call parses it: the
@@ -319,7 +323,8 @@ func offeredText(names []string) string {
 // the schema does not have or leaves a required field out, a decision
 // outside the rung's offered actions and hand_up, a recommended action
 // outside the offered actions (outside the actions of the rungs above on
-// a hand_up), a reason_kind outside the closed enum, a verdict on an id
+// a hand_up), a reason_kind outside the closed enum (rung 1 carries none:
+// code sets its reason_kind from the case kind), a verdict on an id
 // the facts do not hold, a finding without one or a null one, a verdict
 // outside the check-in's three or without its evidence, a model outside
 // handoverModels or left out of a handover, a draw whose count is no
@@ -341,11 +346,15 @@ func ParseRungAnswer(f CaseFacts, rung int, text string) (RungAnswer, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&j); err != nil {
 		if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
-			return RungAnswer{}, fmt.Errorf("the answer holds the field %s, which the schema does not have; the fields are decision, reason_kind, verdicts, model, note, recommendation and draw (a draw holds sessions and money; a recommendation action and grounds; a verdict verdict and evidence)", field)
+			return RungAnswer{}, fmt.Errorf("the answer holds the field %s, which the schema does not have; the fields are decision, verdicts, model, note, recommendation and draw (a draw holds sessions and money; a recommendation action and grounds; a verdict verdict and evidence), and reason_kind on rung 2", field)
 		}
 		return RungAnswer{}, fmt.Errorf("the answer is malformed: %w", err)
 	}
 	offered := answerDecisions(f, rung)
+	if rung == 1 && j.ReasonKind == nil {
+		kind := string(f.Kind)
+		j.ReasonKind = &kind
+	}
 	switch {
 	case j.Decision == nil:
 		return RungAnswer{}, errors.New("the answer leaves decision out; the rung answers with " + offeredText(offered) + handUpText(rung))
