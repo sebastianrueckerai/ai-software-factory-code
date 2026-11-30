@@ -271,3 +271,80 @@ func RefuseMisnamedMigrations(g PushGit, globs []string, own, base, head string)
 	}
 	return nil
 }
+
+// testFile matches the files whose test names the rule guards: Go's and
+// the front-end naming the battery saw lose tests to a write.
+var testFile = regexp.MustCompile(`(_test\.go|\.test\.[a-z]+|\.spec\.[a-z]+)$`)
+
+// goTestName matches Go's test functions; jsTestTitle matches the titles
+// of it( and test( calls. Go's regexp holds no backreference, so the
+// three quote forms are three alternatives; the title is the first
+// non-empty group of a match.
+var (
+	goTestName  = regexp.MustCompile(`(?m)^func (Test|Fuzz|Benchmark|Example)[A-Za-z0-9_]+\(`)
+	jsTestTitle = regexp.MustCompile(`(?m)^\s*(?:it|test)\("([^"\n]{1,200})"|^\s*(?:it|test)\('([^'\n]{1,200})'|^\s*(?:it|test)\(` + "`" + `([^` + "`" + `\n]{1,200})` + "`")
+)
+
+// testNames reads one commit's test files and the names each holds: the
+// Go test functions and the front-end titles. The names keep their file
+// order, so a refusal names the first lost test the file carries.
+func testNames(g PushGit, own, commit string) (map[string][]string, error) {
+	out, err := g.Git(own, "ls-tree", "-r", "--name-only", commit)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string][]string{}
+	for _, file := range strings.Split(out, "\n") {
+		if !testFile.MatchString(file) {
+			continue
+		}
+		body, err := g.Git(own, "show", commit+":"+file)
+		if err != nil {
+			return nil, err
+		}
+		var held []string
+		for _, m := range goTestName.FindAllStringSubmatch(body, -1) {
+			held = append(held, strings.TrimSuffix(m[0], "(")[len("func "):])
+		}
+		for _, m := range jsTestTitle.FindAllStringSubmatch(body, -1) {
+			for _, g := range m[1:] {
+				if g != "" {
+					held = append(held, g)
+					break
+				}
+			}
+		}
+		names[file] = held
+	}
+	return names, nil
+}
+
+// RefuseRemovedTests stops a push whose head lost a test the base holds:
+// three small runs overwrote a test file with write and shipped without
+// the tests it replaced. In each file the base and the head both hold
+// that matches *_test.go, *.test.* or *.spec.*, it reads the test names
+// (Go's Test, Fuzz, Benchmark and Example functions, the titles of it(
+// and test() and refuses a name the head lacks; a file the head deletes
+// and a test the head adds both pass. The next session reads the refusal
+// as a finding. Computed against own, as the other rules are.
+func RefuseRemovedTests(g PushGit, own, base, head string) error {
+	baseNames, err := testNames(g, own, base)
+	if err != nil {
+		return err
+	}
+	headNames, err := testNames(g, own, head)
+	if err != nil {
+		return err
+	}
+	for file, held := range baseNames {
+		if _, ok := headNames[file]; !ok {
+			continue
+		}
+		for _, name := range held {
+			if !slices.Contains(headNames[file], name) {
+				return fmt.Errorf("%w: %s lost %s, which the base holds: put it back, or call escalate if the card needs it gone", ErrPushRefused, file, name)
+			}
+		}
+	}
+	return nil
+}
