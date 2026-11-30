@@ -372,17 +372,19 @@ func TestEveryProfileHasAStep(t *testing.T) {
 }
 
 // The factory chunk goes to the steps that act across the factory's flow,
-// the narration chunk to the sessions that write most.
+// the narration chunk to the sessions that write most, and to the direct
+// steps that write between tool calls.
 func TestChunkCarriers(t *testing.T) {
 	producers := []string{"coding", "coding-card", "prover", "repo-map", "screening"}
 	planner := []string{"planner-cards", "planner-criteria", "planner-replan", "planner-revert", "planner-spec"}
+	direct := []string{"case-checkin", "checkin-dead", "checkin-gate", "checkin-session", "research"}
 	want := map[string][]string{
 		"factory": slices.Sorted(slices.Values(slices.Concat([]string{"case-checkin", "checkin-dead", "checkin-gate", "checkin-session",
 			"delta-planner", "project-agent"}, producers, planner))),
-		"narration": slices.Sorted(slices.Values(slices.Concat(producers, planner))),
+		"narration": slices.Sorted(slices.Values(slices.Concat(direct, producers, planner))),
 	}
-	if len(want["factory"]) != 16 || len(want["narration"]) != 10 {
-		t.Fatalf("the lists hold %d and %d steps, want 16 and 10", len(want["factory"]), len(want["narration"]))
+	if len(want["factory"]) != 16 || len(want["narration"]) != 15 {
+		t.Fatalf("the lists hold %d and %d steps, want 16 and 15", len(want["factory"]), len(want["narration"]))
 	}
 	for chunk, steps := range want {
 		var got []string
@@ -564,15 +566,15 @@ func TestScreeningPromptHasNoShape(t *testing.T) {
 }
 
 // Standing words, counted from the files: the line form 71, factory 55 and
-// narration 59 (114 chunks), paragraph 105: 290.
+// narration 72 (127 chunks), paragraph 105: 303.
 func TestScreeningStandingWords(t *testing.T) {
 	parts := built(t, "screening").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{71, 114, 105}; got != want {
+	if want := [3]int{71, 127, 105}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2]; total != 290 {
-		t.Errorf("standing words = %d, want 290", total)
+	if total := got[0] + got[1] + got[2]; total != 303 {
+		t.Errorf("standing words = %d, want 303", total)
 	}
 }
 
@@ -609,15 +611,15 @@ func TestProverKeepsTheRunCommand(t *testing.T) {
 }
 
 // Standing words, counted from the files: no form, factory 55 and
-// narration 59 (114 chunks), paragraph 148: 262.
+// narration 72 (127 chunks), paragraph 148: 275.
 func TestProverStandingWords(t *testing.T) {
 	parts := built(t, "prover").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{0, 114, 148}; got != want {
+	if want := [3]int{0, 127, 148}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2]; total != 262 {
-		t.Errorf("standing words = %d, want 262", total)
+	if total := got[0] + got[1] + got[2]; total != 275 {
+		t.Errorf("standing words = %d, want 275", total)
 	}
 	env, err := prompts.SessionEnv("prover")
 	if err != nil || !slices.Contains(env, "OPENCODE_DISABLE_PROJECT_CONFIG=1") {
@@ -641,12 +643,12 @@ func TestRepoMapLoadsProjectConfig(t *testing.T) {
 	}
 }
 
-// Standing words, counted from the files: factory 55 and narration 59 (114
+// Standing words, counted from the files: factory 55 and narration 72 (127
 // chunks), paragraph 63: 177.
 func TestRepoMapStandingWords(t *testing.T) {
 	parts := built(t, "repo-map").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{0, 114, 63}; got != want {
+	if want := [3]int{0, 127, 63}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
 }
@@ -679,16 +681,16 @@ func TestEachPlannerStepKeepsItsForms(t *testing.T) {
 
 // Standing words, counted from the files by hand: the form words are line
 // 71, summary 162, title 71, why 157, brief 358 and ask 434; the chunks are
-// 114 (factory 55, narration 59). Spec 667 + 114 + 106 = 887, criteria
-// 71 + 114 + 114 = 299, cards 1,182 + 114 + 111 = 1,407, replan
-// 1,253 + 114 + 106 = 1,473 and revert 71 + 114 + 62 = 247.
+// 127 (factory 55, narration 72). Spec 667 + 127 + 106 = 900, criteria
+// 71 + 127 + 114 = 312, cards 1,182 + 127 + 111 = 1,420, replan
+// 1,253 + 127 + 106 = 1,486 and revert 71 + 127 + 62 = 260.
 func TestPlannerStepsStandingWords(t *testing.T) {
 	for step, want := range map[string][4]int{
-		"planner-spec":     {667, 114, 106, 887},
-		"planner-criteria": {71, 114, 114, 299},
-		"planner-cards":    {1182, 114, 111, 1407},
-		"planner-replan":   {1253, 114, 106, 1473},
-		"planner-revert":   {71, 114, 62, 247},
+		"planner-spec":     {667, 127, 106, 900},
+		"planner-criteria": {71, 127, 114, 312},
+		"planner-cards":    {1182, 127, 111, 1420},
+		"planner-replan":   {1253, 127, 106, 1486},
+		"planner-revert":   {71, 127, 62, 260},
 	} {
 		parts := built(t, step).Parts()
 		got := [4]int{parts.Forms, parts.Chunks, parts.Paragraph, parts.Forms + parts.Chunks + parts.Paragraph}
