@@ -740,7 +740,7 @@ func TestAgentDocLoopMomentsRecord(t *testing.T) {
 	v := agentDocLoopPolicy()
 	for _, tc := range []struct{ id, moment, push, card string }{
 		{"coding", "start", "", "code-card"},
-		{"message-responder-human", "turn", "writer", "code-card"},
+		{"message-responder", "turn", "writer", "code-card"},
 		{"planner", "spec", "", "plan-issue"},
 		{"screening", "issue", "", "outsider-issue"},
 	} {
