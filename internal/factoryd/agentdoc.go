@@ -489,7 +489,7 @@ func agentDocAnswer(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
 	restoreTag := randomTag
 	randomTag = func() string { return agentDocAnswerTag }
-	_, err = r.ScreenAnswer(ctx, agentDocTask, answer, 0)
+	_, err = r.ScreenAnswer(ctx, agentDocTask, answer, "", 0)
 	randomTag = restoreTag
 	if err != nil {
 		return nil, err

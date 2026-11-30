@@ -1564,12 +1564,25 @@ func (t *taskRun) screenAnswers() (final, why string, findings []string) {
 	var reasons []string
 	for ; t.screened < len(t.posterInfo); t.screened++ {
 		var res ScreenResult
-		err := workflow.ExecuteActivity(ctx, ActivityScreenAnswer, t.taskID, t.posterInfo[t.screened], t.cfg.PolicyVersion).Get(t.ctx, &res)
+		err := workflow.ExecuteActivity(ctx, ActivityScreenAnswer, t.taskID, t.posterInfo[t.screened],
+			t.posterQuestion(t.answerComments[t.screened]), t.cfg.PolicyVersion).Get(t.ctx, &res)
 		for _, r := range suspectReasons(res, err) {
 			reasons = append(reasons, fmt.Sprintf("answer %d (%q): %s", t.screened+1, t.posterInfo[t.screened], r))
 		}
 	}
 	return t.awaitSuspect(reasons)
+}
+
+// posterQuestion is the question the newest request anchor before the
+// answer's comment asked, "" when no request stands before it.
+func (t *taskRun) posterQuestion(comment int64) string {
+	question := ""
+	for _, a := range t.anchors {
+		if a.request && a.comment < comment && a.question != "" {
+			question = a.question
+		}
+	}
+	return question
 }
 
 // passedAnswers are the author's answers the screening passed, or let

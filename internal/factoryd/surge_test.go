@@ -504,8 +504,8 @@ func TestAwaitSlotKeepsTheTimeTheAnswerArrived(t *testing.T) {
 	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
 	g.state.Standing = harness.StandingOutside
 	g.onScreen(ScreenResult{Verdict: ScreenClear})
-	g.env.OnActivity(ActivityScreenAnswer, mock.Anything, "t1", mock.Anything, mock.Anything).After(30 * time.Minute).Return(
-		func(ctx context.Context, taskID, text string, pin int64) (ScreenResult, error) {
+	g.env.OnActivity(ActivityScreenAnswer, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).After(30 * time.Minute).Return(
+		func(ctx context.Context, taskID, text, question string, pin int64) (ScreenResult, error) {
 			return ScreenResult{Verdict: ScreenClear}, nil
 		})
 	g.onAnswers(clearAnswer, needsInfo("s1"), pushed("s2", "c2"))

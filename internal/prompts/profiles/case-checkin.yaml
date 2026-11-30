@@ -2,7 +2,7 @@ step: case-checkin
 purpose: checkin
 reader: human
 forms: [line]
-chunks: [factory]
+chunks: [factory, narration]
 paragraph: case-checkin
 facts: text
 answer: ""
@@ -11,4 +11,4 @@ tools:
   gateway: []
   chat: []
 agents_md: false
-budget_words: 192
+budget_words: 273

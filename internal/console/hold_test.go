@@ -414,7 +414,7 @@ func TestHoldAskDeployAnywayReachesActFromTheChat(t *testing.T) {
 				return "9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d", nil
 			}
 			r.tasks.tasks = append(r.tasks.tasks, holdAsk())
-			g.replies = [][]string{{call(1, "answer", `{"task_id":"#77","text":"Deploy anyway"}`)}, {say("Done.")}}
+			g.replies = [][]string{{fetchCall(1, "answer", `{"task_id":"#77","text":"Deploy anyway"}`)}, {say("Done.")}}
 			ck, s := r.loggedIn(t)
 			_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"deploy anyway on the held ask"}})
 			if len(*deploys) != 0 {

@@ -27,7 +27,7 @@ func chatTiers() prompts.Tools {
 func chatTier(name string) string {
 	tiers := chatTiers()
 	switch {
-	case name == ToolSchemaName || slices.Contains(tiers.Chat, name):
+	case name == ToolSchemaName || name == prompts.GuideToolName || slices.Contains(tiers.Chat, name):
 		return agentdoc.TierCore
 	case slices.Contains(tiers.Rare, name):
 		return agentdoc.TierRare
@@ -96,6 +96,9 @@ func (t *turn) offered() []factoryd.OperatorTool {
 	if len(index) > 0 {
 		defs = append(defs, toolSchemaDef(index))
 	}
+	if tool, ok := prompts.GuideTool("project-agent"); ok {
+		defs = append(defs, factoryd.OperatorTool{Name: tool.Name, Description: tool.Description, Parameters: tool.Parameters})
+	}
 	return defs
 }
 
@@ -140,6 +143,20 @@ func (t *turn) toolSchema(args string) string {
 	}
 	t.fetch(in.Name)
 	return string(b)
+}
+
+// guide answers a guide call: one of the project agent's skills, its body
+// under its trigger line; a name that is no skill of the job gets the
+// refusal that names the skills to read instead.
+func (t *turn) guide(args string) string {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(args), &in); err != nil {
+		return "The arguments are no JSON object of " + prompts.GuideToolName + "'s parameters."
+	}
+	body, _ := prompts.Skill("project-agent", in.Name)
+	return body
 }
 
 // rareOffered are the rare tools the turn's human may use, in ChatTools

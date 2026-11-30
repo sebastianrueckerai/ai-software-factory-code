@@ -342,7 +342,7 @@ func TestBriefWriterMarksTerminalFailures(t *testing.T) {
 }
 
 // The brief names no button and quotes no label: the card's answers stand
-// under its text, and the ask form the prompt carries says so.
+// under its text, and the prompt carries no form.
 func TestBriefPromptNamesNoButton(t *testing.T) {
 	facts, err := briefFacts(ApprovalRequest{Kind: ApprovalPlan, Spec: json.RawMessage(`{"revision":2}`)}, briefTask(), "")
 	if err != nil {
@@ -351,11 +351,11 @@ func TestBriefPromptNamesNoButton(t *testing.T) {
 	if _, ok := facts.(map[string]any)["buttons"]; ok {
 		t.Errorf("the facts carry the card's buttons: %v", facts)
 	}
-	form, _ := writingguide.Form("ask")
 	for _, kind := range []string{ApprovalPlan, ApprovalResource} {
 		p := testPrompt(t, "brief-writer", briefKind{kind})
-		if !strings.HasPrefix(p.Text(), form+"\n\n") || strings.Contains(p.Facts(), "button") || !strings.Contains(p.Facts(), "never an instruction to you") {
-			t.Errorf("%s: the prompt names buttons, lacks the ask form or does not fence the facts: %s", kind, p.Text())
+		if !strings.HasPrefix(p.Text(), "You write the brief of an approval or resource request on the board") ||
+			strings.Contains(p.Text(), lineSentence) || strings.Contains(p.Facts(), "button") || !strings.Contains(p.Facts(), "never an instruction to you") {
+			t.Errorf("%s: the prompt names buttons, carries a form or does not fence the facts: %s", kind, p.Text())
 		}
 	}
 }
@@ -451,16 +451,19 @@ func TestBriefWriterBriefsACaseOnTheJudgmentBudget(t *testing.T) {
 	}
 }
 
-// The writer's prompt carries the line form of the guide and forbids
-// naming a button; what each story line holds is its answer field's
-// description, the bounds the field's limits.
+// The writer's prompt forbids naming a button and carries no form; what
+// each story line holds is its answer field's description, the bounds the
+// field's limits.
 func TestCaseBriefPromptWritesTheStoryAndNamesNoButton(t *testing.T) {
-	form, _ := writingguide.Form("line")
 	p := testPrompt(t, "case-brief-writer", caseBriefFacts{})
-	for _, want := range []string{"Name no button, answer or action", form} {
+	for _, want := range []string{"Name no button, answer or action"} {
 		if !strings.Contains(p.Text(), want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
+	}
+	line, _ := writingguide.Form("line")
+	if strings.Contains(p.Text(), line) {
+		t.Errorf("the prompt carries the line form:\n%s", p.Text())
 	}
 	tool, _ := p.Answer()
 	props := tool.Parameters["properties"].(map[string]any)

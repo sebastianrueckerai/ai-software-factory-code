@@ -1,9 +1,9 @@
 step: message-responder
 purpose: session
 reader: human
-forms: [chat]
+forms: []
 chunks: []
-paragraph: ""
+paragraph: message-responder
 facts: text
 answer: ""
 tools:
@@ -11,4 +11,4 @@ tools:
   gateway: []
   chat: []
 agents_md: false
-budget_words: 1058
+budget_words: 37

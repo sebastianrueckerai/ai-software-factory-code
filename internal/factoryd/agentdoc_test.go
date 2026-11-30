@@ -172,10 +172,10 @@ func TestAgentDocDirectMessages(t *testing.T) {
 		messages []message
 		tools    []string
 	}{
-		"case-checkin": {messages: []message{{role: "system", prefix: testPrompt(t, "case-checkin", nil).Text(), suffix: "A human reads the grounds."},
+		"case-checkin": {messages: []message{{role: "system", prefix: testPrompt(t, "case-checkin", nil).Text(), suffix: "grounds that a human who did not follow the card can read."},
 			{role: "user", prefix: "The review keeps raising findings on this card. How should it go on?\n",
 				suffix: "\nCalls left 20; your answer is due within 28m30s."}},
-			tools: []string{"transcript_search", "transcript_read", "card_facts", "card_step", "gates", "read_file", "grep", "cluster_facts", "answer"}},
+			tools: []string{"transcript_search", "transcript_read", "card_facts", "card_step", "gates", "read_file", "grep", "cluster_facts", "manual", "answer"}},
 		"plan-namer": {messages: []message{{role: "system", prefix: testPrompt(t, "plan-namer", "").Text(), suffix: ""},
 			{role: "user", prefix: `"Issue title: Count the skipped rows\nSpec outcome: The counter counts every row the query returns, skipped ones included.\nSummary: One card fixes the counter; one criterion proves it.\nAlready taken by other open plans: Nightly report"`}}, tools: []string{"answer"}},
 		"digest": {messages: []message{{role: "user",
@@ -334,7 +334,7 @@ func TestAgentDocSpansMarkExampleInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen(msg, "message-responder")
+	seen(msg, "message-responder-human")
 }
 
 // The check-in's timeline record keeps its guidance text: a continue that

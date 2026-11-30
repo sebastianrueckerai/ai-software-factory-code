@@ -162,9 +162,9 @@ func TestChatAnswersAPlanQuestion(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	before := r.events.count()
 	args := `{"task_id":"t-p","revision":1,"question":1,"text":"60 seconds"}`
-	g.replies = [][]string{{call(1, "answer", args)}}
+	g.replies = [][]string{{fetchCall(1, "answer", args)}}
 	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"probe every minute"}})
-	equal(t, "stream", events, []string{`proposal {"arguments":` + args + `,"description":"Answer a card, #20 t-p \"Build the link shortener.\", text 60 seconds, revision 1, ` +
+	equal(t, "stream", events, []string{schemaEvent(t, r, "ai-software-factory-code", "answer"), `proposal {"arguments":` + args + `,"description":"Answer a card, #20 t-p \"Build the link shortener.\", text 60 seconds, revision 1, ` +
 		`question 1. How often does the checker probe a site? (choices: 30 seconds / 60 seconds / 5 minutes)","expires":"EXPIRES","id":"TOKEN","tool":"answer"}`, `done {}`})
 	_, events, _ = chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
 	equal(t, "Do it", events, []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"answer","result":"Answered question 1 of plan #20."}`,
@@ -263,9 +263,9 @@ func TestChatAnswersAllPlanQuestionsAtOnce(t *testing.T) {
 	r.tasks.questions["t-p 1"] = append(r.tasks.questions["t-p 1"], factoryd.PlanQuestion{Text: "Who may add a site?", Choices: []string{"anyone", "the owner"}})
 	ck, s := r.loggedIn(t)
 	args := `{"task_id":"t-p","revision":1,"answers":[{"question":1,"text":"60 seconds"},{"question":2,"text":"30 days"},{"question":3,"text":"the owner"}]}`
-	g.replies = [][]string{{call(1, "answer", args)}}
+	g.replies = [][]string{{fetchCall(1, "answer", args)}}
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"probe every minute, keep them for a month"}})
-	equal(t, "stream", events, []string{`proposal {"arguments":` + args + `,"description":"Answer a card, #20 t-p \"Build the link shortener.\", revision 1, ` +
+	equal(t, "stream", events, []string{schemaEvent(t, r, "ai-software-factory-code", "answer"), `proposal {"arguments":` + args + `,"description":"Answer a card, #20 t-p \"Build the link shortener.\", revision 1, ` +
 		`question 1: 60 seconds, question 2: 30 days, question 3: the owner","expires":"EXPIRES","id":"TOKEN","tool":"answer"}`, `done {}`})
 	before := r.events.count()
 	note, err := r.answerAs(t, s, toolInput{TaskID: "t-p", Revision: 1, Answers: []PlanAnswerInput{{Question: 1, Text: "60 seconds"}, {Question: 2, Text: "30 days"}, {Question: 3, Text: "the owner"}}})
@@ -472,9 +472,9 @@ func TestChatDecidesTheConfirmation(t *testing.T) {
 	before := r.events.count()
 	night := "okay — confirmed. Revision 15 is fine."
 	args := `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm","text":"` + night + `"}`
-	g.replies = [][]string{{call(1, "answer", args)}}
+	g.replies = [][]string{{fetchCall(1, "answer", args)}}
 	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"the human confirmed it"}})
-	equal(t, "stream", events, []string{`proposal {"arguments":` + args + `,"description":"Answer a card, #20 t-p \"Build the link shortener.\", text ` + night +
+	equal(t, "stream", events, []string{schemaEvent(t, r, "ai-software-factory-code", "answer"), `proposal {"arguments":` + args + `,"description":"Answer a card, #20 t-p \"Build the link shortener.\", text ` + night +
 		`, revision 1, question 1. Does the plan match the spec? (decide: confirm or revise), decision confirm","expires":"EXPIRES","id":"TOKEN","tool":"answer"}`, `done {}`})
 	_, events, _ = chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
 	equal(t, "Do it", events, []string{`tool {"arguments":` + args + `,"duration_ms":0,"name":"answer","result":"Confirmed plan #20; its cards file."}`,
@@ -487,7 +487,7 @@ func TestChatDecidesTheConfirmation(t *testing.T) {
 	r.tasks.questions["t-p 1"][0] = factoryd.PlanQuestion{Kind: factoryd.QuestionConfirmation, Text: "Does the plan match the spec?"}
 	r.tasks.mu.Unlock()
 	rargs := `{"task_id":"t-p","revision":1,"question":1,"decision":"revise","text":"keep the slate clean"}`
-	g.replies = [][]string{{call(1, "answer", rargs)}}
+	g.replies = [][]string{{fetchCall(1, "answer", rargs)}}
 	_, _, rtokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"the human wants less"}})
 	if _, events, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+rtokens[0], nil); !slices.Contains(events,
 		`applied {"result":"Your changes are on plan #20; the planner answers a new revision.","tool":"answer"}`) {
@@ -693,6 +693,7 @@ func TestAWakeAnswersAPlanOnlyWhereTheGuardPasses(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r, trn, _ := planGuardRig(t, c.confirmation, c.takeOff...)
 			trn.a.level, trn.a.wake, trn.a.birth = c.level, true, factoryd.EventCaseClimbed
+			fetchIn(t, trn, c.tool)
 			res, proposal, _ := trn.call(factoryd.OperatorCall{Name: c.tool, Arguments: c.args})
 			wrote := len(r.fg.comments) > 0
 			if c.want == "" && (proposal != "" || !wrote || strings.HasPrefix(res, "Refused")) ||
@@ -729,6 +730,7 @@ func TestAPlanAnswerIsTheHumansOnlyOnTheLineTheyTyped(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, trn, _ := planGuardRig(t, true, "api")
+			fetchIn(t, trn, "answer")
 			trn.a.level = c.level
 			trn.owner = "sebastian"
 			conv, err := r.chat.NewConversation(t.Context(), "sf/code", "sebastian")
@@ -799,6 +801,7 @@ func TestAnAgentsPlanAnswerRecordsTheAgentAndItsWake(t *testing.T) {
 	const confirm = `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm","text":"fine"}`
 	const changes = `{"task_id":"t-p","text":"split the API card"}`
 	r, trn, _ := planGuardRig(t, true)
+	fetchIn(t, trn, "answer")
 	trn.a.level, trn.a.wake, trn.a.birth, trn.conv = policy.AutonomyFullAuto, true, factoryd.EventCaseClimbed, 7
 	before := r.events.count()
 	if res, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: confirm}); !strings.HasPrefix(res, "Confirmed plan #20") {
@@ -821,6 +824,7 @@ func TestAnAgentsPlanAnswerRecordsTheAgentAndItsWake(t *testing.T) {
 // The batch path stores the agent's answers as factory-chat's too.
 func TestAnAgentsBatchAnswerNamesTheAgent(t *testing.T) {
 	r, trn, _ := planGuardRig(t, false)
+	fetchIn(t, trn, "answer")
 	trn.a.level, trn.a.wake, trn.a.birth = policy.AutonomyFullAuto, true, factoryd.EventCaseClimbed
 	res, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: `{"task_id":"t-p","revision":1,"answers":[{"question":1,"text":"60 seconds"},{"question":2,"text":"7 days"}]}`})
 	if !strings.HasPrefix(res, "Answered") || !slices.ContainsFunc(r.fg.calls, func(c string) bool {
@@ -838,6 +842,7 @@ func TestAHumansLineStoresTheHumanAndAnAbsorbedTurnTheAgent(t *testing.T) {
 	for _, c := range []struct{ name, by string }{{"the human's line", "sebastian"}, {"a wake's row absorbed", factoryd.ChatUser}} {
 		t.Run(c.name, func(t *testing.T) {
 			r, trn, _ := planGuardRig(t, true)
+			fetchIn(t, trn, "answer")
 			trn.a.level = policy.AutonomyFullAuto
 			humanTurn(t, r, trn, c.by == factoryd.ChatUser)
 			before := r.events.count()
@@ -906,6 +911,7 @@ func TestTheAgentsCommentOnAPlanIsAChangeRequest(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, trn, _ := planGuardRig(t, true)
+			fetchIn(t, trn, "answer")
 			trn.a.level = c.level
 			humanTurn(t, r, trn, false)
 			trn.a.wake = c.wake
@@ -929,6 +935,7 @@ func (rowsAfterDown) ChatMessagesAfter(context.Context, string, string, int64, i
 // confirms no plan, and the agent's word does not stand in for it.
 func TestAnUnreadLineDecidesNoPlanAnswer(t *testing.T) {
 	r, trn, _ := planGuardRig(t, true)
+	fetchIn(t, trn, "answer")
 	trn.a.level = policy.AutonomyFullAuto
 	humanTurn(t, r, trn, false)
 	r.c.cfg.Chat = rowsAfterDown{r.c.cfg.Chat}
@@ -969,6 +976,7 @@ func TestThePlanPathPostsAsItsDecider(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, trn, _ := planGuardRig(t, c.args != batch)
+			fetchIn(t, trn, "answer")
 			if c.token == "" {
 				r.chatToken = ""
 			}
@@ -986,7 +994,9 @@ func TestThePlanPathPostsAsItsDecider(t *testing.T) {
 				trn.a.s, trn.a.wake, trn.a.birth = s, true, factoryd.EventCaseClimbed
 			}
 			humanTurn(t, r, trn, c.turn == "absorbed")
-			fetchIn(t, trn, c.tool)
+			if c.tool != "answer" {
+				fetchIn(t, trn, c.tool)
+			}
 			res, _, _ := trn.call(factoryd.OperatorCall{Name: c.tool, Arguments: c.args})
 			posts := slices.DeleteFunc(slices.Clone(r.fg.calls), func(s string) bool { return !strings.HasPrefix(s, comments) })
 			if c.token == "" {
@@ -1013,6 +1023,7 @@ func TestThePlanPathPostsAsItsDecider(t *testing.T) {
 // the agent's confirmation is refused, a human's press passes.
 func TestAnUnreadableRevisionIsNotConfirmedByTheAgent(t *testing.T) {
 	r, trn, _ := planGuardRig(t, true)
+	fetchIn(t, trn, "answer")
 	r.tasks.mu.Lock()
 	r.tasks.plans = map[string][]factoryd.PlanRevision{}
 	r.tasks.mu.Unlock()
@@ -1026,6 +1037,7 @@ func TestAnUnreadableRevisionIsNotConfirmedByTheAgent(t *testing.T) {
 // and Request changes.
 func TestAPlanButtonPressPassesTheGuard(t *testing.T) {
 	r, trn, _ := planGuardRig(t, true, "api")
+	fetchIn(t, trn, "answer")
 	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/answer", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, trn.a.s))
 	a := button(req)
@@ -1049,6 +1061,7 @@ func TestACaseWakeAnswersAPlanAsTheAgentAtEveryLevel(t *testing.T) {
 		{"request_changes", `{"task_id":"t-p","text":"split the API card"}`},
 	} {
 		r, trn, _ := planGuardRig(t, false)
+		fetchIn(t, trn, "answer")
 		trn.cfg.Confirm = policy.ConfirmFor(policy.AutonomyAssisted, policy.MergeHuman, policy.DefaultChat.Confirm)
 		trn.a.level, trn.a.wake, trn.a.birth = policy.AutonomyAssisted, true, factoryd.EventCaseClimbed
 		if res, proposal, _ := trn.call(factoryd.OperatorCall{Name: c.tool, Arguments: c.args}); res != refusedBelowA+agentStep || proposal != "" || len(r.fg.comments) > 0 {
@@ -1068,6 +1081,7 @@ func TestACaseWakeAnswersAPlanAsTheAgentAtEveryLevel(t *testing.T) {
 // climbing question's answer runs.
 func TestAClimbingPlanQuestionTakesNoAnswerInTheChat(t *testing.T) {
 	r, trn, _ := planGuardRig(t, false)
+	fetchIn(t, trn, "answer")
 	r.openCases = map[string][]factoryd.Case{"t-p": {
 		{ID: 61, TaskID: "t-p", Repository: "sf/code", Kind: factoryd.CasePlanQuestion, Status: factoryd.CaseOpen, OwnerRung: 2,
 			Problem: "How often does the checker probe a site?", Facts: map[string]any{"revision": 1.0, "index": 1.0}},
@@ -1106,6 +1120,7 @@ func TestRung2ConfirmsAPlanOnceItsHoldoutsAreDecided(t *testing.T) {
 	const keep = `{"task_id":"t-p","revision":1,"holdout":1,"decision":"keep","text":"no test of the gateway covers a store that never comes up"}`
 	const drop = `{"task_id":"t-p","revision":1,"holdout":2,"decision":"drop","text":"the reproduction gate runs this check already"}`
 	r, trn, _ := planGuardRig(t, true)
+	fetchIn(t, trn, "answer")
 	r.tasks.mu.Lock()
 	r.tasks.proofs = map[string][]factoryd.PlanProof{"t-p": {
 		{Idx: 1, Round: 1, ID: "gives_up", Origin: factoryd.ProofOriginHoldout, State: factoryd.ProofProposed},

@@ -21,7 +21,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
 // operatorGateway answers one streamed completion with chunks, each a
@@ -267,8 +266,7 @@ func TestOperatorTitles(t *testing.T) {
 		t.Fatalf("headers = %v", g.headers)
 	}
 	b, _ := json.Marshal(g.request)
-	form, _ := writingguide.Form("title")
-	system, _ := json.Marshal(form + "\n\nYou name a chat thread from its first message. The human picks threads by this name.\n\n" +
+	system, _ := json.Marshal("You name a chat thread from its first message. The human picks threads by this name.\n\n" +
 		"Answer with the title alone: a few words, a name, not a sentence, in the message's language.")
 	want := `{"max_tokens":200,"messages":[{"content":` + string(system) + `,"role":"system"},` +
 		`{"content":"Can you find the cache bug?","role":"user"}],"model":"small","stream":true}`

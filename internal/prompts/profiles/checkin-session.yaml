@@ -1,8 +1,8 @@
 step: checkin-session
 purpose: checkin
 reader: human
-forms: [why]
-chunks: [factory]
+forms: []
+chunks: [factory, checkin, narration]
 paragraph: checkin-session
 facts: text
 answer: ""
@@ -11,4 +11,4 @@ tools:
   gateway: []
   chat: []
 agents_md: false
-budget_words: 282
+budget_words: 249

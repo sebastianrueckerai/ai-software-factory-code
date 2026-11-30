@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 	"testing/fstest"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 const sessionProfile = `step: s
@@ -23,8 +25,8 @@ budget_words: 1
 `
 
 // A harness session is offered only what its profile names: 5 of the 7
-// harness tools a profile may keep, the 3 tools no step keeps and 27 of
-// the 28 gateway tools are denied, 5 + 3 + 27 = 35 keys, and its standing
+// harness tools a profile may keep, the 3 tools no step keeps and 28 of
+// the 29 gateway tools are denied, 5 + 3 + 28 = 36 keys, and its standing
 // text replaces the harness preamble.
 func TestSessionConfigDeniesWhatTheProfileDrops(t *testing.T) {
 	c, err := load(fstest.MapFS{"profiles/s.yaml": {Data: []byte(sessionProfile)}, "chunks/s.md": {Data: []byte("S\n")}}, testWriting)
@@ -39,8 +41,8 @@ func TestSessionConfigDeniesWhatTheProfileDrops(t *testing.T) {
 		t.Errorf("agent.build.prompt = %q, want S", got)
 	}
 	permission := cfg["permission"].(map[string]any)
-	if len(permission) != 35 {
-		t.Errorf("permission holds %d keys, want 35: %v", len(permission), permission)
+	if len(permission) != 36 {
+		t.Errorf("permission holds %d keys, want 36: %v", len(permission), permission)
 	}
 	for _, tool := range []string{"check", "edit", "glob", "grep", "todowrite", "skill", "task", "webfetch", "factory-tools_web_search", "factory-tools_escalate"} {
 		if permission[tool] != "deny" {
@@ -84,5 +86,32 @@ func TestSessionConfigAlwaysDeniesTheConstants(t *testing.T) {
 	}
 	if sessions != 10 {
 		t.Errorf("%d profiles list built-in tools, want the 10 session steps", sessions)
+	}
+}
+
+// The guide tool comes with the profile's skills: screening, with none, has
+// factory-tools_guide denied, coding, with four skills, does not.
+func TestSessionConfigDeniesGuideWithoutSkills(t *testing.T) {
+	for step, denied := range map[string]bool{"screening": true, "coding": false} {
+		cfg, err := SessionConfig(step)
+		if err != nil {
+			t.Fatalf("step %s: %v", step, err)
+		}
+		permission := cfg["permission"].(map[string]any)
+		got, ok := permission["factory-tools_guide"]
+		if denied && got != "deny" {
+			t.Errorf("step %s: permission factory-tools_guide = %v, %v; want deny", step, got, ok)
+		}
+		if !denied {
+			if _, ok := permission["factory-tools_guide"]; ok {
+				t.Errorf("step %s: factory-tools_guide is denied, want it offered beside its skills", step)
+			}
+			if !slices.Contains(Offered(step, append(slices.Clone(policy.PaidTools), policy.FreeTools...)), policy.ToolGuide) {
+				t.Errorf("step %s: offered lacks guide", step)
+			}
+		}
+	}
+	if slices.Contains(Offered("screening", policy.FreeTools), policy.ToolGuide) {
+		t.Error("screening is offered guide")
 	}
 }

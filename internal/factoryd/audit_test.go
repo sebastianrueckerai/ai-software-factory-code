@@ -741,14 +741,15 @@ func TestGateAuditReadsABigFileInPieces(t *testing.T) {
 	}
 }
 
-// Every audit call reads the line form, and a later part's call what its
-// part is. The checklist is the answer tool's, never the prompt's.
-func TestAuditPromptsCarryTheLineForm(t *testing.T) {
-	form, _ := writingguide.Form("line")
+// Every audit call carries its paragraph and no form, and a later part's
+// call what its part is. The checklist is the answer tool's, never the
+// prompt's.
+func TestAuditPromptsCarryNoForm(t *testing.T) {
+	line, _ := writingguide.Form("line")
 	for step, part := range map[string]bool{"security-audit": false, "security-audit-part": true} {
 		prompt := testPrompt(t, step, auditFacts{part}).Text()
-		if !strings.HasPrefix(prompt, form+"\n\n") || strings.Contains(prompt, "secrets: ") || strings.HasSuffix(prompt, auditPartFacts) != part {
-			t.Errorf("the %s prompt = %q, want the line form, no checklist and the part's facts only on a later part", step, prompt)
+		if strings.Contains(prompt, line) || strings.Contains(prompt, "secrets: ") || strings.HasSuffix(prompt, auditPartFacts) != part {
+			t.Errorf("the %s prompt = %q, want no form, no checklist and the part's facts only on a later part", step, prompt)
 		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -20,9 +21,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -1618,6 +1622,27 @@ func (f *fakeDelegator) Delegate(ctx context.Context, taskID string, d Delegatio
 // brief's fields the filing door's three lines. A brief missing is refused
 // before the hand-over, and factoryd's refusal of the brief comes back as
 // the tool's refusal, its lines whole.
+// The planner's cards file with the brief's field lines at the fields, as
+// delegate's are, and the questions field with the ask form's one rule.
+func TestFileCardsDescribesItsFields(t *testing.T) {
+	b, err := json.Marshal(prompts.AnswerTool(reflect.TypeFor[answers.CardsAnswer]()).Parameters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s jsonschema.Schema
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	for field, want := range map[string]string{"title": writingguide.TitleLine, "why": writingguide.WhyLine, "summary": writingguide.SummaryLine} {
+		if got := s.Properties["cards"].Items.Properties[field].Description; got != want {
+			t.Errorf("the cards' %s description = %q, want %q", field, got, want)
+		}
+	}
+	if got := s.Properties["questions"].Description; got != "open points the plan leaves to the human: only a choice with no clearly correct answer" {
+		t.Errorf("the cards' questions description = %q", got)
+	}
+}
+
 func TestDelegateTool(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 3, MaxEUR: 0.2}))
 	for field, line := range map[string]string{"title": "the work, verb first, plain words, under 70 characters",
@@ -2321,5 +2346,60 @@ func TestPlannerFilingTools(t *testing.T) {
 	text, isErr := e.call(t, policy.ToolFileCards, map[string]any{"cards": []any{card}})
 	if want := "the answer was refused:\n- plan: card links-api: brief empty\nfix it and file again in this session"; !isErr || text != want {
 		t.Fatalf("factoryd's finding = %q (%v), want %q", text, isErr, want)
+	}
+}
+
+// guideSession is an MCP session of a caller whose task runs and whose
+// class allows guide, with the worker's X-Factory-Step in its caller's step.
+func guideSession(t *testing.T, step string) *mcp.ClientSession {
+	t.Helper()
+	pv := testPolicy(7, 20)
+	pv.Document.Classes["all"] = policy.Class{Tools: map[string]policy.ToolCap{policy.ToolGuide: {}}}
+	pv.Projects = map[string]policy.ProjectConfig{"code": {Repository: "sf/code", Namespaces: []string{"factory"}}}
+	task := Task{ID: "t-1", BudgetEUR: 1, Status: "running", Classes: []string{"all"}, Repository: "sf/code"}
+	c := &toolCaller{pv: &pv, task: task, session: "s-1", step: step}
+	server, client := mcp.NewInMemoryTransports()
+	ctx := context.Background()
+	if _, err := NewServer(ServerOptions{Store: newMemStore(task), Prices: testPrices}).toolServer(c).Connect(ctx, server, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, client, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { session.Close() })
+	return session
+}
+
+// The guide tool answers a skill of the step with the file's body, under
+// its trigger line, and refuses a name that is no skill of the job with the
+// skills it may read.
+func TestGuideAnswersASkillAndRefusesANameOfAnotherJob(t *testing.T) {
+	session := guideSession(t, "coding")
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: policy.ToolGuide, Arguments: map[string]any{"name": "request-tool"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("a skill of the job is refused: %v", res.Content[0].(*mcp.TextContent).Text)
+	}
+	full, err := os.ReadFile("../prompts/skills/coding/request-tool.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, _ := strings.Cut(strings.TrimSpace(string(full)), "\n\n")
+	if got := res.Content[0].(*mcp.TextContent).Text; got != body {
+		t.Errorf("guide = %q, want the file without its first two lines", got)
+	}
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{Name: policy.ToolGuide, Arguments: map[string]any{"name": "tables"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IsError {
+		t.Fatal("a name that is no skill of the job is answered")
+	}
+	const want = "guide: tables is no skill of this job: read one of debugging, delegate-card, ask-human, request-tool"
+	if got := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(got, want) {
+		t.Errorf("the refusal = %q, want it to hold %q", got, want)
 	}
 }

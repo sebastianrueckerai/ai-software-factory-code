@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -366,7 +367,8 @@ func (r *Runner) sessionNote(f CaseFacts, in ActInput) string {
 // caseEvidence are the tools rung 1 may call: the check-in's, without the
 // ones that need the session's workspace.
 func CaseEvidence() []CheckinTool {
-	return slices.DeleteFunc(slices.Clone(checkinTools), func(t CheckinTool) bool { return t.Name == "git_log" })
+	return append(slices.DeleteFunc(slices.Clone(checkinTools), func(t CheckinTool) bool { return t.Name == "git_log" }),
+		CheckinTool{Name: "manual", Description: "The factory, card states, the gates your pull request passes - read here."})
 }
 
 // CaseTools answers rung 1's tools from factoryd's own reads: the card's
@@ -487,6 +489,8 @@ func (p *CaseTools) read(ctx context.Context, name string, args map[string]any) 
 		return p.readFile(ctx, args)
 	case "grep":
 		return p.grep(ctx, args)
+	case "manual":
+		return manual.Text(), nil
 	}
 	return "", fmt.Errorf("%s is not a tool of this conversation", name)
 }

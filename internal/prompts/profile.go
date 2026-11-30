@@ -32,6 +32,7 @@ type Profile struct {
 	Paragraph   string   `yaml:"paragraph"` // name of steps/<name>.md, "" for none
 	Facts       string   `yaml:"facts"`     // the registered renderer
 	Answer      string   `yaml:"answer"`    // the registered answer type, "" for none
+	Skills      []string `yaml:"skills"`    // "<agent>/<name>" under skills/, none or at least two
 	Tools       Tools    `yaml:"tools"`
 	AgentsMD    bool     `yaml:"agents_md"`    // the harness loads the repository's AGENTS.md
 	BudgetWords int      `yaml:"budget_words"` // the most words the step's fixture prompt holds
@@ -74,9 +75,10 @@ type catalog struct {
 	profiles   map[string]Profile
 	chunks     map[string]string
 	paragraphs map[string]string
+	skills     map[string]string
 }
 
-//go:embed chunks profiles all:steps tools
+//go:embed chunks profiles skills all:steps tools
 var embedded embed.FS
 
 // ToolText is the text internal/prompts/tools gives harness tool name, and
@@ -119,6 +121,9 @@ func load(fsys fs.FS, w writing) (*catalog, error) {
 		return nil, err
 	}
 	if c.paragraphs, err = readTexts(fsys, "steps"); err != nil {
+		return nil, err
+	}
+	if c.skills, err = readSkills(fsys); err != nil {
 		return nil, err
 	}
 	files, err := fs.Glob(fsys, "profiles/*.yaml")
@@ -186,7 +191,7 @@ func (c *catalog) check(p Profile) error {
 	for _, list := range []struct {
 		key   string
 		names []string
-	}{{"forms", p.Forms}, {"chunks", p.Chunks}, {"tools.builtin", p.Tools.Builtin}, {"tools.gateway", p.Tools.Gateway},
+	}{{"forms", p.Forms}, {"chunks", p.Chunks}, {"skills", p.Skills}, {"tools.builtin", p.Tools.Builtin}, {"tools.gateway", p.Tools.Gateway},
 		{"tools.chat", p.Tools.Chat}, {"tools.rare", p.Tools.Rare}, {"tools.attached", p.Tools.Attached}} {
 		for i, name := range list.names {
 			if slices.Contains(list.names[:i], name) {
@@ -195,8 +200,6 @@ func (c *catalog) check(p Profile) error {
 		}
 	}
 	switch {
-	case p.Reader == ReaderHuman && len(p.Forms) == 0:
-		return bad("reader %s carries no form", p.Reader)
 	case p.Reader != ReaderHuman && len(p.Forms) > 0:
 		return bad("reader %s carries forms", p.Reader)
 	}
@@ -212,6 +215,9 @@ func (c *catalog) check(p Profile) error {
 	}
 	if _, ok := c.paragraphs[p.Paragraph]; p.Paragraph != "" && !ok {
 		return bad("paragraph %q has no file steps/%s.md", p.Paragraph, p.Paragraph)
+	}
+	if err := c.checkSkills(p, bad); err != nil {
+		return err
 	}
 	for _, tool := range p.Tools.Builtin {
 		if !slices.Contains(BuiltinTools, tool) {

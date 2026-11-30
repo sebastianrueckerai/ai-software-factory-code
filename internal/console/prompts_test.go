@@ -152,7 +152,7 @@ var stepClass = map[string]string{
 // shippedClassTools are the gateway tools of the session classes in the
 // infra repository's factory/policy.yaml.
 var shippedClassTools = map[string][]string{
-	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "list_resources",
+	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "guide", "list_resources",
 		"manual", "release_resource", "replicate_predict", "request_cut", "request_info", "request_tool", "resource_request_status", "ssh_certificate",
 		"web_scrape", "web_search"},
 	"analyzer":         {"analyze_image", "deployment_health", "digest", "escalate", "file_screening", "manual", "request_info", "web_scrape", "web_search"},
@@ -372,17 +372,19 @@ func TestEveryProfileHasAStep(t *testing.T) {
 }
 
 // The factory chunk goes to the steps that act across the factory's flow,
-// the narration chunk to the sessions that write most.
+// the narration chunk to the sessions that write most, and to the direct
+// steps that write between tool calls.
 func TestChunkCarriers(t *testing.T) {
 	producers := []string{"coding", "coding-card", "prover", "repo-map", "screening"}
 	planner := []string{"planner-cards", "planner-criteria", "planner-replan", "planner-revert", "planner-spec"}
+	direct := []string{"case-checkin", "checkin-dead", "checkin-gate", "checkin-session", "research"}
 	want := map[string][]string{
 		"factory": slices.Sorted(slices.Values(slices.Concat([]string{"case-checkin", "checkin-dead", "checkin-gate", "checkin-session",
 			"delta-planner", "project-agent"}, producers, planner))),
-		"narration": slices.Sorted(slices.Values(slices.Concat(producers, planner))),
+		"narration": slices.Sorted(slices.Values(slices.Concat(direct, producers, planner))),
 	}
-	if len(want["factory"]) != 16 || len(want["narration"]) != 10 {
-		t.Fatalf("the lists hold %d and %d steps, want 16 and 10", len(want["factory"]), len(want["narration"]))
+	if len(want["factory"]) != 16 || len(want["narration"]) != 15 {
+		t.Fatalf("the lists hold %d and %d steps, want 16 and 15", len(want["factory"]), len(want["narration"]))
 	}
 	for chunk, steps := range want {
 		var got []string
@@ -425,13 +427,10 @@ func lacks(t *testing.T, step string, banned ...string) {
 	}
 }
 
-// The case brief writer writes two lines a human reads on the card: the
-// line form, not the ask form.
-func TestCaseBriefWriterCarriesTheLineForm(t *testing.T) {
-	if text := built(t, "case-brief-writer").Text(); !strings.Contains(text, "This text is one short line or one short paragraph that a human reads on a card.") {
-		t.Errorf("the case brief writer lacks the line form:\n%s", text)
-	}
-	lacks(t, "case-brief-writer", "The story has three short lines:")
+// The case brief writer writes two lines a human reads on the card, and no
+// form: the answer's fields say the lines.
+func TestCaseBriefWriterCarriesNoForm(t *testing.T) {
+	lacks(t, "case-brief-writer", lineFormSentence, "The story has three short lines:")
 }
 
 // The delta planner's prompt spells no bound of the brief and no rule on
@@ -455,14 +454,11 @@ const (
 	findingForm      = "A finding names one fault"
 )
 
-// The audit's findings are lines a human reads before the merge: the line
-// form, not the finding form.
-func TestAuditCarriesTheLineForm(t *testing.T) {
+// The audit's findings are lines a human reads before the merge, and no
+// form: the why field carries the line.
+func TestAuditCarriesNoForm(t *testing.T) {
 	for _, step := range []string{"security-audit", "security-audit-part"} {
-		if text := built(t, step).Text(); !strings.Contains(text, lineFormSentence) {
-			t.Errorf("step %s lacks the line form:\n%s", step, text)
-		}
-		lacks(t, step, findingForm)
+		lacks(t, step, lineFormSentence, findingForm)
 	}
 }
 
@@ -498,19 +494,56 @@ func TestModelReviewKeepsTheFindingForm(t *testing.T) {
 	}
 }
 
-// The standing text holds the first sentence of each of the project
-// agent's six forms.
+// The standing text holds the chat form alone: the project agent keeps the
+// guide and the chat form, and its other forms' knowledge lives in its
+// skills and the fields they file through.
 func TestProjectAgentKeepsItsForms(t *testing.T) {
 	standing := built(t, "project-agent").Standing()
-	for _, name := range []string{"chat", "title", "why", "summary", "brief", "ask"} {
+	for _, name := range []string{"chat", "title", "why", "summary", "brief"} {
 		form, ok := writingguide.Form(name)
 		if !ok {
 			t.Fatalf("form %s is missing", name)
 		}
 		first, _, _ := strings.Cut(strings.TrimSpace(form), ". ")
-		if !strings.Contains(standing, first) {
-			t.Errorf("the standing text lacks the first sentence of the %s form: %q", name, first)
+		if strings.Contains(standing, first) != (name == "chat") {
+			t.Errorf("the standing text %s the first sentence of the %s form: %q", map[bool]string{true: "lacks", false: "carries"}[name != "chat"], name, first)
 		}
+	}
+}
+
+// Exactly six profiles list a form, and the six names are the forms' own:
+// the chat to the project agent and the human responder, the finding to the
+// review and its part, the line to the case check-in and the gate
+// supervisor. The delta planner's four card forms are gone: its paragraph
+// says what the human reads of the card.
+func TestSixStepsCarryAForm(t *testing.T) {
+	want := map[string][]string{
+		"project-agent":           {"chat"},
+		"message-responder-human": {"chat"},
+		"model-review":            {"finding"},
+		"model-review-part":       {"finding"},
+		"case-checkin":            {"line"},
+		"gate-supervisor":         {"line"},
+	}
+	got := map[string][]string{}
+	for _, p := range prompts.Profiles() {
+		if len(p.Forms) > 0 {
+			got[p.Step] = p.Forms
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("the steps that carry a form are %v, want %v", got, want)
+	}
+	for step, forms := range want {
+		if !slices.Equal(got[step], forms) {
+			t.Errorf("step %s: forms %q, want %q", step, got[step], forms)
+		}
+	}
+	if len(writingguide.FormNames) != 7 || slices.Contains(writingguide.FormNames, "ask") {
+		t.Errorf("FormNames = %q, want seven names without ask", writingguide.FormNames)
+	}
+	if _, ok := writingguide.Form("ask"); ok {
+		t.Error("the ask form is still there")
 	}
 }
 
@@ -518,17 +551,16 @@ func TestProjectAgentHasNoOwnSentences(t *testing.T) {
 	lacks(t, "project-agent", "You run no code and change no file", "Answer briefly.", "fix that and file again")
 }
 
-// Standing words, counted from the files: the six forms
-// 1044 chat + 71 title + 157 why + 162 summary + 358 brief + 434 ask = 2,226,
-// factory 55, paragraph 102: 2,383.
+// Standing words, counted from the files: the chat form alone, 1044,
+// factory 55, paragraph 116: 1215.
 func TestProjectAgentStandingWords(t *testing.T) {
 	parts := built(t, "project-agent").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{2226, 55, 102}; got != want {
+	if want := [3]int{1044, 55, 116}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2]; total != 2383 {
-		t.Errorf("standing words = %d, want 2383", total)
+	if total := got[0] + got[1] + got[2]; total != 1215 {
+		t.Errorf("standing words = %d, want 1215", total)
 	}
 }
 
@@ -563,16 +595,16 @@ func TestScreeningPromptHasNoShape(t *testing.T) {
 	lacks(t, "screening", "clear|suspect", "Answer with one JSON object", "You are an analyzer")
 }
 
-// Standing words, counted from the files: the line form 71, factory 55 and
-// narration 59 (114 chunks), paragraph 105: 290.
+// Standing words, counted from the files: factory 55, narration 72 and the
+// attacks chunk 80 (207 chunks), paragraph 46: 253.
 func TestScreeningStandingWords(t *testing.T) {
 	parts := built(t, "screening").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{71, 114, 105}; got != want {
+	if want := [3]int{0, 207, 46}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2]; total != 290 {
-		t.Errorf("standing words = %d, want 290", total)
+	if total := got[0] + got[1] + got[2]; total != 253 {
+		t.Errorf("standing words = %d, want 253", total)
 	}
 }
 
@@ -585,11 +617,11 @@ func TestSizingBoundsRenderAsFacts(t *testing.T) {
 }
 
 // Standing words, counted from the file: a label step carries no form and
-// no chunk, its paragraph 135 words.
+// no chunk, its paragraph 60 words.
 func TestSizingStandingWords(t *testing.T) {
 	parts := built(t, "sizing").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{0, 0, 135}; got != want {
+	if want := [3]int{0, 0, 60}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
 }
@@ -609,15 +641,15 @@ func TestProverKeepsTheRunCommand(t *testing.T) {
 }
 
 // Standing words, counted from the files: no form, factory 55 and
-// narration 59 (114 chunks), paragraph 148: 262.
+// narration 72 (127 chunks), paragraph 172: 299.
 func TestProverStandingWords(t *testing.T) {
 	parts := built(t, "prover").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{0, 114, 148}; got != want {
+	if want := [3]int{0, 127, 172}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2]; total != 262 {
-		t.Errorf("standing words = %d, want 262", total)
+	if total := got[0] + got[1] + got[2]; total != 299 {
+		t.Errorf("standing words = %d, want 299", total)
 	}
 	env, err := prompts.SessionEnv("prover")
 	if err != nil || !slices.Contains(env, "OPENCODE_DISABLE_PROJECT_CONFIG=1") {
@@ -641,32 +673,23 @@ func TestRepoMapLoadsProjectConfig(t *testing.T) {
 	}
 }
 
-// Standing words, counted from the files: factory 55 and narration 59 (114
-// chunks), paragraph 63: 177.
+// Standing words, counted from the files: factory 55 and narration 72 (127
+// chunks), paragraph 79: 206.
 func TestRepoMapStandingWords(t *testing.T) {
 	parts := built(t, "repo-map").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{0, 114, 63}; got != want {
+	if want := [3]int{0, 127, 79}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
 }
 
-// Each planner step keeps the forms its reader needs: the spec the line,
-// summary and ask forms and no brief, the criteria the line form alone, the
-// cards the title, why, summary, brief and ask forms, the replan all six and
-// the revert the line form alone.
-func TestEachPlannerStepKeepsItsForms(t *testing.T) {
-	want := map[string][]string{
-		"planner-spec":     {"line", "summary", "ask"},
-		"planner-criteria": {"line"},
-		"planner-cards":    {"title", "why", "summary", "brief", "ask"},
-		"planner-replan":   {"line", "title", "why", "summary", "brief", "ask"},
-		"planner-revert":   {"line"},
-	}
-	for step, forms := range want {
+// Each planner step carries no form: the cards' fields carry the rules the
+// forms did, and the planner reads only the filing tools' schemas.
+func TestPlannerStepsCarryNoForm(t *testing.T) {
+	for _, step := range []string{"planner-spec", "planner-criteria", "planner-cards", "planner-replan", "planner-revert"} {
 		p := sessionProfiles(t)[step]
-		if !slices.Equal(p.Forms, forms) {
-			t.Errorf("step %s: forms %q, want %q", step, p.Forms, forms)
+		if len(p.Forms) != 0 {
+			t.Errorf("step %s: forms %q, want none", step, p.Forms)
 		}
 		if p.AgentsMD || p.Reader != prompts.ReaderHuman {
 			t.Errorf("step %s: agents_md %v, reader %s, want a human reader and no AGENTS.md", step, p.AgentsMD, p.Reader)
@@ -677,18 +700,18 @@ func TestEachPlannerStepKeepsItsForms(t *testing.T) {
 	}
 }
 
-// Standing words, counted from the files by hand: the form words are line
-// 71, summary 162, title 71, why 157, brief 358 and ask 434; the chunks are
-// 114 (factory 55, narration 59). Spec 667 + 114 + 106 = 887, criteria
-// 71 + 114 + 114 = 299, cards 1,182 + 114 + 111 = 1,407, replan
-// 1,253 + 114 + 106 = 1,473 and revert 71 + 114 + 62 = 247.
+// Standing words, counted from the files by hand: no planner step carries a
+// form; the chunks are 149 (factory 55, narration 72 and the planner chunk
+// 22). Spec 0 + 149 + 99 = 248, criteria 0 + 149 + 136 = 285, cards
+// 0 + 149 + 135 = 284, replan 0 + 149 + 52 = 201 and revert 0 + 149 + 43 =
+// 192.
 func TestPlannerStepsStandingWords(t *testing.T) {
 	for step, want := range map[string][4]int{
-		"planner-spec":     {667, 114, 106, 887},
-		"planner-criteria": {71, 114, 114, 299},
-		"planner-cards":    {1182, 114, 111, 1407},
-		"planner-replan":   {1253, 114, 106, 1473},
-		"planner-revert":   {71, 114, 62, 247},
+		"planner-spec":     {0, 149, 99, 248},
+		"planner-criteria": {0, 149, 136, 285},
+		"planner-cards":    {0, 149, 135, 284},
+		"planner-replan":   {0, 149, 52, 201},
+		"planner-revert":   {0, 149, 43, 192},
 	} {
 		parts := built(t, step).Parts()
 		got := [4]int{parts.Forms, parts.Chunks, parts.Paragraph, parts.Forms + parts.Chunks + parts.Paragraph}
@@ -719,13 +742,13 @@ func TestFilePlanIsGone(t *testing.T) {
 	}
 }
 
-// The compaction keeps the line form, which the human reads as a turn,
-// and its paragraph: 71 + 80 = 151 standing words. It keeps issue numbers
-// only, since a task id is no text for a human.
-func TestCompactKeepsTheLineFormAndIssueNumbersOnly(t *testing.T) {
+// The compaction carries no form and keeps its paragraph: 90 standing
+// words. It keeps issue numbers only, since a task id is no text for a
+// human.
+func TestCompactKeepsIssueNumbersOnly(t *testing.T) {
 	p := built(t, "compact")
-	if got := p.Parts().Forms + p.Parts().Paragraph; got != 151 {
-		t.Errorf("the compaction's standing holds %d words, want 151", got)
+	if got := p.Parts().Forms + p.Parts().Paragraph; got != 90 {
+		t.Errorf("the compaction's standing holds %d words, want 90", got)
 	}
-	lacks(t, "compact", "task ids", "t-...")
+	lacks(t, "compact", lineFormSentence, "task ids", "t-...")
 }

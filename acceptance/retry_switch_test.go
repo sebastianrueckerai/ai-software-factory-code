@@ -177,10 +177,10 @@ func TestRetrySwitchEndsFreeze(t *testing.T) {
 						t.Fatalf("Retry now = %d: %s", rec.Code, rec.Body)
 					}
 				} else {
-					r.Reply([]string{Call(1, "answer", `{"task_id":"`+card+`","action":"retry"}`)})
+					r.Reply([]string{fetchCall(1, "answer", `{"task_id":"`+card+`","action":"retry"}`)})
 					code, body := r.postChat(t, ck, url.Values{"message": {"Retry the provider now."}, "csrf": {csrf}})
 					var offer struct{ ID, Tool string }
-					stream := parkEvents(t, body)
+					stream := afterFetch(t, parkEvents(t, body), "answer")
 					if code != http.StatusOK || len(stream) == 0 || json.Unmarshal([]byte(strings.TrimPrefix(stream[0], "proposal ")), &offer) != nil || offer.Tool != "answer" {
 						t.Fatalf("the chat's retry = %d %v, want the answer's proposal", code, stream)
 					}

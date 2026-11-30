@@ -391,8 +391,8 @@ func TestAThinIssuesLaterCommentReachesNeitherTheSizingNorThePlanner(t *testing.
 	h.env.OnActivity(ActivityScreen, mock.Anything, "t1").Return(ScreenResult{Verdict: ScreenClear}, nil)
 	h.onThinIssue(thinIssueAsk)
 	var screened, sized []string
-	h.env.OnActivity(ActivityScreenAnswer, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID, text string, pin int64) (ScreenResult, error) {
+	h.env.OnActivity(ActivityScreenAnswer, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, text, question string, pin int64) (ScreenResult, error) {
 			screened = append(screened, text)
 			return ScreenResult{Verdict: ScreenClear}, nil
 		})

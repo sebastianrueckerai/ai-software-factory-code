@@ -1805,7 +1805,7 @@ func (r *batchRig) postChat(message string) (int, []string) {
 func TestOneMessageAnswersAllPlanQuestionsInOneTurn(t *testing.T) {
 	r := newBatchRig(t)
 	r.gw.replies = [][]string{
-		{call(1, "answer", `{"task_id":"t-p","revision":3,"answers":[{"question":1,"text":"60 seconds"},{"question":2,"text":"in the runner"},{"question":3,"text":"keep it"}]}`)},
+		{fetchCall(1, "answer", `{"task_id":"t-p","revision":3,"answers":[{"question":1,"text":"60 seconds"},{"question":2,"text":"in the runner"},{"question":3,"text":"keep it"}]}`)},
 		{say("All three answers are in.")},
 	}
 	code, events := r.postChat("Q1: 60 seconds. Q2: in the runner. Q3: keep it.")
@@ -1816,7 +1816,7 @@ func TestOneMessageAnswersAllPlanQuestionsInOneTurn(t *testing.T) {
 	// 1. exactly one answer tool call carried all three answers: one turn.
 	n := 0
 	for _, e := range events {
-		if !strings.HasPrefix(e, "tool ") || !strings.Contains(e, `"name":"answer"`) {
+		if !strings.HasPrefix(e, "tool ") || !strings.Contains(e, `"name":"answer"`) || strings.Contains(e, `,"name":"`+console.ToolSchemaName+`"`) {
 			continue
 		}
 		n++

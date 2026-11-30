@@ -157,7 +157,7 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 	if err != nil {
 		return o.finish(emit, false, "identity proxy listen: "+err.Error())
 	}
-	proxy := &http.Server{Handler: &IdentityProxy{GatewayURL: o.GatewayURL, TokenFile: o.TokenFile, HTTP: o.HTTP}, ReadHeaderTimeout: 10 * time.Second}
+	proxy := &http.Server{Handler: &IdentityProxy{GatewayURL: o.GatewayURL, TokenFile: o.TokenFile, HTTP: o.HTTP, Step: p.Step()}, ReadHeaderTimeout: 10 * time.Second}
 	done := make(chan struct{})
 	go func() {
 		if err := proxy.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -855,7 +855,7 @@ func briefText(brief harness.TaskBrief, tag string) string {
 			}
 			fmt.Fprintf(&b, "\n- %s", f)
 		}
-		b.WriteString("\nEnd the session with one line per finding above: fixed, disputed with the reason, or open.")
+		b.WriteString("\n" + findingsTail)
 	}
 	if len(brief.Answers) > 0 {
 		b.WriteString("\n\n" + answersHeading)

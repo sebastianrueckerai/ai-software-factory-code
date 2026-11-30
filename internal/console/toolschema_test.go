@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -13,22 +14,22 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
-// coreTools are the project agent's 46 core tools, rareTools the 30 behind
+// coreTools are the project agent's 44 core tools, rareTools the 32 behind
 // tool_schema and attachedTools the 3 an attachment brings, each in
 // policy.ChatTools order.
 var (
 	coreTools = []string{"system", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff", "plan", "pr", "file", "tree", "grep",
-		"web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search", "new_card", "answer", "comment", "tell_card",
+		"web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search", "new_card", "comment", "tell_card",
 		"retry", "request_changes", "approve_merge", "deny_merge", "answer_criteria", "close", "edit", "give_room", "hold_card", "release_hold", "read_doc",
-		"notes_read", "notes_write", "escalate", "attach_analysis", "active_threads", "chat_search", "inbox", "watch_card", "unwatch_card", "set_timer", "ask"}
+		"notes_read", "notes_write", "escalate", "active_threads", "chat_search", "inbox", "watch_card", "unwatch_card", "set_timer", "ask"}
 	rareTools = []string{"board", "ci", "alerts", "deployment_health", "cluster_facts", "resources", "settings", "policy", "project_images",
-		"promote_resource", "release_resource", "request_image", "rerun_checks", "set_accent", "invite", "github_export", "github_sync", "set_dependency",
+		"promote_resource", "release_resource", "request_image", "answer", "rerun_checks", "set_accent", "invite", "github_export", "github_sync", "set_dependency",
 		"replan", "set_pool", "write_doc", "show_doc", "set_autonomy", "routines", "routine_write", "routine_delete", "routine_run", "routine_skip",
-		"board_view", "board_view_reset"}
+		"attach_analysis", "board_view", "board_view_reset"}
 	attachedTools = []string{"analyze_image", "read_attachment", "summarize_attachment"}
 )
 
-// The three tiers split the chat's tools: 46 + 30 + 3 = 79, the 81 tools
+// The three tiers split the chat's tools: 44 + 32 + 3 = 79, the 81 tools
 // less steer and card_history.
 func TestTiersPartitionTheChatTools(t *testing.T) {
 	tiers := chatTiers()
@@ -123,12 +124,12 @@ func toolEvent(t *testing.T, line string) (string, any, string) {
 	return e.Name, e.Arguments, e.Result
 }
 
-// A fresh thread with no attachment offers the 46 core tools and
-// tool_schema, 47, and no rare or attached tool.
+// A fresh thread with no attachment offers the 44 core tools, tool_schema
+// and guide, 46, and no rare or attached tool.
 func TestOfferedHoldsTheCoreAndToolSchema(t *testing.T) {
 	calls, _ := newAgentRig(t).turn(t, [][]string{{say("ok")}})
 	names, _ := requestTools(t, calls[0])
-	equal(t, "the tools", names, append(slices.Clone(coreTools), ToolSchemaName))
+	equal(t, "the tools", names, append(slices.Clone(coreTools), ToolSchemaName, prompts.GuideToolName))
 }
 
 // tool_schema's description indexes the 30 rare tools, one name: about
@@ -163,8 +164,8 @@ func TestToolSchemaFetchesAndRemembers(t *testing.T) {
 		}
 		equal(t, "board's parameters", byName["board"]["parameters"], map[string]any{"type": "object", "properties": map[string]any{}})
 		index := indexLines(t, byName)
-		if len(index) != 29 || slices.ContainsFunc(index, func(l string) bool { return strings.HasPrefix(l, "board: ") }) {
-			t.Errorf("request %d's index holds %d lines, want the 29 others", i, len(index))
+		if len(index) != 31 || slices.ContainsFunc(index, func(l string) bool { return strings.HasPrefix(l, "board: ") }) {
+			t.Errorf("request %d's index holds %d lines, want the 31 others", i, len(index))
 		}
 	}
 	names, _ := requestTools(t, calls[0])
@@ -195,7 +196,7 @@ func TestAttachedToolsFollowTheAttachment(t *testing.T) {
 	}
 	calls, _ = a.turn(t, [][]string{{say("ok")}}, testFile{name: "spec.md", data: []byte("one line\n")})
 	names, _ = requestTools(t, calls[0])
-	equal(t, "the tools with an attachment", names, slices.Concat(coreTools, attachedTools, []string{ToolSchemaName}))
+	equal(t, "the tools with an attachment", names, slices.Concat(coreTools, attachedTools, []string{ToolSchemaName, prompts.GuideToolName}))
 }
 
 // tool_schema of a core tool or of a name no rare tool has answers what
@@ -248,5 +249,28 @@ func TestToolBudget(t *testing.T) {
 		if n := toolWords(t, offer); n > p.BudgetToolWords || n*10 < p.BudgetToolWords*9 {
 			t.Errorf("step %s: its tools hold %d words, want between 90 and 100 percent of budget_tool_words %d", step, n, p.BudgetToolWords)
 		}
+	}
+}
+
+// The chat's guide call answers one of the project agent's skills with its
+// body, and a name that is no skill of the job with the refusal that names
+// the skills to read.
+func TestTheChatAnswersAGuideCall(t *testing.T) {
+	a := newAgentRig(t)
+	var events []string
+	trn := a.r.chatTurnOf(t, a.s, &events)
+	res, _, _ := trn.call(factoryd.OperatorCall{Name: prompts.GuideToolName, Arguments: `{"name":"tables"}`})
+	full, err := os.ReadFile("../prompts/skills/project-agent/tables.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, _ := strings.Cut(strings.TrimSpace(string(full)), "\n\n")
+	if res != body {
+		t.Errorf("guide = %q, want the tables skill's body", res)
+	}
+	res, _, _ = trn.call(factoryd.OperatorCall{Name: prompts.GuideToolName, Arguments: `{"name":"debugging"}`})
+	const want = "guide: debugging is no skill of this job: read one of card-text, ask, tables"
+	if res != want {
+		t.Errorf("guide = %q, want %q", res, want)
 	}
 }

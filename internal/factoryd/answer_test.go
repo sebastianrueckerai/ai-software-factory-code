@@ -317,7 +317,7 @@ func TestAnswerAHumanDecidesWhatNoRungFixes(t *testing.T) {
 	r, store, _ := newGateRunner(t, gateTask, &gateForgejo{})
 	ll := &fakeLiteLLM{arguments: []string{`{"clear":"maybe"}`, `{"clear":"maybe"}`, `{"clear":"maybe"}`}}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
-	val, err := execActivity(t, r, ActivityScreenAnswer, "t1", "the log says X", int64(7))
+	val, err := execActivity(t, r, ActivityScreenAnswer, "t1", "the log says X", "What does the log say?", int64(7))
 	res := getInto[ScreenResult](t, val, err)
 	want := screeningNoVerdict + "step answer-screener on card t1: no answer of its shape after 3 calls, the last on premium: clear: not true or false"
 	if res.Verdict != ScreenSuspect || !slices.Equal(res.Reasons, []string{want}) || !slices.Equal(asked(ll), []string{"big", "big", "premium"}) {

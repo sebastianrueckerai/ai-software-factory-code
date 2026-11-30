@@ -19,7 +19,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
 func TestEvidenceShape(t *testing.T) {
@@ -173,8 +172,8 @@ func TestCheckinStatement(t *testing.T) {
 	if strings.Contains(s, "<parent>") {
 		t.Errorf("statement names the placeholder, not the concrete record:\n%s", s)
 	}
-	if system := testPrompt(t, "checkin-gate", nil).Text(); !strings.HasPrefix(system, checkinForms()+"\n\n") || strings.Contains(s, checkinForms()) {
-		t.Errorf("the why form does not open the system prompt alone:\n%s", system)
+	if system := testPrompt(t, "checkin-gate", nil).Text(); strings.Contains(system, whySentence) {
+		t.Errorf("the system prompt carries the why form:\n%s", system)
 	}
 	order := []string{
 		"The handover note holds at most 2000 characters.",
@@ -926,8 +925,8 @@ func TestCheckinStatementMoments(t *testing.T) {
 		t.Errorf("dead statement does not name the pushed parent record:\n%s", dead)
 	}
 	for _, statement := range []string{session, dead} {
-		if strings.Contains(statement, checkinForms()) {
-			t.Errorf("a statement carries the guide's forms, which open the system prompt:\n%s", statement)
+		if strings.Contains(statement, whySentence) {
+			t.Errorf("a statement carries the guide's why form:\n%s", statement)
 		}
 	}
 
@@ -1815,26 +1814,19 @@ func TestStageMemoryKeepsTheReviewsClaimResults(t *testing.T) {
 	}
 }
 
-// checkinForms are the forms the check-in's profiles name: a short line
-// and a why line.
-func checkinForms() string {
-	why, _ := writingguide.Form("why")
-	return why
-}
-
 // lineSentence and whySentence are the first sentences of the line form
-// and the why form.
+// and the why form, whose fields or paragraphs carry their rules now.
 const (
 	lineSentence = "This text is one short line or one short paragraph that a human reads on a card."
 	whySentence  = "The why line stands under the title."
 )
 
-// Each moment's prompt carries the why form, which a hand up's reason
-// takes, and not the line form, whose text no human reads.
-func TestCheckinCarriesTheWhyFormAlone(t *testing.T) {
+// Each moment's prompt carries no form: a hand up's reason is the answer's
+// field, and the line form's text no human reads.
+func TestCheckinCarriesNoForm(t *testing.T) {
 	for _, moment := range []string{CheckInGate, CheckInSession, CheckInDead} {
-		if text := testPrompt(t, checkinPromptStep(moment), nil).Text(); !strings.Contains(text, whySentence) || strings.Contains(text, lineSentence) {
-			t.Errorf("the %s prompt does not carry the why form alone:\n%s", moment, text)
+		if text := testPrompt(t, checkinPromptStep(moment), nil).Text(); strings.Contains(text, whySentence) || strings.Contains(text, lineSentence) {
+			t.Errorf("the %s prompt carries a form:\n%s", moment, text)
 		}
 	}
 }

@@ -17,7 +17,8 @@ var alwaysDenied = []string{"skill", "task", "webfetch"}
 // SessionConfig is the opencode config fragment for harness step: agent.build.prompt
 // (the step's Standing) and permission, with a deny for every alwaysDenied tool,
 // for every BuiltinTools entry the profile lacks and for every factory-tools_<tool>
-// over policy.PaidTools and policy.FreeTools the profile lacks.
+// over policy.PaidTools and policy.FreeTools the profile lacks; guide comes
+// with the profile's skills and is never denied there.
 func SessionConfig(step string) (map[string]any, error) { return texts.sessionConfig(step) }
 
 // SessionEnv is the process environment: OPENCODE_DISABLE_PROJECT_CONFIG=1
@@ -54,7 +55,7 @@ func (c *catalog) sessionConfig(step string) (map[string]any, error) {
 		}
 	}
 	for _, tool := range slices.Concat(policy.PaidTools, policy.FreeTools) {
-		if !slices.Contains(p.Tools.Gateway, tool) {
+		if !slices.Contains(p.Tools.Gateway, tool) && !(tool == policy.ToolGuide && len(p.Skills) > 0) {
 			permission["factory-tools_"+tool] = "deny"
 		}
 	}

@@ -1,7 +1,7 @@
 step: brief-writer
 purpose: brief
 reader: human
-forms: [ask]
+forms: []
 chunks: []
 paragraph: brief-writer
 facts: brief
@@ -11,4 +11,4 @@ tools:
   gateway: []
   chat: []
 agents_md: false
-budget_words: 516
+budget_words: 128

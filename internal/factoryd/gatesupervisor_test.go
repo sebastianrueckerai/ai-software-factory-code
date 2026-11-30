@@ -382,6 +382,29 @@ func TestSuperviseGateMalformedAnswerEscalates(t *testing.T) {
 	}
 }
 
+// The gate supervisor's answer tool offers exactly the bundle's allowed
+// actions: a bundle allowing wait and escalate gives an enum of those two.
+func TestGateDecisionToolEnumIsTheBundlesAllowedActions(t *testing.T) {
+	p := testPrompt(t, "gate-supervisor", gateSupervisorPrompt)
+	b, err := json.Marshal(gateDecisionTool(p, []SupervisorAction{ActionWait, ActionEscalate}).Parameters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var params struct {
+		Properties struct {
+			Action struct {
+				Enum []string
+			}
+		}
+	}
+	if err := json.Unmarshal(b, &params); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(params.Properties.Action.Enum, []string{"wait", "escalate"}) {
+		t.Errorf("the action enum = %v, want wait and escalate", params.Properties.Action.Enum)
+	}
+}
+
 // A run that waited once and retried once offers only cancel and escalate;
 // the model's wait then is an escalation.
 func TestSuperviseGateOneWaitAndOneRetryPerRun(t *testing.T) {
@@ -394,7 +417,8 @@ func TestSuperviseGateOneWaitAndOneRetryPerRun(t *testing.T) {
 	if jsonOf(bundle["allowed_actions"]) != `["cancel","escalate"]` {
 		t.Fatalf("allowed = %v", bundle["allowed_actions"])
 	}
-	if d.Action != ActionEscalate || !strings.Contains(d.Diagnosis, `"wait" is not allowed`) || !strings.Contains(d.Diagnosis, "still running") ||
+	if d.Action != ActionEscalate || !strings.Contains(d.Diagnosis, "supervisor answer invalid") ||
+		!strings.Contains(d.Diagnosis, "wait is not one of cancel, escalate") ||
 		c.runner.cfg.Gates.runs[runKey(testWorkflowID, "7")].extended || len(*live) != 0 {
 		t.Fatalf("decision = %+v", d)
 	}

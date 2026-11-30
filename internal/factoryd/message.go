@@ -205,7 +205,11 @@ func (r *Runner) MessageSession(ctx context.Context, taskID, user, text string) 
 		return ErrNoLiveSession
 	}
 	w := ls.worker
-	p, err := prompts.Build("message-responder", sessionMessage(user, text))
+	step := "message-responder-human"
+	if user == ChatUser {
+		step = "message-responder"
+	}
+	p, err := prompts.Build(step, sessionMessage(user, text))
 	if err == nil {
 		err = r.messageWorker(ctx, w.ns, w.pod, w.token, p)
 	}
@@ -218,8 +222,8 @@ func (r *Runner) MessageSession(ctx context.Context, taskID, user, text string) 
 }
 
 // sessionMessage is the one composer of what a writer's message looks
-// like inside the session: the wrapper that names who speaks. The guide
-// and the chat form ride the session's first message (Harness.Message).
+// like inside the session: the wrapper that names who speaks. The human
+// step's chat form rides every writer's message.
 func sessionMessage(user, text string) string {
 	from := user + ", a writer of this project"
 	if user == ChatUser {

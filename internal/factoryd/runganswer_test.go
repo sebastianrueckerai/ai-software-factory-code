@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -58,6 +59,24 @@ func answerEnum(t *testing.T, schema map[string]any, part string) []string {
 	return got
 }
 
+// Code sets rung 1's reason_kind from the case kind: an answer to a
+// budget case stores budget_floor, without the model naming it.
+func TestRung1ReasonKindIsTheCaseKind(t *testing.T) {
+	f := CaseFacts{Kind: CaseBudgetFloor}
+	decision := decisionEnum(f, 1)[0]
+	recommend := decision
+	if decision == RungHandUp {
+		recommend = decisionEnum(f, 2)[0]
+	}
+	a, err := ParseRungAnswer(f, 1, fmt.Sprintf(`{"decision":%q,"verdicts":{},"note":"the floor","recommendation":{"action":%q,"grounds":"it keeps the card under its floor"}}`, decision, recommend))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.ReasonKind != string(CaseBudgetFloor) {
+		t.Errorf("reason_kind = %q, want %q: code sets rung 1's from the case kind", a.ReasonKind, CaseBudgetFloor)
+	}
+}
+
 // answerRequired is schema's required list as an array of strings,
 // failing the test when it is anything else.
 func answerRequired(t *testing.T, schema map[string]any) []string {
@@ -104,11 +123,20 @@ func TestAnswerSchemaDerivesFromOffered(t *testing.T) {
 			if got, want := answerEnum(t, answerPart(t, schema, "recommendation"), "action"), handUpWant[rung]; !slices.Equal(got, want) {
 				t.Errorf("%s, rung %d: the recommendation's action enum is %v, want %v", c.name, rung, got, want)
 			}
-			if got := answerEnum(t, schema, "reason_kind"); !slices.Equal(got, wantReasonKinds) {
-				t.Errorf("%s, rung %d: the reason_kind enum is %v, want %v", c.name, rung, got, wantReasonKinds)
-			}
-			if got, want := answerRequired(t, schema), []string{"decision", "reason_kind", "verdicts", "note", "recommendation"}; !slices.Equal(got, want) {
-				t.Errorf("%s, rung %d: required is %v, want %v", c.name, rung, got, want)
+			if rung == 1 {
+				if _, there := schema["properties"].(map[string]any)["reason_kind"]; there {
+					t.Errorf("%s, rung 1: the schema holds reason_kind, want none: code sets it from the case kind", c.name)
+				}
+				if got, want := answerRequired(t, schema), []string{"decision", "verdicts", "note", "recommendation"}; !slices.Equal(got, want) {
+					t.Errorf("%s, rung 1: required is %v, want %v", c.name, got, want)
+				}
+			} else {
+				if got := answerEnum(t, schema, "reason_kind"); !slices.Equal(got, wantReasonKinds) {
+					t.Errorf("%s, rung %d: the reason_kind enum is %v, want %v", c.name, rung, got, wantReasonKinds)
+				}
+				if got, want := answerRequired(t, schema), []string{"decision", "reason_kind", "verdicts", "note", "recommendation"}; !slices.Equal(got, want) {
+					t.Errorf("%s, rung %d: required is %v, want %v", c.name, rung, got, want)
+				}
 			}
 			if got, want := answerRequired(t, answerPart(t, schema, "recommendation")), []string{"action", "grounds"}; !slices.Equal(got, want) {
 				t.Errorf("%s, rung %d: the recommendation's required is %v, want %v", c.name, rung, got, want)

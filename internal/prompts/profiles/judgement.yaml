@@ -1,7 +1,7 @@
 step: judgement
 purpose: review
 reader: human
-forms: [line]
+forms: []
 chunks: []
 paragraph: judgement
 facts: judgement
@@ -11,4 +11,4 @@ tools:
   gateway: []
   chat: []
 agents_md: false
-budget_words: 118
+budget_words: 60

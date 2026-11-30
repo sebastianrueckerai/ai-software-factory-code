@@ -133,7 +133,21 @@ const (
 	bundleReads    = time.Minute
 )
 
-const gateSupervisorPrompt = `The activity past its time bound is a check wait, an agent session, a reproduction run, a model review, a merge or another gate step. The diagnosis bundle holds the task's objective and timeline so far, the activity's input, bound, elapsed time and last error, the state factoryd read for it (check runs and the CI runner queue, the sandbox pod with its log tail, the pull request's mergeability, the model review's or audit's last result when the timeline's tail lacks it), and the task's cost and state block (budget, spend and remaining euros, model calls and tokens, status) factoryd read from its store. The action is one of allowed_actions.`
+const gateSupervisorPrompt = `The activity past its time bound is a check wait, an agent session, a reproduction run, a model review, a merge or another gate step. The diagnosis bundle holds the task's objective and timeline so far, the activity's input, bound, elapsed time and last error, the state factoryd read for it (check runs and the CI runner queue, the sandbox pod with its log tail, the pull request's mergeability, the model review's or audit's last result when the timeline's tail lacks it), and the task's cost and state block (budget, spend and remaining euros, model calls and tokens, status) factoryd read from its store.`
+
+// gateDecisionTool is the gate supervisor's answer tool, its action enum
+// the bundle's allowed_actions: the prompt's text carries no copy of it.
+func gateDecisionTool(p prompts.Prompt, allowed []SupervisorAction) prompts.Tool {
+	tool, ok := p.Answer()
+	if !ok {
+		return tool
+	}
+	values := make([]string, len(allowed))
+	for i, a := range allowed {
+		values[i] = string(a)
+	}
+	return tool.WithEnum("action", values)
+}
 
 // SuperviseGate asks the supervisor model what to do with a long gate's
 // attempt past its bound, acts on that attempt when it still runs here
@@ -173,8 +187,8 @@ func (r *Runner) SuperviseGate(ctx context.Context, taskID string, in GateSuperv
 		if err != nil {
 			return GateDecision{}, err
 		}
-		answer, _, err := ChatAnswer[GateDecisionAnswer](ctx, r.supervisor, t.ID, r.callModel(t, policy.PurposeGateSupervisor),
-			pinned.Limits.SupervisorTimeout, system, scrubbed(bundle, redact.New(secrets...)))
+		answer, _, err := answerWith[GateDecisionAnswer](ctx, r.supervisor, t.ID, r.callModel(t, policy.PurposeGateSupervisor),
+			pinned.Limits.SupervisorTimeout, system, gateDecisionTool(system, bundle.Allowed), scrubbed(bundle, redact.New(secrets...)))
 		var bad *badAnswerError
 		switch {
 		case errors.As(err, &bad):

@@ -117,7 +117,8 @@ func TestTokenStampsAttachAnalysis(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.c = c
-	g.replies = [][]string{{call(1, "attach_analysis", `{"task_id":"t-e","found":"The replica adds 12 ms of lag."}`)}, {say("Noted.")}}
+	g.replies = [][]string{{call(1, ToolSchemaName, `{"name":"attach_analysis"}`)},
+		{call(1, "attach_analysis", `{"task_id":"t-e","found":"The replica adds 12 ms of lag."}`)}, {say("Noted.")}}
 	answerOf(t, tokenSession(t, r), "chat_send", map[string]any{"message": "attach what you found"})
 	evs := eventsOf(r, factoryd.EventAnalysisAttached)
 	if len(evs) != 1 || evs[0].TaskID != "t-e" || evs[0].Actor != factoryd.ChatUser {

@@ -1,7 +1,7 @@
 step: case-brief-writer
 purpose: brief
 reader: human
-forms: [line]
+forms: []
 chunks: []
 paragraph: case-brief-writer
 facts: case-brief
@@ -11,4 +11,4 @@ tools:
   gateway: []
   chat: []
 agents_md: false
-budget_words: 152
+budget_words: 108

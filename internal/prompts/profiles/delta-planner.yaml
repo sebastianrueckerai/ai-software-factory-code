@@ -1,7 +1,7 @@
 step: delta-planner
 purpose: review
 reader: human
-forms: [title, why, summary, brief]
+forms: []
 chunks: [factory]
 paragraph: delta-planner
 facts: delta
@@ -11,4 +11,4 @@ tools:
   gateway: []
   chat: []
 agents_md: false
-budget_words: 887
+budget_words: 116

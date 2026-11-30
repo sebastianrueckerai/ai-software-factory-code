@@ -108,9 +108,9 @@ func grantOnDoIt(t *testing.T, r *rig, g *chatGateway, after ...[]string) []stri
 	t.Helper()
 	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{"answer"}}
 	ck, s := r.loggedIn(t)
-	g.replies = append([][]string{{call(1, "answer", grantArgs)}}, after...)
+	g.replies = append([][]string{{fetchCall(1, "answer", grantArgs)}}, after...)
 	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"grant the plan one more bounded card"}})
-	if len(events) != 2 || !strings.HasPrefix(events[0], `proposal {"arguments":`+grantArgs) || len(tokens) != 1 {
+	if len(events) != 3 || !strings.HasPrefix(events[1], `proposal {"arguments":`+grantArgs) || len(tokens) != 1 {
 		t.Fatalf("stream %q, tokens %q; want the grant proposed", events, tokens)
 	}
 	_, events, _ = chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)

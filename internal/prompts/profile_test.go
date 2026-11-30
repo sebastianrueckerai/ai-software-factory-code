@@ -53,7 +53,6 @@ func TestProfileRules(t *testing.T) {
 		"no reader":                 {"reader: human", "reader: \"\"", `step x: reader "", want human, model or code`},
 		"no facts":                  {"facts: x", "facts: \"\"", "step x: facts names no renderer"},
 		"no budget":                 {"budget_words: 10", "budget_words: 0", "step x: budget_words is 0, want the most words its fixture prompt holds"},
-		"human with nothing":        {"forms: [line]", "forms: []", "step x: reader human carries no form"},
 		"model with forms":          {"reader: human", "reader: model", "step x: reader model carries forms"},
 		"code with forms":           {"reader: human", "reader: code", "step x: reader code carries forms"},
 		"unknown form":              {"forms: [line]", "forms: [poem]", `step x: form "poem" is no form`},

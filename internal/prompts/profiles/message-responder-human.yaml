@@ -1,0 +1,14 @@
+step: message-responder-human
+purpose: session
+reader: human
+forms: [chat]
+chunks: []
+paragraph: message-responder-human
+facts: text
+answer: ""
+tools:
+  builtin: []
+  gateway: []
+  chat: []
+agents_md: false
+budget_words: 1094

@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
 // fakeWorkerEndpoint is a worker's message endpoint answering status. It
@@ -1075,9 +1076,10 @@ func TestPushAnsweredDuringACheckin(t *testing.T) {
 }
 
 // A writer's steer reaches the task's running session on the message path:
-// the worker gets the text, marked as the writer's, under the message
+// the worker gets the text, marked as the writer's, under the human
 // responder's step with the session's bearer, and the timeline a message
-// step naming the writer. A task with no session running here is refused.
+// step naming the writer. The project agent's message answers under the
+// model responder's step. A task with no session running here is refused.
 func TestMessageSessionReachesTheRunningSession(t *testing.T) {
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
@@ -1090,26 +1092,65 @@ func TestMessageSessionReachesTheRunningSession(t *testing.T) {
 	if err := runner.MessageSession(t.Context(), "t2", "anna", "rebase on main first"); err != nil {
 		t.Fatalf("MessageSession = %v", err)
 	}
+	if err := runner.MessageSession(t.Context(), "t2", ChatUser, "why is the check red"); err != nil {
+		t.Fatalf("MessageSession = %v", err)
+	}
 	worker.mu.Lock()
 	texts, steps, auth := worker.texts, worker.steps, worker.auth
 	worker.mu.Unlock()
-	if !slices.Equal(texts, []string{"POST /message A message from anna, a writer of this project: rebase on main first"}) ||
-		!slices.Equal(steps, []string{"message-responder"}) || !slices.Equal(auth, []string{"Bearer bearer-1"}) {
+	if !slices.Equal(texts, []string{"POST /message A message from anna, a writer of this project: rebase on main first",
+		"POST /message A message from the project agent: why is the check red"}) ||
+		!slices.Equal(steps, []string{"message-responder-human", "message-responder"}) || !slices.Equal(auth, []string{"Bearer bearer-1", "Bearer bearer-1"}) {
 		t.Fatalf("worker got %q under %q with %q", texts, steps, auth)
 	}
 	b, err := objects.Get(t.Context(), "sessions/t2/timeline.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var step map[string]any
-	if err := json.Unmarshal(bytes.TrimSpace(b), &step); err != nil {
-		t.Fatalf("timeline %q: %v", b, err)
+	var step, agentStep map[string]any
+	lines := bytes.Split(bytes.TrimSpace(b), []byte("\n"))
+	if len(lines) != 2 {
+		t.Fatalf("timeline holds %d message steps, want two:\n%s", len(lines), b)
+	}
+	if err := json.Unmarshal(lines[0], &step); err != nil {
+		t.Fatalf("timeline %q: %v", lines[0], err)
 	}
 	if step["step"] != "message" || step["session"] != "s1" || step["from"] != "anna" || step["error"] != nil {
 		t.Fatalf("timeline step = %v, want message of session s1 from anna", step)
 	}
+	if err := json.Unmarshal(lines[1], &agentStep); err != nil {
+		t.Fatalf("timeline %q: %v", lines[1], err)
+	}
+	if agentStep["from"] != ChatUser || agentStep["error"] != nil {
+		t.Fatalf("timeline second step = %v, want the project agent's message with no error", agentStep)
+	}
 	if err := runner.MessageSession(t.Context(), "t3", "anna", "hello"); !errors.Is(err, ErrNoLiveSession) {
 		t.Fatalf("MessageSession to a task without a session = %v, want ErrNoLiveSession", err)
+	}
+}
+
+// The responder splits by sender: a writer's first message carries the
+// chat form, whose lead names what the human must do; the project agent's
+// message carries its paragraph alone, neither the lead nor the guide.
+func TestMessageResponderSplitsBySender(t *testing.T) {
+	writer, err := prompts.Build("message-responder-human", sessionMessage("anna", "rebase on main first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const lead = "Lead with what the human must do"
+	if !strings.Contains(writer.Standing(), lead) {
+		t.Errorf("a writer's first message lacks %q:\n%s", lead, writer.Standing())
+	}
+	agent, err := prompts.Build("message-responder", sessionMessage(ChatUser, "why is the check red"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(agent.Text(), lead) {
+		t.Errorf("the project agent's first message holds %q:\n%s", lead, agent.Text())
+	}
+	guide, _ := writingguide.Form("chat")
+	if strings.Contains(agent.Text(), guide) {
+		t.Errorf("the project agent's first message carries the guide:\n%s", agent.Text())
 	}
 }
 
@@ -1178,7 +1219,7 @@ func TestMessagesGoUnderTheirSteps(t *testing.T) {
 	worker.mu.Unlock()
 	want := []string{"POST /message A message from anna, a writer of this project: rebase on main first",
 		"POST /message A message from anna, a writer of this project: and push", "POST /message periodic check-in"}
-	if !slices.Equal(texts, want) || !slices.Equal(steps, []string{"message-responder", "message-responder", "supervisor-guidance"}) {
+	if !slices.Equal(texts, want) || !slices.Equal(steps, []string{"message-responder-human", "message-responder-human", "supervisor-guidance"}) {
 		t.Fatalf("worker got %q under %q, want %q", texts, steps, want)
 	}
 }

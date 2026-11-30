@@ -652,10 +652,12 @@ func TestWakeApproveMergeAfterAHumanApprovedAnswers409(t *testing.T) {
 			return nil
 		}
 	}
-	_, _, calls := mergeWake(t, policy.MergeAuto, true, humanFirst,
+	r, _, calls := mergeWake(t, policy.MergeAuto, true, humanFirst,
+		[]string{call(1, ToolSchemaName, `{"name":"attach_analysis"}`)},
 		[]string{call(1, "approve_merge", `{"task_id":"t-m"}`, "attach_analysis", `{"task_id":"t-m","found":"The column is added with its default."}`)},
 		[]string{say("A human approved #5 already.")})
 	equal(t, "the wake's calls after the human's approval", calls, []wakeCall{
+		{name: ToolSchemaName, result: schemaResult(t, r, "ai-software-factory-code", "attach_analysis")},
 		{name: "approve_merge", status: http.StatusConflict,
 			result: "Refused: Card #5 passes the gates after its session, not a pending merge request: its gates run, and there is nothing to do until they end."},
 		{name: "attach_analysis", status: http.StatusConflict,

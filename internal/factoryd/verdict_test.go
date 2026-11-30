@@ -22,7 +22,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
 // criteriaPlan is a plan with one revision holding three criteria (a test
@@ -165,20 +164,13 @@ func TestStandingRowSkipsARowOfAnotherKind(t *testing.T) {
 }
 
 // The delta round reads a criterion by its new fields: an acceptance item
-// says what the card's tests prove, and the prompt names no criterion's
-// test.
+// says what the card's tests prove.
 func TestTheDeltaPromptReadsTheNewFields(t *testing.T) {
 	delta, _ := testPrompt(t, "delta-planner", deltaFacts{}).Answer()
 	card := delta.Parameters["properties"].(map[string]any)["card"].(map[string]any)["properties"].(map[string]any)
 	item := card["acceptance"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)["text"].(map[string]any)
 	if d, _ := item["description"].(string); d != "what the card's tests prove, with the inputs and numbers they expect" {
 		t.Errorf("the acceptance text's description = %q, want what the card's tests prove", d)
-	}
-	if want := "acceptance carries every criterion the card closes, its text the criterion's claim, inputs and expected numbers."; !strings.Contains(deltaSystem, want) {
-		t.Errorf("deltaSystem lacks %q", want)
-	}
-	if strings.Contains(deltaSystem, "its command the criterion's test") {
-		t.Errorf("deltaSystem still asks for the criterion's test: %q", deltaSystem)
 	}
 }
 
@@ -237,23 +229,15 @@ func TestDecideCriterion(t *testing.T) {
 
 // The delta round's prompt shows a card's image and lists the project's
 // pinned images as the planner's guide does, only when the project pins
-// images.
+// The delta round's prompt is the paragraph with the project's pinned
+// images, listed only when the project pins any.
 func TestDeltaPromptListsTheProjectsImages(t *testing.T) {
-	var forms []string
-	for _, name := range []string{"title", "why", "summary", "brief"} {
-		form, _ := writingguide.Form(name)
-		forms = append(forms, form)
-	}
 	standing := testPrompt(t, "delta-planner", nil).Standing()
-	if !strings.HasPrefix(standing, strings.Join(forms, "\n\n")+"\n\n") {
-		t.Fatalf("the delta planner's forms do not open its prompt:\n%s", standing)
+	if got := testPrompt(t, "delta-planner", deltaFacts{}).Text(); got != standing {
+		t.Fatalf("no pins: %q, want the paragraph alone", got)
 	}
-	lead := standing + "\n\n"
-	if got := testPrompt(t, "delta-planner", deltaFacts{}).Text(); got != lead+deltaSystem {
-		t.Fatalf("no pins: %q, want the forms and deltaSystem alone", got)
-	}
-	want := lead + deltaSystem +
-		" Images: browser (chromium), video (ffmpeg); a card that needs one names it in image, any other card runs the default."
+	want := standing + "\n\n" +
+		"Images: browser (chromium), video (ffmpeg); a card that needs one names it in image, any other card runs the default."
 	if got := testPrompt(t, "delta-planner", deltaFacts{Pins: map[string]policy.ImagePin{"video": {Tools: []string{"ffmpeg"}}, "browser": {Tools: []string{"chromium"}}}}).Text(); got != want {
 		t.Fatalf("deltaPrompt =\n%q\nwant\n%q", got, want)
 	}
@@ -4326,14 +4310,5 @@ func TestDeltaToolOffersTheProjectsImages(t *testing.T) {
 	}
 	if got, ok := image(map[string]policy.ImagePin{"video": {}, "browser": {}}); !ok || !slices.Equal(got.([]string), []string{"browser", "video"}) {
 		t.Errorf("image enum = %v, want browser and video", got)
-	}
-}
-
-// The delta planner is told of refused answers only when its input carries some.
-func TestDeltaPromptTellsOfRefusedOnlyWhenSet(t *testing.T) {
-	for refused, want := range map[bool]bool{false: false, true: true} {
-		if got := strings.Contains(testPrompt(t, "delta-planner", deltaFacts{Refused: refused}).Text(), "refused holds your earlier answers"); got != want {
-			t.Errorf("refused %v: the prompt tells of them = %v, want %v", refused, got, want)
-		}
 	}
 }

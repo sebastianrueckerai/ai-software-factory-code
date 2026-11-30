@@ -1,7 +1,7 @@
 step: compact
 purpose: compact
 reader: human
-forms: [line]
+forms: []
 chunks: []
 paragraph: compact
 facts: text
@@ -11,4 +11,4 @@ tools:
   gateway: []
   chat: []
 agents_md: false
-budget_words: 151
+budget_words: 90

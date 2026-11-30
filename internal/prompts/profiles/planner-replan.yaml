@@ -1,8 +1,8 @@
 step: planner-replan
 purpose: session
 reader: human
-forms: [line, title, why, summary, brief, ask]
-chunks: [factory, narration]
+forms: []
+chunks: [factory, planner, narration]
 paragraph: planner-replan
 facts: session
 answer: ""
@@ -11,4 +11,4 @@ tools:
   gateway: [analyze_image, digest, file_replan, manual, web_scrape, web_search]
   chat: []
 agents_md: false
-budget_words: 1605
+budget_words: 319
