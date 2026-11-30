@@ -2,11 +2,13 @@ package main
 
 import (
 	"fmt"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"os"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // The card flow is generated: the words live in this file's tables, the
@@ -129,6 +131,29 @@ func sortedProcessNames(v policy.Version) []string {
 	return names
 }
 
+// flowLinks is the generated table that links the flow down: each
+// enabled stage to the agent page that runs it, when the registry holds
+// one, and every page links its whole-request files itself.
+func flowLinks() string {
+	var b strings.Builder
+	b.WriteString("| stage | its words in the flow | the agent page that runs it |\n|---|---|---|\n")
+	for _, name := range policy.StageNames {
+		w, ok := stageWords[name]
+		if !ok {
+			continue
+		}
+		link := "—"
+		for _, a := range registry {
+			if a.ID == name || slices.Contains(a.Steps, name) {
+				link = fmt.Sprintf("[%s](agents/%s.md)", a.ID, a.ID)
+				break
+			}
+		}
+		fmt.Fprintf(&b, "| %s | %s | %s |\n", name, w, link)
+	}
+	return b.String()
+}
+
 func boardID(col string) string {
 	return strings.ReplaceAll(strings.ToLower(strings.ReplaceAll(col, " ", "-")), "-", "_")
 }
@@ -152,7 +177,7 @@ func writeFlow(path string, v policy.Version) error {
 	if i < 0 || j < 0 || j < i {
 		return fmt.Errorf("flow: %s holds no %s..%s markers", path, begin, end)
 	}
-	out := string(raw)[:i+len(begin)] + "\n```mermaid\n" + block + "```\n" + string(raw)[j:]
+	out := string(raw)[:i+len(begin)] + "\n```mermaid\n" + block + "```\n\n" + flowLinks() + string(raw)[j:]
 	return os.WriteFile(path, []byte(out), 0o600) // #nosec G703 -- -flow is the operator's own file; the flow writes only where the operator pointed it
 }
 
