@@ -1838,8 +1838,9 @@ func codingStanding(t testing.TB, step string) string {
 	return p.Standing()
 }
 
-// The coding standings keep the five forms the agent writes with.
-func TestCodingKeepsItsForms(t *testing.T) {
+// The coding standings carry no form: the five forms went to the guide
+// tool's skills and to delegate's and escalate's fields.
+func TestCodingDropsItsForms(t *testing.T) {
 	for _, step := range []string{"coding", "coding-card"} {
 		standing := codingStanding(t, step)
 		for _, first := range []string{
@@ -1849,21 +1850,20 @@ func TestCodingKeepsItsForms(t *testing.T) {
 			"The why line stands under the title.",
 			"The brief is the card's full text.",
 		} {
-			if !strings.Contains(standing, first) {
-				t.Errorf("the %s standing lacks %q", step, first)
+			if strings.Contains(standing, first) {
+				t.Errorf("the %s standing carries %q", step, first)
 			}
 		}
 	}
 }
 
-// Standing words, counted from the files: the five forms 1,182 (summary
-// 162, ask 434, title 71, why 157, brief 358), factory 55 and narration 59
-// (114 chunks), then the paragraph: coding 131 makes 1,427, coding-card
-// 135 makes 1,431.
+// Standing words, counted from the files: no forms (the five went to the
+// guide tool's skills), factory 55 and narration 59 (114 chunks), then the
+// paragraph: coding 131 makes 245, coding-card 135 makes 249.
 func TestCodingStandingWords(t *testing.T) {
 	for step, want := range map[string][4]int{
-		"coding":      {1182, 114, 131, 1427},
-		"coding-card": {1182, 114, 135, 1431},
+		"coding":      {0, 114, 131, 245},
+		"coding-card": {0, 114, 135, 249},
 	} {
 		p, err := prompts.Build(step, sessionBrief{Brief: harness.TaskBrief{Step: step}, Tag: "T"})
 		if err != nil {
