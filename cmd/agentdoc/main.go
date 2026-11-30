@@ -39,6 +39,7 @@ func run() int {
 	out := flag.String("out", "", "the docs/agents directory the pages regenerate into")
 	policyDir := flag.String("policy", "", "the factory configuration tree directory (the loader's input)")
 	opencode := flag.String("opencode", os.Getenv("OPENCODE_RECORD_BIN"), "the pinned opencode binary the loop modes' captures drive")
+	flowFile := flag.String("flow", "", "the card flow file the generated block splices into (optional; one family with the map)")
 	flag.Parse()
 	if *out == "" || *policyDir == "" {
 		fmt.Fprintln(os.Stderr, "usage: agentdoc -out <docs/agents> -policy <factory tree>")
@@ -238,6 +239,12 @@ func run() int {
 	if err := sweep(*out, keep); err != nil {
 		fmt.Fprintf(os.Stderr, "agentdoc: sweep: %v\n", err)
 		return 1
+	}
+	if *flowFile != "" {
+		if err := writeFlow(*flowFile, v); err != nil {
+			fmt.Fprintf(os.Stderr, "agentdoc: flow: %v\n", err)
+			os.Exit(1)
+		}
 	}
 	fmt.Printf("agentdoc: %d pages, %d whole-request files and the index into %s\n", len(pages), len(wholes), *out)
 	return 0
