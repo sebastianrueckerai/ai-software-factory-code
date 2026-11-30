@@ -11,4 +11,4 @@ tools:
   gateway: [file_proofs, manual]
   chat: []
 agents_md: false
-budget_words: 386
+budget_words: 397

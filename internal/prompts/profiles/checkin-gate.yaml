@@ -2,7 +2,7 @@ step: checkin-gate
 purpose: checkin
 reader: human
 forms: [why]
-chunks: [factory]
+chunks: [factory, narration]
 paragraph: checkin-gate
 facts: text
 answer: ""
@@ -11,4 +11,4 @@ tools:
   gateway: []
   chat: []
 agents_md: false
-budget_words: 280
+budget_words: 352
