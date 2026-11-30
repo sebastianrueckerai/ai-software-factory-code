@@ -215,7 +215,7 @@ func agentDocLoopSpans(id string, b harness.TaskBrief, tag string) []agentdoc.Sp
 			fmt.Fprintf(&lines, "\n- %s", f)
 		}
 		s = append(s, agentdoc.Span{Name: "the findings", Symbol: "briefText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
-			Text: "\nFindings from earlier attempts:" + lines.String() + "\nEnd the session with one line per finding above: fixed, disputed with the reason, or open."})
+			Text: "\nFindings from earlier attempts:" + lines.String() + "\n" + findingsTail})
 	}
 	if id == "coding" {
 		for _, l := range b.Findings {

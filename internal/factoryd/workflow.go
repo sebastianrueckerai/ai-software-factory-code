@@ -2410,6 +2410,11 @@ func (t *taskRun) handoverLines(res SessionResult) []string {
 // which the brief fences as untrusted (briefText).
 const lastMessageLine = "the agent's last message: "
 
+// findingsTail closes a rework brief's findings block: the disputes and the
+// one line per finding the session ends with. The brief writer and the
+// agentdoc loop's span share it, so the span never drifts from the wire.
+const findingsTail = "Check each finding against the code before you change anything: a finding can be wrong. Dispute one with the file and the command output. Look for the same fault in other places. End the session with one line per finding above: fixed, disputed with the reason, or open."
+
 // checkinAsk is what the next session's check-in answers (plan D): the
 // findings waiting on it, each with where it came from and the priors its
 // guards read, the last review's verdict, and the gates that raised them.

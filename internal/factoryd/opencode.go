@@ -855,7 +855,7 @@ func briefText(brief harness.TaskBrief, tag string) string {
 			}
 			fmt.Fprintf(&b, "\n- %s", f)
 		}
-		b.WriteString("\nCheck each finding against the code before you change anything: a finding can be wrong. Dispute one with the file and the command output. Look for the same fault in other places. End the session with one line per finding above: fixed, disputed with the reason, or open.")
+		b.WriteString("\n" + findingsTail)
 	}
 	if len(brief.Answers) > 0 {
 		b.WriteString("\n\n" + answersHeading)
