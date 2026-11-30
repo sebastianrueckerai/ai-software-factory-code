@@ -3682,3 +3682,14 @@ func (c *Console) prFiles(r *http.Request, repository string, pr int64) ([]prFil
 	return factoryd.GetPagesUpTo[prFile](r.Context(), c.userCall(current(r)),
 		fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/files?", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), pr), filesPages)
 }
+
+// BoardColumns are the board's four columns with the statuses each
+// holds, in column order: the card flow's generated diagram walks them.
+func BoardColumns() ([]string, map[string][]string) {
+	titles := append([]string(nil), columnTitles...)
+	holds := map[string][]string{}
+	for i, col := range columnTitles {
+		holds[col] = append([]string(nil), columnHolds[i]...)
+	}
+	return titles, holds
+}
