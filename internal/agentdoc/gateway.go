@@ -77,15 +77,19 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	label := false
 	g.mu.Lock()
 	g.recs = append(g.recs, Recorded{Raw: raw, Task: r.Header.Get("X-Factory-Task"), Purpose: r.Header.Get("X-Factory-Purpose")})
 	if r.URL.Path == "/v1/systemone" {
+		label = true
+	}
+	g.mu.Unlock()
+	if label {
 		w.Header().Set("Content-Type", "application/json")
 		// below every bound the policy sets, so the chat request follows
 		_, _ = w.Write(labelAnswer)
 		return
 	}
-	g.mu.Unlock()
 	var req struct {
 		Stream     bool `json:"stream"`
 		ToolChoice struct {
