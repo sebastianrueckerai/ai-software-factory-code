@@ -39,6 +39,11 @@ type Gateway struct {
 	recs    []Recorded
 }
 
+// labelAnswer answers a label post with a choice and a noul that both sit
+// at 0.51: below the bounds the policy gives label steps, so the capture
+// records the chat request that follows a doubtful label.
+var labelAnswer = []byte(`{"answers":{"label":{"choice":"small","probabilities":{"small":0.51},"noul":0.51}},"usage":{"input_tokens":1}}`)
+
 func NewGateway(content string) *Gateway {
 	g := &Gateway{content: content}
 	g.srv = httptest.NewServer(http.HandlerFunc(g.serve))
@@ -72,9 +77,19 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	label := false
 	g.mu.Lock()
 	g.recs = append(g.recs, Recorded{Raw: raw, Task: r.Header.Get("X-Factory-Task"), Purpose: r.Header.Get("X-Factory-Purpose")})
+	if r.URL.Path == "/v1/systemone" {
+		label = true
+	}
 	g.mu.Unlock()
+	if label {
+		w.Header().Set("Content-Type", "application/json")
+		// below every bound the policy sets, so the chat request follows
+		_, _ = w.Write(labelAnswer)
+		return
+	}
 	var req struct {
 		Stream     bool `json:"stream"`
 		ToolChoice struct {

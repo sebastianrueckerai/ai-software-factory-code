@@ -34,6 +34,9 @@ type Agent struct {
 	Loop bool
 	// Steps are the profile names the agent's request is built from.
 	Steps []string
+	// Label marks a step that asks the label model first: its capture
+	// records the label call and, below the bound, the chat request.
+	Label bool
 	// NoPrompt marks an agent whose request carries no prompt a profile
 	// builds: a digest's or a look's ask over what it reads.
 	NoPrompt bool
@@ -77,8 +80,8 @@ var registry = []Agent{
 	{ID: "delta-planner", Steps: []string{"delta-planner"}, Pkg: "internal/factoryd", Family: "B", Job: "Plans delta work between reviews", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).draftDelta"}},
 	{ID: "holdout-proposer", Steps: []string{"holdout-proposer"}, Pkg: "internal/factoryd", Family: "B", Job: "Proposes hold-out criteria", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).proposeHoldouts"}},
 	{ID: "answer-screener", Steps: []string{"answer-screener"}, Pkg: "internal/factoryd", Family: "B", Job: "Screens a late answer of the issue author", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).ScreenAnswer"}},
-	{ID: "sizing", Steps: []string{"sizing"}, Pkg: "internal/factoryd", Family: "B", Job: "Sizes a card small/medium/large before its first session", Runs: "factoryd direct, the label model, the review model below its bound", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).sizing"}},
-	{ID: "thin-issue", Steps: []string{"thin-issue"}, Pkg: "internal/factoryd", Family: "B", Job: "Says whether an issue gives anything to reproduce before its first session", Runs: "factoryd direct, the label model, the review model below its bound", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).thinIssue"}},
+	{ID: "sizing", Steps: []string{"sizing"}, Pkg: "internal/factoryd", Family: "B", Job: "Sizes a card small/medium/large before its first session", Runs: "factoryd direct, the label model, the review model below its bound", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).sizing"}, Label: true},
+	{ID: "thin-issue", Steps: []string{"thin-issue"}, Pkg: "internal/factoryd", Family: "B", Job: "Says whether an issue gives anything to reproduce before its first session", Runs: "factoryd direct, the label model, the review model below its bound", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).thinIssue"}, Label: true},
 	{ID: "brief-writer", Steps: []string{"brief-writer"}, Pkg: "internal/factoryd", Family: "B", Job: "Writes the brief of a resource request or a plan approval", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*BriefWriter).ask"}},
 	{ID: "case-brief-writer", Steps: []string{"case-brief-writer"}, Pkg: "internal/factoryd", Family: "B", Job: "Writes parts 3 and 4 of a Needs-you case", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*BriefWriter).askCase"}},
 	{ID: "plan-namer", Steps: []string{"plan-namer"}, Pkg: "internal/factoryd", Family: "B", Job: "Names a plan from its first revision", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Namer).Name"}},

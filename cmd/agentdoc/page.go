@@ -97,6 +97,9 @@ func (d *doc) header(requestBytes int) string {
 	fmt.Fprintf(&md, "| model alias | max tokens | stream | response format | purpose | task | tools | request bytes |\n|---|---|---|---|---|---|---|---|\n")
 	fmt.Fprintf(&md, "| `%s` | %d | %t | %s | `%s` | `%s` | %d | %d |\n\n",
 		b.Model, b.MaxTokens, b.Stream, format, d.rec.Purpose, d.rec.Task, len(b.Tools), requestBytes)
+	if d.agent.Label {
+		fmt.Fprintf(&md, "A label call crosses the wire first: the gateway asks the label model this step's question as a choice with a probability, byte for byte in [`raw/%s-label.json`](raw/%s-label.json), and the chat request below follows only when the label sits under its bound.\n\n", d.agent.ID, d.agent.ID)
+	}
 	return md.String()
 }
 

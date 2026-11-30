@@ -69,3 +69,45 @@ func TestGatewayAnswersAStream(t *testing.T) {
 		t.Fatalf("the stream carries a delta and ends on [DONE]: %q", s)
 	}
 }
+
+// A label post is recorded like any other and answered below every bound
+// the policy gives a label step, so the capture that follows records the
+// chat request a doubtful label falls back to.
+func TestGatewayAnswersALabelCallBelowTheBound(t *testing.T) {
+	g := NewGateway(`{"size":"small"}`)
+	defer g.Close()
+	body := `{"question":"is the card small?","choices":["small","medium","large"],"input":"one.txt two.txt"}`
+	req, _ := http.NewRequest(http.MethodPost, g.URL+"/v1/systemone", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	b, _ := io.ReadAll(res.Body)
+	var out struct {
+		Answers struct {
+			Label struct {
+				Choice        string             `json:"choice"`
+				Probabilities map[string]float64 `json:"probabilities"`
+				Noul          *float64           `json:"noul"`
+			} `json:"label"`
+		} `json:"answers"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatalf("answer is no label answer: %v (%s)", err, b)
+	}
+	if out.Answers.Label.Choice != "small" || out.Answers.Label.Probabilities["small"] != 0.51 {
+		t.Errorf("choice/probability = %q/%v, want small/0.51", out.Answers.Label.Choice, out.Answers.Label.Probabilities["small"])
+	}
+	if out.Answers.Label.Noul == nil || *out.Answers.Label.Noul != 0.51 {
+		t.Errorf("noul = %v, want 0.51", out.Answers.Label.Noul)
+	}
+	recs := g.Bodies()
+	if len(recs) != 1 || string(recs[0].Raw) != body {
+		t.Fatalf("recorded %d bodies, first = %s", len(recs), recs[0].Raw)
+	}
+}

@@ -5,8 +5,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
@@ -139,5 +141,31 @@ func TestSweepRemovesStrayMomentFiles(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(out, stays)); err != nil {
 			t.Errorf("%s was swept: %v", stays, err)
 		}
+	}
+}
+
+func TestDirectCaptureBodies(t *testing.T) {
+	chat := agentdoc.Recorded{Raw: []byte("chat")}
+	label := agentdoc.Recorded{Raw: []byte("label")}
+	labelAgent := Agent{ID: "sizing", Label: true}
+	plainAgent := Agent{ID: "checkin"}
+
+	labelRaw, body, err := directCaptureBodies(labelAgent, []agentdoc.Recorded{label, chat})
+	if err != nil || string(labelRaw) != "label" || string(body.Raw) != "chat" {
+		t.Errorf("label agent: labelRaw/body = %s/%s, err %v; want label/chat, nil", labelRaw, body.Raw, err)
+	}
+	_, body, err = directCaptureBodies(plainAgent, []agentdoc.Recorded{chat})
+	if err != nil || string(body.Raw) != "chat" {
+		t.Errorf("plain agent: body = %s, err %v; want chat, nil", body.Raw, err)
+	}
+	if _, _, err = directCaptureBodies(plainAgent, []agentdoc.Recorded{label, chat}); err == nil {
+		t.Errorf("plain agent with two bodies: want the loud refusal, got nil")
+	} else if want := "2 calls crossed the wire, want one"; !strings.Contains(err.Error(), want) {
+		t.Errorf("plain agent with two bodies: err = %v, want it to name %q", err, want)
+	}
+	if _, _, err = directCaptureBodies(labelAgent, []agentdoc.Recorded{label}); err == nil {
+		t.Errorf("label agent with one body: want the loud refusal, got nil")
+	} else if want := "want the label call and the chat request"; !strings.Contains(err.Error(), want) {
+		t.Errorf("label agent with one body: err = %v, want it to name %q", err, want)
 	}
 }

@@ -96,10 +96,6 @@ func run() int {
 	var failed bool
 	var rows []indexRow
 	cards := map[string]factoryd.ContextFixture{}
-	type pageFile struct {
-		id, md string
-		raw    []byte
-	}
 	var pages []pageFile
 	type whole struct {
 		id, file, md string
@@ -109,6 +105,7 @@ func run() int {
 	for _, a := range registry {
 		var md string
 		var raw []byte
+		var pageLabelRaw []byte
 		var failures []string
 		var row indexRow
 		switch {
@@ -137,14 +134,17 @@ func run() int {
 				fmt.Fprintf(os.Stderr, "agentdoc: %s: capture: %v\n", a.ID, err)
 				failed = true
 				continue
-			case len(recs) != 1:
-				fmt.Fprintf(os.Stderr, "agentdoc: %s: %d calls crossed the wire, want one\n", a.ID, len(recs))
+			}
+			labelRaw, chat, err := directCaptureBodies(a, recs)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "agentdoc: %s: %v\n", a.ID, err)
 				failed = true
 				continue
 			}
-			md, failures = page(a, sha, v.Commit, syms, recs[0], spans)
-			raw = recs[0].Raw
-			row, err = rowOf(a, recs[0], spans)
+			md, failures = page(a, sha, v.Commit, syms, chat, spans)
+			raw = chat.Raw
+			pageLabelRaw = labelRaw
+			row, err = rowOf(a, chat, spans)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "agentdoc: %s: %v\n", a.ID, err)
 				failed = true
@@ -158,7 +158,7 @@ func run() int {
 			failed = true
 			continue
 		}
-		pages = append(pages, pageFile{a.ID, md, raw})
+		pages = append(pages, pageFile{a.ID, md, raw, pageLabelRaw})
 		rows = append(rows, row)
 	}
 	for _, a := range registry {
@@ -216,7 +216,7 @@ func run() int {
 	// so "nothing shipped" stays true
 	keep := map[string]bool{"index.md": true}
 	for _, p := range pages {
-		if err := writePage(*out, p.id, p.md, p.raw); err != nil {
+		if err := writePage(*out, p); err != nil {
 			fmt.Fprintf(os.Stderr, "agentdoc: %s: %v\n", p.id, err)
 			return 1
 		}
@@ -367,15 +367,43 @@ func sweep(out string, keep map[string]bool) error {
 }
 
 // writePage lands the page and its raw wire body.
-func writePage(out, id, md string, raw []byte) error {
+type pageFile struct {
+	id, md string
+	raw    []byte
+	// labelRaw holds the label call a Label step crosses first
+	labelRaw []byte
+}
+
+func writePage(out string, f pageFile) error {
 	if err := os.MkdirAll(filepath.Join(out, "raw"), 0o750); err != nil {
 		return err
 	}
 	// #nosec G703 -- -out is the operator's own target directory; the map writes only where the operator pointed it
-	if err := os.WriteFile(filepath.Join(out, id+".md"), []byte(md), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(out, f.id+".md"), []byte(f.md), 0o600); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(out, "raw", id+".json"), raw, 0o600)
+	if f.labelRaw != nil {
+		if err := os.WriteFile(filepath.Join(out, "raw", f.id+"-label.json"), f.labelRaw, 0o600); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(filepath.Join(out, "raw", f.id+".json"), f.raw, 0o600)
+}
+
+// directCaptureBodies picks the label call and the chat request from a
+// direct capture's wire order: a Label step crosses both, every other
+// step one chat request.
+func directCaptureBodies(a Agent, recs []agentdoc.Recorded) ([]byte, agentdoc.Recorded, error) {
+	if a.Label {
+		if len(recs) != 2 {
+			return nil, agentdoc.Recorded{}, fmt.Errorf("%d calls crossed the wire, want the label call and the chat request", len(recs))
+		}
+		return recs[0].Raw, recs[1], nil
+	}
+	if len(recs) != 1 {
+		return nil, agentdoc.Recorded{}, fmt.Errorf("%d calls crossed the wire, want one", len(recs))
+	}
+	return nil, recs[0], nil
 }
 
 // writeIndex lands the map's index; it has no raw twin.
