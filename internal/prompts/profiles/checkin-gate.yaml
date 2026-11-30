@@ -2,7 +2,7 @@ step: checkin-gate
 purpose: checkin
 reader: human
 forms: []
-chunks: [factory, narration]
+chunks: [factory, checkin, narration]
 paragraph: checkin-gate
 facts: text
 answer: ""

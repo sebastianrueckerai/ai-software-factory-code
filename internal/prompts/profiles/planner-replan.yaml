@@ -2,7 +2,7 @@ step: planner-replan
 purpose: session
 reader: human
 forms: []
-chunks: [factory, narration]
+chunks: [factory, planner, narration]
 paragraph: planner-replan
 facts: session
 answer: ""

@@ -2,7 +2,7 @@ step: answer-screener
 purpose: answer-screener
 reader: code
 forms: []
-chunks: []
+chunks: [attacks]
 paragraph: answer-screener
 facts: answer
 answer: screened-answer

@@ -2,7 +2,7 @@ step: checkin-dead
 purpose: checkin
 reader: human
 forms: []
-chunks: [factory, narration]
+chunks: [factory, checkin, narration]
 paragraph: checkin-dead
 facts: text
 answer: ""

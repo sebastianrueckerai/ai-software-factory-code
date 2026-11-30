@@ -116,6 +116,23 @@ func chunkList(profile string) []string {
 	return out
 }
 
+// The attacks chunk rides the two screening steps, and no other profile
+// names it: the attack list is the outsiders' judging, nothing else's.
+func TestAttacksChunkCarriers(t *testing.T) {
+	entries, err := filepath.Glob("profiles/*.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		s := string(mustRead(t, e))
+		name := strings.TrimSuffix(filepath.Base(e), ".yaml")
+		hasAttacks := slices.Contains(chunkList(s), "attacks")
+		if hasAttacks != (name == "screening" || name == "answer-screener") {
+			t.Errorf("%s: attacks = %t, want %t", name, hasAttacks, name == "screening" || name == "answer-screener")
+		}
+	}
+}
+
 func mustRead(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)
