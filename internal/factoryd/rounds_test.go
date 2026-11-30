@@ -1808,3 +1808,50 @@ func TestTheDeltaRoundReadsTheCriteriaAsTheCloseDoes(t *testing.T) {
 		t.Fatalf("criteria = %q, want %q", got, want)
 	}
 }
+
+// The delta round's input carries the plan draft's held map: the map the
+// map step filed rides plan_map, rendered, so the delta planner takes its
+// directories from the repository map.
+func TestDeltaRoundCarriesTheHeldMap(t *testing.T) {
+	ctx := context.Background()
+	model := &fakeLiteLLM{content: deltaAnswer(t, BriefText{})}
+	r, _, _, _ := deltaRig(t, model, 0)
+	seedMap(t, r, "t-plan", "abc123")
+	t1, repo, err := r.task(ctx, "t-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.draftDelta(ctx, t1, repo, []PlanCatch{{TaskID: "t-plan", Revision: 1, Kind: CatchDelta, Finder: FinderApprover, Detail: "redirect_302 grant 9"}})
+	model.mu.Lock()
+	defer model.mu.Unlock()
+	if len(model.chats) == 0 {
+		t.Fatal("the round called no model")
+	}
+	body, _ := json.Marshal(model.chats[0])
+	var req struct {
+		Messages []struct {
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatal(err)
+	}
+	var in struct {
+		PlanMap string `json:"plan_map"`
+	}
+	found := false
+	for _, m := range req.Messages {
+		if strings.Contains(m.Content, `"plan_map"`) {
+			if err := json.Unmarshal([]byte(m.Content), &in); err != nil {
+				t.Fatalf("the delta input is no object: %v", err)
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no delta call carried a plan_map:\n%s", body)
+	}
+	if in.PlanMap != testMapText {
+		t.Errorf("plan_map =\n%s\nwant\n%s", in.PlanMap, testMapText)
+	}
+}
