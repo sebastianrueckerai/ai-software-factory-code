@@ -478,12 +478,13 @@ func TestATurnEndsWhenItsRoundsAreAllRefused(t *testing.T) {
 		return append(out, []string{say("Done.")})
 	}
 	turn := func(t *testing.T, n int, refused map[int]error) (events []string, asked int) {
-		r, _, g := newChatRig(t)
+		r, chat, g := newChatRig(t)
 		r.ledger.files = map[string]policy.ProjectConfig{holdProject: {Repository: "sf/code", Autonomy: policy.AutonomyAutonomous, MergeRule: policy.MergeHuman}}
 		r.tasks.tasks = append(r.tasks.tasks, holdAsk())
 		r.actErrs = refused
 		g.replies = rounds(n)
 		ck, s := r.loggedIn(t)
+		seedFetch(t, chat, "sf/code", "sebastian", "answer")
 		_, events, _ = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"deploy anyway on the held ask"}})
 		g.mu.Lock()
 		defer g.mu.Unlock()

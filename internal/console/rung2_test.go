@@ -179,7 +179,8 @@ func TestAWakeTurnRecordsItsReadsAndBooksItsOwnCost(t *testing.T) {
 		return nil
 	}
 	g.replies = [][]string{{call(1, "card", `{"task_id":"t-m"}`), usage(0.15)},
-		{call(2, "attach_analysis", `{"task_id":"t-e","case_id":7,"found":"the replica adds lag"}`), usage(0.25)}, {say("Handed up.")}}
+		{call(2, ToolSchemaName, `{"name":"attach_analysis"}`)},
+		{call(1, "attach_analysis", `{"task_id":"t-e","case_id":7,"found":"the replica adds lag"}`), usage(0.25)}, {say("Handed up.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 2 cases wait for the factory agent.", 7, 8); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
@@ -281,6 +282,7 @@ func TestAProposalIsNoAppliedWrite(t *testing.T) {
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)
 	trn.a.wake, trn.a.birth = true, "case_climbed"
+	fetchIn(t, trn, "answer")
 	for _, proposes := range []bool{true, false} {
 		r.actProposes = proposes
 		events = nil

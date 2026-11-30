@@ -152,7 +152,7 @@ var stepClass = map[string]string{
 // shippedClassTools are the gateway tools of the session classes in the
 // infra repository's factory/policy.yaml.
 var shippedClassTools = map[string][]string{
-	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "list_resources",
+	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "guide", "list_resources",
 		"manual", "release_resource", "replicate_predict", "request_cut", "request_info", "request_tool", "resource_request_status", "ssh_certificate",
 		"web_scrape", "web_search"},
 	"analyzer":         {"analyze_image", "deployment_health", "digest", "escalate", "file_screening", "manual", "request_info", "web_scrape", "web_search"},
@@ -498,8 +498,9 @@ func TestModelReviewKeepsTheFindingForm(t *testing.T) {
 	}
 }
 
-// The standing text holds the first sentence of each of the project
-// agent's six forms.
+// The standing text holds the chat form alone: the project agent keeps the
+// guide and the chat form, and its other forms' knowledge lives in its
+// skills and the fields they file through.
 func TestProjectAgentKeepsItsForms(t *testing.T) {
 	standing := built(t, "project-agent").Standing()
 	for _, name := range []string{"chat", "title", "why", "summary", "brief", "ask"} {
@@ -508,8 +509,8 @@ func TestProjectAgentKeepsItsForms(t *testing.T) {
 			t.Fatalf("form %s is missing", name)
 		}
 		first, _, _ := strings.Cut(strings.TrimSpace(form), ". ")
-		if !strings.Contains(standing, first) {
-			t.Errorf("the standing text lacks the first sentence of the %s form: %q", name, first)
+		if strings.Contains(standing, first) != (name == "chat") {
+			t.Errorf("the standing text %s the first sentence of the %s form: %q", map[bool]string{true: "lacks", false: "carries"}[name != "chat"], name, first)
 		}
 	}
 }
@@ -518,17 +519,16 @@ func TestProjectAgentHasNoOwnSentences(t *testing.T) {
 	lacks(t, "project-agent", "You run no code and change no file", "Answer briefly.", "fix that and file again")
 }
 
-// Standing words, counted from the files: the six forms
-// 1044 chat + 71 title + 157 why + 162 summary + 358 brief + 434 ask = 2,226,
-// factory 55, paragraph 102: 2,383.
+// Standing words, counted from the files: the chat form alone, 1044,
+// factory 55, paragraph 102: 1201.
 func TestProjectAgentStandingWords(t *testing.T) {
 	parts := built(t, "project-agent").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{2226, 55, 102}; got != want {
+	if want := [3]int{1044, 55, 102}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2]; total != 2383 {
-		t.Errorf("standing words = %d, want 2383", total)
+	if total := got[0] + got[1] + got[2]; total != 1201 {
+		t.Errorf("standing words = %d, want 1201", total)
 	}
 }
 

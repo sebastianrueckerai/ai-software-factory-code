@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -1600,7 +1601,7 @@ func TestChatTextReply(t *testing.T) {
 	msgs := messages(t, calls[0])
 	system, _ := msgs[0]["content"].(string)
 	var forms []string
-	for _, name := range []string{"chat", "title", "why", "summary", "brief", "ask"} {
+	for _, name := range []string{"chat"} {
 		form, _ := writingguide.Form(name)
 		forms = append(forms, form)
 	}
@@ -1623,7 +1624,7 @@ func TestChatTextReply(t *testing.T) {
 	for _, tool := range calls[0]["tools"].([]any) {
 		tools = append(tools, tool.(map[string]any)["function"].(map[string]any)["name"].(string))
 	}
-	equal(t, "tools", tools, append(slices.Clone(coreTools), ToolSchemaName))
+	equal(t, "tools", tools, append(slices.Clone(coreTools), ToolSchemaName, prompts.GuideToolName))
 	task, ok, _ := r.tasks.Task(t.Context(), factoryd.ChatTaskID("ai-software-factory-code", time.Now()))
 	if !ok || task.Kind != factoryd.KindChat || task.Status != "running" || task.BudgetEUR != 10 || task.Repository != "sf/code" {
 		t.Fatalf("chat task = %v %+v, want kind chat, running, budget 10 on sf/code", ok, task)
@@ -2015,9 +2016,13 @@ func TestChatToolSentences(t *testing.T) {
 	var marked []string
 	required, defaults := map[string]any{}, map[string]any{}
 	all := offeredTools(t, r, chat, g)
-	equal(t, "the tools offered", len(all), len(policy.ChatTools))
+	// guide is offered beside the ChatTools, which hold no member for it.
+	equal(t, "the tools offered", len(all), len(policy.ChatTools)+1)
 	for _, f := range all {
 		name, about := f["name"].(string), f["description"].(string)
+		if name == prompts.GuideToolName {
+			continue // its description is the head line and one trigger line per skill
+		}
 		sentence, ok := strings.CutSuffix(about, " (needs OK).")
 		if ok {
 			marked = append(marked, name)
@@ -2039,8 +2044,8 @@ func TestChatToolSentences(t *testing.T) {
 			}
 		}
 	}
-	equal(t, "the tools marked (needs OK)", marked, []string{"new_card", "answer", "tell_card", "retry", "request_changes", "approve_merge", "deny_merge",
-		"close", "edit", "give_room", "promote_resource", "release_resource", "request_image", "invite", "github_export", "github_sync", "set_dependency",
+	equal(t, "the tools marked (needs OK)", marked, []string{"new_card", "tell_card", "retry", "request_changes", "approve_merge", "deny_merge",
+		"close", "edit", "give_room", "promote_resource", "release_resource", "request_image", "answer", "invite", "github_export", "github_sync", "set_dependency",
 		"replan", "set_pool", "write_doc", "set_autonomy", "routine_write", "routine_delete", "routine_run", "routine_skip"})
 	equal(t, "the defaulted parameters", []any{required["new_card"], required["deny_merge"], required["edit"], required["set_accent"],
 		required["session_step"], required["answer"]},
@@ -2094,12 +2099,12 @@ func TestChatOffersTheMembersTools(t *testing.T) {
 	}{
 		{"alice", "ai-software-factory-code", coreTools, rareTools},
 		{"controller", "ai-software-factory-code", without(coreTools, "retry", "approve_merge", "answer_criteria"),
-			[]string{"board", "ci", "alerts", "deployment_health", "cluster_facts", "resources", "settings", "policy", "project_images", "release_resource", "request_image",
-				"rerun_checks", "set_accent", "set_dependency", "write_doc", "show_doc", "routines", "routine_run", "routine_skip", "board_view", "board_view_reset"}},
+			[]string{"board", "ci", "alerts", "deployment_health", "cluster_facts", "resources", "settings", "policy", "project_images", "release_resource", "request_image", "answer",
+				"rerun_checks", "set_accent", "set_dependency", "write_doc", "show_doc", "routines", "routine_run", "routine_skip", "attach_analysis", "board_view", "board_view_reset"}},
 		// demo lists no namespaces: it runs nothing in the cluster, so no deployment_health
 		{"bob", "demo", without(coreTools, "costs", "retry", "approve_merge", "answer_criteria"),
-			[]string{"board", "ci", "cluster_facts", "project_images", "request_image", "rerun_checks", "set_accent", "set_dependency", "write_doc", "show_doc", "routines",
-				"routine_run", "routine_skip", "board_view", "board_view_reset"}},
+			[]string{"board", "ci", "cluster_facts", "project_images", "request_image", "answer", "rerun_checks", "set_accent", "set_dependency", "write_doc", "show_doc", "routines",
+				"routine_run", "routine_skip", "attach_analysis", "board_view", "board_view_reset"}},
 	} {
 		r, _, g := newChatRig(t)
 		members(r)
@@ -2110,7 +2115,7 @@ func TestChatOffersTheMembersTools(t *testing.T) {
 		g.replies = [][]string{{say("ok")}}
 		chatPost(t, r, ck, s, "/projects/"+c.project+"/chat", url.Values{"message": {"what is open?"}})
 		names, byName := requestTools(t, g.calls()[0])
-		equal(t, c.who+"'s tools", names, append(slices.Clone(c.core), ToolSchemaName))
+		equal(t, c.who+"'s tools", names, append(slices.Clone(c.core), ToolSchemaName, prompts.GuideToolName))
 		var indexed []string
 		for _, l := range indexLines(t, byName) {
 			name, _, _ := strings.Cut(l, ": ")
@@ -3204,7 +3209,7 @@ func TestAMergeProposalTakesTheHeadItNamed(t *testing.T) {
 	card := all[i].Task
 	r.fg.setPullHead(pull, read)
 	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{call(1, "answer", `{"task_id":"`+card.ID+`","action":"approve_merge"}`)}, {say("The pull request moved: read it again.")}}
+	g.replies = [][]string{{fetchCall(1, "answer", `{"task_id":"`+card.ID+`","action":"approve_merge"}`)}, {say("The pull request moved: read it again.")}}
 	_, _, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"merge the template update"}})
 	if len(tokens) != 1 {
 		t.Fatalf("proposals %q, want one", tokens)
@@ -4732,7 +4737,7 @@ func TestChatAnswersWithAChoice(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	before := r.events.count()
 	g.replies = [][]string{{call(1, "card", `{"task_id":"t-e"}`)}, {say("It asks: use a replica?")},
-		{call(3, "answer", `{"task_id":"t-e","text":"a shard"}`)}}
+		{fetchCall(3, "answer", `{"task_id":"t-e","text":"a shard"}`)}}
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what does #13 ask?"}})
 	msgs := messages(t, g.calls()[1])
 	if got, want := msgs[len(msgs)-1]["content"].(string), "\nthe question it waits on: the agent asks: use a replica?"+
@@ -4741,6 +4746,7 @@ func TestChatAnswersWithAChoice(t *testing.T) {
 	}
 	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"take the second"}})
 	equal(t, "stream", events, []string{
+		schemaEvent(t, r, "ai-software-factory-code", "answer"),
 		`proposal {"arguments":{"task_id":"t-e","text":"a shard"},` +
 			`"description":"Answer a card, #13 t-e \"Use a replica?\", text a shard, choices 1. a replica; 2. a shard; 3. both","expires":"EXPIRES","id":"TOKEN","tool":"answer"}`,
 		`done {}`})
@@ -5106,7 +5112,7 @@ func TestChatRefusalsNameTheState(t *testing.T) {
 		PRNumber: 16, Status: "pending", Spec: json.RawMessage(`{"risk_class":"low"}`)})
 	ck, s := r.loggedIn(t)
 	before := r.events.count()
-	g.replies = [][]string{{call(1,
+	g.replies = [][]string{{fetchCall(1,
 		"deny_merge", `{"action":"reject","note":"no","task_id":"t-cap"}`,
 		"deny_merge", `{"action":"reject","note":"no","task_id":"t-e"}`,
 		"tell_card", `{"task_id":"t-m","text":"go"}`,
@@ -5122,10 +5128,10 @@ func TestChatRefusalsNameTheState(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{"name": name, "arguments": json.RawMessage(args), "duration_ms": 0, "result": result})
 		return "tool " + string(b)
 	}
-	if len(events) != 10 {
-		t.Fatalf("stream length = %d, want 10; events: %v", len(events), events)
+	if len(events) != 11 {
+		t.Fatalf("stream length = %d, want 11; events: %v", len(events), events)
 	}
-	equal(t, "stream refusals", events[:6], []string{
+	equal(t, "stream refusals", events[1:7], []string{
 		refused("deny_merge", `{"action":"reject","note":"no","task_id":"t-cap"}`,
 			"Refused: Card #14 "+human+", not a pending merge request: more room answers it (`give_room`), as does an answer with the findings (answer). Close ends it."),
 		refused("deny_merge", `{"action":"reject","note":"no","task_id":"t-e"}`,
@@ -5140,25 +5146,25 @@ func TestChatRefusalsNameTheState(t *testing.T) {
 		`#14 · budget 0.00 spent 0.00 holds 0.00 EUR · waiting-human\nflags: none\n\n#14 t-cap \"Trim the logs.\" waiting-human (` + human + `)`,
 		`#15 · budget 0.00 spent 0.00 holds 0.00 EUR · waiting-human\nflags: none\n\n#15 t-mr \"Add the index.\" waiting-human (` + human + `)`,
 	} {
-		line := events[6+i]
+		line := events[7+i]
 		wantFragment := `"result":"` + wantPrefix
 		if !strings.HasPrefix(line, `tool {"arguments":{"task_id":"`) || !strings.Contains(line, wantFragment) {
 			t.Errorf("stream card %d prefix mismatch:\n%s\nwant result containing: %s", i, line, wantFragment)
 		}
 	}
-	equal(t, "stream tail", events[8:], []string{
+	equal(t, "stream tail", events[9:], []string{
 		`proposal {"arguments":{"task_id":"t-mr"},"description":"Approve a merge, #15 t-mr \"Add the index.\"","expires":"EXPIRES","id":"TOKEN","tool":"approve_merge"}`,
 		`done {}`})
 	chatRows(t, r.events, before, "sebastian",
 		factoryd.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered,
 			Detail: map[string]any{"text": "yes", "thread": 1}})
 	stored, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 1)
-	equal(t, "the capped card", stored[0].ToolCalls[5].Result, "#14 · budget 0.00 spent 0.00 holds 0.00 EUR · waiting-human\nflags: none\n\n"+
+	equal(t, "the capped card", stored[0].ToolCalls[6].Result, "#14 · budget 0.00 spent 0.00 holds 0.00 EUR · waiting-human\nflags: none\n\n"+
 		"#14 t-cap \"Trim the logs.\" waiting-human ("+human+")\n"+
 		"issue https://git.example/sf/code/issues/14\nsessions: 3 of 3\nat its session cap: 3 of 3 sessions used, 0 granted\ncost: no model calls\n"+
 		"the question it waits on: the session cap is reached: every finding sent to the agent so far goes to a human\nlast: the checks failed\n"+
 		"objective: Trim the logs.")
-	equal(t, "the card with a merge request", stored[0].ToolCalls[6].Result, "#15 · budget 0.00 spent 0.00 holds 0.00 EUR · waiting-human\nflags: none\n\n"+
+	equal(t, "the card with a merge request", stored[0].ToolCalls[7].Result, "#15 · budget 0.00 spent 0.00 holds 0.00 EUR · waiting-human\nflags: none\n\n"+
 		"#15 t-mr \"Add the index.\" waiting-human ("+human+")\n"+
 		"issue https://git.example/sf/code/issues/15\nsessions: 3 of 3\ncost: no model calls\n"+
 		"pull request #16 https://git.example/sf/code/pulls/16, open\nmerge request 5 pending for pull request #16, risk low, review none\n"+
