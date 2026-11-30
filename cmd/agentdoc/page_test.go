@@ -322,3 +322,32 @@ func TestPageMarksExampleInput(t *testing.T) {
 		t.Error("the per-card part's provenance names the fixture task")
 	}
 }
+
+// A label step's page names the label call that crossed the wire first
+// and links its twin; a page without a label names no such call.
+func TestPageNamesALabelCallOnlyOnALabelStep(t *testing.T) {
+	_, syms := writeFixtureModule(t)
+	rec, spans := pageFixture()
+	a := pageAgent()
+	md, failures := page(a, "deadbeef", "policyhash", syms, rec, spans)
+	if len(failures) != 0 {
+		t.Fatalf("failures: %v", failures)
+	}
+	if strings.Contains(md, "label call") || strings.Contains(md, "-label.json") {
+		t.Errorf("a plain page names a label call:\n%s", md)
+	}
+	a.Label = true
+	md, failures = page(a, "deadbeef", "policyhash", syms, rec, spans)
+	if len(failures) != 0 {
+		t.Fatalf("failures: %v", failures)
+	}
+	for _, want := range []string{
+		"A label call crosses the wire first",
+		"[`raw/wired-label.json`](raw/wired-label.json)",
+		"the label sits under its bound",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("a label page misses %q", want)
+		}
+	}
+}
