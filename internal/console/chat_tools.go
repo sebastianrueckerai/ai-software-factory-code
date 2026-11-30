@@ -1788,7 +1788,7 @@ func init() {
 				"attachments": map[string]any{"type": "array", "maxItems": 4, "items": map[string]any{"type": "string"},
 					"description": "thread's images to attach (img1, as their rows show)"}},
 			required: []string{"title", "why", "track", "track_reason"},
-			about:    "File a card on the project.",
+			about:    "File a card on the project. A card nobody asked for needs a roadmap line that grants it.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				if err := refuseTrack(in); err != nil {
 					return "", nil, err

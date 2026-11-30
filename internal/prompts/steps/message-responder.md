@@ -1,1 +1,1 @@
-Act on the message below where your brief covers it, and do no work beyond your brief. Reply in one line, then carry on.
+Act on the message below where your brief covers it. For work beyond your brief, call delegate or escalate. Reply in one line, then carry on.

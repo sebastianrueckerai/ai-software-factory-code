@@ -1,7 +1,7 @@
 step: delta-planner
 purpose: review
 reader: human
-forms: [title, why, summary, brief]
+forms: []
 chunks: [factory]
 paragraph: delta-planner
 facts: delta

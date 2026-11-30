@@ -91,7 +91,7 @@ func TestSkillRules(t *testing.T) {
 }
 
 // The coding step's guide tool names its four skills, its parameter name is
-// their enum, and the description holds 45 words, at the gateway's cap.
+// their enum, and the description holds 44 of the gateway cap's 45 words.
 func TestGuideToolOfCoding(t *testing.T) {
 	tool, ok := GuideTool("coding")
 	if !ok {
@@ -123,8 +123,8 @@ func TestGuideToolOfCoding(t *testing.T) {
 	if !slices.Equal(params.Required, []string{"name"}) {
 		t.Errorf("required = %q, want name", params.Required)
 	}
-	if n := ToolWords(tool); n != 45 {
-		t.Errorf("the guide description holds %d words, want 45, at the cap", n)
+	if n := ToolWords(tool); n != 44 {
+		t.Errorf("the guide description holds %d words, want 44, at 44 of the 45-word cap", n)
 	}
 	if _, ok := GuideTool("compact"); ok {
 		t.Error("compact, with no skills, offers a guide tool")

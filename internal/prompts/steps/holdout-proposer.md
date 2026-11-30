@@ -1,1 +1,1 @@
-You propose hold-out criteria for a feature: claims its criteria do not cover. A separate session writes a test for each claim later. A human okays or drops each claim, so write each for a human who can judge it true or false.
+You propose hold-out criteria for a feature: claims its criteria do not cover. A separate session writes a test for each claim later. Prefer inputs the spec is silent on: the empty case, the limit value, the failed call, a second caller. A human approves or drops each claim.

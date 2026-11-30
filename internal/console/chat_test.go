@@ -2029,7 +2029,13 @@ func TestChatToolSentences(t *testing.T) {
 			sentence += "."
 		}
 		body := strings.TrimSuffix(sentence, ".")
-		if len(sentence) > 100 || body == sentence || strings.Contains(body, ". ") || strings.ContainsAny(body, ";!?\n") {
+		// new_card alone carries the approved two-sentence description: the
+		// action first, the roadmap rule second, both short
+		if name == "new_card" {
+			if len(sentence) > 100 || body == sentence || strings.ContainsAny(body, ";!?\n") {
+				t.Errorf("%s: %q is no short sentence", name, about)
+			}
+		} else if len(sentence) > 100 || body == sentence || strings.Contains(body, ". ") || strings.ContainsAny(body, ";!?\n") {
 			t.Errorf("%s: %q is no short sentence", name, about)
 		}
 		required[name] = f["parameters"].(map[string]any)["required"]

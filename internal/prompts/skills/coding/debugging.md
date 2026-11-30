@@ -1,4 +1,4 @@
-when an error does not show its cause, or a reported fault does not happen
+a failure whose cause the error does not name, or a fault you cannot reproduce
 
 Work in this order. Do not change product code before step 5.
 
