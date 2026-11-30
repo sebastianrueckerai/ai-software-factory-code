@@ -2,11 +2,11 @@ package main
 
 import (
 	"fmt"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"os"
 	"sort"
 	"strings"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // The card flow is generated: the words live in this file's tables, the
@@ -17,15 +17,15 @@ import (
 // stageWords words the pipeline's stages for the flow. Every name in
 // policy.StageNames must appear here.
 var stageWords = map[string]string{
-	policy.StageChecks:      "the check tool runs the repository's own checks on the card's head",
-	policy.StageScreening:   "the intake screen reads an outsider issue before any session runs",
+	policy.StageChecks:       "the check tool runs the repository's own checks on the card's head",
+	policy.StageScreening:    "the intake screen reads an outsider issue before any session runs",
 	policy.StageReproduction: "a session tries to reproduce the issue before code moves",
-	policy.StagePolicy:      "the policy step reads the change against the project's rules",
-	policy.StageMigration:   "the migration step finds schema moves before review",
-	policy.StageReview:      "the review model judges the diff against the brief",
-	policy.StageAudit:       "the audit step reads the reviewed head for a fixed security checklist",
-	policy.StageApproval:    "the approval stage holds the merge for the human",
-	policy.StageMerge:       "the merge queue folds the card into main, one pull request at a time",
+	policy.StagePolicy:       "the policy step reads the change against the project's rules",
+	policy.StageMigration:    "the migration step finds schema moves before review",
+	policy.StageReview:       "the review model judges the diff against the brief",
+	policy.StageAudit:        "the audit step reads the reviewed head for a fixed security checklist",
+	policy.StageApproval:     "the approval stage holds the merge for the human",
+	policy.StageMerge:        "the merge queue folds the card into main, one pull request at a time",
 }
 
 // gateWords words the two gates that are not stages. A gate the workflow
