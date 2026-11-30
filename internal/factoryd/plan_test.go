@@ -721,8 +721,8 @@ func TestPlanGuideCarriesTheEarlierFilings(t *testing.T) {
 	}
 }
 
-// Each planner step files with its own tool, which its paragraph names and
-// its profile lists.
+// Each planner step files with its own tool, which its profile lists; its
+// paragraph names it no more, since the tool's own line says what it does.
 func TestPlannerStepsFileThroughTheirTools(t *testing.T) {
 	want := map[string]string{stepPlanSpec: "file_spec", stepPlanCriteria: "file_criteria", stepPlanCards: "file_cards", stepPlanReplan: "file_replan", stepPlanRevert: "file_revert"}
 	for _, step := range plannerSteps {
@@ -731,8 +731,8 @@ func TestPlannerStepsFileThroughTheirTools(t *testing.T) {
 			t.Errorf("step %s: profile %v, tool %q, want %q", step, ok, plannerTools[step], want[step])
 		}
 		built, err := prompts.Build(step, nil)
-		if err != nil || !strings.Contains(built.Standing(), "with "+want[step]) {
-			t.Errorf("step %s: the paragraph does not name %s (%v)", step, want[step], err)
+		if err != nil || strings.Contains(built.Standing(), want[step]) {
+			t.Errorf("step %s: the paragraph names %s, which the tool's own line carries (%v)", step, want[step], err)
 		}
 	}
 }
