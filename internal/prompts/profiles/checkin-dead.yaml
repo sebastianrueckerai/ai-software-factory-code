@@ -1,7 +1,7 @@
 step: checkin-dead
 purpose: checkin
 reader: human
-forms: [why]
+forms: []
 chunks: [factory, narration]
 paragraph: checkin-dead
 facts: text
@@ -11,4 +11,4 @@ tools:
   gateway: []
   chat: []
 agents_md: false
-budget_words: 350
+budget_words: 193

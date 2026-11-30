@@ -1,7 +1,7 @@
 step: plan-namer
 purpose: title
 reader: human
-forms: [title]
+forms: []
 chunks: []
 paragraph: plan-namer
 facts: text
@@ -11,4 +11,4 @@ tools:
   gateway: []
   chat: []
 agents_md: false
-budget_words: 84
+budget_words: 13

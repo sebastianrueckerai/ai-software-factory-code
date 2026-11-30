@@ -18,7 +18,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
 // readsCalm is a judgement criterion whose proof writes the sizes page;
@@ -90,10 +89,9 @@ func TestJudgeCallsTheModelWithThePromptAndTheArtifactAlone(t *testing.T) {
 	if len(ll.chats) != 1 || !slices.Equal(ll.purposes, []string{policy.PurposeReview}) || ll.chats[0]["model"] != "big" || ll.chats[0]["tool_choice"] == nil {
 		t.Fatalf("chats %v, purposes %v: want one review call on big forcing the answer tool", ll.chats, ll.purposes)
 	}
-	line, _ := writingguide.Form("line")
 	got := systemMessage(ll.chats[0])
-	if !strings.HasPrefix(got, line+"\n\nYou judge one criterion of a plan.") || !strings.HasSuffix(got, "\n\n"+readsCalm.Prompt) {
-		t.Fatalf("system prompt =\n%s\nwant the line form, the paragraph, the pinned prompt", got)
+	if !strings.HasPrefix(got, "You judge one criterion of a plan.") || !strings.HasSuffix(got, "\n\n"+readsCalm.Prompt) {
+		t.Fatalf("system prompt =\n%s\nwant the paragraph alone and the pinned prompt", got)
 	}
 	var in map[string]string
 	if err := json.Unmarshal([]byte(userMessage(ll.chats[0])), &in); err != nil {

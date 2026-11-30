@@ -128,7 +128,7 @@ func holdoutDryVerdict(o proofOutcome) (dry, evidence string) {
 // admitted so a citing answer decodes, and stored nowhere.
 type holdoutProposal struct {
 	ID       string `json:"id" desc:"lowercase letters, digits, underscores"`
-	Claim    string `json:"claim" max:"maxHoldoutText" desc:"one plain sentence in the spec's words, no code"`
+	Claim    string `json:"claim" max:"maxHoldoutText" desc:"one plain sentence in the spec's words, no code; a human reads it on a card"`
 	Inputs   string `json:"inputs" max:"maxHoldoutText"`
 	Expected string `json:"expected" max:"maxHoldoutText" desc:"the numbers it expects"`
 	From     string `json:"from,omitempty" desc:"the past failure the claim comes from"`

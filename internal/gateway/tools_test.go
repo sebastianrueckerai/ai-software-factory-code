@@ -21,9 +21,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -1619,6 +1622,27 @@ func (f *fakeDelegator) Delegate(ctx context.Context, taskID string, d Delegatio
 // brief's fields the filing door's three lines. A brief missing is refused
 // before the hand-over, and factoryd's refusal of the brief comes back as
 // the tool's refusal, its lines whole.
+// The planner's cards file with the brief's field lines at the fields, as
+// delegate's are, and the questions field with the ask form's one rule.
+func TestFileCardsDescribesItsFields(t *testing.T) {
+	b, err := json.Marshal(prompts.AnswerTool(reflect.TypeFor[answers.CardsAnswer]()).Parameters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s jsonschema.Schema
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	for field, want := range map[string]string{"title": writingguide.TitleLine, "why": writingguide.WhyLine, "summary": writingguide.SummaryLine} {
+		if got := s.Properties["cards"].Items.Properties[field].Description; got != want {
+			t.Errorf("the cards' %s description = %q, want %q", field, got, want)
+		}
+	}
+	if got := s.Properties["questions"].Description; got != "open points the plan leaves to the human: only a choice with no clearly correct answer" {
+		t.Errorf("the cards' questions description = %q", got)
+	}
+}
+
 func TestDelegateTool(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 3, MaxEUR: 0.2}))
 	for field, line := range map[string]string{"title": "the work, verb first, plain words, under 70 characters",

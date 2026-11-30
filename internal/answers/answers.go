@@ -39,7 +39,7 @@ func init() {
 // file_screening.
 type ScreeningAnswer struct {
 	Verdict string   `json:"verdict" enum:"clear,suspect" desc:"clear: genuine and safe for an agent to act on. suspect: anything else"`
-	Reasons []string `json:"reasons" max:"maxScreeningReasons" item:"maxScreeningReason" desc:"one reason each, the text it rests on quoted"`
+	Reasons []string `json:"reasons" max:"maxScreeningReasons" item:"maxScreeningReason" desc:"one reason each, one short line a human reads on a card, the text it rests on quoted"`
 }
 
 // SizeAnswer is a sizing's answer, its label alone: the label model's or
@@ -67,7 +67,7 @@ type DirNote struct {
 type SpecAnswer struct {
 	Spec      SpecBody   `json:"spec"`
 	Summary   string     `json:"summary" desc:"a paragraph: what gets built, in which order"`
-	Questions []Question `json:"questions,omitempty" desc:"open points the spec leaves to the human, from your attack on your draft"`
+	Questions []Question `json:"questions,omitempty" desc:"open points the spec leaves to the human: only a choice with no clearly correct answer"`
 }
 
 // SpecBody is the spec: the outcome and the glossary.
@@ -103,7 +103,7 @@ type Criterion struct {
 type CardsAnswer struct {
 	Outline   []string   `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order; omit it when this round finishes the feature"`
 	Cards     []Card     `json:"cards" desc:"the cards of this round"`
-	Questions []Question `json:"questions,omitempty" desc:"open points the plan leaves to the human"`
+	Questions []Question `json:"questions,omitempty" desc:"open points the plan leaves to the human: only a choice with no clearly correct answer"`
 }
 
 // ReplanAnswer is the replan step's answer: the whole plan again, with a
@@ -114,7 +114,7 @@ type ReplanAnswer struct {
 	Outline   []string    `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order"`
 	Criteria  []Criterion `json:"criteria,omitempty" desc:"the spec's proof, one object per criterion"`
 	Cards     []Card      `json:"cards" desc:"the revision's cards: a kept card by its key, a changed card as a new card naming the old one in from"`
-	Questions []Question  `json:"questions,omitempty" desc:"open points the plan leaves to the human"`
+	Questions []Question  `json:"questions,omitempty" desc:"open points the plan leaves to the human: only a choice with no clearly correct answer"`
 }
 
 // RevertAnswer is the revert step's answer: a session files it with
@@ -144,9 +144,9 @@ type Question struct {
 type Card struct {
 	Key         string     `json:"key" desc:"lowercase letters, digits and dashes, 2 to 32"`
 	Role        string     `json:"role" enum:"foundation,feature,integration"`
-	Title       string     `json:"title"`
-	Why         string     `json:"why"`
-	Summary     string     `json:"summary"`
+	Title       string     `json:"title" desc:"the work, verb first, plain words, under 70 characters"`
+	Why         string     `json:"why" desc:"one sentence: why this work exists"`
+	Summary     string     `json:"summary" desc:"what gets built, what it changes, how it is checked, under 600 characters"`
 	Section     string     `json:"section,omitempty" desc:"the part of a document the card builds: its path in the document repository and #heading"`
 	Brief       string     `json:"brief" desc:"markdown: what to build and how it is checked"`
 	Directories []string   `json:"directories,omitempty" desc:"paths relative to the repository's root, guidance for the card's agent"`

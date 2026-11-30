@@ -1,7 +1,7 @@
 step: security-audit
 purpose: audit
 reader: human
-forms: [line]
+forms: []
 chunks: []
 paragraph: security-audit
 facts: audit
@@ -11,4 +11,4 @@ tools:
   gateway: []
   chat: []
 agents_md: false
-budget_words: 109
+budget_words: 38

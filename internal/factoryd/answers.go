@@ -71,7 +71,7 @@ type AuditAnswerFinding struct {
 	Item int    `json:"item" desc:"the item's number, 1 to 6, in this fixed checklist:\n1. secrets: keys, passwords, bearer tokens, API tokens, private keys, connection strings with credentials, in code, configuration or tests (a credential-shaped literal in a test counts: the human decides whether it is a fixture).\n2. network egress: new hosts or URLs the code reaches, NetworkPolicies, egress allowlists, proxies.\n3. RBAC and ServiceAccounts: Roles, ClusterRoles, bindings, ServiceAccounts, service account tokens.\n4. policy and workflow files: by path, the factory's policy, workflow and project files (factory/**), CI workflows (.forgejo/**, .gitea/**, .github/**), CODEOWNERS, the agents' instruction and harness files (AGENTS.md, CLAUDE.md, opencode.json). Source code is not this item, even code that names policy, workflow or risk types, functions or constants: the model review judges code.\n5. migrations: only those that drop or widen (DROP TABLE or COLUMN, a widened or removed CHECK, removed NOT NULL, UNIQUE or foreign key constraints, widened grants).\n6. sandbox contract: the worker image, pod specs, securityContext (privileged, capabilities, runAsNonRoot, readOnlyRootFilesystem), host paths and mounts, the agent harness configuration."`
 	File string `json:"file,omitempty" max:"maxAuditField" desc:"the path; never quote a secret's value"`
 	Line int    `json:"line,omitempty" desc:"the line in the new file, 0 for none"`
-	Why  string `json:"why" max:"maxAuditWhy"`
+	Why  string `json:"why" max:"maxAuditWhy" desc:"one short line a human reads on a card"`
 }
 
 // GateDecisionAnswer is the gate supervisor's decision.
@@ -119,7 +119,7 @@ type HoldoutAnswer struct {
 // JudgementAnswer is a judgement criterion's verdict.
 type JudgementAnswer struct {
 	Verdict string `json:"verdict" enum:"met,unmet"`
-	Reason  string `json:"reason" max:"maxReviewFinding" desc:"one sentence on what the artifact shows"`
+	Reason  string `json:"reason" max:"maxReviewFinding" desc:"one sentence on what the artifact shows; a human reads it on a card"`
 }
 
 // BriefAnswer is the brief writer's brief and detail.
