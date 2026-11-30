@@ -222,8 +222,9 @@ func (r *Runner) MessageSession(ctx context.Context, taskID, user, text string) 
 }
 
 // sessionMessage is the one composer of what a writer's message looks
-// like inside the session: the wrapper that names who speaks. The guide
-// and the chat form ride the session's first message (Harness.Message).
+// like inside the session: the wrapper that names who speaks. The human
+// step's chat form rides the session's first human message
+// (Harness.Message).
 func sessionMessage(user, text string) string {
 	from := user + ", a writer of this project"
 	if user == ChatUser {
