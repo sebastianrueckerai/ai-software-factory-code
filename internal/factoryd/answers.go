@@ -84,7 +84,7 @@ type GateDecisionAnswer struct {
 
 // Faults are what a's schema cannot say: escalate names its
 // recommendation.
-func (a GateDecisionAnswer) Faults() []string {
+func (a GateDecisionAnswer) Faults(any) []string {
 	if a.Action == string(ActionEscalate) && strings.TrimSpace(a.Recommendation) == "" {
 		return []string{"recommendation: empty"}
 	}

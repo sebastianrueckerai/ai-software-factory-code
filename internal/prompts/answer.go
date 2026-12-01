@@ -261,8 +261,8 @@ type Fault struct {
 // every enum, maxLength and maxItems kept up to Slack, no field the schema
 // lacks. An optional field left empty is absent. An unknown key one
 // letter from exactly one missing required key is taken as that key.
-// With cut, a text past its slack is cut at its cap at a word boundary
-// instead of a fault. It returns the arguments with those repairs, one
+// With cut, a text past its slack is cut at its cap (cutWords) instead of
+// a fault. It returns the arguments with those repairs, one
 // fault per line and one line per repair.
 func (t Tool) Check(args []byte, cut bool) ([]byte, []Fault, []string) {
 	dec := json.NewDecoder(bytes.NewReader(args))
@@ -428,19 +428,19 @@ func oneEdit(a, b string) bool {
 	return a[i:] == b[i+1:]
 }
 
-// cutWords is s cut to at most n characters at a word boundary, or at n
-// within a first word longer than that.
+// cutWords is s, trimmed, cut to at most n characters: at its last word
+// boundary in the cap's second half, else at n.
 func cutWords(s string, n int) string {
-	r := []rune(s)
+	r := []rune(strings.TrimSpace(s))
 	if len(r) <= n {
-		return s
+		return string(r)
 	}
-	cut := r[:n]
-	for i := n; !unicode.IsSpace(r[i]) && i > 0; i-- {
-		if unicode.IsSpace(r[i-1]) {
-			cut = r[:i-1]
+	cut := n
+	for i := n; i > n/2; i-- {
+		if unicode.IsSpace(r[i]) {
+			cut = i
 			break
 		}
 	}
-	return strings.TrimRightFunc(string(cut), unicode.IsSpace)
+	return strings.TrimRightFunc(string(r[:cut]), unicode.IsSpace)
 }

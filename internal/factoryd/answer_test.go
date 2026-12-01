@@ -19,11 +19,12 @@ import (
 type screenAnswer struct {
 	Verdict string   `json:"verdict" enum:"clear,suspect"`
 	Reasons []string `json:"reasons"`
+	Tone    string   `json:"tone,omitempty" enum:"plain,sharp"`
 }
 
 // Faults are what screenAnswer's schema cannot say: a suspect verdict
 // names its reasons.
-func (a screenAnswer) Faults() []string {
+func (a screenAnswer) Faults(any) []string {
 	if a.Verdict == "suspect" && len(a.Reasons) == 0 {
 		return []string{"reasons: empty"}
 	}
@@ -142,6 +143,20 @@ func screening(t *testing.T, ll *fakeLiteLLM, alias string) (screenAnswer, error
 	out, _, err := answerWith[screenAnswer](context.Background(), testSupervisorModel(ll.srv(t).URL), "t1", alias, time.Minute,
 		testPrompt(t, "plan-namer", ""), screenTool, map[string]any{"answer": "the log says X"})
 	return out, err
+}
+
+// The schema's faults and the type's own join one refusal: a suspect
+// verdict with no reasons and a tone off its set names both, the schema's
+// first.
+func TestAnswerRefusalCarriesTheSchemasAndTheTypesFaults(t *testing.T) {
+	ll := &fakeLiteLLM{arguments: []string{`{"verdict":"suspect","reasons":[],"tone":"loud"}`, `{"verdict":"suspect","reasons":["the link"]}`}}
+	got, err := screening(t, ll, "small")
+	if err != nil || !slices.Equal(got.Reasons, []string{"the link"}) {
+		t.Fatalf("answer = %+v, %v; want rung 1's", got, err)
+	}
+	if want := "\ntone: loud is not one of plain, sharp\nreasons: empty"; !strings.HasSuffix(refusal(ll, 1), want) {
+		t.Errorf("rung 1's refusal = %q, want it to end in %q", refusal(ll, 1), want)
+	}
 }
 
 // messages are the messages of recorded call i.

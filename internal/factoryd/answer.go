@@ -33,26 +33,39 @@ func ChatAnswer[T any](ctx context.Context, m *SupervisorModel, taskID, alias st
 }
 
 // answerWith is ChatAnswer's ladder forcing tool, the answer decoded into
-// T, whose own Faults, when it has them, join the schema's.
+// T.
 func answerWith[T any](ctx context.Context, m *SupervisorModel, taskID, alias string, timeout time.Duration, p prompts.Prompt, tool prompts.Tool, input any) (out T, by answered, err error) {
-	a, err := m.answer(ctx, taskID, alias, timeout, p, tool, input, func(args []byte) []string {
-		var v T
-		if err := decodeStrict(args, &v); err != nil {
-			return []string{"not one JSON object of the answer's fields: " + err.Error()}
-		}
-		if f, ok := any(v).(interface{ Faults() []string }); ok {
-			return f.Faults()
-		}
-		return nil
-	})
+	a, err := m.answer(ctx, taskID, alias, timeout, p, tool, reflect.TypeFor[T](), input)
 	if err != nil {
 		return out, answered{}, err
 	}
-	if err := decodeStrict([]byte(a.Content), &out); err != nil {
-		line := "its answer does not decode: " + err.Error()
-		return out, answered{}, &badAnswerError{p.Step(), []string{line}, fmt.Sprintf("step %s on card %s: %s", p.Step(), cardOf(ctx, taskID), line)}
+	return out, a, json.Unmarshal([]byte(a.Content), &out)
+}
+
+// answerFaults is an answer type's check beside its schema: the faults of
+// the answer to input that the schema cannot say.
+type answerFaults interface{ Faults(input any) []string }
+
+// check reads args, an answer to input, against tool's schema, cut at its
+// caps when cut, and as a want: one fault list of the schema's and want's
+// own (answerFaults), and the schema's repairs.
+func check(tool prompts.Tool, want reflect.Type, input any, args []byte, cut bool) ([]byte, []prompts.Fault, []string) {
+	fixed, faults, repairs := tool.Check(args, cut)
+	v := reflect.New(want)
+	if err := decodeStrict(fixed, v.Interface()); err != nil {
+		if len(faults) == 0 {
+			faults = append(faults, prompts.Fault{Line: "not one JSON object of the answer's fields: " + err.Error()})
+		}
+		return fixed, faults, repairs
 	}
-	return out, a, nil
+	if own, ok := v.Elem().Interface().(answerFaults); ok {
+		for _, line := range own.Faults(input) {
+			if !slices.ContainsFunc(faults, func(f prompts.Fault) bool { return f.Line == line }) {
+				faults = append(faults, prompts.Fault{Line: line})
+			}
+		}
+	}
+	return fixed, faults, repairs
 }
 
 // decodeStrict decodes args into v, refusing a field v lacks.
@@ -91,9 +104,9 @@ type answered struct {
 // *badAnswerError naming the step, the card and the last refusal, which
 // the step's caller takes to a human.
 //
-// answer is that ladder on alias for p forcing tool; own, when set, adds
-// the answer type's faults.
-func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, tool prompts.Tool, input any, own func([]byte) []string) (answered, error) {
+// answer is that ladder on alias for p forcing tool, each answer checked
+// as a want to input.
+func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, timeout time.Duration, p prompts.Prompt, tool prompts.Tool, want reflect.Type, input any) (answered, error) {
 	purpose := p.Purpose()
 	if alias == "" {
 		return answered{}, fmt.Errorf("the policy names no %s model for the task's capability classes", purpose)
@@ -124,7 +137,7 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 				wait = callTimeout(time.Now(), d, timeout)
 			}
 			if wait <= 0 {
-				return m.past(ctx, taskID, p, tool, own, last, from, fmt.Sprintf("no time for rung %d after %d calls", rung, calls), nil)
+				return m.past(ctx, taskID, p, tool, want, input, last, from, fmt.Sprintf("no time for rung %d after %d calls", rung, calls), nil)
 			}
 			oneMoreCall(ctx, wait)
 			model, low, more = ladder[rung], last.cut, last.retry(tool.Name)
@@ -136,10 +149,10 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 				step["outcome"] = "the call failed: " + err.Error()
 				m.rung(ctx, taskID, p, rung, step)
 			}
-			return m.past(ctx, taskID, p, tool, own, last, from, "", err)
+			return m.past(ctx, taskID, p, tool, want, input, last, from, "", err)
 		}
 		calls++
-		last, from = read(c, tool, own), answered{Deployment: dep, Model: model, Low: low}
+		last, from = read(c, tool, want, input), answered{Deployment: dep, Model: model, Low: low}
 		if len(last.repairs) > 0 {
 			step["repair"] = last.repairs
 		}
@@ -151,17 +164,17 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 			return from, nil
 		}
 	}
-	return m.past(ctx, taskID, p, tool, own, last, from, fmt.Sprintf("after %d calls, the last on %s", calls, from.Model), nil)
+	return m.past(ctx, taskID, p, tool, want, input, last, from, fmt.Sprintf("after %d calls, the last on %s", calls, from.Model), nil)
 }
 
 // past is p's answer once no rung fixed last, which from gave: last cut at
-// its caps when its every fault is a text over its cap and the cut passes
-// own; else failed, the error of a rung's call; else rung 4, the error
-// naming the step, the card, when and the last refusal.
-func (m *SupervisorModel) past(ctx context.Context, taskID string, p prompts.Prompt, tool prompts.Tool, own func([]byte) []string, last reply, from answered, when string, failed error) (answered, error) {
+// its caps when its every fault is a text over its cap and the cut leaves
+// no fault; else failed, the error of a rung's call; else rung 4, the
+// error naming the step, the card, when and the last refusal.
+func (m *SupervisorModel) past(ctx context.Context, taskID string, p prompts.Prompt, tool prompts.Tool, want reflect.Type, input any, last reply, from answered, when string, failed error) (answered, error) {
 	if last.long() {
-		fixed, _, repairs := tool.Check(last.args, true)
-		if own == nil || len(own(fixed)) == 0 {
+		fixed, faults, repairs := check(tool, want, input, last.args, true)
+		if len(faults) == 0 {
 			m.rung(ctx, taskID, p, 4, map[string]any{"refusal": last.lines(), "repair": repairs, "outcome": "cut at the cap"})
 			from.Content = string(fixed)
 			return from, nil
@@ -211,8 +224,8 @@ type reply struct {
 	said    string
 }
 
-// read is c's answer to tool, checked against tool's schema and by own.
-func read(c completion, tool prompts.Tool, own func([]byte) []string) reply {
+// read is c's answer to tool, checked as a want to input.
+func read(c completion, tool prompts.Tool, want reflect.Type, input any) reply {
 	msg := c.Choices[0].Message
 	r := reply{cut: c.cut(), said: msg.Content}
 	switch {
@@ -233,13 +246,8 @@ func read(c completion, tool prompts.Tool, own func([]byte) []string) reply {
 		}
 		r.args, r.repairs = js, []string{"the answer's JSON taken from its text"}
 	}
-	fixed, faults, repairs := tool.Check(r.args, false)
+	fixed, faults, repairs := check(tool, want, input, r.args, false)
 	r.args, r.faults, r.repairs = fixed, faults, append(r.repairs, repairs...)
-	if own != nil && len(faults) == 0 {
-		for _, line := range own(fixed) {
-			r.faults = append(r.faults, prompts.Fault{Line: line})
-		}
-	}
 	return r
 }
 

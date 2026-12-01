@@ -385,7 +385,7 @@ func (m *SupervisorModel) chat(ctx context.Context, taskID, alias string, timeou
 	if !ok {
 		return answered{}, noAnswerType(p)
 	}
-	return m.answer(ctx, taskID, alias, timeout, p, tool, input, nil)
+	return m.answer(ctx, taskID, alias, timeout, p, tool, p.AnswerType(), input)
 }
 
 // call is one call of Chat asking limit output tokens, low at low
