@@ -63,12 +63,11 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 				near = dc
 			}
 		}
-		if in == nil {
-			text := fmt.Sprintf("%s:%d is in no declaration.", clean, line)
-			if near != nil {
-				text += fmt.Sprintf(" Nearest: %s:%d %s.", clean, near.First, near.names())
-			}
-			return "", &Refusal{text}
+		switch {
+		case near == nil:
+			return "", &Refusal{fmt.Sprintf("%s has no declaration: read it with offset and limit.", clean)}
+		case in == nil:
+			return "", &Refusal{fmt.Sprintf("%s:%d is in no declaration. Nearest: %s:%d %s.", clean, line, clean, near.First, near.names())}
 		}
 		return b.String() + "\n" + in.line(d), nil
 	}
@@ -252,13 +251,13 @@ func (x *Index) dirOutline(dir string, sub []string, d Detail, from int) (string
 	}
 
 	slices.SortStableFunc(ranked, func(u, v *Decl) int {
-		return cmp.Or(cmp.Compare(v.Used, u.Used), strings.Compare(u.Path, v.Path), cmp.Compare(u.First, v.First))
+		return cmp.Or(cmp.Compare(v.Used, u.Used), cmp.Compare(v.UsedByName, u.UsedByName), strings.Compare(u.Path, v.Path), cmp.Compare(u.First, v.First))
 	})
 	n := len(ranked)
 	head := fmt.Sprintf("\nmost used, %d-%d of %d:", from, n, n)
 	s, last, err := page(Limit-b.Len()-len(head), dir, from, n, func(i int) string {
 		dc := ranked[i-1]
-		s := fmt.Sprintf("  %d  used %d  %s:%d-%d  %s", i, dc.Used, dc.Path, dc.First, dc.Last, dc.text(d))
+		s := fmt.Sprintf("  %d  %s  %s:%d-%d  %s", i, dc.used(), dc.Path, dc.First, dc.Last, dc.text(d))
 		if d == Docs && dc.Doc != "" {
 			s += "\n      " + dc.Doc
 		}
@@ -351,16 +350,13 @@ func distance(d *Decl, line int) int {
 
 // names is the declaration text at detail "names".
 func (d *Decl) names() string {
-	switch d.Kind {
-	case "func", "type":
-		return d.Kind + " " + d.Name
-	case "method":
-		if d.Recv == "" {
-			return "method " + d.Name
-		}
+	switch {
+	case d.Kind == "method" && d.Recv != "":
 		return "method " + d.Recv + "." + d.Name
+	case strings.Contains(d.Name, ", "):
+		return cut(d.Kind+" ("+d.Name+")", 200)
 	}
-	return d.Sig
+	return d.Kind + " " + d.Name
 }
 
 // text is d's declaration text at detail det.
@@ -371,11 +367,19 @@ func (d *Decl) text(det Detail) string {
 	return d.Sig
 }
 
+// used is d's use count, with "~" and the uses by name only when there are.
+func (d *Decl) used() string {
+	if d.UsedByName > 0 {
+		return fmt.Sprintf("used %d ~%d", d.Used, d.UsedByName)
+	}
+	return fmt.Sprintf("used %d", d.Used)
+}
+
 // line is d's line in a file outline.
 func (d *Decl) line(det Detail) string {
 	s := fmt.Sprintf("  %d-%d  %s", d.First, d.Last, d.text(det))
 	if d.Kind != "const" && d.Kind != "var" {
-		s += fmt.Sprintf("  used %d", d.Used)
+		s += "  " + d.used()
 	}
 	if det == Docs && d.Doc != "" {
 		s += "\n      " + d.Doc

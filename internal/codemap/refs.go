@@ -231,12 +231,18 @@ func (x *Index) link() {
 			}
 			seen[e] = true
 			x.refs = append(x.refs, Ref{r.from, to, r.line, byName})
-			if u := (edge{r.from, to, 0}); !r.from.Test && !users[u] {
-				users[u] = true
-				to.Used++
+			if u := (edge{r.from, to, 0}); !r.from.Test {
+				users[u] = users[u] || !byName
 			}
 		}
 		f.refs = nil
+	}
+	for u, exact := range users {
+		if exact {
+			u.to.Used++
+		} else {
+			u.to.UsedByName++
+		}
 	}
 }
 

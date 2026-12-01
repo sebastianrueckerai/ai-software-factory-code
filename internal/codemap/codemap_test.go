@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,12 +44,12 @@ func TestOutlineFile(t *testing.T) {
 	check(t, x, "a/a.go", "", `a/a.go: 27 lines, 5 declarations
   8-8  type Store struct  used 1
   10-13  const (Max, min)
-  16-22  func (s *Store) Add(v string) error  used 1
+  16-22  func (s *Store) Add(v string) error  used 0 ~1
   24-24  func (s *Store) check() error  used 1
   27-27  func New() *Store  used 1`)
 	check(t, x, "web/app.ts", "", `web/app.ts: 13 lines, 4 declarations
   4-11  export class App  used 1
-  6-9  title(): string  used 1
+  6-9  title(): string  used 0 ~1
   10-10  clean(): string  used 1
   13-13  export const start = (a: App): string =>  used 0`)
 	check(t, x, "tools/x.py", Signatures, `tools/x.py: 7 lines, 2 declarations
@@ -57,7 +58,7 @@ func TestOutlineFile(t *testing.T) {
 	check(t, x, "b/b.go", "", `b/b.go: 10 lines, 3 declarations
   6-6  func Full(v string) error  used 1
   8-8  type Closer struct  used 1
-  10-10  func (Closer) Close() error  used 1`)
+  10-10  func (Closer) Close() error  used 0 ~1`)
 	check(t, x, "cmd/main.go", "", `cmd/main.go: 19 lines, 1 declaration
   10-19  func main()  used 0`)
 	check(t, x, "web/util.ts", "", `web/util.ts: 3 lines, 1 declaration
@@ -68,12 +69,12 @@ func TestOutlineFile(t *testing.T) {
 	check(t, x, "a/a.go", Names, `a/a.go: 27 lines, 5 declarations
   8-8  type Store  used 1
   10-13  const (Max, min)
-  16-22  method Store.Add  used 1
+  16-22  method Store.Add  used 0 ~1
   24-24  method Store.check  used 1
   27-27  func New  used 1`)
 	check(t, x, "web/app.ts", Names, `web/app.ts: 13 lines, 4 declarations
   4-11  type App  used 1
-  6-9  method App.title  used 1
+  6-9  method App.title  used 0 ~1
   10-10  method App.clean  used 1
   13-13  func start  used 0`)
 	check(t, x, "tools/x.py", Names, `tools/x.py: 7 lines, 2 declarations
@@ -84,7 +85,7 @@ func TestOutlineFile(t *testing.T) {
   8-8  type Store struct  used 1
       Store keeps items.
   10-13  const (Max, min)
-  16-22  func (s *Store) Add(v string) error  used 1
+  16-22  func (s *Store) Add(v string) error  used 0 ~1
       Add puts v in the store.
   24-24  func (s *Store) check() error  used 1
   27-27  func New() *Store  used 1
@@ -92,7 +93,7 @@ func TestOutlineFile(t *testing.T) {
 	check(t, x, "web/app.ts", Docs, `web/app.ts: 13 lines, 4 declarations
   4-11  export class App  used 1
       App holds the page state.
-  6-9  title(): string  used 1
+  6-9  title(): string  used 0 ~1
   10-10  clean(): string  used 1
   13-13  export const start = (a: App): string =>  used 0`)
 	check(t, x, "tools/x.py", Docs, `tools/x.py: 7 lines, 2 declarations
@@ -159,19 +160,73 @@ export abstract class Base {
 `,
 		"v.tsx", "export function View() { return <div /> }",
 		"c.go", "package x\n\nvar n = 1 // one\nfunc F() {}\n",
+		"d.go", `package x
+
+//go:embed x.txt
+var data string
+
+//nolint:gocyclo
+// Run runs.
+func Run() {}
+
+// Stop stops.
+//
+//go:noinline
+func Stop() {}
+
+//
+// Go goes.
+func Go() {}
+`,
+		"e.ts", "export const x = 1\nconst a = () => 1, b = 2\nexport let p = 1, q = function () {}\n",
+		"v.py", "X = 1\n\n\ndef f():\n    pass\n",
 	))
 	check(t, x, "c.go", Docs, `c.go: 4 lines, 2 declarations
-  3-3  var n
+  3-3  var n = 1
   4-4  func F()  used 0`)
+	check(t, x, "d.go", Docs, `d.go: 17 lines, 4 declarations
+  4-4  var data string
+  8-8  func Run()  used 0
+      Run runs.
+  13-13  func Stop()  used 0
+      Stop stops.
+  17-17  func Go()  used 0
+      Go goes.`)
+	check(t, x, "e.ts", "", `e.ts: 3 lines, 5 declarations
+  1-1  export const x = 1
+  2-2  const a = () =>  used 0
+  2-2  const b = 2
+  3-3  export let p = 1
+  3-3  export let q = function ()  used 0`)
+	check(t, x, "e.ts", Names, `e.ts: 3 lines, 5 declarations
+  1-1  const x
+  2-2  func a  used 0
+  2-2  const b
+  3-3  var p
+  3-3  func q  used 0`)
+	check(t, x, "v.py", "", `v.py: 5 lines, 2 declarations
+  1-1  X = 1
+  4-5  def f():  used 0`)
+	check(t, x, "v.py", Names, `v.py: 5 lines, 2 declarations
+  1-1  var X
+  4-5  func f  used 0`)
 	check(t, x, "t.go", Docs, `t.go: 17 lines, 7 declarations
   3-3  type I interface  used 0
   7-7  type A int  used 0
       A is a number.
   8-8  type B = string  used 0
-  11-11  type F func(aaaaaaaaaa, bbbbbbbbbb, cccccccccc, dddddddddd, eee...  used 0
+  11-11  type F func(aaaaaaaaaa, bbbbbbbbbb, cccccccccc, dddddddddd, eeeeeeeeee int) error  used 0
+  13-13  var (x, y)
+  15-15  const Max = 3
+  17-17  func (g *G[T]) M()  used 0`)
+	check(t, x, "t.go", Names, `t.go: 17 lines, 7 declarations
+  3-3  type I  used 0
+  7-7  type A  used 0
+  8-8  type B  used 0
+  11-11  type F  used 0
   13-13  var (x, y)
   15-15  const Max
-  17-17  func (g *G[T]) M()  used 0`)
+  17-17  method G.M  used 0`)
 	check(t, x, "t.go:17", Names, `t.go: 17 lines, 7 declarations
   17-17  method G.M  used 0`)
 	check(t, x, "m.py", Docs, `m.py: 8 lines, 2 declarations
@@ -181,18 +236,20 @@ export abstract class Base {
 	check(t, x, "m.py", Names, `m.py: 8 lines, 2 declarations
   1-8  type A  used 0
   6-8  method A.p  used 0`)
-	check(t, x, "z.js", Docs, `z.js: 10 lines, 5 declarations
+	check(t, x, "z.js", Docs, `z.js: 10 lines, 6 declarations
   4-8  class Box  used 0
       Box holds a value.
   6-6  read = () =>  used 0
   7-7  set(v)  used 0
-  9-9  var (n, m)
+  9-9  let n = 1
+  9-9  let m = 2
   10-10  const k = function (a)  used 0`)
-	check(t, x, "z.js", Names, `z.js: 10 lines, 5 declarations
+	check(t, x, "z.js", Names, `z.js: 10 lines, 6 declarations
   4-8  type Box  used 0
   6-6  method Box.read  used 0
   7-7  method Box.set  used 0
-  9-9  var (n, m)
+  9-9  var n
+  9-9  var m
   10-10  func k  used 0`)
 	check(t, x, "s.ts", "", `s.ts: 7 lines, 5 declarations
   1-1  export interface Shape  used 0
@@ -205,7 +262,7 @@ export abstract class Base {
 }
 
 func TestTestFiles(t *testing.T) {
-	for path, want := range map[string]bool{
+	for p, want := range map[string]bool{
 		"a/a_test.go":  true,
 		"a/a.go":       false,
 		"a/test_a.go":  false,
@@ -217,8 +274,8 @@ func TestTestFiles(t *testing.T) {
 		"w/a.test.js":  true,
 		"w/test.ts":    false,
 	} {
-		if got := langOf(path).test(filepath.Base(path)); got != want {
-			t.Errorf("%s: test %v, want %v", path, got, want)
+		if got := langOf(p).test(path.Base(p)); got != want {
+			t.Errorf("%s: test %v, want %v", p, got, want)
 		}
 	}
 }
@@ -226,9 +283,9 @@ func TestTestFiles(t *testing.T) {
 func TestOutlineOne(t *testing.T) {
 	x := Build(Dir("testdata/mod"))
 	check(t, x, "a/a.go:17", "", `a/a.go: 27 lines, 5 declarations
-  16-22  func (s *Store) Add(v string) error  used 1`)
+  16-22  func (s *Store) Add(v string) error  used 0 ~1`)
 	check(t, x, "web/app.ts:7", "", `web/app.ts: 13 lines, 4 declarations
-  6-9  title(): string  used 1`)
+  6-9  title(): string  used 0 ~1`)
 	check(t, x, "web/app.ts:5", "", `web/app.ts: 13 lines, 4 declarations
   4-11  export class App  used 1`)
 }
@@ -253,6 +310,11 @@ func TestOutlineRefusals(t *testing.T) {
 			t.Errorf("Outline(%q, %q, %d) = %v, want refusal %q", c.path, c.d, c.from, err, c.want)
 		}
 	}
+	_, err := Build(mem("e.go", "package x\n")).Outline("e.go:1", "", 0)
+	var r *Refusal
+	if want := "e.go has no declaration: read it with offset and limit."; !errors.As(err, &r) || r.Text != want {
+		t.Errorf("Outline(e.go:1) = %v, want refusal %q", err, want)
+	}
 	for _, p := range []string{"../x.go", "/etc/passwd", "../../etc/passwd"} {
 		_, err := x.Outline(p, "", 0)
 		var r *Refusal
@@ -271,6 +333,12 @@ func TestOutlineSyntaxError(t *testing.T) {
   3-3  func A()  used 0`)
 	check(t, x, "ok.go", "", `ok.go: 3 lines, 1 declaration
   3-3  func Ok()  used 0`)
+
+	open := Build(mem("x.go", "package x\n\nfunc A() {\n\tx := 1\n"))
+	check(t, open, "x.go", "", `x.go: 4 lines, 1 declaration, syntax errors at line 4
+  3-4  func A()  used 0`)
+	check(t, open, "x.go:4", "", `x.go: 4 lines, 1 declaration, syntax errors at line 4
+  3-4  func A()  used 0`)
 }
 
 func TestOutlineBounds(t *testing.T) {
@@ -474,9 +542,10 @@ most used, 1-3 of 3:
 
 func TestUseCounts(t *testing.T) {
 	x := Build(Dir("testdata/mod"))
-	want := map[string]int{
-		"Store": 1, "Store.Add": 1, "Store.check": 1, "New": 1, "Full": 1, "Closer": 1, "Closer.Close": 1, "main": 0,
-		"App": 1, "App.title": 1, "App.clean": 1, "start": 0, "fmtName": 1, "load": 1, "run": 0,
+	want := map[string][2]int{
+		"Store": {1, 0}, "Store.Add": {0, 1}, "Store.check": {1, 0}, "New": {1, 0}, "Full": {1, 0}, "Closer": {1, 0},
+		"Closer.Close": {0, 1}, "main": {0, 0}, "App": {1, 0}, "App.title": {0, 1}, "App.clean": {1, 0}, "start": {0, 0},
+		"fmtName": {1, 0}, "load": {1, 0}, "run": {0, 0},
 	}
 	n := 0
 	for _, p := range x.paths {
@@ -486,14 +555,14 @@ func TestUseCounts(t *testing.T) {
 		}
 		for _, d := range f.decls {
 			if d.Kind == "const" || d.Kind == "var" {
-				if d.Used != 0 {
-					t.Errorf("%s %s: used %d, want no count", d.Kind, d.Name, d.Used)
+				if d.Used != 0 || d.UsedByName != 0 {
+					t.Errorf("%s %s: used %d ~%d, want no count", d.Kind, d.Name, d.Used, d.UsedByName)
 				}
 				continue
 			}
 			n++
-			if w, ok := want[declName(d)]; !ok || d.Used != w {
-				t.Errorf("%s: used %d, want %d", declName(d), d.Used, w)
+			if w, ok := want[declName(d)]; !ok || [2]int{d.Used, d.UsedByName} != w {
+				t.Errorf("%s: used %d ~%d, want %d ~%d", declName(d), d.Used, d.UsedByName, w[0], w[1])
 			}
 		}
 	}
@@ -511,36 +580,39 @@ links:
   a/ -> b/
 most used, 1-15 of 15:
   1  used 1  a/a.go:8-8  type Store struct
-  2  used 1  a/a.go:16-22  func (s *Store) Add(v string) error
-  3  used 1  a/a.go:24-24  func (s *Store) check() error
-  4  used 1  a/a.go:27-27  func New() *Store
-  5  used 1  b/b.go:6-6  func Full(v string) error
-  6  used 1  b/b.go:8-8  type Closer struct
-  7  used 1  b/b.go:10-10  func (Closer) Close() error
-  8  used 1  tools/x.py:1-3  def load(path):
-  9  used 1  web/app.ts:4-11  export class App
-  10  used 1  web/app.ts:6-9  title(): string
-  11  used 1  web/app.ts:10-10  clean(): string
-  12  used 1  web/util.ts:1-3  export function fmtName(n: string): string
+  2  used 1  a/a.go:24-24  func (s *Store) check() error
+  3  used 1  a/a.go:27-27  func New() *Store
+  4  used 1  b/b.go:6-6  func Full(v string) error
+  5  used 1  b/b.go:8-8  type Closer struct
+  6  used 1  tools/x.py:1-3  def load(path):
+  7  used 1  web/app.ts:4-11  export class App
+  8  used 1  web/app.ts:10-10  clean(): string
+  9  used 1  web/util.ts:1-3  export function fmtName(n: string): string
+  10  used 0 ~1  a/a.go:16-22  func (s *Store) Add(v string) error
+  11  used 0 ~1  b/b.go:10-10  func (Closer) Close() error
+  12  used 0 ~1  web/app.ts:6-9  title(): string
   13  used 0  cmd/main.go:10-19  func main()
   14  used 0  tools/x.py:6-7  def run():
   15  used 0  web/app.ts:13-13  export const start = (a: App): string =>`)
+	if root := outline(t, x, "", "", 0); root != outline(t, x, ".", "", 0) {
+		t.Errorf("Outline(\"\") is not the root:\n%s", root)
+	}
 	check(t, x, "a", "", `a/: 1 file (1 Go), 27 lines, 5 declarations (tests left out)
 files: a.go 5
 imports: b/
 imported by: cmd/
 most used, 1-4 of 4:
   1  used 1  a/a.go:8-8  type Store struct
-  2  used 1  a/a.go:16-22  func (s *Store) Add(v string) error
-  3  used 1  a/a.go:24-24  func (s *Store) check() error
-  4  used 1  a/a.go:27-27  func New() *Store`)
+  2  used 1  a/a.go:24-24  func (s *Store) check() error
+  3  used 1  a/a.go:27-27  func New() *Store
+  4  used 0 ~1  a/a.go:16-22  func (s *Store) Add(v string) error`)
 	if got := outline(t, x, "a/", Names, 3); got != `a/: 1 file (1 Go), 27 lines, 5 declarations (tests left out)
 files: a.go 5
 imports: b/
 imported by: cmd/
 most used, 3-4 of 4:
-  3  used 1  a/a.go:24-24  method Store.check
-  4  used 1  a/a.go:27-27  func New` {
+  3  used 1  a/a.go:27-27  func New
+  4  used 0 ~1  a/a.go:16-22  method Store.Add` {
 		t.Errorf("Outline(a/, names, 3):\n%s", got)
 	}
 	check(t, x, "b", "", `b/: 1 file (1 Go), 10 lines, 3 declarations (tests left out)
@@ -549,14 +621,14 @@ imported by: a/, cmd/
 most used, 1-3 of 3:
   1  used 1  b/b.go:6-6  func Full(v string) error
   2  used 1  b/b.go:8-8  type Closer struct
-  3  used 1  b/b.go:10-10  func (Closer) Close() error`)
+  3  used 0 ~1  b/b.go:10-10  func (Closer) Close() error`)
 	check(t, x, "web", "", `web/: 2 files (2 TypeScript), 16 lines, 5 declarations (tests left out)
 files: app.ts 4, util.ts 1
 most used, 1-5 of 5:
   1  used 1  web/app.ts:4-11  export class App
-  2  used 1  web/app.ts:6-9  title(): string
-  3  used 1  web/app.ts:10-10  clean(): string
-  4  used 1  web/util.ts:1-3  export function fmtName(n: string): string
+  2  used 1  web/app.ts:10-10  clean(): string
+  3  used 1  web/util.ts:1-3  export function fmtName(n: string): string
+  4  used 0 ~1  web/app.ts:6-9  title(): string
   5  used 0  web/app.ts:13-13  export const start = (a: App): string =>`)
 
 	docs := Build(mem("docs/a.md", "# A\n", "docs/b.md", "# B\n", "x.go", "package x\n\nfunc F() {}\n"))

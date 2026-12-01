@@ -2,20 +2,25 @@
   [
     (function_declaration name: (_) @name body: (_) @body)
     (generator_function_declaration name: (_) @name body: (_) @body)
-    (_
-      (variable_declarator
-        name: (identifier) @name
-        value: [(arrow_function body: (_) @body) (function_expression body: (_) @body)]))
     (export_statement
       [
         (function_declaration name: (_) @name body: (_) @body)
         (generator_function_declaration name: (_) @name body: (_) @body)
-        (_
-          (variable_declarator
-            name: (identifier) @name
-            value: [(arrow_function body: (_) @body) (function_expression body: (_) @body)]))
       ])
   ] @def.func)
+
+(program
+  [
+    (_
+      (variable_declarator
+        name: (identifier) @name
+        value: [(arrow_function body: (_) @body) (function_expression body: (_) @body)]) @def.func)
+    (export_statement
+      (_
+        (variable_declarator
+          name: (identifier) @name
+          value: [(arrow_function body: (_) @body) (function_expression body: (_) @body)]) @def.func))
+  ])
 
 (program
   [
@@ -51,20 +56,20 @@
 
 (program
   [
-    (lexical_declaration kind: "const" (variable_declarator name: (identifier) @name))
-    (export_statement (lexical_declaration kind: "const" (variable_declarator name: (identifier) @name)))
-  ] @def.const)
+    (lexical_declaration kind: "const" (variable_declarator name: (identifier) @name) @def.const)
+    (export_statement (lexical_declaration kind: "const" (variable_declarator name: (identifier) @name) @def.const))
+  ])
 
 (program
   [
-    (lexical_declaration kind: "let" (variable_declarator name: (identifier) @name))
-    (variable_declaration (variable_declarator name: (identifier) @name))
+    (lexical_declaration kind: "let" (variable_declarator name: (identifier) @name) @def.var)
+    (variable_declaration (variable_declarator name: (identifier) @name) @def.var)
     (export_statement
       [
-        (lexical_declaration kind: "let" (variable_declarator name: (identifier) @name))
-        (variable_declaration (variable_declarator name: (identifier) @name))
+        (lexical_declaration kind: "let" (variable_declarator name: (identifier) @name) @def.var)
+        (variable_declaration (variable_declarator name: (identifier) @name) @def.var)
       ])
-  ] @def.var)
+  ])
 
 (call_expression function: (identifier) @ref.call)
 

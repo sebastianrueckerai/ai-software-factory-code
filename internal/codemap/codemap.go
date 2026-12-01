@@ -31,7 +31,8 @@ type Decl struct {
 	Sig         string // the declaration text at detail "signatures"
 	Doc         string // the doc comment's first line
 	Test        bool   // in a test file
-	Used        int    // the number of other declarations outside tests that refer to it
+	Used        int    // the number of other declarations outside tests that refer to it by rules 1 to 3
+	UsedByName  int    // the number that refer to it only by name, rule 4
 	self        string // a Go method's receiver name
 }
 
@@ -172,7 +173,7 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 	defer tree.Close()
 	root := tree.RootNode()
 	if root.HasError() {
-		f.errLine = errLine(root)
+		f.errLine = min(errLine(root), f.lines)
 	}
 
 	type found struct {
@@ -223,23 +224,47 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 		if def == nil || name == nil {
 			continue
 		}
+		// A Go type spec or a JavaScript declarator in a group is a
+		// declaration of its own; a lone one stands for its whole statement.
 		n, lead := *def, ""
-		// A Go type spec in a group is a declaration of its own; a lone
-		// one stands for its whole declaration.
-		if up := n.Parent(); up != nil && up.Kind() == "type_declaration" {
+		docAt := &n
+		switch up := n.Parent(); {
+		case up == nil:
+		case up.Kind() == "type_declaration":
 			if up.Child(1).Kind() == "(" {
 				lead = "type "
 			} else {
 				n = *up
 			}
+		case n.Kind() == "variable_declarator":
+			stmt := up
+			if top := up.Parent(); top != nil && top.Kind() == "export_statement" {
+				stmt = top
+			}
+			var first *ts.Node
+			count := 0
+			for i := range up.NamedChildCount() {
+				if c := up.NamedChild(i); c.Kind() == "variable_declarator" {
+					if first == nil {
+						first = c
+					}
+					count++
+				}
+			}
+			if count == 1 {
+				n = *stmt
+			} else {
+				lead = oneLine(src[stmt.StartByte():first.StartByte()]) + " "
+				docAt = stmt
+			}
 		}
 		d := &Decl{
 			Path:  filePath,
 			First: int(n.StartPosition().Row) + 1,
-			Last:  int(n.EndPosition().Row) + 1,
+			Last:  lastLine(&n),
 			Kind:  kind,
 			Test:  f.test,
-			Doc:   doc(src, &n, body, f.lang.docInBody),
+			Doc:   doc(src, docAt, body, f.lang.docInBody),
 		}
 		if qual != nil {
 			d.Recv = qual.Utf8Text(src)
@@ -249,9 +274,7 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 				d.self = rv.Utf8Text(src)
 			}
 		}
-		if kind != "const" && kind != "var" {
-			d.Sig = declText(src, &n, name, body, kind, lead)
-		}
+		d.Sig = declText(src, &n, body, lead)
 		nf := &found{d, n.StartByte(), n.EndByte(), []string{name.Utf8Text(src)}}
 		switch old := byNode[n.Id()]; {
 		case old == nil:
@@ -273,12 +296,8 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 	for _, fd := range all {
 		d := fd.d
 		d.Name = strings.Join(fd.names, ", ")
-		if d.Kind == "const" || d.Kind == "var" {
-			d.Sig = d.Kind + " " + d.Name
-			if len(fd.names) > 1 {
-				d.Sig = d.Kind + " (" + d.Name + ")"
-			}
-			d.Sig = cut(d.Sig, 200)
+		if len(fd.names) > 1 {
+			d.Sig = d.names()
 		}
 		f.decls = append(f.decls, d)
 	}
@@ -309,9 +328,18 @@ func errLine(n *ts.Node) int {
 	return 0
 }
 
-// declText is the source from n's start to its body, on one line. A type
-// with no body keeps at most 60 bytes after its name.
-func declText(src []byte, n, name, body *ts.Node, kind, lead string) string {
+// lastLine is the line n ends on. An end at the start of a later line, as
+// an unclosed block at the end of a file has, ends on the line before.
+func lastLine(n *ts.Node) int {
+	if e := n.EndPosition(); e.Column == 0 && e.Row > n.StartPosition().Row {
+		return int(e.Row)
+	}
+	return int(n.EndPosition().Row) + 1
+}
+
+// declText is the source from n's start to its body, or the whole of n
+// with no body, on one line.
+func declText(src []byte, n, body *ts.Node, lead string) string {
 	end := n.EndByte()
 	if body != nil {
 		end = body.StartByte()
@@ -322,16 +350,11 @@ func declText(src []byte, n, name, body *ts.Node, kind, lead string) string {
 			}
 		}
 	}
-	text := lead + oneLine(src[n.StartByte():end])
-	if kind == "type" && body == nil {
-		head := lead + oneLine(src[n.StartByte():name.EndByte()])
-		text = head + cut(text[len(head):], 60)
-	}
-	return cut(text, 200)
+	return cut(lead+oneLine(src[n.StartByte():end]), 200)
 }
 
-// doc is the first line of n's doc: the comment lines right above n, or
-// with inBody the string that opens its body.
+// doc is the first line of n's doc: the comment lines right above n
+// without directives, or with inBody the string that opens its body.
 func doc(src []byte, n, body *ts.Node, inBody bool) string {
 	if inBody {
 		if body == nil {
@@ -353,18 +376,30 @@ func doc(src []byte, n, body *ts.Node, inBody bool) string {
 		}
 		return ""
 	}
-	var top *ts.Node
+	var block []*ts.Node
 	row := n.StartPosition().Row
 	for c := n.PrevSibling(); c != nil && c.Kind() == "comment" && c.EndPosition().Row+1 >= row; c = c.PrevSibling() {
 		if code := c.PrevSibling(); code != nil && code.EndPosition().Row == c.StartPosition().Row {
 			break
 		}
-		top, row = c, c.StartPosition().Row
+		block, row = append(block, c), c.StartPosition().Row
 	}
-	if top == nil {
-		return ""
+	for _, c := range slices.Backward(block) {
+		if t := c.Utf8Text(src); !directive(t) {
+			if l := docLine(t); l != "" {
+				return l
+			}
+		}
 	}
-	return docLine(top.Utf8Text(src))
+	return ""
+}
+
+// directive reports whether the comment c has the form of a Go directive,
+// such as //go:generate or //nolint:errcheck.
+func directive(c string) bool {
+	word, after, ok := strings.Cut(strings.TrimPrefix(c, "//"), ":")
+	lower := func(s string) bool { return s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyz0123456789") == "" }
+	return ok && strings.HasPrefix(c, "//") && lower(word) && after != "" && lower(after[:1])
 }
 
 // docLine is the first line of text in a comment or string.
