@@ -58,7 +58,9 @@ func sizingText(lines map[string]int) (string, error) {
 // carries a pull request is not sized: its work exists. A writer's filed
 // medium or large goes to the planner unsized; an outsider's filed size
 // is no floor. Otherwise the label step sizes it on its issue, and a
-// sizing with no size keeps the card as filed. The sizing sets the size,
+// sizing with no size keeps the card as filed; one no rung of the answer
+// ladder answered files the step's repair card (fileAnswerRepair). The
+// sizing sets the size,
 // and the budget of its size when the card still holds its filing's: a
 // raise keeps its value. The sizing step is recorded once and first; the
 // write follows from it, and a call that finds the step completes that
@@ -140,7 +142,8 @@ func (r *Runner) sizing(ctx context.Context, t Task, info []string) (map[string]
 	case errors.As(err, &none):
 		return gateEnd(t, GateSizing, map[string]any{"size": t.Size, "filed": t.Size, "plan": false, "reason": none.Error()}), nil
 	case errors.As(err, &bad):
-		return gateEnd(t, GateSizing, map[string]any{"size": t.Size, "filed": t.Size, "plan": false, "reason": "the sizing's answer is no size: " + bad.Error()}), nil
+		repair := fileAnswerRepair(ctx, r.store, t, err, "each card runs at the size it was filed with")
+		return gateEnd(t, GateSizing, map[string]any{"size": t.Size, "filed": t.Size, "plan": false, "reason": "the sizing's answer is no size: " + bad.Error() + "; " + repair}), nil
 	case err != nil:
 		return nil, err
 	}

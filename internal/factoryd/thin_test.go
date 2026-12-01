@@ -186,3 +186,28 @@ func TestThinIssueRetryRecordsOneLabelStep(t *testing.T) {
 		t.Fatalf("label steps %v, want the retry's one", labels)
 	}
 }
+
+// A check whose every rung gives no yes or no lets the card run as filed
+// and files the step's repair card for a human, which its step names.
+func TestThinIssueWithNoAnswerFilesTheRepairCard(t *testing.T) {
+	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.6}`}, content: "it is thin"}
+	r, store, objects := thinRig(t, sizingCard(), ll)
+	if got := thinIssue(t, r); got != "" {
+		t.Fatalf("ask = %q, want the card to run as filed", got)
+	}
+	want := "the check's answer is no yes or no: step thin-issue on card t1: no answer of its shape after 3 calls, the last on premium: answered in text, not through the answer tool; " +
+		"a human card asks for the step's repair"
+	if step := timelineStep(t, objects, "t1", StepThinIssue); step["thin"] != false || step["reason"] != want {
+		t.Fatalf("thin-issue step %v, want the reason %q", step, want)
+	}
+	var repairs []Task
+	for _, k := range store.tasks {
+		if k.Source == SourceAnswerRepair {
+			repairs = append(repairs, k)
+		}
+	}
+	if len(repairs) != 1 || !strings.HasPrefix(repairs[0].Objective, "Fix the thin-issue step's answers, then close this card\n\n") ||
+		!strings.Contains(repairs[0].Objective, "Meanwhile each issue runs as filed, its author not asked how to reproduce its fault.") {
+		t.Fatalf("repair cards %+v, want the thin-issue step's one", repairs)
+	}
+}

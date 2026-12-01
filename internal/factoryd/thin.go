@@ -79,7 +79,8 @@ func (r *Runner) ThinIssue(ctx context.Context, taskID string) (string, error) {
 // thinIssue is card t's thin-issue step: the label step on its issue. A
 // card that carries a pull request is not checked, and a check the
 // gateway refused, no model could answer or no rung answered lets the
-// card run as filed.
+// card run as filed; the last files the step's repair card
+// (fileAnswerRepair).
 func (r *Runner) thinIssue(ctx context.Context, t Task) (map[string]any, error) {
 	if t.CarryPR > 0 {
 		return map[string]any{"thin": false, "reason": fmt.Sprintf("the card carries pull request #%d, whose work exists", t.CarryPR)}, nil
@@ -98,7 +99,8 @@ func (r *Runner) thinIssue(ctx context.Context, t Task) (map[string]any, error) 
 	case errors.As(err, &none):
 		return map[string]any{"thin": false, "reason": none.Error()}, nil
 	case errors.As(err, &bad):
-		return map[string]any{"thin": false, "reason": "the check's answer is no yes or no: " + bad.Error()}, nil
+		repair := fileAnswerRepair(ctx, r.store, t, err, "each issue runs as filed, its author not asked how to reproduce its fault")
+		return map[string]any{"thin": false, "reason": "the check's answer is no yes or no: " + bad.Error() + "; " + repair}, nil
 	case err != nil:
 		return nil, err
 	}
