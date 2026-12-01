@@ -288,8 +288,9 @@ session of a card that a person or the chat filed (source `webhook` or
 `api`), that carries no pull request and asked its author nothing yet, the
 thin-issue check runs (`ThinIssue`, timeline `thin_issue`): the label
 model, or below its bound (0.7) the class's review model, answers on the
-card's issue under purpose `thin-issue` whether it reports a fault with
-nothing to reproduce or find it by. A thin issue's author is asked, through
+card's issue and its images, as the vision model described them, under
+purpose `thin-issue` whether it reports a fault with nothing to reproduce
+or find it by. A thin issue's author is asked, through
 the information request a session's `request_info` takes, for the steps
 that show the problem, what was expected and what happened instead, and
 where it happens; the card waits (`waiting-poster`) and no session starts
@@ -306,7 +307,9 @@ before its first planner run, also in a fresh run. The
 answer buys no session, as none was spent. Without an answer in 14 days
 the issue closes as not reproducible. A check that fails lets the card run
 as filed, and so does a label under its bound when the card's classes
-name no review model to answer it, for the sizing as well. Then, for a direct card in a process with a plan track,
+name no review model to answer it, for the sizing as well. A check or a
+sizing no rung of the answer ladder answered runs the card as filed too,
+files the step's repair card for a human, and its timeline step says so. Then, for a direct card in a process with a plan track,
 the sizing step runs (gate `sizing`, `SizeCard`). A
 writer's filed `medium` or `large` is not sized: the card goes to the
 planner. Otherwise factoryd asks the label model (policy `labels`) the

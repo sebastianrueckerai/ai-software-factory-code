@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -256,7 +257,8 @@ func TestSizeCardWithoutAVerdictKeepsTheCardAsFiled(t *testing.T) {
 			status: http.StatusPaymentRequired, decision: "refused_budget"},
 			"the gateway refused the sizing (refused_budget): task headroom 0.000000 EUR"},
 		"no size": {&fakeLiteLLM{labels: []string{`{"choice":"medium","p":0.5}`}, content: "it is big"},
-			"the sizing's answer is no size: step sizing on card t1: no answer of its shape after 3 calls, the last on premium: answered in text, not through the answer tool"},
+			"the sizing's answer is no size: step sizing on card t1: no answer of its shape after 3 calls, the last on premium: answered in text, not through the answer tool; " +
+				"a human card asks for the step's repair"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, store, objects := sizingRig(t, sizingCard(), tc.ll)
@@ -267,6 +269,21 @@ func TestSizeCardWithoutAVerdictKeepsTheCardAsFiled(t *testing.T) {
 				t.Fatalf("card size %q, budget %v, want as filed", card.Size, card.BudgetEUR)
 			}
 			wantSizingStep(t, objects, map[string]any{"size": "", "filed": "", "reason": tc.reason, "plan": false})
+			var repairs []Task
+			for _, k := range store.tasks {
+				if k.Source == SourceAnswerRepair {
+					repairs = append(repairs, k)
+				}
+			}
+			want := 0
+			if name == "no size" {
+				want = 1
+			}
+			if len(repairs) != want || want == 1 && (repairs[0].Kind != "human" || repairs[0].Repository != "sf/r" ||
+				!strings.HasPrefix(repairs[0].Objective, "Fix the sizing step's answers, then close this card\n\n") ||
+				!strings.Contains(repairs[0].Objective, "Meanwhile each card runs at the size it was filed with.")) {
+				t.Fatalf("repair cards %+v, want %d of the sizing step", repairs, want)
+			}
 		})
 	}
 }

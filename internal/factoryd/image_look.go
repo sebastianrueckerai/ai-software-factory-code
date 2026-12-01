@@ -277,6 +277,10 @@ func (r *Runner) workspaceFile(ctx context.Context, t Task, route, p string, max
 // whose answer its sessions' briefs carry.
 const issueImageAsk = "Describe this image from an issue for a coding agent that cannot see it, and copy every text and error message in it word for word."
 
+// StepScreening is the timeline step of a screening's verdict on a card,
+// its issue's or an answer's (answer).
+const StepScreening = "screening"
+
 // StepImageDescribed is the timeline step of an image of a card's issue
 // the vision model looked at for its sessions' briefs: the attachment's
 // name and uuid, and the text, or why there is none (missing).
@@ -286,23 +290,32 @@ const StepImageDescribed = "image_described"
 // before a session's brief asks for it again.
 const lookAgainAfter = time.Hour
 
+// maxBriefImages bounds the images one brief or screening describes, and
+// maxImageText one description.
+const (
+	maxBriefImages = 10
+	maxImageText   = 4000
+)
+
+// unscreenedImage is why an image no screening saw is not described.
+const unscreenedImage = "no screening saw it: ask the issue's author what it shows if the work needs it"
+
+// ownedAsset is an attachment and the card whose timeline keeps its looks.
+type ownedAsset struct {
+	IssueAsset
+	card string
+}
+
 // issueImages are the images of card t for the session's brief, each as
-// the vision model described it: those attached to its issue, to its
-// parent's issue (a plan's card, a report task) and to its issue's
+// the vision model described it (lookAt): those attached to its issue, to
+// its parent's issue (a plan's card, a report task) and to its issue's
 // comments, the answers the workflow's screening passed, whose text the
-// brief quotes. Each is looked at once per uuid, by the class's
-// vision_model of doc on the card's account, as a session's analyze_image
-// looks, and kept on the timeline of the card whose issue holds it, where
-// its report tasks and its plan's cards find it; a look that gave no
-// description stands for lookAgainAfter. A class without a vision model
-// describes none, and an issue Forgejo does not list adds none.
+// brief quotes. A class without a vision model describes none, and an
+// issue Forgejo does not list adds none.
 func (r *Runner) issueImages(ctx context.Context, t Task, doc policy.Document, comments []int64) []harness.IssueImage {
-	alias := doc.FactoryModel(t.RequiredCapabilities, policy.PurposeVision)
-	if alias == "" || r.Vision == nil {
-		return nil
-	}
+	alias := r.visionAlias(t, doc)
 	repo, err := SplitRepo(t.Repository)
-	if err != nil {
+	if alias == "" || err != nil {
 		return nil
 	}
 	var parent Task
@@ -313,11 +326,7 @@ func (r *Runner) issueImages(ctx context.Context, t Task, doc policy.Document, c
 	}
 	rctx, cancel := context.WithTimeout(ctx, fileReadTimeout)
 	defer cancel()
-	type owned struct {
-		IssueAsset
-		card string
-	}
-	var assets []owned
+	var assets []ownedAsset
 	for _, c := range []Task{t, parent} {
 		if c.IssueNumber == 0 {
 			continue
@@ -328,75 +337,137 @@ func (r *Runner) issueImages(ctx context.Context, t Task, doc policy.Document, c
 			continue
 		}
 		for _, x := range a {
-			assets = append(assets, owned{x, c.ID})
+			assets = append(assets, ownedAsset{x, c.ID})
 		}
 	}
-	if len(comments) > 0 && t.IssueNumber != 0 {
-		all, err := r.forgejo.ListIssueComments(rctx, repo.Owner, repo.Name, t.IssueNumber)
-		if err != nil {
-			log.Printf("task %s: the answers' comments, for their images: %v", t.ID, err)
-		}
-		for _, c := range all {
-			if slices.Contains(comments, c.ID) {
-				for _, x := range c.Assets {
-					assets = append(assets, owned{x, t.ID})
-				}
+	return r.lookAt(ctx, t, alias, append(assets, r.commentAssets(rctx, t, repo, comments)...), t.Source == SourceScreening)
+}
+
+// visionAlias is the vision model of card t's class in doc, "" when it
+// names none or factoryd has no vision door.
+func (r *Runner) visionAlias(t Task, doc policy.Document) string {
+	if r.Vision == nil {
+		return ""
+	}
+	return doc.FactoryModel(t.RequiredCapabilities, policy.PurposeVision)
+}
+
+// commentAssets are the attachments of the comments ids on card t's issue.
+func (r *Runner) commentAssets(ctx context.Context, t Task, repo Repo, ids []int64) []ownedAsset {
+	if len(ids) == 0 || t.IssueNumber == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, fileReadTimeout)
+	defer cancel()
+	all, err := r.forgejo.ListIssueComments(ctx, repo.Owner, repo.Name, t.IssueNumber)
+	if err != nil {
+		log.Printf("task %s: the answers' comments, for their images: %v", t.ID, err)
+	}
+	var out []ownedAsset
+	for _, c := range all {
+		if slices.Contains(ids, c.ID) {
+			for _, x := range c.Assets {
+				out = append(out, ownedAsset{x, t.ID})
 			}
 		}
 	}
-	looks := map[string]map[string]imageLook{t.ID: r.imageLooks(ctx, t.ID)}
-	if parent.ID != "" {
-		looks[parent.ID] = r.imageLooks(ctx, parent.ID)
+	return out
+}
+
+// lookAt is the images among assets as the vision model alias described
+// them on card t's account, the first maxBriefImages, and one line for the
+// rest. screening is a look the screening takes, which judges the images
+// with the text they belong to (look).
+func (r *Runner) lookAt(ctx context.Context, t Task, alias string, assets []ownedAsset, screening bool) []harness.IssueImage {
+	var images []ownedAsset
+	for _, a := range assets {
+		if slices.Contains(imageExts, strings.ToLower(path.Ext(a.Name))) && !slices.ContainsFunc(images, func(o ownedAsset) bool { return o.UUID == a.UUID }) {
+			images = append(images, a)
+		}
 	}
 	var out []harness.IssueImage
-	seen := map[string]bool{}
-	for _, a := range assets {
-		if seen[a.UUID] || !slices.Contains(imageExts, strings.ToLower(path.Ext(a.Name))) {
-			continue
+	for i, a := range images {
+		if i == maxBriefImages {
+			return append(out, harness.IssueImage{Name: a.Name,
+				Missing: fmt.Sprintf("the brief describes %d images at most: this one and %d more are left out", maxBriefImages, len(images)-i-1)})
 		}
-		seen[a.UUID] = true
-		l, ok := looks[a.card][a.UUID]
-		if !ok || l.Text == "" && time.Since(l.Time) >= lookAgainAfter {
-			l.Text, l.Missing = r.describeImage(ctx, t, alias, a.IssueAsset)
-			step := map[string]any{"image": a.Name, "uuid": a.UUID}
-			if l.Text != "" {
-				step["text"] = l.Text
-			} else {
-				step["missing"] = l.Missing
-			}
-			r.record(ctx, a.card, StepImageDescribed, step)
-		}
+		l := r.look(ctx, t, alias, a, screening)
 		out = append(out, harness.IssueImage{Name: a.Name, Text: l.Text, Missing: l.Missing})
 	}
 	return out
 }
 
+// look is card t's look at image a, once per uuid, as a session's
+// analyze_image looks, kept on the timeline of the card whose issue holds
+// it, where its report tasks and its plan's cards find it; looks at one
+// image wait for each other, so sibling cards share one. A look that gave
+// no description stands for lookAgainAfter. On a card a screening judged,
+// an image no screening saw (attached after it, or its look failed) is not
+// looked at outside a screening.
+func (r *Runner) look(ctx context.Context, t Task, alias string, a ownedAsset, screening bool) imageLook {
+	v, _, _ := r.lookFlight.Do(a.card+"/"+a.UUID, func() (any, error) {
+		looks, judged, err := r.imageLooks(ctx, a.card)
+		l := looks[a.UUID]
+		switch {
+		case err != nil:
+			log.Printf("task %s: the timeline of %s, for the images described: %v", t.ID, a.card, err)
+			return imageLook{Missing: "factoryd could not read the looks its card's timeline keeps"}, nil
+		case judged && !screening && !l.Screened:
+			return imageLook{Missing: unscreenedImage}, nil
+		case l.Text != "" || time.Since(l.Time) < lookAgainAfter:
+			return l, nil
+		}
+		l.Text, l.Missing = r.describeImage(ctx, t, alias, a.IssueAsset)
+		step := map[string]any{"image": a.Name, "uuid": a.UUID}
+		if l.Text != "" {
+			step["text"] = l.Text
+		} else {
+			step["missing"] = l.Missing
+		}
+		r.record(ctx, a.card, StepImageDescribed, step)
+		return l, nil
+	})
+	return v.(imageLook)
+}
+
 // imageLook is one look of a card's timeline at an image: its text, or
-// why there is none, and when.
+// why there is none, and when; Screened when it has text and a screening
+// of the card followed it.
 type imageLook struct {
 	Time          time.Time
 	Text, Missing string
+	Screened      bool
 }
 
 // imageLooks are task taskID's latest looks at images by uuid, as its
-// timeline keeps them.
-func (r *Runner) imageLooks(ctx context.Context, taskID string) map[string]imageLook {
+// timeline keeps them, and whether a screening judged the task.
+func (r *Runner) imageLooks(ctx context.Context, taskID string) (map[string]imageLook, bool, error) {
 	looks := map[string]imageLook{}
 	tl, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
 	if err != nil {
-		log.Printf("task %s: the timeline, for the images described: %v", taskID, err)
-		return looks
+		return looks, false, err
 	}
+	judged := false
 	for _, line := range bytes.Split(tl, []byte("\n")) {
 		var s struct {
 			Step, UUID, Text, Missing string
 			Time                      time.Time
 		}
-		if json.Unmarshal(line, &s) == nil && s.Step == StepImageDescribed {
+		if json.Unmarshal(line, &s) != nil {
+			continue
+		}
+		switch s.Step {
+		case StepImageDescribed:
 			looks[s.UUID] = imageLook{Time: s.Time, Text: s.Text, Missing: s.Missing}
+		case StepScreening:
+			judged = true
+			for uuid, l := range looks {
+				l.Screened = l.Text != ""
+				looks[uuid] = l
+			}
 		}
 	}
-	return looks
+	return looks, judged, nil
 }
 
 // describeImage is the vision model's description of card t's image a by
@@ -432,5 +503,5 @@ func (r *Runner) describeImage(ctx context.Context, t Task, alias string, a Issu
 	case strings.TrimSpace(text) == "":
 		return "", "the vision model gave no description"
 	}
-	return text, ""
+	return cut(text, maxImageText), ""
 }

@@ -326,18 +326,21 @@ type answerRepairStore interface {
 // step, t, the last refusal and fallback, what the step does without the
 // answer. One card of the step stands on t's repository while it waits,
 // so a fault that misses on every call files once. A failed filing is
-// logged: the step goes on with its fallback either way.
-func fileAnswerRepair(ctx context.Context, store answerRepairStore, t Task, err error, fallback string) {
+// logged: the step goes on with its fallback either way. The return is
+// the line a step's record names the card in, "" for any other err.
+func fileAnswerRepair(ctx context.Context, store answerRepairStore, t Task, err error, fallback string) string {
 	var bad *badAnswerError
 	if !errors.As(err, &bad) {
-		return
+		return ""
 	}
+	const asks = "a human card asks for the step's repair"
 	q := AnswerRepairQuestion(bad.step, ShownName(t), bad.refusal, fallback)
 	if _, standing, err := store.StandingQuestion(ctx, t.Repository, q.Ask); err != nil || standing {
 		if err != nil {
 			log.Printf("task %s: the standing repair card of step %s: %v", t.ID, bad.step, err)
+			return "the step's repair card could not be filed: " + err.Error()
 		}
-		return
+		return asks
 	}
 	b := HumanCardText(q, "factoryd", false)
 	card := Task{ID: NewTaskID(), RiskClass: "standard", Source: SourceAnswerRepair, Objective: IssueObjective(b.Title, b.Body)}
@@ -346,5 +349,7 @@ func fileAnswerRepair(ctx context.Context, store answerRepairStore, t Task, err 
 	if _, _, err := FileHumanCard(ctx, store, nil, Project{Repository: t.Repository}.Repo(), b, []string{"human"}, card,
 		HumanAsk{Q: q, By: "factoryd", Asker: SourceAnswerRepair, Via: ViaFactoryd}); err != nil {
 		log.Printf("task %s: file the repair card of step %s: %v", t.ID, bad.step, err)
+		return "the step's repair card could not be filed: " + err.Error()
 	}
+	return asks
 }

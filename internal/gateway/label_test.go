@@ -181,6 +181,8 @@ func TestLabelDoorRefusals(t *testing.T) {
 		"a policy without it":  {plain, "fd-token", policy.PurposeSizing, sizingCall, http.StatusForbidden, "refused_capability", "labels.sizing"},
 		"no choices":           {labelPolicy(), "fd-token", policy.PurposeSizing, `{"question":"q","choices":[],"input":"x"}`, http.StatusBadRequest, "refused_arguments", "1 to 255 choices"},
 		"a choice named twice": {labelPolicy(), "fd-token", policy.PurposeSizing, `{"question":"q","choices":[{"name":"a"},{"name":"a"}],"input":"x"}`, http.StatusBadRequest, "refused_arguments", "a twice"},
+		"a body over the bound": {labelPolicy(), "fd-token", policy.PurposeSizing, `{"question":"q","choices":[{"name":"a"}],"input":"` + strings.Repeat("x", 98304) + `"}`,
+			http.StatusBadRequest, "refused_arguments", "the body is over 98304 bytes, the most the label door reads: send a shorter one"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newLabelDoorEnv(t, tc.pv, card)
@@ -192,5 +194,28 @@ func TestLabelDoorRefusals(t *testing.T) {
 				t.Fatalf("Jev was asked %d times, want none", len(e.jev.bodies))
 			}
 		})
+	}
+}
+
+// A probability outside 0 to 1 is no answer: an error, so the step's chat
+// model answers instead.
+func TestLabelRefusesAProbabilityOutsideZeroToOne(t *testing.T) {
+	for _, tc := range []struct {
+		answer  string
+		choices []Choice
+		want    string
+	}{
+		{`{"answers":{"label":{"type":"noul","noul":1.4}},"usage":{"input_tokens":547}}`,
+			[]Choice{{"true", "clear"}, {"false", "suspect"}}, "jev: the probability 1.4 is outside 0 to 1"},
+		{`{"answers":{"label":{"type":"noul","noul":-0.2}},"usage":{"input_tokens":547}}`,
+			[]Choice{{"true", "clear"}, {"false", "suspect"}}, "jev: the probability -0.2 is outside 0 to 1"},
+		{`{"answers":{"label":{"type":"choice","choice":"medium","probabilities":{"small":0.1,"medium":1.7}}},"usage":{"input_tokens":1290}}`,
+			sizes, "jev: the probability 1.7 is outside 0 to 1"},
+	} {
+		j := newFakeJev(t, tc.answer)
+		l := &Labeler{BaseURL: j.URL, Key: "jev-key", HTTP: j.Client()}
+		if choice, p, _, err := l.Label(context.Background(), "q", tc.choices, json.RawMessage(`"x"`)); err == nil || err.Error() != tc.want {
+			t.Fatalf("Label = %q at %v, %v; want %q", choice, p, err, tc.want)
+		}
 	}
 }

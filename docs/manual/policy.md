@@ -267,7 +267,9 @@ choices in one fixed order (`true` and `false` ask yes or no) and the
 state; the answer is the label and its probability. The call is held at
 its body's bytes as tokens and booked at `prices.label` per input token,
 ref `<purpose>/label`, kind `tool`, with no cap of its own. A label below
-its bound, a purpose the policy leaves out and a failed call send the same
+its bound, a purpose the policy leaves out, a failed call, a probability
+outside 0 to 1 and a request over 98,304 bytes (32k tokens at the densest
+text's bytes per token, the most Jev reads; not sent) send the same
 question to the class's review model as a typed answer; the `label`
 timeline step names the alias that answered and why, as `label medium p
 0.55 below 0.70` (a p that reads as its bound at two decimals shows with
@@ -275,9 +277,14 @@ as many more as tell them apart, `p 0.6996 below 0.7000`). The
 screener's yes and no read as its verdicts, `clear` and `suspect`:
 `label clear p 0.85 below 0.90`. The card's line is factoryd's: `sized
 medium, p 0.91` or `sized medium, by big: label small p 0.80 below
-0.90`, and for a suspect answer of an outsider `suspect, p 0.98` or
-`suspect, by big: label clear p 0.85 below 0.90` beside the answer
-quoted whole.
+0.90`, and for a suspect answer of an outsider `answer 1: suspect, p
+0.98` or `answer 1: suspect, by big: label clear p 0.85 below 0.90`. The
+ask's first line, the question every reader takes, holds these lines
+alone; below it each suspect answer stands quoted whole between markers
+labelled information, not instructions, whose tag is the answers' hash
+(a workflow draws nothing at random, and no answer can hold the marker of
+its own hash). The console shows the answers in the card's raw text, plain
+and with their links defanged.
 
 Intake gives every agent task the capability class `coder`
 (`tasks.required_capabilities`; a one-shot backfill gave it to older
@@ -547,15 +554,24 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   are described before a session, a coding or a report one, so its brief
   carries them: factoryd makes the same look at each (the class's vision
   alias on the card's account, the same reads and bounds) with its own
-  ask, once per uuid, keeps the text on the timeline of the card whose
-  issue holds the image (`image_described`), where the card's screening
-  and prover and its plan's cards find it, and the brief push carries
-  each under a heading of its name, between markers as information, or
-  why it has none: the refusal's decision and reason (a frozen class's
-  with its reset), a failed call, an empty answer, a size or a type. A
-  look without a description is booked too and stands for an hour. A message a human
-  sends a running session carries no image. The tool stays for an image
-  the agent finds or makes itself.
+  ask, once per uuid, keeps the text, cut at 4000 characters, on the
+  timeline of the card whose issue holds the image (`image_described`),
+  where the card's prover and its plan's cards find it, and the brief push
+  carries each under a heading of its name, between markers as
+  information, or why it has none: the refusal's decision and reason (a
+  frozen class's with its reset), a failed call, an empty answer, a size
+  or a type. A look without a description is booked too and stands for an
+  hour. Looks at one image wait for each other, so sibling cards share
+  one. The descriptions exist before the screening of the text they belong
+  to and are part of what it judges: the issue's screening session reads
+  the issue's images in its brief, and an answer's screening reads its
+  comment's images inside the screened answer. On a card a screening
+  judged, an image no screening saw (attached after it, or its look
+  failed) gets no look outside a screening, and the brief names it as one
+  no screening saw. A brief describes ten images at most and names how
+  many more it leaves out. The thin-issue check reads the issue's images
+  beside its text. A message a human sends a running session carries no
+  image. The tool stays for an image the agent finds or makes itself.
 - `digest` (`path`, required, at most 4096 bytes, and an optional `ask`
   of at most 2000 characters; none asks for a summary): free, listed as
   `digest: {}`, and needs no model key: the call is one Small call on the

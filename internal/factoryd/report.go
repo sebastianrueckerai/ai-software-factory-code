@@ -412,7 +412,7 @@ func (r *Runner) Screen(ctx context.Context, taskID string) (ScreenResult, error
 		res = parseScreening(child.AgentSummary)
 	}
 	res.Report = child.ID
-	r.record(ctx, t.ID, "screening", gateEnd(t, GateScreening, map[string]any{"verdict": res.Verdict, "reasons": res.Reasons, "report": child.ID}))
+	r.record(ctx, t.ID, StepScreening, gateEnd(t, GateScreening, map[string]any{"verdict": res.Verdict, "reasons": res.Reasons, "report": child.ID}))
 	if res.Verdict == ScreenSuspect {
 		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: t.Standing(), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "report": child.ID}}); err != nil {
@@ -602,14 +602,15 @@ type answerInput struct {
 
 // ScreenAnswer screens one later answer of the issue's author: the label
 // step on the task's account, with the question the agent asked and the
-// answer sanitised between markers of a random tag, each call cut after
-// the pinned version's (pin) supervisor timeout. A suspect verdict's
+// answer sanitised between markers of a random tag, the images of its
+// comment as the vision model described them inside them, each call cut
+// after the pinned version's (pin) supervisor timeout. A suspect verdict's
 // reason is code's line, which the workflow puts beside the whole answer
 // quoted. A gateway refusal or an answer no rung of the answer ladder made
 // a verdict is suspect, and a suspect verdict opens the task's screening
 // alert; a failed call is an error, retried, which the workflow takes as
 // suspect.
-func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text, question string, pin int64) (ScreenResult, error) {
+func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text, question string, pin, comment int64) (ScreenResult, error) {
 	defer beatUntilDone(ctx, "screening")()
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
@@ -618,6 +619,17 @@ func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text, question string
 	pinned, err := r.pinned(ctx, pin)
 	if err != nil {
 		return ScreenResult{}, err
+	}
+	if alias := r.visionAlias(t, pinned); alias != "" && comment != 0 {
+		if repo, err := SplitRepo(t.Repository); err == nil {
+			for _, im := range r.lookAt(ctx, t, alias, r.commentAssets(ctx, t, repo, []int64{comment}), true) {
+				if im.Text != "" {
+					text += fmt.Sprintf("\n\nImage %q:\n%s", im.Name, im.Text)
+				} else {
+					text += fmt.Sprintf("\n\nImage %q: not described, %s.", im.Name, strings.TrimSuffix(im.Missing, "."))
+				}
+			}
+		}
 	}
 	text = sanitize.Inbound(text)
 	tag := randomTag()
@@ -653,7 +665,7 @@ func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text, question string
 	if by.P > 0 {
 		step["p"] = by.P
 	}
-	r.record(ctx, t.ID, "screening", gateEnd(t, GateScreening, step))
+	r.record(ctx, t.ID, StepScreening, gateEnd(t, GateScreening, step))
 	if res.Verdict == ScreenSuspect {
 		if _, err := r.store.InsertAlert(ctx, Alert{Kind: AlertScreening, Source: t.Standing(), TaskID: t.ID,
 			Detail: map[string]any{"reasons": res.Reasons, "answer": true}}); err != nil {
