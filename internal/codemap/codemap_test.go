@@ -288,6 +288,10 @@ func TestOutlineOne(t *testing.T) {
   6-9  title(): string  used 0 ~1`)
 	check(t, x, "web/app.ts:5", "", `web/app.ts: 13 lines, 4 declarations
   4-11  export class App  used 1`)
+	check(t, x, "a/a.go:6", "", `a/a.go: 27 lines, 5 declarations
+  8-8  type Store struct  used 1`)
+	check(t, x, "a/a.go:16-22", "", `a/a.go: 27 lines, 5 declarations
+  16-22  func (s *Store) Add(v string) error  used 0 ~1`)
 }
 
 func TestOutlineRefusals(t *testing.T) {
@@ -941,4 +945,176 @@ func TestBodilessCut(t *testing.T) {
   3-3  var v = "`+strings.Repeat("a", 68)+`...
   5-16  var (a123456789, b123456789, c123456789, d123456789, e123456789, f123456789, ...
   18-18  func F(a int)  used 0`)
+}
+
+func uses(t *testing.T, x *Index, symbol string, depth, from int) string {
+	t.Helper()
+	got, err := x.Uses(symbol, depth, from)
+	if err != nil {
+		t.Fatalf("Uses(%q, %d, %d): %v", symbol, depth, from, err)
+	}
+	return got
+}
+
+func checkUses(t *testing.T, x *Index, symbol string, depth int, want string) {
+	t.Helper()
+	if got := uses(t, x, symbol, depth, 0); got != want {
+		t.Errorf("Uses(%q, %d):\n%s\nwant:\n%s", symbol, depth, got, want)
+	}
+}
+
+func TestUses(t *testing.T) {
+	x := Build(Dir("testdata/mod"))
+	add := `func (s *Store) Add(v string) error
+a/a.go:16-22
+used by 1, and 1 test:
+  1 ~  cmd/main.go:10-19  func main  at 12
+  2 ~  a/a_test.go:5-9  func TestAdd  at 6  (test)
+uses 2:
+  3  b/b.go:6-6  func Full  at 18
+  4  a/a.go:24-24  func (s *Store) check  at 21
+~ marks a match by name only.`
+	checkUses(t, x, "a/a.go:17", 0, add)
+	checkUses(t, x, "a/a.go:16-22", 0, add)
+	checkUses(t, x, "Store.Add", 0, add)
+	checkUses(t, x, "App.title", 0, `title(): string
+web/app.ts:6-9
+used by 1:
+  1 ~  web/app.ts:13-13  export const start  at 13
+uses 2:
+  2  web/util.ts:1-3  export function fmtName  at 8
+  3  web/app.ts:10-10  clean  at 8
+~ marks a match by name only.`)
+	checkUses(t, x, "a/a.go:6", 0, `type Store struct
+a/a.go:8-8
+used by 1:
+  1  a/a.go:27-27  func New  at 27
+uses 0:`)
+}
+
+func TestUsesTree(t *testing.T) {
+	x := Build(Dir("testdata/mod"))
+	checkUses(t, x, "main", 2, `func main()
+cmd/main.go:10-19
+used by 0:
+uses 4, depth 2:
+  1  a/a.go:27-27  func New  at 11
+    2  a/a.go:8-8  type Store  at 27
+  3 ~  a/a.go:16-22  func (s *Store) Add  at 12
+  4  b/b.go:8-8  type Closer  at 15
+  5 ~  b/b.go:10-10  func (Closer) Close  at 16
+~ marks a match by name only.`)
+}
+
+func TestUsesCycle(t *testing.T) {
+	x := Build(mem("x.go", "package x\n\nfunc a() { b() }\n\nfunc b() { a() }\n"))
+	checkUses(t, x, "a", 3, `func a()
+x.go:3-3
+used by 1, depth 3:
+  1  x.go:5-5  func b  at 5
+uses 1, depth 3:
+  2  x.go:5-5  func b  at 3`)
+}
+
+func TestUsesFit(t *testing.T) {
+	var b, leaves strings.Builder
+	b.WriteString("package x\n\nfunc r() {")
+	for i := range 5 {
+		fmt.Fprintf(&b, " f%d();", i)
+	}
+	b.WriteString(" }\n")
+	for i := range 5 {
+		fmt.Fprintf(&b, "func f%d() {", i)
+		for j := range 5 {
+			fmt.Fprintf(&b, " g%d%d();", i, j)
+		}
+		b.WriteString(" }\n")
+		for j := range 5 {
+			fmt.Fprintf(&b, "func g%d%d() {", i, j)
+			for k := range 5 {
+				fmt.Fprintf(&b, " h%d%d%d();", i, j, k)
+				fmt.Fprintf(&leaves, "func h%d%d%d() {}\n", i, j, k)
+			}
+			b.WriteString(" }\n")
+		}
+	}
+	x := Build(mem("x.go", b.String()+leaves.String()))
+	// Depth 3 adds 125 lines of over 40 bytes to 30 lines: over 6,000 bytes.
+	got, two := uses(t, x, "r", 3, 0), uses(t, x, "r", 2, 0)
+	if len(got) > Limit || !strings.Contains(got, "\nuses 5, depth 3 did not fit, shown to depth 2:\n") ||
+		strings.Replace(got, "depth 3 did not fit, shown to depth 2", "depth 2", 1) != two || strings.Contains(got, "\n      ") {
+		t.Errorf("Uses(r, 3): %d bytes:\n%s\nwant the depth 2 tree:\n%s", len(got), got, two)
+	}
+}
+
+func TestUsesRefusals(t *testing.T) {
+	x := Build(func(yield func(string, []byte) bool) {
+		for p, src := range Dir("testdata/mod") {
+			if !yield(p, src) {
+				return
+			}
+		}
+		yield("b/new.go", []byte("package b\n\nfunc New() int { return 0 }\n"))
+	})
+	for _, c := range []struct {
+		symbol      string
+		depth, from int
+		want        string
+	}{
+		{"New", 0, 0, "2 declarations named New:\n  a/a.go:27  func New() *Store\n  b/new.go:3  func New() int\nsend one of these as symbol."},
+		{"Nw", 0, 0, "no declaration named Nw. Near: New (a/a.go:27), New (b/new.go:3)."},
+		{"main", 4, 0, "depth is 1, 2 or 3."},
+		{"main", 2, 3, "from pages depth 1. Send depth 1 with from, or uses on a line's path:first."},
+		{"main", 1, 9, "4 items, from 9 is past the last."},
+		{"a/a.go:3", 0, 0, "a/a.go:3 is in no declaration. Nearest: a/a.go:8 type Store."},
+		{"go.mod:1", 0, 0, "uses reads Go, TypeScript, JavaScript and Python. go.mod is none of these."},
+		{"a/a.gp:3", 0, 0, "no a/a.gp in the tree. Near: a/a.go."},
+	} {
+		_, err := x.Uses(c.symbol, c.depth, c.from)
+		var r *Refusal
+		if !errors.As(err, &r) || r.Text != c.want {
+			t.Errorf("Uses(%q, %d, %d) = %v, want refusal %q", c.symbol, c.depth, c.from, err, c.want)
+		}
+	}
+	for _, s := range []string{"../../etc/passwd:1", "/etc/passwd:1"} {
+		_, err := x.Uses(s, 0, 0)
+		var r *Refusal
+		if !errors.As(err, &r) || !strings.HasPrefix(r.Text, "no ") || !strings.Contains(r.Text, "in the tree") {
+			t.Errorf("Uses(%q) = %v, want a not-in-the-tree refusal", s, err)
+		}
+	}
+	if got := uses(t, x, "a.New", 0, 0); !strings.HasPrefix(got, "func New() *Store\na/a.go:27-27\n") {
+		t.Errorf("Uses(a.New):\n%s", got)
+	}
+	if got := uses(t, x, "b.New", 0, 0); !strings.HasPrefix(got, "func New() int\nb/new.go:3-3\n") {
+		t.Errorf("Uses(b.New):\n%s", got)
+	}
+}
+
+func TestUsesPaging(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("package x\n\nfunc T() {}\n")
+	for k := 1; k <= 400; k++ {
+		fmt.Fprintf(&b, "func c%d() { T() }\n", k)
+	}
+	x := Build(mem("f.go", b.String()))
+	// Head 30 bytes; items 1 to 6 29 each, 7 to 9 32, 10 to 96 34, 97 to 99
+	// 37, from 100 on 39; held back 46 for the Next line and the uses
+	// header: 66 items after the 99th fit.
+	got := uses(t, x, "T", 0, 0)
+	if want := "\n  165  f.go:168-168  func c165  at 168\nNext: uses symbol \"f.go:3\", from 166."; len(got) > Limit || !strings.HasSuffix(got, want) {
+		t.Errorf("Uses(T): %d bytes, ends:\n%s\nwant within %d bytes, ending:\n%s", len(got), got[max(len(got)-200, 0):], Limit, want)
+	}
+	got = uses(t, x, "f.go:3", 1, 166)
+	if want := "func T()\nf.go:3-3\nused by 400:\n  166  f.go:169-169  func c166  at 169\n"; !strings.HasPrefix(got, want) {
+		t.Errorf("Uses(f.go:3, 1, 166) starts:\n%s\nwant:\n%s", got[:min(len(got), 200)], want)
+	}
+	// 151 items of 39 bytes fit after the head of 30.
+	if want := "\n  316  f.go:319-319  func c316  at 319\nNext: uses symbol \"f.go:3\", from 317."; !strings.HasSuffix(got, want) {
+		t.Errorf("Uses(f.go:3, 1, 166) ends:\n%s\nwant:\n%s", got[max(len(got)-200, 0):], want)
+	}
+	got = uses(t, x, "f.go:3", 1, 317)
+	if want := "\n  400  f.go:403-403  func c400  at 403\nuses 0:"; !strings.HasSuffix(got, want) {
+		t.Errorf("Uses(f.go:3, 1, 317) ends:\n%s\nwant:\n%s", got[max(len(got)-200, 0):], want)
+	}
 }

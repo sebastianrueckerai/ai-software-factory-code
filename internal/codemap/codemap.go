@@ -34,6 +34,8 @@ type Decl struct {
 	Used        int    // the number of other declarations outside tests that refer to it by rules 1 to 3
 	UsedByName  int    // the number that refer to it only by name, rule 4
 	self        string // a Go method's receiver name
+	head        string // the declaration text up to its name
+	top         int    // the first line of its doc comment, else First
 }
 
 type Detail string
@@ -276,8 +278,8 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 			Last:  lastLine(&n),
 			Kind:  kind,
 			Test:  f.test,
-			Doc:   doc(src, docAt, body, f.lang.docInBody),
 		}
+		d.Doc, d.top = doc(src, docAt, body, f.lang.docInBody)
 		if qual != nil {
 			d.Recv = qual.Utf8Text(src)
 		}
@@ -287,6 +289,7 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 			}
 		}
 		d.Sig = declText(src, &n, body, lead, d.room())
+		d.head = cut(lead+oneLine(src[n.StartByte():name.EndByte()]), d.room())
 		nf := &found{d, n.StartByte(), n.EndByte(), []string{name.Utf8Text(src)}}
 		switch old := byNode[n.Id()]; {
 		case old == nil:
@@ -310,7 +313,7 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 		d := fd.d
 		d.Name = strings.Join(fd.names, ", ")
 		if len(fd.names) > 1 {
-			d.Sig = d.names()
+			d.Sig, d.head = d.names(), d.names()
 		}
 		f.decls = append(f.decls, d)
 	}
@@ -367,11 +370,13 @@ func declText(src []byte, n, body *ts.Node, lead string, room int) string {
 }
 
 // doc is the first line of n's doc: the comment lines right above n
-// without directives, or with inBody the string that opens its body.
-func doc(src []byte, n, body *ts.Node, inBody bool) string {
+// without directives, or with inBody the string that opens its body. top
+// is the first line of those comment lines, else n's first line.
+func doc(src []byte, n, body *ts.Node, inBody bool) (text string, top int) {
+	top = int(n.StartPosition().Row) + 1
 	if inBody {
 		if body == nil {
-			return ""
+			return "", top
 		}
 		for i := range body.NamedChildCount() {
 			st := body.NamedChild(i)
@@ -381,13 +386,13 @@ func doc(src []byte, n, body *ts.Node, inBody bool) string {
 			if s := st.NamedChild(0); st.Kind() == "expression_statement" && s != nil && s.Kind() == "string" {
 				for j := range s.NamedChildCount() {
 					if c := s.NamedChild(j); c.Kind() == "string_content" {
-						return docLine(c.Utf8Text(src))
+						return docLine(c.Utf8Text(src)), top
 					}
 				}
 			}
-			return ""
+			return "", top
 		}
-		return ""
+		return "", top
 	}
 	var block []*ts.Node
 	row := n.StartPosition().Row
@@ -397,14 +402,15 @@ func doc(src []byte, n, body *ts.Node, inBody bool) string {
 		}
 		block, row = append(block, c), c.StartPosition().Row
 	}
+	top = int(row) + 1
 	for _, c := range slices.Backward(block) {
 		if t := c.Utf8Text(src); !directive(t) {
 			if l := docLine(t); l != "" {
-				return l
+				return l, top
 			}
 		}
 	}
-	return ""
+	return "", top
 }
 
 // directive reports whether the comment c has the form of a Go directive,

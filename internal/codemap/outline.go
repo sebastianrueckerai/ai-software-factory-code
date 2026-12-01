@@ -27,12 +27,7 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 		return "", &Refusal{"detail is names, signatures, docs or code."}
 	}
 	from = max(from, 1)
-	line := 0
-	if i := strings.LastIndexByte(p, ':'); i >= 0 {
-		if n, err := strconv.Atoi(p[i+1:]); err == nil && n > 0 {
-			p, line = p[:i], n
-		}
-	}
+	p, line := pathLine(p)
 	clean := path.Clean(p)
 	f := x.files[clean]
 	if f == nil && line == 0 && fs.ValidPath(clean) {
@@ -57,20 +52,9 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 	}
 
 	if line > 0 {
-		var in, near *Decl
-		for _, dc := range f.decls {
-			if dc.First <= line && line <= dc.Last && (in == nil || dc.Last-dc.First <= in.Last-in.First) {
-				in = dc
-			}
-			if near == nil || distance(dc, line) < distance(near, line) {
-				near = dc
-			}
-		}
-		switch {
-		case near == nil:
-			return "", &Refusal{fmt.Sprintf("%s has no declaration: read it with offset and limit.", clean)}
-		case in == nil:
-			return "", &Refusal{fmt.Sprintf("%s:%d is in no declaration. Nearest: %s:%d %s.", clean, line, clean, near.First, near.names())}
+		in, err := f.at(clean, line)
+		if err != nil {
+			return "", err
 		}
 		if d == Code {
 			return f.code(clean, clean+":"+strings.TrimPrefix(in.line(Signatures), "  "), []chunk{{0, in, in.First, in.Last}}), nil
@@ -86,6 +70,20 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 		return "", err
 	}
 	return b.String() + s, nil
+}
+
+// pathLine splits s as path:line or path:first-last, the form every result
+// line names code by, into the path and the line. line is 0 for a path.
+func pathLine(s string) (string, int) {
+	i := strings.LastIndexByte(s, ':')
+	if i < 0 {
+		return s, 0
+	}
+	first, _, _ := strings.Cut(s[i+1:], "-")
+	if n, err := strconv.Atoi(first); err == nil && n > 0 {
+		return s[:i], n
+	}
+	return s, 0
 }
 
 // page is items from to n of a list, each on a new line, as many as fit in
@@ -336,6 +334,27 @@ func (x *Index) notInTree(asked, clean string) string {
 		text += " Near: " + strings.Join(near, ", ") + "."
 	}
 	return text
+}
+
+// at is the innermost declaration of the file at p whose range or doc
+// comment holds line, or the refusal that names the nearest.
+func (f *file) at(p string, line int) (*Decl, error) {
+	var in, near *Decl
+	for _, dc := range f.decls {
+		if dc.top <= line && line <= dc.Last && (in == nil || dc.Last-dc.top <= in.Last-in.top) {
+			in = dc
+		}
+		if near == nil || distance(dc, line) < distance(near, line) {
+			near = dc
+		}
+	}
+	switch {
+	case near == nil:
+		return nil, &Refusal{fmt.Sprintf("%s has no declaration: read it with offset and limit.", p)}
+	case in == nil:
+		return nil, &Refusal{fmt.Sprintf("%s:%d is in no declaration. Nearest: %s:%d %s.", p, line, p, near.First, near.names())}
+	}
+	return in, nil
 }
 
 func editDistance(a, b string) int {
