@@ -29,8 +29,9 @@ func TestWholeFileHoldsEachMessageOnce(t *testing.T) {
 	if strings.Contains(md, "####") {
 		t.Error("a whole file holds no part heading")
 	}
-	for _, want := range []string{"agent: wired\n", "moment: turn\n", "card: `owner/name#42`\n",
-		"pins: code `deadbeef`, policy `policyhash`, harness `opencode 1.19.6`\n", "### system", "### user", "### tools", "hammer"} {
+	for _, want := range []string{
+		"\n\n- agent: wired\n- moment: turn\n- card: `owner/name#42`\n- pins: code `deadbeef`, policy `policyhash`, harness `opencode 1.19.6`\n\n",
+		"### system", "### user", "### tools\n\n- `hammer`\n\n"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("the whole file lacks %q", want)
 		}
@@ -62,7 +63,7 @@ func TestWholeFileNamesTheThreadFallback(t *testing.T) {
 	if len(failures) != 0 {
 		t.Fatalf("failures: %v", failures)
 	}
-	if !strings.Contains(md, "the store holds no card-bound thread; the thread below is controller's, number 5") {
+	if !strings.Contains(md, "\n- card: `owner/name#42` (the store holds no card-bound thread; the thread below is controller's, number 5)\n") {
 		t.Errorf("the header does not name the fallback thread:\n%s", md)
 	}
 }
