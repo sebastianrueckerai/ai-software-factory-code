@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -151,7 +152,7 @@ func writeFlow(path string, v policy.Version) error {
 	if err != nil {
 		return err
 	}
-	raw, err := os.ReadFile(path) // #nosec G304 -- -flow is the operator's own file; the flow writes only where the operator pointed it
+	raw, err := os.ReadFile(path) // #nosec G304 -- -flow is the caller's own path; the flow writes only where the caller pointed it
 	if err != nil {
 		return err
 	}
@@ -163,12 +164,12 @@ func writeFlow(path string, v policy.Version) error {
 		return fmt.Errorf("flow: %s holds no %s..%s markers", path, begin, end)
 	}
 	out := string(raw)[:i+len(begin)] + "\n```mermaid\n" + block + "```\n\n" + flowLinks(enabledStages(v.Processes["spec"])) +
-		"\nRegenerated at the code repository's root by `" + regenerate + "`; no LLM runs.\n" + string(raw)[j:]
-	if err := os.WriteFile(path, []byte(out), 0o600); err != nil { // #nosec G703 -- -flow is the operator's own file; the flow writes only where the operator pointed it
+		"\nRegenerated at the code repository's root by `" + agentdoc.Regenerate + "`; no LLM runs.\n" + string(raw)[j:]
+	if err := os.WriteFile(path, []byte(out), 0o600); err != nil { // #nosec G703 -- -flow is the caller's own path; the flow writes only where the caller pointed it
 		return err
 	}
 	if dead := deadLinks(filepath.Base(path), out, func(target string) bool {
-		_, err := os.Stat(filepath.Join(filepath.Dir(path), target)) // #nosec G703 -- a link of the operator's own flow file, only stat'ed
+		_, err := os.Stat(filepath.Join(filepath.Dir(path), target)) // #nosec G703 -- a link of the caller's own flow file, only stat'ed
 		return err == nil
 	}); len(dead) > 0 {
 		return errors.New(strings.Join(dead, "\n"))

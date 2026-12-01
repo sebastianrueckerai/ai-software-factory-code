@@ -88,7 +88,7 @@ func mapFiles(dir string) (map[string]bool, error) {
 }
 
 func sameFile(a, b string) (bool, error) {
-	x, err := os.ReadFile(a) // #nosec G304 -- a file of the map the operator pointed the check at
+	x, err := os.ReadFile(a) // #nosec G304 -- a file of the map the caller pointed the check at
 	if err != nil {
 		return false, err
 	}
@@ -116,12 +116,12 @@ func mirror(scratch, out, flow string) (string, string, error) {
 		return "", "", err
 	}
 	freshFlow := filepath.Join(scratch, abs)
-	b, err := os.ReadFile(flow) // #nosec G304 -- the flow file the operator pointed the check at
+	b, err := os.ReadFile(flow) // #nosec G304 -- the flow file the caller pointed the check at
 	if err != nil {
 		return "", "", err
 	}
 	if err := os.MkdirAll(filepath.Dir(freshFlow), 0o750); err != nil {
 		return "", "", err
 	}
-	return freshOut, freshFlow, os.WriteFile(freshFlow, b, 0o600) // #nosec G703 -- the check's own scratch copy of the flow file the operator named
+	return freshOut, freshFlow, os.WriteFile(freshFlow, b, 0o600) // #nosec G703 -- the check's own scratch copy of the flow file the caller named
 }

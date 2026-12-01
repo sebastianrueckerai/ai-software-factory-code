@@ -35,10 +35,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// regenerate is the command that regenerates the map and the card flow,
-// run at the code repository's root.
-const regenerate = "go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode>"
-
 func main() {
 	os.Exit(run())
 }
@@ -253,7 +249,7 @@ func run() int {
 			fmt.Println("agentdoc: current")
 			return 0
 		}
-		fmt.Println("agentdoc: stale; a regeneration moves:")
+		fmt.Println(agentdoc.Stale)
 		for _, m := range moved {
 			fmt.Println("  " + m)
 		}
@@ -308,7 +304,7 @@ func ship(out string, pages []pageFile, wholes []wholePage, index string) error 
 		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 			return err
 		}
-		// #nosec G703 -- -out is the operator's own target directory; the map writes only where the operator pointed it
+		// #nosec G703 -- -out is the caller's own path; the map writes only where the caller pointed it
 		if err := os.WriteFile(path, f.b, 0o600); err != nil {
 			return err
 		}
@@ -419,7 +415,7 @@ func requireCleanTree(root string) error {
 // pinned harness, so no page labels a drifted binary. The constant names
 // the harness and its version; the binary reports the version alone.
 func checkOpencodeVersion(bin, want string) error {
-	out, err := exec.Command(bin, "--version").Output() // #nosec G204,G702 -- the operator's own pinned harness binary; the flag names a binary the operator chose
+	out, err := exec.Command(bin, "--version").Output() // #nosec G204,G702 -- the caller's own pinned harness binary; the flag names a binary the caller chose
 	if err != nil {
 		return fmt.Errorf("read the opencode binary's version: %w", err)
 	}
