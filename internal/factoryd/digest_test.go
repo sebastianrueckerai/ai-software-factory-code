@@ -297,3 +297,11 @@ func TestDigestReadsAShortFileInOneCall(t *testing.T) {
 		t.Fatalf("digest = %d %s, calls %d", code, body, len(d.calls))
 	}
 }
+
+// A part with no rune start in its bound is cut at the bound: 4,096 bytes of
+// continuation bytes are 4 parts of 1,024.
+func TestDigestCutsAPartWithNoRuneStartAtItsBound(t *testing.T) {
+	if got := partsOf(strings.Repeat("\x80", 4096), 1024); got != 4 {
+		t.Fatalf("partsOf = %d, want 4", got)
+	}
+}

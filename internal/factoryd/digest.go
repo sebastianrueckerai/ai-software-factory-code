@@ -247,7 +247,7 @@ func partsOf(text string, max int) int {
 
 // cutPart is the head of text of at most max bytes and the rest: cut after
 // a newline when one lies in the head's second half, else at the byte
-// bound, on a rune's start.
+// bound, on a rune's start when the head holds one.
 func cutPart(text string, max int) (string, string) {
 	if len(text) <= max {
 		return text, ""
@@ -258,6 +258,9 @@ func cutPart(text string, max int) (string, string) {
 	} else {
 		for cut > 0 && !utf8.RuneStart(text[cut]) {
 			cut--
+		}
+		if cut == 0 {
+			cut = max
 		}
 	}
 	return text[:cut], text[cut:]
