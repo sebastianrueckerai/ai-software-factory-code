@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // Labeler asks Jev, TypeSafe AI's label model (policy.Label), one
@@ -93,14 +94,22 @@ func (l *Labeler) Label(ctx context.Context, question string, choices []Choice, 
 	}
 	a, tokens := res.Answers.Label, res.Usage.InputTokens
 	switch {
-	case kind == "noul" && a.Noul != nil && *a.Noul >= 0.5:
-		return "true", *a.Noul, tokens, nil
 	case kind == "noul" && a.Noul != nil:
-		return "false", math.Round((1-*a.Noul)*1e6) / 1e6, tokens, nil
+		p = *a.Noul
 	case kind == "choice" && a.Choice != "":
-		return a.Choice, a.Probabilities[a.Choice], tokens, nil
+		p = a.Probabilities[a.Choice]
+	default:
+		return "", 0, tokens, fmt.Errorf("jev: the answer holds no %s: %s", kind, strings.TrimSpace(string(b)))
 	}
-	return "", 0, tokens, fmt.Errorf("jev: the answer holds no %s: %s", kind, strings.TrimSpace(string(b)))
+	switch {
+	case !(p >= 0 && p <= 1):
+		return "", 0, tokens, fmt.Errorf("jev: the probability %v is outside 0 to 1", p)
+	case kind == "choice":
+		return a.Choice, p, tokens, nil
+	case p >= 0.5:
+		return "true", p, tokens, nil
+	}
+	return "false", math.Round((1-p)*1e6) / 1e6, tokens, nil
 }
 
 // LabelIn is the label door's body: the step's question, its choices in
@@ -117,9 +126,10 @@ type LabelOut struct {
 	P      float64 `json:"p"`
 }
 
-// maxLabelBody bounds a label door body: Jev reads at most 64k tokens a
-// request.
-const maxLabelBody = 1 << 20
+// MaxLabelBody bounds a label door body: Jev reads at most 32k tokens a
+// question, which a body this long holds at the densest text's bytes per
+// token.
+const MaxLabelBody = (32 << 10) * textutil.DenseTokenBytes
 
 // maxLabelChoices is the most options a Jev choice takes.
 const maxLabelChoices = 255

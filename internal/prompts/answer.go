@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
 // AnswerToolName is the forced answer tool's name.
@@ -72,6 +74,7 @@ func answerOf(name string) (answerType, bool) {
 //
 //	json:"name,omitempty"  the property name, and optional
 //	desc:"..."             the property's description
+//	line:"title"           the description, a card line of writingguide: title, why, summary or brief
 //	enum:"a,b"             a closed string set
 //	max:"limit"            string: maxLength, slice: maxItems, the registered limit's value
 //	item:"limit"           slice of string: maxLength of each element
@@ -124,6 +127,13 @@ func fieldSchema(f reflect.StructField, where string) map[string]any {
 	if d := f.Tag.Get("desc"); d != "" {
 		s["description"] = d
 	}
+	if l := f.Tag.Get("line"); l != "" {
+		line, ok := cardLines[l]
+		if !ok {
+			panic(fmt.Sprintf("prompts: answer type %s names card line %s, which writingguide lacks", where, l))
+		}
+		s["description"] = line
+	}
 	target := s
 	if f.Type.Kind() == reflect.Slice {
 		target = s["items"].(map[string]any)
@@ -152,6 +162,10 @@ func fieldSchema(f reflect.StructField, where string) map[string]any {
 	}
 	return s
 }
+
+// cardLines are the card lines a line tag names.
+var cardLines = map[string]string{"title": writingguide.TitleLine, "why": writingguide.WhyLine,
+	"summary": writingguide.SummaryLine, "brief": writingguide.CardBriefLine}
 
 // valueSchema is the schema of a value of type t; where names it in a panic.
 func valueSchema(t reflect.Type, where string) map[string]any {
@@ -261,8 +275,8 @@ type Fault struct {
 // every enum, maxLength and maxItems kept up to Slack, no field the schema
 // lacks. An optional field left empty is absent. An unknown key one
 // letter from exactly one missing required key is taken as that key.
-// With cut, a text past its slack is cut at its cap at a word boundary
-// instead of a fault. It returns the arguments with those repairs, one
+// With cut, a text past its slack is cut at its cap (cutWords) instead of
+// a fault. It returns the arguments with those repairs, one
 // fault per line and one line per repair.
 func (t Tool) Check(args []byte, cut bool) ([]byte, []Fault, []string) {
 	dec := json.NewDecoder(bytes.NewReader(args))
@@ -428,19 +442,19 @@ func oneEdit(a, b string) bool {
 	return a[i:] == b[i+1:]
 }
 
-// cutWords is s cut to at most n characters at a word boundary, or at n
-// within a first word longer than that.
+// cutWords is s, trimmed, cut to at most n characters: at its last word
+// boundary in the cap's second half, else at n.
 func cutWords(s string, n int) string {
-	r := []rune(s)
+	r := []rune(strings.TrimSpace(s))
 	if len(r) <= n {
-		return s
+		return string(r)
 	}
-	cut := r[:n]
-	for i := n; !unicode.IsSpace(r[i]) && i > 0; i-- {
-		if unicode.IsSpace(r[i-1]) {
-			cut = r[:i-1]
+	cut := n
+	for i := n; i > n/2; i-- {
+		if unicode.IsSpace(r[i]) {
+			cut = i
 			break
 		}
 	}
-	return strings.TrimRightFunc(string(cut), unicode.IsSpace)
+	return strings.TrimRightFunc(string(r[:cut]), unicode.IsSpace)
 }

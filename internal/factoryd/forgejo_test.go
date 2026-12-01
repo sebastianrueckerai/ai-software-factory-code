@@ -94,6 +94,23 @@ func TestForgejoRevokeDeletesByID(t *testing.T) {
 	}
 }
 
+// FileAt reads any path: one with a space, a '#', a '%', a '?' or a
+// non-ASCII letter reaches Forgejo as that path, at the ref.
+func TestForgejoFileAtEscapesThePath(t *testing.T) {
+	var gotPath, gotRef string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotRef = r.URL.Path, r.URL.Query().Get("ref")
+	}))
+	defer srv.Close()
+	f := &Forgejo{BaseURL: srv.URL, BotUser: "factory-bot", BotPassword: "bot-pw"}
+	if _, err := f.FileAt(context.Background(), "sf", "repo", "c1", "a b/ä#1%?_test.go"); err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/api/v1/repos/sf/repo/raw/a b/ä#1%?_test.go" || gotRef != "c1" {
+		t.Fatalf("read %q at %q", gotPath, gotRef)
+	}
+}
+
 func TestForgejoRevokeRefused(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "nope", http.StatusForbidden)

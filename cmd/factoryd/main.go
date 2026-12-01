@@ -177,9 +177,10 @@ func main() {
 		Email:   mustEnv("SIGNOZ_EMAIL"), Password: signozPassword}
 	sandboxBase := mustEnv("SANDBOX_BASE_IMAGE")
 	registryHost := daemonURL("REGISTRY_HOST")
+	workerImage, commit := mustEnv("WORKER_IMAGE"), mustEnv("FACTORY_COMMIT")
 	runner, err := factoryd.NewRunner(factoryd.RunnerConfig{
 		AgentNamespacePrefix: env("AGENT_NAMESPACE_PREFIX", "factory-agents-"),
-		WorkerImage:          mustEnv("WORKER_IMAGE"),
+		WorkerImage:          workerImage,
 		SandboxBaseImage:     sandboxBase,
 		RegistryHost:         registryHost,
 		PullSecret:           env("PULL_SECRET", "forgejo-registry"),
@@ -343,7 +344,7 @@ func main() {
 		log.Fatalf("schemas: %v", err)
 	}
 	schemaCopier := &factoryd.SchemaCopier{Forgejo: forgejo, Config: configSource, Build: policy.SchemaContentHash(schemas),
-		Commit: mustEnv("FACTORY_COMMIT"), Code: own.Repo(),
+		Commit: commit, Code: own.Repo(),
 		Store: store, Workflows: workflows, Timeline: runner.Timeline(), Budget: policyLoader.Budget, Cards: webhookIntake}
 	go func() {
 		if err := schemaCopier.SyncOnce(ctx, 3, time.Minute); err != nil && !errors.Is(err, context.Canceled) {
@@ -400,8 +401,9 @@ func main() {
 	// its checks read it, copied by a pod of its own in the CI runner image:
 	// factoryd reaches no upstream
 	upstream := &factoryd.UpstreamPod{Kube: kube, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kube.Namespace(),
-		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), StoreHost: registryHost, Scrub: runner.Scrub}
-	runner.Upstream = upstream
+		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
+		StoreHost: registryHost, Scrub: runner.Scrub}
+	runner.Upstream, runner.Config = upstream, configSource
 	runner.Follow = &factoryd.FollowDeps{Moves: &inner, Cards: store, Alerts: store}
 	// BootSweep took every copy namespace: the tokens of those runs go now
 	upstream.Sweep(ctx, true)

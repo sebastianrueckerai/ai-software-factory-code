@@ -126,7 +126,9 @@ func TestCallAllStopsAtTheFirstRefusalOfTheRetry(t *testing.T) {
 	}
 }
 
-// A failed call that no headroom refused is its result, not retried.
+// A failed call that no headroom refused is its result, not retried by
+// callAll: each of the 5 is asked once more by its answer ladder alone,
+// 10 calls.
 func TestCallAllKeepsOtherErrors(t *testing.T) {
 	ll := &fakeLiteLLM{status: http.StatusBadGateway}
 	results, err := fanRunner(t, ll).callAll(context.Background(), "t1", "big", time.Minute, time.Time{}, labelledCalls(5))
@@ -138,8 +140,8 @@ func TestCallAllKeepsOtherErrors(t *testing.T) {
 			t.Fatalf("result %d = %+v, want the failed call", i, res)
 		}
 	}
-	if len(ll.chats) != 5 {
-		t.Fatalf("%d calls, want 5: no retry", len(ll.chats))
+	if len(ll.chats) != 10 {
+		t.Fatalf("%d calls, want 10: the ladder's one retry each and none of callAll's", len(ll.chats))
 	}
 }
 

@@ -1423,7 +1423,8 @@ func TestCommitAndPushIgnoresAgentPlantedGitPrograms(t *testing.T) {
 // outright, so branch protection cannot keep an agent from editing a
 // workflow directory: the worker itself must refuse the
 // push, by comparing the tree entries of .forgejo, .gitea and .github,
-// never by parsing a diff's path listing.
+// never by parsing a diff's path listing. A test the head drops is the
+// review's to judge, never a reason to refuse the push.
 func TestCommitAndPushRefusesWorkflowDirChanges(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -1440,6 +1441,7 @@ func TestCommitAndPushRefusesWorkflowDirChanges(t *testing.T) {
 	run("init", "-q", "-b", "main", seed)
 	os.MkdirAll(filepath.Join(seed, ".forgejo", "workflows"), 0o755)
 	os.WriteFile(filepath.Join(seed, ".forgejo", "workflows", "pr.yml"), []byte("gate: true\n"), 0o644)
+	os.WriteFile(filepath.Join(seed, "a_test.go"), []byte("package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\nfunc TestB(t *testing.T) {}\n"), 0o644)
 	run("-C", seed, "add", "-A")
 	run("-C", seed, "-c", "user.name=Human", "-c", "user.email=h@h", "commit", "-q", "-m", "init")
 	run("clone", "-q", "--bare", seed, remote)
@@ -1500,6 +1502,10 @@ func TestCommitAndPushRefusesWorkflowDirChanges(t *testing.T) {
 		}},
 		{name: "lookalike-path-is-not-forgejo", agent: func(dir string) {
 			write(dir, ".forgejo-lookalike", "x")
+			commitAll(dir)
+		}},
+		{name: "a-lost-test-passes", agent: func(dir string) {
+			os.WriteFile(filepath.Join(dir, "a_test.go"), []byte("package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n"), 0o644)
 			commitAll(dir)
 		}},
 		{name: "unrelated-change-passes", agent: func(dir string) {

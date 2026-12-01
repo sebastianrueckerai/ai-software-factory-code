@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"slices"
 	"strconv"
@@ -106,41 +105,18 @@ type auditPartInput struct {
 	Part string `json:"part"`
 }
 
-// parseAudit reads the model's answer: its findings, or why it gave no
-// verdict. An empty findings list is a clear audit; a missing one is no
-// verdict.
-func parseAudit(content string) ([]AuditFinding, string) {
-	s := strings.TrimSpace(content)
-	if strings.HasPrefix(s, "```") && strings.HasSuffix(s, "```") && len(s) >= 6 {
-		s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(s, "```")[3:], "json"))
-	}
-	var answer struct {
-		Findings *[]struct {
-			Item json.RawMessage `json:"item"`
-			File string          `json:"file"`
-			Line int             `json:"line"`
-			Why  string          `json:"why"`
-		} `json:"findings"`
-	}
-	dec := json.NewDecoder(strings.NewReader(s))
-	if err := dec.Decode(&answer); err != nil {
-		return nil, "the answer is not one JSON object: " + err.Error()
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, "the answer is not one JSON object: text after it"
-	}
-	if answer.Findings == nil {
-		return nil, "the answer holds no findings key: an empty findings list is a clear audit"
+// auditFindings are the findings of the audit's answer as the answer
+// ladder checked it (AuditAnswer), each item by its checklist name.
+func auditFindings(content string) ([]AuditFinding, error) {
+	var answer AuditAnswer
+	if err := json.Unmarshal([]byte(content), &answer); err != nil {
+		return nil, err
 	}
 	var out []AuditFinding
-	for _, f := range *answer.Findings {
-		var n int
-		if json.Unmarshal(f.Item, &n) != nil || n < 1 || n > len(auditItems) {
-			return nil, fmt.Sprintf("the answer named checklist item %s, which is not a number from 1 to %d", cmp.Or(string(f.Item), "none"), len(auditItems))
-		}
-		out = append(out, AuditFinding{Item: auditItems[n-1], File: strings.TrimSpace(f.File), Line: max(f.Line, 0), Why: strings.TrimSpace(f.Why)})
+	for _, f := range answer.Findings {
+		out = append(out, AuditFinding{Item: auditItems[f.Item-1], File: strings.TrimSpace(f.File), Line: max(f.Line, 0), Why: strings.TrimSpace(f.Why)})
 	}
-	return out, ""
+	return out, nil
 }
 
 // auditConfirmedOf reports whether a confirmation covers finding f: one
@@ -230,12 +206,12 @@ func (r *Runner) GateAudit(ctx context.Context, taskID string, pr PullRequest, c
 	prFiles, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr.Number)
 	// the head is checked after the read, which goes by the pull request's
 	// number, so a push before it is a moved head, never another head's diff
-	if moved, err := r.headIs(ctx, repo, pr.Number, commit); err != nil {
+	if st, err := r.headIs(ctx, repo, pr.Number, commit); err != nil {
 		if !isTerminal(err) && !isHeadMoved(err) {
 			return AuditResult{}, err
 		}
 		noVerdict("the audit did not run: " + errMessage(err))
-		res.MovedTo = moved
+		res.MovedTo = st.HeadSHA
 		return r.recordAudit(ctx, t, pr, commit, round, gates.Beside, res, redact.New())
 	}
 	if errors.Is(err, ErrDiffTooLong) {
@@ -346,9 +322,9 @@ func (r *Runner) GateAudit(ctx context.Context, taskID string, pr PullRequest, c
 				res.Thinking = thinkingLow
 			}
 			res.Model = answeredBy(policy.PurposeAudit, alias, res.Model, got.Model)
-			parsed, why := parseAudit(got.Content)
-			if why != "" {
-				noVerdict(fmt.Sprintf("%s%s (an answer of %d bytes)", label, why, len(got.Content)))
+			parsed, err := auditFindings(got.Content)
+			if err != nil {
+				noVerdict(label + "the audit's answer does not decode: " + err.Error())
 			}
 			// an answer of the most one lists may have left findings out
 			if len(parsed) >= maxJoinedFindings {

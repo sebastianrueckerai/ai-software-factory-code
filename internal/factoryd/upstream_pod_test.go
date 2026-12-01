@@ -73,13 +73,15 @@ type tokenForgejo struct {
 	// namespaceOf says whether the run named by a token's suffix has its
 	// namespace: a token is minted into a run that exists
 	namespaceOf func(suffix string) bool
+	listFail    string // the user whose token list answers 500
 }
 
 type tokenRec struct {
-	ID     int64
-	Name   string
-	Scopes []string
-	User   string `json:"-"`
+	ID           int64
+	Name         string
+	Scopes       []string
+	Repositories []Repo
+	User         string `json:"-"`
 }
 
 func newTokenForgejo(t *testing.T) *tokenForgejo {
@@ -133,7 +135,7 @@ func newTokenForgejo(t *testing.T) *tokenForgejo {
 		case r.Method == http.MethodPost && strings.HasSuffix(path, "/tokens"):
 			var body tokenRec
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			if suffix := strings.TrimPrefix(body.Name, upstreamTokenPrefix); f.namespaceOf != nil && !f.namespaceOf(suffix) {
+			if suffix := strings.TrimPrefix(strings.TrimPrefix(body.Name, upstreamTokenPrefix), agentdocTokenPrefix); f.namespaceOf != nil && !f.namespaceOf(suffix) {
 				http.Error(w, "no namespace of this run", http.StatusConflict)
 				return
 			}
@@ -146,6 +148,10 @@ func newTokenForgejo(t *testing.T) *tokenForgejo {
 			fmt.Fprintf(w, `{"id":%d,"sha1":%q}`, body.ID, storeToken)
 		case r.Method == http.MethodGet && strings.HasSuffix(path, "/tokens"):
 			user := strings.Split(path, "/")[4]
+			if user == f.listFail {
+				http.Error(w, "forgejo down", http.StatusInternalServerError)
+				return
+			}
 			if _, ok := f.users[user]; !ok {
 				http.NotFound(w, r)
 				return
@@ -300,7 +306,7 @@ func newUpstreamPod(t *testing.T) *UpstreamPod {
 	}
 	return &UpstreamPod{
 		Kube: k, Namespace: "factory", PullSecret: "forgejo-registry", RunnerImage: runnerImage, StoreHost: storeHost,
-		Forgejo: &Forgejo{BaseURL: tf.srv.URL},
+		Forgejo: &Forgejo{BaseURL: tf.srv.URL, BotUser: "factory-agent"},
 		OpenBao: &fakeKV{data: map[string]string{"username": forgeAdmin, "password": forgeAdminPw}},
 		Poll:    time.Millisecond,
 	}
@@ -595,6 +601,27 @@ func TestUpstreamPodSweepListsTokensWhenDueOrForced(t *testing.T) {
 	u.Sweep(t.Context(), true)
 	if len(f.liveNames()) != 0 {
 		t.Error("a forced sweep left the orphan")
+	}
+}
+
+// A login whose token list fails leaves the other login's sweep whole: its
+// leftover token is revoked.
+func TestUpstreamPodSweepsEachLoginOnItsOwn(t *testing.T) {
+	for _, failing := range []string{UpstreamUser, "factory-agent"} {
+		t.Run(failing, func(t *testing.T) {
+			u := agentdocPod(t)
+			f := tokens(t, u)
+			f.ensureUser()
+			f.mu.Lock()
+			f.listFail = failing
+			f.live = []tokenRec{{ID: 90, Name: upstreamTokenPrefix + "1-aaaa", User: UpstreamUser}, {ID: 91, Name: agentdocTokenPrefix + "1-bbbb", User: "factory-agent"}}
+			f.mu.Unlock()
+			u.Sweep(t.Context(), true)
+			want := map[string][]string{UpstreamUser: {agentdocTokenPrefix + "1-bbbb"}, "factory-agent": {upstreamTokenPrefix + "1-aaaa"}}[failing]
+			if !slices.Equal(f.revoked, want) {
+				t.Errorf("revoked %v, want %v", f.revoked, want)
+			}
+		})
 	}
 }
 

@@ -246,8 +246,8 @@ func (c *Console) showRoutineDrawer(w http.ResponseWriter, r *http.Request, tab 
 
 // routineAnswers are routine rv's answers on its opened card on tab, in
 // the vocabulary's words: skip its next run or undo the skip, give its
-// card to a human, let it run alone or follow its file again (a human or
-// an agent routine's alone), and run it now. Each posts to the routine's
+// card to a human, let it run alone or follow its file again (a routine
+// the live toggle sets alone), and run it now. Each posts to the routine's
 // door with the board's filter f, and the drawer answers it.
 func routineAnswers(rv factoryd.RoutineView, f boardFilter, csrf, tab string) []answerView {
 	door := "/routines/" + rv.Project + "/" + rv.Routine.Name + "/"
@@ -261,8 +261,8 @@ func routineAnswers(rv factoryd.RoutineView, f boardFilter, csrf, tab string) []
 	if rv.State.SkipNext {
 		out[0] = answer(factoryd.KeyUndoSkip, "skip", hidden{"undo", "1"})
 	}
-	switch files := rv.Routine.Files; {
-	case files != policy.FilesHuman && files != policy.FilesAgent:
+	switch {
+	case !rv.Routine.Toggles():
 	case rv.State.NeedsMe != nil:
 		out = append(out, answer(factoryd.KeyFollowFile, "needs-me", hidden{"undo", "1"}))
 	case rv.FilesInForce() == policy.FilesHuman:

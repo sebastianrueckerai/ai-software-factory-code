@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,25 +66,60 @@ func TestFlowDerivesTheSpecProcess(t *testing.T) {
 			t.Errorf("the flow misses %q", want)
 		}
 	}
-	if i := strings.Index(block, "stage_policy"); i >= 0 {
-		if j := strings.Index(block, "stage_review"); j >= 0 && j < i {
-			t.Errorf("the stages run out of StageNames order: policy at %d, review at %d", i, j)
+	var chain []string
+	for _, line := range strings.Split(block, "\n") {
+		if strings.HasPrefix(line, "    next_") {
+			chain = append(chain, strings.TrimSpace(line))
 		}
+	}
+	want := []string{
+		"next_screening --> stage_policy",
+		"next_policy --> stage_migration",
+		"next_migration --> stage_reproduction",
+		"next_reproduction --> stage_checks",
+		"next_checks --> stage_review",
+		"next_review --> stage_audit",
+		"next_audit --> stage_approval",
+		"next_approval --> stage_merge",
+	}
+	if !slices.Equal(chain, want) {
+		t.Errorf("the chain = %q, want the process file's order %q", chain, want)
+	}
+	var rows []string
+	for _, line := range strings.Split(flowLinks(enabledStages(v.Processes["spec"])), "\n")[2:] {
+		if cells := strings.Split(line, " | "); len(cells) == 3 {
+			rows = append(rows, strings.TrimPrefix(cells[0], "| ")+" "+strings.TrimSuffix(cells[2], " |"))
+		}
+	}
+	if order := []string{
+		"screening [screening](agents/screening.md)",
+		"policy —",
+		"migration —",
+		"reproduction —",
+		"checks —",
+		"review [model-review](agents/model-review.md)",
+		"audit [security-audit](agents/security-audit.md)",
+		"approval —",
+		"merge —",
+	}; !slices.Equal(rows, order) {
+		t.Errorf("the stage table = %q, want %q", rows, order)
 	}
 }
 
 func TestFlowRefusesAnUnwordedStage(t *testing.T) {
-	if _, err := flowBlock(flowVersion(t)); err != nil {
-		t.Fatal(err)
+	withStage := func(s policy.Stage) policy.Version {
+		v := flowVersion(t)
+		v.Processes = map[string]policy.Process{"spec": {Stages: []policy.Stage{s}}}
+		return v
 	}
-	_, err := flowStageRefusal(policy.Stage{Name: "onboarding", Enabled: true, OnFindings: "agent"})
+	_, err := flowBlock(withStage(policy.Stage{Name: "onboarding", Enabled: true, OnFindings: "agent"}))
 	if err == nil {
 		t.Fatal("an unknown stage must refuse loudly")
 	}
 	if want := "stage \"onboarding\" words no flow: add it to stageWords"; !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want it to name %q", err, want)
 	}
-	_, err = flowStageRefusal(policy.Stage{Name: policy.StageChecks, Enabled: true, OnFindings: "scream"})
+	_, err = flowBlock(withStage(policy.Stage{Name: policy.StageChecks, Enabled: true, OnFindings: "scream"}))
 	if err == nil {
 		t.Fatal("an unknown on_findings must refuse loudly")
 	}
@@ -100,6 +136,21 @@ func TestFlowWriteSplicesBetweenTheMarkers(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(dir, "agents"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range []string{"screening.md", "model-review.md"} {
+		if err := os.WriteFile(filepath.Join(dir, "agents", page), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := writeFlow(path, v)
+	if want := "card-flow.md links agents/security-audit.md, which is not on disk"; err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Fatalf("err = %v, want it to end in %q", err, want)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agents", "security-audit.md"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := writeFlow(path, v); err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +158,9 @@ func TestFlowWriteSplicesBetweenTheMarkers(t *testing.T) {
 	s := string(out)
 	if strings.Contains(s, "old bytes") {
 		t.Errorf("the old block survived the splice")
+	}
+	if !strings.Contains(s, "|\n\nRegenerated at the code repository's root by `go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode>`; no LLM runs.\n<!-- card-flow:end -->") {
+		t.Errorf("the block does not end in the command that regenerates it:\n%s", s)
 	}
 	if !strings.Contains(s, "```mermaid\nflowchart TD") || !strings.Contains(s, "Hand-written prose stays.") {
 		t.Errorf("the splice lost the fence or the prose:\n%s", s)

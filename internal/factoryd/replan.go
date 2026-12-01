@@ -1452,9 +1452,10 @@ func metStill(next Plan, met []string) []string {
 }
 
 // sameEntry tells whether a and b are one card entry; a list left out is
-// an empty one.
+// an empty one. The follow-ups are no part of it: they name other cards of
+// the filing, which a revision changes.
 func sameEntry(a, b PlanCard) bool {
-	if !slices.Equal(a.Directories, b.Directories) || !slices.Equal(a.DependsOn, b.DependsOn) || !slices.Equal(a.FollowUps, b.FollowUps) || !slices.Equal(a.Acceptance, b.Acceptance) {
+	if !slices.Equal(a.Directories, b.Directories) || !slices.Equal(a.DependsOn, b.DependsOn) || !slices.Equal(a.Acceptance, b.Acceptance) {
 		return false
 	}
 	a.Directories, a.DependsOn, a.FollowUps, a.Acceptance = nil, nil, nil, nil

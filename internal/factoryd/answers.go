@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -74,6 +75,18 @@ type AuditAnswerFinding struct {
 	Why  string `json:"why" max:"maxAuditWhy" desc:"one short line a human reads on a card"`
 }
 
+// Faults are what the findings' schema cannot say: each item a checklist
+// number.
+func (a AuditAnswer) Faults(any) []string {
+	var out []string
+	for i, f := range a.Findings {
+		if f.Item < 1 || f.Item > len(auditItems) {
+			out = append(out, fmt.Sprintf("findings[%d].item: %d is not a checklist number from 1 to %d", i, f.Item, len(auditItems)))
+		}
+	}
+	return out
+}
+
 // GateDecisionAnswer is the gate supervisor's decision.
 type GateDecisionAnswer struct {
 	Action         string `json:"action" enum:"wait,retry,cancel,escalate" desc:"wait: the activity makes progress and needs more time (checks queued or running, a pod pulling its image); its bound extends once by its own length. retry: the attempt is stuck and a fresh one likely succeeds (a hung poll, a lost connection); it is stopped and runs again. cancel: it cannot succeed and no human could change that; the task fails with your diagnosis as the reason. escalate: a human must decide or act (access, infrastructure, a judgement); the task waits for a human with your diagnosis and recommendation."`
@@ -84,7 +97,7 @@ type GateDecisionAnswer struct {
 
 // Faults are what a's schema cannot say: escalate names its
 // recommendation.
-func (a GateDecisionAnswer) Faults() []string {
+func (a GateDecisionAnswer) Faults(any) []string {
 	if a.Action == string(ActionEscalate) && strings.TrimSpace(a.Recommendation) == "" {
 		return []string{"recommendation: empty"}
 	}
@@ -98,10 +111,10 @@ type DeltaAnswer struct {
 
 // DeltaCard is the delta card as the planner writes it.
 type DeltaCard struct {
-	Title       string     `json:"title"`
-	Why         string     `json:"why"`
-	Summary     string     `json:"summary"`
-	Brief       string     `json:"brief"`
+	Title       string     `json:"title" line:"title"`
+	Why         string     `json:"why" line:"why"`
+	Summary     string     `json:"summary" line:"summary"`
+	Brief       string     `json:"brief" line:"brief"`
 	Directories []string   `json:"directories" desc:"the directories the card may change"`
 	DependsOn   []string   `json:"depends_on" desc:"keys of the plan's existing cards"`
 	Acceptance  []PlanItem `json:"acceptance" desc:"every criterion the card closes"`
@@ -114,6 +127,30 @@ type DeltaCard struct {
 // HoldoutAnswer is the hold-out proposer's answer.
 type HoldoutAnswer struct {
 	Holdouts []holdoutProposal `json:"holdouts" max:"maxHoldouts" desc:"none when no claim is worth a test"`
+}
+
+// Faults are what the proposals' schema cannot say, input the call's
+// (holdoutInput): each id in the criterion charset and taken by no
+// criterion, earlier hold-out or other proposal, and each claim one
+// statement, as a question is an ask and a second sentence a background
+// or a compound.
+func (a HoldoutAnswer) Faults(input any) []string {
+	in, _ := input.(holdoutInput)
+	var out []string
+	seen := map[string]bool{}
+	for i, h := range a.Holdouts {
+		switch id := holdoutIDOf(h.ID); {
+		case !holdoutID.MatchString(id):
+			out = append(out, fmt.Sprintf("holdouts[%d].id: %s is not 2 to 32 lowercase letters, digits and underscores, a letter first", i, h.ID))
+		case in.taken[id] || seen[id]:
+			out = append(out, fmt.Sprintf("holdouts[%d].id: %s is taken: name it apart", i, id))
+		}
+		seen[holdoutIDOf(h.ID)] = true
+		if claim := singleSpaced(h.Claim); strings.ContainsRune(claim, '?') || len(sentenceBreaks(claim)) > 0 {
+			out = append(out, fmt.Sprintf("holdouts[%d].claim: one statement, no question and no second sentence", i))
+		}
+	}
+	return out
 }
 
 // JudgementAnswer is a judgement criterion's verdict.
@@ -137,6 +174,16 @@ type CaseBriefAnswer struct {
 // NameAnswer is the plan namer's name.
 type NameAnswer struct {
 	Name string `json:"name" max:"planNameMax" desc:"short plain words saying what the plan does, fixes or enables, one line, no trailing period"`
+}
+
+// Faults are what a name's schema cannot say (planNameFault), input the
+// naming ask (namingAsk).
+func (a NameAnswer) Faults(input any) []string {
+	ask, _ := input.(namingAsk)
+	if f := planNameFault(a.Name, ask.taken); f != "" {
+		return []string{"name: " + f}
+	}
+	return nil
 }
 
 // LivenessAnswer is the small class's answer to a rollout's liveness ask.

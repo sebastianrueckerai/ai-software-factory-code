@@ -282,7 +282,7 @@ func agentDocReview(ctx context.Context, gwURL string, v policy.Version, hc *htt
 		PR:    4711, Commit: "fixture-head-sha",
 		Diff:        diff,
 		Concurrency: concurrencyBlock(concurrencySites(files)),
-		Gates:       reviewGates{Policy: reviewPolicyOf(gates.Policy), Reproduction: gates.Reproduction},
+		Gates:       reviewGates{Policy: reviewPolicyOf(gates.Policy), Reproduction: reviewRepro(gates.Reproduction)},
 	}
 	system, err := prompts.Build("model-review", reviewFacts{Gates: gates, Input: in})
 	if err != nil {
@@ -488,7 +488,7 @@ func agentDocAnswer(ctx context.Context, gwURL string, v policy.Version, hc *htt
 	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
 	restoreTag := randomTag
 	randomTag = func() string { return agentDocAnswerTag }
-	_, err = r.ScreenAnswer(ctx, agentDocTask, answer, "", 0)
+	_, err = r.ScreenAnswer(ctx, agentDocTask, answer, "", 0, 0)
 	randomTag = restoreTag
 	if err != nil {
 		return nil, err
@@ -830,7 +830,7 @@ func agentDocDigest(ctx context.Context, gwURL string, v policy.Version, hc *htt
 		return nil, err
 	}
 	return []agentdoc.Span{
-		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
 			Text: DigestMessage(fileDigestAsk, agentDocDigestFile)},
 		{Name: "the default ask", Symbol: "factoryd.fileDigestAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: fileDigestAsk},
 		{Name: "the file's text", Symbol: "factoryd.agentDocDigest", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocDigestFile},

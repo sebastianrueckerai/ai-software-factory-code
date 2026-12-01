@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -391,9 +392,9 @@ func TestAThinIssuesLaterCommentReachesNeitherTheSizingNorThePlanner(t *testing.
 	h.env.OnActivity(ActivityScreen, mock.Anything, "t1").Return(ScreenResult{Verdict: ScreenClear}, nil)
 	h.onThinIssue(thinIssueAsk)
 	var screened, sized []string
-	h.env.OnActivity(ActivityScreenAnswer, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID, text, question string, pin int64) (ScreenResult, error) {
-			screened = append(screened, text)
+	h.env.OnActivity(ActivityScreenAnswer, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, text, question string, pin, comment int64) (ScreenResult, error) {
+			screened = append(screened, fmt.Sprintf("%s in comment %d", text, comment))
 			return ScreenResult{Verdict: ScreenClear}, nil
 		})
 	h.env.OnActivity(ActivitySizeCard, mock.Anything, "t1", mock.Anything).After(30 * time.Minute).Return(
@@ -408,7 +409,7 @@ func TestAThinIssuesLaterCommentReachesNeitherTheSizingNorThePlanner(t *testing.
 		t.Fatalf("finals %v", h.finals)
 	}
 	answer := "visitor: Save on /settings answers 500."
-	if !slices.Equal(screened, []string{answer}) || !slices.Equal(sized, []string{answer}) {
+	if !slices.Equal(screened, []string{answer + " in comment 700"}) || !slices.Equal(sized, []string{answer}) {
 		t.Fatalf("screened %q, sized with %q; want the one answer each", screened, sized)
 	}
 	if !slices.Equal(h.answers, []string{answer + "|[700]"}) {

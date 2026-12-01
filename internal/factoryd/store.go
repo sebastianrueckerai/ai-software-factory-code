@@ -625,6 +625,9 @@ type Store interface {
 	// StandingQuestion is the human card of repository whose objective
 	// holds marker and that still waits, false for none.
 	StandingQuestion(ctx context.Context, repository, marker string) (Task, bool, error)
+	// AddAskLine adds line to the info of card taskID's newest ask from
+	// source, once.
+	AddAskLine(ctx context.Context, taskID, source, line string) error
 	// SwitchToPlan moves direct card id to the plan track with
 	// capabilities and without its pull request's number: a card of no
 	// plan, not merged, queued, waiting on its dependencies or running.
@@ -1714,6 +1717,15 @@ const askInfoSQL = `UPDATE events SET detail = jsonb_set(detail, '{info}', to_js
 // not a proposal's row beside it.
 func (s *PGStore) SetAskInfo(ctx context.Context, taskID, source, info string) error {
 	_, err := s.db.ExecContext(ctx, askInfoSQL, taskID, info, EventQuestionAsked, source, nil)
+	return err
+}
+
+// AddAskLine adds line, a paragraph, to the info of card taskID's newest
+// ask from source, once: an info that holds it already writes nothing.
+func (s *PGStore) AddAskLine(ctx context.Context, taskID, source, line string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE events SET detail = jsonb_set(detail, '{info}', to_jsonb(COALESCE(detail->>'info', '') || E'\n\n' || $2::text))
+		WHERE id = (SELECT id FROM events WHERE task_id = $1 AND kind = $3 AND detail->>'source' = $4 ORDER BY id DESC LIMIT 1)
+			AND strpos(COALESCE(detail->>'info', ''), $2::text) = 0`, taskID, line, EventQuestionAsked, source)
 	return err
 }
 

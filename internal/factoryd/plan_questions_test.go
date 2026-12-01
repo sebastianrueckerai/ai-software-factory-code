@@ -856,8 +856,8 @@ func TestRequestPlanDraftsTheHoldoutsBeforeItAsks(t *testing.T) {
 	if _, err := execActivity(t, r, ActivityRequestPlan, "t-plan", 1, int64(7)); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(seen, []int{0}) {
-		t.Fatalf("questions stored at the hold-out proposal: %v, want one call before any", seen)
+	if !slices.Equal(seen, []int{0, 0}) {
+		t.Fatalf("questions stored at the hold-out proposal: %v, want its call and the call once more before any", seen)
 	}
 	if qs, _ := store.PlanQuestions(context.Background(), "t-plan", 1); len(qs) != 3 {
 		t.Fatalf("questions %+v, want the planner's two and the confirmation", qs)

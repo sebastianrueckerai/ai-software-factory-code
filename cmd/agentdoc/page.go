@@ -249,17 +249,6 @@ func (d *doc) writeClaim(md *strings.Builder, s section, c agentdoc.Claim, depth
 	}
 }
 
-// rebase moves a claim's offsets from the place's joined string onto the
-// section it fell in.
-func rebase(c agentdoc.Claim, at int) agentdoc.Claim {
-	c.Start -= at
-	c.End -= at
-	for i, w := range c.Within {
-		c.Within[i] = rebase(w, at)
-	}
-	return c
-}
-
 // sliceOf is the section text a claim covers.
 func sliceOf(s section, c agentdoc.Claim) string {
 	return s.text[c.Start:c.End]

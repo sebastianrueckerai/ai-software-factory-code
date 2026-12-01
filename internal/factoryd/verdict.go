@@ -1366,7 +1366,7 @@ type deltaInput struct {
 	Verdicts []CriterionVerdict `json:"verdicts"`
 	Cards    []PlanCard         `json:"cards"`
 	Unfiled  []string           `json:"unfiled_keys,omitempty"`
-	Refused  []deltaRefusal     `json:"refused,omitempty"`
+	Refused  deltaRefused       `json:"refused,omitempty"`
 	PlanMap  string             `json:"plan_map,omitempty"`
 }
 
@@ -1527,7 +1527,7 @@ func (r *Runner) draftDelta(ctx context.Context, t Task, repo Repo, dues []PlanC
 		}
 		log.Printf("plan %s: the delta round's answer: %s", t.ID, why)
 		shown, _ := json.Marshal(answer)
-		input.Refused = append(input.Refused, deltaRefusal{Answer: string(shown), Why: why})
+		input.Refused = append(input.Refused, deltaRefusal{Answer: shown, Why: why})
 	}
 	if why != "" {
 		r.refuseDelta(ctx, t, repo, dues, why)
@@ -1575,8 +1575,19 @@ func isDeltaKey(key string) bool { return strings.HasPrefix(key, deltaKeyPrefix)
 
 // deltaRefusal is an answer of the round the plan rules refused, and why.
 type deltaRefusal struct {
-	Answer string `json:"answer"`
-	Why    string `json:"why"`
+	Answer json.RawMessage `json:"answer"`
+	Why    string          `json:"why"`
+}
+
+// deltaRefused are the round's refused answers, which its next call reads
+// labelled: no sentence of the prompt says what they are.
+type deltaRefused []deltaRefusal
+
+func (r deltaRefused) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		What    string         `json:"what"`
+		Answers []deltaRefusal `json:"answers"`
+	}{"your earlier answers of this round, each refused for the plan rule in its why", r})
 }
 
 // judgeDelta reads answer as the delta card of plan p and judges p with

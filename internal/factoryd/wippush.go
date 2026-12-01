@@ -379,9 +379,6 @@ func (r *Runner) pushWip(ctx context.Context, t Task, s sessionSpec, commit, bun
 	if err := RefuseMisnamedMigrations(g, s.policy.Risk.MigrationGlobs(), own, s.startRef, head); err != nil {
 		return "", wipParts{}, err
 	}
-	if err := RefuseRemovedTests(g, own, s.startRef, head); err != nil {
-		return "", wipParts{}, err
-	}
 	if _, err := gitRun(ctx, own, login, nil, lim(wipGitOutput, nil), "push", "-q", "--force-with-lease=refs/heads/"+branch+":"+tip, fork, head+":refs/heads/"+branch); err != nil {
 		return "", wipParts{}, err
 	}

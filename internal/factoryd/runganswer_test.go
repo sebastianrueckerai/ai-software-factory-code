@@ -60,7 +60,8 @@ func answerEnum(t *testing.T, schema map[string]any, part string) []string {
 }
 
 // Code sets rung 1's reason_kind from the case kind: an answer to a
-// budget case stores budget_floor, without the model naming it.
+// budget case stores budget_floor, whether the model names none or names
+// gate_stop.
 func TestRung1ReasonKindIsTheCaseKind(t *testing.T) {
 	f := CaseFacts{Kind: CaseBudgetFloor}
 	decision := decisionEnum(f, 1)[0]
@@ -68,12 +69,14 @@ func TestRung1ReasonKindIsTheCaseKind(t *testing.T) {
 	if decision == RungHandUp {
 		recommend = decisionEnum(f, 2)[0]
 	}
-	a, err := ParseRungAnswer(f, 1, fmt.Sprintf(`{"decision":%q,"verdicts":{},"note":"the floor","recommendation":{"action":%q,"grounds":"it keeps the card under its floor"}}`, decision, recommend))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a.ReasonKind != string(CaseBudgetFloor) {
-		t.Errorf("reason_kind = %q, want %q: code sets rung 1's from the case kind", a.ReasonKind, CaseBudgetFloor)
+	for _, named := range []string{"", `"reason_kind":"gate_stop",`} {
+		a, err := ParseRungAnswer(f, 1, fmt.Sprintf(`{"decision":%q,%s"verdicts":{},"note":"the floor","recommendation":{"action":%q,"grounds":"it keeps the card under its floor"}}`, decision, named, recommend))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.ReasonKind != string(CaseBudgetFloor) {
+			t.Errorf("answer naming %q: reason_kind = %q, want %q: code sets rung 1's from the case kind", named, a.ReasonKind, CaseBudgetFloor)
+		}
 	}
 }
 

@@ -2,9 +2,11 @@ package factoryd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -38,17 +40,33 @@ type fakeVision struct {
 	err   error
 	// empty answers no words
 	empty bool
+	// text answers in place of the login form's words
+	text string
+	// hold, when set, keeps each call until it is closed
+	hold chan struct{}
 }
 
 func (f *fakeVision) Vision(_ context.Context, taskID, alias, thread, ask string, image []byte, contentType string) (string, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.calls = append(f.calls, taskID+"|"+alias+"|"+thread+"|"+ask+"|"+contentType)
 	f.image = image
+	hold := f.hold
+	f.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.empty {
 		return " ", f.err
 	}
-	return "a login form, the button grey", f.err
+	return cmp.Or(f.text, "a login form, the button grey"), f.err
+}
+
+func (f *fakeVision) called() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
 }
 
 type lookEnv struct {
@@ -69,8 +87,8 @@ const planText = "# Plan\n\nTwo cards: the store, then the page.\n"
 // task t-1 on card sf/app#12 running a session in pod factory-agents-x/p1,
 // and child t-2 (card #13, no images of its own) of parent t-1. Card #12
 // carries img1.png on its issue and two image.png and a notes.txt on a
-// comment; the workspace holds shots/home.png, docs/plan.md, docs/long.md and
-// docs/big.md, which is 100 MB by its size and never read.
+// comment; the workspace holds shots/home.png, docs/plan.md, docs/long.md,
+// docs/wide.md and docs/big.md, which is 100 MB by its size and never read.
 func newLookEnv(t *testing.T) *lookEnv {
 	t.Helper()
 	e := &lookEnv{store: newFakeStore(), vision: &fakeVision{}, serve: map[string][]byte{
@@ -95,6 +113,12 @@ func newLookEnv(t *testing.T) *lookEnv {
 			io.WriteString(w, `[{"id":9,"body":"`+strings.Repeat("x", maxForgejoAnswer)+`"}]`)
 		case "/api/v1/repos/sf/app/issues/15":
 			http.Error(w, "boom", http.StatusInternalServerError)
+		case "/api/v1/repos/sf/app/issues/16":
+			var assets []string
+			for i := range 12 {
+				assets = append(assets, fmt.Sprintf(`{"name":"shot%d.png","size":72,"uuid":"%s"}`, i+1, uuidA[:len(uuidA)-2]+fmt.Sprintf("%02d", i)))
+			}
+			io.WriteString(w, `{"number":16,"assets":[`+strings.Join(assets, ",")+`]}`)
 		default:
 			uuid, ok := strings.CutPrefix(r.URL.Path, "/attachments/")
 			if !ok {
@@ -105,7 +129,11 @@ func newLookEnv(t *testing.T) *lookEnv {
 			e.mu.Lock()
 			e.fetched = append(e.fetched, uuid+" "+user+":"+pw)
 			e.mu.Unlock()
-			w.Write(e.serve[uuid])
+			b, ok := e.serve[uuid]
+			if !ok {
+				b = pngBytes
+			}
+			w.Write(b)
 		}
 	}))
 	t.Cleanup(fj.Close)
@@ -124,6 +152,9 @@ func newLookEnv(t *testing.T) *lookEnv {
 			case "docs/long.md":
 				io.WriteString(w, strconv.Itoa(len(longDigestFile())))
 				return
+			case "docs/wide.md":
+				io.WriteString(w, strconv.Itoa(len(wideDigestFile())))
+				return
 			case "docs/big.md":
 				io.WriteString(w, "100000000")
 				return
@@ -137,6 +168,8 @@ func newLookEnv(t *testing.T) *lookEnv {
 			io.WriteString(w, planText)
 		case "docs/long.md":
 			io.WriteString(w, longDigestFile())
+		case "docs/wide.md":
+			io.WriteString(w, wideDigestFile())
 		case "/etc/hostname":
 			http.Error(w, "/etc/hostname is outside the workspace", http.StatusForbidden)
 		case "old.png":
@@ -155,6 +188,7 @@ func newLookEnv(t *testing.T) *lookEnv {
 		{ID: "t-2", Repository: "sf/app", IssueNumber: 13, Status: "running", RequiredCapabilities: []string{"coder"}, Parent: "t-1", Track: "direct"},
 		{ID: "t-3", Repository: "sf/app", IssueNumber: 14, Status: "running", RequiredCapabilities: []string{"coder"}, Track: "direct"},
 		{ID: "t-4", Repository: "sf/app", IssueNumber: 15, Status: "running", RequiredCapabilities: []string{"coder"}, Track: "direct"},
+		{ID: "t-6", Repository: "sf/app", IssueNumber: 16, Status: "running", RequiredCapabilities: []string{"coder"}, Track: "direct"},
 	} {
 		if err := e.store.CreateTask(ctx, task); err != nil {
 			t.Fatal(err)
@@ -414,5 +448,173 @@ func TestIssueImagesBookALookWithoutADescription(t *testing.T) {
 		if len(e.vision.calls) != 1 {
 			t.Fatalf("%s: vision calls %q, want the one look booked", name, e.vision.calls)
 		}
+	}
+}
+
+// screenedCard is briefLooks with card t-1's issue screening run as the
+// workflow runs it: its report task t-5 looks at img1.png, and the
+// screening step follows on t-1's timeline.
+func screenedCard(t *testing.T) *lookEnv {
+	t.Helper()
+	e := briefLooks(t)
+	ctx := context.Background()
+	screening := Task{ID: "t-5", Repository: "sf/app", Status: "running", RequiredCapabilities: []string{"coder"}, Parent: "t-1", Source: SourceScreening, Track: "direct"}
+	if err := e.store.CreateTask(ctx, screening); err != nil {
+		t.Fatal(err)
+	}
+	e.runner.issueImages(ctx, screening, e.runner.cfg.Policy().Document, nil)
+	e.runner.record(ctx, "t-1", "screening", map[string]any{"verdict": ScreenClear})
+	return e
+}
+
+// unscreened is the line of an image no screening saw.
+const unscreened = "no screening saw it: ask the issue's author what it shows if the work needs it"
+
+// An image the card's screening did not see is not looked at: one
+// attached after the screening, or on an answer no screening judged. The
+// screened issue image keeps its look.
+func TestIssueImagesLeaveOutAnImageNoScreeningSaw(t *testing.T) {
+	e := screenedCard(t)
+	ctx := context.Background()
+	card, _, _ := e.store.Task(ctx, "t-1")
+	want := []harness.IssueImage{{Name: "img1.png", Text: "a login form, the button grey"},
+		{Name: "image.png", Missing: unscreened}, {Name: "image.png", Missing: unscreened}}
+	if got := e.runner.issueImages(ctx, card, e.runner.cfg.Policy().Document, []int64{5}); !slices.Equal(got, want) || e.vision.called() != 1 {
+		t.Fatalf("images %+v after %d looks, want %+v after the screening's one", got, e.vision.called(), want)
+	}
+}
+
+// An answer's images are described before its screening, inside the
+// screened answer, so the screening judges them; the brief then carries
+// them from those looks.
+func TestScreenAnswerJudgesTheAnswersImages(t *testing.T) {
+	e := screenedCard(t)
+	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.97}`}}
+	e.runner.supervisor = testSupervisorModel(ll.srv(t).URL)
+	v := e.runner.cfg.Policy()
+	v.Document.Labels = map[string]policy.LabelStep{policy.PurposeAnswerScreener: {}}
+	e.runner.cfg.Policy = func() policy.Version { return v }
+	val, err := execActivity(t, e.runner, ActivityScreenAnswer, "t-1", "see", "What does it show?", int64(0), int64(5))
+	if res := getInto[ScreenResult](t, val, err); res.Verdict != ScreenClear {
+		t.Fatalf("verdict %+v, want clear", res)
+	}
+	var in struct{ Answer string }
+	if len(ll.labelCalls) != 1 || json.Unmarshal(ll.labelCalls[0].Input, &in) != nil {
+		t.Fatalf("label calls %+v, want one", ll.labelCalls)
+	}
+	lines := strings.Split(in.Answer, "\n")
+	want := "see\n\nImage \"image.png\":\na login form, the button grey\n\nImage \"image.png\":\na login form, the button grey"
+	if len(lines) < 3 || strings.Join(lines[1:len(lines)-1], "\n") != want {
+		t.Fatalf("screened answer %q, want the text and both images between the markers", in.Answer)
+	}
+	if res := getInto[ScreenResult](t, val, err); res.Answer != want {
+		t.Fatalf("the result's answer %q, want the text the screening judged %q", res.Answer, want)
+	}
+	card, _, _ := e.store.Task(context.Background(), "t-1")
+	images := []harness.IssueImage{{Name: "img1.png", Text: "a login form, the button grey"},
+		{Name: "image.png", Text: "a login form, the button grey"}, {Name: "image.png", Text: "a login form, the button grey"}}
+	if got := e.runner.issueImages(context.Background(), card, v.Document, []int64{5}); !slices.Equal(got, images) || e.vision.called() != 3 {
+		t.Fatalf("brief images %+v after %d looks, want %+v after three", got, e.vision.called(), images)
+	}
+}
+
+// A brief describes ten images at most and names how many it leaves out;
+// a description is cut at 4000 characters.
+func TestIssueImagesAreBounded(t *testing.T) {
+	e := briefLooks(t)
+	e.vision.text = strings.Repeat("a", 4100)
+	ctx := context.Background()
+	card, _, _ := e.store.Task(ctx, "t-6")
+	got := e.runner.issueImages(ctx, card, e.runner.cfg.Policy().Document, nil)
+	if len(got) != 11 || e.vision.called() != 10 {
+		t.Fatalf("%d images after %d looks, want 10 described and one line for the rest", len(got), e.vision.called())
+	}
+	if want := strings.Repeat("a", 3999) + "…"; got[0].Text != want {
+		t.Fatalf("description of %d characters, want it cut at 4000", len([]rune(got[0].Text)))
+	}
+	if want := (harness.IssueImage{Name: "shot11.png", Missing: "the brief describes 10 images at most: this one and 1 more are left out"}); got[10] != want {
+		t.Fatalf("the rest %+v, want %+v", got[10], want)
+	}
+}
+
+// heldReads is an object store whose reads wait until hold closes, each
+// telling entered first.
+type heldReads struct {
+	ObjectStore
+	entered chan struct{}
+	hold    chan struct{}
+}
+
+func (h *heldReads) Get(ctx context.Context, key string) ([]byte, error) {
+	h.entered <- struct{}{}
+	<-h.hold
+	return h.ObjectStore.Get(ctx, key)
+}
+
+// A screening's look at an image does not join a brief's look at it in
+// flight, which a judged card answers "no screening saw it": the
+// screening describes the image.
+func TestImageLookOfAScreeningJoinsNoOtherLook(t *testing.T) {
+	e := screenedCard(t)
+	ctx := context.Background()
+	card, _, _ := e.store.Task(ctx, "t-1")
+	assets := e.runner.commentAssets(ctx, card, Repo{Owner: "sf", Name: "app"}, []int64{5})
+	held := &heldReads{ObjectStore: e.runner.objects, entered: make(chan struct{}, 4), hold: make(chan struct{})}
+	e.runner.objects = held
+	var wg sync.WaitGroup
+	got := make([]imageLook, 2)
+	wg.Go(func() { got[0] = e.runner.look(ctx, card, "vision", assets[0], false) })
+	<-held.entered
+	wg.Go(func() { got[1] = e.runner.look(ctx, card, "vision", assets[0], true) })
+	time.Sleep(100 * time.Millisecond)
+	close(held.hold)
+	wg.Wait()
+	if got[0].Missing != unscreened || got[1].Text != "a login form, the button grey" {
+		t.Fatalf("looks %+v and %+v, want the brief's unscreened and the screening's described", got[0], got[1])
+	}
+}
+
+// Sibling cards that brief at once share one look at their parent's image.
+func TestIssueImagesOfSiblingsLookOnce(t *testing.T) {
+	e := briefLooks(t)
+	ctx := context.Background()
+	sibling := Task{ID: "t-7", Repository: "sf/app", IssueNumber: 13, Status: "running", RequiredCapabilities: []string{"coder"}, Parent: "t-1", Track: "direct"}
+	if err := e.store.CreateTask(ctx, sibling); err != nil {
+		t.Fatal(err)
+	}
+	child, _, _ := e.store.Task(ctx, "t-2")
+	doc := e.runner.cfg.Policy().Document
+	e.vision.hold = make(chan struct{})
+	var wg sync.WaitGroup
+	got := make([][]harness.IssueImage, 2)
+	wg.Go(func() { got[0] = e.runner.issueImages(ctx, child, doc, nil) })
+	for e.vision.called() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	wg.Go(func() { got[1] = e.runner.issueImages(ctx, sibling, doc, nil) })
+	time.Sleep(100 * time.Millisecond)
+	close(e.vision.hold)
+	wg.Wait()
+	want := []harness.IssueImage{{Name: "img1.png", Text: "a login form, the button grey"}}
+	if !slices.Equal(got[0], want) || !slices.Equal(got[1], want) || e.vision.called() != 1 {
+		t.Fatalf("images %+v and %+v after %d looks, want img1.png from one look", got[0], got[1], e.vision.called())
+	}
+}
+
+// The thin-issue check reads the issue's images as described.
+func TestThinIssueReadsTheIssuesImages(t *testing.T) {
+	e := briefLooks(t)
+	ll := &fakeLiteLLM{labels: []string{`{"choice":"false","p":0.9}`}}
+	e.runner.supervisor = testSupervisorModel(ll.srv(t).URL)
+	v := e.runner.cfg.Policy()
+	v.Document.Labels = map[string]policy.LabelStep{policy.PurposeThinIssue: {}}
+	e.runner.cfg.Policy = func() policy.Version { return v }
+	val, err := execActivity(t, e.runner, ActivityThinIssue, "t-1")
+	if got := getInto[string](t, val, err); got != "" {
+		t.Fatalf("ask %q, want none", got)
+	}
+	want := `{"repository":"sf/app","issue":"","images":[{"name":"img1.png","text":"a login form, the button grey"}]}`
+	if len(ll.labelCalls) != 1 || string(ll.labelCalls[0].Input) != want {
+		t.Fatalf("label calls %+v, want the input %s", ll.labelCalls, want)
 	}
 }

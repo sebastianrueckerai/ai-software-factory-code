@@ -1,6 +1,6 @@
 step: message-responder
 purpose: session
-reader: human
+reader: model
 forms: []
 chunks: []
 paragraph: message-responder

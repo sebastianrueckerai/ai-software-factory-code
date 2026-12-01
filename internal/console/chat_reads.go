@@ -534,7 +534,7 @@ func (t *turn) prText(in toolInput) (string, error) {
 }
 
 // ciText is the ci tool's answer: the combined status of commit in.SHA,
-// else of ref in.Ref's head (default main), read as the member.
+// else of ref in.Ref's head (default main), read as the human.
 func (t *turn) ciText(in toolInput) (string, error) {
 	ref, sha := cmp.Or(in.Ref, "main"), strings.ToLower(in.SHA)
 	if len(ref) >= 200 || strings.Contains(ref, "..") {
@@ -611,13 +611,14 @@ func rawRoute(repository, p, ref string) (string, error) {
 }
 
 // fileText is the file tool's answer: the file at a ref of the project's
-// repository, read raw as the member, its first 64 KiB with the line to
-// read on from, or its lines from..to as one numbered window under the
-// same cap.
+// repository (default main), read raw as the human, its first 64 KiB with
+// the line to read on from, or its lines from..to as one numbered window
+// under the same cap.
 func (t *turn) fileText(in toolInput) (string, error) {
-	if in.Ref == "" || in.Path == "" {
-		return "", refuse(http.StatusBadRequest, "The file read needs a ref and a path.")
+	if in.Path == "" {
+		return "", refuse(http.StatusBadRequest, "The file read needs a path.")
 	}
+	in.Ref = cmp.Or(in.Ref, "main")
 	p := path.Clean(strings.TrimLeft(in.Path, "/"))
 	if p == "." || p == ".." || strings.HasPrefix(p, "../") {
 		return "", refuse(http.StatusBadRequest, fmt.Sprintf("The path %s leaves the repository.", in.Path))
@@ -785,12 +786,11 @@ func (t *turn) nearFiles(ref, p string) []string {
 const maxNear = 5
 
 // treeText is the tree tool's answer: the project repository's whole
-// tree at a ref, one line a file with its size, the first treeCut of
-// them, the count line naming the rest and Forgejo's own truncation.
+// tree at a ref (default main), one line a file with its size, the first
+// treeCut of them, the count line naming the rest and Forgejo's own
+// truncation.
 func (t *turn) treeText(in toolInput) (string, error) {
-	if in.Ref == "" {
-		return "", refuse(http.StatusBadRequest, "The tree read needs a ref.")
-	}
+	in.Ref = cmp.Or(in.Ref, "main")
 	prefix, err := subPrefix(in)
 	if err != nil {
 		return "", err
@@ -842,13 +842,14 @@ const (
 )
 
 // grepText is the grep tool's answer: the files of the project's
-// repository at a ref whose lines match a pattern, read from the ref's
-// one tarball in memory, one line a match and a count line naming every
-// bound of the walk.
+// repository at a ref (default main) whose lines match a pattern, read
+// from the ref's one tarball in memory, one line a match and a count line
+// naming every bound of the walk.
 func (t *turn) grepText(in toolInput) (string, error) {
-	if in.Pattern == "" || in.Ref == "" {
-		return "", refuse(http.StatusBadRequest, "The grep read needs a pattern and a ref.")
+	if in.Pattern == "" {
+		return "", refuse(http.StatusBadRequest, "The grep read needs a pattern.")
 	}
+	in.Ref = cmp.Or(in.Ref, "main")
 	re, err := regexp.Compile(in.Pattern)
 	if err != nil {
 		return "", refuse(http.StatusBadRequest, fmt.Sprintf("The grep pattern %q does not compile: %v.", in.Pattern, err))

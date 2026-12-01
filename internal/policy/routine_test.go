@@ -80,7 +80,15 @@ func TestRoutineValidate(t *testing.T) {
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, WhileOpen: WhileOpenFold}, "while_open fold is a pull-request routine's"},
 		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, WhileOpen: WhileOpenFold}, "this one files agent, so hold or file"},
 		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Tell: TellQuiet}, "a report routine with tell quiet tells nobody"},
-		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, Pass: PassTemplate}, "pass is a pull-request or report routine's, this one files agent"},
+		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, Pass: PassTemplate}, "pass is a pull-request, report or human routine's, this one files agent"},
+		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, Pass: PassAgentdoc}, "pass is a pull-request, report or human routine's, this one files agent"},
+		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Pass: PassBump}, `a human routine's pass is agentdoc, not "bump"`},
+		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassAgentdoc}, `a report routine's pass is long-waits, not "agentdoc"`},
+		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassAgentdoc}, "a pull-request routine names its pass, template, bump or follow"},
+		{Routine{Name: "card-flow-check", Title: "t", Files: FilesHuman, Schedule: merges, Pass: PassAgentdoc, Brief: "routines/card-flow-check.md"},
+			`brief "routines/card-flow-check.md": the agentdoc pass takes none, its card holds the files a regeneration moves`},
+		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Pass: PassAgentdoc, WhileOpen: WhileOpenFile},
+			"while_open file is not the agentdoc pass's: its card stands until a regeneration lands, so hold"},
 		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassTemplate}, `a report routine's pass is long-waits, not "template"`},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassLongWaits}, "a pull-request routine names its pass, template, bump or follow"},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassBump, WhileOpen: WhileOpenFold}, "while_open fold is the template pass's, which folds into its open pull request: the bump files a card each run, so hold or file"},
@@ -100,6 +108,7 @@ func TestRoutineValidate(t *testing.T) {
 		{Name: "a", Title: "t", Files: FilesPullRequest, Pass: PassTemplate, Schedule: merges, WhileOpen: WhileOpenFold, Tell: TellQuiet},
 		{Name: "weekly-bump", Title: "t", Files: FilesPullRequest, Pass: PassBump, Schedule: []Trigger{{Cron: "0 6 * * 1"}}, WhileOpen: WhileOpenHold},
 		{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Tell: TellInbox},
+		{Name: "card-flow-check", Title: "t", Files: FilesHuman, Pass: PassAgentdoc, Schedule: []Trigger{{Cron: "0 4 * * 1"}, {On: OnConfigurationVersion}}, WhileOpen: WhileOpenHold},
 		{Name: "a", Title: "t", Files: FilesHuman, Schedule: []Trigger{{Cron: "0 3 1-7 * 0"}}},
 		{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Why: strings.Repeat("a", 160)},
 	} {
@@ -166,6 +175,22 @@ func TestRoutineRules(t *testing.T) {
 	}
 	if (Routine{Schedule: []Trigger{{Cron: "0 6 * * 1"}}}).MergesEvery() != 0 {
 		t.Fatal("a cron-only routine counts merges")
+	}
+	// the live toggle sets the side of a human or agent routine that runs
+	// no pass
+	for _, c := range []struct {
+		r    Routine
+		want bool
+	}{
+		{Routine{Files: FilesHuman}, true},
+		{Routine{Files: FilesAgent}, true},
+		{Routine{Files: FilesHuman, Pass: PassAgentdoc}, false},
+		{Routine{Files: FilesPullRequest, Pass: PassBump}, false},
+		{Routine{Files: FilesReport}, false},
+	} {
+		if got := c.r.Toggles(); got != c.want {
+			t.Errorf("%+v: Toggles() = %v, want %v", c.r, got, c.want)
+		}
 	}
 }
 
@@ -244,6 +269,25 @@ func TestTreeParsesRoutinesAndBriefs(t *testing.T) {
 	}
 }
 
+// cardFlowCheck is a project's routine of pass agentdoc, a line of its
+// file's routines.
+const cardFlowCheck = "  - {name: card-flow-check, title: t, schedule: [{cron: \"0 4 * * 1\"}, {on: configuration-version}], files: human, pass: agentdoc}\n"
+
+// A project that names its document repository may run the agentdoc pass.
+func TestTreeLoadsAnAgentdocPass(t *testing.T) {
+	files := fixtureTree(t)
+	const code = "projects/ai-software-factory-code.yaml"
+	files[code] = []byte(strings.Replace(string(files[code]), "routines:\n", "chat: {doc_repo: sf/ai-software-factory}\nroutines:\n"+cardFlowCheck, 1))
+	tr, err := ParseTree(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := tr.Routine("ai-software-factory-code", "card-flow-check"); !ok || r.Files != FilesHuman || r.Pass != PassAgentdoc || r.Toggles() ||
+		r.Words() != "every Monday 04:00 · on each configuration version" {
+		t.Errorf("routine %+v, %v", r, ok)
+	}
+}
+
 func TestTreeRefusesRoutines(t *testing.T) {
 	const code, policyFile = "projects/ai-software-factory-code.yaml", "policy.yaml"
 	for name, tc := range map[string]struct{ file, old, new, want string }{
@@ -277,6 +321,8 @@ func TestTreeRefusesRoutines(t *testing.T) {
 		"an agent routine on a project without agents": {"projects/ai-software-factory-infra.yaml", "agents: none",
 			"agents: none\nroutines:\n  - {name: audit, title: t, schedule: [{merges: 20}], files: agent}",
 			`projects/ai-software-factory-infra.yaml: project ai-software-factory-infra: routine "audit": files agent, and the project's agents are none, so its card would never start`},
+		"an agentdoc pass on a project without a document repository": {code, "routines:\n", "routines:\n" + cardFlowCheck,
+			`projects/ai-software-factory-code.yaml: routine "card-flow-check": pass agentdoc checks the project's document repository, and it names none: set chat.doc_repo`},
 		"a project routine named as the factory's that runs for it": {"projects/linkshort.yaml", "namespaces: [linkshort-staging]",
 			"namespaces: [linkshort-staging]\nroutines:\n  - {name: template-pass, title: t, schedule: [{merges: 3}], files: human}",
 			`projects/linkshort.yaml: routine "template-pass": policy.yaml's routine of that name runs for this project too`},
@@ -337,7 +383,7 @@ func TestRoutineSchema(t *testing.T) {
 		r := s.Properties["routines"].Items
 		for key, want := range map[string][]any{
 			"files":      {"human", "agent", "pull-request", "report"},
-			"pass":       {"template", "long-waits", "bump", "follow"},
+			"pass":       {"template", "long-waits", "bump", "follow", "agentdoc"},
 			"while_open": {"hold", "fold", "file"},
 			"missed":     {"file-once", "skip"},
 			"tell":       {"inbox", "quiet"},

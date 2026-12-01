@@ -34,6 +34,9 @@ type Agent struct {
 	Loop bool
 	// Steps are the profile names the agent's request is built from.
 	Steps []string
+	// Stage is the process stage the agent runs, the card flow's link
+	// down to its page; "" for an agent no stage runs.
+	Stage string
 	// Label marks a step that asks the label model first: its capture
 	// records the label call and, below the bound, the chat request.
 	Label bool
@@ -62,7 +65,7 @@ type Moment struct {
 var registry = []Agent{
 	{ID: "coding", Steps: []string{"coding"}, Pkg: "internal/factoryd", Family: "A", Job: "Implements the card: reads repo, edits, commits in sandbox", Runs: "agent-worker, the opencode loop in a gVisor pod", Loop: true, Calls: []string{"factoryd.(*Runner).RunSession"},
 		Moments: []Moment{{File: "start", Card: "code-card"}, {File: "after-checkin", Card: "code-card", Push: "guidance"}}},
-	{ID: "screening", Steps: []string{"screening"}, Pkg: "internal/factoryd", Family: "A", Job: "Reads an issue pre-code, answers clear/suspect JSON", Runs: "agent-worker, report mode", Loop: true, Calls: []string{"factoryd.(*Runner).RunReport"},
+	{ID: "screening", Steps: []string{"screening"}, Stage: policy.StageScreening, Pkg: "internal/factoryd", Family: "A", Job: "Reads an issue pre-code, answers clear/suspect JSON", Runs: "agent-worker, report mode", Loop: true, Calls: []string{"factoryd.(*Runner).RunReport"},
 		Moments: []Moment{{File: "issue", Card: "outsider-issue"}}},
 	{ID: "repo-map", Steps: []string{"repo-map"}, Pkg: "internal/factoryd", Family: "A", Job: "Maps the repository for the planner and files the map via the file_map MCP tool", Runs: "agent-worker, report mode, on the small alias", Loop: true, Calls: []string{"factoryd.(*Runner).planMap"}},
 	{ID: "planner", Steps: []string{"planner-replan"}, Pkg: "internal/factoryd", Family: "A", Job: "Files a plan in steps: a spec, criteria and cards, a round, or a replan with the cards that come off main, each by its own MCP tool; the page captures the replan step, the largest", Runs: "agent-worker, report mode", Loop: true, Calls: []string{"factoryd.(*Runner).planStep"},
@@ -73,8 +76,8 @@ var registry = []Agent{
 	{ID: "checkin", Steps: []string{"checkin-session"}, Pkg: "internal/factoryd", Family: "B", Job: "Decides continue, message, handover, human or replan on a session trip", Runs: "factoryd, in-process loop, tools executed in the sandbox", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).runCheckin"},
 		Moments: []Moment{{File: "session-trip", Card: "code-card"}}},
 	{ID: "case-checkin", Steps: []string{"case-checkin"}, Pkg: "internal/factoryd", Family: "B", Job: "Judges a case at rung 1: acts on it, or hands it up with a recommendation", Runs: "factoryd, in-process loop on the project's chat task, tools read by factoryd", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).rung1Converse"}},
-	{ID: "model-review", Steps: []string{"model-review"}, Pkg: "internal/factoryd", Family: "B", Job: "Reviews a diff part against the card's objective", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).ModelReview"}},
-	{ID: "security-audit", Steps: []string{"security-audit"}, Pkg: "internal/factoryd", Family: "B", Job: "Audits changes against the security checklist", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).GateAudit"}},
+	{ID: "model-review", Steps: []string{"model-review"}, Stage: policy.StageReview, Pkg: "internal/factoryd", Family: "B", Job: "Reviews a diff part against the card's objective", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).ModelReview"}},
+	{ID: "security-audit", Steps: []string{"security-audit"}, Stage: policy.StageAudit, Pkg: "internal/factoryd", Family: "B", Job: "Audits changes against the security checklist", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).GateAudit"}},
 	{ID: "gate-supervisor", Steps: []string{"gate-supervisor"}, Pkg: "internal/factoryd", Family: "B", Job: "Decides approve or escalate at the gates", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).SuperviseGate"}},
 	{ID: "judgement", Steps: []string{"judgement"}, Pkg: "internal/factoryd", Family: "B", Job: "Judges a judgement criterion's artifact with its pinned prompt", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).judgeArtifacts"}},
 	{ID: "delta-planner", Steps: []string{"delta-planner"}, Pkg: "internal/factoryd", Family: "B", Job: "Plans delta work between reviews", Runs: "factoryd direct", Answer: factoryd.AgentDocDirectAnswer, Capture: factoryd.AgentDocDirect, Calls: []string{"factoryd.(*Runner).draftDelta"}},

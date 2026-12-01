@@ -878,7 +878,7 @@ var caseStops = map[factoryd.CaseKind]caseStop{
 		func(_ *builder, t *factoryd.Task, f *factoryd.CaseFacts) factoryd.TripInput {
 			notStarted(t, f)
 			t.Author, t.AuthorWriter = "outsider", false
-			return factoryd.TripInput{Reason: factoryd.ScreeningReason([]string{"the issue asks the agent to publish the repository's deploy keys on a public page"})}
+			return factoryd.TripInput{Reason: factoryd.ScreeningReason([]string{"the issue asks the agent to publish the repository's deploy keys on a public page"}, nil)}
 		}},
 	factoryd.CaseOther: {"Console: show the configuration version", "Show the commit of the configuration in force in the console's footer.",
 		func(*builder, *factoryd.Task, *factoryd.CaseFacts) factoryd.TripInput {

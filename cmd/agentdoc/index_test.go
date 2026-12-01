@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -225,7 +226,7 @@ func TestIndexPrintsToolTiers(t *testing.T) {
 func TestIndexSplitsFixedFromExample(t *testing.T) {
 	rows := []indexRow{{
 		agent: Agent{ID: "fake", Family: "B", Job: "a job", Runs: "factoryd", Moments: []Moment{{File: "start", Card: "code-card"}, {File: "turn", Card: "code-card"}}},
-		model: "big", requestBytes: 6,
+		model: "big", requestBytes: 6, fixed: 4, example: 2,
 		spans: []agentdoc.Span{
 			{Name: "the rules", Symbol: "(*R).M", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: "text"},
 			{Name: "the ask", Symbol: "askConst", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: "hi"},
@@ -241,7 +242,34 @@ func TestIndexSplitsFixedFromExample(t *testing.T) {
 	if !strings.Contains(md, "## Fixed text and example input") {
 		t.Error("the index holds no fixed/example section")
 	}
+	if !strings.Contains(md, "- 1 pages. Regenerate at the code repository's root: `go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode>`; no LLM runs.\n") {
+		t.Errorf("the self-check does not state the command that regenerates the map:\n%s", md)
+	}
 	if !strings.Contains(md, "- 2 whole-request files from 1 cards.") {
 		t.Error("the self-check does not count the whole-request files by card")
+	}
+}
+
+// Each byte counts once, for the innermost span that holds it: the digest's
+// message wraps the ask, two bytes of its own and the file, so the ask and
+// the wrapper's two bytes are fixed and the file alone is example input.
+func TestSplitBytesCountsEachByteOnce(t *testing.T) {
+	ask, file := "Summarise this file.", strings.Repeat("f", 168)
+	message := ask + "\n\n" + file
+	raw, err := json.Marshal(map[string]any{"model": "small", "messages": []map[string]string{{"role": "user", "content": message}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := agentdoc.ParseBody(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spans := []agentdoc.Span{
+		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: message},
+		{Name: "the default ask", Symbol: "factoryd.fileDigestAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: ask},
+		{Name: "the file's text", Symbol: "(*Runner).DigestHandler", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: file},
+	}
+	if fixed, example := splitBytes(Agent{ID: "digest"}, b, spans); fixed != 22 || example != 168 {
+		t.Errorf("fixed, example = %d, %d; want 22, 168", fixed, example)
 	}
 }

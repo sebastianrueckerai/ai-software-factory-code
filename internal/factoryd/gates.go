@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"maps"
 	"net/url"
@@ -526,18 +525,19 @@ func codeSpan(s string) string {
 
 // headIs refuses a pull request whose head is not the gated commit: the
 // gates would judge another tree than the one checked. The refusal is
-// typed head-moved, not terminal, and moved is the head the pull request
-// holds: the workflow holds the moved head, and the model gates note it,
-// run no model, and name it (versionAutoMovedHead).
-func (r *Runner) headIs(ctx context.Context, repo Repo, pr int64, commit string) (moved string, err error) {
-	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
+// typed head-moved, not terminal, and st.HeadSHA is the head the pull
+// request holds: the workflow holds the moved head, and the model gates
+// note it, run no model, and name it (versionAutoMovedHead). st is the
+// pull request as read, its merge base the base of the diff read before.
+func (r *Runner) headIs(ctx context.Context, repo Repo, pr int64, commit string) (st PullRequestRef, err error) {
+	st, err = r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
-		return "", err
+		return PullRequestRef{}, err
 	}
 	if st.HeadSHA != commit {
-		return st.HeadSHA, headMovedError("pull request #%d's head moved to %s after its checks passed on %s", pr, st.HeadSHA, commit)
+		return st, headMovedError("pull request #%d's head moved to %s after its checks passed on %s", pr, st.HeadSHA, commit)
 	}
-	return "", nil
+	return st, nil
 }
 
 // outcomeWords is what a risk class's outcome means for the merge.
@@ -1519,7 +1519,7 @@ const reviewVerdicts = `When last_review is present, it holds your last review o
 const reviewCore = `Read the task brief, the pull request's diff and the factory's gate results (the changed paths' risk class under the factory's policy, and schema migrations). The pull request's checks (build, vet, the race tests) already ran and passed before this review. The input's checks field carries these check runs — the loop's own check runs the merge needs green — each with its context and state: a red one with its description, a pending one named pending.`
 
 // reviewNote is a paragraph of the review prompt that renders only when its
-// input field is set.
+// input field is set: one with no field set renders none.
 type reviewNote struct {
 	Field string
 	Text  string
@@ -1535,8 +1535,6 @@ var reviewNotes = []reviewNote{
 		func(in reviewInput) bool { return in.Gates.Reproduction.InTest }},
 	{"gates.Reproduction.NotReproduced", `NotReproduced: the agent's note on a fault it fixed without reproducing it exactly. The strict_improvement field judges that fix.`,
 		func(in reviewInput) bool { return in.Gates.Reproduction.NotReproduced != "" }},
-	{"gates.Reproduction", `A reproduction with Ran false means the issue carried no reproduction command: that is no finding by itself.`,
-		func(in reviewInput) bool { return !in.Gates.Reproduction.Ran }},
 	{"gates.Companions", `The gates carry the companion repositories the card pinned, each with its pin and the companion's default-branch head when it read one (met true: the head reached the pin; met false: the companion is still behind, and the merge waits for it; unread: the read failed, and there is no head).`,
 		func(in reviewInput) bool { return len(in.Gates.Companions) > 0 }},
 	{"part", `When part is present, the diff comes in parts: you read the first, and each later part is read in a call of its own that judges its code against the brief's objective; files lists every file of the whole diff with its added and removed lines and its part. names_in_other_parts lists the functions, types, routes and selectors the other parts add: a name listed there exists, so a part that does not define or use it is no finding.`,
@@ -1547,6 +1545,8 @@ var reviewNotes = []reviewNote{
 		}},
 	{"last_review", reviewRepeat + ` Its findings on a later part's files go to that part's call.`,
 		func(in reviewInput) bool { return in.LastReview != nil }},
+	{"lost_tests", `lost_tests lists the tests the base holds and this change removes, with the changed test files that could not be compared. A removal the card does not call for is a finding: name the test to put back.`,
+		func(in reviewInput) bool { return len(in.LostTests) > 0 }},
 }
 
 // reviewPartPrompt is the prompt of the call on each later part of a
@@ -1656,6 +1656,17 @@ func reviewPromptFor(g GateResults, in reviewInput) string {
 	return p
 }
 
+// maxLostTests is the most removed tests the review's input names.
+const maxLostTests = 20
+
+// namedLost is lost with its first maxLostTests named and the rest counted.
+func namedLost(lost []string) []string {
+	if more := len(lost) - maxLostTests; more > 0 {
+		return append(lost[:maxLostTests:maxLostTests], fmt.Sprintf("and %d more", more))
+	}
+	return lost
+}
+
 // reviewInput is the call on the diff's first part, a diff of one part's
 // only call: it alone carries what holds for the whole change, the brief,
 // the gates, the whole diff's concurrency summary, the last review and the
@@ -1681,6 +1692,8 @@ type reviewInput struct {
 	OpenedProofs []reviewProof `json:"opened_proofs,omitempty"`
 	AgentSummary string        `json:"agent_summary,omitempty"`
 	Cost         *CostState    `json:"cost,omitempty"` // the deterministic cost and state block, read from the store
+	// LostTests are lostTestsAt's of the change, at most maxLostTests named
+	LostTests []string `json:"lost_tests,omitempty"`
 }
 
 // reviewProof is an opened proof as the review reads it.
@@ -1725,9 +1738,22 @@ type reviewPartInput struct {
 // order is the prompt's (reviewPromptFor), and the pin bounds the call.
 type reviewGates struct {
 	Policy       reviewPolicy
-	Reproduction ReproResult
+	Reproduction reviewRepro     `json:",omitzero"`
 	Audit        *AuditResult    `json:",omitempty"`
 	Companions   []CompanionGate `json:",omitempty"`
+}
+
+// reviewRepro is the reproduction gate as the review reads it: a run's
+// fields only when a command ran, else the agent's note alone.
+type reviewRepro ReproResult
+
+func (r reviewRepro) IsZero() bool { return !r.Ran && r.NotReproduced == "" }
+
+func (r reviewRepro) MarshalJSON() ([]byte, error) {
+	if r.Ran {
+		return json.Marshal(ReproResult(r))
+	}
+	return json.Marshal(struct{ NotReproduced string }{r.NotReproduced})
 }
 
 // reviewPolicy is the policy gate as the review reads it: what the change
@@ -1826,90 +1852,38 @@ const (
 	maxJoinedSummary  = 8 << 10
 )
 
-// parseReview validates the model's verdict: one JSON object, a known
-// verdict, a summary, no field beyond claims; a markdown fence is
-// tolerated. An invalid answer is a note, never a failure. The answer
-// ladder held each text and list to its cap and slack already.
+// parseReview is the model's verdict as the answer ladder checked it
+// (ReviewAnswer), its texts trimmed and the claims kept that index a
+// finding and hold a claim's shape (validClaim), at most
+// maxKeptTestClaims of kind test.
 func parseReview(content string) Review {
-	s := strings.TrimSpace(content)
-	if strings.HasPrefix(s, "```") && strings.HasSuffix(s, "```") && len(s) >= 6 {
-		s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(s, "```")[3:], "json"))
-	}
-	invalid := func(why string) Review {
-		return Review{Note: invalidNote(why, content)}
-	}
-	dec := json.NewDecoder(strings.NewReader(s))
-	dec.DisallowUnknownFields()
 	var rv Review
-	if err := dec.Decode(&rv); err != nil {
-		return invalid(err.Error())
+	if err := json.Unmarshal([]byte(content), &rv); err != nil {
+		return Review{Note: "model review answer invalid (" + err.Error() + "): " + textutil.Truncate(content, 300)}
 	}
-	if _, err := dec.Token(); err != io.EOF {
-		return invalid("text after the JSON object")
-	}
-	if rv.Verdict != "approve" && rv.Verdict != "concerns" {
-		return invalid(fmt.Sprintf("unknown verdict %q", rv.Verdict))
-	}
-	if rv.Note != "" {
-		return invalid("note is not an answer field")
-	}
-	if rv.Adjudicated != nil {
-		return invalid("adjudicated is not an answer field")
-	}
-	if rv.Dropped != nil {
-		return invalid("dropped is not an answer field")
-	}
-	if rv.Unsettled != nil {
-		return invalid("unsettled is not an answer field")
-	}
-	if rv.Upheld != nil {
-		return invalid("upheld is not an answer field")
-	}
-	if rv.Pending != nil {
-		return invalid("pending is not an answer field")
-	}
-	if rv.TurnedFrom != "" {
-		return invalid("turned_from is not an answer field")
-	}
-	if rv.GateCriteria != nil {
-		return invalid("gate_criteria is not an answer field")
-	}
-	if rv.Summary = strings.TrimSpace(rv.Summary); rv.Summary == "" {
-		return invalid("no summary")
-	}
+	rv.Summary = strings.TrimSpace(rv.Summary)
 	var findings []string
-	at := map[int]int{}
-	for i, f := range rv.Findings {
-		if f = strings.TrimSpace(f); f != "" {
-			at[i] = len(findings)
-			findings = append(findings, f)
-		}
+	for _, f := range rv.Findings {
+		findings = append(findings, strings.TrimSpace(f))
 	}
 	var claims []Claim
 	keptTests := 0
 	for _, c := range rv.Claims {
-		if k, ok := at[c.Finding]; ok && validClaim(c) {
-			// every kept test claim runs, so past the bound a test claim
-			// is spent unnamed: its finding stands as any finding without
-			// a claim
-			if c.Kind == ClaimTestOutcome {
-				if keptTests == maxKeptTestClaims {
-					continue
-				}
-				keptTests++
-			}
-			c.Finding = k
-			claims = append(claims, c)
+		if c.Finding < 0 || c.Finding >= len(findings) || !validClaim(c) {
+			continue
 		}
+		// every kept test claim runs, so past the bound a test claim is
+		// spent unnamed: its finding stands as any finding without a claim
+		if c.Kind == ClaimTestOutcome {
+			if keptTests == maxKeptTestClaims {
+				continue
+			}
+			keptTests++
+		}
+		claims = append(claims, c)
 	}
 	rv.Findings, rv.Claims = findings, claims
 	return rv
-}
-
-// invalidNote is the note on a review call's answer that does not parse,
-// why naming the problem.
-func invalidNote(why, content string) string {
-	return "model review answer invalid (" + why + "): " + textutil.Truncate(content, 300)
 }
 
 // refusedByGateway opens callNote's note of a call the gateway refused,
@@ -1994,17 +1968,6 @@ func reviewAnswer(content string, err error) Review {
 		return Review{Note: note}
 	}
 	return parseReview(content)
-}
-
-// reviewRetry makes the review's one more call on a call that failed
-// without the gateway refusing it: the same part, the same prompt and the
-// same model. The retry's cost books to the card like the first call; its
-// answer is the review's, and a second failure, or a refused call, is the
-// note. a is the call's answer as the ladder gave it.
-func (r *Runner) reviewRetry(ctx context.Context, taskID, model string, timeout time.Duration, began time.Time, call reviewCall) (rv Review, a answered) {
-	boundByParts(ctx, wavesSince(began, timeout)+1)
-	a, err := r.supervisor.chat(ctx, taskID, model, timeout, call.Prompt, call.Input())
-	return reviewAnswer(a.Content, err), a
 }
 
 // combineReviews joins the verdicts of a diff's parts: concerns with every
@@ -2134,12 +2097,13 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 	prFiles, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr.Number)
 	// the head is checked after the read, which goes by the pull request's
 	// number, so a push before it is a moved head, never another head's diff
-	if moved, err := r.headIs(ctx, repo, pr.Number, commit); err != nil {
+	st, headErr := r.headIs(ctx, repo, pr.Number, commit)
+	if err := headErr; err != nil {
 		if !isTerminal(err) && !isHeadMoved(err) {
 			return Review{}, err
 		}
 		rv, err := notRun(errMessage(err))
-		rv.MovedTo = moved
+		rv.MovedTo = st.HeadSHA
 		return rv, err
 	}
 	if errors.Is(err, ErrDiffTooLong) {
@@ -2147,6 +2111,12 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 	}
 	if err != nil {
 		return Review{}, err
+	}
+	var lost []string
+	if st.MergeBase == "" {
+		log.Printf("task %s: pull request #%d names no merge base: the review runs without the tests it removes", t.ID, pr.Number)
+	} else if lost, err = r.lostTestsAt(ctx, repo, st.MergeBase, commit, prFiles); err != nil {
+		return Review{}, fmt.Errorf("the tests %s removes: %w", ShortSHA(commit), err)
 	}
 	var rv Review
 	read := ""
@@ -2166,8 +2136,8 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 	first := reviewInput{
 		Brief: InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), Repository: t.Repository, SHA: t.SHA, Author: t.Author, AuthorStanding: t.Standing()}),
 		PR:    pr.Number, Commit: commit, Concurrency: concurrencyBlock(concurrencySites(prFiles)),
-		Gates: reviewGates{Policy: reviewPolicyOf(gates.Policy), Reproduction: gates.Reproduction, Audit: gates.Audit, Companions: gates.Companions}, LastReview: last,
-		CarriedRuns: carriedParts[0], Checks: checks,
+		Gates: reviewGates{Policy: reviewPolicyOf(gates.Policy), Reproduction: reviewRepro(gates.Reproduction), Audit: gates.Audit, Companions: gates.Companions}, LastReview: last,
+		CarriedRuns: carriedParts[0], Checks: checks, LostTests: namedLost(lost),
 		Cost: r.costState(ctx, t, 0),
 	}
 	if len(parts) > 1 {
@@ -2232,15 +2202,6 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 	low, by := false, model
 	for i, res := range results {
 		a, got := reviewAnswer(res.Content, res.Err), res.answered
-		// a call that failed without the gateway refusing it (a transport
-		// EOF, say) is asked once more on the same part and the same model
-		// (reviewRetry). An answer of no shape took the answer ladder's
-		// rungs inside this round already, and a money refusal is never
-		// called again: its note says what lifts it (reviewUnblocks)
-		var bad *badAnswerError
-		if res.Err != nil && refusalOf(a.Note) == "" && !errors.As(res.Err, &bad) {
-			a, got = r.reviewRetry(ctx, t.ID, model, pinned.Limits.SupervisorTimeout, began, calls[i])
-		}
 		if a.Verdict == "" {
 			if len(parts) > 1 {
 				// the parts after it that share its note, a refusal the

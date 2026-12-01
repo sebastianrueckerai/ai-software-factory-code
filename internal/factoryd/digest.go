@@ -74,12 +74,14 @@ const StepDigest = "digest"
 // the task's running session's workspace (POST /file), and the number of
 // Small calls it took. A file the window holds is one call; a longer one is
 // read in parts, each call asking the same question over the digest so far
-// and the next lines, each part sized for the densest text. A part the
-// model still refuses as past its window is halved and tried again. The
-// parts a call's time budget (policy.DigestBudget) allows are counted from
-// the file's size before a byte is read, and a file that needs more is
-// refused. The file's bytes go to the model, never back to the session. Every refusal is one sentence, and one inside a provider freeze
-// adds what ends the freeze.
+// and the next lines, each part sized for the densest text with room for
+// the digest so far and the answer. A part the model still refuses as past
+// its window is halved and tried again. The parts a call's time budget
+// (policy.DigestBudget) allows are counted from the file's size before a
+// byte is read, then as the parts are cut before the first call and again
+// after a halving, and a file that needs more is refused. The file's bytes
+// go to the model, never back to the session. Every refusal is one
+// sentence, and one inside a provider freeze adds what ends the freeze.
 func (r *Runner) DigestHandler(d Digester) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) { r.serveDigest(w, req, d, policy.DigestBudget) }
 }
@@ -132,7 +134,7 @@ func (r *Runner) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 	}
 	ask := cmp.Or(in.Ask, fileDigestAsk)
 	window, err := d.Window(ctx, t.ID, policy.Small)
-	partTokens := window - window/digestMargin - (len(ask)+textutil.DenseTokenBytes-1)/textutil.DenseTokenBytes - compactTokens
+	partTokens := window - window/digestMargin - (len(ask)+textutil.DenseTokenBytes-1)/textutil.DenseTokenBytes - 2*compactTokens
 	switch {
 	case overBudget(err):
 		return
@@ -176,10 +178,14 @@ func (r *Runner) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 		http.Error(w, fmt.Sprintf("the session's sandbox did not answer the size of %s: try again shortly", in.Path), http.StatusBadGateway)
 		return
 	}
-	parts = (size + partBytes - 1) / partBytes
 	fits := int(policy.DigestBudget / policy.DigestPartTime)
-	if parts > fits {
-		http.Error(w, fmt.Sprintf("digest: %s needs %d parts, at most %d fit one call: ask about a part of it, found with grep", in.Path, parts, fits), http.StatusRequestEntityTooLarge)
+	tooMany := func(n int) bool {
+		if n > fits {
+			http.Error(w, fmt.Sprintf("digest: %s needs at least %d parts, at most %d fit one call: ask about a part of it, found with grep", in.Path, n, fits), http.StatusRequestEntityTooLarge)
+		}
+		return n > fits
+	}
+	if tooMany((size + partBytes - 1) / partBytes) {
 		return
 	}
 	rctx, cancel = context.WithTimeout(ctx, fileReadTimeout)
@@ -188,7 +194,11 @@ func (r *Runner) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 	if refuse(err) {
 		return
 	}
-	text, calls, rest, cut := "", 0, string(data), partBytes
+	rest := string(data)
+	if parts = partsOf(rest, partBytes); tooMany(parts) {
+		return
+	}
+	text, calls, cut := "", 0, partBytes
 	for rest != "" {
 		head, tail := cutPart(rest, cut)
 		if calls > 0 {
@@ -199,6 +209,9 @@ func (r *Runner) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 		switch {
 		case errors.As(err, &refused) && refused.Decision == gateway.RefusedContext && cut/2 >= minDigestPart:
 			cut /= 2
+			if tooMany(calls + partsOf(rest, cut)) {
+				return
+			}
 			continue
 		case errors.As(err, &refused) && refused.Decision == gateway.RefusedContext:
 			http.Error(w, fmt.Sprintf("digest: the small model refuses even a part of %d bytes of %s as past its window: read it with grep", cut, in.Path), http.StatusConflict)
@@ -223,9 +236,18 @@ func (r *Runner) serveDigest(w http.ResponseWriter, req *http.Request, d Digeste
 	json.NewEncoder(w).Encode(map[string]any{"text": in.Path + ": " + text, "calls": calls}) // #nosec G104 -- best-effort response write
 }
 
+// partsOf is the number of parts cutPart cuts text into at max bytes each.
+func partsOf(text string, max int) int {
+	n := 0
+	for ; text != ""; n++ {
+		_, text = cutPart(text, max)
+	}
+	return n
+}
+
 // cutPart is the head of text of at most max bytes and the rest: cut after
 // a newline when one lies in the head's second half, else at the byte
-// bound, on a rune's start.
+// bound, on a rune's start when the head holds one.
 func cutPart(text string, max int) (string, string) {
 	if len(text) <= max {
 		return text, ""
@@ -236,6 +258,9 @@ func cutPart(text string, max int) (string, string) {
 	} else {
 		for cut > 0 && !utf8.RuneStart(text[cut]) {
 			cut--
+		}
+		if cut == 0 {
+			cut = max
 		}
 	}
 	return text[:cut], text[cut:]

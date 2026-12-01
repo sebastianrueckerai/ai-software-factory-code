@@ -323,8 +323,8 @@ func offeredText(names []string) string {
 // the schema does not have or leaves a required field out, a decision
 // outside the rung's offered actions and hand_up, a recommended action
 // outside the offered actions (outside the actions of the rungs above on
-// a hand_up), a reason_kind outside the closed enum (rung 1 carries none:
-// code sets its reason_kind from the case kind), a verdict on an id
+// a hand_up), a reason_kind outside the closed enum (code sets rung 1's
+// from the case kind, whatever the answer names), a verdict on an id
 // the facts do not hold, a finding without one or a null one, a verdict
 // outside the check-in's three or without its evidence, a model outside
 // handoverModels or left out of a handover, a draw whose count is no
@@ -351,7 +351,7 @@ func ParseRungAnswer(f CaseFacts, rung int, text string) (RungAnswer, error) {
 		return RungAnswer{}, fmt.Errorf("the answer is malformed: %w", err)
 	}
 	offered := answerDecisions(f, rung)
-	if rung == 1 && j.ReasonKind == nil {
+	if rung == 1 {
 		kind := string(f.Kind)
 		j.ReasonKind = &kind
 	}

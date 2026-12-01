@@ -593,3 +593,41 @@ func TestPGStoreTaskEventsOfKind(t *testing.T) {
 		t.Fatalf("limit 10 = %+v, %v; want the stops %d and %d newest first", got, err, second, first)
 	}
 }
+
+// AddAskLine adds its line to the info of the card's newest ask of its
+// source, once, and leaves another source's ask as it was.
+func TestPGStoreAddAskLine(t *testing.T) {
+	ctx := context.Background()
+	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.db.Close()
+	if _, err := s.db.ExecContext(ctx, `TRUNCATE events CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(source string) int64 {
+		id, err := s.Record(ctx, Event{Repository: "sf/r", TaskID: "t-1", Kind: EventQuestionAsked, Actor: "factoryd", Via: ViaFactoryd,
+			Detail: map[string]any{"source": source, "info": "Step x answered for card #1."}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	repair, other := ask(SourceAnswerRepair), ask(SourceRollFailed)
+	for range 2 {
+		if err := s.AddAskLine(ctx, "t-1", SourceAnswerRepair, "Step x gave no answer of its shape for card #2."); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.TaskEventsOfKind(ctx, "t-1", EventQuestionAsked, 10)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("asks = %+v, %v; want 2", got, err)
+	}
+	for _, e := range got {
+		want := map[int64]string{repair: "Step x answered for card #1.\n\nStep x gave no answer of its shape for card #2.", other: "Step x answered for card #1."}[e.ID]
+		if e.Detail["info"] != want {
+			t.Errorf("ask %d info = %q, want %q", e.ID, e.Detail["info"], want)
+		}
+	}
+}

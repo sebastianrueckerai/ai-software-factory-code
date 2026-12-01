@@ -33,6 +33,8 @@ type indexRow struct {
 	harness      int           // words of the captured request that no profile made
 	toolWords    int           // words of the gateway and chat tools on the wire
 	spans        []agentdoc.Span
+	// fixed and example are the request's bytes by kind, each counted once
+	fixed, example int
 }
 
 // rowOf reads one capture's row facts from the wire body itself, and the
@@ -47,8 +49,9 @@ func rowOf(a Agent, rec agentdoc.Recorded, spans []agentdoc.Span) (indexRow, err
 		return indexRow{}, err
 	}
 	harness, tools := wireWords(a, b, standing)
+	fixed, example := splitBytes(a, b, spans)
 	return indexRow{agent: a, model: b.Model, purpose: rec.Purpose, task: rec.Task, tools: len(b.Tools), behind: len(behindToolSchema(b)),
-		requestBytes: len(rec.Raw), parts: parts, harness: harness, toolWords: tools, spans: spans}, nil
+		requestBytes: len(rec.Raw), parts: parts, harness: harness, toolWords: tools, spans: spans, fixed: fixed, example: example}, nil
 }
 
 // index renders index.md from every agent's row, at code sha and policy
@@ -69,16 +72,49 @@ func index(rows []indexRow, sha, policyCommit, opencodeVersion string) (string, 
 	return md.String(), d.failures
 }
 
-// splitBytes is the fixed and the example bytes of an agent's spans: the
-// example parts are the card's own data, drawn from the card, the
-// session, the thread or the clock.
-func splitBytes(spans []agentdoc.Span) (fixed, example int) {
-	for _, sp := range spans {
-		if sp.PerCard {
-			example += len(sp.Text)
-			continue
+// splitBytes is the fixed and the example bytes of a's request body b,
+// labelled by spans: each byte counts once, for the innermost span that
+// holds it, so a wrapper keeps only its own bytes and the parts inside it
+// count as theirs. The example parts are the card's own data, drawn from
+// the card, the session, the thread or the clock.
+func splitBytes(a Agent, b agentdoc.Body, spans []agentdoc.Span) (fixed, example int) {
+	add := func(perCard bool, n int) {
+		if perCard {
+			example += n
+		} else {
+			fixed += n
 		}
-		fixed += len(sp.Text)
+	}
+	for _, sp := range spans {
+		if sp.Place == agentdoc.PlaceTools {
+			add(sp.PerCard, len(sp.Text))
+		}
+	}
+	for _, l := range (&doc{agent: a, body: b}).locate(spans) {
+		for _, top := range l.claims {
+			if top.Unlabelled {
+				continue
+			}
+			claims := append([]agentdoc.Claim{top}, top.Within...)
+			own := make([]int, len(claims))
+			for i, c := range claims {
+				own[i] = c.End - c.Start
+			}
+			// a nested claim's bytes leave the smallest claim that holds it
+			for i := 1; i < len(claims); i++ {
+				c, holder := claims[i], 0
+				for j := 1; j < len(claims); j++ {
+					h := claims[j]
+					if j != i && h.Start <= c.Start && c.End <= h.End && h.End-h.Start < claims[holder].End-claims[holder].Start {
+						holder = j
+					}
+				}
+				own[holder] -= c.End - c.Start
+			}
+			for i, c := range claims {
+				add(c.PerCard, own[i])
+			}
+		}
 	}
 	return fixed, example
 }
@@ -87,10 +123,9 @@ func splitBytes(spans []agentdoc.Span) (fixed, example int) {
 // and example input, the example parts by name.
 func (d *doc) writeFixedAndExample(md *strings.Builder, rows []indexRow) {
 	md.WriteString("## Fixed text and example input\n\n")
-	md.WriteString("Fixed text is the same bytes in every run under one code SHA, policy and harness: the forms, the chunks, the paragraphs, the tool texts, the sandbox facts line, and the environment block, whose model line names whatever the gateway's model map serves behind the alias. Example input is rendered from the card or drawn per run: the facts, the brief, the issue, the findings, `AGENTS.md`, the transcript, the map. The bytes are the spans' text, not the wire's raw body.\n\n")
+	md.WriteString("Fixed text is the same bytes in every run under one code SHA, policy and harness: the forms, the chunks, the paragraphs, the tool texts, the sandbox facts line, and the environment block, whose model line names whatever the gateway's model map serves behind the alias. Example input is rendered from the card or drawn per run: the facts, the brief, the issue, the findings, `AGENTS.md`, the transcript, the map. The bytes are the spans' text, not the wire's raw body, each counted once: a part inside another counts as its own, and the outer part keeps the rest.\n\n")
 	md.WriteString("| agent | fixed bytes | example bytes | example parts |\n|---|---|---|---|\n")
 	for _, r := range rows {
-		fixed, example := splitBytes(r.spans)
 		var names []string
 		for _, sp := range r.spans {
 			if sp.PerCard {
@@ -101,7 +136,7 @@ func (d *doc) writeFixedAndExample(md *strings.Builder, rows []indexRow) {
 		if r.requestBytes == 0 {
 			parts = "—"
 		}
-		fmt.Fprintf(md, "| [%s](%s.md) | %d | %d | %s |\n", r.agent.ID, r.agent.ID, fixed, example, parts)
+		fmt.Fprintf(md, "| [%s](%s.md) | %d | %d | %s |\n", r.agent.ID, r.agent.ID, r.fixed, r.example, parts)
 	}
 	md.WriteString("\n")
 }
@@ -121,7 +156,7 @@ func (d *doc) writeSelfCheck(md *strings.Builder, rows []indexRow, opencodeVersi
 		}
 	}
 	fmt.Fprintf(md, "- %d whole-request files from %d cards.\n", wholes, len(cards))
-	fmt.Fprintf(md, "- %d pages. Regenerate: `go run ./cmd/agentdoc -out docs/agents -policy <factory tree> -opencode <pinned binary>`; no LLM runs.\n\n", len(rows))
+	fmt.Fprintf(md, "- %d pages. Regenerate at the code repository's root: `%s`; no LLM runs.\n\n", len(rows), agentdoc.Regenerate)
 	md.WriteString("Fixture ids: ")
 	byTask := map[string][]string{}
 	var order []string

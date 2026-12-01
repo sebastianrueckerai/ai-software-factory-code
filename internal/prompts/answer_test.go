@@ -250,3 +250,20 @@ func TestCheckCutsALongTextAtAWordBoundary(t *testing.T) {
 		t.Errorf("faults = %+v, want one long text", faults)
 	}
 }
+
+// A cut backs off to a word boundary only within the cap's second half:
+// leading blanks are no boundary, so 3 blanks and 250 letters keep 200
+// letters, and a word of 4 letters before 250 more keeps its 5 characters
+// and 195 letters, not the first word alone.
+func TestCheckCutsAtTheCapWithNoBoundaryInItsSecondHalf(t *testing.T) {
+	tool := AnswerTool(reflect.TypeFor[verdictAnswer]())
+	for in, want := range map[string]string{
+		"   " + strings.Repeat("a", 250):   strings.Repeat("a", 200),
+		"word " + strings.Repeat("a", 250): "word " + strings.Repeat("a", 195),
+	} {
+		fixed, faults, _ := tool.Check([]byte(`{"verdict":"clear","reasons":["`+in+`"]}`), true)
+		if got := `{"reasons":["` + want + `"],"verdict":"clear"}`; len(faults) != 0 || string(fixed) != got {
+			t.Errorf("cut of %d characters = %s, %q; want %s", len(in), fixed, lines(faults), got)
+		}
+	}
+}

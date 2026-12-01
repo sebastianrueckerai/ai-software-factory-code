@@ -144,6 +144,7 @@ func (r *Runner) planMap(ctx context.Context, t Task, repo Repo, head string, ru
 
 // mapCheck is the check command of the map card t's plan filed, at
 // whatever commit: a repository's check seldom changes. "" for none.
+// It runs only without a root check file, and a stale one shows its failure.
 func (r *Runner) mapCheck(ctx context.Context, t Task) (string, error) {
 	plan, _, _, err := cardPlan(ctx, r.store, t)
 	if err != nil || plan.ID == "" {

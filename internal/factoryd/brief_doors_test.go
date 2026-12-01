@@ -174,11 +174,13 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 			model := &fakeLiteLLM{content: deltaAnswer(t, b)}
 			store, _ := deltaRoundOn(t, model)
 			if len(model.chats) > 1 {
-				var in struct{ Refused []deltaRefusal }
-				if err := json.Unmarshal([]byte(userMessage(model.chats[1])), &in); err != nil || len(in.Refused) != 1 {
+				var in struct {
+					Refused struct{ Answers []deltaRefusal }
+				}
+				if err := json.Unmarshal([]byte(userMessage(model.chats[1])), &in); err != nil || len(in.Refused.Answers) != 1 {
 					t.Fatalf("the second call's input: %v, %+v", err, in)
 				}
-				return in.Refused[0].Why, Task{}
+				return in.Refused.Answers[0].Why, Task{}
 			}
 			card, _ := deltaCard(t, store)
 			return "", card

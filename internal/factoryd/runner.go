@@ -29,6 +29,7 @@ import (
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -151,6 +152,8 @@ type Runner struct {
 	// Vision describes the images of a card's issue for its sessions'
 	// briefs (issueImages); nil describes none
 	Vision Visioner
+	// lookFlight joins the looks at one image (look)
+	lookFlight singleflight.Group
 	// DeployNow releases a held repository's main to production for by, via
 	// what and decided by whom, and answers the commit sent
 	// (ReleaseKeeper.DeployNow); Act's deploy_now runs it
@@ -251,6 +254,9 @@ type Runner struct {
 	// Upstream copies what a branch's head adds to the build inputs into
 	// the store before its checks; nil copies nothing
 	Upstream *UpstreamPod
+	// Config reads the configuration tree at a commit: the agentdoc pass
+	// hands its pod the tree in force.
+	Config ConfigSource
 	// Follow wires the follow routine's moves; nil runs none
 	Follow *FollowDeps
 	// Scrub scrubs every session record. NewRunner's knows no secret

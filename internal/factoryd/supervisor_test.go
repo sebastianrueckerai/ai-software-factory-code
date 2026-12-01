@@ -402,28 +402,32 @@ func TestChatAsksACutAnswerOnceMoreAtLowThinkingDepth(t *testing.T) {
 
 // An answer cut at its limit on every rung is no answer: on big, big
 // again and premium, the error naming the step, the card and the cut.
-// With no minute left before the caller's deadline the cut answer is not
-// asked again.
 func TestChatNamesACutAnswerNoRungFixed(t *testing.T) {
+	ll := &fakeLiteLLM{finishes: []string{"length", "length", "length"}, content: `{"`}
+	got, _, err := testSupervisorModel(ll.srv(t).URL).Chat(context.Background(), "t1", "big", time.Minute, testPrompt(t, "model-review", reviewFacts{}), map[string]any{})
+	want := "step model-review on card t1: no answer of its shape after 3 calls, the last on premium: cut at the output limit"
+	var bad *badAnswerError
+	if !errors.As(err, &bad) || err.Error() != want || got != "" || len(ll.chats) != 3 {
+		t.Fatalf("Chat = %q, %v after %d calls; want %q after 3", got, err, len(ll.chats), want)
+	}
+}
+
+// With no minute left before the caller's deadline a cut answer is not
+// asked again, and the ladder's end is the deadline, not an answer of no
+// shape: no human repairs a step that ran out of time.
+func TestChatEndsAtTheDeadlineWithoutARung(t *testing.T) {
 	soon, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	for name, tc := range map[string]struct {
-		ctx   context.Context
-		ll    *fakeLiteLLM
-		calls int
-		want  string
-	}{
-		"cut on every rung":     {context.Background(), &fakeLiteLLM{finishes: []string{"length", "length", "length"}, content: `{"`}, 3, "after 3 calls, the last on premium"},
-		"cut with no time left": {soon, &fakeLiteLLM{finishes: []string{"length"}, content: `{"`}, 1, "no time for rung 1 after 1 calls"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			got, _, err := testSupervisorModel(tc.ll.srv(t).URL).Chat(tc.ctx, "t1", "big", time.Minute, testPrompt(t, "model-review", reviewFacts{}), map[string]any{})
-			want := "step model-review on card t1: no answer of its shape " + tc.want + ": cut at the output limit"
-			var bad *badAnswerError
-			if !errors.As(err, &bad) || err.Error() != want || got != "" || len(tc.ll.chats) != tc.calls {
-				t.Fatalf("Chat = %q, %v after %d calls; want %q after %d", got, err, len(tc.ll.chats), want, tc.calls)
-			}
-		})
+	ll := &fakeLiteLLM{finishes: []string{"length"}, content: `{"`}
+	got, _, err := testSupervisorModel(ll.srv(t).URL).Chat(soon, "t1", "big", time.Minute, testPrompt(t, "model-review", reviewFacts{}), map[string]any{})
+	want := "step model-review on card t1: no time for rung 1 after 1 calls, the last refused for: cut at the output limit: context deadline exceeded"
+	var bad *badAnswerError
+	if errors.As(err, &bad) || !errors.Is(err, context.DeadlineExceeded) || err.Error() != want || got != "" || len(ll.chats) != 1 {
+		t.Fatalf("Chat = %q, %v after %d calls; want the deadline %q after 1", got, err, len(ll.chats), want)
+	}
+	store := &answerRepairs{}
+	if fileAnswerRepair(soon, store, Task{ID: "t1", Repository: "o/r"}, err, "the step goes on"); len(store.filed) != 0 {
+		t.Fatalf("filed %+v, want no repair card for a deadline", store.filed)
 	}
 }
 
@@ -435,6 +439,17 @@ func TestChatTellsTheWatchOfTheCallOnceMore(t *testing.T) {
 	ll := &fakeLiteLLM{finishes: []string{"length", "stop"}, contents: []string{`{"`, `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}}
 	if _, _, err := testSupervisorModel(ll.srv(t).URL).Chat(ctx, "t1", "big", time.Minute, testPrompt(t, "model-review", reviewFacts{}), map[string]any{}); err != nil || !slices.Equal(told, []time.Duration{time.Minute}) {
 		t.Fatalf("Chat: %v, told %v; want one more call of a minute told", err, told)
+	}
+}
+
+// A failed call asked once more tells the watch of the call once more,
+// as a rung does.
+func TestChatTellsTheWatchOfAFailedCallOnceMore(t *testing.T) {
+	var told []time.Duration
+	ctx := context.WithValue(context.Background(), oneMoreKey{}, func(d time.Duration) { told = append(told, d) })
+	ll := &fakeLiteLLM{statuses: []int{http.StatusBadGateway}, content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
+	if _, _, err := testSupervisorModel(ll.srv(t).URL).Chat(ctx, "t1", "big", time.Minute, testPrompt(t, "model-review", reviewFacts{}), map[string]any{}); err != nil || !slices.Equal(told, []time.Duration{time.Minute}) || len(ll.chats) != 2 {
+		t.Fatalf("Chat: %v after %d calls, told %v; want one more call of a minute told", err, len(ll.chats), told)
 	}
 }
 

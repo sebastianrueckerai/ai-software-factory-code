@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -101,7 +102,17 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 	}
 	switch files {
 	case policy.FilesHuman:
-		t, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), RoutineQuestion(rt, brief, provenance, p.Agents != policy.AgentsNone), []string{"routine"}, Task{ID: NewTaskID(), Kind: "human",
+		q := RoutineQuestion(rt, brief, provenance, p.Agents != policy.AgentsNone)
+		if rt.Pass == policy.PassAgentdoc {
+			var moved bool
+			if q, moved, err = r.agentdocPass(ctx, p, rt, v, provenance); err != nil {
+				return RoutineRunResult{}, err
+			}
+			if !moved {
+				return end("no change", "the map and the card flow are current", "")
+			}
+		}
+		t, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), q, []string{"routine"}, Task{ID: NewTaskID(), Kind: "human",
 			RiskClass: "standard", Source: SourceRoutine, Author: r.forgejo.BotUser}, RoutineDecider(in.Routine, run.Run, rt.Words()))
 		if err != nil {
 			return RoutineRunResult{}, err
@@ -162,6 +173,42 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		}
 		return end("reported", "", told(strings.TrimSpace(rt.Title+"\n\n"+brief)))
 	}
+}
+
+// agentdocPass is a run of routine rt, a human routine of pass agentdoc, on
+// project p under v: agentdoc -check in its pod over the code factoryd was
+// built from, the project's document repository and v's configuration
+// tree. A map and card flow a regeneration would move ask a human to
+// regenerate them, with the files it moves; current ones ask nothing.
+func (r *Runner) agentdocPass(ctx context.Context, p Project, rt policy.Routine, v policy.Version, provenance string) (HumanQuestion, bool, error) {
+	if r.Upstream == nil || r.Config == nil {
+		return HumanQuestion{}, false, terminalError("routine %s: the agentdoc pass runs in the upstream pod over the configuration tree, and this factoryd has neither", rt.Name)
+	}
+	docs, err := docsOf(v.Tree, p.Repository)
+	if err == nil && docs == (Repo{}) {
+		err = fmt.Errorf("project %s names no document repository to check: set chat.doc_repo", p.Name)
+	}
+	if err != nil {
+		return HumanQuestion{}, false, terminalError("routine %s: %v", rt.Name, err)
+	}
+	tree, err := r.Config.Files(ctx, v.Commit)
+	if err != nil {
+		return HumanQuestion{}, false, fmt.Errorf("the configuration tree at %s: %w", v.Commit, err)
+	}
+	moved, err := r.Upstream.Agentdoc(ctx, p.Repo(), docs, r.repoURL, tree)
+	if err != nil || len(moved) == 0 {
+		return HumanQuestion{}, false, err
+	}
+	b := RoutineBrief(rt)
+	return HumanQuestion{
+		Ask: b.Title,
+		Why: b.Why,
+		Info: fmt.Sprintf("A regeneration moves these files of %s:\n- %s\n\nChecked at code %s and configuration %s. "+
+			"Regenerate at the code repository's root with the commands below and commit both into %s.\n\n%s",
+			docs, strings.Join(moved, "\n- "), r.Upstream.Commit, v.Commit, docs, provenance),
+		Act:     "git checkout " + r.Upstream.Commit + "\n" + agentdoc.Regenerate,
+		Choices: humanWorkChoices(false),
+	}, true, nil
 }
 
 // longWait is how long a case waits at a human before the daily list
@@ -252,10 +299,10 @@ func RoutineCard(rt policy.Routine, brief string) BriefText {
 const RoutineProvenance = "filed by the factory · routine "
 
 // filesInForce is the side routine rt's next run files on: its files,
-// unless the live toggle set a side for a human or agent routine.
+// unless the live toggle set a side for a routine it toggles.
 func filesInForce(rt policy.Routine, st RoutineState) string {
 	switch {
-	case st.NeedsMe == nil, rt.Files != policy.FilesHuman && rt.Files != policy.FilesAgent:
+	case st.NeedsMe == nil, !rt.Toggles():
 		return rt.Files
 	case *st.NeedsMe:
 		return policy.FilesHuman

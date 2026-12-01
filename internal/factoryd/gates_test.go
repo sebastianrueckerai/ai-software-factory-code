@@ -63,7 +63,7 @@ type gateForgejo struct {
 	updates     int      // the updates asked for
 	diffFail    int      // the pull request's diff answers this status; 0 = the diff
 	headReads   []string // the next reads of GET /pulls/9 answer these heads, then head
-	mergeBase   string   // GET /pulls/9's merge_base; "" = "old-base", which main's head ("m1") is not
+	mergeBase   string   // GET /pulls/9's merge_base; "" = "old-base", which main's head ("m1") is not, "none" = no merge base
 	status      string   // the combined status of every commit; "" = success, "none" = no status reported
 	statusesRaw string   // when set, the statuses JSON array the combined status serves; state as status's
 	statusReads []string // the commits whose status was read
@@ -77,6 +77,9 @@ type gateForgejo struct {
 	// raw serves GET raw of other repositories (the document repo's
 	// design decisions): "owner/name/raw/<path>" to its content.
 	raw map[string]string
+	// tree is sf/repo's files by commit, "<path>@<commit>" to its content,
+	// which GET raw at the commit and the commit's tree serve
+	tree map[string]string
 	// rawRefs are the refs of the raw file reads, in order
 	rawRefs []string
 	// diffs are other pull requests' diffs by number; 9's is diff unless
@@ -169,7 +172,7 @@ func (f *gateForgejo) srv(t *testing.T) *httptest.Server {
 			mergeable := !f.conflict && f.checking == 0
 			f.checking = max(f.checking-1, 0)
 			pr := map[string]any{"number": 9, "state": map[bool]string{true: "closed", false: "open"}[f.merged], "merged": f.merged,
-				"mergeable": mergeable, "merge_base": cmp.Or(f.mergeBase, "old-base"),
+				"mergeable": mergeable, "merge_base": strings.TrimSuffix(cmp.Or(f.mergeBase, "old-base"), "none"),
 				"head": map[string]any{"sha": f.nextHead()}, "base": map[string]any{"ref": cmp.Or(f.base, "main")}}
 			if f.merged {
 				pr["merged_by"] = map[string]any{"login": cmp.Or(f.mergedBy, "factory-merge")}
@@ -208,6 +211,21 @@ func (f *gateForgejo) srv(t *testing.T) *httptest.Server {
 				f.comments[i] = body.Body
 			}
 			io.WriteString(w, `{}`)
+		case r.Method == "GET" && f.tree != nil && strings.HasPrefix(p, "/raw/"):
+			c, ok := f.tree[strings.TrimPrefix(p, "/raw/")+"@"+r.URL.Query().Get("ref")]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			io.WriteString(w, c)
+		case r.Method == "GET" && strings.HasPrefix(p, "/git/trees/"):
+			var entries []TreeEntry
+			for k := range f.tree {
+				if file, at, _ := strings.Cut(k, "@"); at == strings.TrimPrefix(p, "/git/trees/") {
+					entries = append(entries, TreeEntry{Path: file, Type: "blob"})
+				}
+			}
+			json.NewEncoder(w).Encode(map[string]any{"total_count": len(entries), "tree": entries})
 		case r.Method == "GET" && strings.Contains(r.URL.Path, "/raw/"):
 			rest := strings.TrimPrefix(r.URL.Path, "/api/v1/repos/")
 			f.rawRefs = append(f.rawRefs, r.URL.Query().Get("ref"))
@@ -675,47 +693,46 @@ func TestGateMigrationComments(t *testing.T) {
 	startedWithin(t, objects, "gate_migration", from)
 }
 
+// parseReview reads the ladder's checked answer: a strict improvement as
+// asked, its texts trimmed.
 func TestParseReview(t *testing.T) {
 	yes, no := true, false
 	for name, tc := range map[string]struct {
-		in     string
-		want   Review
-		note   string
-		strict bool
+		in   string
+		want Review
 	}{
-		"strict asked, true":  {`{"verdict":"approve","summary":"s","strict_improvement":true}`, Review{Verdict: "approve", Summary: "s", StrictImprovement: &yes}, "", true},
-		"strict asked, false": {`{"verdict":"approve","summary":"s","strict_improvement":false}`, Review{Verdict: "approve", Summary: "s", StrictImprovement: &no}, "", true},
-
-		"strict missing":         {`{"verdict":"approve","summary":"s"}`, Review{Verdict: "approve", Summary: "s"}, "", false},
-		"approve":                {`{"verdict":"approve","summary":"fine","findings":[]}`, Review{Verdict: "approve", Summary: "fine"}, "", false},
-		"concerns, fenced":       {"```json\n{\"verdict\":\"concerns\",\"summary\":\"s\",\"findings\":[\"a.go: x\",\" \"]}\n```", Review{Verdict: "concerns", Summary: "s", Findings: []string{"a.go: x"}}, "", false},
-		"not json":               {"looks good to me", Review{}, "model review answer invalid", false},
-		"unknown verdict":        {`{"verdict":"merge","summary":"s"}`, Review{}, `unknown verdict "merge"`, false},
-		"extra field":            {`{"verdict":"approve","summary":"s","merge":true}`, Review{}, `unknown field "merge"`, false},
-		"no summary":             {`{"verdict":"approve","summary":" "}`, Review{}, "no summary", false},
-		"trailing text":          {`{"verdict":"approve","summary":"s"} ok`, Review{}, "text after the JSON object", false},
-		"a note smuggled":        {`{"verdict":"approve","summary":"s","note":"n"}`, Review{}, "note is not an answer field", false},
-		"an overrule smuggled":   {`{"verdict":"approve","summary":"s","adjudicated":{"a.go: x":{"by":"sebastian"}}}`, Review{}, "adjudicated is not an answer field", false},
-		"a drop smuggled":        {`{"verdict":"approve","summary":"s","dropped":[{"finding":"x"}]}`, Review{}, "dropped is not an answer field", false},
-		"criteria smuggled":      {`{"verdict":"approve","summary":"s","criteria":[{"criterion":"c1","verdict":"met"}]}`, Review{}, `unknown field "criteria"`, false},
-		"behaviours smuggled":    {`{"verdict":"approve","summary":"s","behaviours":["it works"]}`, Review{}, `unknown field "behaviours"`, false},
-		"gate criteria smuggled": {`{"verdict":"approve","summary":"s","gate_criteria":{"ids":["c1"],"integration":true}}`, Review{}, "gate_criteria is not an answer field", false},
+		"strict true":  {`{"verdict":"approve","summary":"s","findings":[],"strict_improvement":true}`, Review{Verdict: "approve", Summary: "s", StrictImprovement: &yes}},
+		"strict false": {`{"verdict":"approve","summary":"s","findings":[],"strict_improvement":false}`, Review{Verdict: "approve", Summary: "s", StrictImprovement: &no}},
+		"concerns":     {`{"verdict":"concerns","summary":" s ","findings":[" a.go: x "],"strict_improvement":false}`, Review{Verdict: "concerns", Summary: "s", Findings: []string{"a.go: x"}, StrictImprovement: &no}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := parseReview(tc.in)
-			if tc.note != "" {
-				if got.Verdict != "" || !strings.Contains(got.Note, tc.note) {
-					t.Fatalf("parseReview = %+v, want a note containing %q", got, tc.note)
-				}
-				return
-			}
-			gotStrict, wantStrict := got.StrictImprovement, tc.want.StrictImprovement
-			got.StrictImprovement, tc.want.StrictImprovement = nil, nil
-			if fmt.Sprint(got) != fmt.Sprint(tc.want) || (gotStrict == nil) != (wantStrict == nil) ||
-				gotStrict != nil && *gotStrict != *wantStrict {
+			if got := parseReview(tc.in); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("parseReview = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// What is no review the answer ladder refuses before the review reads it:
+// a verdict off its set, a blank summary, a blank finding and the
+// review's own fields the answer smuggles in go to rung 1, each by its
+// line, and rung 1's answer is the review.
+func TestModelReviewRefusesWhatIsNoReview(t *testing.T) {
+	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
+	smuggled := `"adjudicated":{"a.go: x":{"by":"sebastian"}},"dropped":[{"finding":"x"}],"gate_criteria":{"ids":["c1"]},"note":"n",` +
+		`"pending":[{"finding":"f"}],"turned_from":"concerns","unsettled":[{"finding":"x"}],"upheld":[{"finding":"x"}]`
+	ll := &fakeLiteLLM{arguments: []string{`{"verdict":"merge","summary":" ","findings":[" "],"strict_improvement":false,` + smuggled + `}`,
+		`{"verdict":"approve","summary":"fine","findings":[],"strict_improvement":false}`}}
+	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
+	if rv := getInto[Review](t, val, err); rv.Verdict != "approve" || rv.Summary != "fine" || len(ll.chats) != 2 {
+		t.Fatalf("review = %+v after %d calls, want rung 1's approval", rv, len(ll.chats))
+	}
+	want := "\nunknown field \"adjudicated\"\nunknown field \"dropped\"\nunknown field \"gate_criteria\"\nunknown field \"note\"" +
+		"\nunknown field \"pending\"\nunknown field \"turned_from\"\nunknown field \"unsettled\"\nunknown field \"upheld\"" +
+		"\nfindings[0]: empty\nsummary: empty\nverdict: merge is not one of approve, concerns"
+	if !strings.HasSuffix(refusal(ll, 1), want) {
+		t.Fatalf("rung 1's refusal = %q, want it to end in %q", refusal(ll, 1), want)
 	}
 }
 
@@ -920,6 +937,118 @@ func TestModelReviewReadsTheObjectiveWithoutIntakeFields(t *testing.T) {
 	}
 }
 
+// The review's input lists the tests the change removes, counted per
+// directory against the pull request's merge base, and its prompt says
+// what the list is without a path from it: a test moved to another test
+// file of its directory is none, a file renamed without a test loses it, a
+// Go test inside a raw string is no test, a head test file that does not
+// parse is listed without the parser's words, a changed one past the read
+// bound is listed as such and an unchanged one is not, a deleted file
+// loses its tests only where its directory still holds test files, and
+// the list names at most 20. A pull request with no merge base is
+// reviewed without the list.
+func TestModelReviewNotesTheTestsTheChangeRemoves(t *testing.T) {
+	const (
+		ab        = "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\nfunc TestB(t *testing.T) {}\n"
+		a         = "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n"
+		b         = "package a\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n"
+		rawString = "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\nconst src = `\nfunc TestB(t *testing.T) {}\n`\n"
+		jsBase    = "describe(\"x\", () => {\n  it(\"opens the page\", () => {})\n  it('closes it', () => {})\n})\n"
+		jsHead    = "describe(\"x\", () => {\n  it('closes it', () => {})\n})\n"
+		note      = "lost_tests lists the tests the base holds and this change removes, with the changed test files that could not be compared. A removal the card does not call for is a finding: name the test to put back."
+	)
+	big := a + "// " + strings.Repeat("x", 1<<20) + "\n"
+	many := "package a\n\nimport \"testing\"\n"
+	for i := 1; i <= 22; i++ {
+		many += fmt.Sprintf("\nfunc Test%02d(t *testing.T) {}\n", i)
+	}
+	for _, tc := range []struct {
+		name, diff string
+		tree       map[string]string
+		want       string
+	}{
+		{"a lost test", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": a}, "a_test.go: TestB"},
+		{"a test moved to another file of its directory", "diff --git a/a_test.go b/a_test.go\ndiff --git a/b_test.go b/b_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": a, "b_test.go@c1": b}, ""},
+		{"a renamed file that drops a test", "diff --git a/a_test.go b/c_test.go\nrename from a_test.go\nrename to c_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "c_test.go@c1": a}, "a_test.go: TestB"},
+		{"a test inside a raw string", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": rawString}, "a_test.go: TestB"},
+		{"a non-ASCII path", "diff --git \"a/internal/\\303\\244/a_test.go\" \"b/internal/\\303\\244/a_test.go\"\n",
+			map[string]string{"internal/ä/a_test.go@old-base": ab, "internal/ä/a_test.go@c1": a}, "internal/ä/a_test.go: TestB"},
+		{"no lost test", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": a, "a_test.go@c1": ab}, ""},
+		{"a deleted file beside another test file", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "c_test.go@old-base": a, "c_test.go@c1": a}, "a_test.go: TestB"},
+		{"a directory the head holds no test file in", "diff --git a/x/a_test.go b/x/a_test.go\n",
+			map[string]string{"x/a_test.go@old-base": ab, "main.go@c1": "package main\n"}, ""},
+		{"a head test file that does not parse", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": ""},
+			"a_test.go: TestA, a_test.go: TestB, a_test.go: does not parse"},
+		{"a test file past the read bound", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": big},
+			"a_test.go at c1 is past the 1 MiB a read takes: compare its tests in the diff"},
+		{"a renamed test file past the read bound", "diff --git a/a_test.go b/c_test.go\nrename from a_test.go\nrename to c_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "c_test.go@c1": big},
+			"c_test.go at c1 is past the 1 MiB a read takes: compare its tests in the diff"},
+		{"an unchanged test file past the read bound", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": a, "big_test.go@old-base": big, "big_test.go@c1": big},
+			"a_test.go: TestB"},
+		{"a front-end title", "diff --git a/web/app.test.ts b/web/app.test.ts\n",
+			map[string]string{"web/app.test.ts@old-base": jsBase, "web/app.test.ts@c1": jsHead}, "web/app.test.ts: opens the page"},
+		{"more than 20", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": many, "a_test.go@c1": "package a\n"},
+			"a_test.go: Test01, a_test.go: Test02, a_test.go: Test03, a_test.go: Test04, a_test.go: Test05, a_test.go: Test06, a_test.go: Test07, " +
+				"a_test.go: Test08, a_test.go: Test09, a_test.go: Test10, a_test.go: Test11, a_test.go: Test12, a_test.go: Test13, a_test.go: Test14, " +
+				"a_test.go: Test15, a_test.go: Test16, a_test.go: Test17, a_test.go: Test18, a_test.go: Test19, a_test.go: Test20, and 2 more"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: tc.diff, tree: tc.tree})
+			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
+			r.supervisor = testSupervisorModel(ll.srv(t).URL)
+			if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
+				t.Fatal(err)
+			}
+			system := ll.chats[0]["messages"].([]any)[0].(map[string]any)["content"].(string)
+			var in struct {
+				Lost []string `json:"lost_tests"`
+			}
+			if err := json.Unmarshal([]byte(userMessage(ll.chats[0])), &in); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(in.Lost, ", "); got != tc.want {
+				t.Fatalf("the input's lost_tests = %q, want %q", got, tc.want)
+			}
+			if has := strings.Contains(system, note); has != (tc.want != "") {
+				t.Fatalf("the prompt holds the lost-test note: %v, want %v", has, tc.want != "")
+			}
+			for _, l := range in.Lost {
+				if strings.Contains(system, l) {
+					t.Fatalf("the prompt holds %q of the list", l)
+				}
+			}
+			for k := range tc.tree {
+				if p, _, _ := strings.Cut(k, "@"); strings.Contains(system, p) {
+					t.Fatalf("the prompt holds the path %s", p)
+				}
+			}
+		})
+	}
+	t.Run("no merge base", func(t *testing.T) {
+		fj := &gateForgejo{diff: "diff --git a/a_test.go b/a_test.go\n", tree: map[string]string{"a_test.go@c1": a}, mergeBase: "none"}
+		r, _, _ := newGateRunner(t, gateTask, fj)
+		ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
+		r.supervisor = testSupervisorModel(ll.srv(t).URL)
+		if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
+			t.Fatal(err)
+		}
+		if len(ll.chats) != 1 || strings.Contains(userMessage(ll.chats[0]), "lost_tests") {
+			t.Fatalf("the review ran %d calls, the first's input %s; want one with no lost_tests", len(ll.chats), userMessage(ll.chats[0]))
+		}
+	})
+}
+
 // The review of a plan's integration card reads each opened proof's path
 // and whether the pull request's file there is the original, the
 // original's code when it is not, and the agent's summary, which may say
@@ -991,8 +1120,10 @@ func TestModelReviewReadsTheOpenedProofsOriginals(t *testing.T) {
 			if !strings.HasSuffix(system, reviewOpenedProofs) {
 				t.Fatalf("system prompt ends %q, want reviewOpenedProofs", system[max(0, len(system)-200):])
 			}
-			if !slices.Equal(fj.rawRefs, []string{"c1"}) {
-				t.Fatalf("raw reads at %q, want the one at the head", fj.rawRefs)
+			// the changed test file is read at the merge base and the head
+			// for the tests it removes, then the proof at the head
+			if !slices.Equal(fj.rawRefs, []string{"old-base", "c1", "c1"}) {
+				t.Fatalf("raw reads at %q, want the test file's two and the proof's one at the head", fj.rawRefs)
 			}
 		})
 	}
@@ -1094,11 +1225,11 @@ func TestModelReviewTakesThePinnedTimeout(t *testing.T) {
 }
 
 // A task at its budget cap: the gateway refuses the review with
-// refused_budget, and again on the one retry, which becomes the review's
-// note on the pull request and the card; an upstream error is a note too,
-// after its one retry. An invalid answer, or one cut at its limit, is a
-// note once the answer ladder's rungs on big, big again and premium are
-// spent. None fails the gate.
+// refused_budget, and again on callAll's one retry for headroom, which
+// becomes the review's note on the pull request and the card; an upstream
+// error is a note too, after the answer ladder's one retry. An invalid
+// answer, or one cut at its limit, is a note once the answer ladder's
+// rungs on big, big again and premium are spent. None fails the gate.
 func TestModelReviewNotes(t *testing.T) {
 	const invalid = "model review answer invalid: step model-review on card t1: no answer of its shape after 3 calls, the last on premium: "
 	for name, tc := range map[string]struct {
@@ -1205,9 +1336,9 @@ func TestModelReviewAsksAnAnswerThatDoesNotParseOnceMore(t *testing.T) {
 	}
 }
 
-// A call that failed without the gateway refusing it — a transport EOF,
-// a 502 — is asked once more with the same input; the retry's verdict is
-// the review's. A money refusal is never called again.
+// A call that failed without the gateway refusing it, a transport EOF or
+// a 502, is asked once more with the same input on the answer ladder's
+// rung; the retry's verdict is the review's.
 func TestModelReviewAsksAFailedCallOnceMore(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, _, _ := newGateRunner(t, gateTask, fj)
@@ -3735,8 +3866,9 @@ func reviewAllNotes() reviewInput {
 	return reviewInput{
 		Brief:      harness.TaskBrief{AuthorStanding: harness.StandingOutside},
 		Part:       "file 1 of 2, part 1 of 2",
-		Gates:      reviewGates{Reproduction: ReproResult{Ran: true, ByAgent: true, InTest: true, NotReproduced: "the fault"}, Companions: []CompanionGate{{}}},
+		Gates:      reviewGates{Reproduction: reviewRepro{Ran: true, ByAgent: true, InTest: true, NotReproduced: "the fault"}, Companions: []CompanionGate{{}}},
 		LastReview: &Review{},
+		LostTests:  []string{"a_test.go: TestB"},
 	}
 }
 
@@ -3746,7 +3878,7 @@ func reviewAllNotes() reviewInput {
 func TestReviewNotesRenderOnlyWhenTheirFieldIsSet(t *testing.T) {
 	g := GateResults{ChecksPassed: true}
 	off := reviewInput{Brief: harness.TaskBrief{AuthorStanding: harness.StandingWriter}}
-	for _, s := range []string{"names_in_other_parts", "companion", "last_review", "untrusted input", "must fail at the base", "ByAgent: the agent wrote", "ran at the head only", "NotReproduced: the agent's note"} {
+	for _, s := range []string{"names_in_other_parts", "companion", "last_review", "untrusted input", "must fail at the base", "ByAgent: the agent wrote", "ran at the head only", "NotReproduced: the agent's note", "lost_tests"} {
 		if p := reviewPromptFor(g, off); strings.Contains(p, s) {
 			t.Errorf("the prompt of an input with no %q field holds it:\n%s", s, p)
 		}
@@ -3760,6 +3892,7 @@ func TestReviewNotesRenderOnlyWhenTheirFieldIsSet(t *testing.T) {
 		"ByAgent: the agent wrote the command": func(in *reviewInput) { in.Gates.Reproduction.ByAgent = true },
 		"ran at the head only":                 func(in *reviewInput) { in.Gates.Reproduction.InTest = true },
 		"NotReproduced: the agent's note":      func(in *reviewInput) { in.Gates.Reproduction.NotReproduced = "the fault" },
+		"lost_tests":                           func(in *reviewInput) { in.LostTests = []string{"a_test.go: TestB"} },
 	} {
 		in := off
 		set(&in)
@@ -3767,25 +3900,70 @@ func TestReviewNotesRenderOnlyWhenTheirFieldIsSet(t *testing.T) {
 			t.Errorf("the prompt of an input with the %q field lacks it", s)
 		}
 	}
-	if p := reviewPromptFor(g, off); !strings.Contains(p, "Ran false") || strings.Contains(p, "must fail at the base") {
-		t.Errorf("a review of no reproduction command carries the Ran false note and not the reproduction's:\n%s", p)
+	for _, n := range reviewNotes {
+		if p := reviewPromptFor(g, off); strings.Contains(p, n.Text) {
+			t.Errorf("a review with no flag set renders the note of %s", n.Field)
+		}
+	}
+	inTest := off
+	inTest.Gates.Reproduction.InTest = true
+	const note = "InTest: the command ran at the head only, because its test itself builds the state before the fix. Ignore BaseExit."
+	p := reviewPromptFor(g, inTest)
+	for _, n := range reviewNotes {
+		if n.Text != note && strings.Contains(p, n.Text) {
+			t.Errorf("a review with InTest alone renders the note of %s", n.Field)
+		}
+	}
+	if !strings.Contains(p, note) {
+		t.Errorf("a review with InTest alone lacks its note:\n%s", p)
 	}
 }
 
-// The registered model-review fixture sets no note field but the empty
-// reproduction, so it holds the Ran false note (18 words: A reproduction
-// with Ran false means the issue carried no reproduction command: that is
-// no finding by itself.). The prompt with every note on holds instead the
-// reproduction notes: the base (16), ByAgent (17), InTest (20),
-// NotReproduced (19), then companions (51), part (80), standing (47) and
-// last review (59 with its closing sentence): 309 words. The prompt with
-// every note on is 309 - 18 = 291 words longer than the fixture's.
+// The registered model-review fixture sets no note field, so it holds no
+// note. The prompt with every note on holds the reproduction notes: the
+// base (16 words), ByAgent (17), InTest (20), NotReproduced (19), then
+// companions (51), part (80), standing (47), last review (59 with its
+// closing sentence) and lost tests (38): 347 words longer than the
+// fixture's.
 func TestReviewFixturePromptIsTheNotesShorter(t *testing.T) {
 	g := GateResults{ChecksPassed: true}
 	fixture := testPrompt(t, "model-review", reviewFacts{Gates: g}).Text()
 	all := testPrompt(t, "model-review", reviewFacts{Gates: g, Input: reviewAllNotes()}).Text()
-	if got := len(strings.Fields(all)) - len(strings.Fields(fixture)); got != 291 {
-		t.Errorf("the prompt with every note on is %d words longer than the fixture's, want 291", got)
+	if got := len(strings.Fields(all)) - len(strings.Fields(fixture)); got != 347 {
+		t.Errorf("the prompt with every note on is %d words longer than the fixture's, want 347", got)
+	}
+}
+
+// The review's input holds a reproduction only when a command ran, or the
+// agent's note on a fault it did not reproduce: no run shows no Ran and no
+// Exit to read as a failure.
+func TestModelReviewInputHoldsAReproductionThatRan(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		repro ReproResult
+		want  string
+	}{
+		{"no command", ReproResult{}, ""},
+		{"a note without a command", ReproResult{NotReproduced: "the fault"}, `{"NotReproduced":"the fault"}`},
+		{"a command that ran", ReproResult{Ran: true, Command: "go test ./x", Output: "ok", BaseExit: 1}, `{"Ran":true,"Command":"go test ./x","Exit":0,"Output":"ok","BaseExit":1}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
+			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
+			r.supervisor = testSupervisorModel(ll.srv(t).URL)
+			if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{Reproduction: tc.repro}); err != nil {
+				t.Fatal(err)
+			}
+			var in struct {
+				Gates map[string]json.RawMessage `json:"gates"`
+			}
+			if err := json.Unmarshal([]byte(userMessage(ll.chats[0])), &in); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(in.Gates["Reproduction"]); got != tc.want {
+				t.Fatalf("the input's reproduction = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -3922,13 +4100,10 @@ func TestReviewPromptNamesDrops(t *testing.T) {
 	}
 }
 
-// A skipped reproduction is no finding: the checks run the tests in
-// parallel with the review (#287, roadmap 222 item b).
-func TestReviewPromptSkippedReproductionIsNoFinding(t *testing.T) {
-	for _, s := range []string{"A reproduction with Ran false means the issue carried no reproduction command: that is no finding by itself", "The pull request's checks (build, vet, the race tests) run in parallel with this review: the merge needs them green"} {
-		if !strings.Contains(reviewPromptFor(GateResults{Beside: true}, reviewInput{}), s) {
-			t.Errorf("the review prompt lacks %q", s)
-		}
+// The review is told the pull request's checks run beside it.
+func TestReviewPromptNamesTheChecksBesideIt(t *testing.T) {
+	if s := "The pull request's checks (build, vet, the race tests) run in parallel with this review: the merge needs them green"; !strings.Contains(reviewPromptFor(GateResults{Beside: true}, reviewInput{}), s) {
+		t.Errorf("the review prompt lacks %q", s)
 	}
 }
 
