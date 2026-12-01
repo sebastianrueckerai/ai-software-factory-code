@@ -98,8 +98,11 @@ func Build(files iter.Seq2[string, []byte]) *Index {
 	}
 	jobs := make(chan job)
 	var wg sync.WaitGroup
-	for range runtime.GOMAXPROCS(0) {
+	// A parser's C memory comes from its thread's malloc arena: one thread
+	// per parser, and at most 8 parsers, keep the peak near 200 MB.
+	for range min(runtime.GOMAXPROCS(0), 8) {
 		wg.Go(func() {
+			runtime.LockOSThread()
 			p := ts.NewParser()
 			defer p.Close()
 			c := ts.NewQueryCursor()
@@ -147,7 +150,7 @@ func Dir(root string) iter.Seq2[string, []byte] {
 				return nil
 			}
 			if n := e.Name(); e.IsDir() {
-				if p != "." && (n == "vendor" || n == "node_modules" || n == "testdata" || strings.HasPrefix(n, ".")) {
+				if p != "." && skipDir(n) {
 					return fs.SkipDir
 				}
 				return nil
@@ -168,6 +171,11 @@ func Dir(root string) iter.Seq2[string, []byte] {
 			return nil
 		})
 	}
+}
+
+// skipDir reports whether Dir and Tar leave out a directory named n.
+func skipDir(n string) bool {
+	return n == "vendor" || n == "node_modules" || n == "testdata" || strings.HasPrefix(n, ".")
 }
 
 func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath string, src []byte) {

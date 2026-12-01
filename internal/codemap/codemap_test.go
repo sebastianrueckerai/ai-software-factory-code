@@ -1,6 +1,9 @@
 package codemap
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"errors"
 	"fmt"
 	"iter"
@@ -421,6 +424,66 @@ func TestDir(t *testing.T) {
 	}
 	if want := "ok.go small.go sub/b.py"; strings.Join(got, " ") != want {
 		t.Errorf("Dir read %q, want %q", got, want)
+	}
+}
+
+func TestTar(t *testing.T) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	add := func(h *tar.Header, body string) {
+		h.Size, h.Mode = int64(len(body)), 0o644
+		if err := tw.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{"comment": "abc"}}); err != nil {
+		t.Fatal(err)
+	}
+	add(&tar.Header{Typeflag: tar.TypeDir, Name: "repo-abc/"}, "")
+	add(&tar.Header{Name: "repo-abc/ok.go"}, "package x\n")
+	add(&tar.Header{Name: "repo-abc/sub/b.py"}, "x = 1\n")
+	add(&tar.Header{Name: "repo-abc/.git/x.go"}, "package x\n")
+	add(&tar.Header{Name: "repo-abc/vendor/v.go"}, "package v\n")
+	add(&tar.Header{Name: "repo-abc/web/node_modules/n.js"}, "x\n")
+	add(&tar.Header{Name: "repo-abc/sub/testdata/t.go"}, "package t\n")
+	add(&tar.Header{Name: "repo-abc/huge.go"}, strings.Repeat("x", 1<<20+1))
+	add(&tar.Header{Name: "repo-abc/small.go"}, strings.Repeat("x", 1<<20))
+	add(&tar.Header{Typeflag: tar.TypeSymlink, Name: "repo-abc/link.go", Linkname: "/etc/passwd"}, "")
+	add(&tar.Header{Name: "repo-abc/../evil.go"}, "package evil\n")
+	add(&tar.Header{Name: "/etc/passwd"}, "root\n")
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	files, readErr := Tar(bytes.NewReader(buf.Bytes()))
+	var got []string
+	for p, src := range files {
+		got = append(got, p)
+		if p == "ok.go" && string(src) != "package x\n" {
+			t.Errorf("ok.go holds %q", src)
+		}
+	}
+	if want := "ok.go sub/b.py small.go"; strings.Join(got, " ") != want {
+		t.Errorf("Tar read %q, want %q", got, want)
+	}
+	if err := readErr(); err != nil {
+		t.Errorf("Tar: %v", err)
+	}
+
+	for name, in := range map[string][]byte{"cut": buf.Bytes()[:buf.Len()/2], "not gzip": []byte("package x\n")} {
+		files, readErr := Tar(bytes.NewReader(in))
+		for range files {
+		}
+		if readErr() == nil {
+			t.Errorf("Tar of a %s stream: no error", name)
+		}
 	}
 }
 
