@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,10 +66,33 @@ func TestFlowDerivesTheSpecProcess(t *testing.T) {
 			t.Errorf("the flow misses %q", want)
 		}
 	}
-	if i := strings.Index(block, "stage_policy"); i >= 0 {
-		if j := strings.Index(block, "stage_review"); j >= 0 && j < i {
-			t.Errorf("the stages run out of StageNames order: policy at %d, review at %d", i, j)
+	var chain []string
+	for _, line := range strings.Split(block, "\n") {
+		if strings.HasPrefix(line, "    next_") {
+			chain = append(chain, strings.TrimSpace(line))
 		}
+	}
+	want := []string{
+		"next_screening --> stage_policy",
+		"next_policy --> stage_migration",
+		"next_migration --> stage_reproduction",
+		"next_reproduction --> stage_checks",
+		"next_checks --> stage_review",
+		"next_review --> stage_audit",
+		"next_audit --> stage_approval",
+		"next_approval --> stage_merge",
+	}
+	if !slices.Equal(chain, want) {
+		t.Errorf("the chain = %q, want the process file's order %q", chain, want)
+	}
+	var rows []string
+	for _, line := range strings.Split(flowLinks(enabledStages(v.Processes["spec"])), "\n")[2:] {
+		if name, _, ok := strings.Cut(strings.TrimPrefix(line, "| "), " |"); ok {
+			rows = append(rows, name)
+		}
+	}
+	if order := []string{"screening", "policy", "migration", "reproduction", "checks", "review", "audit", "approval", "merge"}; !slices.Equal(rows, order) {
+		t.Errorf("the stage table = %q, want %q", rows, order)
 	}
 }
 

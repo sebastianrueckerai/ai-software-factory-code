@@ -45,7 +45,7 @@ var findingWords = map[string]string{
 }
 
 // flowBlock derives the card flow's mermaid from the policy tree and the
-// code's own lists: the process's enabled stages in StageNames order, the
+// code's own lists: the process's enabled stages in the order they run, the
 // board's columns with their states, the two gates. No LLM.
 func flowBlock(v policy.Version) (string, error) {
 	var b strings.Builder
@@ -97,27 +97,14 @@ func flowBlock(v policy.Version) (string, error) {
 	return b.String(), nil
 }
 
-// enabledStages returns the process's enabled stages in StageNames order.
+// enabledStages returns the process's enabled stages in the process
+// file's order, the order the workflow runs them in.
 func enabledStages(p policy.Process) []policy.Stage {
-	byName := map[string]policy.Stage{}
+	var out []policy.Stage
 	for _, s := range p.Stages {
 		if s.Enabled {
-			byName[s.Name] = s
-		}
-	}
-	var out []policy.Stage
-	for _, name := range policy.StageNames {
-		if s, ok := byName[name]; ok {
 			out = append(out, s)
 		}
-	}
-	if len(out) != len(byName) {
-		var unknown []string
-		for name := range byName {
-			unknown = append(unknown, name)
-		}
-		sort.Strings(unknown)
-		panic(fmt.Sprintf("flow: process stages outside StageNames: %v", unknown)) // unreachable: the policy's strict decode refuses unknown names
 	}
 	return out
 }
@@ -134,22 +121,18 @@ func sortedProcessNames(v policy.Version) []string {
 // flowLinks is the generated table that links the flow down: each
 // enabled stage to the agent page that runs it, when the registry holds
 // one, and every page links its whole-request files itself.
-func flowLinks() string {
+func flowLinks(stages []policy.Stage) string {
 	var b strings.Builder
 	b.WriteString("| stage | its words in the flow | the agent page that runs it |\n|---|---|---|\n")
-	for _, name := range policy.StageNames {
-		w, ok := stageWords[name]
-		if !ok {
-			continue
-		}
+	for _, s := range stages {
 		link := "—"
 		for _, a := range registry {
-			if a.ID == name || slices.Contains(a.Steps, name) {
+			if a.ID == s.Name || slices.Contains(a.Steps, s.Name) {
 				link = fmt.Sprintf("[%s](agents/%s.md)", a.ID, a.ID)
 				break
 			}
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s |\n", name, w, link)
+		fmt.Fprintf(&b, "| %s | %s | %s |\n", s.Name, stageWords[s.Name], link)
 	}
 	return b.String()
 }
@@ -177,7 +160,7 @@ func writeFlow(path string, v policy.Version) error {
 	if i < 0 || j < 0 || j < i {
 		return fmt.Errorf("flow: %s holds no %s..%s markers", path, begin, end)
 	}
-	out := string(raw)[:i+len(begin)] + "\n```mermaid\n" + block + "```\n\n" + flowLinks() + string(raw)[j:]
+	out := string(raw)[:i+len(begin)] + "\n```mermaid\n" + block + "```\n\n" + flowLinks(enabledStages(v.Processes["spec"])) + string(raw)[j:]
 	return os.WriteFile(path, []byte(out), 0o600) // #nosec G703 -- -flow is the operator's own file; the flow writes only where the operator pointed it
 }
 
