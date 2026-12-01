@@ -89,8 +89,8 @@ type answered struct {
 	Low                        bool
 }
 
-// The answer ladder: the decode checks the schema, so a fault shows at
-// once. Rung 0 repairs without a call what needs no judgement
+// The answer ladder: each answer is checked against its schema and its
+// type's own faults (check), so a fault shows at once. Rung 0 repairs without a call what needs no judgement
 // (prompts.Tool.Check, an answer's JSON in its text); rung 1 asks the same
 // model again, rung 2 the class's bigger model, rung 3 premium
 // (policy.AnswerLadder; a purpose whose answers do not climb stays on its
@@ -99,10 +99,10 @@ type answered struct {
 // rung on the model of the rung before it is skipped, and a rung after an
 // answer cut at its limit thinks at low depth. The first call that fails
 // with neither a gateway refusal nor its timeout is made once more on its
-// rung, as a transport error or an upstream 5xx passes. Past the rungs, or when a
-// rung finds no time or its call fails, a text over its cap is cut at it;
-// otherwise a rung with no time is a context.DeadlineExceeded, a failed
-// call is the error, and any other fault is rung 4: a
+// rung, as a transport error or an upstream 5xx passes. Past the rungs,
+// or when a rung finds no time or its call fails, a text over its cap is
+// cut at it; otherwise a rung with no time is a context.DeadlineExceeded,
+// a failed call is the error, and any other fault is rung 4: a
 // *badAnswerError naming the step, the card and the last refusal, which
 // the step's caller takes to a human.
 //
