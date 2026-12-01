@@ -80,7 +80,13 @@ func TestRoutineValidate(t *testing.T) {
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, WhileOpen: WhileOpenFold}, "while_open fold is a pull-request routine's"},
 		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, WhileOpen: WhileOpenFold}, "this one files agent, so hold or file"},
 		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Tell: TellQuiet}, "a report routine with tell quiet tells nobody"},
-		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, Pass: PassTemplate}, "pass is a pull-request or report routine's, this one files agent"},
+		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, Pass: PassTemplate}, "pass is a pull-request, report or human routine's, this one files agent"},
+		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, Pass: PassAgentdoc}, "pass is a pull-request, report or human routine's, this one files agent"},
+		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Pass: PassBump}, `a human routine's pass is agentdoc, not "bump"`},
+		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassAgentdoc}, `a report routine's pass is long-waits, not "agentdoc"`},
+		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassAgentdoc}, "a pull-request routine names its pass, template, bump or follow"},
+		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Pass: PassAgentdoc, WhileOpen: WhileOpenFile},
+			"while_open file is not the agentdoc pass's: its card stands until a regeneration lands, so hold"},
 		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassTemplate}, `a report routine's pass is long-waits, not "template"`},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassLongWaits}, "a pull-request routine names its pass, template, bump or follow"},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassBump, WhileOpen: WhileOpenFold}, "while_open fold is the template pass's, which folds into its open pull request: the bump files a card each run, so hold or file"},
@@ -100,6 +106,7 @@ func TestRoutineValidate(t *testing.T) {
 		{Name: "a", Title: "t", Files: FilesPullRequest, Pass: PassTemplate, Schedule: merges, WhileOpen: WhileOpenFold, Tell: TellQuiet},
 		{Name: "weekly-bump", Title: "t", Files: FilesPullRequest, Pass: PassBump, Schedule: []Trigger{{Cron: "0 6 * * 1"}}, WhileOpen: WhileOpenHold},
 		{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Tell: TellInbox},
+		{Name: "card-flow-check", Title: "t", Files: FilesHuman, Pass: PassAgentdoc, Schedule: []Trigger{{Cron: "0 4 * * 1"}, {On: OnConfigurationVersion}}, WhileOpen: WhileOpenHold},
 		{Name: "a", Title: "t", Files: FilesHuman, Schedule: []Trigger{{Cron: "0 3 1-7 * 0"}}},
 		{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Why: strings.Repeat("a", 160)},
 	} {
@@ -166,6 +173,22 @@ func TestRoutineRules(t *testing.T) {
 	}
 	if (Routine{Schedule: []Trigger{{Cron: "0 6 * * 1"}}}).MergesEvery() != 0 {
 		t.Fatal("a cron-only routine counts merges")
+	}
+	// the live toggle sets the side of a human or agent routine that runs
+	// no pass
+	for _, c := range []struct {
+		r    Routine
+		want bool
+	}{
+		{Routine{Files: FilesHuman}, true},
+		{Routine{Files: FilesAgent}, true},
+		{Routine{Files: FilesHuman, Pass: PassAgentdoc}, false},
+		{Routine{Files: FilesPullRequest, Pass: PassBump}, false},
+		{Routine{Files: FilesReport}, false},
+	} {
+		if got := c.r.Toggles(); got != c.want {
+			t.Errorf("%+v: Toggles() = %v, want %v", c.r, got, c.want)
+		}
 	}
 }
 
@@ -337,7 +360,7 @@ func TestRoutineSchema(t *testing.T) {
 		r := s.Properties["routines"].Items
 		for key, want := range map[string][]any{
 			"files":      {"human", "agent", "pull-request", "report"},
-			"pass":       {"template", "long-waits", "bump", "follow"},
+			"pass":       {"template", "long-waits", "bump", "follow", "agentdoc"},
 			"while_open": {"hold", "fold", "file"},
 			"missed":     {"file-once", "skip"},
 			"tell":       {"inbox", "quiet"},
