@@ -11,6 +11,7 @@ import (
 	"path"
 	"runtime"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -30,7 +31,8 @@ type Decl struct {
 	Sig         string // the declaration text at detail "signatures"
 	Doc         string // the doc comment's first line
 	Test        bool   // in a test file
-	Used        int    // filled by Task 3
+	Used        int    // the number of other declarations outside tests that refer to it
+	self        string // a Go method's receiver name
 }
 
 type Detail string
@@ -52,19 +54,24 @@ func (r *Refusal) Error() string { return r.Text }
 // supported ones.
 type Index struct {
 	files map[string]*file
-	paths []string // every file's path, sorted
+	paths []string          // every file's path, sorted
+	mods  map[string]string // a go.mod's directory to its module path
+	refs  []Ref
 }
 
 type file struct {
 	lang    *lang // nil when outline does not read the language
+	test    bool
 	lines   int
 	errLine int     // the line of the first syntax error, or 0
 	decls   []*Decl // in source order, an enclosing declaration first
+	refs    []ref
+	imports []imp
 }
 
 // Build indexes files, a sequence of slash paths and their contents.
 func Build(files iter.Seq2[string, []byte]) *Index {
-	x := &Index{files: map[string]*file{}}
+	x := &Index{files: map[string]*file{}, mods: map[string]string{}}
 	query := map[*lang]*ts.Query{}
 	for _, l := range langs {
 		src, err := queries.ReadFile("queries/" + l.query)
@@ -103,13 +110,18 @@ func Build(files iter.Seq2[string, []byte]) *Index {
 		}
 		x.files[p] = f
 		x.paths = append(x.paths, p)
+		if path.Base(p) == "go.mod" {
+			x.mods[path.Dir(p)] = modPath(src)
+		}
 		if f.lang != nil {
+			f.test = f.lang.test(path.Base(p))
 			jobs <- job{p, src, f}
 		}
 	}
 	close(jobs)
 	wg.Wait()
 	slices.Sort(x.paths)
+	x.link()
 	return x
 }
 
@@ -170,16 +182,22 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 	}
 	var all []*found
 	byNode := map[uintptr]*found{}
+	var refs []ref
+	refAt := map[uintptr]int{}
 	capture := q.CaptureNames()
 	ms := c.Matches(q, root, src)
 	for m := ms.Next(); m != nil; m = ms.Next() {
-		var def, name, body, qual *ts.Node
+		var def, name, body, qual, rn *ts.Node
 		kind := ""
 		for _, cp := range m.Captures {
 			n := cp.Node
 			switch cn := capture[cp.Index]; {
 			case strings.HasPrefix(cn, "def."):
 				kind, def = cn[len("def."):], &n
+			case strings.HasPrefix(cn, "ref."):
+				rn = &n
+			case cn == "import":
+				f.imports = append(f.imports, imports(&n, src)...)
 			case cn == "name":
 				name = &n
 			case cn == "body":
@@ -187,6 +205,20 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 			case cn == "qualifier":
 				qual = &n
 			}
+		}
+		if rn != nil {
+			r := ref{name: rn.Utf8Text(src), line: int(rn.StartPosition().Row) + 1, at: rn.StartByte()}
+			if qual != nil {
+				r.qual = qual.Utf8Text(src)
+			}
+			// a qualified Go type also matches the plain type pattern
+			if i, ok := refAt[rn.Id()]; !ok {
+				refAt[rn.Id()] = len(refs)
+				refs = append(refs, r)
+			} else if r.qual != "" {
+				refs[i] = r
+			}
+			continue
 		}
 		if def == nil || name == nil {
 			continue
@@ -206,11 +238,16 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 			First: int(n.StartPosition().Row) + 1,
 			Last:  int(n.EndPosition().Row) + 1,
 			Kind:  kind,
-			Test:  f.lang.test(path.Base(filePath)),
+			Test:  f.test,
 			Doc:   doc(src, &n, body, f.lang.docInBody),
 		}
 		if qual != nil {
 			d.Recv = qual.Utf8Text(src)
+		}
+		if rc := n.ChildByFieldName("receiver"); rc != nil && rc.NamedChildCount() > 0 {
+			if rv := rc.NamedChild(0).ChildByFieldName("name"); rv != nil {
+				d.self = rv.Utf8Text(src)
+			}
 		}
 		if kind != "const" && kind != "var" {
 			d.Sig = declText(src, &n, name, body, kind, lead)
@@ -244,6 +281,16 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 			d.Sig = cut(d.Sig, 200)
 		}
 		f.decls = append(f.decls, d)
+	}
+	for _, r := range refs {
+		i := sort.Search(len(all), func(i int) bool { return all[i].start > r.at }) - 1
+		for i >= 0 && all[i].end <= r.at {
+			i--
+		}
+		if i >= 0 {
+			r.from = all[i].d
+			f.refs = append(f.refs, r)
+		}
 	}
 }
 

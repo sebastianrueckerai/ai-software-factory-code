@@ -1,9 +1,12 @@
 package codemap
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,7 +15,8 @@ import (
 
 // Outline prints the declarations of the file at p, from item from on,
 // within Limit bytes. With p as "path:line" it prints the declaration
-// that holds the line.
+// that holds the line. With p as a directory it prints the directory's
+// parts of spec 5.1 and the declarations of its subtree, most used first.
 func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 	switch d {
 	case "":
@@ -30,6 +34,11 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 	}
 	clean := path.Clean(p)
 	f := x.files[clean]
+	if f == nil && line == 0 && fs.ValidPath(clean) {
+		if sub := x.under(clean); len(sub) > 0 {
+			return x.dirOutline(clean, sub, d, from)
+		}
+	}
 	if !fs.ValidPath(clean) || f == nil {
 		return "", &Refusal{x.notInTree(p, clean)}
 	}
@@ -64,21 +73,228 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 		return b.String() + "\n" + in.line(d), nil
 	}
 
-	items := f.decls
-	if from > 1 && from > len(items) {
-		return "", &Refusal{fmt.Sprintf("%s, from %d is past the last.", textutil.Plural(len(items), "item", "items"), from)}
+	s, _, err := page(Limit-b.Len(), clean, from, len(f.decls), func(i int) string { return f.decls[i-1].line(d) })
+	if err != nil {
+		return "", err
 	}
-	next := func(n int) string { return fmt.Sprintf("\nNext: outline path %q, from %d.", clean, n) }
-	reserve := len(next(len(items)))
-	for i := from - 1; i < len(items); i++ {
-		s := "\n" + items[i].line(d)
-		if b.Len()+len(s) > Limit || i < len(items)-1 && b.Len()+len(s)+reserve > Limit {
-			b.WriteString(next(i + 1))
-			break
+	return b.String() + s, nil
+}
+
+// page is items from to n of a list, each on a new line, as many as fit in
+// room bytes with the Next line for the rest. last is the last item shown.
+func page(room int, p string, from, n int, item func(i int) string) (s string, last int, err error) {
+	if from > 1 && from > n {
+		return "", 0, &Refusal{fmt.Sprintf("%s, from %d is past the last.", textutil.Plural(n, "item", "items"), from)}
+	}
+	next := func(i int) string { return fmt.Sprintf("\nNext: outline path %q, from %d.", p, i) }
+	reserve := len(next(n))
+	var b strings.Builder
+	for i := from; i <= n; i++ {
+		line := "\n" + item(i)
+		if b.Len()+len(line) > room || i < n && b.Len()+len(line)+reserve > room {
+			return b.String() + next(i), i - 1, nil
 		}
-		b.WriteString(s)
+		b.WriteString(line)
+	}
+	return b.String(), n, nil
+}
+
+// under is the sorted paths of the files below the directory dir.
+func (x *Index) under(dir string) []string {
+	if dir == "." {
+		return x.paths
+	}
+	lo, _ := slices.BinarySearch(x.paths, dir+"/")
+	hi := lo
+	for hi < len(x.paths) && strings.HasPrefix(x.paths[hi], dir+"/") {
+		hi++
+	}
+	return x.paths[lo:hi]
+}
+
+// dirOutline prints the directory dir whose files are sub. Tests are left
+// out of every part.
+func (x *Index) dirOutline(dir string, sub []string, d Detail, from int) (string, error) {
+	pre := dir + "/"
+	if dir == "." {
+		pre = ""
+	}
+	in := func(dd string) bool { return dir == "." || dd == dir || strings.HasPrefix(dd, pre) }
+	// unit is dir itself or the direct subdirectory of dir that holds dd.
+	unit := func(dd string) string {
+		if dd == dir {
+			return dir
+		}
+		rel := strings.TrimPrefix(dd, pre)
+		if i := strings.IndexByte(rel, '/'); i >= 0 {
+			rel = rel[:i]
+		}
+		return pre + rel
+	}
+	label := func(u string) string {
+		if u == dir {
+			return dirLabel(dir)
+		}
+		return strings.TrimPrefix(u, pre) + "/"
+	}
+
+	var src []string
+	supported := false
+	for _, p := range sub {
+		if f := x.files[p]; f.lang != nil {
+			supported = true
+			if !f.test {
+				src = append(src, p)
+			}
+		}
+	}
+	if !supported {
+		return "", &Refusal{fmt.Sprintf("outline reads %s. %s has %s and none is one of these: read them, or grep them.",
+			langNames(), dirLabel(dir), textutil.Plural(len(sub), "file", "files"))}
+	}
+
+	perLang, subs := map[string]int{}, map[string]int{}
+	lines, decls := 0, 0
+	var files []string
+	var ranked []*Decl
+	links := map[string]map[string]bool{}
+	imports, importedBy := map[string]bool{}, map[string]bool{}
+	for _, p := range src {
+		f := x.files[p]
+		perLang[f.lang.name]++
+		lines += f.lines
+		decls += len(f.decls)
+		if u := unit(path.Dir(p)); u == dir {
+			files = append(files, fmt.Sprintf("%s %d", path.Base(p), len(f.decls)))
+		} else {
+			subs[u]++
+		}
+		for _, dc := range f.decls {
+			if dc.Kind != "const" && dc.Kind != "var" {
+				ranked = append(ranked, dc)
+			}
+		}
+		for _, m := range f.imports {
+			switch {
+			case m.dir == "":
+			case !in(m.dir):
+				imports[m.dir] = true
+			case unit(path.Dir(p)) != unit(m.dir):
+				if links[unit(path.Dir(p))] == nil {
+					links[unit(path.Dir(p))] = map[string]bool{}
+				}
+				links[unit(path.Dir(p))][unit(m.dir)] = true
+			}
+		}
+	}
+	for _, p := range x.paths {
+		if f := x.files[p]; f.lang != nil && !f.test && !in(path.Dir(p)) {
+			for _, m := range f.imports {
+				if m.dir != "" && in(m.dir) {
+					importedBy[path.Dir(p)] = true
+				}
+			}
+		}
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s: %s", dirLabel(dir), textutil.Plural(len(src), "file", "files"))
+	var per []string
+	for _, l := range langs {
+		if n := perLang[l.name]; n > 0 {
+			per = append(per, fmt.Sprintf("%d %s", n, l.name))
+			perLang[l.name] = 0 // the TSX row shares TypeScript's name
+		}
+	}
+	if len(per) > 0 {
+		b.WriteString(" (" + strings.Join(per, ", ") + ")")
+	}
+	fmt.Fprintf(&b, ", %s, %s (tests left out)", textutil.Plural(lines, "line", "lines"), textutil.Plural(decls, "declaration", "declarations"))
+
+	// Each part is cut so that the head stays well within Limit.
+	var dirs []string
+	for _, u := range slices.Sorted(maps.Keys(subs)) {
+		dirs = append(dirs, label(u)+" "+textutil.Plural(subs[u], "file", "files"))
+	}
+	if len(dirs) > 0 {
+		b.WriteString("\n" + list("dirs: ", dirs, 500))
+	}
+	if len(files) > 0 {
+		b.WriteString("\n" + list("files: ", files, 500))
+	}
+	if len(links) > 0 {
+		srcs := slices.Sorted(maps.Keys(links))
+		slices.SortStableFunc(srcs, func(u, v string) int { return cmp.Compare(len(links[v]), len(links[u])) })
+		b.WriteString("\nlinks:")
+		for i, u := range srcs {
+			if i == 20 {
+				fmt.Fprintf(&b, "\n  and %d more: outline a subdirectory.", len(srcs)-20)
+				break
+			}
+			var to []string
+			for _, t := range slices.Sorted(maps.Keys(links[u])) {
+				to = append(to, label(t))
+			}
+			b.WriteString("\n" + list("  "+label(u)+" -> ", to, 140))
+		}
+	}
+	for _, part := range []struct {
+		head string
+		dirs map[string]bool
+	}{{"imports: ", imports}, {"imported by: ", importedBy}} {
+		if len(part.dirs) > 0 {
+			var ds []string
+			for _, dd := range slices.Sorted(maps.Keys(part.dirs)) {
+				ds = append(ds, dirLabel(dd))
+			}
+			b.WriteString("\n" + list(part.head, ds, 500))
+		}
+	}
+
+	slices.SortStableFunc(ranked, func(u, v *Decl) int {
+		return cmp.Or(cmp.Compare(v.Used, u.Used), strings.Compare(u.Path, v.Path), cmp.Compare(u.First, v.First))
+	})
+	n := len(ranked)
+	head := fmt.Sprintf("\nmost used, %d-%d of %d:", from, n, n)
+	s, last, err := page(Limit-b.Len()-len(head), dir, from, n, func(i int) string {
+		dc := ranked[i-1]
+		s := fmt.Sprintf("  %d  used %d  %s:%d-%d  %s", i, dc.Used, dc.Path, dc.First, dc.Last, dc.text(d))
+		if d == Docs && dc.Doc != "" {
+			s += "\n      " + dc.Doc
+		}
+		return s
+	})
+	if err != nil {
+		return "", err
+	}
+	if n > 0 {
+		fmt.Fprintf(&b, "\nmost used, %d-%d of %d:%s", from, last, n, s)
 	}
 	return b.String(), nil
+}
+
+// dirLabel is "." for the root and the path with "/" for any other directory.
+func dirLabel(dir string) string {
+	if dir == "." {
+		return dir
+	}
+	return dir + "/"
+}
+
+// list is head and items joined by ", ", ending in ", ..." where the line
+// would pass n bytes.
+func list(head string, items []string, n int) string {
+	if s := head + strings.Join(items, ", "); len(s) <= n {
+		return s
+	}
+	s := head + items[0]
+	for _, it := range items[1:] {
+		if len(s)+len(", ")+len(it)+len(", ...") > n {
+			break
+		}
+		s += ", " + it
+	}
+	return s + ", ..."
 }
 
 // notInTree refuses a path that is not a file of the index and names the
@@ -147,13 +363,17 @@ func (d *Decl) names() string {
 	return d.Sig
 }
 
+// text is d's declaration text at detail det.
+func (d *Decl) text(det Detail) string {
+	if det == Names {
+		return d.names()
+	}
+	return d.Sig
+}
+
 // line is d's line in a file outline.
 func (d *Decl) line(det Detail) string {
-	text := d.Sig
-	if det == Names {
-		text = d.names()
-	}
-	s := fmt.Sprintf("  %d-%d  %s", d.First, d.Last, text)
+	s := fmt.Sprintf("  %d-%d  %s", d.First, d.Last, d.text(det))
 	if d.Kind != "const" && d.Kind != "var" {
 		s += fmt.Sprintf("  used %d", d.Used)
 	}

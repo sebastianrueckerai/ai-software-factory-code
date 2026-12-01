@@ -44,7 +44,7 @@
 
 (call_expression
   function: (selector_expression
-    operand: (identifier) @qualifier
+    operand: (_) @qualifier
     field: (field_identifier) @ref.call))
 
 (type_identifier) @ref.type
