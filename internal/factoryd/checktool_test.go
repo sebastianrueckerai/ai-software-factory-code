@@ -17,7 +17,8 @@ import (
 )
 
 // checkDriver loads the baked check plugin under node and calls its tool
-// once in the repository it is given. The check tool's 600 s timer fires
+// in the repository it is given, once, or CHECK_TEST_CALLS times at once,
+// the first call's answer the result. The check tool's 600 s timer fires
 // after CHECK_TEST_TIMEOUT_MS only, the one test that provokes a timeout;
 // every other run keeps the real 600 s, and every delay asked is reported.
 const checkDriver = `import { pathToFileURL } from "node:url"
@@ -28,12 +29,15 @@ const later = globalThis.setTimeout
 globalThis.setTimeout = (fn, ms, ...rest) => { timers.push(ms); return later(fn, ms === 600000 && fast ? fast : ms, ...rest) }
 const hooks = await (await import(pathToFileURL(plugin))).default({})
 const tool = hooks.tool.check
-const result = await tool.execute({}, { directory: repo, worktree: repo, abort: new AbortController().signal, metadata() {} })
-console.log(JSON.stringify({ result, timers, description: tool.description, args: tool.args }))
+const calls = Array.from({ length: Number(process.env.CHECK_TEST_CALLS) || 1 }, () =>
+  tool.execute({}, { directory: repo, worktree: repo, abort: new AbortController().signal, metadata() {} }))
+const [result, ...others] = await Promise.all(calls)
+console.log(JSON.stringify({ result, others, timers, description: tool.description, args: tool.args }))
 `
 
 type checkRun struct {
 	Result      json.RawMessage `json:"result"`
+	Others      []string        `json:"others"`
 	Timers      []int           `json:"timers"`
 	Description string          `json:"description"`
 	Args        map[string]any  `json:"args"`
@@ -240,15 +244,17 @@ func TestCheckToolTimesOut(t *testing.T) {
 }
 
 // A long output is cut as the bash tool cuts it: the answer holds at most
-// 2000 lines and 51200 bytes, the output's last lines between the exit, the
-// two lines naming the file that holds the whole output, and the fix line.
+// 2000 lines and 51200 bytes. Between the exit with the line naming the
+// file that holds the whole output and the fix line, it holds the output's
+// first lines, where a failure starts, and its last lines, around the line
+// that marks the cut, each half of the room the other four lines leave.
 func TestCheckToolCutsALongOutput(t *testing.T) {
 	whole := func(answer string) (lines []string, saved string) {
 		t.Helper()
 		lines = strings.Split(answer, "\n")
-		path, ok := strings.CutPrefix(lines[2], "Full output saved to: ")
-		if len(lines) < 4 || lines[1] != "...output truncated..." || !ok || filepath.Dir(path) != filepath.Clean(os.TempDir()) {
-			t.Fatalf("answer opens %q, want the exit and the saved file under %s", lines[:min(3, len(lines))], os.TempDir())
+		path, ok := strings.CutPrefix(lines[1], "Full output saved to: ")
+		if len(lines) < 4 || !ok || filepath.Dir(path) != filepath.Clean(os.TempDir()) {
+			t.Fatalf("answer opens %q, want the exit and the saved file under %s", lines[:min(2, len(lines))], os.TempDir())
 		}
 		t.Cleanup(func() { os.Remove(path) })
 		b, err := os.ReadFile(path)
@@ -257,6 +263,7 @@ func TestCheckToolCutsALongOutput(t *testing.T) {
 		}
 		return lines, string(b)
 	}
+	// 1996 lines of room: the first 998 and the last 998 of 3000
 	answer, _ := runCheckTool(t, checkRepo(t, "for i in $(seq 1 3000); do echo \"line $i\"; done\nexit 2\n"), "").answer(t)
 	lines, saved := whole(answer)
 	var all strings.Builder
@@ -264,18 +271,32 @@ func TestCheckToolCutsALongOutput(t *testing.T) {
 		fmt.Fprintf(&all, "line %d\n", i)
 	}
 	if len(lines) != 2000 || tookLine.FindStringSubmatch(lines[0]) == nil || tookLine.FindStringSubmatch(lines[0])[1] != "2" ||
-		lines[3] != "line 1005" || lines[1998] != "line 3000" || lines[1999] != "fix the cause and run check again" {
-		t.Fatalf("the answer holds %d lines: %q … %q", len(lines), lines[:4], lines[len(lines)-2:])
+		lines[2] != "line 1" || lines[999] != "line 998" || lines[1000] != "...output truncated..." ||
+		lines[1001] != "line 2003" || lines[1998] != "line 3000" || lines[1999] != "fix the cause and run check again" {
+		t.Fatalf("the answer holds %d lines: %q … %q … %q", len(lines), lines[:3], lines[998:1002], lines[len(lines)-2:])
 	}
 	if saved != all.String() {
 		t.Errorf("the saved file holds %d bytes, want the whole output's %d", len(saved), all.Len())
 	}
-	// 100 lines of 2000 bytes: 25 of them, 50,024 bytes with their
-	// newlines, fit the 51,200 beside the other four lines; 26 would not
+	// 100 lines of 2000 bytes: each half of the room the other four lines
+	// leave, about 25,500 bytes, holds 12 of them, 24,011 bytes with the
+	// newlines between them; 13, 26,012 bytes, would not fit
 	answer, _ = runCheckTool(t, checkRepo(t, "for i in $(seq -w 1 100); do printf '%s%01997d\\n' $i 0; done\nexit 2\n"), "").answer(t)
 	lines, saved = whole(answer)
-	if len(answer) > 51200 || len(lines) != 29 || lines[3] != "076"+strings.Repeat("0", 1997) || lines[27] != "100"+strings.Repeat("0", 1997) || len(saved) != 100*2001 {
-		t.Fatalf("the answer holds %d bytes in %d lines, the first output line %.8q, the file %d bytes", len(answer), len(lines), lines[3], len(saved))
+	if len(answer) > 51200 || len(lines) != 28 || lines[2] != "001"+strings.Repeat("0", 1997) || lines[13] != "012"+strings.Repeat("0", 1997) ||
+		lines[14] != "...output truncated..." || lines[15] != "089"+strings.Repeat("0", 1997) || lines[26] != "100"+strings.Repeat("0", 1997) || len(saved) != 100*2001 {
+		t.Fatalf("the answer holds %d bytes in %d lines, the first output line %.8q, the file %d bytes", len(answer), len(lines), lines[2], len(saved))
+	}
+}
+
+// A second call while a check runs is refused with the state and the
+// action, and the first answers as it would alone.
+func TestCheckToolRunsOneCheckAtATime(t *testing.T) {
+	run := runCheckTool(t, checkRepo(t, "sleep 1\necho done\n"), "", "CHECK_TEST_CALLS=2")
+	answer, _ := run.answer(t)
+	if lines := strings.Split(answer, "\n"); len(lines) != 3 || lines[1] != "done" || lines[2] != "passed: end the session with your last message" ||
+		!slices.Equal(run.Others, []string{"check: a check is running: wait for its answer"}) {
+		t.Fatalf("answers %q and %q", answer, run.Others)
 	}
 }
 
@@ -285,9 +306,8 @@ func TestCheckToolSaysWhenTheOutputCannotBeSaved(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 	answer, _ := runCheckTool(t, checkRepo(t, "for i in $(seq 1 3000); do echo \"line $i\"; done\nexit 2\n"), "", "TMPDIR="+missing).answer(t)
 	lines := strings.Split(answer, "\n")
-	if len(lines) != 2000 || lines[1] != "...output truncated..." ||
-		!strings.HasPrefix(lines[2], "Full output could not be saved: ENOENT: no such file or directory, open '"+missing+"/check-") ||
-		lines[3] != "line 1005" || lines[1999] != "fix the cause and run check again" {
+	if len(lines) != 2000 || !strings.HasPrefix(lines[1], "Full output could not be saved: ENOENT: no such file or directory, open '"+missing+"/check-") ||
+		lines[2] != "line 1" || lines[1000] != "...output truncated..." || lines[1001] != "line 2003" || lines[1999] != "fix the cause and run check again" {
 		t.Fatalf("the answer holds %d lines: %q … %q", len(lines), lines[:min(4, len(lines))], lines[len(lines)-1])
 	}
 }
