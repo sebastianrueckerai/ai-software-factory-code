@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -60,9 +61,7 @@ func check(tool prompts.Tool, want reflect.Type, input any, args []byte, cut boo
 	}
 	if own, ok := v.Elem().Interface().(answerFaults); ok {
 		for _, line := range own.Faults(input) {
-			if !slices.ContainsFunc(faults, func(f prompts.Fault) bool { return f.Line == line }) {
-				faults = append(faults, prompts.Fault{Line: line})
-			}
+			faults = append(faults, prompts.Fault{Line: line})
 		}
 	}
 	return fixed, faults, repairs
@@ -153,7 +152,9 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 		var refusal *policy.Refusal
 		if err != nil && !retried && ctx.Err() == nil && !errors.As(err, &refusal) && !errors.Is(err, context.DeadlineExceeded) {
 			retried = true
-			m.rung(ctx, taskID, p, rung, map[string]any{"model": model, "refusal": step["refusal"], "outcome": "the call failed, asked once more: " + err.Error()})
+			failed := maps.Clone(step)
+			failed["outcome"] = "the call failed, asked once more: " + err.Error()
+			m.rung(ctx, taskID, p, rung, failed)
 			if d, ok := ctx.Deadline(); ok {
 				wait = callTimeout(time.Now(), d, timeout)
 			}
