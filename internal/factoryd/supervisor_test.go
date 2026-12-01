@@ -442,6 +442,17 @@ func TestChatTellsTheWatchOfTheCallOnceMore(t *testing.T) {
 	}
 }
 
+// A failed call asked once more tells the watch of the call once more,
+// as a rung does.
+func TestChatTellsTheWatchOfAFailedCallOnceMore(t *testing.T) {
+	var told []time.Duration
+	ctx := context.WithValue(context.Background(), oneMoreKey{}, func(d time.Duration) { told = append(told, d) })
+	ll := &fakeLiteLLM{statuses: []int{http.StatusBadGateway}, content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
+	if _, _, err := testSupervisorModel(ll.srv(t).URL).Chat(ctx, "t1", "big", time.Minute, testPrompt(t, "model-review", reviewFacts{}), map[string]any{}); err != nil || !slices.Equal(told, []time.Duration{time.Minute}) || len(ll.chats) != 2 {
+		t.Fatalf("Chat: %v after %d calls, told %v; want one more call of a minute told", err, len(ll.chats), told)
+	}
+}
+
 // A call its timeout cut says so in plain words and stays a deadline
 // exceeded for the callers that read one.
 func TestChatNamesItsTimeout(t *testing.T) {

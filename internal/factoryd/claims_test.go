@@ -15,7 +15,6 @@ import (
 	"go.temporal.io/sdk/worker"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -761,30 +760,6 @@ func TestModelReviewTellsTheWatchItsElapsedWaves(t *testing.T) {
 	told := modelReviewWaves(t, &fakeLiteLLM{content: `{"verdict":"concerns","summary":"s","findings":["Y"],"strict_improvement":false,"claims":[{"finding":0,"kind":"test","symbol":"TestY","package":"x","ref":"head","outcome":"pass"}]}`})
 	if last := told[len(told)-1]; last != 1804 {
 		t.Fatalf("waves told = %v, want the last 1804", told)
-	}
-}
-
-// The retry of a failed call tells the elapsed waves and one more: 4 + 1
-// = 5.
-func TestModelReviewRetryTellsItsElapsedWavesAndOne(t *testing.T) {
-	ll := &fakeLiteLLM{statuses: []int{http.StatusBadGateway}, content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
-	if told := modelReviewWaves(t, ll); !slices.Contains(told, 5) {
-		t.Fatalf("waves told = %v, want a retry tell of 5", told)
-	}
-}
-
-// The retry of a failed call gets a wave of its own: 10 min in at 6 min a
-// wave is ceil(1.67) = 2 waves, so it tells 3.
-func TestReviewRetryTellsAWaveBeyondTheElapsedOnes(t *testing.T) {
-	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{})
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
-	var told []int
-	ctx := context.WithValue(context.Background(), wavesKey{}, func(n int) { told = append(told, n) })
-	call := reviewCall{Prompt: testPrompt(t, "model-review", reviewFacts{}), Input: func() any { return map[string]string{} }}
-	r.reviewRetry(ctx, "t1", "big", 6*time.Minute, time.Now().Add(-10*time.Minute), call)
-	if len(told) != 1 || told[0] != 3 {
-		t.Fatalf("told = %v, want 3 (two elapsed waves, and one for the retry)", told)
 	}
 }
 

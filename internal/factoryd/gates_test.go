@@ -1093,11 +1093,11 @@ func TestModelReviewTakesThePinnedTimeout(t *testing.T) {
 }
 
 // A task at its budget cap: the gateway refuses the review with
-// refused_budget, and again on the one retry, which becomes the review's
-// note on the pull request and the card; an upstream error is a note too,
-// after its one retry. An invalid answer, or one cut at its limit, is a
-// note once the answer ladder's rungs on big, big again and premium are
-// spent. None fails the gate.
+// refused_budget, and again on callAll's one retry for headroom, which
+// becomes the review's note on the pull request and the card; an upstream
+// error is a note too, after the answer ladder's one retry. An invalid
+// answer, or one cut at its limit, is a note once the answer ladder's
+// rungs on big, big again and premium are spent. None fails the gate.
 func TestModelReviewNotes(t *testing.T) {
 	const invalid = "model review answer invalid: step model-review on card t1: no answer of its shape after 3 calls, the last on premium: "
 	for name, tc := range map[string]struct {
@@ -1204,9 +1204,9 @@ func TestModelReviewAsksAnAnswerThatDoesNotParseOnceMore(t *testing.T) {
 	}
 }
 
-// A call that failed without the gateway refusing it — a transport EOF,
-// a 502 — is asked once more with the same input; the retry's verdict is
-// the review's. A money refusal is never called again.
+// A call that failed without the gateway refusing it, a transport EOF or
+// a 502, is asked once more with the same input on the answer ladder's
+// rung; the retry's verdict is the review's.
 func TestModelReviewAsksAFailedCallOnceMore(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, _, _ := newGateRunner(t, gateTask, fj)

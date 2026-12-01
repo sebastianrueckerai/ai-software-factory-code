@@ -528,8 +528,9 @@ func TestGateAuditOfThirtyRefusedPartsIsOneFinding(t *testing.T) {
 	}
 }
 
-// Five calls the upstream answers 429, each with its own body: one
-// finding, keyed on the status, names the five parts.
+// Five parts whose calls, each asked once more, the upstream answers 429,
+// each with its own body: one finding, keyed on the status, names the five
+// parts after 10 calls.
 func TestGateAuditOfFailedPartsCollapsesByStatus(t *testing.T) {
 	var n atomic.Int32
 	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -543,7 +544,7 @@ func TestGateAuditOfFailedPartsCollapsesByStatus(t *testing.T) {
 	val, err := execActivity(t, r, ActivityGateAudit, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	res := getInto[AuditResult](t, val, err)
 	want := []AuditFinding{{Item: auditNoVerdict, Why: "parts 1 to 5 of 5: the audit call failed: status 429"}}
-	if !slices.Equal(res.Findings, want) || n.Load() != 5 {
+	if !slices.Equal(res.Findings, want) || n.Load() != 10 {
 		t.Fatalf("audit = %+v after %d calls, want %+v", res, n.Load(), want)
 	}
 }

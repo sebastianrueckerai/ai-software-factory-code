@@ -1943,17 +1943,6 @@ func reviewAnswer(content string, err error) Review {
 	return parseReview(content)
 }
 
-// reviewRetry makes the review's one more call on a call that failed
-// without the gateway refusing it: the same part, the same prompt and the
-// same model. The retry's cost books to the card like the first call; its
-// answer is the review's, and a second failure, or a refused call, is the
-// note. a is the call's answer as the ladder gave it.
-func (r *Runner) reviewRetry(ctx context.Context, taskID, model string, timeout time.Duration, began time.Time, call reviewCall) (rv Review, a answered) {
-	boundByParts(ctx, wavesSince(began, timeout)+1)
-	a, err := r.supervisor.chat(ctx, taskID, model, timeout, call.Prompt, call.Input())
-	return reviewAnswer(a.Content, err), a
-}
-
 // combineReviews joins the verdicts of a diff's parts: concerns with every
 // part's findings when any part has concerns, else approve; a strict
 // improvement only when every part says so. The claims renumber to the
@@ -2179,15 +2168,6 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 	low, by := false, model
 	for i, res := range results {
 		a, got := reviewAnswer(res.Content, res.Err), res.answered
-		// a call that failed without the gateway refusing it (a transport
-		// EOF, say) is asked once more on the same part and the same model
-		// (reviewRetry). An answer of no shape took the answer ladder's
-		// rungs inside this round already, and a money refusal is never
-		// called again: its note says what lifts it (reviewUnblocks)
-		var bad *badAnswerError
-		if res.Err != nil && refusalOf(a.Note) == "" && !errors.As(res.Err, &bad) {
-			a, got = r.reviewRetry(ctx, t.ID, model, pinned.Limits.SupervisorTimeout, began, calls[i])
-		}
 		if a.Verdict == "" {
 			if len(parts) > 1 {
 				// the parts after it that share its note, a refusal the

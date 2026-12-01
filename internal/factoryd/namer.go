@@ -62,9 +62,9 @@ type Namer struct {
 	Current func() policy.Version
 }
 
-// Name names t's plan and records the name. A failed ask, or one no rung
-// of the ladder made a name, is not asked again, as a filing never waits
-// on a broken gateway. Each is logged, and the latter files the step's
+// Name names t's plan and records the name. An ask that failed once more
+// on its rung, or one no rung of the ladder made a name, is not asked
+// again, as a filing never waits on a broken gateway. Each is logged, and the latter files the step's
 // repair card (fileAnswerRepair). The return is the name, "" when no
 // answer held.
 func (n *Namer) Name(ctx context.Context, t Task, title, outcome, summary string) string {

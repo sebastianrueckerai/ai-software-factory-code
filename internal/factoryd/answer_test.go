@@ -268,26 +268,55 @@ func TestAnswerCutsALongTextAfterRungThree(t *testing.T) {
 }
 
 // A rung whose call fails keeps the answer before it a cut fixes: a left of
-// 90 runes on small, then rung 1's call refused with a 503, is cut at its
-// cap of 79, and rung 1's step names the failure. A failed rung after an
-// answer no cut fixes is the call's error, as a failed first call is.
+// 90 runes on small, then rung 1's call and its one retry refused with a
+// 503, is cut at its cap of 79, and rung 1's steps name the failures. A
+// failed rung after an answer no cut fixes is the call's error, as a
+// failed first call is.
 func TestAnswerCutsALongTextWhenARungFails(t *testing.T) {
 	miss := left(strings.Repeat("word ", 15) + "abcd efgh ijklm")
-	ll, objects := &fakeLiteLLM{arguments: []string{miss}, statuses: []int{0, http.StatusServiceUnavailable}}, &fakeObjectStore{}
+	failed := []int{0, http.StatusServiceUnavailable, http.StatusServiceUnavailable}
+	ll, objects := &fakeLiteLLM{arguments: []string{miss}, statuses: failed}, &fakeObjectStore{}
 	got, err := caseBrief(t, ll, objects)
-	if want := strings.Repeat("word ", 15) + "abcd"; err != nil || got.Left != want || len(ll.chats) != 2 {
+	if want := strings.Repeat("word ", 15) + "abcd"; err != nil || got.Left != want || len(ll.chats) != 3 {
 		t.Fatalf("answer = %+v, %v after %d calls; want left %q", got, err, len(ll.chats), want)
 	}
 	steps := rungSteps(objects)
-	if len(steps) != 2 || steps[0]["rung"] != 1.0 || !strings.HasPrefix(steps[0]["outcome"].(string), "the call failed: ") ||
-		steps[1]["rung"] != 4.0 || steps[1]["outcome"] != "cut at the cap" {
-		t.Fatalf("rung steps = %v, want rung 1's failure and rung 4's cut", steps)
+	if len(steps) != 3 || steps[0]["rung"] != 1.0 || !strings.HasPrefix(steps[0]["outcome"].(string), "the call failed, asked once more: ") ||
+		steps[1]["rung"] != 1.0 || !strings.HasPrefix(steps[1]["outcome"].(string), "the call failed: ") ||
+		steps[2]["rung"] != 4.0 || steps[2]["outcome"] != "cut at the cap" {
+		t.Fatalf("rung steps = %v, want rung 1's two failures and rung 4's cut", steps)
 	}
-	ll = &fakeLiteLLM{arguments: []string{`{"happened":"","left":"The fix waits."}`}, statuses: []int{0, http.StatusServiceUnavailable}}
+	ll = &fakeLiteLLM{arguments: []string{`{"happened":"","left":"The fix waits."}`}, statuses: failed}
 	_, err = caseBrief(t, ll, &fakeObjectStore{})
 	var bad *badAnswerError
-	if err == nil || errors.As(err, &bad) || len(ll.chats) != 2 {
+	if err == nil || errors.As(err, &bad) || len(ll.chats) != 3 {
 		t.Fatalf("err = %v after %d calls, want rung 1's failed call", err, len(ll.chats))
+	}
+}
+
+// A call that fails without a gateway refusal is made once more on its
+// rung, and the ladder goes on from there: rung 0's answer with a blank
+// happened, rung 1's call refused with a 503, rung 1 again on small fits.
+// The failure is a step of rung 1. A second failure is the call's error.
+func TestAnswerAsksAFailedCallOnceMoreOnItsRung(t *testing.T) {
+	miss, fits := `{"happened":"","left":"The fix waits."}`, `{"happened":"The check-in found a fault.","left":"The fix waits."}`
+	ll, objects := &fakeLiteLLM{arguments: []string{miss, "", fits}, statuses: []int{0, http.StatusServiceUnavailable}}, &fakeObjectStore{}
+	got, err := caseBrief(t, ll, objects)
+	if err != nil || got.Happened != "The check-in found a fault." || !slices.Equal(asked(ll), []string{"small", "small", "small"}) {
+		t.Fatalf("answer = %+v, %v on %v; want rung 1's retry on small", got, err, asked(ll))
+	}
+	if msgs := messages(ll, 2); len(msgs) != 4 || !strings.HasSuffix(refusal(ll, 2), "\nhappened: empty") {
+		t.Fatalf("the retry's messages = %v, want rung 1's", msgs)
+	}
+	steps := rungSteps(objects)
+	if len(steps) != 2 || steps[0]["rung"] != 1.0 || !strings.HasPrefix(steps[0]["outcome"].(string), "the call failed, asked once more: status 503") ||
+		steps[1]["rung"] != 1.0 || steps[1]["outcome"] != nil {
+		t.Fatalf("rung steps = %v, want rung 1's failure and its retry", steps)
+	}
+	ll = &fakeLiteLLM{arguments: []string{miss}, statuses: []int{0, http.StatusServiceUnavailable, http.StatusServiceUnavailable}}
+	var bad *badAnswerError
+	if _, err = caseBrief(t, ll, &fakeObjectStore{}); err == nil || errors.As(err, &bad) || len(ll.chats) != 3 {
+		t.Fatalf("err = %v after %d calls, want the retry's failed call after 3", err, len(ll.chats))
 	}
 }
 

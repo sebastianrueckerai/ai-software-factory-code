@@ -98,7 +98,9 @@ type answered struct {
 // alias), each with the model's own answer as the assistant's message and
 // its refusal after it, so the model corrects rather than thinks again; a
 // rung on the model of the rung before it is skipped, and a rung after an
-// answer cut at its limit thinks at low depth. Past the rungs, or when a
+// answer cut at its limit thinks at low depth. The first call that fails
+// without a gateway refusal is made once more on its rung, as a transport
+// error or an upstream 5xx passes. Past the rungs, or when a
 // rung finds no time or its call fails, a text over its cap is cut at it;
 // otherwise a rung with no time is a context.DeadlineExceeded, a failed
 // call is the error, and any other fault is rung 4: a
@@ -124,7 +126,7 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 		return answered{}, fmt.Errorf("no timeout for the %s call", purpose)
 	}
 	ladder := append([]string{alias}, policy.AnswerLadder(purpose, alias)...)
-	wait, calls := timeout, 0
+	wait, calls, retried := timeout, 0, false
 	var more []map[string]any
 	var last reply
 	var from answered
@@ -148,6 +150,18 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 			step = map[string]any{"model": model, "refusal": last.lines()}
 		}
 		c, dep, err := m.call(ctx, taskID, model, purpose, wait, p.Text(), user, limit, low, tool, more...)
+		var refusal *policy.Refusal
+		if err != nil && !retried && ctx.Err() == nil && !errors.As(err, &refusal) {
+			retried = true
+			m.rung(ctx, taskID, p, rung, map[string]any{"model": model, "refusal": step["refusal"], "outcome": "the call failed, asked once more: " + err.Error()})
+			if d, ok := ctx.Deadline(); ok {
+				wait = callTimeout(time.Now(), d, timeout)
+			}
+			if wait > 0 {
+				oneMoreCall(ctx, wait)
+				c, dep, err = m.call(ctx, taskID, model, purpose, wait, p.Text(), user, limit, low, tool, more...)
+			}
+		}
 		if err != nil {
 			if rung > 0 {
 				step["outcome"] = "the call failed: " + err.Error()

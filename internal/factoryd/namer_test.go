@@ -261,8 +261,8 @@ func TestNamePlanSurvivesAGatewayError(t *testing.T) {
 	if name, ok := store.names["p1"]; ok {
 		t.Fatalf("stored %q, want nothing", name)
 	}
-	if len(ll.chats) != 1 {
-		t.Fatalf("%d calls, want 1: a failed ask is not retried", len(ll.chats))
+	if len(ll.chats) != 2 {
+		t.Fatalf("%d calls, want 2: a failed ask is asked once more on its rung and no more", len(ll.chats))
 	}
 	store.plans = []Task{{ID: "p1", Repository: "o/r", Objective: "Fix the check!"}}
 	store.revs = map[string]PlanRevision{"p1": {Plan: []byte(`{"summary":"a"}`)}}
