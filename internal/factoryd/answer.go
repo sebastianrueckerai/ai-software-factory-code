@@ -354,10 +354,10 @@ type answerRepairStore interface {
 // *badAnswerError, for the step that ran for card t: the card names the
 // step, t, the last refusal and fallback, what the step does without the
 // answer. One card of the step stands on t's repository while it waits,
-// so a fault that misses on every call files once, and a miss of another
-// card, or of t with another refusal, adds a line naming it to the
-// standing card's ask. A failed filing is logged: the step goes on with
-// its fallback either way. The return is the line a step's record names
+// so a fault that misses on every call files once. Another miss adds a
+// line naming its card to the standing card's ask, once per card and
+// without its refusal; a repeat of the filed miss adds none. A failed
+// filing is logged: the step goes on with its fallback either way. The return is the line a step's record names
 // the card in, "" for any other err.
 func fileAnswerRepair(ctx context.Context, store answerRepairStore, t Task, err error, fallback string) string {
 	var bad *badAnswerError
