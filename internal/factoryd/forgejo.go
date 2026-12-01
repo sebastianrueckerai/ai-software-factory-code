@@ -888,7 +888,7 @@ func (f *Forgejo) CommitParent(ctx context.Context, owner, repo, sha string) (st
 
 // FileAt reads path at ref.
 func (f *Forgejo) FileAt(ctx context.Context, owner, repo, ref, path string) ([]byte, error) {
-	return f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/raw/%s?ref=%s", owner, repo, path, url.QueryEscape(ref)), nil, http.StatusOK)
+	return f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/raw/%s?ref=%s", owner, repo, (&url.URL{Path: path}).EscapedPath(), url.QueryEscape(ref)), nil, http.StatusOK)
 }
 
 // CIRunnerRegistration is a freshly registered ephemeral runner. Secret is
