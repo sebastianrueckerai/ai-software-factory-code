@@ -1,0 +1,351 @@
+// Package codemap indexes the declarations of Go, TypeScript, JavaScript and
+// Python code with tree-sitter and prints outlines of them for agents.
+package codemap
+
+import (
+	"bytes"
+	"cmp"
+	"io/fs"
+	"iter"
+	"os"
+	"path"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	ts "github.com/tree-sitter/go-tree-sitter"
+)
+
+// Decl is one declaration: a function, a method, a type, or a const or
+// var declaration. A group with several names is one Decl whose Name
+// joins them ("Max, min").
+type Decl struct {
+	Path        string // slash path from the root
+	First, Last int    // lines of the declaration, its doc comment left out
+	Kind        string // "func", "method", "type", "const", "var"
+	Recv        string // a method's type name, without "*"
+	Name        string
+	Sig         string // the declaration text at detail "signatures"
+	Doc         string // the doc comment's first line
+	Test        bool   // in a test file
+	Used        int    // filled by Task 3
+}
+
+type Detail string
+
+const (
+	Names      Detail = "names"
+	Signatures Detail = "signatures"
+	Docs       Detail = "docs"
+	Code       Detail = "code"
+	Limit             = 6000
+)
+
+// Refusal is a result that tells the agent the state and the fitting action.
+type Refusal struct{ Text string }
+
+func (r *Refusal) Error() string { return r.Text }
+
+// Index holds every file it was built from and the declarations of the
+// supported ones.
+type Index struct {
+	files map[string]*file
+	paths []string // every file's path, sorted
+}
+
+type file struct {
+	lang    *lang // nil when outline does not read the language
+	lines   int
+	errLine int     // the line of the first syntax error, or 0
+	decls   []*Decl // in source order, an enclosing declaration first
+}
+
+// Build indexes files, a sequence of slash paths and their contents.
+func Build(files iter.Seq2[string, []byte]) *Index {
+	x := &Index{files: map[string]*file{}}
+	query := map[*lang]*ts.Query{}
+	for _, l := range langs {
+		src, err := queries.ReadFile("queries/" + l.query)
+		if err != nil {
+			panic(err)
+		}
+		q, qerr := ts.NewQuery(l.grammar, string(src))
+		if qerr != nil {
+			panic(l.query + ": " + qerr.Error())
+		}
+		defer q.Close()
+		query[l] = q
+	}
+	type job struct {
+		path string
+		src  []byte
+		f    *file
+	}
+	jobs := make(chan job)
+	var wg sync.WaitGroup
+	for range runtime.GOMAXPROCS(0) {
+		wg.Go(func() {
+			p := ts.NewParser()
+			defer p.Close()
+			c := ts.NewQueryCursor()
+			defer c.Close()
+			for j := range jobs {
+				j.f.parse(p, c, query[j.f.lang], j.path, j.src)
+			}
+		})
+	}
+	for p, src := range files {
+		f := &file{lang: langOf(p), lines: bytes.Count(src, []byte("\n"))}
+		if len(src) > 0 && src[len(src)-1] != '\n' {
+			f.lines++
+		}
+		x.files[p] = f
+		x.paths = append(x.paths, p)
+		if f.lang != nil {
+			jobs <- job{p, src, f}
+		}
+	}
+	close(jobs)
+	wg.Wait()
+	slices.Sort(x.paths)
+	return x
+}
+
+// Dir reads the files under root: no directory named vendor, node_modules
+// or testdata below root, none whose name starts with a dot, no file over
+// 1 MiB and nothing outside root.
+func Dir(root string) iter.Seq2[string, []byte] {
+	return func(yield func(string, []byte) bool) {
+		r, err := os.OpenRoot(root)
+		if err != nil {
+			return
+		}
+		defer r.Close()
+		fsys := r.FS()
+		_ = fs.WalkDir(fsys, ".", func(p string, e fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if n := e.Name(); e.IsDir() {
+				if p != "." && (n == "vendor" || n == "node_modules" || n == "testdata" || strings.HasPrefix(n, ".")) {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if !e.Type().IsRegular() {
+				return nil
+			}
+			if info, err := e.Info(); err != nil || info.Size() > 1<<20 {
+				return nil
+			}
+			src, err := fs.ReadFile(fsys, p)
+			if err != nil {
+				return nil
+			}
+			if !yield(p, src) {
+				return fs.SkipAll
+			}
+			return nil
+		})
+	}
+}
+
+func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath string, src []byte) {
+	if err := p.SetLanguage(f.lang.grammar); err != nil {
+		panic(err)
+	}
+	tree := p.Parse(src, nil)
+	defer tree.Close()
+	root := tree.RootNode()
+	if root.HasError() {
+		f.errLine = errLine(root)
+	}
+
+	type found struct {
+		d          *Decl
+		start, end uint
+		names      []string
+	}
+	var all []*found
+	byNode := map[uintptr]*found{}
+	capture := q.CaptureNames()
+	ms := c.Matches(q, root, src)
+	for m := ms.Next(); m != nil; m = ms.Next() {
+		var def, name, body, qual *ts.Node
+		kind := ""
+		for _, cp := range m.Captures {
+			n := cp.Node
+			switch cn := capture[cp.Index]; {
+			case strings.HasPrefix(cn, "def."):
+				kind, def = cn[len("def."):], &n
+			case cn == "name":
+				name = &n
+			case cn == "body":
+				body = &n
+			case cn == "qualifier":
+				qual = &n
+			}
+		}
+		if def == nil || name == nil {
+			continue
+		}
+		n, lead := *def, ""
+		// A Go type spec in a group is a declaration of its own; a lone
+		// one stands for its whole declaration.
+		if up := n.Parent(); up != nil && up.Kind() == "type_declaration" {
+			if up.Child(1).Kind() == "(" {
+				lead = "type "
+			} else {
+				n = *up
+			}
+		}
+		d := &Decl{
+			Path:  filePath,
+			First: int(n.StartPosition().Row) + 1,
+			Last:  int(n.EndPosition().Row) + 1,
+			Kind:  kind,
+			Test:  f.lang.test(path.Base(filePath)),
+			Doc:   doc(src, &n, body, f.lang.docInBody),
+		}
+		if qual != nil {
+			d.Recv = qual.Utf8Text(src)
+		}
+		if kind != "const" && kind != "var" {
+			d.Sig = declText(src, &n, name, body, kind, lead)
+		}
+		nf := &found{d, n.StartByte(), n.EndByte(), []string{name.Utf8Text(src)}}
+		switch old := byNode[n.Id()]; {
+		case old == nil:
+			byNode[n.Id()] = nf
+			all = append(all, nf)
+		case old.d.Kind == kind:
+			if !slices.Contains(old.names, nf.names[0]) {
+				old.names = append(old.names, nf.names[0])
+			}
+		case old.d.Kind == "const" || old.d.Kind == "var":
+			// a function bound to a const or var is a function
+			*old = *nf
+		}
+	}
+
+	slices.SortFunc(all, func(a, b *found) int {
+		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end))
+	})
+	for _, fd := range all {
+		d := fd.d
+		d.Name = strings.Join(fd.names, ", ")
+		if d.Kind == "const" || d.Kind == "var" {
+			d.Sig = d.Kind + " " + d.Name
+			if len(fd.names) > 1 {
+				d.Sig = d.Kind + " (" + d.Name + ")"
+			}
+			d.Sig = cut(d.Sig, 200)
+		}
+		f.decls = append(f.decls, d)
+	}
+}
+
+// errLine is the line of the first ERROR or MISSING node under n, or 0.
+func errLine(n *ts.Node) int {
+	if n.IsError() || n.IsMissing() {
+		return int(n.StartPosition().Row) + 1
+	}
+	for i := range n.ChildCount() {
+		if c := n.Child(i); c.HasError() || c.IsMissing() {
+			if l := errLine(c); l > 0 {
+				return l
+			}
+		}
+	}
+	return 0
+}
+
+// declText is the source from n's start to its body, on one line. A type
+// with no body keeps at most 60 bytes after its name.
+func declText(src []byte, n, name, body *ts.Node, kind, lead string) string {
+	end := n.EndByte()
+	if body != nil {
+		end = body.StartByte()
+		for s := body.PrevSibling(); s != nil; s = s.PrevSibling() {
+			if !s.IsExtra() {
+				end = s.EndByte()
+				break
+			}
+		}
+	}
+	text := lead + oneLine(src[n.StartByte():end])
+	if kind == "type" && body == nil {
+		head := lead + oneLine(src[n.StartByte():name.EndByte()])
+		text = head + cut(text[len(head):], 60)
+	}
+	return cut(text, 200)
+}
+
+// doc is the first line of n's doc: the comment lines right above n, or
+// with inBody the string that opens its body.
+func doc(src []byte, n, body *ts.Node, inBody bool) string {
+	if inBody {
+		if body == nil {
+			return ""
+		}
+		for i := range body.NamedChildCount() {
+			st := body.NamedChild(i)
+			if st.Kind() == "comment" {
+				continue
+			}
+			if s := st.NamedChild(0); st.Kind() == "expression_statement" && s != nil && s.Kind() == "string" {
+				for j := range s.NamedChildCount() {
+					if c := s.NamedChild(j); c.Kind() == "string_content" {
+						return docLine(c.Utf8Text(src))
+					}
+				}
+			}
+			return ""
+		}
+		return ""
+	}
+	var top *ts.Node
+	row := n.StartPosition().Row
+	for c := n.PrevSibling(); c != nil && c.Kind() == "comment" && c.EndPosition().Row+1 >= row; c = c.PrevSibling() {
+		if code := c.PrevSibling(); code != nil && code.EndPosition().Row == c.StartPosition().Row {
+			break
+		}
+		top, row = c, c.StartPosition().Row
+	}
+	if top == nil {
+		return ""
+	}
+	return docLine(top.Utf8Text(src))
+}
+
+// docLine is the first line of text in a comment or string.
+func docLine(s string) string {
+	for _, m := range []string{"/**", "/*", "//", "#"} {
+		if strings.HasPrefix(s, m) {
+			s = s[len(m):]
+			break
+		}
+	}
+	for line := range strings.Lines(strings.TrimSuffix(s, "*/")) {
+		if line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "*")); line != "" {
+			return cut(line, 200)
+		}
+	}
+	return ""
+}
+
+func oneLine(b []byte) string { return strings.Join(strings.Fields(string(b)), " ") }
+
+// cut keeps s within n bytes, marked "..." when cut.
+func cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	i := n - 3
+	for i > 0 && !utf8.RuneStart(s[i]) {
+		i--
+	}
+	return s[:i] + "..."
+}
