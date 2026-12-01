@@ -255,7 +255,7 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	if err != nil {
 		return s, startError{"telemetry", err}
 	}
-	if s.tel, err = newSessionTelemetry(otelProviders.Tracer, otelProviders.Meter, s.env.taskID, s.env.sessionID, s.env.model); err != nil {
+	if s.tel, err = newSessionTelemetry(otelProviders.Tracer, otelProviders.Meter, s.env.taskID, s.env.sessionID, s.env.model, s.env.step); err != nil {
 		return s, startError{"telemetry", err}
 	}
 	s.tel.start()
