@@ -105,17 +105,17 @@ func sessionProfiles(t *testing.T) map[string]prompts.Profile {
 }
 
 // Each session step keeps the harness tools its job uses: the coder all
-// seven, check among them, the prover no todo list and no check, the
-// planner no edit, and screening and the map step only the three that
-// read.
+// nine, check among them, the prover no todo list, no check and no code
+// map, the planner no edit, the map step the three that read and outline,
+// and screening only the three.
 func TestSessionToolSets(t *testing.T) {
+	planner := []string{"bash", "glob", "grep", "outline", "read", "uses"}
 	want := map[string][]string{
-		"coding":       {"bash", "check", "edit", "glob", "grep", "read", "todowrite"},
-		"coding-card":  {"bash", "check", "edit", "glob", "grep", "read", "todowrite"},
+		"coding":       {"bash", "check", "edit", "glob", "grep", "outline", "read", "todowrite", "uses"},
+		"coding-card":  {"bash", "check", "edit", "glob", "grep", "outline", "read", "todowrite", "uses"},
 		"prover":       {"bash", "edit", "glob", "grep", "read"},
-		"planner-spec": {"bash", "glob", "grep", "read"}, "planner-criteria": {"bash", "glob", "grep", "read"}, "planner-cards": {"bash", "glob", "grep", "read"},
-		"planner-replan": {"bash", "glob", "grep", "read"}, "planner-revert": {"bash", "glob", "grep", "read"},
-		"repo-map":  {"glob", "grep", "read"},
+		"planner-spec": planner, "planner-criteria": planner, "planner-cards": planner, "planner-replan": planner, "planner-revert": planner,
+		"repo-map":  {"glob", "grep", "outline", "read"},
 		"screening": {"glob", "grep", "read"},
 	}
 	for step, p := range sessionProfiles(t) {
@@ -670,8 +670,8 @@ func TestRepoMapLoadsProjectConfig(t *testing.T) {
 		t.Errorf("the map step's environment is %q, want none", env)
 	}
 	p := sessionProfiles(t)["repo-map"]
-	if got := slices.Sorted(slices.Values(p.Tools.Builtin)); !slices.Equal(got, []string{"glob", "grep", "read"}) {
-		t.Errorf("the map step's built-in tools = %q, want glob, grep and read", got)
+	if got := slices.Sorted(slices.Values(p.Tools.Builtin)); !slices.Equal(got, []string{"glob", "grep", "outline", "read"}) {
+		t.Errorf("the map step's built-in tools = %q, want glob, grep, outline and read", got)
 	}
 }
 

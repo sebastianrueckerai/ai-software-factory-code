@@ -24,9 +24,9 @@ agents_md: false
 budget_words: 1
 `
 
-// A harness session is offered only what its profile names: 5 of the 7
+// A harness session is offered only what its profile names: 7 of the 9
 // harness tools a profile may keep, the 3 tools no step keeps and 28 of
-// the 29 gateway tools are denied, 5 + 3 + 28 = 36 keys, and its standing
+// the 29 gateway tools are denied, 7 + 3 + 28 = 38 keys, and its standing
 // text replaces the harness preamble.
 func TestSessionConfigDeniesWhatTheProfileDrops(t *testing.T) {
 	c, err := load(fstest.MapFS{"profiles/s.yaml": {Data: []byte(sessionProfile)}, "chunks/s.md": {Data: []byte("S\n")}}, testWriting)
@@ -41,10 +41,10 @@ func TestSessionConfigDeniesWhatTheProfileDrops(t *testing.T) {
 		t.Errorf("agent.build.prompt = %q, want S", got)
 	}
 	permission := cfg["permission"].(map[string]any)
-	if len(permission) != 36 {
-		t.Errorf("permission holds %d keys, want 36: %v", len(permission), permission)
+	if len(permission) != 38 {
+		t.Errorf("permission holds %d keys, want 38: %v", len(permission), permission)
 	}
-	for _, tool := range []string{"check", "edit", "glob", "grep", "todowrite", "skill", "task", "webfetch", "factory-tools_web_search", "factory-tools_escalate"} {
+	for _, tool := range []string{"check", "edit", "glob", "grep", "outline", "todowrite", "uses", "skill", "task", "webfetch", "factory-tools_web_search", "factory-tools_escalate"} {
 		if permission[tool] != "deny" {
 			t.Errorf("permission %s = %v, want deny", tool, permission[tool])
 		}

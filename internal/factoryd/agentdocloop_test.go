@@ -332,7 +332,8 @@ func TestAgentDocLoopRequestsHoldAgentsOnlyWhereTheProfileLoadsIt(t *testing.T) 
 // identity proxy, a scripted model, the gateway's real MCP tool list. It
 // proves the captures the pages regenerate from: the chosen request tiles
 // with no unlabelled byte, the mode's gateway tool is on the wire, and
-// every built-in tool carries its text from internal/prompts/tools.
+// every built-in tool carries its text from internal/prompts/tools, and
+// the code map's tools require the path or the symbol alone.
 func TestAgentDocLoopRecord(t *testing.T) {
 	bin := os.Getenv("OPENCODE_RECORD_BIN")
 	if bin == "" {
@@ -424,6 +425,9 @@ func TestAgentDocLoopRecord(t *testing.T) {
 			if !slices.Contains(names, want) {
 				t.Errorf("%s: the wire offers no %s: %v", id, want, names)
 			}
+			if slices.Contains([]string{"coding", "planner", "repo-map"}, id) && !slices.Contains(names, "outline") {
+				t.Errorf("%s: the wire offers no outline: %v", id, names)
+			}
 			for _, tl := range b.Tools {
 				if strings.HasPrefix(tl.Name, "factory-tools_") {
 					continue
@@ -434,10 +438,16 @@ func TestAgentDocLoopRecord(t *testing.T) {
 					continue
 				}
 				var tool struct {
-					Function struct{ Description string } `json:"function"`
+					Function struct {
+						Description string
+						Parameters  struct{ Required []string }
+					} `json:"function"`
 				}
 				if err := json.Unmarshal(tl.Raw, &tool); err != nil || tool.Function.Description != strings.TrimSpace(string(text)) {
 					t.Errorf("%s: built-in %s's description = %q, want internal/prompts/tools/%s.md", id, tl.Name, tool.Function.Description, tl.Name)
+				}
+				if first, ok := map[string]string{"outline": "path", "uses": "symbol"}[tl.Name]; ok && !slices.Equal(tool.Function.Parameters.Required, []string{first}) {
+					t.Errorf("%s: %s requires %q, want %s alone", id, tl.Name, tool.Function.Parameters.Required, first)
 				}
 			}
 			if id == "message-responder" && !strings.Contains(userText, "A message from fixture-writer, a writer of this project") {

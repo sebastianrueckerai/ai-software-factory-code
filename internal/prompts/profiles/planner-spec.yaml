@@ -7,7 +7,7 @@ paragraph: planner-spec
 facts: session
 answer: ""
 tools:
-  builtin: [bash, glob, grep, read]
+  builtin: [bash, glob, grep, outline, read, uses]
   gateway: [analyze_image, digest, file_spec, manual, web_scrape, web_search]
   chat: []
 agents_md: false

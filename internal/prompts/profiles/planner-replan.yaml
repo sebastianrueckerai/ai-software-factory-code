@@ -7,7 +7,7 @@ paragraph: planner-replan
 facts: session
 answer: ""
 tools:
-  builtin: [bash, glob, grep, read]
+  builtin: [bash, glob, grep, outline, read, uses]
   gateway: [analyze_image, digest, file_replan, manual, web_scrape, web_search]
   chat: []
 agents_md: false
