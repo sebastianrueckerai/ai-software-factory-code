@@ -115,8 +115,9 @@ func TestNamePlanShrinksALongAnswer(t *testing.T) {
 	}
 }
 
+// A taken name is rung 1 of the answer ladder, whose refusal names it.
 func TestNamePlanRetriesATakenName(t *testing.T) {
-	ll := &fakeLiteLLM{contents: []string{`{"name":"quota guard"}`, `{"name":"quota lift"}`}}
+	ll := &fakeLiteLLM{contents: []string{`{"name":"Quota  Guard"}`, `{"name":"quota lift"}`}}
 	n, store := newNamer(t, ll, []string{"quota guard"})
 	if got := n.Name(context.Background(), nameTask(), "Quota the pager", "no more pages", "the quota blocks"); got != "quota lift" {
 		t.Fatalf("name %q, want %q", got, "quota lift")
@@ -124,8 +125,41 @@ func TestNamePlanRetriesATakenName(t *testing.T) {
 	if want := "Already taken by other open plans: quota guard"; !strings.Contains(nameAsk(t, ll, 2), want) {
 		t.Fatalf("the retry lists the taken name: %q", nameAsk(t, ll, 2))
 	}
+	if want := "\nname: Quota Guard is the name of another open plan"; !strings.HasSuffix(refusal(ll, 1), want) {
+		t.Fatalf("rung 1's refusal = %q, want it to end in %q", refusal(ll, 1), want)
+	}
 	if store.names["p1"] != "quota lift" {
 		t.Fatalf("stored %q, want %q", store.names["p1"], "quota lift")
+	}
+}
+
+// A name of a newline or of two letters is refused on the ladder's rungs,
+// each with its line, and the third answer names the plan single-spaced.
+func TestNamePlanRefusesANameThatDoesNotHold(t *testing.T) {
+	ll := &fakeLiteLLM{contents: []string{`{"name":"fix\nprod"}`, `{"name":"ab"}`, `{"name":"  fix   prod latency "}`}}
+	n, store := newNamer(t, ll, nil)
+	if got := n.Name(context.Background(), nameTask(), "Fix the check!", "the check passes", "it fails on rerun"); got != "fix prod latency" {
+		t.Fatalf("name %q, want %q", got, "fix prod latency")
+	}
+	if !strings.HasSuffix(refusal(ll, 1), "\nname: holds a control or format character") || !strings.HasSuffix(refusal(ll, 2), "\nname: 2 characters, at least 3") {
+		t.Fatalf("refusals = %q, %q; want the newline and the length named", refusal(ll, 1), refusal(ll, 2))
+	}
+	if store.names["p1"] != "fix prod latency" {
+		t.Fatalf("stored %q, want %q", store.names["p1"], "fix prod latency")
+	}
+}
+
+// A name cut at its cap past rung 3 is checked as any answer: "quota
+// guard is the plan name forever" cuts to "quota guard is the plan", which
+// another open plan holds, so no name stands and a human is asked.
+func TestNamePlanCutToATakenNameAsksAHuman(t *testing.T) {
+	ll := &fakeLiteLLM{content: `{"name":"quota guard is the plan name forever"}`}
+	n, store := newNamer(t, ll, []string{"Quota guard is the plan"})
+	if got := n.Name(context.Background(), nameTask(), "Fix the check!", "the check passes", "it fails on rerun"); got != "" {
+		t.Fatalf("name %q, want none", got)
+	}
+	if len(ll.chats) != 4 || len(store.filed) != 1 || !strings.Contains(store.filed[0].Objective, "name: 36 characters, at most 24") {
+		t.Fatalf("%d calls and cards %+v, want the ladder's 4 and one repair card", len(ll.chats), store.filed)
 	}
 }
 
@@ -234,42 +268,6 @@ func TestNamePlanSurvivesAGatewayError(t *testing.T) {
 	store.revs = map[string]PlanRevision{"p1": {Plan: []byte(`{"summary":"a"}`)}}
 	if got := n.NameOpenPlans(context.Background()); got != 0 {
 		t.Fatalf("NameOpenPlans named %d, want 0: the plan is still unnamed", got)
-	}
-}
-
-func TestPlanName(t *testing.T) {
-	for _, tt := range []struct {
-		in    string
-		taken []string
-		want  string
-		ok    bool
-	}{{
-		in:   "  fix   prod latency ",
-		want: "fix prod latency",
-		ok:   true,
-	}, {
-		in:   "abcdefghijklmnopqrstuvwxyz", // 26 runes, a tenth over the cap, as the ladder passes it
-		want: "abcdefghijklmnopqrstuvwxyz",
-		ok:   true,
-	}, {
-		in: "fix\nprod",
-	}, {
-		in: "fix‮prod", // a bidi override is a format character
-	}, {
-		in: "ab",
-	}, {
-		in:   "abcdefghijklmnopqrstuvwx", // 24 runes
-		want: "abcdefghijklmnopqrstuvwx",
-		ok:   true,
-	}, {
-		in:    " Fix  prod latency",
-		taken: []string{"Other plan", "fix prod LATENCY"},
-		want:  "Fix prod latency",
-	}} {
-		got, ok := PlanName(tt.in, tt.taken)
-		if ok != tt.ok || got != tt.want {
-			t.Fatalf("PlanName(%q, %q) = %q, %v; want %q, %v", tt.in, tt.taken, got, ok, tt.want, tt.ok)
-		}
 	}
 }
 

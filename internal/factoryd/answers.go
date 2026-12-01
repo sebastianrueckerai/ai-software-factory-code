@@ -139,6 +139,16 @@ type NameAnswer struct {
 	Name string `json:"name" max:"planNameMax" desc:"short plain words saying what the plan does, fixes or enables, one line, no trailing period"`
 }
 
+// Faults are what a name's schema cannot say (planNameFault), input the
+// naming ask (namingAsk).
+func (a NameAnswer) Faults(input any) []string {
+	ask, _ := input.(namingAsk)
+	if f := planNameFault(a.Name, ask.taken); f != "" {
+		return []string{"name: " + f}
+	}
+	return nil
+}
+
 // LivenessAnswer is the small class's answer to a rollout's liveness ask.
 type LivenessAnswer struct {
 	OK bool `json:"ok" desc:"true"`

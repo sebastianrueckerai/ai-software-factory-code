@@ -444,7 +444,7 @@ func TestTitleCarriesNoBounds(t *testing.T) {
 	lacks(t, "title", "60 characters", "surrounding quotes")
 }
 
-// The plan name's bound is normalizePlanName's.
+// The plan name's bounds are its answer type's: the cap and NameAnswer.Faults.
 func TestPlanNamerCarriesNoBounds(t *testing.T) {
 	lacks(t, "plan-namer", "24 characters")
 }
