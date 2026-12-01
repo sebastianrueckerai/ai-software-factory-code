@@ -282,7 +282,7 @@ func agentDocReview(ctx context.Context, gwURL string, v policy.Version, hc *htt
 		PR:    4711, Commit: "fixture-head-sha",
 		Diff:        diff,
 		Concurrency: concurrencyBlock(concurrencySites(files)),
-		Gates:       reviewGates{Policy: reviewPolicyOf(gates.Policy), Reproduction: gates.Reproduction},
+		Gates:       reviewGates{Policy: reviewPolicyOf(gates.Policy), Reproduction: reviewRepro(gates.Reproduction)},
 	}
 	system, err := prompts.Build("model-review", reviewFacts{Gates: gates, Input: in})
 	if err != nil {

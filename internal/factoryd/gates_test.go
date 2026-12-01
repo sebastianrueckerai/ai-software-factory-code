@@ -3866,7 +3866,7 @@ func reviewAllNotes() reviewInput {
 	return reviewInput{
 		Brief:      harness.TaskBrief{AuthorStanding: harness.StandingOutside},
 		Part:       "file 1 of 2, part 1 of 2",
-		Gates:      reviewGates{Reproduction: ReproResult{Ran: true, ByAgent: true, InTest: true, NotReproduced: "the fault"}, Companions: []CompanionGate{{}}},
+		Gates:      reviewGates{Reproduction: reviewRepro{Ran: true, ByAgent: true, InTest: true, NotReproduced: "the fault"}, Companions: []CompanionGate{{}}},
 		LastReview: &Review{},
 		LostTests:  []string{"a_test.go: TestB"},
 	}
@@ -3931,6 +3931,39 @@ func TestReviewFixturePromptIsTheNotesShorter(t *testing.T) {
 	all := testPrompt(t, "model-review", reviewFacts{Gates: g, Input: reviewAllNotes()}).Text()
 	if got := len(strings.Fields(all)) - len(strings.Fields(fixture)); got != 347 {
 		t.Errorf("the prompt with every note on is %d words longer than the fixture's, want 347", got)
+	}
+}
+
+// The review's input holds a reproduction only when a command ran, or the
+// agent's note on a fault it did not reproduce: no run shows no Ran and no
+// Exit to read as a failure.
+func TestModelReviewInputHoldsAReproductionThatRan(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		repro ReproResult
+		want  string
+	}{
+		{"no command", ReproResult{}, ""},
+		{"a note without a command", ReproResult{NotReproduced: "the fault"}, `{"NotReproduced":"the fault"}`},
+		{"a command that ran", ReproResult{Ran: true, Command: "go test ./x", Output: "ok", BaseExit: 1}, `{"Ran":true,"Command":"go test ./x","Exit":0,"Output":"ok","BaseExit":1}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
+			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
+			r.supervisor = testSupervisorModel(ll.srv(t).URL)
+			if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{Reproduction: tc.repro}); err != nil {
+				t.Fatal(err)
+			}
+			var in struct {
+				Gates map[string]json.RawMessage `json:"gates"`
+			}
+			if err := json.Unmarshal([]byte(userMessage(ll.chats[0])), &in); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(in.Gates["Reproduction"]); got != tc.want {
+				t.Fatalf("the input's reproduction = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

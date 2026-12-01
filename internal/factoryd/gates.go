@@ -1738,9 +1738,22 @@ type reviewPartInput struct {
 // order is the prompt's (reviewPromptFor), and the pin bounds the call.
 type reviewGates struct {
 	Policy       reviewPolicy
-	Reproduction ReproResult
+	Reproduction reviewRepro     `json:",omitzero"`
 	Audit        *AuditResult    `json:",omitempty"`
 	Companions   []CompanionGate `json:",omitempty"`
+}
+
+// reviewRepro is the reproduction gate as the review reads it: a run's
+// fields only when a command ran, else the agent's note alone.
+type reviewRepro ReproResult
+
+func (r reviewRepro) IsZero() bool { return !r.Ran && r.NotReproduced == "" }
+
+func (r reviewRepro) MarshalJSON() ([]byte, error) {
+	if r.Ran {
+		return json.Marshal(ReproResult(r))
+	}
+	return json.Marshal(struct{ NotReproduced string }{r.NotReproduced})
 }
 
 // reviewPolicy is the policy gate as the review reads it: what the change
@@ -2123,7 +2136,7 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 	first := reviewInput{
 		Brief: InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), Repository: t.Repository, SHA: t.SHA, Author: t.Author, AuthorStanding: t.Standing()}),
 		PR:    pr.Number, Commit: commit, Concurrency: concurrencyBlock(concurrencySites(prFiles)),
-		Gates: reviewGates{Policy: reviewPolicyOf(gates.Policy), Reproduction: gates.Reproduction, Audit: gates.Audit, Companions: gates.Companions}, LastReview: last,
+		Gates: reviewGates{Policy: reviewPolicyOf(gates.Policy), Reproduction: reviewRepro(gates.Reproduction), Audit: gates.Audit, Companions: gates.Companions}, LastReview: last,
 		CarriedRuns: carriedParts[0], Checks: checks, LostTests: namedLost(lost),
 		Cost: r.costState(ctx, t, 0),
 	}
