@@ -78,8 +78,8 @@ func decodeStrict(args []byte, v any) error {
 // StepAnswerRung is the timeline step of one rung of a typed answer:
 // detail {"answer": the step, "rung", "model", "refusal": the lines that
 // took the answer there, "repair": rung 0's fixes made to the rung's
-// answer}; a rung whose call failed names it in its "outcome", and so
-// does rung 4.
+// answer}; a rung whose call failed or found no time names it in its
+// "outcome", and so does rung 4.
 const StepAnswerRung = "answer_rung"
 
 // answered is a typed answer as the ladder gave it: its arguments as
@@ -100,7 +100,8 @@ type answered struct {
 // rung on the model of the rung before it is skipped, and a rung after an
 // answer cut at its limit thinks at low depth. Past the rungs, or when a
 // rung finds no time or its call fails, a text over its cap is cut at it;
-// otherwise a failed call is the error, and any other fault is rung 4: a
+// otherwise a rung with no time is a context.DeadlineExceeded, a failed
+// call is the error, and any other fault is rung 4: a
 // *badAnswerError naming the step, the card and the last refusal, which
 // the step's caller takes to a human.
 //
@@ -137,7 +138,10 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 				wait = callTimeout(time.Now(), d, timeout)
 			}
 			if wait <= 0 {
-				return m.past(ctx, taskID, p, tool, want, input, last, from, fmt.Sprintf("no time for rung %d after %d calls", rung, calls), nil)
+				late := fmt.Errorf("step %s on card %s: no time for rung %d after %d calls, the last refused for: %s: %w",
+					p.Step(), cardOf(ctx, taskID), rung, calls, strings.Join(last.lines(), "; "), context.DeadlineExceeded)
+				m.rung(ctx, taskID, p, rung, map[string]any{"model": ladder[rung], "refusal": last.lines(), "outcome": "no time for the call"})
+				return m.past(ctx, taskID, p, tool, want, input, last, from, "", late)
 			}
 			oneMoreCall(ctx, wait)
 			model, low, more = ladder[rung], last.cut, last.retry(tool.Name)
@@ -169,8 +173,8 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 
 // past is p's answer once no rung fixed last, which from gave: last cut at
 // its caps when its every fault is a text over its cap and the cut leaves
-// no fault; else failed, the error of a rung's call; else rung 4, the
-// error naming the step, the card, when and the last refusal.
+// no fault; else failed, the error of a rung's call or its deadline; else
+// rung 4, the error naming the step, the card, when and the last refusal.
 func (m *SupervisorModel) past(ctx context.Context, taskID string, p prompts.Prompt, tool prompts.Tool, want reflect.Type, input any, last reply, from answered, when string, failed error) (answered, error) {
 	if last.long() {
 		fixed, faults, repairs := check(tool, want, input, last.args, true)
