@@ -584,17 +584,19 @@ func tgz(t *testing.T, files ...[2]string) []byte {
 // The tree read lists the repository's files at a ref, one line a file,
 // directories without lines of their own; a path prefix narrows it; the
 // cut at 500 lines names the whole count, Forgejo's own truncation with
-// it; and the refusals name a missing ref, an empty one and a path that
-// leaves the repository.
+// it; no ref reads main; and the refusals name a missing ref and a path
+// that leaves the repository.
 func TestChatTreeRead(t *testing.T) {
 	r, g := newReadsRig(t)
 	r.fg.trees = map[string]string{"main": treeJSON}
 	equal(t, "the tree reads", reads(t, r, g,
 		"tree", `{"ref":"main"}`,
 		"tree", `{"ref":"main","path":"docs"}`,
+		"tree", `{}`,
 	), []string{
 		"cmd/app.go 312\ndocs/a.md 20\nREADME.md 1200\n",
 		"docs/a.md 20\n",
+		"cmd/app.go 312\ndocs/a.md 20\nREADME.md 1200\n",
 	})
 	// a wide, Forgejo-truncated tree: 502 files, the first 500 shown
 	wide := `{"truncated":true,"tree":[` + strings.TrimSuffix(strings.Repeat(`{"path":"g/x.go","type":"blob","size":1},`, 502), ",") + `]}`
@@ -608,14 +610,13 @@ func TestChatTreeRead(t *testing.T) {
 		[]string{"There are no files under cmd at bare."})
 	var treeRefusals []string
 	var treeStatuses []int
-	for _, in := range []toolInput{{}, {Ref: "nope"}, {Ref: "main", Path: "../x"}} {
+	for _, in := range []toolInput{{Ref: "nope"}, {Ref: "main", Path: "../x"}} {
 		code, sentence := refused(t, r, "tree", in)
 		treeStatuses = append(treeStatuses, code)
 		treeRefusals = append(treeRefusals, sentence)
 	}
-	equal(t, "the tree refusal statuses", treeStatuses, []int{400, 404, 400})
+	equal(t, "the tree refusal statuses", treeStatuses, []int{404, 400})
 	equal(t, "the tree refusals", treeRefusals, []string{
-		"The tree read needs a ref.",
 		"There is no tree at nope.",
 		"The path ../x leaves the repository.",
 	})
@@ -624,9 +625,9 @@ func TestChatTreeRead(t *testing.T) {
 // The grep read walks the ref's tarball in memory: one line a match,
 // binaries skipped by the NUL sniff, a file's first 64 KiB read, a line
 // cut at 200 characters, the walk stopped at 50 matches with the count
-// line naming every bound; and the refusals name a missing pattern or
-// ref, one that does not compile, a ref with no archive and an archive
-// over the read limit.
+// line naming every bound; no ref reads main; and the refusals name a
+// missing pattern, one that does not compile, a ref with no archive and
+// an archive over the read limit.
 func TestChatGrepRead(t *testing.T) {
 	r, g := newReadsRig(t)
 	long := strings.Repeat("x", 150) + "cache" + strings.Repeat("y", 200)
@@ -642,11 +643,13 @@ func TestChatGrepRead(t *testing.T) {
 		"grep", `{"pattern":"cache","ref":"main"}`,
 		"grep", `{"pattern":"c.che in","ref":"main","path":"docs"}`,
 		"grep", `{"pattern":"cache","ref":"main","path":".forgejo/workflows"}`,
+		"grep", `{"pattern":"plain"}`,
 	), []string{
 		"a.go:1:the cache leaks\na.go:3:cache hits\ndocs/d.md:1:cache in docs\n.forgejo/workflows/ci.yml:2:# cache\nlong.txt:1:" + long[:200] +
 			"\n(scanned 6 of 6 files, 5 matches)\n",
 		"docs/d.md:1:cache in docs\n(scanned 1 of 1 file, 1 match)\n",
 		".forgejo/workflows/ci.yml:2:# cache\n(scanned 1 of 1 file, 1 match)\n",
+		"a.go:2:plain\n(scanned 6 of 6 files, 1 match)\n",
 	})
 	// 51 matches: the 50 shown, the count line naming the cut
 	r.fg.archives["many"] = tgz(t, [2]string{"hits.txt", strings.Repeat("cache\n", 51)})
@@ -668,7 +671,7 @@ func TestChatGrepRead(t *testing.T) {
 	}
 	equal(t, "the grep refusal statuses", grepStatuses, []int{400, 400, 404, 400, 413})
 	equal(t, "the grep refusals", grepRefusals, []string{
-		"The grep read needs a pattern and a ref.",
+		"The grep read needs a pattern.",
 		"The grep pattern \"(\" does not compile: error parsing regexp: missing closing ): `(`.",
 		"There is no archive at nope.",
 		"The path ../x leaves the repository.",
@@ -798,6 +801,7 @@ func TestChatFileRead(t *testing.T) {
 		"file", `{"ref":"main","path":"huge.txt"}`,
 		"file", `{"ref":"main","path":"long.txt"}`,
 		"file", `{"path":"README.md"}`,
+		"file", `{"ref":"main"}`,
 		"file", `{"ref":"main","path":"//README.md"}`,
 	), []string{
 		strings.Repeat("r", 1200),
@@ -808,7 +812,8 @@ func TestChatFileRead(t *testing.T) {
 		"spaced",
 		strings.Repeat("h", 64<<10) + "\n(cut at 64 KiB of at least 1048576 bytes; read on from line 1)",
 		longFile[:64<<10] + "\n(cut at 64 KiB of 80000 bytes; read on from line 4097)",
-		"Refused: The file read needs a ref and a path.",
+		strings.Repeat("r", 1200),
+		"Refused: The file read needs a path.",
 		strings.Repeat("r", 1200),
 	})
 	longHead := "long.txt at main: 80000 bytes, 5000 lines."
