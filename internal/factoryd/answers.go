@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -114,6 +115,30 @@ type DeltaCard struct {
 // HoldoutAnswer is the hold-out proposer's answer.
 type HoldoutAnswer struct {
 	Holdouts []holdoutProposal `json:"holdouts" max:"maxHoldouts" desc:"none when no claim is worth a test"`
+}
+
+// Faults are what the proposals' schema cannot say, input the call's
+// (holdoutInput): each id in the criterion charset and taken by no
+// criterion, earlier hold-out or other proposal, and each claim one
+// statement, as a question is an ask and a second sentence a background
+// or a compound.
+func (a HoldoutAnswer) Faults(input any) []string {
+	in, _ := input.(holdoutInput)
+	var out []string
+	seen := map[string]bool{}
+	for i, h := range a.Holdouts {
+		switch id := holdoutIDOf(h.ID); {
+		case !holdoutID.MatchString(id):
+			out = append(out, fmt.Sprintf("holdouts[%d].id: %s is not 2 to 32 lowercase letters, digits and underscores, a letter first", i, h.ID))
+		case in.taken[id] || seen[id]:
+			out = append(out, fmt.Sprintf("holdouts[%d].id: %s is taken: name it apart", i, id))
+		}
+		seen[holdoutIDOf(h.ID)] = true
+		if claim := singleSpaced(h.Claim); strings.ContainsRune(claim, '?') || len(sentenceBreaks(claim)) > 0 {
+			out = append(out, fmt.Sprintf("holdouts[%d].claim: one statement, no question and no second sentence", i))
+		}
+	}
+	return out
 }
 
 // JudgementAnswer is a judgement criterion's verdict.

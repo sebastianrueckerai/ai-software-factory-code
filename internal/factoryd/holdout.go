@@ -192,12 +192,19 @@ func (r *Runner) proposeHoldouts(ctx context.Context, t Task, revision int, p Pl
 	if spec == nil {
 		spec = &Spec{}
 	}
-	input := struct {
-		Spec         *Spec           `json:"spec"`
-		Criteria     []PlanCriterion `json:"criteria"`
-		PastFailures []string        `json:"past_failures"`
-		Max          int             `json:"max"`
-	}{Spec: spec, Criteria: p.Criteria, PastFailures: reverts, Max: maxHoldouts}
+	takenRows, err := r.store.PlanProofs(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	input := holdoutInput{Spec: spec, Criteria: p.Criteria, PastFailures: reverts, Max: maxHoldouts, taken: map[string]bool{}}
+	next := 1
+	for _, h := range takenRows {
+		input.taken[h.ID] = true
+		next = max(next, h.Idx+1)
+	}
+	for _, c := range p.Criteria {
+		input.taken[c.ID] = true
+	}
 	system, err := prompts.Build("holdout-proposer", holdoutSystem)
 	if err != nil {
 		return nil, err
@@ -207,47 +214,27 @@ func (r *Runner) proposeHoldouts(ctx context.Context, t Task, revision int, p Pl
 		fileAnswerRepair(ctx, r.store, t, err, "the plan's confirmation rounds propose no hold-outs")
 		return nil, err
 	}
-	takenRows, err := r.store.PlanProofs(ctx, t.ID)
-	if err != nil {
-		return nil, err
-	}
-	next := 1
-	taken := map[string]bool{}
-	for _, h := range takenRows {
-		taken[h.ID] = true
-		if h.Idx >= next {
-			next = h.Idx + 1
-		}
-	}
-	for _, c := range p.Criteria {
-		taken[c.ID] = true
-	}
-	field := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 	out := []PlanProof{}
-	for _, pr := range answer.Holdouts {
-		if len(out) >= maxHoldouts {
-			break
-		}
-		id := strings.ToLower(strings.TrimSpace(pr.ID))
-		if !holdoutID.MatchString(id) {
-			continue
-		}
-		if taken[id] {
-			id += "_h"
-		}
-		if taken[id] || !holdoutID.MatchString(id) {
-			continue
-		}
-		taken[id] = true
-		claim, inputs, expected := field(pr.Claim), field(pr.Inputs), field(pr.Expected)
-		if strings.ContainsRune(claim, '?') || len(sentenceBreaks(claim)) > 0 {
-			continue // a claim is one statement: a question is an ask, and a second sentence a background or a compound
-		}
-		out = append(out, PlanProof{Idx: next + len(out), Round: revision, ID: id, Origin: ProofOriginHoldout,
-			Claim: r.untrusted(t, claim), Inputs: r.untrusted(t, inputs), Expected: r.untrusted(t, expected), State: ProofProposed})
+	for i, pr := range answer.Holdouts {
+		out = append(out, PlanProof{Idx: next + i, Round: revision, ID: holdoutIDOf(pr.ID), Origin: ProofOriginHoldout,
+			Claim: r.untrusted(t, singleSpaced(pr.Claim)), Inputs: r.untrusted(t, singleSpaced(pr.Inputs)), Expected: r.untrusted(t, singleSpaced(pr.Expected)), State: ProofProposed})
 	}
 	return out, nil
 }
+
+// holdoutInput is the proposal call's input; taken are the ids its
+// proposals must not take, the plan's criteria's and its earlier hold-outs'
+// (HoldoutAnswer.Faults).
+type holdoutInput struct {
+	Spec         *Spec           `json:"spec"`
+	Criteria     []PlanCriterion `json:"criteria"`
+	PastFailures []string        `json:"past_failures"`
+	Max          int             `json:"max"`
+	taken        map[string]bool
+}
+
+// holdoutIDOf is a proposal's id as its row keeps it.
+func holdoutIDOf(id string) string { return strings.ToLower(strings.TrimSpace(id)) }
 
 var holdoutSystem = `Rules:
 - Prefer none over a weak one.
