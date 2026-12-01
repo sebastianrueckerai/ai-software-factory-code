@@ -1591,6 +1591,31 @@ func (s *PGStore) TaskStatuses(ctx context.Context, ids []string) (map[string]st
 	return out, rows.Err()
 }
 
+// ParentEnds reads, keyed by id, the end time of each card's parent
+// that is in a final state: a card with no parent, or one whose parent
+// still runs, gets no entry.
+func (s *PGStore) ParentEnds(ctx context.Context, ids []string) (map[string]time.Time, error) {
+	out := map[string]time.Time{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id, p.finished_at FROM tasks c JOIN tasks p ON p.id = c.parent_task
+		WHERE c.id = ANY($1) AND p.status = ANY($2) AND p.finished_at IS NOT NULL`, ids, FinalStatuses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var at time.Time
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		out[id] = at
+	}
+	return out, rows.Err()
+}
+
 // TaskByIssue is repository's card on issue issueNumber; no row answers
 // ok false. The intake's webhooks, the month cap's count and the
 // console's chat byTaskID read it. (repository, issue_number) is unique

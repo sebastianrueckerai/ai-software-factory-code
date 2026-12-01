@@ -238,22 +238,6 @@ var chatView = (function () {
     return "<div class=\"proposal" + (p.pool ? " pool" : "") + "\" data-proposal=\"" + esc(p.id) + "\"><p class=\"ptitle\">I will:</p><ul><li>" + inline(esc(p.description)) + "</li></ul>" + body +
       "<p class=\"pfoot\"><button type=\"button\" class=\"doit\" data-doit>Do it</button> <button type=\"button\" class=\"skip\" data-skip>Skip</button></p></div>";
   }
-  // poolCtlHTML is the panel's pool control under the composer: the pool
-  // line as the settings and policy pages read it, and — an approver of
-  // the project alone — the ask that starts a normal chat turn: the agent
-  // proposes, the member's Do it confirms, nothing writes before that.
-  // Not an approver reads who is, and no dead button stands for them.
-  function poolCtlHTML(pool) {
-    var note = "<p class=\"pool-note\">" + esc(pool.words) + "</p>";
-    if (!pool.can_ask) return "<div class=\"poolctl\" data-pool-ctl>" + note +
-      "<p class=\"pool-why\">Only an approver of the project asks for a pool change.</p></div>";
-    var op = pool.present ? "Top up the pool by, EUR" : "Set the pool to, EUR";
-    return "<form class=\"choices poolctl\" data-pool-ctl data-present=\"" + String(!!pool.present) + "\">" + note +
-      "<label>" + op + " <input type=\"number\" name=\"eur\" step=\"0.01\" min=\"0.01\" required></label> " +
-      "<label>Reason <input type=\"text\" name=\"reason\" maxlength=\"200\" required></label> " +
-      "<button type=\"submit\">" + (pool.present ? "Top up…" : "Set the pool…") + "</button>" +
-      "<p class=\"pool-why\">This starts a normal chat turn: the agent reads the amount and the reason, proposes the change, and nothing writes until your Do it confirms the proposal.</p></form>";
-  }
   // appliedHTML is a write that took effect, or an undo's when undone
   function appliedHTML(a, undone) {
     return "<p class=\"applied\">" + (undone ? "<span class=\"undone\">↶ undone</span>" : "<span class=\"ok\">✓ applied</span>") + " <code>" + esc(a.tool) + "</code> · " + inline(esc(a.result)) +
@@ -557,7 +541,7 @@ var chatView = (function () {
     proposalHTML: proposalHTML, appliedHTML: appliedHTML, historyHTML: historyHTML, factoryHTML: factoryHTML, threadHTML: threadHTML, deleteHTML: deleteHTML, levelMenuHTML: levelMenuHTML, pendingOf: pendingOf, answerHTML: answerHTML, answerBody: answerBody, paletteOf: paletteOf, paletteHTML: paletteHTML, expand: expand, when: when, rowsHTML: rowsHTML,
     sumHTML: sumHTML, unreadOf: unreadOf, headHTML: headHTML, eventStream: eventStream, sse: sse, sizeHTML: sizeHTML, clampShare: clampShare,
     queuedHTML: queuedHTML, readHTML: readHTML, callsHTML: callsHTML, earlierCalls: earlierCalls, thinkingHTML: thinkingHTML, trimThink: trimThink,
-    stoppedMarkHTML: stoppedMarkHTML, zoomHTML: zoomHTML, poolPreview: poolPreview, poolCtlHTML: poolCtlHTML,
+    stoppedMarkHTML: stoppedMarkHTML, zoomHTML: zoomHTML, poolPreview: poolPreview,
     openQuestionHTML: openQuestionHTML};
 })();
 
@@ -569,31 +553,6 @@ var chatView = (function () {
   var fresh = document.getElementById("chat-new"), rowsEl = document.getElementById("thread-rows"), head = document.getElementById("thread-head");
   var answerRow = document.getElementById("chat-answer"), pending = null, sending = false;
   var commandsEl = document.getElementById("chat-commands"), palette = document.getElementById("chat-palette"), pal = {list: null, sel: 0};
-  // the pool control's host between the log and the composer: load fills
-  // it from the thread read's pool line
-  var poolHost = null;
-  if (form && form.parentNode) {
-    poolHost = document.createElement("div");
-    poolHost.className = "pool-host";
-    form.parentNode.insertBefore(poolHost, form);
-    // Set the pool / Top up starts a normal chat turn: the amount and the
-    // reason ride a plain message, no policy write of its own
-    poolHost.addEventListener("submit", function (e) {
-      var f = e.target.closest("[data-pool-ctl]");
-      if (!f) return;
-      // the native submission dies first: a press while a turn runs must
-      // not navigate away with the amount and reason in the URL
-      e.preventDefault();
-      if (busy(openRef())) return;
-      var eur = f.elements.eur.value.trim(), reason = f.elements.reason.value.trim();
-      if (!eur || !reason) return;
-      var text = f.dataset.present === "true"
-        ? "Top the escalation pool up by EUR " + eur + ": " + reason
-        : "Set the escalation pool to EUR " + eur + ": " + reason;
-      f.reset();
-      turn(text);
-    });
-  }
   var commands = commandsEl ? JSON.parse(commandsEl.textContent || "null") || [] : [];
   var sum = panel.querySelector(".sw-sum");
   var login = panel.dataset.login, base = "/projects/" + encodeURIComponent(panel.dataset.project || "") + "/chat";
@@ -1488,7 +1447,6 @@ var chatView = (function () {
       data.messages.forEach(function (m) { (m.attachments || []).forEach(function (a) { a.url = a.url || base + "/attachments/" + a.id; }); });
       var was = log.scrollTop, held = log.scrollHeight - log.scrollTop - log.clientHeight < 160;
       log.innerHTML = data.messages.length || data.thread && data.thread.cleared ? chatView.openQuestionHTML(data.open_question) + chatView.threadHTML(data.messages, login, data.proposals, data.thread, data.budget) : intro;
-      if (poolHost) poolHost.innerHTML = data.pool && !readOnly && !inboxOpen && !openOwner ? chatView.poolCtlHTML(data.pool) : "";
       if (form) {
         // an archived thread's composer is one line with restore (C14);
         // another human's archived thread has no restore to offer; an

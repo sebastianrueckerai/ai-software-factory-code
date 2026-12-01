@@ -81,6 +81,9 @@ type Tasks interface {
 	// TaskStatuses reads many cards' statuses at once, keyed by id: a
 	// card with no row gets no entry.
 	TaskStatuses(ctx context.Context, ids []string) (map[string]string, error)
+	// ParentEnds reads, keyed by id, the end time of each card's parent
+	// in a final state; a card whose parent still runs gets no entry.
+	ParentEnds(ctx context.Context, ids []string) (map[string]time.Time, error)
 	// TaskByIssue is repository's card of issue number issue.
 	TaskByIssue(ctx context.Context, repository string, issue int64) (factoryd.Task, bool, error)
 	// BoardTasks lists repository's open tasks, each with its latest

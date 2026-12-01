@@ -6159,6 +6159,42 @@ func TestTaskStatuses(t *testing.T) {
 	}
 }
 
+// A card's parent end counts once the parent is final: the proof writing
+// of a done card and the plan card of a closed one answer their parent's
+// finished_at, the step of a running card and a card with no parent none.
+func TestParentEnds(t *testing.T) {
+	ctx := context.Background()
+	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_parent_ends"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer s.Close()
+	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
+		t.Fatalf("truncate: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, finished_at, track, parent_task) VALUES
+		('t-done', 1, 0, 'done', 'sf/r', 'agent', 'webhook', '2026-11-10 08:00:00Z', 'direct', NULL),
+		('t-closed', 1, 0, 'closed', 'sf/r', 'agent', 'webhook', '2026-11-12 09:30:00Z', 'direct', NULL),
+		('t-run', 1, 0, 'running', 'sf/r', 'agent', 'webhook', NULL, 'direct', NULL),
+		('t-prove', 1, 0, 'failed', 'sf/r', 'agent', 'prover', '2026-11-09 20:00:00Z', 'direct', 't-done'),
+		('t-plan', 1, 0, 'failed', 'sf/r', 'agent', 'plan', '2026-11-11 10:00:00Z', 'direct', 't-closed'),
+		('t-step', 1, 0, 'failed', 'sf/r', 'agent', 'prover', '2026-11-11 11:00:00Z', 'direct', 't-run'),
+		('t-alone', 1, 0, 'failed', 'sf/r', 'agent', 'webhook', '2026-11-11 12:00:00Z', 'direct', NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ParentEnds(ctx, []string{"t-prove", "t-plan", "t-step", "t-alone", "t-missing"})
+	if err != nil {
+		t.Fatalf("ParentEnds: %v", err)
+	}
+	want := map[string]time.Time{"t-prove": time.Date(2026, 11, 10, 8, 0, 0, 0, time.UTC), "t-plan": time.Date(2026, 11, 12, 9, 30, 0, 0, time.UTC)}
+	if len(got) != len(want) || !got["t-prove"].Equal(want["t-prove"]) || !got["t-plan"].Equal(want["t-plan"]) {
+		t.Fatalf("ParentEnds = %v, want %v", got, want)
+	}
+	if empty, err := s.ParentEnds(ctx, nil); err != nil || len(empty) != 0 {
+		t.Fatalf("ParentEnds of none = %v, %v, want empty", empty, err)
+	}
+}
+
 // One card per issue (roadmap 298): the store refuses a second task still
 // live on the same issue number of the same repository, naming the card
 // that holds it; a final one frees the issue, and another repository's

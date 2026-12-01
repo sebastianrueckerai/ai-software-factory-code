@@ -93,6 +93,12 @@ func (s *accBatchTasks) Task(_ context.Context, id string) (factoryd.Task, bool,
 	return factoryd.Task{}, false, nil
 }
 
+func (s *accBatchTasks) ParentEnds(_ context.Context, ids []string) (map[string]time.Time, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return parentEnds(s.tasks, ids), nil
+}
+
 func (s *accBatchTasks) TaskStatuses(_ context.Context, ids []string) (map[string]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -970,6 +970,12 @@ func (a *AcceptanceRig) Task(_ context.Context, id string) (factoryd.Task, bool,
 	return factoryd.Task{}, false, nil
 }
 
+func (a *AcceptanceRig) ParentEnds(_ context.Context, ids []string) (map[string]time.Time, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return parentEnds(a.tasks, ids), nil
+}
+
 func (a *AcceptanceRig) TaskStatuses(_ context.Context, ids []string) (map[string]string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

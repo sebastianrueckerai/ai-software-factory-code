@@ -573,6 +573,24 @@ func (s *fakeTasks) TaskStatuses(_ context.Context, ids []string) (map[string]st
 	return out, nil
 }
 
+func (s *fakeTasks) ParentEnds(_ context.Context, ids []string) (map[string]time.Time, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tasks := s.stored()
+	out := map[string]time.Time{}
+	for _, t := range tasks {
+		if !slices.Contains(ids, t.ID) || t.Parent == "" {
+			continue
+		}
+		for _, p := range tasks {
+			if p.ID == t.Parent && factoryd.Final(p.Status) && p.FinishedAt != nil {
+				out[t.ID] = *p.FinishedAt
+			}
+		}
+	}
+	return out, nil
+}
+
 func (s *fakeTasks) Dependents(_ context.Context, id string) ([]factoryd.Dependency, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

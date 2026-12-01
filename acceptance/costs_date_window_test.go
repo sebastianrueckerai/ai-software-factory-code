@@ -239,6 +239,12 @@ func (s *acceptTasks) Task(_ context.Context, id string) (factoryd.Task, bool, e
 	return factoryd.Task{}, false, nil
 }
 
+func (s *acceptTasks) ParentEnds(_ context.Context, ids []string) (map[string]time.Time, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return parentEnds(s.tasks, ids), nil
+}
+
 func (s *acceptTasks) TaskStatuses(_ context.Context, ids []string) (map[string]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1481,3 +1487,19 @@ func (s *acceptTasks) PlanClosed(context.Context, string) (time.Time, bool, erro
 }
 
 func (s *acceptTasks) PlanMerged(context.Context, string) (bool, error) { return false, nil }
+
+// parentEnds is the store's ParentEnds over a fake's cards.
+func parentEnds(tasks []factoryd.BoardTask, ids []string) map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, t := range tasks {
+		if !slices.Contains(ids, t.ID) || t.Parent == "" {
+			continue
+		}
+		for _, p := range tasks {
+			if p.ID == t.Parent && factoryd.Final(p.Status) && p.FinishedAt != nil {
+				out[t.ID] = *p.FinishedAt
+			}
+		}
+	}
+	return out
+}

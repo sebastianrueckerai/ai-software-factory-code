@@ -363,26 +363,10 @@ type chatGetAnswer struct {
 	Messages     []chatRow                 `json:"messages"`
 	Proposals    []factoryd.ProposalState  `json:"proposals,omitempty"`
 	Budget       *chatBudget               `json:"budget,omitempty"`
-	// Pool is the project's pool line (ProjectPool) the panel's Set the
-	// pool / Top up control reads, absent while the policy is unreadable:
-	// the same words the settings, policy and project pages read, and
-	// whether the reader is an approver, the only ask a pool change takes.
-	Pool *chatPool `json:"pool,omitempty"`
 	// OpenQuestion is the thread's question a reply passed without
 	// answering, which the next turn's prompt carries (card #1345);
 	// absent while none is open.
 	OpenQuestion string `json:"open_question,omitempty"`
-}
-
-// chatPool is the pool line a chat page read shows the panel's pool
-// control: the loaded policy's words on the project's pool — the same
-// projection the settings, policy and project pages read, with no policy
-// identity or month of its own — and whether the reader may ask: an
-// approver of the project, the access rule set_pool answers a press with.
-type chatPool struct {
-	Present bool   `json:"present"`
-	CanAsk  bool   `json:"can_ask"`
-	Words   string `json:"words"`
 }
 
 // chatGet answers GET /projects/{name}/chat: the member's current
@@ -469,10 +453,6 @@ func (c *Console) chatGet(w http.ResponseWriter, r *http.Request) {
 		rows[i] = chatRow{m, screenTimes(m.Moments), screenTimes(m.ReasonMoments)}
 	}
 	answer := chatGetAnswer{Conversation: t.conv, Thread: th, Messages: rows, Budget: c.fundState(ctx, stop, t.a.s.user, repo)}
-	if v, ok := c.inForce(ctx); ok {
-		pl := c.ProjectPool(ctx, v, t.p, time.Now())
-		answer.Pool = &chatPool{Present: pl.Present, CanAsk: c.isApprover(ctx, t.a.s.user, repo), Words: pl.Words}
-	}
 	if q, passed, err := c.cfg.Chat.ChatOpenQuestion(ctx, repo, owner, t.conv); err != nil {
 		log.Printf("console: the open question of %s on %s: %v", owner, repo, err)
 	} else if passed {
@@ -544,13 +524,18 @@ const endedEvents = 20
 // askFacts reads the settle rule's facts for the cards named: of each
 // card in asks its status, which tells the board's Needs-you fact, with
 // its events, and of each card in pokes, named by a poke with choices,
-// its events. A card in a final state settled its asks at its end but
-// the monitor's that asks its issue closed, which comes after the end,
-// so only its newest endedEvents rows are read, unless a poke with
-// choices names the card, whose buttons stand until an event moves the
-// card on. One query per fact and state, whatever the cards' number.
-func askFacts(ctx context.Context, c *Console, asks, pokes []string) (map[string]string, map[string][]factoryd.Event) {
+// its events and its parent's end. A card in a final state settled its
+// asks at its end but the monitor's that asks its issue closed, which
+// comes after the end, so only its newest endedEvents rows are read,
+// unless a poke with choices names the card, whose buttons stand until an
+// event moves the card on or its parent ends. One query per fact and
+// state, whatever the cards' number.
+func askFacts(ctx context.Context, c *Console, asks, pokes []string) (map[string]string, map[string][]factoryd.Event, map[string]time.Time) {
 	events := map[string][]factoryd.Event{}
+	ends, err := c.cfg.Tasks.ParentEnds(ctx, pokes)
+	if err != nil {
+		log.Printf("console: the cards' parents: %v", err)
+	}
 	statuses, err := c.cfg.Tasks.TaskStatuses(ctx, asks)
 	if err != nil {
 		log.Printf("console: the cards' statuses: %v", err)
@@ -580,7 +565,7 @@ func askFacts(ctx context.Context, c *Console, asks, pokes []string) (map[string
 		}
 		maps.Copy(events, evs)
 	}
-	return statuses, events
+	return statuses, events, ends
 }
 
 // attachRows lays the conversation's images under their message rows, for
@@ -625,7 +610,7 @@ func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, logi
 			pokes = append(pokes, m.TaskID)
 		}
 	}
-	statuses, events := askFacts(ctx, t.c, ids, pokes)
+	statuses, events, ends := askFacts(ctx, t.c, ids, pokes)
 	// a card's own thread (the card door): an open ask row names it,
 	// whosever binding it carries
 	threads, whose := map[string]int64{}, map[string]string{}
@@ -669,7 +654,7 @@ func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, logi
 			if j := slices.IndexFunc(msgs[i+1:], humanSaid); j >= 0 {
 				pressed = msgs[i+1+j].At
 			}
-			if s := choiceSettle(m, pressed, events[m.TaskID], login); !s.Open {
+			if s := choiceSettle(m, pressed, events[m.TaskID], ends[m.TaskID], login); !s.Open {
 				msgs[i].Settled, msgs[i].Reason, msgs[i].SettledAt = true, factoryd.ReasonLead(s), s.At
 				msgs[i].ReasonMoments = factoryd.MomentsOf(s.Event.Detail).In(msgs[i].Reason)
 			}
@@ -712,8 +697,10 @@ var cardMoves = []string{factoryd.EventTaskStatus, factoryd.EventTaskEnded, fact
 // words after it in its thread (humanSaid), zero for none, settles it
 // "answered by <login> · 15:04"; so does the first of events, its card's,
 // at or after it that moves the card on, with the event's word, actor and
-// time; whichever came first.
-func choiceSettle(m factoryd.ChatMessage, pressed time.Time, events []factoryd.Event, login string) factoryd.PokeSettle {
+// time; so does parentEnd, the end of the card a step's card stands on,
+// zero while it runs, as "moved on" at the later of it and the row's
+// birth; whichever came first.
+func choiceSettle(m factoryd.ChatMessage, pressed time.Time, events []factoryd.Event, parentEnd time.Time, login string) factoryd.PokeSettle {
 	var first factoryd.Event
 	for _, e := range events {
 		if e.At.Before(m.At) || !slices.Contains(cardMoves, e.Kind) {
@@ -723,13 +710,22 @@ func choiceSettle(m factoryd.ChatMessage, pressed time.Time, events []factoryd.E
 			first = e
 		}
 	}
-	switch {
-	case !pressed.IsZero() && (first.ID == 0 || pressed.Before(first.At)):
-		return factoryd.PokeSettle{Word: "answered", By: login, At: pressed}
-	case first.ID != 0:
-		return factoryd.PokeSettle{Word: factoryd.SettleWord(first.Kind), By: first.Actor, At: first.At, Event: first}
+	settle := factoryd.PokeSettle{Open: true}
+	if first.ID != 0 {
+		settle = factoryd.PokeSettle{Word: factoryd.SettleWord(first.Kind), By: first.Actor, At: first.At, Event: first}
 	}
-	return factoryd.PokeSettle{Open: true}
+	if at := parentEnd; !at.IsZero() {
+		if at.Before(m.At) {
+			at = m.At
+		}
+		if settle.Open || at.Before(settle.At) {
+			settle = factoryd.PokeSettle{Word: "moved on", At: at}
+		}
+	}
+	if !pressed.IsZero() && (settle.Open || pressed.Before(settle.At)) {
+		return factoryd.PokeSettle{Word: "answered", By: login, At: pressed}
+	}
+	return settle
 }
 
 // settleCounts splits each thread's unread turns for the switcher's badge
@@ -763,7 +759,7 @@ func (c *Console) settleCounts(ctx context.Context, repository, login string, li
 			pokes = append(pokes, a.TaskID)
 		}
 	}
-	statuses, events := askFacts(ctx, c, ids, pokes)
+	statuses, events, ends := askFacts(ctx, c, ids, pokes)
 	waiting := make([]map[string]bool, len(list))
 	for _, a := range asks {
 		m := a.ChatMessage
@@ -773,7 +769,7 @@ func (c *Console) settleCounts(ctx context.Context, repository, login string, li
 		}
 		var s factoryd.PokeSettle
 		if choicePoke(m) {
-			s = choiceSettle(m, a.Pressed, events[m.TaskID], login)
+			s = choiceSettle(m, a.Pressed, events[m.TaskID], ends[m.TaskID], login)
 		} else {
 			s = factoryd.SettleOf(m, events[m.TaskID], statuses[m.TaskID], factoryd.ApprovalWaits(pending, m.TaskID))
 		}

@@ -166,14 +166,16 @@ func TestChatInboxChoicePokeStandsUntilItsCardMovesOn(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name   string
-		move   *factoryd.Event // nil: the human presses Not now at 09:50
+		move   *factoryd.Event // nil and no parent: the human presses Not now at 09:50
+		parent int             // minutes after 09:30 the card's parent ends, 0: no parent
 		reason string
 	}{
-		{"a press of Not now", nil, "answered by sebastian · 09:50"},
-		{"a retry from the drawer", moved(factoryd.EventCardRetried, "sebastian", 10), "moved on by sebastian · 09:40"},
-		{"a close", moved(factoryd.EventCardClosed, "sebastian", 15), "answered by sebastian · 09:45"},
-		{"a status change", moved(factoryd.EventTaskStatus, factoryd.FactoryDecider, 20), "moved on · 09:50"},
-		{"the task's end", moved(factoryd.EventTaskEnded, factoryd.FactoryDecider, 25), "moved on · 09:55"},
+		{"a press of Not now", nil, 0, "answered by sebastian · 09:50"},
+		{"a retry from the drawer", moved(factoryd.EventCardRetried, "sebastian", 10), 0, "moved on by sebastian · 09:40"},
+		{"a close", moved(factoryd.EventCardClosed, "sebastian", 15), 0, "answered by sebastian · 09:45"},
+		{"a status change", moved(factoryd.EventTaskStatus, factoryd.FactoryDecider, 20), 0, "moved on · 09:50"},
+		{"the task's end", moved(factoryd.EventTaskEnded, factoryd.FactoryDecider, 25), 0, "moved on · 09:55"},
+		{"the parent's end", nil, 28, "moved on · 09:58"},
 	} {
 		r, chat, g := newChatRig(t)
 		ck, s := r.loggedIn(t)
@@ -181,6 +183,11 @@ func TestChatInboxChoicePokeStandsUntilItsCardMovesOn(t *testing.T) {
 		r.tasks.mu.Lock()
 		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-f", Kind: "agent", Status: "failed",
 			Repository: "sf/code", IssueNumber: 21}})
+		if c.parent > 0 {
+			r.tasks.tasks[len(r.tasks.tasks)-1].Parent = "t-p"
+			r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-p", Kind: "agent", Status: "running",
+				Repository: "sf/code", IssueNumber: 20}})
+		}
 		r.tasks.mu.Unlock()
 		record := func(e factoryd.Event) {
 			t.Helper()
@@ -222,9 +229,16 @@ func TestChatInboxChoicePokeStandsUntilItsCardMovesOn(t *testing.T) {
 			"%d 10-11 09:30Z poke #21: #21 started. (seen)\n"+
 			"That is the whole window.", ids[1], ids[0]))
 		equal(t, c.name+": the read inbox's badge", badge(), []int64{1, 0, 1})
-		if c.move != nil {
+		switch {
+		case c.move != nil:
 			record(*c.move)
-		} else {
+		case c.parent > 0:
+			r.tasks.mu.Lock()
+			end := at.Add(time.Duration(c.parent) * time.Minute)
+			p := &r.tasks.tasks[slices.IndexFunc(r.tasks.tasks, func(b factoryd.BoardTask) bool { return b.ID == "t-p" })]
+			p.Status, p.FinishedAt = "done", &end
+			r.tasks.mu.Unlock()
+		default:
 			chat.mu.Lock()
 			chat.now = func() time.Time { return at.Add(20 * time.Minute) }
 			chat.mu.Unlock()
@@ -237,6 +251,47 @@ func TestChatInboxChoicePokeStandsUntilItsCardMovesOn(t *testing.T) {
 		msgs = chatRead(t, r, ck, path).Messages
 		equal(t, c.name+": the poke after", []any{msgs[1].Settled, factoryd.SettleLine(msgs[1].Reason, msgs[1].SettledAt)}, []any{true, c.reason})
 		equal(t, c.name+": the badge after", badge(), []int64{0, 0, 0})
+	}
+}
+
+// The parent's end settles a choice poke as moved on, at the row's birth
+// when the parent ended first, and a press or a card move before it wins.
+func TestChoiceSettleTakesTheParentsEnd(t *testing.T) {
+	born := time.Date(2026, 11, 9, 20, 0, 0, 0, time.UTC)
+	m := failedPoke("t-f", 21)
+	m.At = born
+	moved := []factoryd.Event{{ID: 7, Kind: factoryd.EventCardRetried, Actor: "anna", At: born.Add(10 * time.Minute)}}
+	for _, c := range []struct {
+		name    string
+		pressed time.Duration // after the row's birth, 0: no press
+		events  []factoryd.Event
+		parent  time.Duration // after the row's birth, 0: the parent runs
+		want    string
+	}{
+		{"the parent runs", 0, nil, 0, ""},
+		{"the parent ends later", 0, nil, 30 * time.Minute, "moved on · 20:30"},
+		{"the parent ended before the row", 0, nil, -time.Hour, "moved on · 20:00"},
+		{"a press before the parent's end", 5 * time.Minute, nil, 30 * time.Minute, "answered by anna · 20:05"},
+		{"a press after the parent's end", 40 * time.Minute, nil, 30 * time.Minute, "moved on · 20:30"},
+		{"a retry before the parent's end", 0, moved, 30 * time.Minute, "moved on by anna · 20:10"},
+		{"the parent's end before a retry", 0, moved, 5 * time.Minute, "moved on · 20:05"},
+	} {
+		var pressed, parent time.Time
+		if c.pressed != 0 {
+			pressed = born.Add(c.pressed)
+		}
+		if c.parent != 0 {
+			parent = born.Add(c.parent)
+		}
+		s := choiceSettle(m, pressed, c.events, parent, "anna")
+		got := ""
+		if !s.Open {
+			got = factoryd.SettleLine(s.Word, s.At)
+			if s.By != "" {
+				got = factoryd.SettleLine(s.Word+" by "+s.By, s.At)
+			}
+		}
+		equal(t, c.name, got, c.want)
 	}
 }
 
@@ -383,7 +438,7 @@ func TestChatAskFactsReadAnEndedCardsNewestRows(t *testing.T) {
 		rows = append(rows, factoryd.ChatMessage{Kind: factoryd.MessageEscalation, BirthKind: factoryd.EventQuestionAsked, TaskID: "t-d", At: at.Add(time.Second),
 			Content: "#17 needs you: " + question})
 	}
-	statuses, events := askFacts(t.Context(), r.c, []string{"t-d"}, nil)
+	statuses, events, _ := askFacts(t.Context(), r.c, []string{"t-d"}, nil)
 	var words []string
 	for _, m := range rows {
 		words = append(words, factoryd.SettleOf(m, events["t-d"], statuses["t-d"], false).Word)
