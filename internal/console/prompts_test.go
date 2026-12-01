@@ -495,11 +495,11 @@ func TestModelReviewKeepsTheFindingForm(t *testing.T) {
 }
 
 // The standing text holds the chat form alone: the project agent keeps the
-// guide and the chat form, and its other forms' knowledge lives in its
-// skills and the fields they file through.
+// guide and the chat form, and its card fields' lines live in the fields
+// they file through.
 func TestProjectAgentKeepsItsForms(t *testing.T) {
 	standing := built(t, "project-agent").Standing()
-	for _, name := range []string{"chat", "title", "why", "summary", "brief"} {
+	for _, name := range writingguide.FormNames {
 		form, ok := writingguide.Form(name)
 		if !ok {
 			t.Fatalf("form %s is missing", name)
@@ -514,8 +514,8 @@ func TestProjectAgentKeepsItsForms(t *testing.T) {
 // Exactly six profiles list a form, and the six names are the forms' own:
 // the chat to the project agent and the human responder, the finding to the
 // review and its part, the line to the case check-in and the gate
-// supervisor. The delta planner's four card forms are gone: its paragraph
-// says what the human reads of the card.
+// supervisor, and no other form exists: the card fields' lines live in the
+// fields' schema, the delta planner's and the planner's alike.
 func TestSixStepsCarryAForm(t *testing.T) {
 	want := map[string][]string{
 		"project-agent":           {"chat"},
@@ -539,11 +539,13 @@ func TestSixStepsCarryAForm(t *testing.T) {
 			t.Errorf("step %s: forms %q, want %q", step, got[step], forms)
 		}
 	}
-	if len(writingguide.FormNames) != 7 || slices.Contains(writingguide.FormNames, "ask") {
-		t.Errorf("FormNames = %q, want seven names without ask", writingguide.FormNames)
+	if !slices.Equal(writingguide.FormNames, []string{"chat", "line", "finding"}) {
+		t.Errorf("FormNames = %q, want chat, line and finding", writingguide.FormNames)
 	}
-	if _, ok := writingguide.Form("ask"); ok {
-		t.Error("the ask form is still there")
+	for _, name := range []string{"ask", "title", "why", "summary", "brief"} {
+		if _, ok := writingguide.Form(name); ok {
+			t.Errorf("the %s form is still there", name)
+		}
 	}
 }
 
