@@ -2099,8 +2099,10 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 	if err != nil {
 		return Review{}, err
 	}
-	lost, err := r.lostTestsAt(ctx, repo, st.MergeBase, commit, prFiles)
-	if err != nil {
+	var lost []string
+	if st.MergeBase == "" {
+		log.Printf("task %s: pull request #%d names no merge base: the review runs without the tests it removes", t.ID, pr.Number)
+	} else if lost, err = r.lostTestsAt(ctx, repo, st.MergeBase, commit, prFiles); err != nil {
 		return Review{}, fmt.Errorf("the tests %s removes: %w", ShortSHA(commit), err)
 	}
 	var rv Review

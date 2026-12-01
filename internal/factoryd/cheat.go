@@ -172,37 +172,42 @@ func lostTests(base, head map[string]string) []string {
 // changed test files alone, and only when they lose a test, again with
 // each directory's other test files at the head, which the base holds
 // unchanged. A directory the head holds no test file in loses none. A
-// test file past Forgejo's answer bound is named instead of compared.
+// changed test file past Forgejo's answer bound is named instead of
+// compared; an unchanged one holds the same tests at both ends.
 func (r *Runner) lostTestsAt(ctx context.Context, repo Repo, base, head string, files []fileDiff) ([]string, error) {
 	was, is := map[string]string{}, map[string]string{}
 	unread := map[string]string{}
-	read := func(into map[string]string, ref, p string) error {
+	// read is test file p at ref into into; false past the read bound
+	read := func(into map[string]string, ref, p string) (bool, error) {
 		if _, ok := unread[p]; ok || !testFile.MatchString(p) {
-			return nil
-		}
-		if ref == "" {
-			return fmt.Errorf("the pull request names no merge base to read %s at", p)
+			return true, nil
 		}
 		b, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, ref, p)
 		switch {
 		case errors.Is(err, ErrNotFound):
-			return nil
+			return true, nil
 		case errors.Is(err, ErrAnswerTooLong):
-			unread[p] = fmt.Sprintf("%s at %s is past the %d MiB a read takes: compare its tests in the diff", p, ShortSHA(ref), maxForgejoAnswer>>20)
-			delete(was, p)
-			return nil
+			return false, nil
 		case err != nil:
-			return fmt.Errorf("read %s at %s: %w", p, ShortSHA(ref), err)
+			return false, fmt.Errorf("read %s at %s: %w", p, ShortSHA(ref), err)
 		}
 		into[p] = string(b)
-		return nil
+		return true, nil
 	}
 	for _, f := range files {
-		if err := read(was, base, cmp.Or(f.OldPath, f.Path)); err != nil {
-			return nil, err
-		}
-		if err := read(is, head, f.Path); err != nil {
-			return nil, err
+		old := cmp.Or(f.OldPath, f.Path)
+		for _, at := range []struct {
+			into   map[string]string
+			ref, p string
+		}{{was, base, old}, {is, head, f.Path}} {
+			ok, err := read(at.into, at.ref, at.p)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				unread[at.p] = fmt.Sprintf("%s at %s is past the %d MiB a read takes: compare its tests in the diff", at.p, ShortSHA(at.ref), maxForgejoAnswer>>20)
+				delete(was, old)
+			}
 		}
 	}
 	lost := func() []string { return slices.Concat(slices.Sorted(maps.Values(unread)), lostTests(was, is)) }
@@ -226,7 +231,7 @@ func (r *Runner) lostTestsAt(ctx context.Context, repo Repo, base, head string, 
 		if _, ok := is[e.Path]; ok {
 			continue
 		}
-		if err := read(is, head, e.Path); err != nil {
+		if _, err := read(is, head, e.Path); err != nil {
 			return nil, err
 		}
 		if text, ok := is[e.Path]; ok {

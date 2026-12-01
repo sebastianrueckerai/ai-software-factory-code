@@ -63,7 +63,7 @@ type gateForgejo struct {
 	updates     int      // the updates asked for
 	diffFail    int      // the pull request's diff answers this status; 0 = the diff
 	headReads   []string // the next reads of GET /pulls/9 answer these heads, then head
-	mergeBase   string   // GET /pulls/9's merge_base; "" = "old-base", which main's head ("m1") is not
+	mergeBase   string   // GET /pulls/9's merge_base; "" = "old-base", which main's head ("m1") is not, "none" = no merge base
 	status      string   // the combined status of every commit; "" = success, "none" = no status reported
 	statusesRaw string   // when set, the statuses JSON array the combined status serves; state as status's
 	statusReads []string // the commits whose status was read
@@ -172,7 +172,7 @@ func (f *gateForgejo) srv(t *testing.T) *httptest.Server {
 			mergeable := !f.conflict && f.checking == 0
 			f.checking = max(f.checking-1, 0)
 			pr := map[string]any{"number": 9, "state": map[bool]string{true: "closed", false: "open"}[f.merged], "merged": f.merged,
-				"mergeable": mergeable, "merge_base": cmp.Or(f.mergeBase, "old-base"),
+				"mergeable": mergeable, "merge_base": strings.TrimSuffix(cmp.Or(f.mergeBase, "old-base"), "none"),
 				"head": map[string]any{"sha": f.nextHead()}, "base": map[string]any{"ref": cmp.Or(f.base, "main")}}
 			if f.merged {
 				pr["merged_by"] = map[string]any{"login": cmp.Or(f.mergedBy, "factory-merge")}
@@ -942,9 +942,11 @@ func TestModelReviewReadsTheObjectiveWithoutIntakeFields(t *testing.T) {
 // what the list is without a path from it: a test moved to another test
 // file of its directory is none, a file renamed without a test loses it, a
 // Go test inside a raw string is no test, a head test file that does not
-// parse is listed without the parser's words, one past the read bound is
-// listed as such, a deleted file loses its tests only where its directory
-// still holds test files, and the list names at most 20.
+// parse is listed without the parser's words, a changed one past the read
+// bound is listed as such and an unchanged one is not, a deleted file
+// loses its tests only where its directory still holds test files, and
+// the list names at most 20. A pull request with no merge base is
+// reviewed without the list.
 func TestModelReviewNotesTheTestsTheChangeRemoves(t *testing.T) {
 	const (
 		ab        = "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\nfunc TestB(t *testing.T) {}\n"
@@ -987,6 +989,12 @@ func TestModelReviewNotesTheTestsTheChangeRemoves(t *testing.T) {
 		{"a test file past the read bound", "diff --git a/a_test.go b/a_test.go\n",
 			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": big},
 			"a_test.go at c1 is past the 1 MiB a read takes: compare its tests in the diff"},
+		{"a renamed test file past the read bound", "diff --git a/a_test.go b/c_test.go\nrename from a_test.go\nrename to c_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "c_test.go@c1": big},
+			"c_test.go at c1 is past the 1 MiB a read takes: compare its tests in the diff"},
+		{"an unchanged test file past the read bound", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": a, "big_test.go@old-base": big, "big_test.go@c1": big},
+			"a_test.go: TestB"},
 		{"a front-end title", "diff --git a/web/app.test.ts b/web/app.test.ts\n",
 			map[string]string{"web/app.test.ts@old-base": jsBase, "web/app.test.ts@c1": jsHead}, "web/app.test.ts: opens the page"},
 		{"more than 20", "diff --git a/a_test.go b/a_test.go\n",
@@ -1027,6 +1035,18 @@ func TestModelReviewNotesTheTestsTheChangeRemoves(t *testing.T) {
 			}
 		})
 	}
+	t.Run("no merge base", func(t *testing.T) {
+		fj := &gateForgejo{diff: "diff --git a/a_test.go b/a_test.go\n", tree: map[string]string{"a_test.go@c1": a}, mergeBase: "none"}
+		r, _, _ := newGateRunner(t, gateTask, fj)
+		ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
+		r.supervisor = testSupervisorModel(ll.srv(t).URL)
+		if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
+			t.Fatal(err)
+		}
+		if len(ll.chats) != 1 || strings.Contains(userMessage(ll.chats[0]), "lost_tests") {
+			t.Fatalf("the review ran %d calls, the first's input %s; want one with no lost_tests", len(ll.chats), userMessage(ll.chats[0]))
+		}
+	})
 }
 
 // The review of a plan's integration card reads each opened proof's path
