@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -1394,6 +1395,12 @@ func TestReplanFindings(t *testing.T) {
 			[]string{"card int is the integration card and merged: leave its key out. The revision's new integration card checks the whole feature again"}},
 		{"R7 a started card changed", func(_ *replanState, p *Plan) { p.Cards[1].Brief = "the ui, wider" },
 			[]string{"card ui started against revision 1: keep its entry as revision 1 has it, or leave its key out to stop it"}},
+		{"R7 a started card's follow-up moved to the card that goes on from the one it named", func(st *replanState, p *Plan) {
+			started := st.started["ui"]
+			started.FollowUps = []answers.FollowUp{{What: "the cli flag", Card: "cli"}}
+			st.started = map[string]PlanCard{"ui": started}
+			p.Cards[1].FollowUps = []answers.FollowUp{{What: "the cli flag", Card: "cli2"}}
+		}, nil},
 		{"R8 the cut card's work unnamed", func(st *replanState, _ *Plan) { st.cut, st.cutWork = "t-ui", true },
 			[]string{`the cut card #12 holds work on its branch: name "ui" in the "from" of the card that lands it`}},
 		{"R8 the cut card's work named", func(st *replanState, p *Plan) {
