@@ -884,7 +884,7 @@ func (s *Server) handleChatTool(w http.ResponseWriter, r *http.Request) {
 	case tool == policy.Label:
 		// factoryd's label steps, on the card's own account
 		purpose := r.Header.Get(HeaderFactoryPurpose)
-		ref, limit, run, toolCap, where = policy.LedgerRef(purpose, policy.Label), maxLabelBody, s.runHeld, labelCap, "labels"
+		ref, limit, run, toolCap, where = policy.LedgerRef(purpose, policy.Label), int64(MaxLabelBody), s.runHeld, labelCap, "labels"
 		if _, ok := pv.Document.Labels[purpose]; !ok {
 			reason = fmt.Sprintf("the policy names the label model for no purpose %q: labels.%s in policy.yaml names it", purpose, purpose)
 		}
@@ -901,7 +901,7 @@ func (s *Server) handleChatTool(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "permission_error", reason)
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, limit))
+	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil {
 		s.refuse(w, pid, taskID, auditFactoryd, "refused_arguments", err.Error(), "", http.StatusBadRequest, "invalid_request_error")
 		return
@@ -910,6 +910,10 @@ func (s *Server) handleChatTool(w http.ResponseWriter, r *http.Request) {
 		s.auditTool(c, ref, "refused_arguments", reason, &task.SpentEUR, nil)
 		w.Header().Set(HeaderDecision, "refused_arguments")
 		writeError(w, http.StatusBadRequest, "invalid_request_error", reason)
+	}
+	if int64(len(body)) > limit {
+		refuseArgs(fmt.Sprintf("the body is over %d bytes, the most the %s door reads: send a shorter one", limit, tool))
+		return
 	}
 	var p paidCall
 	switch tool {

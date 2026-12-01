@@ -2,7 +2,9 @@ package factoryd
 
 import (
 	"encoding/json"
+	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -141,5 +143,46 @@ func TestThinIssueWithoutAReviewModel(t *testing.T) {
 		if step := timelineStep(t, objects, "t1", StepThinIssue); step["reason"] != tc.reason {
 			t.Fatalf("%s: thin-issue step %v, want the reason %q", tc.label, step, tc.reason)
 		}
+	}
+}
+
+// An issue the label model cannot read whole is not sent to it: the
+// chat model answers, and the label step says why.
+func TestThinIssueOverTheLabelsBoundAsksTheChatModel(t *testing.T) {
+	ll := &fakeLiteLLM{arguments: []string{`{"thin":false}`}}
+	card := sizingCard()
+	card.Objective = "The cache\n\n" + strings.Repeat("a log line ", 9000)
+	r, _, objects := thinRig(t, card, ll)
+	if got := thinIssue(t, r); got != "" {
+		t.Fatalf("ask = %q, want the chat model's no", got)
+	}
+	if len(ll.labelCalls) != 0 || len(ll.chats) != 1 {
+		t.Fatalf("%d label and %d chat calls, want the chat model's one", len(ll.labelCalls), len(ll.chats))
+	}
+	if step := timelineStep(t, objects, "t1", StepLabel); step["model"] != "big" ||
+		step["outcome"] != "label not asked: the request is over 98304 bytes, the most the label model reads" {
+		t.Fatalf("label step %v, want big answering for the request's size", step)
+	}
+}
+
+// A chat call that fails is retried by the activity: the failed attempt
+// records no label step, so the retry's is the card's one.
+func TestThinIssueRetryRecordsOneLabelStep(t *testing.T) {
+	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.6}`, `{"choice":"true","p":0.6}`}, statuses: []int{http.StatusBadRequest}, arguments: []string{"", `{"thin":false}`}}
+	r, _, _ := thinRig(t, sizingCard(), ll)
+	if _, err := execActivity(t, r, ActivityThinIssue, "t1"); err == nil {
+		t.Fatal("the first attempt answered, want the chat call's failure")
+	}
+	if got := thinIssue(t, r); got != "" {
+		t.Fatalf("ask = %q, want the chat model's no", got)
+	}
+	var labels []map[string]any
+	for _, l := range timelineLines(t, r, "t1") {
+		if l["step"] == StepLabel {
+			labels = append(labels, l)
+		}
+	}
+	if len(labels) != 1 || labels[0]["outcome"] != "label thin p 0.60 below 0.70" {
+		t.Fatalf("label steps %v, want the retry's one", labels)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -65,9 +66,11 @@ func underBound(p, bound float64) string {
 // the step's bound or above. Below it, without the label model in the
 // policy, or when it fails, the class's chat model answers the same
 // question as a typed answer (ChatAnswer, timeout each call), so a
-// doubtful label never stands alone; the step is recorded once it is
-// answered. Card classes that name no such model give a *noChatModelError,
-// which no retry changes.
+// doubtful label never stands alone, and a request the label model
+// cannot read whole goes to it unsent; the step is recorded once it is
+// answered or refused, not on a failure the activity retries. Card
+// classes that name no such model give a *noChatModelError, which no
+// retry changes.
 func labelAnswer[T any](ctx context.Context, r *Runner, t Task, timeout time.Duration, p prompts.Prompt, choices []gateway.Choice, input any) (T, labeled, error) {
 	var out T
 	field, boolean, err := labelField(p, choices)
@@ -81,6 +84,8 @@ func labelAnswer[T any](ctx context.Context, r *Runner, t Task, timeout time.Dur
 		choice, prob, err := r.supervisor.label(ctx, t.ID, purpose, p.Text(), choices, input)
 		bound, _ := doc.LabelBound(purpose, choice)
 		switch {
+		case errors.Is(err, errLabelTooLong):
+			why = err.Error()
 		case err != nil:
 			why = "label failed: " + err.Error()
 		case !slices.ContainsFunc(choices, func(c gateway.Choice) bool { return c.Name == choice }):
@@ -106,10 +111,19 @@ func labelAnswer[T any](ctx context.Context, r *Runner, t Task, timeout time.Dur
 	out, got, err := ChatAnswer[T](ctx, r.supervisor, t.ID, alias, timeout, p, map[string]any{"state": input})
 	by := answeredBy(purpose, alias, got.Model)
 	step["model"], step["outcome"] = by, why
-	r.record(ctx, t.ID, StepLabel, step)
+	var refused *policy.Refusal
+	var bad *badAnswerError
+	if err == nil || errors.As(err, &refused) || errors.As(err, &bad) {
+		// any other failure is retried, and the retry records the step
+		r.record(ctx, t.ID, StepLabel, step)
+	}
 	prob, _ := step["p"].(float64)
 	return out, labeled{Model: by, Why: why, P: prob}, err
 }
+
+// errLabelTooLong is a label request the label model cannot read whole,
+// which is not sent.
+var errLabelTooLong = fmt.Errorf("label not asked: the request is over %d bytes, the most the label model reads", gateway.MaxLabelBody)
 
 // noChatModelError is a label step's label that cannot stand while the
 // card's classes name no chat model for its purpose to answer it.
@@ -173,6 +187,9 @@ func (m *SupervisorModel) label(ctx context.Context, taskID, purpose, question s
 	payload, err := json.Marshal(gateway.LabelIn{Question: question, Choices: choices, Input: state})
 	if err != nil {
 		return "", 0, err
+	}
+	if len(payload) > gateway.MaxLabelBody {
+		return "", 0, errLabelTooLong
 	}
 	ctx, cancel := context.WithTimeout(ctx, labelTimeout)
 	defer cancel()
