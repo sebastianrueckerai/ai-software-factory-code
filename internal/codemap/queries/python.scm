@@ -47,3 +47,13 @@
 (import_from_statement module_name: (_) @import)
 
 (import_statement name: (_) @import)
+
+(comment) @comment
+
+; @guard is the one statement of an if's block, the if having no else.
+(if_statement
+  !alternative
+  consequence: (block
+    .
+    [(return_statement) (raise_statement) (continue_statement) (break_statement)] @guard
+    .))

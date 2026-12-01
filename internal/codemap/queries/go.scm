@@ -54,3 +54,14 @@
   name: (type_identifier) @ref.type)
 
 (import_spec path: (interpreted_string_literal) @import)
+
+(comment) @comment
+
+; @guard is the one statement of an if's block, the if having no else.
+(if_statement
+  !alternative
+  consequence: (block
+    (statement_list
+      .
+      [(return_statement) (continue_statement) (break_statement)] @guard
+      .)))

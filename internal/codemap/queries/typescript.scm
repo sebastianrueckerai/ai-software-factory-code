@@ -91,3 +91,16 @@
 (type_identifier) @ref.type
 
 (import_statement source: (string (string_fragment) @import))
+
+(comment) @comment
+
+; @guard is the one statement of an if's block, the if having no else.
+(if_statement
+  !alternative
+  consequence: [
+    (statement_block
+      .
+      [(return_statement) (throw_statement) (continue_statement) (break_statement)] @guard
+      .)
+    [(return_statement) (throw_statement) (continue_statement) (break_statement)] @guard
+  ])

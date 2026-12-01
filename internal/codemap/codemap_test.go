@@ -729,3 +729,216 @@ func TestRepositoryBuild(t *testing.T) {
 		t.Errorf("the build took %v, over 30s", took)
 	}
 }
+
+const compact = "\nCompact form: comments and blank lines are out, and a guard is on one line. Read the range before an edit."
+
+func TestCodeOne(t *testing.T) {
+	x := Build(Dir("testdata/mod"))
+	check(t, x, "a/a.go:17", Code, `a/a.go:16-22  func (s *Store) Add(v string) error  used 0 ~1
+16	func (s *Store) Add(v string) error {
+17-19		if len(s.items) >= Max { return b.Full(v) }
+20		s.items = append(s.items, v)
+21		return s.check()
+22	}`+compact)
+	check(t, x, "web/app.ts:7", Code, `web/app.ts:6-9  title(): string  used 0 ~1
+6	  title(): string {
+7	    if (!this.name) return "none"
+8	    return fmtName(this.clean())
+9	  }`+compact)
+	check(t, x, "a/a.go:11", Code, `a/a.go:10-13  const (Max, min)
+10	const (
+11		Max = 3
+12		min = 1
+13	)`+compact)
+}
+
+func TestCodeNoFold(t *testing.T) {
+	x := Build(Dir("testdata/mod"))
+	check(t, x, "cmd/main.go:10", Code, `cmd/main.go:10-19  func main()  used 0
+10	func main() {
+11		s := a.New()
+12		if err := s.Add("x"); err != nil {
+13			os.Exit(1)
+14		}
+15		var c b.Closer
+16		c.Close()
+17		f, _ := os.Open("x")
+18		f.Close()
+19	}`+compact)
+}
+
+func TestCodeFile(t *testing.T) {
+	x := Build(Dir("testdata/mod"))
+	check(t, x, "web/app.ts", Code, `web/app.ts: 13 lines, 4 declarations
+1	import { fmtName } from "./util"
+4	export class App {
+5	  name = ""
+6	  title(): string {
+7	    if (!this.name) return "none"
+8	    return fmtName(this.clean())
+9	  }
+10	  clean(): string { return this.name.trim() }
+11	}
+13	export const start = (a: App): string => a.title()`+compact)
+	check(t, x, "a/a.go", Code, `a/a.go: 27 lines, 5 declarations
+2	package a
+4	import "example.test/mod/b"
+8	type Store struct{ items []string }
+10	const (
+11		Max = 3
+12		min = 1
+13	)
+16	func (s *Store) Add(v string) error {
+17-19		if len(s.items) >= Max { return b.Full(v) }
+20		s.items = append(s.items, v)
+21		return s.check()
+22	}
+24	func (s *Store) check() error { return nil }
+27	func New() *Store { return &Store{} }`+compact)
+	check(t, x, "tools/x.py", Code, `tools/x.py: 7 lines, 2 declarations
+1	def load(path):
+2	    """Load reads a file."""
+3	    return open(path).read()
+6	def run():
+7	    return load("x")`+compact)
+	_, err := x.Outline("a", Code, 0)
+	var r *Refusal
+	if want := "code needs a file or path:line. a/ is a directory."; !errors.As(err, &r) || r.Text != want {
+		t.Errorf("Outline(a, code) = %v, want refusal %q", err, want)
+	}
+	_, err = x.Outline("a/a.go", Code, 9)
+	if want := "5 items, from 9 is past the last."; !errors.As(err, &r) || r.Text != want {
+		t.Errorf("Outline(a/a.go, code, 9) = %v, want refusal %q", err, want)
+	}
+}
+
+func TestCodeFold(t *testing.T) {
+	x103, x102 := strings.Repeat("x", 103), strings.Repeat("x", 102)
+	x := Build(mem(
+		"x.go", `package x
+
+func f(v *T) (*T, error) {
+	v, err := g()
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, nil
+	} else {
+		v.n = 1
+	}
+	if a {
+		return "`+x103+`"
+	}
+	if b {
+		return "`+x102+`"
+	}
+	for {
+		if v.done {
+			break
+		}
+		if v.skip { // why
+			continue
+		}
+	}
+	s := "// kept" // cut
+	/* gone */
+	return v, nil
+}
+
+func g(a, b bool) int {
+	if a {
+		return 1
+	} else if b {
+		return 2
+	}
+	return 3
+}
+`,
+		"f.py", "def f(x):\n    if x is None:\n        raise ValueError(\"x\")\n    return x\n",
+		"f.ts", `function f(x: string) {
+  if (!x) {
+    throw new Error("x")
+  }
+  if (x == "a")
+    return 1
+  return 2
+}
+`,
+	))
+	check(t, x, "x.go:3", Code, `x.go:3-30  func f(v *T) (*T, error)  used 0
+3	func f(v *T) (*T, error) {
+4		v, err := g()
+5-7		if err != nil { return nil, err }
+8		if v == nil {
+9			return nil, nil
+10		} else {
+11			v.n = 1
+12		}
+13		if a {
+14			return "`+x103+`"
+15		}
+16-18		if b { return "`+x102+`" }
+19		for {
+20-22			if v.done { break }
+23-25			if v.skip { continue }
+26		}
+27		s := "// kept"
+29		return v, nil
+30	}`+compact)
+	check(t, x, "x.go:32", Code, `x.go:32-39  func g(a, b bool) int  used 1
+32	func g(a, b bool) int {
+33		if a {
+34			return 1
+35-37		} else if b { return 2 }
+38		return 3
+39	}`+compact)
+	check(t, x, "f.py:1", Code, `f.py:1-4  def f(x):  used 0
+1	def f(x):
+2-3	    if x is None: raise ValueError("x")
+4	    return x`+compact)
+	check(t, x, "f.ts:1", Code, `f.ts:1-8  function f(x: string)  used 0
+1	function f(x: string) {
+2-4	  if (!x) { throw new Error("x") }
+5-6	  if (x == "a") return 1
+7	  return 2
+8	}`+compact)
+}
+
+func TestCodePaging(t *testing.T) {
+	var src strings.Builder
+	for range 400 {
+		src.WriteString("func f() {\n" + strings.Repeat("\tx++\n", 8) + "}\n")
+	}
+	x := Build(mem("big.go", src.String()))
+	// Header 36 bytes, functions 1 to 10 822, each of 11 to 99 93, the
+	// compact line 107, the Next line 37: 53 functions after the tenth fit.
+	got := outline(t, x, "big.go", Code, 0)
+	want := "\n630\t}" + compact + "\nNext: outline path \"big.go\", from 64."
+	if len(got) > Limit || !strings.HasPrefix(got, "big.go: 4000 lines, 400 declarations\n1\tfunc f() {\n2\t\tx++\n") || !strings.HasSuffix(got, want) {
+		t.Errorf("Outline(big.go, code): %d bytes, ends:\n%s\nwant within %d bytes, ending:\n%s", len(got), got[max(len(got)-200, 0):], Limit, want)
+	}
+	if got := outline(t, x, "big.go", Code, 64); !strings.HasPrefix(got, "big.go: 4000 lines, 400 declarations\n631\tfunc f() {\n") {
+		t.Errorf("Outline(big.go, code, 64) starts:\n%s", got[:min(len(got), 200)])
+	}
+
+	one := Build(mem("big.go", "func f() {\n"+strings.Repeat("\tx++\n", 800)+"}\n"))
+	// Header 32 bytes, lines 1 to 99 789, each of 100 on 9, the compact line
+	// 107, the Cut line 58: 557 lines after the 99th fit, to line 656.
+	got = outline(t, one, "big.go", Code, 0)
+	want = "\n656\t\tx++" + compact + "\nCut at line 657 of big.go:1-802. read it with offset 657."
+	if len(got) != 5999 || !strings.HasSuffix(got, want) {
+		t.Errorf("Outline(big.go, code) with one function: %d bytes, ends:\n%s\nwant 5999 bytes, ending:\n%s", len(got), got[max(len(got)-200, 0):], want)
+	}
+}
+
+func TestBodilessCut(t *testing.T) {
+	x := Build(mem("l.go", "package x\n\nvar v = \""+strings.Repeat("a", 100)+"\"\n\nvar (\n"+
+		"\ta123456789 = 1\n\tb123456789 = 1\n\tc123456789 = 1\n\td123456789 = 1\n\te123456789 = 1\n"+
+		"\tf123456789 = 1\n\tg123456789 = 1\n\th123456789 = 1\n\ti123456789 = 1\n\tj123456789 = 1\n)\n\n"+
+		"func F(a int) { _ = \""+strings.Repeat("a", 100)+"\" }\n"))
+	check(t, x, "l.go", "", `l.go: 18 lines, 3 declarations
+  3-3  var v = "`+strings.Repeat("a", 68)+`...
+  5-16  var (a123456789, b123456789, c123456789, d123456789, e123456789, f123456789, ...
+  18-18  func F(a int)  used 0`)
+}

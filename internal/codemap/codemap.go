@@ -61,13 +61,16 @@ type Index struct {
 }
 
 type file struct {
-	lang    *lang // nil when outline does not read the language
-	test    bool
-	lines   int
-	errLine int     // the line of the first syntax error, or 0
-	decls   []*Decl // in source order, an enclosing declaration first
-	refs    []ref
-	imports []imp
+	lang     *lang // nil when outline does not read the language
+	test     bool
+	lines    int
+	errLine  int     // the line of the first syntax error, or 0
+	decls    []*Decl // in source order, an enclosing declaration first
+	refs     []ref
+	imports  []imp
+	src      []byte
+	comments [][2]uint     // byte ranges
+	guards   map[int]guard // by first line
 }
 
 // Build indexes files, a sequence of slash paths and their contents.
@@ -105,7 +108,7 @@ func Build(files iter.Seq2[string, []byte]) *Index {
 		})
 	}
 	for p, src := range files {
-		f := &file{lang: langOf(p), lines: bytes.Count(src, []byte("\n"))}
+		f := &file{lang: langOf(p), lines: bytes.Count(src, []byte("\n")), src: src}
 		if len(src) > 0 && src[len(src)-1] != '\n' {
 			f.lines++
 		}
@@ -199,6 +202,15 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 				rn = &n
 			case cn == "import":
 				f.imports = append(f.imports, imports(&n, src)...)
+			case cn == "comment":
+				f.comments = append(f.comments, [2]uint{n.StartByte(), n.EndByte()})
+			case cn == "guard":
+				if first, g, ok := fold(src, &n); ok {
+					if f.guards == nil {
+						f.guards = map[int]guard{}
+					}
+					f.guards[first] = g
+				}
 			case cn == "name":
 				name = &n
 			case cn == "body":
@@ -274,7 +286,7 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 				d.self = rv.Utf8Text(src)
 			}
 		}
-		d.Sig = declText(src, &n, body, lead)
+		d.Sig = declText(src, &n, body, lead, d.room())
 		nf := &found{d, n.StartByte(), n.EndByte(), []string{name.Utf8Text(src)}}
 		switch old := byNode[n.Id()]; {
 		case old == nil:
@@ -290,6 +302,7 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 		}
 	}
 
+	slices.SortFunc(f.comments, func(a, b [2]uint) int { return cmp.Compare(a[0], b[0]) })
 	slices.SortFunc(all, func(a, b *found) int {
 		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end))
 	})
@@ -338,8 +351,8 @@ func lastLine(n *ts.Node) int {
 }
 
 // declText is the source from n's start to its body, or the whole of n
-// with no body, on one line.
-func declText(src []byte, n, body *ts.Node, lead string) string {
+// with no body, on one line within room bytes.
+func declText(src []byte, n, body *ts.Node, lead string, room int) string {
 	end := n.EndByte()
 	if body != nil {
 		end = body.StartByte()
@@ -350,7 +363,7 @@ func declText(src []byte, n, body *ts.Node, lead string) string {
 			}
 		}
 	}
-	return cut(lead+oneLine(src[n.StartByte():end]), 200)
+	return cut(lead+oneLine(src[n.StartByte():end]), room)
 }
 
 // doc is the first line of n's doc: the comment lines right above n

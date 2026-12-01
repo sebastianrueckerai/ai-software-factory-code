@@ -17,6 +17,7 @@ import (
 // within Limit bytes. With p as "path:line" it prints the declaration
 // that holds the line. With p as a directory it prints the directory's
 // parts of spec 5.1 and the declarations of its subtree, most used first.
+// Detail Code prints a file's or a declaration's lines in compact form.
 func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 	switch d {
 	case "":
@@ -35,7 +36,9 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 	clean := path.Clean(p)
 	f := x.files[clean]
 	if f == nil && line == 0 && fs.ValidPath(clean) {
-		if sub := x.under(clean); len(sub) > 0 {
+		if sub := x.under(clean); len(sub) > 0 && d == Code {
+			return "", &Refusal{fmt.Sprintf("code needs a file or path:line. %s is a directory.", dirLabel(clean))}
+		} else if len(sub) > 0 {
 			return x.dirOutline(clean, sub, d, from)
 		}
 	}
@@ -69,7 +72,13 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 		case in == nil:
 			return "", &Refusal{fmt.Sprintf("%s:%d is in no declaration. Nearest: %s:%d %s.", clean, line, clean, near.First, near.names())}
 		}
+		if d == Code {
+			return f.code(clean, clean+":"+strings.TrimPrefix(in.line(Signatures), "  "), []chunk{{0, in, in.First, in.Last}}), nil
+		}
 		return b.String() + "\n" + in.line(d), nil
+	}
+	if d == Code {
+		return f.codeOutline(clean, b.String(), from)
 	}
 
 	s, _, err := page(Limit-b.Len(), clean, from, len(f.decls), func(i int) string { return f.decls[i-1].line(d) })
@@ -83,7 +92,7 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 // room bytes with the Next line for the rest. last is the last item shown.
 func page(room int, p string, from, n int, item func(i int) string) (s string, last int, err error) {
 	if from > 1 && from > n {
-		return "", 0, &Refusal{fmt.Sprintf("%s, from %d is past the last.", textutil.Plural(n, "item", "items"), from)}
+		return "", 0, pastLast(n, from)
 	}
 	next := func(i int) string { return fmt.Sprintf("\nNext: outline path %q, from %d.", p, i) }
 	reserve := len(next(n))
@@ -96,6 +105,10 @@ func page(room int, p string, from, n int, item func(i int) string) (s string, l
 		b.WriteString(line)
 	}
 	return b.String(), n, nil
+}
+
+func pastLast(n, from int) error {
+	return &Refusal{fmt.Sprintf("%s, from %d is past the last.", textutil.Plural(n, "item", "items"), from)}
 }
 
 // under is the sorted paths of the files below the directory dir.
@@ -354,9 +367,18 @@ func (d *Decl) names() string {
 	case d.Kind == "method" && d.Recv != "":
 		return "method " + d.Recv + "." + d.Name
 	case strings.Contains(d.Name, ", "):
-		return cut(d.Kind+" ("+d.Name+")", 200)
+		return cut(d.Kind+" ("+d.Name+")", d.room())
 	}
 	return d.Kind + " " + d.Name
+}
+
+// room is the bytes d's text may hold. A const or var has no body to stop
+// at, so its whole text is cut sooner.
+func (d *Decl) room() int {
+	if d.Kind == "const" || d.Kind == "var" {
+		return 80
+	}
+	return 200
 }
 
 // text is d's declaration text at detail det.
