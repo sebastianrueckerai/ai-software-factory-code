@@ -400,12 +400,13 @@ func (r *Runner) lookAt(ctx context.Context, t Task, alias string, assets []owne
 // look is card t's look at image a, once per uuid, as a session's
 // analyze_image looks, kept on the timeline of the card whose issue holds
 // it, where its report tasks and its plan's cards find it; looks at one
-// image wait for each other, so sibling cards share one. A look that gave
+// image wait for each other, a screening's apart from the rest, so sibling
+// cards share one. A look that gave
 // no description stands for lookAgainAfter. On a card a screening judged,
 // an image no screening saw (attached after it, or its look failed) is not
 // looked at outside a screening.
 func (r *Runner) look(ctx context.Context, t Task, alias string, a ownedAsset, screening bool) imageLook {
-	v, _, _ := r.lookFlight.Do(a.card+"/"+a.UUID, func() (any, error) {
+	v, _, _ := r.lookFlight.Do(fmt.Sprintf("%s/%s/%t", a.card, a.UUID, screening), func() (any, error) {
 		looks, judged, err := r.imageLooks(ctx, a.card)
 		l := looks[a.UUID]
 		switch {

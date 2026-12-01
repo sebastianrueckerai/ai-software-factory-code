@@ -507,6 +507,9 @@ func TestScreenAnswerJudgesTheAnswersImages(t *testing.T) {
 	if len(lines) < 3 || strings.Join(lines[1:len(lines)-1], "\n") != want {
 		t.Fatalf("screened answer %q, want the text and both images between the markers", in.Answer)
 	}
+	if res := getInto[ScreenResult](t, val, err); res.Answer != want {
+		t.Fatalf("the result's answer %q, want the text the screening judged %q", res.Answer, want)
+	}
 	card, _, _ := e.store.Task(context.Background(), "t-1")
 	images := []harness.IssueImage{{Name: "img1.png", Text: "a login form, the button grey"},
 		{Name: "image.png", Text: "a login form, the button grey"}, {Name: "image.png", Text: "a login form, the button grey"}}
@@ -531,6 +534,43 @@ func TestIssueImagesAreBounded(t *testing.T) {
 	}
 	if want := (harness.IssueImage{Name: "shot11.png", Missing: "the brief describes 10 images at most: this one and 1 more are left out"}); got[10] != want {
 		t.Fatalf("the rest %+v, want %+v", got[10], want)
+	}
+}
+
+// heldReads is an object store whose reads wait until hold closes, each
+// telling entered first.
+type heldReads struct {
+	ObjectStore
+	entered chan struct{}
+	hold    chan struct{}
+}
+
+func (h *heldReads) Get(ctx context.Context, key string) ([]byte, error) {
+	h.entered <- struct{}{}
+	<-h.hold
+	return h.ObjectStore.Get(ctx, key)
+}
+
+// A screening's look at an image does not join a brief's look at it in
+// flight, which a judged card answers "no screening saw it": the
+// screening describes the image.
+func TestImageLookOfAScreeningJoinsNoOtherLook(t *testing.T) {
+	e := screenedCard(t)
+	ctx := context.Background()
+	card, _, _ := e.store.Task(ctx, "t-1")
+	assets := e.runner.commentAssets(ctx, card, Repo{Owner: "sf", Name: "app"}, []int64{5})
+	held := &heldReads{ObjectStore: e.runner.objects, entered: make(chan struct{}, 4), hold: make(chan struct{})}
+	e.runner.objects = held
+	var wg sync.WaitGroup
+	got := make([]imageLook, 2)
+	wg.Go(func() { got[0] = e.runner.look(ctx, card, "vision", assets[0], false) })
+	<-held.entered
+	wg.Go(func() { got[1] = e.runner.look(ctx, card, "vision", assets[0], true) })
+	time.Sleep(100 * time.Millisecond)
+	close(held.hold)
+	wg.Wait()
+	if got[0].Missing != unscreened || got[1].Text != "a login form, the button grey" {
+		t.Fatalf("looks %+v and %+v, want the brief's unscreened and the screening's described", got[0], got[1])
 	}
 }
 

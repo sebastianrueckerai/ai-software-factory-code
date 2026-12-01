@@ -31,6 +31,9 @@ type ScreenResult struct {
 	Verdict string
 	Reasons []string
 	Report  string
+	// Answer is the answer as ScreenAnswer judged it, its images'
+	// descriptions included
+	Answer string `json:",omitempty"`
 }
 
 // ReportResult is a report session's end: the issue comment it posted.
@@ -1574,7 +1577,8 @@ func (t *taskRun) screenAnswers() (final, why string, findings []string) {
 			t.posterQuestion(comment), t.cfg.PolicyVersion, comment).Get(t.ctx, &res)
 		for _, r := range suspectReasons(res, err) {
 			reasons = append(reasons, fmt.Sprintf("answer %d: %s", t.screened+1, r))
-			suspect[t.screened+1] = t.posterInfo[t.screened]
+			// a failed screening judged nothing: the answer as it came
+			suspect[t.screened+1] = cmp.Or(res.Answer, t.posterInfo[t.screened])
 		}
 	}
 	if len(reasons) == 0 {

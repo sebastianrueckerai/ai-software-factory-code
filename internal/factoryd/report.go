@@ -605,8 +605,8 @@ type answerInput struct {
 // answer sanitised between markers of a random tag, the images of its
 // comment as the vision model described them inside them, each call cut
 // after the pinned version's (pin) supervisor timeout. A suspect verdict's
-// reason is code's line, which the workflow puts beside the whole answer
-// quoted. A gateway refusal or an answer no rung of the answer ladder made
+// reason is code's line, which the workflow puts beside the answer as the
+// screening judged it (Answer), quoted. A gateway refusal or an answer no rung of the answer ladder made
 // a verdict is suspect, and a suspect verdict opens the task's screening
 // alert; a failed call is an error, retried, which the workflow takes as
 // suspect.
@@ -661,6 +661,7 @@ func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text, question string
 	default:
 		res = ScreenResult{Verdict: ScreenSuspect, Reasons: []string{ScreenSuspect + ", " + by.line()}}
 	}
+	res.Answer = text
 	step := map[string]any{"answer": true, "model": by.Model, "verdict": res.Verdict, "reasons": res.Reasons}
 	if by.P > 0 {
 		step["p"] = by.P
