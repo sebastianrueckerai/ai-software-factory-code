@@ -455,7 +455,24 @@ func TestAnswerEmptyReasonsOfASuspectVerdict(t *testing.T) {
 // answerRepairs is the store side of the answer repair cards: the cards
 // filed, each standing while it waits, as PGStore.StandingQuestion reads
 // them.
-type answerRepairs struct{ filed []Task }
+type answerRepairs struct {
+	filed []Task
+	// lines are the lines added to each card's ask, by card id
+	lines map[string][]string
+}
+
+func (c *answerRepairs) AddAskLine(ctx context.Context, taskID, source, line string) error {
+	if source != SourceAnswerRepair {
+		return fmt.Errorf("an ask line from %s, want %s", source, SourceAnswerRepair)
+	}
+	if c.lines == nil {
+		c.lines = map[string][]string{}
+	}
+	if !slices.Contains(c.lines[taskID], line) {
+		c.lines[taskID] = append(c.lines[taskID], line)
+	}
+	return nil
+}
 
 func (c *answerRepairs) CreateHumanCard(ctx context.Context, t Task, ask HumanAsk) (Task, bool, error) {
 	c.filed = append(c.filed, t)

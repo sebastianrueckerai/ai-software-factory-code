@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -230,6 +231,25 @@ func TestNamePlanFilesOneRepairCardForAFaultNoRungFixes(t *testing.T) {
 	}
 	if name, ok := store.names["p1"]; ok {
 		t.Fatalf("stored %q, want the title to stand", name)
+	}
+}
+
+// A second plan the step misses while the repair card stands files no
+// second card: the standing card's ask names it in the repair card's own
+// happened line, once however often it misses.
+func TestNamePlanNamesEachMissedPlanOnTheStandingRepairCard(t *testing.T) {
+	ll := &fakeLiteLLM{content: `{"name":""}`}
+	n, store := newNamer(t, ll, nil)
+	second := nameTask()
+	second.ID = "p2"
+	for _, task := range []Task{nameTask(), second, second} {
+		n.Name(context.Background(), task, "Fix the check!", "the check passes", "it fails on rerun")
+	}
+	if len(store.filed) != 1 || !strings.Contains(store.filed[0].Objective, "answered for card p1") {
+		t.Fatalf("cards %+v, want the one repair card of p1", store.filed)
+	}
+	if want := []string{"Step plan-namer gave no answer of its shape for card p2."}; !reflect.DeepEqual(store.lines, map[string][]string{store.filed[0].ID: want}) {
+		t.Fatalf("lines %v, want %q on the standing card", store.lines, want)
 	}
 }
 

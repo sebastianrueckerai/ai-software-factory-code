@@ -341,27 +341,39 @@ func (e *badAnswerError) Error() string { return e.msg }
 const SourceAnswerRepair = "answer-repair"
 
 // answerRepairStore is the store side of an answer repair card: its
-// filing, and the standing card of its step it dedupes on.
+// filing, the standing card of its step it dedupes on, and the line that
+// names a further card on it.
 type answerRepairStore interface {
 	humanCardStore
 	StandingQuestion(ctx context.Context, repository, marker string) (Task, bool, error)
+	AddAskLine(ctx context.Context, taskID, source, line string) error
 }
 
 // fileAnswerRepair files the repair card of err, when it is rung 4's
 // *badAnswerError, for the step that ran for card t: the card names the
 // step, t, the last refusal and fallback, what the step does without the
 // answer. One card of the step stands on t's repository while it waits,
-// so a fault that misses on every call files once. A failed filing is
-// logged: the step goes on with its fallback either way.
+// so a fault that misses on every call files once, and a miss of another
+// card, or of t with another refusal, adds a line naming it to the
+// standing card's ask. A failed filing is logged: the step goes on with
+// its fallback either way.
 func fileAnswerRepair(ctx context.Context, store answerRepairStore, t Task, err error, fallback string) {
 	var bad *badAnswerError
 	if !errors.As(err, &bad) {
 		return
 	}
 	q := AnswerRepairQuestion(bad.step, ShownName(t), bad.refusal, fallback)
-	if _, standing, err := store.StandingQuestion(ctx, t.Repository, q.Ask); err != nil || standing {
-		if err != nil {
-			log.Printf("task %s: the standing repair card of step %s: %v", t.ID, bad.step, err)
+	standing, held, err := store.StandingQuestion(ctx, t.Repository, q.Ask)
+	if err != nil {
+		log.Printf("task %s: the standing repair card of step %s: %v", t.ID, bad.step, err)
+		return
+	}
+	if held {
+		if strings.Contains(standing.Objective, q.Info) {
+			return
+		}
+		if err := store.AddAskLine(ctx, standing.ID, SourceAnswerRepair, q.Happened); err != nil {
+			log.Printf("task %s: name it on the repair card %s of step %s: %v", t.ID, standing.ID, bad.step, err)
 		}
 		return
 	}
