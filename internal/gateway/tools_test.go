@@ -753,9 +753,9 @@ func TestEscalateRefusesTheWrongChoices(t *testing.T) {
 		choices []string
 		want    string
 	}{
-		"none":       {nil, "escalate: choices holds 0, 2 to 5 take: give 2 to 5 short answers, each a button a human picks with one click"},
-		"one":        {[]string{"MIT"}, "escalate: choices holds 1, 2 to 5 take: give 2 to 5 short answers, each a button a human picks with one click"},
-		"six":        {[]string{"a", "b", "c", "d", "e", "f"}, "escalate: choices holds 6, 2 to 5 take: give 2 to 5 short answers, each a button a human picks with one click"},
+		"none":       {nil, "escalate: choices holds 0, give 2 to 5 short answers, each a button a human picks with one click"},
+		"one":        {[]string{"MIT"}, "escalate: choices holds 1, give 2 to 5 short answers, each a button a human picks with one click"},
+		"six":        {[]string{"a", "b", "c", "d", "e", "f"}, "escalate: choices holds 6, give 2 to 5 short answers, each a button a human picks with one click"},
 		"1200 bytes": {[]string{wide, wide, wide, wide, wide}, "escalate: the choices hold 1200 bytes, at most 1024: shorten them"},
 	} {
 		args := map[string]any{"question": "Which license?", "reason": "none named", "recommendation": "MIT"}

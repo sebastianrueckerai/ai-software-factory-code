@@ -77,6 +77,9 @@ type gateForgejo struct {
 	// raw serves GET raw of other repositories (the document repo's
 	// design decisions): "owner/name/raw/<path>" to its content.
 	raw map[string]string
+	// tree is sf/repo's files by commit, "<path>@<commit>" to its content,
+	// which GET raw at the commit and the commit's tree serve
+	tree map[string]string
 	// rawRefs are the refs of the raw file reads, in order
 	rawRefs []string
 	// diffs are other pull requests' diffs by number; 9's is diff unless
@@ -208,6 +211,21 @@ func (f *gateForgejo) srv(t *testing.T) *httptest.Server {
 				f.comments[i] = body.Body
 			}
 			io.WriteString(w, `{}`)
+		case r.Method == "GET" && f.tree != nil && strings.HasPrefix(p, "/raw/"):
+			c, ok := f.tree[strings.TrimPrefix(p, "/raw/")+"@"+r.URL.Query().Get("ref")]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			io.WriteString(w, c)
+		case r.Method == "GET" && strings.HasPrefix(p, "/git/trees/"):
+			var entries []TreeEntry
+			for k := range f.tree {
+				if file, at, _ := strings.Cut(k, "@"); at == strings.TrimPrefix(p, "/git/trees/") {
+					entries = append(entries, TreeEntry{Path: file, Type: "blob"})
+				}
+			}
+			json.NewEncoder(w).Encode(map[string]any{"total_count": len(entries), "tree": entries})
 		case r.Method == "GET" && strings.Contains(r.URL.Path, "/raw/"):
 			rest := strings.TrimPrefix(r.URL.Path, "/api/v1/repos/")
 			f.rawRefs = append(f.rawRefs, r.URL.Query().Get("ref"))
@@ -920,6 +938,84 @@ func TestModelReviewReadsTheObjectiveWithoutIntakeFields(t *testing.T) {
 	}
 }
 
+// The review's prompt names the tests the change removes, counted per
+// directory against the pull request's merge base: a test moved to another
+// test file of its directory is none, a file renamed without a test loses
+// it, a Go test inside a raw string is no test, a head test file that does
+// not parse is named with its error, one past the read bound is named as
+// such, a deleted file loses its tests only where its directory still
+// holds test files, and a note names at most 20.
+func TestModelReviewNotesTheTestsTheChangeRemoves(t *testing.T) {
+	const (
+		ab        = "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\nfunc TestB(t *testing.T) {}\n"
+		a         = "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n"
+		b         = "package a\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n"
+		rawString = "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\nconst src = `\nfunc TestB(t *testing.T) {}\n`\n"
+		jsBase    = "describe(\"x\", () => {\n  it(\"opens the page\", () => {})\n  it('closes it', () => {})\n})\n"
+		jsHead    = "describe(\"x\", () => {\n  it('closes it', () => {})\n})\n"
+		note      = "This change removes tests the base holds: %s. A removal the card does not call for is a finding: name the test to put back."
+	)
+	many := "package a\n\nimport \"testing\"\n"
+	for i := 1; i <= 22; i++ {
+		many += fmt.Sprintf("\nfunc Test%02d(t *testing.T) {}\n", i)
+	}
+	for _, tc := range []struct {
+		name, diff string
+		tree       map[string]string
+		want       string
+	}{
+		{"a lost test", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": a}, "a_test.go: TestB"},
+		{"a test moved to another file of its directory", "diff --git a/a_test.go b/a_test.go\ndiff --git a/b_test.go b/b_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": a, "b_test.go@c1": b}, ""},
+		{"a renamed file that drops a test", "diff --git a/a_test.go b/c_test.go\nrename from a_test.go\nrename to c_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "c_test.go@c1": a}, "a_test.go: TestB"},
+		{"a test inside a raw string", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": rawString}, "a_test.go: TestB"},
+		{"a non-ASCII path", "diff --git \"a/internal/\\303\\244/a_test.go\" \"b/internal/\\303\\244/a_test.go\"\n",
+			map[string]string{"internal/ä/a_test.go@old-base": ab, "internal/ä/a_test.go@c1": a}, "internal/ä/a_test.go: TestB"},
+		{"no lost test", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": a, "a_test.go@c1": ab}, ""},
+		{"a deleted file beside another test file", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "c_test.go@old-base": a, "c_test.go@c1": a}, "a_test.go: TestB"},
+		{"a directory the head holds no test file in", "diff --git a/x/a_test.go b/x/a_test.go\n",
+			map[string]string{"x/a_test.go@old-base": ab, "main.go@c1": "package main\n"}, ""},
+		{"a head test file that does not parse", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": ""},
+			"a_test.go does not parse: 1:1: expected 'package', found 'EOF', a_test.go: TestA, a_test.go: TestB"},
+		{"a test file past the read bound", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": a + "// " + strings.Repeat("x", 1<<20) + "\n"},
+			"a_test.go at c1 is past the 1 MiB a read takes: compare its tests in the diff"},
+		{"a front-end title", "diff --git a/web/app.test.ts b/web/app.test.ts\n",
+			map[string]string{"web/app.test.ts@old-base": jsBase, "web/app.test.ts@c1": jsHead}, "web/app.test.ts: opens the page"},
+		{"more than 20", "diff --git a/a_test.go b/a_test.go\n",
+			map[string]string{"a_test.go@old-base": many, "a_test.go@c1": "package a\n"},
+			"a_test.go: Test01, a_test.go: Test02, a_test.go: Test03, a_test.go: Test04, a_test.go: Test05, a_test.go: Test06, a_test.go: Test07, " +
+				"a_test.go: Test08, a_test.go: Test09, a_test.go: Test10, a_test.go: Test11, a_test.go: Test12, a_test.go: Test13, a_test.go: Test14, " +
+				"a_test.go: Test15, a_test.go: Test16, a_test.go: Test17, a_test.go: Test18, a_test.go: Test19, a_test.go: Test20, and 2 more"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: tc.diff, tree: tc.tree})
+			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
+			r.supervisor = testSupervisorModel(ll.srv(t).URL)
+			if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
+				t.Fatal(err)
+			}
+			system := ll.chats[0]["messages"].([]any)[0].(map[string]any)["content"].(string)
+			_, got, _ := strings.Cut(system, "This change removes tests")
+			if tc.want == "" {
+				if got != "" {
+					t.Fatalf("the prompt holds a lost-test note: %q", got)
+				}
+				return
+			}
+			if want := fmt.Sprintf(note, tc.want); !strings.Contains(system, want) {
+				t.Fatalf("the prompt's lost-test note = %q, want %q", "This change removes tests"+got, want)
+			}
+		})
+	}
+}
+
 // The review of a plan's integration card reads each opened proof's path
 // and whether the pull request's file there is the original, the
 // original's code when it is not, and the agent's summary, which may say
@@ -991,8 +1087,10 @@ func TestModelReviewReadsTheOpenedProofsOriginals(t *testing.T) {
 			if !strings.HasSuffix(system, reviewOpenedProofs) {
 				t.Fatalf("system prompt ends %q, want reviewOpenedProofs", system[max(0, len(system)-200):])
 			}
-			if !slices.Equal(fj.rawRefs, []string{"c1"}) {
-				t.Fatalf("raw reads at %q, want the one at the head", fj.rawRefs)
+			// the changed test file is read at the merge base and the head
+			// for the tests it removes, then the proof at the head
+			if !slices.Equal(fj.rawRefs, []string{"old-base", "c1", "c1"}) {
+				t.Fatalf("raw reads at %q, want the test file's two and the proof's one at the head", fj.rawRefs)
 			}
 		})
 	}

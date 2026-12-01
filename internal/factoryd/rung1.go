@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"net/url"
 	pathpkg "path"
 	"slices"
 	"strings"
@@ -504,10 +503,6 @@ func (p *CaseTools) readFile(ctx context.Context, args map[string]any) (string, 
 	if path == "." || path == ".." || strings.HasPrefix(path, "../") || strings.HasPrefix(path, "/") {
 		return "", fmt.Errorf("%q is no path inside the repository", raw)
 	}
-	segments := strings.Split(path, "/")
-	for i, s := range segments {
-		segments[i] = url.PathEscape(s)
-	}
 	name, ref := "head", p.f.Head
 	if ref == "" {
 		main, err := p.r.forgejo.BranchHeadSHA(ctx, p.repo.Owner, p.repo.Name, prBase)
@@ -516,7 +511,7 @@ func (p *CaseTools) readFile(ctx context.Context, args map[string]any) (string, 
 		}
 		name, ref = prBase, main
 	}
-	b, err := p.r.forgejo.FileAt(ctx, p.repo.Owner, p.repo.Name, ref, strings.Join(segments, "/"))
+	b, err := p.r.forgejo.FileAt(ctx, p.repo.Owner, p.repo.Name, ref, path)
 	if err != nil {
 		return "", fmt.Errorf("read %s at %s: %w", path, ref, err)
 	}

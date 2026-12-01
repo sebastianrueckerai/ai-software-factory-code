@@ -1218,9 +1218,6 @@ func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAge
 	if err := refuseMisnamedMigrations(e, send, guard, head); err != nil {
 		return "", err
 	}
-	if err := refuseRemovedTests(e, send, guard, head); err != nil {
-		return "", err
-	}
 	var cred pushCred
 	for asks := 0; ; asks++ {
 		if cred, err = pushToken(head); err != nil {
@@ -1427,12 +1424,6 @@ func workflowDirOf(rel string) (string, bool) {
 // migration directory globs.
 func refuseMisnamedMigrations(e workerEnv, own, base, head string) error {
 	return factoryd.RefuseMisnamedMigrations(pushRulesGit{context.Background(), e}, e.migrationGlobs, own, base, head)
-}
-
-// refuseRemovedTests is the lost-test rule, now factoryd's (pushrules.go):
-// it refuses a push whose head lost a test the base holds.
-func refuseRemovedTests(e workerEnv, own, base, head string) error {
-	return factoryd.RefuseRemovedTests(pushRulesGit{context.Background(), e}, own, base, head)
 }
 
 var botIdentity = []string{

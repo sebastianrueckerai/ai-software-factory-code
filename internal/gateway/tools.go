@@ -1219,7 +1219,7 @@ func (s *Server) escalate(ctx context.Context, c *toolCaller, in EscalateIn) *mc
 	}
 	choices, size := in.Choices, 0
 	if n := len(choices); n < 2 || n > maxChoices {
-		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("escalate: choices holds %d, 2 to %d take: give 2 to %d short answers, each a button a human picks with one click", n, maxChoices, maxChoices))
+		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("escalate: choices holds %d, give 2 to %d short answers, each a button a human picks with one click", n, maxChoices))
 	}
 	for _, ch := range choices {
 		size += len(ch)

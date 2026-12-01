@@ -203,6 +203,18 @@ jobs:
             git.aisoftwarefactory.world/sf/sandbox-base@$(jq -r '."containerimage.digest"' /tmp/base.json)
           /tmp/cosign/cosign sign --yes --key env://COSIGN_PRIVATE_KEY --signing-config /tmp/signing-config.json \
             git.aisoftwarefactory.world/sf/opencode-worker@$(jq -r '."containerimage.digest"' /tmp/image.json)
+      - name: the baked plugins act on the pinned opencode
+        # a plugin that matches no harness text of a new opencode pin does
+        # nothing and says nothing: these two drive the image's own opencode
+        # with the baked plugins and fail when a replacement no longer lands
+        run: |
+          set -euo pipefail
+          tar -c . | docker run -i --rm --user 0:0 \
+            -v ci-go-build:/cache/go-build -v ci-go-mod:/modcache \
+            -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go \
+            -e OPENCODE_RECORD_BIN=/usr/local/bin/opencode -e OPENCODE_BAKE=/opt/opencode-home/.config/opencode \
+            --entrypoint /bin/bash git.aisoftwarefactory.world/sf/opencode-worker:${GITHUB_SHA::7} \
+            -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && go test -count=1 -run "^(TestAgentDocLoopRecord|TestPluginReplacesABuiltinText)$" ./internal/factoryd/'
   image-runner:
     needs: test
     runs-on: ubuntu-latest
