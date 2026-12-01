@@ -122,8 +122,8 @@ func TestDockerfilesPinSourceDateEpochInEveryBuildStage(t *testing.T) {
 		file   string
 		stages []string
 	}{
-		{"Dockerfile", []string{"build"}},
-		{"Dockerfile.sandbox", []string{"build"}},
+		{"Dockerfile", []string{"build", "codemap"}},
+		{"Dockerfile.sandbox", []string{"build", "codemap"}},
 		{"Dockerfile.runner", []string{"final"}},
 	}
 	for _, w := range want {
@@ -190,8 +190,8 @@ func TestDockerfilesTurnGoTelemetryOffBeforeTheFirstGoCall(t *testing.T) {
 		file   string
 		stages []string
 	}{
-		{"Dockerfile", []string{"build"}},
-		{"Dockerfile.sandbox", []string{"build", "final"}},
+		{"Dockerfile", []string{"build", "codemap"}},
+		{"Dockerfile.sandbox", []string{"build", "codemap", "final"}},
 		{"Dockerfile.runner", []string{"final"}},
 	}
 	for _, w := range want {
@@ -516,7 +516,7 @@ func goToolchain(t *testing.T) string {
 func TestDockerfilesBuildWithOneGo(t *testing.T) {
 	v := goToolchain(t)
 	from := regexp.MustCompile(`(?m)^FROM \$\{UPSTREAM\}docker\.io/library/golang:([0-9.]+(?:-alpine)?)@sha256:[0-9a-f]{64}\b`)
-	want := map[string][]string{"Dockerfile": {v + "-alpine"}, "Dockerfile.sandbox": {v + "-alpine", v + "-alpine"}, "Dockerfile.runner": {v}}
+	want := map[string][]string{"Dockerfile": {v + "-alpine", v}, "Dockerfile.sandbox": {v + "-alpine", v, v + "-alpine"}, "Dockerfile.runner": {v}}
 	for file, versions := range want {
 		b, err := os.ReadFile(filepath.Join("..", "..", file))
 		if err != nil {

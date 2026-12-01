@@ -48,8 +48,8 @@ func TestGoBuildsRestoreTheStoresModuleCache(t *testing.T) {
 		file   string
 		stages []string
 	}{
-		{"Dockerfile", []string{"build"}},
-		{"Dockerfile.sandbox", []string{"build"}},
+		{"Dockerfile", []string{"build", "codemap"}},
+		{"Dockerfile.sandbox", []string{"build", "codemap"}},
 		{"Dockerfile.runner", []string{"final"}},
 	}
 	for _, w := range want {

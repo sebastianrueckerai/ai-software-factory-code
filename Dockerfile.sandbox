@@ -58,6 +58,33 @@ COPY pins.go upstream-files.txt upstream-images.txt ./
 COPY factory/images.yaml factory/
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/ ./cmd/agent-worker ./cmd/agentdoc
 
+# codemap links tree-sitter's C: it builds with cgo on the Debian golang
+# image, whose gcc and glibc link it static, so it runs in any image the
+# harness copies it into. osusergo keeps archive/tar's os/user off glibc's
+# NSS. Offline on the store's go-modules tarball, as the build stage.
+FROM ${UPSTREAM}docker.io/library/golang:1.26.11@sha256:e38b9d87c900de416a12351135e18daa9e477a79faa60fcb108f9b8279b85f8c AS codemap
+ARG SOURCE_DATE_EPOCH
+ENV SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH \
+    GOPROXY=off \
+    GOFLAGS=-mod=mod
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN mkdir -p "$HOME/.config/go/telemetry" && printf off > "$HOME/.config/go/telemetry/mode" \
+      && sum=$(sha256sum go.sum | awk '{print $1}') \
+      && i=0 && until wget -T 60 -O /tmp/go-modules.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/go-modules/$sum/go-modules.tar.gz"; do \
+           i=$((i+1)); [ "$i" -lt 5 ] || { echo "go-modules: the store did not answer in five tries" >&2; exit 1; }; \
+           echo "go-modules: retry $i after a failed fetch"; sleep $((i * 10)); \
+         done \
+      && mkdir -p "$(go env GOMODCACHE)/cache/download" \
+      && tar -C "$(go env GOMODCACHE)/cache/download" -xzf /tmp/go-modules.tar.gz \
+      && rm /tmp/go-modules.tar.gz \
+      && go mod download
+COPY cmd/ cmd/
+COPY internal/ internal/
+COPY pins.go upstream-files.txt upstream-images.txt ./
+COPY factory/images.yaml factory/
+RUN CGO_ENABLED=1 go build -tags osusergo -trimpath -buildvcs=false -ldflags='-s -w -extldflags "-static"' -o /out/codemap ./cmd/codemap
+
 # The store's npm cache of the opencode plugin lockfile (roadmap 203,
 # step 2): package npm-cache, version the lockfile's sha256, its _cacache
 # the tarball holds — what scripts/upstream-files uploaded. The node base
@@ -176,11 +203,12 @@ RUN --mount=type=bind,from=downloads,source=/node.tar.xz,target=/tmp/node.tar.xz
       && node --version && npm --version \
       && rm -r /tmp/node-compile-cache
 COPY --from=build /out/agent-worker /usr/local/bin/agent-worker
+COPY --from=codemap /out/codemap /usr/local/bin/codemap
 # agentdoc, which factoryd's agentdoc pass runs here beside the pinned
 # opencode, over the code at the commit this image was built from.
 COPY --from=build /out/agentdoc /usr/local/bin/agentdoc
 # Pre-baked opencode provider packages (see the opencode-plugin stage above).
-# The pod's harness init container copies them out with the two binaries,
+# The pod's harness init container copies them out with the three binaries,
 # and the worker into the emptyDir the pod mounts over /home/worker.
 COPY --from=opencode-plugin --chown=1000:1000 /opencode-home/.config/opencode /opt/opencode-home/.config/opencode
 USER 1000:1000

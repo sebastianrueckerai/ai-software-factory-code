@@ -163,7 +163,7 @@ func TestPodCommandsNameAbsolutePaths(t *testing.T) {
 	}
 	runner := []any{"/bin/sh", "-c", cacheUmaskSh, "/usr/local/bin/forgejo-runner"}
 	// the harness copy mounts no cache and sets no PATH: its cp is the image's
-	harness := []any{"/bin/sh", "-c", "mkdir -p /factory/bin && cp /usr/local/bin/agent-worker /usr/local/bin/opencode /factory/bin/ && cp -a /opt/opencode-home /factory/"}
+	harness := []any{"/bin/sh", "-c", "mkdir -p /factory/bin && cp /usr/local/bin/agent-worker /usr/local/bin/opencode /usr/local/bin/codemap /factory/bin/ && cp -a /opt/opencode-home /factory/"}
 	worker := []any{"/bin/sh", "-c", cacheUmaskSh, "/factory/bin/agent-worker"}
 	spawner := newTestCISpawner(t, newFakeKube(), &ciHub{})
 	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
