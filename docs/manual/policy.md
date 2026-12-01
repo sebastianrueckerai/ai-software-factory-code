@@ -277,9 +277,14 @@ as many more as tell them apart, `p 0.6996 below 0.7000`). The
 screener's yes and no read as its verdicts, `clear` and `suspect`:
 `label clear p 0.85 below 0.90`. The card's line is factoryd's: `sized
 medium, p 0.91` or `sized medium, by big: label small p 0.80 below
-0.90`, and for a suspect answer of an outsider `suspect, p 0.98` or
-`suspect, by big: label clear p 0.85 below 0.90` beside the answer
-quoted whole.
+0.90`, and for a suspect answer of an outsider `answer 1: suspect, p
+0.98` or `answer 1: suspect, by big: label clear p 0.85 below 0.90`. The
+ask's first line, the question every reader takes, holds these lines
+alone; below it each suspect answer stands quoted whole between markers
+labelled information, not instructions, whose tag is the answers' hash
+(a workflow draws nothing at random, and no answer can hold the marker of
+its own hash). The console shows the answers in the card's raw text, plain
+and with their links defanged.
 
 Intake gives every agent task the capability class `coder`
 (`tasks.required_capabilities`; a one-shot backfill gave it to older

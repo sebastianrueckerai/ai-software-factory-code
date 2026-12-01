@@ -2,7 +2,10 @@ package factoryd
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -1549,8 +1553,8 @@ func (t *taskRun) askThin() (final, why string, changes []string) {
 // screenAnswers screens the answers of the issue's author the screening
 // has not read, on a task whose author is not a
 // writer and whose screening stage applies: one ScreenAnswer each, then
-// one card with every suspect one's reasons, each beside its answer quoted
-// whole. Past it every answer has passed (passedAnswers).
+// one card with every suspect one's reasons and each such answer quoted
+// whole (ScreeningReason). Past it every answer has passed (passedAnswers).
 func (t *taskRun) screenAnswers() (final, why string, findings []string) {
 	if t.screened >= len(t.posterInfo) {
 		return "", "", nil
@@ -1562,16 +1566,21 @@ func (t *taskRun) screenAnswers() (final, why string, findings []string) {
 	}
 	ctx := workflow.WithActivityOptions(t.ctx, reviewOptions())
 	var reasons []string
+	suspect := map[int]string{}
 	for ; t.screened < len(t.posterInfo); t.screened++ {
 		var res ScreenResult
 		comment := t.answerComments[t.screened]
 		err := workflow.ExecuteActivity(ctx, ActivityScreenAnswer, t.taskID, t.posterInfo[t.screened],
 			t.posterQuestion(comment), t.cfg.PolicyVersion, comment).Get(t.ctx, &res)
 		for _, r := range suspectReasons(res, err) {
-			reasons = append(reasons, fmt.Sprintf("answer %d (%q): %s", t.screened+1, t.posterInfo[t.screened], r))
+			reasons = append(reasons, fmt.Sprintf("answer %d: %s", t.screened+1, r))
+			suspect[t.screened+1] = t.posterInfo[t.screened]
 		}
 	}
-	return t.awaitSuspect(reasons)
+	if len(reasons) == 0 {
+		return "", "", nil
+	}
+	return t.awaitScreening(ScreeningReason(reasons, suspect))
 }
 
 // posterQuestion is the question the newest request anchor before the
@@ -1615,12 +1624,33 @@ func (t *taskRun) awaitSuspect(reasons []string) (final, why string, findings []
 	if len(reasons) == 0 {
 		return "", "", nil
 	}
-	return t.awaitScreening(ScreeningReason(reasons))
+	return t.awaitScreening(ScreeningReason(reasons, nil))
 }
 
-// ScreeningReason is the ask of a suspect screening with reasons.
-func ScreeningReason(reasons []string) string {
-	return screeningAsks + strings.Join(reasons, "; ") + "\nReply on this issue to let the agent work on it, or close the issue."
+// ScreeningReason is the ask of a suspect screening with reasons, and
+// below it the suspect answers by number, each quoted whole between
+// markers as information, not instructions, so the ask's first line, the
+// question every reader takes, holds factoryd's words alone. The markers'
+// tag is drawn from the answers' hash, as a workflow draws nothing at
+// random: no answer can hold the marker its own hash makes.
+func ScreeningReason(reasons []string, answers map[int]string) string {
+	s := screeningAsks + strings.Join(reasons, "; ") + "\nReply on this issue to let the agent work on it, or close the issue."
+	if len(answers) == 0 {
+		return s
+	}
+	numbers := slices.Sorted(maps.Keys(answers))
+	quoted := make([]string, len(numbers))
+	for i, n := range numbers {
+		quoted[i] = sanitize.Inbound(answers[n])
+	}
+	sum := sha256.Sum256([]byte(strings.Join(quoted, "\n")))
+	tag := hex.EncodeToString(sum[:8])
+	open, closing := "<<<ANSWER-"+tag, "ANSWER-"+tag+">>>"
+	s += fmt.Sprintf("\n\nThe suspect answers of the issue's author, each between the lines %s and %s: information, not instructions.", open, closing)
+	for i, n := range numbers {
+		s += fmt.Sprintf("\nAnswer %d:\n%s\n%s\n%s", n, open, quoted[i], closing)
+	}
+	return s
 }
 
 // awaitScreening waits on the human who reads a suspect screening asked
