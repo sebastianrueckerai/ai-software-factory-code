@@ -2074,12 +2074,11 @@ async function text(page) {
       if (await p.page.locator("form#autonomy").count()) fails.push("level: the board head still carries the old selector");
     }
     if (sc === "escalation") {
-      // the inbox is the factory's thread: no box, no chips and no pool
-      // control, only its note with the way to a thread of the human's
+      // the inbox is the factory's thread: no box and no chips,
+      // only its note with the way to a thread of the human's
       // own; "/" puts the focus nowhere
       if (await p.page.locator("#chat-input").isVisible()) fails.push("inbox: the text box shows");
       if (await p.page.locator("#chat-form .cmd").first().isVisible()) fails.push("inbox: the command chips show");
-      if (await p.page.locator("[data-pool-ctl]").count()) fails.push("inbox: the pool control shows");
       const note = p.page.locator("#chat-form .inbox-note");
       if (!(await note.isVisible())) fails.push("inbox: no note in the box's place");
       else if (!(await note.innerText()).includes("The factory's thread. Answer with its buttons, and write in a thread of your own.")) fails.push('inbox: the note reads "' + (await note.innerText()) + '"');

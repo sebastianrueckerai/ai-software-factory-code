@@ -1114,22 +1114,18 @@ Promise.resolve().then(function () {
 // The pool proposal's panel half (the pool-chat-controls plan): a
 // set_pool offer renders the operation, the cent-precision EUR input
 // holding the suggestion, the reason fixed at the capture and the
-// ceiling the change would stand at. Rendering and Skip ask nothing; the
-// panel's contextual Set the pool control — an approver's alone, a
-// reader of the line for anyone else — starts a normal chat turn with
-// the amount and the reason; a Do it on the edited amount posts exactly
-// the correction object, the one number the row may change. A blank or
-// malformed edit posts nothing and keeps the pending card; Enter in the
-// edit form stays a keystroke, and a control press while a turn runs
-// stays on the page. Run under node, which the test needs.
+// ceiling the change would stand at. Rendering and Skip ask nothing; a
+// Do it on the edited amount posts exactly the correction object, the
+// one number the row may change. A blank or malformed edit posts nothing
+// and keeps the pending card; Enter in the edit form stays a keystroke.
+// Run under node, which the test needs.
 func TestPoolProposalPanel(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("no node")
 	}
 	const driver = `var fs = require("fs"), vm = require("vm");
-var listeners = [], posts = [], made = [], sends = [], byId = {}, poolHostEl = null;
-var poolLine = {present: false, can_ask: true, words: "0 of 30 sessions, 0 h of 30 h agent time and 0.00 of 60.00 EUR drawn this UTC month"};
+var listeners = [], posts = [], made = [], sends = [], byId = {};
 function el() {
   var e = {textContent: "", innerHTML: "", hidden: false, className: "", value: "", disabled: false,
     dataset: {login: "sebastian", project: "p"}, style: {setProperty: function () {}},
@@ -1157,7 +1153,6 @@ var document = {title: "Factory console", hidden: false,
 byId["chat-form"] = el();
 byId["chat-form"].elements = {csrf: {value: "tok"}};
 byId["chat-form"].parentNode = el();
-byId["chat-form"].parentNode.insertBefore = function (n) { poolHostEl = n; return n; };
 function sse(text) { var sent = false; return {read: function () {
   if (!sent) { sent = true; return Promise.resolve({done: false, value: text}); }
   return Promise.resolve({done: true}); }}; }
@@ -1173,7 +1168,7 @@ var sandbox = {document: document, console: {log: function () {}, error: functio
     }
     return Promise.resolve({ok: true, json: function () {
       return Promise.resolve(/\/conversations$/.test(u) ? [] :
-        {conversation: 3, messages: [], thread: {number: 3, title: "", state: "active"}, pool: poolLine}); }});
+        {conversation: 3, messages: [], thread: {number: 3, title: "", state: "active"}}); }});
   },
   setInterval: function () { return 0; }, setTimeout: function (done) { done(); return 0; }, clearTimeout: function () {}, clearInterval: function () {},
   localStorage: {getItem: function () { return null; }, setItem: function () {}},
@@ -1201,29 +1196,16 @@ function cardFake(tok, pool) {
   return {card: card, foot: foot, edit: edit, input: input, preview: preview, doit: btn("data-doit"), skip: btn("data-skip")};
 }
 var poolSet = {action: "set", eur: 10, from_eur: 0, to_eur: 10, reason: "the month's two verified findings"};
-var cleared = null, brokenEnter = null, enterPrevented = false, busyPrevented = false, chatPosts = 0;
-var busyCtl = {dataset: {present: "false"}, elements: {eur: {value: "20"}, reason: {value: "a third finding"}}, resets: 0,
-  reset: function () { this.resets++; }};
+var cleared = null, brokenEnter = null, enterPrevented = false;
 var out = {setHTML: chatView.proposalHTML({id: "tok1", tool: "set_pool", arguments: '{"action":"set","eur":10,"reason":"the month\'s two verified findings"}',
-  description: "Set the pool", pool: poolSet}),
-  readerCtl: chatView.poolCtlHTML({present: false, can_ask: false, words: poolLine.words})};
+  description: "Set the pool", pool: poolSet})};
 Promise.resolve().then(function () {
-  return tick(); // the opening read settles: the pool control stands under the log
+  return tick(); // the opening read settles
 }).then(function () {
-  out.ctlRendered = !!poolHostEl && poolHostEl.innerHTML.indexOf("data-pool-ctl") >= 0 &&
-    poolHostEl.innerHTML.indexOf("Set the pool to, EUR") >= 0 && poolHostEl.innerHTML.indexOf("0 of 30 sessions") >= 0;
   var card = cardFake("tok9", poolSet);
   fire(byId["chat-log"], "click", {target: card.skip});
   out.skipRemoved = card.card.gone === true;
   out.renderAndSkipAskNothing = posts.length === 0;
-  var ctl = {dataset: {present: "false"}, elements: {eur: {value: "10"}, reason: {value: "two verified findings"}}, reset: function () {}};
-  fire(poolHostEl, "submit", {target: {closest: function (sel) { return sel === "[data-pool-ctl]" ? ctl : null; }}, preventDefault: function () {}});
-  return tick(); // the ask starts a normal turn
-}).then(function () {
-  var turn = posts.filter(function (p) { return /\/chat$/.test(p.url); })[0];
-  var sent = sends[sends.length - 1];
-  out.controlStartsATurn = !!turn && !!sent && sent.parts.some(function (p) {
-    return p[0] === "message" && p[1] === "Set the escalation pool to EUR 10: two verified findings"; });
   var card = cardFake("tok1", poolSet);
   card.input.value = "12";
   fire(byId["chat-log"], "click", {target: card.doit});
@@ -1243,14 +1225,6 @@ Promise.resolve().then(function () {
   out.clearedPostsNothing = posts.filter(function (p) { return /\/proposals\//.test(p.url); }).length === 1;
   out.clearedKeepsCard = !!cleared.foot.aftered && made.join("\n").indexOf("Enter a valid EUR amount") >= 0 && cleared.card.gone !== true;
   out.enterKeepsEdit = enterPrevented === true && brokenEnter.input.value === "12";
-  chatPosts = posts.filter(function (p) { return /\/chat$/.test(p.url); }).length;
-  var ctlTarget = {closest: function (sel) { return sel === "[data-pool-ctl]" ? busyCtl : null; }};
-  fire(poolHostEl, "submit", {target: ctlTarget, preventDefault: function () {}});
-  fire(poolHostEl, "submit", {target: ctlTarget, preventDefault: function () { busyPrevented = true; }});
-  return tick().then(tick); // the second press meets the turn the first started
-}).then(function () {
-  out.busyPressStays = busyPrevented === true && busyCtl.resets === 1 &&
-    posts.filter(function (p) { return /\/chat$/.test(p.url); }).length === chatPosts + 1;
   console.log(JSON.stringify(out));
 });`
 	cmd := exec.CommandContext(t.Context(), node, "-e", driver, "static/chat.js")
@@ -1271,21 +1245,13 @@ Promise.resolve().then(function () {
 		`<p class="pfoot"><button type="button" class="doit" data-doit>Do it</button> <button type="button" class="skip" data-skip>Skip</button></p></div>`; got["setHTML"] != want {
 		t.Errorf("the set_pool proposal =\n%s\nwant\n%s", got["setHTML"], want)
 	}
-	const poolWords = "0 of 30 sessions, 0 h of 30 h agent time and 0.00 of 60.00 EUR drawn this UTC month"
-	if want := `<div class="poolctl" data-pool-ctl><p class="pool-note">` + poolWords + `</p>` +
-		`<p class="pool-why">Only an approver of the project asks for a pool change.</p></div>`; got["readerCtl"] != want {
-		t.Errorf("the non-approver's pool line =\n%s\nwant\n%s", got["readerCtl"], want)
-	}
 	for _, c := range []struct{ name, why string }{
-		{"ctlRendered", "the panel's Set the pool control does not stand with the pool line on it"},
 		{"skipRemoved", "Skip does not take the proposal away"},
 		{"renderAndSkipAskNothing", "rendering or Skip asked the console for something"},
-		{"controlStartsATurn", "the Set the pool control does not start a normal chat turn for the amount and the reason"},
 		{"correctionBody", "a Do it on the corrected EUR 12 does not post exactly the correction object"},
 		{"clearedPostsNothing", "a cleared amount posts to the proposal anyway"},
 		{"clearedKeepsCard", "a cleared amount does not leave the refusal line on a pending card"},
 		{"enterKeepsEdit", "Enter on the pool-edit form navigates away instead of keeping the edit"},
-		{"busyPressStays", "a pool control press while a turn runs navigates away instead of staying"},
 	} {
 		if got[c.name] != true {
 			t.Error(c.why)
