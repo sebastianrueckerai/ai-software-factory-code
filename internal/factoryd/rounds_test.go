@@ -810,7 +810,8 @@ func TestDeltaCardIsAFeature(t *testing.T) {
 
 // A card that breaks a plan rule goes back to the model with the rule it
 // broke, and the corrected answer files: the grant holds through one
-// wrong answer.
+// wrong answer. The second call's input labels the refused answer itself:
+// what it holds, then the answer as the model gave it and the rule.
 func TestDeltaRoundCorrectsABrokenRule(t *testing.T) {
 	broken := `{"card": {"directories": [], "title": "Fix the stats", "why": "So each redirect counts once in the stats.", "summary": "It counts each redirect once. A test follows two redirects and reads two clicks.", "brief": "Count each redirect once.", "depends_on": ["nowhere"], ` +
 		`"acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}], "size": "small"}}`
@@ -824,8 +825,12 @@ func TestDeltaRoundCorrectsABrokenRule(t *testing.T) {
 	if len(model.chats) != 2 {
 		t.Fatalf("model calls = %d, want 2", len(model.chats))
 	}
-	if second := userMessage(model.chats[1]); !strings.Contains(second, "which is no card of the plan") || !strings.Contains(second, `\"depends_on\":[\"nowhere\"]`) {
+	second := userMessage(model.chats[1])
+	if !strings.Contains(second, "which is no card of the plan") || !strings.Contains(second, `"depends_on":["nowhere"]`) {
 		t.Fatalf("the second call's input lacks the broken rule or the answer that broke it:\n%s", second)
+	}
+	if want := `"refused":{"what":"your earlier answers of this round, each refused for the plan rule in its why","answers":[{"answer":{"card":`; !strings.Contains(second, want) {
+		t.Fatalf("the second call's input does not label its refused answers %q:\n%s", want, second)
 	}
 }
 
