@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
 // AnswerToolName is the forced answer tool's name.
@@ -72,6 +74,7 @@ func answerOf(name string) (answerType, bool) {
 //
 //	json:"name,omitempty"  the property name, and optional
 //	desc:"..."             the property's description
+//	line:"title"           the description, a card line of writingguide: title, why, summary or brief
 //	enum:"a,b"             a closed string set
 //	max:"limit"            string: maxLength, slice: maxItems, the registered limit's value
 //	item:"limit"           slice of string: maxLength of each element
@@ -124,6 +127,13 @@ func fieldSchema(f reflect.StructField, where string) map[string]any {
 	if d := f.Tag.Get("desc"); d != "" {
 		s["description"] = d
 	}
+	if l := f.Tag.Get("line"); l != "" {
+		line, ok := cardLines[l]
+		if !ok {
+			panic(fmt.Sprintf("prompts: answer type %s names card line %s, which writingguide lacks", where, l))
+		}
+		s["description"] = line
+	}
 	target := s
 	if f.Type.Kind() == reflect.Slice {
 		target = s["items"].(map[string]any)
@@ -152,6 +162,10 @@ func fieldSchema(f reflect.StructField, where string) map[string]any {
 	}
 	return s
 }
+
+// cardLines are the card lines a line tag names.
+var cardLines = map[string]string{"title": writingguide.TitleLine, "why": writingguide.WhyLine,
+	"summary": writingguide.SummaryLine, "brief": writingguide.CardBriefLine}
 
 // valueSchema is the schema of a value of type t; where names it in a panic.
 func valueSchema(t reflect.Type, where string) map[string]any {

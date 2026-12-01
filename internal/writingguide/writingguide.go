@@ -13,6 +13,10 @@ const (
 	BriefLines  = "title: " + TitleLine + ". why: " + WhyLine + ". summary: " + SummaryLine + "."
 )
 
+// CardBriefLine is the schema text of a planned card's brief, the
+// planner's and the delta planner's.
+const CardBriefLine = "markdown: what to build and how it is checked"
+
 // AskWhyLine is the schema text of an escalate call's reason, the same
 // line at both escalate doors: the session tool and the console chat's.
 const AskWhyLine = "why the question comes up now and what waiting for the answer costs"

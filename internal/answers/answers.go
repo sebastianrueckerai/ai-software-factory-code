@@ -144,11 +144,11 @@ type Question struct {
 type Card struct {
 	Key         string     `json:"key" desc:"lowercase letters, digits and dashes, 2 to 32"`
 	Role        string     `json:"role" enum:"foundation,feature,integration"`
-	Title       string     `json:"title" desc:"the work, verb first, plain words, under 70 characters"`
-	Why         string     `json:"why" desc:"one sentence: why this work exists"`
-	Summary     string     `json:"summary" desc:"what gets built, what it changes, how it is checked, under 600 characters"`
+	Title       string     `json:"title" line:"title"`
+	Why         string     `json:"why" line:"why"`
+	Summary     string     `json:"summary" line:"summary"`
 	Section     string     `json:"section,omitempty" desc:"the part of a document the card builds: its path in the document repository and #heading"`
-	Brief       string     `json:"brief" desc:"markdown: what to build and how it is checked"`
+	Brief       string     `json:"brief" line:"brief"`
 	Directories []string   `json:"directories,omitempty" desc:"paths relative to the repository's root, guidance for the card's agent"`
 	DependsOn   []string   `json:"depends_on,omitempty" desc:"keys of the cards this card needs merged first"`
 	FollowUps   []FollowUp `json:"follow_ups,omitempty" desc:"work this card leaves to another card of this filing, one line each; omit it when it leaves none"`

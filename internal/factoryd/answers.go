@@ -111,10 +111,10 @@ type DeltaAnswer struct {
 
 // DeltaCard is the delta card as the planner writes it.
 type DeltaCard struct {
-	Title       string     `json:"title"`
-	Why         string     `json:"why"`
-	Summary     string     `json:"summary"`
-	Brief       string     `json:"brief"`
+	Title       string     `json:"title" line:"title"`
+	Why         string     `json:"why" line:"why"`
+	Summary     string     `json:"summary" line:"summary"`
+	Brief       string     `json:"brief" line:"brief"`
 	Directories []string   `json:"directories" desc:"the directories the card may change"`
 	DependsOn   []string   `json:"depends_on" desc:"keys of the plan's existing cards"`
 	Acceptance  []PlanItem `json:"acceptance" desc:"every criterion the card closes"`
