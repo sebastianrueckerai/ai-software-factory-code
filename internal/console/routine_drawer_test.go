@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -364,5 +365,22 @@ func TestRoutineDrawerActsAnswerTheDrawer(t *testing.T) {
 	}
 	if ghost := r.do(htmxPost("/routines/"+bumpKey+"/skip", url.Values{"csrf": {s.csrf}, "project": {"ai-software-factory-code"}}), ck); !pressRefreshes(ghost) {
 		t.Fatalf("the ghost's skip = %d, want the board's refresh alone:\n%s", ghost.Code, ghost.Body)
+	}
+}
+
+// A routine that runs a pass takes no live toggle: its drawer offers the
+// skip and Run now alone, a human routine of pass agentdoc too.
+func TestRoutineDrawerOfAPassOffersNoToggle(t *testing.T) {
+	for _, rt := range []policy.Routine{
+		{Name: "card-flow-check", Files: policy.FilesHuman, Pass: policy.PassAgentdoc},
+		{Name: "weekly-bump", Files: policy.FilesPullRequest, Pass: policy.PassBump},
+	} {
+		var keys []string
+		for _, a := range routineAnswers(factoryd.RoutineView{Project: "ai-software-factory-code", Routine: rt}, boardFilter{}, "c", "overview") {
+			keys = append(keys, a.Action)
+		}
+		if want := []string{factoryd.AnswerSkipRun, factoryd.AnswerRunNow}; !slices.Equal(keys, want) {
+			t.Errorf("%s: answers %v, want %v", rt.Name, keys, want)
+		}
 	}
 }
