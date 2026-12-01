@@ -316,6 +316,9 @@ func (t Tree) checkLinks() error {
 		own := t.Projects[name].Routines
 		for _, r := range own {
 			brief(ProjectFile(name), r)
+			if r.Pass == PassAgentdoc && t.Document.ChatOf(t.Projects[name]).DocRepo == "" {
+				errs = append(errs, fmt.Errorf("%s: routine %q: pass agentdoc checks the project's document repository, and it names none: set chat.doc_repo", ProjectFile(name), r.Name))
+			}
 		}
 		for _, f := range t.ProjectRoutines(name)[len(own):] {
 			if slices.ContainsFunc(own, func(r Routine) bool { return r.Name == f.Name }) {

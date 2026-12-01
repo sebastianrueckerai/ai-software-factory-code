@@ -267,6 +267,25 @@ func TestTreeParsesRoutinesAndBriefs(t *testing.T) {
 	}
 }
 
+// cardFlowCheck is a project's routine of pass agentdoc, a line of its
+// file's routines.
+const cardFlowCheck = "  - {name: card-flow-check, title: t, schedule: [{cron: \"0 4 * * 1\"}, {on: configuration-version}], files: human, pass: agentdoc}\n"
+
+// A project that names its document repository may run the agentdoc pass.
+func TestTreeLoadsAnAgentdocPass(t *testing.T) {
+	files := fixtureTree(t)
+	const code = "projects/ai-software-factory-code.yaml"
+	files[code] = []byte(strings.Replace(string(files[code]), "routines:\n", "chat: {doc_repo: sf/ai-software-factory}\nroutines:\n"+cardFlowCheck, 1))
+	tr, err := ParseTree(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := tr.Routine("ai-software-factory-code", "card-flow-check"); !ok || r.Files != FilesHuman || r.Pass != PassAgentdoc || r.Toggles() ||
+		r.Words() != "every Monday 04:00 · on each configuration version" {
+		t.Errorf("routine %+v, %v", r, ok)
+	}
+}
+
 func TestTreeRefusesRoutines(t *testing.T) {
 	const code, policyFile = "projects/ai-software-factory-code.yaml", "policy.yaml"
 	for name, tc := range map[string]struct{ file, old, new, want string }{
@@ -300,6 +319,8 @@ func TestTreeRefusesRoutines(t *testing.T) {
 		"an agent routine on a project without agents": {"projects/ai-software-factory-infra.yaml", "agents: none",
 			"agents: none\nroutines:\n  - {name: audit, title: t, schedule: [{merges: 20}], files: agent}",
 			`projects/ai-software-factory-infra.yaml: project ai-software-factory-infra: routine "audit": files agent, and the project's agents are none, so its card would never start`},
+		"an agentdoc pass on a project without a document repository": {code, "routines:\n", "routines:\n" + cardFlowCheck,
+			`projects/ai-software-factory-code.yaml: routine "card-flow-check": pass agentdoc checks the project's document repository, and it names none: set chat.doc_repo`},
 		"a project routine named as the factory's that runs for it": {"projects/linkshort.yaml", "namespaces: [linkshort-staging]",
 			"namespaces: [linkshort-staging]\nroutines:\n  - {name: template-pass, title: t, schedule: [{merges: 3}], files: human}",
 			`projects/linkshort.yaml: routine "template-pass": policy.yaml's routine of that name runs for this project too`},
