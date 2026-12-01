@@ -140,16 +140,16 @@ func isGoTest(name string) bool {
 
 // lostTests are the tests a directory's test files in base hold and none
 // of its test files in head holds, each as "<base file>: <name>", and the
-// Go test files of head that do not parse, sorted. base and head map a
-// test file's path to its text. A base file that does not parse holds no
-// test that runs.
+// Go test files of head that do not parse, each as "<file>: does not
+// parse", sorted. base and head map a test file's path to its text. A base
+// file that does not parse holds no test that runs.
 func lostTests(base, head map[string]string) []string {
 	var out []string
 	held := map[[2]string]bool{}
 	for p, text := range head {
 		names, err := testNames(p, text)
 		if err != nil {
-			out = append(out, p+" does not parse: "+err.Error())
+			out = append(out, p+": does not parse")
 		}
 		for _, n := range names {
 			held[[2]string{path.Dir(p), n}] = true

@@ -1545,6 +1545,8 @@ var reviewNotes = []reviewNote{
 		}},
 	{"last_review", reviewRepeat + ` Its findings on a later part's files go to that part's call.`,
 		func(in reviewInput) bool { return in.LastReview != nil }},
+	{"lost_tests", `lost_tests lists the tests the base holds and this change removes, with the changed test files that could not be compared. A removal the card does not call for is a finding: name the test to put back.`,
+		func(in reviewInput) bool { return len(in.LostTests) > 0 }},
 }
 
 // reviewPartPrompt is the prompt of the call on each later part of a
@@ -1651,22 +1653,18 @@ func reviewPromptFor(g GateResults, in reviewInput) string {
 			p += " " + n.Text
 		}
 	}
-	if len(in.LostTests) > 0 {
-		p += " " + lostTestsNote(in.LostTests)
-	}
 	return p
 }
 
-// maxLostTests is the most removed tests the review's note names.
+// maxLostTests is the most removed tests the review's input names.
 const maxLostTests = 20
 
-// lostTestsNote is the review's note on the tests the change removes.
-func lostTestsNote(lost []string) string {
-	named := strings.Join(lost[:min(len(lost), maxLostTests)], ", ")
+// namedLost is lost with its first maxLostTests named and the rest counted.
+func namedLost(lost []string) []string {
 	if more := len(lost) - maxLostTests; more > 0 {
-		named += fmt.Sprintf(", and %d more", more)
+		return append(lost[:maxLostTests:maxLostTests], fmt.Sprintf("and %d more", more))
 	}
-	return "This change removes tests the base holds: " + named + ". A removal the card does not call for is a finding: name the test to put back."
+	return lost
 }
 
 // reviewInput is the call on the diff's first part, a diff of one part's
@@ -1694,8 +1692,8 @@ type reviewInput struct {
 	OpenedProofs []reviewProof `json:"opened_proofs,omitempty"`
 	AgentSummary string        `json:"agent_summary,omitempty"`
 	Cost         *CostState    `json:"cost,omitempty"` // the deterministic cost and state block, read from the store
-	// LostTests are lostTestsAt's of the change, which the prompt names
-	LostTests []string `json:"-"`
+	// LostTests are lostTestsAt's of the change, at most maxLostTests named
+	LostTests []string `json:"lost_tests,omitempty"`
 }
 
 // reviewProof is an opened proof as the review reads it.
@@ -2124,7 +2122,7 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 		Brief: InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), Repository: t.Repository, SHA: t.SHA, Author: t.Author, AuthorStanding: t.Standing()}),
 		PR:    pr.Number, Commit: commit, Concurrency: concurrencyBlock(concurrencySites(prFiles)),
 		Gates: reviewGates{Policy: reviewPolicyOf(gates.Policy), Reproduction: gates.Reproduction, Audit: gates.Audit, Companions: gates.Companions}, LastReview: last,
-		CarriedRuns: carriedParts[0], Checks: checks, LostTests: lost,
+		CarriedRuns: carriedParts[0], Checks: checks, LostTests: namedLost(lost),
 		Cost: r.costState(ctx, t, 0),
 	}
 	if len(parts) > 1 {

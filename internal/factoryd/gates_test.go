@@ -937,13 +937,14 @@ func TestModelReviewReadsTheObjectiveWithoutIntakeFields(t *testing.T) {
 	}
 }
 
-// The review's prompt names the tests the change removes, counted per
-// directory against the pull request's merge base: a test moved to another
-// test file of its directory is none, a file renamed without a test loses
-// it, a Go test inside a raw string is no test, a head test file that does
-// not parse is named with its error, one past the read bound is named as
-// such, a deleted file loses its tests only where its directory still
-// holds test files, and a note names at most 20.
+// The review's input lists the tests the change removes, counted per
+// directory against the pull request's merge base, and its prompt says
+// what the list is without a path from it: a test moved to another test
+// file of its directory is none, a file renamed without a test loses it, a
+// Go test inside a raw string is no test, a head test file that does not
+// parse is listed without the parser's words, one past the read bound is
+// listed as such, a deleted file loses its tests only where its directory
+// still holds test files, and the list names at most 20.
 func TestModelReviewNotesTheTestsTheChangeRemoves(t *testing.T) {
 	const (
 		ab        = "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\nfunc TestB(t *testing.T) {}\n"
@@ -952,8 +953,9 @@ func TestModelReviewNotesTheTestsTheChangeRemoves(t *testing.T) {
 		rawString = "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n\nconst src = `\nfunc TestB(t *testing.T) {}\n`\n"
 		jsBase    = "describe(\"x\", () => {\n  it(\"opens the page\", () => {})\n  it('closes it', () => {})\n})\n"
 		jsHead    = "describe(\"x\", () => {\n  it('closes it', () => {})\n})\n"
-		note      = "This change removes tests the base holds: %s. A removal the card does not call for is a finding: name the test to put back."
+		note      = "lost_tests lists the tests the base holds and this change removes, with the changed test files that could not be compared. A removal the card does not call for is a finding: name the test to put back."
 	)
+	big := a + "// " + strings.Repeat("x", 1<<20) + "\n"
 	many := "package a\n\nimport \"testing\"\n"
 	for i := 1; i <= 22; i++ {
 		many += fmt.Sprintf("\nfunc Test%02d(t *testing.T) {}\n", i)
@@ -981,9 +983,9 @@ func TestModelReviewNotesTheTestsTheChangeRemoves(t *testing.T) {
 			map[string]string{"x/a_test.go@old-base": ab, "main.go@c1": "package main\n"}, ""},
 		{"a head test file that does not parse", "diff --git a/a_test.go b/a_test.go\n",
 			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": ""},
-			"a_test.go does not parse: 1:1: expected 'package', found 'EOF', a_test.go: TestA, a_test.go: TestB"},
+			"a_test.go: TestA, a_test.go: TestB, a_test.go: does not parse"},
 		{"a test file past the read bound", "diff --git a/a_test.go b/a_test.go\n",
-			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": a + "// " + strings.Repeat("x", 1<<20) + "\n"},
+			map[string]string{"a_test.go@old-base": ab, "a_test.go@c1": big},
 			"a_test.go at c1 is past the 1 MiB a read takes: compare its tests in the diff"},
 		{"a front-end title", "diff --git a/web/app.test.ts b/web/app.test.ts\n",
 			map[string]string{"web/app.test.ts@old-base": jsBase, "web/app.test.ts@c1": jsHead}, "web/app.test.ts: opens the page"},
@@ -1001,15 +1003,27 @@ func TestModelReviewNotesTheTestsTheChangeRemoves(t *testing.T) {
 				t.Fatal(err)
 			}
 			system := ll.chats[0]["messages"].([]any)[0].(map[string]any)["content"].(string)
-			_, got, _ := strings.Cut(system, "This change removes tests")
-			if tc.want == "" {
-				if got != "" {
-					t.Fatalf("the prompt holds a lost-test note: %q", got)
-				}
-				return
+			var in struct {
+				Lost []string `json:"lost_tests"`
 			}
-			if want := fmt.Sprintf(note, tc.want); !strings.Contains(system, want) {
-				t.Fatalf("the prompt's lost-test note = %q, want %q", "This change removes tests"+got, want)
+			if err := json.Unmarshal([]byte(userMessage(ll.chats[0])), &in); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(in.Lost, ", "); got != tc.want {
+				t.Fatalf("the input's lost_tests = %q, want %q", got, tc.want)
+			}
+			if has := strings.Contains(system, note); has != (tc.want != "") {
+				t.Fatalf("the prompt holds the lost-test note: %v, want %v", has, tc.want != "")
+			}
+			for _, l := range in.Lost {
+				if strings.Contains(system, l) {
+					t.Fatalf("the prompt holds %q of the list", l)
+				}
+			}
+			for k := range tc.tree {
+				if p, _, _ := strings.Cut(k, "@"); strings.Contains(system, p) {
+					t.Fatalf("the prompt holds the path %s", p)
+				}
 			}
 		})
 	}
@@ -3834,6 +3848,7 @@ func reviewAllNotes() reviewInput {
 		Part:       "file 1 of 2, part 1 of 2",
 		Gates:      reviewGates{Reproduction: ReproResult{Ran: true, ByAgent: true, InTest: true, NotReproduced: "the fault"}, Companions: []CompanionGate{{}}},
 		LastReview: &Review{},
+		LostTests:  []string{"a_test.go: TestB"},
 	}
 }
 
@@ -3843,7 +3858,7 @@ func reviewAllNotes() reviewInput {
 func TestReviewNotesRenderOnlyWhenTheirFieldIsSet(t *testing.T) {
 	g := GateResults{ChecksPassed: true}
 	off := reviewInput{Brief: harness.TaskBrief{AuthorStanding: harness.StandingWriter}}
-	for _, s := range []string{"names_in_other_parts", "companion", "last_review", "untrusted input", "must fail at the base", "ByAgent: the agent wrote", "ran at the head only", "NotReproduced: the agent's note"} {
+	for _, s := range []string{"names_in_other_parts", "companion", "last_review", "untrusted input", "must fail at the base", "ByAgent: the agent wrote", "ran at the head only", "NotReproduced: the agent's note", "lost_tests"} {
 		if p := reviewPromptFor(g, off); strings.Contains(p, s) {
 			t.Errorf("the prompt of an input with no %q field holds it:\n%s", s, p)
 		}
@@ -3857,6 +3872,7 @@ func TestReviewNotesRenderOnlyWhenTheirFieldIsSet(t *testing.T) {
 		"ByAgent: the agent wrote the command": func(in *reviewInput) { in.Gates.Reproduction.ByAgent = true },
 		"ran at the head only":                 func(in *reviewInput) { in.Gates.Reproduction.InTest = true },
 		"NotReproduced: the agent's note":      func(in *reviewInput) { in.Gates.Reproduction.NotReproduced = "the fault" },
+		"lost_tests":                           func(in *reviewInput) { in.LostTests = []string{"a_test.go: TestB"} },
 	} {
 		in := off
 		set(&in)
@@ -3886,14 +3902,15 @@ func TestReviewNotesRenderOnlyWhenTheirFieldIsSet(t *testing.T) {
 // The registered model-review fixture sets no note field, so it holds no
 // note. The prompt with every note on holds the reproduction notes: the
 // base (16 words), ByAgent (17), InTest (20), NotReproduced (19), then
-// companions (51), part (80), standing (47) and last review (59 with its
-// closing sentence): 309 words longer than the fixture's.
+// companions (51), part (80), standing (47), last review (59 with its
+// closing sentence) and lost tests (38): 347 words longer than the
+// fixture's.
 func TestReviewFixturePromptIsTheNotesShorter(t *testing.T) {
 	g := GateResults{ChecksPassed: true}
 	fixture := testPrompt(t, "model-review", reviewFacts{Gates: g}).Text()
 	all := testPrompt(t, "model-review", reviewFacts{Gates: g, Input: reviewAllNotes()}).Text()
-	if got := len(strings.Fields(all)) - len(strings.Fields(fixture)); got != 309 {
-		t.Errorf("the prompt with every note on is %d words longer than the fixture's, want 309", got)
+	if got := len(strings.Fields(all)) - len(strings.Fields(fixture)); got != 347 {
+		t.Errorf("the prompt with every note on is %d words longer than the fixture's, want 347", got)
 	}
 }
 
