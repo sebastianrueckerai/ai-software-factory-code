@@ -69,8 +69,8 @@ const planText = "# Plan\n\nTwo cards: the store, then the page.\n"
 // task t-1 on card sf/app#12 running a session in pod factory-agents-x/p1,
 // and child t-2 (card #13, no images of its own) of parent t-1. Card #12
 // carries img1.png on its issue and two image.png and a notes.txt on a
-// comment; the workspace holds shots/home.png, docs/plan.md, docs/long.md and
-// docs/big.md, which is 100 MB by its size and never read.
+// comment; the workspace holds shots/home.png, docs/plan.md, docs/long.md,
+// docs/wide.md and docs/big.md, which is 100 MB by its size and never read.
 func newLookEnv(t *testing.T) *lookEnv {
 	t.Helper()
 	e := &lookEnv{store: newFakeStore(), vision: &fakeVision{}, serve: map[string][]byte{
@@ -124,6 +124,9 @@ func newLookEnv(t *testing.T) *lookEnv {
 			case "docs/long.md":
 				io.WriteString(w, strconv.Itoa(len(longDigestFile())))
 				return
+			case "docs/wide.md":
+				io.WriteString(w, strconv.Itoa(len(wideDigestFile())))
+				return
 			case "docs/big.md":
 				io.WriteString(w, "100000000")
 				return
@@ -137,6 +140,8 @@ func newLookEnv(t *testing.T) *lookEnv {
 			io.WriteString(w, planText)
 		case "docs/long.md":
 			io.WriteString(w, longDigestFile())
+		case "docs/wide.md":
+			io.WriteString(w, wideDigestFile())
 		case "/etc/hostname":
 			http.Error(w, "/etc/hostname is outside the workspace", http.StatusForbidden)
 		case "old.png":
