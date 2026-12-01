@@ -56,7 +56,7 @@ COPY internal/ internal/
 # the root package (pins.go) compiles the lists in
 COPY pins.go upstream-files.txt upstream-images.txt ./
 COPY factory/images.yaml factory/
-RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/agent-worker ./cmd/agent-worker
+RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/ ./cmd/agent-worker ./cmd/agentdoc
 
 # The store's npm cache of the opencode plugin lockfile (roadmap 203,
 # step 2): package npm-cache, version the lockfile's sha256, its _cacache
@@ -176,6 +176,9 @@ RUN --mount=type=bind,from=downloads,source=/node.tar.xz,target=/tmp/node.tar.xz
       && node --version && npm --version \
       && rm -r /tmp/node-compile-cache
 COPY --from=build /out/agent-worker /usr/local/bin/agent-worker
+# agentdoc, which factoryd's agentdoc pass runs here beside the pinned
+# opencode, over the code at the commit this image was built from.
+COPY --from=build /out/agentdoc /usr/local/bin/agentdoc
 # Pre-baked opencode provider packages (see the opencode-plugin stage above).
 # The pod's harness init container copies them out with the two binaries,
 # and the worker into the emptyDir the pod mounts over /home/worker.

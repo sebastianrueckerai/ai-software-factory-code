@@ -1,13 +1,18 @@
 package factoryd
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/url"
 	"path"
 	"slices"
@@ -17,6 +22,7 @@ import (
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
@@ -47,13 +53,14 @@ const (
 	upstreamTokenSweepEvery = 10 * time.Minute
 )
 
-// How long a copy pod and a bump pod may run, how long its start may take
-// on top of that, and the age past which a namespace or token of a run is
-// its leftover: the longest run plus 5 minutes. Variables so a test
-// shortens them.
+// How long a copy pod, a bump pod and an agentdoc pod may run, how long
+// its start may take on top of that, and the age past which a namespace or
+// token of a run is its leftover: the longest run plus 5 minutes.
+// Variables so a test shortens them.
 var (
 	upstreamDeadline   = 25 * time.Minute
 	bumpDeadline       = 15 * time.Minute
+	agentdocDeadline   = 20 * time.Minute
 	upstreamStartGrace = 2 * time.Minute
 	upstreamSweepSlack = 5 * time.Minute
 )
@@ -64,6 +71,47 @@ const (
 	bumpPodName  = "upstream-bump"
 	bumpLogBytes = 16 << 20
 )
+
+// The agentdoc pod: its name, the prefix of its read token's name, and
+// where its program clones the document repository, relative to the code,
+// which leads each file agentdoc's list names.
+const (
+	agentdocPodName     = "upstream-agentdoc"
+	agentdocTokenPrefix = "upstream-agentdoc-"
+	agentdocDocs        = "../design/"
+)
+
+// agentdocProgram is the agentdoc pod's program: the code at CODE_COMMIT,
+// the map and the card flow of the document repository and nothing else of
+// it, the policy tree from the Secret, then agentdoc -check at the code's
+// root. The bot's read token reaches git alone.
+const agentdocProgram = `set -euo pipefail
+in=` + upstreamSecretDir + `
+cd "$(mktemp -d)"
+auth=$(printf 'x-access-token:%s' "$(cat "$in/password")" | base64 -w0)
+g() { GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" git "$@"; }
+g init -q code
+g -C code fetch -q --depth 1 --no-tags "$CODE_URL" "$CODE_COMMIT"
+g -C code checkout -q --detach FETCH_HEAD
+g clone -q --depth 1 --filter=blob:none --no-checkout "$DOCS_URL" design
+g -C design sparse-checkout set --no-cone /docs/agents/ /docs/card-flow.md
+g -C design checkout -q
+mkdir policy
+base64 -d "$in/policy" | tar -xzmf - -C policy
+cd code
+exec agentdoc -check -out ` + agentdocDocs + `docs/agents -flow ` + agentdocDocs + `docs/card-flow.md -policy ../policy -opencode opencode
+`
+
+// agentdocEgressSpec admits the agentdoc pod to the in-cluster forge's
+// HTTP port and DNS for gitHost, its name: no store, no internet.
+func agentdocEgressSpec(gitHost string) map[string]any {
+	return map[string]any{
+		"endpointSelector": map[string]any{
+			"matchLabels": map[string]string{"app.kubernetes.io/name": agentdocPodName},
+		},
+		"egress": []any{forgejoHTTPEgress(), dnsEgress(matchNames(gitHost))},
+	}
+}
 
 // bumpFQDNs are the hosts the bump pod reaches: the copy's, whose
 // registries and release downloads the lookup reads too, and the makers'
@@ -195,6 +243,12 @@ type UpstreamPod struct {
 	// RunnerImage is the CI runner image at the digest factoryd pins
 	// (CI_RUNNER_IMAGE).
 	RunnerImage string
+	// WorkerImage is the worker image at the digest factoryd pins
+	// (WORKER_IMAGE), which carries agentdoc and the pinned opencode.
+	WorkerImage string
+	// Commit is the code commit factoryd and its images were built from
+	// (FACTORY_COMMIT): the sources the worker image's agentdoc reads.
+	Commit string
 	// StoreHost is the store's public host (REGISTRY_HOST), which in-cluster
 	// DNS answers with the edge gateway.
 	StoreHost string
@@ -214,12 +268,15 @@ type UpstreamPod struct {
 func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]string, error) {
 	findings := unadmittedLines(files)
 	admin, err := adminAuth(ctx, u.OpenBao)
+	if err == nil {
+		err = u.ensureUser(ctx, admin)
+	}
 	if err != nil {
 		return findings, u.scrubbed(err, "")
 	}
 	var got []string
-	job := podRun{pod: upstreamPodName, container: "copy", program: upstreamProgram, files: files, login: true,
-		egress: upstreamEgressSpec(u.StoreHost), env: []any{map[string]any{"name": "UPSTREAM_STORE", "value": u.StoreHost + "/" + upstreamOrg}},
+	job := podRun{pod: upstreamPodName, container: "copy", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: upstreamProgram, files: files,
+		login: &podLogin{user: UpstreamUser, prefix: upstreamTokenPrefix, scopes: []string{"write:package"}}, egress: upstreamEgressSpec(u.StoreHost), env: []any{map[string]any{"name": "UPSTREAM_STORE", "value": u.StoreHost + "/" + upstreamOrg}},
 		deadline: upstreamDeadline}
 	token, err := u.run(ctx, job, admin, func(ns, phase string, exit int32) error {
 		tail, err := u.Kube.PodLogTail(ctx, ns, upstreamPodName, upstreamTailLines)
@@ -255,7 +312,7 @@ func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]stri
 // reaches the makers' hosts of bumpFQDNs alone.
 func (u *UpstreamPod) Bump(ctx context.Context, files map[string][]byte) (bump.Result, error) {
 	var res bump.Result
-	job := podRun{pod: bumpPodName, container: "bump", program: bumpProgram, files: files, egress: bumpEgressSpec(),
+	job := podRun{pod: bumpPodName, container: "bump", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: bumpProgram, files: files, egress: bumpEgressSpec(),
 		env: []any{
 			map[string]any{"name": "GOTOOLCHAIN", "value": "local"},
 			// the lookup reads the outside world's latest, so its go get
@@ -284,6 +341,96 @@ func (u *UpstreamPod) Bump(ctx context.Context, files map[string][]byte) (bump.R
 	return res, u.scrubbed(err, "")
 }
 
+// Agentdoc runs agentdoc -check in the worker image over code read at
+// Commit, the map and the card flow of docs, and policy, the policy tree's
+// files; urlOf is a repository's clone URL. The pod holds a read token of
+// the bot on code and docs alone, minted for the run, and reaches the
+// forge alone. It returns the files a regeneration moves, as agentdoc
+// names them under docs' root, and nil when both are current. A run that
+// fails returns the pod's exit and its last log lines, scrubbed, for good
+// when agentdoc itself refused.
+func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs Repo, urlOf func(Repo) string, policy map[string][]byte) ([]string, error) {
+	tree, err := tarball(policy)
+	if err != nil {
+		return nil, err
+	}
+	git, err := url.Parse(urlOf(code))
+	if err != nil {
+		return nil, err
+	}
+	admin, err := adminAuth(ctx, u.OpenBao)
+	if err != nil {
+		return nil, u.scrubbed(err, "")
+	}
+	var moved []string
+	refused := false
+	job := podRun{pod: agentdocPodName, container: "agentdoc", image: u.WorkerImage, imageEnv: "WORKER_IMAGE", program: agentdocProgram, files: map[string][]byte{"policy": []byte(tree)},
+		login:  &podLogin{user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix, scopes: []string{"read:repository"}, repos: []Repo{code, docs}},
+		egress: agentdocEgressSpec(git.Hostname()),
+		env: []any{
+			map[string]any{"name": "HOME", "value": "/home/runner"},
+			map[string]any{"name": "CODE_URL", "value": urlOf(code)},
+			map[string]any{"name": "CODE_COMMIT", "value": u.Commit},
+			map[string]any{"name": "DOCS_URL", "value": urlOf(docs)},
+			map[string]any{"name": "OPENCODE_DISABLE_AUTOUPDATE", "value": "1"},
+			map[string]any{"name": "OPENCODE_DISABLE_MODELS_FETCH", "value": "1"},
+			map[string]any{"name": "OPENCODE_DISABLE_LSP_DOWNLOAD", "value": "1"},
+		},
+		deadline: agentdocDeadline}
+	token, err := u.run(ctx, job, admin, func(ns, phase string, exit int32) error {
+		tail, err := u.Kube.PodLogTail(ctx, ns, agentdocPodName, upstreamTailLines)
+		if err != nil {
+			return fmt.Errorf("read the agentdoc pod's log (phase %s, exit %d): %w", phase, exit, err)
+		}
+		if phase == "Succeeded" {
+			return nil
+		}
+		// agentdoc exits 1 with its list when stale, and with its
+		// reason when it refuses
+		lines := strings.Split(tail, "\n")
+		if i := slices.Index(lines, agentdoc.Stale); i >= 0 && exit == 1 {
+			for _, l := range lines[i+1:] {
+				if m, ok := strings.CutPrefix(l, "  "+agentdocDocs); ok {
+					moved = append(moved, m)
+				}
+			}
+		}
+		if len(moved) == 0 {
+			refused = exit == 1 && slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, "agentdoc: ") })
+			return fmt.Errorf("the agentdoc pod %s with exit %d: %s%s", strings.ToLower(phase), exit,
+				strings.Join(lastLines(tail, upstreamReasonLines), " | "), u.state(ctx, ns, agentdocPodName))
+		}
+		return nil
+	})
+	if err != nil {
+		moved = nil
+	}
+	if err = u.scrubbed(err, token); refused {
+		// agentdoc refuses the same code on every retry
+		return nil, terminalError("%v", err)
+	}
+	return moved, err
+}
+
+// tarball is files at their paths in a gzipped tar, base64 for a Secret.
+func tarball(files map[string][]byte) (string, error) {
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	tw := tar.NewWriter(zw)
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o644, Size: int64(len(files[name]))}); err != nil {
+			return "", err
+		}
+		if _, err := tw.Write(files[name]); err != nil {
+			return "", err
+		}
+	}
+	if err := errors.Join(tw.Close(), zw.Close()); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(b.Bytes()), nil
+}
+
 func (u *UpstreamPod) scrubbed(err error, secret string) error {
 	if err == nil {
 		return nil
@@ -299,28 +446,47 @@ func (u *UpstreamPod) scrub(s, secret string) string {
 	return redact.New(secret).String(sc.String(s))
 }
 
-// podRun is one run of a pod in the runner image: its name, program and
-// the files it reads, the egress its policy admits, its env and its bound,
-// and whether it holds a package token of the store.
+// podRun is one run of a pod: its name, image and the variable that pins
+// it, program and the files it reads, the egress its policy admits, its
+// env and its bound, and the token it holds, nil for none.
 type podRun struct {
-	pod, container, program string
-	files                   map[string][]byte
-	login                   bool
-	egress                  map[string]any
-	env                     []any
-	deadline                time.Duration
+	pod, container, image, imageEnv, program string
+	files                                    map[string][]byte
+	login                                    *podLogin
+	egress                                   map[string]any
+	env                                      []any
+	deadline                                 time.Duration
+}
+
+// podLogin is the token a run mints for its pod and revokes at its end:
+// its user, the prefix of its name, which the run's suffix completes, its
+// scopes and the repositories it is limited to, none for no limit.
+type podLogin struct {
+	user, prefix string
+	scopes       []string
+	repos        []Repo
+}
+
+// runLogins are the users and name prefixes of the tokens runs mint: the
+// copy's package token and the agentdoc pod's read token of the bot.
+func (u *UpstreamPod) runLogins() []podLogin {
+	return []podLogin{{user: UpstreamUser, prefix: upstreamTokenPrefix}, {user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix}}
 }
 
 // run runs job in a namespace of its own and hands the ended pod to read,
 // before the namespace goes. It returns the token it minted, for the
 // caller's scrub.
 func (u *UpstreamPod) run(ctx context.Context, job podRun, admin AdminAuth, read func(ns, phase string, exit int32) error) (token string, err error) {
-	if !strings.Contains(u.RunnerImage, "@sha256:") {
-		return "", fmt.Errorf("the CI runner image %q carries no digest: pin CI_RUNNER_IMAGE as name@sha256:<digest>, which a roll writes", u.RunnerImage)
+	if !strings.Contains(job.image, "@sha256:") {
+		return "", fmt.Errorf("the %s pod's image %q carries no digest: pin %s as name@sha256:<digest>, which a roll writes", job.container, job.image, job.imageEnv)
 	}
 	u.Sweep(ctx, true)
 	suffix := runSuffix()
-	id, ns, tokenName := "upstream-"+suffix, upstreamNamespacePrefix+suffix, upstreamTokenPrefix+suffix
+	id, ns := "upstream-"+suffix, upstreamNamespacePrefix+suffix
+	var tokenName string
+	if job.login != nil {
+		tokenName = job.login.prefix + suffix
+	}
 	labels := map[string]string{
 		"factory.ai/task":                    id,
 		UpstreamLabel:                        "true",
@@ -337,7 +503,7 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin AdminAuth, read
 	defer func() {
 		if minted {
 			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			if _, err := u.Forgejo.AdminDeleteTokens(rctx, admin, UpstreamUser, tokenName); err != nil {
+			if _, err := u.Forgejo.AdminDeleteTokens(rctx, admin, job.login.user, tokenName); err != nil {
 				log.Printf("upstream copy: revoke token %s: %v", tokenName, err)
 			}
 			cancel()
@@ -352,16 +518,13 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin AdminAuth, read
 	for p, b := range job.files {
 		data[path.Base(p)] = string(b)
 	}
-	if job.login {
-		if err := u.ensureUser(ctx, admin); err != nil {
-			return "", err
-		}
-		token, err = u.Forgejo.AdminMintToken(ctx, admin, UpstreamUser, tokenName, []string{"write:package"}, nil)
+	if l := job.login; l != nil {
+		token, err = u.Forgejo.AdminMintToken(ctx, admin, l.user, tokenName, l.scopes, l.repos)
 		if err != nil {
-			return "", fmt.Errorf("mint the copy's package token: %w", err)
+			return "", fmt.Errorf("mint the %s pod's token: %w", job.container, err)
 		}
 		minted = true
-		data["user"], data["password"] = UpstreamUser, token
+		data["user"], data["password"] = l.user, token
 	}
 	steps := []ciSetupStep{
 		{"egress policy", func() error {
@@ -446,15 +609,16 @@ func startedAt(name, prefix string) (time.Time, bool) {
 
 // Sweep deletes the namespaces an earlier run left behind (a failed delete):
 // those begun more than the longest run plus 5 minutes ago, another run's
-// live one being younger. It revokes each token of the copy's user whose run
-// has no live namespace, at once: a restart or a failed revoke leaves one.
+// live one being younger. It revokes each token a run minted (runLogins)
+// whose run has no live namespace, at once: a restart or a failed revoke
+// leaves one.
 // The CI spawner's reconcile pass calls it every tick for the namespaces; the
 // tokens are listed at most every 10 minutes, or when force is set (a run's
 // start, factoryd's boot). A run's namespace exists before its token does, so
 // the tokens are listed before the namespaces.
 func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 	var admin AdminAuth
-	var tokens []string
+	var tokens [][]string
 	u.sweepMu.Lock()
 	due := (force || time.Since(u.tokenSwept) >= upstreamTokenSweepEvery) && u.Forgejo != nil
 	if due {
@@ -463,15 +627,21 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 	u.sweepMu.Unlock()
 	if due {
 		var err error
-		if admin, err = adminAuth(ctx, u.OpenBao); err == nil {
-			tokens, err = u.Forgejo.AdminTokenNames(ctx, admin, UpstreamUser)
-		}
-		// no copy user yet, before the first run: nothing to revoke
-		if err != nil && errors.Is(err, ErrNotFound) {
-			tokens, err = nil, nil
+		admin, err = adminAuth(ctx, u.OpenBao)
+		for _, l := range u.runLogins() {
+			if err != nil {
+				break
+			}
+			var names []string
+			names, err = u.Forgejo.AdminTokenNames(ctx, admin, l.user)
+			// no copy user yet, before the first run: nothing to revoke
+			if errors.Is(err, ErrNotFound) {
+				names, err = nil, nil
+			}
+			tokens = append(tokens, names)
 		}
 		if err != nil {
-			log.Printf("upstream copy: list the copy's tokens: %v", err)
+			log.Printf("upstream copy: list the runs' tokens: %v", err)
 			due = false
 		}
 	}
@@ -496,13 +666,15 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 	if !due {
 		return
 	}
-	for _, name := range tokens {
-		suffix, ok := strings.CutPrefix(name, upstreamTokenPrefix)
-		if !ok || live[upstreamNamespacePrefix+suffix] {
-			continue
-		}
-		if _, err := u.Forgejo.AdminDeleteTokens(ctx, admin, UpstreamUser, name); err != nil {
-			log.Printf("upstream copy: revoke the leftover token %s: %v", name, err)
+	for i, l := range u.runLogins() {
+		for _, name := range tokens[i] {
+			suffix, ok := strings.CutPrefix(name, l.prefix)
+			if !ok || live[upstreamNamespacePrefix+suffix] {
+				continue
+			}
+			if _, err := u.Forgejo.AdminDeleteTokens(ctx, admin, l.user, name); err != nil {
+				log.Printf("upstream copy: revoke the leftover token %s of %s: %v", name, l.user, err)
+			}
 		}
 	}
 }
@@ -559,7 +731,7 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 			"dnsConfig":                     map[string]any{"options": []any{map[string]any{"name": "ndots", "value": "1"}}},
 			"containers": []any{map[string]any{
 				"name":    job.container,
-				"image":   u.RunnerImage,
+				"image":   job.image,
 				"command": []any{"bash", "-c", job.program},
 				"env":     job.env,
 				"resources": map[string]any{
