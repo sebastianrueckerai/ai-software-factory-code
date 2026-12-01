@@ -76,7 +76,8 @@ func (r *Runner) ThinIssue(ctx context.Context, taskID string) (string, error) {
 	return "", nil
 }
 
-// thinIssue is card t's thin-issue step: the label step on its issue. A
+// thinIssue is card t's thin-issue step: the label step on its issue and
+// its images. A
 // card that carries a pull request is not checked, and a check the
 // gateway refused, no model could answer or no rung answered lets the
 // card run as filed; the last files the step's repair card
@@ -89,7 +90,7 @@ func (r *Runner) thinIssue(ctx context.Context, t Task) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	v, by, err := labelAnswer[ThinAnswer](ctx, r, t, r.cfg.Policy().Document.Limits.SupervisorTimeout, p, thinChoices, issueInput{Repository: t.Repository, Issue: t.Objective})
+	v, by, err := labelAnswer[ThinAnswer](ctx, r, t, r.cfg.Policy().Document.Limits.SupervisorTimeout, p, thinChoices, issueInput{Repository: t.Repository, Issue: t.Objective, Images: r.issueImages(ctx, t, r.cfg.Policy().Document, nil)})
 	var refusal *policy.Refusal
 	var bad *badAnswerError
 	var none *noChatModelError

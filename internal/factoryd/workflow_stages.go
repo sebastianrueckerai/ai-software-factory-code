@@ -1564,8 +1564,9 @@ func (t *taskRun) screenAnswers() (final, why string, findings []string) {
 	var reasons []string
 	for ; t.screened < len(t.posterInfo); t.screened++ {
 		var res ScreenResult
+		comment := t.answerComments[t.screened]
 		err := workflow.ExecuteActivity(ctx, ActivityScreenAnswer, t.taskID, t.posterInfo[t.screened],
-			t.posterQuestion(t.answerComments[t.screened]), t.cfg.PolicyVersion).Get(t.ctx, &res)
+			t.posterQuestion(comment), t.cfg.PolicyVersion, comment).Get(t.ctx, &res)
 		for _, r := range suspectReasons(res, err) {
 			reasons = append(reasons, fmt.Sprintf("answer %d (%q): %s", t.screened+1, t.posterInfo[t.screened], r))
 		}

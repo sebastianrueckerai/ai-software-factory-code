@@ -2661,7 +2661,7 @@ func stageMemoryOf(tl []byte, st *RunState) {
 			st.Round = max(st.Round, step.Round)
 		case stepDepsStarted:
 			st.DepStarted = step.Reason
-		case "screening":
+		case StepScreening:
 			st.ScreeningPassed = st.ScreeningPassed || !step.Answer && step.Verdict == ScreenClear
 		case "model_review":
 			st.Reviews = append(st.Reviews, Review{Verdict: step.Verdict, Summary: step.Summary, Findings: step.Findings, Note: step.Note, TurnedFrom: step.TurnedFrom,

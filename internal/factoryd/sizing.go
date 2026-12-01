@@ -7,6 +7,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
@@ -28,13 +29,14 @@ type SizeResult struct {
 }
 
 // issueInput is the state of a label step on a card's issue, the sizing's
-// and the thin-issue check's: the card's repository, its issue, and its
+// and the thin-issue check's: the card's repository, its issue, its
 // author's answers to the requests for information, screened before any
-// step reads them.
+// step reads them, and its images as the vision model described them.
 type issueInput struct {
-	Repository string   `json:"repository"`
-	Issue      string   `json:"issue"`
-	Answers    []string `json:"answers,omitempty"`
+	Repository string               `json:"repository"`
+	Issue      string               `json:"issue"`
+	Answers    []string             `json:"answers,omitempty"`
+	Images     []harness.IssueImage `json:"images,omitempty"`
 }
 
 // sizeChoices are the sizes in their fixed order, each by lines' bounds.
@@ -131,7 +133,7 @@ func (r *Runner) sizing(ctx context.Context, t Task, info []string) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	v, by, err := labelAnswer[answers.SizeAnswer](ctx, r, t, doc.Limits.SupervisorTimeout, p, sizeChoices(lines), issueInput{t.Repository, t.Objective, info})
+	v, by, err := labelAnswer[answers.SizeAnswer](ctx, r, t, doc.Limits.SupervisorTimeout, p, sizeChoices(lines), issueInput{Repository: t.Repository, Issue: t.Objective, Answers: info})
 	var refusal *policy.Refusal
 	var bad *badAnswerError
 	var none *noChatModelError

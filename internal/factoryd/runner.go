@@ -29,6 +29,7 @@ import (
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -151,6 +152,8 @@ type Runner struct {
 	// Vision describes the images of a card's issue for its sessions'
 	// briefs (issueImages); nil describes none
 	Vision Visioner
+	// lookFlight joins the looks at one image (look)
+	lookFlight singleflight.Group
 	// DeployNow releases a held repository's main to production for by, via
 	// what and decided by whom, and answers the commit sent
 	// (ReleaseKeeper.DeployNow); Act's deploy_now runs it

@@ -1957,8 +1957,8 @@ func TestProgramBySessionMode(t *testing.T) {
 // "session <attempt>", in the order they ran.
 func (h *workflowHarness) onAnswers(verdict func(text string) (ScreenResult, error), sessions ...SessionResult) *[]string {
 	var calls []string
-	h.env.OnActivity(ActivityScreenAnswer, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID, text, question string, pin int64) (ScreenResult, error) {
+	h.env.OnActivity(ActivityScreenAnswer, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, text, question string, pin, comment int64) (ScreenResult, error) {
 			calls = append(calls, fmt.Sprintf("screen %s pin %d", text, pin))
 			return verdict(text)
 		})

@@ -236,7 +236,7 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 		},
 		ActivityScreen:         func(ctx context.Context, taskID string) (ScreenResult, error) { return ScreenResult{}, nil },
 		ActivityJudgeScreening: func(ctx context.Context, taskID, verdict string) error { return nil },
-		ActivityScreenAnswer: func(ctx context.Context, taskID, text, question string, pin int64) (ScreenResult, error) {
+		ActivityScreenAnswer: func(ctx context.Context, taskID, text, question string, pin, comment int64) (ScreenResult, error) {
 			return ScreenResult{}, nil
 		},
 		ActivitySizeCard:  func(ctx context.Context, taskID string, info []string) (SizeResult, error) { return SizeResult{}, nil },
