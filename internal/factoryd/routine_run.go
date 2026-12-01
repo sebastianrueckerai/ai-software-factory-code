@@ -185,8 +185,11 @@ func (r *Runner) agentdocPass(ctx context.Context, p Project, rt policy.Routine,
 		return HumanQuestion{}, false, terminalError("routine %s: the agentdoc pass runs in the upstream pod over the configuration tree, and this factoryd has neither", rt.Name)
 	}
 	docs, err := docsOf(v.Tree, p.Repository)
-	if err != nil || docs == (Repo{}) {
-		return HumanQuestion{}, false, terminalError("routine %s: project %s names no document repository to check (chat.doc_repo): %v", rt.Name, p.Name, err)
+	if err == nil && docs == (Repo{}) {
+		err = fmt.Errorf("project %s names no document repository to check: set chat.doc_repo", p.Name)
+	}
+	if err != nil {
+		return HumanQuestion{}, false, terminalError("routine %s: %v", rt.Name, err)
 	}
 	tree, err := r.Config.Files(ctx, v.Commit)
 	if err != nil {

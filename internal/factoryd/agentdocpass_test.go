@@ -380,7 +380,7 @@ func TestRoutineRunAgentdocFailsLoud(t *testing.T) {
 	v.Tree.Projects[codeProject] = p
 	r.cfg.Policy = func() policy.Version { return v }
 	_, err = r.RoutineRun(context.Background(), RoutineRunInput{Project: codeProject, Routine: "card-flow-check", Trigger: "cron", Due: time.Now()})
-	if err == nil || !strings.HasPrefix(err.Error(), "routine card-flow-check: project ai-software-factory-code names no document repository to check (chat.doc_repo)") ||
+	if err == nil || err.Error() != "routine card-flow-check: project ai-software-factory-code names no document repository to check: set chat.doc_repo (type: terminal, retryable: false)" ||
 		len(store.tasks) != 0 || len(podKube(u).created) != 0 {
 		t.Errorf("err %v, tasks %v, pods %d", err, store.tasks, len(podKube(u).created))
 	}
