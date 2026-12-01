@@ -99,8 +99,8 @@ type answered struct {
 // its refusal after it, so the model corrects rather than thinks again; a
 // rung on the model of the rung before it is skipped, and a rung after an
 // answer cut at its limit thinks at low depth. The first call that fails
-// without a gateway refusal is made once more on its rung, as a transport
-// error or an upstream 5xx passes. Past the rungs, or when a
+// with neither a gateway refusal nor its timeout is made once more on its
+// rung, as a transport error or an upstream 5xx passes. Past the rungs, or when a
 // rung finds no time or its call fails, a text over its cap is cut at it;
 // otherwise a rung with no time is a context.DeadlineExceeded, a failed
 // call is the error, and any other fault is rung 4: a
@@ -151,7 +151,7 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 		}
 		c, dep, err := m.call(ctx, taskID, model, purpose, wait, p.Text(), user, limit, low, tool, more...)
 		var refusal *policy.Refusal
-		if err != nil && !retried && ctx.Err() == nil && !errors.As(err, &refusal) {
+		if err != nil && !retried && ctx.Err() == nil && !errors.As(err, &refusal) && !errors.Is(err, context.DeadlineExceeded) {
 			retried = true
 			m.rung(ctx, taskID, p, rung, map[string]any{"model": model, "refusal": step["refusal"], "outcome": "the call failed, asked once more: " + err.Error()})
 			if d, ok := ctx.Deadline(); ok {

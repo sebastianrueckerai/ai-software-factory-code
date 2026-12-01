@@ -3856,11 +3856,11 @@ func TestFilePlanFilesAtOnceWhenTheModelFails(t *testing.T) {
 		ll.mu.Lock()
 		asked := len(ll.chats)
 		ll.mu.Unlock()
-		if asked == 1 {
+		if asked == 2 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the plan's naming never asked the model in 10s")
+			t.Fatal("the plan's naming never asked the model and once more in 10s")
 		}
 	}
 	if signal.heldTooLong.Load() {

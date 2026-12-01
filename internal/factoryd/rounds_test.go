@@ -1052,14 +1052,14 @@ func TestDeltaPassGoesRoundRobin(t *testing.T) {
 		r.DeltaPass(c)
 	}
 	pass()
-	if n := len(model.chats); n != 1 {
-		t.Fatalf("after the first pass %d calls, want 1: the second round did not fit", n)
+	if n := len(model.chats); n != 2 {
+		t.Fatalf("after the first pass %d calls, want 2, the round's call and its one retry: the second round did not fit", n)
 	}
 	pass()
-	if n := len(model.chats); n != 2 {
-		t.Fatalf("after the second pass %d calls, want 2: the pass must go on with t-z", n)
+	if n := len(model.chats); n != 4 {
+		t.Fatalf("after the second pass %d calls, want 4: the pass must go on with t-z", n)
 	}
-	if got := userMessage(model.chats[1]); !strings.Contains(got, `"c1"`) {
+	if got := userMessage(model.chats[2]); !strings.Contains(got, `"c1"`) {
 		t.Fatalf("the second call is not about t-z:\n%s", got)
 	}
 }
