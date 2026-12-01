@@ -830,7 +830,7 @@ func agentDocDigest(ctx context.Context, gwURL string, v policy.Version, hc *htt
 		return nil, err
 	}
 	return []agentdoc.Span{
-		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
 			Text: DigestMessage(fileDigestAsk, agentDocDigestFile)},
 		{Name: "the default ask", Symbol: "factoryd.fileDigestAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: fileDigestAsk},
 		{Name: "the file's text", Symbol: "factoryd.agentDocDigest", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocDigestFile},

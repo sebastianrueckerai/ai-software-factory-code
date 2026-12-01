@@ -303,7 +303,8 @@ func TestAgentDocDirectIsDeterministic(t *testing.T) {
 }
 
 // Every fixture span carries PerCard — the card's own data — and the
-// profile's texts never: fixed text every run carries under one code SHA,
+// fixed texts never, the profile's texts and the digest's wrapper around
+// the per-card file: fixed text every run carries under one code SHA,
 // policy and harness.
 func TestAgentDocSpansMarkExampleInput(t *testing.T) {
 	seen := func(spans []agentdoc.Span, where string) {
@@ -312,8 +313,8 @@ func TestAgentDocSpansMarkExampleInput(t *testing.T) {
 			if sp.Kind == agentdoc.KindFixture && !sp.PerCard {
 				t.Errorf("%s: the fixture span %s carries no PerCard", where, sp.Name)
 			}
-			if sp.Name == "the profile's texts" && sp.PerCard {
-				t.Errorf("%s: the profile's texts are marked per card", where)
+			if slices.Contains([]string{"the profile's texts", "the digest's message"}, sp.Name) && sp.PerCard {
+				t.Errorf("%s: the fixed text %s is marked per card", where, sp.Name)
 			}
 		}
 	}
