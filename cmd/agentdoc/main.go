@@ -10,7 +10,7 @@ package main
 // matches, a symbol that resolves nowhere — each is rot, is printed, and
 // makes the tool exit non-zero without shipping.
 //
-//	go run ./cmd/agentdoc -out <design repo>/docs/agents -policy <infra factory tree> [-opencode <pinned binary>]
+//	go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode>
 
 import (
 	"context"
@@ -32,6 +32,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
+
+// regenerate is the command that regenerates the map and the card flow,
+// run at the code repository's root.
+const regenerate = "go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode>"
 
 func main() {
 	os.Exit(run())

@@ -242,6 +242,9 @@ func TestIndexSplitsFixedFromExample(t *testing.T) {
 	if !strings.Contains(md, "## Fixed text and example input") {
 		t.Error("the index holds no fixed/example section")
 	}
+	if !strings.Contains(md, "- 1 pages. Regenerate at the code repository's root: `go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode>`; no LLM runs.\n") {
+		t.Errorf("the self-check does not state the command that regenerates the map:\n%s", md)
+	}
 	if !strings.Contains(md, "- 2 whole-request files from 1 cards.") {
 		t.Error("the self-check does not count the whole-request files by card")
 	}

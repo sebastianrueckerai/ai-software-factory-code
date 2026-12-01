@@ -162,7 +162,8 @@ func writeFlow(path string, v policy.Version) error {
 	if i < 0 || j < 0 || j < i {
 		return fmt.Errorf("flow: %s holds no %s..%s markers", path, begin, end)
 	}
-	out := string(raw)[:i+len(begin)] + "\n```mermaid\n" + block + "```\n\n" + flowLinks(enabledStages(v.Processes["spec"])) + string(raw)[j:]
+	out := string(raw)[:i+len(begin)] + "\n```mermaid\n" + block + "```\n\n" + flowLinks(enabledStages(v.Processes["spec"])) +
+		"\nRegenerated at the code repository's root by `" + regenerate + "`; no LLM runs.\n" + string(raw)[j:]
 	if err := os.WriteFile(path, []byte(out), 0o600); err != nil { // #nosec G703 -- -flow is the operator's own file; the flow writes only where the operator pointed it
 		return err
 	}

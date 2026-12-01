@@ -156,7 +156,7 @@ func (d *doc) writeSelfCheck(md *strings.Builder, rows []indexRow, opencodeVersi
 		}
 	}
 	fmt.Fprintf(md, "- %d whole-request files from %d cards.\n", wholes, len(cards))
-	fmt.Fprintf(md, "- %d pages. Regenerate: `go run ./cmd/agentdoc -out docs/agents -policy <factory tree> -opencode <pinned binary>`; no LLM runs.\n\n", len(rows))
+	fmt.Fprintf(md, "- %d pages. Regenerate at the code repository's root: `%s`; no LLM runs.\n\n", len(rows), regenerate)
 	md.WriteString("Fixture ids: ")
 	byTask := map[string][]string{}
 	var order []string

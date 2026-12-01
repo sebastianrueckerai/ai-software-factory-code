@@ -159,6 +159,9 @@ func TestFlowWriteSplicesBetweenTheMarkers(t *testing.T) {
 	if strings.Contains(s, "old bytes") {
 		t.Errorf("the old block survived the splice")
 	}
+	if !strings.Contains(s, "|\n\nRegenerated at the code repository's root by `go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode>`; no LLM runs.\n<!-- card-flow:end -->") {
+		t.Errorf("the block does not end in the command that regenerates it:\n%s", s)
+	}
 	if !strings.Contains(s, "```mermaid\nflowchart TD") || !strings.Contains(s, "Hand-written prose stays.") {
 		t.Errorf("the splice lost the fence or the prose:\n%s", s)
 	}
