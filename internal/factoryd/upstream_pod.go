@@ -348,7 +348,7 @@ func (u *UpstreamPod) Bump(ctx context.Context, files map[string][]byte) (bump.R
 // forge alone. It returns the files a regeneration moves, as agentdoc
 // names them under docs' root, and nil when both are current. A run that
 // fails returns the pod's exit and its last log lines, scrubbed, for good
-// when agentdoc itself refused.
+// when agentdoc itself refused; code without Commit is refused for good.
 func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs Repo, urlOf func(Repo) string, policy map[string][]byte) ([]string, error) {
 	tree, err := tarball(policy)
 	if err != nil {
@@ -363,7 +363,7 @@ func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs Repo, urlOf func(
 		return nil, u.scrubbed(err, "")
 	}
 	var moved []string
-	refused := false
+	refused, missing := false, false
 	job := podRun{pod: agentdocPodName, container: "agentdoc", image: u.WorkerImage, imageEnv: "WORKER_IMAGE", program: agentdocProgram, files: map[string][]byte{"policy": []byte(tree)},
 		login:  &podLogin{user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix, scopes: []string{"read:repository"}, repos: []Repo{code, docs}},
 		egress: agentdocEgressSpec(git.Hostname()),
@@ -397,6 +397,7 @@ func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs Repo, urlOf func(
 		}
 		if len(moved) == 0 {
 			refused = exit == 1 && slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, "agentdoc: ") })
+			missing = slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, "not our ref") })
 			return fmt.Errorf("the agentdoc pod %s with exit %d: %s%s", strings.ToLower(phase), exit,
 				strings.Join(lastLines(tail, upstreamReasonLines), " | "), u.state(ctx, ns, agentdocPodName))
 		}
@@ -405,7 +406,11 @@ func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs Repo, urlOf func(
 	if err != nil {
 		moved = nil
 	}
-	if err = u.scrubbed(err, token); refused {
+	err = u.scrubbed(err, token)
+	switch {
+	case missing:
+		return nil, terminalError("the agentdoc pass runs on the project that holds factoryd's code: %s does not hold commit %s", code, u.Commit)
+	case refused:
 		// agentdoc refuses the same code on every retry
 		return nil, terminalError("%v", err)
 	}

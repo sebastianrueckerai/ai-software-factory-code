@@ -204,9 +204,9 @@ func (r *Runner) agentdocPass(ctx context.Context, p Project, rt policy.Routine,
 		Ask: b.Title,
 		Why: b.Why,
 		Info: fmt.Sprintf("A regeneration moves these files of %s:\n- %s\n\nChecked at code %s and configuration %s. "+
-			"Regenerate at the code repository's root with the command below and commit both into %s.\n\n%s",
+			"Regenerate at the code repository's root with the commands below and commit both into %s.\n\n%s",
 			docs, strings.Join(moved, "\n- "), r.Upstream.Commit, v.Commit, docs, provenance),
-		Act:     agentdoc.Regenerate,
+		Act:     "git checkout " + r.Upstream.Commit + "\n" + agentdoc.Regenerate,
 		Choices: humanWorkChoices(false),
 	}, true, nil
 }

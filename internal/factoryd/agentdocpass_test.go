@@ -149,8 +149,9 @@ func TestAgentdocPodChecksTheRolledCodeInTheWorkerImage(t *testing.T) {
 }
 
 // A pod that ends 0 says current; one that ends otherwise says how with
-// its last lines. agentdoc's own refusal reads the same code each run, so
-// it is no retry's; a failure around it, git's or the pod's, is.
+// its last lines. agentdoc's own refusal reads the same code each run, and
+// a code repository without the commit lacks it each run, so neither is a
+// retry's; another failure around it, git's or the pod's, is.
 func TestAgentdocPodSaysCurrentOrWhyItFailed(t *testing.T) {
 	u := agentdocPod(t)
 	for _, c := range []struct {
@@ -161,7 +162,8 @@ func TestAgentdocPodSaysCurrentOrWhyItFailed(t *testing.T) {
 	}{
 		{"agentdoc: current\n", 0, "", false},
 		{"agentdoc: symbols: factoryd.Sizing is gone from the code\n", 1, "the agentdoc pod failed with exit 1: agentdoc: symbols: factoryd.Sizing is gone from the code", false},
-		{"fatal: remote error: upload-pack: not our ref c0dec0de\n", 128, "the agentdoc pod failed with exit 128: fatal: remote error: upload-pack: not our ref c0dec0de", true},
+		{"fatal: remote error: upload-pack: not our ref c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de\n", 128, "the agentdoc pass runs on the project that holds factoryd's code: sf/ai-software-factory-code does not hold commit c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de", false},
+		{"fatal: unable to access 'http://forgejo-http/sf/ai-software-factory-code.git/': Could not resolve host: forgejo-http\n", 128, "the agentdoc pod failed with exit 128: fatal: unable to access 'http://forgejo-http/sf/ai-software-factory-code.git/': Could not resolve host: forgejo-http", true},
 		{"base64: invalid input\n", 1, "the agentdoc pod failed with exit 1: base64: invalid input", true},
 	} {
 		podKube(u).run = func(map[string]string) (string, int32) { return c.log, c.exit }
@@ -301,7 +303,8 @@ func agentdocRun(t *testing.T, log string, exit int32) (*Runner, *fakeStore, *Up
 }
 
 // A stale map files one human card: the files a regeneration moves, the
-// commits the check read, and the command a human runs, with no choice
+// commits the check read, and the commands a human runs at the code's
+// commit, with no choice
 // that hands it to an agent. A second run while that card stands holds
 // and runs no pod.
 func TestRoutineRunAgentdocFilesOneCardWhileStale(t *testing.T) {
@@ -324,9 +327,9 @@ func TestRoutineRunAgentdocFilesOneCardWhileStale(t *testing.T) {
 		"Info: A regeneration moves these files of sf/ai-software-factory:\n" +
 		"- docs/agents/coding.md: changed\n- docs/agents/raw/coding.json: new\n- docs/card-flow.md: changed\n\n" +
 		"Checked at code c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de and configuration 9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f. " +
-		"Regenerate at the code repository's root with the command below and commit both into sf/ai-software-factory.\n\n" +
+		"Regenerate at the code repository's root with the commands below and commit both into sf/ai-software-factory.\n\n" +
 		"filed by the factory · routine card-flow-check · run 1\n\n" +
-		"Act:\n\n```\ngo run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode>\n```\n\n" +
+		"Act:\n\n```\ngit checkout c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de\ngo run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode>\n```\n\n" +
 		"Choices:\n- I did it\n- Not now\n\n" +
 		"The factory asks. Answer on the card in the console or in the chat's inbox, or close this issue once decided.\n\nFiled by the factory."
 	if card.Objective != want {
