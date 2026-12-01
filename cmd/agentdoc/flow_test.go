@@ -97,17 +97,19 @@ func TestFlowDerivesTheSpecProcess(t *testing.T) {
 }
 
 func TestFlowRefusesAnUnwordedStage(t *testing.T) {
-	if _, err := flowBlock(flowVersion(t)); err != nil {
-		t.Fatal(err)
+	withStage := func(s policy.Stage) policy.Version {
+		v := flowVersion(t)
+		v.Processes = map[string]policy.Process{"spec": {Stages: []policy.Stage{s}}}
+		return v
 	}
-	_, err := flowStageRefusal(policy.Stage{Name: "onboarding", Enabled: true, OnFindings: "agent"})
+	_, err := flowBlock(withStage(policy.Stage{Name: "onboarding", Enabled: true, OnFindings: "agent"}))
 	if err == nil {
 		t.Fatal("an unknown stage must refuse loudly")
 	}
 	if want := "stage \"onboarding\" words no flow: add it to stageWords"; !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want it to name %q", err, want)
 	}
-	_, err = flowStageRefusal(policy.Stage{Name: policy.StageChecks, Enabled: true, OnFindings: "scream"})
+	_, err = flowBlock(withStage(policy.Stage{Name: policy.StageChecks, Enabled: true, OnFindings: "scream"}))
 	if err == nil {
 		t.Fatal("an unknown on_findings must refuse loudly")
 	}

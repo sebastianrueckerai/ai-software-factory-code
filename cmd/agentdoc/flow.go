@@ -163,20 +163,3 @@ func writeFlow(path string, v policy.Version) error {
 	out := string(raw)[:i+len(begin)] + "\n```mermaid\n" + block + "```\n\n" + flowLinks(enabledStages(v.Processes["spec"])) + string(raw)[j:]
 	return os.WriteFile(path, []byte(out), 0o600) // #nosec G703 -- -flow is the operator's own file; the flow writes only where the operator pointed it
 }
-
-// flowStageRefusal runs the stage-wording check over one stage, so the
-// tests can hold the loud refusal without a whole tree.
-func flowStageRefusal(s policy.Stage) (string, error) {
-	var b strings.Builder
-	if w, ok := stageWords[s.Name]; !ok {
-		return "", fmt.Errorf("flow: stage %q words no flow: add it to stageWords", s.Name)
-	} else {
-		fmt.Fprintf(&b, "    stage_%s[\"%s\"]\n", s.Name, w)
-	}
-	if fw, ok := findingWords[s.OnFindings]; !ok {
-		return "", fmt.Errorf("flow: on_findings %q words no flow: add it to findingWords", s.OnFindings)
-	} else {
-		fmt.Fprintf(&b, "    stage_%s -->|\"%s\"| next_%s\n", s.Name, fw, s.Name)
-	}
-	return b.String(), nil
-}
