@@ -221,9 +221,9 @@ func (r *Runner) MessageSession(ctx context.Context, taskID, user, text string) 
 	return err
 }
 
-// sessionMessage is the one composer of what a writer's message looks
-// like inside the session: the wrapper that names who speaks. The human
-// step's chat form rides every writer's message.
+// sessionMessage is the one composer of what a message looks like inside
+// the session: the wrapper that names who speaks, a writer of the project
+// or the project agent.
 func sessionMessage(user, text string) string {
 	from := user + ", a writer of this project"
 	if user == ChatUser {

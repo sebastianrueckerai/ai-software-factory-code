@@ -52,9 +52,9 @@ type Tools struct {
 }
 
 const (
-	ReaderHuman    = "human"   // a human reads the output: guide or forms are required
-	ReaderModel    = "model"   // another model reads it: no guide, no forms
-	ReaderCode     = "code"    // code parses it: no guide, no forms
+	ReaderHuman    = "human"   // a human reads the output: it may carry forms
+	ReaderModel    = "model"   // another model reads it: no forms
+	ReaderCode     = "code"    // code parses it: no forms
 	PurposeSession = "session" // the purpose of a step the harness runs
 )
 
@@ -78,7 +78,7 @@ type catalog struct {
 	skills     map[string]string
 }
 
-//go:embed chunks profiles skills all:steps tools
+//go:embed chunks profiles skills steps tools
 var embedded embed.FS
 
 // ToolText is the text internal/prompts/tools gives harness tool name, and
