@@ -87,11 +87,21 @@ func TestFlowDerivesTheSpecProcess(t *testing.T) {
 	}
 	var rows []string
 	for _, line := range strings.Split(flowLinks(enabledStages(v.Processes["spec"])), "\n")[2:] {
-		if name, _, ok := strings.Cut(strings.TrimPrefix(line, "| "), " |"); ok {
-			rows = append(rows, name)
+		if cells := strings.Split(line, " | "); len(cells) == 3 {
+			rows = append(rows, strings.TrimPrefix(cells[0], "| ")+" "+strings.TrimSuffix(cells[2], " |"))
 		}
 	}
-	if order := []string{"screening", "policy", "migration", "reproduction", "checks", "review", "audit", "approval", "merge"}; !slices.Equal(rows, order) {
+	if order := []string{
+		"screening [screening](agents/screening.md)",
+		"policy —",
+		"migration —",
+		"reproduction —",
+		"checks —",
+		"review [model-review](agents/model-review.md)",
+		"audit [security-audit](agents/security-audit.md)",
+		"approval —",
+		"merge —",
+	}; !slices.Equal(rows, order) {
 		t.Errorf("the stage table = %q, want %q", rows, order)
 	}
 }

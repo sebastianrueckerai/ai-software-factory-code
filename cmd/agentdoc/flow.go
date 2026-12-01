@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"slices"
 	"sort"
 	"strings"
 
@@ -127,7 +126,7 @@ func flowLinks(stages []policy.Stage) string {
 	for _, s := range stages {
 		link := "—"
 		for _, a := range registry {
-			if a.ID == s.Name || slices.Contains(a.Steps, s.Name) {
+			if a.Stage == s.Name {
 				link = fmt.Sprintf("[%s](agents/%s.md)", a.ID, a.ID)
 				break
 			}
