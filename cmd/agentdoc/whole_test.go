@@ -89,8 +89,8 @@ func TestWholeFileLinksItsRawTwin(t *testing.T) {
 		t.Fatalf("the whole file names no raw-twin link:\n%s", md)
 	}
 	out := t.TempDir()
-	if err := writeWhole(out, a.ID, m.File, md, rec.Raw); err != nil {
-		t.Fatalf("writeWhole: %v", err)
+	if err := ship(out, nil, []wholePage{{a.ID, m.File, md, rec.Raw}}, "# The agent context map\n"); err != nil {
+		t.Fatalf("ship: %v", err)
 	}
 	resolved := filepath.Join(filepath.Dir(filepath.Join(out, a.ID, m.File+".md")), target)
 	if _, err := os.Stat(resolved); err != nil {

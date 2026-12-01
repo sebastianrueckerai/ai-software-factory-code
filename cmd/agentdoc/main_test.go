@@ -144,6 +144,44 @@ func TestSweepRemovesStrayMomentFiles(t *testing.T) {
 	}
 }
 
+// A label step's page links its label call's raw twin: the ship writes
+// it and the sweep spares it.
+func TestShipKeepsTheLabelTwinThePageLinks(t *testing.T) {
+	_, syms := writeFixtureModule(t)
+	rec, spans := pageFixture()
+	a := pageAgent()
+	a.Label = true
+	md, failures := page(a, "deadbeef", "policyhash", syms, rec, spans)
+	if len(failures) != 0 {
+		t.Fatalf("failures: %v", failures)
+	}
+	out := t.TempDir()
+	if err := ship(out, []pageFile{{id: "wired", md: md, raw: rec.Raw, labelRaw: []byte(`{"label":1}`)}}, nil, "# The agent context map\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(out, "raw", "wired-label.json")); err != nil || string(got) != `{"label":1}` {
+		t.Errorf("raw/wired-label.json = %q, %v; want the label call's body", got, err)
+	}
+}
+
+// A page that links a file the run does not write refuses the ship before
+// anything lands; a link inside a fenced block is quoted text, not a link.
+func TestShipRefusesADeadLink(t *testing.T) {
+	md := "See [the twin](raw/gone.json#top) and [the body](raw/wired.json), [the code](https://example.org/x.go) and [above](#the-first-request).\n\n" +
+		"````text\n```\n[words](path#heading)\n```\n````\n"
+	out := t.TempDir()
+	err := ship(out, []pageFile{{id: "wired", md: md, raw: []byte("{}")}}, nil, "# The agent context map\n")
+	if err == nil {
+		t.Fatal("a dead link must refuse the ship")
+	}
+	if want := "wired.md links raw/gone.json, which is not on disk"; err.Error() != want {
+		t.Errorf("err = %q, want %q", err, want)
+	}
+	if entries, _ := os.ReadDir(out); len(entries) != 0 {
+		t.Errorf("a refused ship landed %d entries", len(entries))
+	}
+}
+
 func TestDirectCaptureBodies(t *testing.T) {
 	chat := agentdoc.Recorded{Raw: []byte("chat")}
 	label := agentdoc.Recorded{Raw: []byte("label")}

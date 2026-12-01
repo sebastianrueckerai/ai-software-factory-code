@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -142,7 +144,8 @@ func boardID(col string) string {
 
 // writeFlow splices the generated block between the markers of the flow
 // file, failing loudly when the markers are absent: a file without them
-// cannot hold a regenerated block.
+// cannot hold a regenerated block. A link of the file that names a page
+// not on disk fails it too.
 func writeFlow(path string, v policy.Version) error {
 	block, err := flowBlock(v)
 	if err != nil {
@@ -160,5 +163,14 @@ func writeFlow(path string, v policy.Version) error {
 		return fmt.Errorf("flow: %s holds no %s..%s markers", path, begin, end)
 	}
 	out := string(raw)[:i+len(begin)] + "\n```mermaid\n" + block + "```\n\n" + flowLinks(enabledStages(v.Processes["spec"])) + string(raw)[j:]
-	return os.WriteFile(path, []byte(out), 0o600) // #nosec G703 -- -flow is the operator's own file; the flow writes only where the operator pointed it
+	if err := os.WriteFile(path, []byte(out), 0o600); err != nil { // #nosec G703 -- -flow is the operator's own file; the flow writes only where the operator pointed it
+		return err
+	}
+	if dead := deadLinks(filepath.Base(path), out, func(target string) bool {
+		_, err := os.Stat(filepath.Join(filepath.Dir(path), target)) // #nosec G703 -- a link of the operator's own flow file, only stat'ed
+		return err == nil
+	}); len(dead) > 0 {
+		return errors.New(strings.Join(dead, "\n"))
+	}
+	return nil
 }

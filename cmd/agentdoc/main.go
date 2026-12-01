@@ -16,12 +16,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -98,11 +100,7 @@ func run() int {
 	var rows []indexRow
 	cards := map[string]factoryd.ContextFixture{}
 	var pages []pageFile
-	type whole struct {
-		id, file, md string
-		raw          []byte
-	}
-	var wholes []whole
+	var wholes []wholePage
 	for _, a := range registry {
 		var md string
 		var raw []byte
@@ -198,7 +196,7 @@ func run() int {
 				failed = true
 				continue
 			}
-			wholes = append(wholes, whole{a.ID, m.File, md, rec.Raw})
+			wholes = append(wholes, wholePage{a.ID, m.File, md, rec.Raw})
 		}
 	}
 	if failed {
@@ -215,54 +213,109 @@ func run() int {
 	}
 	// nothing lands on disk until every page and the index rendered clean,
 	// so "nothing shipped" stays true
-	keep := map[string]bool{"index.md": true}
-	for _, p := range pages {
-		if err := writePage(*out, p); err != nil {
-			fmt.Fprintf(os.Stderr, "agentdoc: %s: %v\n", p.id, err)
-			return 1
-		}
-		keep[p.id+".md"] = true
-		keep[filepath.Join("raw", p.id+".json")] = true
-	}
-	for _, w := range wholes {
-		if err := writeWhole(*out, w.id, w.file, w.md, w.raw); err != nil {
-			fmt.Fprintf(os.Stderr, "agentdoc: %s/%s: %v\n", w.id, w.file, err)
-			return 1
-		}
-		keep[filepath.Join(w.id, w.file+".md")] = true
-		keep[filepath.Join("raw", w.id, w.file+".json")] = true
-	}
-	if err := writeIndex(*out, imd); err != nil {
-		fmt.Fprintf(os.Stderr, "agentdoc: index: %v\n", err)
-		return 1
-	}
-	if err := sweep(*out, keep); err != nil {
-		fmt.Fprintf(os.Stderr, "agentdoc: sweep: %v\n", err)
+	if err := ship(*out, pages, wholes, imd); err != nil {
+		fmt.Fprintf(os.Stderr, "agentdoc: %v\n", err)
 		return 1
 	}
 	if *flowFile != "" {
 		if err := writeFlow(*flowFile, v); err != nil {
 			fmt.Fprintf(os.Stderr, "agentdoc: flow: %v\n", err)
-			os.Exit(1)
+			return 1
 		}
 	}
 	fmt.Printf("agentdoc: %d pages, %d whole-request files and the index into %s\n", len(pages), len(wholes), *out)
 	return 0
 }
 
-// writeWhole lands one whole-request file and its raw wire body.
-func writeWhole(out, id, file, md string, raw []byte) error {
-	if err := os.MkdirAll(filepath.Join(out, "raw", id), 0o750); err != nil {
-		return err
+// wholePage is one rendered whole-request file and its raw wire body.
+type wholePage struct {
+	id, file, md string
+	raw          []byte
+}
+
+// ship lands the pages, the whole-request files and the index under out,
+// then sweeps the map's files the run did not write. A page that links a
+// file the run does not write refuses the ship before anything lands.
+func ship(out string, pages []pageFile, wholes []wholePage, index string) error {
+	type file struct {
+		rel string
+		b   []byte
 	}
-	if err := os.MkdirAll(filepath.Join(out, id), 0o750); err != nil {
-		return err
+	var files []file
+	for _, p := range pages {
+		files = append(files, file{p.id + ".md", []byte(p.md)}, file{filepath.Join("raw", p.id+".json"), p.raw})
+		if p.labelRaw != nil {
+			files = append(files, file{filepath.Join("raw", p.id+"-label.json"), p.labelRaw})
+		}
 	}
-	// #nosec G703 -- -out is the operator's own target directory; the map writes only where the operator pointed it
-	if err := os.WriteFile(filepath.Join(out, id, file+".md"), []byte(md), 0o600); err != nil {
-		return err
+	for _, w := range wholes {
+		files = append(files, file{filepath.Join(w.id, w.file+".md"), []byte(w.md)}, file{filepath.Join("raw", w.id, w.file+".json"), w.raw})
 	}
-	return os.WriteFile(filepath.Join(out, "raw", id, file+".json"), raw, 0o600)
+	files = append(files, file{"index.md", []byte(index)})
+	keep := map[string]bool{}
+	for _, f := range files {
+		keep[f.rel] = true
+	}
+	var dead []string
+	for _, f := range files {
+		if strings.HasSuffix(f.rel, ".md") {
+			dead = append(dead, deadLinks(f.rel, string(f.b), func(target string) bool {
+				return keep[filepath.Join(filepath.Dir(f.rel), target)]
+			})...)
+		}
+	}
+	if len(dead) > 0 {
+		return errors.New(strings.Join(dead, "\n"))
+	}
+	for _, f := range files {
+		path := filepath.Join(out, f.rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			return err
+		}
+		// #nosec G703 -- -out is the operator's own target directory; the map writes only where the operator pointed it
+		if err := os.WriteFile(path, f.b, 0o600); err != nil {
+			return err
+		}
+	}
+	if err := sweep(out, keep); err != nil {
+		return fmt.Errorf("sweep: %w", err)
+	}
+	return nil
+}
+
+// mdLink is a markdown link's target.
+var mdLink = regexp.MustCompile(`\]\(([^)\s]+)\)`)
+
+// deadLinks names each relative link target of md, the file name, that
+// exists says is missing. A fenced block is quoted text: its links are
+// not the page's.
+func deadLinks(name, md string, exists func(target string) bool) []string {
+	var dead []string
+	fence := ""
+	for _, line := range strings.Split(md, "\n") {
+		t := strings.TrimLeft(line, " ")
+		run := t[:len(t)-len(strings.TrimLeft(t, "`"))]
+		switch {
+		case fence == "" && len(run) >= 3:
+			fence = run
+			continue
+		case fence != "" && t == run && len(run) >= len(fence):
+			fence = ""
+			continue
+		case fence != "":
+			continue
+		}
+		for _, m := range mdLink.FindAllStringSubmatch(line, -1) {
+			target, _, _ := strings.Cut(m[1], "#")
+			if target == "" || strings.Contains(target, "://") {
+				continue
+			}
+			if !exists(target) {
+				dead = append(dead, name+" links "+target+", which is not on disk")
+			}
+		}
+	}
+	return dead
 }
 
 // loadPolicy reads the factory tree the loader itself reads and answers
@@ -373,28 +426,12 @@ func sweep(out string, keep map[string]bool) error {
 	return nil
 }
 
-// writePage lands the page and its raw wire body.
+// pageFile is one rendered page, its raw wire body and, for a Label
+// step, the label call's body.
 type pageFile struct {
-	id, md string
-	raw    []byte
-	// labelRaw holds the label call a Label step crosses first
+	id, md   string
+	raw      []byte
 	labelRaw []byte
-}
-
-func writePage(out string, f pageFile) error {
-	if err := os.MkdirAll(filepath.Join(out, "raw"), 0o750); err != nil {
-		return err
-	}
-	// #nosec G703 -- -out is the operator's own target directory; the map writes only where the operator pointed it
-	if err := os.WriteFile(filepath.Join(out, f.id+".md"), []byte(f.md), 0o600); err != nil {
-		return err
-	}
-	if f.labelRaw != nil {
-		if err := os.WriteFile(filepath.Join(out, "raw", f.id+"-label.json"), f.labelRaw, 0o600); err != nil {
-			return err
-		}
-	}
-	return os.WriteFile(filepath.Join(out, "raw", f.id+".json"), f.raw, 0o600)
 }
 
 // directCaptureBodies picks the label call and the chat request from a
@@ -411,13 +448,4 @@ func directCaptureBodies(a Agent, recs []agentdoc.Recorded) ([]byte, agentdoc.Re
 		return nil, agentdoc.Recorded{}, fmt.Errorf("%d calls crossed the wire, want one", len(recs))
 	}
 	return nil, recs[0], nil
-}
-
-// writeIndex lands the map's index; it has no raw twin.
-func writeIndex(out, md string) error {
-	if err := os.MkdirAll(out, 0o750); err != nil {
-		return err
-	}
-	// #nosec G703 -- -out is the operator's own target directory; the map writes only where the operator pointed it
-	return os.WriteFile(filepath.Join(out, "index.md"), []byte(md), 0o600)
 }

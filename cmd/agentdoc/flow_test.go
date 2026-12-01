@@ -136,6 +136,21 @@ func TestFlowWriteSplicesBetweenTheMarkers(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(dir, "agents"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range []string{"screening.md", "model-review.md"} {
+		if err := os.WriteFile(filepath.Join(dir, "agents", page), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := writeFlow(path, v)
+	if want := "card-flow.md links agents/security-audit.md, which is not on disk"; err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Fatalf("err = %v, want it to end in %q", err, want)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agents", "security-audit.md"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := writeFlow(path, v); err != nil {
 		t.Fatal(err)
 	}
