@@ -199,6 +199,8 @@ func (r Routine) Validate(where string) error {
 		return fmt.Errorf("%s: while_open fold is a pull-request routine's, whose pass folds into its open pull request: this one files %s, so hold or file", at, r.Files)
 	case r.WhileOpen == WhileOpenFold && r.Pass == PassBump:
 		return fmt.Errorf("%s: while_open fold is the template pass's, which folds into its open pull request: the bump files a card each run, so hold or file", at)
+	case r.Brief != "" && r.Pass == PassAgentdoc:
+		return fmt.Errorf("%s: brief %q: the agentdoc pass takes none, its card holds the files a regeneration moves", at, r.Brief)
 	case r.WhileOpen == WhileOpenFile && r.Pass == PassAgentdoc:
 		return fmt.Errorf("%s: while_open file is not the agentdoc pass's: its card stands until a regeneration lands, so hold", at)
 	case r.WhileOpen != "" && r.Pass == PassFollow:

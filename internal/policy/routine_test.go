@@ -85,6 +85,8 @@ func TestRoutineValidate(t *testing.T) {
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Pass: PassBump}, `a human routine's pass is agentdoc, not "bump"`},
 		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassAgentdoc}, `a report routine's pass is long-waits, not "agentdoc"`},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassAgentdoc}, "a pull-request routine names its pass, template, bump or follow"},
+		{Routine{Name: "card-flow-check", Title: "t", Files: FilesHuman, Schedule: merges, Pass: PassAgentdoc, Brief: "routines/card-flow-check.md"},
+			`brief "routines/card-flow-check.md": the agentdoc pass takes none, its card holds the files a regeneration moves`},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Pass: PassAgentdoc, WhileOpen: WhileOpenFile},
 			"while_open file is not the agentdoc pass's: its card stands until a regeneration lands, so hold"},
 		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassTemplate}, `a report routine's pass is long-waits, not "template"`},
