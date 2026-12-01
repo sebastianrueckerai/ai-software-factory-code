@@ -8,9 +8,11 @@ package main
 // writes one page per agent plus the literal wire bodies. It is offline
 // and deterministic; no LLM runs. Unlabelled bytes, a span that no longer
 // matches, a symbol that resolves nowhere — each is rot, is printed, and
-// makes the tool exit non-zero without shipping.
+// makes the tool exit non-zero without shipping. With -check it writes
+// nothing where it points: it regenerates into a scratch directory and
+// names the files a regeneration would move, the pins masked.
 //
-//	go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode>
+//	go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode> [-check]
 
 import (
 	"context"
@@ -46,9 +48,10 @@ func run() int {
 	policyDir := flag.String("policy", "", "the factory configuration tree directory (the loader's input)")
 	opencode := flag.String("opencode", os.Getenv("OPENCODE_RECORD_BIN"), "the pinned opencode binary the loop modes' captures drive")
 	flowFile := flag.String("flow", "", "the card flow file the generated block splices into (optional; one family with the map)")
+	check := flag.Bool("check", false, "write nothing: regenerate into a scratch directory and name the files of -out and -flow a regeneration moves, the pins masked; exit 0 when current")
 	flag.Parse()
 	if *out == "" || *policyDir == "" {
-		fmt.Fprintln(os.Stderr, "usage: agentdoc -out <docs/agents> -policy <factory tree>")
+		fmt.Fprintln(os.Stderr, "usage: agentdoc -out <docs/agents> -policy <factory tree> [-flow <card flow file>] [-opencode <pinned binary>] [-check]")
 		return 2
 	}
 	anyLoop := false
@@ -217,15 +220,44 @@ func run() int {
 	}
 	// nothing lands on disk until every page and the index rendered clean,
 	// so "nothing shipped" stays true
-	if err := ship(*out, pages, wholes, imd); err != nil {
+	outDir, flowPath := *out, *flowFile
+	if *check {
+		scratch, err := os.MkdirTemp("", "agentdoc-check-")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "agentdoc: %v\n", err)
+			return 1
+		}
+		defer os.RemoveAll(scratch)
+		if outDir, flowPath, err = mirror(scratch, *out, *flowFile); err != nil {
+			fmt.Fprintf(os.Stderr, "agentdoc: %v\n", err)
+			return 1
+		}
+	}
+	if err := ship(outDir, pages, wholes, imd); err != nil {
 		fmt.Fprintf(os.Stderr, "agentdoc: %v\n", err)
 		return 1
 	}
-	if *flowFile != "" {
-		if err := writeFlow(*flowFile, v); err != nil {
+	if flowPath != "" {
+		if err := writeFlow(flowPath, v); err != nil {
 			fmt.Fprintf(os.Stderr, "agentdoc: flow: %v\n", err)
 			return 1
 		}
+	}
+	if *check {
+		moved, err := stale(*out, outDir, *flowFile, flowPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "agentdoc: %v\n", err)
+			return 1
+		}
+		if len(moved) == 0 {
+			fmt.Println("agentdoc: current")
+			return 0
+		}
+		fmt.Println("agentdoc: stale; a regeneration moves:")
+		for _, m := range moved {
+			fmt.Println("  " + m)
+		}
+		return 1
 	}
 	fmt.Printf("agentdoc: %d pages, %d whole-request files and the index into %s\n", len(pages), len(wholes), *out)
 	return 0
