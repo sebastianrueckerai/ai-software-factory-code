@@ -165,10 +165,11 @@ func TestThinIssueOverTheLabelsBoundAsksTheChatModel(t *testing.T) {
 	}
 }
 
-// A chat call that fails is retried by the activity: the failed attempt
-// records no label step, so the retry's is the card's one.
+// A chat call that fails on its rung's two tries is retried by the
+// activity: the failed attempt records no label step, so the retry's is
+// the card's one.
 func TestThinIssueRetryRecordsOneLabelStep(t *testing.T) {
-	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.6}`, `{"choice":"true","p":0.6}`}, statuses: []int{http.StatusBadRequest}, arguments: []string{"", `{"thin":false}`}}
+	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.6}`, `{"choice":"true","p":0.6}`}, statuses: []int{http.StatusBadRequest, http.StatusBadRequest}, arguments: []string{"", "", `{"thin":false}`}}
 	r, _, _ := thinRig(t, sizingCard(), ll)
 	if _, err := execActivity(t, r, ActivityThinIssue, "t1"); err == nil {
 		t.Fatal("the first attempt answered, want the chat call's failure")
