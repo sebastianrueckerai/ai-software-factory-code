@@ -230,12 +230,12 @@ func (r *Runner) GateAudit(ctx context.Context, taskID string, pr PullRequest, c
 	prFiles, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr.Number)
 	// the head is checked after the read, which goes by the pull request's
 	// number, so a push before it is a moved head, never another head's diff
-	if moved, err := r.headIs(ctx, repo, pr.Number, commit); err != nil {
+	if st, err := r.headIs(ctx, repo, pr.Number, commit); err != nil {
 		if !isTerminal(err) && !isHeadMoved(err) {
 			return AuditResult{}, err
 		}
 		noVerdict("the audit did not run: " + errMessage(err))
-		res.MovedTo = moved
+		res.MovedTo = st.HeadSHA
 		return r.recordAudit(ctx, t, pr, commit, round, gates.Beside, res, redact.New())
 	}
 	if errors.Is(err, ErrDiffTooLong) {

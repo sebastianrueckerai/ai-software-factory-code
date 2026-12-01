@@ -526,18 +526,19 @@ func codeSpan(s string) string {
 
 // headIs refuses a pull request whose head is not the gated commit: the
 // gates would judge another tree than the one checked. The refusal is
-// typed head-moved, not terminal, and moved is the head the pull request
-// holds: the workflow holds the moved head, and the model gates note it,
-// run no model, and name it (versionAutoMovedHead).
-func (r *Runner) headIs(ctx context.Context, repo Repo, pr int64, commit string) (moved string, err error) {
-	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
+// typed head-moved, not terminal, and st.HeadSHA is the head the pull
+// request holds: the workflow holds the moved head, and the model gates
+// note it, run no model, and name it (versionAutoMovedHead). st is the
+// pull request as read, its merge base the base of the diff read before.
+func (r *Runner) headIs(ctx context.Context, repo Repo, pr int64, commit string) (st PullRequestRef, err error) {
+	st, err = r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
-		return "", err
+		return PullRequestRef{}, err
 	}
 	if st.HeadSHA != commit {
-		return st.HeadSHA, headMovedError("pull request #%d's head moved to %s after its checks passed on %s", pr, st.HeadSHA, commit)
+		return st, headMovedError("pull request #%d's head moved to %s after its checks passed on %s", pr, st.HeadSHA, commit)
 	}
-	return "", nil
+	return st, nil
 }
 
 // outcomeWords is what a risk class's outcome means for the merge.
@@ -1653,7 +1654,22 @@ func reviewPromptFor(g GateResults, in reviewInput) string {
 			p += " " + n.Text
 		}
 	}
+	if len(in.LostTests) > 0 {
+		p += " " + lostTestsNote(in.LostTests)
+	}
 	return p
+}
+
+// maxLostTests is the most removed tests the review's note names.
+const maxLostTests = 20
+
+// lostTestsNote is the review's note on the tests the change removes.
+func lostTestsNote(lost []string) string {
+	named := strings.Join(lost[:min(len(lost), maxLostTests)], ", ")
+	if more := len(lost) - maxLostTests; more > 0 {
+		named += fmt.Sprintf(", and %d more", more)
+	}
+	return "This change removes tests the base holds: " + named + ". A removal the card does not call for is a finding: name the test to put back."
 }
 
 // reviewInput is the call on the diff's first part, a diff of one part's
@@ -1681,6 +1697,8 @@ type reviewInput struct {
 	OpenedProofs []reviewProof `json:"opened_proofs,omitempty"`
 	AgentSummary string        `json:"agent_summary,omitempty"`
 	Cost         *CostState    `json:"cost,omitempty"` // the deterministic cost and state block, read from the store
+	// LostTests are lostTestsAt's of the change, which the prompt names
+	LostTests []string `json:"-"`
 }
 
 // reviewProof is an opened proof as the review reads it.
@@ -2134,12 +2152,13 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 	prFiles, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr.Number)
 	// the head is checked after the read, which goes by the pull request's
 	// number, so a push before it is a moved head, never another head's diff
-	if moved, err := r.headIs(ctx, repo, pr.Number, commit); err != nil {
+	st, headErr := r.headIs(ctx, repo, pr.Number, commit)
+	if err := headErr; err != nil {
 		if !isTerminal(err) && !isHeadMoved(err) {
 			return Review{}, err
 		}
 		rv, err := notRun(errMessage(err))
-		rv.MovedTo = moved
+		rv.MovedTo = st.HeadSHA
 		return rv, err
 	}
 	if errors.Is(err, ErrDiffTooLong) {
@@ -2147,6 +2166,10 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 	}
 	if err != nil {
 		return Review{}, err
+	}
+	lost, err := r.lostTestsAt(ctx, repo, st.MergeBase, commit, prFiles)
+	if err != nil {
+		return Review{}, fmt.Errorf("the tests %s removes: %w", ShortSHA(commit), err)
 	}
 	var rv Review
 	read := ""
@@ -2167,7 +2190,7 @@ func (r *Runner) ModelReview(ctx context.Context, taskID string, pr PullRequest,
 		Brief: InboundBrief(harness.TaskBrief{Objective: brief.AgentText(), Repository: t.Repository, SHA: t.SHA, Author: t.Author, AuthorStanding: t.Standing()}),
 		PR:    pr.Number, Commit: commit, Concurrency: concurrencyBlock(concurrencySites(prFiles)),
 		Gates: reviewGates{Policy: reviewPolicyOf(gates.Policy), Reproduction: gates.Reproduction, Audit: gates.Audit, Companions: gates.Companions}, LastReview: last,
-		CarriedRuns: carriedParts[0], Checks: checks,
+		CarriedRuns: carriedParts[0], Checks: checks, LostTests: lost,
 		Cost: r.costState(ctx, t, 0),
 	}
 	if len(parts) > 1 {
