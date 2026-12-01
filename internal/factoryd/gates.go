@@ -1518,7 +1518,7 @@ const reviewVerdicts = `When last_review is present, it holds your last review o
 const reviewCore = `Read the task brief, the pull request's diff and the factory's gate results (the changed paths' risk class under the factory's policy, and schema migrations). The pull request's checks (build, vet, the race tests) already ran and passed before this review. The input's checks field carries these check runs — the loop's own check runs the merge needs green — each with its context and state: a red one with its description, a pending one named pending.`
 
 // reviewNote is a paragraph of the review prompt that renders only when its
-// input field is set.
+// input field is set: one with no field set renders none.
 type reviewNote struct {
 	Field string
 	Text  string
@@ -1534,8 +1534,6 @@ var reviewNotes = []reviewNote{
 		func(in reviewInput) bool { return in.Gates.Reproduction.InTest }},
 	{"gates.Reproduction.NotReproduced", `NotReproduced: the agent's note on a fault it fixed without reproducing it exactly. The strict_improvement field judges that fix.`,
 		func(in reviewInput) bool { return in.Gates.Reproduction.NotReproduced != "" }},
-	{"gates.Reproduction", `A reproduction with Ran false means the issue carried no reproduction command: that is no finding by itself.`,
-		func(in reviewInput) bool { return !in.Gates.Reproduction.Ran }},
 	{"gates.Companions", `The gates carry the companion repositories the card pinned, each with its pin and the companion's default-branch head when it read one (met true: the head reached the pin; met false: the companion is still behind, and the merge waits for it; unread: the read failed, and there is no head).`,
 		func(in reviewInput) bool { return len(in.Gates.Companions) > 0 }},
 	{"part", `When part is present, the diff comes in parts: you read the first, and each later part is read in a call of its own that judges its code against the brief's objective; files lists every file of the whole diff with its added and removed lines and its part. names_in_other_parts lists the functions, types, routes and selectors the other parts add: a name listed there exists, so a part that does not define or use it is no finding.`,

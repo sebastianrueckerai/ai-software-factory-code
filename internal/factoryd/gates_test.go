@@ -3766,25 +3766,36 @@ func TestReviewNotesRenderOnlyWhenTheirFieldIsSet(t *testing.T) {
 			t.Errorf("the prompt of an input with the %q field lacks it", s)
 		}
 	}
-	if p := reviewPromptFor(g, off); !strings.Contains(p, "Ran false") || strings.Contains(p, "must fail at the base") {
-		t.Errorf("a review of no reproduction command carries the Ran false note and not the reproduction's:\n%s", p)
+	for _, n := range reviewNotes {
+		if p := reviewPromptFor(g, off); strings.Contains(p, n.Text) {
+			t.Errorf("a review with no flag set renders the note of %s", n.Field)
+		}
+	}
+	inTest := off
+	inTest.Gates.Reproduction.InTest = true
+	const note = "InTest: the command ran at the head only, because its test itself builds the state before the fix. Ignore BaseExit."
+	p := reviewPromptFor(g, inTest)
+	for _, n := range reviewNotes {
+		if n.Text != note && strings.Contains(p, n.Text) {
+			t.Errorf("a review with InTest alone renders the note of %s", n.Field)
+		}
+	}
+	if !strings.Contains(p, note) {
+		t.Errorf("a review with InTest alone lacks its note:\n%s", p)
 	}
 }
 
-// The registered model-review fixture sets no note field but the empty
-// reproduction, so it holds the Ran false note (18 words: A reproduction
-// with Ran false means the issue carried no reproduction command: that is
-// no finding by itself.). The prompt with every note on holds instead the
-// reproduction notes: the base (16), ByAgent (17), InTest (20),
-// NotReproduced (19), then companions (51), part (80), standing (47) and
-// last review (59 with its closing sentence): 309 words. The prompt with
-// every note on is 309 - 18 = 291 words longer than the fixture's.
+// The registered model-review fixture sets no note field, so it holds no
+// note. The prompt with every note on holds the reproduction notes: the
+// base (16 words), ByAgent (17), InTest (20), NotReproduced (19), then
+// companions (51), part (80), standing (47) and last review (59 with its
+// closing sentence): 309 words longer than the fixture's.
 func TestReviewFixturePromptIsTheNotesShorter(t *testing.T) {
 	g := GateResults{ChecksPassed: true}
 	fixture := testPrompt(t, "model-review", reviewFacts{Gates: g}).Text()
 	all := testPrompt(t, "model-review", reviewFacts{Gates: g, Input: reviewAllNotes()}).Text()
-	if got := len(strings.Fields(all)) - len(strings.Fields(fixture)); got != 291 {
-		t.Errorf("the prompt with every note on is %d words longer than the fixture's, want 291", got)
+	if got := len(strings.Fields(all)) - len(strings.Fields(fixture)); got != 309 {
+		t.Errorf("the prompt with every note on is %d words longer than the fixture's, want 309", got)
 	}
 }
 
@@ -3921,13 +3932,10 @@ func TestReviewPromptNamesDrops(t *testing.T) {
 	}
 }
 
-// A skipped reproduction is no finding: the checks run the tests in
-// parallel with the review (#287, roadmap 222 item b).
-func TestReviewPromptSkippedReproductionIsNoFinding(t *testing.T) {
-	for _, s := range []string{"A reproduction with Ran false means the issue carried no reproduction command: that is no finding by itself", "The pull request's checks (build, vet, the race tests) run in parallel with this review: the merge needs them green"} {
-		if !strings.Contains(reviewPromptFor(GateResults{Beside: true}, reviewInput{}), s) {
-			t.Errorf("the review prompt lacks %q", s)
-		}
+// The review is told the pull request's checks run beside it.
+func TestReviewPromptNamesTheChecksBesideIt(t *testing.T) {
+	if s := "The pull request's checks (build, vet, the race tests) run in parallel with this review: the merge needs them green"; !strings.Contains(reviewPromptFor(GateResults{Beside: true}, reviewInput{}), s) {
+		t.Errorf("the review prompt lacks %q", s)
 	}
 }
 
