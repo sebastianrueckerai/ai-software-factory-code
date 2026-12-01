@@ -534,7 +534,7 @@ func (t *turn) prText(in toolInput) (string, error) {
 }
 
 // ciText is the ci tool's answer: the combined status of commit in.SHA,
-// else of ref in.Ref's head (default main), read as the member.
+// else of ref in.Ref's head (default main), read as the human.
 func (t *turn) ciText(in toolInput) (string, error) {
 	ref, sha := cmp.Or(in.Ref, "main"), strings.ToLower(in.SHA)
 	if len(ref) >= 200 || strings.Contains(ref, "..") {
@@ -611,7 +611,7 @@ func rawRoute(repository, p, ref string) (string, error) {
 }
 
 // fileText is the file tool's answer: the file at a ref of the project's
-// repository (default main), read raw as the member, its first 64 KiB with
+// repository (default main), read raw as the human, its first 64 KiB with
 // the line to read on from, or its lines from..to as one numbered window
 // under the same cap.
 func (t *turn) fileText(in toolInput) (string, error) {
