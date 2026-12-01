@@ -632,22 +632,26 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 	u.sweepMu.Unlock()
 	if due {
 		var err error
-		admin, err = adminAuth(ctx, u.OpenBao)
+		if admin, err = adminAuth(ctx, u.OpenBao); err != nil {
+			log.Printf("upstream copy: list the runs' tokens: %v", err)
+			due = false
+		}
+	}
+	if due {
+		var errs []error
 		for _, l := range u.runLogins() {
+			names, err := u.Forgejo.AdminTokenNames(ctx, admin, l.user)
 			if err != nil {
-				break
+				names = nil
 			}
-			var names []string
-			names, err = u.Forgejo.AdminTokenNames(ctx, admin, l.user)
 			// no copy user yet, before the first run: nothing to revoke
-			if errors.Is(err, ErrNotFound) {
-				names, err = nil, nil
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				errs = append(errs, fmt.Errorf("%s: %w", l.user, err))
 			}
 			tokens = append(tokens, names)
 		}
-		if err != nil {
+		if err := errors.Join(errs...); err != nil {
 			log.Printf("upstream copy: list the runs' tokens: %v", err)
-			due = false
 		}
 	}
 	infos, err := u.Kube.ListNamespacesByLabel(ctx, UpstreamLabel, "true")
