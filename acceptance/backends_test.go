@@ -1750,6 +1750,9 @@ func (s *acceptanceStore) SetCaseFace(context.Context, int64, map[string]any) er
 	return nil
 }
 
+// AddAskLine: the acceptance store keeps no ask's detail.
+func (s *acceptanceStore) AddAskLine(context.Context, string, string, string) error { return nil }
+
 func (s *acceptanceStore) WithdrawCase(context.Context, int64, string) error { return nil }
 
 func (s *acceptanceStore) StartRungStep(context.Context, factoryd.CaseStep) (int64, error) {

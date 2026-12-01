@@ -4312,3 +4312,20 @@ func TestDeltaToolOffersTheProjectsImages(t *testing.T) {
 		t.Errorf("image enum = %v, want browser and video", got)
 	}
 }
+
+// The delta card's title, why, summary and brief carry the writing lines
+// of the planner's cards.
+func TestDeltaToolCarriesTheCardsWritingLines(t *testing.T) {
+	p := testPrompt(t, "delta-planner", deltaFacts{})
+	card := deltaAnswerTool(p, nil).Parameters["properties"].(map[string]any)["card"].(map[string]any)["properties"].(map[string]any)
+	for field, want := range map[string]string{
+		"title":   "the work, verb first, plain words, under 70 characters",
+		"why":     "one sentence: why this work exists",
+		"summary": "what gets built, what it changes, how it is checked, under 600 characters",
+		"brief":   "markdown: what to build and how it is checked",
+	} {
+		if got := card[field].(map[string]any)["description"]; got != want {
+			t.Errorf("card.%s description = %v, want %q", field, got, want)
+		}
+	}
+}

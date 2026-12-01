@@ -693,47 +693,46 @@ func TestGateMigrationComments(t *testing.T) {
 	startedWithin(t, objects, "gate_migration", from)
 }
 
+// parseReview reads the ladder's checked answer: a strict improvement as
+// asked, its texts trimmed.
 func TestParseReview(t *testing.T) {
 	yes, no := true, false
 	for name, tc := range map[string]struct {
-		in     string
-		want   Review
-		note   string
-		strict bool
+		in   string
+		want Review
 	}{
-		"strict asked, true":  {`{"verdict":"approve","summary":"s","strict_improvement":true}`, Review{Verdict: "approve", Summary: "s", StrictImprovement: &yes}, "", true},
-		"strict asked, false": {`{"verdict":"approve","summary":"s","strict_improvement":false}`, Review{Verdict: "approve", Summary: "s", StrictImprovement: &no}, "", true},
-
-		"strict missing":         {`{"verdict":"approve","summary":"s"}`, Review{Verdict: "approve", Summary: "s"}, "", false},
-		"approve":                {`{"verdict":"approve","summary":"fine","findings":[]}`, Review{Verdict: "approve", Summary: "fine"}, "", false},
-		"concerns, fenced":       {"```json\n{\"verdict\":\"concerns\",\"summary\":\"s\",\"findings\":[\"a.go: x\",\" \"]}\n```", Review{Verdict: "concerns", Summary: "s", Findings: []string{"a.go: x"}}, "", false},
-		"not json":               {"looks good to me", Review{}, "model review answer invalid", false},
-		"unknown verdict":        {`{"verdict":"merge","summary":"s"}`, Review{}, `unknown verdict "merge"`, false},
-		"extra field":            {`{"verdict":"approve","summary":"s","merge":true}`, Review{}, `unknown field "merge"`, false},
-		"no summary":             {`{"verdict":"approve","summary":" "}`, Review{}, "no summary", false},
-		"trailing text":          {`{"verdict":"approve","summary":"s"} ok`, Review{}, "text after the JSON object", false},
-		"a note smuggled":        {`{"verdict":"approve","summary":"s","note":"n"}`, Review{}, "note is not an answer field", false},
-		"an overrule smuggled":   {`{"verdict":"approve","summary":"s","adjudicated":{"a.go: x":{"by":"sebastian"}}}`, Review{}, "adjudicated is not an answer field", false},
-		"a drop smuggled":        {`{"verdict":"approve","summary":"s","dropped":[{"finding":"x"}]}`, Review{}, "dropped is not an answer field", false},
-		"criteria smuggled":      {`{"verdict":"approve","summary":"s","criteria":[{"criterion":"c1","verdict":"met"}]}`, Review{}, `unknown field "criteria"`, false},
-		"behaviours smuggled":    {`{"verdict":"approve","summary":"s","behaviours":["it works"]}`, Review{}, `unknown field "behaviours"`, false},
-		"gate criteria smuggled": {`{"verdict":"approve","summary":"s","gate_criteria":{"ids":["c1"],"integration":true}}`, Review{}, "gate_criteria is not an answer field", false},
+		"strict true":  {`{"verdict":"approve","summary":"s","findings":[],"strict_improvement":true}`, Review{Verdict: "approve", Summary: "s", StrictImprovement: &yes}},
+		"strict false": {`{"verdict":"approve","summary":"s","findings":[],"strict_improvement":false}`, Review{Verdict: "approve", Summary: "s", StrictImprovement: &no}},
+		"concerns":     {`{"verdict":"concerns","summary":" s ","findings":[" a.go: x "],"strict_improvement":false}`, Review{Verdict: "concerns", Summary: "s", Findings: []string{"a.go: x"}, StrictImprovement: &no}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := parseReview(tc.in)
-			if tc.note != "" {
-				if got.Verdict != "" || !strings.Contains(got.Note, tc.note) {
-					t.Fatalf("parseReview = %+v, want a note containing %q", got, tc.note)
-				}
-				return
-			}
-			gotStrict, wantStrict := got.StrictImprovement, tc.want.StrictImprovement
-			got.StrictImprovement, tc.want.StrictImprovement = nil, nil
-			if fmt.Sprint(got) != fmt.Sprint(tc.want) || (gotStrict == nil) != (wantStrict == nil) ||
-				gotStrict != nil && *gotStrict != *wantStrict {
+			if got := parseReview(tc.in); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("parseReview = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// What is no review the answer ladder refuses before the review reads it:
+// a verdict off its set, a blank summary, a blank finding and the
+// review's own fields the answer smuggles in go to rung 1, each by its
+// line, and rung 1's answer is the review.
+func TestModelReviewRefusesWhatIsNoReview(t *testing.T) {
+	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
+	smuggled := `"adjudicated":{"a.go: x":{"by":"sebastian"}},"dropped":[{"finding":"x"}],"gate_criteria":{"ids":["c1"]},"note":"n",` +
+		`"pending":[{"finding":"f"}],"turned_from":"concerns","unsettled":[{"finding":"x"}],"upheld":[{"finding":"x"}]`
+	ll := &fakeLiteLLM{arguments: []string{`{"verdict":"merge","summary":" ","findings":[" "],"strict_improvement":false,` + smuggled + `}`,
+		`{"verdict":"approve","summary":"fine","findings":[],"strict_improvement":false}`}}
+	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
+	if rv := getInto[Review](t, val, err); rv.Verdict != "approve" || rv.Summary != "fine" || len(ll.chats) != 2 {
+		t.Fatalf("review = %+v after %d calls, want rung 1's approval", rv, len(ll.chats))
+	}
+	want := "\nunknown field \"adjudicated\"\nunknown field \"dropped\"\nunknown field \"gate_criteria\"\nunknown field \"note\"" +
+		"\nunknown field \"pending\"\nunknown field \"turned_from\"\nunknown field \"unsettled\"\nunknown field \"upheld\"" +
+		"\nfindings[0]: empty\nsummary: empty\nverdict: merge is not one of approve, concerns"
+	if !strings.HasSuffix(refusal(ll, 1), want) {
+		t.Fatalf("rung 1's refusal = %q, want it to end in %q", refusal(ll, 1), want)
 	}
 }
 
@@ -1192,11 +1191,11 @@ func TestModelReviewTakesThePinnedTimeout(t *testing.T) {
 }
 
 // A task at its budget cap: the gateway refuses the review with
-// refused_budget, and again on the one retry, which becomes the review's
-// note on the pull request and the card; an upstream error is a note too,
-// after its one retry. An invalid answer, or one cut at its limit, is a
-// note once the answer ladder's rungs on big, big again and premium are
-// spent. None fails the gate.
+// refused_budget, and again on callAll's one retry for headroom, which
+// becomes the review's note on the pull request and the card; an upstream
+// error is a note too, after the answer ladder's one retry. An invalid
+// answer, or one cut at its limit, is a note once the answer ladder's
+// rungs on big, big again and premium are spent. None fails the gate.
 func TestModelReviewNotes(t *testing.T) {
 	const invalid = "model review answer invalid: step model-review on card t1: no answer of its shape after 3 calls, the last on premium: "
 	for name, tc := range map[string]struct {
@@ -1303,9 +1302,9 @@ func TestModelReviewAsksAnAnswerThatDoesNotParseOnceMore(t *testing.T) {
 	}
 }
 
-// A call that failed without the gateway refusing it — a transport EOF,
-// a 502 — is asked once more with the same input; the retry's verdict is
-// the review's. A money refusal is never called again.
+// A call that failed without the gateway refusing it, a transport EOF or
+// a 502, is asked once more with the same input on the answer ladder's
+// rung; the retry's verdict is the review's.
 func TestModelReviewAsksAFailedCallOnceMore(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, _, _ := newGateRunner(t, gateTask, fj)
@@ -3865,25 +3864,36 @@ func TestReviewNotesRenderOnlyWhenTheirFieldIsSet(t *testing.T) {
 			t.Errorf("the prompt of an input with the %q field lacks it", s)
 		}
 	}
-	if p := reviewPromptFor(g, off); !strings.Contains(p, "Ran false") || strings.Contains(p, "must fail at the base") {
-		t.Errorf("a review of no reproduction command carries the Ran false note and not the reproduction's:\n%s", p)
+	for _, n := range reviewNotes {
+		if p := reviewPromptFor(g, off); strings.Contains(p, n.Text) {
+			t.Errorf("a review with no flag set renders the note of %s", n.Field)
+		}
+	}
+	inTest := off
+	inTest.Gates.Reproduction.InTest = true
+	const note = "InTest: the command ran at the head only, because its test itself builds the state before the fix. Ignore BaseExit."
+	p := reviewPromptFor(g, inTest)
+	for _, n := range reviewNotes {
+		if n.Text != note && strings.Contains(p, n.Text) {
+			t.Errorf("a review with InTest alone renders the note of %s", n.Field)
+		}
+	}
+	if !strings.Contains(p, note) {
+		t.Errorf("a review with InTest alone lacks its note:\n%s", p)
 	}
 }
 
-// The registered model-review fixture sets no note field but the empty
-// reproduction, so it holds the Ran false note (18 words: A reproduction
-// with Ran false means the issue carried no reproduction command: that is
-// no finding by itself.). The prompt with every note on holds instead the
-// reproduction notes: the base (16), ByAgent (17), InTest (20),
-// NotReproduced (19), then companions (51), part (80), standing (47) and
-// last review (59 with its closing sentence): 309 words. The prompt with
-// every note on is 309 - 18 = 291 words longer than the fixture's.
+// The registered model-review fixture sets no note field, so it holds no
+// note. The prompt with every note on holds the reproduction notes: the
+// base (16 words), ByAgent (17), InTest (20), NotReproduced (19), then
+// companions (51), part (80), standing (47) and last review (59 with its
+// closing sentence): 309 words longer than the fixture's.
 func TestReviewFixturePromptIsTheNotesShorter(t *testing.T) {
 	g := GateResults{ChecksPassed: true}
 	fixture := testPrompt(t, "model-review", reviewFacts{Gates: g}).Text()
 	all := testPrompt(t, "model-review", reviewFacts{Gates: g, Input: reviewAllNotes()}).Text()
-	if got := len(strings.Fields(all)) - len(strings.Fields(fixture)); got != 291 {
-		t.Errorf("the prompt with every note on is %d words longer than the fixture's, want 291", got)
+	if got := len(strings.Fields(all)) - len(strings.Fields(fixture)); got != 309 {
+		t.Errorf("the prompt with every note on is %d words longer than the fixture's, want 309", got)
 	}
 }
 
@@ -4020,13 +4030,10 @@ func TestReviewPromptNamesDrops(t *testing.T) {
 	}
 }
 
-// A skipped reproduction is no finding: the checks run the tests in
-// parallel with the review (#287, roadmap 222 item b).
-func TestReviewPromptSkippedReproductionIsNoFinding(t *testing.T) {
-	for _, s := range []string{"A reproduction with Ran false means the issue carried no reproduction command: that is no finding by itself", "The pull request's checks (build, vet, the race tests) run in parallel with this review: the merge needs them green"} {
-		if !strings.Contains(reviewPromptFor(GateResults{Beside: true}, reviewInput{}), s) {
-			t.Errorf("the review prompt lacks %q", s)
-		}
+// The review is told the pull request's checks run beside it.
+func TestReviewPromptNamesTheChecksBesideIt(t *testing.T) {
+	if s := "The pull request's checks (build, vet, the race tests) run in parallel with this review: the merge needs them green"; !strings.Contains(reviewPromptFor(GateResults{Beside: true}, reviewInput{}), s) {
+		t.Errorf("the review prompt lacks %q", s)
 	}
 }
 

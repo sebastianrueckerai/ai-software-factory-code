@@ -1018,6 +1018,20 @@ func (s *fakeStore) SetQuestionInfo(ctx context.Context, taskID string, commentI
 	return nil
 }
 
+func (s *fakeStore) AddAskLine(ctx context.Context, taskID, source, line string) error {
+	for i := len(s.events) - 1; i >= 0; i-- {
+		if e := s.events[i]; e.TaskID == taskID && e.Kind == EventQuestionAsked && e.Detail["source"] == source {
+			if info, _ := e.Detail["info"].(string); !strings.Contains(info, line) {
+				detail := maps.Clone(e.Detail)
+				detail["info"] = info + "\n\n" + line
+				s.events[i].Detail = detail
+			}
+			break
+		}
+	}
+	return nil
+}
+
 func (s *fakeStore) SetAskInfo(ctx context.Context, taskID, source, info string) error {
 	for i := len(s.events) - 1; i >= 0; i-- {
 		if e := s.events[i]; e.TaskID == taskID && e.Kind == EventQuestionAsked && e.Detail["source"] == source {

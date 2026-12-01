@@ -123,13 +123,13 @@ func TestRungRepairsOneRefusedAnswer(t *testing.T) {
 func TestRungHandsUpOnASecondRefusal(t *testing.T) {
 	chat := &scriptedChat{answers: []CheckinResponse{
 		answerCall(t, map[string]any{"decision": "teleport"}),
-		answerCall(t, map[string]any{"reason_kind": "nonsense"}),
+		answerCall(t, map[string]any{"decision": "warp"}),
 	}}
 	out := runRungWith(chat, scriptedTools{}, 6)
 	if !out.HandedUp || out.Answer != nil || chat.calls != 2 {
 		t.Fatalf("outcome = %+v after %d calls, want handed up after the first call and one repair", out, chat.calls)
 	}
-	if !strings.Contains(out.Found, `decision "teleport" is not offered`) || !strings.Contains(out.Found, `reason_kind "nonsense"`) {
+	if !strings.Contains(out.Found, `decision "teleport" is not offered`) || !strings.Contains(out.Found, `decision "warp" is not offered`) {
 		t.Fatalf("found = %q, want both refusals", out.Found)
 	}
 }

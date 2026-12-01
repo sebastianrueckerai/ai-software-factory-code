@@ -132,7 +132,7 @@ func TestOfferedHoldsTheCoreAndToolSchema(t *testing.T) {
 	equal(t, "the tools", names, append(slices.Clone(coreTools), ToolSchemaName, prompts.GuideToolName))
 }
 
-// tool_schema's description indexes the 30 rare tools, one name: about
+// tool_schema's description indexes the 32 rare tools, one "name: about"
 // line each, in policy.ChatTools order.
 func TestToolSchemaDescriptionIndexesEveryRareTool(t *testing.T) {
 	a := newAgentRig(t)

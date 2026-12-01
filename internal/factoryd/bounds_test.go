@@ -17,9 +17,9 @@ func TestReviewSummaryStandsWholeInsideTheSlack(t *testing.T) {
 
 func TestAuditWhyAndFileStandWholeInsideTheSlack(t *testing.T) {
 	why, file := strings.Repeat("w", 330), strings.Repeat("f", 400)
-	fs, reason := parseAudit(`{"findings":[{"item":1,"file":"` + file + `","line":3,"why":"` + why + `"}]}`)
+	fs, err := auditFindings(`{"findings":[{"item":1,"file":"` + file + `","line":3,"why":"` + why + `"}]}`)
 	if len(fs) != 1 || fs[0].Why != why || fs[0].File != file {
-		t.Fatalf("parseAudit = %v, %q; want one finding whose why of 330 and file of 400 stand whole", fs, reason)
+		t.Fatalf("auditFindings = %v, %v; want one finding whose why of 330 and file of 400 stand whole", fs, err)
 	}
 }
 

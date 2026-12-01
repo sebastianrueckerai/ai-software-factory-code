@@ -96,7 +96,8 @@ func TestRung1ResolvesWithinBound(t *testing.T) {
 		{Action: "verdict", Args: map[string]any{"id": g.id, "verdict": "dropped", "evidence": "tasks.go:12 at head: TasksByPR is declared"}},
 		{Action: ActExtend, Args: map[string]any{"sessions": 1.0, "money": true}, Result: "Added 1 session."},
 	}
-	wantFound := "the stop reads as gate_stop; finding " + g.id + " dropped: tasks.go:12 at head: TasksByPR is declared"
+	// the stop reads as the case's kind, session_cap, whatever the answer names
+	wantFound := "the stop reads as session_cap; finding " + g.id + " dropped: tasks.go:12 at head: TasksByPR is declared"
 	if s.Actor != CheckinDecider || s.Outcome != StepResolved || s.Decision != ActExtend || s.Grounds != "one more session" || s.Found != wantFound ||
 		!reflect.DeepEqual(s.Did, wantDid) || len(s.Read) != 1 || s.Read[0].Tool != "card_facts" || s.CostEUR != 0.03 || s.EndedAt == nil {
 		t.Fatalf("rung 1's step = %+v\nwant found %q, did %+v, one read of card_facts, cost 0.03", s, wantFound, wantDid)
@@ -1139,7 +1140,7 @@ func TestAFaceTheMonitorRecoversCarriesRungOnesFindingAndSignalsTheRun(t *testin
 	if c.Status != CaseAtHuman || c.CommentID == 0 || len(faced) != 1 || faced[0].sig.Case.Comment != c.CommentID {
 		t.Fatalf("case %s with comment %d, signals %+v; want it at the human and one case_faced with that comment", c.Status, c.CommentID, faced)
 	}
-	if !strings.Contains(info, "The check-in found:\n\n> the stop reads as gate_stop; finding") || strings.Contains(info, "no resolver fits") ||
+	if !strings.Contains(info, "The check-in found:\n\n> the stop reads as session_cap; finding") || strings.Contains(info, "no resolver fits") ||
 		recommendation != "the card's work is done on main" {
 		t.Fatalf("info %q, recommendation %q; want rung 1's finding and recommendation", info, recommendation)
 	}

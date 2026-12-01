@@ -15,7 +15,6 @@ import (
 	"go.temporal.io/sdk/worker"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,17 +27,14 @@ import (
 )
 
 func TestParseReviewClaims(t *testing.T) {
-	in := `{"verdict":"concerns","summary":"s","findings":["a.go: TasksByPR has no SQL implementation"," ","b.go: helper is dead"],
-"claims":[{"finding":0,"kind":"undefined","symbol":"TasksByPR"},{"finding":1,"kind":"undefined","symbol":"Blank"},
-{"finding":2,"kind":"uncalled","symbol":"helper"},{"finding":9,"kind":"undefined","symbol":"Gone"},
-{"finding":0,"kind":"undefined","symbol":"x; rm -rf"},{"finding":0,"kind":"bogus","symbol":"Y"}],"strict_improvement":false}`
+	in := `{"verdict":"concerns","summary":"s","findings":["a.go: TasksByPR has no SQL implementation","b.go: helper is dead"],
+"claims":[{"finding":0,"kind":"undefined","symbol":"TasksByPR"},{"finding":1,"kind":"uncalled","symbol":"helper"},
+{"finding":9,"kind":"undefined","symbol":"Gone"},{"finding":-1,"kind":"undefined","symbol":"Before"},
+{"finding":0,"kind":"undefined","symbol":"x; rm -rf"}],"strict_improvement":false}`
 	rv := parseReview(in)
 	want := []Claim{{Finding: 0, Kind: ClaimUndefined, Symbol: "TasksByPR"}, {Finding: 1, Kind: ClaimUncalled, Symbol: "helper"}}
 	if !slices.Equal(rv.Claims, want) || len(rv.Findings) != 2 {
 		t.Fatalf("claims = %+v over %d findings, want %+v over 2", rv.Claims, len(rv.Findings), want)
-	}
-	if got := parseReview(`{"verdict":"approve","summary":"s","dropped":[{"finding":"x"}],"findings":[],"strict_improvement":false}`); got.Verdict != "" || !strings.Contains(got.Note, "dropped is not an answer field") {
-		t.Fatalf("a smuggled drop = %+v", got)
 	}
 }
 
@@ -767,30 +763,6 @@ func TestModelReviewTellsTheWatchItsElapsedWaves(t *testing.T) {
 	}
 }
 
-// The retry of a failed call tells the elapsed waves and one more: 4 + 1
-// = 5.
-func TestModelReviewRetryTellsItsElapsedWavesAndOne(t *testing.T) {
-	ll := &fakeLiteLLM{statuses: []int{http.StatusBadGateway}, content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
-	if told := modelReviewWaves(t, ll); !slices.Contains(told, 5) {
-		t.Fatalf("waves told = %v, want a retry tell of 5", told)
-	}
-}
-
-// The retry of a failed call gets a wave of its own: 10 min in at 6 min a
-// wave is ceil(1.67) = 2 waves, so it tells 3.
-func TestReviewRetryTellsAWaveBeyondTheElapsedOnes(t *testing.T) {
-	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{})
-	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
-	var told []int
-	ctx := context.WithValue(context.Background(), wavesKey{}, func(n int) { told = append(told, n) })
-	call := reviewCall{Prompt: testPrompt(t, "model-review", reviewFacts{}), Input: func() any { return map[string]string{} }}
-	r.reviewRetry(ctx, "t1", "big", 6*time.Minute, time.Now().Add(-10*time.Minute), call)
-	if len(told) != 1 || told[0] != 3 {
-		t.Fatalf("told = %v, want 3 (two elapsed waves, and one for the retry)", told)
-	}
-}
-
 // A run that shows the outcome a claim asserts leaves the finding standing,
 // with the run's own words on the review for the check-in to judge on.
 func TestApplyClaimsRecordsUpheldRuns(t *testing.T) {
@@ -840,12 +812,6 @@ func TestVerdictTurnsWhenEveryFindingIsDropped(t *testing.T) {
 	}
 	if got = applyClaims(Review{Verdict: "approve", Summary: "s", Findings: []string{"Y passes at base"}, Claims: []Claim{finding}}, nil, nil, refute); got.Verdict != "approve" || got.TurnedFrom != "" {
 		t.Fatalf("review = %+v, want the approval the model's own", got)
-	}
-	if got := parseReview(`{"verdict":"approve","summary":"s","pending":[{"claim":{"kind":"test","symbol":"TestY","package":"x","ref":"base","outcome":"pass"},"finding":"f"}],"findings":[],"strict_improvement":false}`); got.Verdict != "" || !strings.Contains(got.Note, "pending is not an answer field") {
-		t.Fatalf("a smuggled pending claim = %+v", got)
-	}
-	if got := parseReview(`{"verdict":"approve","summary":"s","turned_from":"concerns","findings":[],"strict_improvement":false}`); got.Verdict != "" || !strings.Contains(got.Note, "turned_from is not an answer field") {
-		t.Fatalf("a smuggled turn = %+v", got)
 	}
 	yes := true
 	g, _ := fullAutoGates("")

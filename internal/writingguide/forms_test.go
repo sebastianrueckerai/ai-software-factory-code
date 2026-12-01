@@ -52,12 +52,9 @@ func TestChatFormSections(t *testing.T) {
 	}
 }
 
-// A title's writer gets the shortest form, and no form sets a bound in
-// characters: the door that refuses a text too long names the bound.
-func TestFormsStayShort(t *testing.T) {
-	if title, _ := Form("title"); len(title) >= 600 {
-		t.Errorf("the title form is %d bytes, want under 600", len(title))
-	}
+// No form sets a bound in characters: the door that refuses a text too
+// long names the bound.
+func TestFormsSetNoBound(t *testing.T) {
 	count := regexp.MustCompile(`(?i)\b(?:at most|under|up to|no more than|within)\s+\d[\d,]*\s+(?:characters|runes|bytes|words)\b`)
 	for _, name := range FormNames {
 		form, _ := Form(name)

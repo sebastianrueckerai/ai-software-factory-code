@@ -54,18 +54,19 @@ func holdoutCriteriaPlan() Plan {
 
 // askHoldouts runs the whole round in one model call: the review model
 // proposes two claims beside the plan's criteria and the project's past
-// failures, its fenced answer decodes, and the one plain sentence lands
-// proposed verbatim. The compound — a background sentence plus a
-// question — is an ask, not a claim, and drops before plan_proofs, so
-// the round holds only the kept row. No code is drafted and nothing
-// runs: no sandbox, no token.
+// failures. The compound, a background sentence plus a question, is an
+// ask, not a claim: rung 1 of the answer ladder refuses it, and its answer,
+// the one plain sentence, lands proposed verbatim. No code is drafted and
+// nothing runs: no sandbox, no token.
 func TestAskHoldoutsProposesClaimsWithoutCode(t *testing.T) {
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
 	r, hub, store := newTestRunner(t, holdoutPlanTask(), kube, objects)
 	store.tasks["r1"] = Task{ID: "r1", Repository: "sf/repo", Source: SourceRevert, Objective: "the slug broke on BAD000\nsecond line"}
-	ll := &fakeLiteLLM{contents: []string{"{\"holdouts\":[{\"id\":\"door_state\",\"claim\":\"The door stays shut until a key that fits turns the lock\",\"inputs\":\"POST /doors/1/open with key 9\",\"expected\":\"403 and the door row still shut\"}," +
-		"{\"id\":\"slug_403\",\"claim\":\"The issue names no replacement for the slug. Is the 403 the right answer?\",\"inputs\":\"GET /slugs/gone\",\"expected\":\"403\"}]}"}}
+	door := "{\"id\":\"door_state\",\"claim\":\"The door stays shut until a key that fits turns the lock\",\"inputs\":\"POST /doors/1/open with key 9\",\"expected\":\"403 and the door row still shut\"}"
+	ll := &fakeLiteLLM{contents: []string{"{\"holdouts\":[" + door + "," +
+		"{\"id\":\"slug_403\",\"claim\":\"The issue names no replacement for the slug. Is the 403 the right answer?\",\"inputs\":\"GET /slugs/gone\",\"expected\":\"403\"}]}",
+		"{\"holdouts\":[" + door + "]}"}}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	if err := r.askHoldouts(context.Background(), holdoutPlanTask(), 1, holdoutCriteriaPlan()); err != nil {
 		t.Fatal(err)
@@ -81,7 +82,7 @@ func TestAskHoldoutsProposesClaimsWithoutCode(t *testing.T) {
 	if len(kube.podOrder) != 0 || len(hub.minted()) != 0 {
 		t.Fatalf("pods %d, mints %v; want none", len(kube.podOrder), hub.minted())
 	}
-	if len(ll.chats) != 1 || ll.chats[0]["model"] != "big" || !slices.Equal(ll.purposes, []string{"review"}) {
+	if len(ll.chats) != 2 || ll.chats[0]["model"] != "big" || ll.chats[1]["model"] != "big" || !slices.Equal(ll.purposes, []string{"review", "review"}) {
 		t.Fatalf("chats %v, purposes %v", ll.chats, ll.purposes)
 	}
 	in := userMessage(ll.chats[0])
@@ -101,21 +102,24 @@ func TestAskHoldoutsProposesClaimsWithoutCode(t *testing.T) {
 	}
 }
 
-// The door, one proposal each: an id off the charset is dropped, as is a
-// claim holding a question mark — an ask, not a claim — and an id a plan
-// criterion holds gains _h. A claim of 220 runes, a tenth over its cap of
-// 200 (runes, not bytes), stays as the answer ladder passed it, and a
-// proposal that cites a past failure decodes.
-func TestProposeHoldoutsKeepsWhatTheBoundsAdmit(t *testing.T) {
+// The door, one proposal each: an id off the charset, a claim holding a
+// question mark, an ask and not a claim, and an id a plan criterion holds
+// are refused on rung 1 of the answer ladder, each by its line, and rung
+// 1's answer lands. A claim of 220 runes, a tenth over its cap of 200
+// (runes, not bytes), passes as it is, and a proposal that cites a past
+// failure decodes.
+func TestProposeHoldoutsRefusesWhatTheBoundsDoNotAdmit(t *testing.T) {
 	r, _, _ := newTestRunner(t, holdoutPlanTask(), newFakeKube(), &fakeObjectStore{})
-	answer, _ := json.Marshal(map[string]any{"holdouts": []map[string]string{
-		{"id": "door_state", "claim": "The door stays shut", "inputs": "key 9", "expected": "403", "from": "the slug broke on BAD000"},
+	door := map[string]string{"id": "door_state", "claim": "The door stays shut", "inputs": "key 9", "expected": "403", "from": "the slug broke on BAD000"}
+	long := map[string]string{"id": "long_claim", "claim": strings.Repeat("é", 220), "inputs": "i", "expected": "e"}
+	first, _ := json.Marshal(map[string]any{"holdouts": []map[string]string{door,
 		{"id": "Bad Id", "claim": "c", "inputs": "i", "expected": "e"},
-		{"id": "long_claim", "claim": strings.Repeat("é", 220), "inputs": "i", "expected": "e"},
+		long,
 		{"id": "slug_403", "claim": "The issue names no replacement for the slug. Is the 403 the right answer?", "inputs": "GET /slugs/gone", "expected": "403"},
 		{"id": "green_login", "claim": strings.Repeat("é", 200), "inputs": "i", "expected": "e"},
 	}})
-	ll := &fakeLiteLLM{contents: []string{string(answer)}}
+	second, _ := json.Marshal(map[string]any{"holdouts": []map[string]string{door, long}})
+	ll := &fakeLiteLLM{contents: []string{string(first), string(second)}}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	task := holdoutPlanTask()
 	rows, err := r.proposeHoldouts(context.Background(), task, 1, holdoutCriteriaPlan(), r.callModel(task, policy.PurposeReview), nil)
@@ -126,32 +130,38 @@ func TestProposeHoldoutsKeepsWhatTheBoundsAdmit(t *testing.T) {
 	for _, h := range rows {
 		ids = append(ids, h.ID)
 	}
-	if !slices.Equal(ids, []string{"door_state", "long_claim", "green_login_h"}) || len(ll.chats) != 1 {
-		t.Fatalf("ids = %v after %d calls, want door_state, long_claim and green_login_h from one", ids, len(ll.chats))
+	if !slices.Equal(ids, []string{"door_state", "long_claim"}) || len(ll.chats) != 2 {
+		t.Fatalf("ids = %v after %d calls, want door_state and long_claim from rung 1", ids, len(ll.chats))
+	}
+	want := "\nholdouts[1].id: Bad Id is not 2 to 32 lowercase letters, digits and underscores, a letter first" +
+		"\nholdouts[3].claim: one statement, no question and no second sentence" +
+		"\nholdouts[4].id: green_login is taken: name it apart"
+	if !strings.HasSuffix(refusal(ll, 1), want) {
+		t.Fatalf("rung 1's refusal = %q, want it to end in %q", refusal(ll, 1), want)
 	}
 }
 
 // A claim of two sentences is a background or a compound, not one claim
-// to judge: it is dropped, and the one-sentence claim beside it stays.
-func TestHoldoutClaimOfTwoSentencesIsDropped(t *testing.T) {
+// to judge: rung 1 of the answer ladder refuses it, and a second proposal
+// of an id taken already in the same answer.
+func TestHoldoutClaimOfTwoSentencesIsRefused(t *testing.T) {
 	r, _, _ := newTestRunner(t, holdoutPlanTask(), newFakeKube(), &fakeObjectStore{})
-	answer, _ := json.Marshal(map[string]any{"holdouts": []map[string]string{
-		{"id": "two_sentences", "claim": "It lists rows. It sorts them.", "inputs": "GET /rows", "expected": "200"},
-		{"id": "one_sentence", "claim": "It lists rows sorted by name.", "inputs": "GET /rows", "expected": "200"},
-	}})
-	ll := &fakeLiteLLM{contents: []string{string(answer)}}
+	one := map[string]string{"id": "one_sentence", "claim": "It lists rows sorted by name.", "inputs": "GET /rows", "expected": "200"}
+	first, _ := json.Marshal(map[string]any{"holdouts": []map[string]string{
+		{"id": "two_sentences", "claim": "It lists rows. It sorts them.", "inputs": "GET /rows", "expected": "200"}, one, one}})
+	second, _ := json.Marshal(map[string]any{"holdouts": []map[string]string{one}})
+	ll := &fakeLiteLLM{contents: []string{string(first), string(second)}}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	task := holdoutPlanTask()
 	rows, err := r.proposeHoldouts(context.Background(), task, 1, holdoutCriteriaPlan(), r.callModel(task, policy.PurposeReview), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ids []string
-	for _, h := range rows {
-		ids = append(ids, h.ID)
+	if len(rows) != 1 || rows[0].ID != "one_sentence" {
+		t.Fatalf("rows %+v, want only one_sentence", rows)
 	}
-	if !slices.Equal(ids, []string{"one_sentence"}) {
-		t.Fatalf("kept %v, want only one_sentence", ids)
+	if want := "\nholdouts[0].claim: one statement, no question and no second sentence\nholdouts[2].id: one_sentence is taken: name it apart"; !strings.HasSuffix(refusal(ll, 1), want) {
+		t.Fatalf("rung 1's refusal = %q, want it to end in %q", refusal(ll, 1), want)
 	}
 }
 

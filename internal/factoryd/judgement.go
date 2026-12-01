@@ -66,9 +66,7 @@ func judge(c PlanCriterion, a GateArtifact, model string, res callResult) (Crite
 	var answer JudgementAnswer
 	err := res.Err
 	if err == nil {
-		if err = decodeAnswer(res.Content, &answer); err != nil {
-			err = fmt.Errorf("the answer is not the verdict json: %w", err)
-		}
+		err = json.Unmarshal([]byte(res.Content), &answer)
 	}
 	var reason string
 	switch {
@@ -76,8 +74,6 @@ func judge(c PlanCriterion, a GateArtifact, model string, res callResult) (Crite
 		reason = "timed out"
 	case err != nil:
 		reason = err.Error()
-	case answer.Verdict != "met" && answer.Verdict != "unmet":
-		reason = fmt.Sprintf("the verdict %q is neither met nor unmet", answer.Verdict)
 	default:
 		reason = strings.TrimSpace(answer.Reason)
 		detail["verdict"], detail["reason"] = answer.Verdict, reason

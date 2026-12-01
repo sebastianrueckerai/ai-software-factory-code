@@ -1,4 +1,4 @@
-a command needs a binary the sandbox lacks
+when a command needs a program the sandbox lacks
 
 Work down this list and stop at the first step that solves it.
 

@@ -64,8 +64,9 @@ Recorded decision, of the issue's three options:
    5xx got no retry before; now it is called once more the same way. A
    money refusal is never called again: its note says what lifts it. Both
    retries book to the card like the first call and stop at one, so a hard
-   provider outage costs one extra call per review, not a loop. This is in
-   `ModelReview` beside `reviewRetry` in internal/factoryd/gates.go.
+   provider outage costs one extra call per review, not a loop. The retry
+   of a failed call is now the answer ladder's own, on the rung that
+   failed, for every typed step (internal/factoryd/answer.go).
 2. **No fallback model at the review call.** The review model is a policy
    fact — the class's `review_model`, not factoryd's choice — and the
    review is evidence, never authority; a silent fallback would judge the
