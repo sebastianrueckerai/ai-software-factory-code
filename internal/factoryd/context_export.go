@@ -344,7 +344,7 @@ func gitShowFile(clone, sha, name string) (string, error) {
 	if sha == "" {
 		return "", nil
 	}
-	out, err := exec.Command("git", "-C", clone, "show", sha+":"+name).Output() // #nosec G204 -- the clone is the operator's own, named by configuration; the sha is the card's row's
+	out, err := exec.Command("git", "-C", clone, "show", sha+":"+name).Output() // #nosec G204 -- the clone is the caller's own path, named by configuration; the sha is the card's row's
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {

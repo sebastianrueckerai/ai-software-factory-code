@@ -77,7 +77,7 @@ type ContextThread struct {
 
 // LoadContextFixture reads one context fixture from its file.
 func LoadContextFixture(path string) (ContextFixture, error) {
-	b, err := os.ReadFile(path) // #nosec G304 -- the path names a fixture the operator exported
+	b, err := os.ReadFile(path) // #nosec G304 -- the caller's own path, a fixture it exported
 	if err != nil {
 		return ContextFixture{}, err
 	}

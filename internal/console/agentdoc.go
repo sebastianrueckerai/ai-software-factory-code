@@ -145,7 +145,7 @@ func agentDocChatAgent(ctx context.Context, op *factoryd.OperatorModel, v policy
 		{Name: "the project now", Symbol: "agentText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true,
 			Text: "\n\nThe project now:\nToday is " + f.Today + " UTC.\n" + now},
 		{Name: "board status", Symbol: "(*turn).snapshot", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true, Text: status},
-		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true, Text: images},
+		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: images},
 		{Name: "the human's message", Symbol: "(*Console).chatPost", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocAsk},
 	}
 	if images == "" {
@@ -196,7 +196,7 @@ func agentDocCompact(ctx context.Context, op *factoryd.OperatorModel, v policy.V
 	}
 	return []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the compaction frame", Symbol: "(*turn).compact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the compaction frame", Symbol: "(*turn).compact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
 			Text: "The summary so far:\n(none yet)\n\nThe turns after it:\n"},
 		{Name: "the folded turns", Symbol: "transcript", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: chunk[0]},
 	}, nil
@@ -250,7 +250,7 @@ func agentDocAttachmentDigest(ctx context.Context, op *factoryd.OperatorModel, v
 		return nil, err
 	}
 	return []agentdoc.Span{
-		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
 			Text: factoryd.DigestMessage(documentDigestAsk, agentDocDocument)},
 		{Name: "the default ask", Symbol: "documentDigestAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: documentDigestAsk},
 		{Name: "the document", Symbol: "(*turn).summarizeAttachment", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocDocument},
@@ -274,7 +274,7 @@ func agentDocReadDigest(ctx context.Context, op *factoryd.OperatorModel, v polic
 		return nil, err
 	}
 	return []agentdoc.Span{
-		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+		{Name: "the digest's message", Symbol: "factoryd.DigestMessage", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser,
 			Text: factoryd.DigestMessage(pageDigestAsk, agentDocPage)},
 		{Name: "the default ask", Symbol: "pageDigestAsk", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, Text: pageDigestAsk},
 		{Name: "the page", Symbol: "(*turn).webScrape", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocPage},
@@ -656,7 +656,7 @@ func AgentDocConsoleMoment(ctx context.Context, id, moment string, v policy.Vers
 		{Name: "the project now", Symbol: "agentText", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true,
 			Text: "\n\nThe project now:\nToday is " + f.Today + " UTC.\n" + now},
 		{Name: "board status", Symbol: "(*turn).snapshot", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true, Text: status},
-		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, PerCard: true, Text: imagesFact(p)},
+		{Name: "sandbox images", Symbol: "imagesFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: imagesFact(p)},
 	}
 	for _, om := range msgs[1:] {
 		text := om.Content + callsText(om.ToolCalls)

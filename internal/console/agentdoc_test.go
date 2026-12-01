@@ -211,7 +211,8 @@ func TestAgentDocConsoleMessages(t *testing.T) {
 }
 
 // Every fixture span carries PerCard — the card's own data — and the
-// profile's texts never.
+// fixed texts never: the profile's texts, the compaction frame, the sandbox
+// images line and the digest's wrapper around the per-card file.
 func TestAgentDocConsoleSpansMarkExampleInput(t *testing.T) {
 	for _, id := range AgentDocConsoleIDs() {
 		g := agentdoc.NewGateway(AgentDocConsoleAnswer(id))
@@ -224,8 +225,8 @@ func TestAgentDocConsoleSpansMarkExampleInput(t *testing.T) {
 			if sp.Kind == agentdoc.KindFixture && !sp.PerCard {
 				t.Errorf("%s: the fixture span %s carries no PerCard", id, sp.Name)
 			}
-			if sp.Name == "the profile's texts" && sp.PerCard {
-				t.Errorf("%s: the profile's texts are marked per card", id)
+			if slices.Contains([]string{"the profile's texts", "the compaction frame", "sandbox images", "the digest's message"}, sp.Name) && sp.PerCard {
+				t.Errorf("%s: the fixed text %s is marked per card", id, sp.Name)
 			}
 		}
 	}
@@ -255,6 +256,11 @@ func TestAgentDocConsoleMomentCardThread(t *testing.T) {
 	spans, rec, err := AgentDocConsoleMoment(context.Background(), "project-agent", "card-thread", agentDocConsolePolicy(), nil, card)
 	if err != nil {
 		t.Fatalf("capture: %v", err)
+	}
+	for _, sp := range spans {
+		if sp.Name == "sandbox images" && sp.PerCard {
+			t.Error("the sandbox images line, fixed under the policy, is marked per card")
+		}
 	}
 	b, err := agentdoc.ParseBody(rec.Raw)
 	if err != nil {

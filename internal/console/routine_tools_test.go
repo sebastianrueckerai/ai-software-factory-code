@@ -378,6 +378,26 @@ func TestRoutineWriteKeepsTheKeysItLeavesOut(t *testing.T) {
 	equal(t, "the schedule-only change", lastCommit(t, infra), []string{"update factory/projects/demo-app.yaml blob1\n" + original + routine("0 7 * * 4")})
 }
 
+// A write keeps the pass of the routine it changes, which no call names:
+// a schedule-only change to the daily list keeps it the list.
+func TestRoutineWriteKeepsThePass(t *testing.T) {
+	r, g, infra, files := routineRig(t)
+	ck, s := r.loggedIn(t)
+	original := string(files["projects/demo-app.yaml"])
+	routine := func(cron string) string {
+		return "routines:\n  - name: long-waits\n    title: Cards waiting on a human\n    schedule:\n      - cron: " + cron + "\n" +
+			"    files: report\n    pass: long-waits\n"
+	}
+	files["projects/demo-app.yaml"] = []byte(original + routine("0 8 * * *"))
+	headAt(t, r, infra, files)
+	seedFetch(t, r.chat, "demo-app/demo-app", "sebastian", "routine_write")
+	args := `{"name":"long-waits","title":"Cards waiting on a human","schedule":[{"cron":"0 9 * * *"}],"files":"report"}`
+	g.replies = [][]string{{call(1, "routine_write", args)}, {say("Moved.")}}
+	_, _, tokens := chatPost(t, r, ck, s, "/projects/demo-app/chat", url.Values{"message": {"an hour later"}})
+	chatPost(t, r, ck, s, "/projects/demo-app/chat/proposals/"+tokens[0], nil)
+	equal(t, "the schedule-only change", lastCommit(t, infra), []string{"update factory/projects/demo-app.yaml blob1\n" + original + routine("0 9 * * *")})
+}
+
 // A write with a brief_text moves a routine's brief to its own file: the
 // commit writes routines/<project>-<name>.md and deletes the old brief,
 // which no other routine names, and the proposal and the result say so.

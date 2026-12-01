@@ -254,6 +254,9 @@ type Runner struct {
 	// Upstream copies what a branch's head adds to the build inputs into
 	// the store before its checks; nil copies nothing
 	Upstream *UpstreamPod
+	// Config reads the configuration tree at a commit: the agentdoc pass
+	// hands its pod the tree in force.
+	Config ConfigSource
 	// Follow wires the follow routine's moves; nil runs none
 	Follow *FollowDeps
 	// Scrub scrubs every session record. NewRunner's knows no secret

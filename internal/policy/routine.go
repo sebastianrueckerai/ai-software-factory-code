@@ -52,7 +52,10 @@ type Routine struct {
 	// the newest releases of its pinned outside inputs, whose pull request
 	// is an agent card, or follow, a program's move of one part of the
 	// project's parts to the upstream lists, whose pull request no agent
-	// answers; or the list a report routine builds, long-waits.
+	// answers; or the list a report routine builds, long-waits; or the
+	// check a human routine runs before its card, agentdoc, which files
+	// the card only when the agent context map and the card flow lag the
+	// code and the live configuration.
 	Pass string `yaml:"pass,omitempty" json:"pass,omitempty"`
 	// WhileOpen says what a run does while the last card is open: hold
 	// (the default) skips the run, file opens another, and fold, a
@@ -84,6 +87,7 @@ const (
 	PassLongWaits = "long-waits"
 	PassBump      = "bump"
 	PassFollow    = "follow"
+	PassAgentdoc  = "agentdoc"
 
 	WhileOpenHold  = "hold"
 	WhileOpenFold  = "fold"
@@ -98,7 +102,7 @@ const (
 var (
 	RoutineFiles    = []string{FilesHuman, FilesAgent, FilesPullRequest, FilesReport}
 	RoutineEvents   = []string{OnConfigurationVersion, OnPushMain}
-	RoutinePasses   = []string{PassTemplate, PassLongWaits, PassBump, PassFollow}
+	RoutinePasses   = []string{PassTemplate, PassLongWaits, PassBump, PassFollow, PassAgentdoc}
 	WhileOpenValues = []string{WhileOpenHold, WhileOpenFold, WhileOpenFile}
 	MissedValues    = []string{MissedFileOnce, MissedSkip}
 	TellValues      = []string{TellInbox, TellQuiet}
@@ -130,6 +134,9 @@ func (r Routine) Validate(where string) error {
 	}
 	switch r.Files {
 	case FilesHuman:
+		if r.Pass != "" && r.Pass != PassAgentdoc {
+			return fmt.Errorf("%s: a human routine's pass is agentdoc, not %q", at, r.Pass)
+		}
 	case FilesReport:
 		if r.Pass != "" && r.Pass != PassLongWaits {
 			return fmt.Errorf("%s: a report routine's pass is long-waits, not %q", at, r.Pass)
@@ -137,15 +144,15 @@ func (r Routine) Validate(where string) error {
 	case FilesAgent:
 		// an agent routine runs on its brief alone: the card body is
 		// the brief
+		if r.Pass != "" {
+			return fmt.Errorf("%s: pass is a pull-request, report or human routine's, this one files agent", at)
+		}
 	case FilesPullRequest:
 		if r.Pass != PassTemplate && r.Pass != PassBump && r.Pass != PassFollow {
 			return fmt.Errorf("%s: a pull-request routine names its pass, template, bump or follow", at)
 		}
 	default:
 		return fmt.Errorf("%s: files is %q, not one of %v", at, r.Files, RoutineFiles)
-	}
-	if r.Pass != "" && r.Files != FilesPullRequest && r.Files != FilesReport {
-		return fmt.Errorf("%s: pass is a pull-request or report routine's, this one files %s", at, r.Files)
 	}
 	if len(r.Schedule) == 0 {
 		return fmt.Errorf("%s: no schedule", at)
@@ -192,6 +199,10 @@ func (r Routine) Validate(where string) error {
 		return fmt.Errorf("%s: while_open fold is a pull-request routine's, whose pass folds into its open pull request: this one files %s, so hold or file", at, r.Files)
 	case r.WhileOpen == WhileOpenFold && r.Pass == PassBump:
 		return fmt.Errorf("%s: while_open fold is the template pass's, which folds into its open pull request: the bump files a card each run, so hold or file", at)
+	case r.Brief != "" && r.Pass == PassAgentdoc:
+		return fmt.Errorf("%s: brief %q: the agentdoc pass takes none, its card holds the files a regeneration moves", at, r.Brief)
+	case r.WhileOpen == WhileOpenFile && r.Pass == PassAgentdoc:
+		return fmt.Errorf("%s: while_open file is not the agentdoc pass's: its card stands until a regeneration lands, so hold", at)
 	case r.WhileOpen != "" && r.Pass == PassFollow:
 		return fmt.Errorf("%s: while_open is a card's rule, and the follow pass files no card: a move still running holds the run", at)
 	case r.Files == FilesReport && r.Tell == TellQuiet:
@@ -323,6 +334,12 @@ func (r Routine) MergesEvery() int {
 // Has says whether a trigger of the routine is the event on.
 func (r Routine) Has(on string) bool {
 	return slices.ContainsFunc(r.Schedule, func(t Trigger) bool { return t.On == on })
+}
+
+// Toggles says whether the live toggle sets the side a run files on: a
+// human or agent routine's that runs no pass.
+func (r Routine) Toggles() bool {
+	return (r.Files == FilesHuman || r.Files == FilesAgent) && r.Pass == ""
 }
 
 // WhileOpenRule is while_open, hold when the file leaves it out.

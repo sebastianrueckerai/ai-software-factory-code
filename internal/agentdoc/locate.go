@@ -11,6 +11,14 @@ import (
 	"strings"
 )
 
+// Regenerate is the command that regenerates the map and the card flow,
+// run at the code repository's root.
+const Regenerate = "go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode>"
+
+// Stale leads the list agentdoc -check prints of the files a regeneration
+// moves, one a line, each led by two spaces.
+const Stale = "agentdoc: stale; a regeneration moves:"
+
 // Kind is a part's origin: a Go builder, the opencode harness, a per-repo
 // file, a gateway insertion, the policy, or fixture data standing in for a
 // live card.

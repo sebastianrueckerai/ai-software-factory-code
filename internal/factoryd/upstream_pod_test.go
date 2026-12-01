@@ -76,10 +76,11 @@ type tokenForgejo struct {
 }
 
 type tokenRec struct {
-	ID     int64
-	Name   string
-	Scopes []string
-	User   string `json:"-"`
+	ID           int64
+	Name         string
+	Scopes       []string
+	Repositories []Repo
+	User         string `json:"-"`
 }
 
 func newTokenForgejo(t *testing.T) *tokenForgejo {
@@ -133,7 +134,7 @@ func newTokenForgejo(t *testing.T) *tokenForgejo {
 		case r.Method == http.MethodPost && strings.HasSuffix(path, "/tokens"):
 			var body tokenRec
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			if suffix := strings.TrimPrefix(body.Name, upstreamTokenPrefix); f.namespaceOf != nil && !f.namespaceOf(suffix) {
+			if suffix := strings.TrimPrefix(strings.TrimPrefix(body.Name, upstreamTokenPrefix), agentdocTokenPrefix); f.namespaceOf != nil && !f.namespaceOf(suffix) {
 				http.Error(w, "no namespace of this run", http.StatusConflict)
 				return
 			}
@@ -300,7 +301,7 @@ func newUpstreamPod(t *testing.T) *UpstreamPod {
 	}
 	return &UpstreamPod{
 		Kube: k, Namespace: "factory", PullSecret: "forgejo-registry", RunnerImage: runnerImage, StoreHost: storeHost,
-		Forgejo: &Forgejo{BaseURL: tf.srv.URL},
+		Forgejo: &Forgejo{BaseURL: tf.srv.URL, BotUser: "factory-agent"},
 		OpenBao: &fakeKV{data: map[string]string{"username": forgeAdmin, "password": forgeAdminPw}},
 		Poll:    time.Millisecond,
 	}
