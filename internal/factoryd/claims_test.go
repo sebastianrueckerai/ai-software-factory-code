@@ -28,17 +28,14 @@ import (
 )
 
 func TestParseReviewClaims(t *testing.T) {
-	in := `{"verdict":"concerns","summary":"s","findings":["a.go: TasksByPR has no SQL implementation"," ","b.go: helper is dead"],
-"claims":[{"finding":0,"kind":"undefined","symbol":"TasksByPR"},{"finding":1,"kind":"undefined","symbol":"Blank"},
-{"finding":2,"kind":"uncalled","symbol":"helper"},{"finding":9,"kind":"undefined","symbol":"Gone"},
-{"finding":0,"kind":"undefined","symbol":"x; rm -rf"},{"finding":0,"kind":"bogus","symbol":"Y"}],"strict_improvement":false}`
+	in := `{"verdict":"concerns","summary":"s","findings":["a.go: TasksByPR has no SQL implementation","b.go: helper is dead"],
+"claims":[{"finding":0,"kind":"undefined","symbol":"TasksByPR"},{"finding":1,"kind":"uncalled","symbol":"helper"},
+{"finding":9,"kind":"undefined","symbol":"Gone"},{"finding":-1,"kind":"undefined","symbol":"Before"},
+{"finding":0,"kind":"undefined","symbol":"x; rm -rf"}],"strict_improvement":false}`
 	rv := parseReview(in)
 	want := []Claim{{Finding: 0, Kind: ClaimUndefined, Symbol: "TasksByPR"}, {Finding: 1, Kind: ClaimUncalled, Symbol: "helper"}}
 	if !slices.Equal(rv.Claims, want) || len(rv.Findings) != 2 {
 		t.Fatalf("claims = %+v over %d findings, want %+v over 2", rv.Claims, len(rv.Findings), want)
-	}
-	if got := parseReview(`{"verdict":"approve","summary":"s","dropped":[{"finding":"x"}],"findings":[],"strict_improvement":false}`); got.Verdict != "" || !strings.Contains(got.Note, "dropped is not an answer field") {
-		t.Fatalf("a smuggled drop = %+v", got)
 	}
 }
 
@@ -840,12 +837,6 @@ func TestVerdictTurnsWhenEveryFindingIsDropped(t *testing.T) {
 	}
 	if got = applyClaims(Review{Verdict: "approve", Summary: "s", Findings: []string{"Y passes at base"}, Claims: []Claim{finding}}, nil, nil, refute); got.Verdict != "approve" || got.TurnedFrom != "" {
 		t.Fatalf("review = %+v, want the approval the model's own", got)
-	}
-	if got := parseReview(`{"verdict":"approve","summary":"s","pending":[{"claim":{"kind":"test","symbol":"TestY","package":"x","ref":"base","outcome":"pass"},"finding":"f"}],"findings":[],"strict_improvement":false}`); got.Verdict != "" || !strings.Contains(got.Note, "pending is not an answer field") {
-		t.Fatalf("a smuggled pending claim = %+v", got)
-	}
-	if got := parseReview(`{"verdict":"approve","summary":"s","turned_from":"concerns","findings":[],"strict_improvement":false}`); got.Verdict != "" || !strings.Contains(got.Note, "turned_from is not an answer field") {
-		t.Fatalf("a smuggled turn = %+v", got)
 	}
 	yes := true
 	g, _ := fullAutoGates("")

@@ -75,6 +75,18 @@ type AuditAnswerFinding struct {
 	Why  string `json:"why" max:"maxAuditWhy" desc:"one short line a human reads on a card"`
 }
 
+// Faults are what the findings' schema cannot say: each item a checklist
+// number.
+func (a AuditAnswer) Faults(any) []string {
+	var out []string
+	for i, f := range a.Findings {
+		if f.Item < 1 || f.Item > len(auditItems) {
+			out = append(out, fmt.Sprintf("findings[%d].item: %d is not a checklist number from 1 to %d", i, f.Item, len(auditItems)))
+		}
+	}
+	return out
+}
+
 // GateDecisionAnswer is the gate supervisor's decision.
 type GateDecisionAnswer struct {
 	Action         string `json:"action" enum:"wait,retry,cancel,escalate" desc:"wait: the activity makes progress and needs more time (checks queued or running, a pod pulling its image); its bound extends once by its own length. retry: the attempt is stuck and a fresh one likely succeeds (a hung poll, a lost connection); it is stopped and runs again. cancel: it cannot succeed and no human could change that; the task fails with your diagnosis as the reason. escalate: a human must decide or act (access, infrastructure, a judgement); the task waits for a human with your diagnosis and recommendation."`

@@ -66,74 +66,46 @@ func TestAuditPromptItemFourIsConfigurationFiles(t *testing.T) {
 	}
 }
 
-func TestParseAudit(t *testing.T) {
-	for name, tc := range map[string]struct {
-		in   string
-		want []AuditFinding
-		none string // the no-verdict finding's why, when the answer gives none
-	}{
-		"clear":  {`{"findings":[]}`, nil, ""},
-		"fenced": {"```json\n{\"findings\":[]}\n```", nil, ""},
-		"findings": {`{"findings":[{"item":2,"file":"k8s/egress.yaml","line":12,"why":"allows api.example.org"}]}`,
-			[]AuditFinding{{Item: "network egress", File: "k8s/egress.yaml", Line: 12, Why: "allows api.example.org"}}, ""},
-		"findings after a stray verdict": {`{"verdict":"clear","findings":[{"item":3,"file":"k8s/rbac.yaml","line":3,"why":"a new ClusterRole"}]}`,
-			[]AuditFinding{{Item: "RBAC and ServiceAccounts", File: "k8s/rbac.yaml", Line: 3, Why: "a new ClusterRole"}}, ""},
-		"not json":        {"all good", nil, "the answer is not one JSON object"},
-		"empty":           {"", nil, "the answer is not one JSON object"},
-		"no findings key": {`{}`, nil, "the answer holds no findings key"},
-		"verdict alone":   {`{"verdict":"clear","summary":"nothing touched"}`, nil, "the answer holds no findings key"},
-		"negative line": {`{"findings":[{"item":3,"file":"k8s/rbac.yaml","line":-3,"why":"a new Role"}]}`,
-			[]AuditFinding{{Item: "RBAC and ServiceAccounts", File: "k8s/rbac.yaml", Why: "a new Role"}}, ""},
-		"trailing text": {`{"findings":[]} ok`, nil, "the answer is not one JSON object"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			got, why := parseAudit(tc.in)
-			if why != "" || tc.none != "" {
-				if tc.none == "" || !strings.Contains(why, tc.none) || got != nil {
-					t.Fatalf("parseAudit = %+v, %q, want no verdict %q", got, why, tc.none)
-				}
-				return
-			}
-			if !slices.Equal(got, tc.want) {
-				t.Fatalf("parseAudit = %+v, want %+v", got, tc.want)
-			}
-		})
+// The answer ladder refuses what is no audit: an answer with no findings
+// key and a stray verdict is refused on rung 1, and an item that is no
+// checklist number on rung 2, each by its lines; rung 3's answer is the
+// audit's.
+func TestGateAuditRefusesWhatIsNoAudit(t *testing.T) {
+	ll := &fakeLiteLLM{contents: []string{`{"verdict":"clear"}`, `{"findings":[{"item":7,"file":"b.go","why":"y"}]}`,
+		`{"findings":[{"item":2,"file":"k8s/egress.yaml","line":12,"why":"allows api.example.org"}]}`}}
+	r, _ := newAuditRunner(t, &gateForgejo{diff: "diff --git a/k8s/egress.yaml b/k8s/egress.yaml\n+- api.example.org\n"}, ll, true)
+	val, err := execActivity(t, r, ActivityGateAudit, "t1", PullRequest{Number: 9}, "c1", GateResults{})
+	res := getInto[AuditResult](t, val, err)
+	want := []AuditFinding{{Item: "network egress", File: "k8s/egress.yaml", Line: 12, Why: "allows api.example.org"}}
+	if res.Verdict != AuditFindings || !slices.Equal(res.Findings, want) || len(ll.chats) != 3 {
+		t.Fatalf("audit = %+v after %d calls, want %+v after 3", res, len(ll.chats), want)
+	}
+	if want := "\nunknown field \"verdict\"\nfindings: empty"; !strings.HasSuffix(refusal(ll, 1), want) {
+		t.Errorf("rung 1's refusal = %q, want it to end in %q", refusal(ll, 1), want)
+	}
+	if want := "\nfindings[0].item: 7 is not a checklist number from 1 to 6"; !strings.HasSuffix(refusal(ll, 2), want) {
+		t.Errorf("rung 2's refusal = %q, want it to end in %q", refusal(ll, 2), want)
 	}
 }
 
 // The model answers an item by its checklist number, and the finding holds
 // the item's name.
-func TestParseAuditItemIsChecklistNumber(t *testing.T) {
+func TestAuditFindingsItemIsChecklistNumber(t *testing.T) {
 	for n, want := range map[int]string{1: "secrets", 3: "RBAC and ServiceAccounts", 6: "sandbox contract"} {
-		got, why := parseAudit(fmt.Sprintf(`{"findings":[{"item":%d,"file":"a.go","line":5,"why":"x"}]}`, n))
-		if why != "" || !slices.Equal(got, []AuditFinding{{Item: want, File: "a.go", Line: 5, Why: "x"}}) {
-			t.Errorf("item %d: parseAudit = %+v, %q, want one finding of %q", n, got, why, want)
-		}
-	}
-}
-
-// An item that is no checklist number makes the whole answer one without a
-// verdict, its reason naming the item.
-func TestParseAuditRefusesAnItemOutOfRange(t *testing.T) {
-	for item, want := range map[string]string{
-		`0`:                             "the answer named checklist item 0, which is not a number from 1 to 6",
-		`7`:                             "the answer named checklist item 7, which is not a number from 1 to 6",
-		`"3. RBAC and ServiceAccounts"`: `the answer named checklist item "3. RBAC and ServiceAccounts", which is not a number from 1 to 6`,
-	} {
-		got, why := parseAudit(`{"findings":[{"item":1,"file":"a.go","why":"x"},{"item":` + item + `,"file":"b.go","why":"y"}]}`)
-		if got != nil || why != want {
-			t.Errorf("item %s: parseAudit = %+v, %q, want no findings and %q", item, got, why, want)
+		got, err := auditFindings(fmt.Sprintf(`{"findings":[{"item":%d,"file":"a.go","line":5,"why":"x"}]}`, n))
+		if err != nil || !slices.Equal(got, []AuditFinding{{Item: want, File: "a.go", Line: 5, Why: "x"}}) {
+			t.Errorf("item %d: auditFindings = %+v, %v, want one finding of %q", n, got, err, want)
 		}
 	}
 }
 
 // A finding at no file stays, at no file, beside the answer's other
 // findings: no confirmation covers it.
-func TestParseAuditKeepsAFindingAtNoFile(t *testing.T) {
+func TestAuditFindingsKeepAFindingAtNoFile(t *testing.T) {
 	for file, line := range map[string]int{`"file":"","line":3,`: 3, `"file":"  ",`: 0, ``: 0} {
-		got, why := parseAudit(`{"findings":[{"item":1,"file":"a.go","why":"x"},{"item":2,` + file + `"why":"y"}]}`)
-		if want := []AuditFinding{{Item: "secrets", File: "a.go", Why: "x"}, {Item: "network egress", Line: line, Why: "y"}}; !slices.Equal(got, want) || why != "" {
-			t.Errorf("%s: parseAudit = %+v, %q, want %+v", file, got, why, want)
+		got, err := auditFindings(`{"findings":[{"item":1,"file":"a.go","why":"x"},{"item":2,` + file + `"why":"y"}]}`)
+		if want := []AuditFinding{{Item: "secrets", File: "a.go", Why: "x"}, {Item: "network egress", Line: line, Why: "y"}}; !slices.Equal(got, want) || err != nil {
+			t.Errorf("%s: auditFindings = %+v, %v, want %+v", file, got, err, want)
 		}
 	}
 }

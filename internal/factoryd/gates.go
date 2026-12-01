@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"maps"
 	"net/url"
@@ -1826,90 +1825,38 @@ const (
 	maxJoinedSummary  = 8 << 10
 )
 
-// parseReview validates the model's verdict: one JSON object, a known
-// verdict, a summary, no field beyond claims; a markdown fence is
-// tolerated. An invalid answer is a note, never a failure. The answer
-// ladder held each text and list to its cap and slack already.
+// parseReview is the model's verdict as the answer ladder checked it
+// (ReviewAnswer), its texts trimmed and the claims kept that index a
+// finding and hold a claim's shape (validClaim), at most
+// maxKeptTestClaims of kind test.
 func parseReview(content string) Review {
-	s := strings.TrimSpace(content)
-	if strings.HasPrefix(s, "```") && strings.HasSuffix(s, "```") && len(s) >= 6 {
-		s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(s, "```")[3:], "json"))
-	}
-	invalid := func(why string) Review {
-		return Review{Note: invalidNote(why, content)}
-	}
-	dec := json.NewDecoder(strings.NewReader(s))
-	dec.DisallowUnknownFields()
 	var rv Review
-	if err := dec.Decode(&rv); err != nil {
-		return invalid(err.Error())
+	if err := json.Unmarshal([]byte(content), &rv); err != nil {
+		return Review{Note: "model review answer invalid (" + err.Error() + "): " + textutil.Truncate(content, 300)}
 	}
-	if _, err := dec.Token(); err != io.EOF {
-		return invalid("text after the JSON object")
-	}
-	if rv.Verdict != "approve" && rv.Verdict != "concerns" {
-		return invalid(fmt.Sprintf("unknown verdict %q", rv.Verdict))
-	}
-	if rv.Note != "" {
-		return invalid("note is not an answer field")
-	}
-	if rv.Adjudicated != nil {
-		return invalid("adjudicated is not an answer field")
-	}
-	if rv.Dropped != nil {
-		return invalid("dropped is not an answer field")
-	}
-	if rv.Unsettled != nil {
-		return invalid("unsettled is not an answer field")
-	}
-	if rv.Upheld != nil {
-		return invalid("upheld is not an answer field")
-	}
-	if rv.Pending != nil {
-		return invalid("pending is not an answer field")
-	}
-	if rv.TurnedFrom != "" {
-		return invalid("turned_from is not an answer field")
-	}
-	if rv.GateCriteria != nil {
-		return invalid("gate_criteria is not an answer field")
-	}
-	if rv.Summary = strings.TrimSpace(rv.Summary); rv.Summary == "" {
-		return invalid("no summary")
-	}
+	rv.Summary = strings.TrimSpace(rv.Summary)
 	var findings []string
-	at := map[int]int{}
-	for i, f := range rv.Findings {
-		if f = strings.TrimSpace(f); f != "" {
-			at[i] = len(findings)
-			findings = append(findings, f)
-		}
+	for _, f := range rv.Findings {
+		findings = append(findings, strings.TrimSpace(f))
 	}
 	var claims []Claim
 	keptTests := 0
 	for _, c := range rv.Claims {
-		if k, ok := at[c.Finding]; ok && validClaim(c) {
-			// every kept test claim runs, so past the bound a test claim
-			// is spent unnamed: its finding stands as any finding without
-			// a claim
-			if c.Kind == ClaimTestOutcome {
-				if keptTests == maxKeptTestClaims {
-					continue
-				}
-				keptTests++
-			}
-			c.Finding = k
-			claims = append(claims, c)
+		if c.Finding < 0 || c.Finding >= len(findings) || !validClaim(c) {
+			continue
 		}
+		// every kept test claim runs, so past the bound a test claim is
+		// spent unnamed: its finding stands as any finding without a claim
+		if c.Kind == ClaimTestOutcome {
+			if keptTests == maxKeptTestClaims {
+				continue
+			}
+			keptTests++
+		}
+		claims = append(claims, c)
 	}
 	rv.Findings, rv.Claims = findings, claims
 	return rv
-}
-
-// invalidNote is the note on a review call's answer that does not parse,
-// why naming the problem.
-func invalidNote(why, content string) string {
-	return "model review answer invalid (" + why + "): " + textutil.Truncate(content, 300)
 }
 
 // refusedByGateway opens callNote's note of a call the gateway refused,

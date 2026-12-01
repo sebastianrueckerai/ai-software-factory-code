@@ -675,47 +675,46 @@ func TestGateMigrationComments(t *testing.T) {
 	startedWithin(t, objects, "gate_migration", from)
 }
 
+// parseReview reads the ladder's checked answer: a strict improvement as
+// asked, its texts trimmed.
 func TestParseReview(t *testing.T) {
 	yes, no := true, false
 	for name, tc := range map[string]struct {
-		in     string
-		want   Review
-		note   string
-		strict bool
+		in   string
+		want Review
 	}{
-		"strict asked, true":  {`{"verdict":"approve","summary":"s","strict_improvement":true}`, Review{Verdict: "approve", Summary: "s", StrictImprovement: &yes}, "", true},
-		"strict asked, false": {`{"verdict":"approve","summary":"s","strict_improvement":false}`, Review{Verdict: "approve", Summary: "s", StrictImprovement: &no}, "", true},
-
-		"strict missing":         {`{"verdict":"approve","summary":"s"}`, Review{Verdict: "approve", Summary: "s"}, "", false},
-		"approve":                {`{"verdict":"approve","summary":"fine","findings":[]}`, Review{Verdict: "approve", Summary: "fine"}, "", false},
-		"concerns, fenced":       {"```json\n{\"verdict\":\"concerns\",\"summary\":\"s\",\"findings\":[\"a.go: x\",\" \"]}\n```", Review{Verdict: "concerns", Summary: "s", Findings: []string{"a.go: x"}}, "", false},
-		"not json":               {"looks good to me", Review{}, "model review answer invalid", false},
-		"unknown verdict":        {`{"verdict":"merge","summary":"s"}`, Review{}, `unknown verdict "merge"`, false},
-		"extra field":            {`{"verdict":"approve","summary":"s","merge":true}`, Review{}, `unknown field "merge"`, false},
-		"no summary":             {`{"verdict":"approve","summary":" "}`, Review{}, "no summary", false},
-		"trailing text":          {`{"verdict":"approve","summary":"s"} ok`, Review{}, "text after the JSON object", false},
-		"a note smuggled":        {`{"verdict":"approve","summary":"s","note":"n"}`, Review{}, "note is not an answer field", false},
-		"an overrule smuggled":   {`{"verdict":"approve","summary":"s","adjudicated":{"a.go: x":{"by":"sebastian"}}}`, Review{}, "adjudicated is not an answer field", false},
-		"a drop smuggled":        {`{"verdict":"approve","summary":"s","dropped":[{"finding":"x"}]}`, Review{}, "dropped is not an answer field", false},
-		"criteria smuggled":      {`{"verdict":"approve","summary":"s","criteria":[{"criterion":"c1","verdict":"met"}]}`, Review{}, `unknown field "criteria"`, false},
-		"behaviours smuggled":    {`{"verdict":"approve","summary":"s","behaviours":["it works"]}`, Review{}, `unknown field "behaviours"`, false},
-		"gate criteria smuggled": {`{"verdict":"approve","summary":"s","gate_criteria":{"ids":["c1"],"integration":true}}`, Review{}, "gate_criteria is not an answer field", false},
+		"strict true":  {`{"verdict":"approve","summary":"s","findings":[],"strict_improvement":true}`, Review{Verdict: "approve", Summary: "s", StrictImprovement: &yes}},
+		"strict false": {`{"verdict":"approve","summary":"s","findings":[],"strict_improvement":false}`, Review{Verdict: "approve", Summary: "s", StrictImprovement: &no}},
+		"concerns":     {`{"verdict":"concerns","summary":" s ","findings":[" a.go: x "],"strict_improvement":false}`, Review{Verdict: "concerns", Summary: "s", Findings: []string{"a.go: x"}, StrictImprovement: &no}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := parseReview(tc.in)
-			if tc.note != "" {
-				if got.Verdict != "" || !strings.Contains(got.Note, tc.note) {
-					t.Fatalf("parseReview = %+v, want a note containing %q", got, tc.note)
-				}
-				return
-			}
-			gotStrict, wantStrict := got.StrictImprovement, tc.want.StrictImprovement
-			got.StrictImprovement, tc.want.StrictImprovement = nil, nil
-			if fmt.Sprint(got) != fmt.Sprint(tc.want) || (gotStrict == nil) != (wantStrict == nil) ||
-				gotStrict != nil && *gotStrict != *wantStrict {
+			if got := parseReview(tc.in); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("parseReview = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// What is no review the answer ladder refuses before the review reads it:
+// a verdict off its set, a blank summary, a blank finding and the
+// review's own fields the answer smuggles in go to rung 1, each by its
+// line, and rung 1's answer is the review.
+func TestModelReviewRefusesWhatIsNoReview(t *testing.T) {
+	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
+	smuggled := `"adjudicated":{"a.go: x":{"by":"sebastian"}},"dropped":[{"finding":"x"}],"gate_criteria":{"ids":["c1"]},"note":"n",` +
+		`"pending":[{"finding":"f"}],"turned_from":"concerns","unsettled":[{"finding":"x"}],"upheld":[{"finding":"x"}]`
+	ll := &fakeLiteLLM{arguments: []string{`{"verdict":"merge","summary":" ","findings":[" "],"strict_improvement":false,` + smuggled + `}`,
+		`{"verdict":"approve","summary":"fine","findings":[],"strict_improvement":false}`}}
+	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
+	if rv := getInto[Review](t, val, err); rv.Verdict != "approve" || rv.Summary != "fine" || len(ll.chats) != 2 {
+		t.Fatalf("review = %+v after %d calls, want rung 1's approval", rv, len(ll.chats))
+	}
+	want := "\nunknown field \"adjudicated\"\nunknown field \"dropped\"\nunknown field \"gate_criteria\"\nunknown field \"note\"" +
+		"\nunknown field \"pending\"\nunknown field \"turned_from\"\nunknown field \"unsettled\"\nunknown field \"upheld\"" +
+		"\nfindings[0]: empty\nsummary: empty\nverdict: merge is not one of approve, concerns"
+	if !strings.HasSuffix(refusal(ll, 1), want) {
+		t.Fatalf("rung 1's refusal = %q, want it to end in %q", refusal(ll, 1), want)
 	}
 }
 

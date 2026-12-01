@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -78,24 +77,6 @@ type CostState struct {
 func (c CostState) Line() string {
 	b, _ := json.Marshal(c) // #nosec G104 -- plain numbers and a status word
 	return string(b)
-}
-
-// decodeAnswer decodes a model's answer into v: exactly one JSON object
-// with no unknown field, a markdown fence around it tolerated.
-func decodeAnswer(content string, v any) error {
-	s := strings.TrimSpace(content)
-	if strings.HasPrefix(s, "```") && strings.HasSuffix(s, "```") && len(s) >= 6 {
-		s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(s, "```")[3:], "json"))
-	}
-	dec := json.NewDecoder(strings.NewReader(s))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return err
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return errors.New("text after the JSON object")
-	}
-	return nil
 }
 
 // ProgressDigest is what a human reviewer would read to see a circle: the
