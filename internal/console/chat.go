@@ -161,6 +161,9 @@ type turn struct {
 	// ask is the ask row the tool's run left for the answer's own row,
 	// which the turn ends on; nil until an ask runs.
 	ask *factoryd.ChatMessage
+	// asked: a tool that asks the human ran in this turn (asksHuman).
+	// choiceRefused: choiceText refused a reply of this turn.
+	asked, choiceRefused bool
 	// fetched are the rare tools the thread's schemas are fetched for, in
 	// ChatTools order, and attached says a row of the thread carries an
 	// attachment: both derive from the rows context reads.
@@ -418,7 +421,7 @@ func (c *Console) chatGet(w http.ResponseWriter, r *http.Request) {
 	if th.ClearedUpto > 0 {
 		kept := make([]factoryd.ChatMessage, 0, len(msgs))
 		for _, m := range msgs {
-			if m.ID <= th.ClearedUpto && !((factoryd.AskFamily(m) != "" || fundRow(m) || choicePoke(m)) && !m.Settled) {
+			if m.ID <= th.ClearedUpto && !(openAsk(m) || fundRow(m) && !m.Settled) {
 				th.Cleared++
 				continue
 			}
@@ -636,17 +639,8 @@ func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, logi
 			continue
 		}
 		if m.Kind == factoryd.MessageAsk {
-			// an ask stands open until a later row answers it: a human's
-			// press or typed message, or another ask. A poke, an escalation,
-			// a budget row or a wake's row answers nothing. A bound ask
-			// stands while its binding lives: the press that takes it or its
-			// expiry answers it, no row between.
-			msgs[i].Settled = slices.ContainsFunc(msgs[i+1:], func(n factoryd.ChatMessage) bool {
-				return humanSaid(n) || n.Kind == factoryd.MessageAsk
-			})
-			if live[m.Proposal] {
-				msgs[i].Settled = false
-			}
+			// a bound ask's press or expiry answers it, no row between
+			msgs[i].Settled = !factoryd.AskOpen(msgs, i, live[m.Proposal])
 			continue
 		}
 		if m.Kind != factoryd.MessagePoke && m.Kind != factoryd.MessageEscalation {
@@ -654,7 +648,7 @@ func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, logi
 		}
 		if choicePoke(m) {
 			var pressed time.Time
-			if j := slices.IndexFunc(msgs[i+1:], humanSaid); j >= 0 {
+			if j := slices.IndexFunc(msgs[i+1:], factoryd.HumanSaid); j >= 0 {
 				pressed = msgs[i+1+j].At
 			}
 			if s := choiceSettle(m, pressed, events[m.TaskID], ends[m.TaskID], login); !s.Open {
@@ -685,10 +679,6 @@ func choicePoke(m factoryd.ChatMessage) bool {
 	return m.Kind == factoryd.MessagePoke && len(m.Choices) > 0 && factoryd.AskFamily(m) == ""
 }
 
-// humanSaid reports whether row n is the human's press or typed words: a
-// user row no event wrote.
-func humanSaid(n factoryd.ChatMessage) bool { return n.Role == "user" && n.BirthKind == "" }
-
 // cardMoves are the events that move a card on: a status or gate
 // change, its end, a retry filing its replacement, a close.
 var cardMoves = []string{factoryd.EventTaskStatus, factoryd.EventTaskEnded, factoryd.EventCardRetried, factoryd.EventCardClosed}
@@ -697,7 +687,7 @@ var cardMoves = []string{factoryd.EventTaskStatus, factoryd.EventTaskEnded, fact
 // concept), the one rule the thread's rows, the cleared view through
 // them and the switcher's badge read: its buttons stand while their
 // action still applies. pressed, the time of the human's first press or
-// words after it in its thread (humanSaid), zero for none, settles it
+// words after it in its thread (factoryd.HumanSaid), zero for none, settles it
 // "answered by <login> · 15:04"; so does the first of events, its card's,
 // at or after it that moves the card on, with the event's word, actor and
 // time; so does parentEnd, the end of the card a step's card stands on,
@@ -1407,7 +1397,8 @@ func (t *turn) run(id, notice string) {
 			t.stopEnd("")
 			return
 		}
-		ended := len(answer.ToolCalls) == 0 || proposed || row.Kind == factoryd.MessageAsk
+		refusal := t.choiceText(answer)
+		ended := len(answer.ToolCalls) == 0 && refusal == "" || proposed || row.Kind == factoryd.MessageAsk
 		if ids := t.c.turns.heard(t.key(), ended); len(ids) > 0 {
 			t.land(ids)
 			t.freshRead = time.Now()
@@ -1436,7 +1427,80 @@ func (t *turn) run(id, notice string) {
 			return
 		}
 		msgs = append(append(msgs, answer), results...)
+		if refusal != "" {
+			msgs = append(msgs, factoryd.OperatorMessage{Role: "user", Content: refusal})
+		}
 	}
+}
+
+// choiceRefusal answers a reply of a wake's turn that puts a choice to the
+// human as text.
+const choiceRefusal = "Refused: No human started this turn, and this reply puts a choice to the human as text. " +
+	"Text opens no inbox row, sends no notification, and Clear hides it. Put the choice through `ask`, or decide it yourself and say what you decided."
+
+// choiceText is the refusal of answer, a reply that ends the turn as text,
+// when the Waker started the turn (its birth), it puts a choice to the
+// human (putsChoice), the turn ran no tool that asks them and no row of
+// the thread asks them open (openAsk): "" lets the reply end the turn. A
+// turn a human's message or press started is theirs to read, so a plain
+// question is its right reply. It refuses once a turn, so the reply that
+// follows ends it whatever it says, and a thread it cannot read lets the
+// reply through.
+func (t *turn) choiceText(answer factoryd.OperatorMessage) string {
+	if t.a.birth == "" || len(answer.ToolCalls) > 0 || t.asked || t.choiceRefused || !putsChoice(answer.Content) {
+		return ""
+	}
+	ctx := context.WithoutCancel(t.r.Context())
+	rows, err := t.c.cfg.Chat.ChatMessages(ctx, t.p.Repository, t.owner, t.conv, chatSearchRead)
+	if err != nil {
+		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)
+		return ""
+	}
+	t.settleRows(ctx, rows, t.owner, t.conv, 0, chatStop{})
+	if slices.ContainsFunc(rows, openAsk) {
+		return ""
+	}
+	t.choiceRefused = true
+	return choiceRefusal
+}
+
+// asksHuman reports whether a run of tool name with in puts a question to
+// the human in a row they press, so the turn's text may refer to it.
+func asksHuman(name string, in toolInput) bool {
+	switch name {
+	case "ask", "escalate", "attach_analysis":
+		return true
+	case "new_card":
+		return in.Track == factoryd.LabelHuman
+	}
+	return false
+}
+
+// openAsk reports whether row m, settled by settleRows, asks the human and
+// stands open: the inbox lists it first, and Clear leaves it in view.
+func openAsk(m factoryd.ChatMessage) bool {
+	return (factoryd.AskFamily(m) != "" || choicePoke(m)) && !m.Settled
+}
+
+// choiceWords name a choice as the reader's, or one between options.
+var choiceWords = regexp.MustCompile(`(?i)\byour (?:choice|call|decision|pick)\b|\b(?:pick|choose|decide) (?:between|one)\b|\bup to you\b`)
+
+// questionEnd is a clause that ends a sentence in a question mark: not one
+// a quote closes, nor one inside a link's target.
+var questionEnd = regexp.MustCompile(`[^.!?:\n]*\?+(?:\s|\*|$)`)
+
+// addressed are the words that put a question to the reader or about the
+// writer: "Should I merge it?", not "It asks: use a replica?".
+var addressed = regexp.MustCompile(`(?i)\b(?:you|your|me|we|us|i)\b`)
+
+// putsChoice reports whether reply, outside its code, names a choice as
+// the reader's or asks them a question.
+func putsChoice(reply string) bool {
+	prose := factoryd.CodeSpan.ReplaceAllString(factoryd.FencedBlock.ReplaceAllString(reply, ""), " ")
+	if choiceWords.MatchString(prose) {
+		return true
+	}
+	return slices.ContainsFunc(questionEnd.FindAllString(prose, -1), addressed.MatchString)
 }
 
 // refusedRounds bounds a turn's rounds in a row whose every tool call was
@@ -1682,6 +1746,7 @@ func (t *turn) runTool(tool chatTool, args string, in toolInput) (string, int) {
 	out, inv, err := tool.run(t, in)
 	err = keptRefusal(tool.name, err)
 	t.a.proposed = nil
+	t.asked = t.asked || err == nil && asksHuman(tool.name, in)
 	result := out
 	code := 0
 	if err != nil {

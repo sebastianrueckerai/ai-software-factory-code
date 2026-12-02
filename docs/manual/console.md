@@ -449,7 +449,23 @@ resources page, a period that recurs and no instant.
   lives, a typed message settles nothing and the bound tool refuses in
   the turn, naming the press as its answer; the binding lives the
   proposal's 30 minutes, and its expiry leaves the question an
-  ordinary ask, its presses answering it by the row and the turn. A wake, the turn the Waker starts on a human's
+  ordinary ask, its presses answering it by the row and the turn.
+  A reply that ends a turn no human started, one the Waker started for
+  a timer, a watched card, a case, waiting asks or the queue's refill,
+  and puts a choice to the human as text is refused once when the turn
+  ran no tool that asks them (`ask`, `escalate`, `attach_analysis`,
+  `new_card` on track human) and no row of the thread asks them open: an
+  ask, an escalation or a poke with choices, as the inbox lists them
+  first. Text opens no inbox row, sends no notification and Clear hides
+  it. A turn a human's message or press started is never refused. The
+  human reads its reply, so a plain question such as “Which repository
+  do you mean?” is the right reply there. A retry and a fund's resume
+  are not refused either. The model reads the refusal after its reply and goes
+  on in the same turn. The check reads the reply outside its code: words
+  that name a choice as the human's (“your choice”, “pick between”), or
+  a question put to them (“Should I merge it?”, not “It asks: use a
+  replica?”). The reply after a refusal ends the turn whatever it says.
+  A wake, the turn the Waker starts on a human's
   thread with no human behind it, makes every Forgejo call as
   `factory-chat` with the project's chat token (`Forgejo.Access`'s
   `Chat`): it needs no login of the human and reads none. A wake's turn

@@ -58,6 +58,31 @@ func AskFamily(m ChatMessage) string {
 	return ""
 }
 
+// HumanSaid reports whether row n is the human's press or typed words: a
+// user row no event wrote.
+func HumanSaid(n ChatMessage) bool { return n.Role == "user" && n.BirthKind == "" }
+
+// AskOpen reports whether ask row msgs[i] of a thread, its rows oldest
+// first, stands open: until a later row answers it, a human's press or
+// typed message, or another ask. A poke, an escalation, a budget row or a
+// wake's row answers nothing. A bound ask stands while its binding lives
+// (live), whatever row follows it.
+func AskOpen(msgs []ChatMessage, i int, live bool) bool {
+	return live || !slices.ContainsFunc(msgs[i+1:], func(n ChatMessage) bool { return HumanSaid(n) || n.Kind == MessageAsk })
+}
+
+// OpenAsks are the ask rows of msgs, a thread's rows oldest first, that
+// stand open (AskOpen), binds the thread's live ask bindings.
+func OpenAsks(msgs []ChatMessage, binds []ChatProposal) []ChatMessage {
+	var out []ChatMessage
+	for i, m := range msgs {
+		if m.Kind == MessageAsk && AskOpen(msgs, i, m.Proposal != "" && slices.ContainsFunc(binds, func(b ChatProposal) bool { return b.Token == m.Proposal })) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // settles reports whether event kind settles family's rows: a question's
 // or a poke's any answer on any venue, an approval's its own family's
 // events alone — a merge or plan decided, the task's end, or a newer

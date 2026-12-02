@@ -187,7 +187,7 @@ func (t *turn) inboxViews(ctx context.Context, msgs []factoryd.ChatMessage) {
 	}
 	report, working := false, t.c.turns.working(t.key())
 	for i, m := range msgs {
-		if humanSaid(m) {
+		if factoryd.HumanSaid(m) {
 			report = askedForReport.MatchString(m.Content)
 			continue
 		}

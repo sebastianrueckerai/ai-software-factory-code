@@ -3365,6 +3365,197 @@ func TestChatAskOffersChoices(t *testing.T) {
 	}
 }
 
+const (
+	choiceReply = "Pull request #9 must not merge, and it needs your choice. Pick between keeping the file and moving the line."
+	choiceAsk   = `{"ask":"Keep the file or move the line?","choices":["keep the file","move the line"]}`
+	askedEnds   = `,"duration_ms":0,"name":"ask","result":"Asked the human; this turn ends. A press answers it, and in a thread of their own so does their next message."}`
+)
+
+// choiceWake runs a wake turn of birth with text on the human's inbox and
+// answers the inbox's number.
+func choiceWake(t *testing.T, r *rig, chat *fakeChat, birth, text string) int64 {
+	t.Helper()
+	inbox, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", inbox, birth, text); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	return inbox
+}
+
+// A reply of a wake's turn, a timer's or a case's, that puts a choice to
+// the human as text while no ask stands open is refused once: the model
+// reads the refusal after its reply and goes on in the same turn, and the
+// ask it calls then is the thread's open ask.
+func TestChatChoiceAsTextIsRefusedOnce(t *testing.T) {
+	if faults := facefixtures.TextFaults(choiceRefusal); len(faults) > 0 {
+		t.Fatalf("the refusal breaks the guide: %q", faults)
+	}
+	for _, w := range []struct{ birth, text string }{
+		{factoryd.WakeTimer, "Timer: check the choice. Run the check it stood for."},
+		{factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent: t-r."},
+	} {
+		t.Run(w.birth, func(t *testing.T) {
+			r, chat, g := newChatRig(t)
+			g.replies = [][]string{{say(choiceReply)}, {call(1, "ask", choiceAsk)}}
+			inbox := choiceWake(t, r, chat, w.birth, w.text)
+			if n := len(g.calls()); n != 2 {
+				t.Fatalf("%d model calls, want the refusal to feed a second", n)
+			}
+			msgs := messages(t, g.calls()[1])
+			equal(t, "what the second call reads last", msgs[len(msgs)-2:], []map[string]any{
+				{"role": "assistant", "content": choiceReply}, {"role": "user", "content": "Refused: No human started this turn, and this reply puts a choice to the human as text. " +
+					"Text opens no inbox row, sends no notification, and Clear hides it. Put the choice through `ask`, or decide it yourself and say what you decided."}})
+			rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", inbox, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if last := rows[len(rows)-1]; last.Kind != factoryd.MessageAsk || last.Content != "Keep the file or move the line?" {
+				t.Fatalf("the thread's last row = %+v, want the ask the refusal led to", last)
+			}
+		})
+	}
+}
+
+// A turn a human's message started is theirs to read: a choice or a plain
+// clarifying question in its reply ends it untouched.
+func TestChatChoiceAsTextPassesInAHumansTurn(t *testing.T) {
+	for _, reply := range []string{choiceReply, "Which repository do you mean?"} {
+		r, _, g := newChatRig(t)
+		ck, s := r.loggedIn(t)
+		g.replies = [][]string{{say(reply)}, {say("never read")}}
+		_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is left?"}})
+		equal(t, "the turn", events, []string{`text {"text":"` + reply + `"}`, `done {}`})
+		if n := len(g.calls()); n != 1 {
+			t.Fatalf("%q: %d model calls, want 1", reply, n)
+		}
+	}
+}
+
+// The refusal comes once a turn: the same reply after it ends the turn.
+func TestChatChoiceAsTextEndsTheTurnTheSecondTime(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	g.replies = [][]string{{say(choiceReply)}, {say(choiceReply)}, {say("never read")}}
+	inbox := choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+	if n := len(g.calls()); n != 2 {
+		t.Fatalf("%d model calls, want the reply after the refusal to end the turn", n)
+	}
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", inbox, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := rows[len(rows)-1]; last.Role != "assistant" || last.Content != choiceReply {
+		t.Fatalf("the thread's last row = %+v, want the second reply", last)
+	}
+}
+
+// A wake's choice in text passes when an ask carries it: one called beside
+// the text, a tool that asks the humans earlier in the turn, an ask of an
+// earlier turn that still stands open, or an open escalation row of the
+// thread; a plain report passes too.
+func TestChatChoiceAsTextPassesBesideAnAsk(t *testing.T) {
+	t.Run("an ask in the same reply", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		g.replies = [][]string{{say(choiceReply), call(1, "ask", choiceAsk)}}
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		if n := len(g.calls()); n != 1 {
+			t.Fatalf("%d model calls, want 1", n)
+		}
+	})
+	t.Run("an escalation earlier in the turn", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
+		r.c.cfg.Escalate = func(context.Context, string, factoryd.HumanQuestion, string, string) (int64, error) { return 42, nil }
+		g.replies = [][]string{{call(1, "escalate", `{"ask":"Fill the store?","why":"The build reads its files from the store.",`+
+			`"info":"The store answers 404 for four files.","recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]}`)},
+			{say(choiceReply)}, {say("never read")}}
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		if n := len(g.calls()); n != 2 {
+			t.Fatalf("%d model calls, want 2", n)
+		}
+	})
+	t.Run("a card filed on track human", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
+		g.replies = [][]string{{call(1, "new_card", `{"title":"Keep the file or move the line?","why":"The build needs the pin.",`+
+			`"summary":"It asks where the pin goes.","body":"Pull request #9 drops the pin.","track":"human","track_reason":"a human decides it"}`)},
+			{say(choiceReply)}, {say("never read")}}
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		if len(r.fg.issues) != 1 {
+			t.Fatalf("%d issues filed, want the human card", len(r.fg.issues))
+		}
+		if n := len(g.calls()); n != 2 {
+			t.Fatalf("%d model calls, want 2", n)
+		}
+	})
+	t.Run("an open ask of an earlier turn", func(t *testing.T) {
+		r, _, g := newChatRig(t)
+		ck, s := r.loggedIn(t)
+		g.replies = [][]string{{call(1, "ask", choiceAsk)}, {say(choiceReply)}, {say("never read")}}
+		chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is left?"}})
+		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, factoryd.WakeTimer, "Timer: check the choice."); err != nil {
+			t.Fatalf("StartWake: %v", err)
+		}
+		if n := len(g.calls()); n != 2 {
+			t.Fatalf("%d model calls, want 2", n)
+		}
+	})
+	t.Run("an open escalation of the thread", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "sf/code",
+			IssueNumber: 14, Objective: "needs you: which store?"}})
+		inbox, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation,
+			Content: "#14 needs you: Which store?", Choices: []string{"Postgres", "SQLite"}, TaskID: "t-h", Conversation: inbox}); err != nil {
+			t.Fatal(err)
+		}
+		g.replies = [][]string{{say(choiceReply)}, {say("never read")}}
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		if n := len(g.calls()); n != 1 {
+			t.Fatalf("%d model calls, want 1", n)
+		}
+	})
+	t.Run("a plain report", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		g.replies = [][]string{{say("#5 waits for a work slot. Nothing needs you.")}, {say("never read")}}
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		if n := len(g.calls()); n != 1 {
+			t.Fatalf("%d model calls, want 1", n)
+		}
+	})
+}
+
+// putsChoice reads a choice named as the reader's and a question put to
+// them, outside code and quotes; a report, a question the reply relays
+// and a question in code are none.
+func TestPutsChoice(t *testing.T) {
+	for _, c := range []struct {
+		reply string
+		want  bool
+	}{
+		{choiceReply, true},
+		{"**The Go pin still needs your choice.** Its checks pass.", true},
+		{"Two ways stand. Pick between keeping `images.yaml` and moving the line.", true},
+		{"The fix is ready.\n\nShould I merge #12 now?", true},
+		{"Do you want the replica or the shard?", true},
+		{"Nothing moved since 07:37 UTC. Nothing needs you.", false},
+		{"It asks: use a replica?", false},
+		{"You asked “should I merge it?” and the answer is no.", false},
+		{"The check runs `ok := x == y?`.", false},
+		{"I filed #2441, and it needs no choice from you now.", false},
+		{"See [the run](https://ci.example/run?id=4).", false},
+	} {
+		if got := putsChoice(c.reply); got != c.want {
+			t.Errorf("putsChoice(%q) = %v, want %v", c.reply, got, c.want)
+		}
+	}
+}
+
 // The ask tool refuses a question without its bounds: a choice short of
 // two names the rule, the refusal feeds the model a correction, and no
 // ask row is stored.
