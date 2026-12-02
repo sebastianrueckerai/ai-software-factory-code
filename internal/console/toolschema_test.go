@@ -14,12 +14,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
-// coreTools are the project agent's 44 core tools, rareTools the 32 behind
+// coreTools are the project agent's 46 core tools, rareTools the 32 behind
 // tool_schema and attachedTools the 3 an attachment brings, each in
 // policy.ChatTools order.
 var (
 	coreTools = []string{"system", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff", "plan", "pr", "file", "tree", "grep",
-		"web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search", "new_card", "comment", "tell_card",
+		"outline", "uses", "web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search", "new_card", "comment", "tell_card",
 		"retry", "request_changes", "approve_merge", "deny_merge", "answer_criteria", "close", "edit", "give_room", "hold_card", "release_hold", "read_doc",
 		"notes_read", "notes_write", "escalate", "active_threads", "chat_search", "inbox", "watch_card", "unwatch_card", "set_timer", "ask"}
 	rareTools = []string{"board", "ci", "alerts", "deployment_health", "cluster_facts", "resources", "settings", "policy", "project_images",
@@ -29,7 +29,7 @@ var (
 	attachedTools = []string{"analyze_image", "read_attachment", "summarize_attachment"}
 )
 
-// The three tiers split the chat's tools: 44 + 32 + 3 = 79, the 81 tools
+// The three tiers split the chat's tools: 46 + 32 + 3 = 81, the 83 tools
 // less steer and card_history.
 func TestTiersPartitionTheChatTools(t *testing.T) {
 	tiers := chatTiers()
@@ -39,8 +39,8 @@ func TestTiersPartitionTheChatTools(t *testing.T) {
 	equal(t, "core", inOrder(tiers.Chat), coreTools)
 	equal(t, "rare", inOrder(tiers.Rare), rareTools)
 	equal(t, "attached", inOrder(tiers.Attached), attachedTools)
-	if n := len(tiers.Chat) + len(tiers.Rare) + len(tiers.Attached); n != 79 || len(policy.ChatTools) != 79 {
-		t.Errorf("the tiers hold %d tools and policy.ChatTools %d, want 79 each", n, len(policy.ChatTools))
+	if n := len(tiers.Chat) + len(tiers.Rare) + len(tiers.Attached); n != 81 || len(policy.ChatTools) != 81 {
+		t.Errorf("the tiers hold %d tools and policy.ChatTools %d, want 81 each", n, len(policy.ChatTools))
 	}
 	all := slices.Concat(tiers.Chat, tiers.Rare, tiers.Attached)
 	slices.Sort(all)
@@ -124,8 +124,8 @@ func toolEvent(t *testing.T, line string) (string, any, string) {
 	return e.Name, e.Arguments, e.Result
 }
 
-// A fresh thread with no attachment offers the 44 core tools, tool_schema
-// and guide, 46, and no rare or attached tool.
+// A fresh thread with no attachment offers the 46 core tools, tool_schema
+// and guide, 48, and no rare or attached tool.
 func TestOfferedHoldsTheCoreAndToolSchema(t *testing.T) {
 	calls, _ := newAgentRig(t).turn(t, [][]string{{say("ok")}})
 	names, _ := requestTools(t, calls[0])

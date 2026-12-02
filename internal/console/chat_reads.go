@@ -830,16 +830,37 @@ func (t *turn) treeText(in toolInput) (string, error) {
 	return b.String(), nil
 }
 
-// The grep read's bounds: the tarball it reads is at most archiveLimit
-// bytes, the walk opens at most grepFiles files and of each its first
-// fileLimit bytes, stops at grepMatches and shows a line's first
-// grepLine characters.
+// The tarball a read fetches is at most archiveLimit bytes. The grep
+// walk opens at most grepFiles files and of each its first fileLimit
+// bytes, stops at grepMatches and shows a line's first grepLine
+// characters.
 const (
 	archiveLimit = 100 << 20
 	grepFiles    = 2000
 	grepMatches  = 50
 	grepLine     = 200
 )
+
+// archive is the gzip tarball of the project's repository at ref for the
+// read tool: a ref with none, or one over archiveLimit, refused.
+func (t *turn) archive(tool, ref string) ([]byte, error) {
+	repo, err := factoryd.SplitRepo(t.p.Repository)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := t.c.callAs(t.r.Context(), t.a.s, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/archive/%s.tar.gz",
+		url.PathEscape(repo.Owner), url.PathEscape(repo.Name), url.PathEscape(ref)), nil, http.StatusOK, archiveLimit+1)
+	if ae := (*apiError)(nil); errors.As(err, &ae) && ae.status == http.StatusNotFound {
+		return nil, refuse(http.StatusNotFound, fmt.Sprintf("There is no archive at %s.", ref))
+	}
+	if err != nil {
+		return nil, &forgejoRefusal{what: "read the archive", err: err}
+	}
+	if int64(len(raw)) > archiveLimit {
+		return nil, refuse(http.StatusRequestEntityTooLarge, fmt.Sprintf("The archive of %s is over the %s read's limit of %s.", ref, tool, imageSize(archiveLimit)))
+	}
+	return raw, nil
+}
 
 // grepText is the grep tool's answer: the files of the project's
 // repository at a ref (default main) whose lines match a pattern, read
@@ -858,20 +879,9 @@ func (t *turn) grepText(in toolInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	repo, err := factoryd.SplitRepo(t.p.Repository)
+	raw, err := t.archive("grep", in.Ref)
 	if err != nil {
 		return "", err
-	}
-	raw, err := t.c.callAs(t.r.Context(), t.a.s, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/archive/%s.tar.gz",
-		url.PathEscape(repo.Owner), url.PathEscape(repo.Name), url.PathEscape(in.Ref)), nil, http.StatusOK, archiveLimit+1)
-	if ae := (*apiError)(nil); errors.As(err, &ae) && ae.status == http.StatusNotFound {
-		return "", refuse(http.StatusNotFound, fmt.Sprintf("There is no archive at %s.", in.Ref))
-	}
-	if err != nil {
-		return "", &forgejoRefusal{what: "read the archive", err: err}
-	}
-	if int64(len(raw)) > archiveLimit {
-		return "", refuse(http.StatusRequestEntityTooLarge, fmt.Sprintf("The archive of %s is over the grep read's limit of %s.", in.Ref, imageSize(archiveLimit)))
 	}
 	gz, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
