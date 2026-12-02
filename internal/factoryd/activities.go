@@ -1150,9 +1150,11 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 	s := sessionSpec{id: newID("s-"), owner: r.ownerID(), activity: info.WorkflowExecution.RunID + "/" + info.ActivityID, parent: in.ParentSessionID, parentStop: in.ParentStop, parentOutcome: in.ParentOutcome, parentTrip: in.ParentTrip, parentDeadEnd: in.ParentDeadEnd,
 		findings: in.Findings, answers: in.Answers, posterInfo: in.PosterInfo, model: in.Model, repo: repo, attempt: in.Attempt, checkInAsk: in.CheckInAsk,
 		lastGates: in.LastGates, handover: in.Handover, holdStop: in.HoldStop}
-	if s.policy, err = r.pinned(ctx, in.PolicyVersion); err != nil {
+	v, err := r.pinnedVersion(ctx, in.PolicyVersion)
+	if err != nil {
 		return SessionResult{}, named("policy", err)
 	}
+	s.policy = v.Document
 	// the project decides whether replan is offered and which companions
 	// the session reads: a read error offers none and clones none, and the
 	// session runs
@@ -1185,6 +1187,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 	if s.cardRole != "" {
 		s.step = "coding-card"
 	}
+	s.change = v.StepChangeOf(t.Repository, s.step)
 	opened, err := r.openedProofs(ctx, t, plan)
 	if err != nil {
 		return SessionResult{}, named("opened proofs", err)

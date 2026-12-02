@@ -35,6 +35,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -299,6 +300,7 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 		Budget:     factoryd.TokenBudget{AnswerTokens: s.env.answerTokens, HeadroomTokens: s.env.headroomTokens},
 		Steps:      s.env.steps,
 		MapCheck:   s.env.mapCheck,
+		StepChange: s.env.stepChange,
 	}
 	briefCtx, cancel := context.WithTimeout(ctx, briefWait)
 	card, err := s.oc.CardText(briefCtx)
@@ -612,6 +614,9 @@ type workerEnv struct {
 	// step is the session's prompt step (STEP), whose profile gives the
 	// session its system prompt, its tools and its first turn
 	step string
+	// stepChange is the project's change to step's profile (STEP_CHANGE);
+	// the zero change without one
+	stepChange policy.StepChange
 	// directories are the card's (DIRECTORIES), for the brief's map;
 	// repoMap (REPO_MAP) is a finished map, which replaces it
 	directories []string
@@ -736,6 +741,11 @@ func loadEnv() (workerEnv, error) {
 	if raw := str("IMAGE_MANIFEST"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &e.image); err != nil {
 			return e, fmt.Errorf("IMAGE_MANIFEST: %w", err)
+		}
+	}
+	if raw := str("STEP_CHANGE"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &e.stepChange); err != nil {
+			return e, fmt.Errorf("STEP_CHANGE: %w", err)
 		}
 	}
 	return e, nil

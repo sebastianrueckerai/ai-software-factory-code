@@ -242,9 +242,11 @@ func reportDeadline(activityDeadline time.Time, agentTime, reserve time.Duration
 func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, standing, step string, pin int64, guide string, findings, answers []string, extra reportExtra) (end reportEnd, err error) {
 	s := sessionSpec{id: newID("s-"), owner: r.ownerID(), model: model, repo: repo, startRef: t.SHA, step: step, report: true, guide: guide, standing: standing, findings: findings, answers: answers, planner: slices.Contains(plannerSteps, step),
 		branches: extra.branches, record: extra.record, directories: extra.directories, repoMap: extra.repoMap}
-	if s.policy, err = r.pinned(ctx, pin); err != nil {
+	v, err := r.pinnedVersion(ctx, pin)
+	if err != nil {
 		return reportEnd{}, err
 	}
+	s.policy, s.change = v.Document, v.StepChangeOf(t.Repository, step)
 	s.model = sessionModel(s.policy, t, s.model)
 	if extra.alias != "" {
 		s.model = onAlias(s.model, extra.alias)

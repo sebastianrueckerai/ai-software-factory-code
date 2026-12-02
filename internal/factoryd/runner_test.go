@@ -1502,6 +1502,36 @@ func TestReportSessionGetsNoRequestTool(t *testing.T) {
 	}
 }
 
+// A project's change to the session's step reaches the pod: STEP_CHANGE
+// holds its JSON only when it changes something, and TOOLS loses guide
+// when the change takes every skill of coding-card's four.
+func TestWorkerPodSpecCarriesTheStepChange(t *testing.T) {
+	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
+	doc := testPolicyVersion().Document
+	coder := doc.Classes["coder"]
+	coder.Tools = map[string]policy.ToolCap{policy.ToolGuide: {}, policy.ToolRequestInfo: {}}
+	doc.Classes["coder"] = coder
+	task := Task{ID: "t1", Repository: "sf/repo", RequiredCapabilities: []string{"coder"}, Track: "direct"}
+	for _, tc := range []struct {
+		change      policy.StepChange
+		tools, json string
+	}{
+		{policy.StepChange{}, `["guide","request_info"]`, ""},
+		{policy.StepChange{RemoveTools: []string{"outline", "uses"}}, `["guide","request_info"]`, `{"remove_tools":["outline","uses"]}`},
+		{policy.StepChange{RemoveSkills: []string{"coding/debugging", "coding/delegate-card", "coding/ask-human", "coding/request-tool"}}, `["request_info"]`,
+			`{"remove_skills":["coding/debugging","coding/delegate-card","coding/ask-human","coding/request-tool"]}`},
+	} {
+		pod := r.workerPodSpec(task, sessionSpec{id: "s-1", step: "coding-card", change: tc.change, policy: doc})
+		env := containerEnv(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))
+		if got := env["TOOLS"]; got != tc.tools {
+			t.Errorf("change %+v: TOOLS = %s, want %s", tc.change, got, tc.tools)
+		}
+		if got, ok := env["STEP_CHANGE"]; got != tc.json || ok != (tc.json != "") {
+			t.Errorf("change %+v: STEP_CHANGE = %q, %v; want %q", tc.change, got, ok, tc.json)
+		}
+	}
+}
+
 // A writer's hand-filed card: the last line "Directories: <dir>, <dir>" of
 // its issue body, key in any case, names the directories of its brief's
 // map (the pod's DIRECTORIES); the title is no line of the body. An
@@ -2898,6 +2928,31 @@ func TestRunSessionPassesThePinnedStepCap(t *testing.T) {
 				t.Fatalf("STEPS = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// The worker's step change is the pinned version's, for the task's project
+// and the session's step; the version in force is never read.
+func TestRunSessionPassesThePinnedStepChange(t *testing.T) {
+	task := Task{ID: "t5", Status: "running", Objective: "steps", Repository: "sf/repo", Track: "direct"}
+	kube := newFakeKube()
+	runner, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	pinned, current := testPolicyVersion(), testPolicyVersion()
+	pinned.Projects = map[string]policy.ProjectConfig{"repo": {Repository: "sf/repo", Steps: map[string]policy.StepChange{
+		"coding":       {RemoveTools: []string{"outline"}},
+		"planner-spec": {AddSkills: []string{"planner/code-reading"}},
+	}}}
+	current.ID, current.Projects = 8, map[string]policy.ProjectConfig{"repo": {Repository: "sf/repo", Steps: map[string]policy.StepChange{
+		"coding": {RemoveTools: []string{"uses"}},
+	}}}
+	runner.cfg.Policy = func() policy.Version { return current }
+	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
+	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t5", Attempt: 1, Model: "m", PolicyVersion: 7}, nil,
+		pushedLine("c0ffee")+"\n"+resultLine(true, "pushed")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := podEnv(kube.podAt(0))["STEP_CHANGE"], `{"remove_tools":["outline"]}`; got != want {
+		t.Fatalf("STEP_CHANGE = %q, want %q", got, want)
 	}
 }
 

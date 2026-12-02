@@ -118,7 +118,7 @@ func agentDocLoopBrief(id string, v policy.Version) harness.TaskBrief {
 	}
 	b.IssueURL = "https://git.example/owner/name/issues/7"
 	b.Repository = agentDocLoopRepo
-	b.Tools = prompts.Offered(b.Step, v.Document.Tools([]string{agentDocLoopClass(id)}, false))
+	b.Tools = prompts.Offered(b.Step, v.Document.Tools([]string{agentDocLoopClass(id)}, false), policy.StepChange{})
 	b.PosterInfo, b.LeftOut = agentDocLoopPosters()
 	if id == "coding" || id == "message-responder" {
 		b.Facts = SessionFacts{BudgetEUR: 5, SpentEUR: 1.25, ReserveEUR: v.Document.Limits.GateReserve(), TimeLeft: 97 * time.Minute,
@@ -687,7 +687,7 @@ func agentDocLoopRun(ctx context.Context, id, bin, bake string, v policy.Version
 	if err != nil {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: %s: %w", id, err)
 	}
-	profile, _ := prompts.ProfileOf(brief.Step)
+	profile, _ := prompts.ProfileOf(brief.Step, policy.StepChange{})
 	wire, err := agentDocLoopWireSpans(body, prompt.Standing(), profile.AgentsMD && agentsMD != "")
 	if err != nil {
 		return nil, agentdoc.Recorded{}, fmt.Errorf("agentdoc: %s: %w", id, err)
@@ -722,7 +722,7 @@ func agentDocMomentBrief(id, moment string, v policy.Version, card ContextFixtur
 	if b.AuthorStanding == "" {
 		b.AuthorStanding = harness.StandingOutside
 	}
-	b.Tools = prompts.Offered(step, v.Document.Tools([]string{agentDocLoopClass(id)}, false))
+	b.Tools = prompts.Offered(step, v.Document.Tools([]string{agentDocLoopClass(id)}, false), policy.StepChange{})
 	switch id {
 	case "planner":
 		b.ReportMode, b.Report = true, planGuide(stepPlanSpec, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")

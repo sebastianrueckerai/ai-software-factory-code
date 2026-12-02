@@ -18,7 +18,7 @@ const ToolSchemaName = "tool_schema"
 // chatTiers are the project agent's profile's tool tiers: the core tools,
 // the rare ones behind tool_schema and the ones an attachment brings.
 func chatTiers() prompts.Tools {
-	p, _ := prompts.ProfileOf("project-agent")
+	p, _ := prompts.ProfileOf("project-agent", policy.StepChange{})
 	return p.Tools
 }
 
@@ -96,7 +96,7 @@ func (t *turn) offered() []factoryd.OperatorTool {
 	if len(index) > 0 {
 		defs = append(defs, toolSchemaDef(index))
 	}
-	if tool, ok := prompts.GuideTool("project-agent"); ok {
+	if tool, ok := prompts.GuideTool("project-agent", policy.StepChange{}); ok {
 		defs = append(defs, factoryd.OperatorTool{Name: tool.Name, Description: tool.Description, Parameters: tool.Parameters})
 	}
 	return defs
@@ -155,7 +155,7 @@ func (t *turn) guide(args string) string {
 	if err := json.Unmarshal([]byte(args), &in); err != nil {
 		return "The arguments are no JSON object of " + prompts.GuideToolName + "'s parameters."
 	}
-	body, _ := prompts.Skill("project-agent", in.Name)
+	body, _ := prompts.Skill("project-agent", in.Name, policy.StepChange{})
 	return body
 }
 

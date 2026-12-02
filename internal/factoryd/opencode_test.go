@@ -245,7 +245,7 @@ func TestTokenBudgetNeedsHeadroom(t *testing.T) {
 }
 
 func TestOpencodeConfigTargetsLocalProxy(t *testing.T) {
-	cfgJSON, err := buildOpencodeConfig("coding", "http://127.0.0.1:45678", "factory", "factory-main", 10000, 40, nil)
+	cfgJSON, err := buildOpencodeConfig("coding", policy.StepChange{}, "http://127.0.0.1:45678", "factory", "factory-main", 10000, 40, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestOpencodeConfigTargetsLocalProxy(t *testing.T) {
 // rejected call continues the loop (processor.ts:200-201, 647); steps caps
 // every agent that loops (session/prompt.ts:1178-1179).
 func TestOpencodeConfigGolden(t *testing.T) {
-	got, err := buildOpencodeConfig("coding", "http://127.0.0.1:45678", "factory", "factory-main", 10000, 40, nil)
+	got, err := buildOpencodeConfig("coding", policy.StepChange{}, "http://127.0.0.1:45678", "factory", "factory-main", 10000, 40, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestOpencodeConfigGolden(t *testing.T) {
 		t.Fatalf("config =\n%s\nwant\n%s", indented.String(), want)
 	}
 	for _, steps := range []int{0, -1} {
-		if _, err := buildOpencodeConfig("coding", "http://127.0.0.1:45678", "factory", "factory-main", 10000, steps, nil); err == nil {
+		if _, err := buildOpencodeConfig("coding", policy.StepChange{}, "http://127.0.0.1:45678", "factory", "factory-main", 10000, steps, nil); err == nil {
 			t.Errorf("steps %d accepted: a session must not run uncapped", steps)
 		}
 	}
@@ -1355,7 +1355,7 @@ func timeoutOverShellCap(s string) string {
 // The stronger model is declared beside the session's, so a running
 // session can switch to it (roadmap 222, item 5); none twice.
 func TestOpencodeConfigDeclaresTheStrongerModel(t *testing.T) {
-	got, err := buildOpencodeConfig("coding", "http://127.0.0.1:45678", "factory", "small", 10000, 40, nil, "big", "")
+	got, err := buildOpencodeConfig("coding", policy.StepChange{}, "http://127.0.0.1:45678", "factory", "small", 10000, 40, nil, "big", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1381,7 +1381,7 @@ func TestOpencodeConfigDeclaresTheStrongerModel(t *testing.T) {
 // A session runs one agent: opencode's task tool is off and its
 // general and explore agents are not configured.
 func TestBuildOpencodeConfigHasNoTaskAgents(t *testing.T) {
-	got, err := buildOpencodeConfig("coding", "http://127.0.0.1:45678", "factory", "big", 10000, 40, nil)
+	got, err := buildOpencodeConfig("coding", policy.StepChange{}, "http://127.0.0.1:45678", "factory", "big", 10000, 40, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1420,7 +1420,7 @@ func TestBriefStatesTheSessionsFacts(t *testing.T) {
 // 0), and the compaction block rides the session's own model having a
 // window.
 func TestOpencodeConfigDerivesLimitsFromTheServedWindows(t *testing.T) {
-	raw, err := buildOpencodeConfig("coding", "http://127.0.0.1:45678", "factory", "big", 10000, 40,
+	raw, err := buildOpencodeConfig("coding", policy.StepChange{}, "http://127.0.0.1:45678", "factory", "big", 10000, 40,
 		map[string]servedModel{"big": {Window: 1000000}, "premium": {Window: 128000}}, "premium")
 	if err != nil {
 		t.Fatal(err)
@@ -1462,7 +1462,7 @@ func TestOpencodeConfigNamesTheServedModel(t *testing.T) {
 		"a gateway that names none": {map[string]servedModel{"small": {Window: 128000}}, "small"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			raw, err := buildOpencodeConfig("coding", "http://127.0.0.1:45678", "factory", "small", 10000, 40, tc.windows)
+			raw, err := buildOpencodeConfig("coding", policy.StepChange{}, "http://127.0.0.1:45678", "factory", "small", 10000, 40, tc.windows)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1493,7 +1493,7 @@ func TestOpencodeConfigNamesTheServedModel(t *testing.T) {
 // A model whose window the gateway cannot name keeps the trust cap and
 // opencode's own threshold: no input line turns the auto compaction on.
 func TestOpencodeConfigWithoutAContextCapLeavesOpencodesDefault(t *testing.T) {
-	raw, err := buildOpencodeConfig("coding", "http://127.0.0.1:45678", "factory", "small", 10000, 40, nil)
+	raw, err := buildOpencodeConfig("coding", policy.StepChange{}, "http://127.0.0.1:45678", "factory", "small", 10000, 40, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1726,7 +1726,7 @@ func TestObjectiveTextCarriesTheDigestAfterTheHandover(t *testing.T) {
 // keeps the question tool denied, and carries its own step's standing
 // text as the build agent's prompt: the screening's, never the coding's.
 func TestBuildOpencodeConfigHasTheConstants(t *testing.T) {
-	raw, err := buildOpencodeConfig("screening", "http://127.0.0.1:45678", "factory", "small", 10000, 40, nil)
+	raw, err := buildOpencodeConfig("screening", policy.StepChange{}, "http://127.0.0.1:45678", "factory", "small", 10000, 40, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1747,6 +1747,26 @@ func TestBuildOpencodeConfigHasTheConstants(t *testing.T) {
 	screening, coding := testPrompt(t, "screening", nil).Standing(), testPrompt(t, "coding", nil).Standing()
 	if got := cfg.Agent["build"].Prompt; got != screening || got == coding {
 		t.Errorf("agent.build.prompt = %q, want the screening's standing text %q", got, screening)
+	}
+}
+
+// The project's change reaches the session's permissions: coding-card
+// without outline denies it, and with it keeps it open.
+func TestBuildOpencodeConfigTakesTheStepChange(t *testing.T) {
+	for change, want := range map[*policy.StepChange]any{{}: nil, {RemoveTools: []string{"outline"}}: "deny"} {
+		raw, err := buildOpencodeConfig("coding-card", *change, "http://127.0.0.1:45678", "factory", "small", 10000, 40, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cfg struct {
+			Permission map[string]any `json:"permission"`
+		}
+		if err := json.Unmarshal(raw, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.Permission["outline"]; got != want {
+			t.Errorf("change %+v: permission outline = %v, want %v", *change, got, want)
+		}
 	}
 }
 

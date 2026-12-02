@@ -119,6 +119,13 @@ func (t Tree) ProjectOf(repository string) (string, ProjectConfig, bool) {
 	return "", ProjectConfig{}, false
 }
 
+// StepChangeOf is the change the project file naming repository makes to
+// step; none when no file names repository or the file leaves step alone.
+func (t Tree) StepChangeOf(repository, step string) StepChange {
+	_, p, _ := t.ProjectOf(repository)
+	return p.Steps[step]
+}
+
 // ProjectCap is the name of repository's project and its month cap, its
 // file's budget.month_eur: +Inf when the file sets none or no file names
 // repository.
@@ -348,6 +355,24 @@ type ProjectConfig struct {
 	// Parts are the groups of files the follow pass moves, one pull request
 	// each, in the order of their moves. Absent: none.
 	Parts []Part `yaml:"parts,omitempty" json:"parts,omitempty"`
+	// Steps changes, by harness step, the built-in tools and the skills
+	// the step's sessions get in this project. Absent: every step as its
+	// profile has it.
+	Steps map[string]StepChange `yaml:"steps,omitempty" json:"steps,omitempty"`
+}
+
+// StepChange is one harness step's change in a project: built-in tools
+// taken away, skills added and taken away. A project never adds a tool.
+type StepChange struct {
+	// RemoveTools are built-in tools of the step's profile its sessions
+	// do not get. Absent: none.
+	RemoveTools []string `yaml:"remove_tools,omitempty" json:"remove_tools,omitempty"`
+	// AddSkills are skills of the catalog, named class/name, the step's
+	// sessions get after the profile's. Absent: none.
+	AddSkills []string `yaml:"add_skills,omitempty" json:"add_skills,omitempty"`
+	// RemoveSkills are skills of the step's profile its sessions do not
+	// get. Absent: none.
+	RemoveSkills []string `yaml:"remove_skills,omitempty" json:"remove_skills,omitempty"`
 }
 
 // The lanes of a part: alone merges once its checks are green, human waits

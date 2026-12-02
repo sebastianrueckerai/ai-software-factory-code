@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"encoding/json"
 	"math"
 	"reflect"
 	"slices"
@@ -564,5 +565,52 @@ func TestPartsAndTheFollowPass(t *testing.T) {
 	}
 	if p := resolvedSchema(t, "project.schema.json").Schema().Properties["parts"]; p == nil {
 		t.Fatal("project schema has no parts property")
+	}
+}
+
+// A project's steps block reads into StepChange by step, the same through
+// YAML and JSON, and has no key that adds a tool.
+func TestProjectStepsRoundTrip(t *testing.T) {
+	files := fixtureTree(t)
+	files["projects/demo-app.yaml"] = append(files["projects/demo-app.yaml"],
+		"steps:\n  coding-card: {remove_tools: [outline, uses], add_skills: [coding/code-reading]}\n  planner-spec: {add_skills: [planner/code-reading], remove_skills: [planner/x]}\n"...)
+	tree, err := ParseTree(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]StepChange{
+		"coding-card":  {RemoveTools: []string{"outline", "uses"}, AddSkills: []string{"coding/code-reading"}},
+		"planner-spec": {AddSkills: []string{"planner/code-reading"}, RemoveSkills: []string{"planner/x"}},
+	}
+	got := tree.Projects["demo-app"].Steps
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("steps = %+v, want %+v", got, want)
+	}
+	y, err := yaml.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back map[string]StepChange
+	if err := yaml.Unmarshal(y, &back); err != nil || !reflect.DeepEqual(back, want) {
+		t.Fatalf("YAML round trip = %+v, %v; want %+v", back, err, want)
+	}
+	j, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"coding-card":{"remove_tools":["outline","uses"],"add_skills":["coding/code-reading"]},"planner-spec":{"add_skills":["planner/code-reading"],"remove_skills":["planner/x"]}}`; string(j) != want {
+		t.Fatalf("JSON = %s, want %s", j, want)
+	}
+	if got := tree.Projects["linkshort"].Steps; got != nil {
+		t.Fatalf("linkshort steps = %+v, want none", got)
+	}
+	files["projects/demo-app.yaml"] = append(files["projects/demo-app.yaml"][:len(files["projects/demo-app.yaml"])-len("  planner-spec: {add_skills: [planner/code-reading], remove_skills: [planner/x]}\n")],
+		"  planner-spec: {add_tools: [web]}\n"...)
+	if _, err := ParseTree(files); err == nil || !strings.Contains(err.Error(), "add_tools") {
+		t.Fatalf("ParseTree with add_tools = %v, want a refusal naming add_tools", err)
+	}
+	step := resolvedSchema(t, "project.schema.json").Schema().Properties["steps"]
+	if step == nil || step.AdditionalProperties == nil || len(step.AdditionalProperties.Properties) != 3 {
+		t.Fatalf("project schema steps = %+v, want an object of the three keys of StepChange", step)
 	}
 }

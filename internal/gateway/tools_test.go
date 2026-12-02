@@ -2350,12 +2350,13 @@ func TestPlannerFilingTools(t *testing.T) {
 }
 
 // guideSession is an MCP session of a caller whose task runs and whose
-// class allows guide, with the worker's X-Factory-Step in its caller's step.
-func guideSession(t *testing.T, step string) *mcp.ClientSession {
+// class allows guide, with the worker's X-Factory-Step in its caller's step
+// and steps the task's project file's steps.
+func guideSession(t *testing.T, step string, steps map[string]policy.StepChange) *mcp.ClientSession {
 	t.Helper()
 	pv := testPolicy(7, 20)
 	pv.Document.Classes["all"] = policy.Class{Tools: map[string]policy.ToolCap{policy.ToolGuide: {}}}
-	pv.Projects = map[string]policy.ProjectConfig{"code": {Repository: "sf/code", Namespaces: []string{"factory"}}}
+	pv.Projects = map[string]policy.ProjectConfig{"code": {Repository: "sf/code", Namespaces: []string{"factory"}, Steps: steps}}
 	task := Task{ID: "t-1", BudgetEUR: 1, Status: "running", Classes: []string{"all"}, Repository: "sf/code"}
 	c := &toolCaller{pv: &pv, task: task, session: "s-1", step: step}
 	server, client := mcp.NewInMemoryTransports()
@@ -2375,7 +2376,7 @@ func guideSession(t *testing.T, step string) *mcp.ClientSession {
 // its trigger line, and refuses a name that is no skill of the job with the
 // skills it may read.
 func TestGuideAnswersASkillAndRefusesANameOfAnotherJob(t *testing.T) {
-	session := guideSession(t, "coding")
+	session := guideSession(t, "coding", nil)
 	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: policy.ToolGuide, Arguments: map[string]any{"name": "request-tool"}})
 	if err != nil {
 		t.Fatal(err)
@@ -2401,5 +2402,64 @@ func TestGuideAnswersASkillAndRefusesANameOfAnotherJob(t *testing.T) {
 	const want = "guide: tables is no skill of this job: read one of debugging, delegate-card, ask-human, request-tool"
 	if got := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(got, want) {
 		t.Errorf("the refusal = %q, want it to hold %q", got, want)
+	}
+}
+
+// The guide tool follows the project's change to the step: coding-card
+// given coding/code-reading lists it fifth and answers it; a project with
+// no steps keeps the profile's four and refuses it.
+func TestGuideFollowsTheProjectsStepChange(t *testing.T) {
+	full, err := os.ReadFile("../prompts/skills/coding/code-reading.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, _ := strings.Cut(strings.TrimSpace(string(full)), "\n\n")
+	for name, tc := range map[string]struct {
+		steps map[string]policy.StepChange
+		enum  []any
+		read  bool
+	}{
+		"code-reading added": {map[string]policy.StepChange{"coding-card": {AddSkills: []string{"coding/code-reading"}}},
+			[]any{"debugging", "delegate-card", "ask-human", "request-tool", "code-reading"}, true},
+		"no steps": {nil, []any{"debugging", "delegate-card", "ask-human", "request-tool"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			session := guideSession(t, "coding-card", tc.steps)
+			list, err := session.ListTools(context.Background(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == policy.ToolGuide })
+			if i < 0 {
+				t.Fatal("tools/list holds no guide")
+			}
+			raw, err := json.Marshal(list.Tools[i].InputSchema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var schema struct {
+				Properties struct {
+					Name struct {
+						Enum []any `json:"enum"`
+					} `json:"name"`
+				} `json:"properties"`
+			}
+			if err := json.Unmarshal(raw, &schema); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(schema.Properties.Name.Enum, tc.enum) {
+				t.Errorf("guide enum = %v, want %v", schema.Properties.Name.Enum, tc.enum)
+			}
+			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: policy.ToolGuide, Arguments: map[string]any{"name": "code-reading"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := res.Content[0].(*mcp.TextContent).Text; tc.read && (res.IsError || got != body) {
+				t.Errorf("guide code-reading = %q (error %v), want the file without its first two lines", got, res.IsError)
+			}
+			if !tc.read && !res.IsError {
+				t.Error("guide code-reading is answered for a project that adds no skill")
+			}
+		})
 	}
 }

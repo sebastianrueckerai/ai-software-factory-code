@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // A step is offered the tools its class allows that its profile names, in
@@ -15,10 +17,10 @@ func TestOfferedIsTheProfileInsideTheClass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.offered("s", []string{"escalate", "manual", "digest"}); !slices.Equal(got, []string{"manual", "digest"}) {
+	if got := c.offered("s", []string{"escalate", "manual", "digest"}, policy.StepChange{}); !slices.Equal(got, []string{"manual", "digest"}) {
 		t.Errorf("offered = %q, want [manual digest]", got)
 	}
-	if got := c.offered("s", []string{"escalate"}); got == nil || len(got) != 0 {
+	if got := c.offered("s", []string{"escalate"}, policy.StepChange{}); got == nil || len(got) != 0 {
 		t.Errorf("offered = %#v, want an empty slice", got)
 	}
 }

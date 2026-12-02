@@ -724,8 +724,10 @@ type sessionSpec struct {
 	added  time.Duration
 	budget float64
 	// step is the session's prompt step (prompts.Profiles), which the
-	// worker builds its prompt with
-	step string
+	// worker builds its prompt with; change is the pinned policy's
+	// change to it for the task's project
+	step   string
+	change policy.StepChange
 	// report marks a report session, which pushes nothing; guide is the
 	// text its brief ends with, "" for none
 	report bool
@@ -3007,7 +3009,7 @@ func (f *envFit) text(name, s, what string) string {
 const workerContainer = "worker"
 
 func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
-	tools := prompts.Offered(s.step, s.policy.Tools(t.RequiredCapabilities, policy.ToolCard(t.Source, t.ToolImage)))
+	tools := prompts.Offered(s.step, s.policy.Tools(t.RequiredCapabilities, policy.ToolCard(t.Source, t.ToolImage)), s.change)
 	if s.report {
 		// a report session's card restarts on no image
 		tools = slices.DeleteFunc(tools, func(tool string) bool { return tool == policy.ToolRequestTool })
@@ -3079,6 +3081,10 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 		cloneEnv = append(cloneEnv, map[string]any{"name": "TASK_PR", "value": strconv.FormatInt(t.PRNumber, 10)})
 	}
 	env = append(env, map[string]any{"name": "STEP", "value": s.step})
+	if c := s.change; len(c.RemoveTools)+len(c.AddSkills)+len(c.RemoveSkills) > 0 {
+		change, _ := json.Marshal(c)
+		env = append(env, map[string]any{"name": "STEP_CHANGE", "value": string(change)})
+	}
 	if s.report {
 		env = append(env, map[string]any{"name": "MODE", "value": "report"})
 		if s.guide != "" {

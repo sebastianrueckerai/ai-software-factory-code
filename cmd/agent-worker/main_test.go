@@ -25,6 +25,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 func setRequiredEnv(t *testing.T) {
@@ -41,6 +42,7 @@ func setRequiredEnv(t *testing.T) {
 		"AUTHOR": "", "AUTHOR_STANDING": "", "CARD_ROLE": "", "DOCS_DIR": "", "COMPANION_DIRS": "", "FACTS": "",
 		"MODE": "", "REPORT_GUIDE": "", "FINDINGS": "", "ANSWERS": "", "POSTER_INFO": "", "TOOLS": "",
 		"DIRECTORIES": "", "MIGRATION_GLOBS": "", "LEFT_OUT": "", "IMAGE_MANIFEST": "", "OTEL_EXPORTER_OTLP_ENDPOINT": "", "MAP_CHECK": "",
+		"STEP_CHANGE": "",
 		// a start puts its executable's directory first on PATH
 		"PATH": os.Getenv("PATH"),
 	} {
@@ -137,6 +139,31 @@ func TestLoadEnvReadsTheImage(t *testing.T) {
 	t.Setenv("IMAGE_MANIFEST", "not json")
 	if _, err := loadEnv(); err == nil || !strings.Contains(err.Error(), "IMAGE_MANIFEST") {
 		t.Fatalf("malformed IMAGE_MANIFEST: %v, want an error naming it", err)
+	}
+}
+
+// STEP_CHANGE, the project's change to the session's step, reaches the
+// worker as factoryd wrote it; absent, the step's profile is unchanged.
+func TestLoadEnvReadsTheStepChange(t *testing.T) {
+	setRequiredEnv(t)
+	if e, err := loadEnv(); err != nil || !reflect.DeepEqual(e.stepChange, policy.StepChange{}) {
+		t.Fatalf("no STEP_CHANGE: %+v, %v; want the zero change", e.stepChange, err)
+	}
+	want := policy.StepChange{RemoveTools: []string{"outline", "uses"}, AddSkills: []string{"coding/code-reading"}, RemoveSkills: []string{"coding/debugging"}}
+	raw, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setRequiredEnv(t)
+	t.Setenv("STEP_CHANGE", string(raw))
+	e, err := loadEnv()
+	if err != nil || !reflect.DeepEqual(e.stepChange, want) {
+		t.Fatalf("STEP_CHANGE %s: %+v, %v; want %+v", raw, e.stepChange, err, want)
+	}
+	setRequiredEnv(t)
+	t.Setenv("STEP_CHANGE", `{"remove_tools":"outline"}`)
+	if _, err := loadEnv(); err == nil || !strings.HasPrefix(err.Error(), "STEP_CHANGE: ") {
+		t.Fatalf("malformed STEP_CHANGE: %v, want an error naming it", err)
 	}
 }
 

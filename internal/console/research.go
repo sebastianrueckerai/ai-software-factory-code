@@ -41,7 +41,7 @@ var researchWall = 5 * time.Minute
 // dispatch runs, so the digest wrapper on big reads and pages rides
 // along. No sandbox, no writes.
 func researchTools() []string {
-	p, _ := prompts.ProfileOf("research")
+	p, _ := prompts.ProfileOf("research", policy.StepChange{})
 	return p.Tools.Chat
 }
 
