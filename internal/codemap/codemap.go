@@ -5,6 +5,7 @@ package codemap
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"fmt"
 	"io/fs"
 	"iter"
@@ -12,9 +13,12 @@ import (
 	"path"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
+	"unicode"
 	"unicode/utf8"
 
 	ts "github.com/tree-sitter/go-tree-sitter"
@@ -50,13 +54,22 @@ const (
 )
 
 // An index holds at most maxCode bytes of code, the files outline reads
-// and go.mod, and at most maxFiles files. Dir and Tar read another file
-// for its line count while maxOther bytes of such files last.
-const (
+// and go.mod, maxFiles files, maxDecls declarations and maxRefs
+// references. Dir and Tar read another file for its line count while
+// maxOther bytes of such files last. The index leaves out a code file
+// over maxParse bytes, as its syntax tree would take about 90 bytes of C
+// memory a node, a node as small as a byte or two, and one whose parse and
+// query take over fileTime.
+var (
 	maxCode  = 32 << 20
 	maxFiles = 20000
-	maxOther = 4 << 20
+	maxDecls = 250000
+	maxRefs  = 1000000
+	maxParse = 512 << 10
+	fileTime = 2 * time.Second
 )
+
+const maxOther = 4 << 20
 
 // Refusal is a result that tells the agent the state and the fitting action.
 type Refusal struct{ Text string }
@@ -88,13 +101,15 @@ type file struct {
 	comments [][2]uint     // byte ranges, behaviour-free comments only
 	guards   map[int]guard // by first line
 	strings  [][2]int      // the rows, from 0, that end inside a string
+	left     string        // why the index leaves the file out, or ""
 }
 
 // Build indexes files, a sequence of slash paths and their contents. A nil
 // content is a file other than code that the reader did not read: its
-// lines are not known. Build stops at the first file past a limit, and the
-// index then answers every query with the refusal that names it.
-func Build(files iter.Seq2[string, []byte]) *Index {
+// lines are not known. Build stops at the first file past a limit, or when
+// ctx ends, and the index then answers every query with the refusal that
+// names it: for ctx, its cause.
+func Build(ctx context.Context, files iter.Seq2[string, []byte]) *Index {
 	x := &Index{Read: "offset and limit", files: map[string]*file{}, mods: map[string]string{}}
 	query := map[*lang]*ts.Query{}
 	for _, l := range langs {
@@ -116,6 +131,7 @@ func Build(files iter.Seq2[string, []byte]) *Index {
 	}
 	jobs := make(chan job)
 	var wg sync.WaitGroup
+	var decls, refs atomic.Int64
 	// A parser's C memory comes from its thread's malloc arena: one thread
 	// per parser, and at most 8 parsers, keep the peak near 200 MB.
 	for range min(runtime.GOMAXPROCS(0), 8) {
@@ -131,7 +147,13 @@ func Build(files iter.Seq2[string, []byte]) *Index {
 			depth := uint(256)
 			c.SetMaxStartDepth(&depth)
 			for j := range jobs {
-				j.f.parse(p, c, query[j.f.lang], j.path, j.src)
+				end := time.Now().Add(fileTime)
+				if d, ok := ctx.Deadline(); ok && d.Before(end) {
+					end = d
+				}
+				j.f.parse(p, c, query[j.f.lang], j.path, j.src, end)
+				decls.Add(int64(len(j.f.decls)))
+				refs.Add(int64(len(j.f.refs)))
 			}
 		})
 	}
@@ -140,11 +162,7 @@ func Build(files iter.Seq2[string, []byte]) *Index {
 		if whole(p) {
 			code += len(src)
 		}
-		if len(x.paths) == maxFiles {
-			x.over = "over 20,000 files"
-		} else if code > maxCode {
-			x.over = "over 32 MiB of code"
-		}
+		x.over = limit(ctx, len(x.paths)+1, code, int(decls.Load()), int(refs.Load()))
 		if x.over != "" {
 			break
 		}
@@ -160,24 +178,72 @@ func Build(files iter.Seq2[string, []byte]) *Index {
 		if path.Base(p) == "go.mod" {
 			x.mods[path.Dir(p)] = modPath(src)
 		}
-		if f.lang != nil {
+		switch {
+		case f.lang == nil:
+		case len(src) > maxParse:
+			f.left = fmt.Sprintf("it is over %d KiB", maxParse>>10)
+		default:
 			f.src, f.test = src, f.lang.test(path.Base(p))
 			jobs <- job{p, src, f}
 		}
 	}
 	close(jobs)
 	wg.Wait()
+	if x.over == "" {
+		x.over = limit(ctx, len(x.paths), code, int(decls.Load()), int(refs.Load()))
+	}
 	if x.over != "" {
+		x.files, x.paths, x.mods = nil, nil, nil
 		return x
 	}
 	slices.Sort(x.paths)
-	x.link()
+	x.link(ctx)
+	if ctx.Err() != nil {
+		x.over, x.files, x.paths, x.refs = limit(ctx, 0, 0, 0, 0), nil, nil, nil
+	}
 	return x
+}
+
+// limit is the state and the limit of the first limit that files, code
+// bytes, declarations and references pass, or "".
+func limit(ctx context.Context, files, code, decls, refs int) string {
+	holds := func(over, unit string) string {
+		return fmt.Sprintf("the tree holds over %s %s: outline and uses index up to %s %s", over, unit, over, unit)
+	}
+	switch {
+	case ctx.Err() != nil:
+		return context.Cause(ctx).Error() + ": outline and uses stop there"
+	case files > maxFiles:
+		return holds(thousands(maxFiles), "files")
+	case code > maxCode:
+		return holds(strconv.Itoa(maxCode>>20), "MiB of code")
+	case decls > maxDecls:
+		return holds(thousands(maxDecls), "declarations")
+	case refs > maxRefs:
+		return holds(thousands(maxRefs), "references")
+	}
+	return ""
+}
+
+// thousands is n with a comma between each group of three digits.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }
 
 // tooBig refuses a query on an index whose tree passed a limit.
 func (x *Index) tooBig() error {
-	return &Refusal{fmt.Sprintf("the tree holds %s: outline and uses index up to 32 MiB of code and 20,000 files. grep it, and read ranges with %s.", x.over, x.Read)}
+	return &Refusal{fmt.Sprintf("%s. grep it, and read ranges with %s.", x.over, x.Read)}
+}
+
+// badPath reports whether a reader leaves out the file at p: a path over
+// 4096 bytes or 100 elements, or one with a control character, which a
+// result would print as it is.
+func badPath(p string) bool {
+	return len(p) > 4096 || strings.Count(p, "/") >= 100 || strings.ContainsFunc(p, unicode.IsControl)
 }
 
 // whole reports whether the file at p is code, which a reader reads whole.
@@ -199,10 +265,11 @@ func (o *others) read(p string, size int64) bool {
 	return true
 }
 
-// Dir reads the files under root: no directory named vendor, node_modules
-// or testdata below root, none whose name starts with a dot, no file over
-// 1 MiB and nothing outside root.
-func Dir(root string) iter.Seq2[string, []byte] {
+// Dir reads the files under root until ctx ends: no directory named
+// vendor, node_modules or testdata below root, none whose name starts with
+// a dot, no file over 1 MiB or with a path badPath refuses, and nothing
+// outside root.
+func Dir(ctx context.Context, root string) iter.Seq2[string, []byte] {
 	return func(yield func(string, []byte) bool) {
 		r, err := os.OpenRoot(root)
 		if err != nil {
@@ -212,16 +279,17 @@ func Dir(root string) iter.Seq2[string, []byte] {
 		fsys := r.FS()
 		var o others
 		_ = fs.WalkDir(fsys, ".", func(p string, e fs.DirEntry, err error) error {
-			if err != nil {
+			switch {
+			case ctx.Err() != nil:
+				return fs.SkipAll
+			case err != nil:
 				return nil
-			}
-			if n := e.Name(); e.IsDir() {
-				if p != "." && skipDir(n) {
+			case e.IsDir():
+				if p != "." && (skipDir(e.Name()) || badPath(p)) {
 					return fs.SkipDir
 				}
 				return nil
-			}
-			if !e.Type().IsRegular() {
+			case !e.Type().IsRegular() || badPath(p):
 				return nil
 			}
 			info, err := e.Info()
@@ -247,15 +315,38 @@ func skipDir(n string) bool {
 	return n == "vendor" || n == "node_modules" || n == "testdata" || strings.HasPrefix(n, ".")
 }
 
-func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath string, src []byte) {
+// parse reads the declarations, references and imports of the file at
+// filePath. Past end, it stops, and the index leaves the file out. The
+// parser and the query cursor stop at their own timeout, which ends at end
+// or just after, so a stop is late. The binding's progress callbacks are
+// not used: the query cursor's would run after the Go memory that holds it
+// is gone, and the parser's options are never freed.
+func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath string, src []byte, end time.Time) {
+	late := func() bool { return !time.Now().Before(end) }
+	// rounded up, and at least 1, since 0 is no timeout
+	left := func() uint64 { return uint64(max((time.Until(end) + time.Microsecond - 1).Microseconds(), 1)) }
 	if err := p.SetLanguage(f.lang.grammar); err != nil {
 		panic(err)
 	}
+	p.SetTimeoutMicros(left())
 	tree := p.Parse(src, nil)
+	slow := func() {
+		*f = file{lang: f.lang, test: f.test, lines: f.lines, left: "indexing it took over " + fileTime.String()}
+	}
+	if tree == nil {
+		p.Reset()
+		slow()
+		return
+	}
 	defer tree.Close()
+	defer func() {
+		if late() {
+			slow()
+		}
+	}()
 	root := tree.RootNode()
 	if root.HasError() {
-		f.errLine = min(errLine(root), f.lines)
+		f.errLine = min(errLine(tree.Walk()), f.lines)
 	}
 
 	type found struct {
@@ -269,8 +360,9 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 	var ifs []ts.Node
 	refAt := map[uintptr]int{}
 	capture := q.CaptureNames()
+	c.SetTimeoutMicros(left())
 	ms := c.Matches(q, root, src)
-	for m := ms.Next(); m != nil; m = ms.Next() {
+	for m := ms.Next(); m != nil && !late(); m = ms.Next() {
 		var def, name, body, qual, rn *ts.Node
 		kind := ""
 		for _, cp := range m.Captures {
@@ -387,6 +479,9 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 
 	slices.SortFunc(f.comments, func(a, b [2]uint) int { return cmp.Compare(a[0], b[0]) })
 	for _, n := range ifs {
+		if late() {
+			return
+		}
 		if first, g, ok := f.fold(&n); ok {
 			if f.guards == nil {
 				f.guards = map[int]guard{}
@@ -453,19 +548,25 @@ func qualText(n *ts.Node, src []byte) string {
 	return "()"
 }
 
-// errLine is the line of the first ERROR or MISSING node under n, or 0.
-func errLine(n *ts.Node) int {
-	if n.IsError() || n.IsMissing() {
-		return int(n.StartPosition().Row) + 1
-	}
-	for i := range n.ChildCount() {
-		if c := n.Child(i); c.HasError() || c.IsMissing() {
-			if l := errLine(c); l > 0 {
-				return l
+// errLine is the line of the first ERROR or MISSING node under the
+// cursor's node, or 0. It walks into nodes that hold an error only, in
+// order, a step a node.
+func errLine(c *ts.TreeCursor) int {
+	defer c.Close()
+	for {
+		n := c.Node()
+		if n.IsError() || n.IsMissing() {
+			return int(n.StartPosition().Row) + 1
+		}
+		if (n.HasError() || n.IsMissing()) && c.GotoFirstChild() {
+			continue
+		}
+		for !c.GotoNextSibling() {
+			if !c.GotoParent() {
+				return 0
 			}
 		}
 	}
-	return 0
 }
 
 // lastLine is the line n ends on. An end at the start of a later line, as

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const fixture = "../../internal/codemap/testdata/mod"
@@ -149,9 +150,20 @@ func TestOverTheBudget(t *testing.T) {
 		}
 	}
 	var stdout, stderr bytes.Buffer
-	want := "the tree holds over 32 MiB of code: outline and uses index up to 32 MiB of code and 20,000 files. grep it, and read ranges with offset and limit.\n"
+	want := "the tree holds over 32 MiB of code: outline and uses index up to 32 MiB of code. grep it, and read ranges with offset and limit.\n"
 	if code := run([]string{"outline", "f1.go"}, nil, &stdout, &stderr, dir); code != 1 || stdout.String() != want {
 		t.Errorf("codemap outline over the budget: exit %d\n%s\nwant exit 1:\n%s\nerror output: %s", code, stdout.String(), want, stderr.String())
+	}
+}
+
+// A run past runLimit, counted from its start, is a refusal, exit 1.
+func TestRunLimit(t *testing.T) {
+	defer func(d time.Duration) { runLimit = d }(runLimit)
+	runLimit = time.Nanosecond
+	var stdout, stderr bytes.Buffer
+	want := "indexing the tree took over 1ns: outline and uses stop there. grep it, and read ranges with file, from and to.\n"
+	if code := run([]string{"-read", "file, from and to", "uses", "main"}, nil, &stdout, &stderr, fixture); code != 1 || stdout.String() != want {
+		t.Errorf("codemap uses past runLimit: exit %d\n%s\nwant exit 1:\n%s\nerror output: %s", code, stdout.String(), want, stderr.String())
 	}
 }
 

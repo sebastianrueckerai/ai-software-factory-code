@@ -28,8 +28,8 @@ const codemapOut = 64 << 10
 // codemapTimeout bounds one codemap child.
 var codemapTimeout = 30 * time.Second
 
-// codemapSlot lets one codemap child run at a time: codemap indexes at
-// most 32 MiB of code, at a peak of about 220 MB, and factoryd's
+// codemapSlot lets one codemap child run at a time: one peaks at up to
+// about 300 MB on any input, by internal/codemap's limits, and factoryd's
 // container has 512Mi.
 var codemapSlot = make(chan struct{}, 1)
 

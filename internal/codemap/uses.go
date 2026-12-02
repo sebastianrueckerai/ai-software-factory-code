@@ -187,7 +187,8 @@ func usesText(root *Decl, callers, callees []*use, usedBy string, depth, shown, 
 			if it.n > 0 && it.n < from {
 				continue
 			}
-			if paged && it.n > 0 && b.Len()+1+len(it.text)+reserve > Limit {
+			// the page's first item goes in whatever its size, so that Next moves on
+			if paged && it.n > from && b.Len()+1+len(it.text)+reserve > Limit {
 				if marked {
 					b.WriteString(byNameNote)
 				}
@@ -218,6 +219,8 @@ func (x *Index) symbol(s string) (*Decl, error) {
 			return nil, &Refusal{x.noFile(asked, p)}
 		case f.lang == nil:
 			return nil, &Refusal{fmt.Sprintf("uses reads %s. %s is none of these.", langNames(), p)}
+		case f.left != "":
+			return nil, x.leftOut(p, f.left)
 		}
 		return f.at(p, line, x.Read)
 	}

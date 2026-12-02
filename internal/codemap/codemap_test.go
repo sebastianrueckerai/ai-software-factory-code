@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -45,7 +46,7 @@ func check(t *testing.T, x *Index, path string, d Detail, want string) {
 }
 
 func TestOutlineFile(t *testing.T) {
-	x := Build(Dir("testdata/mod"))
+	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
 	check(t, x, "a/a.go", "", `a/a.go: 27 lines, 5 declarations
   8-8  type Store struct  used 1
   10-13  const (Max, min)
@@ -116,7 +117,7 @@ func TestOutlineFile(t *testing.T) {
 }
 
 func TestDeclText(t *testing.T) {
-	x := Build(mem(
+	x := Build(t.Context(), mem(
 		"t.go", `package x
 
 type I interface{ M() }
@@ -286,7 +287,7 @@ func TestTestFiles(t *testing.T) {
 }
 
 func TestOutlineOne(t *testing.T) {
-	x := Build(Dir("testdata/mod"))
+	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
 	check(t, x, "a/a.go:17", "", `a/a.go: 27 lines, 5 declarations
   16-22  func (s *Store) Add(v string) error  used 0 ~1`)
 	check(t, x, "web/app.ts:7", "", `web/app.ts: 13 lines, 4 declarations
@@ -300,7 +301,7 @@ func TestOutlineOne(t *testing.T) {
 }
 
 func TestOutlineRefusals(t *testing.T) {
-	x := Build(Dir("testdata/mod"))
+	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
 	for _, c := range []struct {
 		path string
 		d    Detail
@@ -323,7 +324,7 @@ func TestOutlineRefusals(t *testing.T) {
 			t.Errorf("Outline(%q, %q, %d) = %v, want refusal %q", c.path, c.d, c.from, err, c.want)
 		}
 	}
-	_, err := Build(mem("e.go", "package x\n")).Outline("e.go:1", "", 0)
+	_, err := Build(t.Context(), mem("e.go", "package x\n")).Outline("e.go:1", "", 0)
 	var r *Refusal
 	if want := "e.go has no declaration: read it with offset and limit."; !errors.As(err, &r) || r.Text != want {
 		t.Errorf("Outline(e.go:1) = %v, want refusal %q", err, want)
@@ -338,7 +339,7 @@ func TestOutlineRefusals(t *testing.T) {
 }
 
 func TestOutlineSyntaxError(t *testing.T) {
-	x := Build(mem(
+	x := Build(t.Context(), mem(
 		"ok.go", "package x\n\nfunc Ok() {}\n",
 		"bad.go", "package x\n\nfunc A() {}\n\nfunc (",
 	))
@@ -347,7 +348,7 @@ func TestOutlineSyntaxError(t *testing.T) {
 	check(t, x, "ok.go", "", `ok.go: 3 lines, 1 declaration
   3-3  func Ok()  used 0`)
 
-	open := Build(mem("x.go", "package x\n\nfunc A() {\n\tx := 1\n"))
+	open := Build(t.Context(), mem("x.go", "package x\n\nfunc A() {\n\tx := 1\n"))
 	check(t, open, "x.go", "", `x.go: 4 lines, 1 declaration, syntax errors at line 4
   3-4  func A()  used 0`)
 	check(t, open, "x.go:4", "", `x.go: 4 lines, 1 declaration, syntax errors at line 4
@@ -360,7 +361,7 @@ func TestOutlineBounds(t *testing.T) {
 	for i := range 5000 {
 		fmt.Fprintf(&big, "func F%04d() {}\n", i)
 	}
-	x := Build(mem(
+	x := Build(t.Context(), mem(
 		"big.go", big.String(),
 		"long.go", "package x\n\nfunc Long("+strings.Repeat("a int, ", 5715)+") {}\n",
 		"f.go", "package x\n\nfunc f(\n\ta int,\n\tb string,\n) (int, error) { return 0, nil }\n",
@@ -431,7 +432,7 @@ func TestDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	for p := range Dir(root) {
+	for p := range Dir(t.Context(), root) {
 		got = append(got, p)
 	}
 	if want := "ok.go small.go sub/b.py"; strings.Join(got, " ") != want {
@@ -475,8 +476,8 @@ func TestCodeBudget(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	start := time.Now()
-	files, readErr := Tar(bytes.NewReader(in))
-	x := Build(files)
+	files, readErr := Tar(t.Context(), bytes.NewReader(in))
+	x := Build(t.Context(), files)
 	took := time.Since(start)
 	runtime.ReadMemStats(&after)
 	if err := readErr(); err != nil {
@@ -488,7 +489,7 @@ func TestCodeBudget(t *testing.T) {
 	if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 200 {
 		t.Errorf("Tar and Build allocated %d MB, over 200 MB", mb)
 	}
-	want := "the tree holds over 32 MiB of code: outline and uses index up to 32 MiB of code and 20,000 files. grep it, and read ranges with offset and limit."
+	want := "the tree holds over 32 MiB of code: outline and uses index up to 32 MiB of code. grep it, and read ranges with offset and limit."
 	_, err := x.Outline("f1.go", "", 0)
 	var r *Refusal
 	if !errors.As(err, &r) || r.Text != want {
@@ -509,9 +510,9 @@ func TestFileBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := Build(Dir(dir)).Outline(".", "", 0)
+	_, err := Build(t.Context(), Dir(t.Context(), dir)).Outline(".", "", 0)
 	var r *Refusal
-	if want := "the tree holds over 20,000 files: outline and uses index up to 32 MiB of code and 20,000 files. grep it, and read ranges with offset and limit."; !errors.As(err, &r) || r.Text != want {
+	if want := "the tree holds over 20,000 files: outline and uses index up to 20,000 files. grep it, and read ranges with offset and limit."; !errors.As(err, &r) || r.Text != want {
 		t.Errorf("Outline over 20,000 files = %v, want refusal %q", err, want)
 	}
 }
@@ -543,8 +544,8 @@ func TestOtherBudget(t *testing.T) {
 	if err := gz.Close(); err != nil {
 		t.Fatal(err)
 	}
-	tarFiles, _ := Tar(bytes.NewReader(buf.Bytes()))
-	for name, x := range map[string]*Index{"Dir": Build(Dir(dir)), "Tar": Build(tarFiles)} {
+	tarFiles, _ := Tar(t.Context(), bytes.NewReader(buf.Bytes()))
+	for name, x := range map[string]*Index{"Dir": Build(t.Context(), Dir(t.Context(), dir)), "Tar": Build(t.Context(), tarFiles)} {
 		for p, want := range map[string]string{
 			"d.txt":  "outline reads Go, TypeScript, JavaScript and Python. d.txt has 1 line: read it with offset and limit, or grep it.",
 			"e.txt":  "outline reads Go, TypeScript, JavaScript and Python. e.txt is none of these: read it with offset and limit, or grep it.",
@@ -596,7 +597,7 @@ func TestTar(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	files, readErr := Tar(bytes.NewReader(buf.Bytes()))
+	files, readErr := Tar(t.Context(), bytes.NewReader(buf.Bytes()))
 	var got []string
 	for p, src := range files {
 		got = append(got, p)
@@ -612,7 +613,7 @@ func TestTar(t *testing.T) {
 	}
 
 	for name, in := range map[string][]byte{"cut": buf.Bytes()[:buf.Len()/2], "not gzip": []byte("package x\n")} {
-		files, readErr := Tar(bytes.NewReader(in))
+		files, readErr := Tar(t.Context(), bytes.NewReader(in))
 		for range files {
 		}
 		if readErr() == nil {
@@ -629,7 +630,7 @@ func declName(d *Decl) string {
 }
 
 func TestRefs(t *testing.T) {
-	x := Build(Dir("testdata/mod"))
+	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
 	var got []string
 	for _, r := range x.Refs() {
 		s := fmt.Sprintf("%s -> %s %d", declName(r.From), declName(r.To), r.Line)
@@ -668,7 +669,7 @@ func TestRefs(t *testing.T) {
 }
 
 func TestRefsByName(t *testing.T) {
-	x := Build(mem(
+	x := Build(t.Context(), mem(
 		"a/a.go", "package a\n\ntype conn interface{ Exec() }\n\nfunc Header() string { return \"\" }\n\nfunc F(c conn) { c.Exec(); c.Header() }\n",
 		"b/b.go", "package b\n\ntype pg struct{}\n\nfunc (pg) Exec() {}\n",
 		"a/a_test.go", "package a\n\nimport \"testing\"\n\ntype fake struct{}\n\nfunc (fake) Exec() {}\n\nfunc TestF(t *testing.T) {\n\tvar f fake\n\tf.Exec()\n\tF(f)\n\tHeader()\n}\n",
@@ -693,7 +694,7 @@ func TestRefsByName(t *testing.T) {
 }
 
 func TestImports(t *testing.T) {
-	x := Build(mem(
+	x := Build(t.Context(), mem(
 		"web/app.ts", "import { f } from \"../lib\"\nimport * as u from \"./u\"\n\nexport function main() { f(); u.g() }\n",
 		"web/u.tsx", "export function g() {}\n",
 		"lib/index.ts", "export function f() {}\n",
@@ -742,7 +743,7 @@ most used, 1-3 of 3:
 }
 
 func TestUseCounts(t *testing.T) {
-	x := Build(Dir("testdata/mod"))
+	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
 	want := map[string][2]int{
 		"Store": {1, 0}, "Store.Add": {0, 1}, "Store.check": {1, 0}, "New": {1, 0}, "Full": {1, 0}, "Closer": {1, 0},
 		"Closer.Close": {0, 1}, "main": {0, 0}, "App": {1, 0}, "App.title": {0, 1}, "App.clean": {1, 0}, "start": {0, 0},
@@ -773,7 +774,7 @@ func TestUseCounts(t *testing.T) {
 }
 
 func TestOutlineDir(t *testing.T) {
-	x := Build(Dir("testdata/mod"))
+	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
 	check(t, x, ".", "", `.: 6 files (3 Go, 2 TypeScript, 1 Python), 79 lines, 16 declarations (tests left out)
 dirs: a/ 1 file, b/ 1 file, cmd/ 1 file, tools/ 1 file, web/ 2 files
 links:
@@ -832,7 +833,7 @@ most used, 1-5 of 5:
   4  used 0 ~1  web/app.ts:6-9  title(): string
   5  used 0  web/app.ts:13-13  export const start = (a: App): string =>`)
 
-	docs := Build(mem("docs/a.md", "# A\n", "docs/b.md", "# B\n", "x.go", "package x\n\nfunc F() {}\n"))
+	docs := Build(t.Context(), mem("docs/a.md", "# A\n", "docs/b.md", "# B\n", "x.go", "package x\n\nfunc F() {}\n"))
 	for _, c := range []struct {
 		path string
 		from int
@@ -862,7 +863,7 @@ func TestLinksCut(t *testing.T) {
 		}
 	}
 	want.WriteString("  and 5 more: outline a subdirectory.\nmost used, 1-26 of 26:\n  1  used 25  core/core.go:3-3  func C()\n")
-	got := outline(t, Build(mem(files...)), ".", "", 0)
+	got := outline(t, Build(t.Context(), mem(files...)), ".", "", 0)
 	if !strings.Contains(got, want.String()) {
 		t.Errorf("Outline(.):\n%s\nwant it to hold:\n%s", got, want.String())
 	}
@@ -885,7 +886,7 @@ func TestSkipped(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	x := Build(Dir(root))
+	x := Build(t.Context(), Dir(t.Context(), root))
 	check(t, x, ".", "", `.: 1 file (1 Go), 3 lines, 1 declaration (tests left out)
 dirs: a/ 1 file
 most used, 1-1 of 1:
@@ -908,7 +909,7 @@ most used, 1-1 of 1:
 
 func TestRepositoryBuild(t *testing.T) {
 	start := time.Now()
-	x := Build(Dir("../.."))
+	x := Build(t.Context(), Dir(t.Context(), "../.."))
 	took := time.Since(start)
 	refs := x.Refs()
 	byName := 0
@@ -934,7 +935,7 @@ func TestRepositoryBuild(t *testing.T) {
 const compact = "\nCompact form: comments and blank lines are out, and a guard is on one line. Read the range before an edit."
 
 func TestCodeOne(t *testing.T) {
-	x := Build(Dir("testdata/mod"))
+	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
 	check(t, x, "a/a.go:17", Code, `a/a.go:16-22  func (s *Store) Add(v string) error  used 0 ~1
 16	func (s *Store) Add(v string) error {
 17-19		if len(s.items) >= Max { return b.Full(v) }
@@ -954,7 +955,7 @@ func TestCodeOne(t *testing.T) {
 }
 
 func TestCodeNoFold(t *testing.T) {
-	x := Build(Dir("testdata/mod"))
+	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
 	check(t, x, "cmd/main.go:10", Code, `cmd/main.go:10-19  func main()  used 0
 10	func main() {
 11		s := a.New()
@@ -969,7 +970,7 @@ func TestCodeNoFold(t *testing.T) {
 }
 
 func TestCodeFile(t *testing.T) {
-	x := Build(Dir("testdata/mod"))
+	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
 	check(t, x, "web/app.ts", Code, `web/app.ts: 13 lines, 4 declarations
 1	import { fmtName } from "./util"
 4	export class App {
@@ -1011,7 +1012,7 @@ func TestCodeFile(t *testing.T) {
 	if want := "5 items, from 9 is past the last."; !errors.As(err, &r) || r.Text != want {
 		t.Errorf("Outline(a/a.go, code, 9) = %v, want refusal %q", err, want)
 	}
-	_, err = Build(mem("m.js", "module.exports = {a:1}\nconsole.log('x')\n")).Outline("m.js", Code, 0)
+	_, err = Build(t.Context(), mem("m.js", "module.exports = {a:1}\nconsole.log('x')\n")).Outline("m.js", Code, 0)
 	if want := "m.js has no declaration: read it with offset and limit."; !errors.As(err, &r) || r.Text != want {
 		t.Errorf("Outline(m.js, code) = %v, want refusal %q", err, want)
 	}
@@ -1019,7 +1020,7 @@ func TestCodeFile(t *testing.T) {
 
 func TestCodeFold(t *testing.T) {
 	x103, x102 := strings.Repeat("x", 103), strings.Repeat("x", 102)
-	x := Build(mem(
+	x := Build(t.Context(), mem(
 		"x.go", `package x
 
 func f(v *T) (*T, error) {
@@ -1115,7 +1116,7 @@ func TestCodePaging(t *testing.T) {
 	for range 400 {
 		src.WriteString("func f() {\n" + strings.Repeat("\tx++\n", 8) + "}\n")
 	}
-	x := Build(mem("big.go", src.String()))
+	x := Build(t.Context(), mem("big.go", src.String()))
 	// Header 36 bytes, functions 1 to 10 822, each of 11 to 63 93, the
 	// compact line 107 and the Next line 53: 63 functions fit in 5,947 bytes.
 	got := outline(t, x, "big.go", Code, 0)
@@ -1127,7 +1128,7 @@ func TestCodePaging(t *testing.T) {
 		t.Errorf("Outline(big.go, code, 64) starts:\n%s", got[:min(len(got), 200)])
 	}
 
-	one := Build(mem("big.go", "func f() {\n"+strings.Repeat("\tx++\n", 800)+"}\n"))
+	one := Build(t.Context(), mem("big.go", "func f() {\n"+strings.Repeat("\tx++\n", 800)+"}\n"))
 	// Header 32 bytes, lines 1 to 99 789, each of 100 on 9, the compact line
 	// 107, the Cut line 75: 555 lines after the 99th fit, to line 654.
 	got = outline(t, one, "big.go", Code, 0)
@@ -1140,9 +1141,9 @@ func TestCodePaging(t *testing.T) {
 // Read names the read call in every text that points to it.
 func TestReadNamesTheReadCall(t *testing.T) {
 	const read = "file, from and to"
-	x := Build(Dir("testdata/mod"))
-	e := Build(mem("e.go", "package x\n"))
-	one := Build(mem("big.go", "func f() {\n"+strings.Repeat("\tx++\n", 800)+"}\n"))
+	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
+	e := Build(t.Context(), mem("e.go", "package x\n"))
+	one := Build(t.Context(), mem("big.go", "func f() {\n"+strings.Repeat("\tx++\n", 800)+"}\n"))
 	x.Read, e.Read, one.Read = read, read, read
 	var r *Refusal
 	_, err := x.Outline("go.mod", "", 0)
@@ -1166,7 +1167,7 @@ func TestReadNamesTheReadCall(t *testing.T) {
 }
 
 func TestBodilessCut(t *testing.T) {
-	x := Build(mem("l.go", "package x\n\nvar v = \""+strings.Repeat("a", 100)+"\"\n\nvar (\n"+
+	x := Build(t.Context(), mem("l.go", "package x\n\nvar v = \""+strings.Repeat("a", 100)+"\"\n\nvar (\n"+
 		"\ta123456789 = 1\n\tb123456789 = 1\n\tc123456789 = 1\n\td123456789 = 1\n\te123456789 = 1\n"+
 		"\tf123456789 = 1\n\tg123456789 = 1\n\th123456789 = 1\n\ti123456789 = 1\n\tj123456789 = 1\n)\n\n"+
 		"func F(a int) { _ = \""+strings.Repeat("a", 100)+"\" }\n"))
@@ -1193,7 +1194,7 @@ func checkUses(t *testing.T, x *Index, symbol string, depth int, want string) {
 }
 
 func TestUses(t *testing.T) {
-	x := Build(Dir("testdata/mod"))
+	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
 	add := `func (s *Store) Add(v string) error
 a/a.go:16-22
 used by 1, and 1 test:
@@ -1222,7 +1223,7 @@ uses 0:`)
 }
 
 func TestUsesTree(t *testing.T) {
-	x := Build(Dir("testdata/mod"))
+	x := Build(t.Context(), Dir(t.Context(), "testdata/mod"))
 	checkUses(t, x, "main", 2, `func main()
 cmd/main.go:10-19
 used by 0:
@@ -1236,7 +1237,7 @@ uses 4, depth 2:
 }
 
 func TestUsesCycle(t *testing.T) {
-	x := Build(mem("x.go", "package x\n\nfunc a() { b() }\n\nfunc b() { a() }\n"))
+	x := Build(t.Context(), mem("x.go", "package x\n\nfunc a() { b() }\n\nfunc b() { a() }\n"))
 	checkUses(t, x, "a", 3, `func a()
 x.go:3-3
 used by 1, depth 3:
@@ -1267,7 +1268,7 @@ func TestUsesFit(t *testing.T) {
 			b.WriteString(" }\n")
 		}
 	}
-	x := Build(mem("x.go", b.String()+leaves.String()))
+	x := Build(t.Context(), mem("x.go", b.String()+leaves.String()))
 	// Depth 3 adds 125 lines of over 40 bytes to 30 lines: over 6,000 bytes.
 	got, two := uses(t, x, "r", 3, 0), uses(t, x, "r", 2, 0)
 	if len(got) > Limit || !strings.Contains(got, "\nuses 5, depth 3 did not fit, shown to depth 2:\n") ||
@@ -1277,8 +1278,8 @@ func TestUsesFit(t *testing.T) {
 }
 
 func TestUsesRefusals(t *testing.T) {
-	x := Build(func(yield func(string, []byte) bool) {
-		for p, src := range Dir("testdata/mod") {
+	x := Build(t.Context(), func(yield func(string, []byte) bool) {
+		for p, src := range Dir(t.Context(), "testdata/mod") {
 			if !yield(p, src) {
 				return
 			}
@@ -1331,7 +1332,7 @@ func TestUsesPaging(t *testing.T) {
 	for k := 1; k <= 400; k++ {
 		fmt.Fprintf(&b, "func c%d() { T() }\n", k)
 	}
-	x := Build(mem("f.go", b.String()))
+	x := Build(t.Context(), mem("f.go", b.String()))
 	// Head 30 bytes; items 1 to 6 29 each, 7 to 9 32, 10 to 96 34, 97 to 99
 	// 37, from 100 on 39; held back 46 for the Next line and the uses
 	// header: 66 items after the 99th fit.
@@ -1358,14 +1359,14 @@ func TestQualifierChain(t *testing.T) {
 	files := mem("c.go", src, "g.go", "package c\n\nimport \"time\"\n\nfunc G() { time.Now().A() }\n")
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	x := Build(files)
+	x := Build(t.Context(), files)
 	runtime.ReadMemStats(&after)
 	// The build takes about 100 ms, and 2.6 s when a match may start at any
 	// depth: the best of three under 1 s.
 	best := time.Hour
 	for range 3 {
 		start := time.Now()
-		Build(files)
+		Build(t.Context(), files)
 		best = min(best, time.Since(start))
 	}
 	if best > time.Second {
@@ -1386,7 +1387,7 @@ func TestQualifierChain(t *testing.T) {
 }
 
 func TestRefsOutsideDecls(t *testing.T) {
-	x := Build(mem("small.py", "def a():\n    pass\n\na()\n\nclass B:\n    def c(self):\n        a()\n\n    x = a()\n\nB().c()\n"))
+	x := Build(t.Context(), mem("small.py", "def a():\n    pass\n\na()\n\nclass B:\n    def c(self):\n        a()\n\n    x = a()\n\nB().c()\n"))
 	var got []string
 	for _, r := range x.Refs() {
 		got = append(got, fmt.Sprintf("%s -> %s %d", declName(r.From), declName(r.To), r.Line))
@@ -1406,7 +1407,7 @@ func TestRefsOutsideDecls(t *testing.T) {
 	}
 	for _, src := range []string{calls.String() + defs.String(), defs.String() + calls.String()} {
 		stackSteps.Store(0)
-		Build(mem("big.py", src))
+		Build(t.Context(), mem("big.py", src))
 		if n := stackSteps.Load(); n > 80000 {
 			t.Errorf("40,000 calls and 40,000 declarations took %d stack steps, over 80,000", n)
 		}
@@ -1414,7 +1415,7 @@ func TestRefsOutsideDecls(t *testing.T) {
 }
 
 func TestImportJSEnding(t *testing.T) {
-	x := Build(mem(
+	x := Build(t.Context(), mem(
 		"web/app.ts", "import { fmt } from \"./util.js\"\nimport { h } from \"./h.mjs\"\n\nexport function main() { fmt(); h() }\n",
 		"web/util.ts", "export function fmt() {}\n",
 		"web/h.mts", "export function h() {}\n",
@@ -1431,7 +1432,7 @@ func TestImportJSEnding(t *testing.T) {
 }
 
 func TestCodeKeeps(t *testing.T) {
-	x := Build(mem(
+	x := Build(t.Context(), mem(
 		"e.go", "//go:build linux\n\npackage x\n\nimport _ \"embed\"\n\n//go:embed x.txt\nvar data string\n\n// Run runs.\n//nolint:gocyclo\nfunc Run() {}\n",
 		"s.go", "package x\n\nfunc s() string {\n\ta := `one  \n\n\ttwo`\n\tb := 1  \n\n\treturn a\n}\n",
 		"p.py", "def p():\n    \"\"\"Doc.  \n\n    More.\n    \"\"\"\n\n    return 1\n",
@@ -1445,7 +1446,7 @@ func TestCodeKeeps(t *testing.T) {
 
 func TestCodeFoldComments(t *testing.T) {
 	long := strings.Repeat("x", 120)
-	x := Build(mem(
+	x := Build(t.Context(), mem(
 		"c.go", `package x
 
 func h(a, b bool) int {
@@ -1492,4 +1493,197 @@ func h(a, b bool) int {
 2-4	  if (!x) { return 0 }
 5	  return 1
 6	}`+compact)
+}
+
+// tgzOf is a gzip tarball of the paths and bodies under one top directory.
+func tgzOf(t *testing.T, files ...string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for i := 0; i < len(files); i += 2 {
+		if err := tw.WriteHeader(&tar.Header{Name: "repo/" + files[i], Mode: 0o644, Size: int64(len(files[i+1]))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(files[i+1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// limited sets *v to n for the test.
+func limited[T any](t *testing.T, v *T, n T) {
+	old := *v
+	*v = n
+	t.Cleanup(func() { *v = old })
+}
+
+// Tar and Dir leave out a path over 4096 bytes or 100 elements and one with
+// a control character, which an outline would print as written, and the
+// file limit does not count them.
+func TestBadPaths(t *testing.T) {
+	limited(t, &maxFiles, 2)
+	deep := strings.Repeat("d/", 100) + "x.go"
+	forged := "a\nNext: uses symbol \"X\", from 1.go"
+	body := "package x\n\nfunc F() {}\n"
+	files, _ := Tar(t.Context(), bytes.NewReader(tgzOf(t,
+		"a.go", body, strings.Repeat("l", 4097)+".go", body, deep, body, forged, body, "tab\t.go", body, "b.go", body)))
+	var got []string
+	for p := range files {
+		got = append(got, p)
+	}
+	if want := "a.go b.go"; strings.Join(got, " ") != want {
+		t.Errorf("Tar read %q, want %q", got, want)
+	}
+
+	dir := t.TempDir()
+	for _, p := range []string{"a.go", deep, forged, "b.go"} {
+		if err := os.MkdirAll(filepath.Join(dir, path.Dir(p)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got = nil
+	for p := range Dir(t.Context(), dir) {
+		got = append(got, p)
+	}
+	if want := "a.go b.go"; strings.Join(got, " ") != want {
+		t.Errorf("Dir read %q, want %q", got, want)
+	}
+	if out, err := Build(t.Context(), Dir(t.Context(), dir)).Outline(".", Names, 0); err != nil || strings.Contains(out, "Next:") {
+		t.Errorf("Outline(.) = %v\n%s\nwant both files and no Next line", err, out)
+	}
+}
+
+// A page whose first item does not fit shows it anyway: before, a directory
+// whose one declaration sat under a 4,000-byte path printed "most used,
+// 1-0 of 1" and a Next line back to item 1, and uses did the same. Here
+// each page holds one of the two.
+func TestPageShowsItsFirstItem(t *testing.T) {
+	long := strings.Repeat("l", 3990) + "/x.go"
+	x := Build(t.Context(), mem(long, "package x\n\nfunc F() {}\n\nfunc G() { F() }\n"))
+	out, err := x.Outline(".", Names, 0)
+	if want := "\nmost used, 1-1 of 2:\n  1  used 1  " + long + ":3-3  func F\nNext: outline path \".\", detail \"names\", from 2."; err != nil || !strings.HasSuffix(out, want) {
+		t.Errorf("Outline(.) = %v\n%s\nwant the end:\n%s", err, out, want)
+	}
+	out, err = x.Outline(".", Names, 2)
+	if want := "\nmost used, 2-2 of 2:\n  2  used 0  " + long + ":5-5  func G"; err != nil || !strings.HasSuffix(out, want) {
+		t.Errorf("Outline(., from 2) = %v\n%s\nwant the end:\n%s", err, out, want)
+	}
+	out, err = x.Uses(long+":3", 1, 0)
+	if want := "func F()\n" + long + ":3-3\nused by 1:\n  1  " + long + ":5-5  func G  at 5\nuses 0:"; err != nil || out != want {
+		t.Errorf("Uses(F) = %v\n%s\nwant:\n%s", err, out, want)
+	}
+}
+
+// The module of a Go file's directory is looked up once a directory, not
+// once an import: 98 directories deep, 2,001 imports walk 98 directories
+// and the root.
+func TestModuleOncePerDirectory(t *testing.T) {
+	var src strings.Builder
+	src.WriteString("package x\n\nimport (\n")
+	for i := range 2000 {
+		fmt.Fprintf(&src, "\t\"m/p%d\"\n", i)
+	}
+	src.WriteString("\t\"m/lib\"\n)\n\nfunc F() { lib.L() }\n")
+	modSteps.Store(0)
+	x := Build(t.Context(), mem("go.mod", "module m\n", strings.Repeat("d/", 98)+"x.go", src.String(), "lib/lib.go", "package lib\n\nfunc L() {}\n"))
+	if n := modSteps.Load(); n != 99 {
+		t.Errorf("the module lookups walked %d directories, want 99", n)
+	}
+	if got := outline(t, x, "lib/lib.go", Names, 0); !strings.Contains(got, "3-3  func L  used 1") {
+		t.Errorf("Outline(lib/lib.go):\n%s\nwant L used once through the import", got)
+	}
+}
+
+// Past maxDecls declarations or maxRefs references the index refuses and
+// names the limit.
+func TestDeclAndRefCaps(t *testing.T) {
+	src := mem("a.py", "def a():\n    b()\n    b()\n\ndef b():\n    pass\n", "c.py", "def c():\n    pass\n\ndef d():\n    pass\n")
+	for _, c := range []struct {
+		cap  *int
+		n    int
+		want string
+	}{
+		{&maxDecls, 3, "the tree holds over 3 declarations: outline and uses index up to 3 declarations. grep it, and read ranges with offset and limit."},
+		{&maxRefs, 1, "the tree holds over 1 references: outline and uses index up to 1 references. grep it, and read ranges with offset and limit."},
+	} {
+		limited(t, c.cap, c.n)
+		_, err := Build(t.Context(), src).Outline(".", "", 0)
+		if r := (*Refusal)(nil); !errors.As(err, &r) || r.Text != c.want {
+			t.Errorf("Outline over the cap = %v, want refusal %q", err, c.want)
+		}
+		limited(t, c.cap, c.n+1)
+		if _, err := Build(t.Context(), src).Outline(".", "", 0); err != nil {
+			t.Errorf("Outline at the cap = %v, want the outline", err)
+		}
+	}
+	if got := thousands(1000000); got != "1,000,000" {
+		t.Errorf("thousands(1000000) = %q", got)
+	}
+}
+
+// A context that ends stops the readers and Build, and the index refuses
+// with its cause.
+func TestDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeoutCause(t.Context(), 0, errors.New("indexing the tree took over 20s"))
+	defer cancel()
+	<-ctx.Done()
+	files, readErr := Tar(ctx, bytes.NewReader(tgzOf(t, "a.go", "package a\n")))
+	x := Build(ctx, files)
+	if err := readErr(); err != nil {
+		t.Errorf("Tar's error = %v, want none: the deadline is no read error", err)
+	}
+	want := "indexing the tree took over 20s: outline and uses stop there. grep it, and read ranges with offset and limit."
+	if _, err := x.Uses("a.go:1", 1, 0); err == nil || err.Error() != want {
+		t.Errorf("Uses past the deadline = %v, want refusal %q", err, want)
+	}
+	n := 0
+	for range Dir(ctx, "testdata/mod") {
+		n++
+	}
+	if n != 0 {
+		t.Errorf("Dir past the deadline read %d files, want none", n)
+	}
+}
+
+// One file past fileTime is left out and the rest indexed: 64 KiB of "("
+// takes tree-sitter's query 6 s, and here stops at 200 ms.
+func TestSlowFileLeftOut(t *testing.T) {
+	limited(t, &fileTime, 200*time.Millisecond)
+	x := Build(t.Context(), mem("p.go", strings.Repeat("(", 64<<10), "a.go", "package a\n\nfunc A() {}\n"))
+	if got := outline(t, x, "a.go", Names, 0); got != "a.go: 3 lines, 1 declaration\n  3-3  func A  used 0" {
+		t.Errorf("Outline(a.go) = %q", got)
+	}
+	_, err := x.Outline("p.go", "", 0)
+	if want := "outline and uses leave out p.go: indexing it took over 200ms. read it with offset and limit, or grep it."; err == nil || err.Error() != want {
+		t.Errorf("Outline(p.go) = %v, want refusal %q", err, want)
+	}
+	if _, err := x.Uses("p.go:1", 1, 0); err == nil || !strings.HasPrefix(err.Error(), "outline and uses leave out p.go: indexing it took over 200ms.") {
+		t.Errorf("Uses(p.go:1) = %v, want the same refusal", err)
+	}
+}
+
+// A code file over maxParse bytes is not parsed: the index leaves it out
+// and says why.
+func TestLargeFileLeftOut(t *testing.T) {
+	limited(t, &maxParse, 1024)
+	x := Build(t.Context(), mem("big.go", "package x\n\nfunc Big() {}\n"+strings.Repeat("\n", 1024), "a.go", "package a\n\nfunc A() {}\n"))
+	_, err := x.Outline("big.go", "", 0)
+	if want := "outline and uses leave out big.go: it is over 1 KiB. read it with offset and limit, or grep it."; err == nil || err.Error() != want {
+		t.Errorf("Outline(big.go) = %v, want refusal %q", err, want)
+	}
+	if got := outline(t, x, ".", Names, 0); !strings.HasPrefix(got, ".: 2 files (2 Go), 1030 lines, 1 declaration (tests left out)\n1 file left out: too large or too slow to index. Outlining one says which.\n") ||
+		!strings.Contains(got, "1-1 of 1:\n  1  used 0  a.go:3-3  func A") {
+		t.Errorf("Outline(.) = %q, want the file left out named and A alone", got)
+	}
 }

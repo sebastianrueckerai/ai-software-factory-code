@@ -1,9 +1,11 @@
 package codemap
 
 import (
+	"context"
 	"path"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	ts "github.com/tree-sitter/go-tree-sitter"
 )
@@ -110,8 +112,8 @@ func imports(n *ts.Node, src []byte) []imp {
 }
 
 // link resolves the imports and references of every file by the rules of
-// spec 5.4 and counts the uses.
-func (x *Index) link() {
+// spec 5.4 and counts the uses, until ctx ends.
+func (x *Index) link(ctx context.Context) {
 	type key struct{ scope, name string } // scope: a file, a directory with "/", or "" for the tree
 	decls := map[key][]*Decl{}
 	dirs := map[string]bool{}
@@ -140,9 +142,15 @@ func (x *Index) link() {
 		return nil
 	}
 
+	mods := map[string]string{}
 	for _, p := range x.paths {
-		for i := range x.files[p].imports {
-			x.target(p, &x.files[p].imports[i], dirs)
+		f := x.files[p]
+		mod := ""
+		if len(f.imports) > 0 && f.lang.name == "Go" {
+			mod = x.modDir(path.Dir(p), mods)
+		}
+		for i := range f.imports {
+			x.target(p, mod, &f.imports[i], dirs)
 		}
 	}
 
@@ -221,7 +229,10 @@ func (x *Index) link() {
 		if f.lang.dirScope {
 			scopes = append(scopes, path.Dir(p)+"/")
 		}
-		for _, r := range f.refs {
+		for i, r := range f.refs {
+			if i%1024 == 0 && ctx.Err() != nil {
+				return
+			}
 			to, byName := resolve(f, scopes, r)
 			e := edge{r.from, to, r.line}
 			// A method's own type is no reference.
@@ -247,11 +258,12 @@ func (x *Index) link() {
 }
 
 // target sets where the import m of the file at p points in the tree. dirs
-// holds the directories with supported files.
-func (x *Index) target(p string, m *imp, dirs map[string]bool) {
+// holds the directories with supported files, and mod is modDir of a Go
+// file's directory.
+func (x *Index) target(p, mod string, m *imp, dirs map[string]bool) {
 	switch x.files[p].lang.name {
 	case "Go":
-		if d, ok := x.goDir(p, m.spec); ok && dirs[d] {
+		if d, ok := x.goDir(mod, m.spec); ok && dirs[d] {
 			m.to, m.dir = d+"/", d
 		}
 	case "Python":
@@ -286,23 +298,40 @@ func modPath(src []byte) string {
 	return ""
 }
 
-// goDir is the directory of the Go import path ip, by the module of the
-// nearest go.mod at or above the file at p.
-func (x *Index) goDir(p, ip string) (string, bool) {
-	for d := path.Dir(p); ; d = path.Dir(d) {
-		if mod, ok := x.mods[d]; ok {
-			if ip == mod {
-				return d, true
-			}
-			if rest, ok := strings.CutPrefix(ip, mod+"/"); ok {
-				return path.Join(d, rest), true
-			}
-			return "", false
-		}
-		if d == "." {
-			return "", false
-		}
+// modDir is the directory of the nearest go.mod at or above dir, or ""
+// for none; seen holds the answers so far by directory.
+func (x *Index) modDir(dir string, seen map[string]string) string {
+	if d, ok := seen[dir]; ok {
+		return d
 	}
+	modSteps.Add(1)
+	d := ""
+	if _, ok := x.mods[dir]; ok {
+		d = dir
+	} else if dir != "." {
+		d = x.modDir(path.Dir(dir), seen)
+	}
+	seen[dir] = d
+	return d
+}
+
+// modSteps counts the directories modDir looks up, which a test holds to
+// one a directory.
+var modSteps atomic.Int64
+
+// goDir is the directory of the Go import path ip, by the module of the
+// go.mod in the directory mod.
+func (x *Index) goDir(mod, ip string) (string, bool) {
+	if mod == "" {
+		return "", false
+	}
+	if ip == x.mods[mod] {
+		return mod, true
+	}
+	if rest, ok := strings.CutPrefix(ip, x.mods[mod]+"/"); ok {
+		return path.Join(mod, rest), true
+	}
+	return "", false
 }
 
 // pyFile is the file of the Python module mod imported by the file at p:

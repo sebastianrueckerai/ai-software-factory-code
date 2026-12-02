@@ -11,11 +11,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codemap"
 )
@@ -24,6 +26,10 @@ const usage = `usage:
   codemap [-tar] [-footer TEXT] [-read ARGS] outline [-detail names|signatures|docs|code] [-from N] PATH
   codemap [-tar] [-footer TEXT] [-read ARGS] uses [-depth N] [-from N] SYMBOL
 `
+
+// runLimit bounds a run from its start: past it, the index refuses, so a
+// caller's own timeout sees a refusal and not a kill.
+var runLimit = 20 * time.Second
 
 var footers = map[string]string{
 	"outline": `A body: read the file with offset at a range's first line. Callers and callees: uses "path:line".`,
@@ -35,6 +41,8 @@ func main() {
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer, dir string) int {
+	ctx, cancel := context.WithTimeoutCause(context.Background(), runLimit, fmt.Errorf("indexing the tree took over %s", runLimit))
+	defer cancel()
 	bad := func(err error) int {
 		fmt.Fprintf(stderr, "codemap: %v\n%s", err, usage)
 		return 2
@@ -70,11 +78,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, dir string) i
 		return bad(fmt.Errorf("%s takes one argument, got %d", name, sub.NArg()))
 	}
 
-	files, readErr := codemap.Dir(dir), func() error { return nil }
+	files, readErr := codemap.Dir(ctx, dir), func() error { return nil }
 	if *tarIn {
-		files, readErr = codemap.Tar(stdin)
+		files, readErr = codemap.Tar(ctx, stdin)
 	}
-	x := codemap.Build(files)
+	x := codemap.Build(ctx, files)
 	if *read != "" {
 		x.Read = *read
 	}

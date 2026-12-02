@@ -50,6 +50,9 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 		}
 		return "", &Refusal{fmt.Sprintf("outline reads %s. %s %s: read it with %s, or grep it.", langNames(), clean, has, x.Read)}
 	}
+	if f.left != "" {
+		return "", x.leftOut(clean, f.left)
+	}
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s: %s, %s", clean, textutil.Plural(f.lines, "line", "lines"), textutil.Plural(len(f.decls), "declaration", "declarations"))
@@ -76,6 +79,11 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 		return "", err
 	}
 	return b.String() + s, nil
+}
+
+// leftOut refuses the file at p, which the index leaves out because of why.
+func (x *Index) leftOut(p, why string) error {
+	return &Refusal{fmt.Sprintf("outline and uses leave out %s: %s. read it with %s, or grep it.", p, why, x.Read)}
 }
 
 // pathLine splits s as path:line or path:first-last, the form every result
@@ -111,7 +119,8 @@ func page(room int, p string, d Detail, from, n int, item func(i int) string) (s
 	var b strings.Builder
 	for i := from; i <= n; i++ {
 		line := "\n" + item(i)
-		if b.Len()+len(line) > room || i < n && b.Len()+len(line)+reserve > room {
+		// the first item goes in whatever its size, so that Next moves on
+		if i > from && (b.Len()+len(line) > room || i < n && b.Len()+len(line)+reserve > room) {
 			return b.String() + nextPage(p, d, i), i - 1, nil
 		}
 		b.WriteString(line)
@@ -178,7 +187,7 @@ func (x *Index) dirOutline(dir string, sub []string, d Detail, from int) (string
 	}
 
 	perLang, subs := map[string]int{}, map[string]int{}
-	lines, decls := 0, 0
+	lines, decls, left := 0, 0, 0
 	var files []string
 	var ranked []*Decl
 	links := map[string]map[string]bool{}
@@ -188,6 +197,9 @@ func (x *Index) dirOutline(dir string, sub []string, d Detail, from int) (string
 		perLang[f.lang.name]++
 		lines += f.lines
 		decls += len(f.decls)
+		if f.left != "" {
+			left++
+		}
 		if u := unit(path.Dir(p)); u == dir {
 			files = append(files, fmt.Sprintf("%s %d", path.Base(p), len(f.decls)))
 		} else {
@@ -234,6 +246,9 @@ func (x *Index) dirOutline(dir string, sub []string, d Detail, from int) (string
 		b.WriteString(" (" + strings.Join(per, ", ") + ")")
 	}
 	fmt.Fprintf(&b, ", %s, %s (tests left out)", textutil.Plural(lines, "line", "lines"), textutil.Plural(decls, "declaration", "declarations"))
+	if left > 0 {
+		fmt.Fprintf(&b, "\n%s left out: too large or too slow to index. Outlining one says which.", textutil.Plural(left, "file", "files"))
+	}
 
 	// Each part is cut so that the head stays well within Limit.
 	var dirs []string
