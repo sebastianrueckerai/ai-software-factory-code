@@ -582,8 +582,10 @@ func TestChatNewCardFilesWithoutASize(t *testing.T) {
 // project's refusal.
 func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
 	r, g := newWritesRig(t)
-	noTrack := "track: direct builds at once, plan plans first, human is a person's card. The rest of the card is kept. Call `new_card` again with the corrected fields alone, without `title` and `body`."
-	noReason := "`track_reason`: why the card takes track direct, one line. The rest of the card is kept. Call `new_card` again with the corrected fields alone, without `title` and `body`."
+	// the run refuses, and the chat's call keeps the card (keptRefusal)
+	runNoTrack, runNoReason := "track: direct builds at once, plan plans first, human is a person's card.", "`track_reason`: why the card takes track direct, one line."
+	kept := " The rest of the card is kept. Call `new_card` again with the corrected fields alone, without `title` and `body`."
+	noTrack, noReason := runNoTrack+kept, runNoReason+kept
 	ck, s := r.loggedIn(t)
 	for args, refusal := range map[string]string{
 		`{"title":"Cache metrics"}`: noTrack,
@@ -601,8 +603,8 @@ func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
 		in      toolInput
 		refusal string
 	}{
-		{toolInput{Title: "Cache metrics"}, noTrack},
-		{toolInput{Title: "Cache metrics", Why: "The board needs it.", Summary: "It builds what the title names. A test checks it.", Track: "direct", TrackReason: " \t "}, noReason},
+		{toolInput{Title: "Cache metrics"}, runNoTrack},
+		{toolInput{Title: "Cache metrics", Why: "The board needs it.", Summary: "It builds what the title names. A test checks it.", Track: "direct", TrackReason: " \t "}, runNoReason},
 		{toolInput{Title: "Cache metrics", Why: "The board needs it.", Summary: "It builds what the title names. A test checks it.", Track: "plan", TrackReason: "a spec"},
 			"Project ai-software-factory-code follows process maintenance, which has no plan track: file the card on track direct."},
 	} {

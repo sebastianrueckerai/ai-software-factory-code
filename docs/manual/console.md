@@ -527,12 +527,19 @@ resources page, a period that recurs and no instant.
   `invite`, `github_export`, `github_sync`, `close`, `edit`,
   `give_room` and `set_dependency`; `confirm: []` asks for none.
   `new_card` takes a `track` (`direct`, `plan` or `human`) and a one-line
-  `track_reason`, both required. A `new_card` refused for its track, its
-  reason, its why line or its summary alone keeps the rest of the call,
-  and the refusal says so. The next `new_card` of the thread without
-  `title` and `body` sends the corrected fields alone: it is laid over the
-  kept call and judged whole, and with nothing kept it is refused. A call
-  with a title or a body is a new card and inherits nothing. `close` closes the card's issue as the human (the face's Close
+  `track_reason`, both required. A call refused for a short field alone
+  keeps the rest of the call, and the refusal says so and names what to
+  send. `new_card` keeps it on its track, its reason, its why line or its
+  summary, `edit` and `answer`'s `file_card` on the why line or the
+  summary, `escalate` on its why line, and `routine_write` on any refusal
+  of the filing door, which judges its title and why line alone. The next
+  call of the same tool sends the corrected fields alone, without its long
+  ones: `title` and `body`, `ask` for `escalate`, `brief_text` for
+  `routine_write`. It names the same card, case or routine again, is laid
+  over the kept call and is judged whole. A call that carries a long
+  field inherits nothing. A retry with nothing kept is refused, but an
+  `edit` or a `routine_write` runs as sent, as a field it leaves out keeps
+  its value. `close` closes the card's issue as the human (the face's Close
   button too; a failed card's close ends it `closed`, with an issue or without, and
   Close shows on every failed card; a done plan whose later rounds are still to plan
   shows Close too, and its close ends it `closed`: no later round starts, and a

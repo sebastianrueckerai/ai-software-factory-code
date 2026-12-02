@@ -1582,14 +1582,12 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 		result = "The arguments are no JSON object of " + call.Name + "'s parameters."
 	default:
 		asked := in
-		if tool.name == "new_card" {
-			kept, err := t.keptCard(tool, args, in)
-			if err != nil {
-				result, status = "Refused: "+t.sentence(err), refusalCode(err)
-				break
-			}
-			in = kept
+		kept, err := t.keptCall(tool, args, in)
+		if err != nil {
+			result, status = "Refused: "+t.sentence(err), refusalCode(err)
+			break
 		}
+		in = kept
 		if err := t.inboxMerge(tool.name); err != nil {
 			result, status = "Refused: "+t.sentence(err), refusalCode(err)
 			break
@@ -1609,7 +1607,7 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 			break
 		}
 		desc, err := t.describe(tool, &in)
-		if err != nil {
+		if err = keptRefusal(tool.name, err); err != nil {
 			result, status = "Refused: "+t.sentence(err), refusalCode(err)
 			break
 		}
@@ -1682,6 +1680,7 @@ func (t *turn) runTool(tool chatTool, args string, in toolInput) (string, int) {
 	var proposed bool
 	t.a.proposed = &proposed
 	out, inv, err := tool.run(t, in)
+	err = keptRefusal(tool.name, err)
 	t.a.proposed = nil
 	result := out
 	code := 0
