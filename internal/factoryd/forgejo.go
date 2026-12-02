@@ -2280,7 +2280,7 @@ func (f *Forgejo) CommitFiles(ctx context.Context, owner, repo, branch, newBranc
 	if newBranch != "" {
 		req["new_branch"] = newBranch
 	}
-	return postContents(ctx, f.call, Repo{Owner: owner, Name: repo}, req)
+	return f.postContents(ctx, Repo{Owner: owner, Name: repo}, req)
 }
 
 // CreateFiles commits files, keyed by path, as one commit on branch with
@@ -2291,13 +2291,17 @@ func (f *Forgejo) CreateFiles(ctx context.Context, token string, repo Repo, bran
 	for _, path := range slices.Sorted(maps.Keys(files)) {
 		ops = append(ops, map[string]string{"operation": "create", "path": path, "content": base64.StdEncoding.EncodeToString(files[path])})
 	}
-	return postContents(ctx, f.tokenCall(token), repo, map[string]any{"branch": branch, "message": a.Message(subject), "files": ops})
+	return f.As("", token).postContents(ctx, repo, map[string]any{"branch": branch, "message": a.Message(subject), "files": ops})
 }
 
-// postContents is repoChangeFiles: one commit of req's files.
-func postContents(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), r Repo, req map[string]any) (string, error) {
+// postContents is repoChangeFiles: one commit of req's files. Its answer
+// holds each file's content again, so it is read up to the request's size
+// past the usual bound.
+func (f *Forgejo) postContents(ctx context.Context, r Repo, req map[string]any) (string, error) {
 	owner, repo := r.Owner, r.Name
-	body, err := call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/contents", owner, repo), mustJSON(req), http.StatusCreated)
+	payload := mustJSON(req)
+	body, err := f.doLimit(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/contents", owner, repo), payload, http.StatusCreated, f.callAuth(),
+		maxForgejoAnswer+len(payload), forgejoTimeout)
 	if err != nil {
 		return "", err
 	}

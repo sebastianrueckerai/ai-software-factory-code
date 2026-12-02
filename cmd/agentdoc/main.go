@@ -10,9 +10,11 @@ package main
 // matches, a symbol that resolves nowhere — each is rot, is printed, and
 // makes the tool exit non-zero without shipping. With -check it writes
 // nothing where it points: it regenerates into a scratch directory and
-// names the files a regeneration would move, the pins masked.
+// names the files a regeneration would move, the pins masked; with -result
+// it ends with what such a regeneration writes, between two marker lines,
+// as the agentdoc pod hands it to factoryd, which commits it.
 //
-//	go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode> [-check]
+//	go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode> [-check [-result]]
 
 import (
 	"context"
@@ -45,9 +47,10 @@ func run() int {
 	opencode := flag.String("opencode", os.Getenv("OPENCODE_RECORD_BIN"), "the pinned opencode binary the loop modes' captures drive")
 	flowFile := flag.String("flow", "", "the card flow file the generated block splices into (optional; one family with the map)")
 	check := flag.Bool("check", false, "write nothing: regenerate into a scratch directory and name the files of -out and -flow a regeneration moves, the pins masked; exit 0 when current")
+	result := flag.Bool("result", false, "with -check, end with what a regeneration writes that differs from -out and -flow, pins too, and the map's files it drops, between two marker lines, as the agentdoc pod hands them to factoryd: nothing when current; exit 0 when stale too")
 	flag.Parse()
-	if *out == "" || *policyDir == "" {
-		fmt.Fprintln(os.Stderr, "usage: agentdoc -out <docs/agents> -policy <factory tree> [-flow <card flow file>] [-opencode <pinned binary>] [-check]")
+	if *out == "" || *policyDir == "" || *result && !*check {
+		fmt.Fprintln(os.Stderr, "usage: agentdoc -out <docs/agents> -policy <factory tree> [-flow <card flow file>] [-opencode <pinned binary>] [-check [-result]]")
 		return 2
 	}
 	anyLoop := false
@@ -245,15 +248,34 @@ func run() int {
 			fmt.Fprintf(os.Stderr, "agentdoc: %v\n", err)
 			return 1
 		}
+		var res agentdoc.Result
 		if len(moved) == 0 {
 			fmt.Println("agentdoc: current")
+		} else {
+			fmt.Println("agentdoc: stale; a regeneration moves:")
+			for _, m := range moved {
+				fmt.Println("  " + m)
+			}
+			if *result {
+				if res, err = regenerated(*out, outDir, *flowFile, flowPath); err != nil {
+					fmt.Fprintf(os.Stderr, "agentdoc: %v\n", err)
+					return 1
+				}
+			}
+		}
+		if !*result {
+			if len(moved) > 0 {
+				return 1
+			}
 			return 0
 		}
-		fmt.Println(agentdoc.Stale)
-		for _, m := range moved {
-			fmt.Println("  " + m)
+		enc, err := res.Encode()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "agentdoc: %v\n", err)
+			return 1
 		}
-		return 1
+		fmt.Print(enc)
+		return 0
 	}
 	fmt.Printf("agentdoc: %d pages, %d whole-request files and the index into %s\n", len(pages), len(wholes), *out)
 	return 0

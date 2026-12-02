@@ -65,11 +65,12 @@ var (
 	upstreamSweepSlack = 5 * time.Minute
 )
 
-// The bump pod: its name, and how much of its log factoryd reads, which
-// ends with the result (the files are about 80 KB).
+// The bump pod's name, and how much of the bump pod's or the agentdoc
+// pod's log factoryd reads, which ends with the result (the bump's files
+// are about 80 KB, the map and the card flow about 1.2 MB).
 const (
-	bumpPodName  = "upstream-bump"
-	bumpLogBytes = 16 << 20
+	bumpPodName    = "upstream-bump"
+	resultLogBytes = 16 << 20
 )
 
 // The agentdoc pod: its name, the prefix of its read token's name, and
@@ -83,8 +84,9 @@ const (
 
 // agentdocProgram is the agentdoc pod's program: the code at CODE_COMMIT,
 // the map and the card flow of the document repository and nothing else of
-// it, the policy tree from the Secret, then agentdoc -check at the code's
-// root. The bot's read token reaches git alone.
+// it, the policy tree from the Secret, then agentdoc -check -result at the
+// code's root, which ends with what a regeneration writes. The bot's read
+// token reaches git alone.
 const agentdocProgram = `set -euo pipefail
 in=` + upstreamSecretDir + `
 cd "$(mktemp -d)"
@@ -99,7 +101,7 @@ g -C design checkout -q
 mkdir policy
 base64 -d "$in/policy" | tar -xzmf - -C policy
 cd code
-exec agentdoc -check -out ` + agentdocDocs + `docs/agents -flow ` + agentdocDocs + `docs/card-flow.md -policy ../policy -opencode opencode
+exec agentdoc -check -result -out ` + agentdocDocs + `docs/agents -flow ` + agentdocDocs + `docs/card-flow.md -policy ../policy -opencode opencode
 `
 
 // agentdocEgressSpec admits the agentdoc pod to the in-cluster forge's
@@ -322,47 +324,59 @@ func (u *UpstreamPod) Bump(ctx context.Context, files map[string][]byte) (bump.R
 		},
 		deadline: bumpDeadline}
 	_, err := u.run(ctx, job, AdminAuth{}, func(ns, phase string, exit int32) error {
-		rc, err := u.Kube.PodLog(ctx, ns, bumpPodName)
+		log, err := u.wholeLog(ctx, ns, job, phase, exit)
 		if err != nil {
-			return fmt.Errorf("read the bump pod's log (phase %s, exit %d): %w", phase, exit, err)
-		}
-		defer rc.Close()
-		b, err := io.ReadAll(io.LimitReader(rc, bumpLogBytes))
-		if err != nil {
-			return fmt.Errorf("read the bump pod's log (phase %s, exit %d): %w", phase, exit, err)
+			return err
 		}
 		if phase != "Succeeded" {
 			return fmt.Errorf("the bump pod %s with exit %d: %s%s", strings.ToLower(phase), exit,
-				strings.Join(lastLines(string(b), upstreamReasonLines), " | "), u.state(ctx, ns, bumpPodName))
+				strings.Join(lastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, bumpPodName))
 		}
-		res, err = bump.DecodeResult(string(b))
+		res, err = bump.DecodeResult(log)
 		return err
 	})
 	return res, u.scrubbed(err, "")
 }
 
-// Agentdoc runs agentdoc -check in the worker image over code read at
-// Commit, the map and the card flow of docs, and policy, the policy tree's
-// files; urlOf is a repository's clone URL. The pod holds a read token of
-// the bot on code and docs alone, minted for the run, and reaches the
-// forge alone. It returns the files a regeneration moves, as agentdoc
-// names them under docs' root, and nil when both are current. A run that
-// fails returns the pod's exit and its last log lines, scrubbed, for good
-// when agentdoc itself refused; code without Commit is refused for good.
-func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs Repo, urlOf func(Repo) string, policy map[string][]byte) ([]string, error) {
+// wholeLog is the ended pod of job's log, at most resultLogBytes of it:
+// what its program printed and the result it ends with.
+func (u *UpstreamPod) wholeLog(ctx context.Context, ns string, job podRun, phase string, exit int32) (string, error) {
+	rc, err := u.Kube.PodLog(ctx, ns, job.pod)
+	if err == nil {
+		defer rc.Close()
+		var b []byte
+		if b, err = io.ReadAll(io.LimitReader(rc, resultLogBytes)); err == nil {
+			return string(b), nil
+		}
+	}
+	return "", fmt.Errorf("read the %s pod's log (phase %s, exit %d): %w", job.container, phase, exit, err)
+}
+
+// Agentdoc runs agentdoc -check -result in the worker image over code
+// read at Commit, the map and the card flow of docs, and policy, the policy
+// tree's files; urlOf is a repository's clone URL. The pod holds a read
+// token of the bot on code and docs alone, minted for the run, and reaches
+// the forge alone: it writes nothing. It returns what a regeneration
+// writes that differs from docs' files, by their path under docs' root,
+// and the map's files it drops, both empty when the map and the card flow
+// are current, their pins aside. A run that fails returns the pod's exit
+// and its last log lines, scrubbed, for good when agentdoc itself refused
+// or handed back a path outside the map and the card flow; code without
+// Commit is refused for good.
+func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs Repo, urlOf func(Repo) string, policy map[string][]byte) (agentdoc.Result, error) {
 	tree, err := tarball(policy)
 	if err != nil {
-		return nil, err
+		return agentdoc.Result{}, err
 	}
 	git, err := url.Parse(urlOf(code))
 	if err != nil {
-		return nil, err
+		return agentdoc.Result{}, err
 	}
 	admin, err := adminAuth(ctx, u.OpenBao)
 	if err != nil {
-		return nil, u.scrubbed(err, "")
+		return agentdoc.Result{}, u.scrubbed(err, "")
 	}
-	var moved []string
+	var res agentdoc.Result
 	refused, missing := false, false
 	job := podRun{pod: agentdocPodName, container: "agentdoc", image: u.WorkerImage, imageEnv: "WORKER_IMAGE", program: agentdocProgram, files: map[string][]byte{"policy": []byte(tree)},
 		login:  &podLogin{user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix, scopes: []string{"read:repository"}, repos: []Repo{code, docs}},
@@ -378,43 +392,57 @@ func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs Repo, urlOf func(
 		},
 		deadline: agentdocDeadline}
 	token, err := u.run(ctx, job, admin, func(ns, phase string, exit int32) error {
-		tail, err := u.Kube.PodLogTail(ctx, ns, agentdocPodName, upstreamTailLines)
+		log, err := u.wholeLog(ctx, ns, job, phase, exit)
 		if err != nil {
-			return fmt.Errorf("read the agentdoc pod's log (phase %s, exit %d): %w", phase, exit, err)
+			return err
 		}
 		if phase == "Succeeded" {
+			if res, err = agentdoc.DecodeResult(log); err != nil {
+				return fmt.Errorf("the agentdoc pod's log: %w", err)
+			}
 			return nil
 		}
-		// agentdoc exits 1 with its list when stale, and with its
-		// reason when it refuses
-		lines := strings.Split(tail, "\n")
-		if i := slices.Index(lines, agentdoc.Stale); i >= 0 && exit == 1 {
-			for _, l := range lines[i+1:] {
-				if m, ok := strings.CutPrefix(l, "  "+agentdocDocs); ok {
-					moved = append(moved, m)
-				}
-			}
-		}
-		if len(moved) == 0 {
-			refused = exit == 1 && slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, "agentdoc: ") })
-			missing = slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, "not our ref") })
-			return fmt.Errorf("the agentdoc pod %s with exit %d: %s%s", strings.ToLower(phase), exit,
-				strings.Join(lastLines(tail, upstreamReasonLines), " | "), u.state(ctx, ns, agentdocPodName))
-		}
-		return nil
+		// agentdoc exits 1 with its reason when it refuses
+		lines := strings.Split(log, "\n")
+		refused = exit == 1 && slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, "agentdoc: ") })
+		missing = slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, "not our ref") })
+		return fmt.Errorf("the agentdoc pod %s with exit %d: %s%s", strings.ToLower(phase), exit,
+			strings.Join(lastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, agentdocPodName))
 	})
-	if err != nil {
-		moved = nil
-	}
 	err = u.scrubbed(err, token)
 	switch {
 	case missing:
-		return nil, terminalError("the agentdoc pass runs on the project that holds factoryd's code: %s does not hold commit %s", code, u.Commit)
+		return agentdoc.Result{}, terminalError("the agentdoc pass runs on the project that holds factoryd's code: %s does not hold commit %s", code, u.Commit)
 	case refused:
 		// agentdoc refuses the same code on every retry
-		return nil, terminalError("%v", err)
+		return agentdoc.Result{}, terminalError("%v", err)
+	case err != nil:
+		return agentdoc.Result{}, err
 	}
-	return moved, err
+	out := agentdoc.Result{Files: map[string]string{}}
+	for p, text := range res.Files {
+		rel, ok := docsPath(p)
+		if !ok {
+			return agentdoc.Result{}, terminalError("the agentdoc pod handed back %s, which is no file of the map or the card flow", p)
+		}
+		out.Files[rel] = text
+	}
+	for _, p := range res.Gone {
+		rel, ok := docsPath(p)
+		if !ok {
+			return agentdoc.Result{}, terminalError("the agentdoc pod dropped %s, which is no file of the map", p)
+		}
+		out.Gone = append(out.Gone, rel)
+	}
+	return out, nil
+}
+
+// docsPath is p, a path agentdoc names in the pod's clone of the document
+// repository, under that repository's root; false for a path outside the
+// map and the card flow.
+func docsPath(p string) (string, bool) {
+	rel, ok := strings.CutPrefix(p, agentdocDocs)
+	return rel, ok && path.Clean(rel) == rel && (rel == "docs/card-flow.md" || strings.HasPrefix(rel, "docs/agents/"))
 }
 
 // tarball is files at their paths in a gzipped tar, base64 for a Secret.

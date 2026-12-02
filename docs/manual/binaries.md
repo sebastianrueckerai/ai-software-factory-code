@@ -119,11 +119,13 @@
   the Go toolchain (the same pin as the runner image), PostgreSQL 17's
   server for `scripts/pg-test.sh`, gotestsum for `bash check test` and
   `agentdoc`, which a project routine of `pass: agentdoc` runs in a pod of
-  the upstream copy's shape (`UpstreamPod.Agentdoc`): `agentdoc -check`
-  over the code at `FACTORY_COMMIT`, the document repository's map and
-  card flow and the configuration in force, with a read token of the bot
-  on those two repositories and egress to the in-cluster Forgejo alone; a
-  stale map files one human card with the files a regeneration moves;
+  the upstream copy's shape (`UpstreamPod.Agentdoc`): `agentdoc -check
+  -result` over the code at `FACTORY_COMMIT`, the document repository's
+  map and card flow and the configuration in force, with a read token of
+  the bot on those two repositories and egress to the in-cluster Forgejo
+  alone; a stale map's regeneration comes back on the pod's log, and
+  factoryd commits it as the docs writer (see the agentdoc routine in
+  [policy.md](policy.md));
   its stage `base`, pushed as `sf/sandbox-base`, is the same without the
   harness, Go and Node and keeps gotestsum, apt's dated sources kept
   for the images built on it; its

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 )
 
 // The pins every regeneration moves: the code SHA, the policy hash, and a
@@ -71,6 +74,48 @@ func stale(out, freshOut, flow, freshFlow string) ([]string, error) {
 		}
 	}
 	return moved, nil
+}
+
+// regenerated is what a regeneration under freshOut and freshFlow writes
+// that differs byte for byte, pins too, from the committed map under out
+// and the committed flow file, by its committed path, and the map's files
+// it drops. An empty flow skips the flow.
+func regenerated(out, freshOut, flow, freshFlow string) (agentdoc.Result, error) {
+	res := agentdoc.Result{Files: map[string]string{}}
+	committed, err := mapFiles(out)
+	if err != nil {
+		return res, err
+	}
+	fresh, err := mapFiles(freshOut)
+	if err != nil {
+		return res, err
+	}
+	pairs := map[string]string{}
+	if flow != "" {
+		pairs[flow] = freshFlow
+	}
+	for rel := range fresh {
+		pairs[filepath.Join(out, rel)] = filepath.Join(freshOut, rel)
+	}
+	for path, freshPath := range pairs {
+		b, err := os.ReadFile(freshPath) // #nosec G304 -- the check's own regeneration
+		if err != nil {
+			return res, err
+		}
+		have, err := os.ReadFile(path) // #nosec G304 -- a file of the map the caller pointed the check at
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return res, err
+		}
+		if err != nil || !bytes.Equal(have, b) {
+			res.Files[path] = string(b)
+		}
+	}
+	for _, rel := range slices.Sorted(maps.Keys(committed)) {
+		if !fresh[rel] {
+			res.Gone = append(res.Gone, filepath.Join(out, rel))
+		}
+	}
+	return res, nil
 }
 
 // mapFiles are the map's own files under dir: its pages and raw twins.

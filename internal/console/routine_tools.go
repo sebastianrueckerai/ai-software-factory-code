@@ -80,7 +80,8 @@ type routineChange struct {
 
 // routineChange reads in for tool against the configuration in force. A
 // write's routine keeps the keys of the routine it changes that in leaves
-// out: its brief, pass, while_open, missed and tell. brief_text writes its own
+// out: its brief, pass, while_open, missed while a cron trigger stays, and
+// tell. brief_text writes its own
 // brief file, unless the file holds that
 // text, and Routine.Validate judges the routine, the filing door its
 // card's brief (routineBrief). A routine of policy.yaml
@@ -103,6 +104,9 @@ func (t *turn) routineChange(tool string, in toolInput) (routineChange, error) {
 		}
 		ch.rt = policy.Routine{Name: in.Name, Title: in.Title, Why: in.Why, Schedule: schedule, Files: in.Files, Brief: ch.old.Brief, Pass: ch.old.Pass,
 			WhileOpen: cmp.Or(in.WhileOpen, ch.old.WhileOpen), Missed: cmp.Or(in.Missed, ch.old.Missed), Tell: cmp.Or(in.Tell, ch.old.Tell)}
+		if !ch.rt.HasCron() {
+			ch.rt.Missed = in.Missed
+		}
 		if in.BriefText != "" {
 			// a dot joins them, which no project's or routine's name holds
 			ch.rt.Brief = policy.DirRoutines + "/" + t.p.Name + "." + in.Name + ".md"

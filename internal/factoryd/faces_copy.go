@@ -214,7 +214,7 @@ var Vocabulary = []Answer{
 	{Action: AnswerNeedsMe, Label: "Give it to me", Effect: "The routine files its card for you."},
 	{Action: AnswerNeedsMe, Variant: variantAlone, Label: "Let it run alone", Effect: "The routine files its card for an agent."},
 	{Action: AnswerNeedsMe, Variant: variantFile, Label: "Follow the file", Effect: "The routine files its card as its file says."},
-	{Action: AnswerRunNow, Label: "Run it now", Effect: "Files the routine's card now."},
+	{Action: AnswerRunNow, Label: "Run it now", Effect: "Runs the routine now."},
 	{Action: AnswerKeepHoldout, Label: "Keep it", Effect: "The promise joins the plan."},
 	{Action: AnswerDropHoldout, Label: "Drop it", Effect: "The promise leaves the plan."},
 	{Action: ActSettle, Variant: variantKeepOpen, Label: "Keep the plan open", Effect: "The plan stays open and holds production deploys until an approver closes it."},

@@ -32,7 +32,7 @@ func TestCommitReadsOnForgejo17(t *testing.T) {
 	must(f.call(ctx, http.MethodPost, "/api/v1/user/repos", mustJSON(map[string]any{"name": repo.Name, "auto_init": true, "default_branch": "main"}), http.StatusCreated))
 	commit := func(branch, path, text string) string {
 		t.Helper()
-		sha, err := postContents(ctx, f.call, repo, map[string]any{"branch": branch, "message": "add " + path + "\n\nbody",
+		sha, err := f.postContents(ctx, repo, map[string]any{"branch": branch, "message": "add " + path + "\n\nbody",
 			"files": []map[string]string{{"operation": "create", "path": path, "content": base64.StdEncoding.EncodeToString([]byte(text))}}})
 		if err != nil {
 			t.Fatal(err)
@@ -171,4 +171,28 @@ func TestCommitReadsOnForgejo17(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Forgejo 17.0.1 answers a commit with each file's content again: a
+// commit of 30 files of 39 KB, past the 1 MiB an answer is read to,
+// answers its sha, the branch's new head.
+func TestABigCommitAnswersItsSHAOnForgejo17(t *testing.T) {
+	base, a := startForgejo(t)
+	ctx := context.Background()
+	f := &Forgejo{BaseURL: base, BotUser: a.User, BotPassword: a.Password}
+	repo := Repo{Owner: a.User, Name: "big"}
+	if _, err := f.call(ctx, http.MethodPost, "/api/v1/user/repos", mustJSON(map[string]any{"name": repo.Name, "auto_init": true, "default_branch": "main"}), http.StatusCreated); err != nil {
+		t.Fatal(err)
+	}
+	var changes []FileChange
+	for i := range 30 {
+		changes = append(changes, FileChange{Path: fmt.Sprintf("docs/agents/f%02d.md", i), Content: []byte(strings.Repeat("line of text\n", 3000))})
+	}
+	sha, err := f.CommitFiles(ctx, repo.Owner, repo.Name, "main", "", Attribution{Role: "routine"}, "agents: 30 files", changes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head, err := f.BranchHeadSHA(ctx, repo.Owner, repo.Name, "main"); err != nil || head != sha {
+		t.Fatalf("the commit answered %s, main's head is %s (%v)", sha, head, err)
+	}
 }

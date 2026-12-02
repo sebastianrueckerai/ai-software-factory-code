@@ -29,6 +29,7 @@ func TestRoutineWords(t *testing.T) {
 		{Routine{Schedule: []Trigger{{On: OnConfigurationVersion}}}, "on each configuration version"},
 		{Routine{Schedule: []Trigger{{On: OnPushMain}}}, "on each push to main"},
 		{Routine{Schedule: []Trigger{{Cron: "0 * * * *"}, {On: OnConfigurationVersion}}}, "hourly · on each configuration version"},
+		{Routine{}, "on demand"},
 	}
 	for _, c := range cases {
 		if got := c.in.Words(); got != c.want {
@@ -64,7 +65,8 @@ func TestRoutineValidate(t *testing.T) {
 		{Routine{Name: "Bad Name", Title: "t", Files: FilesHuman, Schedule: merges}, `routine "Bad Name": the name: lowercase letters, digits and dashes`},
 		{Routine{Name: "a", Title: "t", Files: "weekly", Schedule: merges}, `files is "weekly", not one of [human agent pull-request report]`},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges}, "a pull-request routine names its pass, template, bump or follow"},
-		{Routine{Name: "a", Title: "t", Files: FilesHuman}, "no schedule"},
+		{Routine{Name: "a", Title: "t", Files: FilesHuman, Missed: MissedSkip}, "missed is a cron trigger's rule, and this routine has none: leave missed out"},
+		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Missed: MissedFileOnce}, "missed is a cron trigger's rule, and this routine has none: leave missed out"},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: []Trigger{{Merges: 1, Cron: "0 6 * * 1"}}}, "a trigger is one of cron, merges or on"},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: []Trigger{{}}}, "a trigger is one of cron, merges or on"},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: []Trigger{{On: "full-moon"}}}, `on is "full-moon", not one of [configuration-version push-main]`},
@@ -80,19 +82,19 @@ func TestRoutineValidate(t *testing.T) {
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, WhileOpen: WhileOpenFold}, "while_open fold is a pull-request routine's"},
 		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, WhileOpen: WhileOpenFold}, "this one files agent, so hold or file"},
 		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Tell: TellQuiet}, "a report routine with tell quiet tells nobody"},
-		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, Pass: PassTemplate}, "pass is a pull-request, report or human routine's, this one files agent"},
-		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, Pass: PassAgentdoc}, "pass is a pull-request, report or human routine's, this one files agent"},
-		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Pass: PassBump}, `a human routine's pass is agentdoc, not "bump"`},
-		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassAgentdoc}, `a report routine's pass is long-waits, not "agentdoc"`},
+		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, Pass: PassTemplate}, "pass is a pull-request or report routine's, this one files agent"},
+		{Routine{Name: "a", Title: "t", Files: FilesAgent, Schedule: merges, Pass: PassAgentdoc}, "pass is a pull-request or report routine's, this one files agent"},
+		{Routine{Name: "a", Title: "t", Files: FilesHuman, Pass: PassAgentdoc}, "pass is a pull-request or report routine's, this one files human"},
+		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Pass: PassBump}, "pass is a pull-request or report routine's, this one files human"},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassAgentdoc}, "a pull-request routine names its pass, template, bump or follow"},
-		{Routine{Name: "card-flow-check", Title: "t", Files: FilesHuman, Schedule: merges, Pass: PassAgentdoc, Brief: "routines/card-flow-check.md"},
-			`brief "routines/card-flow-check.md": the agentdoc pass takes none, its card holds the files a regeneration moves`},
-		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Pass: PassAgentdoc, WhileOpen: WhileOpenFile},
-			"while_open file is not the agentdoc pass's: its card stands until a regeneration lands, so hold"},
-		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassTemplate}, `a report routine's pass is long-waits, not "template"`},
+		{Routine{Name: "agent-map", Title: "t", Files: FilesReport, Pass: PassAgentdoc, Brief: "routines/agent-map.md"},
+			`brief "routines/agent-map.md": the agentdoc pass takes none, its report names the files its commit moved`},
+		{Routine{Name: "a", Title: "t", Files: FilesReport, Pass: PassAgentdoc, WhileOpen: WhileOpenHold},
+			"while_open is a card's rule, and the agentdoc pass files no card: it commits the regeneration"},
+		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassTemplate}, `a report routine's pass is long-waits or agentdoc, not "template"`},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassLongWaits}, "a pull-request routine names its pass, template, bump or follow"},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassBump, WhileOpen: WhileOpenFold}, "while_open fold is the template pass's, which folds into its open pull request: the bump files a card each run, so hold or file"},
-		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassBump}, `a report routine's pass is long-waits, not "bump"`},
+		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassBump}, `a report routine's pass is long-waits or agentdoc, not "bump"`},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Brief: "docs/a.md"}, `brief "docs/a.md": a file routines/<name>.md`},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Brief: "routines/a.txt"}, `brief "routines/a.txt": a file routines/<name>.md`},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Why: strings.Repeat("a", 161)}, "the why: one sentence on one line, at most 160 characters"},
@@ -108,7 +110,9 @@ func TestRoutineValidate(t *testing.T) {
 		{Name: "a", Title: "t", Files: FilesPullRequest, Pass: PassTemplate, Schedule: merges, WhileOpen: WhileOpenFold, Tell: TellQuiet},
 		{Name: "weekly-bump", Title: "t", Files: FilesPullRequest, Pass: PassBump, Schedule: []Trigger{{Cron: "0 6 * * 1"}}, WhileOpen: WhileOpenHold},
 		{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Tell: TellInbox},
-		{Name: "card-flow-check", Title: "t", Files: FilesHuman, Pass: PassAgentdoc, Schedule: []Trigger{{Cron: "0 4 * * 1"}, {On: OnConfigurationVersion}}, WhileOpen: WhileOpenHold},
+		{Name: "agent-map", Title: "t", Files: FilesReport, Pass: PassAgentdoc},
+		{Name: "a", Title: "t", Files: FilesAgent},
+		{Name: "a", Title: "t", Files: FilesHuman, Schedule: []Trigger{{Merges: 3}, {Cron: "0 6 * * 1"}}, Missed: MissedSkip},
 		{Name: "a", Title: "t", Files: FilesHuman, Schedule: []Trigger{{Cron: "0 3 1-7 * 0"}}},
 		{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Why: strings.Repeat("a", 160)},
 	} {
@@ -176,6 +180,14 @@ func TestRoutineRules(t *testing.T) {
 	if (Routine{Schedule: []Trigger{{Cron: "0 6 * * 1"}}}).MergesEvery() != 0 {
 		t.Fatal("a cron-only routine counts merges")
 	}
+	// a routine without a schedule runs on Run now alone
+	var onDemand Routine
+	if _, ok := onDemand.NextCron(time.Now(), time.UTC); ok || onDemand.MergesEvery() != 0 || onDemand.HasCron() || onDemand.Has(OnPushMain) || onDemand.Has(OnConfigurationVersion) {
+		t.Fatal("a routine without a schedule has a trigger")
+	}
+	if !(Routine{Schedule: []Trigger{{Merges: 3}, {Cron: "0 6 * * 1"}}}).HasCron() || (Routine{Schedule: []Trigger{{Merges: 3}}}).HasCron() {
+		t.Fatal("HasCron")
+	}
 	// the live toggle sets the side of a human or agent routine that runs
 	// no pass
 	for _, c := range []struct {
@@ -184,7 +196,7 @@ func TestRoutineRules(t *testing.T) {
 	}{
 		{Routine{Files: FilesHuman}, true},
 		{Routine{Files: FilesAgent}, true},
-		{Routine{Files: FilesHuman, Pass: PassAgentdoc}, false},
+		{Routine{Files: FilesReport, Pass: PassAgentdoc}, false},
 		{Routine{Files: FilesPullRequest, Pass: PassBump}, false},
 		{Routine{Files: FilesReport}, false},
 	} {
@@ -269,21 +281,21 @@ func TestTreeParsesRoutinesAndBriefs(t *testing.T) {
 	}
 }
 
-// cardFlowCheck is a project's routine of pass agentdoc, a line of its
+// agentMap is a project's routine of pass agentdoc, a line of its
 // file's routines.
-const cardFlowCheck = "  - {name: card-flow-check, title: t, schedule: [{cron: \"0 4 * * 1\"}, {on: configuration-version}], files: human, pass: agentdoc}\n"
+const agentMap = "  - {name: agent-map, title: t, files: report, pass: agentdoc}\n"
 
 // A project that names its document repository may run the agentdoc pass.
 func TestTreeLoadsAnAgentdocPass(t *testing.T) {
 	files := fixtureTree(t)
 	const code = "projects/ai-software-factory-code.yaml"
-	files[code] = []byte(strings.Replace(string(files[code]), "routines:\n", "chat: {doc_repo: sf/ai-software-factory}\nroutines:\n"+cardFlowCheck, 1))
+	files[code] = []byte(strings.Replace(string(files[code]), "routines:\n", "chat: {doc_repo: sf/ai-software-factory}\nroutines:\n"+agentMap, 1))
 	tr, err := ParseTree(files)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, ok := tr.Routine("ai-software-factory-code", "card-flow-check"); !ok || r.Files != FilesHuman || r.Pass != PassAgentdoc || r.Toggles() ||
-		r.Words() != "every Monday 04:00 · on each configuration version" {
+	if r, ok := tr.Routine("ai-software-factory-code", "agent-map"); !ok || r.Files != FilesReport || r.Pass != PassAgentdoc || r.Toggles() ||
+		r.Schedule != nil || r.Words() != "on demand" {
 		t.Errorf("routine %+v, %v", r, ok)
 	}
 }
@@ -321,8 +333,8 @@ func TestTreeRefusesRoutines(t *testing.T) {
 		"an agent routine on a project without agents": {"projects/ai-software-factory-infra.yaml", "agents: none",
 			"agents: none\nroutines:\n  - {name: audit, title: t, schedule: [{merges: 20}], files: agent}",
 			`projects/ai-software-factory-infra.yaml: project ai-software-factory-infra: routine "audit": files agent, and the project's agents are none, so its card would never start`},
-		"an agentdoc pass on a project without a document repository": {code, "routines:\n", "routines:\n" + cardFlowCheck,
-			`projects/ai-software-factory-code.yaml: routine "card-flow-check": pass agentdoc checks the project's document repository, and it names none: set chat.doc_repo`},
+		"an agentdoc pass on a project without a document repository": {code, "routines:\n", "routines:\n" + agentMap,
+			`projects/ai-software-factory-code.yaml: routine "agent-map": pass agentdoc commits into the project's document repository, and it names none: set chat.doc_repo`},
 		"a project routine named as the factory's that runs for it": {"projects/linkshort.yaml", "namespaces: [linkshort-staging]",
 			"namespaces: [linkshort-staging]\nroutines:\n  - {name: template-pass, title: t, schedule: [{merges: 3}], files: human}",
 			`projects/linkshort.yaml: routine "template-pass": policy.yaml's routine of that name runs for this project too`},
@@ -395,7 +407,7 @@ func TestRoutineSchema(t *testing.T) {
 		if got := r.Properties["schedule"].Items.Properties["on"].Enum; !reflect.DeepEqual(got, []any{"configuration-version", "push-main"}) {
 			t.Errorf("%s: on enum = %v", file, got)
 		}
-		if !slices.Equal(r.Required, []string{"name", "title", "schedule", "files"}) {
+		if !slices.Equal(r.Required, []string{"name", "title", "files"}) {
 			t.Errorf("%s: routine required = %v", file, r.Required)
 		}
 	}

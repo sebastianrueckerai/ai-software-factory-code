@@ -39,8 +39,9 @@ type Routine struct {
 	// Why is the routine's why line: one sentence that says why it runs,
 	// which its card and the cards it files show.
 	Why string `yaml:"why,omitempty" json:"why,omitempty"`
-	// Schedule lists the triggers, any one of which starts a run.
-	Schedule []Trigger `yaml:"schedule" json:"schedule"`
+	// Schedule lists the triggers, any one of which starts a run. A
+	// routine without one runs on demand: on Run now alone.
+	Schedule []Trigger `yaml:"schedule,omitempty" json:"schedule,omitempty"`
 	// Files is the kind of work a run files: human, agent, pull-request
 	// or report.
 	Files string `yaml:"files" json:"files"`
@@ -52,18 +53,18 @@ type Routine struct {
 	// the newest releases of its pinned outside inputs, whose pull request
 	// is an agent card, or follow, a program's move of one part of the
 	// project's parts to the upstream lists, whose pull request no agent
-	// answers; or the list a report routine builds, long-waits; or the
-	// check a human routine runs before its card, agentdoc, which files
-	// the card only when the agent context map and the card flow lag the
-	// code and the live configuration.
+	// answers; or the work a report routine reports: long-waits, its list,
+	// or agentdoc, the regeneration of the agent context map and the card
+	// flow from the code and the live configuration, committed into the
+	// document repository when they lag.
 	Pass string `yaml:"pass,omitempty" json:"pass,omitempty"`
 	// WhileOpen says what a run does while the last card is open: hold
 	// (the default) skips the run, file opens another, and fold, a
 	// pull-request routine's only, has the pass add to its open pull
 	// request.
 	WhileOpen string `yaml:"while_open,omitempty" json:"while_open,omitempty"`
-	// Missed says what a run does when its time passed while the factory
-	// was down: file-once (the default) or skip.
+	// Missed says what a run does when its cron time passed while the
+	// factory was down: file-once (the default) or skip.
 	Missed string `yaml:"missed,omitempty" json:"missed,omitempty"`
 	// Tell says whether a filing pokes the inbox: inbox (the default) or
 	// quiet. A human card pokes in any case, and a report must use inbox:
@@ -133,19 +134,15 @@ func (r Routine) Validate(where string) error {
 		return fmt.Errorf("%s: the why: one sentence on one line, at most %d characters", at, WhyMax)
 	}
 	switch r.Files {
-	case FilesHuman:
-		if r.Pass != "" && r.Pass != PassAgentdoc {
-			return fmt.Errorf("%s: a human routine's pass is agentdoc, not %q", at, r.Pass)
-		}
 	case FilesReport:
-		if r.Pass != "" && r.Pass != PassLongWaits {
-			return fmt.Errorf("%s: a report routine's pass is long-waits, not %q", at, r.Pass)
+		if r.Pass != "" && r.Pass != PassLongWaits && r.Pass != PassAgentdoc {
+			return fmt.Errorf("%s: a report routine's pass is long-waits or agentdoc, not %q", at, r.Pass)
 		}
-	case FilesAgent:
-		// an agent routine runs on its brief alone: the card body is
-		// the brief
+	case FilesHuman, FilesAgent:
+		// a card routine runs on its brief alone: the card body is the
+		// brief
 		if r.Pass != "" {
-			return fmt.Errorf("%s: pass is a pull-request, report or human routine's, this one files agent", at)
+			return fmt.Errorf("%s: pass is a pull-request or report routine's, this one files %s", at, r.Files)
 		}
 	case FilesPullRequest:
 		if r.Pass != PassTemplate && r.Pass != PassBump && r.Pass != PassFollow {
@@ -153,9 +150,6 @@ func (r Routine) Validate(where string) error {
 		}
 	default:
 		return fmt.Errorf("%s: files is %q, not one of %v", at, r.Files, RoutineFiles)
-	}
-	if len(r.Schedule) == 0 {
-		return fmt.Errorf("%s: no schedule", at)
 	}
 	for i, tr := range r.Schedule {
 		set := 0
@@ -200,9 +194,11 @@ func (r Routine) Validate(where string) error {
 	case r.WhileOpen == WhileOpenFold && r.Pass == PassBump:
 		return fmt.Errorf("%s: while_open fold is the template pass's, which folds into its open pull request: the bump files a card each run, so hold or file", at)
 	case r.Brief != "" && r.Pass == PassAgentdoc:
-		return fmt.Errorf("%s: brief %q: the agentdoc pass takes none, its card holds the files a regeneration moves", at, r.Brief)
-	case r.WhileOpen == WhileOpenFile && r.Pass == PassAgentdoc:
-		return fmt.Errorf("%s: while_open file is not the agentdoc pass's: its card stands until a regeneration lands, so hold", at)
+		return fmt.Errorf("%s: brief %q: the agentdoc pass takes none, its report names the files its commit moved", at, r.Brief)
+	case r.WhileOpen != "" && r.Pass == PassAgentdoc:
+		return fmt.Errorf("%s: while_open is a card's rule, and the agentdoc pass files no card: it commits the regeneration", at)
+	case r.Missed != "" && !r.HasCron():
+		return fmt.Errorf("%s: missed is a cron trigger's rule, and this routine has none: leave missed out", at)
 	case r.WhileOpen != "" && r.Pass == PassFollow:
 		return fmt.Errorf("%s: while_open is a card's rule, and the follow pass files no card: a move still running holds the run", at)
 	case r.Files == FilesReport && r.Tell == TellQuiet:
@@ -214,8 +210,12 @@ func (r Routine) Validate(where string) error {
 	return nil
 }
 
-// Words states the schedule for the card, its triggers joined by " · ".
+// Words states the schedule for the card, its triggers joined by " · ",
+// "on demand" for none.
 func (r Routine) Words() string {
+	if len(r.Schedule) == 0 {
+		return "on demand"
+	}
 	parts := make([]string, len(r.Schedule))
 	for i, t := range r.Schedule {
 		parts[i] = t.Words()
@@ -336,10 +336,15 @@ func (r Routine) Has(on string) bool {
 	return slices.ContainsFunc(r.Schedule, func(t Trigger) bool { return t.On == on })
 }
 
+// HasCron says whether a trigger of the routine is a cron pattern.
+func (r Routine) HasCron() bool {
+	return slices.ContainsFunc(r.Schedule, func(t Trigger) bool { return t.Cron != "" })
+}
+
 // Toggles says whether the live toggle sets the side a run files on: a
-// human or agent routine's that runs no pass.
+// human or agent routine's.
 func (r Routine) Toggles() bool {
-	return (r.Files == FilesHuman || r.Files == FilesAgent) && r.Pass == ""
+	return r.Files == FilesHuman || r.Files == FilesAgent
 }
 
 // WhileOpenRule is while_open, hold when the file leaves it out.

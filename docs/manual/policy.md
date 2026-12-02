@@ -1014,3 +1014,43 @@ anything.
 `hold` in the lists is a human's edit. A line with `hold` never moves, and the bump
 names its newer version in its pull request, so the follow routine and the bump leave it
 alone. A move that failed is never tried again by itself.
+
+## Routines that run on demand
+
+A routine without `schedule` runs on demand: only Run now starts it, on its card's
+drawer or through the chat's `routine_run`. No clock, merge count or event starts it.
+Its schedule reads "on demand", its Next row is empty, and it offers no Skip the next
+run. `missed` is refused, since it is a cron trigger's rule.
+
+## The agentdoc routine
+
+A project file regenerates the agent context map and the card flow with a report
+routine of `pass: agentdoc`. The project must name its document repository
+(`chat.doc_repo`), and factoryd must hold the docs writer's token
+(`FORGEJO_DOCS_TOKEN`); without it a run fails and names the token. `brief` and
+`while_open` are refused, since the routine files no card. The code project runs it on
+demand:
+
+```yaml
+routines:
+  - name: agent-map
+    title: Regenerate the agent context map and the card flow
+    why: The map and the card flow are generated from the code and the live configuration, so a design repository that lags them shows a shape the factory lost.
+    files: report
+    pass: agentdoc
+```
+
+One run does this:
+
+1. A pod runs `agentdoc -check -result` over the code factoryd was built from, the
+   document repository's map and card flow, and the configuration in force. The pod
+   holds a read token of the bot and reaches the in-cluster Forgejo alone.
+2. If the map and the card flow differ from the regeneration only in the lines that
+   move with every commit (the code SHA, the policy hash, a permalink's line), the run
+   ends as `no change` with the line `the map and the card flow are current`.
+3. Otherwise the pod's log hands back each file the regeneration writes that differs
+   from the committed one, and the map's files it drops. factoryd commits them onto the
+   document repository's default branch in one commit as the docs writer, with the
+   subject `agents: the map and the card flow regenerate at code <short sha>`. A file
+   the branch holds already stays out of the commit.
+4. The run ends as `reported` and tells the inbox the count of files and the commit.

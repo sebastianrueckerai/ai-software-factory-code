@@ -240,6 +240,55 @@ func TestReconcileDeletesSchedulesNoLongerInTheTree(t *testing.T) {
 	}
 }
 
+// A routine whose schedule goes runs on demand: its clock's schedule is
+// deleted, its state row stays for Run now, which starts it due now, and
+// no merge or event starts it. A Skip once has no run to skip.
+func TestAnOnDemandRoutineRunsOnRunNowAlone(t *testing.T) {
+	ctx := t.Context()
+	r, store, sched, wf, tree := routinesRig(t)
+	if err := r.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	*tree = withRoutines(*tree, "ai-software-factory-code", policy.Routine{Name: "weekly-bump", Title: "Weekly bump", Files: policy.FilesAgent})
+	if err := r.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := sched.have["routine/ai-software-factory-code/weekly-bump/0"]; ok || len(sched.have) != 1 {
+		t.Fatalf("schedules %v: want the template pass's alone", slices.Sorted(maps.Keys(sched.have)))
+	}
+	if _, ok := store.routineStates["ai-software-factory-code/weekly-bump"]; !ok {
+		t.Fatal("no state row for the on-demand routine")
+	}
+	for _, on := range []string{policy.OnConfigurationVersion, policy.OnPushMain} {
+		if err := r.startOn(ctx, "ai-software-factory-code", tree.Projects["ai-software-factory-code"].Routines, on, mon0540); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.RunNow(ctx, "ai-software-factory-code", "weekly-bump"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []RoutineRunInput{{Project: "ai-software-factory-code", Routine: "weekly-bump", Trigger: "run-now", Due: mon0540}}; fmt.Sprint(wf.routineRuns) != fmt.Sprint(want) {
+		t.Fatalf("runs %+v, want the Run now alone", wf.routineRuns)
+	}
+	if err := r.Skip(ctx, "ai-software-factory-code", "weekly-bump", true, "sebastian"); !errors.Is(err, ErrOnDemand) {
+		t.Fatalf("skip: %v", err)
+	}
+	if store.routineStates["ai-software-factory-code/weekly-bump"].SkipNext {
+		t.Fatal("the refused skip reached the store")
+	}
+	// a skip set while it had a schedule can still be undone
+	if err := r.Skip(ctx, "ai-software-factory-code", "weekly-bump", false, "sebastian"); err != nil {
+		t.Fatal(err)
+	}
+	vs, err := r.Views(ctx, "ai-software-factory-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vs) != 1 || vs[0].Routine.Words() != "on demand" || vs[0].NextWords != "" || !vs[0].Next.IsZero() || vs[0].MergesLeft != 0 || vs[0].Soon {
+		t.Fatalf("the on-demand view: %+v", vs)
+	}
+}
+
 func TestMergePassFiresOnceAndKeepsTheRemainder(t *testing.T) {
 	ctx := t.Context()
 	r, store, _, wf, _ := routinesRig(t)
