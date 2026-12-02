@@ -1870,7 +1870,7 @@ func init() {
 		{name: "web_scrape", title: "Read a web page",
 			params:   map[string]any{"url": str("page's http(s) address"), "ask": str("what the digest answers (default the page's gist)")},
 			required: []string{"url"},
-			about:    "One web page, digested to the ask, never raw.",
+			about:    "One web page, reduced to what answers your ask, never the raw page.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.webScrape(in); return s, nil, err }},
 		{name: "research", title: "Research a question",
 			params:   map[string]any{"ask": str("question to research")},
@@ -2049,7 +2049,7 @@ func init() {
 						"description": "its decision when this one is the plan's confirmation"}},
 					"required": []string{"question"}}}},
 			required: []string{"task_id"},
-			about:    "Answer a card's case or a plan's open questions, the plan's confirmation by your own decision.",
+			about:    "Answer a card's case or a plan's open questions, or confirm a plan by your own decision.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.answer(in)
 				return note, nil, err
@@ -2575,7 +2575,7 @@ func init() {
 			"args":   map[string]any{"type": "object", "description": "bound tool's arguments as it reads them"},
 			"choice": str("choice whose press runs the bound tool call")},
 		required: []string{"ask", "choices"},
-		about:    "Ask the thread's human a question their press answers, one choice bound to a tool call.",
+		about:    "Ask the thread's human a question with choices to press, where one choice may run a tool call.",
 		run: func(t *turn, in toolInput) (string, *inverse, error) {
 			s, err := t.askMember(in)
 			return s, nil, err

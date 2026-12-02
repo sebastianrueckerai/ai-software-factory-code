@@ -11,4 +11,4 @@ tools:
   gateway: [analyze_image, digest, file_replan, manual, web_scrape, web_search]
   chat: []
 agents_md: false
-budget_words: 319
+budget_words: 353

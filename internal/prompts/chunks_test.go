@@ -28,10 +28,11 @@ func chunk(t *testing.T, name string) string {
 	return string(b)
 }
 
-// The factory chunk orients a step in 55 words, under 60.
+// The factory chunk orients a step and defines card, brief, planner and
+// session in 89 words, under 90.
 func TestFactoryChunk(t *testing.T) {
-	if got := countWords(chunk(t, "factory")); got > 60 {
-		t.Errorf("the factory chunk holds %d words, over 60", got)
+	if got := countWords(chunk(t, "factory")); got > 90 {
+		t.Errorf("the factory chunk holds %d words, over 90", got)
 	}
 }
 

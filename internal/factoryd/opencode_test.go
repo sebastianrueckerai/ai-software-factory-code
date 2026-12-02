@@ -1878,13 +1878,13 @@ func TestCodingDropsItsForms(t *testing.T) {
 }
 
 // Standing words, counted from the files: no forms (the five went to the
-// manual tool's skills), factory 55, narration 72 and the coding guide 292
-// (419 chunks), then the paragraph: coding 84 makes 503, coding-card 91
-// makes 510.
+// manual tool's skills), factory 89, narration 72 and the coding guide 292
+// (453 chunks), then the paragraph: coding 102 makes 555, coding-card 109
+// makes 562.
 func TestCodingStandingWords(t *testing.T) {
 	for step, want := range map[string][4]int{
-		"coding":      {0, 419, 84, 503},
-		"coding-card": {0, 419, 91, 510},
+		"coding":      {0, 453, 102, 555},
+		"coding-card": {0, 453, 109, 562},
 	} {
 		p, err := prompts.Build(step, sessionBrief{Brief: harness.TaskBrief{Step: step}, Tag: "T"})
 		if err != nil {

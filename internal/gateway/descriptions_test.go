@@ -57,15 +57,15 @@ func TestGatewayDescriptionsAreCapped(t *testing.T) {
 // their limits live in the refusals.
 func TestSessionToolDescriptions(t *testing.T) {
 	want := map[string]string{
-		policy.ToolDelegate:         "Found work this card does not need, but someone should? File here, move on. Cheaper card does it after this one lands.",
+		policy.ToolDelegate:         "Found work this card does not need, but someone should do? File it here as a new card, move on. A cheaper model builds it after your card merges.",
 		policy.ToolDigest:           "File too long to read whole? Ask one question about it here. Small model reads it - only the answer enters your context.",
 		policy.ToolRequestInfo:      "Issue lacks what you need to reproduce the fault? Ask its author here, do not guess. Say what you tried, what you need.",
 		policy.ToolAnalyzeImage:     "Image in the issue or your work? Vision model describes it - say what to look for.",
 		policy.ToolWebSearch:        "Repository and module proxy do not settle a library's current behaviour? Search the web here.",
 		policy.ToolWebScrape:        "A page holds the answer - changelog, docs, an error's explanation? Fetch it as markdown.",
-		policy.ToolEscalate:         "Decision, access or information only a human can give? Ask here with 2 to 5 choices. Session ends, card resumes with the answer.",
-		policy.ToolRequestCut:       "Card bigger than one card should be? Say why, name 2 to 5 parts. Your work is pushed, the planner plans the rest.",
-		policy.ToolRequestTool:      "Check needs a binary the sandbox lacks? Name its Debian package and why. Work pushed, image gains it, card restarts.",
+		policy.ToolEscalate:         "Decision, access or information only a human can give? Ask here with 2 to 5 choices. Your session ends, the card goes on with the answer.",
+		policy.ToolRequestCut:       "You see more work than one card should carry? Say why, name 2 to 5 parts. Your work is pushed, the planner makes cards for the rest.",
+		policy.ToolRequestTool:      "Check needs a program the sandbox lacks? Name its Debian package and why. Your work is pushed, the sandbox's image gets the program, the card starts again.",
 		policy.ToolDeploymentHealth: "Pod of this project crashing or restarting? Read the deployment's state: pods, restarts, last terminations, the hour's events.",
 		policy.ToolManual:           "Learn about the factory you work in: the card flow, the card states, the gates and how a plan becomes a feature.",
 	}

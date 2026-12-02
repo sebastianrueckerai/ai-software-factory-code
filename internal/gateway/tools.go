@@ -613,7 +613,7 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in FalIn) (*mcp.CallToolResult, any, error) {
 			return s.paid(ctx, c, policy.ToolFal, s.fal(c, in)), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolEscalate, Description: "Decision, access or information only a human can give? Ask here with 2 to 5 choices. Session ends, card resumes with the answer.", InputSchema: escalateSchema},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolEscalate, Description: "Decision, access or information only a human can give? Ask here with 2 to 5 choices. Your session ends, the card goes on with the answer.", InputSchema: escalateSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in EscalateIn) (*mcp.CallToolResult, any, error) {
 			return s.escalate(ctx, c, in), nil, nil
 		})
@@ -621,15 +621,15 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestInfoIn) (*mcp.CallToolResult, any, error) {
 			return s.requestInfo(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestTool, Description: "Check needs a binary the sandbox lacks? Name its Debian package and why. Work pushed, image gains it, card restarts."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestTool, Description: "Check needs a program the sandbox lacks? Name its Debian package and why. Your work is pushed, the sandbox's image gets the program, the card starts again."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestToolIn) (*mcp.CallToolResult, any, error) {
 			return s.requestTool(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestCut, Description: "Card bigger than one card should be? Say why, name 2 to 5 parts. Your work is pushed, the planner plans the rest.", InputSchema: cutSchema},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestCut, Description: "You see more work than one card should carry? Say why, name 2 to 5 parts. Your work is pushed, the planner makes cards for the rest.", InputSchema: cutSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestCutIn) (*mcp.CallToolResult, any, error) {
 			return s.requestCut(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDelegate, Description: "Found work this card does not need, but someone should? File here, move on. Cheaper card does it after this one lands.", InputSchema: delegateSchema},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDelegate, Description: "Found work this card does not need, but someone should do? File it here as a new card, move on. A cheaper model builds it after your card merges.", InputSchema: delegateSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DelegateIn) (*mcp.CallToolResult, any, error) {
 			return s.delegate(ctx, c, in), nil, nil
 		})
