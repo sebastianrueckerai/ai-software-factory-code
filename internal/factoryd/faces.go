@@ -579,8 +579,9 @@ func openFindingTexts(f CaseFacts) []string {
 // live card's replan, more room, a word to its running session and its
 // end; a failed card's retry and its close; a plan at rest its
 // close, whose note waives the promises it leaves open; a held card's
-// release first, and the hold of a card that takes one, held or not, with the words of a started card for one that runs or ran; and on every
-// card its brief, its colour and a thread.
+// release first, and the hold of a card that takes one, held or not, with the words of a started card for one that runs or ran; on every
+// card a thread, and on every card but a done or closed one its brief and
+// its colour.
 // The card's own replan says why it goes back, and a plan's card may take
 // the plan's merged cards off main first. Who may press which is the
 // console's to judge.
@@ -607,8 +608,11 @@ func MoreOf(t Task, f Facts) []Answer {
 	if t.Holdable() {
 		keys = append(keys, AnswerHold+started)
 	}
+	if t.Status != "done" && t.Status != "closed" {
+		keys = append(keys, AnswerEditBrief, AnswerAccent)
+	}
 	var out []Answer
-	for _, key := range append(keys, AnswerEditBrief, AnswerAccent, AnswerThread) {
+	for _, key := range append(keys, AnswerThread) {
 		a, ok := AnswerFor(key, f)
 		switch {
 		case !ok, a.Action == AnswerSteer && t.Status != "running":
