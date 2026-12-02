@@ -14,22 +14,23 @@ import (
 )
 
 // The chat's footers and -read name its file read where the sandbox's
-// name read.
+// name read, and ask for the ref a Next line leaves out.
 const (
-	outlineFooter = `A body: file with from and to at a range's first and last line. Callers and callees: uses "path:line".`
-	usesFooter    = "A body: file with from and to at a range's first and last line."
+	outlineFooter = `A body: file with from and to at a range's first and last line. Callers and callees: uses "path:line". Send the same ref.`
+	usesFooter    = "A body: file with from and to at a range's first and last line. Send the same ref."
 	codemapRead   = "file, from and to"
 )
 
-// codemapTimeout bounds one codemap child, codemapOut what factoryd keeps
-// of its output: codemap's results stay under 6,000 bytes and a footer.
-const (
-	codemapTimeout = 30 * time.Second
-	codemapOut     = 64 << 10
-)
+// codemapOut is what factoryd keeps of codemap's output: its results stay
+// under 6,000 bytes and a footer.
+const codemapOut = 64 << 10
 
-// codemapSlot lets one codemap child run at a time: one takes about
-// 200 MB, and factoryd's container has 512Mi.
+// codemapTimeout bounds one codemap child.
+var codemapTimeout = 30 * time.Second
+
+// codemapSlot lets one codemap child run at a time: codemap indexes at
+// most 32 MiB of code, at a peak of about 220 MB, and factoryd's
+// container has 512Mi.
 var codemapSlot = make(chan struct{}, 1)
 
 // outlineText is the outline tool's answer: codemap's outline of the path
@@ -56,22 +57,22 @@ func (t *turn) usesText(in toolInput) (string, error) {
 // project's repository at ref: its result, or its refusal as the result.
 // Any other end fails with the first line of its error output.
 func (t *turn) codemap(tool, ref string, args ...string) (string, error) {
-	raw, err := t.archive(tool, ref)
-	if err != nil {
-		return "", err
-	}
 	select {
 	case codemapSlot <- struct{}{}:
 		defer func() { <-codemapSlot }()
 	case <-t.r.Context().Done():
 		return "", t.r.Context().Err()
 	}
+	raw, err := t.archive(tool, ref)
+	if err != nil {
+		return "", err
+	}
 	ctx, cancel := context.WithTimeout(t.r.Context(), codemapTimeout)
 	defer cancel()
 	stdout, stderr := &capped{n: codemapOut}, &capped{n: 4 << 10}
 	cmd := exec.CommandContext(ctx, "codemap", append([]string{"-tar", "-read", codemapRead}, args...)...) // #nosec G204 -- no shell, a fixed binary; the path or symbol follows "--", so it is no flag
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(raw), stdout, stderr
-	cmd.Env = []string{"GOMAXPROCS=2"}
+	cmd.Env, cmd.WaitDelay = []string{"GOMAXPROCS=1"}, time.Second
 	err = cmd.Run()
 	var exit *exec.ExitError
 	switch {
@@ -80,7 +81,7 @@ func (t *turn) codemap(tool, ref string, args ...string) (string, error) {
 	case errors.Is(err, exec.ErrNotFound):
 		return "", fmt.Errorf("codemap is not on factoryd's PATH: %w", err)
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return "", fmt.Errorf("codemap ran over its %s", codemapTimeout)
+		return "", refuse(http.StatusGatewayTimeout, fmt.Sprintf("The %s read timed out after %s: grep it, and read ranges with file, from and to.", tool, codemapTimeout))
 	}
 	if line, _, _ := strings.Cut(stderr.String(), "\n"); line != "" {
 		return "", errors.New(line)

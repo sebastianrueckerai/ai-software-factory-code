@@ -2,12 +2,21 @@ package console
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 // codemapOnPath builds cmd/codemap into a temporary directory first on
@@ -73,7 +82,7 @@ func TestChatOutlineAndUsesReads(t *testing.T) {
   16-22  func (s *Store) Add(v string) error  used 0 ~1
   24-24  func (s *Store) check() error  used 1
   27-27  func New() *Store  used 1
-A body: file with from and to at a range's first and last line. Callers and callees: uses "path:line".
+A body: file with from and to at a range's first and last line. Callers and callees: uses "path:line". Send the same ref.
 `,
 		`func (s *Store) Add(v string) error
 a/a.go:16-22
@@ -84,10 +93,10 @@ uses 2:
   3  b/b.go:6-6  func Full  at 18
   4  a/a.go:24-24  func (s *Store) check  at 21
 ~ marks a match by name only.
-A body: file with from and to at a range's first and last line.
+A body: file with from and to at a range's first and last line. Send the same ref.
 `,
 		"outline reads Go, TypeScript, JavaScript and Python. go.mod has 1 line: read it with file, from and to, or grep it.\n",
-		"no -x.go in the tree. Near: go.mod.\n",
+		"no \"-x.go\" in the tree. Near: go.mod.\n",
 		"depth is 1, 2 or 3.\n",
 		"Refused: The action failed: codemap: the tarball does not read: gzip: invalid header. Try the call again, or read the board to see the factory's state.",
 		`a/a.go:16-22  func (s *Store) Add(v string) error  used 0 ~1
@@ -128,6 +137,54 @@ func TestChatOutlineAndUsesRefusals(t *testing.T) {
 		"There is no archive at nope.",
 		"The archive of big is over the uses read's limit of 100.0 MiB.",
 	})
+}
+
+// A read takes the codemap slot before it fetches the tarball, so a turn
+// that waits holds none: cancelled while another holds the slot, it ends
+// with its context's error, where a fetch would have failed on Forgejo.
+func TestChatCodemapWaitsBeforeTheFetch(t *testing.T) {
+	r, _ := newReadsRig(t)
+	codemapSlot <- struct{}{}
+	defer func() { <-codemapSlot }()
+	_, s := r.loggedIn(t)
+	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), ctxKey{}, s))
+	cancel()
+	tool, _ := r.c.chatTool("outline")
+	_, _, err := tool.run(&turn{c: r.c, r: httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx),
+		a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}},
+		toolInput{Ref: "main"})
+	if err != context.Canceled { // a fetch's failure would wrap it
+		t.Fatalf("a read cancelled while it waits = %v, want context.Canceled itself", err)
+	}
+}
+
+// A codemap past codemapTimeout is killed, and the read refuses naming
+// the timeout and the reads that remain.
+func TestChatCodemapTimesOut(t *testing.T) {
+	bin, pidFile := t.TempDir(), filepath.Join(t.TempDir(), "pid")
+	if err := os.WriteFile(filepath.Join(bin, "codemap"), []byte("#!/bin/sh\necho $$ > "+pidFile+"\nexec /bin/sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	defer func(d time.Duration) { codemapTimeout = d }(codemapTimeout)
+	codemapTimeout = 300 * time.Millisecond
+	r, _ := newReadsRig(t)
+	r.fg.archives = map[string][]byte{"main": tgz(t, [2]string{"a.go", "package a\n"})}
+	code, sentence := refused(t, r, "uses", toolInput{Ref: "main", Symbol: "main"})
+	if want := "The uses read timed out after 300ms: grep it, and read ranges with file, from and to."; code != http.StatusGatewayTimeout || sentence != want {
+		t.Errorf("the timed-out read = %d %q, want 504 %q", code, sentence, want)
+	}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("the timed-out codemap %d is still there: %v", pid, err)
+	}
 }
 
 // Without codemap on factoryd's PATH the read fails and names it.
