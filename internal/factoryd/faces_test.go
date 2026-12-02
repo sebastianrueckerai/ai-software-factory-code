@@ -1117,6 +1117,36 @@ func TestRoomOpensAtTheProposal(t *testing.T) {
 	}
 }
 
+// A done or closed card offers its thread alone, and a done plan its close
+// before it; a failed card keeps its brief and its colour for the retry.
+func TestMoreOfLeavesADoneCardOnlyItsThread(t *testing.T) {
+	actions := func(task factoryd.Task) []string {
+		var out []string
+		for _, a := range factoryd.MoreOf(task, factoryd.Facts{}) {
+			out = append(out, a.Action)
+		}
+		return out
+	}
+	card := factoryd.Task{ID: "t", Kind: "agent", Track: policy.TrackDirect, Process: "spec", IssueNumber: 5}
+	plan := card
+	plan.Track = policy.TrackPlan
+	for _, c := range []struct {
+		task   factoryd.Task
+		status string
+		want   []string
+	}{
+		{card, "done", []string{factoryd.AnswerThread}},
+		{card, "closed", []string{factoryd.AnswerThread}},
+		{plan, "done", []string{factoryd.ActClose, factoryd.AnswerThread}},
+		{card, "failed", []string{factoryd.ActRetry, factoryd.ActClose, factoryd.AnswerEditBrief, factoryd.AnswerAccent, factoryd.AnswerThread}},
+	} {
+		c.task.Status = c.status
+		if got := actions(c.task); !slices.Equal(got, c.want) {
+			t.Errorf("a %s %s card offers %v, want %v", c.status, c.task.Track, got, c.want)
+		}
+	}
+}
+
 // A card that has started, running or queued to resume, gets the hold's
 // started lines; a card that has not started keeps its own.
 func TestMoreOfPicksTheHoldsVariantByWhetherTheCardStarted(t *testing.T) {
