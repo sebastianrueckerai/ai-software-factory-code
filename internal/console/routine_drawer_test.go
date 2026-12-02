@@ -302,14 +302,15 @@ func TestRoutineDrawerOfAnOnDemandRoutine(t *testing.T) {
 	for _, want := range []string{
 		`<p class="drawer-facts">routine · on demand · report</p>`,
 		"<dt>Schedule</dt><dd>on demand</dd>\n<dt>Next</dt><dd class=\"muted\">—</dd>\n",
+		"<dt>Tells</dt><dd>inbox <span class=\"why\">· a report pokes the inbox</span></dd>\n</dl>",
 		`<button type="submit" class="pick">Run it now</button>`,
 	} {
 		if !strings.Contains(d, want) {
 			t.Fatalf("the on-demand routine's drawer lacks\n%s\n%s", want, d)
 		}
 	}
-	if strings.Contains(d, "Skip the next run") || strings.Contains(d, "Missed") {
-		t.Fatalf("the on-demand routine's drawer offers a skip or a missed rule:\n%s", d)
+	if strings.Contains(d, "Skip the next run") || strings.Contains(d, "Missed") || strings.Contains(d, "While open") {
+		t.Fatalf("the on-demand report routine's drawer offers a skip, a missed rule or a rule of an open card:\n%s", d)
 	}
 	g := ghostIn(t, col(t, r.do(httptest.NewRequest(http.MethodGet, codeBoard, nil), ck).Body.String(), "Queued"), "agent-map")
 	if !strings.Contains(g, `<p class="foot"><span class="it">on demand</span> <span class="it">report</span>`) {
