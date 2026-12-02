@@ -516,6 +516,9 @@ resources page, a period that recurs and no instant.
   below full auto the plan's guard refuses them, naming `attach_analysis`.
   A wake counts its cases. A timer's wake carries its note and the open
   asks of its thread at that time, each ask row's id and age, or none.
+  The cards a wake is about are those its first line names by issue or
+  by id. A number that is no card's issue, such as a pull request's,
+  names none, so `escalate` in that turn asks for no `task_id`.
   A project without a chat token gets no wake; the refusal names
   `tokens.chat`.
   `tell_card` reaches a running session on the supervisor's message path

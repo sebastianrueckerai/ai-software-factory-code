@@ -9,6 +9,7 @@ import (
 	"log"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -519,10 +520,24 @@ func (w *Waker) cardText(ctx context.Context, e Event) string {
 }
 
 // WakeCards are the cards a wake's text names in its first line, by
-// their refs (cardRef): the cards a wake turn looked at.
-func WakeCards(text string) []string {
+// their refs (cardRef): the cards a wake turn looked at. A #n that is the
+// issue of no card of repository, a pull request's number in a timer's
+// note, names none; a read that fails keeps it.
+func WakeCards(ctx context.Context, tasks interface {
+	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error)
+}, repository, text string) []string {
 	first, _, _ := strings.Cut(text, "\n")
-	return wakeRef.FindAllString(first, -1)
+	var out []string
+	for _, ref := range wakeRef.FindAllString(first, -1) {
+		if n, ok := strings.CutPrefix(ref, "#"); ok {
+			issue, _ := strconv.ParseInt(n, 10, 64)
+			if _, card, err := tasks.TaskByIssue(ctx, repository, issue); err == nil && !card {
+				continue
+			}
+		}
+		out = append(out, ref)
+	}
+	return out
 }
 
 var wakeRef = regexp.MustCompile(`#\d+\b|\bt-[0-9a-z][0-9a-z-]*`)

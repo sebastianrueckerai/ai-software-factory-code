@@ -196,7 +196,7 @@ func (t *turn) inboxViews(ctx context.Context, msgs []factoryd.ChatMessage) {
 		case ok && !rule.ForHuman:
 			// the thread's turn in flight is its newest note's
 			r := inboxRow{m: m, live: m.Queued || working && !slices.ContainsFunc(msgs[i+1:], func(n factoryd.ChatMessage) bool { return n.Role == "user" })}
-			for _, ref := range factoryd.WakeCards(m.Content) {
+			for _, ref := range factoryd.WakeCards(ctx, t.c.cfg.Tasks, t.p.Repository, m.Content) {
 				if c, ok := card(ref); ok {
 					r.cards = append(r.cards, c)
 				}

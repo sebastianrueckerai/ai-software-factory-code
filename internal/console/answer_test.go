@@ -240,6 +240,29 @@ func TestChatEscalateInAWakeNamesItsCard(t *testing.T) {
 	equal(t, "the cards the filings are about", about, []string{"t-r"})
 }
 
+// A timer's note that names a pull request by its number names no card:
+// the escalation of its turn needs no task_id.
+func TestChatEscalateInAWakeAboutAPullRequest(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
+	about := []string{}
+	r.c.cfg.Escalate = func(_ context.Context, _ string, _ factoryd.HumanQuestion, _, card string) (int64, error) {
+		about = append(about, card)
+		return 42, nil
+	}
+	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.replies = [][]string{{call(1, "escalate", `{"ask":"Fill the store?","why":"The build reads its files from the store.","info":"The store answers 404 for four files.",`+
+		`"recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]}`)}, {say("Asked.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeTimer,
+		"Timer: pull request #9 waits on sebastian. Run the check it stood for."); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	equal(t, "the cards the filing is about", about, []string{""})
+}
+
 // In a wake on a case escalate is refused naming the case: the case reaches
 // the human by its hand-up, and a card of its own would ask a second time.
 // Nothing is filed.
