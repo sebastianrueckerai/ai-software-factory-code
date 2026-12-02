@@ -5,6 +5,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // GuideToolName is the tool that fetches a step's skills. A profile with
@@ -59,14 +61,16 @@ func (c *catalog) checkSkills(p Profile, bad func(string, ...any) error) error {
 	return nil
 }
 
-// Skill is name's body for step: the skill file without its trigger and
-// blank line. Not a skill of the job is false, and the string is the
-// refusal the guide tool answers with.
-func Skill(step, name string) (string, bool) { return texts.skill(step, name) }
+// Skill is name's body for step with a project's change: the skill file
+// without its trigger and blank line. Not a skill of the job is false, and
+// the string is the refusal the guide tool answers with.
+func Skill(step, name string, change policy.StepChange) (string, bool) {
+	return texts.skill(step, name, change)
+}
 
-func (c *catalog) skill(step, name string) (string, bool) {
-	p, ok := c.profiles[step]
-	if !ok {
+func (c *catalog) skill(step, name string, change policy.StepChange) (string, bool) {
+	p := c.resolve(step, change)
+	if p.Step == "" {
 		return "", false
 	}
 	var names []string
@@ -81,14 +85,16 @@ func (c *catalog) skill(step, name string) (string, bool) {
 	return "guide: " + name + " is no skill of this job: read one of " + strings.Join(names, ", "), false
 }
 
-// GuideTool is step's guide tool: its description the one head line and one
-// <name>: <trigger> line per skill, its parameter name the enum of the base
-// names. A step with no skills offers none.
-func GuideTool(step string) (Tool, bool) { return texts.guideTool(step) }
+// GuideTool is step's guide tool with a project's change: its description
+// the one head line and one <name>: <trigger> line per skill, its parameter
+// name the enum of the base names. A step with no skills offers none.
+func GuideTool(step string, change policy.StepChange) (Tool, bool) {
+	return texts.guideTool(step, change)
+}
 
-func (c *catalog) guideTool(step string) (Tool, bool) {
-	p, ok := c.profiles[step]
-	if !ok || len(p.Skills) == 0 {
+func (c *catalog) guideTool(step string, change policy.StepChange) (Tool, bool) {
+	p := c.resolve(step, change)
+	if len(p.Skills) == 0 {
 		return Tool{}, false
 	}
 	description := []string{"Read a skill of your job before you act on it."}

@@ -245,7 +245,7 @@ func TestToolBudget(t *testing.T) {
 		research = append(research, tool.def(false))
 	}
 	for step, offer := range map[string][]factoryd.OperatorTool{"project-agent": defs, "research": research} {
-		p, _ := prompts.ProfileOf(step)
+		p, _ := prompts.ProfileOf(step, policy.StepChange{})
 		if n := toolWords(t, offer); n > p.BudgetToolWords || n*10 < p.BudgetToolWords*9 {
 			t.Errorf("step %s: its tools hold %d words, want between 90 and 100 percent of budget_tool_words %d", step, n, p.BudgetToolWords)
 		}

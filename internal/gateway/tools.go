@@ -688,7 +688,7 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 	if s.opts.Cloud != nil {
 		s.addCloudTools(srv, c)
 	}
-	if t, ok := prompts.GuideTool(c.step); ok {
+	if t, ok := prompts.GuideTool(c.step, c.pv.StepChangeOf(c.task.Repository, c.step)); ok {
 		input := new(jsonschema.Schema)
 		if b, err := json.Marshal(t.Parameters); err == nil {
 			json.Unmarshal(b, input) // #nosec G104 -- the bytes are a marshalled schema, which always parse
@@ -1350,7 +1350,7 @@ func (s *Server) guide(ctx context.Context, c *toolCaller, name string) *mcp.Cal
 	if r := s.admitTool(c, tool); r != nil {
 		return r
 	}
-	body, ok := prompts.Skill(c.step, name)
+	body, ok := prompts.Skill(c.step, name, c.pv.StepChangeOf(c.task.Repository, c.step))
 	if !ok {
 		return s.refuseTool(c, tool, "refused_arguments", body)
 	}

@@ -500,6 +500,38 @@ func TestCheckTreeLadderPerTrack(t *testing.T) {
 	}
 }
 
+// A project's steps must fit the profiles: a step with no profile and a
+// tool the step's profile lacks are each refused with the project's file,
+// the step and the fix; a fitting change loads.
+func TestCheckTreeStepChanges(t *testing.T) {
+	files, err := policy.ReadDir("../policy/testdata/tree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ladder := ModelLadder{Start: "factory/small", Stronger: "factory/big"}.Aliases()
+	demo := files["projects/demo-app.yaml"]
+	with := func(steps string) map[string][]byte {
+		files["projects/demo-app.yaml"] = append(slices.Clone(demo), steps...)
+		return files
+	}
+	tree, err := CheckTree(with("steps:\n  coding-card: {remove_tools: [outline, uses], add_skills: [coding/code-reading]}\n  planner-spec: {add_skills: [planner/code-reading]}\n"), ladder)
+	if err != nil {
+		t.Fatalf("a fitting change: %v", err)
+	}
+	if got := tree.StepChangeOf(tree.Projects["demo-app"].Repository, "planner-spec"); !slices.Equal(got.AddSkills, []string{"planner/code-reading"}) {
+		t.Fatalf("planner-spec change = %+v, want planner/code-reading added", got)
+	}
+	_, err = CheckTree(with("steps:\n  coding-cards: {remove_tools: [outline]}\n"), ladder)
+	if want := "projects/demo-app.yaml: steps: step coding-cards has no profile: change a harness step, one of " +
+		"coding, coding-card, planner-cards, planner-criteria, planner-replan, planner-revert, planner-spec, prover, repo-map, screening"; err == nil || err.Error() != want {
+		t.Fatalf("CheckTree with an unknown step = %v, want %s", err, want)
+	}
+	_, err = CheckTree(with("steps:\n  planner-spec: {remove_tools: [edit]}\n"), ladder)
+	if want := "projects/demo-app.yaml: steps: step planner-spec: remove_tools names edit, which the step lacks: name one of bash, glob, grep, outline, read, uses"; err == nil || err.Error() != want {
+		t.Fatalf("CheckTree with a tool the step lacks = %v, want %s", err, want)
+	}
+}
+
 // A stored version from before the tree (a policy file's document) is no
 // valid version: the head's tree replaces it at boot, and without a valid
 // head the boot is refused.
@@ -523,6 +555,33 @@ func TestPolicyLoaderBootRevalidatesTheStoredVersion(t *testing.T) {
 	}
 	if cur := l.Current(); cur.ID != 2 || len(cur.Processes["maintenance"].Stages) != 5 || cur.Document.Classes["coder"].Session != policy.SessionCode {
 		t.Fatalf("current = %d with %d stages, want version 2 with the head's process", cur.ID, len(cur.Processes["maintenance"].Stages))
+	}
+}
+
+// A stored version whose project changes a step its profile no longer fits
+// is no valid version: the head loads in its place.
+func TestPolicyLoaderBootRefusesAStoredStepChangeTheProfilesLack(t *testing.T) {
+	ctx := context.Background()
+	store := &memPolicy{}
+	files := testFiles(testPolicyYAML)
+	files["projects/ai-software-factory-infra.yaml"] = append(files["projects/ai-software-factory-infra.yaml"], "steps:\n  coding: {remove_tools: [webfetch]}\n"...)
+	old, err := policy.ParseTree(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.RecordPolicy(ctx, "before-the-profiles", old) // #nosec G104 -- the fake never fails
+	src := &memSource{}
+	src.push("bad", testFiles("version: 2\n"))
+	if err := (&PolicyLoader{Source: src, Store: store}).Boot(ctx); err == nil {
+		t.Fatal("boot with only a stored version whose step change fits no profile succeeded")
+	}
+	src.push("good", testFiles(testPolicyYAML))
+	l := &PolicyLoader{Source: src, Store: store}
+	if err := l.Boot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if cur := l.Current(); cur.ID != 2 || cur.Projects["ai-software-factory-infra"].Steps != nil {
+		t.Fatalf("current = version %d with steps %v, want version 2, the head's", cur.ID, cur.Projects["ai-software-factory-infra"].Steps)
 	}
 }
 

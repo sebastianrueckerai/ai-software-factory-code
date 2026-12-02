@@ -14,18 +14,22 @@ import (
 // (opencode's own customize-opencode) reaches a session.
 var alwaysDenied = []string{"skill", "task", "webfetch"}
 
-// SessionConfig is the opencode config fragment for harness step: agent.build.prompt
-// (the step's Standing) and permission, with a deny for every alwaysDenied tool,
-// for every BuiltinTools entry the profile lacks and for every factory-tools_<tool>
-// over policy.PaidTools and policy.FreeTools the profile lacks; guide comes
-// with the profile's skills and is never denied there.
-func SessionConfig(step string) (map[string]any, error) { return texts.sessionConfig(step) }
+// SessionConfig is the opencode config fragment for harness step, with a
+// project's change to it: agent.build.prompt (the step's Standing) and
+// permission, with a deny for every alwaysDenied tool, for every
+// BuiltinTools entry the changed profile lacks and for every
+// factory-tools_<tool> over policy.PaidTools and policy.FreeTools the
+// profile lacks; guide comes with the changed profile's skills and is never
+// denied there. A change CheckStepChange refuses is an error.
+func SessionConfig(step string, change policy.StepChange) (map[string]any, error) {
+	return texts.sessionConfig(step, change)
+}
 
 // SessionEnv is the process environment: OPENCODE_DISABLE_PROJECT_CONFIG=1
 // when the profile has agents_md false.
 func SessionEnv(step string) ([]string, error) { return texts.sessionEnv(step) }
 
-func (c *catalog) session(step string) (Profile, error) {
+func (c *catalog) session(step string, change policy.StepChange) (Profile, error) {
 	p, ok := c.profiles[step]
 	switch {
 	case !ok:
@@ -33,11 +37,14 @@ func (c *catalog) session(step string) (Profile, error) {
 	case len(p.Tools.Builtin) == 0:
 		return Profile{}, fmt.Errorf("step %s is no harness session: its profile lists no tools.builtin", step)
 	}
-	return p, nil
+	if err := c.checkStepChange(step, change); err != nil {
+		return Profile{}, err
+	}
+	return c.resolve(step, change), nil
 }
 
-func (c *catalog) sessionConfig(step string) (map[string]any, error) {
-	p, err := c.session(step)
+func (c *catalog) sessionConfig(step string, change policy.StepChange) (map[string]any, error) {
+	p, err := c.session(step, change)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +73,7 @@ func (c *catalog) sessionConfig(step string) (map[string]any, error) {
 }
 
 func (c *catalog) sessionEnv(step string) ([]string, error) {
-	p, err := c.session(step)
+	p, err := c.session(step, policy.StepChange{})
 	if err != nil || p.AgentsMD {
 		return nil, err
 	}

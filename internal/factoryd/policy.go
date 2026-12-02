@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -129,8 +130,8 @@ func (l *PolicyLoader) readFailed(ctx context.Context, what string, err error) e
 
 // Boot makes the stored current version current, then loads the head. It
 // fails only when no valid version exists at all. The stored version is
-// validated again: one written under an older schema is not a valid
-// version for this binary.
+// validated again: one written under an older schema or older profiles is
+// not a valid version for this binary.
 func (l *PolicyLoader) Boot(ctx context.Context) error {
 	v, ok, err := l.Store.CurrentPolicy(ctx)
 	if err != nil {
@@ -139,7 +140,7 @@ func (l *PolicyLoader) Boot(ctx context.Context) error {
 	if ok {
 		err := v.Validate()
 		if err == nil {
-			err = fitsLadder(v.Tree, l.LadderModels)
+			err = errors.Join(fitsLadder(v.Tree, l.LadderModels), fitsProfiles(v.Tree))
 		}
 		if err != nil {
 			log.Printf("CONFIG REJECTED: stored version %d (commit %s): %v", v.ID, v.Commit, err)
@@ -297,18 +298,34 @@ func (l *PolicyLoader) Current() policy.Version {
 func (l *PolicyLoader) Budget() policy.Budget { return l.Current().Document.Budget }
 
 // CheckTree is the loader's whole judgement of a tree's files, which
-// `factoryd config check` runs too: policy.ParseTree, and every class a
-// track names must allow every model of the ladder, else a task would be
-// refused mid-run.
+// `factoryd config check` runs too: policy.ParseTree, every class a track
+// names must allow every model of the ladder, else a task would be refused
+// mid-run, and every project's steps must fit their profiles
+// (prompts.CheckStepChange), else its sessions could not start.
 func CheckTree(files map[string][]byte, ladder []string) (policy.Tree, error) {
 	tree, err := policy.ParseTree(files)
 	if err != nil {
 		return policy.Tree{}, err
 	}
-	if err := fitsLadder(tree, ladder); err != nil {
+	if err := errors.Join(fitsLadder(tree, ladder), fitsProfiles(tree)); err != nil {
 		return policy.Tree{}, err
 	}
 	return tree, nil
+}
+
+// fitsProfiles holds every project's steps against the profiles, one line
+// per step that does not fit, prefixed with the project's file.
+func fitsProfiles(t policy.Tree) error {
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(t.Projects)) {
+		steps := t.Projects[name].Steps
+		for _, step := range slices.Sorted(maps.Keys(steps)) {
+			if err := prompts.CheckStepChange(step, steps[step]); err != nil {
+				errs = append(errs, policy.InFile(policy.ProjectFile(name), fmt.Errorf("steps: %w", err)))
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // CheckProjectFile judges a new project's file the loader's way before the

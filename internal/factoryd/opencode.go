@@ -71,6 +71,9 @@ type Opencode struct {
 	// filed, "" for none: the check tool's command where the clone has no
 	// check file (checkCommand)
 	MapCheck string
+	// StepChange is the project's change to the session's step, from
+	// STEP_CHANGE
+	StepChange policy.StepChange
 
 	mu        sync.Mutex
 	base      string    // the running server's URL
@@ -190,7 +193,7 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 			windows[id] = sv
 		}
 	}
-	cfg, err := buildOpencodeConfig(p.Step(), "http://"+ln.Addr().String(), provider, modelID, outputLimit, o.Steps, windows, more...)
+	cfg, err := buildOpencodeConfig(p.Step(), o.StepChange, "http://"+ln.Addr().String(), provider, modelID, outputLimit, o.Steps, windows, more...)
 	if err != nil {
 		return o.finish(emit, false, err.Error())
 	}
@@ -1057,9 +1060,9 @@ func (o *Opencode) gatewayCall(ctx context.Context, method, path, body string) (
 // request_info and escalate; doom_loop is allowed, since a denied
 // one fails the stream and ends the session unseen by the model; a rejected
 // tool call continues the loop as an error the model sees. step's
-// profile gives the build agent's prompt, which replaces the harness's
-// own, and denies every tool the profile does not name; the skill tool
-// and the title call are off for every step.
+// profile, with the project's change, gives the build agent's prompt,
+// which replaces the harness's own, and denies every tool the profile does
+// not name; the skill tool and the title call are off for every step.
 // more lists further model ids to declare.
 // windows maps each declared model's served window and named model; a
 // model with a window runs under the smaller of it and the trust cap with
@@ -1070,11 +1073,11 @@ func (o *Opencode) gatewayCall(ctx context.Context, method, path, body string) (
 // gateway serves behind the alias, the alias itself where the gateway
 // names none; the id stays the alias, which the wire refuses anything
 // else and opencode changes its tools on some of.
-func buildOpencodeConfig(step, proxyURL, provider, modelID string, outputLimit, steps int, windows map[string]servedModel, more ...string) ([]byte, error) {
+func buildOpencodeConfig(step string, change policy.StepChange, proxyURL, provider, modelID string, outputLimit, steps int, windows map[string]servedModel, more ...string) ([]byte, error) {
 	if steps <= 0 {
 		return nil, fmt.Errorf("opencode: step cap must be positive, is %d", steps)
 	}
-	session, err := prompts.SessionConfig(step)
+	session, err := prompts.SessionConfig(step, change)
 	if err != nil {
 		return nil, err
 	}

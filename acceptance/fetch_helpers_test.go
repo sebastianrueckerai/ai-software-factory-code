@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
@@ -26,7 +27,7 @@ func fetchCall(first int, nameArgs ...string) string {
 }
 
 func isRare(tool string) bool {
-	profile, _ := prompts.ProfileOf("project-agent")
+	profile, _ := prompts.ProfileOf("project-agent", policy.StepChange{})
 	return slices.Contains(profile.Tools.Rare, tool)
 }
 

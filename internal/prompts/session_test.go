@@ -1,6 +1,7 @@
 package prompts
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"testing/fstest"
@@ -33,7 +34,7 @@ func TestSessionConfigDeniesWhatTheProfileDrops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := c.sessionConfig("s")
+	cfg, err := c.sessionConfig("s", policy.StepChange{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestSessionConfigAlwaysDeniesTheConstants(t *testing.T) {
 			continue
 		}
 		sessions++
-		cfg, err := SessionConfig(p.Step)
+		cfg, err := SessionConfig(p.Step, policy.StepChange{})
 		if err != nil {
 			t.Fatalf("step %s: %v", p.Step, err)
 		}
@@ -93,7 +94,7 @@ func TestSessionConfigAlwaysDeniesTheConstants(t *testing.T) {
 // factory-tools_guide denied, coding, with four skills, does not.
 func TestSessionConfigDeniesGuideWithoutSkills(t *testing.T) {
 	for step, denied := range map[string]bool{"screening": true, "coding": false} {
-		cfg, err := SessionConfig(step)
+		cfg, err := SessionConfig(step, policy.StepChange{})
 		if err != nil {
 			t.Fatalf("step %s: %v", step, err)
 		}
@@ -106,12 +107,79 @@ func TestSessionConfigDeniesGuideWithoutSkills(t *testing.T) {
 			if _, ok := permission["factory-tools_guide"]; ok {
 				t.Errorf("step %s: factory-tools_guide is denied, want it offered beside its skills", step)
 			}
-			if !slices.Contains(Offered(step, append(slices.Clone(policy.PaidTools), policy.FreeTools...)), policy.ToolGuide) {
+			if !slices.Contains(Offered(step, append(slices.Clone(policy.PaidTools), policy.FreeTools...), policy.StepChange{}), policy.ToolGuide) {
 				t.Errorf("step %s: offered lacks guide", step)
 			}
 		}
 	}
-	if slices.Contains(Offered("screening", policy.FreeTools), policy.ToolGuide) {
+	if slices.Contains(Offered("screening", policy.FreeTools, policy.StepChange{}), policy.ToolGuide) {
 		t.Error("screening is offered guide")
+	}
+}
+
+// A project's change reaches the session's permissions. coding-card keeps
+// all 9 built-in tools and 11 of the 29 gateway tools, guide open beside its
+// skills: 3 + 0 + (29 - 11 - 1) = 20 denies; without outline and uses, 22.
+// planner-spec keeps 6 built-in tools and 6 gateway tools and has no
+// skills: 3 + 3 + (29 - 6) = 29 denies; with planner/code-reading, guide
+// opens: 28.
+func TestSessionConfigTakesTheStepChange(t *testing.T) {
+	permission := func(step string, change policy.StepChange) map[string]any {
+		t.Helper()
+		cfg, err := SessionConfig(step, change)
+		if err != nil {
+			t.Fatalf("step %s: %v", step, err)
+		}
+		return cfg["permission"].(map[string]any)
+	}
+	if got := permission("coding-card", policy.StepChange{}); len(got) != 20 || got["outline"] != nil || got["uses"] != nil {
+		t.Errorf("coding-card permission = %v, want 20 denies, outline and uses open", got)
+	}
+	got := permission("coding-card", policy.StepChange{RemoveTools: []string{"outline", "uses"}})
+	if len(got) != 22 || got["outline"] != "deny" || got["uses"] != "deny" {
+		t.Errorf("coding-card without outline and uses: permission = %v, want 22 denies, outline and uses among them", got)
+	}
+	if got := permission("planner-spec", policy.StepChange{}); len(got) != 29 || got["factory-tools_guide"] != "deny" {
+		t.Errorf("planner-spec permission = %v, want 29 denies, guide among them", got)
+	}
+	got = permission("planner-spec", policy.StepChange{AddSkills: []string{"planner/code-reading"}})
+	if _, denied := got["factory-tools_guide"]; len(got) != 28 || denied {
+		t.Errorf("planner-spec with code-reading: permission = %v, want 28 denies, guide open", got)
+	}
+	if _, err := SessionConfig("planner-spec", policy.StepChange{RemoveTools: []string{"edit"}}); err == nil ||
+		err.Error() != "step planner-spec: remove_tools names edit, which the step lacks: name one of bash, glob, grep, outline, read, uses" {
+		t.Errorf("SessionConfig with a tool the step lacks = %v, want the refusal", err)
+	}
+}
+
+// The zero change is every profile as it is: SessionConfig, Offered,
+// GuideTool and Skill read only the resolved profile, so each step's
+// sessions are as they were without a project file.
+func TestTheZeroChangeIsTheProfile(t *testing.T) {
+	for _, p := range Profiles() {
+		r, ok := ProfileOf(p.Step, policy.StepChange{})
+		if !ok || !slices.Equal(r.Tools.Builtin, p.Tools.Builtin) || !slices.Equal(r.Skills, p.Skills) {
+			t.Errorf("step %s: the zero change gives builtin %q, skills %q; want the profile's %q, %q", p.Step, r.Tools.Builtin, r.Skills, p.Tools.Builtin, p.Skills)
+			continue
+		}
+		r.Tools.Builtin, r.Skills = p.Tools.Builtin, p.Skills
+		if !reflect.DeepEqual(r, p) {
+			t.Errorf("step %s: the zero change gives %+v, want the profile %+v", p.Step, r, p)
+		}
+	}
+}
+
+// guide is offered with the changed profile's skills, and only when the
+// task's classes allow it.
+func TestOfferedTakesTheStepChange(t *testing.T) {
+	code := policy.StepChange{AddSkills: []string{"planner/code-reading"}}
+	if got := Offered("planner-spec", []string{policy.ToolDigest, policy.ToolGuide, policy.ToolEscalate}, code); !slices.Equal(got, []string{policy.ToolDigest, policy.ToolGuide}) {
+		t.Errorf("Offered with code-reading = %q, want [digest guide]", got)
+	}
+	if got := Offered("planner-spec", []string{policy.ToolDigest, policy.ToolEscalate}, code); !slices.Equal(got, []string{policy.ToolDigest}) {
+		t.Errorf("Offered with code-reading, guide not allowed = %q, want [digest]", got)
+	}
+	if got := Offered("planner-spec", []string{policy.ToolDigest, policy.ToolGuide}, policy.StepChange{}); !slices.Equal(got, []string{policy.ToolDigest}) {
+		t.Errorf("Offered without a change = %q, want [digest]", got)
 	}
 }

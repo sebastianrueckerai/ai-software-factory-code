@@ -100,10 +100,90 @@ var texts = func() *catalog {
 // Profiles returns every profile, sorted by step.
 func Profiles() []Profile { return texts.sorted() }
 
-// ProfileOf is step's profile, and whether it has one.
-func ProfileOf(step string) (Profile, bool) {
-	p, ok := texts.profiles[step]
-	return p, ok
+// ProfileOf is step's profile with a project's change, and whether it has
+// one.
+func ProfileOf(step string, change policy.StepChange) (Profile, bool) {
+	p := texts.resolve(step, change)
+	return p, p.Step != ""
+}
+
+// resolve is step's profile with a project's change: its built-in tools
+// without change.RemoveTools, its skills without change.RemoveSkills, then
+// change.AddSkills. No profile is the zero Profile, unchanged.
+func (c *catalog) resolve(step string, change policy.StepChange) Profile {
+	p, ok := c.profiles[step]
+	if !ok {
+		return Profile{}
+	}
+	p.Tools.Builtin = slices.DeleteFunc(slices.Clone(p.Tools.Builtin), func(tool string) bool { return slices.Contains(change.RemoveTools, tool) })
+	p.Skills = slices.Concat(slices.DeleteFunc(slices.Clone(p.Skills), func(skill string) bool { return slices.Contains(change.RemoveSkills, skill) }), change.AddSkills)
+	return p
+}
+
+// CheckStepChange refuses a project's change to step that does not fit
+// its profile: step is no harness session, a removed tool or skill is not
+// the profile's, no built-in tool is left, an added skill has no well-formed
+// file or is the profile's already, or two resulting skills share a base
+// name.
+func CheckStepChange(step string, change policy.StepChange) error {
+	return texts.checkStepChange(step, change)
+}
+
+func (c *catalog) checkStepChange(step string, change policy.StepChange) error {
+	p, ok := c.profiles[step]
+	if !ok || len(p.Tools.Builtin) == 0 {
+		var harness []string
+		for _, q := range c.sorted() {
+			if len(q.Tools.Builtin) > 0 {
+				harness = append(harness, q.Step)
+			}
+		}
+		state := "has no profile"
+		if ok {
+			state = "is no harness session"
+		}
+		return fmt.Errorf("step %s %s: change a harness step, one of %s", step, state, strings.Join(harness, ", "))
+	}
+	bad := func(format string, args ...any) error {
+		return fmt.Errorf("step %s: "+format, append([]any{step}, args...)...)
+	}
+	for _, tool := range change.RemoveTools {
+		if !slices.Contains(p.Tools.Builtin, tool) {
+			return bad("remove_tools names %s, which the step lacks: name one of %s", tool, strings.Join(p.Tools.Builtin, ", "))
+		}
+	}
+	for _, skill := range change.AddSkills {
+		text, ok := c.skills[skill]
+		switch {
+		case !ok:
+			return bad("add_skills names %s, which has no file skills/%s.md: name one of %s", skill, skill, strings.Join(slices.Sorted(maps.Keys(c.skills)), ", "))
+		case slices.Contains(p.Skills, skill):
+			return bad("add_skills names %s, which the step has already: drop it from add_skills", skill)
+		}
+		if _, _, ok := skillBody(text); !ok {
+			return bad("add_skills names %s, which is not a trigger, a blank line and a body: fix skills/%s.md", skill, skill)
+		}
+	}
+	for _, skill := range change.RemoveSkills {
+		switch {
+		case len(p.Skills) == 0:
+			return bad("remove_skills names %s, but the step has no skills: drop remove_skills", skill)
+		case !slices.Contains(p.Skills, skill):
+			return bad("remove_skills names %s, which the step lacks: name one of %s", skill, strings.Join(p.Skills, ", "))
+		}
+	}
+	r := c.resolve(step, change)
+	if len(r.Tools.Builtin) == 0 {
+		return bad("remove_tools takes every built-in tool: keep at least one of %s", strings.Join(p.Tools.Builtin, ", "))
+	}
+	for i, skill := range r.Skills {
+		for _, prev := range r.Skills[:i] {
+			if path.Base(prev) == path.Base(skill) {
+				return bad("skills %s and %s share the base name %s: keep one of them", prev, skill, path.Base(skill))
+			}
+		}
+	}
+	return nil
 }
 
 func (c *catalog) sorted() []Profile {

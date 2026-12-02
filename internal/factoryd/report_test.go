@@ -210,6 +210,34 @@ func TestReportOfAnAlertTaskIsTelemetry(t *testing.T) {
 	}
 }
 
+// A report session's step change is the pinned version's, for the task's
+// project and the report's step; the version in force is never read.
+func TestReportSessionPassesThePinnedStepChange(t *testing.T) {
+	report := Task{ID: "t1", Status: "running", Objective: "o", Repository: "sf/r", SHA: "abc123", Author: "factory-agent", Process: "maintenance",
+		Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect, RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
+	kube := newFakeKube()
+	runner, _, store := newTestRunner(t, report, kube, &fakeObjectStore{})
+	store.CreateTask(context.Background(), parentTask())
+	pinned, current := testPolicyVersion(), testPolicyVersion()
+	pinned.Projects = map[string]policy.ProjectConfig{"r": {Repository: "sf/r", Steps: map[string]policy.StepChange{"screening": {RemoveTools: []string{"glob"}}}}}
+	current.ID, current.Projects = 8, map[string]policy.ProjectConfig{"r": {Repository: "sf/r", Steps: map[string]policy.StepChange{"screening": {RemoveTools: []string{"grep"}}}}}
+	runner.cfg.Policy = func() policy.Version { return current }
+	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
+	done := make(chan error)
+	go func() {
+		_, err := execActivity(t, runner, ActivityRunReport, "t1", "factory/small", int64(7), []string(nil))
+		done <- err
+	}()
+	awaitPod(t, kube, done)
+	kube.scriptPods(0, resultLine(true, `{"verdict": "clear"}`))
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got, want := podEnv(kube.podAt(0))["STEP_CHANGE"], `{"remove_tools":["glob"]}`; got != want {
+		t.Fatalf("STEP_CHANGE = %q, want %q", got, want)
+	}
+}
+
 func TestParseScreening(t *testing.T) {
 	for text, want := range map[string]ScreenResult{
 		`{"verdict":"clear","reasons":[]}`:                     {Verdict: ScreenClear},

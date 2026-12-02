@@ -251,7 +251,7 @@ func TestOfferedMatchesTheHarness(t *testing.T) {
 	d := shippedDocument()
 	for step := range sessionProfiles(t) {
 		allowed := d.Tools([]string{stepClass[step]}, false)
-		cfg, err := prompts.SessionConfig(step)
+		cfg, err := prompts.SessionConfig(step, policy.StepChange{})
 		if err != nil {
 			t.Fatalf("step %s: %v", step, err)
 		}
@@ -262,7 +262,7 @@ func TestOfferedMatchesTheHarness(t *testing.T) {
 				undenied = append(undenied, tool)
 			}
 		}
-		if got := prompts.Offered(step, allowed); !slices.Equal(got, undenied) || len(got) == 0 {
+		if got := prompts.Offered(step, allowed, policy.StepChange{}); !slices.Equal(got, undenied) || len(got) == 0 {
 			t.Errorf("step %s: Offered = %q, the harness leaves %q", step, got, undenied)
 		}
 	}
@@ -724,7 +724,7 @@ func TestPlannerStepsStandingWords(t *testing.T) {
 }
 
 func TestFilePlanIsGone(t *testing.T) {
-	if _, ok := prompts.ProfileOf("planner"); ok {
+	if _, ok := prompts.ProfileOf("planner", policy.StepChange{}); ok {
 		t.Error("the planner profile is still there")
 	}
 	for _, tool := range slices.Concat(policy.FreeTools, policy.PaidTools) {

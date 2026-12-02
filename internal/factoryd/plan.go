@@ -3017,7 +3017,8 @@ func (r *Runner) planStep(ctx context.Context, t Task, repo Repo, v policy.Versi
 	if err != nil {
 		return PlanResult{}, false, err
 	}
-	tools := prompts.Offered(step, v.Document.Tools(t.RequiredCapabilities, policy.ToolCard(t.Source, t.ToolImage)))
+	change := v.StepChangeOf(t.Repository, step)
+	tools := prompts.Offered(step, v.Document.Tools(t.RequiredCapabilities, policy.ToolCard(t.Source, t.ToolImage)), change)
 	extra.role = step
 	end, err := r.reportSession(ctx, t, repo, run.model, t.Standing(), step, run.pin, planGuide(step, shape, projectPins(r.cfg.Policy(), t.Repository), earlier), findings, answers, extra)
 	if err != nil {
@@ -3049,7 +3050,7 @@ func (r *Runner) planStep(ctx context.Context, t Task, repo Repo, v policy.Versi
 	} else if _, held := parts[step]; ok && held && len(d.Findings) == 0 {
 		return PlanResult{}, true, nil
 	}
-	found := noPlanFindings(step, text, why, end.reads, tools)
+	found := noPlanFindings(step, change, text, why, end.reads, tools)
 	r.record(ctx, t.ID, "plan_invalid", map[string]any{"findings": found})
 	res = PlanResult{Findings: found, Capped: end.capped}
 	if end.pending != nil {
@@ -3061,8 +3062,8 @@ func (r *Runner) planStep(ctx context.Context, t Task, repo Repo, v policy.Versi
 // noPlanFindings are the findings of a planner step that filed nothing: the
 // missing filing, the last message it answered or why it answered none, and
 // the files it read when it read any, the way on from the step's tools:
-// those offered and its built-in ones.
-func noPlanFindings(step, text, why string, reads, tools []string) []string {
+// those offered and its built-in ones after the project's change.
+func noPlanFindings(step string, change policy.StepChange, text, why string, reads, tools []string) []string {
 	found := []string{"plan: the session ended without filing through the " + plannerTools[step] + " tool"}
 	if text == "" {
 		found = append(found, "plan: the session ended without a last message: "+why)
@@ -3070,7 +3071,7 @@ func noPlanFindings(step, text, why string, reads, tools []string) []string {
 		found = append(found, "the planner's last message: "+textutil.Truncate(strings.TrimSpace(text), maxPlanEcho))
 	}
 	if len(reads) > 0 {
-		p, _ := prompts.ProfileOf(step)
+		p, _ := prompts.ProfileOf(step, change)
 		found = append(found, readsFinding(reads, slices.Concat(tools, p.Tools.Builtin)))
 	}
 	return found

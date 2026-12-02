@@ -726,7 +726,7 @@ func TestPlanGuideCarriesTheEarlierFilings(t *testing.T) {
 func TestPlannerStepsFileThroughTheirTools(t *testing.T) {
 	want := map[string]string{stepPlanSpec: "file_spec", stepPlanCriteria: "file_criteria", stepPlanCards: "file_cards", stepPlanReplan: "file_replan", stepPlanRevert: "file_revert"}
 	for _, step := range plannerSteps {
-		p, ok := prompts.ProfileOf(step)
+		p, ok := prompts.ProfileOf(step, policy.StepChange{})
 		if !ok || plannerTools[step] != want[step] || !slices.Contains(p.Tools.Gateway, want[step]) {
 			t.Errorf("step %s: profile %v, tool %q, want %q", step, ok, plannerTools[step], want[step])
 		}
@@ -4949,9 +4949,20 @@ func TestReadsFindingNamesOutlineForTheCodeFiles(t *testing.T) {
 // tools: planner-spec keeps it, and the offered gateway tools do not
 // carry it.
 func TestNoPlanFindingsNameTheStepsOutline(t *testing.T) {
-	found := noPlanFindings(stepPlanSpec, "done", "", []string{"/workspace/repo/a.go"}, []string{policy.ToolFileSpec})
+	found := noPlanFindings(stepPlanSpec, policy.StepChange{}, "done", "", []string{"/workspace/repo/a.go"}, []string{policy.ToolFileSpec})
 	want := "the planner session read 1 files before it ended: /workspace/repo/a.go. Their text ended with it: " +
 		"outline the code files and read only the ranges the plan needs."
+	if len(found) != 3 || found[2] != want {
+		t.Fatalf("findings = %q, want the reads finding %q last", found, want)
+	}
+}
+
+// A project that took outline from planner-spec gets no outline advice:
+// the finding names the way on of the step's tools after the change.
+func TestNoPlanFindingsFollowTheStepChange(t *testing.T) {
+	found := noPlanFindings(stepPlanSpec, policy.StepChange{RemoveTools: []string{"outline", "uses"}}, "done", "", []string{"/workspace/repo/a.go"}, []string{policy.ToolFileSpec})
+	want := "the planner session read 1 files before it ended: /workspace/repo/a.go. Their text ended with it: " +
+		"grep the files for what the plan needs, and read only that part."
 	if len(found) != 3 || found[2] != want {
 		t.Fatalf("findings = %q, want the reads finding %q last", found, want)
 	}

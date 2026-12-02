@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
@@ -152,7 +153,7 @@ func TestRecordOpencodeFixture(t *testing.T) {
 	fake := &fakeOpenAI{}
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
-	cfgJSON, err := buildOpencodeConfig("coding", srv.URL, "factory", "factory-main", 10000, recordSteps, nil, "")
+	cfgJSON, err := buildOpencodeConfig("coding", policy.StepChange{}, srv.URL, "factory", "factory-main", 10000, recordSteps, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
