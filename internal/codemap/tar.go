@@ -13,8 +13,9 @@ import (
 
 // Tar reads the files of a gzip tarball whose paths sit under one top
 // directory, as a forge's archive of a ref has them, and drops that
-// directory. It skips what Dir skips, links and paths that leave the tree.
-// err is the read's error once the files are read.
+// directory. It skips what Dir skips, links, absolute paths and paths that
+// leave the tree, and reads what Dir reads. err is the read's error once
+// the files are read.
 func Tar(r io.Reader) (files iter.Seq2[string, []byte], err func() error) {
 	var readErr error
 	files = func(yield func(string, []byte) bool) {
@@ -24,6 +25,7 @@ func Tar(r io.Reader) (files iter.Seq2[string, []byte], err func() error) {
 			return
 		}
 		tr := tar.NewReader(gz)
+		var o others
 		for {
 			hd, err := tr.Next()
 			if err == io.EOF {
@@ -34,13 +36,16 @@ func Tar(r io.Reader) (files iter.Seq2[string, []byte], err func() error) {
 				return
 			}
 			top, p, _ := strings.Cut(hd.Name, "/")
-			if hd.Typeflag != tar.TypeReg || hd.Size > 1<<20 || top == "" || !fs.ValidPath(p) || skipped(p) {
+			if hd.Typeflag != tar.TypeReg || hd.Size > 1<<20 || top == "" || top == ".." || !fs.ValidPath(p) || skipped(p) {
 				continue
 			}
-			src := make([]byte, hd.Size)
-			if _, err := io.ReadFull(tr, src); err != nil {
-				readErr = err
-				return
+			var src []byte
+			if o.read(p, hd.Size) {
+				src = make([]byte, hd.Size)
+				if _, err := io.ReadFull(tr, src); err != nil {
+					readErr = err
+					return
+				}
 			}
 			if !yield(p, src) {
 				return

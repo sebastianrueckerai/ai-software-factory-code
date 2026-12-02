@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -112,7 +113,8 @@ A body: read the file with offset at a range's first line.
 Compact form: comments and blank lines are out, and a guard is on one line. Read the range before an edit.
 `},
 		{"footer", []string{"-footer", "A body: file with from.", "outline", "a/a.go"}, nil, 0, aGo + "A body: file with from.\n"},
-		{"refusal", []string{"outline", "nope.go"}, nil, 1, "no nope.go in the tree. Near: go.mod.\n"},
+		{"refusal", []string{"outline", "nope.go"}, nil, 1, "no \"nope.go\" in the tree. Near: go.mod.\n"},
+		{"dash path", []string{"outline", "--", "-x"}, nil, 1, "no \"-x\" in the tree. Near: go.mod.\n"},
 		{"read", []string{"-read", "file, from and to", "outline", "go.mod"}, nil, 1,
 			"outline reads Go, TypeScript, JavaScript and Python. go.mod has 1 line: read it with file, from and to, or grep it.\n"},
 		{"terminator", []string{"outline", "--", "a/a.go"}, nil, 0, aGo + outlineEnd},
@@ -135,6 +137,21 @@ Compact form: comments and blank lines are out, and a guard is on one line. Read
 				t.Errorf("codemap %s: error output %q", strings.Join(c.args, " "), stderr.String())
 			}
 		})
+	}
+}
+
+// A tree over the index's 32 MiB of code is a refusal, exit 1.
+func TestOverTheBudget(t *testing.T) {
+	dir := t.TempDir()
+	for i := range 33 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%d.go", i)), bytes.Repeat([]byte("\n"), 1<<20), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	want := "the tree holds over 32 MiB of code: outline and uses index up to 32 MiB of code and 20,000 files. grep it, and read ranges with offset and limit.\n"
+	if code := run([]string{"outline", "f1.go"}, nil, &stdout, &stderr, dir); code != 1 || stdout.String() != want {
+		t.Errorf("codemap outline over the budget: exit %d\n%s\nwant exit 1:\n%s\nerror output: %s", code, stdout.String(), want, stderr.String())
 	}
 }
 

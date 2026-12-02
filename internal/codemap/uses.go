@@ -26,6 +26,9 @@ type use struct {
 // it refers to, as trees to depth levels. symbol is path:line or a name:
 // Name, Recv.Name, dir.Name or dir.Recv.Name. from pages depth 1.
 func (x *Index) Uses(symbol string, depth, from int) (string, error) {
+	if x.over != "" {
+		return "", x.tooBig()
+	}
 	depth = max(depth, 1)
 	switch {
 	case depth > 3:
@@ -262,7 +265,7 @@ func (x *Index) symbol(s string) (*Decl, error) {
 			labels = append(labels, fmt.Sprintf("%s (%s:%d)", d.qual(), d.Path, d.First))
 		}
 	}
-	return nil, &Refusal{fmt.Sprintf("no declaration named %s.", s) + near(s[strings.LastIndexByte(s, '.')+1:], names, labels)}
+	return nil, &Refusal{fmt.Sprintf("no declaration named %s.", echo(s)) + near(s[strings.LastIndexByte(s, '.')+1:], names, labels)}
 }
 
 // qual is d's name with its type's for a method: Recv.Name.

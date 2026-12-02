@@ -5,6 +5,7 @@ package codemap
 import (
 	"bytes"
 	"cmp"
+	"fmt"
 	"io/fs"
 	"iter"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	ts "github.com/tree-sitter/go-tree-sitter"
@@ -47,6 +49,15 @@ const (
 	Limit             = 6000
 )
 
+// An index holds at most maxCode bytes of code, the files outline reads
+// and go.mod, and at most maxFiles files. Dir and Tar read another file
+// for its line count while maxOther bytes of such files last.
+const (
+	maxCode  = 32 << 20
+	maxFiles = 20000
+	maxOther = 4 << 20
+)
+
 // Refusal is a result that tells the agent the state and the fitting action.
 type Refusal struct{ Text string }
 
@@ -62,6 +73,7 @@ type Index struct {
 	paths []string          // every file's path, sorted
 	mods  map[string]string // a go.mod's directory to its module path
 	refs  []Ref
+	over  string // the limit the tree passed, or ""
 }
 
 type file struct {
@@ -78,7 +90,10 @@ type file struct {
 	strings  [][2]int      // the rows, from 0, that end inside a string
 }
 
-// Build indexes files, a sequence of slash paths and their contents.
+// Build indexes files, a sequence of slash paths and their contents. A nil
+// content is a file other than code that the reader did not read: its
+// lines are not known. Build stops at the first file past a limit, and the
+// index then answers every query with the refusal that names it.
 func Build(files iter.Seq2[string, []byte]) *Index {
 	x := &Index{Read: "offset and limit", files: map[string]*file{}, mods: map[string]string{}}
 	query := map[*lang]*ts.Query{}
@@ -120,10 +135,25 @@ func Build(files iter.Seq2[string, []byte]) *Index {
 			}
 		})
 	}
+	code := 0
 	for p, src := range files {
-		f := &file{lang: langOf(p), lines: bytes.Count(src, []byte("\n")), src: src}
-		if len(src) > 0 && src[len(src)-1] != '\n' {
-			f.lines++
+		if whole(p) {
+			code += len(src)
+		}
+		if len(x.paths) == maxFiles {
+			x.over = "over 20,000 files"
+		} else if code > maxCode {
+			x.over = "over 32 MiB of code"
+		}
+		if x.over != "" {
+			break
+		}
+		f := &file{lang: langOf(p), lines: -1}
+		if src != nil {
+			f.lines = bytes.Count(src, []byte("\n"))
+			if len(src) > 0 && src[len(src)-1] != '\n' {
+				f.lines++
+			}
 		}
 		x.files[p] = f
 		x.paths = append(x.paths, p)
@@ -131,15 +161,42 @@ func Build(files iter.Seq2[string, []byte]) *Index {
 			x.mods[path.Dir(p)] = modPath(src)
 		}
 		if f.lang != nil {
-			f.test = f.lang.test(path.Base(p))
+			f.src, f.test = src, f.lang.test(path.Base(p))
 			jobs <- job{p, src, f}
 		}
 	}
 	close(jobs)
 	wg.Wait()
+	if x.over != "" {
+		return x
+	}
 	slices.Sort(x.paths)
 	x.link()
 	return x
+}
+
+// tooBig refuses a query on an index whose tree passed a limit.
+func (x *Index) tooBig() error {
+	return &Refusal{fmt.Sprintf("the tree holds %s: outline and uses index up to 32 MiB of code and 20,000 files. grep it, and read ranges with %s.", x.over, x.Read)}
+}
+
+// whole reports whether the file at p is code, which a reader reads whole.
+func whole(p string) bool { return langOf(p) != nil || path.Base(p) == "go.mod" }
+
+// others counts the bytes a reader has read of files other than code.
+type others int64
+
+// read reports whether a reader reads the file at p of size bytes: code
+// always, another file while maxOther bytes last.
+func (o *others) read(p string, size int64) bool {
+	if whole(p) {
+		return true
+	}
+	if int64(*o)+size > maxOther {
+		return false
+	}
+	*o += others(size)
+	return true
 }
 
 // Dir reads the files under root: no directory named vendor, node_modules
@@ -153,6 +210,7 @@ func Dir(root string) iter.Seq2[string, []byte] {
 		}
 		defer r.Close()
 		fsys := r.FS()
+		var o others
 		_ = fs.WalkDir(fsys, ".", func(p string, e fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
@@ -166,12 +224,15 @@ func Dir(root string) iter.Seq2[string, []byte] {
 			if !e.Type().IsRegular() {
 				return nil
 			}
-			if info, err := e.Info(); err != nil || info.Size() > 1<<20 {
+			info, err := e.Info()
+			if err != nil || info.Size() > 1<<20 {
 				return nil
 			}
-			src, err := fs.ReadFile(fsys, p)
-			if err != nil {
-				return nil
+			var src []byte
+			if o.read(p, info.Size()) {
+				if src, err = fs.ReadFile(fsys, p); err != nil {
+					return nil
+				}
 			}
 			if !yield(p, src) {
 				return fs.SkipAll
@@ -348,23 +409,28 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 	// with the declarations open at a ref on a stack, the innermost on top.
 	slices.SortStableFunc(refs, func(a, b ref) int { return cmp.Compare(a.at, b.at) })
 	var open []*found
-	next := 0
+	next, steps := 0, 0
 	for _, r := range refs {
 		for ; next < len(all) && all[next].start <= r.at; next++ {
 			for len(open) > 0 && open[len(open)-1].end <= all[next].start {
-				open = open[:len(open)-1]
+				open, steps = open[:len(open)-1], steps+1
 			}
-			open = append(open, all[next])
+			open, steps = append(open, all[next]), steps+1
 		}
 		for len(open) > 0 && open[len(open)-1].end <= r.at {
-			open = open[:len(open)-1]
+			open, steps = open[:len(open)-1], steps+1
 		}
 		if len(open) > 0 {
 			r.from = open[len(open)-1].d
 			f.refs = append(f.refs, r)
 		}
 	}
+	stackSteps.Add(int64(steps))
 }
+
+// stackSteps counts the pushes and pops of the pass that finds each ref's
+// declaration, which a test holds linear.
+var stackSteps atomic.Int64
 
 // qualText is the qualifier n as written when it is a name or a chain of
 // names (a.b.c) within 256 bytes. Else it is its first name and ".()",

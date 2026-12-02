@@ -19,6 +19,9 @@ import (
 // parts of spec 5.1 and the declarations of its subtree, most used first.
 // Detail Code prints a file's or a declaration's lines in compact form.
 func (x *Index) Outline(p string, d Detail, from int) (string, error) {
+	if x.over != "" {
+		return "", x.tooBig()
+	}
 	switch d {
 	case "":
 		d = Signatures
@@ -41,8 +44,11 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 		return "", &Refusal{x.noFile(p, clean)}
 	}
 	if f.lang == nil {
-		return "", &Refusal{fmt.Sprintf("outline reads %s. %s has %s: read it with %s, or grep it.",
-			langNames(), clean, textutil.Plural(f.lines, "line", "lines"), x.Read)}
+		has := "has " + textutil.Plural(f.lines, "line", "lines")
+		if f.lines < 0 {
+			has = "is none of these"
+		}
+		return "", &Refusal{fmt.Sprintf("outline reads %s. %s %s: read it with %s, or grep it.", langNames(), clean, has, x.Read)}
 	}
 
 	var b strings.Builder
@@ -335,8 +341,11 @@ func (x *Index) noFile(asked, clean string) string {
 	if len(cands) == 0 {
 		cands = x.paths
 	}
-	return fmt.Sprintf("no %s in the tree.", asked) + near(clean, cands, cands)
+	return fmt.Sprintf("no %s in the tree.", echo(asked)) + near(clean, cands, cands)
 }
+
+// echo is s from the agent as a refusal quotes it: cut at 200 bytes.
+func echo(s string) string { return strconv.Quote(textutil.Truncate(s, 200)) }
 
 // near is " Near: " and the labels of the up to three keys nearest to s,
 // the first nearest first, or "".

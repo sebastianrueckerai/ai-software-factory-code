@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"os"
 	"path"
@@ -306,7 +307,9 @@ func TestOutlineRefusals(t *testing.T) {
 		from int
 		want string
 	}{
-		{"a/a.gp", "", 0, "no a/a.gp in the tree. Near: a/a.go."},
+		{"a/a.gp", "", 0, `no "a/a.gp" in the tree. Near: a/a.go.`},
+		{"a\nb.go", "", 0, `no "a\nb.go" in the tree. Near: go.mod.`},
+		{strings.Repeat("x", 300), "", 0, `no "` + strings.Repeat("x", 200) + `…" in the tree. Near: go.mod.`},
 		{"go.mod", "", 0, "outline reads Go, TypeScript, JavaScript and Python. go.mod has 1 line: read it with offset and limit, or grep it."},
 		{"a/a.go", "", 9, "5 items, from 9 is past the last."},
 		{"a/a.go", "full", 0, "detail is names, signatures, docs or code."},
@@ -436,6 +439,126 @@ func TestDir(t *testing.T) {
 	}
 }
 
+// bomb is a gzip tarball of n .go files of 1 MiB of newlines each: the
+// body is compressed once, and each header and body is a gzip member of
+// its own, which a gzip reader reads as one stream.
+func bomb(t *testing.T, n int) []byte {
+	t.Helper()
+	var body, out bytes.Buffer
+	member := func(w io.Writer, b []byte) {
+		gz := gzip.NewWriter(w)
+		if _, err := gz.Write(b); err != nil {
+			t.Fatal(err)
+		}
+		if err := gz.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	member(&body, bytes.Repeat([]byte("\n"), 1<<20))
+	for i := range n {
+		var h bytes.Buffer
+		if err := tar.NewWriter(&h).WriteHeader(&tar.Header{Name: fmt.Sprintf("repo/f%d.go", i), Mode: 0o644, Size: 1 << 20}); err != nil {
+			t.Fatal(err)
+		}
+		member(&out, h.Bytes())
+		out.Write(body.Bytes())
+	}
+	member(&out, make([]byte, 1024))
+	return out.Bytes()
+}
+
+// 3,000 files of 1 MiB pass the 32 MiB of code an index holds: the reader
+// stops at the 33rd, so the refusal comes in about a second and the Go
+// heap takes about the 33 MiB read, where reading all would take 3 GB.
+func TestCodeBudget(t *testing.T) {
+	in := bomb(t, 3000)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	start := time.Now()
+	files, readErr := Tar(bytes.NewReader(in))
+	x := Build(files)
+	took := time.Since(start)
+	runtime.ReadMemStats(&after)
+	if err := readErr(); err != nil {
+		t.Fatalf("Tar: %v", err)
+	}
+	if took > 10*time.Second {
+		t.Errorf("the refusal took %v, over 10s", took)
+	}
+	if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 200 {
+		t.Errorf("Tar and Build allocated %d MB, over 200 MB", mb)
+	}
+	want := "the tree holds over 32 MiB of code: outline and uses index up to 32 MiB of code and 20,000 files. grep it, and read ranges with offset and limit."
+	_, err := x.Outline("f1.go", "", 0)
+	var r *Refusal
+	if !errors.As(err, &r) || r.Text != want {
+		t.Errorf("Outline over the budget = %v, want refusal %q", err, want)
+	}
+	x.Read = "file, from and to"
+	_, err = x.Uses("f1.go:1", 1, 0)
+	if want := strings.Replace(want, "offset and limit", "file, from and to", 1); !errors.As(err, &r) || r.Text != want {
+		t.Errorf("Uses over the budget = %v, want refusal %q", err, want)
+	}
+}
+
+// A work tree of 20,001 files passes the 20,000 an index holds.
+func TestFileBudget(t *testing.T) {
+	dir := t.TempDir()
+	for i := range 20001 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%05d.go", i)), []byte("package x\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := Build(Dir(dir)).Outline(".", "", 0)
+	var r *Refusal
+	if want := "the tree holds over 20,000 files: outline and uses index up to 32 MiB of code and 20,000 files. grep it, and read ranges with offset and limit."; !errors.As(err, &r) || r.Text != want {
+		t.Errorf("Outline over 20,000 files = %v, want refusal %q", err, want)
+	}
+}
+
+// Dir and Tar read a file other than code for its line count while 4 MiB
+// of such files last, and go.mod always: past that, the refusal of a file
+// outline does not read names no count.
+func TestOtherBudget(t *testing.T) {
+	big := strings.Repeat("x", 1<<20-1) + "\n"
+	files := []string{"a.txt", big, "b.txt", big, "c.txt", big, "d.txt", big, "e.txt", big, "go.mod", "module m\n"}
+	dir := t.TempDir()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for i := 0; i < len(files); i += 2 {
+		if err := os.WriteFile(filepath.Join(dir, files[i]), []byte(files[i+1]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: "repo/" + files[i], Mode: 0o644, Size: int64(len(files[i+1]))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(files[i+1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	tarFiles, _ := Tar(bytes.NewReader(buf.Bytes()))
+	for name, x := range map[string]*Index{"Dir": Build(Dir(dir)), "Tar": Build(tarFiles)} {
+		for p, want := range map[string]string{
+			"d.txt":  "outline reads Go, TypeScript, JavaScript and Python. d.txt has 1 line: read it with offset and limit, or grep it.",
+			"e.txt":  "outline reads Go, TypeScript, JavaScript and Python. e.txt is none of these: read it with offset and limit, or grep it.",
+			"go.mod": "outline reads Go, TypeScript, JavaScript and Python. go.mod has 1 line: read it with offset and limit, or grep it.",
+		} {
+			_, err := x.Outline(p, "", 0)
+			var r *Refusal
+			if !errors.As(err, &r) || r.Text != want {
+				t.Errorf("%s: Outline(%s) = %v, want refusal %q", name, p, err, want)
+			}
+		}
+	}
+}
+
 func TestTar(t *testing.T) {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
@@ -463,7 +586,9 @@ func TestTar(t *testing.T) {
 	add(&tar.Header{Name: "repo-abc/small.go"}, strings.Repeat("x", 1<<20))
 	add(&tar.Header{Typeflag: tar.TypeSymlink, Name: "repo-abc/link.go", Linkname: "/etc/passwd"}, "")
 	add(&tar.Header{Name: "repo-abc/../evil.go"}, "package evil\n")
+	add(&tar.Header{Name: "../evil2.go"}, "package evil\n")
 	add(&tar.Header{Name: "/etc/passwd"}, "root\n")
+	add(&tar.Header{Name: "/repo-abc/abs.go"}, "package abs\n")
 	if err := tw.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -772,7 +897,7 @@ most used, 1-1 of 1:
 	for _, p := range []string{"web", "web/node_modules/x/x.go", "vendor", "vendor/y/y.go", ".worktrees", ".worktrees/z/z.go"} {
 		_, err := x.Outline(p, "", 0)
 		var r *Refusal
-		if !errors.As(err, &r) || !strings.HasPrefix(r.Text, "no "+p+" in the tree.") {
+		if !errors.As(err, &r) || !strings.HasPrefix(r.Text, fmt.Sprintf("no %q in the tree.", p)) {
 			t.Errorf("Outline(%q) = %v, want a not-in-the-tree refusal", p, err)
 		}
 	}
@@ -1166,13 +1291,13 @@ func TestUsesRefusals(t *testing.T) {
 		want        string
 	}{
 		{"New", 0, 0, "2 declarations named New:\n  a/a.go:27  func New() *Store\n  b/new.go:3  func New() int\nsend one of these as symbol."},
-		{"Nw", 0, 0, "no declaration named Nw. Near: New (a/a.go:27), New (b/new.go:3)."},
+		{"Nw", 0, 0, `no declaration named "Nw". Near: New (a/a.go:27), New (b/new.go:3).`},
 		{"main", 4, 0, "depth is 1, 2 or 3."},
 		{"main", 2, 3, "from pages depth 1. Send depth 1 with from, or uses on a line's path:first."},
 		{"main", 1, 9, "4 items, from 9 is past the last."},
 		{"a/a.go:3", 0, 0, "a/a.go:3 is in no declaration. Nearest: a/a.go:8 type Store."},
 		{"go.mod:1", 0, 0, "uses reads Go, TypeScript, JavaScript and Python. go.mod is none of these."},
-		{"a/a.gp:3", 0, 0, "no a/a.gp in the tree. Near: a/a.go."},
+		{"a/a.gp:3", 0, 0, `no "a/a.gp" in the tree. Near: a/a.go.`},
 		{"a:5", 0, 0, "a/ is a directory: send a file's path:line."},
 	} {
 		_, err := x.Uses(c.symbol, c.depth, c.from)
@@ -1180,6 +1305,10 @@ func TestUsesRefusals(t *testing.T) {
 		if !errors.As(err, &r) || r.Text != c.want {
 			t.Errorf("Uses(%q, %d, %d) = %v, want refusal %q", c.symbol, c.depth, c.from, err, c.want)
 		}
+	}
+	_, err := x.Uses(strings.Repeat("y", 300), 0, 0)
+	if r := (*Refusal)(nil); !errors.As(err, &r) || !strings.HasPrefix(r.Text, `no declaration named "`+strings.Repeat("y", 200)+`…". Near: `) {
+		t.Errorf("Uses of 300 bytes = %v, want the name cut at 200 and quoted", err)
 	}
 	for _, s := range []string{"../../etc/passwd:1", "/etc/passwd:1"} {
 		_, err := x.Uses(s, 0, 0)
@@ -1226,14 +1355,21 @@ func TestUsesPaging(t *testing.T) {
 
 func TestQualifierChain(t *testing.T) {
 	src := "package c\n\ntype T struct{}\n\nfunc (T) A() T { return T{} }\n\nfunc F() {\n\tb()" + strings.Repeat(".A()", 16000) + "\n}\n"
+	files := mem("c.go", src, "g.go", "package c\n\nimport \"time\"\n\nfunc G() { time.Now().A() }\n")
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	start := time.Now()
-	x := Build(mem("c.go", src, "g.go", "package c\n\nimport \"time\"\n\nfunc G() { time.Now().A() }\n"))
-	took := time.Since(start)
+	x := Build(files)
 	runtime.ReadMemStats(&after)
-	if took > time.Second {
-		t.Errorf("a chain of 16,000 calls built in %v, over 1s", took)
+	// The build takes about 100 ms, and 2.6 s when a match may start at any
+	// depth: the best of three under 1 s.
+	best := time.Hour
+	for range 3 {
+		start := time.Now()
+		Build(files)
+		best = min(best, time.Since(start))
+	}
+	if best > time.Second {
+		t.Errorf("a chain of 16,000 calls built in %v at best, over 1s", best)
 	}
 	// The source holds 64 KB, and a copy of each call's qualifier would add
 	// up to 4 x 16,000^2 / 2 bytes, 512 MB.
@@ -1261,20 +1397,19 @@ func TestRefsOutsideDecls(t *testing.T) {
 	}
 
 	// The same calls and declarations in two orders: a call after every
-	// declaration must not cost a walk back over them.
+	// declaration must not cost a walk back over them. The pass pushes each
+	// declaration once and pops it at most once.
 	var defs, calls strings.Builder
 	for i := range 40000 {
 		fmt.Fprintf(&defs, "def f%d():\n    pass\n", i)
 		fmt.Fprintf(&calls, "f%d()\n", i)
 	}
-	took := func(src string) time.Duration {
-		start := time.Now()
+	for _, src := range []string{calls.String() + defs.String(), defs.String() + calls.String()} {
+		stackSteps.Store(0)
 		Build(mem("big.py", src))
-		return time.Since(start)
-	}
-	before, after := took(calls.String()+defs.String()), took(defs.String()+calls.String())
-	if after > before*3/2 {
-		t.Errorf("40,000 calls after 40,000 declarations built in %v, before them in %v", after, before)
+		if n := stackSteps.Load(); n > 80000 {
+			t.Errorf("40,000 calls and 40,000 declarations took %d stack steps, over 80,000", n)
+		}
 	}
 }
 
