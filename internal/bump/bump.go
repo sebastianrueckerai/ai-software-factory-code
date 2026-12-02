@@ -14,11 +14,10 @@ import (
 )
 
 // Files are the repository's files a bump reads and writes: the two lists,
-// the Dockerfiles, go.mod and go.sum, the project's images and the plugin's
-// package files. go.sum and the lockfile move by go and npm
-// (cmd/upstream-bump), the rest by Bump.
+// the Dockerfiles, go.mod and go.sum and the plugin's package files. go.sum
+// and the lockfile move by go and npm (cmd/upstream-bump), the rest by Bump.
 var Files = []string{"upstream-images.txt", "upstream-files.txt", "Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox",
-	"go.mod", "go.sum", "factory/images.yaml", "opencode-plugin/package.json", "opencode-plugin/package-lock.json"}
+	"go.mod", "go.sum", "opencode-plugin/package.json", "opencode-plugin/package-lock.json"}
 
 var dockerfiles = []string{"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox"}
 
@@ -103,7 +102,6 @@ func Bump(ctx context.Context, w *Web, files map[string]string) (map[string]stri
 	p.fileList()
 	p.dockerfiles()
 	p.goMod()
-	p.projectImages()
 	p.plugin()
 	changed := map[string]string{}
 	for path, s := range p.files {
@@ -548,8 +546,6 @@ func (p *pass) movedOnce(format string, a ...any) {
 var (
 	goLine      = regexp.MustCompile(`(?m)^docker\.io/library/golang:(\d+\.\d+\.\d+)@`)
 	toolchain   = regexp.MustCompile(`(?m)^toolchain go\S+$`)
-	projectPin  = regexp.MustCompile(`(?m)^(\s*url: )(\S+)\n(\s*sha256: )([0-9a-f]{64})$`)
-	goDownload  = regexp.MustCompile(`^https://go\.dev/dl/go(\d+\.\d+\.\d+)\.`)
 	pluginEntry = regexp.MustCompile(`"@opencode-ai/plugin": "([^"]+)"`)
 )
 
@@ -566,33 +562,6 @@ func (p *pass) goMod() {
 	if v := p.theGo(); v != "" {
 		p.files["go.mod"] = toolchain.ReplaceAllLiteralString(p.files["go.mod"], "toolchain go"+v)
 	}
-}
-
-// projectImages moves factory/images.yaml's upstream downloads: Go's to
-// the one Go, every other to its upstream-files.txt line's move.
-func (p *pass) projectImages() {
-	const path = "factory/images.yaml"
-	p.files[path] = projectPin.ReplaceAllStringFunc(p.files[path], func(pin string) string {
-		m := projectPin.FindStringSubmatch(pin)
-		u, sum := m[2], m[4]
-		if g := goDownload.FindStringSubmatch(u); g != nil {
-			if v := p.theGo(); v != "" && v != g[1] {
-				u = strings.Replace(u, "go"+g[1]+".", "go"+v+".", 1)
-				s, err := p.w.sum(p.ctx, u)
-				if err != nil {
-					p.failed("%s: %v", path, err)
-					return pin
-				}
-				sum = s
-			}
-		}
-		for _, d := range p.downloads {
-			if d.oldURL == u {
-				u, sum = d.newURL, d.newSum
-			}
-		}
-		return m[1] + u + "\n" + m[3] + sum
-	})
 }
 
 // plugin keeps the opencode plugin's version with the opencode line's.

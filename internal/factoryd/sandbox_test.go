@@ -60,13 +60,6 @@ func TestSandboxToolsAreTheImages(t *testing.T) {
 	}
 }
 
-// FactoryStack is the factory image's stack as an images.yaml image: Go
-// at the version Dockerfile.sandbox's golang base pins, from the factory
-// repository's factory/images.yaml, Node at the line upstream-files.txt
-// pins with its sha256 and Dockerfile.sandbox's NODE_VERSION names, the
-// final stage's Go env and PATH, and the factory image's registries; it
-// passes the file's checks. A bump that moves one of the files and not
-// the other fails here.
 // The factory image's egress holds none of the three public hosts the
 // module proxy replaced: its Go modules come from Athens, in-cluster.
 func TestFactoryStackEgressHoldsNoPublicGoHost(t *testing.T) {
@@ -77,6 +70,13 @@ func TestFactoryStackEgressHoldsNoPublicGoHost(t *testing.T) {
 	}
 }
 
+// FactoryStack is the factory image's stack as an images.yaml image: Go
+// at the version Dockerfile.sandbox's golang base pins, from
+// upstream-files.txt's golang line, Node at the line upstream-files.txt
+// pins with its sha256 and Dockerfile.sandbox's NODE_VERSION names, the
+// final stage's Go env and PATH, and the factory image's registries; it
+// passes the file's checks. A bump that moves one of the files and not
+// the other fails here.
 func TestFactoryStackIsTheFactoryImage(t *testing.T) {
 	dockerfile := sandboxDockerfile(t)
 	golang := regexp.MustCompile(`golang:(\d+\.\d+\.\d+)-alpine@`).FindStringSubmatch(dockerfile)
@@ -94,7 +94,7 @@ func TestFactoryStackIsTheFactoryImage(t *testing.T) {
 		{Name: "node", URL: nodeLine.URL, SHA256: nodeLine.SHA256, To: "/usr/local", Strip: 1},
 	}
 	if !reflect.DeepEqual(s.Upstream, want) {
-		t.Fatalf("upstream = %+v, want %+v: factory/images.yaml's go line follows Dockerfile.sandbox's golang base", s.Upstream, want)
+		t.Fatalf("upstream = %+v, want %+v: upstream-files.txt's golang line follows Dockerfile.sandbox's golang base", s.Upstream, want)
 	}
 	for k, v := range s.Env {
 		// a value with a space is quoted in the Dockerfile

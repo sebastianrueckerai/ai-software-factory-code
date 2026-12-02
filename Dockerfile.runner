@@ -188,7 +188,7 @@ RUN --mount=type=bind,source=go.mod,target=/tmp/src/go.mod --mount=type=bind,sou
       --mount=type=bind,source=acceptance,target=/tmp/src/acceptance --mount=type=bind,source=scripts,target=/tmp/src/scripts \
       --mount=type=bind,source=proofs,target=/tmp/src/proofs \
       --mount=type=bind,source=pins.go,target=/tmp/src/pins.go --mount=type=bind,source=upstream-files.txt,target=/tmp/src/upstream-files.txt \
-      --mount=type=bind,source=upstream-images.txt,target=/tmp/src/upstream-images.txt --mount=type=bind,source=factory/images.yaml,target=/tmp/src/factory/images.yaml \
+      --mount=type=bind,source=upstream-images.txt,target=/tmp/src/upstream-images.txt \
       export GOPROXY=off GOFLAGS=-mod=mod \
       && cp -r /tmp/src /tmp/warm && find /tmp/warm -type f -exec touch -d "@$SOURCE_DATE_EPOCH" {} + \
       && cd /tmp/warm && go build -trimpath -buildvcs=false ./... && go vet ./... && go test -count=1 -run '^$' ./... \

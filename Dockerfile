@@ -33,7 +33,6 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 # the root package (pins.go) compiles the lists in
 COPY pins.go upstream-files.txt upstream-images.txt ./
-COPY factory/images.yaml factory/
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/factory-gateway ./cmd/factory-gateway \
  && CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/factoryd ./cmd/factoryd
 
@@ -58,7 +57,6 @@ RUN mkdir -p "$HOME/.config/go/telemetry" && printf off > "$HOME/.config/go/tele
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY pins.go upstream-files.txt upstream-images.txt ./
-COPY factory/images.yaml factory/
 RUN CGO_ENABLED=1 go build -tags osusergo -trimpath -buildvcs=false -ldflags='-s -w -extldflags "-static"' -o /out/codemap ./cmd/codemap
 
 FROM ${UPSTREAM}docker.io/library/debian:bookworm-slim@sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f

@@ -76,9 +76,10 @@ images and Cilium's from the store too, by digest or by that tag, and
  GOFLAGS=-mod=mod`, and the sandbox image's `npm ci` runs `--offline`
  against the store's `npm-cache` tarball of the plugin lockfile, so no
  build reaches an upstream; a missing or wrong store copy fails it. Go
- code that needs a pin reads it from the lists and `factory/images.yaml`,
- which the root package `pins` (`pins.go`) compiles in: the build VM's
- buildkit line, the factory image's Go and Node (`FactoryStack`) and the
+ code that needs a pin reads it from the lists, which the root package
+ `pins` (`pins.go`) compiles in: the build VM's buildkit line, the
+ factory image's Go and Node (`FactoryStack`, the `golang` and `node`
+ lines of `upstream-files.txt`) and the
  harness version the agent map names. The tests compare the places that
  name one pin with each other and hold no version, so a bump changes no
  `.go` file. A
@@ -113,7 +114,7 @@ is open. A program looks up the new versions, and a model works only when
 a check fails:
 
 - **The lookup.** factoryd hands main's lists, Dockerfiles, `go.mod`,
-  `go.sum`, `factory/images.yaml` and plugin package files to a one-shot
+  `go.sum` and plugin package files to a one-shot
   pod of the copy's shape that runs `upstream-bump` (`cmd/upstream-bump`,
   `internal/bump`), which the CI runner image carries. The pod holds no
   login and reaches only the makers' hosts of a fixed list in code
@@ -144,9 +145,8 @@ a check fails:
   the Dockerfiles' `FROM` digests, `ADD --checksum` sums and version ARGs,
   `DEBIAN_SNAPSHOT` at the date of the Debian image's dated tag,
   the PostgreSQL ARGs at what bookworm-pgdg serves (libpq within its
-  major), go.mod's toolchain and the project image's Go at the plain
-  golang line's version, Node at its file line, the plugin at opencode's
-  version; then `go get -tool golang.org/x/vuln/cmd/govulncheck@latest`
+  major), go.mod's toolchain at the plain golang line's version, the
+  plugin at opencode's version; then `go get -tool golang.org/x/vuln/cmd/govulncheck@latest`
   and `npm install --package-lock-only --ignore-scripts`. A pin it cannot
   resolve stays as it is and stands in the pull request's text with the
   error, beside the newer lines the rules leave (`opencode v2.4.1`).

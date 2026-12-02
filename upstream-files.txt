@@ -44,6 +44,12 @@ gotestsum v1.13.0 gotestsum_1.13.0_linux_amd64.tar.gz https://github.com/gotesty
 node v24.22.3 node-v24.22.3-linux-x64.tar.xz https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz 4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
 pgdg-key ACCC4CF8 ACCC4CF8.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc 0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76
 
+# The Go of the factory image's stack as a project image's entry
+# (FactoryStack, internal/factoryd/sandbox.go), which a tool card's entry
+# starts from: the version of Dockerfile.sandbox's golang base, which a
+# test holds it to. No build of this repository reads it.
+golang 1.26.11 go1.26.11.linux-amd64.tar.gz https://go.dev/dl/go1.26.11.linux-amd64.tar.gz 9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec patch
+
 # The infra repository's: the unedited release files that its vendored
 # manifests are copied from, each at the version of the image lines the
 # manifest runs, and the Go tarball of the ts-go template's tool, in its

@@ -60,6 +60,10 @@ const (
 	gh   = "GET https://api.github.com/repos/"
 )
 
+// goIndexOf2309 is go.dev's download index as #2309 read it, cut to the
+// Go versions Docker Hub's golang tags of answersOf2309 name.
+const goIndexOf2309 = `[{"version":"go1.27rc2","stable":false},{"version":"go1.27.4","stable":true},{"version":"go1.26.11","stable":true},{"version":"go1.26.10","stable":true}]`
+
 // The answers the makers gave for the bump of 2026-11-24 (pull request
 // #2309), cut to the lines of testdata/pass: the digests are the ones
 // #2309 pinned, a download's body stands for its file, and the PGDG
@@ -91,6 +95,7 @@ func answersOf2309(t *testing.T) map[string]answer {
 		gh + "anomalyco/opencode/releases?per_page=100":                                        releaseList("v2.4.1", "v2.4.0", "v1.19.6", "v1.19.5"),
 		"GET https://code.forgejo.org/api/v1/repos/forgejo/runner/releases?limit=50":           {body: recorded(t, "forgejo-forgejo-runner.json")},
 		"GET https://nodejs.org/dist/index.json":                                               {body: recorded(t, "nodejs-index.json")},
+		"GET https://go.dev/dl/?mode=json&include=all":                                         {body: goIndexOf2309},
 		"GET https://vuln.go.dev/index/db.json.gz":                                             {body: recorded(t, "vuln-index-db.json.gz")},
 		"GET https://apt.postgresql.org/pub/repos/apt/dists/bookworm-pgdg/main/binary-amd64/Packages.gz": {body: gzipped(t,
 			"Package: libpq5\nVersion: 18.7-1.pgdg12+2\n\nPackage: libpq5\nVersion: 19.0-2.pgdg12+1\n\nPackage: libpq5\nVersion: 19.0-1.pgdg12+1\n\nPackage: libpq5\nVersion: 18.6-1.pgdg12+2\n\n"+
@@ -141,6 +146,7 @@ func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 			"govulndb 20261105T234957Z → 20261124T155600Z-d2ea60770940",
 			"opencode v1.19.5 → v1.19.6",
 			"node v24.22.2 → v24.22.3",
+			"golang 1.26.10 → 1.26.11",
 			"DEBIAN_SNAPSHOT 20261108T000000Z → 20261123T000000Z",
 			"postgresql-17 17.11-1.pgdg12+2 → 17.12-1.pgdg12+1",
 			"libpq5 18.6-1.pgdg12+2 → 18.7-1.pgdg12+2",
@@ -150,7 +156,7 @@ func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 			"quay.io/cilium/cilium-envoy v1.37.7-1791291218-293ab4c1e2b1fec84de8fc5a2e3017889aaeac4d: quay.io/cilium/cilium moved to v1.20.5; quay.io/cilium/cilium-envoy is held and moves by hand with it",
 		},
 		HeldKept: 1,
-		Newer:    []string{"docker.io/library/golang 1.27.4-alpine", "docker.io/library/golang 1.27.4", "opencode v2.4.1", "node v26.13.1", "libpq5 19.0-2.pgdg12+1"},
+		Newer:    []string{"docker.io/library/golang 1.27.4-alpine", "docker.io/library/golang 1.27.4", "opencode v2.4.1", "node v26.13.1", "golang go1.27.4", "libpq5 19.0-2.pgdg12+1"},
 	}
 	if !reflect.DeepEqual(report, want) {
 		t.Errorf("report\n%#v\nwant\n%#v", report, want)
@@ -380,5 +386,21 @@ func TestAPatchFileLineStaysInItsMinor(t *testing.T) {
 	want := "go 1.25.14 go1.25.14.linux-amd64.tar.gz https://go.dev/dl/go1.25.14.linux-amd64.tar.gz " + sumOf(body) + " patch\n"
 	if changed["upstream-files.txt"] != want || !reflect.DeepEqual(report.Newer, []string{"go go1.26.2"}) {
 		t.Errorf("files\n%s\nnewer %q; want\n%s\nand go go1.26.2", changed["upstream-files.txt"], report.Newer, want)
+	}
+}
+
+// A golang line at the newest 1.26 go.dev's index lists stays byte for
+// byte: no move, no failure, and the 1.27 named as a newer line.
+func TestAGolangLineAtItsNewestPatchStays(t *testing.T) {
+	const list = "golang 1.26.11 go1.26.11.linux-amd64.tar.gz https://go.dev/dl/go1.26.11.linux-amd64.tar.gz 9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec patch\n"
+	w, f := newWeb(map[string]answer{"GET https://go.dev/dl/?mode=json&include=all": {body: goIndexOf2309}})
+	changed, report := Bump(context.Background(), w, map[string]string{"upstream-files.txt": list})
+	if len(changed) != 0 || len(report.Moved) != 0 || len(report.Failed) != 0 || !reflect.DeepEqual(report.Newer, []string{"golang go1.27.4"}) {
+		t.Errorf("changed %v, moved %q, failed %q, newer %q; want the line as it is and golang go1.27.4", changed, report.Moved, report.Failed, report.Newer)
+	}
+	for _, a := range f.asked {
+		if strings.Contains(a, "/dl/go1.") {
+			t.Errorf("asked %s: a line that stays fetches no tarball", a)
+		}
 	}
 }
