@@ -336,8 +336,8 @@ func TestRunnerWarmCacheHoldsNoTestResultsAndNoSource(t *testing.T) {
 	}
 	// the module and every top-level tree holding Go files are bind-mounted
 	// under /tmp/src, and nothing else: a change outside them (k8s/, docs)
-	// keeps the layer; ci.yml's RUNNER_INPUTS, the runner image's epoch,
-	// name the same paths
+	// keeps the layer; image-inputs.txt's runner line, the runner image's
+	// epoch, names the same paths
 	mounts := regexp.MustCompile(`--mount=type=bind,source=([^,\s]+),target=/tmp/src/([^,\s]+) `).FindAllStringSubmatch(warm, -1)
 	if n := strings.Count(warm, "--mount="); n != len(mounts) {
 		t.Errorf("Dockerfile.runner warm step: %d mounts, %d of them binds of a source path at /tmp/src/<the same path>: %s", n, len(mounts), warm)
@@ -356,20 +356,12 @@ func TestRunnerWarmCacheHoldsNoTestResultsAndNoSource(t *testing.T) {
 	if !reflect.DeepEqual(mounted, want) {
 		t.Errorf("Dockerfile.runner warm step mounts %v, want the module and every tree holding Go files: %v", mounted, want)
 	}
-	ci, err := os.ReadFile(filepath.Join("..", "..", ".forgejo", "workflows", "ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	line := regexp.MustCompile(`(?m)^\s*RUNNER_INPUTS: (.*)$`).FindSubmatch(ci)
-	if line == nil {
-		t.Fatal("ci.yml: no RUNNER_INPUTS")
-	}
-	inputs := strings.Fields(string(line[1]))
+	inputs := imageInputs(t, "runner")
 	sort.Strings(inputs)
 	wantInputs := append([]string{".dockerignore", "Dockerfile.runner"}, want...)
 	sort.Strings(wantInputs)
 	if !reflect.DeepEqual(inputs, wantInputs) {
-		t.Errorf("ci.yml RUNNER_INPUTS = %v, want Dockerfile.runner, .dockerignore and the warm step's mounts: %v", inputs, wantInputs)
+		t.Errorf("image-inputs.txt runner = %v, want Dockerfile.runner, .dockerignore and the warm step's mounts: %v", inputs, wantInputs)
 	}
 	for _, line := range final.lines {
 		fields := strings.Fields(line)
@@ -564,16 +556,63 @@ func rootPackage(t *testing.T) (build, tests []string) {
 	return build, tests
 }
 
-// The image builds compile the root package, which embeds the lists: each
-// Dockerfile stage that runs go build copies its files from the context,
-// and ci.yml's inputs of the image, its epoch, name them.
-func TestImageBuildsCopyTheRootPackage(t *testing.T) {
-	build, _ := rootPackage(t)
+// imageInputs is the paths image's line of image-inputs.txt names, as
+// ci.yml's sed reads them: the rest of the one line that starts with the
+// name and a space.
+func imageInputs(t *testing.T, image string) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "image-inputs.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for line := range strings.Lines(string(b)) {
+		if rest, ok := strings.CutPrefix(line, image+" "); ok {
+			lines = append(lines, rest)
+		}
+	}
+	if len(lines) != 1 {
+		t.Fatalf("image-inputs.txt: %d lines of image %s, want 1", len(lines), image)
+	}
+	return strings.Fields(lines[0])
+}
+
+// ci.yml takes each image's epoch from the image's line of
+// image-inputs.txt, which a card may edit, where no agent may push to
+// .forgejo/: the runner image's in the test job and its own, the
+// gateway's, the sandbox's and the sandbox base's.
+func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 	ci, err := os.ReadFile(filepath.Join("..", "..", ".forgejo", "workflows", "ci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for file, inputs := range map[string]string{"Dockerfile": "GATEWAY_INPUTS", "Dockerfile.sandbox": "SANDBOX_INPUTS"} {
+	var got []string
+	for line := range strings.Lines(string(ci)) {
+		if strings.Contains(line, "git log") {
+			got = append(got, strings.TrimSpace(line))
+		}
+	}
+	want := []string{
+		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^runner //p' image-inputs.txt))",
+		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^gateway //p' image-inputs.txt))",
+		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^sandbox //p' image-inputs.txt))",
+		"BASE_EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^sandbox-base //p' image-inputs.txt))",
+		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^runner //p' image-inputs.txt))",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("ci.yml's epochs:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if !slices.Equal(imageInputs(t, "sandbox-base"), []string{"Dockerfile.sandbox"}) {
+		t.Errorf("image-inputs.txt sandbox-base = %v, want Dockerfile.sandbox: the base stage copies nothing from the context", imageInputs(t, "sandbox-base"))
+	}
+}
+
+// The image builds compile the root package, which embeds the lists: each
+// Dockerfile stage that runs go build copies its files from the context,
+// and the image's line of image-inputs.txt, its epoch, names them.
+func TestImageBuildsCopyTheRootPackage(t *testing.T) {
+	build, _ := rootPackage(t)
+	for file, image := range map[string]string{"Dockerfile": "gateway", "Dockerfile.sandbox": "sandbox"} {
 		builds := 0
 		for _, s := range parseDockerfile(t, filepath.Join("..", "..", file)) {
 			if !strings.Contains(strings.Join(s.runs, "\n"), "go build") {
@@ -599,13 +638,10 @@ func TestImageBuildsCopyTheRootPackage(t *testing.T) {
 		if builds == 0 {
 			t.Errorf("%s: no stage runs go build", file)
 		}
-		line := regexp.MustCompile(`(?m)^\s*` + inputs + `: (.*)$`).FindSubmatch(ci)
-		if line == nil {
-			t.Fatalf("ci.yml: no %s", inputs)
-		}
+		inputs := imageInputs(t, image)
 		for _, b := range build {
-			if !slices.Contains(strings.Fields(string(line[1])), b) {
-				t.Errorf("ci.yml %s lacks %s, which %s copies", inputs, b, file)
+			if !slices.Contains(inputs, b) {
+				t.Errorf("image-inputs.txt %s lacks %s, which %s copies", image, b, file)
 			}
 		}
 	}

@@ -163,7 +163,7 @@ RUN mkdir -p "$HOME/.config/go/telemetry" && printf off > "$HOME/.config/go/tele
 # cache, not a rewrite of go.mod. The module, its package trees and the
 # root package with the lists it compiles in are bind-mounted, so a
 # change outside them (k8s/, docs) keeps this layer:
-# ci.yml's RUNNER_INPUTS name the same paths. Go keys its index of each
+# image-inputs.txt's runner line names the same paths. Go keys its index of each
 # package by the files' mtimes, and a checkout dates them by its own
 # clock: the build reads a copy dated at the commit's time and removes
 # it, so no layer holds the source. go.mod's tools (govulncheck) install

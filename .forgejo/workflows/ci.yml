@@ -17,15 +17,10 @@ env:
   # buildkitd rewrites every layer time to the image's epoch. Each image job
   # makes its own on the pod's network, as the job runs, to reach the build
   # cache.
-  # Each image's inputs in the build context: its epoch is the newest
-  # commit touching them (roadmap 250), so a commit that touches none
-  # keeps the image's digest. They mirror each Dockerfile's COPY lines and
-  # the runner's warm-step mounts.
-  GATEWAY_INPUTS: Dockerfile .dockerignore go.mod go.sum cmd internal pins.go upstream-files.txt upstream-images.txt factory/images.yaml
-  SANDBOX_INPUTS: Dockerfile.sandbox .dockerignore go.mod go.sum cmd internal opencode-plugin pins.go upstream-files.txt upstream-images.txt factory/images.yaml
-  # the sandbox's base stage copies nothing from the context
-  SANDBOX_BASE_INPUTS: Dockerfile.sandbox
-  RUNNER_INPUTS: Dockerfile.runner .dockerignore go.mod go.sum cmd internal acceptance scripts proofs pins.go upstream-files.txt upstream-images.txt factory/images.yaml
+  # Each image's epoch is the newest commit touching its inputs (roadmap
+  # 250), the paths its line of image-inputs.txt names: each job reads the
+  # line as it runs, so a card that adds or drops an input edits that file
+  # and touches nothing under .forgejo/.
 # One main run at a time: a newer push waits out the running one instead of
 # cancelling it (Forgejo's default), so no half-tested run is wasted; the
 # roller still judges the newest green build.
@@ -98,7 +93,7 @@ jobs:
         # roadmap 232: the runner image's epoch, the one its image job
         # builds with, so the layers after its ARG come from the cache
         run: |
-          EPOCH=$(git log -1 --pretty=%ct -- $RUNNER_INPUTS)
+          EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^runner //p' image-inputs.txt))
           docker build -f Dockerfile.runner -t ci-runner:test --build-arg SOURCE_DATE_EPOCH=$EPOCH --cache-from type=registry,ref=$CACHE/ci-runner:main,registry.insecure=true .
       - name: test and vet with the warm caches
         # the checkout travels as a tar stream: the job container's filesystem
@@ -124,7 +119,7 @@ jobs:
         # repository's config-check runs against the configuration
         run: |
           SHA=${GITHUB_SHA::7}
-          EPOCH=$(git log -1 --pretty=%ct -- $GATEWAY_INPUTS)
+          EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^gateway //p' image-inputs.txt))
           B=image-gateway
           printf '[registry."%s"]\n  http = true\n' "${CACHE%%/*}" > /tmp/buildkitd.toml
           # buildx takes no TLS endpoint from the environment, only a context
@@ -167,8 +162,8 @@ jobs:
         # the stack, which project images build on
         run: |
           SHA=${GITHUB_SHA::7}
-          EPOCH=$(git log -1 --pretty=%ct -- $SANDBOX_INPUTS)
-          BASE_EPOCH=$(git log -1 --pretty=%ct -- $SANDBOX_BASE_INPUTS)
+          EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^sandbox //p' image-inputs.txt))
+          BASE_EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^sandbox-base //p' image-inputs.txt))
           B=image-sandbox
           printf '[registry."%s"]\n  http = true\n' "${CACHE%%/*}" > /tmp/buildkitd.toml
           # buildx takes no TLS endpoint from the environment, only a context
@@ -227,7 +222,7 @@ jobs:
       - name: build and push CI runner image
         run: |
           SHA=${GITHUB_SHA::7}
-          EPOCH=$(git log -1 --pretty=%ct -- $RUNNER_INPUTS)
+          EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^runner //p' image-inputs.txt))
           B=image-runner
           printf '[registry."%s"]\n  http = true\n' "${CACHE%%/*}" > /tmp/buildkitd.toml
           # buildx takes no TLS endpoint from the environment, only a context
