@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // Regenerate is the command that regenerates the map and the card flow,
@@ -18,6 +20,25 @@ const Regenerate = "go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <
 // Stale leads the list agentdoc -check prints of the files a regeneration
 // moves, one a line, each led by two spaces.
 const Stale = "agentdoc: stale; a regeneration moves:"
+
+// Result is what agentdoc -check -result hands back from its pod: the
+// content of each file a regeneration writes that differs from the
+// committed one, by its path as -out and -flow name it, and the map's
+// files it drops. Both are empty when the map and the card flow are
+// current, their pins aside.
+type Result struct {
+	Files map[string]string `json:"files"`
+	Gone  []string          `json:"gone"`
+}
+
+// Encode is r as the pod prints it last (textutil.EncodeResult).
+func (r Result) Encode() (string, error) { return textutil.EncodeResult("agentdoc", r) }
+
+// DecodeResult reads the result a pod's log ends with.
+func DecodeResult(log string) (Result, error) {
+	var r Result
+	return r, textutil.DecodeResult(log, "agentdoc", &r)
+}
 
 // Kind is a part's origin: a Go builder, the opencode harness, a per-repo
 // file, a gateway insertion, the policy, or fixture data standing in for a

@@ -3,9 +3,12 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 )
 
 // The check compares the map with the pins masked: the code SHA, the
@@ -73,5 +76,50 @@ func TestStaleNamesTheFilesThatMoved(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("stale =\n%q\nwant\n%q", got, want)
+	}
+}
+
+// With -result the check hands back every map file a regeneration writes
+// that differs byte for byte, the pins too, and the flow file when it
+// differs, by the committed path, and the map's files it drops; an equal
+// file and a file that is not the map's stay out.
+func TestRegeneratedHandsBackWhatDiffers(t *testing.T) {
+	committed, fresh := t.TempDir(), t.TempDir()
+	write := func(dir, rel, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, rel), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pinA, pinB := "Code SHA `"+strings.Repeat("a", 40)+"`.\n", "Code SHA `"+strings.Repeat("b", 40)+"`.\n"
+	write(committed, "pins.md", pinA)
+	write(fresh, "pins.md", pinB)
+	write(committed, "equal.md", "equal\n")
+	write(fresh, "equal.md", "equal\n")
+	write(committed, filepath.Join("raw", "gone.json"), "{}")
+	write(fresh, filepath.Join("coding", "start.md"), "")
+	write(committed, "notes.txt", "not the map's")
+	flowDir, freshFlowDir := t.TempDir(), t.TempDir()
+	write(flowDir, "card-flow.md", "old\n")
+	write(freshFlowDir, "card-flow.md", "new\n")
+	got, err := regenerated(committed, fresh, filepath.Join(flowDir, "card-flow.md"), filepath.Join(freshFlowDir, "card-flow.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := agentdoc.Result{Files: map[string]string{
+		filepath.Join(committed, "pins.md"):            pinB,
+		filepath.Join(committed, "coding", "start.md"): "",
+		filepath.Join(flowDir, "card-flow.md"):         "new\n",
+	}, Gone: []string{filepath.Join(committed, "raw", "gone.json")}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("regenerated =\n%q\nwant\n%q", got, want)
+	}
+	// a regeneration equal byte for byte hands back nothing
+	if got, err := regenerated(committed, committed, filepath.Join(flowDir, "card-flow.md"), filepath.Join(flowDir, "card-flow.md")); err != nil ||
+		len(got.Files) != 0 || len(got.Gone) != 0 {
+		t.Errorf("an equal regeneration: %q, %v", got, err)
 	}
 }
