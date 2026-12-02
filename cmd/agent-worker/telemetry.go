@@ -28,6 +28,7 @@ type sessionTelemetry struct {
 	now      func() time.Time
 	alias    string
 	step     string
+	variant  string // gate or direct (policy.StepChange.Variant)
 	task     attribute.KeyValue
 	session  attribute.KeyValue
 	duration metric.Float64Histogram
@@ -41,13 +42,13 @@ type sessionTelemetry struct {
 	runCtx  context.Context
 }
 
-func newSessionTelemetry(tp trace.TracerProvider, mp metric.MeterProvider, taskID, sessionID, model, step string) (*sessionTelemetry, error) {
+func newSessionTelemetry(tp trace.TracerProvider, mp metric.MeterProvider, taskID, sessionID, model, step, variant string) (*sessionTelemetry, error) {
 	meter := mp.Meter("agent-worker")
 	_, alias, _ := strings.Cut(model, "/")
 	if alias == "" {
 		alias = model
 	}
-	s := &sessionTelemetry{tracer: tp.Tracer("agent-worker"), now: time.Now, alias: alias, step: step,
+	s := &sessionTelemetry{tracer: tp.Tracer("agent-worker"), now: time.Now, alias: alias, step: step, variant: variant,
 		task: telemetry.TaskID.String(taskID), session: attribute.String("session.id", sessionID),
 		rootCtx: context.Background(), runCtx: context.Background()}
 	var err error
@@ -55,7 +56,7 @@ func newSessionTelemetry(tp trace.TracerProvider, mp metric.MeterProvider, taskI
 		metric.WithDescription("one agent session, worker start to result"), metric.WithExplicitBucketBoundaries(telemetry.Buckets...)); err != nil {
 		return nil, err
 	}
-	if s.tools, err = meter.Int64Counter("worker.tool.calls", metric.WithDescription("the agent's tool calls by tool, status and step")); err != nil {
+	if s.tools, err = meter.Int64Counter("worker.tool.calls", metric.WithDescription("the agent's tool calls by tool, status, step and variant")); err != nil {
 		return nil, err
 	}
 	if s.tokens, err = meter.Int64Counter("worker.session.tokens", metric.WithDescription("model tokens the harness reported, by direction")); err != nil {
@@ -149,7 +150,7 @@ func (s *sessionTelemetry) observe(ev harness.Event) {
 		span.SetStatus(codes.Error, "")
 	}
 	span.End(trace.WithTimestamp(end))
-	s.tools.Add(context.Background(), 1, metric.WithAttributes(attribute.String("tool", name), attribute.String("status", status), attribute.String("step", s.step)))
+	s.tools.Add(context.Background(), 1, metric.WithAttributes(attribute.String("tool", name), attribute.String("status", status), attribute.String("step", s.step), attribute.String("variant", s.variant)))
 }
 
 // end closes the session span and records the session's duration under

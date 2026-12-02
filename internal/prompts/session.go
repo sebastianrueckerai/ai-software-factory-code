@@ -3,6 +3,7 @@ package prompts
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -52,6 +53,11 @@ func (c *catalog) sessionConfig(step string, change policy.StepChange) (map[stri
 	if err != nil {
 		return nil, err
 	}
+	prompt := standing.Standing()
+	if change.Gated() && p.Gated.Drop != "" {
+		prompt = strings.Replace(prompt, " "+p.Gated.Drop, "", 1)
+	}
+	_, guide := c.guideTool(step, change)
 	permission := map[string]any{}
 	for _, tool := range alwaysDenied {
 		permission[tool] = "deny"
@@ -62,12 +68,12 @@ func (c *catalog) sessionConfig(step string, change policy.StepChange) (map[stri
 		}
 	}
 	for _, tool := range slices.Concat(policy.PaidTools, policy.FreeTools) {
-		if !slices.Contains(p.Tools.Gateway, tool) && !(tool == policy.ToolGuide && len(p.Skills) > 0) {
+		if !slices.Contains(p.Tools.Gateway, tool) && !(tool == policy.ToolGuide && guide) {
 			permission["factory-tools_"+tool] = "deny"
 		}
 	}
 	return map[string]any{
-		"agent":      map[string]any{"build": map[string]any{"prompt": standing.Standing()}},
+		"agent":      map[string]any{"build": map[string]any{"prompt": prompt}},
 		"permission": permission,
 	}, nil
 }

@@ -688,7 +688,7 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 	if s.opts.Cloud != nil {
 		s.addCloudTools(srv, c)
 	}
-	if t, ok := prompts.GuideTool(c.step, c.pv.StepChangeOf(c.task.Repository, c.step)); ok {
+	if t, ok := prompts.GuideTool(c.step, c.change()); ok {
 		input := new(jsonschema.Schema)
 		if b, err := json.Marshal(t.Parameters); err == nil {
 			json.Unmarshal(b, input) // #nosec G104 -- the bytes are a marshalled schema, which always parse
@@ -704,6 +704,11 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 	}
 	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if call, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok {
+				if res := s.gate(ctx, c, call.Name); res != nil {
+					return res, nil
+				}
+			}
 			res, err := next(ctx, method, req)
 			if list, ok := res.(*mcp.ListToolsResult); ok {
 				list.Tools = slices.DeleteFunc(list.Tools, func(t *mcp.Tool) bool { return !c.allows(t.Name) })
@@ -712,6 +717,32 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		}
 	})
 	return srv
+}
+
+// change is the project's change to the caller's step as its session runs
+// it, with the gate's chance settled by the session's ID.
+func (c *toolCaller) change() policy.StepChange {
+	return c.pv.StepChangeOf(c.task.Repository, c.step).Resolve(c.session)
+}
+
+// gate answers the first call of a gated tool in a gated session with the
+// skill's text in place of running it, and nil for every other call: the
+// session has the text once the guide tool or a tool of the same skill
+// gave it. A read that fails lets the call run.
+func (s *Server) gate(ctx context.Context, c *toolCaller, tool string) *mcp.CallToolResult {
+	skill, text, ok := prompts.Gate(c.step, tool, c.change())
+	if !ok || !c.allows(tool) || c.task.Status != "running" {
+		return nil
+	}
+	has, err := s.opts.Store.HasSkill(ctx, c.task.ID, c.session, skill)
+	if err != nil {
+		log.Printf("read the skills of session %s (task %s): %v", c.session, c.task.ID, err) // #nosec G706 -- both ids are the verified JWT's
+	}
+	if has || err != nil {
+		return nil
+	}
+	s.auditTool(c, tool, DecisionSkillHanded, skill, &c.task.SpentEUR, nil)
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
 // allows is the one admission check of a tool, for tools/list and for
@@ -994,7 +1025,7 @@ func (s *Server) auditTool(c *toolCaller, tool, decision, reason string, spend, 
 // over-hold flag.
 func (s *Server) auditBooked(c *toolCaller, tool, decision, reason string, spend, hold *float64, overHold string) {
 	if err := s.opts.Store.InsertAudit(context.Background(), AuditRow{
-		TaskID: c.task.ID, Decision: decision, Reason: reason, Tool: tool, SpendEUR: spend,
+		TaskID: c.task.ID, Session: c.session, Decision: decision, Reason: reason, Tool: tool, SpendEUR: spend,
 		PolicyVersion: &c.pv.ID, HoldEUR: hold, OverHold: overHold,
 	}); err != nil {
 		log.Printf("insert audit row (task %s, tool %s, decision %s): %v", c.task.ID, tool, decision, err) // #nosec G706 -- the task id is the stored row's, found by the verified JWT; tool and decision are constants
@@ -1213,13 +1244,35 @@ func (s *Server) escalate(ctx context.Context, c *toolCaller, in EscalateIn) *mc
 		return r
 	}
 	q, why, rec := strings.TrimSpace(in.Question), strings.TrimSpace(in.Reason), strings.TrimSpace(in.Recommendation)
-	if q == "" || why == "" || rec == "" || len(q) > maxQuestion || len(why) > maxQuestion || len(rec) > maxRecommendation {
-		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf(
-			"question, reason and recommendation are required: question and reason at most %d bytes, recommendation at most %d", maxQuestion, maxRecommendation))
+	for _, f := range []struct {
+		name, value, empty string
+		max                int
+	}{
+		{"question", q, "ask the one question a human must answer", maxQuestion},
+		{"reason", why, "say what was planned, what happened and what is left", maxQuestion},
+		{"recommendation", rec, "give the fact that decides it for you", maxRecommendation},
+	} {
+		if f.value == "" {
+			return s.refuseTool(c, tool, "refused_arguments", "escalate: "+f.name+" is empty: "+f.empty)
+		}
+		if len(f.value) > f.max {
+			return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("escalate: %s holds %d bytes, at most %d: shorten it", f.name, len(f.value), f.max))
+		}
+	}
+	if n := strings.Count(q, "\n") + 1; n > 1 {
+		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("escalate: the question holds %d lines, 1 is needed: keep the question and move the rest to reason", n))
+	}
+	if n := strings.Count(q, "?"); n > 1 {
+		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("escalate: the question holds %d questions, 1 is needed: ask the one whose answer decides the other", n))
 	}
 	choices, size := in.Choices, 0
-	if n := len(choices); n < 2 || n > maxChoices {
-		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("escalate: choices holds %d, give 2 to %d short answers, each a button a human picks with one click", n, maxChoices))
+	switch n := len(choices); {
+	case n == 0:
+		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("escalate: 0 choices, 2 to %d are needed: give each course of action as one choice", maxChoices))
+	case n == 1:
+		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("escalate: 1 choice, 2 to %d are needed: add the course of action you would not take", maxChoices))
+	case n > maxChoices:
+		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("escalate: %d choices, 2 to %d are needed: merge two, or drop the weakest", n, maxChoices))
 	}
 	for _, ch := range choices {
 		size += len(ch)
@@ -1350,11 +1403,11 @@ func (s *Server) guide(ctx context.Context, c *toolCaller, name string) *mcp.Cal
 	if r := s.admitTool(c, tool); r != nil {
 		return r
 	}
-	body, ok := prompts.Skill(c.step, name, c.pv.StepChangeOf(c.task.Repository, c.step))
+	body, ok := prompts.Skill(c.step, name, c.change())
 	if !ok {
 		return s.refuseTool(c, tool, "refused_arguments", body)
 	}
-	s.auditTool(c, tool, "skill_read", name, &c.task.SpentEUR, nil)
+	s.auditTool(c, tool, DecisionSkillRead, name, &c.task.SpentEUR, nil)
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: body}}}
 }
 

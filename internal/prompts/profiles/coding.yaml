@@ -3,6 +3,10 @@ purpose: session
 reader: human
 forms: []
 skills: [coding/debugging, coding/delegate-card, coding/ask-human, coding/request-tool]
+gated:
+  skills: {delegate-card: [delegate], ask-human: [escalate, request_info], request-tool: [request_tool]}
+  lead: "Stuck? Read how to go on before you try more."
+  drop: "The guide tool lists skills. Read one when its line fits your case."
 chunks: [factory, narration, coding-guide]
 paragraph: coding
 facts: session

@@ -44,8 +44,18 @@ type TaskCosts struct {
 	OutputTokens int
 }
 
+// The audit decisions that give a session a skill's text: the guide tool's
+// read, and the hand-out at the first call of a tool the skill gates. Both
+// rows hold the skill's name as their reason.
+const (
+	DecisionSkillRead   = "skill_read"
+	DecisionSkillHanded = "skill_handed"
+)
+
 type AuditRow struct {
 	TaskID string
+	// Session is the agent session of a tool call, "" for every other row.
+	Session string
 	// Kind is the factoryd purpose of the call (policy.Purposes), factoryd
 	// for a factoryd call refused before its purpose is known, "" for an
 	// agent's: stored as agent.
@@ -114,6 +124,9 @@ type Store interface {
 	// false when no task row holds id.
 	TaskCosts(ctx context.Context, id string) (TaskCosts, bool, error)
 	InsertAudit(ctx context.Context, row AuditRow) error
+	// HasSkill is true once session of task holds a skill_read or a
+	// skill_handed audit row of skill.
+	HasSkill(ctx context.Context, task, session, skill string) (bool, error)
 	// InsertEvent writes one row on the events table factoryd reads;
 	// best-effort on the caller's side.
 	InsertEvent(ctx context.Context, row EventRow) error
@@ -190,11 +203,19 @@ func (s *PGStore) TaskCosts(ctx context.Context, id string) (TaskCosts, bool, er
 func (s *PGStore) InsertAudit(ctx context.Context, row AuditRow) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO audit (task_id, decision, reason, model_alias, tool, spend_eur, policy_version_id, output_limit, hold_eur, over_hold, kind, deployment,
-		 prompt_tokens, cached_tokens, output_tokens, call_cost_eur, duration_ms, status, thread, author)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, `+policy.AuditAuthorSQL("$1")+`)`, // #nosec G202 -- the author clause is policy's constant SQL around the task's placeholder
+		 prompt_tokens, cached_tokens, output_tokens, call_cost_eur, duration_ms, status, thread, session, author)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, `+policy.AuditAuthorSQL("$1")+`)`, // #nosec G202 -- the author clause is policy's constant SQL around the task's placeholder
 		row.TaskID, row.Decision, row.Reason, row.ModelAlias, row.Tool, row.SpendEUR, row.PolicyVersion, row.OutputLimit, row.HoldEUR, row.OverHold, row.kind(), row.Deployment,
-		row.PromptTokens, row.CachedTokens, row.OutputTokens, row.CallCostEUR, row.DurationMS, row.Status, row.Thread)
+		row.PromptTokens, row.CachedTokens, row.OutputTokens, row.CallCostEUR, row.DurationMS, row.Status, row.Thread, row.Session)
 	return err
+}
+
+func (s *PGStore) HasSkill(ctx context.Context, task, session, skill string) (bool, error) {
+	var has bool
+	err := s.db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM audit WHERE task_id = $1 AND session = $2 AND reason = $3 AND decision IN ($4, $5))`,
+		task, session, skill, DecisionSkillRead, DecisionSkillHanded).Scan(&has)
+	return has, err
 }
 
 // InsertEvent writes row on the shared events table factoryd reads.

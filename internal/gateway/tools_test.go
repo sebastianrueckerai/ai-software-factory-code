@@ -753,9 +753,9 @@ func TestEscalateRefusesTheWrongChoices(t *testing.T) {
 		choices []string
 		want    string
 	}{
-		"none":       {nil, "escalate: choices holds 0, give 2 to 5 short answers, each a button a human picks with one click"},
-		"one":        {[]string{"MIT"}, "escalate: choices holds 1, give 2 to 5 short answers, each a button a human picks with one click"},
-		"six":        {[]string{"a", "b", "c", "d", "e", "f"}, "escalate: choices holds 6, give 2 to 5 short answers, each a button a human picks with one click"},
+		"none":       {nil, "escalate: 0 choices, 2 to 5 are needed: give each course of action as one choice"},
+		"one":        {[]string{"MIT"}, "escalate: 1 choice, 2 to 5 are needed: add the course of action you would not take"},
+		"six":        {[]string{"a", "b", "c", "d", "e", "f"}, "escalate: 6 choices, 2 to 5 are needed: merge two, or drop the weakest"},
 		"1200 bytes": {[]string{wide, wide, wide, wide, wide}, "escalate: the choices hold 1200 bytes, at most 1024: shorten them"},
 	} {
 		args := map[string]any{"question": "Which license?", "reason": "none named", "recommendation": "MIT"}
@@ -774,6 +774,33 @@ func TestEscalateRefusesTheWrongChoices(t *testing.T) {
 	text, isErr := e.call(t, policy.ToolEscalate, map[string]any{"question": "Which license?", "reason": "none named", "recommendation": "MIT", "choices": []string{wide, wide, wide, wide}})
 	if isErr || !strings.HasPrefix(text, "escalated; this session will end") || len(e.escalator.choices) != 1 || len(e.escalator.choices[0]) != 4 {
 		t.Fatalf("960 bytes: %q, delivered %q", text, e.escalator.choices)
+	}
+}
+
+// A question of two lines or of two questions, and an empty or too long
+// field, are refused with the value found and the fitting action.
+func TestEscalateRefusesTheWrongFields(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	for name, tc := range map[string]struct {
+		field, value, want string
+	}{
+		"two lines":                {"question", "Which license?\nThe issue names none.", "escalate: the question holds 2 lines, 1 is needed: keep the question and move the rest to reason"},
+		"two questions":            {"question", "Which license? And which header?", "escalate: the question holds 2 questions, 1 is needed: ask the one whose answer decides the other"},
+		"no question":              {"question", " ", "escalate: question is empty: ask the one question a human must answer"},
+		"no reason":                {"reason", "", "escalate: reason is empty: say what was planned, what happened and what is left"},
+		"no recommendation":        {"recommendation", "", "escalate: recommendation is empty: give the fact that decides it for you"},
+		"a reason of 4001 bytes":   {"reason", strings.Repeat("a", 4001), "escalate: reason holds 4001 bytes, at most 4000: shorten it"},
+		"a recommendation of 2001": {"recommendation", strings.Repeat("a", 2001), "escalate: recommendation holds 2001 bytes, at most 2000: shorten it"},
+	} {
+		args := map[string]any{"question": "Which license?", "reason": "none named", "recommendation": "MIT", "choices": []string{"MIT", "Apache-2.0"}}
+		args[tc.field] = tc.value
+		text, isErr := e.call(t, policy.ToolEscalate, args)
+		if want := "refused by policy (refused_arguments): " + tc.want + ". The tool did not run."; !isErr || text != want {
+			t.Errorf("%s: %q, want %q", name, text, want)
+		}
+	}
+	if len(e.escalator.calls) != 0 {
+		t.Fatalf("a refused call reached factoryd: %v", e.escalator.calls)
 	}
 }
 

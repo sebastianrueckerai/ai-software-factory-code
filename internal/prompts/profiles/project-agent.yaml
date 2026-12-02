@@ -3,6 +3,9 @@ purpose: operator
 reader: human
 forms: [chat]
 skills: [project-agent/card-text, project-agent/ask, project-agent/tables]
+gated:
+  skills: {card-text: [new_card, edit], ask: [escalate, ask]}
+  lead: "Read how to write it before you write it."
 chunks: [factory]
 paragraph: project-agent
 facts: project-agent

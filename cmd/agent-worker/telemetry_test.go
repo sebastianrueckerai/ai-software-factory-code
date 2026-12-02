@@ -57,7 +57,7 @@ func TestSessionTelemetryFromARecordedStream(t *testing.T) {
 	rec := tracetest.NewSpanRecorder()
 	reader := sdkmetric.NewManualReader()
 	tel, err := newSessionTelemetry(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)),
-		sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)), "t1", "s-1", "factory/small", "planner-spec")
+		sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)), "t1", "s-1", "factory/small", "planner-spec", "gate")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,8 +162,8 @@ func TestSessionTelemetryFromARecordedStream(t *testing.T) {
 	}
 	wantMetrics := map[string]map[string]float64{
 		"worker.tool.calls": {
-			"status=ok,step=planner-spec,tool=bash": 1, "status=error,step=planner-spec,tool=bash": 1, "status=ok,step=planner-spec,tool=edit": 1,
-			"status=error,step=planner-spec,tool=write": 1, "status=ok,step=planner-spec,tool=factory-tools_echo": 1,
+			"status=ok,step=planner-spec,tool=bash,variant=gate": 1, "status=error,step=planner-spec,tool=bash,variant=gate": 1, "status=ok,step=planner-spec,tool=edit,variant=gate": 1,
+			"status=error,step=planner-spec,tool=write,variant=gate": 1, "status=ok,step=planner-spec,tool=factory-tools_echo,variant=gate": 1,
 		},
 		"worker.session.tokens": {
 			"direction=input,model_alias=small": 150, "direction=output,model_alias=small": 53,
@@ -213,7 +213,7 @@ func TestSessionOutcome(t *testing.T) {
 func TestResultLineComesAfterTheSessionSpan(t *testing.T) {
 	rec := tracetest.NewSpanRecorder()
 	tel, err := newSessionTelemetry(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)),
-		sdkmetric.NewMeterProvider(), "t1", "s-1", "factory/small", "")
+		sdkmetric.NewMeterProvider(), "t1", "s-1", "factory/small", "", "direct")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 func TestSessionTelemetryNamesTheCheckTool(t *testing.T) {
 	rec := tracetest.NewSpanRecorder()
 	tel, err := newSessionTelemetry(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)),
-		sdkmetric.NewMeterProvider(sdkmetric.WithReader(sdkmetric.NewManualReader())), "t1", "s-1", "factory/small", "")
+		sdkmetric.NewMeterProvider(sdkmetric.WithReader(sdkmetric.NewManualReader())), "t1", "s-1", "factory/small", "", "direct")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,10 +253,10 @@ func TestSessionTelemetryNamesTheCheckTool(t *testing.T) {
 	}
 }
 
-func TestSessionTelemetryToolCallsNameTheStep(t *testing.T) {
+func TestSessionTelemetryToolCallsNameTheStepAndTheVariant(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	tel, err := newSessionTelemetry(sdktrace.NewTracerProvider(),
-		sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)), "t1", "s-1", "factory/small", "planner-spec")
+		sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)), "t1", "s-1", "factory/small", "planner-spec", "gate")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestSessionTelemetryToolCallsNameTheStep(t *testing.T) {
 			}
 		}
 	}
-	if want := []string{"status=ok,step=planner-spec,tool=bash"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"status=ok,step=planner-spec,tool=bash,variant=gate"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("tool call points %v, want %v", got, want)
 	}
 }

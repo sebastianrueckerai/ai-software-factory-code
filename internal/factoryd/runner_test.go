@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -2976,6 +2977,54 @@ func TestRunSessionPassesThePinnedStepChange(t *testing.T) {
 	if got, want := podEnv(kube.podAt(0))["STEP_CHANGE"], `{"remove_tools":["outline"]}`; got != want {
 		t.Fatalf("STEP_CHANGE = %q, want %q", got, want)
 	}
+}
+
+// The session's gate is settled where the session starts: the pod's
+// STEP_CHANGE holds on or no gate, never chance, and the timeline's
+// session_start names the step and the variant. A step with gate off and
+// no other change passes no STEP_CHANGE, as a project with no steps does.
+func TestRunSessionSettlesTheGate(t *testing.T) {
+	for gate, want := range map[string][2]string{
+		"on":  {`{"gate":"on"}`, `"variant":"gate"`},
+		"off": {"", `"variant":"direct"`},
+		"":    {"", `"variant":"direct"`},
+	} {
+		t.Run("gate "+gate, func(t *testing.T) {
+			env, timeline := settledGate(t, gate)
+			if got := env["STEP_CHANGE"]; got != want[0] {
+				t.Errorf("STEP_CHANGE = %q, want %q", got, want[0])
+			}
+			if !strings.Contains(timeline, `"session_step":"coding"`) || !strings.Contains(timeline, want[1]) {
+				t.Errorf("the timeline lacks the step coding or %s:\n%s", want[1], timeline)
+			}
+		})
+	}
+	// chance: a session ID whose SHA-256 starts with an even byte gets the
+	// gate. The ID is drawn per session, so the test reads the pod's.
+	env, timeline := settledGate(t, "chance")
+	change, variant := "", `"variant":"direct"`
+	if sha256.Sum256([]byte(env["SESSION_ID"]))[0]%2 == 0 {
+		change, variant = `{"gate":"on"}`, `"variant":"gate"`
+	}
+	if env["STEP_CHANGE"] != change || !strings.Contains(timeline, variant) {
+		t.Errorf("session %s: STEP_CHANGE = %q, want %q, and the timeline wants %s:\n%s", env["SESSION_ID"], env["STEP_CHANGE"], change, variant, timeline)
+	}
+}
+
+func settledGate(t *testing.T, gate string) (map[string]string, string) {
+	t.Helper()
+	task := Task{ID: "t5", Status: "running", Objective: "steps", Repository: "sf/repo", Track: "direct"}
+	kube, objects := newFakeKube(), &fakeObjectStore{}
+	runner, _, _ := newTestRunner(t, task, kube, objects)
+	pinned := testPolicyVersion()
+	pinned.Projects = map[string]policy.ProjectConfig{"repo": {Repository: "sf/repo", Steps: map[string]policy.StepChange{"coding": {Gate: gate}}}}
+	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
+	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t5", Attempt: 1, Model: "m", PolicyVersion: 7}, nil,
+		pushedLine("c0ffee")+"\n"+resultLine(true, "pushed")); err != nil {
+		t.Fatal(err)
+	}
+	timeline, _ := objects.Get(context.Background(), "sessions/t5/timeline.jsonl")
+	return podEnv(kube.podAt(0)), string(timeline)
 }
 
 func TestRunSessionWallClockTrip(t *testing.T) {

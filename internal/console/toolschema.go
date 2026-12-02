@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
@@ -58,6 +59,43 @@ func threadTools(rows []factoryd.ChatMessage) []string {
 	return slices.DeleteFunc(slices.Clone(policy.ChatTools), func(name string) bool { return !fetched[name] })
 }
 
+// change is the project's change to the project agent's step as the thread
+// runs it: the gate's chance is settled by the thread's ID.
+func (t *turn) change() policy.StepChange {
+	return t.tree.StepChangeOf(t.p.Repository, "project-agent").Resolve("c-" + strconv.FormatInt(t.conv, 10))
+}
+
+// threadSkills are the skills whose text the thread's rows hold: the names
+// its guide calls read, and the skill of each tool with a gate that a row
+// called, as that tool's first call answered with the skill's text.
+func threadSkills(rows []factoryd.ChatMessage, change policy.StepChange) []string {
+	var skills []string
+	for _, m := range rows {
+		for _, c := range m.ToolCalls {
+			var in struct {
+				Name string `json:"name"`
+			}
+			if c.Name == prompts.GuideToolName && json.Unmarshal([]byte(c.Arguments), &in) == nil {
+				skills = append(skills, in.Name)
+			} else if skill, ok := prompts.GatedBy("project-agent", c.Name, change); ok {
+				skills = append(skills, skill)
+			}
+		}
+	}
+	return skills
+}
+
+// gate sets result to the skill's text at the first call of a gated tool
+// in a gated thread, which then does not run. False lets the call run.
+func (t *turn) gate(tool string, result *string) bool {
+	skill, text, ok := prompts.Gate("project-agent", tool, t.change())
+	if !ok || slices.Contains(t.skills, skill) {
+		return false
+	}
+	t.skills, *result = append(t.skills, skill), text
+	return true
+}
+
 // fetch adds name to the turn's fetched rare tools, kept in ChatTools order.
 func (t *turn) fetch(name string) {
 	if slices.Contains(t.fetched, name) {
@@ -96,7 +134,7 @@ func (t *turn) offered() []factoryd.OperatorTool {
 	if len(index) > 0 {
 		defs = append(defs, toolSchemaDef(index))
 	}
-	if tool, ok := prompts.GuideTool("project-agent", policy.StepChange{}); ok {
+	if tool, ok := prompts.GuideTool("project-agent", t.change()); ok {
 		defs = append(defs, factoryd.OperatorTool{Name: tool.Name, Description: tool.Description, Parameters: tool.Parameters})
 	}
 	return defs
@@ -155,7 +193,10 @@ func (t *turn) guide(args string) string {
 	if err := json.Unmarshal([]byte(args), &in); err != nil {
 		return "The arguments are no JSON object of " + prompts.GuideToolName + "'s parameters."
 	}
-	body, _ := prompts.Skill("project-agent", in.Name, policy.StepChange{})
+	body, ok := prompts.Skill("project-agent", in.Name, t.change())
+	if ok {
+		t.skills = append(t.skills, in.Name)
+	}
 	return body
 }
 

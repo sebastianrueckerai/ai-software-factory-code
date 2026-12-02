@@ -249,6 +249,10 @@ func (s *accGatewayStore) CurrentPolicy(context.Context) (policy.Version, bool, 
 	return *s.pol, true, nil
 }
 
+func (s *accGatewayStore) HasSkill(context.Context, string, string, string) (bool, error) {
+	return false, nil
+}
+
 func (s *accGatewayStore) InsertAudit(_ context.Context, row factorygateway.AuditRow) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

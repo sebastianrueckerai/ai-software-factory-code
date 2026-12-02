@@ -246,7 +246,7 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 	if err != nil {
 		return reportEnd{}, err
 	}
-	s.policy, s.change = v.Document, v.StepChangeOf(t.Repository, step)
+	s.policy, s.change = v.Document, v.StepChangeOf(t.Repository, step).Resolve(s.id)
 	s.model = sessionModel(s.policy, t, s.model)
 	if extra.alias != "" {
 		s.model = onAlias(s.model, extra.alias)
@@ -307,7 +307,7 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 		}
 		return detail
 	}
-	r.record(ctx, t.ID, "session_start", line(map[string]any{"session": s.id, "model": s.model, "mode": "report", "start_ref": s.startRef, "findings": s.findings}))
+	r.record(ctx, t.ID, "session_start", line(map[string]any{"session": s.id, "model": s.model, "mode": "report", "start_ref": s.startRef, "findings": s.findings, "session_step": s.step, "variant": s.change.Variant()}))
 	out, err := r.runSession(ctx, t, r.agentNamespace(t.ID), s, deadline, hb.update, activity.GetWorkerStopChannel(ctx), nil)
 	if err != nil {
 		r.record(cleanup, t.ID, "session_end", line(map[string]any{"session": s.id, "model": s.model, "mode": "report", "outcome": "aborted",

@@ -108,11 +108,14 @@ var (
 )
 
 var (
-	hexID        = regexp.MustCompile(`\b[0-9a-f]{7,}\b`)
-	backticked   = regexp.MustCompile("`[^`]*`?")
-	camelCase    = regexp.MustCompile(`\b[a-z]{2,}[A-Z][A-Za-z0-9]*\b`)
-	snakeCase    = regexp.MustCompile(`\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+\b`)
-	branchName   = regexp.MustCompile(`\b(?:(?:card|pull)/\d+|factory/(?:t-[0-9a-z]+|schema-[\w.-]+|template-update)|salvage/t-[0-9a-z]+|factory-pins/[\w.-]+)\b`)
+	hexID      = regexp.MustCompile(`\b[0-9a-f]{7,}\b`)
+	backticked = regexp.MustCompile("`[^`]*`?")
+	camelCase  = regexp.MustCompile(`\b[a-z]{2,}[A-Z][A-Za-z0-9]*\b`)
+	snakeCase  = regexp.MustCompile(`\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+\b`)
+	branchName = regexp.MustCompile(`\b(?:(?:card|pull)/\d+|factory/(?:t-[0-9a-z]+|schema-[\w.-]+|template-update)|salvage/t-[0-9a-z]+|factory-pins/[\w.-]+)\b`)
+	// lineNumber finds a line of a file by its number, as "line 88" or
+	// "due.go:88".
+	lineNumber   = regexp.MustCompile(`(?i:\blines? \d+)|[\w/.-]+\.[A-Za-z]\w*:\d+`)
 	sectionLabel = regexp.MustCompile(`\b(?:(?i:fault|requirement|step|task)\s+\d+[a-z]?(?:\.\d+)*|(?i:phase)\s+(?:\d+[a-z]?(?:\.\d+)*|[A-HJ-Z]))\b`)
 	linkTarget   = regexp.MustCompile(`\]\([^)]*\)`)
 	linkScheme   = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
@@ -190,6 +193,11 @@ func checkBrief(b BriefText, job BriefJob, refs RefResolver, on [4]bool) []strin
 		}
 		for _, m := range MDLink.FindAllStringSubmatch(prose, -1) {
 			add(linkRefusal(m[2], refs)...)
+		}
+		if i > 1 && job == BriefWork {
+			for _, x := range lineNumber.FindAllString(prose, -1) {
+				add(fmt.Sprintf("The text names %q. Lines move with a merge. Name the function or the type.", x))
+			}
 		}
 		// a body may number its own steps
 		if i < 3 {

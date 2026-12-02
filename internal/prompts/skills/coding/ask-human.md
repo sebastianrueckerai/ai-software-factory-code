@@ -9,7 +9,7 @@ First decide whether to ask at all.
 
 For escalate, write for a human who did not follow this card, has not read the code, and forgot how the factory runs.
 
-- Ask one question, on the first line, in plain words. Name things by what they do for the user of the software, not by the factory's terms. If two questions are open, ask the one whose answer decides the other.
+- Ask in plain words. Name things by what they do for the user of the software, not by the factory's terms.
 - In `reason`, tell the story in three short lines: what was planned, what happened with its numbers and exact error text, and what is left. The human must be able to answer without opening the card.
 - Explain each reference and each step of the process at its first use. Never name a button.
 - Each choice is a complete course of action, worded by what happens next. The choices exclude each other. Offer dropping the part when that is a real way out.

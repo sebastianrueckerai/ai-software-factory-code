@@ -309,7 +309,7 @@ func TestWipPushTokenAbsentUntilEnd(t *testing.T) {
 
 	// the end push asks through the gate exactly once, as today, and the
 	// session's scrub masks the token in an emitted line
-	tel, err := newSessionTelemetry(sdktrace.NewTracerProvider(), sdkmetric.NewMeterProvider(), "t1", "s-1", "factory/small", "")
+	tel, err := newSessionTelemetry(sdktrace.NewTracerProvider(), sdkmetric.NewMeterProvider(), "t1", "s-1", "factory/small", "", "direct")
 	if err != nil {
 		t.Fatal(err)
 	}

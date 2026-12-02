@@ -2,6 +2,7 @@ package prompts
 
 import (
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -30,11 +31,10 @@ func readSkills(fsys fs.FS) (map[string]string, error) {
 	return out, nil
 }
 
-// skillBody is the file's body: the trigger on the first line, a blank
-// line, then the body. Not that shape is false.
+// skillBody is the file's body below its trigger line and the blank line.
 func skillBody(text string) (trigger, body string, ok bool) {
-	trigger, body, found := strings.Cut(text, "\n\n")
-	return trigger, body, found && trigger != "" && !strings.Contains(trigger, "\n")
+	trigger, body, ok = strings.Cut(text, "\n\n")
+	return trigger, body, ok && trigger != "" && !strings.Contains(trigger, "\n")
 }
 
 func (c *catalog) checkSkills(p Profile, bad func(string, ...any) error) error {
@@ -52,6 +52,29 @@ func (c *catalog) checkSkills(p Profile, bad func(string, ...any) error) error {
 		} else if _, _, ok = skillBody(text); !ok {
 			return bad("skill %s is not a trigger, a blank line and a body", skill)
 		}
+	}
+	offered := slices.Concat(p.Tools.Gateway, p.Tools.Chat, p.Tools.Rare, p.Tools.Attached)
+	gatedBy := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(p.Gated.Skills)) {
+		skill, ok := p.skillNamed(name)
+		if !ok {
+			return bad("gated.skills names %s, which is no skill of the step", name)
+		}
+		for _, tool := range p.Gated.Skills[name] {
+			if !slices.Contains(offered, tool) {
+				return bad("skill %s gates %s, which the step lacks", skill, tool)
+			}
+			if prev, ok := gatedBy[tool]; ok {
+				return bad("skills %s and %s both gate %s", prev, skill, tool)
+			}
+			gatedBy[tool] = skill
+		}
+	}
+	if len(gatedBy) > 0 && p.Gated.Lead == "" {
+		return bad("a skill gates a tool, so gated.lead must hold the guide tool's first line in a gated session")
+	}
+	if p.Gated.Drop != "" && !strings.Contains(c.paragraphs[p.Paragraph], " "+p.Gated.Drop) {
+		return bad("gated.drop is no sentence of steps/%s.md", p.Paragraph)
 	}
 	for _, list := range [][]string{p.Tools.Gateway, p.Tools.Chat, p.Tools.Rare, p.Tools.Attached} {
 		if slices.Contains(list, GuideToolName) {
@@ -87,7 +110,9 @@ func (c *catalog) skill(step, name string, change policy.StepChange) (string, bo
 
 // GuideTool is step's guide tool with a project's change: its description
 // the one head line and one <name>: <trigger> line per skill, its parameter
-// name the enum of the base names. A step with no skills offers none.
+// name the enum of the base names. A step with no skills offers none. In a
+// gated session the head line is the profile's gated.lead, and a skill that
+// gates a tool has no line: its tool hands it out.
 func GuideTool(step string, change policy.StepChange) (Tool, bool) {
 	return texts.guideTool(step, change)
 }
@@ -98,12 +123,20 @@ func (c *catalog) guideTool(step string, change policy.StepChange) (Tool, bool) 
 		return Tool{}, false
 	}
 	description := []string{"Read a skill of your job before you act on it."}
+	if change.Gated() {
+		description[0] = p.Gated.Lead
+	}
 	names := make([]string, 0, len(p.Skills))
 	for _, skill := range p.Skills {
-		base := path.Base(skill)
+		if change.Gated() && len(p.Gated.Skills[path.Base(skill)]) > 0 {
+			continue
+		}
 		trigger, _, _ := skillBody(c.skills[skill])
-		description = append(description, base+": "+trigger)
-		names = append(names, base)
+		description = append(description, path.Base(skill)+": "+trigger)
+		names = append(names, path.Base(skill))
+	}
+	if len(names) == 0 {
+		return Tool{}, false
 	}
 	return Tool{
 		Name:        GuideToolName,
@@ -116,4 +149,34 @@ func (c *catalog) guideTool(step string, change policy.StepChange) (Tool, bool) 
 			"required": []string{"name"},
 		},
 	}, true
+}
+
+// Gate is the hand-out of tool's first call in a gated session of step: the
+// base name of the skill that gates it, and the text the call answers with
+// in place of running, the skill's body and one line that names the next
+// call. A session without the gate, or a tool no skill gates, is false.
+func Gate(step, tool string, change policy.StepChange) (skill, text string, ok bool) {
+	return texts.gate(step, tool, change)
+}
+
+func (c *catalog) gate(step, tool string, change policy.StepChange) (skill, text string, ok bool) {
+	if !change.Gated() {
+		return "", "", false
+	}
+	p := c.resolve(step, change)
+	for _, skill := range p.Skills {
+		if slices.Contains(p.Gated.Skills[path.Base(skill)], tool) {
+			_, body, _ := skillBody(c.skills[skill])
+			return path.Base(skill), body + "\n\nNow call " + tool + " again, written this way.", true
+		}
+	}
+	return "", "", false
+}
+
+// GatedBy is the base name of the skill of step that gates tool with a
+// project's change, whether or not the session runs with the gate.
+func GatedBy(step, tool string, change policy.StepChange) (string, bool) {
+	change.Gate = policy.GateOn
+	skill, _, ok := texts.gate(step, tool, change)
+	return skill, ok
 }

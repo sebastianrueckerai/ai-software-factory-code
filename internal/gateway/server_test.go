@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -283,6 +284,14 @@ func (m *memStore) InsertAudit(_ context.Context, row AuditRow) error {
 	defer m.mu.Unlock()
 	m.audits = append(m.audits, row)
 	return nil
+}
+
+func (m *memStore) HasSkill(_ context.Context, task, session, skill string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.audits, func(r AuditRow) bool {
+		return r.TaskID == task && r.Session == session && r.Reason == skill && (r.Decision == DecisionSkillRead || r.Decision == DecisionSkillHanded)
+	}), nil
 }
 
 func (m *memStore) auditRows() []AuditRow {

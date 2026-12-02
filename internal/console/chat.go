@@ -169,6 +169,9 @@ type turn struct {
 	// attachment: both derive from the rows context reads.
 	fetched  []string
 	attached bool
+	// skills are the skills whose text the thread holds (threadSkills),
+	// with those this turn read or was handed.
+	skills []string
 	// parked are the tools this thread's open ask bindings name: their
 	// call refuses while the binding stands, for the member's press runs
 	// the bound tool, not the model's reading of a typed reply.
@@ -1642,6 +1645,7 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 		result, status = fmt.Sprintf("Refused: %s is a rare tool and its schema is not in this thread. Call %s with name %q, then call %s.", call.Name, ToolSchemaName, call.Name, call.Name), http.StatusConflict
 	case t.parked[call.Name]:
 		result = "Refused: an open ask of this thread binds " + call.Name + "; the human's press runs it, a press answers it, and in a thread of their own so does their message."
+	case t.gate(call.Name, &result):
 	case json.Unmarshal([]byte(cmp.Or(args, "{}")), &in) != nil:
 		result = "The arguments are no JSON object of " + call.Name + "'s parameters."
 	default:
@@ -2292,6 +2296,7 @@ func (t *turn) context() ([]factoryd.OperatorMessage, error) {
 	t.attached = slices.ContainsFunc(history, func(m factoryd.ChatMessage) bool { return len(m.Attachments) > 0 })
 	live := liveRows(th, history)
 	t.fetched = threadTools(live)
+	t.skills = threadSkills(live, t.change())
 	now := status
 	if line := imagesFact(t.p); line != "" {
 		now += "\n" + line
