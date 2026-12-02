@@ -2,12 +2,14 @@ package factoryd
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -16,9 +18,13 @@ import (
 // codemapDriver loads the baked codemap plugin under node, calls one tool
 // once in the directory it is given, and runs the tool.definition hook
 // over the schema opencode builds from a plain args object: every key
-// required.
+// required. The tool's 60 s timer fires after CODEMAP_TEST_TIMEOUT_MS
+// where that is set.
 const codemapDriver = `import { pathToFileURL } from "node:url"
 const [plugin, dir, name, args] = process.argv.slice(2)
+const fast = Number(process.env.CODEMAP_TEST_TIMEOUT_MS) || null
+const later = globalThis.setTimeout
+globalThis.setTimeout = (fn, ms, ...rest) => later(fn, ms === 60000 && fast ? fast : ms, ...rest)
 const hooks = await (await import(pathToFileURL(plugin))).default({ directory: dir, worktree: dir })
 const tool = hooks.tool[name]
 const schema = { description: tool.description, jsonSchema: { type: "object", properties: tool.args, required: Object.keys(tool.args) } }
@@ -42,8 +48,9 @@ type codemapRun struct {
 // runCodemapTool calls the plugin's tool name with args in a fresh
 // directory, a stub codemap first on PATH that prints its directory and
 // its arguments, says what is wrong on its error output for exit 2, and
-// exits with exit.
-func runCodemapTool(t *testing.T, name, args string, exit int) (codemapRun, string) {
+// exits with exit; with CODEMAP_SLEEP in env it writes its pid there and
+// sleeps instead.
+func runCodemapTool(t *testing.T, name, args string, exit int, env ...string) (codemapRun, string) {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -54,7 +61,8 @@ func runCodemapTool(t *testing.T, name, args string, exit int) (codemapRun, stri
 		t.Fatal(err)
 	}
 	bin, dir := t.TempDir(), t.TempDir()
-	stub := "#!/usr/bin/env bash\necho \"in $PWD\"\necho \"$*\"\n[ \"$CODEMAP_EXIT\" = 2 ] && echo 'flag provided but not defined: -x' >&2\nexit \"$CODEMAP_EXIT\"\n"
+	stub := "#!/usr/bin/env bash\n[ -n \"$CODEMAP_SLEEP\" ] && { echo $$ > \"$CODEMAP_SLEEP\"; exec sleep 30; }\n" +
+		"echo \"in $PWD\"\necho \"$*\"\n[ \"$CODEMAP_EXIT\" = 2 ] && echo 'flag provided but not defined: -x' >&2\nexit \"$CODEMAP_EXIT\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "codemap"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +71,7 @@ func runCodemapTool(t *testing.T, name, args string, exit int) (codemapRun, stri
 		t.Fatal(err)
 	}
 	cmd := exec.Command(node, driver, filepath.Join(bake, "plugins", "codemap.js"), dir, name, args)
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "CODEMAP_EXIT="+strconv.Itoa(exit))
+	cmd.Env = append(os.Environ(), append([]string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "CODEMAP_EXIT=" + strconv.Itoa(exit)}, env...)...)
 	out, err := cmd.Output()
 	if err != nil {
 		stderr := ""
@@ -79,16 +87,16 @@ func runCodemapTool(t *testing.T, name, args string, exit int) (codemapRun, stri
 	return run, dir
 }
 
-// Each tool runs codemap in the session's directory with its flags before
-// the path or symbol, a flag only for an argument sent, and answers its
-// output; the schema requires the path or the symbol alone, and the text
-// is the pinned one.
+// Each tool runs codemap in the session's directory with its flags, then
+// -- and the path or symbol, a flag only for an argument sent, and answers
+// its output; the schema requires the path or the symbol alone, and the
+// text is the pinned one.
 func TestCodemapToolsRunTheBinary(t *testing.T) {
 	for _, c := range []struct{ name, args, argv, required string }{
-		{"outline", `{"path": "a.go", "detail": "code", "from": 3}`, "outline -detail code -from 3 a.go", "path"},
-		{"outline", `{"path": "internal/", "detail": null}`, "outline internal/", "path"},
-		{"uses", `{"symbol": "a.go:5", "depth": 2}`, "uses -depth 2 a.go:5", "symbol"},
-		{"uses", `{"symbol": "Store.Add", "from": 40}`, "uses -from 40 Store.Add", "symbol"},
+		{"outline", `{"path": "a.go", "detail": "code", "from": 3}`, "outline -detail code -from 3 -- a.go", "path"},
+		{"outline", `{"path": "internal/", "detail": null}`, "outline -- internal/", "path"},
+		{"uses", `{"symbol": "a.go:5", "depth": 2}`, "uses -depth 2 -- a.go:5", "symbol"},
+		{"uses", `{"symbol": "Store.Add", "from": 40}`, "uses -from 40 -- Store.Add", "symbol"},
 	} {
 		run, dir := runCodemapTool(t, c.name, c.args, 0)
 		if run.Error != nil || run.Result == nil || *run.Result != "in "+dir+"\n"+c.argv+"\n" {
@@ -100,13 +108,18 @@ func TestCodemapToolsRunTheBinary(t *testing.T) {
 	}
 }
 
-// A refusal, exit 1, is the answer the model reads; a usage error, exit 2,
-// fails the call with what codemap said, and a call without its path or
-// symbol, which opencode does not hold to the schema, fails naming it.
+// A refusal, exit 1, is the answer the model reads, a path that starts
+// with a dash among them; a usage error, exit 2, fails the call with what
+// codemap said, and a call without its path or symbol, which opencode does
+// not hold to the schema, fails naming it.
 func TestCodemapToolsAnswerARefusalAndFailOnUsage(t *testing.T) {
 	run, dir := runCodemapTool(t, "outline", `{"path": "nope.go"}`, 1)
-	if run.Error != nil || run.Result == nil || *run.Result != "in "+dir+"\noutline nope.go\n" {
+	if run.Error != nil || run.Result == nil || *run.Result != "in "+dir+"\noutline -- nope.go\n" {
 		t.Errorf("exit 1 = %v, %v; want the output as the answer", run.Result, run.Error)
+	}
+	run, dir = runCodemapTool(t, "outline", `{"path": "-x"}`, 1)
+	if run.Error != nil || run.Result == nil || *run.Result != "in "+dir+"\noutline -- -x\n" {
+		t.Errorf("a path -x = %v, %v; want it after -- and the output as the answer", run.Result, run.Error)
 	}
 	run, _ = runCodemapTool(t, "uses", `{"symbol": "-x"}`, 2)
 	if run.Result != nil || run.Error == nil || !strings.Contains(*run.Error, "flag provided but not defined: -x") {
@@ -130,6 +143,27 @@ const output = { title: "", output: "BODY", metadata: {} }
 await hooks["tool.execute.after"]({ tool: "read", sessionID: "s", callID: "c", args: JSON.parse(args) }, output)
 console.log(JSON.stringify(output.output))
 `
+
+// A codemap past the tool's 60 s is killed, and the tool answers what to
+// read instead.
+func TestCodemapToolsTimeOut(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	run, _ := runCodemapTool(t, "uses", `{"symbol": "main"}`, 0, "CODEMAP_SLEEP="+pidFile, "CODEMAP_TEST_TIMEOUT_MS=300")
+	if want := "uses timed out after 60 s: grep it, and read ranges with offset and limit."; run.Error != nil || run.Result == nil || *run.Result != want {
+		t.Errorf("a codemap past its timeout = %v, %v; want the answer %q", run.Result, run.Error, want)
+	}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("the timed-out codemap %d is still there: %v", pid, err)
+	}
+}
 
 // readHint is what the model reads after a read with args in a directory
 // that holds files, each with its line count, under the session config.
