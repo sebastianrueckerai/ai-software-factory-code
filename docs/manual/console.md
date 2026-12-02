@@ -510,8 +510,10 @@ resources page, a period that recurs and no instant.
   run. In that wake the plan's
   `answer` and `request_changes` run as the agent at every level, and
   below full auto the plan's guard refuses them, naming `attach_analysis`.
-  A wake counts its cases. A project
-  without a chat token gets no wake; the refusal names `tokens.chat`.
+  A wake counts its cases. A timer's wake carries its note and the open
+  asks of its thread at that time, each ask row's id and age, or none.
+  A project without a chat token gets no wake; the refusal names
+  `tokens.chat`.
   `tell_card` reaches a running session on the supervisor's message path
   (`Runner.MessageSession`). The project agent's profile
   (`internal/prompts/profiles/project-agent.yaml`) splits its tools in
