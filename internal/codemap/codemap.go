@@ -11,7 +11,6 @@ import (
 	"path"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -71,8 +70,9 @@ type file struct {
 	refs     []ref
 	imports  []imp
 	src      []byte
-	comments [][2]uint     // byte ranges
+	comments [][2]uint     // byte ranges, behaviour-free comments only
 	guards   map[int]guard // by first line
+	strings  [][2]int      // the rows, from 0, that end inside a string
 }
 
 // Build indexes files, a sequence of slash paths and their contents.
@@ -107,6 +107,11 @@ func Build(files iter.Seq2[string, []byte]) *Index {
 			defer p.Close()
 			c := ts.NewQueryCursor()
 			defer c.Close()
+			// A match stays open over the subtree it starts in, so a chain of
+			// 16,000 calls would cost time by the square of its depth. The code
+			// repository's deepest match starts above level 48.
+			depth := uint(256)
+			c.SetMaxStartDepth(&depth)
 			for j := range jobs {
 				j.f.parse(p, c, query[j.f.lang], j.path, j.src)
 			}
@@ -197,6 +202,7 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 	var all []*found
 	byNode := map[uintptr]*found{}
 	var refs []ref
+	var ifs []ts.Node
 	refAt := map[uintptr]int{}
 	capture := q.CaptureNames()
 	ms := c.Matches(q, root, src)
@@ -213,13 +219,15 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 			case cn == "import":
 				f.imports = append(f.imports, imports(&n, src)...)
 			case cn == "comment":
-				f.comments = append(f.comments, [2]uint{n.StartByte(), n.EndByte()})
+				// a directive such as //go:embed carries behaviour
+				if s, e := n.StartByte(), n.EndByte(); !directive(string(src[s:min(e, s+64)])) {
+					f.comments = append(f.comments, [2]uint{s, e})
+				}
 			case cn == "guard":
-				if first, g, ok := fold(src, &n); ok {
-					if f.guards == nil {
-						f.guards = map[int]guard{}
-					}
-					f.guards[first] = g
+				ifs = append(ifs, n)
+			case cn == "string":
+				if s, e := int(n.StartPosition().Row), int(n.EndPosition().Row); e > s {
+					f.strings = append(f.strings, [2]int{s, e})
 				}
 			case cn == "name":
 				name = &n
@@ -232,7 +240,7 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 		if rn != nil {
 			r := ref{name: rn.Utf8Text(src), line: int(rn.StartPosition().Row) + 1, at: rn.StartByte()}
 			if qual != nil {
-				r.qual = qual.Utf8Text(src)
+				r.qual = qualText(qual, src)
 			}
 			// a qualified Go type also matches the plain type pattern
 			if i, ok := refAt[rn.Id()]; !ok {
@@ -314,6 +322,14 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 	}
 
 	slices.SortFunc(f.comments, func(a, b [2]uint) int { return cmp.Compare(a[0], b[0]) })
+	for _, n := range ifs {
+		if first, g, ok := f.fold(&n); ok {
+			if f.guards == nil {
+				f.guards = map[int]guard{}
+			}
+			f.guards[first] = g
+		}
+	}
 	slices.SortFunc(all, func(a, b *found) int {
 		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end))
 	})
@@ -325,16 +341,47 @@ func (f *file) parse(p *ts.Parser, c *ts.QueryCursor, q *ts.Query, filePath stri
 		}
 		f.decls = append(f.decls, d)
 	}
+	// One pass over the refs and the nested declarations, both by start,
+	// with the declarations open at a ref on a stack, the innermost on top.
+	slices.SortStableFunc(refs, func(a, b ref) int { return cmp.Compare(a.at, b.at) })
+	var open []*found
+	next := 0
 	for _, r := range refs {
-		i := sort.Search(len(all), func(i int) bool { return all[i].start > r.at }) - 1
-		for i >= 0 && all[i].end <= r.at {
-			i--
+		for ; next < len(all) && all[next].start <= r.at; next++ {
+			for len(open) > 0 && open[len(open)-1].end <= all[next].start {
+				open = open[:len(open)-1]
+			}
+			open = append(open, all[next])
 		}
-		if i >= 0 {
-			r.from = all[i].d
+		for len(open) > 0 && open[len(open)-1].end <= r.at {
+			open = open[:len(open)-1]
+		}
+		if len(open) > 0 {
+			r.from = open[len(open)-1].d
 			f.refs = append(f.refs, r)
 		}
 	}
+}
+
+// qualText is the qualifier n as written when it is a name or a chain of
+// names (a.b.c) within 256 bytes. Else it is its first name and ".()",
+// which still names an import (time.Now().IsZero()) but no own type, and
+// "()" without a first name. A call chain such as b().A().A() would
+// otherwise copy all calls before each one.
+func qualText(n *ts.Node, src []byte) string {
+	s, e := n.StartByte(), n.EndByte()
+	i := s
+	for i < e && i-s < 256 && (src[i] == '.' || src[i] == '_' || src[i] == '$' || src[i] >= 0x80 ||
+		'a' <= src[i] && src[i] <= 'z' || 'A' <= src[i] && src[i] <= 'Z' || '0' <= src[i] && src[i] <= '9') {
+		i++
+	}
+	if i == e {
+		return string(src[s:e])
+	}
+	if root, _, _ := strings.Cut(string(src[s:i]), "."); root != "" {
+		return root + ".()"
+	}
+	return "()"
 }
 
 // errLine is the line of the first ERROR or MISSING node under n, or 0.

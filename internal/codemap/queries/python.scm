@@ -50,10 +50,8 @@
 
 (comment) @comment
 
-; @guard is the one statement of an if's block, the if having no else.
-(if_statement
-  !alternative
-  consequence: (block
-    .
-    [(return_statement) (raise_statement) (continue_statement) (break_statement)] @guard
-    .))
+; An if with no else, folded when its block holds one jump (code.go).
+(if_statement !alternative) @guard
+
+; A string that may span lines, whose lines code keeps as they are.
+(string) @string

@@ -38,7 +38,7 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 		}
 	}
 	if !fs.ValidPath(clean) || f == nil {
-		return "", &Refusal{x.notInTree(p, clean)}
+		return "", &Refusal{x.noFile(p, clean)}
 	}
 	if f.lang == nil {
 		return "", &Refusal{fmt.Sprintf("outline reads %s. %s has %s: read it with offset and limit, or grep it.",
@@ -65,7 +65,7 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 		return f.codeOutline(clean, b.String(), from)
 	}
 
-	s, _, err := page(Limit-b.Len(), clean, from, len(f.decls), func(i int) string { return f.decls[i-1].line(d) })
+	s, _, err := page(Limit-b.Len(), clean, d, from, len(f.decls), func(i int) string { return f.decls[i-1].line(d) })
 	if err != nil {
 		return "", err
 	}
@@ -86,19 +86,27 @@ func pathLine(s string) (string, int) {
 	return s, 0
 }
 
+// nextPage is the line with the outline call for the page of p at detail d
+// that starts at item from.
+func nextPage(p string, d Detail, from int) string {
+	if d == Signatures {
+		return fmt.Sprintf("\nNext: outline path %q, from %d.", p, from)
+	}
+	return fmt.Sprintf("\nNext: outline path %q, detail %q, from %d.", p, d, from)
+}
+
 // page is items from to n of a list, each on a new line, as many as fit in
 // room bytes with the Next line for the rest. last is the last item shown.
-func page(room int, p string, from, n int, item func(i int) string) (s string, last int, err error) {
+func page(room int, p string, d Detail, from, n int, item func(i int) string) (s string, last int, err error) {
 	if from > 1 && from > n {
 		return "", 0, pastLast(n, from)
 	}
-	next := func(i int) string { return fmt.Sprintf("\nNext: outline path %q, from %d.", p, i) }
-	reserve := len(next(n))
+	reserve := len(nextPage(p, d, n))
 	var b strings.Builder
 	for i := from; i <= n; i++ {
 		line := "\n" + item(i)
 		if b.Len()+len(line) > room || i < n && b.Len()+len(line)+reserve > room {
-			return b.String() + next(i), i - 1, nil
+			return b.String() + nextPage(p, d, i), i - 1, nil
 		}
 		b.WriteString(line)
 	}
@@ -266,7 +274,7 @@ func (x *Index) dirOutline(dir string, sub []string, d Detail, from int) (string
 	})
 	n := len(ranked)
 	head := fmt.Sprintf("\nmost used, %d-%d of %d:", from, n, n)
-	s, last, err := page(Limit-b.Len()-len(head), dir, from, n, func(i int) string {
+	s, last, err := page(Limit-b.Len()-len(head), dir, d, from, n, func(i int) string {
 		dc := ranked[i-1]
 		s := fmt.Sprintf("  %d  %s  %s:%d-%d  %s", i, dc.used(), dc.Path, dc.First, dc.Last, dc.text(d))
 		if d == Docs && dc.Doc != "" {
@@ -307,9 +315,16 @@ func list(head string, items []string, n int) string {
 	return s + ", ..."
 }
 
-// notInTree refuses a path that is not a file of the index and names the
-// paths nearest to it.
-func (x *Index) notInTree(asked, clean string) string {
+func noDecl(p string) error {
+	return &Refusal{fmt.Sprintf("%s has no declaration: read it with offset and limit.", p)}
+}
+
+// noFile refuses a path that is no file of the index: a directory, or a
+// path that is not in the tree, with the paths nearest to it.
+func (x *Index) noFile(asked, clean string) string {
+	if fs.ValidPath(clean) && len(x.under(clean)) > 0 {
+		return dirLabel(clean) + " is a directory: send a file's path:line."
+	}
 	dir := path.Dir(clean)
 	var cands []string
 	for _, p := range x.paths {
@@ -320,20 +335,25 @@ func (x *Index) notInTree(asked, clean string) string {
 	if len(cands) == 0 {
 		cands = x.paths
 	}
-	best, near := -1, []string(nil)
-	for _, p := range cands {
-		switch dd := editDistance(clean, p); {
-		case best < 0 || dd < best:
-			best, near = dd, []string{p}
-		case dd == best && len(near) < 3:
-			near = append(near, p)
+	return fmt.Sprintf("no %s in the tree.", asked) + near(clean, cands, cands)
+}
+
+// near is " Near: " and the labels of the up to three keys nearest to s,
+// the first nearest first, or "".
+func near(s string, keys, labels []string) string {
+	best, out := -1, []string(nil)
+	for i, k := range keys {
+		switch d := editDistance(s, k); {
+		case best < 0 || d < best:
+			best, out = d, []string{labels[i]}
+		case d == best && len(out) < 3:
+			out = append(out, labels[i])
 		}
 	}
-	text := fmt.Sprintf("no %s in the tree.", asked)
-	if len(near) > 0 {
-		text += " Near: " + strings.Join(near, ", ") + "."
+	if len(out) == 0 {
+		return ""
 	}
-	return text
+	return " Near: " + strings.Join(out, ", ") + "."
 }
 
 // at is the innermost declaration of the file at p whose range or doc
@@ -350,7 +370,7 @@ func (f *file) at(p string, line int) (*Decl, error) {
 	}
 	switch {
 	case near == nil:
-		return nil, &Refusal{fmt.Sprintf("%s has no declaration: read it with offset and limit.", p)}
+		return nil, noDecl(p)
 	case in == nil:
 		return nil, &Refusal{fmt.Sprintf("%s:%d is in no declaration. Nearest: %s:%d %s.", p, line, p, near.First, near.names())}
 	}

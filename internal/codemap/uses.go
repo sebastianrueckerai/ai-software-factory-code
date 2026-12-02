@@ -166,10 +166,10 @@ func usesText(root *Decl, callers, callees []*use, usedBy string, depth, shown, 
 		return "", false, pastLast(n, from)
 	}
 
-	next := func(i int) string {
+	nextUses := func(i int) string {
 		return fmt.Sprintf("\nNext: uses symbol %q, from %d.", fmt.Sprintf("%s:%d", root.Path, root.First), i)
 	}
-	reserve := len(next(n)) + len(usesHead.text) + 1
+	reserve := len(nextUses(n)) + len(usesHead.text) + 1
 	for _, it := range items {
 		if it.byName {
 			reserve += len(byNameNote)
@@ -188,7 +188,7 @@ func usesText(root *Decl, callers, callees []*use, usedBy string, depth, shown, 
 				if marked {
 					b.WriteString(byNameNote)
 				}
-				return b.String() + next(it.n)
+				return b.String() + nextUses(it.n)
 			}
 			b.WriteString("\n" + it.text)
 			marked = marked || it.byName
@@ -212,7 +212,7 @@ func (x *Index) symbol(s string) (*Decl, error) {
 		f := x.files[p]
 		switch {
 		case !fs.ValidPath(p) || f == nil:
-			return nil, &Refusal{x.notInTree(asked, p)}
+			return nil, &Refusal{x.noFile(asked, p)}
 		case f.lang == nil:
 			return nil, &Refusal{fmt.Sprintf("uses reads %s. %s is none of these.", langNames(), p)}
 		}
@@ -255,24 +255,14 @@ func (x *Index) symbol(s string) (*Decl, error) {
 		}
 	}
 
-	name := s[strings.LastIndexByte(s, '.')+1:]
-	best, near := -1, []string(nil)
+	var names, labels []string
 	for _, p := range x.paths {
 		for _, d := range x.files[p].decls {
-			label := fmt.Sprintf("%s (%s:%d)", d.qual(), d.Path, d.First)
-			switch dd := editDistance(name, d.Name); {
-			case best < 0 || dd < best:
-				best, near = dd, []string{label}
-			case dd == best && len(near) < 3:
-				near = append(near, label)
-			}
+			names = append(names, d.Name)
+			labels = append(labels, fmt.Sprintf("%s (%s:%d)", d.qual(), d.Path, d.First))
 		}
 	}
-	text := fmt.Sprintf("no declaration named %s.", s)
-	if len(near) > 0 {
-		text += " Near: " + strings.Join(near, ", ") + "."
-	}
-	return nil, &Refusal{text}
+	return nil, &Refusal{fmt.Sprintf("no declaration named %s.", s) + near(s[strings.LastIndexByte(s, '.')+1:], names, labels)}
 }
 
 // qual is d's name with its type's for a method: Recv.Name.

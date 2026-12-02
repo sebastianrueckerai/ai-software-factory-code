@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -310,6 +311,8 @@ func TestOutlineRefusals(t *testing.T) {
 		{"a/a.go", "", 9, "5 items, from 9 is past the last."},
 		{"a/a.go", "full", 0, "detail is names, signatures, docs or code."},
 		{"a/a.go:3", "", 0, "a/a.go:3 is in no declaration. Nearest: a/a.go:8 type Store."},
+		{"a:5", "", 0, "a/ is a directory: send a file's path:line."},
+		{"a:5", Code, 0, "a/ is a directory: send a file's path:line."},
 	} {
 		_, err := x.Outline(c.path, c.d, c.from)
 		var r *Refusal
@@ -381,6 +384,12 @@ func TestOutlineBounds(t *testing.T) {
 	}
 	if last := outline(t, x, "big.go", "", 5000); last != "big.go: 5002 lines, 5000 declarations\n  5002-5002  func F4999()  used 0" {
 		t.Errorf("last page %q", last)
+	}
+	// Header 37 bytes, items 1 to 7 26 bytes, 8 to 97 28, from 98 on 30, the
+	// Next line held back 56: 203 items fit, and the page holds 5,974 bytes.
+	names := outline(t, x, "big.go", Names, 0)
+	if want := "\n  205-205  func F0202  used 0\nNext: outline path \"big.go\", detail \"names\", from 204."; len(names) != 5974 || !strings.HasSuffix(names, want) {
+		t.Errorf("Outline(big.go, names): %d bytes, ends:\n%s\nwant 5974 bytes, ending:\n%s", len(names), names[max(len(names)-200, 0):], want)
 	}
 
 	text := strings.TrimSuffix(strings.SplitN(outline(t, x, "long.go", "", 0), "\n", 3)[1], "  used 0")
@@ -877,6 +886,10 @@ func TestCodeFile(t *testing.T) {
 	if want := "5 items, from 9 is past the last."; !errors.As(err, &r) || r.Text != want {
 		t.Errorf("Outline(a/a.go, code, 9) = %v, want refusal %q", err, want)
 	}
+	_, err = Build(mem("m.js", "module.exports = {a:1}\nconsole.log('x')\n")).Outline("m.js", Code, 0)
+	if want := "m.js has no declaration: read it with offset and limit."; !errors.As(err, &r) || r.Text != want {
+		t.Errorf("Outline(m.js, code) = %v, want refusal %q", err, want)
+	}
 }
 
 func TestCodeFold(t *testing.T) {
@@ -978,12 +991,12 @@ func TestCodePaging(t *testing.T) {
 		src.WriteString("func f() {\n" + strings.Repeat("\tx++\n", 8) + "}\n")
 	}
 	x := Build(mem("big.go", src.String()))
-	// Header 36 bytes, functions 1 to 10 822, each of 11 to 99 93, the
-	// compact line 107, the Next line 37: 53 functions after the tenth fit.
+	// Header 36 bytes, functions 1 to 10 822, each of 11 to 63 93, the
+	// compact line 107 and the Next line 53: 63 functions fit in 5,947 bytes.
 	got := outline(t, x, "big.go", Code, 0)
-	want := "\n630\t}" + compact + "\nNext: outline path \"big.go\", from 64."
-	if len(got) > Limit || !strings.HasPrefix(got, "big.go: 4000 lines, 400 declarations\n1\tfunc f() {\n2\t\tx++\n") || !strings.HasSuffix(got, want) {
-		t.Errorf("Outline(big.go, code): %d bytes, ends:\n%s\nwant within %d bytes, ending:\n%s", len(got), got[max(len(got)-200, 0):], Limit, want)
+	want := "\n630\t}" + compact + "\nNext: outline path \"big.go\", detail \"code\", from 64."
+	if len(got) != 5947 || !strings.HasPrefix(got, "big.go: 4000 lines, 400 declarations\n1\tfunc f() {\n2\t\tx++\n") || !strings.HasSuffix(got, want) {
+		t.Errorf("Outline(big.go, code): %d bytes, ends:\n%s\nwant 5947 bytes, ending:\n%s", len(got), got[max(len(got)-200, 0):], want)
 	}
 	if got := outline(t, x, "big.go", Code, 64); !strings.HasPrefix(got, "big.go: 4000 lines, 400 declarations\n631\tfunc f() {\n") {
 		t.Errorf("Outline(big.go, code, 64) starts:\n%s", got[:min(len(got), 200)])
@@ -1132,6 +1145,7 @@ func TestUsesRefusals(t *testing.T) {
 		{"a/a.go:3", 0, 0, "a/a.go:3 is in no declaration. Nearest: a/a.go:8 type Store."},
 		{"go.mod:1", 0, 0, "uses reads Go, TypeScript, JavaScript and Python. go.mod is none of these."},
 		{"a/a.gp:3", 0, 0, "no a/a.gp in the tree. Near: a/a.go."},
+		{"a:5", 0, 0, "a/ is a directory: send a file's path:line."},
 	} {
 		_, err := x.Uses(c.symbol, c.depth, c.from)
 		var r *Refusal
@@ -1180,4 +1194,139 @@ func TestUsesPaging(t *testing.T) {
 	if want := "\n  400  f.go:403-403  func c400  at 403\nuses 0:"; !strings.HasSuffix(got, want) {
 		t.Errorf("Uses(f.go:3, 1, 317) ends:\n%s\nwant:\n%s", got[max(len(got)-200, 0):], want)
 	}
+}
+
+func TestQualifierChain(t *testing.T) {
+	src := "package c\n\ntype T struct{}\n\nfunc (T) A() T { return T{} }\n\nfunc F() {\n\tb()" + strings.Repeat(".A()", 16000) + "\n}\n"
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	start := time.Now()
+	x := Build(mem("c.go", src, "g.go", "package c\n\nimport \"time\"\n\nfunc G() { time.Now().A() }\n"))
+	took := time.Since(start)
+	runtime.ReadMemStats(&after)
+	if took > time.Second {
+		t.Errorf("a chain of 16,000 calls built in %v, over 1s", took)
+	}
+	// The source holds 64 KB, and a copy of each call's qualifier would add
+	// up to 4 x 16,000^2 / 2 bytes, 512 MB.
+	if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 64 {
+		t.Errorf("a chain of 16,000 calls allocated %d MB, over 64 MB", mb)
+	}
+	var got []string
+	for _, r := range x.Refs() {
+		got = append(got, fmt.Sprintf("%s -> %s %d %v", declName(r.From), declName(r.To), r.Line, r.ByName))
+	}
+	if want := "F -> T.A 8 true"; strings.Join(got, "; ") != want {
+		t.Errorf("Refs = %q, want %q", got, want)
+	}
+}
+
+func TestRefsOutsideDecls(t *testing.T) {
+	x := Build(mem("small.py", "def a():\n    pass\n\na()\n\nclass B:\n    def c(self):\n        a()\n\n    x = a()\n\nB().c()\n"))
+	var got []string
+	for _, r := range x.Refs() {
+		got = append(got, fmt.Sprintf("%s -> %s %d", declName(r.From), declName(r.To), r.Line))
+	}
+	slices.Sort(got)
+	if want := "B -> a 10; B.c -> a 8"; strings.Join(got, "; ") != want {
+		t.Errorf("Refs = %q, want %q", got, want)
+	}
+
+	// The same calls and declarations in two orders: a call after every
+	// declaration must not cost a walk back over them.
+	var defs, calls strings.Builder
+	for i := range 40000 {
+		fmt.Fprintf(&defs, "def f%d():\n    pass\n", i)
+		fmt.Fprintf(&calls, "f%d()\n", i)
+	}
+	took := func(src string) time.Duration {
+		start := time.Now()
+		Build(mem("big.py", src))
+		return time.Since(start)
+	}
+	before, after := took(calls.String()+defs.String()), took(defs.String()+calls.String())
+	if after > before*3/2 {
+		t.Errorf("40,000 calls after 40,000 declarations built in %v, before them in %v", after, before)
+	}
+}
+
+func TestImportJSEnding(t *testing.T) {
+	x := Build(mem(
+		"web/app.ts", "import { fmt } from \"./util.js\"\nimport { h } from \"./h.mjs\"\n\nexport function main() { fmt(); h() }\n",
+		"web/util.ts", "export function fmt() {}\n",
+		"web/h.mts", "export function h() {}\n",
+		"web/fmt.ts", "export function fmt() {}\n",
+	))
+	var got []string
+	for _, r := range x.Refs() {
+		got = append(got, fmt.Sprintf("%s -> %s %s %v", declName(r.From), r.To.Path, declName(r.To), r.ByName))
+	}
+	slices.Sort(got)
+	if want := "main -> web/h.mts h false; main -> web/util.ts fmt false"; strings.Join(got, "; ") != want {
+		t.Errorf("Refs = %q, want %q", got, want)
+	}
+}
+
+func TestCodeKeeps(t *testing.T) {
+	x := Build(mem(
+		"e.go", "//go:build linux\n\npackage x\n\nimport _ \"embed\"\n\n//go:embed x.txt\nvar data string\n\n// Run runs.\n//nolint:gocyclo\nfunc Run() {}\n",
+		"s.go", "package x\n\nfunc s() string {\n\ta := `one  \n\n\ttwo`\n\tb := 1  \n\n\treturn a\n}\n",
+		"p.py", "def p():\n    \"\"\"Doc.  \n\n    More.\n    \"\"\"\n\n    return 1\n",
+		"t.js", "function t() {\n  return `a\n\n  b  \n`\n}\n",
+	))
+	check(t, x, "e.go", Code, "e.go: 12 lines, 2 declarations\n1\t//go:build linux\n3\tpackage x\n5\timport _ \"embed\"\n7\t//go:embed x.txt\n8\tvar data string\n11\t//nolint:gocyclo\n12\tfunc Run() {}"+compact)
+	check(t, x, "s.go:3", Code, "s.go:3-10  func s() string  used 0\n3\tfunc s() string {\n4\t\ta := `one  \n5\t\n6\t\ttwo`\n7\t\tb := 1\n9\t\treturn a\n10\t}"+compact)
+	check(t, x, "p.py:1", Code, "p.py:1-7  def p():  used 0\n1\tdef p():\n2\t    \"\"\"Doc.  \n3\t\n4\t    More.\n5\t    \"\"\"\n7\t    return 1"+compact)
+	check(t, x, "t.js:1", Code, "t.js:1-6  function t()  used 0\n1\tfunction t() {\n2\t  return `a\n3\t\n4\t  b  \n5\t`\n6\t}"+compact)
+}
+
+func TestCodeFoldComments(t *testing.T) {
+	long := strings.Repeat("x", 120)
+	x := Build(mem(
+		"c.go", `package x
+
+func h(a, b bool) int {
+	if a /* why */ {
+		return 1
+	}
+	if b {
+		return 2 /* two */
+	}
+	if !a {
+		// none
+		return 3
+	} // done
+	if a && b /* `+long+` */ {
+		return 4
+	}
+	x := /* c */ 4
+	/* c */ x++
+	var/*c*/y = 5
+	return x + y
+}
+`,
+		"c.py", "def g(x):\n    if x:\n        return 2  # c\n    if not x:  # why\n        # really\n        return 3\n    return 4\n",
+		"c.ts", "function k(x: string) {\n  if (!x) { // none\n    return 0 // zero\n  }\n  return 1\n}\n",
+	))
+	check(t, x, "c.go:3", Code, `c.go:3-21  func h(a, b bool) int  used 0
+3	func h(a, b bool) int {
+4-6		if a { return 1 }
+7-9		if b { return 2 }
+10-13		if !a { return 3 }
+14-16		if a && b { return 4 }
+17		x := 4
+18		x++
+19		var y = 5
+20		return x + y
+21	}`+compact)
+	check(t, x, "c.py:1", Code, `c.py:1-7  def g(x):  used 0
+1	def g(x):
+2-3	    if x: return 2
+4-6	    if not x: return 3
+7	    return 4`+compact)
+	check(t, x, "c.ts:1", Code, `c.ts:1-6  function k(x: string)  used 0
+1	function k(x: string) {
+2-4	  if (!x) { return 0 }
+5	  return 1
+6	}`+compact)
 }

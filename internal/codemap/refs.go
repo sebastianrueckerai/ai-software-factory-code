@@ -330,8 +330,8 @@ func (x *Index) pyFile(p, mod string) string {
 }
 
 // jsFile is the file a relative JavaScript or TypeScript import src names:
-// as written, with a row's ending, or its index file. The importing file's
-// own row is tried first.
+// as written, with a row's ending in place of a JavaScript one or added, or
+// its index file. The importing file's own row is tried first.
 func (x *Index) jsFile(p, src string) string {
 	if !strings.HasPrefix(src, "./") && !strings.HasPrefix(src, "../") {
 		return ""
@@ -340,7 +340,12 @@ func (x *Index) jsFile(p, src string) string {
 	if f := x.files[b]; f != nil && f.lang != nil {
 		return b
 	}
-	for _, idx := range []string{"", "/index"} {
+	idxs := []string{"", "/index"}
+	// TypeScript code imports util.ts as ./util.js
+	if e := path.Ext(b); e == ".js" || e == ".mjs" || e == ".cjs" || e == ".jsx" {
+		b, idxs = strings.TrimSuffix(b, e), []string{""}
+	}
+	for _, idx := range idxs {
 		for _, l := range append([]*lang{langOf(p)}, langs...) {
 			for _, e := range l.exts {
 				if f := x.files[b+idx+e]; f != nil && f.lang != nil {

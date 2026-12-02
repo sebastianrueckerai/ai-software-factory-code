@@ -2,7 +2,9 @@ package codemap
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	ts "github.com/tree-sitter/go-tree-sitter"
@@ -16,57 +18,114 @@ type guard struct {
 	text string
 }
 
-// fold is the guard of the if whose block holds the one statement st, when
-// the joined line holds at most 120 bytes without its indentation.
-func fold(src []byte, st *ts.Node) (first int, g guard, ok bool) {
-	n := st.Parent()
-	for n != nil && n.Kind() != "if_statement" {
-		n = n.Parent()
-	}
-	if n == nil {
-		return 0, g, false
-	}
+// jumps are the statements a guard's block may hold.
+var jumps = map[string]bool{"return_statement": true, "continue_statement": true, "break_statement": true, "throw_statement": true, "raise_statement": true}
+
+// fold is the guard of the if n: n has no else, its block holds one
+// statement besides comments, a jump on a line of its own, and its lines
+// without comments join into one line of at most 120 bytes without its
+// indentation: the if line, the statement and a closing brace.
+func (f *file) fold(n *ts.Node) (first int, g guard, ok bool) {
 	block := n.ChildByFieldName("consequence")
-	head, closing := block.PrevSibling(), ""
-	for head != nil && head.IsExtra() {
-		head = head.PrevSibling()
-	}
-	if open := block.Child(0); open != nil && open.Kind() == "{" {
-		head, closing = open, " }"
-	}
-	row := n.StartPosition().Row
-	rest, _, _ := bytes.Cut(src[n.EndByte():], []byte("\n"))
-	if head == nil || head.EndPosition().Row != row || st.StartPosition().Row == row ||
-		st.EndPosition().Row != st.StartPosition().Row || len(bytes.TrimSpace(rest)) > 0 {
+	if block == nil {
 		return 0, g, false
 	}
-	start := bytes.LastIndexByte(src[:n.StartByte()], '\n') + 1
-	text := string(src[start:head.EndByte()]) + " " + st.Utf8Text(src) + closing
+	stmts := []*ts.Node{block}
+	if k := block.Kind(); k == "block" || k == "statement_block" {
+		stmts = nil
+		for i := range block.NamedChildCount() {
+			c := block.NamedChild(i)
+			if c.Kind() != "statement_list" {
+				stmts = append(stmts, c)
+				continue
+			}
+			for j := range c.NamedChildCount() {
+				stmts = append(stmts, c.NamedChild(j))
+			}
+		}
+		stmts = slices.DeleteFunc(stmts, func(c *ts.Node) bool { return c.Kind() == "comment" })
+	}
+	if len(stmts) != 1 || !jumps[stmts[0].Kind()] {
+		return 0, g, false
+	}
+	st, row := stmts[0], n.StartPosition().Row
+	if st.StartPosition().Row == row || st.EndPosition().Row != st.StartPosition().Row {
+		return 0, g, false
+	}
+	start := uint(bytes.LastIndexByte(f.src[:n.StartByte()], '\n') + 1)
+	end := uint(len(f.src))
+	if i := bytes.IndexByte(f.src[n.EndByte():], '\n'); i >= 0 {
+		end = n.EndByte() + uint(i)
+	}
+	if strings.TrimSpace(f.strip(n.EndByte(), end)) != "" {
+		return 0, g, false
+	}
+	var parts []string
+	for l := range strings.Lines(f.strip(start, n.EndByte())) {
+		if t := strings.TrimSpace(l); t != "" && parts == nil {
+			parts = append(parts, strings.TrimRight(l, " \t\r\n"))
+		} else if t != "" {
+			parts = append(parts, t)
+		}
+	}
+	if len(parts) != 2 && (len(parts) != 3 || parts[2] != "}") {
+		return 0, g, false
+	}
+	text := strings.Join(parts, " ")
 	if len(strings.TrimLeft(text, " \t")) > 120 {
 		return 0, g, false
 	}
 	return int(row) + 1, guard{lastLine(n), text}, true
 }
 
-// codeLines is f's source by line with its comments cut and the white
-// space at each line's end trimmed. A line with nothing left is "".
-func (f *file) codeLines() []string {
+// strip is f's source from byte from to byte to with its comments cut. A
+// comment's line breaks stay. A comment after code goes with the white
+// space before it, a comment before code with the white space after it,
+// and one between two words leaves a space.
+func (f *file) strip(from, to uint) string {
 	var b []byte
-	at := uint(0)
-	for _, c := range f.comments {
-		if c[0] < at {
-			continue
+	at := from
+	i, _ := slices.BinarySearchFunc(f.comments, from, func(c [2]uint, x uint) int { return cmp.Compare(c[1], x+1) })
+	for _, c := range f.comments[i:] {
+		if c[0] >= to {
+			break
 		}
-		b = append(b, f.src[at:c[0]]...)
-		b = append(b, bytes.Repeat([]byte("\n"), bytes.Count(f.src[c[0]:c[1]], []byte("\n")))...)
-		at = c[1]
+		lo, hi := max(c[0], at), min(c[1], to)
+		b = append(b, f.src[at:lo]...)
+		if lead := b[bytes.LastIndexByte(b, '\n')+1:]; len(bytes.Trim(lead, " \t")) == 0 {
+			for hi < to && (f.src[hi] == ' ' || f.src[hi] == '\t') {
+				hi++
+			}
+		} else {
+			b = bytes.TrimRight(b, " \t")
+		}
+		b = append(b, bytes.Repeat([]byte("\n"), bytes.Count(f.src[lo:hi], []byte("\n")))...)
+		if len(b) > 0 && !space(b[len(b)-1]) && hi < to && !space(f.src[hi]) {
+			b = append(b, ' ')
+		}
+		at = hi
 	}
-	b = append(b, f.src[at:]...)
-	ls := strings.Split(string(b), "\n")
-	for i, l := range ls {
+	return string(append(b, f.src[at:to]...))
+}
+
+func space(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+// codeLines is f's source by line with its comments cut and the white
+// space at each line's end trimmed. keep is false for a line with nothing
+// left. A line that ends inside a string stays as it is.
+func (f *file) codeLines() (ls []string, keep []bool) {
+	raw := strings.Split(f.strip(0, uint(len(f.src))), "\n")
+	ls, keep = make([]string, len(raw)), make([]bool, len(raw))
+	for i, l := range raw {
 		ls[i] = strings.TrimRight(l, " \t\r")
+		keep[i] = ls[i] != ""
 	}
-	return ls
+	for _, r := range f.strings {
+		for i := r[0]; i < r[1] && i < len(raw); i++ {
+			ls[i], keep[i] = raw[i], true
+		}
+	}
+	return ls, keep
 }
 
 // chunk is the lines first to last of a code page, ending with decl, the
@@ -84,8 +143,7 @@ func (f *file) code(p, head string, chunks []chunk) string {
 		at   int
 		text string
 	}
-	ls := f.codeLines()
-	next := func(i int) string { return fmt.Sprintf("\nNext: outline path %q, from %d.", p, i) }
+	ls, keep := f.codeLines()
 	var b strings.Builder
 	b.WriteString(head)
 	for k, c := range chunks {
@@ -95,7 +153,7 @@ func (f *file) code(p, head string, chunks []chunk) string {
 			at, s := l, ""
 			if g, ok := f.guards[l]; ok && g.last <= c.last {
 				s, l = fmt.Sprintf("\n%d-%d\t%s", l, g.last, g.text), g.last
-			} else if l <= len(ls) && ls[l-1] != "" {
+			} else if l <= len(ls) && keep[l-1] {
 				s = fmt.Sprintf("\n%d\t%s", l, ls[l-1])
 			} else {
 				continue
@@ -105,7 +163,7 @@ func (f *file) code(p, head string, chunks []chunk) string {
 		}
 		more := ""
 		if k < len(chunks)-1 {
-			more = next(chunks[k+1].i)
+			more = nextPage(p, Code, chunks[k+1].i)
 		}
 		if b.Len()+size+len(compactNote)+len(more) <= Limit {
 			for _, l := range lines {
@@ -114,7 +172,7 @@ func (f *file) code(p, head string, chunks []chunk) string {
 			continue
 		}
 		if k > 0 {
-			return b.String() + compactNote + next(c.i)
+			return b.String() + compactNote + nextPage(p, Code, c.i)
 		}
 		cutAt := func(l int) string {
 			return fmt.Sprintf("\nCut at line %d of %s:%d-%d. read it with offset %d.", l, p, c.decl.First, c.decl.Last, l)
@@ -133,7 +191,10 @@ func (f *file) code(p, head string, chunks []chunk) string {
 // codeOutline prints the compact form of f's declarations from the from-th
 // on, each with the lines before it, and the last with the file's end.
 func (f *file) codeOutline(p, head string, from int) (string, error) {
-	if from > 1 && from > len(f.decls) {
+	switch {
+	case len(f.decls) == 0:
+		return "", noDecl(p)
+	case from > len(f.decls):
 		return "", pastLast(len(f.decls), from)
 	}
 	end, covered := 0, 0
