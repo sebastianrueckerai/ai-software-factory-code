@@ -521,7 +521,7 @@ func TestBoardShowsTheHoldAndTheDrawerOffersIt(t *testing.T) {
 	r.tasks.mu.Unlock()
 	ck, _ := r.loggedIn(t)
 	body := r.do(httptest.NewRequest(http.MethodGet, "/?project=ai-software-factory-code", nil), ck).Body.String()
-	lone := `<a class="ref-link" href="#card=t-d">#33</a> <span class="ref-of">(Add the lone card., queued)</span>`
+	lone := `<a class="ref-link" href="#card=ai-software-factory-code/33">#33</a> <span class="ref-of">(Add the lone card., queued)</span>`
 	for id, want := range map[string]string{
 		"t-k1": `<span class="it waits">on hold until ` + lone + ` is merged or done: after ` + lone + `</span>`,
 		"t-k2": `<span class="it waits">on hold: its release card #2062 (plan #1915) ended closed and releases nothing, so a human releases the hold or holds the card on another card: after #2062</span>`,

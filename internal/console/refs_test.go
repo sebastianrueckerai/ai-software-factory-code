@@ -78,14 +78,14 @@ func TestLinkRefsNamesTheTarget(t *testing.T) {
 	}
 	pulls := "https://git.example/sf/code/pulls/"
 	for _, tt := range []struct{ text, want string }{
-		{"Depends on #12", "Depends on " + ref(12, "#card=t-12", false, "Add the login page, done")},
-		{"Continues #13.", "Continues " + ref(13, "#card=t-13", false, "Fix the &lt;script&gt;alert(1)&lt;/script&gt; &amp; cache, closed") + "."},
-		{"#14, #15, #16 and #17", ref(14, "#card=t-14", false, "Change two lines, needs you") + ", " + ref(15, "#card=t-15", false, "Plan the cache, planning") + ", " +
-			ref(16, "#card=t-16", false, "Build the cache, verifying") + " and " + ref(17, "#card=t-17", false, "Wire the cache, queued")},
+		{"Depends on #12", "Depends on " + ref(12, "#card=ai-software-factory-code/12", false, "Add the login page, done")},
+		{"Continues #13.", "Continues " + ref(13, "#card=ai-software-factory-code/13", false, "Fix the &lt;script&gt;alert(1)&lt;/script&gt; &amp; cache, closed") + "."},
+		{"#14, #15, #16 and #17", ref(14, "#card=ai-software-factory-code/14", false, "Change two lines, needs you") + ", " + ref(15, "#card=ai-software-factory-code/15", false, "Plan the cache, planning") + ", " +
+			ref(16, "#card=ai-software-factory-code/16", false, "Build the cache, verifying") + " and " + ref(17, "#card=ai-software-factory-code/17", false, "Wire the cache, queued")},
 		{"Carries #40.", "Carries " + ref(40, pulls+"40", true, "Try the cache, closed without a merge") + "."},
 		{"#41 and #42", ref(41, pulls+"41", true, "Land the cache, merged") + " and " + ref(42, pulls+"42", true, "Grow the cache, open")},
 		{"See #7", "See " + ref(7, "https://git.example/sf/code/issues/7", true, "Fix the cache, open")},
-		{"After #18", "After " + ref(18, "#card=t-18", false, "building")},
+		{"After #18", "After " + ref(18, "#card=ai-software-factory-code/18", false, "building")},
 		{"#950 is gone & so is <b>", `#950 is gone &amp; so is &lt;b&gt;`},
 		{"Run `go test -run #12` and see:\n```\nfailed #12 & more\n```", "Run <code>go test -run #12</code> and see:\n<pre><code>\nfailed #12 &amp; more\n</code></pre>"},
 		{"The x&#12 entity and a/#12 path", `The x&amp;#12 entity and a/#12 path`},
@@ -128,7 +128,7 @@ func TestLinkRefsAfterAReadFails(t *testing.T) {
 	r.fg.mu.Lock()
 	r.fg.failAPI = true
 	r.fg.mu.Unlock()
-	equal(t, "at the fault", r.c.linkRefs(ctx, v, "sf/code", "See #8, #9 and #12."), template.HTML("See #8, #9 and "+ref(12, "#card=t-12", false, "Add the login page, done")+"."))
+	equal(t, "at the fault", r.c.linkRefs(ctx, v, "sf/code", "See #8, #9 and #12."), template.HTML("See #8, #9 and "+ref(12, "#card=ai-software-factory-code/12", false, "Add the login page, done")+"."))
 	equal(t, "after the fault", r.c.linkRefs(ctx, v, "sf/code", "See #10."), template.HTML("See #10."))
 	equal(t, "the store's reads", cardReads(r), []string{"sf/code#7", "sf/code#8"})
 	equal(t, "Forgejo's reads", issueReads(r), []string{"/api/v1/repos/sf/code/issues/7", "/api/v1/repos/sf/code/issues/8"})
@@ -145,7 +145,7 @@ func TestLinkRefsTakesTheLiveCard(t *testing.T) {
 	r, ctx, v := refsRig(t)
 	v.byID["t-12b"] = factoryd.Task{ID: "t-12b", Repository: "sf/code", IssueNumber: 12, Status: "queued", Objective: "Add the login page again"}
 	v.byID["t-other"] = factoryd.Task{ID: "t-other", Repository: "sf/other", IssueNumber: 12, Status: "running", Objective: "Another project's card"}
-	equal(t, "#12", r.c.linkRefs(ctx, v, "sf/code", "#12"), template.HTML(ref(12, "#card=t-12b", false, "Add the login page again, queued")))
+	equal(t, "#12", r.c.linkRefs(ctx, v, "sf/code", "#12"), template.HTML(ref(12, "#card=ai-software-factory-code/12", false, "Add the login page again, queued")))
 }
 
 // A link to a document of the project opens it in the drawer at its
@@ -183,7 +183,7 @@ func TestLinkRefsLinksRunsAndCommits(t *testing.T) {
 	equal(t, "a run and a commit", r.c.linkRefs(ctx, v, "sf/code", "CI run 3384 on main failed at commit 3c9a1e0 after #12 merged."),
 		template.HTML(`<a class="ref-link" href="https://git.example/sf/code/actions/runs/3384" target="_blank" rel="noopener">CI run 3384</a> on main failed at `+
 			`<a class="ref-link" href="https://git.example/sf/code/commit/3c9a1e0" target="_blank" rel="noopener">commit 3c9a1e0</a> after `+
-			ref(12, "#card=t-12", false, "Add the login page, done")+" merged."))
+			ref(12, "#card=ai-software-factory-code/12", false, "Add the login page, done")+" merged."))
 	equal(t, "no word, no link", r.c.linkRefs(ctx, v, "sf/code", "run 3384 failed at 3c9a1e0, and the commit message is short."),
 		template.HTML("run 3384 failed at 3c9a1e0, and the commit message is short."))
 	equal(t, "a word of the letters a to f beside a hash", r.c.linkRefs(ctx, v, "sf/code", "The commit defaced the page, and commit deface1 mends it."),
@@ -247,7 +247,7 @@ func TestExplainTermsComposesWithLinkRefs(t *testing.T) {
 	v.byID["t-12"] = factoryd.Task{ID: "t-12", Repository: "sf/code", IssueNumber: 12, Status: "done", Objective: "Keep the session in a cookie"}
 	seen := map[string]int{}
 	once := r.c.factoryText(ctx, v, "sf/code", "The check-in waits for #12 & `the proof`. Then the check-in ends.", seen)
-	want := template.HTML(`The <span class="term">check-in</span> waits for ` + ref(12, "#card=t-12", false, "Keep the session in a cookie, done") +
+	want := template.HTML(`The <span class="term">check-in</span> waits for ` + ref(12, "#card=ai-software-factory-code/12", false, "Keep the session in a cookie, done") +
 		` &amp; <code>the proof</code>. Then the check-in ends.`)
 	equal(t, "linked, then marked", once, want)
 	equal(t, "the face's terms", glosses(seen), []gloss{{"check-in", factoryd.Terms["check-in"]}})

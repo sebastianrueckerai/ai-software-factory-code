@@ -2554,7 +2554,7 @@ func TestCardChainReadout(t *testing.T) {
 			open:  true,
 			wants: []string{
 				"run 3252 red · repair card #625",
-				`<span class="why">repair card</span> <a href="#card=t-fix" hx-get="/cards/t-fix/drawer" hx-target="#drawer" hx-swap="innerHTML">#625</a>`,
+				`<span class="why">repair card</span> <a href="#card=ai-software-factory-code/625" hx-get="/cards/ai-software-factory-code%2F625/drawer" hx-target="#drawer" hx-swap="innerHTML">#625</a>`,
 				`<span class="mono num">8 min</span> <span class="st-running">running</span>`,
 				`<span class="st-failed">failure</span>`,
 			},
@@ -2570,7 +2570,7 @@ func TestCardChainReadout(t *testing.T) {
 			open:  true,
 			wants: []string{
 				"run 3253 stalled 1 d 2 h · stall card #209",
-				`· <a href="#card=t-ask" hx-get="/cards/t-ask/drawer" hx-target="#drawer" hx-swap="innerHTML">stall card #209</a>`,
+				`· <a href="#card=ai-software-factory-code/209" hx-get="/cards/ai-software-factory-code%2F209/drawer" hx-target="#drawer" hx-swap="innerHTML">stall card #209</a>`,
 				`<span class="st-waiting">stalled</span>`,
 			},
 			hides: []string{"repair card", `<span class="why">re-run</span>`},

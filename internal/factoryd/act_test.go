@@ -18,6 +18,24 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
+// A card's console link names its project and its issue number; a card
+// without an issue, or one whose project has no name, keeps its task id.
+func TestCardLink(t *testing.T) {
+	for _, c := range []struct {
+		project, id string
+		issue       int64
+		want        string
+	}{
+		{"ai-software-factory-code", "t-1", 2442, "ai-software-factory-code/2442"},
+		{"ai-software-factory-code", "t-1", 0, "t-1"},
+		{"", "t-1", 2442, "t-1"},
+	} {
+		if got := CardLink(c.project, c.id, c.issue); got != c.want {
+			t.Errorf("CardLink(%q, %q, %d) = %q, want %q", c.project, c.id, c.issue, got, c.want)
+		}
+	}
+}
+
 // A card t1 of the facts rig: an approved green head h2 under a fund that
 // bought nothing, the money short of an opening and no retryable
 // dependency (TestTripFactsReadsTheCard). With no case, rung 1's close is

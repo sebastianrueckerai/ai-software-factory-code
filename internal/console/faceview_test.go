@@ -338,7 +338,7 @@ func TestTheSuggestedAnswerIsTheOneButton(t *testing.T) {
 	for _, want := range []string{
 		`<form method="post" action="/tasks/t-e758758121d7/resolve" hx-post="/tasks/t-e758758121d7/resolve" class="press" data-to="running">`,
 		`<input type="hidden" name="case_id" value="5847"><input type="hidden" name="action" value="successor"><button type="submit" class="pick">Start a fresh card on this work</button></form>`,
-		`<span class="by">factory agent&#39;s pick</span><span class="others">or <a href="#card=t-e758758121d7">3 others ›</a></span>`,
+		`<span class="by">factory agent&#39;s pick</span><span class="others">or <a href="#card=ai-software-factory-code/2004">3 others ›</a></span>`,
 	} {
 		if !strings.Contains(face, want) {
 			t.Fatalf("the face lacks %s:\n%s", want, face)
@@ -363,7 +363,7 @@ func TestTheSuggestedAnswerIsTheOneButton(t *testing.T) {
 	ck, _ = r.loggedIn(t)
 	r.seedScene(scene)
 	face = smallCard(t, r, ck, fx.Task.ID)
-	if strings.Contains(face, `type="submit"`) || !strings.Contains(face, `<a class="pick-link" href="#card=t-e758758121d7:press=extend">Give more room</a>`) {
+	if strings.Contains(face, `type="submit"`) || !strings.Contains(face, `<a class="pick-link" href="#card=ai-software-factory-code/2004:press=extend">Give more room</a>`) {
 		t.Fatalf("a suggestion with a field shows a button, or no link that opens the card:\n%s", face)
 	}
 }
@@ -384,7 +384,7 @@ func TestTheFootSaysWhereACardStands(t *testing.T) {
 		{Task: factoryd.Task{ID: "t-c", Kind: "agent", Status: "merged", Repository: "sf/code", IssueNumber: 9, Source: factoryd.SourceWebhook, CreatedAt: now,
 			PRNumber: 40, FinishedAt: &now, Objective: "Ship the export\n\nShip it."}, ChainRun: 812, ChainState: "running"},
 	}
-	if face := smallCard(t, r, ck, "t-a"); !strings.Contains(face, `<span class="it waits">waits for <a class="ref-link" href="#card=t-b">#8</a> <span class="ref-of">(Write the export, queued)</span></span>`) {
+	if face := smallCard(t, r, ck, "t-a"); !strings.Contains(face, `<span class="it waits">waits for <a class="ref-link" href="#card=ai-software-factory-code/8">#8</a> <span class="ref-of">(Write the export, queued)</span></span>`) {
 		t.Errorf("the waiting card does not name #8 with its title and state:\n%s", face)
 	}
 	face := smallCard(t, r, ck, "t-b")
@@ -419,10 +419,10 @@ func TestTheFootSaysWhyACardWaits(t *testing.T) {
 		review("t-head", 40, 0, 0), review("t-two", 41, 1, 40), review("t-three", 42, 2, 40)}
 	for id, want := range map[string]string{
 		"t-cap":   `<span class="it waits">waits for the project&#39;s month cap to rise</span>`,
-		"t-dep":   `<span class="it waits">waits for <a class="ref-link" href="#card=t-dep2">#32</a> <span class="ref-of">(Card t-dep2, queued)</span></span>`,
+		"t-dep":   `<span class="it waits">waits for <a class="ref-link" href="#card=ai-software-factory-code/32">#32</a> <span class="ref-of">(Card t-dep2, queued)</span></span>`,
 		"t-iss":   `<span class="it waits">waits for its issue to be filed</span>`,
 		"t-turn":  `<span class="it waits">waits for its turn to start</span>`,
-		"t-two":   `<span class="it waits">waits to merge behind <a class="ref-link" href="#card=t-head">#40</a>`,
+		"t-two":   `<span class="it waits">waits to merge behind <a class="ref-link" href="#card=ai-software-factory-code/40">#40</a>`,
 		"t-three": `</a> <span class="ref-of">(Card t-head, `,
 	} {
 		if face := smallCard(t, r, ck, id); !strings.Contains(face, want) {
@@ -469,7 +469,7 @@ func TestAFailedCardNamesItsSuccessorByItsIssue(t *testing.T) {
 		Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"final": "failed", "reason": "closed into successor " + succ}}); err != nil {
 		t.Fatal(err)
 	}
-	want := `failed: closed into successor <a class="ref-link" href="#card=` + succ + `">#41</a> <span class="ref-of">(Carry the export on, queued)</span>`
+	want := `failed: closed into successor <a class="ref-link" href="#card=ai-software-factory-code/41">#41</a> <span class="ref-of">(Carry the export on, queued)</span>`
 	board := smallCard(t, r, ck, "t-old")
 	swap := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-old", nil), ck).Body.String()
 	for name, face := range map[string]string{"the board": board, "the swap": swap} {

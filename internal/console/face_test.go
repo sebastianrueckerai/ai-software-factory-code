@@ -258,16 +258,16 @@ func TestPlanChildChipCarriesTheName(t *testing.T) {
 			Repository: "linkshort/linkshort", IssueNumber: 4, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "links-api"}},
 	}
 	r.tasks.plans = map[string][]factoryd.PlanRevision{"t-plan": {planRevision("t-plan", 1, "sha-1")}}
-	place := func(name string) string {
-		return `<span class="it place"><a class="ref-link" href="#card=t-plan">` + name + `</a> 2/3</span>`
+	place := func(name, link string) string {
+		return `<span class="it place"><a class="ref-link" href="#card=` + link + `">` + name + `</a> 2/3</span>`
 	}
 	for _, tc := range []struct {
 		name, child, plan string
 		issue             int64
 	}{
-		{"", place("Link shortener"), `<span class="it place">plan of 3 cards</span>`, 1},
-		{"fix prod latency", place("fix prod latency"), `<span class="it place">plan fix prod latency, 3 cards</span>`, 1},
-		{"fix prod latency", place("fix prod latency"), `<span class="it place">plan fix prod latency, 3 cards</span>`, 0},
+		{"", place("Link shortener", "linkshort/1"), `<span class="it place">plan of 3 cards</span>`, 1},
+		{"fix prod latency", place("fix prod latency", "linkshort/1"), `<span class="it place">plan fix prod latency, 3 cards</span>`, 1},
+		{"fix prod latency", place("fix prod latency", "t-plan"), `<span class="it place">plan fix prod latency, 3 cards</span>`, 0},
 	} {
 		r.tasks.tasks[0].PlanName, r.tasks.tasks[0].IssueNumber = tc.name, tc.issue
 		body := r.do(httptest.NewRequest(http.MethodGet, "/?project=linkshort", nil), ck).Body.String()
@@ -936,7 +936,7 @@ func TestNeedsYouCardAnswersWithAChoice(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	board := r.do(httptest.NewRequest(http.MethodGet, "/?project=ai-software-factory-code", nil), ck).Body.String()
 	if face := faceOf(t, board, "t-ch"); !strings.Contains(face, `<strong class="title">A replica or a shard?</strong>`) ||
-		!strings.Contains(face, `<a class="others" href="#card=t-ch">5 answers ›</a>`) || strings.Contains(face, "<form") {
+		!strings.Contains(face, `<a class="others" href="#card=ai-software-factory-code/13">5 answers ›</a>`) || strings.Contains(face, "<form") {
 		t.Errorf("the small card of t-ch =\n%s\nwant its ask and the five answers on its page behind the open: three choices, the wait and the card's end", face)
 	}
 	esc := escalationOf(t, r, ck, "t-ch")
@@ -1010,8 +1010,8 @@ func TestNeedsYouCardRendersTheShapedQuestion(t *testing.T) {
 	face := faceOf(t, page(bt, "/?project=ai-software-factory-code", true), "t-q")
 	for _, want := range []string{
 		`<strong class="title">The card used all 3 sessions. How should it go on?</strong>`,
-		`<a class="pick-link" href="#card=t-q:press=extend">Give more room</a>`,
-		`<span class="by">factory question&#39;s pick</span><span class="others">or <a href="#card=t-q">2 others ›</a></span>`,
+		`<a class="pick-link" href="#card=ai-software-factory-code/15:press=extend">Give more room</a>`,
+		`<span class="by">factory question&#39;s pick</span><span class="others">or <a href="#card=ai-software-factory-code/15">2 others ›</a></span>`,
 	} {
 		if !strings.Contains(face, want) {
 			t.Errorf("the small card lacks %q:\n%s", want, face)
@@ -1218,7 +1218,7 @@ func TestNeedsYouCardOpensItsDrawerFromAnywhere(t *testing.T) {
 	if !strings.HasPrefix(face, `<article class="card face need`) {
 		t.Fatalf("the needs-you card is no small card with a data-card:\n%s", face)
 	}
-	open := strings.Index(face, `<a class="open" href="#card=t-q"><span class="visually-hidden">Open #15</span></a>`)
+	open := strings.Index(face, `<a class="open" href="#card=ai-software-factory-code/15"><span class="visually-hidden">Open #15</span></a>`)
 	band, para := strings.Index(face, `<p class="band">`), strings.Index(face, `<p class="para">`)
 	if strings.Count(face, "<article") != 1 || open < 0 || band < open || para < band {
 		t.Errorf("the open link, the band and the paragraph do not sit in the one article:\n%s", face)
@@ -1986,7 +1986,7 @@ func TestAPlanCardsSuccessorNamesItsPlan(t *testing.T) {
 		Process: "spec", Objective: "Links API, carried on", Repository: "linkshort/linkshort", IssueNumber: 14, Source: factoryd.SourceSuccessor,
 		Parent: "t-plan", PlanKey: "links-api"}})
 	body := r.do(httptest.NewRequest(http.MethodGet, "/?project=linkshort", nil), ck).Body.String()
-	if face := faceOf(t, body, "t-s4"); !strings.Contains(face, `<span class="it place"><a class="ref-link" href="#card=t-plan">Link shortener</a> 2/3</span>`) {
+	if face := faceOf(t, body, "t-s4"); !strings.Contains(face, `<span class="it place"><a class="ref-link" href="#card=linkshort/1">Link shortener</a> 2/3</span>`) {
 		t.Errorf("the successor's face lacks its plan and its place in it:\n%s", face)
 	}
 	card := drawer(t, r, ck, "t-s4", "overview")

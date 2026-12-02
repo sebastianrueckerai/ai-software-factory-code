@@ -217,7 +217,7 @@ func (c *Console) issueLink(v *boardView, r *cardRefs, i resolvedIssue, ref stri
 		return template.HTMLEscapeString(ref)
 	}
 	base := strings.TrimSuffix(c.cfg.ForgejoPublicURL, "/") + "/" + r.t.Repository
-	href, tab, state := "#card="+i.card.ID, "", i.state
+	href, tab, state := "#card="+c.cardLink(r.ctx, v, i.card.Repository, i.card.ID, i.card.IssueNumber), "", i.state
 	switch {
 	case i.card.ID != "":
 		state = c.stateWord(r.ctx, v, i.card)

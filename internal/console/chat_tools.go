@@ -346,9 +346,9 @@ func (tool chatTool) normalized(args string) string {
 }
 
 // byTaskID names in's cards by their task ids, those a typed action's
-// args and recommended args name too: a card named by a console link is
-// the card it names, and one named by its issue number, "#5" or 5, is the
-// chat project's card of that issue.
+// args and recommended args name too: a card named by a console link or
+// its <project>/<number> is the card it names, and one named by its issue
+// number, "#5" or 5, is the chat project's card of that issue.
 func (t *turn) byTaskID(in *toolInput) error {
 	for _, id := range []*string{&in.TaskID, &in.DependsOn, &in.Card, &in.ReleaseCard} {
 		if err := t.cardID(id); err != nil {
@@ -403,6 +403,13 @@ func (t *turn) argCards(args map[string]any) (bool, error) {
 // cardID names card id by its task id as byTaskID does.
 func (t *turn) cardID(id *string) error {
 	*id = linkedCard(*id)
+	if strings.Contains(*id, "/") {
+		k, err := t.c.cardIn(t.r.Context(), t.a, *id)
+		if err == nil {
+			*id = k.ID
+		}
+		return err
+	}
 	n, err := strconv.ParseInt(strings.TrimPrefix(*id, "#"), 10, 64)
 	if err != nil || n <= 0 {
 		return nil
@@ -422,10 +429,11 @@ func (t *turn) cardID(id *string) error {
 	return nil
 }
 
-// linkedCard is the task id console link s names, the card=<id> of its
+// linkedCard is the card console link s names, the card=<id> of its
 // fragment without the drawer's :<section>: "https://…/#card=t-1:receipt"
-// and "#card=t-1" name t-1. Any other s is itself. The host decides
-// nothing: cardIn keeps a card of another project out.
+// and "#card=t-1" name t-1, "#card=code/7" names code/7. Any other s is
+// itself. The host decides nothing: cardIn keeps a card of another
+// project out.
 func linkedCard(s string) string {
 	u, err := url.Parse(strings.TrimSpace(s))
 	if err != nil {
@@ -1514,7 +1522,7 @@ func (t *turn) setView(in toolInput, reset bool) (string, *inverse, error) {
 			if err != nil {
 				return "", nil, err
 			}
-			e["card"] = task.ID
+			e["card"] = factoryd.CardLink(t.p.Name, task.ID, task.IssueNumber)
 		}
 		switch in.Theme {
 		case "":

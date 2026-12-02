@@ -118,7 +118,7 @@ func (s *Sender) sendOne(ctx context.Context, names map[string]string, d Deliver
 		name = d.Repository
 	}
 	text := clip(name+": "+d.Content, capOf(d.Venue))
-	cardURL := s.PublicURL + "/#card=" + d.TaskID
+	cardURL := s.PublicURL + "/#card=" + CardLink(names[d.Repository], d.TaskID, d.Issue)
 	var ref string
 	switch d.Venue {
 	case VenueTelegram:
@@ -207,7 +207,7 @@ func (s *Sender) editPass(ctx context.Context, names map[string]string) {
 			name = d.Repository
 		}
 		text := clip(name+": "+d.Content+" · "+ReasonLine(settled), capOf(d.Venue))
-		cardURL := s.PublicURL + "/#card=" + d.TaskID
+		cardURL := s.PublicURL + "/#card=" + CardLink(names[d.Repository], d.TaskID, d.Issue)
 		var editErr error
 		switch d.Venue {
 		case VenueTelegram:

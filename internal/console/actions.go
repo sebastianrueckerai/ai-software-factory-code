@@ -326,10 +326,21 @@ func (c *Console) eventOf(a actor, repository, taskID string, issue int64, kind 
 		Actor: a.s.user, Via: a.via, Detail: detail}
 }
 
-// cardIn is card id for a: 404 when there is none, when it is a chat task,
-// or when a's chat is another project's.
+// cardIn is card id for a, id a task id or a console link's
+// <project>/<number> (factoryd.CardLink): 404 when there is none, when it
+// is a chat task, or when a's chat is another project's.
 func (c *Console) cardIn(ctx context.Context, a actor, id string) (factoryd.Task, error) {
-	t, ok, err := c.cfg.Tasks.Task(ctx, id)
+	var t factoryd.Task
+	var ok bool
+	var err error
+	if name, number, numbered := strings.Cut(id, "/"); !numbered {
+		t, ok, err = c.cfg.Tasks.Task(ctx, id)
+	} else if n, nerr := strconv.ParseInt(number, 10, 64); nerr == nil && n > 0 {
+		var p factoryd.Project
+		if p, ok, err = c.projectOf(ctx, name); ok {
+			t, ok, err = c.cfg.Tasks.TaskByIssue(ctx, p.Repository, n)
+		}
+	}
 	switch {
 	case err != nil:
 		log.Printf("console: task %s: %v", id, err)

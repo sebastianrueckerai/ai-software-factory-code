@@ -529,7 +529,7 @@ document.addEventListener("click", function (e) {
   var card = e.target.closest("#board [data-card]");
   // a card without the open link belongs to a reader, who has no drawer
   if (!card || !card.querySelector("a.open") || String(getSelection && getSelection())) return;
-  location.hash = "#card=" + card.dataset.card;
+  location.hash = "#card=" + card.dataset.link;
 });
 // On the phone the columns are sections: Done starts folded, a tap on a
 // column's title folds or unfolds it.
@@ -728,9 +728,11 @@ document.addEventListener("click", function (e) {
   });
 })();
 
-// The card drawer docked at the right edge over the board: #card=<id> in
-// the URL opens it, on load too, and a card links there; #card=<id>:<section>
-// opens it with that section of the overview open. A routine's drawer
+// The card drawer docked at the right edge over the board: #card=<link> in
+// the URL opens it, on load too, and a card links there; <link> is the
+// card's project and number, ai-software-factory-code/2442, or the task id
+// of a card without a number. #card=<link>:<section> opens it with that
+// section of the overview open. A routine's drawer
 // opens the same way from #routine=<project>/<name>:<tab>. Escape or its
 // ✕ closes it.
 // Its tabs and related cards load into it by hx-get, and the URL follows
@@ -757,8 +759,10 @@ function showDrawer() {
     });
     return;
   }
-  var id;
-  try { id = decodeURIComponent(m[1]); } catch (err) { closeDrawer(); return; }
+  var link;
+  try { link = decodeURIComponent(m[1]); } catch (err) { closeDrawer(); return; }
+  // the card's face on the board holds the task id its cases go by
+  var face = document.querySelector("#board [data-link=\"" + CSS.escape(link) + "\"]"), id = face ? face.dataset.card : link;
   var url = "/cards/" + encodeURIComponent(id) + "/drawer" + (m[2] || m[3] ? "?tab=overview" : ""),
     shown = casesInView().filter(function (v) { return v.indexOf(id + ":") === 0; });
   if (m[3]) url += "&press=" + encodeURIComponent(m[3]);
@@ -805,7 +809,7 @@ document.addEventListener("htmx:sendError", lifeFailed);
 document.addEventListener("htmx:afterSwap", function (e) {
   var t = e.detail.target, shown = t && t.id === "drawer" && t.querySelector("[data-drawer], [data-routine-drawer]");
   if (!shown) return;
-  var hash = shown.dataset.drawer ? "#card=" + shown.dataset.drawer : "#routine=" + shown.dataset.routineDrawer;
+  var hash = shown.dataset.drawer ? "#card=" + shown.dataset.link : "#routine=" + shown.dataset.routineDrawer;
   if (location.hash !== hash) history.replaceState(null, "", hash);
   if (e.detail.requestConfig.elt.getAttribute("role") === "tab") t.querySelector("[role=tab][aria-selected=true]").focus();
 });
@@ -819,7 +823,7 @@ document.addEventListener("view", function (e) {
   var d = e.detail || {};
   if (d.card === "") return closeDrawer();
   if (typeof d.card !== "string") return;
-  var want = "#card=" + encodeURIComponent(d.card);
+  var want = "#card=" + d.card;
   if (location.hash === want) showDrawer();
   else location.hash = want;
   if (!d.tab || d.tab === "overview") return;

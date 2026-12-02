@@ -1201,7 +1201,8 @@ var chatView = (function () {
     }
   }
   function openCard(id) {
-    location.hash = "#card=" + encodeURIComponent(id);
+    var face = document.querySelector("#board [data-card=\"" + CSS.escape(id) + "\"][data-link]");
+    location.hash = "#card=" + (face ? face.dataset.link : encodeURIComponent(id));
     litCard = id;
     litUntil = Date.now() + 2600;
     lightBoard(true);

@@ -2163,23 +2163,26 @@ func TestChatNamesACardByItsIssue(t *testing.T) {
 }
 
 // A card is named by a console link too, the whole URL or its fragment,
-// with the drawer's section after the id or none: the reads answer the
-// card it names, a proposal stores its task id, a hold takes it as its
-// release card, and a link to another project's card is refused as no
-// card of this one, whatever host the link names.
+// by its task id or by its project and number, with the drawer's section
+// after it or none: the reads answer the card it names, a proposal stores
+// its task id, a hold takes it as its release card, and a link to another
+// project's card is refused as no card of this one, whatever host the
+// link names.
 func TestChatNamesACardByItsConsoleLink(t *testing.T) {
 	r, _, g := newChatRig(t)
 	withPlan(r)
 	ck, s := r.loggedIn(t)
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-x", Kind: "agent", Status: "queued", Repository: "sf/other",
-		IssueNumber: 4, Objective: "Warm the cache."}})
+		IssueNumber: 4, Objective: "Warm the cache."}},
+		factoryd.BoardTask{Task: factoryd.Task{ID: "t-y", Kind: "agent", Status: "queued", Repository: "sf/infra", IssueNumber: 4, Objective: "Pin the chart."}})
 	r.tasks.mu.Unlock()
 	r.events.Record(t.Context(), factoryd.Event{At: time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC), Repository: "sf/code", TaskID: "t-m",
 		IssueNumber: 5, Kind: factoryd.EventCardRetried, Actor: "sebastian", Via: factoryd.ViaButton})
 	link := "https://console.aisoftwarefactory.world/#card="
 	g.replies = [][]string{{fetchCall(1, "history", `{"task_id":"`+link+`t-m"}`, "history", `{"task_id":"#card=t-m:receipt"}`,
 		"card", `{"task_id":"https://elsewhere.example/#card=t-x"}`,
+		"history", `{"task_id":"`+link+`ai-software-factory-code/5:receipt"}`, "card", `{"task_id":"#card=ai-software-factory-infra/4"}`,
 		"hold_card", `{"task_id":"`+link+`t-k1","release_card":"#card=t-d","reason":"it needs the lone card"}`,
 		"close", `{"task_id":" `+link+`t-m "}`, "set_dependency", `{"task_id":"#card=t-m","depends_on":"`+link+`t-r"}`)}}
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"hold " + link + "t-k1 until " + link + "t-d lands"}})
@@ -2190,6 +2193,8 @@ func TestChatNamesACardByItsConsoleLink(t *testing.T) {
 		`tool {"arguments":{"n":20,"task_id":"` + link + `t-m"},"duration_ms":0,"name":"history","result":"` + moved + `"}`,
 		`tool {"arguments":{"n":20,"task_id":"#card=t-m:receipt"},"duration_ms":0,"name":"history","result":"` + moved + `"}`,
 		`tool {"arguments":{"task_id":"https://elsewhere.example/#card=t-x"},"duration_ms":0,"name":"card","result":"Refused: There is no card t-x in this project."}`,
+		`tool {"arguments":{"n":20,"task_id":"` + link + `ai-software-factory-code/5:receipt"},"duration_ms":0,"name":"history","result":"` + moved + `"}`,
+		`tool {"arguments":{"task_id":"#card=ai-software-factory-infra/4"},"duration_ms":0,"name":"card","result":"Refused: There is no card ai-software-factory-infra/4 in this project."}`,
 		`tool {"arguments":{"task_id":"` + link + `t-k1","release_card":"#card=t-d","reason":"it needs the lone card"},"duration_ms":0,"name":"hold_card","result":"` + held + `"}`,
 		`applied {"result":"` + held + `","tool":"hold_card"}`,
 		`proposal {"arguments":{"task_id":"t-m"},"description":"Close a card, #5 t-m \"Fix the cache. It drops entries.\"","expires":"EXPIRES","id":"TOKEN","tool":"close"}`,
@@ -2926,7 +2931,7 @@ func TestChatBoardView(t *testing.T) {
 	}
 	// the card opens the drawer, its tab with it; the theme rides
 	ev = post("?project=ai-software-factory-code", `{"card":"11","tab":"chat","theme":"light"}`)
-	if !slices.Contains(ev, `view {"card":"t-r","query":"?project=ai-software-factory-code","tab":"chat","theme":"light"}`) {
+	if !slices.Contains(ev, `view {"card":"ai-software-factory-code/11","query":"?project=ai-software-factory-code","tab":"chat","theme":"light"}`) {
 		t.Errorf("the card, tab and theme do not ride along:\n%s", strings.Join(ev, "\n"))
 	}
 	// the POST's view field is bounded: one too long reads as absent (its

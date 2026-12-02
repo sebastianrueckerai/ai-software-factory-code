@@ -103,7 +103,7 @@ func TestBoardHasNoLaneColumn(t *testing.T) {
 	code := r.do(httptest.NewRequest(http.MethodGet, "/?project=ai-software-factory-code", nil), ck).Body.String()
 	for title, want := range map[string][]string{
 		"Queued": {`<strong class="title">card 2</strong>`, `<strong class="title">card 3</strong>`, `<strong class="title">card 4</strong>`,
-			`<span class="it waits">waits for <a class="ref-link" href="#card=t-c3">#3</a> <span class="ref-of">(card 3, queued)</span>`, "Another spec"},
+			`<span class="it waits">waits for <a class="ref-link" href="#card=linkshort/3">#3</a> <span class="ref-of">(card 3, queued)</span>`, "Another spec"},
 		"Done":             {"Link shortener", `<strong class="title">card 5</strong>`},
 		"code Queued":      {"an improvement"},
 		"code In progress": {"fix the cache"},
@@ -121,11 +121,11 @@ func TestBoardHasNoLaneColumn(t *testing.T) {
 	}
 	// the plan's four cards name it as their place, and so does the done
 	// card's opened card
-	if got := strings.Count(body, `<span class="it place"><a class="ref-link" href="#card=t-plan">Link shortener</a>`); got != 4 {
+	if got := strings.Count(body, `<span class="it place"><a class="ref-link" href="#card=linkshort/1">Link shortener</a>`); got != 4 {
 		t.Errorf("%d cards name plan #1 as their place, want its 4 cards", got)
 	}
 	if d := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-c5/drawer?project=linkshort", nil), ck).Body.String(); !strings.Contains(d,
-		`<p class="o-line"><span class="it st">done</span> <span class="it place"><a class="ref-link" href="#card=t-plan">Link shortener</a></span>`) {
+		`<p class="o-line"><span class="it st">done</span> <span class="it place"><a class="ref-link" href="#card=linkshort/1">Link shortener</a></span>`) {
 		t.Errorf("the done card's opened card does not name its plan:\n%s", d)
 	}
 	if !strings.Contains(body, `<option value="linkshort" selected>linkshort</option>`) || strings.Contains(body, "every project") {
@@ -155,16 +155,16 @@ func TestBoardPlanParentOutsideItsCards(t *testing.T) {
 			Repository: "linkshort/linkshort", IssueNumber: 2, Source: factoryd.SourcePlan, Parent: "t-plan", PlanKey: "k2"}},
 	}
 	body := r.do(httptest.NewRequest(http.MethodGet, "/?project=linkshort", nil), ck).Body.String()
-	if !strings.Contains(faceOf(t, body, "t-c"), `<span class="it place"><a class="ref-link" href="#card=t-plan">fix prod latency</a>`) {
+	if !strings.Contains(faceOf(t, body, "t-c"), `<span class="it place"><a class="ref-link" href="#card=ai-software-factory-code/1">fix prod latency</a>`) {
 		t.Errorf("the card's place does not name its plan, a card of another project:\n%s", body)
 	}
 	if strings.Contains(body, "Link shortener") {
 		t.Errorf("the board shows the other project's plan card:\n%s", body)
 	}
-	for _, n := range []int64{0, 1} {
+	for n, link := range map[int64]string{0: "t-plan", 1: "ai-software-factory-code/1"} {
 		r.tasks.tasks[0].IssueNumber = n
 		if d := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-c/drawer?tab=overview&project=linkshort", nil), ck).Body.String(); !strings.Contains(d,
-			`<span class="it place"><a class="ref-link" href="#card=t-plan">fix prod latency</a></span>`) {
+			`<span class="it place"><a class="ref-link" href="#card=`+link+`">fix prod latency</a></span>`) {
 			t.Errorf("the opened card of a child of a named plan with issue %d does not name the plan:\n%s", n, d)
 		}
 	}
@@ -348,8 +348,8 @@ func TestDonePlanRollsUpItsChildren(t *testing.T) {
 	drawer := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-plan/drawer?project=linkshort", nil), ck).Body.String()
 	for _, want := range []string{
 		`<summary>The plan<span class="hint">Link shortener, 5 cards, 1 ended</span></summary>`,
-		`<li><a class="ref-link" href="#card=t-c2">#2</a> <span class="ref-of">(card 2, queued)</span></li>`,
-		`<li><a class="ref-link" href="#card=t-c5">#5</a> <span class="ref-of">(card 5, done)</span></li>`,
+		`<li><a class="ref-link" href="#card=linkshort/2">#2</a> <span class="ref-of">(card 2, queued)</span></li>`,
+		`<li><a class="ref-link" href="#card=linkshort/5">#5</a> <span class="ref-of">(card 5, done)</span></li>`,
 		`<li>card 6 <span class="meta">not filed yet</span></li>`,
 	} {
 		if !strings.Contains(drawer, want) {
@@ -605,9 +605,9 @@ func TestPlanViewsShowTakeOffMain(t *testing.T) {
 		}
 	}
 	ck, _ := r.loggedIn(t)
-	want := `<button type="submit" class="pick">Confirm the plan</button> <span class="effect">Reverts <a class="ref-link" href="#card=t-c2">#2</a> <span class="ref-of">(card 2, queued)</span>, ` +
-		`<a class="ref-link" href="#card=t-c4">#4</a> <span class="ref-of">(card 4, queued)</span> and ` +
-		`<a class="ref-link" href="#card=t-c5">#5</a> <span class="ref-of">(card 5, done)</span> from main, then the plan&#39;s cards start.</span>`
+	want := `<button type="submit" class="pick">Confirm the plan</button> <span class="effect">Reverts <a class="ref-link" href="#card=linkshort/2">#2</a> <span class="ref-of">(card 2, queued)</span>, ` +
+		`<a class="ref-link" href="#card=linkshort/4">#4</a> <span class="ref-of">(card 4, queued)</span> and ` +
+		`<a class="ref-link" href="#card=linkshort/5">#5</a> <span class="ref-of">(card 5, done)</span> from main, then the plan&#39;s cards start.</span>`
 	card := approvalFaceOf(t, planDrawer(t, r, ck), "t-plan")
 	if !strings.Contains(card, want) {
 		t.Errorf("the plan card lacks %q:\n%s", want, card)
@@ -745,7 +745,7 @@ func TestDonePlanListsEachKeysCard(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	drawer := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-plan/drawer?project=linkshort", nil), ck).Body.String()
 	for _, want := range []string{`<span class="hint">Link shortener, 4 cards, 1 ended</span>`,
-		`<li><a class="ref-link" href="#card=` + succ + `">#7</a> <span class="ref-of">(card 2, carried on, building)</span></li>`} {
+		`<li><a class="ref-link" href="#card=linkshort/7">#7</a> <span class="ref-of">(card 2, carried on, building)</span></li>`} {
 		if !strings.Contains(drawer, want) {
 			t.Errorf("the plan's opened card lacks %q:\n%s", want, drawer)
 		}
@@ -777,7 +777,7 @@ func TestDonePlanDrawerRoundsCountEachKeysCard(t *testing.T) {
 	ck, _ := r.loggedIn(t)
 	drawer := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-plan/drawer?project=linkshort", nil), ck).Body.String()
 	for _, want := range []string{`<span class="hint">Link shortener, 5 cards, 2 ended</span>`,
-		`<ol class="plan-rows"><li><a class="ref-link" href="#card=` + succ + `">#10</a> <span class="ref-of">(card 9, carried on, done)</span></li>`} {
+		`<ol class="plan-rows"><li><a class="ref-link" href="#card=linkshort/10">#10</a> <span class="ref-of">(card 9, carried on, done)</span></li>`} {
 		if !strings.Contains(drawer, want) {
 			t.Errorf("the plan's opened card lacks %q:\n%s", want, drawer)
 		}
@@ -805,7 +805,7 @@ func TestTakeOffMainNamesEachKeysCard(t *testing.T) {
 			Process: "spec", Objective: "card 2, carried on", Repository: "linkshort/linkshort", IssueNumber: 7, Source: factoryd.SourceSuccessor,
 			Parent: "t-plan", PlanKey: "k2"}})
 	ck, _ := r.loggedIn(t)
-	want := `<button type="submit" class="pick">Confirm the plan</button> <span class="effect">Reverts <a class="ref-link" href="#card=` + succ + `">#7</a> ` +
+	want := `<button type="submit" class="pick">Confirm the plan</button> <span class="effect">Reverts <a class="ref-link" href="#card=linkshort/7">#7</a> ` +
 		`<span class="ref-of">(card 2, carried on, merged)</span> from main, then the plan&#39;s cards start.</span>`
 	if card := approvalFaceOf(t, planDrawer(t, r, ck), "t-plan"); !strings.Contains(card, want) {
 		t.Errorf("the plan card lacks %q:\n%s", want, card)

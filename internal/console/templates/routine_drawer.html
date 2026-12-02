@@ -10,7 +10,7 @@
 <div id="drawer-panel" class="drawer-body" role="tabpanel">
 {{range .Problems}}<p class="problem" role="alert">{{.}}</p>
 {{end}}{{if eq .Tab "overview"}}<dl class="top-block">
-{{range .Rows}}<dt>{{.Term}}</dt><dd{{with .Class}} class="{{.}}"{{end}}>{{if .Card}}<a href="#card={{.Card}}">{{.Value}}</a>{{else}}{{.Value}}{{end}}{{with .Why}} <span class="why">· {{.}}</span>{{end}}</dd>
+{{range .Rows}}<dt>{{.Term}}</dt><dd{{with .Class}} class="{{.}}"{{end}}>{{if .Card}}<a href="{{cardHref .Card}}">{{.Value}}</a>{{else}}{{.Value}}{{end}}{{with .Why}} <span class="why">· {{.}}</span>{{end}}</dd>
 {{end}}</dl>
 <div class="o-answers">{{range .Answers}}{{template "answer" .}}{{end}}</div>
 {{if .Brief}}<details class="sec" data-sec="brief"><summary>The brief<span class="hint">{{.View.Routine.Brief}}</span></summary><div class="sec-body"><p class="objective-body">{{.Brief}}</p></div></details>
@@ -25,5 +25,5 @@
 {{template "routine-config" .}}
 {{end}}</div>
 </div>
-{{define "routine-runs"}}<div class="life runs">{{range .}}<span class="mono">{{.Due}}</span><span class="mono">{{if .Issue}}<a href="#card={{.TaskID}}">#{{.Issue}}</a>{{end}}</span><span class="k {{.Class}}">{{.Outcome}}</span><span class="mono num">{{.Duration}}</span><span class="mono num">{{if .Costs}}{{eur .EUR}} EUR{{end}}</span><span class="tnote">{{.Note}}</span>{{end}}</div>{{end}}
+{{define "routine-runs"}}<div class="life runs">{{range .}}<span class="mono">{{.Due}}</span><span class="mono">{{if .Issue}}<a href="{{cardHref .Link}}">#{{.Issue}}</a>{{end}}</span><span class="k {{.Class}}">{{.Outcome}}</span><span class="mono num">{{.Duration}}</span><span class="mono num">{{if .Costs}}{{eur .EUR}} EUR{{end}}</span><span class="tnote">{{.Note}}</span>{{end}}</div>{{end}}
 {{define "routine-config"}}<pre>{{.Config}}</pre><p class="quiet">A change of schedule is a configuration change. {{if .Factory}}This routine is the factory's, in policy.yaml. Skip the next run and Run it now act for every project with a template.{{else}}Ask the project agent to change this.{{end}}</p>{{end}}

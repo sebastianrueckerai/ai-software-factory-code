@@ -69,7 +69,10 @@ resources page, a period that recurs and no instant.
   ones first) in four columns: Needs you, Queued (`queued`,
   `waiting-deps`, `waiting-image`), In progress and Done; they are the one
   board. `?project=<name>` (a select at the top) shows one
-  project. Needs you holds approval requests, escalations with their
+  project. A link opens a card's drawer by its project and number,
+  `#card=ai-software-factory-code/2442`. A card without a number has
+  the link `#card=<task id>`.
+  Needs you holds approval requests, escalations with their
   reason, read from the escalation's intake event, and an answer box,
   human tasks, and cards waiting on their author. A helper task (a card's
   screening, a plan's proof writing) is no card: while it runs
