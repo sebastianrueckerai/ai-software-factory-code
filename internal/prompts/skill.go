@@ -10,9 +10,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// GuideToolName is the tool that fetches a step's skills. A profile with
-// skills offers it by itself, so no tool list names it.
-const GuideToolName = "guide"
+// ManualFactory is the manual tool's topic that answers with the factory's
+// manual. The other topics are the step's skills.
+const ManualFactory = "factory"
+
+// ManualAbout is the manual tool's line for a step whose manual holds more
+// than the factory's topic.
+const ManualAbout = "The factory and how to do parts of your job: call with no topic to list the topics."
 
 // readSkills reads skills/<agent>/<name>.md, trimmed, by "<agent>/<name>".
 func readSkills(fsys fs.FS) (map[string]string, error) {
@@ -70,85 +74,105 @@ func (c *catalog) checkSkills(p Profile, bad func(string, ...any) error) error {
 			gatedBy[tool] = skill
 		}
 	}
-	if len(gatedBy) > 0 && p.Gated.Lead == "" {
-		return bad("a skill gates a tool, so gated.lead must hold the guide tool's first line in a gated session")
-	}
 	if p.Gated.Drop != "" && !strings.Contains(c.paragraphs[p.Paragraph], " "+p.Gated.Drop) {
 		return bad("gated.drop is no sentence of steps/%s.md", p.Paragraph)
 	}
-	for _, list := range [][]string{p.Tools.Gateway, p.Tools.Chat, p.Tools.Rare, p.Tools.Attached} {
-		if slices.Contains(list, GuideToolName) {
-			return bad("tool %s comes from the skills key, no tool list names it", GuideToolName)
-		}
+	if len(p.Skills) > 0 && !slices.Contains(slices.Concat(p.Tools.Gateway, p.Tools.Chat), policy.ToolManual) {
+		return bad("skills are topics of the tool %s, which the step lacks", policy.ToolManual)
 	}
 	return nil
 }
 
 // Skill is name's body for step with a project's change: the skill file
 // without its trigger and blank line. Not a skill of the job is false, and
-// the string is the refusal the guide tool answers with.
+// the string is the refusal the manual tool answers with.
 func Skill(step, name string, change policy.StepChange) (string, bool) {
 	return texts.skill(step, name, change)
 }
 
 func (c *catalog) skill(step, name string, change policy.StepChange) (string, bool) {
 	p := c.resolve(step, change)
-	if p.Step == "" {
-		return "", false
-	}
-	var names []string
+	names := []string{ManualFactory}
 	for _, skill := range p.Skills {
 		base := path.Base(skill)
+		if p.lacksToolsOf(base) {
+			continue
+		}
 		if base == name {
 			_, body, _ := skillBody(c.skills[skill])
 			return body, true
 		}
 		names = append(names, base)
 	}
-	return "guide: " + name + " is no skill of this job: read one of " + strings.Join(names, ", "), false
+	return policy.ToolManual + ": " + name + " is no topic of this job: read one of " + strings.Join(names, ", "), false
 }
 
-// GuideTool is step's guide tool with a project's change: its description
-// the one head line and one <name>: <trigger> line per skill, its parameter
-// name the enum of the base names. A step with no skills offers none. In a
-// gated session the head line is the profile's gated.lead, and a skill that
-// gates a tool has no line: its tool hands it out.
-func GuideTool(step string, change policy.StepChange) (Tool, bool) {
-	return texts.guideTool(step, change)
+// ManualTool is step's manual tool with a project's change, for a step
+// whose manual holds more than the factory's topic: one line that says what
+// a call with no topic answers, and the parameter topic with the enum of
+// the topics. A step with the one topic is false: its manual tool takes no
+// field and answers with the factory's manual.
+func ManualTool(step string, change policy.StepChange) (Tool, bool) {
+	return texts.manualTool(step, change)
 }
 
-func (c *catalog) guideTool(step string, change policy.StepChange) (Tool, bool) {
-	p := c.resolve(step, change)
-	if len(p.Skills) == 0 {
-		return Tool{}, false
-	}
-	description := []string{"Read a skill of your job before you act on it."}
-	if change.Gated() {
-		description[0] = p.Gated.Lead
-	}
-	names := make([]string, 0, len(p.Skills))
-	for _, skill := range p.Skills {
-		if change.Gated() && len(p.Gated.Skills[path.Base(skill)]) > 0 {
-			continue
-		}
-		trigger, _, _ := skillBody(c.skills[skill])
-		description = append(description, path.Base(skill)+": "+trigger)
-		names = append(names, path.Base(skill))
-	}
-	if len(names) == 0 {
+func (c *catalog) manualTool(step string, change policy.StepChange) (Tool, bool) {
+	names, _ := c.manualTopics(step, change)
+	if len(names) == 1 {
 		return Tool{}, false
 	}
 	return Tool{
-		Name:        GuideToolName,
-		Description: strings.Join(description, "\n"),
+		Name:        policy.ToolManual,
+		Description: ManualAbout,
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"name": map[string]any{"type": "string", "enum": names},
+				"topic": map[string]any{"type": "string", "enum": names},
 			},
-			"required": []string{"name"},
 		},
 	}, true
+}
+
+// ManualIndex is what step's manual tool answers a call with no topic: one
+// <topic>: <line> per topic, the factory's first. A skill about tools the
+// session lacks has no line. In a gated session a skill that gates a tool
+// has none either: its tool hands it out.
+func ManualIndex(step string, change policy.StepChange) string {
+	_, lines := texts.manualTopics(step, change)
+	return "Call manual with one of these topics:\n" + strings.Join(lines, "\n")
+}
+
+func (c *catalog) manualTopics(step string, change policy.StepChange) (names, lines []string) {
+	p := c.resolve(step, change)
+	names = []string{ManualFactory}
+	lines = []string{ManualFactory + ": how the factory works: the card states, the gates, the process"}
+	for _, skill := range p.Skills {
+		if change.Gated() && len(p.Gated.Skills[path.Base(skill)]) > 0 || p.lacksToolsOf(path.Base(skill)) {
+			continue
+		}
+		trigger, _, _ := skillBody(c.skills[skill])
+		names = append(names, path.Base(skill))
+		lines = append(lines, path.Base(skill)+": "+trigger)
+	}
+	return names, lines
+}
+
+// lacksToolsOf is whether the skill named base is about tools and the
+// profile, with its change, holds none of them.
+func (p Profile) lacksToolsOf(base string) bool {
+	tools := p.Gated.Skills[base]
+	offered := slices.Concat(p.Tools.Gateway, p.Tools.Chat, p.Tools.Rare, p.Tools.Attached)
+	return len(tools) > 0 && !slices.ContainsFunc(tools, func(tool string) bool { return slices.Contains(offered, tool) })
+}
+
+// SkillTools are the tools of step that a skill is about.
+func SkillTools(step string) []string {
+	var tools []string
+	for _, list := range texts.profiles[step].Gated.Skills {
+		tools = append(tools, list...)
+	}
+	slices.Sort(tools)
+	return tools
 }
 
 // Gate is the hand-out of tool's first call in a gated session of step: the

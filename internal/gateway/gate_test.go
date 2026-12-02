@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
@@ -32,7 +31,6 @@ type gateEnv struct {
 func newGateEnv(t *testing.T, session, gate string) *gateEnv {
 	t.Helper()
 	pv := toolPolicy(policy.ToolCap{})
-	pv.Document.Classes["coder"].Tools[policy.ToolGuide] = policy.ToolCap{}
 	project := pv.Projects["code"]
 	project.Steps = map[string]policy.StepChange{"coding-card": {Gate: gate}}
 	pv.Projects["code"] = project
@@ -59,19 +57,6 @@ func (e *gateEnv) call(t *testing.T, tool string, args map[string]any) (string, 
 		t.Fatal(err)
 	}
 	return res.Content[0].(*mcp.TextContent).Text, res.IsError
-}
-
-func (e *gateEnv) guideDescription(t *testing.T) string {
-	t.Helper()
-	list, err := e.session.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	i := slices.IndexFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == policy.ToolGuide })
-	if i < 0 {
-		t.Fatal("tools/list holds no guide")
-	}
-	return list.Tools[i].Description
 }
 
 // skillText is the body of a coding skill's file: what follows its first
@@ -127,13 +112,17 @@ func TestGateTheOtherToolOfTheSkillRunsAtOnce(t *testing.T) {
 	}
 }
 
-func TestGateAGuideReadLiftsTheGate(t *testing.T) {
+func TestGateAManualReadLiftsTheGate(t *testing.T) {
 	e := newGateEnv(t, gatedSession, "on")
-	if text, isErr := e.call(t, policy.ToolGuide, map[string]any{"name": "delegate-card"}); isErr || text != skillText(t, "delegate-card") {
-		t.Fatalf("guide of delegate-card = %q (error %v), want the skill's body", text, isErr)
+	if text, isErr := e.call(t, policy.ToolManual, map[string]any{"topic": "delegate-card"}); isErr || text != skillText(t, "delegate-card") {
+		t.Fatalf("manual of delegate-card = %q (error %v), want the skill's body", text, isErr)
+	}
+	rows := e.store.auditRows()
+	if a := rows[len(rows)-1]; a.Decision != "skill_read" || a.Tool != policy.ToolManual || a.Reason != "delegate-card" || a.Session != gatedSession {
+		t.Fatalf("the read's audit row = %+v, want skill_read of delegate-card on manual in the session", a)
 	}
 	if text, isErr := e.call(t, policy.ToolDelegate, aDelegation); isErr || len(e.delegator.calls) != 1 {
-		t.Fatalf("delegate after the guide's read = %q (error %v), want it to run", text, isErr)
+		t.Fatalf("delegate after the manual's read = %q (error %v), want it to run", text, isErr)
 	}
 	if text, _ := e.call(t, policy.ToolRequestInfo, aQuestion); !strings.HasSuffix(text, "Now call request_info again, written this way.") {
 		t.Fatalf("request_info = %q, want the hand-out: the read was of another skill", text)
@@ -149,10 +138,12 @@ func TestGateIsPerSession(t *testing.T) {
 }
 
 // A session without the gate is today's session: every gated tool runs at
-// its first call, and the guide lists the four skills under today's line.
+// its first call, and the manual lists the factory and the four skills.
 func TestGateLeavesADirectSessionAlone(t *testing.T) {
-	today := "Read a skill of your job before you act on it.\n" +
-		"debugging: when an error does not show its cause, or a reported fault does not happen\n" +
+	const head = "Call manual with one of these topics:\n" +
+		"factory: how the factory works: the card states, the gates, the process\n" +
+		"debugging: when an error does not show its cause, or a reported fault does not happen"
+	today := head + "\n" +
 		"delegate-card: before delegate\n" +
 		"ask-human: before escalate or request_info\n" +
 		"request-tool: when a command needs a program the sandbox lacks"
@@ -163,8 +154,8 @@ func TestGateLeavesADirectSessionAlone(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newGateEnv(t, tc.session, tc.gate)
-			if got := e.guideDescription(t); got != today {
-				t.Errorf("guide = %q, want today's %q", got, today)
+			if got, isErr := e.call(t, policy.ToolManual, nil); isErr || got != today {
+				t.Errorf("manual = %q (error %v), want today's %q", got, isErr, today)
 			}
 			if text, isErr := e.call(t, policy.ToolEscalate, anEscalation); isErr || !strings.HasPrefix(text, "escalated; this session will end") {
 				t.Errorf("the first escalate = %q (error %v), want it to run", text, isErr)
@@ -175,7 +166,7 @@ func TestGateLeavesADirectSessionAlone(t *testing.T) {
 		})
 	}
 	gated := newGateEnv(t, gatedSession, "chance")
-	if got, want := gated.guideDescription(t), "Stuck? Read how to go on before you try more.\ndebugging: when an error does not show its cause, or a reported fault does not happen"; got != want {
-		t.Errorf("the gated guide = %q, want %q", got, want)
+	if got, isErr := gated.call(t, policy.ToolManual, nil); isErr || got != head {
+		t.Errorf("the gated manual = %q (error %v), want %q", got, isErr, head)
 	}
 }

@@ -198,8 +198,8 @@ func TestWireWordsSplitTheHarnessFromTheTools(t *testing.T) {
 // The project agent's row counts the tools on the wire and behind
 // tool_schema. The fixture's human writes the project and approves
 // nothing, so of the 46 core tools retry, approve_merge and answer_criteria
-// are not offered: the 43 core tools of the capture's role, tool_schema
-// and guide, 45 on the wire. Of the 32 rare tools promote_resource,
+// are not offered: the 43 core tools of the capture's role and
+// tool_schema, 44 on the wire. Of the 32 rare tools promote_resource,
 // invite, github_export, github_sync, replan, set_pool, set_autonomy,
 // routine_write and routine_delete are not: 23 behind.
 func TestIndexPrintsToolTiers(t *testing.T) {
@@ -208,15 +208,15 @@ func TestIndexPrintsToolTiers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row.tools != 45 || row.behind != 23 {
-		t.Fatalf("the row counts %d on the wire and %d behind, want 45 and 23", row.tools, row.behind)
+	if row.tools != 44 || row.behind != 23 {
+		t.Fatalf("the row counts %d on the wire and %d behind, want 44 and 23", row.tools, row.behind)
 	}
 	md, failures := index([]indexRow{row}, "deadbeef", "policyhash", "opencode 1.19.6")
 	if len(failures) != 0 {
 		t.Fatalf("failures: %v", failures)
 	}
-	if !strings.Contains(md, " | 45 + 23 on request | ") {
-		t.Errorf("the index lacks the row's 45 and 23:\n%s", md)
+	if !strings.Contains(md, " | 44 + 23 on request | ") {
+		t.Errorf("the index lacks the row's 44 and 23:\n%s", md)
 	}
 }
 

@@ -7,7 +7,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
 // gatedTurn is a chat turn of thread conv on a project whose project-agent
@@ -33,15 +32,10 @@ func agentSkill(t *testing.T, name string) string {
 	return body
 }
 
-func guideLine(t *testing.T, trn *turn) string {
+func manualIndex(t *testing.T, trn *turn) string {
 	t.Helper()
-	for _, d := range trn.offered() {
-		if d.Name == prompts.GuideToolName {
-			return d.Description
-		}
-	}
-	t.Fatal("the turn offers no guide tool")
-	return ""
+	res, _, _ := trn.call(factoryd.OperatorCall{Name: policy.ToolManual, Arguments: `{}`})
+	return res
 }
 
 const anAsk = `{"question":"Which of the two plans goes first?"}`
@@ -70,20 +64,20 @@ func TestTheChatsGateHandsOutTheSkillOnce(t *testing.T) {
 	}
 }
 
-func TestTheChatsGateIsLiftedByAGuideReadAndByTheThreadsRows(t *testing.T) {
+func TestTheChatsGateIsLiftedByAManualReadAndByTheThreadsRows(t *testing.T) {
 	trn := gatedTurn(t, 2, "on")
-	if res, _, _ := trn.call(factoryd.OperatorCall{Name: prompts.GuideToolName, Arguments: `{"name":"ask"}`}); res != agentSkill(t, "ask") {
-		t.Fatalf("guide of ask = %q, want the skill's body", res)
+	if res, _, _ := trn.call(factoryd.OperatorCall{Name: policy.ToolManual, Arguments: `{"topic":"ask"}`}); res != agentSkill(t, "ask") {
+		t.Fatalf("manual of ask = %q, want the skill's body", res)
 	}
 	if res, _, _ := trn.call(factoryd.OperatorCall{Name: "ask", Arguments: anAsk}); strings.Contains(res, "Now call") {
-		t.Fatalf("ask after the guide's read = %q, want it to run", res)
+		t.Fatalf("ask after the manual's read = %q, want it to run", res)
 	}
 	rows := []factoryd.ChatMessage{
 		{Role: "assistant", ToolCalls: []factoryd.ChatToolCall{{Name: "new_card", Arguments: `{}`}, {Name: "costs", Arguments: `{}`}}},
-		{Role: "assistant", ToolCalls: []factoryd.ChatToolCall{{Name: prompts.GuideToolName, Arguments: `{"name":"tables"}`}}},
+		{Role: "assistant", ToolCalls: []factoryd.ChatToolCall{{Name: policy.ToolManual, Arguments: `{"topic":"tables"}`}}},
 	}
 	if got := threadSkills(rows, policy.StepChange{Gate: "on"}); len(got) != 2 || got[0] != "card-text" || got[1] != "tables" {
-		t.Fatalf("threadSkills = %q, want card-text from the new_card call and tables from the guide call", got)
+		t.Fatalf("threadSkills = %q, want card-text from the new_card call and tables from the manual call", got)
 	}
 }
 
@@ -91,7 +85,8 @@ func TestTheChatsGateIsLiftedByAGuideReadAndByTheThreadsRows(t *testing.T) {
 // gate and thread 3 none: the SHA-256 of c-2 starts with 0x62, even, and
 // that of c-3 with 0x6b, odd (sha256sum).
 func TestTheChatsGateLeavesADirectThreadAlone(t *testing.T) {
-	const today = "Read a skill of your job before you act on it.\n" +
+	const factory = "Call manual with one of these topics:\nfactory: how the factory works: the card states, the gates, the process\n"
+	const today = factory +
 		"card-text: before new_card or edit\n" +
 		"ask: before escalate or ask\n" +
 		"tables: before a reply with a table"
@@ -101,8 +96,8 @@ func TestTheChatsGateLeavesADirectThreadAlone(t *testing.T) {
 	}{"no gate key": {2, ""}, "off": {2, "off"}, "chance, odd hash": {3, "chance"}} {
 		t.Run(name, func(t *testing.T) {
 			trn := gatedTurn(t, tc.conv, tc.gate)
-			if got := guideLine(t, trn); got != today {
-				t.Errorf("guide = %q, want today's %q", got, today)
+			if got := manualIndex(t, trn); got != today {
+				t.Errorf("manual = %q, want today's %q", got, today)
 			}
 			if res, _, _ := trn.call(factoryd.OperatorCall{Name: "ask", Arguments: anAsk}); strings.Contains(res, "Now call") {
 				t.Errorf("the first ask = %q, want it to run", res)
@@ -110,8 +105,8 @@ func TestTheChatsGateLeavesADirectThreadAlone(t *testing.T) {
 		})
 	}
 	trn := gatedTurn(t, 2, "chance")
-	if got, want := guideLine(t, trn), "Read how to write it before you write it.\ntables: before a reply with a table"; got != want {
-		t.Errorf("the gated guide = %q, want %q", got, want)
+	if got, want := manualIndex(t, trn), factory+"tables: before a reply with a table"; got != want {
+		t.Errorf("the gated manual = %q, want %q", got, want)
 	}
 	if res, _, _ := trn.call(factoryd.OperatorCall{Name: "ask", Arguments: anAsk}); !strings.HasSuffix(res, "Now call ask again, written this way.") {
 		t.Errorf("the first ask of thread 2 under chance = %q, want the hand-out", res)

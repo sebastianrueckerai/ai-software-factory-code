@@ -44,9 +44,9 @@ type TaskCosts struct {
 	OutputTokens int
 }
 
-// The audit decisions that give a session a skill's text: the guide tool's
-// read, and the hand-out at the first call of a tool the skill gates. Both
-// rows hold the skill's name as their reason.
+// The audit decisions that give a session a skill's text: the manual tool's
+// read of the skill, and the hand-out at the first call of a tool the skill
+// gates. Both rows hold the skill's name as their reason.
 const (
 	DecisionSkillRead   = "skill_read"
 	DecisionSkillHanded = "skill_handed"

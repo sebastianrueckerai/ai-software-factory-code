@@ -198,7 +198,7 @@ const DefaultParallelTurns = 3
 
 // ChatTools are the project agent's tools, one per console action and
 // the reads.
-var ChatTools = []string{"system", "board", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff",
+var ChatTools = []string{ToolManual, "board", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff",
 	"plan", "pr", "file", "tree", "grep", "outline", "uses", "web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search", "ci",
 	"alerts", "deployment_health", "cluster_facts", "resources", "settings", "policy", "project_images",
 	"promote_resource", "release_resource",
@@ -1314,10 +1314,6 @@ const (
 	ToolRequestStatus  = "resource_request_status"
 	ToolRequestInfo    = "request_info"
 	ToolManual         = "manual"
-	// ToolGuide returns one of the session's skills, whose trigger lines its
-	// description holds; a profile's skills key offers it, no tool list names
-	// it.
-	ToolGuide = "guide"
 	// ToolDeploymentHealth reads a Deployment of the task's project as
 	// factoryd sees it: its pods, restarts, last terminations and the last
 	// hour's events, never a log or a Secret.
@@ -1400,7 +1396,7 @@ func CutAskRefusal(reason string, parts []string) string {
 }
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileMap, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolGuide}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileMap, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {

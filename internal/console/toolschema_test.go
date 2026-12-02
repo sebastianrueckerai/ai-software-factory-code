@@ -18,7 +18,7 @@ import (
 // tool_schema and attachedTools the 3 an attachment brings, each in
 // policy.ChatTools order.
 var (
-	coreTools = []string{"system", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff", "plan", "pr", "file", "tree", "grep",
+	coreTools = []string{"manual", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff", "plan", "pr", "file", "tree", "grep",
 		"outline", "uses", "web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search", "new_card", "comment", "tell_card",
 		"retry", "request_changes", "approve_merge", "deny_merge", "answer_criteria", "close", "edit", "give_room", "hold_card", "release_hold", "read_doc",
 		"notes_read", "notes_write", "escalate", "active_threads", "chat_search", "inbox", "watch_card", "unwatch_card", "set_timer", "ask"}
@@ -124,12 +124,12 @@ func toolEvent(t *testing.T, line string) (string, any, string) {
 	return e.Name, e.Arguments, e.Result
 }
 
-// A fresh thread with no attachment offers the 46 core tools, tool_schema
-// and guide, 48, and no rare or attached tool.
+// A fresh thread with no attachment offers the 46 core tools and
+// tool_schema, 47, and no rare or attached tool.
 func TestOfferedHoldsTheCoreAndToolSchema(t *testing.T) {
 	calls, _ := newAgentRig(t).turn(t, [][]string{{say("ok")}})
 	names, _ := requestTools(t, calls[0])
-	equal(t, "the tools", names, append(slices.Clone(coreTools), ToolSchemaName, prompts.GuideToolName))
+	equal(t, "the tools", names, append(slices.Clone(coreTools), ToolSchemaName))
 }
 
 // tool_schema's description indexes the 32 rare tools, one "name: about"
@@ -196,7 +196,7 @@ func TestAttachedToolsFollowTheAttachment(t *testing.T) {
 	}
 	calls, _ = a.turn(t, [][]string{{say("ok")}}, testFile{name: "spec.md", data: []byte("one line\n")})
 	names, _ = requestTools(t, calls[0])
-	equal(t, "the tools with an attachment", names, slices.Concat(coreTools, attachedTools, []string{ToolSchemaName, prompts.GuideToolName}))
+	equal(t, "the tools with an attachment", names, slices.Concat(coreTools, attachedTools, []string{ToolSchemaName}))
 }
 
 // tool_schema of a core tool or of a name no rare tool has answers what
@@ -252,25 +252,37 @@ func TestToolBudget(t *testing.T) {
 	}
 }
 
-// The chat's guide call answers one of the project agent's skills with its
-// body, and a name that is no skill of the job with the refusal that names
-// the skills to read.
-func TestTheChatAnswersAGuideCall(t *testing.T) {
+// The chat's manual call with no topic lists the factory and the project
+// agent's skills, with a skill's name answers its body, and with a topic
+// that is no skill of the job the refusal that names the topics to read.
+func TestTheChatAnswersAManualCall(t *testing.T) {
 	a := newAgentRig(t)
 	var events []string
 	trn := a.r.chatTurnOf(t, a.s, &events)
-	res, _, _ := trn.call(factoryd.OperatorCall{Name: prompts.GuideToolName, Arguments: `{"name":"tables"}`})
+	res, _, _ := trn.call(factoryd.OperatorCall{Name: policy.ToolManual, Arguments: `{}`})
+	const index = "Call manual with one of these topics:\n" +
+		"factory: how the factory works: the card states, the gates, the process\n" +
+		"card-text: before new_card or edit\n" +
+		"ask: before escalate or ask\n" +
+		"tables: before a reply with a table"
+	if res != index {
+		t.Errorf("manual = %q, want %q", res, index)
+	}
+	res, _, _ = trn.call(factoryd.OperatorCall{Name: policy.ToolManual, Arguments: `{"topic":"tables"}`})
 	full, err := os.ReadFile("../prompts/skills/project-agent/tables.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, body, _ := strings.Cut(strings.TrimSpace(string(full)), "\n\n")
 	if res != body {
-		t.Errorf("guide = %q, want the tables skill's body", res)
+		t.Errorf("manual tables = %q, want the tables skill's body", res)
 	}
-	res, _, _ = trn.call(factoryd.OperatorCall{Name: prompts.GuideToolName, Arguments: `{"name":"debugging"}`})
-	const want = "guide: debugging is no skill of this job: read one of card-text, ask, tables"
+	if !slices.Equal(trn.skills, []string{"tables"}) {
+		t.Errorf("the turn's skills = %q, want tables alone", trn.skills)
+	}
+	res, _, _ = trn.call(factoryd.OperatorCall{Name: policy.ToolManual, Arguments: `{"topic":"debugging"}`})
+	const want = "manual: debugging is no topic of this job: read one of factory, card-text, ask, tables"
 	if res != want {
-		t.Errorf("guide = %q, want %q", res, want)
+		t.Errorf("manual debugging = %q, want %q", res, want)
 	}
 }

@@ -1637,8 +1637,6 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 	switch {
 	case call.Name == ToolSchemaName:
 		result = t.toolSchema(cmp.Or(args, "{}"))
-	case call.Name == prompts.GuideToolName:
-		result = t.guide(cmp.Or(args, "{}"))
 	case !ok:
 		result = "There is no tool " + call.Name + "."
 	case t.unfetched(call.Name):

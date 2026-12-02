@@ -665,10 +665,20 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.RevertAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileRevert, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolManual, Description: "The factory, card states, the gates your pull request passes - read here."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-			return s.manualRead(c), nil, nil
-		})
+	manualTool := &mcp.Tool{Name: policy.ToolManual, Description: "The factory, card states, the gates your pull request passes - read here.", InputSchema: &jsonschema.Schema{Type: "object"}}
+	if t, ok := prompts.ManualTool(c.step, c.change()); ok {
+		manualTool.Description = t.Description
+		if b, err := json.Marshal(t.Parameters); err == nil {
+			json.Unmarshal(b, manualTool.InputSchema) // #nosec G104 -- the bytes are a marshalled schema, which always parse
+		}
+	}
+	srv.AddTool(manualTool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var in struct {
+			Topic string `json:"topic"`
+		}
+		json.Unmarshal(req.Params.Arguments, &in) // #nosec G104 -- a non-object answer is a call with no topic
+		return s.manualRead(c, in.Topic), nil
+	})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolTaskCosts, Description: "Read the task's costs: budget, spent and remaining EUR, the number of model calls and their prompt, cached and output tokens. Free."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in TaskCostsIn) (*mcp.CallToolResult, any, error) {
 			return s.taskCosts(ctx, c, in), nil, nil
@@ -688,20 +698,6 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 	if s.opts.Cloud != nil {
 		s.addCloudTools(srv, c)
 	}
-	if t, ok := prompts.GuideTool(c.step, c.change()); ok {
-		input := new(jsonschema.Schema)
-		if b, err := json.Marshal(t.Parameters); err == nil {
-			json.Unmarshal(b, input) // #nosec G104 -- the bytes are a marshalled schema, which always parse
-		}
-		srv.AddTool(&mcp.Tool{Name: policy.ToolGuide, Description: t.Description, InputSchema: input},
-			func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-				var in struct {
-					Name string `json:"name"`
-				}
-				json.Unmarshal(req.Params.Arguments, &in) // #nosec G104 -- a non-object answer is a name that is no skill of the job
-				return s.guide(ctx, c, in.Name), nil
-			})
-	}
 	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if call, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok {
@@ -720,14 +716,17 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 }
 
 // change is the project's change to the caller's step as its session runs
-// it, with the gate's chance settled by the session's ID.
+// it: the gate's chance settled by the session's ID, and without the tools
+// of a skill that the task is not admitted to.
 func (c *toolCaller) change() policy.StepChange {
-	return c.pv.StepChangeOf(c.task.Repository, c.step).Resolve(c.session)
+	change := c.pv.StepChangeOf(c.task.Repository, c.step).Resolve(c.session)
+	change.RemoveTools = slices.Concat(change.RemoveTools, slices.DeleteFunc(prompts.SkillTools(c.step), c.allows))
+	return change
 }
 
 // gate answers the first call of a gated tool in a gated session with the
 // skill's text in place of running it, and nil for every other call: the
-// session has the text once the guide tool or a tool of the same skill
+// session has the text once the manual tool or a tool of the same skill
 // gave it. A read that fails lets the call run.
 func (s *Server) gate(ctx context.Context, c *toolCaller, tool string) *mcp.CallToolResult {
 	skill, text, ok := prompts.Gate(c.step, tool, c.change())
@@ -1378,10 +1377,13 @@ func (s *Server) requestCut(ctx context.Context, c *toolCaller, in RequestCutIn)
 		"asked to cut the card; the check-in judges it. Go on with the work until it answers.")
 }
 
-// manualRead answers the manual tool with the factory manual from
-// internal/manual, the one source the project agent's manual reads too.
+// manualRead answers the manual tool. The topic factory is the factory
+// manual from internal/manual, the one source the project agent's manual
+// reads too. Any other topic is a skill of the session's step, and the read
+// is audited so that the gate knows the session holds the text. No topic is
+// the list of topics, or the factory manual for a step with no skill.
 // Free, for the classes that list it.
-func (s *Server) manualRead(c *toolCaller) *mcp.CallToolResult {
+func (s *Server) manualRead(c *toolCaller, topic string) *mcp.CallToolResult {
 	tool := policy.ToolManual
 	if c.task.Status != "running" {
 		return s.refuseTool(c, tool, "refused_task_status", "the task is "+c.task.Status)
@@ -1389,26 +1391,18 @@ func (s *Server) manualRead(c *toolCaller) *mcp.CallToolResult {
 	if r := s.admitTool(c, tool); r != nil {
 		return r
 	}
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: manual.Text()}}}
-}
-
-// guide answers the guide tool: one of the caller's step's skills, its body
-// under its trigger line; a name that is no skill of the job gets the
-// refusal that names the skills to read instead.
-func (s *Server) guide(ctx context.Context, c *toolCaller, name string) *mcp.CallToolResult {
-	tool := policy.ToolGuide
-	if c.task.Status != "running" {
-		return s.refuseTool(c, tool, "refused_task_status", "the task is "+c.task.Status)
+	text := manual.Text()
+	if _, topics := prompts.ManualTool(c.step, c.change()); topic == "" && topics {
+		text = prompts.ManualIndex(c.step, c.change())
+	} else if topic != "" && topic != prompts.ManualFactory {
+		body, ok := prompts.Skill(c.step, topic, c.change())
+		if !ok {
+			return s.refuseTool(c, tool, "refused_arguments", body)
+		}
+		s.auditTool(c, tool, DecisionSkillRead, topic, &c.task.SpentEUR, nil)
+		text = body
 	}
-	if r := s.admitTool(c, tool); r != nil {
-		return r
-	}
-	body, ok := prompts.Skill(c.step, name, c.change())
-	if !ok {
-		return s.refuseTool(c, tool, "refused_arguments", body)
-	}
-	s.auditTool(c, tool, DecisionSkillRead, name, &c.task.SpentEUR, nil)
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: body}}}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
 // taskCosts answers the caller's own figures, or those of a named task

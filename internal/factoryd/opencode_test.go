@@ -1878,7 +1878,7 @@ func TestCodingDropsItsForms(t *testing.T) {
 }
 
 // Standing words, counted from the files: no forms (the five went to the
-// guide tool's skills), factory 55, narration 72 and the coding guide 292
+// manual tool's skills), factory 55, narration 72 and the coding guide 292
 // (419 chunks), then the paragraph: coding 84 makes 503, coding-card 91
 // makes 510.
 func TestCodingStandingWords(t *testing.T) {

@@ -492,7 +492,7 @@ var (
 		"routine_skip", "notes_write", "escalate", "attach_analysis"}
 	// readTools are the tools that change nothing; with writeTools they
 	// are every tool the policy names.
-	readTools = []string{"system", "board", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff", "plan", "pr",
+	readTools = []string{"manual", "board", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff", "plan", "pr",
 		"file", "tree", "grep", "outline", "uses", "web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search", "ci",
 		"alerts", "deployment_health", "cluster_facts", "resources", "settings", "policy", "project_images", "read_doc", "show_doc", "routines",
 		"notes_read", "active_threads", "chat_search", "inbox", "board_view", "board_view_reset", "watch_card", "unwatch_card",

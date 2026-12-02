@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
@@ -41,6 +42,7 @@ type toolInput struct {
 	Track       string  `json:"track,omitempty"`
 	TrackReason string  `json:"track_reason,omitempty"`
 	Text        string  `json:"text,omitempty"`
+	Topic       string  `json:"topic,omitempty"`
 	EUR         float64 `json:"eur,omitempty"`
 	// Sessions and Money are give_room's count of sessions' worth and its
 	// money, which normalized sets to their defaults when left out.
@@ -207,8 +209,8 @@ type inverse struct {
 
 // chatTool is one of the project agent's tools: a read, or a console
 // action (write) it runs through the action's own function as the member.
-// Its about is one short sentence, what it reads or does; the system read
-// carries the depth.
+// Its about is one short sentence, what it reads or does; the manual's
+// factory topic carries the depth.
 type chatTool struct {
 	name, title, about string
 	params             map[string]any // the arguments' JSON Schema properties
@@ -1739,10 +1741,11 @@ var tools []chatTool
 
 func init() {
 	tools = []chatTool{
-		{name: "system", title: "Read the manual",
-			about: "The factory's manual: states, gates, how tools work, autonomy, the process and its limits.",
-			run: func(t *turn, _ toolInput) (string, *inverse, error) {
-				s, err := t.systemText()
+		{name: policy.ToolManual, title: "Read the manual",
+			about:  prompts.ManualAbout,
+			params: map[string]any{"topic": str("a topic of the list")},
+			run: func(t *turn, in toolInput) (string, *inverse, error) {
+				s, err := t.manual(in.Topic)
 				return s, nil, err
 			}},
 		{name: "board", title: "Read the board",
@@ -2785,7 +2788,7 @@ func (t *turn) systemText() (string, error) {
 }
 
 // limitLines are the policy's task budget and limits, one indented line
-// each, as the system and policy reads show them.
+// each, as the manual's factory topic and the policy read show them.
 func limitLines(d policy.Document) string {
 	l := d.Limits
 	checkIn := "none"

@@ -30,7 +30,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -1624,7 +1623,7 @@ func TestChatTextReply(t *testing.T) {
 	for _, tool := range calls[0]["tools"].([]any) {
 		tools = append(tools, tool.(map[string]any)["function"].(map[string]any)["name"].(string))
 	}
-	equal(t, "tools", tools, append(slices.Clone(coreTools), ToolSchemaName, prompts.GuideToolName))
+	equal(t, "tools", tools, append(slices.Clone(coreTools), ToolSchemaName))
 	task, ok, _ := r.tasks.Task(t.Context(), factoryd.ChatTaskID("ai-software-factory-code", time.Now()))
 	if !ok || task.Kind != factoryd.KindChat || task.Status != "running" || task.BudgetEUR != 10 || task.Repository != "sf/code" {
 		t.Fatalf("chat task = %v %+v, want kind chat, running, budget 10 on sf/code", ok, task)
@@ -2015,13 +2014,9 @@ func TestChatToolSentences(t *testing.T) {
 	var marked []string
 	required, defaults := map[string]any{}, map[string]any{}
 	all := offeredTools(t, r, chat, g)
-	// guide is offered beside the ChatTools, which hold no member for it.
-	equal(t, "the tools offered", len(all), len(policy.ChatTools)+1)
+	equal(t, "the tools offered", len(all), len(policy.ChatTools))
 	for _, f := range all {
 		name, about := f["name"].(string), f["description"].(string)
-		if name == prompts.GuideToolName {
-			continue // its description is the head line and one trigger line per skill
-		}
 		sentence, ok := strings.CutSuffix(about, " (needs OK).")
 		if ok {
 			marked = append(marked, name)
@@ -2120,7 +2115,7 @@ func TestChatOffersTheMembersTools(t *testing.T) {
 		g.replies = [][]string{{say("ok")}}
 		chatPost(t, r, ck, s, "/projects/"+c.project+"/chat", url.Values{"message": {"what is open?"}})
 		names, byName := requestTools(t, g.calls()[0])
-		equal(t, c.who+"'s tools", names, append(slices.Clone(c.core), ToolSchemaName, prompts.GuideToolName))
+		equal(t, c.who+"'s tools", names, append(slices.Clone(c.core), ToolSchemaName))
 		var indexed []string
 		for _, l := range indexLines(t, byName) {
 			name, _, _ := strings.Cut(l, ": ")
@@ -2536,12 +2531,12 @@ func (l cappedPolicies) CurrentPolicy(ctx context.Context) (policy.Version, bool
 	return v, ok, err
 }
 
-// The system tool is the factory's manual rendered from the code at call
-// time: the paragraph, the states in words, the process's gates in its
+// The manual tool's topic factory is the factory's manual rendered from
+// the code at call time: the paragraph, the states in words, the process's gates in its
 // order, what the tools' sentences leave to it, the autonomy states, the
 // process, the budgets and the chat's bounds. It lists no tool and no OK:
 // the schemas carry both. A read, it records nothing.
-func TestSystemTool(t *testing.T) {
+func TestManualToolsFactoryTopic(t *testing.T) {
 	const first = "Signals and humans file cards; a card runs agent sessions in a sandbox; " +
 		"its pull request passes the gates (checks, policy, review, audit, approval), merges and deploys; " +
 		"a human steers through the chat, and every tool here is one of the console's actions."
@@ -2549,23 +2544,23 @@ func TestSystemTool(t *testing.T) {
 		t.Helper()
 		ck, s := r.loggedIn(t)
 		before := r.events.count()
-		g.replies = [][]string{{call(1, "system", `{}`)}, {say("read it.")}}
+		g.replies = [][]string{{call(1, "manual", `{"topic":"factory"}`)}, {say("read it.")}}
 		code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"how does the factory work?"}})
 		if code != 200 || len(events) != 3 {
 			t.Fatalf("stream = %v", []any{code, events})
 		}
 		toolLine := events[0]
-		if !strings.HasPrefix(toolLine, `tool {"arguments":{},"duration_ms":0,"name":"system","result":"`) {
+		if !strings.HasPrefix(toolLine, `tool {"arguments":{"topic":"factory"},"duration_ms":0,"name":"manual","result":"`) {
 			t.Fatalf("tool line prefix mismatch: %s", toolLine)
 		}
-		resultJSON := strings.TrimPrefix(toolLine, `tool {"arguments":{},"duration_ms":0,"name":"system","result":"`)
+		resultJSON := strings.TrimPrefix(toolLine, `tool {"arguments":{"topic":"factory"},"duration_ms":0,"name":"manual","result":"`)
 		resultJSON = strings.TrimSuffix(resultJSON, `"}`)
 		var result string
 		if err := json.Unmarshal([]byte(`"`+resultJSON+`"`), &result); err != nil {
 			t.Fatalf("unmarshal result: %v", err)
 		}
 		if !strings.HasPrefix(result, first) {
-			t.Errorf("the system result does not start with the manual's first paragraph:\n%s", result)
+			t.Errorf("the manual result does not start with its first paragraph:\n%s", result)
 		}
 		equal(t, "stream tail", events[1:], []string{
 			`text {"text":"read it."}`, `done {}`})

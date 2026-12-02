@@ -5,7 +5,6 @@ forms: [chat]
 skills: [project-agent/card-text, project-agent/ask, project-agent/tables]
 gated:
   skills: {card-text: [new_card, edit], ask: [escalate, ask]}
-  lead: "Read how to write it before you write it."
 chunks: [factory]
 paragraph: project-agent
 facts: project-agent
@@ -13,7 +12,7 @@ answer: ""
 tools:
   builtin: []
   gateway: []
-  chat: [system, find_cards, card, history, card_step, board_digest, costs, diff, plan, pr, file, tree, grep, outline, uses, web_search, web_scrape, research, session, session_steps, session_step, session_search, new_card, comment, tell_card, retry, request_changes, approve_merge, deny_merge, answer_criteria, close, edit, give_room, hold_card, release_hold, read_doc, notes_read, notes_write, escalate, active_threads, chat_search, inbox, watch_card, unwatch_card, set_timer, ask]
+  chat: [manual, find_cards, card, history, card_step, board_digest, costs, diff, plan, pr, file, tree, grep, outline, uses, web_search, web_scrape, research, session, session_steps, session_step, session_search, new_card, comment, tell_card, retry, request_changes, approve_merge, deny_merge, answer_criteria, close, edit, give_room, hold_card, release_hold, read_doc, notes_read, notes_write, escalate, active_threads, chat_search, inbox, watch_card, unwatch_card, set_timer, ask]
   rare: [board, ci, alerts, deployment_health, cluster_facts, resources, settings, policy, project_images, promote_resource, release_resource, request_image, answer, rerun_checks, set_accent, invite, github_export, github_sync, set_dependency, replan, set_pool, write_doc, show_doc, set_autonomy, routines, routine_write, routine_delete, routine_run, routine_skip, attach_analysis, board_view, board_view_reset]
   attached: [analyze_image, read_attachment, summarize_attachment]
 agents_md: false

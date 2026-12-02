@@ -25,6 +25,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
@@ -2376,19 +2377,24 @@ func TestPlannerFilingTools(t *testing.T) {
 	}
 }
 
-// guideSession is an MCP session of a caller whose task runs and whose
-// class allows guide, with the worker's X-Factory-Step in its caller's step
+// manualSession is an MCP session of a caller whose task runs and whose
+// class allows manual, with the worker's X-Factory-Step in its caller's step
 // and steps the task's project file's steps.
-func guideSession(t *testing.T, step string, steps map[string]policy.StepChange) *mcp.ClientSession {
+func manualSession(t *testing.T, step string, steps map[string]policy.StepChange, lacks ...string) (*mcp.ClientSession, *memStore) {
 	t.Helper()
 	pv := testPolicy(7, 20)
-	pv.Document.Classes["all"] = policy.Class{Tools: map[string]policy.ToolCap{policy.ToolGuide: {}}}
+	tools := map[string]policy.ToolCap{policy.ToolManual: {}, policy.ToolDelegate: {}, policy.ToolEscalate: {}, policy.ToolRequestInfo: {}, policy.ToolRequestTool: {}}
+	for _, tool := range lacks {
+		delete(tools, tool)
+	}
+	pv.Document.Classes["all"] = policy.Class{Tools: tools}
 	pv.Projects = map[string]policy.ProjectConfig{"code": {Repository: "sf/code", Namespaces: []string{"factory"}, Steps: steps}}
 	task := Task{ID: "t-1", BudgetEUR: 1, Status: "running", Classes: []string{"all"}, Repository: "sf/code"}
 	c := &toolCaller{pv: &pv, task: task, session: "s-1", step: step}
 	server, client := mcp.NewInMemoryTransports()
 	ctx := context.Background()
-	if _, err := NewServer(ServerOptions{Store: newMemStore(task), Prices: testPrices}).toolServer(c).Connect(ctx, server, nil); err != nil {
+	store := newMemStore(task)
+	if _, err := NewServer(ServerOptions{Store: store, Prices: testPrices}).toolServer(c).Connect(ctx, server, nil); err != nil {
 		t.Fatal(err)
 	}
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, client, nil)
@@ -2396,46 +2402,163 @@ func guideSession(t *testing.T, step string, steps map[string]policy.StepChange)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { session.Close() })
-	return session
+	return session, store
 }
 
-// The guide tool answers a skill of the step with the file's body, under
-// its trigger line, and refuses a name that is no skill of the job with the
-// skills it may read.
-func TestGuideAnswersASkillAndRefusesANameOfAnotherJob(t *testing.T) {
-	session := guideSession(t, "coding", nil)
-	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: policy.ToolGuide, Arguments: map[string]any{"name": "request-tool"}})
+type manualSchema struct {
+	Type       string
+	Properties map[string]struct {
+		Type string
+		Enum []string
+	}
+	Required []string
+}
+
+// listedManual is the manual tool as tools/list shows it, and its schema.
+func listedManual(t *testing.T, session *mcp.ClientSession) (*mcp.Tool, manualSchema) {
+	t.Helper()
+	list, err := session.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.IsError {
-		t.Fatalf("a skill of the job is refused: %v", res.Content[0].(*mcp.TextContent).Text)
+	i := slices.IndexFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == policy.ToolManual })
+	if i < 0 {
+		t.Fatal("tools/list holds no manual")
+	}
+	raw, err := json.Marshal(list.Tools[i].InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema manualSchema
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	return list.Tools[i], schema
+}
+
+func callManual(t *testing.T, session *mcp.ClientSession, args map[string]any) (string, bool) {
+	t.Helper()
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: policy.ToolManual, Arguments: args})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.Content[0].(*mcp.TextContent).Text, res.IsError
+}
+
+// The coding step's manual takes a topic: none is the list of topics,
+// factory the factory manual, a skill of the step the file's body under
+// its trigger line, audited as the session's read of it, and a topic of
+// another job is refused with the topics it may read.
+func TestManualAnswersItsTopics(t *testing.T) {
+	session, store := manualSession(t, "coding", nil)
+	tool, schema := listedManual(t, session)
+	if want := "The factory and how to do parts of your job: call with no topic to list the topics."; tool.Description != want {
+		t.Errorf("the description = %q, want %q", tool.Description, want)
+	}
+	if topic := schema.Properties["topic"]; schema.Type != "object" || len(schema.Properties) != 1 || schema.Required != nil || topic.Type != "string" ||
+		!slices.Equal(topic.Enum, []string{"factory", "debugging", "delegate-card", "ask-human", "request-tool"}) {
+		t.Errorf("the schema = %+v, want an object of the optional string topic, its enum factory and the four skills", schema)
+	}
+	const index = "Call manual with one of these topics:\n" +
+		"factory: how the factory works: the card states, the gates, the process\n" +
+		"debugging: when an error does not show its cause, or a reported fault does not happen\n" +
+		"delegate-card: before delegate\n" +
+		"ask-human: before escalate or request_info\n" +
+		"request-tool: when a command needs a program the sandbox lacks"
+	if got, isErr := callManual(t, session, nil); isErr || got != index {
+		t.Errorf("manual with no topic = %q (error %v), want %q", got, isErr, index)
+	}
+	if got, isErr := callManual(t, session, map[string]any{"topic": "factory"}); isErr || got != manual.Text() {
+		t.Errorf("manual factory = %q (error %v), want the factory manual", got, isErr)
+	}
+	if rows := store.auditRows(); len(rows) != 0 {
+		t.Errorf("the index and the factory manual wrote audit rows %+v, want none", rows)
 	}
 	full, err := os.ReadFile("../prompts/skills/coding/request-tool.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, body, _ := strings.Cut(strings.TrimSpace(string(full)), "\n\n")
-	if got := res.Content[0].(*mcp.TextContent).Text; got != body {
-		t.Errorf("guide = %q, want the file without its first two lines", got)
+	if got, isErr := callManual(t, session, map[string]any{"topic": "request-tool"}); isErr || got != body {
+		t.Errorf("manual request-tool = %q (error %v), want the file without its first two lines", got, isErr)
 	}
-	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{Name: policy.ToolGuide, Arguments: map[string]any{"name": "tables"}})
-	if err != nil {
-		t.Fatal(err)
+	if rows := store.auditRows(); len(rows) != 1 || rows[0].Decision != DecisionSkillRead || rows[0].Tool != policy.ToolManual || rows[0].Reason != "request-tool" || rows[0].Session != "s-1" {
+		t.Errorf("audit rows = %+v, want the one skill_read of request-tool on manual in s-1", rows)
 	}
-	if !res.IsError {
-		t.Fatal("a name that is no skill of the job is answered")
+	got, isErr := callManual(t, session, map[string]any{"topic": "tables"})
+	if !isErr {
+		t.Fatal("a topic of another job is answered")
 	}
-	const want = "guide: tables is no skill of this job: read one of debugging, delegate-card, ask-human, request-tool"
-	if got := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(got, want) {
-		t.Errorf("the refusal = %q, want it to hold %q", got, want)
+	const want = "manual: tables is no topic of this job: read one of factory, debugging, delegate-card, ask-human, request-tool"
+	if !strings.Contains(got, "refused_arguments") || !strings.Contains(got, want) {
+		t.Errorf("the refusal = %q, want refused_arguments holding %q", got, want)
 	}
 }
 
-// The guide tool follows the project's change to the step: coding-card
-// given coding/code-reading lists it fifth and answers it; a project with
-// no steps keeps the profile's four and refuses it.
-func TestGuideFollowsTheProjectsStepChange(t *testing.T) {
+// A task whose class lacks delegate and escalate has no topic for delegate:
+// its skill is listed nowhere and is refused. ask-human stays, as the class
+// still holds request_info.
+func TestManualListsOnlyWhatTheSessionHas(t *testing.T) {
+	session, _ := manualSession(t, "coding", nil, policy.ToolDelegate, policy.ToolEscalate)
+	_, schema := listedManual(t, session)
+	if enum := schema.Properties["topic"].Enum; !slices.Equal(enum, []string{"factory", "debugging", "ask-human", "request-tool"}) {
+		t.Errorf("the topics = %q, want them without delegate-card", enum)
+	}
+	const index = "Call manual with one of these topics:\n" +
+		"factory: how the factory works: the card states, the gates, the process\n" +
+		"debugging: when an error does not show its cause, or a reported fault does not happen\n" +
+		"ask-human: before escalate or request_info\n" +
+		"request-tool: when a command needs a program the sandbox lacks"
+	if got, isErr := callManual(t, session, nil); isErr || got != index {
+		t.Errorf("manual with no topic = %q (error %v), want %q", got, isErr, index)
+	}
+	const want = "manual: delegate-card is no topic of this job: read one of factory, debugging, ask-human, request-tool"
+	if got, isErr := callManual(t, session, map[string]any{"topic": "delegate-card"}); !isErr || !strings.Contains(got, want) {
+		t.Errorf("manual delegate-card = %q (error %v), want the refusal %q", got, isErr, want)
+	}
+}
+
+// A task with none of the tools a skill is about, and the debugging skill
+// removed by its project, has the one topic: its manual takes no field.
+func TestManualWithNoToolOfASkill(t *testing.T) {
+	steps := map[string]policy.StepChange{"coding": {RemoveSkills: []string{"coding/debugging"}}}
+	session, _ := manualSession(t, "coding", steps, policy.ToolDelegate, policy.ToolEscalate, policy.ToolRequestInfo, policy.ToolRequestTool)
+	_, schema := listedManual(t, session)
+	if len(schema.Properties) != 0 {
+		t.Errorf("the schema = %+v, want no field", schema)
+	}
+	if got, isErr := callManual(t, session, nil); isErr || got != manual.Text() {
+		t.Errorf("manual = %q (error %v), want the factory manual", got, isErr)
+	}
+}
+
+// screening has no skills: its manual takes no topic and answers with the
+// factory manual, and a skill's name is refused with the one topic.
+func TestManualOfAStepWithNoSkills(t *testing.T) {
+	session, _ := manualSession(t, "screening", nil)
+	tool, schema := listedManual(t, session)
+	if want := "The factory, card states, the gates your pull request passes - read here."; tool.Description != want {
+		t.Errorf("the description = %q, want %q", tool.Description, want)
+	}
+	if schema.Type != "object" || len(schema.Properties) != 0 {
+		t.Errorf("the schema = %+v, want an object with no field", schema)
+	}
+	if got, isErr := callManual(t, session, nil); isErr || got != manual.Text() {
+		t.Errorf("manual = %q (error %v), want the factory manual", got, isErr)
+	}
+	if got, isErr := callManual(t, session, map[string]any{"topic": "factory"}); isErr || got != manual.Text() {
+		t.Errorf("manual factory = %q (error %v), want the factory manual", got, isErr)
+	}
+	if got, isErr := callManual(t, session, map[string]any{"topic": "debugging"}); !isErr ||
+		got != "refused by policy (refused_arguments): manual: debugging is no topic of this job: read one of factory. The tool did not run." {
+		t.Errorf("manual debugging = %q (error %v), want the refusal naming factory", got, isErr)
+	}
+}
+
+// The manual follows the project's change to the step: coding-card given
+// coding/code-reading lists it last and answers it; a project with no
+// steps keeps the profile's four and refuses it.
+func TestManualFollowsTheProjectsStepChange(t *testing.T) {
 	full, err := os.ReadFile("../prompts/skills/coding/code-reading.md")
 	if err != nil {
 		t.Fatal(err)
@@ -2443,49 +2566,24 @@ func TestGuideFollowsTheProjectsStepChange(t *testing.T) {
 	_, body, _ := strings.Cut(strings.TrimSpace(string(full)), "\n\n")
 	for name, tc := range map[string]struct {
 		steps map[string]policy.StepChange
-		enum  []any
+		enum  []string
 		read  bool
 	}{
 		"code-reading added": {map[string]policy.StepChange{"coding-card": {AddSkills: []string{"coding/code-reading"}}},
-			[]any{"debugging", "delegate-card", "ask-human", "request-tool", "code-reading"}, true},
-		"no steps": {nil, []any{"debugging", "delegate-card", "ask-human", "request-tool"}, false},
+			[]string{"factory", "debugging", "delegate-card", "ask-human", "request-tool", "code-reading"}, true},
+		"no steps": {nil, []string{"factory", "debugging", "delegate-card", "ask-human", "request-tool"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			session := guideSession(t, "coding-card", tc.steps)
-			list, err := session.ListTools(context.Background(), nil)
-			if err != nil {
-				t.Fatal(err)
+			session, _ := manualSession(t, "coding-card", tc.steps)
+			if _, schema := listedManual(t, session); !slices.Equal(schema.Properties["topic"].Enum, tc.enum) {
+				t.Errorf("the topics = %q, want %q", schema.Properties["topic"].Enum, tc.enum)
 			}
-			i := slices.IndexFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == policy.ToolGuide })
-			if i < 0 {
-				t.Fatal("tools/list holds no guide")
+			got, isErr := callManual(t, session, map[string]any{"topic": "code-reading"})
+			if tc.read && (isErr || got != body) {
+				t.Errorf("manual code-reading = %q (error %v), want the file without its first two lines", got, isErr)
 			}
-			raw, err := json.Marshal(list.Tools[i].InputSchema)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var schema struct {
-				Properties struct {
-					Name struct {
-						Enum []any `json:"enum"`
-					} `json:"name"`
-				} `json:"properties"`
-			}
-			if err := json.Unmarshal(raw, &schema); err != nil {
-				t.Fatal(err)
-			}
-			if !slices.Equal(schema.Properties.Name.Enum, tc.enum) {
-				t.Errorf("guide enum = %v, want %v", schema.Properties.Name.Enum, tc.enum)
-			}
-			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: policy.ToolGuide, Arguments: map[string]any{"name": "code-reading"}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := res.Content[0].(*mcp.TextContent).Text; tc.read && (res.IsError || got != body) {
-				t.Errorf("guide code-reading = %q (error %v), want the file without its first two lines", got, res.IsError)
-			}
-			if !tc.read && !res.IsError {
-				t.Error("guide code-reading is answered for a project that adds no skill")
+			if !tc.read && !isErr {
+				t.Error("manual code-reading is answered for a project that adds no skill")
 			}
 		})
 	}

@@ -1526,22 +1526,23 @@ func TestReportSessionGetsNoRequestTool(t *testing.T) {
 }
 
 // A project's change to the session's step reaches the pod: STEP_CHANGE
-// holds its JSON only when it changes something, and TOOLS loses guide
-// when the change takes every skill of coding-card's four.
+// holds its JSON only when it changes something, and TOOLS keeps manual
+// when the change takes every skill of coding-card's four: its topic
+// factory stays.
 func TestWorkerPodSpecCarriesTheStepChange(t *testing.T) {
 	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
 	doc := testPolicyVersion().Document
 	coder := doc.Classes["coder"]
-	coder.Tools = map[string]policy.ToolCap{policy.ToolGuide: {}, policy.ToolRequestInfo: {}}
+	coder.Tools = map[string]policy.ToolCap{policy.ToolManual: {}, policy.ToolRequestInfo: {}}
 	doc.Classes["coder"] = coder
 	task := Task{ID: "t1", Repository: "sf/repo", RequiredCapabilities: []string{"coder"}, Track: "direct"}
 	for _, tc := range []struct {
 		change      policy.StepChange
 		tools, json string
 	}{
-		{policy.StepChange{}, `["guide","request_info"]`, ""},
-		{policy.StepChange{RemoveTools: []string{"outline", "uses"}}, `["guide","request_info"]`, `{"remove_tools":["outline","uses"]}`},
-		{policy.StepChange{RemoveSkills: []string{"coding/debugging", "coding/delegate-card", "coding/ask-human", "coding/request-tool"}}, `["request_info"]`,
+		{policy.StepChange{}, `["manual","request_info"]`, ""},
+		{policy.StepChange{RemoveTools: []string{"outline", "uses"}}, `["manual","request_info"]`, `{"remove_tools":["outline","uses"]}`},
+		{policy.StepChange{RemoveSkills: []string{"coding/debugging", "coding/delegate-card", "coding/ask-human", "coding/request-tool"}}, `["manual","request_info"]`,
 			`{"remove_skills":["coding/debugging","coding/delegate-card","coding/ask-human","coding/request-tool"]}`},
 	} {
 		pod := r.workerPodSpec(task, sessionSpec{id: "s-1", step: "coding-card", change: tc.change, policy: doc})

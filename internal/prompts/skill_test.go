@@ -33,7 +33,7 @@ facts: session
 skills: [coding/debugging, coding/request-tool]
 tools:
   builtin: [bash, read]
-  gateway: []
+  gateway: [manual]
   chat: []
 agents_md: false
 budget_words: 1
@@ -67,9 +67,9 @@ func TestSkillRules(t *testing.T) {
 			"skills: [coding/debugging, coding/request-tool]", "skills: [coding/debugging, project-agent/debugging]",
 			"step s: skills coding/debugging and project-agent/debugging share the base name debugging",
 		},
-		"a tool list names it": {
-			"gateway: []", "gateway: [guide]",
-			"step s: tool guide comes from the skills key, no tool list names it",
+		"no manual": {
+			"gateway: [manual]", "gateway: []",
+			"step s: skills are topics of the tool manual, which the step lacks",
 		},
 		"no blank line": {
 			"skills: [coding/debugging, coding/request-tool]", "skills: [coding/malformed, coding/request-tool]",
@@ -92,55 +92,90 @@ func TestSkillRules(t *testing.T) {
 	}
 }
 
-// The coding step's guide tool names its four skills, its parameter name is
-// their enum, and the description holds 45 words, at the gateway's cap:
-// the lead's 11, debugging's 16, delegate-card's 3, ask-human's 5 and
-// request-tool's 10, each with its name.
-func TestGuideToolOfCoding(t *testing.T) {
-	tool, ok := GuideTool("coding", policy.StepChange{})
+// The coding step's manual tool takes the topic factory and the four
+// skills, and its description is the one line of 21 words.
+func TestManualToolOfCoding(t *testing.T) {
+	tool, ok := ManualTool("coding", policy.StepChange{})
 	if !ok {
-		t.Fatal("coding offers no guide tool")
+		t.Fatal("coding's manual has no topics")
 	}
-	if tool.Name != "guide" {
-		t.Errorf("the guide tool is named %q", tool.Name)
+	if tool.Name != "manual" {
+		t.Errorf("the manual tool is named %q", tool.Name)
 	}
 	b, err := json.Marshal(tool.Parameters)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var params struct {
-		Properties struct {
-			Name struct {
-				Type string
-				Enum []string
-			}
+		Properties map[string]struct {
+			Type string
+			Enum []string
 		}
 		Required []string
 	}
 	if err := json.Unmarshal(b, &params); err != nil {
 		t.Fatal(err)
 	}
-	if params.Properties.Name.Type != "string" || !slices.Equal(params.Properties.Name.Enum,
-		[]string{"debugging", "delegate-card", "ask-human", "request-tool"}) {
-		t.Errorf("name = %s %q, want string and the enum of the four skills", params.Properties.Name.Type, params.Properties.Name.Enum)
+	topic := params.Properties["topic"]
+	if len(params.Properties) != 1 || topic.Type != "string" || !slices.Equal(topic.Enum,
+		[]string{"factory", "debugging", "delegate-card", "ask-human", "request-tool"}) {
+		t.Errorf("properties = %+v, want topic alone, a string with the enum factory and the four skills", params.Properties)
 	}
-	if !slices.Equal(params.Required, []string{"name"}) {
-		t.Errorf("required = %q, want name", params.Required)
+	if params.Required != nil {
+		t.Errorf("required = %q, want none: no topic is the index", params.Required)
 	}
-	if n := ToolWords(tool); n != 45 {
-		t.Errorf("the guide description holds %d words, want 45, at the cap", n)
+	if n := ToolWords(tool); n != 18 {
+		t.Errorf("the manual description holds %d words, want 18", n)
 	}
-	if _, ok := GuideTool("compact", policy.StepChange{}); ok {
-		t.Error("compact, with no skills, offers a guide tool")
+	if _, ok := ManualTool("compact", policy.StepChange{}); ok {
+		t.Error("compact, with no skills, has manual topics")
 	}
-	if _, ok := GuideTool("no-such-step", policy.StepChange{}); ok {
-		t.Error("a step with no profile offers a guide tool")
+	if _, ok := ManualTool("no-such-step", policy.StepChange{}); ok {
+		t.Error("a step with no profile has manual topics")
 	}
 }
 
-// guide {"name":"request-tool"} returns the file without its first two
-// lines, and a name no skill of the coding job holds is refused with the
-// skills it may read.
+// A manual call with no topic lists the factory and each skill with its
+// trigger line; in a gated session the three skills that gate a tool drop
+// out, and so do their topics.
+func TestManualIndexOfCoding(t *testing.T) {
+	const head = "Call manual with one of these topics:\nfactory: how the factory works: the card states, the gates, the process\n" +
+		"debugging: when an error does not show its cause, or a reported fault does not happen"
+	if got, want := ManualIndex("coding", policy.StepChange{}), head+"\ndelegate-card: before delegate\nask-human: before escalate or request_info\n"+
+		"request-tool: when a command needs a program the sandbox lacks"; got != want {
+		t.Errorf("the index = %q, want %q", got, want)
+	}
+	on := policy.StepChange{Gate: "on"}
+	if got := ManualIndex("coding", on); got != head {
+		t.Errorf("the gated index = %q, want %q", got, head)
+	}
+	tool, ok := ManualTool("coding", on)
+	if enum, _ := tool.Parameters["properties"].(map[string]any)["topic"].(map[string]any)["enum"].([]string); !ok || !slices.Equal(enum, []string{"factory", "debugging"}) {
+		t.Errorf("the gated topics = %q, %v; want factory and debugging", enum, ok)
+	}
+}
+
+// A skill about tools is a topic only while the step holds one of them.
+func TestManualIndexFollowsTheStepsTools(t *testing.T) {
+	const head = "Call manual with one of these topics:\nfactory: how the factory works: the card states, the gates, the process\n" +
+		"debugging: when an error does not show its cause, or a reported fault does not happen\n"
+	const tail = "request-tool: when a command needs a program the sandbox lacks"
+	one := policy.StepChange{RemoveTools: []string{"delegate", "escalate"}}
+	if got, want := ManualIndex("coding", one), head+"ask-human: before escalate or request_info\n"+tail; got != want {
+		t.Errorf("the index without delegate and escalate = %q, want %q", got, want)
+	}
+	both := policy.StepChange{RemoveTools: []string{"escalate", "request_info"}}
+	if got, want := ManualIndex("coding", both), head+"delegate-card: before delegate\n"+tail; got != want {
+		t.Errorf("the index without escalate and request_info = %q, want %q", got, want)
+	}
+	if got, ok := Skill("coding", "ask-human", both); ok || got != "manual: ask-human is no topic of this job: read one of factory, debugging, delegate-card, request-tool" {
+		t.Errorf("the skill of tools the step lacks = %q, %v; want the refusal", got, ok)
+	}
+}
+
+// manual {"topic":"request-tool"} returns the file without its first two
+// lines, and a topic no skill of the coding job holds is refused with the
+// topics it may read.
 func TestSkillOfCoding(t *testing.T) {
 	full, err := fs.ReadFile(embedded, "skills/coding/request-tool.md")
 	if err != nil {
@@ -152,11 +187,11 @@ func TestSkillOfCoding(t *testing.T) {
 		t.Errorf("Skill = %q, %v; want the file without its first two lines", body, ok)
 	}
 	if body, ok := Skill("coding", "tables", policy.StepChange{}); ok ||
-		body != "guide: tables is no skill of this job: read one of debugging, delegate-card, ask-human, request-tool" {
-		t.Errorf("Skill(coding, tables) = %q, %v; want the refusal with the coding skills", body, ok)
+		body != "manual: tables is no topic of this job: read one of factory, debugging, delegate-card, ask-human, request-tool" {
+		t.Errorf("Skill(coding, tables) = %q, %v; want the refusal with the coding topics", body, ok)
 	}
-	if _, ok := Skill("no-such-step", "tables", policy.StepChange{}); ok {
-		t.Error("a step with no profile holds skills")
+	if body, ok := Skill("no-such-step", "tables", policy.StepChange{}); ok || body != "manual: tables is no topic of this job: read one of factory" {
+		t.Errorf("Skill(no-such-step, tables) = %q, %v; want the refusal with the topic factory alone", body, ok)
 	}
 }
 
@@ -177,35 +212,36 @@ func TestCodeReadingSkill(t *testing.T) {
 	}
 }
 
-// A planner step given one skill by its project offers a guide tool of that
-// one skill and reads its body; without the change it has none.
-func TestGuideToolTakesTheStepChange(t *testing.T) {
+// A planner step given one skill by its project has the topic of that one
+// skill and reads its body; without the change its manual has no topics.
+func TestManualToolTakesTheStepChange(t *testing.T) {
 	change := policy.StepChange{AddSkills: []string{"planner/code-reading"}}
-	tool, ok := GuideTool("planner-spec", change)
+	tool, ok := ManualTool("planner-spec", change)
 	if !ok {
-		t.Fatal("planner-spec with code-reading offers no guide tool")
+		t.Fatal("planner-spec with code-reading has no manual topics")
 	}
 	full, err := fs.ReadFile(embedded, "skills/planner/code-reading.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	trigger, wantBody, _ := strings.Cut(strings.TrimSpace(string(full)), "\n\n")
-	if want := "Read a skill of your job before you act on it.\ncode-reading: " + trigger; tool.Description != want {
-		t.Errorf("description = %q, want %q", tool.Description, want)
+	_, wantBody, _ := strings.Cut(strings.TrimSpace(string(full)), "\n\n")
+	enum := tool.Parameters["properties"].(map[string]any)["topic"].(map[string]any)["enum"]
+	if !slices.Equal(enum.([]string), []string{"factory", "code-reading"}) {
+		t.Errorf("enum = %q, want [factory code-reading]", enum)
 	}
-	enum := tool.Parameters["properties"].(map[string]any)["name"].(map[string]any)["enum"]
-	if !slices.Equal(enum.([]string), []string{"code-reading"}) {
-		t.Errorf("enum = %q, want [code-reading]", enum)
+	if got, want := ManualIndex("planner-spec", change), "Call manual with one of these topics:\nfactory: how the factory works: the card states, the gates, the process\n"+
+		"code-reading: before you read a code file whole, or to find who calls a function"; got != want {
+		t.Errorf("the index = %q, want %q", got, want)
 	}
 	if body, ok := Skill("planner-spec", "code-reading", change); !ok || body != wantBody {
 		t.Errorf("Skill = %q, %v; want the file without its first two lines", body, ok)
 	}
-	if _, ok := GuideTool("planner-spec", policy.StepChange{}); ok {
-		t.Error("planner-spec without a change offers a guide tool")
+	if _, ok := ManualTool("planner-spec", policy.StepChange{}); ok {
+		t.Error("planner-spec without a change has manual topics")
 	}
 	if body, ok := Skill("coding", "debugging", policy.StepChange{RemoveSkills: []string{"coding/debugging"}}); ok ||
-		body != "guide: debugging is no skill of this job: read one of delegate-card, ask-human, request-tool" {
-		t.Errorf("Skill of a removed skill = %q, %v; want the refusal with the three left", body, ok)
+		body != "manual: debugging is no topic of this job: read one of factory, delegate-card, ask-human, request-tool" {
+		t.Errorf("Skill of a removed skill = %q, %v; want the refusal with the four topics left", body, ok)
 	}
 }
 

@@ -54,7 +54,6 @@ type Tools struct {
 
 // Gated is what a session with the gate changes in a step's texts.
 type Gated struct {
-	Lead string `yaml:"lead"` // the guide tool's first line
 	// Skills names, per skill by its base name, the tools whose first call
 	// hands the skill's text out and does nothing else.
 	Skills map[string][]string `yaml:"skills"`
@@ -134,7 +133,9 @@ func (c *catalog) resolve(step string, change policy.StepChange) Profile {
 	if !ok {
 		return Profile{}
 	}
-	p.Tools.Builtin = slices.DeleteFunc(slices.Clone(p.Tools.Builtin), func(tool string) bool { return slices.Contains(change.RemoveTools, tool) })
+	for _, list := range []*[]string{&p.Tools.Builtin, &p.Tools.Gateway, &p.Tools.Chat, &p.Tools.Rare, &p.Tools.Attached} {
+		*list = slices.DeleteFunc(slices.Clone(*list), func(tool string) bool { return slices.Contains(change.RemoveTools, tool) })
+	}
 	p.Skills = slices.Concat(slices.DeleteFunc(slices.Clone(p.Skills), func(skill string) bool { return slices.Contains(change.RemoveSkills, skill) }), change.AddSkills)
 	return p
 }
@@ -151,7 +152,7 @@ func CheckStepChange(step string, change policy.StepChange) error {
 func (c *catalog) checkStepChange(step string, change policy.StepChange) error {
 	p, ok := c.profiles[step]
 	lists := len(change.RemoveTools)+len(change.AddSkills)+len(change.RemoveSkills) > 0
-	if !ok || len(p.Tools.Builtin) == 0 && (lists || p.Gated.Lead == "") {
+	if !ok || len(p.Tools.Builtin) == 0 && (lists || len(p.Gated.Skills) == 0) {
 		var harness []string
 		for _, q := range c.sorted() {
 			if len(q.Tools.Builtin) > 0 {

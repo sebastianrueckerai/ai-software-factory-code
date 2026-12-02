@@ -28,7 +28,7 @@ func chatTiers() prompts.Tools {
 func chatTier(name string) string {
 	tiers := chatTiers()
 	switch {
-	case name == ToolSchemaName || name == prompts.GuideToolName || slices.Contains(tiers.Chat, name):
+	case name == ToolSchemaName || slices.Contains(tiers.Chat, name):
 		return agentdoc.TierCore
 	case slices.Contains(tiers.Rare, name):
 		return agentdoc.TierRare
@@ -62,21 +62,21 @@ func threadTools(rows []factoryd.ChatMessage) []string {
 // change is the project's change to the project agent's step as the thread
 // runs it: the gate's chance is settled by the thread's ID.
 func (t *turn) change() policy.StepChange {
-	return t.tree.StepChangeOf(t.p.Repository, "project-agent").Resolve("c-" + strconv.FormatInt(t.conv, 10))
+	change := t.tree.StepChangeOf(t.p.Repository, "project-agent").Resolve("c-" + strconv.FormatInt(t.conv, 10))
+	change.RemoveTools = slices.Concat(change.RemoveTools, slices.DeleteFunc(prompts.SkillTools("project-agent"), t.offers))
+	return change
 }
 
-// threadSkills are the skills whose text the thread's rows hold: the names
-// its guide calls read, and the skill of each tool with a gate that a row
+// threadSkills are the skills whose text the thread's rows hold: the topics
+// its manual calls read, and the skill of each tool with a gate that a row
 // called, as that tool's first call answered with the skill's text.
 func threadSkills(rows []factoryd.ChatMessage, change policy.StepChange) []string {
 	var skills []string
 	for _, m := range rows {
 		for _, c := range m.ToolCalls {
-			var in struct {
-				Name string `json:"name"`
-			}
-			if c.Name == prompts.GuideToolName && json.Unmarshal([]byte(c.Arguments), &in) == nil {
-				skills = append(skills, in.Name)
+			var in toolInput
+			if c.Name == policy.ToolManual && json.Unmarshal([]byte(c.Arguments), &in) == nil {
+				skills = append(skills, in.Topic)
 			} else if skill, ok := prompts.GatedBy("project-agent", c.Name, change); ok {
 				skills = append(skills, skill)
 			}
@@ -134,9 +134,6 @@ func (t *turn) offered() []factoryd.OperatorTool {
 	if len(index) > 0 {
 		defs = append(defs, toolSchemaDef(index))
 	}
-	if tool, ok := prompts.GuideTool("project-agent", t.change()); ok {
-		defs = append(defs, factoryd.OperatorTool{Name: tool.Name, Description: tool.Description, Parameters: tool.Parameters})
-	}
 	return defs
 }
 
@@ -183,21 +180,21 @@ func (t *turn) toolSchema(args string) string {
 	return string(b)
 }
 
-// guide answers a guide call: one of the project agent's skills, its body
-// under its trigger line; a name that is no skill of the job gets the
-// refusal that names the skills to read instead.
-func (t *turn) guide(args string) string {
-	var in struct {
-		Name string `json:"name"`
+// manual answers a manual call: the list of topics for no topic, the
+// factory's manual for the topic factory, and else one of the project
+// agent's skills, or the refusal that names the topics to read instead.
+func (t *turn) manual(topic string) (string, error) {
+	switch topic {
+	case "":
+		return prompts.ManualIndex("project-agent", t.change()), nil
+	case prompts.ManualFactory:
+		return t.systemText()
 	}
-	if err := json.Unmarshal([]byte(args), &in); err != nil {
-		return "The arguments are no JSON object of " + prompts.GuideToolName + "'s parameters."
-	}
-	body, ok := prompts.Skill("project-agent", in.Name, t.change())
+	body, ok := prompts.Skill("project-agent", topic, t.change())
 	if ok {
-		t.skills = append(t.skills, in.Name)
+		t.skills = append(t.skills, topic)
 	}
-	return body
+	return body, nil
 }
 
 // rareOffered are the rare tools the turn's human may use, in ChatTools

@@ -27,7 +27,7 @@ func TestGatewayDescriptionsAreCapped(t *testing.T) {
 		Document: policy.Document{Classes: map[string]policy.Class{"all": {Tools: caps}}},
 		Projects: map[string]policy.ProjectConfig{"code": {Repository: "sf/code", Namespaces: []string{"code"}}},
 	}}
-	// step coding carries the four coding skills, so the guide tool is in the list
+	// step coding carries the four coding skills, so manual takes its topics
 	c := &toolCaller{pv: pv, task: Task{ID: "t-1", Classes: []string{"all"}, Repository: "sf/code"}, step: "coding"}
 	server, client := mcp.NewInMemoryTransports()
 	ctx := context.Background()

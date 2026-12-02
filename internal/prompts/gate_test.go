@@ -2,6 +2,7 @@ package prompts
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -19,11 +20,10 @@ facts: session
 skills: [coding/debugging, coding/ask-human, coding/delegate-card]
 gated:
   skills: {ask-human: [escalate, request_info], delegate-card: [delegate]}
-  lead: "Stuck? Read on."
   drop: "Drop me."
 tools:
   builtin: [bash, read]
-  gateway: [delegate, escalate, request_info]
+  gateway: [delegate, escalate, manual, request_info]
   chat: []
 agents_md: false
 budget_words: 9
@@ -76,32 +76,40 @@ func TestGateHandsOutTheSkillOfTheTool(t *testing.T) {
 		t.Error("delegate has a hand-out after the project removed its skill")
 	}
 	if body, ok := c.skill("s", "ask-human", on); !ok || body != "Ask one question." {
-		t.Errorf("the guide's read of a gating skill = %q, %v; want the body alone", body, ok)
+		t.Errorf("the manual's read of a gating skill = %q, %v; want the body alone", body, ok)
 	}
 }
 
-func TestGuideToolOfAGatedSession(t *testing.T) {
+func TestManualToolOfAGatedSession(t *testing.T) {
 	c, err := loadGate(t, gateFS(gateProfile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	direct, _ := c.guideTool("s", policy.StepChange{})
-	if want := "Read a skill of your job before you act on it.\ndebugging: when an error does not name its cause\nask-human: before escalate or request_info\ndelegate-card: before delegate"; direct.Description != want {
-		t.Errorf("the direct guide = %q, want %q", direct.Description, want)
+	factory := "factory: how the factory works: the card states, the gates, the process"
+	enum := func(tool Tool) []string {
+		return tool.Parameters["properties"].(map[string]any)["topic"].(map[string]any)["enum"].([]string)
 	}
-	if off, _ := c.guideTool("s", policy.StepChange{Gate: "off"}); off.Description != direct.Description {
-		t.Errorf("the guide with gate off = %q, want the direct one", off.Description)
+	for _, change := range []policy.StepChange{{}, {Gate: "off"}} {
+		tool, ok := c.manualTool("s", change)
+		if !ok || tool.Name != "manual" || tool.Description != "The factory and how to do parts of your job: call with no topic to list the topics." {
+			t.Errorf("gate %q: the manual tool = %+v, %v; want manual with the line of the topics", change.Gate, tool, ok)
+		} else if got := enum(tool); !slices.Equal(got, []string{"factory", "debugging", "ask-human", "delegate-card"}) {
+			t.Errorf("gate %q: the topics = %q, want factory and the three skills", change.Gate, got)
+		}
+		_, lines := c.manualTopics("s", change)
+		if want := []string{factory, "debugging: when an error does not name its cause", "ask-human: before escalate or request_info", "delegate-card: before delegate"}; !slices.Equal(lines, want) {
+			t.Errorf("gate %q: the index = %q, want %q", change.Gate, lines, want)
+		}
 	}
-	gated, ok := c.guideTool("s", policy.StepChange{Gate: "on"})
-	if want := "Stuck? Read on.\ndebugging: when an error does not name its cause"; !ok || gated.Description != want {
-		t.Errorf("the gated guide = %q, %v; want %q", gated.Description, ok, want)
+	gated, ok := c.manualTool("s", policy.StepChange{Gate: "on"})
+	if !ok || !slices.Equal(enum(gated), []string{"factory", "debugging"}) {
+		t.Errorf("the gated manual = %+v, %v; want the topics factory and debugging", gated, ok)
 	}
-	enum := gated.Parameters["properties"].(map[string]any)["name"].(map[string]any)["enum"].([]string)
-	if len(enum) != 1 || enum[0] != "debugging" {
-		t.Errorf("the gated guide's names = %q, want debugging alone", enum)
+	if _, lines := c.manualTopics("s", policy.StepChange{Gate: "on"}); !slices.Equal(lines, []string{factory, "debugging: when an error does not name its cause"}) {
+		t.Errorf("the gated index = %q, want factory and debugging", lines)
 	}
-	if _, ok := c.guideTool("s", policy.StepChange{Gate: "on", RemoveSkills: []string{"coding/debugging"}}); ok {
-		t.Error("a gated session whose skills all gate a tool offers a guide tool")
+	if _, ok := c.manualTool("s", policy.StepChange{Gate: "on", RemoveSkills: []string{"coding/debugging"}}); ok {
+		t.Error("a gated session whose skills all gate a tool offers the manual's topics")
 	}
 }
 
@@ -134,7 +142,6 @@ func TestGateRules(t *testing.T) {
 		"two skills gate one tool": {"delegate-card: [delegate]}", "delegate-card: [delegate, escalate]}", "step s: skills coding/ask-human and coding/delegate-card both gate escalate"},
 		"a tool the step lacks":    {"delegate-card: [delegate]}", "delegate-card: [web_search]}", "step s: skill coding/delegate-card gates web_search, which the step lacks"},
 		"no skill of the step":     {"delegate-card: [delegate]}", "twice: [delegate]}", "step s: gated.skills names twice, which is no skill of the step"},
-		"no lead":                  {"  lead: \"Stuck? Read on.\"\n", "", "step s: a skill gates a tool, so gated.lead must hold the guide tool's first line in a gated session"},
 		"drop is no sentence":      {"Drop me.\"", "Drop you.\"", "step s: gated.drop is no sentence of steps/s.md"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -151,8 +158,8 @@ func TestGateRules(t *testing.T) {
 
 func TestCheckStepChangeOfTheGate(t *testing.T) {
 	files := gateFS(gateProfile)
-	chat := strings.NewReplacer("step: s", "step: chat", "builtin: [bash, read]", "builtin: []", "  gateway: [delegate, escalate, request_info]", "  gateway: []", "chat: []", "chat: [escalate, new_card]", "budget_words: 9", "budget_words: 9\nbudget_tool_words: 500", "coding/ask-human, coding/delegate-card]", "coding/twice]", "{ask-human: [escalate, request_info], delegate-card: [delegate]}", "{twice: [escalate]}").Replace(gateProfile)
-	plain := strings.NewReplacer("step: s", "step: plain", "skills: [coding/debugging, coding/ask-human, coding/delegate-card]\ngated:\n  skills: {ask-human: [escalate, request_info], delegate-card: [delegate]}\n  lead: \"Stuck? Read on.\"\n  drop: \"Drop me.\"\n", "skills: []\n").Replace(gateProfile)
+	chat := strings.NewReplacer("step: s", "step: chat", "builtin: [bash, read]", "builtin: []", "  gateway: [delegate, escalate, manual, request_info]", "  gateway: []", "chat: []", "chat: [escalate, manual, new_card]", "budget_words: 9", "budget_words: 9\nbudget_tool_words: 500", "coding/ask-human, coding/delegate-card]", "coding/twice]", "{ask-human: [escalate, request_info], delegate-card: [delegate]}", "{twice: [escalate]}").Replace(gateProfile)
+	plain := strings.NewReplacer("step: s", "step: plain", "skills: [coding/debugging, coding/ask-human, coding/delegate-card]\ngated:\n  skills: {ask-human: [escalate, request_info], delegate-card: [delegate]}\n  drop: \"Drop me.\"\n", "skills: []\n").Replace(gateProfile)
 	maps.Copy(files, map[string]string{"profiles/chat.yaml": chat, "profiles/plain.yaml": plain, "chunks/chat.md": "S\n", "chunks/plain.md": "S\n", "steps/chat.md": "Keep me. Drop me.\n", "steps/plain.md": "Keep me.\n"})
 	for _, name := range []string{"chat", "plain"} {
 		files["profiles/"+name+".yaml"] = strings.NewReplacer("chunks: [s]", "chunks: ["+name+"]", "paragraph: s", "paragraph: "+name).Replace(files["profiles/"+name+".yaml"])
