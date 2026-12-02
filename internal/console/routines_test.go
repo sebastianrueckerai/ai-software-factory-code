@@ -323,7 +323,7 @@ func TestRoutineToggle(t *testing.T) {
 
 // Run now starts a run and the action answers with what it did once its
 // outcome is in: the card it filed and the column it waits in, the hold
-// that kept it, or "Filing…" when no outcome came within the wait. The
+// that kept it, or "Running…" when no outcome came within the wait. The
 // button's press answers the board alone.
 func TestRoutineRunNowAnswersHeld(t *testing.T) {
 	wait, poll := runNowWait, runNowPoll
@@ -361,12 +361,13 @@ func TestRoutineRunNowAnswersHeld(t *testing.T) {
 	equal(t, "held", note(leaves(factoryd.RoutineRun{Outcome: "held", Note: "held: #781 is still open"})), "Held: #781 is still open")
 	equal(t, "filed", note(leaves(factoryd.RoutineRun{Outcome: "filed", TaskID: "t-790", Issue: 790})), "Filed #790 in Needs you")
 	equal(t, "no change", note(leaves(factoryd.RoutineRun{Outcome: "no change"})), "No change")
+	equal(t, "a report", note(leaves(factoryd.RoutineRun{Outcome: "reported", Note: "regenerated 4 files, commit d0c5d0c"})), "Regenerated 4 files, commit d0c5d0c")
 	equal(t, "behind a later cron run", note(laterCron), "Held: #781 is still open")
-	equal(t, "an earlier run's outcome", note(nil), "Filing…")
-	equal(t, "the run of another trigger", note(leaves(factoryd.RoutineRun{Trigger: "cron", Outcome: "filed", TaskID: "t-790", Issue: 790})), "Filing…")
-	equal(t, "a run without its outcome", note(leaves(factoryd.RoutineRun{})), "Filing…")
+	equal(t, "an earlier run's outcome", note(nil), "Running…")
+	equal(t, "the run of another trigger", note(leaves(factoryd.RoutineRun{Trigger: "cron", Outcome: "filed", TaskID: "t-790", Issue: 790})), "Running…")
+	equal(t, "a run without its outcome", note(leaves(factoryd.RoutineRun{})), "Running…")
 
-	if len(r.routines.ran) != 7 {
+	if len(r.routines.ran) != 8 {
 		t.Fatalf("ran %v", r.routines.ran)
 	}
 	var got []string
@@ -378,6 +379,7 @@ func TestRoutineRunNowAnswersHeld(t *testing.T) {
 		"routine_run_now sf/code sebastian button 0  " + fmt.Sprintf(detail, "held"),
 		"routine_run_now sf/code sebastian button 790 t-790 " + fmt.Sprintf(detail, "filed"),
 		"routine_run_now sf/code sebastian button 0  " + fmt.Sprintf(detail, "no change"),
+		"routine_run_now sf/code sebastian button 0  " + fmt.Sprintf(detail, "reported"),
 		"routine_run_now sf/code sebastian button 0  " + fmt.Sprintf(detail, "held"),
 		"routine_run_now sf/code sebastian button 0  " + fmt.Sprintf(detail, "pending"),
 		"routine_run_now sf/code sebastian button 0  " + fmt.Sprintf(detail, "pending"),
@@ -400,7 +402,7 @@ func TestRoutineRunNowAnswersHeld(t *testing.T) {
 	if rec := r.do(htmxPost("/routines/ai-software-factory-code/nightly/run", url.Values{"csrf": {s.csrf}}), ck); rec.Code != http.StatusNotFound {
 		t.Fatalf("an unknown routine = %d %s", rec.Code, rec.Body)
 	}
-	if r.events.count() != before || len(r.routines.ran) != 9 {
+	if r.events.count() != before || len(r.routines.ran) != 10 {
 		t.Fatal("an unknown routine ran or left an event")
 	}
 }

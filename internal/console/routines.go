@@ -110,7 +110,7 @@ func (c *Console) doRoutineNeedsMe(ctx context.Context, a actor, project, name s
 
 // doRoutineRun starts a run of project's routine name now and waits for
 // its outcome, which its event records and its note names: the card it
-// filed, the hold that kept it, or "Filing…" when none came in time.
+// filed, the hold that kept it, or "Running…" when none came in time.
 func (c *Console) doRoutineRun(ctx context.Context, a actor, project, name string) (string, error) {
 	repository, err := c.routineRepository(ctx, project)
 	if err != nil {
@@ -129,7 +129,7 @@ func (c *Console) doRoutineRun(ctx context.Context, a actor, project, name strin
 	}
 	log.Printf("console: %s ran routine %s of %s now via %s", a.s.user, name, project, a.via)
 	run, ok := c.awaitRun(ctx, project, name, after)
-	outcome, note := "pending", "Filing…"
+	outcome, note := "pending", "Running…"
 	if ok {
 		outcome, note = run.Outcome, c.runNote(ctx, a, run)
 	}
