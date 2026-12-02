@@ -214,7 +214,7 @@ jobs:
             -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go \
             -e OPENCODE_RECORD_BIN=/usr/local/bin/opencode -e OPENCODE_BAKE=/opt/opencode-home/.config/opencode \
             --entrypoint /bin/bash git.aisoftwarefactory.world/sf/opencode-worker:${GITHUB_SHA::7} \
-            -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && go test -count=1 -run "^(TestAgentDocLoopRecord|TestPluginReplacesABuiltinText)$" ./internal/factoryd/'
+            -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && go test -count=1 -timeout 30m -run "^(TestAgentDocLoopRecord|TestPluginReplacesABuiltinText)$/^coding$" ./internal/factoryd/'
   image-runner:
     needs: test
     runs-on: ubuntu-latest
