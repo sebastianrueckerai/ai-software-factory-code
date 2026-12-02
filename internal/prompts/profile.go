@@ -59,10 +59,10 @@ const (
 )
 
 // BuiltinTools are the harness's tools a profile can keep: opencode's
-// built-in tools and check, the factory plugin's. `edit` stands for edit
-// and write, which one permission switches. The tools of alwaysDenied are
-// off for every step and are not listed.
-var BuiltinTools = []string{"bash", "check", "edit", "glob", "grep", "read", "todowrite"}
+// built-in tools and check, outline and uses, the factory plugin's. `edit`
+// stands for edit and write, which one permission switches. The tools of
+// alwaysDenied are off for every step and are not listed.
+var BuiltinTools = []string{"bash", "check", "edit", "glob", "grep", "outline", "read", "todowrite", "uses"}
 
 // writing is the forms a catalog joins.
 type writing struct {

@@ -167,6 +167,10 @@ type toolInput struct {
 	Theme        string `json:"theme,omitempty"`
 	// Pattern is the grep read's regular expression.
 	Pattern string `json:"pattern,omitempty"`
+	// Detail, Symbol and Depth are the outline and uses reads' arguments.
+	Detail string `json:"detail,omitempty"`
+	Symbol string `json:"symbol,omitempty"`
+	Depth  int    `json:"depth,omitempty"`
 	// undo marks an undo's run, which only chatUndo sets: unexported, no
 	// arguments carry it
 	undo bool
@@ -1670,6 +1674,18 @@ func init() {
 			required: []string{"pattern"},
 			about:    "Files at a ref whose lines match a pattern, at most 50, each as the path file opens.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.grepText(in); return s, nil, err }},
+		{name: "outline", title: "Outline the code",
+			params: map[string]any{"ref": str("a branch, tag or commit"), "path": str("file, directory or path:line (default the whole tree)"),
+				"detail": fallback("signatures", enum("what each declaration shows", "names", "signatures", "docs", "code")), "from": stepParam("first item to show")},
+			required: []string{"ref"},
+			about:    "Declarations of a file or directory at a ref, with line ranges and use counts.",
+			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.outlineText(in); return s, nil, err }},
+		{name: "uses", title: "Read callers and callees",
+			params: map[string]any{"ref": str("a branch, tag or commit"), "symbol": str("path:line from an outline, or a name"),
+				"depth": fallback(1, map[string]any{"type": "integer", "description": "tree depth", "minimum": 1, "maximum": 3}), "from": stepParam("first item to show")},
+			required: []string{"ref", "symbol"},
+			about:    "Callers and callees of a declaration at a ref, by path:line or name, up to depth 3.",
+			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.usesText(in); return s, nil, err }},
 		{name: "web_search", title: "Search the web",
 			params:   map[string]any{"query": str("search query"), "limit": fallback(5, stepParam("results to show, at most 10"))},
 			required: []string{"query"},

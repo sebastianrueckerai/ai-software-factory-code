@@ -74,8 +74,8 @@
   output limit it got in `X-Gateway-Output-Limit`. It also serves the agent's tools over MCP at
   `/mcp`, see [Tools](policy.md#tools).
 - `cmd/agent-worker`: pid 1 in the sandbox pod. The pod's first init
-  container, `harness`, copies agent-worker, opencode and the opencode
-  bake out of the factory's image (`WORKER_IMAGE`) into the emptyDir
+  container, `harness`, copies agent-worker, opencode, codemap and the
+  opencode bake out of the factory's image (`WORKER_IMAGE`) into the emptyDir
   `harness` at `/factory`; every later container runs
   `/factory/bin/agent-worker` with that volume read-only, whatever image
   it runs, and the worker puts `/factory/bin` first on `PATH` and copies

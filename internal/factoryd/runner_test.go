@@ -1304,7 +1304,7 @@ func TestSandboxPodsTakeTheHarnessFromAnInitContainer(t *testing.T) {
 		}
 		first, worker := inits[0].(map[string]any), spec["containers"].([]any)[0].(map[string]any)
 		if first["image"] != "reg/worker@sha256:abc" || !reflect.DeepEqual(first["command"], []any{"/bin/sh", "-c",
-			"mkdir -p /factory/bin && cp /usr/local/bin/agent-worker /usr/local/bin/opencode /factory/bin/ && cp -a /opt/opencode-home /factory/"}) {
+			"mkdir -p /factory/bin && cp /usr/local/bin/agent-worker /usr/local/bin/opencode /usr/local/bin/codemap /factory/bin/ && cp -a /opt/opencode-home /factory/"}) {
 			t.Errorf("%s: harness runs %v %q, want the factory's image copying the harness", name, first["image"], first["command"])
 		}
 		if got := string(mustJSON(first["volumeMounts"])); got != `[{"mountPath":"/factory","name":"harness"}]` {

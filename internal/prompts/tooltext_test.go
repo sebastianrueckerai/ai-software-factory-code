@@ -47,8 +47,8 @@ func toolTexts(t *testing.T) map[string]string {
 		}
 		out[strings.TrimSuffix(path.Base(file), ".md")] = string(b)
 	}
-	if len(out) != 8 {
-		t.Fatalf("tools/ holds %d texts, want the 8 of bash, check, edit, glob, grep, read, todowrite and write", len(out))
+	if len(out) != 10 {
+		t.Fatalf("tools/ holds %d texts, want the 10 of bash, check, edit, glob, grep, outline, read, todowrite, uses and write", len(out))
 	}
 	return out
 }

@@ -8,7 +8,7 @@ paragraph: coding
 facts: session
 answer: ""
 tools:
-  builtin: [bash, check, edit, glob, grep, read, todowrite]
+  builtin: [bash, check, edit, glob, grep, outline, read, todowrite, uses]
   gateway: [analyze_image, delegate, deployment_health, digest, escalate, manual, request_cut, request_info, request_tool, web_scrape, web_search]
   chat: []
 agents_md: true

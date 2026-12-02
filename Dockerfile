@@ -37,6 +37,30 @@ COPY factory/images.yaml factory/
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/factory-gateway ./cmd/factory-gateway \
  && CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/factoryd ./cmd/factoryd
 
+# codemap links tree-sitter's C: it builds with cgo on the Debian golang
+# image, whose gcc and glibc link it static, so it runs in any image the
+# harness copies it into. osusergo keeps archive/tar's os/user off glibc's
+# NSS. Offline on the store's go-modules tarball, as the build stage.
+FROM ${UPSTREAM}docker.io/library/golang:1.26.11@sha256:e38b9d87c900de416a12351135e18daa9e477a79faa60fcb108f9b8279b85f8c AS codemap
+ARG SOURCE_DATE_EPOCH
+ENV SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH \
+    GOPROXY=off \
+    GOFLAGS=-mod=mod
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN mkdir -p "$HOME/.config/go/telemetry" && printf off > "$HOME/.config/go/telemetry/mode" \
+      && sum=$(sha256sum go.sum | awk '{print $1}') \
+      && wget -O /tmp/go-modules.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/go-modules/$sum/go-modules.tar.gz" \
+      && mkdir -p "$(go env GOMODCACHE)/cache/download" \
+      && tar -C "$(go env GOMODCACHE)/cache/download" -xzf /tmp/go-modules.tar.gz \
+      && rm /tmp/go-modules.tar.gz \
+      && go mod download
+COPY cmd/ cmd/
+COPY internal/ internal/
+COPY pins.go upstream-files.txt upstream-images.txt ./
+COPY factory/images.yaml factory/
+RUN CGO_ENABLED=1 go build -tags osusergo -trimpath -buildvcs=false -ldflags='-s -w -extldflags "-static"' -o /out/codemap ./cmd/codemap
+
 FROM ${UPSTREAM}docker.io/library/debian:bookworm-slim@sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f
 LABEL org.opencontainers.image.source=https://git.aisoftwarefactory.world/sf/ai-software-factory-code
 ARG DEBIAN_SNAPSHOT=20261122T000000Z
@@ -58,6 +82,8 @@ RUN printf '%s\n' 'Acquire::Retries "8";' 'Acquire::http::Timeout "60";' 'Acquir
 # One image, both control-plane binaries; each deployment sets its command.
 COPY --from=build /out/factory-gateway /usr/local/bin/factory-gateway
 COPY --from=build /out/factoryd /usr/local/bin/factoryd
+# factoryd runs it as a child for the chat's outline and uses
+COPY --from=codemap /out/codemap /usr/local/bin/codemap
 USER 65534:65534
 EXPOSE 8081
 ENTRYPOINT ["factory-gateway"]

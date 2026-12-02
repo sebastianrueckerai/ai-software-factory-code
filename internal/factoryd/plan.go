@@ -3060,7 +3060,8 @@ func (r *Runner) planStep(ctx context.Context, t Task, repo Repo, v policy.Versi
 
 // noPlanFindings are the findings of a planner step that filed nothing: the
 // missing filing, the last message it answered or why it answered none, and
-// the files it read when it read any.
+// the files it read when it read any, the way on from the step's tools:
+// those offered and its built-in ones.
 func noPlanFindings(step, text, why string, reads, tools []string) []string {
 	found := []string{"plan: the session ended without filing through the " + plannerTools[step] + " tool"}
 	if text == "" {
@@ -3069,7 +3070,8 @@ func noPlanFindings(step, text, why string, reads, tools []string) []string {
 		found = append(found, "the planner's last message: "+textutil.Truncate(strings.TrimSpace(text), maxPlanEcho))
 	}
 	if len(reads) > 0 {
-		found = append(found, readsFinding(reads, tools))
+		p, _ := prompts.ProfileOf(step)
+		found = append(found, readsFinding(reads, slices.Concat(tools, p.Tools.Builtin)))
 	}
 	return found
 }
@@ -3163,12 +3165,27 @@ func (r *Runner) planRecord(ctx context.Context, t Task, tl []byte, findings []s
 	return extra, findings, nil
 }
 
+// outlined are the endings of the files outline reads.
+var outlined = []string{".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py"}
+
 // readsFinding tells the next planner session, of tools, what the last
-// one read.
+// one read; with outline, the code files go through it.
 func readsFinding(paths, tools []string) string {
 	way := "grep the files for what the plan needs, and read only that part."
 	if slices.Contains(tools, policy.ToolDigest) {
 		way = "digest the files where the plan needs their detail, and read raw only the part a digest points at."
+	}
+	code := 0
+	for _, p := range paths {
+		if slices.Contains(outlined, path.Ext(p)) {
+			code++
+		}
+	}
+	if outline := "outline the code files and read only the ranges the plan needs."; code > 0 && slices.Contains(tools, "outline") {
+		way = outline + " " + way
+		if code == len(paths) {
+			way = outline
+		}
 	}
 	return fmt.Sprintf("the planner session read %d files before it ended: %s. Their text ended with it: %s",
 		len(paths), textutil.Truncate(strings.Join(paths, ", "), maxPlanEcho), way)

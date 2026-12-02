@@ -1,0 +1,1 @@
+Use to see what a code file or directory holds without reading it. path is a file, a directory or path:line. Returns each declaration with its line range and use count, most used first for a directory. detail: names, signatures (default), docs, or code for bodies without comments. from continues a cut result.

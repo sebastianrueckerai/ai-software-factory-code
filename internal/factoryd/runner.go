@@ -3157,9 +3157,9 @@ func (r *Runner) sandboxImage(t Task) string {
 const SandboxUID = 1000
 
 // harnessCopy fills the pod's harness volume from the factory's image
-// (WORKER_IMAGE): agent-worker, opencode and the opencode bake, which the
-// worker runs from /factory whatever image it runs on.
-const harnessCopy = "mkdir -p /factory/bin && cp /usr/local/bin/agent-worker /usr/local/bin/opencode /factory/bin/ && cp -a /opt/opencode-home /factory/"
+// (WORKER_IMAGE): agent-worker, opencode, codemap and the opencode bake,
+// which the worker runs from /factory whatever image it runs on.
+const harnessCopy = "mkdir -p /factory/bin && cp /usr/local/bin/agent-worker /usr/local/bin/opencode /usr/local/bin/codemap /factory/bin/ && cp -a /opt/opencode-home /factory/"
 
 // harnessMount is the harness volume in every container but the one that
 // fills it: read-only, as the agent runs as the worker's uid.

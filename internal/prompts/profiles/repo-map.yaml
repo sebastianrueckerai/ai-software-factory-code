@@ -7,7 +7,7 @@ paragraph: repo-map
 facts: session
 answer: ""
 tools:
-  builtin: [glob, grep, read]
+  builtin: [glob, grep, outline, read]
   gateway: [file_map, manual]
   chat: []
 agents_md: true
