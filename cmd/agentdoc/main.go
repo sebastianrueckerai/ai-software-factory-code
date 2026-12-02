@@ -252,7 +252,7 @@ func run() int {
 		if len(moved) == 0 {
 			fmt.Println("agentdoc: current")
 		} else {
-			fmt.Println(agentdoc.Stale)
+			fmt.Println("agentdoc: stale; a regeneration moves:")
 			for _, m := range moved {
 				fmt.Println("  " + m)
 			}

@@ -17,10 +17,6 @@ import (
 // run at the code repository's root.
 const Regenerate = "go run ./cmd/agentdoc -out <design repo>/docs/agents -flow <design repo>/docs/card-flow.md -policy <infra repo>/factory -opencode <pinned opencode>"
 
-// Stale leads the list agentdoc -check prints of the files a regeneration
-// moves, one a line, each led by two spaces.
-const Stale = "agentdoc: stale; a regeneration moves:"
-
 // Result is what agentdoc -check -result hands back from its pod: the
 // content of each file a regeneration writes that differs from the
 // committed one, by its path as -out and -flow name it, and the map's
