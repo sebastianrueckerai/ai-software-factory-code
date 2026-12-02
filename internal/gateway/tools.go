@@ -665,7 +665,7 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.RevertAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileRevert, in), nil, nil
 		})
-	manualTool := &mcp.Tool{Name: policy.ToolManual, Description: "The factory, card states, the gates your pull request passes - read here.", InputSchema: &jsonschema.Schema{Type: "object"}}
+	manualTool := &mcp.Tool{Name: policy.ToolManual, Description: "Learn about the factory you work in: the card flow, the card states, the gates and how a plan becomes a feature.", InputSchema: &jsonschema.Schema{Type: "object"}}
 	if t, ok := prompts.ManualTool(c.step, c.change()); ok {
 		manualTool.Description = t.Description
 		if b, err := json.Marshal(t.Parameters); err == nil {

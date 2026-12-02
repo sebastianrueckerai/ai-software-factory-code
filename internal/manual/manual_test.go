@@ -41,6 +41,27 @@ func TestTextCarriesTheFactory(t *testing.T) {
 	}
 }
 
+// Text draws the card's way through its states and says how a plan becomes
+// a feature: the spec and its criteria, the confirmation, the cards, the
+// tests and the integration card.
+func TestTextCarriesTheFlowAndThePlans(t *testing.T) {
+	text := Text()
+	for _, want := range []string{
+		"\nCard flow:\nissue, alert, roadmap item or a human's request\n",
+		"\nwaiting-deps --> queued --> running --> in-review --> merged --> done\n",
+		"\nin-review: the gates run in order. A gate's finding starts another session.\n",
+		"\nfailed, closed: the card ends without a merge.\n\nCard states:\n",
+		"\nPlans:\nA feature is built from a plan card.",
+		"\nplan card --> spec and criteria --> confirmation --> cards --> integration card --> plan closed\n",
+		"\n2. A human confirms the spec and its criteria. Then they are fixed.",
+		"\n7. The plan closes when every criterion is met or waived.\n\nSandbox images:\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("Text lacks %q:\n%s", want, text)
+		}
+	}
+}
+
 // Text carries the section on sandbox images: what an image is, the
 // default, how a session and the project agent ask for a tool, the tool
 // card's merge and waiting-image.

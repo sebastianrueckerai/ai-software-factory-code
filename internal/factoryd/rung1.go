@@ -367,7 +367,7 @@ func (r *Runner) sessionNote(f CaseFacts, in ActInput) string {
 // ones that need the session's workspace.
 func CaseEvidence() []CheckinTool {
 	return append(slices.DeleteFunc(slices.Clone(checkinTools), func(t CheckinTool) bool { return t.Name == "git_log" }),
-		CheckinTool{Name: "manual", Description: "The factory, card states, the gates your pull request passes - read here."})
+		CheckinTool{Name: "manual", Description: "Learn about the factory you work in: the card flow, the card states, the gates and how a plan becomes a feature."})
 }
 
 // CaseTools answers rung 1's tools from factoryd's own reads: the card's

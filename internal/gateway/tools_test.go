@@ -2452,7 +2452,7 @@ func callManual(t *testing.T, session *mcp.ClientSession, args map[string]any) (
 func TestManualAnswersItsTopics(t *testing.T) {
 	session, store := manualSession(t, "coding", nil)
 	tool, schema := listedManual(t, session)
-	if want := "The factory and how to do parts of your job: call with no topic to list the topics."; tool.Description != want {
+	if want := "Learn about your tools, your skills and the factory you work in. Call with no topic for the list of topics, with topic \"factory\" for the process, or with another, such as \"debugging\", for that part of your job."; tool.Description != want {
 		t.Errorf("the description = %q, want %q", tool.Description, want)
 	}
 	if topic := schema.Properties["topic"]; schema.Type != "object" || len(schema.Properties) != 1 || schema.Required != nil || topic.Type != "string" ||
@@ -2537,7 +2537,7 @@ func TestManualWithNoToolOfASkill(t *testing.T) {
 func TestManualOfAStepWithNoSkills(t *testing.T) {
 	session, _ := manualSession(t, "screening", nil)
 	tool, schema := listedManual(t, session)
-	if want := "The factory, card states, the gates your pull request passes - read here."; tool.Description != want {
+	if want := "Learn about the factory you work in: the card flow, the card states, the gates and how a plan becomes a feature."; tool.Description != want {
 		t.Errorf("the description = %q, want %q", tool.Description, want)
 	}
 	if schema.Type != "object" || len(schema.Properties) != 0 {

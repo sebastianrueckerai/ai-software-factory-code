@@ -91,7 +91,7 @@ func TestManualToolOfAGatedSession(t *testing.T) {
 	}
 	for _, change := range []policy.StepChange{{}, {Gate: "off"}} {
 		tool, ok := c.manualTool("s", change)
-		if !ok || tool.Name != "manual" || tool.Description != "The factory and how to do parts of your job: call with no topic to list the topics." {
+		if !ok || tool.Name != "manual" || tool.Description != "Learn about your tools, your skills and the factory you work in. Call with no topic for the list of topics, with topic \"factory\" for the process, or with another, such as \"debugging\", for that part of your job." {
 			t.Errorf("gate %q: the manual tool = %+v, %v; want manual with the line of the topics", change.Gate, tool, ok)
 		} else if got := enum(tool); !slices.Equal(got, []string{"factory", "debugging", "ask-human", "delegate-card"}) {
 			t.Errorf("gate %q: the topics = %q, want factory and the three skills", change.Gate, got)

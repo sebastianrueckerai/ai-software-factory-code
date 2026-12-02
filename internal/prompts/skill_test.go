@@ -124,8 +124,8 @@ func TestManualToolOfCoding(t *testing.T) {
 	if params.Required != nil {
 		t.Errorf("required = %q, want none: no topic is the index", params.Required)
 	}
-	if n := ToolWords(tool); n != 18 {
-		t.Errorf("the manual description holds %d words, want 18", n)
+	if n := ToolWords(tool); n != 39 {
+		t.Errorf("the manual description holds %d words, want 39", n)
 	}
 	if _, ok := ManualTool("compact", policy.StepChange{}); ok {
 		t.Error("compact, with no skills, has manual topics")

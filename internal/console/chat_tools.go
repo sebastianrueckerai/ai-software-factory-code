@@ -2743,7 +2743,7 @@ func (t *turn) systemText() (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString(manual.Loop + "; a human steers through the chat, and every tool here is one of the console's actions.\n\n")
-	b.WriteString("Card states:\n")
+	b.WriteString("Card flow:\n" + manual.Flow + "\nCard states:\n")
 	for _, s := range factoryd.Statuses {
 		fmt.Fprintf(&b, "  %s: %s\n", s, factoryd.StatusMeaning(s))
 	}
@@ -2759,6 +2759,7 @@ func (t *turn) systemText() (string, error) {
 	for _, g := range gateOrder {
 		fmt.Fprintf(&b, "  %s: %s\n", g, factoryd.GateMeaning(g))
 	}
+	b.WriteString("\nPlans:\n" + manual.Plans)
 	b.WriteString("\nSandbox images:\n" + manual.Images + "\n")
 	b.WriteString("\nThe tools:\n" + toolNotes)
 	b.WriteString("\nAutonomy states:\n")

@@ -67,7 +67,7 @@ func TestSessionToolDescriptions(t *testing.T) {
 		policy.ToolRequestCut:       "Card bigger than one card should be? Say why, name 2 to 5 parts. Your work is pushed, the planner plans the rest.",
 		policy.ToolRequestTool:      "Check needs a binary the sandbox lacks? Name its Debian package and why. Work pushed, image gains it, card restarts.",
 		policy.ToolDeploymentHealth: "Pod of this project crashing or restarting? Read the deployment's state: pods, restarts, last terminations, the hour's events.",
-		policy.ToolManual:           "The factory, card states, the gates your pull request passes - read here.",
+		policy.ToolManual:           "Learn about the factory you work in: the card flow, the card states, the gates and how a plan becomes a feature.",
 	}
 	caps := map[string]policy.ToolCap{}
 	for _, tool := range slices.Concat(policy.PaidTools, policy.FreeTools) {

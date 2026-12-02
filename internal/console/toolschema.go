@@ -140,6 +140,9 @@ func (t *turn) offered() []factoryd.OperatorTool {
 // def is tool's schema as the turn offers it, marked (needs OK) where the
 // human decides it.
 func (t *turn) def(tool chatTool) factoryd.OperatorTool {
+	if m, ok := prompts.ManualTool("project-agent", t.change()); ok && tool.name == policy.ToolManual {
+		return factoryd.OperatorTool{Name: m.Name, Description: m.Description, Parameters: m.Parameters}
+	}
 	return tool.def(tool.memberOnly || slices.Contains(t.cfg.Confirm, tool.name))
 }
 

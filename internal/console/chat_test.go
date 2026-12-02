@@ -2025,7 +2025,11 @@ func TestChatToolSentences(t *testing.T) {
 		body := strings.TrimSuffix(sentence, ".")
 		// new_card alone carries the approved two-sentence description: the
 		// action first, the roadmap rule second, both short
-		if name == "new_card" {
+		if name == policy.ToolManual {
+			// the manual's line is built for the thread: it names how to call
+			// the tool and one of the thread's own topics
+			equal(t, "the manual's line", about, `Learn about your tools, your skills and the factory you work in. Call with no topic for the list of topics, with topic "factory" for the process, or with another, such as "card-text", for that part of your job.`)
+		} else if name == "new_card" {
 			if len(sentence) > 100 || body == sentence || strings.ContainsAny(body, ";!?\n") {
 				t.Errorf("%s: %q is no short sentence", name, about)
 			}
@@ -2586,7 +2590,10 @@ func TestManualToolsFactoryTopic(t *testing.T) {
 	contains(got, first+"\n",
 		"\n  queued: waits for a free work slot, in filing order\n",
 		"\n  waiting-human: waits on a human: an answer, an approval or a decision\n",
-		"\n  human: a human decides\n\nSandbox images:\nA sandbox image is the sandbox base with the tools a project's cards need. ",
+		"\n\nCard flow:\nissue, alert, roadmap item or a human's request\n",
+		"\nfailed, closed: the card ends without a merge.\n\nCard states:\n",
+		"\n  human: a human decides\n\nPlans:\nA feature is built from a plan card.",
+		"\n7. The plan closes when every criterion is met or waived.\n\nSandbox images:\nA sandbox image is the sandbox base with the tools a project's cards need. ",
 		"\nSandbox images:\n"+manual.Images+"\n\nThe tools:\n",
 		"\nThe tools:\n  diff, pr, file and ci read Forgejo; alerts, resources, settings and policy read what their console pages show.\n",
 		"\n  A card's sessions are numbered from 1, the first; n names one, the newest by default.\n",

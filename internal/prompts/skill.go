@@ -14,9 +14,9 @@ import (
 // manual. The other topics are the step's skills.
 const ManualFactory = "factory"
 
-// ManualAbout is the manual tool's line for a step whose manual holds more
-// than the factory's topic.
-const ManualAbout = "The factory and how to do parts of your job: call with no topic to list the topics."
+// ManualAbout is the manual tool's line in a list that is not built for
+// one session.
+const ManualAbout = "Learn about your tools, your skills and the factory you work in: call with no topic for the topics."
 
 // readSkills reads skills/<agent>/<name>.md, trimmed, by "<agent>/<name>".
 func readSkills(fsys fs.FS) (map[string]string, error) {
@@ -108,9 +108,9 @@ func (c *catalog) skill(step, name string, change policy.StepChange) (string, bo
 }
 
 // ManualTool is step's manual tool with a project's change, for a step
-// whose manual holds more than the factory's topic: one line that says what
-// a call with no topic answers, and the parameter topic with the enum of
-// the topics. A step with the one topic is false: its manual tool takes no
+// whose manual holds more than the factory's topic: a description that
+// says what a call answers, with one of the session's own topics as its
+// example, and the parameter topic with the enum of the topics. A step with the one topic is false: its manual tool takes no
 // field and answers with the factory's manual.
 func ManualTool(step string, change policy.StepChange) (Tool, bool) {
 	return texts.manualTool(step, change)
@@ -122,8 +122,10 @@ func (c *catalog) manualTool(step string, change policy.StepChange) (Tool, bool)
 		return Tool{}, false
 	}
 	return Tool{
-		Name:        policy.ToolManual,
-		Description: ManualAbout,
+		Name: policy.ToolManual,
+		Description: "Learn about your tools, your skills and the factory you work in. " +
+			`Call with no topic for the list of topics, with topic "` + ManualFactory + `" for the process, ` +
+			`or with another, such as "` + names[1] + `", for that part of your job.`,
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
