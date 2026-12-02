@@ -1,5 +1,5 @@
 85a2cacbd37ea70b0e1de5533b76516eb2921438abade05b1cb98fc06b3e669b  ../opencode-plugin/plugins/check.js
-5ee7cca7e6f374ec36abe9f9a5a54f5677a4ee42c9ca35ceb5a6abe0d473f613  ../opencode-plugin/plugins/codemap.js
+f8f8e9e4c37ede20045ee33c13bd8022e219be4c4b7190c126b75ed0f030b1f8  ../opencode-plugin/plugins/codemap.js
 cc293a64e668c15e9812bc0c7ee066dfcd88b343e3d17771754401b7eeb675da  ../opencode-plugin/plugins/model-line.js
 f0567069fb2c298c6b6f9c583b512670ae3180e50f1f6f853edc3725bc46af0b  ../opencode-plugin/plugins/tool-text.js
 1b6293872957de897ce1984f5cefdd9f7906c6b928bffc4d8d2bf4c0d8d395b1  prompts/chunks/attacks.md
@@ -9,9 +9,11 @@ da86ffcaafd7ac7f20610225ea229f54b211cbb32951723a22fb18c3ac49423a  prompts/chunks
 5bbb824317bca0a7904896b3cb7a0ac036b468d8df1eae1facc342480e051707  prompts/chunks/narration.md
 caf62a42a915459d3f1d090a4d8d664e7b47e5460d6c951510e69e455d8e04e0  prompts/chunks/planner.md
 9ea95ac6d7d7c46513ea570237b62ad6bddad43ab58a449206d9da354f6376f7  prompts/skills/coding/ask-human.md
+f0961065a4b6069ab9a12ec909682e16a9b351b39d9c716bdd96109bf7cb80c4  prompts/skills/coding/code-reading.md
 b53c3c3fecc17d809f9fae3ad6c834348009dbaa31e35f1edfb83ccec673a878  prompts/skills/coding/debugging.md
 8090bfc64ec6401622e5f0a956d174208665906a38f992594c944f9fed63d3f3  prompts/skills/coding/delegate-card.md
 a82a63ba2a1befa27d79df792dcf257ccb96b0a3bff1bbb709176d0010466e34  prompts/skills/coding/request-tool.md
+f0961065a4b6069ab9a12ec909682e16a9b351b39d9c716bdd96109bf7cb80c4  prompts/skills/planner/code-reading.md
 0f25fc702e33e5a6de93f7afe0f1648378721f36872c788031f3dc4641036a8d  prompts/skills/project-agent/ask.md
 370c006724a2997ff088f926f4e9fc232e887108c68bdb815a003c890e9cca8d  prompts/skills/project-agent/card-text.md
 aef9c3751598496b76fab53afdc973c328e478d910a87cd83d14d86951904519  prompts/skills/project-agent/tables.md

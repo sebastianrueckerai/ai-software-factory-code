@@ -157,3 +157,20 @@ func TestSkillOfCoding(t *testing.T) {
 		t.Error("a step with no profile holds skills")
 	}
 }
+
+// The code-reading skill of the coder and of the planner holds at most 150
+// words in the shape a profile's skills key loads.
+func TestCodeReadingSkill(t *testing.T) {
+	for _, file := range []string{"skills/coding/code-reading.md", "skills/planner/code-reading.md"} {
+		b, err := fs.ReadFile(embedded, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := len(strings.Fields(string(b))); n > 150 {
+			t.Errorf("%s holds %d words, want at most 150", file, n)
+		}
+		if _, _, ok := skillBody(strings.TrimSpace(string(b))); !ok {
+			t.Errorf("%s is not a trigger, a blank line and a body", file)
+		}
+	}
+}

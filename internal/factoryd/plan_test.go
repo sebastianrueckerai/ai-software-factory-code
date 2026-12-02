@@ -4918,6 +4918,45 @@ func TestReadsFindingNamesThePathsAndTheWayOn(t *testing.T) {
 	}
 }
 
+// With outline, the code files go through it: before the way on when the
+// session read other files too, alone when it read code files only, and
+// not at all when it read none.
+func TestReadsFindingNamesOutlineForTheCodeFiles(t *testing.T) {
+	head := func(paths string, n int) string {
+		return fmt.Sprintf("the planner session read %d files before it ended: %s. Their text ended with it: ", n, paths)
+	}
+	for _, c := range []struct {
+		paths, tools []string
+		want         string
+	}{
+		{[]string{"/workspace/repo/a.go", "/workspace/docs/b.md"}, []string{policy.ToolDigest, "outline"},
+			head("/workspace/repo/a.go, /workspace/docs/b.md", 2) + "outline the code files and read only the ranges the plan needs. " +
+				"digest the files where the plan needs their detail, and read raw only the part a digest points at."},
+		{[]string{"/workspace/repo/web/app.tsx", "/workspace/repo/tool.py", "/workspace/repo/s.mjs"}, []string{"outline"},
+			head("/workspace/repo/web/app.tsx, /workspace/repo/tool.py, /workspace/repo/s.mjs", 3) + "outline the code files and read only the ranges the plan needs."},
+		{[]string{"/workspace/repo/go.mod", "/workspace/docs/b.md"}, []string{"outline"},
+			head("/workspace/repo/go.mod, /workspace/docs/b.md", 2) + "grep the files for what the plan needs, and read only that part."},
+		{[]string{"/workspace/repo/a.go"}, []string{policy.ToolFileCards},
+			head("/workspace/repo/a.go", 1) + "grep the files for what the plan needs, and read only that part."},
+	} {
+		if got := readsFinding(c.paths, c.tools); got != c.want {
+			t.Errorf("readsFinding(%q, %q) = %q, want %q", c.paths, c.tools, got, c.want)
+		}
+	}
+}
+
+// A planner step that filed nothing names outline from its own built-in
+// tools: planner-spec keeps it, and the offered gateway tools do not
+// carry it.
+func TestNoPlanFindingsNameTheStepsOutline(t *testing.T) {
+	found := noPlanFindings(stepPlanSpec, "done", "", []string{"/workspace/repo/a.go"}, []string{policy.ToolFileSpec})
+	want := "the planner session read 1 files before it ended: /workspace/repo/a.go. Their text ended with it: " +
+		"outline the code files and read only the ranges the plan needs."
+	if len(found) != 3 || found[2] != want {
+		t.Fatalf("findings = %q, want the reads finding %q last", found, want)
+	}
+}
+
 // A planner that used its time gets one fresh session with its findings
 // instead of a fail. The cap is 20m and a human's answer granted 5m: 20m
 // used leaves 5m, the first session's whole time (5m + 2m grace), and it
