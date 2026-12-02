@@ -2054,7 +2054,7 @@ func TestChatToolSentences(t *testing.T) {
 		"replan", "set_pool", "write_doc", "set_autonomy", "routine_write", "routine_delete", "routine_run", "routine_skip"})
 	equal(t, "the defaulted parameters", []any{required["new_card"], required["deny_merge"], required["edit"], required["set_accent"],
 		required["session_step"], required["answer"]},
-		[]any{[]any{"title", "why", "track", "track_reason"}, []any{"task_id", "note"}, []any{"task_id"}, []any{"task_id"}, []any{"task_id"}, []any{"task_id"}})
+		[]any{nil, []any{"task_id", "note"}, []any{"task_id"}, []any{"task_id"}, []any{"task_id"}, []any{"task_id"}})
 	equal(t, "the schemas' defaults", []any{defaults["new_card track"], defaults["deny_merge action"], defaults["github_export mode"],
 		defaults["set_autonomy queue_cap"], defaults["history n"], defaults["session_step from"], defaults["give_room sessions"], defaults["give_room money"]},
 		[]any{nil, "request_changes", "mirror", nil, float64(20), float64(1), float64(1), true})

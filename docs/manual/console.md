@@ -527,7 +527,12 @@ resources page, a period that recurs and no instant.
   `invite`, `github_export`, `github_sync`, `close`, `edit`,
   `give_room` and `set_dependency`; `confirm: []` asks for none.
   `new_card` takes a `track` (`direct`, `plan` or `human`) and a one-line
-  `track_reason`, both required. `close` closes the card's issue as the human (the face's Close
+  `track_reason`, both required. A `new_card` refused for its track, its
+  reason, its why line or its summary alone keeps the rest of the call,
+  and the refusal says so. The next `new_card` of the thread without
+  `title` and `body` sends the corrected fields alone: it is laid over the
+  kept call and judged whole, and with nothing kept it is refused. A call
+  with a title or a body is a new card and inherits nothing. `close` closes the card's issue as the human (the face's Close
   button too; a failed card's close ends it `closed`, with an issue or without, and
   Close shows on every failed card; a done plan whose later rounds are still to plan
   shows Close too, and its close ends it `closed`: no later round starts, and a

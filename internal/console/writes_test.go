@@ -582,8 +582,8 @@ func TestChatNewCardFilesWithoutASize(t *testing.T) {
 // project's refusal.
 func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
 	r, g := newWritesRig(t)
-	noTrack := "track: direct builds at once, plan plans first, human is a person's card"
-	noReason := "`track_reason`: why the card takes track direct, one line"
+	noTrack := "track: direct builds at once, plan plans first, human is a person's card. The rest of the card is kept. Call `new_card` again with the corrected fields alone, without `title` and `body`."
+	noReason := "`track_reason`: why the card takes track direct, one line. The rest of the card is kept. Call `new_card` again with the corrected fields alone, without `title` and `body`."
 	ck, s := r.loggedIn(t)
 	for args, refusal := range map[string]string{
 		`{"title":"Cache metrics"}`: noTrack,

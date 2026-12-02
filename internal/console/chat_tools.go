@@ -454,15 +454,99 @@ func linkedCard(s string) string {
 var carryAsk = regexp.MustCompile(`(?i)refs/pull|(?:carry|fetch|get|restore|re-?apply|rebase|cherry.?pick)\b[^.!?\n]{0,80}\b(?:pr|pull requests?)\b`)
 
 // refuseTrack refuses a new_card without a track or the one line why
-// the card takes it.
+// the card takes it, and keeps the call.
 func refuseTrack(in toolInput) error {
 	switch {
 	case trackLabels[in.Track] == "":
-		return refuse(http.StatusBadRequest, "track: direct builds at once, plan plans first, human is a person's card")
+		return refuse(http.StatusBadRequest, "track: direct builds at once, plan plans first, human is a person's card. "+keptCardSentence)
 	case strings.TrimSpace(in.TrackReason) == "":
-		return refuse(http.StatusBadRequest, "`track_reason`: why the card takes track "+in.Track+", one line")
+		return refuse(http.StatusBadRequest, "`track_reason`: why the card takes track "+in.Track+", one line. "+keptCardSentence)
 	}
 	return nil
+}
+
+// keptCardSentence ends new_card's refusal of its short fields alone: the
+// track, its reason, the why line or the summary. The thread keeps the
+// call, which the next new_card with neither title nor body retries
+// (keptCard).
+const keptCardSentence = "The rest of the card is kept. Call `new_card` again with the corrected fields alone, without `title` and `body`."
+
+// keptBrief is err, the door's refusal of a new_card call, which keeps the
+// call when its lines judge the why line or the summary alone.
+func keptBrief(err error) error {
+	var no *briefRefusal
+	if !errors.As(err, &no) || strings.TrimSpace(strings.NewReplacer(factoryd.WhyRefused, "", factoryd.SummaryRefused, "").Replace(no.msg)) != "" {
+		return err
+	}
+	return refuseAgent(no.status, no.msg+" "+keptCardSentence)
+}
+
+// keptCard is in, new_card's call with args, as it files: a call with
+// neither title nor body retries the call the thread's last refusal kept,
+// each field it sends laid over the kept one, and a call with either is
+// whole. A retry with nothing kept is refused.
+func (t *turn) keptCard(tool chatTool, args string, in toolInput) (toolInput, error) {
+	fields := func(args string) map[string]any {
+		var m map[string]any
+		json.Unmarshal([]byte(cmp.Or(args, "{}")), &m) // #nosec G104 -- args that do not decode send nothing
+		return m
+	}
+	whole := func(m map[string]any) bool { return !blank(m["title"]) || !blank(m["body"]) }
+	calls := []map[string]any{fields(args)}
+	if whole(calls[0]) {
+		return in, nil
+	}
+	rows, err := t.c.cfg.Chat.ChatMessages(t.r.Context(), t.p.Repository, t.owner, t.conv, chatContextMax)
+	if err != nil {
+		return in, err
+	}
+	for _, row := range slices.Backward(append(rows, factoryd.ChatMessage{ToolCalls: t.calls})) {
+		for _, c := range slices.Backward(row.ToolCalls) {
+			if c.Name != tool.name {
+				continue
+			}
+			if !strings.Contains(c.Result, keptCardSentence) {
+				return in, refuseAgent(http.StatusBadRequest, nothingKept)
+			}
+			if calls = append(calls, fields(tool.normalized(c.Arguments))); !whole(calls[len(calls)-1]) {
+				continue
+			}
+			merged := map[string]any{}
+			for _, m := range slices.Backward(calls) {
+				for k, v := range m {
+					if !blank(v) {
+						merged[k] = v
+					}
+				}
+			}
+			b, err := json.Marshal(merged)
+			var out toolInput
+			if err == nil {
+				err = json.Unmarshal(b, &out)
+			}
+			return out, err
+		}
+	}
+	return in, refuseAgent(http.StatusBadRequest, nothingKept)
+}
+
+// nothingKept refuses a retry with no kept call to lay it over.
+const nothingKept = "No refused card is kept in this thread. Send the whole card with its `title`, `why`, `summary`, `body`, `acceptance`, `track` and `track_reason`."
+
+// blank says v, an argument as it decodes, sends nothing: null, blank
+// text, an empty list or zero.
+func blank(v any) bool {
+	switch v := v.(type) {
+	case nil:
+		return true
+	case string:
+		return strings.TrimSpace(v) == ""
+	case []any:
+		return len(v) == 0
+	case float64:
+		return v == 0
+	}
+	return false
 }
 
 // refuseCarry refuses a new_card whose brief asks the sandbox to obtain an
@@ -537,7 +621,7 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 		_, err := t.c.cardBrief(t.r.Context(), t.a, t.p.Repository, factoryd.BriefText{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: cardBody(*in)},
 			in.Track, t.briefTry(tool.name))
 		if t.briefDone(tool.name, err); err != nil {
-			return "", err
+			return "", keptBrief(err)
 		}
 	}
 	if tool.name == "answer" && in.Action == factoryd.ActFileCard {
@@ -1794,7 +1878,7 @@ func init() {
 			}},
 		{name: "new_card", title: "File a card", write: true,
 			params: map[string]any{"title": str(writingguide.TitleLine), "why": str(writingguide.WhyLine), "summary": str(writingguide.SummaryLine),
-				"body":    str("description, Markdown"),
+				"body":    str("Markdown, left out with the title to retry a kept card"),
 				"task_id": str("card whose case this filing answers"),
 				"acceptance": map[string]any{"type": "array", "minItems": 1, "maxItems": factoryd.MaxCardAcceptance,
 					"items":       map[string]any{"type": "string"},
@@ -1810,8 +1894,7 @@ func init() {
 				"refile_of":    map[string]any{"type": "integer", "minimum": 1, "description": "issue of the closed or failed card it replaces"},
 				"attachments": map[string]any{"type": "array", "maxItems": 4, "items": map[string]any{"type": "string"},
 					"description": "thread's images to attach (img1, as their rows show)"}},
-			required: []string{"title", "why", "track", "track_reason"},
-			about:    "File a card on the project. A card nobody asked for needs a roadmap line that grants it.",
+			about: "File a card on the project. A card nobody asked for needs a roadmap line that grants it.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				if err := refuseTrack(in); err != nil {
 					return "", nil, err
@@ -1829,13 +1912,13 @@ func init() {
 				if in.TaskID != "" {
 					out, inv, err := t.fileForCase(in, body, ups, try)
 					t.briefDone("new_card", err)
-					return out, inv, err
+					return out, inv, keptBrief(err)
 				}
 				repo, issue, err := t.c.doFileCard(t.r.Context(), t.a, t.p.Name, factoryd.BriefText{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: body}, try,
 					in.Track, in.TrackReason, "", in.Size, in.Rung, in.RungReason, in.Image, in.CarryPR, in.RoadmapItem, in.RefileOf)
 				t.briefDone("new_card", err)
 				if err != nil {
-					return "", nil, err
+					return "", nil, keptBrief(err)
 				}
 				path := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/assets", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), issue)
 				return fmt.Sprintf("Filed %s#%d on track %s.", repo, issue, in.Track) + t.c.uploadAssets(context.WithoutCancel(t.r.Context()), t.a, repo.String(), path, ups), nil, nil

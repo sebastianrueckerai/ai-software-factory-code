@@ -248,6 +248,109 @@ func TestTheThirdRefusedNewCardFilesMarkedUnchecked(t *testing.T) {
 	}
 }
 
+// A new_card the door refuses for its why line or its summary alone keeps
+// the rest of the call: the retry sends the corrected fields alone and
+// files the card with the kept text, judged whole as a fresh call, at the
+// proposal and at the run. A call with a title or a body is whole and
+// inherits nothing, and a retry with nothing kept in its thread, none
+// refused or the kept one filed, is refused.
+func TestARefusedNewCardKeepsTheRest(t *testing.T) {
+	const (
+		badWhy  = "The board needs it. The human asked."
+		kept    = " The rest of the card is kept. Call `new_card` again with the corrected fields alone, without `title` and `body`."
+		whyNo   = "Refused: The why line gives the reason in one sentence: who needs this, or which problem it removes."
+		sumNo   = " The summary says what gets built, what it changes and how it is checked, under 600 characters."
+		nothing = "Refused: No refused card is kept in this thread. Send the whole card with its `title`, `why`, `summary`, `body`, `acceptance`, `track` and `track_reason`."
+		body    = "Count the hits per route.\n\nShow them on the metrics page, one line per route."
+		filed   = "Filed sf/code#41 on track direct."
+		why     = `{"why":"The board needs it."}`
+	)
+	card := func(why, summary string) string {
+		return jsonOf(t, map[string]any{"title": "Cache metrics", "why": why, "summary": summary, "body": body, "acceptance": []string{"The hits count"},
+			"track": "direct", "track_reason": "one small change", "size": "small"})
+	}
+	issue := briefHead + body + "\n\nAcceptance:\n- The hits count\n\nSize: small"
+	for _, tc := range []struct {
+		name    string
+		confirm []string
+		rounds  [][]string
+		results []string
+		// statuses are the new_card calls' stored statuses, oldest first, a
+		// Do it's run the last
+		statuses []int
+		// title and body are the issue filed, none for ""
+		title, body string
+	}{
+		{"a refused why line, then the why line alone, at the proposal", nil,
+			[][]string{{"new_card", card(badWhy, "It builds what the title names. A test checks it.")}, {"new_card", why}},
+			[]string{whyNo + kept, ""}, []int{400, 0, 0}, "Cache metrics", issue},
+		{"a retry in the response of the refused call", []string{},
+			[][]string{{"new_card", card(badWhy, "It builds what the title names. A test checks it."), "new_card", why}},
+			[]string{whyNo + kept, filed}, []int{400, 0}, "Cache metrics", issue},
+		{"a refused why line and summary, then both alone", []string{},
+			[][]string{{"new_card", card(badWhy, "")}, {"new_card", `{"why":"The board needs it.","summary":"It builds what the title names. A test checks it."}`}},
+			[]string{whyNo + sumNo + kept, filed}, []int{400, 0}, "Cache metrics", issue},
+		{"a retry refused again keeps the card", []string{},
+			[][]string{{"new_card", card(badWhy, "It builds what the title names. A test checks it.")}, {"new_card", `{"why":"` + badWhy + `"}`}, {"new_card", why}},
+			[]string{whyNo + kept, whyNo + kept, filed}, []int{400, 400, 0}, "Cache metrics", issue},
+		{"a whole call after a refusal inherits nothing", []string{},
+			[][]string{{"new_card", card(badWhy, "It builds what the title names. A test checks it.")},
+				{"new_card", `{"title":"Drop the debug lines","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Remove them from the request log.","acceptance":["The log holds no debug line"],"track":"direct","track_reason":"one small change"}`}},
+			[]string{whyNo + kept, filed}, []int{400, 0}, "Drop the debug lines", briefHead + "Remove them from the request log.\n\nAcceptance:\n- The log holds no debug line"},
+		{"a retry with nothing kept", []string{},
+			[][]string{{"new_card", why}, {"new_card", card(badWhy, "It builds what the title names. A test checks it.")}, {"new_card", why}, {"new_card", why}},
+			[]string{nothing, whyNo + kept, filed, nothing}, []int{400, 400, 0, 400}, "Cache metrics", issue},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, g := newWritesRig(t)
+			if tc.confirm != nil {
+				r.ledger.chat = &policy.ChatConfig{Confirm: tc.confirm}
+			}
+			before := r.events.count()
+			results, tokens := agentRounds(t, r, g, chatPath, tc.rounds...)
+			equal(t, "the results", results, tc.results)
+			if len(tokens) > 0 {
+				doIt(t, r, chatPath, tokens[0])
+			}
+			rows, err := r.chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var statuses []int
+			for _, m := range rows {
+				for _, c := range m.ToolCalls {
+					if c.Name == "new_card" {
+						statuses = append(statuses, c.Status)
+					}
+				}
+			}
+			equal(t, "the stored statuses", statuses, tc.statuses)
+			if len(r.fg.issues) != 1 {
+				t.Fatalf("%d issues filed, want one", len(r.fg.issues))
+			}
+			equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{tc.title, tc.body})
+			for _, e := range r.events.all()[before:] {
+				if e.Kind == factoryd.EventCardFiled && e.Detail["brief_unchecked"] != nil {
+					t.Errorf("the filing %+v is marked unchecked, want it judged and passed", e)
+				}
+			}
+		})
+	}
+
+	t.Run("another thread's kept card", func(t *testing.T) {
+		r, g := newWritesRig(t)
+		r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
+		results, _ := agentCalls(t, r, g, chatPath, "new_card", card(badWhy, "It builds what the title names. A test checks it."))
+		equal(t, "the first thread's result", results, []string{whyNo + kept})
+		if _, err := r.chat.NewConversation(t.Context(), "sf/code", "sebastian"); err != nil {
+			t.Fatal(err)
+		}
+		results, _ = agentCalls(t, r, g, chatPath, "new_card", why)
+		equal(t, "the new thread's result", results, []string{nothing})
+		equal(t, "the issues filed", len(r.fg.issues), 0)
+	})
+}
+
 // A restarted plan files its plan anew under the old plan's why line and
 // summary, its text opening with the line it continues.
 func TestRestartedPlanCarriesTheBrief(t *testing.T) {

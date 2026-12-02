@@ -94,6 +94,13 @@ const (
 	summaryMax = 600
 )
 
+// WhyRefused and SummaryRefused are the door's lines on the why line and
+// on the summary: each judges its field alone.
+const (
+	WhyRefused     = "The why line gives the reason in one sentence: who needs this, or which problem it removes."
+	SummaryRefused = "The summary says what gets built, what it changes and how it is checked, under 600 characters."
+)
+
 // The patterns a card's text is read by, at its door and where the
 // console renders it, so both agree on what is code, a link and a
 // reference: RefPattern a reference #N, the number its second group (no #
@@ -163,10 +170,10 @@ func checkBrief(b BriefText, job BriefJob, refs RefResolver, on [4]bool) []strin
 		}
 	}
 	if on[1] && job != BriefHumanIssue && !whyLine(b.Why) {
-		add("The why line gives the reason in one sentence: who needs this, or which problem it removes.")
+		add(WhyRefused)
 	}
 	if n := utf8.RuneCountInString(strings.TrimSpace(b.Summary)); on[2] && job == BriefWork && (n == 0 || n > summaryMax) {
-		add("The summary says what gets built, what it changes and how it is checked, under 600 characters.")
+		add(SummaryRefused)
 	}
 	resolved := map[string]bool{}
 	for i, f := range [4]string{title, b.Why, b.Summary, b.Body} {

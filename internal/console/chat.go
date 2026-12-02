@@ -210,6 +210,9 @@ type turn struct {
 	// counts.
 	briefs factoryd.BriefTally
 	round  map[string]bool
+	// calls are the current round's tool calls so far, which its row
+	// stores once the round ends
+	calls []factoryd.ChatToolCall
 
 	// landed are the ids of the rows this turn landed out of the queue
 	// (their ids after landing), failed says it failed with rows read —
@@ -1386,10 +1389,12 @@ func (t *turn) run(id, notice string) {
 			answer.ToolCalls[i].Arguments = objectArgs(call.Arguments)
 			row.ToolCalls = append(row.ToolCalls, factoryd.ChatToolCall{ID: call.ID, Name: call.Name, Arguments: answer.ToolCalls[i].Arguments,
 				Result: result, At: start, Ms: time.Since(start).Milliseconds(), ReadAt: t.freshRead, Proposal: token, Trail: t.trail, Status: code})
+			t.calls = row.ToolCalls
 			t.trail = ""
 			results = append(results, factoryd.OperatorMessage{Role: "tool", ToolCallID: call.ID, Content: result})
 		}
 		t.endBriefRound()
+		t.calls = nil
 		if t.ask != nil {
 			row.Kind, row.Content, row.Choices, row.Proposal = t.ask.Kind, t.ask.Content, t.ask.Choices, t.ask.Proposal
 			t.ask = nil
@@ -1577,6 +1582,14 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 		result = "The arguments are no JSON object of " + call.Name + "'s parameters."
 	default:
 		asked := in
+		if tool.name == "new_card" {
+			kept, err := t.keptCard(tool, args, in)
+			if err != nil {
+				result, status = "Refused: "+t.sentence(err), refusalCode(err)
+				break
+			}
+			in = kept
+		}
 		if err := t.inboxMerge(tool.name); err != nil {
 			result, status = "Refused: "+t.sentence(err), refusalCode(err)
 			break
