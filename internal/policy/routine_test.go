@@ -29,6 +29,7 @@ func TestRoutineWords(t *testing.T) {
 		{Routine{Schedule: []Trigger{{On: OnConfigurationVersion}}}, "on each configuration version"},
 		{Routine{Schedule: []Trigger{{On: OnPushMain}}}, "on each push to main"},
 		{Routine{Schedule: []Trigger{{Cron: "0 * * * *"}, {On: OnConfigurationVersion}}}, "hourly · on each configuration version"},
+		{Routine{}, "on demand"},
 	}
 	for _, c := range cases {
 		if got := c.in.Words(); got != c.want {
@@ -64,7 +65,8 @@ func TestRoutineValidate(t *testing.T) {
 		{Routine{Name: "Bad Name", Title: "t", Files: FilesHuman, Schedule: merges}, `routine "Bad Name": the name: lowercase letters, digits and dashes`},
 		{Routine{Name: "a", Title: "t", Files: "weekly", Schedule: merges}, `files is "weekly", not one of [human agent pull-request report]`},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges}, "a pull-request routine names its pass, template, bump or follow"},
-		{Routine{Name: "a", Title: "t", Files: FilesHuman}, "no schedule"},
+		{Routine{Name: "a", Title: "t", Files: FilesHuman, Missed: MissedSkip}, "missed is a cron trigger's rule, and this routine has none: leave missed out"},
+		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Missed: MissedFileOnce}, "missed is a cron trigger's rule, and this routine has none: leave missed out"},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: []Trigger{{Merges: 1, Cron: "0 6 * * 1"}}}, "a trigger is one of cron, merges or on"},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: []Trigger{{}}}, "a trigger is one of cron, merges or on"},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: []Trigger{{On: "full-moon"}}}, `on is "full-moon", not one of [configuration-version push-main]`},
@@ -110,6 +112,8 @@ func TestRoutineValidate(t *testing.T) {
 		{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Tell: TellInbox},
 		{Name: "card-flow-check", Title: "t", Files: FilesHuman, Pass: PassAgentdoc, Schedule: []Trigger{{Cron: "0 4 * * 1"}, {On: OnConfigurationVersion}}, WhileOpen: WhileOpenHold},
 		{Name: "a", Title: "t", Files: FilesHuman, Schedule: []Trigger{{Cron: "0 3 1-7 * 0"}}},
+		{Name: "a", Title: "t", Files: FilesAgent},
+		{Name: "a", Title: "t", Files: FilesHuman, Schedule: []Trigger{{Merges: 3}, {Cron: "0 6 * * 1"}}, Missed: MissedSkip},
 		{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Why: strings.Repeat("a", 160)},
 	} {
 		if err := r.Validate("p"); err != nil {
@@ -175,6 +179,14 @@ func TestRoutineRules(t *testing.T) {
 	}
 	if (Routine{Schedule: []Trigger{{Cron: "0 6 * * 1"}}}).MergesEvery() != 0 {
 		t.Fatal("a cron-only routine counts merges")
+	}
+	// a routine without a schedule runs on Run now alone
+	var onDemand Routine
+	if _, ok := onDemand.NextCron(time.Now(), time.UTC); ok || onDemand.MergesEvery() != 0 || onDemand.HasCron() || onDemand.Has(OnPushMain) || onDemand.Has(OnConfigurationVersion) {
+		t.Fatal("a routine without a schedule has a trigger")
+	}
+	if !(Routine{Schedule: []Trigger{{Merges: 3}, {Cron: "0 6 * * 1"}}}).HasCron() || (Routine{Schedule: []Trigger{{Merges: 3}}}).HasCron() {
+		t.Fatal("HasCron")
 	}
 	// the live toggle sets the side of a human or agent routine that runs
 	// no pass
@@ -395,7 +407,7 @@ func TestRoutineSchema(t *testing.T) {
 		if got := r.Properties["schedule"].Items.Properties["on"].Enum; !reflect.DeepEqual(got, []any{"configuration-version", "push-main"}) {
 			t.Errorf("%s: on enum = %v", file, got)
 		}
-		if !slices.Equal(r.Required, []string{"name", "title", "schedule", "files"}) {
+		if !slices.Equal(r.Required, []string{"name", "title", "files"}) {
 			t.Errorf("%s: routine required = %v", file, r.Required)
 		}
 	}

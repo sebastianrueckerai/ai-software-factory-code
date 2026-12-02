@@ -197,10 +197,14 @@ func (c *Console) routineRepository(ctx context.Context, project string) (string
 }
 
 // routineFailed is the refusal of a routine port's err: 404 for a
-// routine the project does not run.
+// routine the project does not run, 409 for a skip of one that runs on
+// demand.
 func routineFailed(err error, project, name string) error {
-	if errors.Is(err, factoryd.ErrNotFound) {
+	switch {
+	case errors.Is(err, factoryd.ErrNotFound):
 		return refuse(http.StatusNotFound, "There is no routine "+name+" in project "+project+".")
+	case errors.Is(err, factoryd.ErrOnDemand):
+		return refuse(http.StatusConflict, "Routine "+name+" runs on demand: it has no next run to skip. Run now starts a run.")
 	}
 	return err
 }

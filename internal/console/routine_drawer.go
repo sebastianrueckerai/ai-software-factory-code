@@ -199,7 +199,7 @@ func (c *Console) showRoutineDrawer(w http.ResponseWriter, r *http.Request, tab 
 		}
 	}
 	schedule := topRow{Term: "Schedule", Value: escaped(rt.Words())}
-	if slices.ContainsFunc(rt.Schedule, func(t policy.Trigger) bool { return t.Cron != "" }) {
+	if rt.HasCron() {
 		schedule.Why = escaped(loc.String())
 	}
 	last := topRow{Term: "Last", Value: escaped(runWords(rv.Last)), Card: rv.Last.TaskID}
@@ -245,7 +245,8 @@ func (c *Console) showRoutineDrawer(w http.ResponseWriter, r *http.Request, tab 
 }
 
 // routineAnswers are routine rv's answers on its opened card on tab, in
-// the vocabulary's words: skip its next run or undo the skip, give its
+// the vocabulary's words: skip its next run (one that runs on demand has
+// none) or undo the skip, give its
 // card to a human, let it run alone or follow its file again (a routine
 // the live toggle sets alone), and run it now. Each posts to the routine's
 // door with the board's filter f, and the drawer answers it.
@@ -257,9 +258,12 @@ func routineAnswers(rv factoryd.RoutineView, f boardFilter, csrf, tab string) []
 		return answerView{Action: a.Key(), Label: a.Label, Effect: template.HTML(template.HTMLEscapeString(a.Effect)), // #nosec G203 -- the effect text is escaped
 			Press: &pressForm{Post: door + act, Target: "#drawer", Values: values, CSRF: csrf, Filter: f}}
 	}
-	out := []answerView{answer(factoryd.AnswerSkipRun, "skip")}
-	if rv.State.SkipNext {
-		out[0] = answer(factoryd.KeyUndoSkip, "skip", hidden{"undo", "1"})
+	var out []answerView
+	switch {
+	case rv.State.SkipNext:
+		out = append(out, answer(factoryd.KeyUndoSkip, "skip", hidden{"undo", "1"}))
+	case len(rv.Routine.Schedule) > 0:
+		out = append(out, answer(factoryd.AnswerSkipRun, "skip"))
 	}
 	switch {
 	case !rv.Routine.Toggles():

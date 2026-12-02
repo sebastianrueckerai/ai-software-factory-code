@@ -39,8 +39,9 @@ type Routine struct {
 	// Why is the routine's why line: one sentence that says why it runs,
 	// which its card and the cards it files show.
 	Why string `yaml:"why,omitempty" json:"why,omitempty"`
-	// Schedule lists the triggers, any one of which starts a run.
-	Schedule []Trigger `yaml:"schedule" json:"schedule"`
+	// Schedule lists the triggers, any one of which starts a run. A
+	// routine without one runs on demand: on Run now alone.
+	Schedule []Trigger `yaml:"schedule,omitempty" json:"schedule,omitempty"`
 	// Files is the kind of work a run files: human, agent, pull-request
 	// or report.
 	Files string `yaml:"files" json:"files"`
@@ -62,8 +63,8 @@ type Routine struct {
 	// pull-request routine's only, has the pass add to its open pull
 	// request.
 	WhileOpen string `yaml:"while_open,omitempty" json:"while_open,omitempty"`
-	// Missed says what a run does when its time passed while the factory
-	// was down: file-once (the default) or skip.
+	// Missed says what a run does when its cron time passed while the
+	// factory was down: file-once (the default) or skip.
 	Missed string `yaml:"missed,omitempty" json:"missed,omitempty"`
 	// Tell says whether a filing pokes the inbox: inbox (the default) or
 	// quiet. A human card pokes in any case, and a report must use inbox:
@@ -154,9 +155,6 @@ func (r Routine) Validate(where string) error {
 	default:
 		return fmt.Errorf("%s: files is %q, not one of %v", at, r.Files, RoutineFiles)
 	}
-	if len(r.Schedule) == 0 {
-		return fmt.Errorf("%s: no schedule", at)
-	}
 	for i, tr := range r.Schedule {
 		set := 0
 		for _, ok := range []bool{tr.Cron != "", tr.Merges != 0, tr.On != ""} {
@@ -203,6 +201,8 @@ func (r Routine) Validate(where string) error {
 		return fmt.Errorf("%s: brief %q: the agentdoc pass takes none, its card holds the files a regeneration moves", at, r.Brief)
 	case r.WhileOpen == WhileOpenFile && r.Pass == PassAgentdoc:
 		return fmt.Errorf("%s: while_open file is not the agentdoc pass's: its card stands until a regeneration lands, so hold", at)
+	case r.Missed != "" && !r.HasCron():
+		return fmt.Errorf("%s: missed is a cron trigger's rule, and this routine has none: leave missed out", at)
 	case r.WhileOpen != "" && r.Pass == PassFollow:
 		return fmt.Errorf("%s: while_open is a card's rule, and the follow pass files no card: a move still running holds the run", at)
 	case r.Files == FilesReport && r.Tell == TellQuiet:
@@ -214,8 +214,12 @@ func (r Routine) Validate(where string) error {
 	return nil
 }
 
-// Words states the schedule for the card, its triggers joined by " · ".
+// Words states the schedule for the card, its triggers joined by " · ",
+// "on demand" for none.
 func (r Routine) Words() string {
+	if len(r.Schedule) == 0 {
+		return "on demand"
+	}
 	parts := make([]string, len(r.Schedule))
 	for i, t := range r.Schedule {
 		parts[i] = t.Words()
@@ -334,6 +338,11 @@ func (r Routine) MergesEvery() int {
 // Has says whether a trigger of the routine is the event on.
 func (r Routine) Has(on string) bool {
 	return slices.ContainsFunc(r.Schedule, func(t Trigger) bool { return t.On == on })
+}
+
+// HasCron says whether a trigger of the routine is a cron pattern.
+func (r Routine) HasCron() bool {
+	return slices.ContainsFunc(r.Schedule, func(t Trigger) bool { return t.Cron != "" })
 }
 
 // Toggles says whether the live toggle sets the side a run files on: a

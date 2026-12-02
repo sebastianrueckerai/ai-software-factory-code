@@ -2232,7 +2232,7 @@ func init() {
 			}},
 		{name: "routine_write", title: "Write a routine", write: true,
 			params: map[string]any{"name": routineName, "title": str(writingguide.TitleLine), "why": str(writingguide.WhyLine),
-				"schedule": map[string]any{"type": "array", "description": "triggers, any one of which starts a run", "minItems": 1,
+				"schedule": map[string]any{"type": "array", "description": "triggers, any one of which starts a run; none runs it on Run now alone",
 					"items": map[string]any{"type": "object", "description": "exactly one of cron, merges or on", "properties": map[string]any{
 						"cron":   str("five fields in the factory's zone, day and weekday ANDed"),
 						"merges": map[string]any{"type": "integer", "description": "a run every n merged cards of the project", "minimum": 1},

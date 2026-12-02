@@ -49,7 +49,8 @@ type RoutineView struct {
 	Soon bool
 	// NextWords is "Mon 06:00" within a week, else "Mon 20 Oct 06:00",
 	// Next in NextLayout in the policy's zone, "after 6 more merges" (past
-	// a pending skip's run too) or the event's words.
+	// a pending skip's run too), the event's words, or "" for a routine
+	// that runs on demand.
 	NextWords  string
 	NextLayout string
 	// MergesLeft are the merges before the next merge-counted run, 0
@@ -302,6 +303,10 @@ func (r *Routines) startOn(ctx context.Context, key string, rs []policy.Routine,
 	return errors.Join(errs...)
 }
 
+// ErrOnDemand refuses a Skip once on a routine without a schedule, which
+// runs on Run now alone.
+var ErrOnDemand = errors.New("the routine runs on demand: it has no next run to skip")
+
 // RunNow starts a run of project's routine, due now. A project's template
 // pass runs the factory's.
 func (r *Routines) RunNow(ctx context.Context, project, routine string) error {
@@ -313,11 +318,15 @@ func (r *Routines) RunNow(ctx context.Context, project, routine string) error {
 }
 
 // Skip sets project's routine's Skip once for by, or with skip false
-// clears it.
+// clears it. A routine that runs on demand has no next run to skip:
+// ErrOnDemand.
 func (r *Routines) Skip(ctx context.Context, project, routine string, skip bool, by string) error {
 	key, err := r.key(project, routine)
 	if err != nil {
 		return err
+	}
+	if rt, _ := r.Current().Tree.Routine(key, routine); skip && len(rt.Schedule) == 0 {
+		return ErrOnDemand
 	}
 	return r.Store.SetRoutineSkip(ctx, key, routine, skip, by)
 }
@@ -427,7 +436,7 @@ func (r *Routines) Views(ctx context.Context, project string) ([]RoutineView, er
 			if n > 1 {
 				view.NextWords = fmt.Sprintf("after %d more merges", n)
 			}
-		} else {
+		} else if len(rt.Schedule) > 0 {
 			view.NextWords = rt.Words()
 		}
 		runs, err := r.Store.RoutineRuns(ctx, key, rt.Name, 1)

@@ -19,7 +19,8 @@ import (
 
 // fakeRoutines is the Routines port over views and runs set by a test.
 // runs are keyed by project+"/"+routine, newest first; skips holds the
-// login of a pending Skip once, "" once undone; ran lists each Run now as
+// login of a pending Skip once, "" once undone, and a skip of a routine
+// without a schedule is refused, as the service's; ran lists each Run now as
 // project/routine. runNow, when set, is the run a Run now leaves, which
 // the fake numbers after the newest and stores; without it a Run now
 // leaves no run. A Run now leaves a pending skip, as the store does.
@@ -94,6 +95,9 @@ func (f *fakeRoutines) Skip(_ context.Context, project, routine string, skip boo
 	defer f.mu.Unlock()
 	if err := f.known(project, routine); err != nil {
 		return err
+	}
+	if i := slices.IndexFunc(f.views, func(v factoryd.RoutineView) bool { return v.Routine.Name == routine }); skip && len(f.views[i].Routine.Schedule) == 0 {
+		return factoryd.ErrOnDemand
 	}
 	if f.skips == nil {
 		f.skips = map[string]string{}
@@ -220,6 +224,17 @@ func TestRoutineSkipAnswersWithTheBoardAlone(t *testing.T) {
 	}
 	if r.events.count() != before {
 		t.Fatal("a missing project left an event")
+	}
+	// a routine that runs on demand has no next run to skip: 409 with the
+	// act that runs it, and no event
+	r.routines.views = append(r.routines.views, factoryd.RoutineView{Project: "ai-software-factory-code",
+		Routine: policy.Routine{Name: "agent-map", Title: "Regenerate the agent context map", Files: policy.FilesReport, Pass: policy.PassAgentdoc}})
+	rec = r.do(htmxPost("/routines/ai-software-factory-code/agent-map/skip", url.Values{"csrf": {s.csrf}}), ck)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Routine agent-map runs on demand: it has no next run to skip. Run now starts a run.") {
+		t.Fatalf("the skip of an on-demand routine = %d %s", rec.Code, rec.Body)
+	}
+	if _, ok := r.routines.skips["ai-software-factory-code/agent-map"]; ok || r.events.count() != before {
+		t.Fatal("the refused skip reached the port or left an event")
 	}
 }
 

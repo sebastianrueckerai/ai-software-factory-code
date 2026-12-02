@@ -121,7 +121,7 @@ func TestRoutineDrawerTabs(t *testing.T) {
 		}
 		return `<div class="o-answers">` + answer("skip", factoryd.AnswerSkipRun, "", "Skip the next run", "The routine misses its next run. “Undo the skip” reverses it.") +
 			answer("needs-me", factoryd.KeyRunAlone, `<input type="hidden" name="needs_me" value="0">`, "Let it run alone", "The routine files its card for an agent.") +
-			answer("run", factoryd.AnswerRunNow, "", "Run it now", "Files the routine&#39;s card now.") + `</div>`
+			answer("run", factoryd.AnswerRunNow, "", "Run it now", "Runs the routine now.") + `</div>`
 	}
 
 	rec := getPage(r, ck, path)
@@ -290,6 +290,33 @@ func TestRoutineDrawerOfAnEventRoutine(t *testing.T) {
 	}
 }
 
+// A routine without a schedule runs on demand: its schedule says so, its
+// Next row is blank, as an event's, and Run now is its one act.
+func TestRoutineDrawerOfAnOnDemandRoutine(t *testing.T) {
+	r := newRig(t)
+	rt := policy.Routine{Name: "agent-map", Title: "Regenerate the agent context map and the card flow", Files: policy.FilesReport, Pass: policy.PassAgentdoc}
+	r.routines.views = []factoryd.RoutineView{{Project: "ai-software-factory-code", Routine: rt, Column: "queued",
+		State: factoryd.RoutineState{Project: "ai-software-factory-code", Routine: "agent-map"}}}
+	ck, _ := r.loggedIn(t)
+	d := getPage(r, ck, "/routines/ai-software-factory-code/agent-map/drawer").Body.String()
+	for _, want := range []string{
+		`<p class="drawer-facts">routine · on demand · report</p>`,
+		"<dt>Schedule</dt><dd>on demand</dd>\n<dt>Next</dt><dd class=\"muted\">—</dd>\n",
+		`<button type="submit" class="pick">Run it now</button>`,
+	} {
+		if !strings.Contains(d, want) {
+			t.Fatalf("the on-demand routine's drawer lacks\n%s\n%s", want, d)
+		}
+	}
+	if strings.Contains(d, "Skip the next run") || strings.Contains(d, "Missed") {
+		t.Fatalf("the on-demand routine's drawer offers a skip or a missed rule:\n%s", d)
+	}
+	g := ghostIn(t, col(t, r.do(httptest.NewRequest(http.MethodGet, codeBoard, nil), ck).Body.String(), "Queued"), "agent-map")
+	if !strings.Contains(g, `<p class="foot"><span class="it">on demand</span> <span class="it">report</span>`) {
+		t.Fatalf("the on-demand routine's ghost foot:\n%s", g)
+	}
+}
+
 // What the drawer cannot read it says, each on its own line, and the
 // Overview still counts the runs the routine made.
 func TestRoutineDrawerSaysWhatItCouldNotRead(t *testing.T) {
@@ -369,18 +396,28 @@ func TestRoutineDrawerActsAnswerTheDrawer(t *testing.T) {
 }
 
 // A routine that runs a pass takes no live toggle: its drawer offers the
-// skip and Run now alone, a human routine of pass agentdoc too.
+// skip and Run now alone. One that runs on demand has no next run to
+// skip: Run now alone, and the undo of a skip set before its schedule
+// went.
 func TestRoutineDrawerOfAPassOffersNoToggle(t *testing.T) {
-	for _, rt := range []policy.Routine{
-		{Name: "card-flow-check", Files: policy.FilesHuman, Pass: policy.PassAgentdoc},
-		{Name: "weekly-bump", Files: policy.FilesPullRequest, Pass: policy.PassBump},
+	weekly := []policy.Trigger{{Cron: "0 6 * * 1"}}
+	for _, c := range []struct {
+		rt   policy.Routine
+		skip bool
+		want []string
+	}{
+		{policy.Routine{Name: "weekly-bump", Files: policy.FilesPullRequest, Pass: policy.PassBump, Schedule: weekly}, false, []string{factoryd.AnswerSkipRun, factoryd.AnswerRunNow}},
+		{policy.Routine{Name: "long-waits", Files: policy.FilesReport, Pass: policy.PassLongWaits, Schedule: weekly}, false, []string{factoryd.AnswerSkipRun, factoryd.AnswerRunNow}},
+		{policy.Routine{Name: "agent-map", Files: policy.FilesReport, Pass: policy.PassAgentdoc}, false, []string{factoryd.AnswerRunNow}},
+		{policy.Routine{Name: "agent-map", Files: policy.FilesReport, Pass: policy.PassAgentdoc}, true, []string{factoryd.KeyUndoSkip, factoryd.AnswerRunNow}},
 	} {
 		var keys []string
-		for _, a := range routineAnswers(factoryd.RoutineView{Project: "ai-software-factory-code", Routine: rt}, boardFilter{}, "c", "overview") {
+		rv := factoryd.RoutineView{Project: "ai-software-factory-code", Routine: c.rt, State: factoryd.RoutineState{SkipNext: c.skip}}
+		for _, a := range routineAnswers(rv, boardFilter{}, "c", "overview") {
 			keys = append(keys, a.Action)
 		}
-		if want := []string{factoryd.AnswerSkipRun, factoryd.AnswerRunNow}; !slices.Equal(keys, want) {
-			t.Errorf("%s: answers %v, want %v", rt.Name, keys, want)
+		if !slices.Equal(keys, c.want) {
+			t.Errorf("%s, skip %v: answers %v, want %v", c.rt.Name, c.skip, keys, c.want)
 		}
 	}
 }

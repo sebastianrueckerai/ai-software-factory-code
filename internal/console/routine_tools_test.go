@@ -256,7 +256,9 @@ func TestRoutinesReadListsTheProject(t *testing.T) {
 		Routine: policy.Routine{Name: "nightly", Title: "Nightly report", Files: policy.FilesReport, Schedule: []policy.Trigger{{Cron: "0 2 * * *"}, {On: policy.OnPushMain}},
 			Missed: policy.MissedSkip, Tell: policy.TellQuiet},
 		NextWords: "Tue 02:00"}
-	r.routines.views = []factoryd.RoutineView{bump, audit, nightly}
+	agentMap := factoryd.RoutineView{Project: "ai-software-factory-code",
+		Routine: policy.Routine{Name: "agent-map", Title: "Regenerate the agent context map and the card flow", Files: policy.FilesReport, Pass: policy.PassAgentdoc}}
+	r.routines.views = []factoryd.RoutineView{bump, audit, nightly, agentMap}
 	read := func(project string) string {
 		t.Helper()
 		g.project = project
@@ -270,7 +272,8 @@ func TestRoutinesReadListsTheProject(t *testing.T) {
 	equal(t, "the code project's routines", read("ai-software-factory-code"),
 		"weekly-bump · Weekly bump · every Monday 06:00 · files human · next Mon 20 Oct 06:00 · last merged (#781)\n"+
 			"audit · Audit pair · every 20 merges · files agent · while open file · next after 6 more merges · last filed (#790) · open #790\n"+
-			"nightly · Nightly report · daily 02:00 · on each push to main · files report · missed skip · tell quiet · next Tue 02:00 · no run yet")
+			"nightly · Nightly report · daily 02:00 · on each push to main · files report · missed skip · tell quiet · next Tue 02:00 · no run yet\n"+
+			"agent-map · Regenerate the agent context map and the card flow · on demand · files report · no run yet")
 	equal(t, "demo-app's", read("demo-app"), "Project demo-app has no routines.")
 }
 
@@ -396,6 +399,24 @@ func TestRoutineWriteKeepsThePass(t *testing.T) {
 	_, _, tokens := chatPost(t, r, ck, s, "/projects/demo-app/chat", url.Values{"message": {"an hour later"}})
 	chatPost(t, r, ck, s, "/projects/demo-app/chat/proposals/"+tokens[0], nil)
 	equal(t, "the schedule-only change", lastCommit(t, infra), []string{"update factory/projects/demo-app.yaml blob1\n" + original + routine("0 9 * * *")})
+}
+
+// A write with no trigger makes the routine run on demand: the schedule
+// key goes, and with it the missed rule it kept, a cron trigger's.
+func TestRoutineWriteOnDemandDropsMissed(t *testing.T) {
+	r, g, infra, files := routineRig(t)
+	ck, s := r.loggedIn(t)
+	original := string(files["projects/demo-app.yaml"])
+	files["projects/demo-app.yaml"] = []byte(original + "routines:\n  - name: long-waits\n    title: Cards waiting on a human\n    schedule:\n      - cron: 0 8 * * *\n" +
+		"    files: report\n    pass: long-waits\n    missed: skip\n")
+	headAt(t, r, infra, files)
+	seedFetch(t, r.chat, "demo-app/demo-app", "sebastian", "routine_write")
+	args := `{"name":"long-waits","title":"Cards waiting on a human","schedule":[],"files":"report"}`
+	g.replies = [][]string{{call(1, "routine_write", args)}, {say("It runs on Run now.")}}
+	_, _, tokens := chatPost(t, r, ck, s, "/projects/demo-app/chat", url.Values{"message": {"only when I ask"}})
+	chatPost(t, r, ck, s, "/projects/demo-app/chat/proposals/"+tokens[0], nil)
+	equal(t, "the on-demand routine", lastCommit(t, infra), []string{"update factory/projects/demo-app.yaml blob1\n" + original +
+		"routines:\n  - name: long-waits\n    title: Cards waiting on a human\n    files: report\n    pass: long-waits\n"})
 }
 
 // A write with a brief_text moves a routine's brief to its own file: the
