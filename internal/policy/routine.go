@@ -53,10 +53,10 @@ type Routine struct {
 	// the newest releases of its pinned outside inputs, whose pull request
 	// is an agent card, or follow, a program's move of one part of the
 	// project's parts to the upstream lists, whose pull request no agent
-	// answers; or the list a report routine builds, long-waits; or the
-	// check a human routine runs before its card, agentdoc, which files
-	// the card only when the agent context map and the card flow lag the
-	// code and the live configuration.
+	// answers; or the work a report routine reports: long-waits, its list,
+	// or agentdoc, the regeneration of the agent context map and the card
+	// flow from the code and the live configuration, committed into the
+	// document repository when they lag.
 	Pass string `yaml:"pass,omitempty" json:"pass,omitempty"`
 	// WhileOpen says what a run does while the last card is open: hold
 	// (the default) skips the run, file opens another, and fold, a
@@ -134,19 +134,15 @@ func (r Routine) Validate(where string) error {
 		return fmt.Errorf("%s: the why: one sentence on one line, at most %d characters", at, WhyMax)
 	}
 	switch r.Files {
-	case FilesHuman:
-		if r.Pass != "" && r.Pass != PassAgentdoc {
-			return fmt.Errorf("%s: a human routine's pass is agentdoc, not %q", at, r.Pass)
-		}
 	case FilesReport:
-		if r.Pass != "" && r.Pass != PassLongWaits {
-			return fmt.Errorf("%s: a report routine's pass is long-waits, not %q", at, r.Pass)
+		if r.Pass != "" && r.Pass != PassLongWaits && r.Pass != PassAgentdoc {
+			return fmt.Errorf("%s: a report routine's pass is long-waits or agentdoc, not %q", at, r.Pass)
 		}
-	case FilesAgent:
-		// an agent routine runs on its brief alone: the card body is
-		// the brief
+	case FilesHuman, FilesAgent:
+		// a card routine runs on its brief alone: the card body is the
+		// brief
 		if r.Pass != "" {
-			return fmt.Errorf("%s: pass is a pull-request, report or human routine's, this one files agent", at)
+			return fmt.Errorf("%s: pass is a pull-request or report routine's, this one files %s", at, r.Files)
 		}
 	case FilesPullRequest:
 		if r.Pass != PassTemplate && r.Pass != PassBump && r.Pass != PassFollow {
@@ -198,9 +194,9 @@ func (r Routine) Validate(where string) error {
 	case r.WhileOpen == WhileOpenFold && r.Pass == PassBump:
 		return fmt.Errorf("%s: while_open fold is the template pass's, which folds into its open pull request: the bump files a card each run, so hold or file", at)
 	case r.Brief != "" && r.Pass == PassAgentdoc:
-		return fmt.Errorf("%s: brief %q: the agentdoc pass takes none, its card holds the files a regeneration moves", at, r.Brief)
-	case r.WhileOpen == WhileOpenFile && r.Pass == PassAgentdoc:
-		return fmt.Errorf("%s: while_open file is not the agentdoc pass's: its card stands until a regeneration lands, so hold", at)
+		return fmt.Errorf("%s: brief %q: the agentdoc pass takes none, its report names the files its commit moved", at, r.Brief)
+	case r.WhileOpen != "" && r.Pass == PassAgentdoc:
+		return fmt.Errorf("%s: while_open is a card's rule, and the agentdoc pass files no card: it commits the regeneration", at)
 	case r.Missed != "" && !r.HasCron():
 		return fmt.Errorf("%s: missed is a cron trigger's rule, and this routine has none: leave missed out", at)
 	case r.WhileOpen != "" && r.Pass == PassFollow:
@@ -346,9 +342,9 @@ func (r Routine) HasCron() bool {
 }
 
 // Toggles says whether the live toggle sets the side a run files on: a
-// human or agent routine's that runs no pass.
+// human or agent routine's.
 func (r Routine) Toggles() bool {
-	return (r.Files == FilesHuman || r.Files == FilesAgent) && r.Pass == ""
+	return r.Files == FilesHuman || r.Files == FilesAgent
 }
 
 // WhileOpenRule is while_open, hold when the file leaves it out.

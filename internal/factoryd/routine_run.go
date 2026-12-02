@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -103,15 +102,6 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 	switch files {
 	case policy.FilesHuman:
 		q := RoutineQuestion(rt, brief, provenance, p.Agents != policy.AgentsNone)
-		if rt.Pass == policy.PassAgentdoc {
-			var moved bool
-			if q, moved, err = r.agentdocPass(ctx, p, rt, v, provenance); err != nil {
-				return RoutineRunResult{}, err
-			}
-			if !moved {
-				return end("no change", "the map and the card flow are current", "")
-			}
-		}
 		t, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), q, []string{"routine"}, Task{ID: NewTaskID(), Kind: "human",
 			RiskClass: "standard", Source: SourceRoutine, Author: r.forgejo.BotUser}, RoutineDecider(in.Routine, run.Run, rt.Words()))
 		if err != nil {
@@ -161,7 +151,8 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		}
 		return end("filed", note, told(NothingForYou+" "+rt.Title+": "+note+"."))
 	default: // a report: a poke and no card
-		if rt.Pass == policy.PassLongWaits {
+		switch rt.Pass {
+		case policy.PassLongWaits:
 			list, note, err := r.longWaits(ctx, p, in, run, loc)
 			if err != nil {
 				return RoutineRunResult{}, err
@@ -170,45 +161,70 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 				return end("no change", note, "")
 			}
 			return end("reported", "", told(strings.TrimSpace(rt.Title+"\n\n"+list)))
+		case policy.PassAgentdoc:
+			files, commit, err := r.agentdocPass(ctx, p, rt, v)
+			if err != nil {
+				return RoutineRunResult{}, err
+			}
+			if files == 0 {
+				return end("no change", "the map and the card flow are current", "")
+			}
+			did := fmt.Sprintf("%s, commit %s", textutil.Plural(files, "file", "files"), ShortSHA(commit))
+			return end("reported", "regenerated "+did, told(fmt.Sprintf("%s Regenerated the agent context map and the card flow: %s.", NothingForYou, did)))
 		}
 		return end("reported", "", told(strings.TrimSpace(rt.Title+"\n\n"+brief)))
 	}
 }
 
-// agentdocPass is a run of routine rt, a human routine of pass agentdoc, on
-// project p under v: agentdoc -check in its pod over the code factoryd was
+// agentdocPass is a run of routine rt, a report routine of pass agentdoc,
+// on project p under v: agentdoc in its pod over the code factoryd was
 // built from, the project's document repository and v's configuration
-// tree. A map and card flow a regeneration would move ask a human to
-// regenerate them, with the files it moves; current ones ask nothing.
-func (r *Runner) agentdocPass(ctx context.Context, p Project, rt policy.Routine, v policy.Version, provenance string) (HumanQuestion, bool, error) {
-	if r.Upstream == nil || r.Config == nil {
-		return HumanQuestion{}, false, terminalError("routine %s: the agentdoc pass runs in the upstream pod over the configuration tree, and this factoryd has neither", rt.Name)
+// tree, then one commit of what the regeneration moved onto the document
+// repository's default branch, as the docs writer. It returns the count of
+// files the commit moved and its sha, 0 when the map and the card flow are
+// current.
+func (r *Runner) agentdocPass(ctx context.Context, p Project, rt policy.Routine, v policy.Version) (int, string, error) {
+	switch {
+	case r.Upstream == nil || r.Config == nil:
+		return 0, "", terminalError("routine %s: the agentdoc pass runs in the upstream pod over the configuration tree, and this factoryd has neither", rt.Name)
+	case r.DocsToken == "":
+		return 0, "", terminalError("routine %s: the agentdoc pass commits as the docs writer, and this factoryd has no FORGEJO_DOCS_TOKEN", rt.Name)
 	}
 	docs, err := docsOf(v.Tree, p.Repository)
 	if err == nil && docs == (Repo{}) {
-		err = fmt.Errorf("project %s names no document repository to check: set chat.doc_repo", p.Name)
+		err = fmt.Errorf("project %s names no document repository to commit into: set chat.doc_repo", p.Name)
 	}
 	if err != nil {
-		return HumanQuestion{}, false, terminalError("routine %s: %v", rt.Name, err)
+		return 0, "", terminalError("routine %s: %v", rt.Name, err)
 	}
 	tree, err := r.Config.Files(ctx, v.Commit)
 	if err != nil {
-		return HumanQuestion{}, false, fmt.Errorf("the configuration tree at %s: %w", v.Commit, err)
+		return 0, "", fmt.Errorf("the configuration tree at %s: %w", v.Commit, err)
 	}
-	moved, err := r.Upstream.Agentdoc(ctx, p.Repo(), docs, r.repoURL, tree)
-	if err != nil || len(moved) == 0 {
-		return HumanQuestion{}, false, err
+	res, err := r.Upstream.Agentdoc(ctx, p.Repo(), docs, r.repoURL, tree)
+	if err != nil || len(res.Files)+len(res.Gone) == 0 {
+		return 0, "", err
 	}
-	b := RoutineBrief(rt)
-	return HumanQuestion{
-		Ask: b.Title,
-		Why: b.Why,
-		Info: fmt.Sprintf("A regeneration moves these files of %s:\n- %s\n\nChecked at code %s and configuration %s. "+
-			"Regenerate at the code repository's root with the commands below and commit both into %s.\n\n%s",
-			docs, strings.Join(moved, "\n- "), r.Upstream.Commit, v.Commit, docs, provenance),
-		Act:     "git checkout " + r.Upstream.Commit + "\n" + agentdoc.Regenerate,
-		Choices: humanWorkChoices(false),
-	}, true, nil
+	f := r.forgejo.As("", r.DocsToken)
+	branch, err := f.RepoDefaultBranch(ctx, docs.Owner, docs.Name)
+	if err != nil {
+		return 0, "", err
+	}
+	files := map[string][]byte{}
+	for path, text := range res.Files {
+		files[path] = []byte(text)
+	}
+	// against the branch's head: a file it holds already is no change
+	changes, err := fileChanges(ctx, f, docs, branch, files, res.Gone)
+	if err != nil || len(changes) == 0 {
+		return 0, "", err
+	}
+	commit, err := f.CommitFiles(ctx, docs.Owner, docs.Name, branch, "", Attribution{Role: "routine"},
+		"agents: the map and the card flow regenerate at code "+ShortSHA(r.Upstream.Commit), changes)
+	if err != nil {
+		return 0, "", fmt.Errorf("commit the regeneration into %s: %w", docs, err)
+	}
+	return len(changes), commit, nil
 }
 
 // longWait is how long a case waits at a human before the daily list

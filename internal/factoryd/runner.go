@@ -257,6 +257,9 @@ type Runner struct {
 	// Config reads the configuration tree at a commit: the agentdoc pass
 	// hands its pod the tree in force.
 	Config ConfigSource
+	// DocsToken is the docs writer's Forgejo token (FORGEJO_DOCS_TOKEN),
+	// which the agentdoc pass commits with; "" refuses the pass.
+	DocsToken string
 	// Follow wires the follow routine's moves; nil runs none
 	Follow *FollowDeps
 	// Scrub scrubs every session record. NewRunner's knows no secret
