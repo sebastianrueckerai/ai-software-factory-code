@@ -447,7 +447,7 @@ func TestSessionPodTurnsOpencodesFetchesOff(t *testing.T) {
 // Every go test a session's agent runs is bounded the way bash check is
 // (#1542, #1543): GOFLAGS pins two test binaries at once while keeping
 // the image's -mod=mod, and GOMEMLIMIT holds each go process under half
-// the pod's 4Gi.
+// the pod's 8Gi.
 func TestSessionPodBoundsGoTest(t *testing.T) {
 	pod := (&Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-1"})
 	env := containerEnv(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))
@@ -461,7 +461,7 @@ func TestSessionPodBoundsGoTest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GOMEMLIMIT %q is not MiB", env["GOMEMLIMIT"])
 	}
-	if n*1024*1024 >= 4<<30/2 {
-		t.Errorf("GOMEMLIMIT %s is not under half the pod's 4Gi", env["GOMEMLIMIT"])
+	if n*1024*1024 >= 8<<30/2 {
+		t.Errorf("GOMEMLIMIT %s is not under half the pod's 8Gi", env["GOMEMLIMIT"])
 	}
 }

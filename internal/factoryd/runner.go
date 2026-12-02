@@ -2870,23 +2870,27 @@ func retryForbidden(ctx context.Context, do func() error) error {
 
 // Sandbox resources: the worker container's requests and limits, and the
 // namespace ceiling (two pods: a finished session pod can still be
-// terminating when the resumed one starts). 4Gi: a go test of two large
-// packages beside the harness passed 2Gi, and a cgroup OOM kills the whole
-// container with the session's unpushed work.
+// terminating when the resumed one starts). 8Gi: a test build of
+// internal/factoryd peaks at 3.7 GB in one process even under a 1500MiB
+// GOMEMLIMIT (5.9 GB without one), the harness runs beside it, and a
+// cgroup OOM kills the whole container with the session's unpushed work.
+// 4Gi requested: the p99 of the session pods' peak working set over 28
+// days (15 Oct to 12 Nov 2026, 611 pods) is 4088 MiB (p50 1653, p95
+// 3845), and the scheduler must see what a session uses.
 var (
-	sandboxRequests = map[string]any{"cpu": "250m", "memory": "512Mi"}
-	sandboxLimits   = map[string]any{"cpu": "2", "memory": "4Gi"}
+	sandboxRequests = map[string]any{"cpu": "250m", "memory": "4Gi"}
+	sandboxLimits   = map[string]any{"cpu": "2", "memory": "8Gi"}
 
 	// sandboxGoMemLimit is each go process's GOMEMLIMIT in a sandbox pod:
-	// under half the pod's 4Gi, so two -p 2 test binaries racing cannot
-	// together reach the limit.
-	sandboxGoMemLimit = "1500MiB"
+	// under half the pod's memory limit, so two -p 2 test binaries racing
+	// cannot together reach it.
+	sandboxGoMemLimit = "3500MiB"
 	sandboxQuota      = map[string]any{
 		"pods":            "2",
 		"requests.cpu":    "1",
-		"requests.memory": "2Gi",
+		"requests.memory": "8Gi",
 		"limits.cpu":      "4",
-		"limits.memory":   "8Gi",
+		"limits.memory":   "16Gi",
 	}
 )
 
@@ -3237,10 +3241,10 @@ func (r *Runner) sandboxPodSpec(t Task, image, cache string, env []map[string]an
 		map[string]any{"name": "EGRESS_CANARY", "value": r.cfg.EgressCanary},
 		map[string]any{"name": "EGRESS_DIRECT_IP", "value": r.cfg.EgressDirectIP},
 		// every go test in the session is bounded the way bash check is (#1542,
-		// #1543): two test binaries at once and a heap soft limit under the
-		// pod's 4Gi, so the command the agent types cannot exceed the pod's
-		// memory. GOFLAGS must keep -mod=mod, the image's value a pod env
-		// would otherwise override.
+		// #1543): two test binaries at once and a heap soft limit under half
+		// the pod's memory limit, so the command the agent types cannot exceed
+		// the pod's memory. GOFLAGS must keep -mod=mod, the image's value a
+		// pod env would otherwise override.
 		map[string]any{"name": "GOFLAGS", "value": "-mod=mod -p=2"},
 		map[string]any{"name": "GOMEMLIMIT", "value": sandboxGoMemLimit})
 	return map[string]any{
