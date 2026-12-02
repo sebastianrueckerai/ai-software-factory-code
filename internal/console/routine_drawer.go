@@ -212,9 +212,14 @@ func (c *Console) showRoutineDrawer(w http.ResponseWriter, r *http.Request, tab 
 	if rv.Last.Run > 0 {
 		last.Why = moment(rv.Last.Due, runDue)
 	}
-	d.Rows = []topRow{schedule, next, last,
-		{Term: "While open", Value: escaped(rt.WhileOpenRule()), Why: escaped(whileOpenWords[rt.WhileOpenRule()])},
-		{Term: "Tells", Value: escaped(rt.TellRule()), Why: escaped(tellWords[rt.TellRule()])}}
+	d.Rows = []topRow{schedule, next, last}
+	if rt.Files == policy.FilesReport {
+		d.Rows = append(d.Rows, topRow{Term: "Tells", Value: escaped(rt.TellRule()), Why: "a report pokes the inbox"})
+	} else {
+		d.Rows = append(d.Rows,
+			topRow{Term: "While open", Value: escaped(rt.WhileOpenRule()), Why: escaped(whileOpenWords[rt.WhileOpenRule()])},
+			topRow{Term: "Tells", Value: escaped(rt.TellRule()), Why: escaped(tellWords[rt.TellRule()])})
+	}
 	if rt.Missed != "" {
 		d.Rows = append(d.Rows, topRow{Term: "Missed", Value: escaped(rt.Missed), Why: escaped(missedWords[rt.Missed])})
 	}
