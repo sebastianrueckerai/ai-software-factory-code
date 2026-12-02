@@ -55,6 +55,9 @@ func (r *Refusal) Error() string { return r.Text }
 // Index holds every file it was built from and the declarations of the
 // supported ones.
 type Index struct {
+	// Read names the read call's arguments in the texts that point to it;
+	// Build sets the sandbox read's.
+	Read  string
 	files map[string]*file
 	paths []string          // every file's path, sorted
 	mods  map[string]string // a go.mod's directory to its module path
@@ -77,7 +80,7 @@ type file struct {
 
 // Build indexes files, a sequence of slash paths and their contents.
 func Build(files iter.Seq2[string, []byte]) *Index {
-	x := &Index{files: map[string]*file{}, mods: map[string]string{}}
+	x := &Index{Read: "offset and limit", files: map[string]*file{}, mods: map[string]string{}}
 	query := map[*lang]*ts.Query{}
 	for _, l := range langs {
 		src, err := queries.ReadFile("queries/" + l.query)

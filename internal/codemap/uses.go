@@ -216,7 +216,7 @@ func (x *Index) symbol(s string) (*Decl, error) {
 		case f.lang == nil:
 			return nil, &Refusal{fmt.Sprintf("uses reads %s. %s is none of these.", langNames(), p)}
 		}
-		return f.at(p, line)
+		return f.at(p, line, x.Read)
 	}
 	if s == "" {
 		return nil, &Refusal{"uses needs a symbol: path:line from an outline, or a name."}

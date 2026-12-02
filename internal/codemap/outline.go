@@ -41,8 +41,8 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 		return "", &Refusal{x.noFile(p, clean)}
 	}
 	if f.lang == nil {
-		return "", &Refusal{fmt.Sprintf("outline reads %s. %s has %s: read it with offset and limit, or grep it.",
-			langNames(), clean, textutil.Plural(f.lines, "line", "lines"))}
+		return "", &Refusal{fmt.Sprintf("outline reads %s. %s has %s: read it with %s, or grep it.",
+			langNames(), clean, textutil.Plural(f.lines, "line", "lines"), x.Read)}
 	}
 
 	var b strings.Builder
@@ -52,17 +52,17 @@ func (x *Index) Outline(p string, d Detail, from int) (string, error) {
 	}
 
 	if line > 0 {
-		in, err := f.at(clean, line)
+		in, err := f.at(clean, line, x.Read)
 		if err != nil {
 			return "", err
 		}
 		if d == Code {
-			return f.code(clean, clean+":"+strings.TrimPrefix(in.line(Signatures), "  "), []chunk{{0, in, in.First, in.Last}}), nil
+			return f.code(clean, clean+":"+strings.TrimPrefix(in.line(Signatures), "  "), []chunk{{0, in, in.First, in.Last}}, x.Read), nil
 		}
 		return b.String() + "\n" + in.line(d), nil
 	}
 	if d == Code {
-		return f.codeOutline(clean, b.String(), from)
+		return f.codeOutline(clean, b.String(), from, x.Read)
 	}
 
 	s, _, err := page(Limit-b.Len(), clean, d, from, len(f.decls), func(i int) string { return f.decls[i-1].line(d) })
@@ -315,8 +315,8 @@ func list(head string, items []string, n int) string {
 	return s + ", ..."
 }
 
-func noDecl(p string) error {
-	return &Refusal{fmt.Sprintf("%s has no declaration: read it with offset and limit.", p)}
+func noDecl(p, read string) error {
+	return &Refusal{fmt.Sprintf("%s has no declaration: read it with %s.", p, read)}
 }
 
 // noFile refuses a path that is no file of the index: a directory, or a
@@ -358,7 +358,7 @@ func near(s string, keys, labels []string) string {
 
 // at is the innermost declaration of the file at p whose range or doc
 // comment holds line, or the refusal that names the nearest.
-func (f *file) at(p string, line int) (*Decl, error) {
+func (f *file) at(p string, line int, read string) (*Decl, error) {
 	var in, near *Decl
 	for _, dc := range f.decls {
 		if dc.top <= line && line <= dc.Last && (in == nil || dc.Last-dc.top <= in.Last-in.top) {
@@ -370,7 +370,7 @@ func (f *file) at(p string, line int) (*Decl, error) {
 	}
 	switch {
 	case near == nil:
-		return nil, noDecl(p)
+		return nil, noDecl(p, read)
 	case in == nil:
 		return nil, &Refusal{fmt.Sprintf("%s:%d is in no declaration. Nearest: %s:%d %s.", p, line, p, near.First, near.names())}
 	}

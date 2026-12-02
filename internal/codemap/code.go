@@ -138,7 +138,7 @@ type chunk struct {
 
 // code prints head and the chunks in compact form, as many as fit in
 // Limit. A first chunk too large for the page is cut at a line.
-func (f *file) code(p, head string, chunks []chunk) string {
+func (f *file) code(p, head string, chunks []chunk, read string) string {
 	type line struct {
 		at   int
 		text string
@@ -175,7 +175,7 @@ func (f *file) code(p, head string, chunks []chunk) string {
 			return b.String() + compactNote + nextPage(p, Code, c.i)
 		}
 		cutAt := func(l int) string {
-			return fmt.Sprintf("\nCut at line %d of %s:%d-%d. read it with offset %d.", l, p, c.decl.First, c.decl.Last, l)
+			return fmt.Sprintf("\nCut at line %d of %s:%d-%d. Read lines %d-%d with %s.", l, p, c.decl.First, c.decl.Last, l, c.decl.Last, read)
 		}
 		room := Limit - len(compactNote) - len(cutAt(c.last)) - len(more)
 		for _, l := range lines {
@@ -190,10 +190,10 @@ func (f *file) code(p, head string, chunks []chunk) string {
 
 // codeOutline prints the compact form of f's declarations from the from-th
 // on, each with the lines before it, and the last with the file's end.
-func (f *file) codeOutline(p, head string, from int) (string, error) {
+func (f *file) codeOutline(p, head string, from int, read string) (string, error) {
 	switch {
 	case len(f.decls) == 0:
-		return "", noDecl(p)
+		return "", noDecl(p, read)
 	case from > len(f.decls):
 		return "", pastLast(len(f.decls), from)
 	}
@@ -220,5 +220,5 @@ func (f *file) codeOutline(p, head string, from int) (string, error) {
 	if len(chunks) == 0 {
 		return head, nil
 	}
-	return f.code(p, head, chunks), nil
+	return f.code(p, head, chunks, read), nil
 }

@@ -1,7 +1,9 @@
 // Command codemap prints the outline of Go, TypeScript, JavaScript and
 // Python code and the callers and callees of one declaration
 // (internal/codemap). It reads the tree in its directory, or with -tar the
-// gzip tarball on its input, whose paths lose their first element.
+// gzip tarball on its input, whose paths lose their first element. -read
+// names the read call's arguments where a text points to it, offset and
+// limit by default.
 //
 // Exit 0 prints the result and the footer, exit 1 a refusal that names the
 // state and the fitting action, exit 2 a usage or read error on the error
@@ -19,8 +21,8 @@ import (
 )
 
 const usage = `usage:
-  codemap [-tar] [-footer TEXT] outline [-detail names|signatures|docs|code] [-from N] PATH
-  codemap [-tar] [-footer TEXT] uses [-depth N] [-from N] SYMBOL
+  codemap [-tar] [-footer TEXT] [-read ARGS] outline [-detail names|signatures|docs|code] [-from N] PATH
+  codemap [-tar] [-footer TEXT] [-read ARGS] uses [-depth N] [-from N] SYMBOL
 `
 
 var footers = map[string]string{
@@ -41,6 +43,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, dir string) i
 	top.SetOutput(io.Discard)
 	tarIn := top.Bool("tar", false, "")
 	footer := top.String("footer", "", "")
+	read := top.String("read", "", "")
 	if err := top.Parse(args); err != nil {
 		return bad(err)
 	}
@@ -72,6 +75,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, dir string) i
 		files, readErr = codemap.Tar(stdin)
 	}
 	x := codemap.Build(files)
+	if *read != "" {
+		x.Read = *read
+	}
 	if err := readErr(); err != nil {
 		fmt.Fprintf(stderr, "codemap: the tarball does not read: %v\n", err)
 		return 2

@@ -1004,11 +1004,39 @@ func TestCodePaging(t *testing.T) {
 
 	one := Build(mem("big.go", "func f() {\n"+strings.Repeat("\tx++\n", 800)+"}\n"))
 	// Header 32 bytes, lines 1 to 99 789, each of 100 on 9, the compact line
-	// 107, the Cut line 58: 557 lines after the 99th fit, to line 656.
+	// 107, the Cut line 75: 555 lines after the 99th fit, to line 654.
 	got = outline(t, one, "big.go", Code, 0)
-	want = "\n656\t\tx++" + compact + "\nCut at line 657 of big.go:1-802. read it with offset 657."
+	want = "\n654\t\tx++" + compact + "\nCut at line 655 of big.go:1-802. Read lines 655-802 with offset and limit."
+	if len(got) != 5998 || !strings.HasSuffix(got, want) {
+		t.Errorf("Outline(big.go, code) with one function: %d bytes, ends:\n%s\nwant 5998 bytes, ending:\n%s", len(got), got[max(len(got)-200, 0):], want)
+	}
+}
+
+// Read names the read call in every text that points to it.
+func TestReadNamesTheReadCall(t *testing.T) {
+	const read = "file, from and to"
+	x := Build(Dir("testdata/mod"))
+	e := Build(mem("e.go", "package x\n"))
+	one := Build(mem("big.go", "func f() {\n"+strings.Repeat("\tx++\n", 800)+"}\n"))
+	x.Read, e.Read, one.Read = read, read, read
+	var r *Refusal
+	_, err := x.Outline("go.mod", "", 0)
+	if want := "outline reads Go, TypeScript, JavaScript and Python. go.mod has 1 line: read it with file, from and to, or grep it."; !errors.As(err, &r) || r.Text != want {
+		t.Errorf("Outline(go.mod) = %v, want refusal %q", err, want)
+	}
+	_, err = e.Outline("e.go:1", "", 0)
+	if want := "e.go has no declaration: read it with file, from and to."; !errors.As(err, &r) || r.Text != want {
+		t.Errorf("Outline(e.go:1) = %v, want refusal %q", err, want)
+	}
+	_, err = e.Uses("e.go:1", 1, 0)
+	if want := "e.go has no declaration: read it with file, from and to."; !errors.As(err, &r) || r.Text != want {
+		t.Errorf("Uses(e.go:1) = %v, want refusal %q", err, want)
+	}
+	// as TestCodePaging's one function, with a Cut line of 76 bytes
+	got := outline(t, one, "big.go", Code, 0)
+	want := "\n654\t\tx++" + compact + "\nCut at line 655 of big.go:1-802. Read lines 655-802 with file, from and to."
 	if len(got) != 5999 || !strings.HasSuffix(got, want) {
-		t.Errorf("Outline(big.go, code) with one function: %d bytes, ends:\n%s\nwant 5999 bytes, ending:\n%s", len(got), got[max(len(got)-200, 0):], want)
+		t.Errorf("Outline(big.go, code): %d bytes, ends:\n%s\nwant 5999 bytes, ending:\n%s", len(got), got[max(len(got)-200, 0):], want)
 	}
 }
 
