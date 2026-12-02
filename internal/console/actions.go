@@ -497,49 +497,112 @@ func roadmapRefusal(holder factoryd.Task, item int) string {
 // card_filed row that names the human is written before the answer: an
 // unrecorded filing closes its issue and refuses.
 func (c *Console) doFileCard(ctx context.Context, a actor, project string, b factoryd.BriefText, try int, track, reason, priority, size, rung, rungReason, image string, carry int64, roadmapItem int, refileOf int64) (factoryd.Repo, int64, error) {
+	p, b, detail, err := c.fileCheck(ctx, a, project, b, try, track, reason, priority, size, rung, rungReason, image, carry, roadmapItem, refileOf)
+	if err != nil {
+		return factoryd.Repo{}, 0, err
+	}
+	if a, err = c.posterOf(ctx, a, p.Repository); err != nil {
+		return factoryd.Repo{}, 0, err
+	}
+	repo := p.Repo()
+	labels, err := c.labels(ctx, a.s, repo)
+	if err != nil {
+		return repo, 0, &forgejoRefusal{what: "read the labels", err: err}
+	}
+	var ids []int64
+	for _, name := range []string{trackLabels[track], priority} {
+		if name == "" {
+			continue
+		}
+		id, ok := labels[name]
+		if !ok {
+			return repo, 0, refuse(http.StatusConflict, "label "+name+" does not exist on "+repo.String())
+		}
+		ids = append(ids, id)
+	}
+	var issue struct {
+		Number int64 `json:"number"`
+	}
+	path := fmt.Sprintf("/api/v1/repos/%s/%s/issues", url.PathEscape(repo.Owner), url.PathEscape(repo.Name))
+	if err := c.as(ctx, a.s, http.MethodPost, path, map[string]any{"title": b.Title, "body": factoryd.IssueText(b), "labels": ids},
+		http.StatusCreated, &issue); err != nil {
+		return repo, 0, &forgejoRefusal{what: "file the issue", err: err}
+	}
+	log.Printf("console: %s filed %s#%d (%s) via %s", a.s.user, repo, issue.Number, track, a.via)
+	e := c.eventOf(a, repo.String(), "", issue.Number, factoryd.EventCardFiled, detail)
+	if !a.s.fixed {
+		c.event(context.WithoutCancel(ctx), e)
+		c.markChatFiled(ctx, a, repo, issue.Number, b.Why)
+		return repo, issue.Number, nil
+	}
+	// the chat bot posted the issue: the intake takes the card's author from
+	// this row (factoryd.Intake.Filings), so without it the issue is no card
+	if _, err := c.cfg.Events.Record(context.WithoutCancel(ctx), e); err != nil {
+		log.Printf("console: %s's filing of %s#%d not recorded, the issue is closed: %v", a.s.user, repo, issue.Number, err)
+		filed := factoryd.Task{Repository: repo.String(), IssueNumber: issue.Number}
+		if err := c.comment(ctx, a, filed, "factoryd could not record this filing, so it is no card: the project agent closed it.", nil); err != nil {
+			log.Printf("console: comment the unrecorded filing %s#%d: %v", repo, issue.Number, err)
+		}
+		if err := c.editIssue(ctx, a, filed, map[string]string{"state": "closed"}, nil); err != nil {
+			log.Printf("console: close the unrecorded filing %s#%d: %v", repo, issue.Number, err)
+		}
+		return repo, 0, refuse(http.StatusInternalServerError, fmt.Sprintf(
+			"The factory could not record the filing of %s#%d, so it is no card. The issue is closed. File the card again.", repo, issue.Number))
+	}
+	c.markChatFiled(ctx, a, repo, issue.Number, b.Why)
+	return repo, issue.Number, nil
+}
+
+// fileCheck is all doFileCard checks before it acts: the fields, the
+// project, the image, the brief on its writer's try, the roadmap item and
+// the chat's admission with its ready check. It answers the project, the
+// brief as the issue files it, its body ending in the field lines, and
+// the card_filed row's detail. describe runs it, so a proposal or an
+// ask's choice that would file no card is refused before the press.
+func (c *Console) fileCheck(ctx context.Context, a actor, project string, b factoryd.BriefText, try int, track, reason, priority, size, rung, rungReason, image string, carry int64, roadmapItem int, refileOf int64) (factoryd.Project, factoryd.BriefText, map[string]any, error) {
 	b.Title, b.Why, b.Summary = strings.TrimSpace(b.Title), strings.TrimSpace(b.Why), strings.TrimSpace(b.Summary)
 	title, body := b.Title, b.Body
 	switch {
 	case title == "" || utf8.RuneCountInString(title) > 255:
-		return factoryd.Repo{}, 0, refuse(http.StatusBadRequest, "a title of 1 to 255 characters is required")
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "a title of 1 to 255 characters is required")
 	case len(body) > 64<<10:
-		return factoryd.Repo{}, 0, refuse(http.StatusBadRequest, "the description is longer than 64 KiB")
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "the description is longer than 64 KiB")
 	case trackLabels[track] == "":
-		return factoryd.Repo{}, 0, refuse(http.StatusBadRequest, "track must be direct, plan or human")
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "track must be direct, plan or human")
 	case priority != "" && !slices.Contains(priorities, priority):
-		return factoryd.Repo{}, 0, refuse(http.StatusBadRequest, "unknown priority")
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "unknown priority")
 	case size != "" && !slices.Contains(policy.CardSizes, size):
-		return factoryd.Repo{}, 0, refuse(http.StatusBadRequest, "size must be small, medium or large")
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "size must be small, medium or large")
 	case rung != "" && rung != factoryd.RungCheap && rung != factoryd.RungFrontier:
-		return factoryd.Repo{}, 0, refuseAgent(http.StatusBadRequest, "`rung` must be `cheap` or `frontier`")
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuseAgent(http.StatusBadRequest, "`rung` must be `cheap` or `frontier`")
 	case refileOf > 0 && roadmapItem == 0:
-		return factoryd.Repo{}, 0, refuseAgent(http.StatusBadRequest, "`refile_of` needs `roadmap_item`: it frees that item from the card it names")
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuseAgent(http.StatusBadRequest, "`refile_of` needs `roadmap_item`: it frees that item from the card it names")
 	case rung != "" && strings.TrimSpace(rungReason) == "":
-		return factoryd.Repo{}, 0, refuseAgent(http.StatusBadRequest, "`rung` needs its one-line reason")
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuseAgent(http.StatusBadRequest, "`rung` needs its one-line reason")
 	}
 	ps, err := c.cfg.Projects.Projects(ctx)
 	if err != nil {
 		log.Printf("console: projects: %v", err)
-		return factoryd.Repo{}, 0, refuse(http.StatusInternalServerError, "cannot read the projects")
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusInternalServerError, "cannot read the projects")
 	}
 	i := slices.IndexFunc(ps, func(p factoryd.Project) bool { return p.Name == project && p.Active() })
 	switch {
 	case i < 0 || a.repository != "" && ps[i].Repository != a.repository:
-		return factoryd.Repo{}, 0, refuse(http.StatusBadRequest, "choose a project agents work on")
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "choose a project agents work on")
 	case !ps[i].Coder():
-		return factoryd.Repo{}, 0, refuse(http.StatusBadRequest, fmt.Sprintf("Project %s runs no agents, so no card is filed on it here. "+
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, fmt.Sprintf("Project %s runs no agents, so no card is filed on it here. "+
 			"A human opens an issue on %s instead, and the issue goes to the human lane.", ps[i].Name, ps[i].Repository))
 	}
 	image, err = pinnedImage(ps[i], image)
 	if err != nil {
-		return factoryd.Repo{}, 0, err
+		return factoryd.Project{}, factoryd.BriefText{}, nil, err
 	}
 	if _, ok := ps[i].Tracks.Track(track); !ok && track != factoryd.LabelHuman {
-		return factoryd.Repo{}, 0, refuse(http.StatusBadRequest, fmt.Sprintf("Project %s follows process %s, which has no plan track: file the card on track direct.", ps[i].Name, ps[i].Process))
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, fmt.Sprintf("Project %s follows process %s, which has no plan track: file the card on track direct.", ps[i].Name, ps[i].Process))
 	}
 	unchecked, err := c.cardBrief(ctx, a, ps[i].Repository, b, track, try)
 	if err != nil {
-		return factoryd.Repo{}, 0, err
+		return factoryd.Project{}, factoryd.BriefText{}, nil, err
 	}
 	detail := map[string]any{"track": track, "title": title}
 	if unchecked {
@@ -581,10 +644,10 @@ func (c *Console) doFileCard(ctx context.Context, a actor, project string, b fac
 		holder, held, err := c.cfg.Tasks.RoadmapHolder(ctx, ps[i].Repository, roadmapItem, refile)
 		if err != nil {
 			log.Printf("console: the roadmap items of %s: %v", ps[i].Name, err)
-			return factoryd.Repo{}, 0, refuse(http.StatusInternalServerError, "The roadmap items of "+ps[i].Name+" could not be read. Try again.")
+			return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusInternalServerError, "The roadmap items of "+ps[i].Name+" could not be read. Try again.")
 		}
 		if held {
-			return factoryd.Repo{}, 0, refuseAgent(http.StatusConflict, roadmapRefusal(holder, roadmapItem))
+			return factoryd.Project{}, factoryd.BriefText{}, nil, refuseAgent(http.StatusConflict, roadmapRefusal(holder, roadmapItem))
 		}
 	}
 	var check func(policy.Tree) string
@@ -594,59 +657,10 @@ func (c *Console) doFileCard(ctx context.Context, a actor, project string, b fac
 		}
 	}
 	if err := c.chatFiling(ctx, a, ps[i], roadmapItem, check); err != nil {
-		return factoryd.Repo{}, 0, err
+		return factoryd.Project{}, factoryd.BriefText{}, nil, err
 	}
-	if a, err = c.posterOf(ctx, a, ps[i].Repository); err != nil {
-		return factoryd.Repo{}, 0, err
-	}
-	repo := ps[i].Repo()
-	labels, err := c.labels(ctx, a.s, repo)
-	if err != nil {
-		return repo, 0, &forgejoRefusal{what: "read the labels", err: err}
-	}
-	var ids []int64
-	for _, name := range []string{trackLabels[track], priority} {
-		if name == "" {
-			continue
-		}
-		id, ok := labels[name]
-		if !ok {
-			return repo, 0, refuse(http.StatusConflict, "label "+name+" does not exist on "+repo.String())
-		}
-		ids = append(ids, id)
-	}
-	var issue struct {
-		Number int64 `json:"number"`
-	}
-	path := fmt.Sprintf("/api/v1/repos/%s/%s/issues", url.PathEscape(repo.Owner), url.PathEscape(repo.Name))
 	b.Body = body
-	if err := c.as(ctx, a.s, http.MethodPost, path, map[string]any{"title": title, "body": factoryd.IssueText(b), "labels": ids},
-		http.StatusCreated, &issue); err != nil {
-		return repo, 0, &forgejoRefusal{what: "file the issue", err: err}
-	}
-	log.Printf("console: %s filed %s#%d (%s) via %s", a.s.user, repo, issue.Number, track, a.via)
-	e := c.eventOf(a, repo.String(), "", issue.Number, factoryd.EventCardFiled, detail)
-	if !a.s.fixed {
-		c.event(context.WithoutCancel(ctx), e)
-		c.markChatFiled(ctx, a, repo, issue.Number, b.Why)
-		return repo, issue.Number, nil
-	}
-	// the chat bot posted the issue: the intake takes the card's author from
-	// this row (factoryd.Intake.Filings), so without it the issue is no card
-	if _, err := c.cfg.Events.Record(context.WithoutCancel(ctx), e); err != nil {
-		log.Printf("console: %s's filing of %s#%d not recorded, the issue is closed: %v", a.s.user, repo, issue.Number, err)
-		filed := factoryd.Task{Repository: repo.String(), IssueNumber: issue.Number}
-		if err := c.comment(ctx, a, filed, "factoryd could not record this filing, so it is no card: the project agent closed it.", nil); err != nil {
-			log.Printf("console: comment the unrecorded filing %s#%d: %v", repo, issue.Number, err)
-		}
-		if err := c.editIssue(ctx, a, filed, map[string]string{"state": "closed"}, nil); err != nil {
-			log.Printf("console: close the unrecorded filing %s#%d: %v", repo, issue.Number, err)
-		}
-		return repo, 0, refuse(http.StatusInternalServerError, fmt.Sprintf(
-			"The factory could not record the filing of %s#%d, so it is no card. The issue is closed. File the card again.", repo, issue.Number))
-	}
-	c.markChatFiled(ctx, a, repo, issue.Number, b.Why)
-	return repo, issue.Number, nil
+	return ps[i], b, detail, nil
 }
 
 // markChatFiled marks the card of a chat filing's issue as the project

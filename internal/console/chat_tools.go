@@ -711,25 +711,21 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 		if err := refuseTrack(*in); err != nil {
 			return "", err
 		}
-		if _, err := pinnedImage(t.p, in.Image); err != nil {
-			return "", err
-		}
 		// the run's text but for the attachments line, which the console writes
 		if err := t.refuseCard(*in, cardBody(*in)); err != nil {
 			return "", err
 		}
-		_, err := t.c.cardBrief(t.r.Context(), t.a, t.p.Repository, factoryd.BriefText{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: cardBody(*in)},
-			in.Track, t.briefTry(tool.name))
+		_, _, _, err := t.c.fileCheck(t.r.Context(), t.a, t.p.Name, factoryd.BriefText{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: cardBody(*in)},
+			t.briefTry(tool.name), in.Track, in.TrackReason, "", in.Size, in.Rung, in.RungReason, in.Image, in.CarryPR, in.RoadmapItem, in.RefileOf)
 		if t.briefDone(tool.name, err); err != nil {
 			return "", err
 		}
 	}
 	if tool.name == "answer" && in.Action == factoryd.ActFileCard {
-		var args map[string]any
-		json.Unmarshal(in.Args, &args) // #nosec G104 -- args that do not decode refuse at the run
-		arg := func(key string) string { s, _ := args[key].(string); return s }
-		_, err := t.c.cardBrief(t.r.Context(), t.a, t.p.Repository, factoryd.BriefText{Title: arg("title"), Why: arg("why"), Summary: arg("summary"), Body: arg("body")},
-			cmpOr(arg("track"), policy.TrackDirect), t.briefTry(factoryd.ActFileCard))
+		var f toolInput
+		json.Unmarshal(in.Args, &f) // #nosec G104 -- args that do not decode refuse at the run
+		_, _, _, err := t.c.fileCheck(t.r.Context(), t.a, t.p.Name, factoryd.BriefText{Title: f.Title, Why: f.Why, Summary: f.Summary, Body: f.Body},
+			t.briefTry(factoryd.ActFileCard), cmpOr(f.Track, policy.TrackDirect), f.TrackReason, "", f.Size, f.Rung, f.RungReason, f.Image, f.CarryPR, f.RoadmapItem, f.RefileOf)
 		if t.briefDone(factoryd.ActFileCard, err); err != nil {
 			return "", err
 		}

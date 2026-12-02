@@ -3239,10 +3239,6 @@ func TestAMergeProposalTakesTheHeadItNamed(t *testing.T) {
 	}
 }
 
-// A refused Do it is not the end: the refusal feeds the agent another
-// model call, which reads the refused row and files again, its acceptance
-// argument carrying the tests the ready check wants. A successful Do it
-// stays turn-free.
 // Each tool call of one answer keeps its own at: a refactor that hoists
 // the start time out of the call loop would give them all the same
 // instant, and this test would catch it.
@@ -3279,44 +3275,50 @@ func TestChatTwoCallsEachKeepTheirOwnTime(t *testing.T) {
 	}
 }
 
+// The ready check refuses a card before it is proposed: the refusal feeds
+// the same turn, whose next call files again with the acceptance tests it
+// wants. A Do it the check refuses, the queue filled since the proposal,
+// is not the end either: the refusal feeds the agent another model call,
+// whose new proposal the same check refuses until a card starts.
 func TestChatApplyRefusalFeedsTurn(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
 	noTests := `{"title":"Documents in the chat","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The agent reads what the human sends.","track":"direct","track_reason":"one feature","size":"small"}`
 	withTests := `{"title":"Documents in the chat","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The agent reads what the human sends.","track":"direct","track_reason":"one feature","size":"small","acceptance":["The agent reads a document the human sends","The chat shows what was read"]}`
 	refusal := "Refused: The ready check refuses the filing: card Documents in the chat: 0 acceptance tests, want 1 to 10"
-	g.replies = [][]string{{call(1, "new_card", noTests)}, {call(1, "new_card", withTests)}}
-	_, _, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file roadmap 300 as a card"}})
-	if len(tokens) != 1 {
-		t.Fatalf("%d proposals, want 1", len(tokens))
-	}
-	_, events, tokens := chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
-	equal(t, "the refused Do it", events, []string{
+	full := "Refused: The ready check refuses the filing: card Documents in the chat: the queue holds 3 of its 3 cards; file it when one starts"
+	desc := "File a card, title Documents in the chat, why The board needs it., body The agent reads what the human sends., track direct, track_reason one feature, size small, summary It builds what the title names. A test checks it., acceptance The agent reads a document the human sends; The chat shows what was read"
+	g.replies = [][]string{{call(1, "new_card", noTests)}, {call(2, "new_card", withTests)}, {call(3, "new_card", withTests)}, {say("The queue is full. I file the card when one starts.")}}
+	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file roadmap 300 as a card"}})
+	equal(t, "the refused proposal", events, []string{
 		`tool {"arguments":` + noTests + `,"duration_ms":0,"name":"new_card","result":"` + refusal + `"}`,
-		`proposal {"arguments":` + withTests + `,"description":"File a card, title Documents in the chat, why The board needs it., body The agent reads what the human sends., track direct, track_reason one feature, size small, summary It builds what the title names. A test checks it., acceptance The agent reads a document the human sends; The chat shows what was read","expires":"EXPIRES","id":"TOKEN","tool":"new_card"}`,
+		`proposal {"arguments":` + withTests + `,"description":"` + desc + `","expires":"EXPIRES","id":"TOKEN","tool":"new_card"}`,
 		`done {}`})
-	if n := len(g.calls()); n != 2 {
-		t.Fatalf("%d model calls, want the refusal to feed a second", n)
-	}
-	seen, _ := json.Marshal(g.calls()[1]["messages"])
-	if !strings.Contains(string(seen), refusal) {
-		t.Fatalf("the corrective call's messages lack the refusal: %s", seen)
+	// t-m and two more queued cards, none admitted, fill a cap of 3
+	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", MergeRule: policy.MergeHuman, QueueCap: 3}}
+	for _, id := range []string{"t-q1", "t-q2"} {
+		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code"}})
 	}
 	_, events, _ = chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
-	filed := "Filed sf/code#41 on track direct."
-	equal(t, "the corrected Do it", events, []string{
-		`tool {"arguments":` + withTests + `,"duration_ms":0,"name":"new_card","result":"` + filed + `"}`,
-		`applied {"result":"` + filed + `","tool":"new_card"}`, `done {}`})
-	if n := len(g.calls()); n != 2 {
-		t.Fatalf("%d model calls after the corrected Do it, want still 2", n)
+	equal(t, "the refused Do it", events, []string{
+		`tool {"arguments":` + withTests + `,"duration_ms":0,"name":"new_card","result":"` + full + `"}`,
+		`tool {"arguments":` + withTests + `,"duration_ms":0,"name":"new_card","result":"` + full + `"}`,
+		`text {"text":"The queue is full. I file the card when one starts."}`, `done {}`})
+	if n := len(g.calls()); n != 4 {
+		t.Fatalf("%d model calls, want the refused Do it to feed two more", n)
 	}
-	stored, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 3)
-	if got := stored[0].ToolCalls[0].Result; got != refusal {
-		t.Fatalf("the refused Do it's row = %q, want %q", got, refusal)
+	seen, _ := json.Marshal(g.calls()[2]["messages"])
+	if !strings.Contains(string(seen), full) {
+		t.Fatalf("the corrective call's messages lack the refusal: %s", seen)
 	}
-	if got := stored[2].ToolCalls[0].Result; got != filed+" It cannot be undone." {
-		t.Fatalf("the corrected Do it's row = %q, want %q", got, filed+" It cannot be undone.")
+	stored, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 10)
+	var results []string
+	for _, m := range stored {
+		for _, c := range m.ToolCalls {
+			results = append(results, c.Result)
+		}
 	}
+	equal(t, "the stored results", results, []string{refusal, "Proposed to sebastian: " + desc + ". Nothing runs until they press Do it.", full, full})
 }
 
 // The ask tool questions the conversation's human in place: one row of
@@ -3665,6 +3667,43 @@ func TestChatAskBindsOnlyWriteTools(t *testing.T) {
 	}
 }
 
+// An ask's bound choice meets the checks its press would meet: a new_card
+// the ready check refuses is refused at the ask, the refusal naming the
+// choice; one that passes binds, and its press files the card.
+func TestChatAskChecksItsBoundCard(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	card := `{"title":"Documents in the chat","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The agent reads what the human sends.","track":"direct","track_reason":"one feature","size":"small"%s}`
+	ask := `{"ask":"File the documents card?","choices":["file it","hold"],"tool":"new_card","args":%s,"choice":"file it"}`
+	refused := fmt.Sprintf(ask, fmt.Sprintf(card, ""))
+	withTests := fmt.Sprintf(card, `,"acceptance":["The agent reads a document the human sends"]`)
+	bound := fmt.Sprintf(ask, withTests)
+	g.replies = [][]string{{call(1, "ask", refused)}, {call(2, "ask", bound)}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"offer the documents card for my press"}})
+	var ask1 int64
+	var results []string
+	var codes []int
+	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
+	for _, m := range rows {
+		if m.Kind == factoryd.MessageAsk {
+			ask1 = m.ID
+		}
+		for _, c := range m.ToolCalls {
+			results, codes = append(results, c.Result), append(codes, c.Status)
+		}
+	}
+	equal(t, "the ask turn's codes", codes, []int{http.StatusConflict, 0})
+	equal(t, "the ask turn's results", results, []string{
+		"Refused: The choice “file it” binds new_card, which refuses it: The ready check refuses the filing: card Documents in the chat: 0 acceptance tests, want 1 to 10",
+		"Asked the human; this turn ends. Pressing “file it” runs File a card, title Documents in the chat, why The board needs it., body The agent reads what the human sends., " +
+			"track direct, track_reason one feature, size small, summary It builds what the title names. A test checks it., acceptance The agent reads a document the human sends; another press answers it."})
+	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(ask1, 10)}, "choice": {"file it"}})
+	filed := "Filed sf/code#41 on track direct."
+	equal(t, "the press", []any{code, events}, []any{http.StatusOK, []string{
+		`tool {"arguments":` + withTests + `,"duration_ms":0,"name":"new_card","result":"` + filed + `"}`,
+		`applied {"result":"` + filed + `","tool":"new_card"}`, `done {}`}})
+}
+
 // The binding admits by the human's roles: a writer who is no approver
 // binds no approve_merge; the refusal names the rule and nothing lands.
 func TestChatAskBindingAdmitsByRole(t *testing.T) {
@@ -3676,7 +3715,7 @@ func TestChatAskBindingAdmitsByRole(t *testing.T) {
 	g.replies = [][]string{{call(1, "ask", args)}, {say("I will ask plainly.")}}
 	_, events, _ := chatPost(t, r, ak, as, chatPath, url.Values{"message": {"should we approve #5?"}})
 	equal(t, "the unadmitted binding", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"ask","result":"Refused: Only the approvers of project ai-software-factory-code may authorize spend."}`,
+		`tool {"arguments":` + args + `,"duration_ms":0,"name":"ask","result":"Refused: The choice “approve it” binds approve_merge, which refuses it: Only the approvers of project ai-software-factory-code may authorize spend."}`,
 		`text {"text":"I will ask plainly."}`, `done {}`})
 	chat.mu.Lock()
 	binds := slices.DeleteFunc(slices.Clone(chat.proposals), func(p *fakeProposal) bool { return p.Kind != "ask" })
@@ -5271,7 +5310,8 @@ func TestIsClaim(t *testing.T) {
 func TestChatProposalStatesInGet(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{call(1, "new_card", `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one count"}`, "new_card", `{"title":"Cache alerts","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one alert"}`)}, {say("It needs acceptance tests.")}}
+	g.replies = [][]string{{call(1, "new_card", `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one count","acceptance":["The board shows the count"]}`,
+		"new_card", `{"title":"Cache alerts","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one alert","acceptance":["The board shows the alert"]}`)}}
 	_, _, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file two cards"}})
 	states := func() []factoryd.ProposalState {
 		t.Helper()

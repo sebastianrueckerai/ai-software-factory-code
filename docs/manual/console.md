@@ -438,7 +438,11 @@ resources page, a period that recurs and no instant.
   status change, its end, a retry or a close, with that event's word,
   actor and time. The ask may bind
   one choice to a write tool call (`tool`, `args`, `choice`, admitted
-  as the propose path admits a call): the binding is a proposal of
+  as the propose path admits a call, whose refusal names the choice).
+  A `new_card`, or an `answer` that files a card, meets every check of
+  the filing but the post at the ask and at a proposal: the fields, the
+  project, the image, the brief, the roadmap item, the intake and the
+  ready check with its acceptance tests and queue cap. The binding is a proposal of
   kind `ask`, kept out of the pending Do it list, so only the ask row
   offers it. Every press lands as the human's row with its choice. The
   bound choice's press also runs the call in code as the human's
