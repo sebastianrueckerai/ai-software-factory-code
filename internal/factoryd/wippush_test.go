@@ -3870,6 +3870,34 @@ func TestACommitsLandingIsBoundedBelowTheSlotWait(t *testing.T) {
 	}
 }
 
+// A commit's landing runs to commitLandBound from the bundle in hand: the
+// ask of the pod before it takes none of it. The bound is an instant while
+// the pod stages the work and an hour once it answers, and the work lands.
+func TestACommitsLandingBoundStartsWithTheBundleInHand(t *testing.T) {
+	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
+		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
+	})
+	old := commitLandBound
+	commitLandBound = time.Nanosecond
+	t.Cleanup(func() { commitLandBound = old })
+	serve.hold = func(int) int {
+		commitLandBound = time.Hour
+		return 0
+	}
+	landed := func() bool {
+		return wipSteps(t, objects, "t2", "wip_pushed")+wipSteps(t, objects, "t2", "wip_push_failed") == 1
+	}
+	awaitThen(t, runner, "the commit's landing", landed, nil)
+
+	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
+		checkpointLine(agentHead(1))+gateLogs+pushedLine("c1")+"\n"+resultLine(true, "pushed")); err != nil {
+		t.Fatal(err)
+	}
+	if n, failed := wipSteps(t, objects, "t2", "wip_pushed"), wipSteps(t, objects, "t2", "wip_push_failed"); n != 1 || failed != 0 {
+		t.Fatalf("wip_pushed = %d, wip_push_failed = %d; want the landing within the bound it took with the bundle", n, failed)
+	}
+}
+
 // A line-bound refusal of a session that added nothing to its start, after
 // its commit's push landed: the work on the branch is the push it landed,
 // which the result names.
