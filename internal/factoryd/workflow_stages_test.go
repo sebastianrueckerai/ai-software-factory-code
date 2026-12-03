@@ -1753,11 +1753,11 @@ func TestStagesGreenChecksKeepTheBesideGatesLadder(t *testing.T) {
 
 // A pull request of risk class migration runs the model review like any
 // class (backlog 68): the migration finding and the review's verdict are
-// both on the card.
+// both on the card. A removal gets a line of its own.
 func TestStagesMigrationClassRunsTheReview(t *testing.T) {
 	g := newGateHarnessWith(t, stagesWorkflow(3, nil), func(g *gateHarness) {
 		g.gate = PolicyGate{Class: "migration", Outcome: policy.OutcomeRequiresApproval, PolicyVersion: 7,
-			Migrations: []string{"internal/schema/migrations/factoryd/0033_unjudged.sql"}}
+			Migrations: []string{"internal/schema/migrations/factoryd/0033_unjudged.sql", "internal/schema/migrations/factoryd/20261203120000_lane_removal.sql"}}
 		g.review = Review{Verdict: "approve", Summary: "judges the open rows"}
 	})
 	g.onSessions(pushed("s1", "c1"))
@@ -1767,7 +1767,7 @@ func TestStagesMigrationClassRunsTheReview(t *testing.T) {
 	if final := g.run(t); final != "done" {
 		t.Fatalf("final = %q, finals %v", final, g.finals)
 	}
-	want := []string{"policy", "migration internal/schema/migrations/factoryd/0033_unjudged.sql", "repro c1", "review c1", "criteria c1", "approval c1", "merge"}
+	want := []string{"policy", "migration internal/schema/migrations/factoryd/0033_unjudged.sql,internal/schema/migrations/factoryd/20261203120000_lane_removal.sql", "repro c1", "review c1", "criteria c1", "approval c1", "merge"}
 	if !slices.Equal(g.steps, want) {
 		t.Fatalf("steps = %v, want %v", g.steps, want)
 	}
@@ -1775,7 +1775,10 @@ func TestStagesMigrationClassRunsTheReview(t *testing.T) {
 	if in.Review.Verdict != "approve" || in.Review.Summary != "judges the open rows" {
 		t.Fatalf("card review = %+v", in.Review)
 	}
-	if want := []string{"migration: schema migration, human review required: internal/schema/migrations/factoryd/0033_unjudged.sql"}; !slices.Equal(in.WhyHuman, want) {
+	if want := []string{
+		"migration: schema migration, human review required: internal/schema/migrations/factoryd/0033_unjudged.sql, internal/schema/migrations/factoryd/20261203120000_lane_removal.sql",
+		"migration: removal, which a revert does not bring back: internal/schema/migrations/factoryd/20261203120000_lane_removal.sql",
+	}; !slices.Equal(in.WhyHuman, want) {
 		t.Fatalf("why human = %q, want %q", in.WhyHuman, want)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -808,7 +809,11 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 			v, stop = failed("migration gate", err)
 			return nil, v, stop
 		}
-		return []string{"schema migration, human review required: " + strings.Join(g.Policy.Migrations, ", ")}, verdict{}, false
+		lines := []string{"schema migration, human review required: " + strings.Join(g.Policy.Migrations, ", ")}
+		if removals := slices.DeleteFunc(slices.Clone(g.Policy.Migrations), func(p string) bool { return !schema.IsRemoval(p) }); len(removals) > 0 {
+			lines = append(lines, "removal, which a revert does not bring back: "+strings.Join(removals, ", "))
+		}
+		return lines, verdict{}, false
 	case policy.StageReproduction:
 		v, decided, err := t.reproduction(&g.Reproduction, commit)
 		if decided {
