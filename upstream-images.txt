@@ -94,19 +94,19 @@ docker.io/curlimages/curl:8.23.0@sha256:3b8fde20978e330b401837f24b871ebe2c8d14ff
 # Upgraded by hand, each by the runbook, so every line holds at the version
 # the cluster runs and the bump's text names a newer one. A Talos release
 # names its own coredns, etcd and pause, and Kubernetes's components and
-# kubelet move with the apiserver's version. cilium-envoy's tag is the one
-# Cilium's chart pins, and operator-generic moves with cilium.
-registry.k8s.io/kube-apiserver:v1.37.0@sha256:83f25d9626d2860003425ad0e31b4d3c73738b2ee16505fca9645d6443b719da bootstrap hold
-registry.k8s.io/kube-controller-manager:v1.37.0@sha256:9db48abfafe1ca12b8cd6208331e0867fa225cb173e7588627cdada1818bcee9 bootstrap hold
-registry.k8s.io/kube-scheduler:v1.37.0@sha256:f705b23a4c819ed0f571ce1f618531acf59e3d53bec13896eb1c3a1d28488041 bootstrap hold
+# kubelet form group kubernetes. cilium-envoy's tag is the one Cilium's
+# chart pins, and cilium and operator-generic form group cilium.
+registry.k8s.io/kube-apiserver:v1.37.0@sha256:83f25d9626d2860003425ad0e31b4d3c73738b2ee16505fca9645d6443b719da bootstrap hold group kubernetes
+registry.k8s.io/kube-controller-manager:v1.37.0@sha256:9db48abfafe1ca12b8cd6208331e0867fa225cb173e7588627cdada1818bcee9 bootstrap hold group kubernetes
+registry.k8s.io/kube-scheduler:v1.37.0@sha256:f705b23a4c819ed0f571ce1f618531acf59e3d53bec13896eb1c3a1d28488041 bootstrap hold group kubernetes
 registry.k8s.io/coredns/coredns:v1.14.7@sha256:2329f5f0e7e79fbe56dcdf11ecc4337ee2476bb251095bc275fe9461cb88a55b bootstrap hold
 registry.k8s.io/etcd:3.7.1@sha256:acf78d83ed1eb6263a0b972fdf4f1e5a3ca536545f8b54947486e22abfe14a11 bootstrap hold
 registry.k8s.io/pause:3.10.2@sha256:412c4a7219cb8a299a37337f3d87810c5340095322e15594a1637785adad0f17 bootstrap hold
-ghcr.io/siderolabs/kubelet:v1.37.0@sha256:3e1d9098c9365fbc23177a1845687d3ffd9ac314042cae7b459454ffea3b4d3b bootstrap hold
+ghcr.io/siderolabs/kubelet:v1.37.0@sha256:3e1d9098c9365fbc23177a1845687d3ffd9ac314042cae7b459454ffea3b4d3b bootstrap hold group kubernetes
 factory.talos.dev/installer/d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5:v1.14.1@sha256:92299630407775fc04b18f7c0d56e679c653b521ec48bb7542640b3bcecb46cf bootstrap hold
-quay.io/cilium/cilium:v1.20.0@sha256:9a9fc73bb594bf2497955a481996c7a4ad146ee2e142152c3890dea10ad6d3c5 bootstrap hold
+quay.io/cilium/cilium:v1.20.0@sha256:9a9fc73bb594bf2497955a481996c7a4ad146ee2e142152c3890dea10ad6d3c5 bootstrap hold group cilium
 quay.io/cilium/cilium-envoy:v1.37.5-1782911245-7cffc778c923f68a77954a53b1a98d6b5353f004@sha256:070017873c423cf294b094eef9794f3670cac8df1872bd30a98f142dd6897e18 bootstrap hold
-quay.io/cilium/operator-generic:v1.20.0@sha256:79e630e3f5e2344a2c352d341a619c1cb7fbe874cadcfe244edf032d62d037c2 bootstrap hold
+quay.io/cilium/operator-generic:v1.20.0@sha256:79e630e3f5e2344a2c352d341a619c1cb7fbe874cadcfe244edf032d62d037c2 bootstrap hold group cilium
 
 # Forgejo's path, referenced at the upstream
 code.forgejo.org/forgejo/forgejo:17.0.2-rootless@sha256:020d7e5ed6228f147c9681a9c4a3bff485a07c59108e4731a2e94672f0f2202a bootstrap
