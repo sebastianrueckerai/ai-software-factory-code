@@ -193,11 +193,14 @@ resources page, a period that recurs and no instant.
   spec's first lines, the summary, the cards (key, role, title, size,
   depends on, factoryd's edges included) and each open question with its
   choices and a free answer, posted on the issue as the human. The
-  answers go to the planner, and its next revision with no open question
-  files the cards, `queued` on the direct track, and the plan card ends
-  done. A stale revision shows `the plan changed to revision <m>; reload`
-  on the card. Each question's page and the confirmation's page offer
-  “Ask for changes”, which posts a comment as the human, which the
+  planner built the revision on each question's recommended choice: when
+  every answer is that choice and the confirmation is confirmed, the
+  revision files its cards as it is, with no planner session. Any other
+  answer goes to the planner, and its next revision with no open question
+  files the cards. The cards file `queued` on the direct track, and the
+  plan card ends done. A stale revision shows `the plan changed to
+  revision <m>; reload` on the card. Each question's page and the
+  confirmation's page offer “Ask for changes”, which posts a comment as the human, which the
   planner revises the plan with, and ends the revision's cases with that
   revise. A done plan lists its cards by issue and state. A done plan
   with rounds shows `round <k>: <n> cards, <d> done.` and what is still

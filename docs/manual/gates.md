@@ -875,7 +875,11 @@ nest: a plan files direct cards only. A revision with open questions is
 posted with no cards, an approval request of kind `plan` (`{"revision",
 "sha256"}`) records what waits, and the task waits in `waiting-human`
 (Needs you), its work slot freed. The answer that leaves no question
-open sends the planner back with the answers; a writer's comment (one
+open files the revision's cards when every answer keeps it as filed (the
+confirmation confirmed, every other question its recommended choice, on
+which the planner built the revision), with no planner session and no new
+revision; any other answer, or a question with no recommended choice,
+sends the planner back with the answers; a writer's comment (one
 made while a session ran included) sends it back with the comment and the
 last plan; an answer to a revision that is no longer the newest is
 refused (`the plan changed to revision <m>; reload`); a closed issue ends

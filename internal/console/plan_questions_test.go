@@ -189,7 +189,7 @@ func TestChatAnswersAPlanQuestion(t *testing.T) {
 	for _, in := range []toolInput{{TaskID: "t-p", Revision: 1, Question: 2, Text: "7 days"}, {TaskID: "t-p", Decision: factoryd.DecisionConfirm, Text: "fine"}} {
 		status, msg := refused(t, r, "answer", in)
 		equal(t, "an answer with no question open", []any{status, msg}, []any{http.StatusConflict,
-			"Card #20 waits on a human: an answer, an approval or a decision, not an open plan question: answer its open questions (answer). Its next revision with none files the cards, and a change request sends it back to the planner (`request_changes`)."})
+			"Card #20 waits on a human: an answer, an approval or a decision, not an open plan question: answer its open questions (answer). Answers that take the recommended choices file its cards; any other answer, or a change request (`request_changes`), sends it back to the planner."})
 	}
 }
 
@@ -538,11 +538,23 @@ func TestConfirmBesideRealQuestions(t *testing.T) {
 		r.fg.comments["/api/v1/repos/linkshort/linkshort/issues/1/comments"] != "Answer 2: confirm" {
 		t.Fatalf("the batch with a bare confirm: %q, %v, comment %q", note, err, r.fg.comments["/api/v1/repos/linkshort/linkshort/issues/1/comments"])
 	}
+	for answer, want := range map[string]string{
+		"30 days": "Confirmed plan #1; its cards file.",
+		"7 days":  "Confirmed plan #1; answers other than the recommended choices go to the next planner round.",
+	} {
+		r.tasks.questions["t-plan 2"] = []factoryd.PlanQuestion{{Text: "How long are the results kept?", Choices: []string{"7 days", "30 days"}, Recommended: "30 days", Answer: answer},
+			{Kind: factoryd.QuestionConfirmation, Text: "Does the plan match the spec?"}}
+		if note, err := r.c.doAnswerPlanQuestion(context.Background(), a, "t-plan", 2, 2, factoryd.DecisionConfirm, ""); err != nil || note != want {
+			t.Errorf("the confirm beside %q: %q, %v", answer, note, err)
+		}
+	}
 }
 
 // The confirmation's page of a revision that asked a real question says
-// what its Confirm does, whether the question is open or answered: the
-// answers go to the next planner round, and nothing comes off main yet.
+// what its Confirm does: while the question is open or answered otherwise
+// than recommended, such answers go to the next planner round and nothing
+// comes off main yet; answered with its recommended choice, the plan's
+// cards start once the revert is done.
 func TestTheConfirmBesideRealQuestionsSaysWhereTheAnswersGo(t *testing.T) {
 	r := newRig(t)
 	planRig(r)
@@ -555,14 +567,20 @@ func TestTheConfirmBesideRealQuestionsSaysWhereTheAnswersGo(t *testing.T) {
 		}
 	}
 	ck, _ := r.loggedIn(t)
-	const want = `<button type="submit" class="pick">Confirm the plan</button> <span class="effect">The answers go to the next <span class="term">planner</span> round.</span>`
-	for name, answer := range map[string]string{"open": "", "answered": "30 days"} {
+	const planner = `<button type="submit" class="pick">Confirm the plan</button> <span class="effect">Answers other than the recommended choices go to the next <span class="term">planner</span> round.</span>`
+	const reverts = `<button type="submit" class="pick">Confirm the plan</button> <span class="effect">Reverts <a class="ref-link" href="#card=linkshort/2">#2</a> <span class="ref-of">(card 2, queued)</span> from main, then the plan&#39;s cards start.</span>`
+	for _, c := range []struct{ name, recommended, answer, want, not string }{
+		{"open", "30 days", "", planner, "Reverts"},
+		{"answered otherwise", "30 days", "7 days", planner, "Reverts"},
+		{"answered with no recommended choice", "", "30 days", planner, "Reverts"},
+		{"answered as recommended", "30 days", "30 days", reverts, "planner</span> round"},
+	} {
 		r.tasks.questions = map[string][]factoryd.PlanQuestion{"t-plan 2": {
-			{Text: "How long are the results kept?", Choices: []string{"7 days", "30 days"}, Answer: answer},
+			{Text: "How long are the results kept?", Choices: []string{"7 days", "30 days"}, Recommended: c.recommended, Answer: c.answer},
 			{Kind: factoryd.QuestionConfirmation, Text: "Does the plan match the spec?"}}}
 		page := getAs(r, ck, "/cards/t-plan/drawer?tab=overview&case=t-plan:501", false).Body.String()
-		if !strings.Contains(page, want) || strings.Contains(page, "Reverts") {
-			t.Errorf("%s: the confirmation's page lacks %q, or names a revert:\n%s", name, want, page)
+		if !strings.Contains(page, c.want) || strings.Contains(page, c.not) {
+			t.Errorf("%s: the confirmation's page lacks %q, or names %q:\n%s", c.name, c.want, c.not, page)
 		}
 	}
 }

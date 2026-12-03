@@ -22,19 +22,25 @@ import (
 
 func TestConfirmedByDecision(t *testing.T) {
 	confirm := PlanQuestion{Kind: QuestionConfirmation, Decision: DecisionConfirm}
-	if !confirmedByAnswers([]PlanQuestion{confirm}) {
+	if !ConfirmedByAnswers([]PlanQuestion{confirm}) {
 		t.Fatal("a confirmation decided confirm does not confirm")
 	}
-	if confirmedByAnswers([]PlanQuestion{{Kind: QuestionConfirmation, Decision: DecisionRevise, Answer: "make the retry rule exponential"}}) {
+	if ConfirmedByAnswers([]PlanQuestion{{Kind: QuestionConfirmation, Decision: DecisionRevise, Answer: "make the retry rule exponential"}}) {
 		t.Fatal("a revise confirms")
 	}
-	if confirmedByAnswers([]PlanQuestion{{Kind: QuestionConfirmation, Answer: "okay"}}) {
+	if ConfirmedByAnswers([]PlanQuestion{{Kind: QuestionConfirmation, Answer: "okay"}}) {
 		t.Fatal("a bare okay with no decision confirms")
 	}
-	if confirmedByAnswers([]PlanQuestion{confirm, {Answer: "postgres"}}) {
-		t.Fatal("a real question beside the confirmation files the revision")
+	if ConfirmedByAnswers([]PlanQuestion{confirm, {Answer: "postgres"}}) {
+		t.Fatal("a question with no recommended choice files the revision")
 	}
-	if confirmedByAnswers(nil) {
+	if ConfirmedByAnswers([]PlanQuestion{confirm, {Recommended: "postgres"}}) {
+		t.Fatal("an open question files the revision")
+	}
+	if !ConfirmedByAnswers([]PlanQuestion{{Answer: "postgres", Recommended: "postgres"}}) {
+		t.Fatal("a revision that asks no confirmation, its question answered with the recommended choice, does not file")
+	}
+	if ConfirmedByAnswers(nil) {
 		t.Fatal("no questions confirm")
 	}
 }
