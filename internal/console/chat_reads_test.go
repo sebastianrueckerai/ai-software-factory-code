@@ -350,6 +350,9 @@ func TestChatCardReadsItsComments(t *testing.T) {
 		"\nfactory-agent 2026-12-02 18:06Z: note 2\nfactory-agent 2026-12-02 18:07Z: note 3"+
 		"\nfactory-agent 2026-12-02 18:08Z: note 4\nfactory-agent 2026-12-02 18:09Z: note 5"+
 		"\nsebastian 2026-12-02 18:10Z: Not needed: the image went with #2440. "+strings.Repeat("x", 561)+"…")
+	for _, id := range []string{"#42", "ai-software-factory-code/42", "https://console.example/#card=ai-software-factory-code/42:receipt"} {
+		equal(t, "the read of "+id, reads(t, r, g, "card", `{"task_id":"`+id+`"}`)[0], got)
+	}
 }
 
 // The card's pending merge request names what a merge decision reads: the

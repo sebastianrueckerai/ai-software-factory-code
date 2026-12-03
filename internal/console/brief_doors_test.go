@@ -351,6 +351,114 @@ func TestARefusedNewCardKeepsTheRest(t *testing.T) {
 	})
 }
 
+// A kept card's retry is laid over the kept card, then judged by every
+// filing check, at the proposal and at the run; a refusal of the ready
+// check or the queue cap keeps nothing. An ask's bound new_card is judged
+// as sent: it neither retries the kept card nor is kept, and a retry
+// after it still finds the kept card.
+func TestAKeptCardMeetsTheFilingChecks(t *testing.T) {
+	const (
+		badWhy  = "The board needs it. The human asked."
+		kept    = " The rest of the card is kept. Call `new_card` again with the corrected fields alone, without `title` and `body`."
+		whyNo   = "Refused: The why line gives the reason in one sentence: who needs this, or which problem it removes."
+		nothing = "Refused: No refused card is kept in this thread. Send the whole card with its `title`, `why`, `summary`, `body`, `acceptance`, `track` and `track_reason`."
+		summary = "It builds what the title names. A test checks it."
+		body    = "Count the hits per route."
+		why     = `{"why":"The board needs it."}`
+	)
+	card := func(why string, acceptance ...string) map[string]any {
+		c := map[string]any{"title": "Cache metrics", "why": why, "summary": summary, "body": body, "track": "direct", "track_reason": "one small change", "size": "small"}
+		if len(acceptance) > 0 {
+			c["acceptance"] = acceptance
+		}
+		return c
+	}
+	// stored are the stored calls of new_card and ask, a status and a result each
+	stored := func(t *testing.T, r *rig) ([]int, []string) {
+		rows, err := r.chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var codes []int
+		var results []string
+		for _, m := range rows {
+			for _, c := range m.ToolCalls {
+				if c.Name == "new_card" || c.Name == "ask" {
+					codes, results = append(codes, c.Status), append(results, c.Result)
+				}
+			}
+		}
+		return codes, results
+	}
+	statuses := func(t *testing.T, r *rig) []int {
+		codes, _ := stored(t, r)
+		return codes
+	}
+
+	for _, at := range []struct {
+		name    string
+		confirm []string
+	}{{"at the proposal", nil}, {"at the run", []string{}}} {
+		t.Run("a retry meets the ready check "+at.name, func(t *testing.T) {
+			r, g := newWritesRig(t)
+			if at.confirm != nil {
+				r.ledger.chat = &policy.ChatConfig{Confirm: at.confirm}
+			}
+			results, _ := agentRounds(t, r, g, chatPath, []string{"new_card", jsonOf(t, card(badWhy))}, []string{"new_card", why},
+				[]string{"new_card", `{"acceptance":["The hits count"]}`})
+			equal(t, "the results", results, []string{whyNo + kept,
+				"Refused: The ready check refuses the filing: card Cache metrics: 0 acceptance tests, want 1 to 10", nothing})
+			equal(t, "the stored statuses", statuses(t, r), []int{http.StatusBadRequest, http.StatusConflict, http.StatusBadRequest})
+			equal(t, "the issues filed", len(r.fg.issues), 0)
+		})
+	}
+
+	t.Run("a retry meets the queue cap", func(t *testing.T) {
+		r, g := newWritesRig(t)
+		// t-m, t-a and t-b are queued
+		r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", MergeRule: policy.MergeHuman, QueueCap: 3}}
+		results, tokens := agentRounds(t, r, g, chatPath, []string{"new_card", jsonOf(t, card(badWhy, "The hits count"))}, []string{"new_card", why}, []string{"new_card", why})
+		equal(t, "the results", results, []string{whyNo + kept,
+			"Refused: The ready check refuses the filing: card Cache metrics: the queue holds 3 of its 3 cards; file it when one starts", nothing})
+		equal(t, "the stored statuses", statuses(t, r), []int{http.StatusBadRequest, http.StatusConflict, http.StatusBadRequest})
+		equal(t, "the proposals", len(tokens), 0)
+	})
+
+	t.Run("an ask's bound card", func(t *testing.T) {
+		r, g := newWritesRig(t)
+		ask := func(args string) string {
+			return `{"ask":"File the card?","choices":["file it","hold"],"tool":"new_card","args":` + args + `,"choice":"file it"}`
+		}
+		other := `{"title":"Drop the debug lines","why":"The board needs it.","summary":"` + summary + `","body":"Remove them from the request log.",` +
+			`"acceptance":["The log holds no debug line"],"track":"direct","track_reason":"one small change"}`
+		results, tokens := agentRounds(t, r, g, chatPath, []string{"new_card", jsonOf(t, card(badWhy, "The hits count"))}, []string{"ask", ask(why)},
+			[]string{"new_card", why})
+		equal(t, "the results", results, []string{whyNo + kept,
+			"Refused: The choice “file it” binds new_card, which refuses it: track: direct builds at once, plan plans first, human is a person's card.", ""})
+		equal(t, "the proposal tokens", len(tokens), 1)
+		// the proposal ends the turn, so the next ask asks in a turn of its own
+		agentRounds(t, r, g, chatPath, []string{"ask", ask(other)})
+		codes, results := stored(t, r)
+		equal(t, "the stored statuses", codes, []int{http.StatusBadRequest, http.StatusBadRequest, 0, 0})
+		equal(t, "the ask's stored result", results[3], "Asked the human; this turn ends. Pressing “file it” runs File a card, title Drop the debug lines, "+
+			"why The board needs it., body Remove them from the request log., track direct, track_reason one small change, summary "+summary+
+			", acceptance The log holds no debug line; another press answers it.")
+		r.chat.mu.Lock()
+		var stored [][]any
+		for _, p := range r.chat.proposals {
+			var args map[string]any
+			if err := json.Unmarshal(p.Args, &args); err != nil {
+				t.Fatal(err)
+			}
+			stored = append(stored, []any{p.Kind, args["title"], args["body"], args["acceptance"]})
+		}
+		r.chat.mu.Unlock()
+		equal(t, "the stored proposals", stored, [][]any{
+			{"proposal", "Cache metrics", body, []any{"The hits count"}},
+			{"ask", "Drop the debug lines", "Remove them from the request log.", []any{"The log holds no debug line"}}})
+	})
+}
+
 // edit, answer's file_card, escalate and routine_write keep a call refused
 // for a short field alone as new_card does: the retry sends the field
 // alone and lands the kept long text byte for byte; a call with a long
@@ -384,6 +492,13 @@ func TestEveryToolKeepsItsRefusedCall(t *testing.T) {
 		equal(t, "the refusal and the retry", results, []string{whyNo + kept, "Edited #5. The card's next session reads the edit."})
 		equal(t, "the patch", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/5 {"body":"Why: So the board loads at once.\n\nSummary: ` +
 			`The cache keeps its entries.\n\n---\n\nEntries vanish under load.\n\nThey come back after a restart, one by one."}`})
+
+		patched := r.fg.patched
+		r, g = rig(t)
+		results, _ = agentRounds(t, r, g, chatPath, []string{"edit", refusedEdit},
+			[]string{"edit", `{"task_id":"https://console.example/#card=ai-software-factory-code/5:receipt","why":"` + goodWhy + `"}`})
+		equal(t, "a retry naming the card by its link", results, []string{whyNo + kept, "Edited #5. The card's next session reads the edit."})
+		equal(t, "the link's patch", r.fg.patched, patched)
 
 		r, g = rig(t)
 		results, _ = agentRounds(t, r, g, chatPath, []string{"edit", refusedEdit}, []string{"edit", `{"task_id":"t-m","title":"Fix the cache eviction","why":"` + goodWhy + `"}`})
