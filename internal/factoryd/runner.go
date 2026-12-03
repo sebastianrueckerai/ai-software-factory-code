@@ -266,6 +266,9 @@ type Runner struct {
 	// value; factoryd sets the one built from its boot secrets before the
 	// worker starts.
 	Scrub *redact.Scrubber
+	// Places is how many session pods the nodes hold (SessionPlaces.Count),
+	// set after NewRunner; nil bounds no resumed card but by its project.
+	Places func(ctx context.Context) (int, error)
 	// Writes reports whether login writes repository's code
 	// (Intake.Writes), the trust rule of a person's close of a plan's
 	// issue; factoryd sets it before the minute pass starts.
@@ -3331,6 +3334,11 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 	clone["volumeMounts"] = []any{map[string]any{"name": "workspace", "mountPath": "/workspace"}, harnessMount()}
 	spec["initContainers"] = append(spec["initContainers"].([]any), clone)
 	return requestEmptyDirs(pod)
+}
+
+// SessionNeed is what a session pod requests of a node.
+func (r *Runner) SessionNeed() podNeed {
+	return podNeedOf(requestEmptyDirs(r.sandboxPodSpec(Task{}, "", "cache", nil, true)))
 }
 
 // sandboxImage is the image t's sandbox pods run: the one its latest

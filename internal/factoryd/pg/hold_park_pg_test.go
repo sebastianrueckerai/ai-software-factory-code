@@ -20,7 +20,7 @@ type holdPark struct {
 	ctx context.Context
 }
 
-// holdParkRig is a project sf/r at work_in_progress bound and surge 0, over
+// holdParkRig is a project sf/r at work_in_progress bound, over
 // a Postgres store, with cards as given.
 func holdParkRig(t *testing.T, name string, bound int, cards ...Task) *holdPark {
 	t.Helper()
@@ -30,9 +30,8 @@ func holdParkRig(t *testing.T, name string, bound int, cards ...Task) *holdPark 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	zero := 0
 	v := policy.Version{Tree: policy.Tree{Projects: map[string]policy.ProjectConfig{
-		"r": {Repository: "sf/r", WorkInProgress: bound, Surge: &zero}}}}
+		"r": {Repository: "sf/r", WorkInProgress: bound}}}}
 	wf := &fakeWorkflows{}
 	cfg := testRunnerConfig()
 	cfg.Policy = func() policy.Version { return v }

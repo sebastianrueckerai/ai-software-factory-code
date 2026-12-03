@@ -150,7 +150,7 @@ func TestTaskByIssuePrefersTheLiveCard(t *testing.T) {
 	}
 }
 
-// A parked card whose resumption the surge bound holds back waits queued:
+// A parked card whose resumption the work bound holds back waits queued:
 // it holds no slot, is no never-started card (the pull never lists it),
 // keeps the time its wait began through every refresh, and lists oldest
 // resumption first. MarkStarted ends the wait.

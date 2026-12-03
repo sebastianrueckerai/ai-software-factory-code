@@ -14,9 +14,9 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-func surgeTree(bound int, surge *int) policy.Tree {
+func surgeTree(bound int) policy.Tree {
 	return policy.Tree{Projects: map[string]policy.ProjectConfig{
-		"demo": {Repository: "demo/app", WorkInProgress: bound, Surge: surge}}}
+		"demo": {Repository: "demo/app", WorkInProgress: bound}}}
 }
 
 func surgeRunner(store *fakeStore, tree policy.Tree) *Runner {
@@ -32,49 +32,39 @@ func parkedCard(id, status string) Task {
 	return Task{ID: id, Repository: "demo/app", Kind: "agent", Track: "direct", Status: status}
 }
 
-// Bound 5 and surge 2, five cards running, eight parked cards answered in
-// the order p1..p8: two start (live 5 -> 7), six wait queued; the room a
-// finished card frees goes to the oldest answer first, whichever card asks
-// first.
-func TestAdmitResumeStartsTheSurgeAndQueuesTheRestInAnswerOrder(t *testing.T) {
+// Bound 5, five cards running, four parked cards answered in the order
+// p1..p4: none starts, all wait queued in answer order; the room finished
+// cards free goes to the oldest answer first, whichever card asks first.
+func TestAdmitResumeQueuesAtTheBoundInAnswerOrder(t *testing.T) {
 	ctx := context.Background()
-	two := 2
 	store := newFakeStore()
 	for i := 1; i <= 5; i++ {
 		store.tasks[fmt.Sprintf("r%d", i)] = parkedCard(fmt.Sprintf("r%d", i), "running")
 	}
-	for i := 1; i <= 8; i++ {
+	for i := 1; i <= 4; i++ {
 		store.tasks[fmt.Sprintf("p%d", i)] = parkedCard(fmt.Sprintf("p%d", i), "waiting-human")
 	}
-	r := surgeRunner(store, surgeTree(5, &two))
-	var started, queued []string
-	for i := 1; i <= 8; i++ {
+	r := surgeRunner(store, surgeTree(5))
+	for i := 1; i <= 4; i++ {
 		id := fmt.Sprintf("p%d", i)
 		s, err := r.AdmitResume(ctx, id, time.Time{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s.Granted {
-			started = append(started, id)
-		} else {
-			queued = append(queued, id)
-			if s.Ahead != len(queued)-1 {
-				t.Fatalf("%s waits with %d ahead, want %d", id, s.Ahead, len(queued)-1)
-			}
+		if s.Granted || s.Ahead != i-1 {
+			t.Fatalf("%s: granted %v, %d ahead; want queued with %d ahead", id, s.Granted, s.Ahead, i-1)
 		}
 	}
-	if fmt.Sprint(started) != "[p1 p2]" || fmt.Sprint(queued) != "[p3 p4 p5 p6 p7 p8]" {
-		t.Fatalf("started %v, queued %v", started, queued)
+	if n, _ := store.CountAdmitted(ctx, "demo/app"); n != 5 {
+		t.Fatalf("live = %d, want 5: no resumed card overshoots the bound", n)
 	}
-	if n, _ := store.CountAdmitted(ctx, "demo/app"); n != 7 {
-		t.Fatalf("live = %d, want 7", n)
-	}
-	if p3, _, _ := store.Task(ctx, "p3"); p3.Status != "queued" || p3.ResumedAt == nil || p3.QueueReason != "resumed: work bound 7 of 7 live, 0 ahead" {
+	if p3, _, _ := store.Task(ctx, "p3"); p3.Status != "queued" || p3.ResumedAt == nil || p3.QueueReason != "resumed: work bound 5 of 5 live, 2 ahead" {
 		t.Fatalf("p3 = %s, resumed %v, reason %q", p3.Status, p3.ResumedAt, p3.QueueReason)
 	}
-	// two running cards finish: live 5, room for two. p5 asks first and
-	// waits behind p3 and p4; then p3 and p4 start, and p5 waits again.
-	for _, id := range []string{"r1", "r2"} {
+	// three running cards finish: live 2, room for three. p4 asks first
+	// and waits behind p1, p2 and p3, which then start; p4 waits again at
+	// the bound.
+	for _, id := range []string{"r1", "r2", "r3"} {
 		d := store.tasks[id]
 		d.Status = "done"
 		store.tasks[id] = d
@@ -83,7 +73,7 @@ func TestAdmitResumeStartsTheSurgeAndQueuesTheRestInAnswerOrder(t *testing.T) {
 		id      string
 		granted bool
 		ahead   int
-	}{{"p5", false, 2}, {"p3", true, 0}, {"p4", true, 0}, {"p5", false, 0}} {
+	}{{"p4", false, 3}, {"p1", true, 0}, {"p2", true, 0}, {"p3", true, 0}, {"p4", false, 0}} {
 		s, err := r.AdmitResume(ctx, c.id, time.Time{})
 		if err != nil {
 			t.Fatal(err)
@@ -94,23 +84,22 @@ func TestAdmitResumeStartsTheSurgeAndQueuesTheRestInAnswerOrder(t *testing.T) {
 	}
 }
 
-// A surge of 0 is a bound with no overshoot: a resumed card at the bound
-// waits; a card holding a slot already (in review) passes at once.
-func TestAdmitResumeSurgeZeroAllowsNoOvershoot(t *testing.T) {
+// A card holding a slot already (in review) passes at the bound; a parked
+// card waits.
+func TestAdmitResumeAtTheBoundAllowsNoOvershoot(t *testing.T) {
 	ctx := context.Background()
-	zero := 0
 	store := newFakeStore()
 	store.tasks["r1"] = parkedCard("r1", "running")
 	store.tasks["p1"] = parkedCard("p1", "waiting-deps")
 	rev := parkedCard("rev", "in-review")
 	rev.Gate = GateReview
 	store.tasks["rev"] = rev
-	r := surgeRunner(store, surgeTree(2, &zero))
+	r := surgeRunner(store, surgeTree(2))
 	if s, _ := r.AdmitResume(ctx, "rev", time.Time{}); !s.Granted {
 		t.Fatal("a card in review holds its slot: it passes")
 	}
 	if s, err := r.AdmitResume(ctx, "p1", time.Time{}); err != nil || s.Granted {
-		t.Fatalf("p1 at the bound with no surge: granted %v, err %v", s.Granted, err)
+		t.Fatalf("p1 at the bound: granted %v, err %v", s.Granted, err)
 	}
 }
 
@@ -146,14 +135,13 @@ func TestBoundedHoldsANeverStartedCardBehindAResumedOne(t *testing.T) {
 
 // The pull wakes the resumed cards, oldest first, before it starts any
 // never-started card; the wake reaches a card only while the live count is
-// under the bound plus the surge.
+// under the bound.
 func TestPullWakesResumedCardsFirstAndOnlyWithRoom(t *testing.T) {
 	ctx := context.Background()
-	two := 2
 	store, rec, bounded := boundedFixture(t, 1,
 		Task{ID: "t-run", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "running"},
 		Task{ID: "t-q", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "queued", IssueNumber: 2})
-	bounded.Policy = func() policy.Tree { return surgeTree(1, &two) }
+	bounded.Policy = func() policy.Tree { return surgeTree(3) }
 	at := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	for i, id := range []string{"t-w1", "t-w2"} {
 		w := parkedCard(id, "queued")
@@ -166,7 +154,7 @@ func TestPullWakesResumedCardsFirstAndOnlyWithRoom(t *testing.T) {
 	}
 	pullQueued(ctx, store, bounded, "demo/app")
 	if len(rec.signals) != 0 || len(rec.starts) != 0 {
-		t.Fatalf("live 3 of limit 3: signals %v, starts %v, want none", rec.signals, rec.starts)
+		t.Fatalf("live 3 of bound 3: signals %v, starts %v, want none", rec.signals, rec.starts)
 	}
 	store.tasks["t-run3"] = parkedCard("t-run3", "done")
 	pullQueued(ctx, store, bounded, "demo/app")
@@ -191,8 +179,8 @@ func TestSetSlotWaitsOrdersResumedBeforeFresh(t *testing.T) {
 		task("fresh2", "queued", 3, at.Add(2*time.Second), work, nil),
 		task("fresh1", "queued", 2, at.Add(time.Second), work, nil),
 		task("dep", "queued", 4, at, "waits on #9", nil),
-		task("res2", "queued", 5, at, ResumedWaitReason+"5 of 7 live, 1 ahead", &later),
-		task("res1", "queued", 6, at, ResumedWaitReason+"5 of 7 live, 0 ahead", &at),
+		task("res2", "queued", 5, at, ResumedWaitReason+"5 of 5 live, 1 ahead", &later),
+		task("res1", "queued", 6, at, ResumedWaitReason+"5 of 5 live, 0 ahead", &at),
 	}
 	tasks[4].AdmittedAt, tasks[5].AdmittedAt = &at, &at
 	setSlotWaits(tasks)
@@ -247,7 +235,7 @@ func (p *slotProbe) mustWaitFor(t *testing.T, n int) {
 	}
 }
 
-// A card the surge bound holds back waits at its session start, asking
+// A card the work bound holds back waits at its session start, asking
 // again on each slot_free, and starts its session once AdmitResume grants:
 // the session runs after the second ask, none before.
 func TestWorkflowWaitsForASlotBeforeItsSession(t *testing.T) {
@@ -279,28 +267,27 @@ func TestWorkflowEndsWhileWaitingForASlot(t *testing.T) {
 	}
 }
 
-// A card in review holds its slot through its checks: at bound 5 and surge 2, four running cards and three in
-// their checks are seven live, and a resumed card waits.
+// A card in review holds its slot through its checks: at bound 5, three running cards and two in
+// their checks are five live, and a resumed card waits.
 func TestAdmitResumeCountsCardsInTheirChecks(t *testing.T) {
 	ctx := context.Background()
-	two := 2
 	store := newFakeStore()
-	for i := 1; i <= 4; i++ {
+	for i := 1; i <= 3; i++ {
 		store.tasks[fmt.Sprintf("r%d", i)] = parkedCard(fmt.Sprintf("r%d", i), "running")
 	}
-	for i := 1; i <= 3; i++ {
+	for i := 1; i <= 2; i++ {
 		c := parkedCard(fmt.Sprintf("c%d", i), "in-review")
 		c.Gate = GateChecks
 		store.tasks[c.ID] = c
 	}
 	store.tasks["p1"] = parkedCard("p1", "waiting-human")
-	r := surgeRunner(store, surgeTree(5, &two))
+	r := surgeRunner(store, surgeTree(5))
 	if s, err := r.AdmitResume(ctx, "p1", time.Time{}); err != nil || s.Granted {
-		t.Fatalf("granted %v (err %v), want a wait at 7 live", s.Granted, err)
+		t.Fatalf("granted %v (err %v), want a wait at 5 live", s.Granted, err)
 	}
-	store.tasks["c3"] = parkedCard("c3", "done")
+	store.tasks["c2"] = parkedCard("c2", "done")
 	if s, err := r.AdmitResume(ctx, "p1", time.Time{}); err != nil || !s.Granted {
-		t.Fatalf("granted %v (err %v), want a start at 6 live", s.Granted, err)
+		t.Fatalf("granted %v (err %v), want a start at 4 live", s.Granted, err)
 	}
 }
 
@@ -316,7 +303,7 @@ func TestAdmitResumeScrubsItsErrors(t *testing.T) {
 	store := newFakeStore()
 	store.tasks["p1"] = parkedCard("p1", "waiting-human")
 	leak := fmt.Errorf("count: https://user:pass@host/x Authorization: Bearer abcdefghijklmnopqrstuvwx")
-	r := surgeRunner(store, surgeTree(5, nil))
+	r := surgeRunner(store, surgeTree(5))
 	r.store = countFails{store, leak}
 	_, err := execActivity(t, r, ActivityAdmitResume, "p1", time.Time{})
 	if err == nil || !strings.Contains(err.Error(), "count:") || strings.Contains(err.Error(), "pass@") || strings.Contains(err.Error(), "abcdefghijklmnop") {
@@ -394,7 +381,7 @@ func TestARestartedRunOfAParkedHeldCardParksAgain(t *testing.T) {
 	held := heldCard("t1", "queued", at)
 	held.AdmittedAt, held.ResumedAt, held.QueueSince, held.QueueReason = &at, &at, &at, "on hold: out of the way"
 	store.tasks["t1"] = held
-	r := surgeRunner(store, surgeTree(1, nil))
+	r := surgeRunner(store, surgeTree(1))
 	h := newWorkflowHarness(t)
 	var asks []ResumeSlot
 	h.env.OnActivity(ActivityAdmitResume, mock.Anything, "t1", mock.Anything).Return(
@@ -419,11 +406,11 @@ func TestARestartedRunOfAParkedHeldCardParksAgain(t *testing.T) {
 	}
 }
 
-// The planner's session after a plan answer starts through the surge
+// The planner's session after a plan answer starts through the work
 // bound: the card asks AdmitResume at each session start and the second
 // session waits until the ask is granted. A run from before the change
 // (the marker answers DefaultVersion) never asks.
-func TestPlanLoopSessionsPassTheSurgeBound(t *testing.T) {
+func TestPlanLoopSessionsPassTheWorkBound(t *testing.T) {
 	for name, before := range map[string]bool{"current": false, "before the change": true} {
 		t.Run(name, func(t *testing.T) {
 			h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"}, PlanResult{Revision: 2, SHA256: "sha-2"}, PlanResult{Revision: 3, SHA256: "sha-3"})
@@ -459,12 +446,11 @@ func TestPlanLoopSessionsPassTheSurgeBound(t *testing.T) {
 // reached AdmitResume: p2's answer came first though p1 asked first.
 func TestAdmitResumeQueuesByWhenTheWaitEnded(t *testing.T) {
 	ctx := context.Background()
-	zero := 0
 	store := newFakeStore()
 	store.tasks["r1"] = parkedCard("r1", "running")
 	store.tasks["p1"] = parkedCard("p1", "waiting-human")
 	store.tasks["p2"] = parkedCard("p2", "waiting-human")
-	r := surgeRunner(store, surgeTree(1, &zero))
+	r := surgeRunner(store, surgeTree(1))
 	at := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
 		id    string
@@ -487,7 +473,7 @@ func TestBoundedPassesAResumedWaiterWithoutAnAdmissionStamp(t *testing.T) {
 	store, rec, bounded := boundedFixture(t, 3)
 	at := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	w := parkedCard("t-w", "queued")
-	w.IssueNumber, w.ResumedAt, w.QueueReason = 5, &at, ResumedWaitReason+"7 of 7 live, 0 ahead"
+	w.IssueNumber, w.ResumedAt, w.QueueReason = 5, &at, ResumedWaitReason+"5 of 5 live, 0 ahead"
 	store.tasks["t-w"] = w
 	if err := bounded.Signal(ctx, "t-w", SignalHumanComment, TaskSignal{}); err != nil {
 		t.Fatal(err)
@@ -629,7 +615,7 @@ func TestReleasingAParkedHoldWakesTheCard(t *testing.T) {
 	held := heldCard("a", "queued", at)
 	held.ResumedAt = &at
 	store.tasks["a"] = held
-	r := surgeRunner(store, surgeTree(1, nil))
+	r := surgeRunner(store, surgeTree(1))
 	if ok, err := r.ReleaseCardHold(ctx, "a"); err != nil || !ok {
 		t.Fatalf("ReleaseCardHold = %v, %v", ok, err)
 	}
@@ -664,7 +650,7 @@ func TestAReleaseInsideTheParkLetsTheCardRunOn(t *testing.T) {
 	fresh := parkedCard("b", "queued")
 	fresh.IssueNumber = 2
 	store.tasks["b"] = fresh
-	r := surgeRunner(store, surgeTree(1, nil))
+	r := surgeRunner(store, surgeTree(1))
 	r.store = releasedInThePark{store}
 	if s, err := r.AdmitResume(ctx, "a", at); err != nil || !s.Granted {
 		t.Fatalf("AdmitResume = %+v, %v; want granted", s, err)
@@ -711,7 +697,7 @@ func TestARecheckOfAParkedHoldWakesNoOne(t *testing.T) {
 	held.AdmittedAt = &at
 	store.tasks["a"] = held
 	store.tasks["b"] = parkedCard("b", "queued")
-	r := surgeRunner(store, surgeTree(1, nil))
+	r := surgeRunner(store, surgeTree(1))
 	s, err := r.AdmitResume(ctx, "a", at)
 	if err != nil || s.Granted {
 		t.Fatalf("AdmitResume = %+v, %v; want not granted", s, err)

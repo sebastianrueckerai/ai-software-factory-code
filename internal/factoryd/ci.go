@@ -607,7 +607,11 @@ func (s *CISpawner) podStorage(kind ciJobKind, cache string) int64 {
 
 // podNeed is what the runner pod of kind for a project cache requests.
 func (s *CISpawner) podNeed(kind ciJobKind, cache string) podNeed {
-	pod := s.runnerPodSpec(kind, cache, nil, false)
+	return podNeedOf(s.runnerPodSpec(kind, cache, nil, false))
+}
+
+// podNeedOf is what the first container of pod requests.
+func podNeedOf(pod map[string]any) podNeed {
 	c := pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
 	requests := c["resources"].(map[string]any)["requests"].(map[string]any)
 	storage, _ := requests["ephemeral-storage"].(string)
@@ -619,6 +623,9 @@ func (s *CISpawner) podNeed(kind ciJobKind, cache string) podNeed {
 	need.mem, _ = parseBytes(mem)
 	return need
 }
+
+// RunnerNeed is what a pull request runner pod requests of a node.
+func (s *CISpawner) RunnerNeed() podNeed { return s.podNeed(ciJobKind{label: s.cfg.Label}, "") }
 
 // fitsStorage reports whether the runner pod of job fits on a node's free
 // ephemeral storage, CPU and memory, and the node it takes; when it does

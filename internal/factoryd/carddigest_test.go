@@ -1712,15 +1712,15 @@ func TestSkippedStageWritesItsEventRow(t *testing.T) {
 	}
 }
 
-// A resumed card the surge bound holds back flags its wait by its own
+// A resumed card the bound holds back flags its wait by its own
 // reason, which names it as resumed.
 func TestQueuedOverBoundNamesAResumedWait(t *testing.T) {
 	since := digestAt(60)
 	g := newDigestRig(func(c *Task) {
-		c.Status, c.QueueReason, c.QueueSince, c.ResumedAt = "queued", ResumedWaitReason+"7 of 7 live, 1 ahead", &since, &since
+		c.Status, c.QueueReason, c.QueueSince, c.ResumedAt = "queued", ResumedWaitReason+"5 of 5 live, 1 ahead", &since, &since
 	})
 	g.at(240)
-	want := []DigestFlag{{"queued_over_bound", "resumed: work bound 7 of 7 live, 1 ahead for 3h"}, {"wait_over_bound", "queued since +1:00"}}
+	want := []DigestFlag{{"queued_over_bound", "resumed: work bound 5 of 5 live, 1 ahead for 3h"}, {"wait_over_bound", "queued since +1:00"}}
 	if got := g.digest(t).Flags; !slices.Equal(got, want) {
 		t.Fatalf("Flags = %v, want %v", got, want)
 	}

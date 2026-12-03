@@ -313,6 +313,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("ci spawner: %v", err)
 	}
+	places := &factoryd.SessionPlaces{Kube: kube, Repos: factoryd.CIReposOf(forgejo, store), Session: runner.SessionNeed(), Runner: ciSpawner.RunnerNeed()}
+	workflows.Places, runner.Places = places.Count, places.Count
 	taskWorker := worker.New(temporal, factoryd.TaskQueue, workerOptions(scrub, gates, openActivities,
 		&factoryd.ActivitySpans{Tracer: otelProviders.Tracer.Tracer("factoryd")}))
 	taskWorker.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: runner.WorkflowConfig}.Run,

@@ -92,7 +92,7 @@ type Task struct {
 	QueueReason string
 	QueueSince  *time.Time
 	// ResumedAt is when a card back from a wait began to wait queued for a
-	// session slot under the surge bound (SetResumeWait); nil for every
+	// session slot under the work bound (SetResumeWait); nil for every
 	// other card, and once the card runs. Such a card holds no slot.
 	ResumedAt *time.Time
 	// Gate is the gate the task is in (Gate* constants) since GateSince;
@@ -378,7 +378,7 @@ type Store interface {
 	// HeldOn are the cards a hold keeps (Held) until card release ends
 	// done or merged.
 	HeldOn(ctx context.Context, release string) ([]Task, error)
-	// SetResumeWait parks card id, back from a wait, queued behind the surge
+	// SetResumeWait parks card id, back from a wait, queued behind the work
 	// bound with reason, keeping the time its resumption first waited
 	// (ResumedAt, QueueSince). The card holds no slot; MarkStarted ends it.
 	// False: the card was in no state to park.
@@ -404,8 +404,8 @@ type Store interface {
 	// (waiting-image) holds none either: no session runs and no spend
 	// accrues, so its slot frees at once (the tool card the image waits on
 	// may need it), and the answer, the approval, the dependency or the
-	// image that resumes it starts a session only under the bound plus
-	// the surge (AdmitResume). A card waiting queued to resume holds none.
+	// image that resumes it starts a session only under the bounds
+	// (AdmitResume). A card waiting queued to resume holds none.
 	CountAdmitted(ctx context.Context, repository string) (int, error)
 	// CountQueue counts repository's queued cards not yet admitted
 	// (roadmap 239's queue cap).
@@ -2715,10 +2715,10 @@ func (s *PGStore) SetResumeWait(ctx context.Context, id, reason string, now time
 }
 
 // ResumeWaiters lists repository's bound cards waiting queued to resume,
-// the oldest resumption first.
+// the oldest resumption first; repository "" lists every project's.
 func (s *PGStore) ResumeWaiters(ctx context.Context, repository string) ([]Task, error) {
 	return s.tasks(ctx, `SELECT `+taskColumns+`
-		FROM tasks WHERE repository = $1 AND `+boundCards+` AND status = 'queued' AND resumed_at IS NOT NULL
+		FROM tasks WHERE ($1 = '' OR repository = $1) AND `+boundCards+` AND status = 'queued' AND resumed_at IS NOT NULL
 		ORDER BY resumed_at, id`, repository) // #nosec G202 -- boundCards is built from constants
 }
 
@@ -2736,7 +2736,8 @@ func (s *PGStore) SetQueueReason(ctx context.Context, id, reason string, now tim
 	return err
 }
 
-// CountAdmitted counts repository's bound cards that hold a work slot:
+// CountAdmitted counts repository's bound cards (repository "": every
+// project's) that hold a work slot:
 // running or closing, in review in any gate but the approval's, or
 // queued with an admission stamp (holdsSlot is the same rule for one
 // card). A card waiting on a dependency or on a human's approval holds
@@ -2746,7 +2747,7 @@ func (s *PGStore) CountAdmitted(ctx context.Context, repository string) (int, er
 	var n int
 	err := s.db.QueryRowContext(ctx, `
 		SELECT count(*) FROM tasks
-		WHERE repository = $1 AND `+slotCards+`
+		WHERE ($1 = '' OR repository = $1) AND `+slotCards+`
 			AND (status IN ('running', 'closing')
 				OR (status = 'in-review' AND gate <> $2)
 				OR (status = 'queued' AND admitted_at IS NOT NULL AND resumed_at IS NULL))`, repository, GateApproval).Scan(&n) // #nosec G202 -- slotCards is built from constants

@@ -35,8 +35,8 @@ import (
 // slot (roadmap 233): the bound counts only what runs. Entering the
 // approval gate or waiting-deps pulls the next queued card, and the card
 // keeps its admission stamp, the time of its first admission. A card
-// back from a wait takes its session start through the same count, with
-// the project's surge on top of the bound (AdmitResume): past it the card
+// back from a wait takes its session start through the same counts
+// (AdmitResume), with no room beyond them: at them the card
 // waits queued, holding no slot, and the pull wakes the resumed cards, the
 // oldest resumption first, before it starts any never-started card, which
 // waits while a resumed card does.
@@ -49,11 +49,17 @@ type BoundedWorkflows struct {
 	Policy func() policy.Tree
 	// Now is the clock of the month the budget counts; nil is time.Now.
 	Now func() time.Time
+	// Places is how many session pods the nodes hold (SessionPlaces.Count):
+	// the cards holding a slot, over every project, stay under it. Nil
+	// bounds nothing but the projects (tests).
+	Places func(ctx context.Context) (int, error)
 }
 
 // WorkBoundReason starts the reason of a card the count refused, "work
-// bound N of M" with N the slots held and M the bound: one kind of
-// reason whatever its numbers, so its first refusal's time holds.
+// bound N of M" with N the slots held and M the project's bound, "work
+// bound N of M on the nodes" with M the sessions the nodes hold across
+// every project, or "work bound nodes unreadable": one kind of reason
+// whatever its numbers, so its first refusal's time holds.
 const WorkBoundReason = "work bound "
 
 // The refusals admit records on a queued card beside the work bound's
@@ -86,7 +92,7 @@ func (w BoundedWorkflows) Start(ctx context.Context, taskID string) error {
 // the card before any session, holding no slot.
 func (w BoundedWorkflows) Signal(ctx context.Context, taskID, name string, sig TaskSignal) error {
 	if name == SignalSlotFree {
-		room, err := w.surgeRoom(ctx, taskID)
+		room, err := w.slotRoom(ctx, taskID)
 		if err != nil || !room {
 			return err
 		}
@@ -126,24 +132,19 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 	if why != "" {
 		return false, w.Store.SetQueueReason(ctx, taskID, why, at)
 	}
+	var room *nodeRoom
+	if !t.TakesNoSlot() {
+		room = readPlaces(ctx, w.Places)
+	}
 	admitMu.Lock()
 	defer admitMu.Unlock()
 	if !t.TakesNoSlot() {
-		n, err := w.Store.CountAdmitted(ctx, t.Repository)
-		if err != nil {
-			return false, err
-		}
-		waiters, err := w.Store.ResumeWaiters(ctx, t.Repository)
-		if err != nil {
-			return false, err
-		}
-		waiters = unheld(waiters)
-		if bound := w.Policy().WorkInProgressOf(t.Repository); n >= bound || len(waiters) > 0 {
-			reason := fmt.Sprintf(WorkBoundReason+"%d of %d", n, bound)
-			if len(waiters) > 0 {
-				reason += fmt.Sprintf(", %d resumed first", len(waiters))
+		why, _, err := slotWait(ctx, w.Store, w.Policy(), room, t, false)
+		if err != nil || why != "" {
+			if err == nil {
+				err = w.Store.SetQueueReason(ctx, taskID, why, at)
 			}
-			return false, w.Store.SetQueueReason(ctx, taskID, reason, at)
+			return false, err
 		}
 	}
 	if err := w.Store.SetAdmitted(ctx, taskID); err != nil {
@@ -155,16 +156,106 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 	return true, nil
 }
 
-// surgeRoom reports whether card taskID's project has a session slot a
-// resumed card may take: its live count is under work_in_progress plus surge.
-func (w BoundedWorkflows) surgeRoom(ctx context.Context, taskID string) (bool, error) {
+// slotRoom reports whether card taskID's project and the nodes have a
+// session slot a resumed card may take, so a wake that could not start
+// the card sends no signal.
+func (w BoundedWorkflows) slotRoom(ctx context.Context, taskID string) (bool, error) {
 	t, ok, err := w.Store.Task(ctx, taskID)
 	if err != nil || !ok {
 		return true, err
 	}
 	n, err := w.Store.CountAdmitted(ctx, t.Repository)
-	v := w.Policy()
-	return n < v.WorkInProgressOf(t.Repository)+v.SurgeOf(t.Repository), err
+	if err != nil || n >= w.Policy().WorkInProgressOf(t.Repository) {
+		return false, err
+	}
+	room := readPlaces(ctx, w.Places)
+	if room == nil {
+		return true, nil
+	}
+	live, err := w.Store.CountAdmitted(ctx, "")
+	return room.read && live < room.places, err
+}
+
+// nodeRoom is what readPlaces read: the places the nodes hold, or that
+// they could not be read, which leaves no place.
+type nodeRoom struct {
+	places int
+	read   bool
+}
+
+// slotWait is why card t, holding no slot, may not take one now, as the
+// reason its row carries, "" when it may, and how many resumed cards are
+// ahead of it. A card waits while its project holds work_in_progress
+// slots, while the cards of every project hold as many slots as the nodes
+// hold places (room nil: no node bound), and while a resumed card that
+// could take a slot is ahead of it. resumed is whether t is one back from
+// a wait. The caller holds admitMu.
+func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom, t Task, resumed bool) (why string, ahead int, err error) {
+	n, err := store.CountAdmitted(ctx, t.Repository)
+	if err != nil {
+		return "", 0, err
+	}
+	if ahead, err = resumedAhead(ctx, store, tree, t); err != nil {
+		return "", 0, err
+	}
+	reason := func(what string) string {
+		if resumed {
+			return fmt.Sprintf(ResumedWaitReason+"%s, %d ahead", what, ahead)
+		}
+		return WorkBoundReason + what
+	}
+	bound := tree.WorkInProgressOf(t.Repository)
+	if n >= bound || ahead > 0 {
+		what := fmt.Sprintf("%d of %d", n, bound)
+		if resumed {
+			what += " live"
+		} else if ahead > 0 {
+			what += fmt.Sprintf(", %d resumed first", ahead)
+		}
+		return reason(what), ahead, nil
+	}
+	if room != nil {
+		if !room.read {
+			return reason("nodes unreadable"), ahead, nil
+		}
+		live, err := store.CountAdmitted(ctx, "")
+		if err != nil {
+			return "", 0, err
+		}
+		if live >= room.places {
+			return reason(fmt.Sprintf("%d of %d on the nodes", live, room.places)), ahead, nil
+		}
+	}
+	return "", ahead, nil
+}
+
+// resumedAhead is how many resumed cards, over every project, come before
+// card t in the queue: the oldest resumption first. A resumed card of
+// another project whose slots are all held takes none, so it is ahead of
+// no one. A card that waits in no queue yet comes after all of them.
+func resumedAhead(ctx context.Context, store Store, tree policy.Tree, t Task) (int, error) {
+	waiters, err := store.ResumeWaiters(ctx, "")
+	if err != nil {
+		return 0, err
+	}
+	held := map[string]int{}
+	ahead := 0
+	for _, w := range unheld(waiters) {
+		if w.ID == t.ID {
+			break
+		}
+		n, ok := held[w.Repository]
+		if !ok {
+			if n, err = store.CountAdmitted(ctx, w.Repository); err != nil {
+				return 0, err
+			}
+			held[w.Repository] = n
+		}
+		if w.Repository == t.Repository || n < tree.WorkInProgressOf(w.Repository) {
+			ahead++
+		}
+	}
+	return ahead, nil
 }
 
 // unheld is the cards of ts that no hold holds: a held card waits for a
@@ -252,7 +343,7 @@ func pullQueued(ctx context.Context, store Store, wf Workflows, repository strin
 	if wf == nil {
 		return
 	}
-	wakeResumed(ctx, store, wf, repository)
+	wakeResumed(ctx, store, wf, "")
 	cards, err := store.ListQueuedByRepository(ctx, repository)
 	if err != nil {
 		log.Printf("pull %s: list queued: %s", repository, maskedErr(err))
