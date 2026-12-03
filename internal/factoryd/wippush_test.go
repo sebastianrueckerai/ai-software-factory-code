@@ -187,6 +187,64 @@ func TestPushRuleRefusesAMisnamedMigration(t *testing.T) {
 	}
 }
 
+// The additive rule refuses an added migration or a policy schema that
+// drops, renames, retypes or sets NOT NULL, naming the file, the
+// statement and the removal's name. An added column, a removal, and an
+// edit beside a contraction the base already holds pass.
+func TestPushRuleRefusesAMigrationThatRemoves(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := t.TempDir()
+	wipRun(t, "init", "-q", "-b", "main", dir)
+	set := filepath.Join(dir, "internal", "schema", "migrations", "factoryd")
+	os.MkdirAll(set, 0o755)
+	os.MkdirAll(filepath.Join(dir, "internal", "policy"), 0o755)
+	os.WriteFile(filepath.Join(set, "20260102030405_seed.sql"), []byte("CREATE TABLE tasks (id text, lane text);\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "internal", "policy", "schema.sql"), []byte("CREATE TABLE IF NOT EXISTS ledger (id bigserial);\nDROP TABLE IF EXISTS policy_current;\n"), 0o644)
+	base := wipCommit(t, dir, "base")
+	step := func(message string, files map[string]string) string {
+		t.Helper()
+		wipRun(t, "-C", dir, "reset", "-q", "--hard", base)
+		for p, text := range files {
+			os.WriteFile(filepath.Join(dir, p), []byte(text), 0o644)
+		}
+		return wipCommit(t, dir, message)
+	}
+	added := "internal/schema/migrations/factoryd/20261203120000_lane_gone.sql"
+	removal := "internal/schema/migrations/factoryd/20261203120000_lane_removal.sql"
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{"an added column", map[string]string{added: "ALTER TABLE tasks ADD COLUMN track text NOT NULL DEFAULT '';\n"}, nil},
+		{"a dropped column", map[string]string{added: "-- the lane is gone\nALTER TABLE tasks DROP COLUMN lane;\n"},
+			[]string{added, "`ALTER TABLE tasks DROP COLUMN lane` drops", "_removal.sql"}},
+		{"a renamed policy column", map[string]string{"internal/policy/schema.sql": "CREATE TABLE IF NOT EXISTS ledger (id bigserial);\nDROP TABLE IF EXISTS policy_current;\nALTER TABLE ledger RENAME COLUMN id TO n;\n"},
+			[]string{"internal/policy/schema.sql", "`ALTER TABLE ledger RENAME COLUMN id TO n` renames"}},
+		{"a removal", map[string]string{removal: "ALTER TABLE tasks DROP COLUMN lane;\n"}, nil},
+		{"a policy column beside the old drop", map[string]string{"internal/policy/schema.sql": "CREATE TABLE IF NOT EXISTS ledger (id bigserial);\nDROP TABLE IF EXISTS policy_current;\nALTER TABLE ledger ADD COLUMN IF NOT EXISTS ref text NOT NULL DEFAULT '';\n"}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := RefuseRemovingMigrations(wipGit{}, dir, base, step(c.name, c.files))
+			if c.want == nil {
+				if err != nil {
+					t.Fatalf("RefuseRemovingMigrations = %v, want a pass", err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrPushRefused) {
+				t.Fatalf("RefuseRemovingMigrations = %v, want a refusal", err)
+			}
+			for _, w := range c.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("refusal %q does not carry %q", err, w)
+				}
+			}
+		})
+	}
+}
+
 // The moved line-bound rule refuses a diff over the bound that no merge
 // with main can fit by name, with the sentence that says to merge main,
 // and passes a fitting diff through unchanged.

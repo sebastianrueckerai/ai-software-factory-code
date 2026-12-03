@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 )
 
 // The push rules, one rule set for both pushes: the worker's end push
@@ -267,6 +268,44 @@ func RefuseMisnamedMigrations(g PushGit, globs []string, own, base, head string)
 		}
 		if !migrationName.MatchString(path.Base(p)) {
 			return fmt.Errorf("%w: migration %s is misnamed: <UTC yyyymmddhhmmss>_<slug>.sql, never the next number", ErrPushRefused, p)
+		}
+	}
+	return nil
+}
+
+// RefuseRemovingMigrations stops a push that adds, to a migration of the
+// factory's schema or to the policy schema, a statement that the release
+// before it cannot run beside (schema.Contractions). A removal is exempt.
+// A file the push adds is judged whole, a file it edits by the statements
+// its base lacks. The listing runs with the flags of
+// RefuseMisnamedMigrations. CI runs the same scan over every file
+// (TestEveryMigrationOnlyAdds in internal/schema).
+func RefuseRemovingMigrations(g PushGit, own, base, head string) error {
+	out, err := g.Git(own, "-c", "core.quotePath=off", "diff", "--name-status", "--no-renames", base, head)
+	if err != nil {
+		return err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		status, p, ok := strings.Cut(line, "\t")
+		if !ok || (status != "A" && status != "M") || !schema.MustOnlyAdd(p) {
+			continue
+		}
+		var before []schema.Contraction
+		if status == "M" {
+			text, err := g.Git(own, "show", base+":"+p)
+			if err != nil {
+				return err
+			}
+			before = schema.Contractions(text)
+		}
+		text, err := g.Git(own, "show", head+":"+p)
+		if err != nil {
+			return err
+		}
+		for _, c := range schema.Contractions(text) {
+			if !slices.Contains(before, c) {
+				return fmt.Errorf("%w: %s", ErrPushRefused, schema.OnlyAddsRefusal(p, c))
+			}
 		}
 	}
 	return nil

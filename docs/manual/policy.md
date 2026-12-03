@@ -396,12 +396,54 @@ negative, except a final `settlement` row). Costs are LiteLLM's USD prices
 booked 1:1 as EUR, which errs high. The schema of `policy_versions`,
 `policy_activations`, `ledger` and `holds` lives in
 `internal/policy/schema.sql`. Both binaries share the `gateway` database
-and migrate all of it at boot (`internal/schema`): factoryd's and the
-gateway's migrations (`internal/schema/migrations/<set>/`, by file name)
-and then the policy schema, under one advisory lock, so whichever boots
-first migrates and the other waits. Each file applies once with its row
-in `schema_migrations`, logged as `migration <set>/<file> applied`; a
-boot with nothing to apply logs `migrations up to date`.
+and migrate all of it at boot (`internal/schema`): the policy schema,
+whole at every boot, and then factoryd's and the gateway's migrations
+(`internal/schema/migrations/<set>/`, by file name), under one advisory
+lock, so whichever boots first migrates and the other waits. Each
+migration applies once with its row in `schema_migrations`, logged as
+`migration <set>/<file> applied`. A boot with nothing to apply logs
+`migrations up to date`.
+
+A migration only adds. The release that rolled last is the commit that
+`FACTORY_COMMIT` of `k8s/factoryd.yaml` names at `main`. It runs on the
+new schema beside the new pod while a roll goes on, and alone after a
+revert. So a migration may add a table, an index, a constraint, or a
+column that is nullable or has a default. It may not drop, rename,
+change a type, set NOT NULL on an existing column, or add a NOT NULL
+column without a default to an existing table. The policy schema follows
+the same rule. Three checks hold it:
+
+- The push rule `RefuseRemovingMigrations` refuses a push that adds such
+  a statement to a migration or to the policy schema. The refusal names
+  the file, the statement and the rule, and the next session gets it as
+  a finding. The worker's push and factoryd's interim push run it.
+- The test `TestEveryMigrationOnlyAdds` (`internal/schema`) scans every
+  migration and the policy schema in CI.
+- The job `rolled-on-head` of `pr.yml` runs the store tests of the
+  release that rolled last on the pull request's schema (see
+  operations.md, "Build and test").
+
+The push rule and the test share one scan, `schema.Contractions`. It
+reads each statement outside comments and string literals, and the
+statements in a `DO` block or a function body. A drop of an index, a
+constraint, a trigger, a function or a view that the same file creates
+again under its name is a replacement and passes. A statement on a table
+that the same file creates passes. The scan cannot see SQL inside a
+string, such as the text of an `EXECUTE`. It cannot judge what a
+statement does to rows, such as an `UPDATE`, a `DELETE`, or a CHECK
+constraint made again with fewer values. The job `rolled-on-head` sees
+these only where a store test of the rolled release meets them.
+
+A removal is a migration that drops, renames, changes a type or sets NOT
+NULL. Its file name ends in `_removal.sql`:
+`<UTC yyyymmddhhmmss>_<slug>_removal.sql`. The scan skips it. A removal
+waits until the release that stopped using what it removes has rolled.
+Before that, the job `rolled-on-head` runs the store tests of a release
+that still uses it, and a test that touches it fails. `GateMigration`
+shows each removal to the human in a paragraph of its own. A revert does
+not bring back what a removal took away. The migrations from before the
+rule stay as they are: `beforeTheRule` and `policyBeforeTheRule` in
+`internal/schema/additive_test.go` name them.
 
 Both endpoints take the intake bearer token:
 
