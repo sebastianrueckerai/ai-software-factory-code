@@ -87,75 +87,42 @@ func (c *Console) chatAnswer(w http.ResponseWriter, r *http.Request) {
 
 // chatAskPress answers chatAnswer's press of a choice row: the thread's
 // ask row, the ask tool's question, or a poke with choices. Every press
-// lands the human's row with its choice; a bound ask's bound choice's
-// press then runs the bound tool call in code as the human's session,
-// streamed, the do- row landing as a Do it's does, any other press feeds
-// the agent a turn, which reads the row as their answer. A bound set_pool
-// choice confirms the offer's captured change as a Do it's press does —
-// the one press the confirmation: no second proposal, no model turn, no
-// fresh read. The member is re-admitted and the change writes once
-// through the guarded writer before the stream opens, so only its
-// successful result streams: a file that moved since the offer, or in
-// the gap between the pre-stream guard and the writer's locked
-// recheck, answers the press's real 409 — never an SSE refusal — the
-// attempt valid and its token spent, and nothing rebases the change
-// onto the moved file. Taking the binding settles the ask: a second
-// press hears it is gone, another human's that it is not theirs; a
-// binding expired leaves the question an ordinary ask, every press of
-// it settling, as every press of an unbound ask or a poke does.
+// lands the human's row with its choice. A bound ask's binding lives until
+// a press takes it, and taking it settles the ask: a second press hears it
+// is answered, another human's that it is not theirs. The press of the
+// bound choice runs the bound call's offer check again (offerCheck), then
+// the call in code as the human's session, streamed, the do- row landing
+// as a Do it's does. A refusal of either lands as that row too, which the
+// agent's next turn reads and the human sees. Any other press feeds the
+// agent a turn, which reads the row as their answer.
 func (c *Console) chatAskPress(w http.ResponseWriter, r *http.Request, t *turn, m factoryd.ChatMessage, choice string) {
 	var p factoryd.ChatProposal
 	err := factoryd.ErrNoProposal
 	if m.Proposal != "" {
-		p, err = t.c.cfg.Chat.TakeProposal(t.r.Context(), "ask", m.Proposal, t.p.Repository, t.a.s.user, time.Now())
+		p, err = t.c.cfg.Chat.TakeProposal(t.r.Context(), "ask", m.Proposal, t.p.Repository, t.a.s.user, t.c.clock())
 	}
-	gone := errors.Is(err, factoryd.ErrNoProposal)
-	var landed *poolPress
 	switch {
 	case err == nil:
 		if err := t.inThread(p.Conversation); err != nil {
 			c.fail(w, r, err)
 			return
 		}
-		if choice == p.Choice && p.Pool != nil {
-			// the bound pool choice runs the captured change as a Do
-			// it's press does: re-admitted, guarded and written once
-			// before the stream, so a file that moved — before the
-			// press or in the gap between this guard and the writer's
-			// locked recheck — answers its real status with no write,
-			// and nothing rebases the change onto it
-			if err := t.readmit(p.Tool); err != nil {
-				c.fail(w, r, err)
-				return
-			}
-			if err := t.stalePool(p.Pool.Source); err != nil {
-				c.fail(w, r, err)
-				return
-			}
-			pr := t.poolPress(p, nil)
-			if pr.err != nil {
-				c.fail(w, r, pr.err)
-				return
-			}
-			landed = &pr
-		}
 	case errors.Is(err, factoryd.ErrOthersProposal):
 		http.Error(w, "It is another human's.", http.StatusForbidden)
 		return
 	case errors.Is(err, factoryd.ErrUsedProposal):
-		// the press's own words, not fail's plain 404: the plan pins the
-		// used binding's answer on the ask row's button
-		http.Error(w, "There is no such proposal or undo. It may have expired.", http.StatusNotFound)
+		http.Error(w, askAnswered, http.StatusNotFound)
 		return
-	case !gone:
+	case !errors.Is(err, factoryd.ErrNoProposal):
 		c.fail(w, r, err)
 		return
 	}
+	bound := err == nil && choice == p.Choice
 	pos, wait := c.turns.enter(t.key())
 	defer c.turns.leave(t.key())
 	t.detach()
 	t.open(w)
-	if err == nil && choice == p.Choice && landed == nil {
+	if bound {
 		leave := t.pressTurn(pos, wait)
 		defer leave()
 	} else {
@@ -166,9 +133,13 @@ func (c *Console) chatAskPress(w http.ResponseWriter, r *http.Request, t *turn, 
 		return
 	}
 	t.line = id
-	if err == nil && choice == p.Choice {
-		if landed != nil {
-			t.poolLanded(p, nil, *landed)
+	if bound {
+		t.a.decider = "member"
+		start := time.Now()
+		if err := t.pressCheck(p); err != nil {
+			result := "Refused: " + t.sentence(err)
+			t.block(p.Tool, string(p.Args), time.Since(start), result)
+			t.pressed(p, string(p.Args), start, result, refusalCode(err))
 			return
 		}
 		t.apply(p, nil)
@@ -183,6 +154,27 @@ func (c *Console) chatAskPress(w http.ResponseWriter, r *http.Request, t *turn, 
 		return
 	}
 	t.run(task.ID, "")
+}
+
+// askAnswered answers the press of an ask whose binding a press took.
+const askAnswered = "A press answered this ask already."
+
+// pressCheck is bound call p's offer check run again at its press, on the
+// state of now: the check askBinding ran when the ask offered it. A
+// set_pool call runs the change the offer captured, never the one this
+// check reads.
+func (t *turn) pressCheck(p factoryd.ChatProposal) error {
+	tool, ok := t.c.chatTool(p.Tool)
+	if !ok {
+		return refuse(http.StatusNotFound, "There is no tool "+p.Tool+".")
+	}
+	var in toolInput
+	if json.Unmarshal(p.Args, &in) != nil {
+		return refuse(http.StatusBadRequest, "args: no JSON object of "+p.Tool+"'s parameters")
+	}
+	_, err := t.offerCheck(tool, &in)
+	t.pool = nil
+	return err
 }
 
 // resolveChoice decides card id with choice as its state asks: a pending
@@ -249,8 +241,7 @@ const inboxAskRefusal = "The inbox takes buttons only: give choices, or record w
 // outside the inbox their next message, is the answer the next turn
 // reads. A question may bind one choice to a tool call (tool, args,
 // choice): that choice's press runs the call in code as the member's own
-// session, under the checks the propose path runs in call, until the
-// binding expires.
+// session, after the offer's check passes again, while the ask stands.
 func (t *turn) askMember(in toolInput) (string, error) {
 	if len(in.Choices) == 0 {
 		th, _, err := t.c.cfg.Chat.Conversation(t.r.Context(), t.p.Repository, t.owner, t.conv)
@@ -291,15 +282,14 @@ func (t *turn) askMember(in toolInput) (string, error) {
 }
 
 // askBinding validates and stores the ask's bound action, the tool a
-// press of choice runs with args, under the checks the propose path runs
-// in call: the tool exists and writes, the arguments normalise and
-// decode, admitTool passes for the member's roles, describe writes the
-// human-facing line, and a refusal of these names the choice it binds. A
-// set_pool choice binds the offer's own capture —
-// describe read the project file, its blob and its pool — in the row,
-// so the press runs the change the member read, never one the press
-// re-reads. It answers the binding's token and its description; both ""
-// when the ask binds nothing.
+// press of choice runs with args: the tool exists and writes, the
+// arguments normalise and decode, offerCheck passes, and a refusal of
+// these names the choice it binds. A set_pool choice binds the offer's own
+// capture, the project file's blob and its pool that describe read, in
+// the row, so the press runs the change the human read, never one the
+// press re-reads. The binding has no expiry: it lives until a press takes
+// it. It answers the binding's token and its description, both "" when
+// the ask binds nothing.
 func (t *turn) askBinding(name string, args json.RawMessage, choice string, choices []string) (string, string, error) {
 	if name == "" && choice == "" && len(args) == 0 {
 		return "", "", nil
@@ -324,14 +314,7 @@ func (t *turn) askBinding(name string, args json.RawMessage, choice string, choi
 		return "", "", refuse(http.StatusBadRequest, "args: no JSON object of "+name+"'s parameters")
 	}
 	asked := in
-	err := t.byTaskID(&in)
-	if err == nil {
-		err = t.admitTool(name, in)
-	}
-	var desc string
-	if err == nil {
-		desc, err = t.describe(tool, &in)
-	}
+	desc, err := t.offerCheck(tool, &in)
 	if err != nil {
 		return "", "", refuseAgent(refusalCode(err), fmt.Sprintf("The choice “%s” binds %s, which refuses it: %s", choice, name, t.sentence(err)))
 	}
@@ -352,6 +335,20 @@ func (t *turn) askBinding(name string, args json.RawMessage, choice string, choi
 		t.parked[name] = true
 	}
 	return token, desc, nil
+}
+
+// offerCheck is the check a bound call meets when the ask offers it and
+// again when its choice is pressed: the card it names resolves (byTaskID),
+// admitTool passes for the human's roles, and describe writes the line
+// the human reads, which it answers.
+func (t *turn) offerCheck(tool chatTool, in *toolInput) (string, error) {
+	if err := t.byTaskID(in); err != nil {
+		return "", err
+	}
+	if err := t.admitTool(tool.name, *in); err != nil {
+		return "", err
+	}
+	return t.describe(tool, in)
 }
 
 // escalate is the escalate tool: the question and its five parts (the

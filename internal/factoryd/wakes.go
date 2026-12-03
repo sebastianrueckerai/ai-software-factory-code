@@ -81,7 +81,7 @@ type WakeStore interface {
 	RoadmapPullStamp(ctx context.Context, repository string) (string, bool, error)
 	SetRoadmapPullStamp(ctx context.Context, repository, head string, at time.Time) error
 	ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]ChatMessage, error)
-	LiveAskBinds(ctx context.Context, repository, login string, conversation int64, now time.Time) ([]ChatProposal, error)
+	LiveAskBinds(ctx context.Context, repository, login string, conversation int64) ([]ChatProposal, error)
 }
 
 // The Waker wakes the project agent's turn on the factory's own events
@@ -496,7 +496,7 @@ func (w *Waker) timerText(ctx context.Context, t ChatTimer, now time.Time) strin
 	rows, err := w.Store.ChatMessages(ctx, t.Repository, t.Login, t.Conversation, wakeAskRows)
 	var binds []ChatProposal
 	if err == nil {
-		binds, err = w.Store.LiveAskBinds(ctx, t.Repository, t.Login, t.Conversation, now)
+		binds, err = w.Store.LiveAskBinds(ctx, t.Repository, t.Login, t.Conversation)
 	}
 	if err != nil {
 		log.Printf("wake timer %d: the asks of its thread: %v", t.ID, err)

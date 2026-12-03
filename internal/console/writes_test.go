@@ -1298,31 +1298,51 @@ func TestPoolProposalTopUp(t *testing.T) {
 	equal(t, "the press's detail", e.Detail, map[string]any{"action": "top_up", "from_eur": 10.0, "confirmed_eur": 4.0, "to_eur": 14.0,
 		"reason": "a second finding", "pr": "sf/infra#12"})
 
-	// a bound offer whose file moved since the offer answers 409 before
-	// the stream, nothing written and nothing rebased onto the moved
-	// file, the attempt valid and its token spent; the replay is 404
+	// a bound offer whose file moved since the offer refuses its press,
+	// nothing written and nothing rebased onto the moved file: the
+	// refusal lands as the press's do- row with its 409, which the human
+	// sees and the agent's turn reads at once; the binding is spent, and
+	// a second press hears the ask is answered
+	refusedPress := func(blob string) {
+		t.Helper()
+		refused := "Refused: projects/ai-software-factory-code.yaml changed since the change was proposed (its blob is now " + blob +
+			"): read it again and propose the change anew"
+		code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(ask, 10)}, "choice": {"top it up by 4 EUR"}})
+		if code != http.StatusOK {
+			t.Fatalf("the refused bound press = %d: %v", code, events)
+		}
+		equal(t, "the refused bound press", events, []string{
+			`tool {"arguments":{"action":"top_up","eur":4,"reason":"a second finding"},"duration_ms":0,"name":"set_pool","result":"` + refused + `"}`,
+			`text {"text":"The file moved: I read it again."}`, `done {}`})
+		if len(infra.contents) != 2 || len(infra.pulls) != 2 || len(infra.merges) != 2 {
+			t.Fatalf("the refused bound press wrote: %d commits, %d pull requests, %d merges", len(infra.contents), len(infra.pulls), len(infra.merges))
+		}
+		rows, _ := r.chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 100)
+		do := rows[len(rows)-2].ToolCalls
+		if len(do) != 1 || do[0].ID != "do-"+token[:12] || do[0].Result != refused || do[0].Status != http.StatusConflict {
+			t.Fatalf("the refused press's row = %+v", do)
+		}
+		calls := g.calls()
+		got := messages(t, calls[len(calls)-1])
+		if last := got[len(got)-1]; last["role"] != "tool" || last["content"] != refused {
+			t.Fatalf("the agent read %+v, want the refused press", last)
+		}
+		code, body, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(ask, 10)}, "choice": {"top it up by 4 EUR"}})
+		equal(t, "the refused attempt's replay", []any{code, body[0]}, []any{http.StatusNotFound, "A press answered this ask already."})
+	}
 	g.replies = [][]string{{call(1, "ask", bound)}}
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"offer the top-up once more"}})
 	ask, token = askRow()
 	infra.shas = map[string]string{"factory/projects/ai-software-factory-code.yaml": "blob3"}
-	code, body, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(ask, 10)}, "choice": {"top it up by 4 EUR"}})
-	equal(t, "the stale bound press", []any{code, body[0]}, []any{http.StatusConflict,
-		"projects/ai-software-factory-code.yaml changed since the change was proposed (its blob is now blob3): read it again and propose the change anew"})
-	if len(infra.contents) != 2 || len(infra.pulls) != 2 || len(infra.merges) != 2 {
-		t.Fatalf("the stale bound press wrote: %d commits, %d pull requests, %d merges", len(infra.contents), len(infra.pulls), len(infra.merges))
-	}
-	code, body, _ = chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(ask, 10)}, "choice": {"top it up by 4 EUR"}})
-	equal(t, "the stale attempt's replay", []any{code, body[0]}, []any{http.StatusNotFound, "There is no such proposal or undo. It may have expired."})
+	g.replies = [][]string{{say("The file moved: I read it again.")}}
+	refusedPress("blob3")
 
-	// a file that moves in the press's own gap — after the pre-stream
-	// guard read it, before the writer's locked recheck — answers the
-	// same 409 before the stream, never an SSE refusal: the attempt is
-	// valid, its token spent, nothing is rebased onto the moved file
-	// and nothing written; the replay is 404
+	// a file that moves in the press's own gap, after its offer check
+	// read it and before the writer's locked recheck, refuses the same
+	// way: nothing is rebased onto the moved file and nothing written
 	g.replies = [][]string{{call(1, "ask", bound)}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"offer the top-up once more, between the guard and the write"}})
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"offer the top-up once more, between the check and the write"}})
 	ask, token = askRow()
-	g.replies = nil
 	infra.mu.Lock()
 	guard := len(infra.reads)
 	infra.shaOnRead = func(n int) string {
@@ -1332,17 +1352,8 @@ func TestPoolProposalTopUp(t *testing.T) {
 		return ""
 	}
 	infra.mu.Unlock()
-	code, body, _ = chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(ask, 10)}, "choice": {"top it up by 4 EUR"}})
-	equal(t, "the press in the guard's gap", []any{code, body[0]}, []any{http.StatusConflict,
-		"projects/ai-software-factory-code.yaml changed since the change was proposed (its blob is now blob4): read it again and propose the change anew"})
-	if len(infra.contents) != 2 || len(infra.pulls) != 2 || len(infra.merges) != 2 {
-		t.Fatalf("the press in the gap wrote: %d commits, %d pull requests, %d merges", len(infra.contents), len(infra.pulls), len(infra.merges))
-	}
-	if n := len(g.calls()); n != 5 {
-		t.Fatalf("%d model calls after the gap's refusal, want the offers' alone", n)
-	}
-	code, body, _ = chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(ask, 10)}, "choice": {"top it up by 4 EUR"}})
-	equal(t, "the gap attempt's replay", []any{code, body[0]}, []any{http.StatusNotFound, "There is no such proposal or undo. It may have expired."})
+	g.replies = [][]string{{say("The file moved: I read it again.")}}
+	refusedPress("blob4")
 }
 
 // A rung on new_card reaches the issue as a Rung line with its reason

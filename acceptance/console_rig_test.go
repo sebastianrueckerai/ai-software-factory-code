@@ -1847,7 +1847,7 @@ func (a *AcceptanceRig) ReadProposal(_ context.Context, kind, token, repository,
 			return factoryd.ChatProposal{}, factoryd.ErrOthersProposal
 		case !p.used.IsZero():
 			return factoryd.ChatProposal{}, factoryd.ErrUsedProposal
-		case now.After(p.ExpiresAt):
+		case !p.ExpiresAt.IsZero() && now.After(p.ExpiresAt):
 			return factoryd.ChatProposal{}, factoryd.ErrNoProposal
 		}
 		return p.ChatProposal, nil
@@ -1859,7 +1859,7 @@ func (a *AcceptanceRig) TakeProposal(_ context.Context, kind, token, repository,
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, p := range a.proposals {
-		if p.Kind != kind || p.Token != token || p.Repository != repository || !p.used.IsZero() || now.After(p.ExpiresAt) {
+		if p.Kind != kind || p.Token != token || p.Repository != repository || !p.used.IsZero() || !p.ExpiresAt.IsZero() && now.After(p.ExpiresAt) {
 			continue
 		}
 		if p.Login != login {
@@ -1876,17 +1876,17 @@ func (a *AcceptanceRig) PurgeProposals(_ context.Context, before time.Time) (int
 	defer a.mu.Unlock()
 	n := len(a.proposals)
 	a.proposals = slices.DeleteFunc(a.proposals, func(p *accProposal) bool {
-		return p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo")
+		return !p.ExpiresAt.IsZero() && p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo")
 	})
 	return int64(n - len(a.proposals)), nil
 }
 
-func (a *AcceptanceRig) LiveAskBinds(_ context.Context, repository, login string, conversation int64, now time.Time) ([]factoryd.ChatProposal, error) {
+func (a *AcceptanceRig) LiveAskBinds(_ context.Context, repository, login string, conversation int64) ([]factoryd.ChatProposal, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var binds []factoryd.ChatProposal
 	for _, p := range a.proposals {
-		if p.Kind != "ask" || p.Repository != repository || p.Login != login || p.Conversation != conversation || !p.used.IsZero() || now.After(p.ExpiresAt) {
+		if p.Kind != "ask" || p.Repository != repository || p.Login != login || p.Conversation != conversation || !p.used.IsZero() {
 			continue
 		}
 		binds = append(binds, p.ChatProposal)

@@ -637,3 +637,79 @@ func TestSuccessorPlanRevisionMigration(t *testing.T) {
 		}
 	}
 }
+
+// The ask-binding-life migration takes the expiry off every ask binding: a
+// live one and a used one stay with none, one that expired unused goes, and
+// an ask row whose binding is gone, by that expiry or an earlier purge,
+// names none and stands as an unbound ask. A proposal keeps its expiry.
+func TestAskBindingLifeMigration(t *testing.T) {
+	dsn := schematest.DSN(t, "askbindinglife")
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("migrate an empty database: %v", err)
+	}
+	for _, stmt := range []string{
+		`ALTER TABLE chat_proposals DROP CONSTRAINT chat_proposals_expiry_check`,
+		`INSERT INTO chat_proposals (token, kind, repository, login, tool, args, expires_at, used_at) VALUES
+		 ('a-live', 'ask', 'sf/r', 'anna', 'close', '{}', now() + interval '10 minutes', NULL),
+		 ('a-gone', 'ask', 'sf/r', 'anna', 'close', '{}', now() - interval '10 minutes', NULL),
+		 ('a-used', 'ask', 'sf/r', 'anna', 'close', '{}', now() - interval '10 minutes', now() - interval '20 minutes'),
+		 ('p-1', 'proposal', 'sf/r', 'anna', 'close', '{}', now() + interval '10 minutes', NULL)`,
+		`INSERT INTO chat_messages (id, repository, login, role, content, conversation, kind, proposal) VALUES
+		 (1, 'sf/r', 'anna', 'assistant', 'Close #5?', 1, 'ask', 'a-live'),
+		 (2, 'sf/r', 'anna', 'assistant', 'Close #6?', 1, 'ask', 'a-gone'),
+		 (3, 'sf/r', 'anna', 'assistant', 'Close #7?', 1, 'ask', 'a-used'),
+		 (4, 'sf/r', 'anna', 'assistant', 'Close #8?', 1, 'ask', 'a-purged')`,
+		`DELETE FROM schema_migrations WHERE name = 'factoryd/20261203100000_ask_binding_life.sql'`,
+	} {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("migrate over the dated bindings: %v", err)
+	}
+	bindings := map[string]bool{}
+	rows, err := db.QueryContext(ctx, `SELECT token, expires_at IS NULL FROM chat_proposals`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var token string
+		var undated bool
+		if err := rows.Scan(&token, &undated); err != nil {
+			t.Fatal(err)
+		}
+		bindings[token] = undated
+	}
+	if want := map[string]bool{"a-live": true, "a-used": true, "p-1": false}; !reflect.DeepEqual(bindings, want) {
+		t.Fatalf("the rows and whether they have no expiry = %v, want %v", bindings, want)
+	}
+	named := map[int64]string{}
+	msgs, err := db.QueryContext(ctx, `SELECT id, proposal FROM chat_messages`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer msgs.Close()
+	for msgs.Next() {
+		var id int64
+		var token string
+		if err := msgs.Scan(&id, &token); err != nil {
+			t.Fatal(err)
+		}
+		named[id] = token
+	}
+	if want := map[int64]string{1: "a-live", 2: "", 3: "a-used", 4: ""}; !reflect.DeepEqual(named, want) {
+		t.Fatalf("the ask rows' bindings = %v, want %v", named, want)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO chat_proposals (token, kind, repository, login, tool, args, expires_at)
+		VALUES ('a-dated', 'ask', 'sf/r', 'anna', 'close', '{}', now())`); err == nil {
+		t.Fatal("an ask binding with an expiry was stored")
+	}
+}

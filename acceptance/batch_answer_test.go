@@ -1460,7 +1460,7 @@ func (f *accBatchChat) ReadProposal(_ context.Context, kind, token, repository, 
 			return factoryd.ChatProposal{}, factoryd.ErrOthersProposal
 		case !p.used.IsZero():
 			return factoryd.ChatProposal{}, factoryd.ErrUsedProposal
-		case now.After(p.ExpiresAt):
+		case !p.ExpiresAt.IsZero() && now.After(p.ExpiresAt):
 			return factoryd.ChatProposal{}, factoryd.ErrNoProposal
 		}
 		return p.ChatProposal, nil
@@ -1472,7 +1472,7 @@ func (f *accBatchChat) TakeProposal(_ context.Context, kind, token, repository, 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i, p := range f.proposals {
-		if p.Kind != kind || p.Token != token || p.Repository != repository || !p.used.IsZero() || now.After(p.ExpiresAt) {
+		if p.Kind != kind || p.Token != token || p.Repository != repository || !p.used.IsZero() || !p.ExpiresAt.IsZero() && now.After(p.ExpiresAt) {
 			continue
 		}
 		if p.Login != login {
@@ -1485,12 +1485,12 @@ func (f *accBatchChat) TakeProposal(_ context.Context, kind, token, repository, 
 	return factoryd.ChatProposal{}, factoryd.ErrNoProposal
 }
 
-func (f *accBatchChat) LiveAskBinds(_ context.Context, repository, login string, conversation int64, now time.Time) ([]factoryd.ChatProposal, error) {
+func (f *accBatchChat) LiveAskBinds(_ context.Context, repository, login string, conversation int64) ([]factoryd.ChatProposal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var binds []factoryd.ChatProposal
 	for _, p := range f.proposals {
-		if p.Kind != "ask" || p.Repository != repository || p.Login != login || p.Conversation != conversation || !p.used.IsZero() || now.After(p.ExpiresAt) {
+		if p.Kind != "ask" || p.Repository != repository || p.Login != login || p.Conversation != conversation || !p.used.IsZero() {
 			continue
 		}
 		binds = append(binds, p.ChatProposal)
@@ -1503,7 +1503,7 @@ func (f *accBatchChat) PurgeProposals(_ context.Context, before time.Time) (int6
 	defer f.mu.Unlock()
 	n := len(f.proposals)
 	f.proposals = slices.DeleteFunc(f.proposals, func(p accBatchProposal) bool {
-		return p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo")
+		return !p.ExpiresAt.IsZero() && p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo")
 	})
 	return int64(n - len(f.proposals)), nil
 }

@@ -185,8 +185,7 @@ func TestBoundAskAnswersByItsButtonAlone(t *testing.T) {
 	r.mu.Lock()
 	r.proposals = append(r.proposals, &accProposal{factoryd.ChatProposal{Token: token, Kind: "ask",
 		Repository: "sf/code", Login: "sebastian", Conversation: 1, Tool: "close",
-		Args: json.RawMessage(`{"task_id":"t-m"}`), Choice: "close it",
-		ExpiresAt: time.Now().Add(time.Minute)}, time.Time{}})
+		Args: json.RawMessage(`{"task_id":"t-m"}`), Choice: "close it"}, time.Time{}})
 	r.mu.Unlock()
 	id, err := r.AddChatMessage(t.Context(), "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant",
 		Kind: factoryd.MessageAsk, Content: "Close #5 now?", TaskID: "t-m",

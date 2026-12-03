@@ -39,7 +39,7 @@ import (
 
 const (
 	chatHistory    = 100              // messages GET answers
-	chatTTL        = 30 * time.Minute // a proposal's and an undo's life
+	chatTTL        = 30 * time.Minute // a proposal's and an undo's life, not an ask binding's
 	chatMessageMax = 8 << 10
 	chatViewMax    = 4 << 10 // the view field a chat's POST carries
 	// the composer's images and documents: how many ride one message,
@@ -61,7 +61,7 @@ const (
 // the expired ones but a used proposal; its Token "" when the store
 // fails. A proposal holds what its call captured beside its arguments,
 // an undo nothing, and an ask binding is stored by askBinding, which
-// carries a set_pool offer's capture the same way.
+// carries a set_pool offer's capture the same way and no expiry.
 func (t *turn) keep(kind, tool string, args json.RawMessage, description string) factoryd.ChatProposal {
 	p := factoryd.ChatProposal{Token: randomToken(), Kind: kind, Repository: t.p.Repository, Login: t.owner,
 		Tool: tool, Args: args, Description: description, ExpiresAt: time.Now().Add(chatTTL), Conversation: t.conv}
@@ -73,15 +73,12 @@ func (t *turn) keep(kind, tool string, args json.RawMessage, description string)
 	return p
 }
 
-// store is keep's row put under a fresh token, which it answers; "" when
-// the store fails.
+// store puts row p, which answers its token; "" when the store fails. A
+// row with no ExpiresAt, an ask's binding, never expires.
 func (t *turn) store(p factoryd.ChatProposal) string {
-	ctx, now := context.WithoutCancel(t.r.Context()), time.Now()
-	if _, err := t.c.cfg.Chat.PurgeProposals(ctx, now); err != nil {
+	ctx := context.WithoutCancel(t.r.Context())
+	if _, err := t.c.cfg.Chat.PurgeProposals(ctx, time.Now()); err != nil {
 		log.Printf("console: the chat's proposals: %v", err)
-	}
-	if p.ExpiresAt.IsZero() {
-		p.ExpiresAt = now.Add(chatTTL)
 	}
 	if err := t.c.cfg.Chat.PutProposal(ctx, p); err != nil {
 		log.Printf("console: the chat of %s on %s: %v", t.a.s.user, t.p.Repository, err)
@@ -631,7 +628,7 @@ func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, logi
 		}
 	}
 	live := map[string]bool{}
-	if binds, err := t.c.cfg.Chat.LiveAskBinds(ctx, t.p.Repository, login, conv, time.Now()); err != nil {
+	if binds, err := t.c.cfg.Chat.LiveAskBinds(ctx, t.p.Repository, login, conv); err != nil {
 		log.Printf("console: the ask bindings of %s on %s: %v", login, t.p.Repository, err)
 	} else {
 		for _, b := range binds {
@@ -644,7 +641,7 @@ func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, logi
 			continue
 		}
 		if m.Kind == factoryd.MessageAsk {
-			// a bound ask's press or expiry answers it, no row between
+			// a bound ask stands until a press takes its binding, no row between
 			msgs[i].Settled = !factoryd.AskOpen(msgs, i, live[m.Proposal])
 			continue
 		}
@@ -1287,7 +1284,7 @@ func (t *turn) run(id, notice string) {
 		t.send("text", map[string]string{"text": notice + "\n\n"})
 	}
 	t.parked = map[string]bool{}
-	if binds, err := t.c.cfg.Chat.LiveAskBinds(ctx, t.p.Repository, t.owner, t.conv, time.Now()); err != nil {
+	if binds, err := t.c.cfg.Chat.LiveAskBinds(ctx, t.p.Repository, t.owner, t.conv); err != nil {
 		log.Printf("console: the ask bindings of %s on %s: %v", t.owner, t.p.Name, err)
 	} else {
 		for _, b := range binds {
@@ -2164,8 +2161,7 @@ func (t *turn) stalePool(source string) error {
 // apply is the member's Do it on proposal p — fix, when the press
 // corrected it, the one amount the row lets change — the tool runs with
 // its stored arguments, streamed, and the result lands in the
-// conversation. A refusal feeds the agent a turn, which reads the refused
-// row and answers it as an in-turn refusal; a success ends the stream.
+// conversation (pressed).
 func (t *turn) apply(p factoryd.ChatProposal, fix *poolCorrection) {
 	t.a.decider = "member"
 	t.pool = p.Pool
@@ -2185,9 +2181,17 @@ func (t *turn) apply(p factoryd.ChatProposal, fix *poolCorrection) {
 		}
 		result, code = t.runTool(tool, string(p.Args), in)
 	}
+	t.pressed(p, string(p.Args), start, result, code)
+}
+
+// pressed lands press p's result, its call with args run from start, as
+// the press's do- row. A refusal feeds the agent a turn, which reads the
+// refused row and answers it as an in-turn refusal; a success ends the
+// stream.
+func (t *turn) pressed(p factoryd.ChatProposal, args string, start time.Time, result string, code int) {
 	t.freshRead = time.Now()
 	if _, ok := t.save(factoryd.ChatMessage{Role: "assistant", ToolCalls: []factoryd.ChatToolCall{
-		{ID: "do-" + p.Token[:12], Name: p.Tool, Arguments: string(p.Args), Result: result, At: start,
+		{ID: "do-" + p.Token[:12], Name: p.Tool, Arguments: args, Result: result, At: start,
 			Ms: time.Since(start).Milliseconds(), ReadAt: t.freshRead, Status: code}}}); !ok {
 		return
 	}

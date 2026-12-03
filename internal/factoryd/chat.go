@@ -1399,7 +1399,9 @@ type ChatProposal struct {
 	Token, Kind, Repository, Login, Tool string
 	Args                                 json.RawMessage
 	Description                          string
-	ExpiresAt                            time.Time
+	// ExpiresAt is zero for an ask's binding, which lives as long as its
+	// ask stands open: until a press takes it.
+	ExpiresAt time.Time
 	// Conversation is the thread that raised it, where its Do it's or its
 	// undo's row lands (roadmap 239); 0: the member's current one.
 	Conversation int64
@@ -1507,9 +1509,10 @@ func (s *PGStore) PutProposal(ctx context.Context, p ChatProposal) error {
 		}
 		pool = b
 	}
+	expires := sql.NullTime{Time: p.ExpiresAt, Valid: !p.ExpiresAt.IsZero()}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_proposals (token, kind, repository, login, tool, args, description, expires_at, conversation, choice, pool)
 		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11::jsonb)`,
-		p.Token, p.Kind, p.Repository, p.Login, p.Tool, []byte(p.Args), p.Description, p.ExpiresAt, p.Conversation, p.Choice, pool)
+		p.Token, p.Kind, p.Repository, p.Login, p.Tool, []byte(p.Args), p.Description, expires, p.Conversation, p.Choice, pool)
 	return err
 }
 
@@ -1520,13 +1523,14 @@ func (s *PGStore) PutProposal(ctx context.Context, p ChatProposal) error {
 func (s *PGStore) TakeProposal(ctx context.Context, kind, token, repository, login string, now time.Time) (ChatProposal, error) {
 	p := ChatProposal{Token: token, Kind: kind, Repository: repository, Login: login}
 	var args, pool []byte
+	var expires sql.NullTime
 	err := s.db.QueryRowContext(ctx, `UPDATE chat_proposals SET used_at = $4
-		WHERE token = $1 AND repository = $2 AND login = $3 AND used_at IS NULL AND expires_at >= $4 AND kind = $5
+		WHERE token = $1 AND repository = $2 AND login = $3 AND used_at IS NULL AND (expires_at IS NULL OR expires_at >= $4) AND kind = $5
 		RETURNING tool, args, description, expires_at, conversation, choice, pool`, token, repository, login, now, kind).
-		Scan(&p.Tool, &args, &p.Description, &p.ExpiresAt, &p.Conversation, &p.Choice, &pool)
+		Scan(&p.Tool, &args, &p.Description, &expires, &p.Conversation, &p.Choice, &pool)
 	switch {
 	case err == nil:
-		p.Args = args
+		p.Args, p.ExpiresAt = args, expires.Time
 		p.Pool, err = poolOf(pool)
 		if err != nil {
 			return ChatProposal{}, err
@@ -1537,7 +1541,7 @@ func (s *PGStore) TakeProposal(ctx context.Context, kind, token, repository, log
 	}
 	var used, others bool
 	if err := s.db.QueryRowContext(ctx, `SELECT
-		EXISTS (SELECT 1 FROM chat_proposals WHERE token = $1 AND repository = $2 AND used_at IS NULL AND expires_at >= $3 AND kind = $4),
+		EXISTS (SELECT 1 FROM chat_proposals WHERE token = $1 AND repository = $2 AND used_at IS NULL AND (expires_at IS NULL OR expires_at >= $3) AND kind = $4),
 		EXISTS (SELECT 1 FROM chat_proposals WHERE token = $1 AND repository = $2 AND used_at IS NOT NULL AND kind = $4)`, token, repository, now, kind).Scan(&others, &used); err != nil {
 		return ChatProposal{}, err
 	}
@@ -1559,10 +1563,10 @@ func (s *PGStore) ReadProposal(ctx context.Context, kind, token, repository, log
 	p := ChatProposal{Token: token, Kind: kind, Repository: repository}
 	var args, pool []byte
 	var rowLogin string
-	var used sql.NullTime
+	var expires, used sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT tool, args, description, login, expires_at, used_at, conversation, choice, pool FROM chat_proposals
 		WHERE token = $1 AND repository = $2 AND kind = $3`, token, repository, kind).
-		Scan(&p.Tool, &args, &p.Description, &rowLogin, &p.ExpiresAt, &used, &p.Conversation, &p.Choice, &pool)
+		Scan(&p.Tool, &args, &p.Description, &rowLogin, &expires, &used, &p.Conversation, &p.Choice, &pool)
 	switch {
 	case err == nil:
 	case errors.Is(err, sql.ErrNoRows):
@@ -1575,10 +1579,10 @@ func (s *PGStore) ReadProposal(ctx context.Context, kind, token, repository, log
 		return ChatProposal{}, ErrOthersProposal
 	case used.Valid:
 		return ChatProposal{}, ErrUsedProposal
-	case p.ExpiresAt.Before(now):
+	case expires.Valid && expires.Time.Before(now):
 		return ChatProposal{}, ErrNoProposal
 	}
-	p.Login, p.Args = rowLogin, args
+	p.Login, p.Args, p.ExpiresAt = rowLogin, args, expires.Time
 	if p.Pool, err = poolOf(pool); err != nil {
 		return ChatProposal{}, err
 	}
@@ -1586,12 +1590,12 @@ func (s *PGStore) ReadProposal(ctx context.Context, kind, token, repository, log
 }
 
 // LiveAskBinds are the open ask bindings of login's conversation on
-// repository at now, in their order: the ask-kind proposals unused and
-// unexpired, each with its tool and the choice whose press runs it. The
-// settle rule and the tool park of a bound ask read here.
-func (s *PGStore) LiveAskBinds(ctx context.Context, repository, login string, conversation int64, now time.Time) ([]ChatProposal, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT token, login, tool, description, choice, expires_at, conversation FROM chat_proposals
-		WHERE repository = $1 AND login = $2 AND conversation = $3 AND kind = 'ask' AND used_at IS NULL AND expires_at >= $4 ORDER BY expires_at`, repository, login, conversation, now)
+// repository, oldest first: the ask-kind proposals no press took yet, each
+// with its tool and the choice whose press runs it. A binding has no
+// expiry. The settle rule and the tool park of a bound ask read here.
+func (s *PGStore) LiveAskBinds(ctx context.Context, repository, login string, conversation int64) ([]ChatProposal, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT token, login, tool, description, choice, conversation FROM chat_proposals
+		WHERE repository = $1 AND login = $2 AND conversation = $3 AND kind = 'ask' AND used_at IS NULL ORDER BY created_at, token`, repository, login, conversation)
 	if err != nil {
 		return nil, err
 	}
@@ -1599,7 +1603,7 @@ func (s *PGStore) LiveAskBinds(ctx context.Context, repository, login string, co
 	var out []ChatProposal
 	for rows.Next() {
 		var p ChatProposal
-		if err := rows.Scan(&p.Token, &p.Login, &p.Tool, &p.Description, &p.Choice, &p.ExpiresAt, &p.Conversation); err != nil {
+		if err := rows.Scan(&p.Token, &p.Login, &p.Tool, &p.Description, &p.Choice, &p.Conversation); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -1609,7 +1613,7 @@ func (s *PGStore) LiveAskBinds(ctx context.Context, repository, login string, co
 
 // PurgeProposals deletes the rows expired before before, but a used
 // proposal, which stays so the conversation reads it used, and answers
-// how many.
+// how many. An ask's binding never expires, so it stays.
 func (s *PGStore) PurgeProposals(ctx context.Context, before time.Time) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM chat_proposals WHERE expires_at < $1 AND (used_at IS NULL OR kind = 'undo')`, before)
 	if err != nil {

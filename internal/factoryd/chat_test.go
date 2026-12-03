@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -500,58 +501,71 @@ func TestPGStoreTakeProposal(t *testing.T) {
 }
 
 // An ask binding is a proposal row of kind ask with the choice whose
-// press runs it: stored and taken as a proposal is, the choice carried
-// both ways, and the conversation's live read answers the binding with
-// its tool while it is unused and unexpired — used, expired or another
-// thread's it does not. The ask row carries the token, which the read of
-// the thread returns with the row.
+// press runs it and no expiry: stored and taken as a proposal is, the
+// choice carried both ways, and the conversation's live read answers the
+// binding with its tool until a press takes it, a day later as at once,
+// and a purge leaves it. Another thread's or another member's read does
+// not. The ask row carries the token, which the read of the thread
+// returns with the row. The store refuses an ask binding with an expiry
+// and a proposal without one.
 func TestPGStoreAskBinds(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	now := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
-	put := func(token, choice string, expires time.Time) {
+	put := func(token, choice string) {
 		t.Helper()
 		if err := s.PutProposal(ctx, ChatProposal{Token: token, Kind: "ask", Repository: "sf/code", Login: "anna", Tool: "approve_merge",
-			Args: json.RawMessage(`{}`), Description: "Approve the merge of #22", Choice: choice, ExpiresAt: expires, Conversation: 3}); err != nil {
+			Args: json.RawMessage(`{}`), Description: "Approve the merge of #22", Choice: choice, Conversation: 3}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	put("ask-1", "approve it", now.Add(30*time.Minute))
-	put("ask-2", "merge it", now.Add(30*time.Minute))
-	put("ask-3", "gone", now.Add(-time.Minute))
+	put("ask-1", "approve it")
+	put("ask-2", "merge it")
 	if id, err := s.AddChatMessage(ctx, "sf/code", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk,
 		Content: "Approve the merge of #22?", Choices: []string{"approve it", "hold"}, Conversation: 3, Proposal: "ask-1"}); err != nil || id == 0 {
 		t.Fatalf("the ask row = %d, %v", id, err)
 	}
-	live, err := s.LiveAskBinds(ctx, "sf/code", "anna", 3, now)
+	if n, err := s.PurgeProposals(ctx, now.Add(24*time.Hour)); err != nil || n != 0 {
+		t.Fatalf("the purge a day later = %d, %v, want nothing purged", n, err)
+	}
+	live, err := s.LiveAskBinds(ctx, "sf/code", "anna", 3)
 	if err != nil {
 		t.Fatal(err)
 	}
+	slices.SortFunc(live, func(a, b ChatProposal) int { return strings.Compare(a.Token, b.Token) })
 	if len(live) != 2 || live[0].Token != "ask-1" || live[0].Tool != "approve_merge" || live[0].Choice != "approve it" ||
 		live[1].Token != "ask-2" || live[1].Description != "Approve the merge of #22" {
 		t.Fatalf("LiveAskBinds = %+v", live)
 	}
-	if got, err := s.LiveAskBinds(ctx, "sf/code", "anna", 4, now); err != nil || len(got) != 0 {
+	if got, err := s.LiveAskBinds(ctx, "sf/code", "anna", 4); err != nil || len(got) != 0 {
 		t.Fatalf("another thread's LiveAskBinds = %+v, %v", got, err)
 	}
-	if got, err := s.LiveAskBinds(ctx, "sf/code", "bob", 3, now); err != nil || len(got) != 0 {
+	if got, err := s.LiveAskBinds(ctx, "sf/code", "bob", 3); err != nil || len(got) != 0 {
 		t.Fatalf("another member's thread 3 LiveAskBinds = %+v, %v", got, err)
 	}
 	rows, err := s.ChatMessages(ctx, "sf/code", "anna", 3, 10)
 	if err != nil || len(rows) != 1 || rows[0].Proposal != "ask-1" {
 		t.Fatalf("the ask row reads back = %+v, %v", rows, err)
 	}
-	p, err := s.TakeProposal(ctx, "ask", "ask-1", "sf/code", "anna", now)
-	if err != nil || p.Choice != "approve it" || p.Tool != "approve_merge" {
-		t.Fatalf("the take = %+v, %v", p, err)
+	if p, err := s.ReadProposal(ctx, "ask", "ask-1", "sf/code", "anna", now.Add(24*time.Hour)); err != nil || !p.ExpiresAt.IsZero() || p.Choice != "approve it" {
+		t.Fatalf("the read a day later = %+v, %v", p, err)
 	}
-	if live, err := s.LiveAskBinds(ctx, "sf/code", "anna", 3, now); err != nil || len(live) != 1 || live[0].Token != "ask-2" {
+	p, err := s.TakeProposal(ctx, "ask", "ask-1", "sf/code", "anna", now.Add(24*time.Hour))
+	if err != nil || p.Choice != "approve it" || p.Tool != "approve_merge" || !p.ExpiresAt.IsZero() {
+		t.Fatalf("the take a day later = %+v, %v", p, err)
+	}
+	if live, err := s.LiveAskBinds(ctx, "sf/code", "anna", 3); err != nil || len(live) != 1 || live[0].Token != "ask-2" {
 		t.Fatalf("LiveAskBinds after the take = %+v, %v", live, err)
 	}
 	if _, err := s.TakeProposal(ctx, "ask", "ask-1", "sf/code", "anna", now); !errors.Is(err, ErrUsedProposal) {
 		t.Fatalf("a second take of the used binding = %v, want ErrUsedProposal", err)
 	}
-	if _, err := s.TakeProposal(ctx, "ask", "ask-3", "sf/code", "anna", now); !errors.Is(err, ErrNoProposal) {
-		t.Fatalf("a take of the expired binding = %v, want ErrNoProposal", err)
+	if err := s.PutProposal(ctx, ChatProposal{Token: "ask-dated", Kind: "ask", Repository: "sf/code", Login: "anna", Tool: "approve_merge",
+		Args: json.RawMessage(`{}`), ExpiresAt: now.Add(time.Hour), Conversation: 3}); err == nil {
+		t.Fatal("an ask binding with an expiry was stored")
+	}
+	if err := s.PutProposal(ctx, ChatProposal{Token: "p-undated", Kind: "proposal", Repository: "sf/code", Login: "anna", Tool: "approve_merge",
+		Args: json.RawMessage(`{}`), Conversation: 3}); err == nil {
+		t.Fatal("a proposal without an expiry was stored")
 	}
 }
 

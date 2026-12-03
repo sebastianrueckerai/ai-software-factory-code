@@ -906,7 +906,7 @@ func (f *fakeChat) ReadProposal(_ context.Context, kind, token, repository, logi
 			return factoryd.ChatProposal{}, factoryd.ErrOthersProposal
 		case !p.used.IsZero():
 			return factoryd.ChatProposal{}, factoryd.ErrUsedProposal
-		case now.After(p.ExpiresAt):
+		case !p.ExpiresAt.IsZero() && now.After(p.ExpiresAt):
 			return factoryd.ChatProposal{}, factoryd.ErrNoProposal
 		}
 		return p.ChatProposal, nil
@@ -925,7 +925,7 @@ func (f *fakeChat) TakeProposal(_ context.Context, kind, token, repository, logi
 		switch {
 		case !p.used.IsZero():
 			return factoryd.ChatProposal{}, factoryd.ErrUsedProposal
-		case now.After(p.ExpiresAt):
+		case !p.ExpiresAt.IsZero() && now.After(p.ExpiresAt):
 			return factoryd.ChatProposal{}, factoryd.ErrNoProposal
 		case p.Login != login:
 			return factoryd.ChatProposal{}, factoryd.ErrOthersProposal
@@ -941,17 +941,17 @@ func (f *fakeChat) PurgeProposals(_ context.Context, before time.Time) (int64, e
 	defer f.mu.Unlock()
 	n := len(f.proposals)
 	f.proposals = slices.DeleteFunc(f.proposals, func(p *fakeProposal) bool {
-		return p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo")
+		return !p.ExpiresAt.IsZero() && p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo")
 	})
 	return int64(n - len(f.proposals)), nil
 }
 
-func (f *fakeChat) LiveAskBinds(_ context.Context, repository, login string, conversation int64, now time.Time) ([]factoryd.ChatProposal, error) {
+func (f *fakeChat) LiveAskBinds(_ context.Context, repository, login string, conversation int64) ([]factoryd.ChatProposal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var binds []factoryd.ChatProposal
 	for _, p := range f.proposals {
-		if p.Kind != "ask" || p.Repository != repository || p.Login != login || p.Conversation != conversation || !p.used.IsZero() || now.After(p.ExpiresAt) {
+		if p.Kind != "ask" || p.Repository != repository || p.Login != login || p.Conversation != conversation || !p.used.IsZero() {
 			continue
 		}
 		binds = append(binds, p.ChatProposal)
@@ -3792,31 +3792,30 @@ func TestChatParkRefusesTheBoundTool(t *testing.T) {
 	chatRows(t, r.events, before, "sebastian")
 }
 
-// The park lives the binding's life: once expired, the agent's call of
-// the tool goes the way of any call — a confirm tool's, a proposal the
-// member may press.
-func TestChatParkLiftsOnExpiry(t *testing.T) {
+// The park lives as long as the ask: an hour after the offer, past a
+// proposal's life and its purge, the agent's call of the bound tool still
+// refuses, and the binding stands.
+func TestChatParkLivesAsLongAsTheAsk(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
-	args := `{"ask":"Close #5 now?","choices":["close it","hold"],"tool":"close","args":{"task_id":"t-m"},"choice":"close it"}`
-	g.replies = [][]string{{call(1, "ask", args)}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"ask to close #5"}})
-	before := r.events.count()
-	chat.mu.Lock()
-	for _, p := range chat.proposals {
-		if p.Kind == "ask" {
-			p.ExpiresAt = time.Now().Add(-time.Second)
-		}
+	id := askPress(t, r, chat, g, ck, s, "sebastian")
+	if n, err := chat.PurgeProposals(t.Context(), time.Now().Add(time.Hour)); err != nil || n != 0 {
+		t.Fatalf("the purge an hour later = %d, %v, want the binding kept", n, err)
 	}
-	chat.mu.Unlock()
-	g.replies = [][]string{{call(1, "close", `{"task_id":"t-m"}`)}}
-	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"close it, do it now"}})
-	equal(t, "the unparked call", events, []string{
-		`proposal {"arguments":{"task_id":"t-m"},"description":"Close a card, #5 t-m \"Fix the cache. It drops entries.\"","expires":"EXPIRES","id":"TOKEN","tool":"close"}`,
-		`done {}`})
-	if len(tokens) != 1 {
-		t.Fatalf("%d proposals, want the close proposal", len(tokens))
+	before := r.events.count()
+	g.replies = [][]string{{call(1, "close", `{"task_id":"t-m"}`)}, {say("Their press runs it.")}}
+	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"close it, do it now"}})
+	equal(t, "the parked call an hour later", events, []string{
+		`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"close","result":"Refused: an open ask of this thread binds close; the human's press runs it, a press answers it, and in a thread of their own so does their message."}`,
+		`text {"text":"Their press runs it."}`, `done {}`})
+	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
+	i := slices.IndexFunc(rows, func(m factoryd.ChatMessage) bool { return m.ID == id })
+	if i < 0 {
+		t.Fatalf("the ask row is gone: %+v", rows)
+	}
+	if p, ok := chat.proposal(rows[i].Proposal); !ok || !p.used.IsZero() {
+		t.Fatalf("the binding an hour later = %+v, %v, want it standing", p, ok)
 	}
 	chatRows(t, r.events, before, "sebastian")
 }
@@ -3910,35 +3909,72 @@ func TestChatAskPressOfAnotherChoiceSettles(t *testing.T) {
 	chatRows(t, r.events, before, "sebastian")
 }
 
-// The press of an expired binding answers an ordinary ask, even its bound
-// choice's: the choice lands as the human's row, the agent's turn reads
-// it, and nothing runs. A used binding's press still hears it is gone.
-func TestChatAskPressOfAnExpiredBindingSettles(t *testing.T) {
+// A binding lives as long as its ask: the bound choice's press an hour
+// after the offer runs the bound call, as it would at once. The stored
+// binding has no expiry.
+func TestChatAskPressAnHourLaterRunsTheBoundCall(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	id := askPress(t, r, chat, g, ck, s, "sebastian")
 	chat.mu.Lock()
 	for _, p := range chat.proposals {
-		if p.Kind == "ask" {
-			p.ExpiresAt = time.Now().Add(-time.Second)
+		if p.Kind == "ask" && !p.ExpiresAt.IsZero() {
+			t.Errorf("the binding expires at %v, want no expiry", p.ExpiresAt)
 		}
 	}
 	chat.mu.Unlock()
+	r.c.clock = func() time.Time { return time.Now().Add(time.Hour) }
 	before := r.events.count()
-	g.replies = [][]string{{say("Holding it.")}}
+	g.replies = nil
 	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"close it"}})
 	if code != http.StatusOK {
-		t.Fatalf("the press of the expired binding = %d: %v", code, events)
+		t.Fatalf("the press an hour later = %d: %v", code, events)
 	}
-	equal(t, "the settling press", events, []string{`text {"text":"Holding it."}`, `done {}`})
+	equal(t, "the press an hour later", events, []string{
+		`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"close","result":"Closed #5; factoryd ends the card."}`,
+		`applied {"result":"Closed #5; factoryd ends the card.","tool":"close"}`, `done {}`})
+	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": ""}})
+}
+
+// The press runs the offer's check again before the bound call: a card
+// moved to another project since the offer refuses the press. The refusal
+// lands as the press's do- row, which the human sees and the agent's turn
+// reads at once, and nothing runs. The binding is spent, so the agent
+// offers anew.
+func TestChatAskPressRunsTheOfferCheckAgain(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
+	ck, s := r.loggedIn(t)
+	id := askPress(t, r, chat, g, ck, s, "sebastian")
+	r.tasks.set("", factoryd.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "linkshort/linkshort", IssueNumber: 5})
+	before := r.events.count()
+	g.replies = [][]string{{say("The card is gone, so nothing closes.")}}
+	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"close it"}})
+	if code != http.StatusOK {
+		t.Fatalf("the refused press = %d: %v", code, events)
+	}
+	const refused = "Refused: There is no card t-m in this project."
+	equal(t, "the refused press", events, []string{
+		`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"close","result":"` + refused + `"}`,
+		`text {"text":"The card is gone, so nothing closes."}`, `done {}`})
 	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
-	if rows[3].Role != "user" || rows[3].Content != "close it" {
-		t.Fatalf("the human's row = %+v", rows[3])
+	do := rows[len(rows)-2]
+	if rows[len(rows)-3].Role != "user" || rows[len(rows)-3].Content != "close it" ||
+		len(do.ToolCalls) != 1 || do.ToolCalls[0].Name != "close" || do.ToolCalls[0].Result != refused || do.ToolCalls[0].Status != http.StatusNotFound {
+		t.Fatalf("the press's rows = %+v", rows[len(rows)-3:])
 	}
-	if got := messages(t, g.calls()[1]); got[len(got)-1]["content"] != "close it" {
-		t.Fatalf("the model read %+v, want the choice", got[len(got)-1])
+	got := messages(t, g.calls()[1])
+	if last := got[len(got)-1]; last["role"] != "tool" || last["content"] != refused {
+		t.Fatalf("the agent read %+v, want the refused press", last)
 	}
+	chat.mu.Lock()
+	for _, p := range chat.proposals {
+		if p.Kind == "ask" && p.used.IsZero() {
+			t.Errorf("the refused press left the binding live: %+v", p.ChatProposal)
+		}
+	}
+	chat.mu.Unlock()
 	chatRows(t, r.events, before, "sebastian")
 }
 
@@ -4032,7 +4068,7 @@ func TestChatAskPressIsSingleUse(t *testing.T) {
 		`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"close","result":"Closed #5; factoryd ends the card."}`,
 		`applied {"result":"Closed #5; factoryd ends the card.","tool":"close"}`, `done {}`})
 	code, body, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"hold"}})
-	equal(t, "the second press", []any{code, body[0]}, []any{http.StatusNotFound, "There is no such proposal or undo. It may have expired."})
+	equal(t, "the second press", []any{code, body[0]}, []any{http.StatusNotFound, "A press answered this ask already."})
 
 	r.repoWriters["sf/code"] = append(r.repoWriters["sf/code"], "anna")
 	r.forgetWriters()

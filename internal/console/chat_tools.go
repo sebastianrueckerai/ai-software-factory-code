@@ -748,7 +748,7 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 		f, err := t.c.cfg.RoomFacts(t.r.Context(), k)
 		if err != nil {
 			log.Printf("console: the room facts of %s: %v", k.ID, err)
-			return "", refuse(http.StatusServiceUnavailable, "The card's room could not be read, so nothing was proposed. Try again.")
+			return "", refuse(http.StatusServiceUnavailable, "The card's room could not be read, so nothing runs. Try again.")
 		}
 		if why := factoryd.HumanRefusal(f, res); why != "" {
 			return "", refuseAgent(http.StatusConflict, why)
@@ -2335,8 +2335,7 @@ func init() {
 				if err != nil {
 					return "", nil, err
 				}
-				return fmt.Sprintf("The pool of %s is %s EUR now, was %s EUR: %s#%d carries the change and the policy in force holds it.",
-					t.p.Name, textutil.EUR(res.to), textutil.EUR(res.from), t.c.cfg.InfraRepo, res.pr), nil, nil
+				return t.poolWords(res), nil, nil
 			}},
 		{name: "read_doc", title: "Read a document",
 			params: map[string]any{"path": docPath, "find": str("lines holding this text, case-insensitive"),
