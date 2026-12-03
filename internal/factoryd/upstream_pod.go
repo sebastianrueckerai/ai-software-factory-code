@@ -67,7 +67,7 @@ var (
 )
 
 // The bump pod's name, the file of its Secret that holds the pins the
-// store refused, and how much of the bump pod's or the agentdoc pod's log
+// store lacks after the copy, and how much of the bump pod's or the agentdoc pod's log
 // factoryd reads, which ends with the result (the bump's files are about
 // 80 KB, the map and the card flow about 1.2 MB).
 const (
@@ -132,7 +132,7 @@ var bumpFQDNs = append(slices.Clone(upstreamFQDNs),
 
 // bumpProgram is the bump pod's program: main's files at their repository
 // paths in a directory of its own, then upstream-bump over them and the
-// pins the store refused, which prints its result last.
+// pins the store lacks after the copy, which prints its result last.
 var bumpProgram = func() string {
 	var b strings.Builder
 	b.WriteString("set -euo pipefail\nin=" + upstreamSecretDir + "\ncd \"$(mktemp -d)\"\nmkdir -p opencode-plugin\n")
@@ -312,7 +312,7 @@ func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]stri
 
 // Bump runs the weekly bump's lookup, upstream-bump in the runner image,
 // over files, each path of bump.Files with main's bytes, and refused, the
-// pins the store did not take with why, and returns what it hands back:
+// pins the store lacks after the copy with why, and returns what it hands back:
 // the files it changed and the pull request's text. The pod holds no
 // login, since the lookup writes nothing to the store, and reaches the
 // makers' hosts of bumpFQDNs alone.
@@ -821,18 +821,6 @@ func upstreamEgressSpec(storeHost string) map[string]any {
 		},
 		"egress": []any{forgejoHTTPEgress(), fqdnEgress(upstreamFQDNs), edgeGatewayEgress(), dnsEgress(dns)},
 	}
-}
-
-// uncopiedPin is the pin that copy finding f names, and why. Each script's
-// fail prints <script>: <pin>: <why>, the pin an image line's reference or
-// a file's store path, <package>/<version>/<file>.
-func uncopiedPin(f string) (pin, why string, ok bool) {
-	for _, script := range []string{"upstream-copy: ", "upstream-files: "} {
-		if rest, found := strings.CutPrefix(f, script); found {
-			return strings.Cut(rest, ": ")
-		}
-	}
-	return "", "", false
 }
 
 // unadmittedLines are the findings for the lines of the lists whose host the

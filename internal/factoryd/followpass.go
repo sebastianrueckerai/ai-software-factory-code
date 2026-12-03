@@ -231,18 +231,10 @@ func (r *Runner) storeLacks(ctx context.Context, tree mainTree, res follow.Resul
 		return fmt.Sprintf("part %s: the store lacks %s, which %s moves to: the bump's copy did not run for it, so no pull request opens", res.Part.Name, what, key)
 	}
 	for _, t := range targets {
-		var err error
-		for try := 1; try <= followStoreTries; try++ {
-			if err = tree.store.Holds(t); err == nil || errors.Is(err, follow.ErrMissing) {
-				break
-			}
-			if try < followStoreTries {
-				if err := r.pause(ctx, followStoreWait); err != nil {
-					return "", err
-				}
-			}
-		}
+		err, stop := r.storeHolds(ctx, tree.store.HTTPStore, t)
 		switch {
+		case stop != nil:
+			return "", stop
 		case errors.Is(err, follow.ErrMissing):
 			return line(t.Key, t.Path), nil
 		case err != nil:
@@ -250,6 +242,20 @@ func (r *Runner) storeLacks(ctx context.Context, tree mainTree, res follow.Resul
 		}
 	}
 	return "", nil
+}
+
+// storeHolds is the store's answer for t (follow.HTTPStore.Holds): it asks
+// up to followStoreTries times while the answer is neither nil nor
+// follow.ErrMissing. stop is the wait's error when the run ends meanwhile.
+func (r *Runner) storeHolds(ctx context.Context, s follow.HTTPStore, t follow.Target) (answer, stop error) {
+	for try := 1; ; try++ {
+		if answer = s.Holds(t); answer == nil || errors.Is(answer, follow.ErrMissing) || try == followStoreTries {
+			return answer, nil
+		}
+		if err := r.pause(ctx, followStoreWait); err != nil {
+			return answer, err
+		}
+	}
 }
 
 func countLane(parts []policy.Part, lane string) int {

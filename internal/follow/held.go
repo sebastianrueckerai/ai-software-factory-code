@@ -50,7 +50,9 @@ func Targets(files map[string][]byte, moves []Move) ([]Target, error) {
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, Target{Key: m.Key, Kind: KindFile, Path: "generic/" + f.StorePath()})
+			t := FileTarget(f)
+			t.Key = m.Key
+			out = append(out, t)
 		case verb == "chart":
 			for _, img := range images {
 				url, _, _ := strings.Cut(img.Ref, "@")
@@ -68,6 +70,31 @@ func Targets(files map[string][]byte, moves []Move) ([]Target, error) {
 		}
 	}
 	return out, nil
+}
+
+// FileTarget is the store's copy of file line f.
+func FileTarget(f pins.File) Target {
+	return Target{Kind: KindFile, Path: "generic/" + f.StorePath()}
+}
+
+// ImageTarget is the store's copy of image line l, as scripts/upstream-copy
+// makes it: an image or OCI chart by its digest, a helm line's archive in
+// the Helm repository, an onto line's image files/<file>:<12 hex>.
+func ImageTarget(l pins.Image) Target {
+	ref, digest, _ := strings.Cut(l.Ref, "@")
+	switch l.Kind {
+	case "helm":
+		return Target{Kind: KindChart, Path: "helm/" + path.Base(ref)}
+	case "onto":
+		tag := strings.TrimPrefix(digest, "sha256:")
+		tag = tag[:min(12, len(tag))]
+		return Target{Kind: KindDerived, Path: "files/" + path.Base(ref) + ":" + tag, Ref: tag}
+	}
+	name := ref
+	if i := strings.LastIndex(ref, ":"); i >= 0 {
+		name = ref[:i]
+	}
+	return Target{Kind: KindImage, Path: name + "@" + digest, Ref: digest}
 }
 
 // Holds answers nil when the store holds t, an error that wraps ErrMissing

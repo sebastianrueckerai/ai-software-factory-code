@@ -186,11 +186,15 @@ a check fails:
   in its log. factoryd copies what they add into the store with the copy
   pod, commits them on the bot's fork at a new card's branch, opens the
   pull request and files the routine's agent card with the pull request on
-  its row. A group moves only when the store took the copy
-  of each of its new lines: when the copy names a new line as failed,
-  factoryd runs the lookup again with that line refused, which holds its
-  group, and copies again, two lookups at most. A copy pod that fails as
-  a whole opens no pull request. A bump that moves nothing files nothing.
+  its row. A group moves only when the store holds the copy of each of
+  its new lines. After the copy factoryd asks the store for each new line,
+  as the follow routine asks it. When the store lacks a new line, factoryd
+  runs the lookup again with that line refused, which holds its group, and
+  copies again, two lookups at most. The pull request's text names each
+  refused line with why, and the copy's findings. No pull request opens
+  when the copy pod fails as a whole or when the store does not answer.
+  A bump that moves nothing files nothing, and the run's note in the
+  routine's history names each refused line with why.
 - **The card.** Its run takes the pull request's head through the checks
   and gates first; a check that fails goes to a session as its finding,
   as on any card. The brief `routines/weekly-bump.md` in the
