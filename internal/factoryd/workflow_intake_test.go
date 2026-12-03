@@ -264,7 +264,7 @@ func TestWorkflowHealedWaitingPosterWaitsTheRest(t *testing.T) {
 // does not resume it, the writer's comment does.
 func TestWorkflowEscalationIgnoresThePoster(t *testing.T) {
 	h := newWorkflowHarness(t)
-	h.onSessions(SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "The agent asks: Which license?\nWhy: none\nRecommendation: MIT"}, pushed("s2", "c2"))
+	h.onSessions(SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "The agent asks: Which license?", Asked: &AskFacts{Question: "Which license?", Why: "none", Recommendation: "MIT"}}, pushed("s2", "c2"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(time.Hour, SignalPosterComment, TaskSignal{Author: "visitor", Body: "GPL!", Comment: 700})
 	h.signalAfter(2*time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "MIT", Comment: 701})
@@ -277,7 +277,7 @@ func TestWorkflowEscalationIgnoresThePoster(t *testing.T) {
 	}
 }
 
-var licenseQuestion = SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "The agent asks: Which license?\nWhy: none\nRecommendation: MIT"}
+var licenseQuestion = SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "The agent asks: Which license?", Asked: &AskFacts{Question: "Which license?", Why: "none", Recommendation: "MIT"}}
 
 // Roadmap 237: an answer in parts lands whole (card #756 got part 1 of
 // 12). Three comments 10 s apart, then quiet: the wait resumes once, 30 s
@@ -327,7 +327,7 @@ func TestWorkflowAnswerInPartsLandsWhole(t *testing.T) {
 // The human's answers read newest first, an escalation's own burst in
 // the order it was written: two questions, each answered in two parts.
 func TestWorkflowAnswersReadNewestFirstEachBurstInOrder(t *testing.T) {
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?\nWhy: none\nRecommendation: 2026"}
+	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
 	h := newWorkflowHarness(t)
 	h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
@@ -566,7 +566,7 @@ func TestTheThinRequestsCaseAsksWhatReproducesTheFault(t *testing.T) {
 	card := Task{ID: "t1", Kind: "agent", Status: "waiting-poster", Repository: "sf/repo", IssueNumber: 4, Author: "visitor", Track: "direct"}
 	same := func(s string) string { return s }
 	room := CaseFacts{SessionCap: 3, AgentTimeCapS: 3600, SessionLeastS: 600, BudgetEUR: 5}
-	row := InfoRequestRow(card, room, thinIssueAsk, 901, time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), same, same)
+	row := InfoRequestRow(card, room, thinIssueAsk, nil, 901, time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), same, same)
 	if row["source"] != "author" {
 		t.Fatalf("row source %v, want author", row["source"])
 	}
@@ -589,7 +589,8 @@ func TestTheThinRequestsCaseAsksWhatReproducesTheFault(t *testing.T) {
 	if words := caseWords("#4", c); !strings.HasPrefix(words, "the request for reproduction steps on #4 (") {
 		t.Fatalf("case words %q", words)
 	}
-	agent := InfoRequestRow(card, room, InfoRequestReason("Which browser?", "the steps", "the version"), 902, time.Now(), same, same)
+	agent := InfoRequestRow(card, room, InfoRequestReason("Which browser?", "the steps", "the version"),
+		&AskFacts{Question: "Which browser?", Tried: "the steps", Needs: "the version"}, 902, time.Now(), same, same)
 	c, _ = CaseFromAsk(card, Event{Detail: agent}, "")
 	if face := FaceRow(c, card, FactsOf(c), "", nil, same, same); face["ask"] != "Which browser?" || face["why"] != "The agent cannot go on without this answer." {
 		t.Fatalf("an agent's request: ask %q, why %q; want its own words", face["ask"], face["why"])
@@ -623,7 +624,7 @@ func TestCloseNotReproduced(t *testing.T) {
 // card's next stage began.
 func TestReconcileRebuildsTheInfoRequest(t *testing.T) {
 	at := time.Date(2026, 9, 20, 10, 0, 0, 0, time.UTC)
-	asks := []AskAnchor{askAt(100, "The agent asks: q?\nWhy: w\nRecommendation: r")}
+	asks := []AskAnchor{agentAt(100, "q?")}
 	events := []IntakeEvent{
 		{Kind: "issue_comment", Author: "sebastian", Body: "answer", CommentID: 101, Trusted: true},
 		{Kind: IntakePosterComment, Author: "visitor", Body: "not an answer to the escalation", CommentID: 102},

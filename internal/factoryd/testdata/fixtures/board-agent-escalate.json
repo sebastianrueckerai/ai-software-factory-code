@@ -49,6 +49,9 @@
    "facts": {
     "kind": "agent_escalate",
     "reason": "The agent asks: the shared cache, or a shard per feed?",
+    "asked": {
+     "question": "the shared cache, or a shard per feed?"
+    },
     "attempts": 2,
     "session_cap": 3,
     "agent_time_s": 600,

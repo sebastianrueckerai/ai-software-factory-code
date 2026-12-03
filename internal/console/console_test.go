@@ -1531,10 +1531,11 @@ func (r *rig) ownCasesOf(ctx context.Context, taskID string) ([]factoryd.Case, e
 	case k.Track == policy.TrackPlan:
 		kind = factoryd.CasePlanQuestion
 	case strings.HasPrefix(bt.Escalation, factoryd.AgentAsks):
-		// an agent's question opens its own kind, its reason and offered
-		// answers the case's facts, on a card with room for a session
+		// an agent's question opens its own kind, its reason, its typed
+		// question and its offered answers the case's facts, on a card with
+		// room for a session
 		kind, facts = factoryd.CaseAgentEscalate, roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts = 1 })
-		facts["reason"], facts["choices"] = bt.Escalation, bt.Choices
+		facts["reason"], facts["choices"], facts[factoryd.FactAsked] = bt.Escalation, bt.Choices, factoryd.AskFacts{Question: problem}
 	default:
 		// any other stop opens the kind its reason names, on the card's
 		// facts, as the trip opens it

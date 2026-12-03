@@ -1004,6 +1004,7 @@ func (t *taskRun) besideGate(stage, gate, head string, out any, activity string,
 			if !decided || v.escalate == "" {
 				return v, decided, err
 			}
+			t.askFacts = v.asked
 			if v, stop := t.gateEscalated(v.escalate); stop {
 				return v, true, nil
 			}
@@ -1760,6 +1761,7 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 	case decided && v.escalate != "":
 		// the gate supervisor's stop asks the human, whose answer runs the
 		// report again
+		t.askFacts = v.asked
 		if final, why, _ := t.awaitHuman(v.escalate, nil); final != "" {
 			return t.finish(final, why)
 		}

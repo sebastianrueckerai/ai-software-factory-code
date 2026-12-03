@@ -116,8 +116,8 @@ func (e *escalationStub) InsertIntakeEvent(context.Context, factoryd.IntakeEvent
 	return 1, nil
 }
 
-func (e *escalationStub) AdmitAsk(context.Context, factoryd.Task, factoryd.AgentAsk) error {
-	return nil
+func (e *escalationStub) AdmitAsk(context.Context, factoryd.Task, factoryd.AgentAsk) (bool, error) {
+	return false, nil
 }
 
 func (e *escalationStub) EscalateSession(context.Context, string, factoryd.AgentAsk) error {

@@ -518,7 +518,15 @@ func init() {
 			Answers: keys(ActContinue, ActClose)}),
 		CaseAgentEscalate: work(FaceSpec{Ask: agentAsk("The agent asked a question it cannot answer alone. How should it go on?"),
 			Why: func(f Facts) string {
-				return cmp.Or(whyOf(agentLine(f, "Why")), "The agent stopped because it needs a decision only a human can make.")
+				a, _ := askedOf(f.Case)
+				switch why := endSentence(capitalize(strings.Join(strings.Fields(a.Why), " "))); {
+				case why == "":
+					return "The agent stopped because it needs a decision only a human can make."
+				case a.Unchecked:
+					return uncheckedLead + why
+				default:
+					return why
+				}
 			},
 			Story: agentStory,
 			Answers: func(f Facts) []string {
@@ -530,10 +538,16 @@ func init() {
 				return append(say, ActNote, ActClose)
 			},
 			Suggest: func(f Facts) (string, string, string) {
-				return agentPick(f), "the agent", agentLine(f, "Recommendation")
+				a, _ := askedOf(f.Case)
+				return agentPick(f, a.Choice), "the agent", a.Recommendation
 			}}),
 		CaseAgentRequestInfo: work(FaceSpec{Ask: thinOr(thinFaceAsk, agentAsk("The agent needs an answer to go on. What should it know?")),
-			Why: thinOr(thinFaceWhy, fixed("The agent cannot go on without this answer.")), Story: infoStory,
+			Why: thinOr(thinFaceWhy, func(f Facts) string {
+				if a, _ := askedOf(f.Case); a.Unchecked {
+					return "The agent cannot go on without this answer, and its words are unchecked."
+				}
+				return "The agent cannot go on without this answer."
+			}), Story: infoStory,
 			Answers: keys(ActContinue+"/"+variantOwnWords, ActNote, ActClose)}),
 		CasePlanQuestion:     planQuestionFace,
 		CasePlanConfirmation: planConfirmFace,
@@ -697,7 +711,8 @@ var stopSentences = map[CaseKind]func(Facts) string{
 	CaseImageWait:        imageWaitLine,
 	CaseScreeningSuspect: fixed("The screening stopped the new issue before an agent read it."),
 	CaseAgentRequestInfo: func(f Facts) string {
-		return agentWords("The agent asked the issue's author after trying this: ", agentLine(f, "Tried"))
+		a, _ := askedOf(f.Case)
+		return agentWords("The agent asked the issue's author after trying this: ", a.Tried)
 	},
 }
 
@@ -1198,7 +1213,7 @@ func reasonText(f Facts) string {
 	if m := gateDiagnosis.FindStringSubmatch(r); m != nil {
 		r = m[1]
 	}
-	for _, p := range []string{"check-in: ", AgentAsks, agentAsksAuthor, screeningAsks} {
+	for _, p := range []string{"check-in: ", screeningAsks} {
 		r = strings.TrimPrefix(r, p)
 	}
 	if kind, rest, ok := strings.Cut(r, ": "); ok && !strings.Contains(kind, " ") {
@@ -1338,10 +1353,11 @@ func GateStopAnswers(activity string) []string {
 // decision names, where the face holds it, with the recommendation's words
 // as grounds; else its words alone, which lead no answer.
 func gateSuggest(f Facts) (key, by, grounds string) {
-	if key = agentLine(f, "Answer"); !slices.Contains(gateAnswers(f), key) {
+	a, _ := askedOf(f.Case)
+	if key = a.Answer; !slices.Contains(gateAnswers(f), key) {
 		key = ""
 	}
-	return key, "the gate supervisor", agentLine(f, "Recommendation")
+	return key, "the gate supervisor", a.Recommendation
 }
 
 // failedDep is the failed dependency with no replacement the card waits
@@ -1395,11 +1411,13 @@ func depWhy(f Facts) string {
 	return fmt.Sprintf("This card needs the work of #%d and cannot go on without it.", d.Issue)
 }
 
-// agentQuestion is the agent's question: the stop's first line, past the
-// words that open an escalation or a request for information.
+// agentQuestion is the agent's question as its call typed it. A case
+// stored before the typed facts shows its stored stop as it stands.
 func agentQuestion(f Facts) string {
-	q := EscalationQuestion(cmp.Or(factString(f.Case, "face"), factString(f.Case, "reason"), f.Case.Problem))
-	return strings.TrimSpace(strings.TrimPrefix(q, agentAsksAuthor))
+	if a, ok := askedOf(f.Case); ok {
+		return strings.TrimSpace(a.Question)
+	}
+	return strings.TrimSpace(cmp.Or(factString(f.Case, "face"), factString(f.Case, "reason"), f.Case.Problem))
 }
 
 // thinOr is thin for the case of factoryd's thin-issue request
@@ -1428,6 +1446,10 @@ func agentAsk(fallback string) func(Facts) string {
 // the first of what stands before it, else the story would drop it.
 func agentParts(f Facts) (before, ask string) {
 	q := capitalize(agentQuestion(f))
+	if _, typed := askedOf(f.Case); !typed {
+		// a case stored before the typed facts shows its stop whole
+		return q, ""
+	}
 	if q != "" && readsAsAsk(q) {
 		return "", q
 	}
@@ -1452,16 +1474,25 @@ func agentStory(f Facts) Story {
 	case ask != "":
 		s.Happened = both(spentLine(f), endSentence(firstSentence(before)))
 	default:
-		s.Happened = AgentAsks + agentWhole(f)
+		s.Happened = agentWhole(f, AgentAsks)
 	}
 	return s
 }
+
+// uncheckedLead leads an agent's why that still broke the door's rules on
+// its last try and shows as the agent wrote it.
+const uncheckedLead = "Unchecked, in the agent's words: "
 
 // infoStory is a request for information's story: what the agent tried,
 // and what it still needs, in its own words.
 func infoStory(f Facts) Story {
 	s := workStory(f)
-	if l := line(agentWords("What it still needs: ", agentLine(f, "Needs"))); l != "" {
+	a, typed := askedOf(f.Case)
+	if !typed && !thinCase(f.Case) {
+		// a request stored before the typed facts shows its stop whole
+		s.Happened = agentWhole(f, "")
+	}
+	if l := line(agentWords("What it still needs: ", a.Needs)); l != "" {
 		s.Left = l
 	}
 	return s
@@ -1475,10 +1506,15 @@ func asks(kind CaseKind) string {
 	return AgentAsks
 }
 
-// agentWhole is the agent's question whole, on one line: the words are the
-// agent's, and the face wraps them.
-func agentWhole(f Facts) string {
-	return endSentence(capitalize(strings.Join(strings.Fields(agentQuestion(f)), " ")))
+// agentWhole is the agent's question whole, on one line, after lead: the
+// words are the agent's, and the face wraps them. A case stored before the
+// typed facts shows its stored stop whole, which opens with its own lead.
+func agentWhole(f Facts, lead string) string {
+	words := endSentence(capitalize(strings.Join(strings.Fields(agentQuestion(f)), " ")))
+	if _, ok := askedOf(f.Case); !ok {
+		return words
+	}
+	return lead + words
 }
 
 // onward is what follows a draw on f: goes, or on the agent's question,
@@ -1491,11 +1527,10 @@ func onward(f Facts, goes string) string {
 }
 
 // agentPick is the key of the answer the agent picked through its
-// escalate's choice, which the reason's Choice line numbers from 1; "" for
-// none, or for a choice the face does not offer.
-func agentPick(f Facts) string {
-	n, err := strconv.Atoi(strings.Fields(agentLine(f, "Choice") + " 0")[0])
-	if choices := factStrings(f.Case, "choices"); err == nil && n >= 1 && n <= len(choices) {
+// escalate's choice n, numbered from 1; "" for none, or for a choice the
+// face does not offer.
+func agentPick(f Facts, n int) string {
+	if choices := factStrings(f.Case, "choices"); n >= 1 && n <= len(choices) {
 		if key := sayPrefix + strings.TrimSpace(choices[n-1]); slices.Contains(sayKeys(f), key) {
 			return key
 		}
@@ -1522,16 +1557,6 @@ func sayKeys(f Facts) []string {
 // offerable says words a writer offered as an answer pass the check of a
 // button.
 func offerable(words string) bool { return len(writingguide.ChoiceFaults(words)) == 0 }
-
-// agentLine is the line of the agent's stop that "key: " opens, "" for none.
-func agentLine(f Facts, key string) string {
-	for l := range strings.Lines(cmp.Or(factString(f.Case, "face"), factString(f.Case, "reason"))) {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(l), key+": "); ok {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
 
 func factStrings(c Case, key string) []string {
 	var out []string

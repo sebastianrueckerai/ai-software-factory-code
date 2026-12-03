@@ -97,8 +97,7 @@ func (s *PGStore) casesFromEvent(ctx context.Context, tx *sql.Tx, e Event) error
 // holds for it.
 func WithdrawnRow(c Case, reason string, said Moments) map[string]any {
 	row := map[string]any{"case_id": c.ID, "case_kind": string(c.Kind), "reason": reason}
-	face, _ := faceOf(c)
-	if q := textutil.Truncate(EscalationQuestion(face), 300); q != "" {
+	if q := textutil.Truncate(caseQuestion(c), 300); q != "" {
 		row["question"] = q
 	}
 	if m := said.In(reason); len(m) > 0 {

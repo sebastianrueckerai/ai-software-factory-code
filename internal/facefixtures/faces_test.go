@@ -471,8 +471,9 @@ func TestAGateStopSuggestsTheAnswerItsRecommendationNames(t *testing.T) {
 		"reverify: the limiter holds the bound": ""} {
 		c := x.c
 		c.Facts = maps.Clone(c.Facts)
-		c.Facts["reason"] = factoryd.GateStopReason(factoryd.GateTrip{Activity: factoryd.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute},
-			factoryd.GateDecision{Diagnosis: "the review hangs", Recommendation: rec, Answer: answer})
+		d := factoryd.GateDecision{Diagnosis: "the review hangs", Recommendation: rec, Answer: answer}
+		c.Facts["reason"] = factoryd.GateStopReason(factoryd.GateTrip{Activity: factoryd.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}, d)
+		c.Facts[factoryd.FactAsked] = *factoryd.GateAsked(d)
 		delete(c.Facts, "face")
 		f := x.facts
 		f.Case, f.Recommend = c, factoryd.Recommendation{}
@@ -768,8 +769,9 @@ func TestAnAgentsQuestionAtEveryCapIsTheCapsFace(t *testing.T) {
 // A rung's recommendation leads, and the agent's own words still show as
 // its view: one suggestion, and no writer's words lost.
 func TestTheAgentsViewShowsBesideARungsRecommendation(t *testing.T) {
-	c := factoryd.Case{Kind: factoryd.CaseAgentEscalate, Facts: map[string]any{"reason": factoryd.AgentAsks + "Which store keeps the snapshots?\nWhy: two fit\nRecommendation: SQLite, one file is enough",
-		"choices": []any{"Postgres", "SQLite"}}}
+	c := factoryd.Case{Kind: factoryd.CaseAgentEscalate, Facts: map[string]any{"reason": factoryd.AgentAsks + "Which store keeps the snapshots?",
+		factoryd.FactAsked: factoryd.AskFacts{Question: "Which store keeps the snapshots?", Why: "two fit", Recommendation: "SQLite, one file is enough"},
+		"choices":          []any{"Postgres", "SQLite"}}}
 	f := factoryd.Facts{CaseFacts: factoryd.CaseFacts{Kind: factoryd.CaseAgentEscalate, Attempts: 1, SessionCap: 3, AgentTimeS: 600, AgentTimeCapS: 7200, SessionLeastS: 300,
 		BudgetEUR: 2, LeftEUR: 1.5, FloorEUR: 0.3, CeilingEUR: 18}, Card: factoryd.Task{ID: "t1", Kind: "agent", IssueNumber: 4},
 		Recommend: factoryd.Recommendation{Action: factoryd.ActClose, By: "the factory agent", Grounds: "the work is on main"}}

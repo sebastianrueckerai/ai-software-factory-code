@@ -1828,7 +1828,7 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		}
 		switch {
 		case out.trip.Kind == TripAgentInfoRequest:
-			res.Outcome, res.Reason = OutcomeNeedsInfo, d.Reason
+			res.Outcome, res.Reason, res.Asked = OutcomeNeedsInfo, d.Reason, d.Asked
 		case out.trip.Kind == TripAgentToolRequest:
 			res.Outcome, res.Reason, res.Tool, res.Need, res.Commit = OutcomeMissingTool, d.Reason, d.Tool, d.Need, cmp.Or(out.commit, out.wip)
 		case d.Action == ActionRedirect:
@@ -1840,7 +1840,7 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		case d.Action == ActionHold:
 			res.Outcome, res.Reason, res.Commit = OutcomeHeld, d.Reason, cmp.Or(out.commit, out.wip)
 		default:
-			res.Outcome, res.Choices = OutcomeEscalate, d.Choices
+			res.Outcome, res.Choices, res.Asked = OutcomeEscalate, d.Choices, d.Asked
 			res.Reason = fmt.Sprintf("%s\n\nDetector: %s (%s)\nProgress: %s", d.Reason, out.trip.Kind, out.trip.Detail, out.digest)
 		}
 		return res
@@ -1974,7 +1974,7 @@ func (r *Runner) lastToolRefusal(ctx context.Context, taskID string) (tool, refu
 // board. It returns the comment's id: only later comments answer it. A
 // retry of the activity finds its own anchor by its mark and posts
 // nothing again.
-func (r *Runner) RequestInfo(ctx context.Context, taskID, reason string) (int64, error) {
+func (r *Runner) RequestInfo(ctx context.Context, taskID, reason string, asked *AskFacts) (int64, error) {
 	lock := r.requestLock(taskID)
 	lock.Lock()
 	defer lock.Unlock()
@@ -2008,7 +2008,7 @@ func (r *Runner) RequestInfo(ctx context.Context, taskID, reason string) (int64,
 		r.record(ctx, taskID, "info_requested", map[string]any{"reason": reason, "comment": id, "notify": notify})
 		// the durable anchor Reconcile rebuilds the wait from and the
 		// board's ask is written from
-		a = &IntakeEvent{TaskID: taskID, Kind: IntakeInfoRequest, Author: "factoryd", Body: reason, CommentID: id, DeliveryID: mark, CreatedAt: time.Now()}
+		a = &IntakeEvent{TaskID: taskID, Kind: IntakeInfoRequest, Author: "factoryd", Body: reason, CommentID: id, DeliveryID: mark, CreatedAt: time.Now(), Asked: asked}
 		if _, err := r.store.InsertIntakeEvent(ctx, *a); err != nil {
 			return 0, fmt.Errorf("record information request comment %d: %w", id, err)
 		}
@@ -2101,7 +2101,7 @@ func (r *Runner) askRequest(ctx context.Context, t Task, a IntakeEvent) error {
 		return err
 	}
 	return r.timeline.WriteRow(ctx, t.ID, EventQuestionAsked, FactoryDecider, ViaFactoryd,
-		InfoRequestRow(t, f, a.Body, a.CommentID, a.CreatedAt, func(s string) string { return r.untrusted(t, s) }, r.scrub))
+		InfoRequestRow(t, f, a.Body, a.Asked, a.CommentID, a.CreatedAt, func(s string) string { return r.untrusted(t, s) }, r.scrub))
 }
 
 // infoRequestComment is the information request on the issue: its author
@@ -2590,7 +2590,7 @@ func (r *Runner) Reconcile(ctx context.Context, taskID string) (RunState, error)
 		}
 		if open.ID != 0 {
 			reason, choices := faceOf(open)
-			st.Question, st.Choices = EscalationQuestion(reason), choices
+			st.Question, st.Choices = caseQuestion(open), choices
 			if d := capWaitDecision(reason); d != "" {
 				// a cap's stop also ends at the turn of the cap's period
 				st.Cap, st.CapUntil = reason, CapTurn(d, open.OpenedAt)
@@ -2862,7 +2862,7 @@ func resolvedNotes(cases []Case) (got []keyedAnswer) {
 			continue
 		}
 		got = append(got, keyedAnswer{answerKey{escalation: c.CommentID, caseID: c.ID},
-			answerText(res.By, EscalationQuestion(askBody(c)), strings.TrimSpace(res.Reason), *c.ResolvedAt)})
+			answerText(res.By, caseQuestion(c), strings.TrimSpace(res.Reason), *c.ResolvedAt)})
 	}
 	return got
 }

@@ -213,7 +213,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 		{"agent escalate", BriefAsk, func(t *testing.T, b BriefText) (string, Task) {
 			task := Task{ID: "t-a", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/ai-software-factory-code", IssueNumber: 5}
 			r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
-			if err := r.AdmitAsk(ctx, task, AgentAsk{Kind: "question", Question: b.Title, Reason: b.Why}); err != nil {
+			if _, err := r.AdmitAsk(ctx, task, AgentAsk{Kind: "question", Question: b.Title, Reason: b.Why}); err != nil {
 				return err.Error(), Task{}
 			}
 			return "", Task{Why: b.Why}
@@ -630,7 +630,7 @@ func TestANewSessionStartsTheTriesAnew(t *testing.T) {
 	r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
 	(&fakeWorkerEndpoint{status: http.StatusNoContent}).start(t, r)
 	for range BriefTries - 1 {
-		if err := r.AdmitAsk(context.Background(), task, AgentAsk{Question: title2100, Reason: acceptedBrief.Why}); err == nil {
+		if _, err := r.AdmitAsk(context.Background(), task, AgentAsk{Question: title2100, Reason: acceptedBrief.Why}); err == nil {
 			t.Fatal("the live title passed")
 		}
 		r.Briefs().Refused(delegateBriefKey(task.ID))

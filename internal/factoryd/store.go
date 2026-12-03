@@ -313,6 +313,9 @@ type IntakeEvent struct {
 	// signalled (factoryd was down or erroring at delivery) is signalled by
 	// the heal pass.
 	Signalled bool
+	// Asked are the typed facts of an agent's request for information,
+	// whose anchor the event is; nil for every other event.
+	Asked *AskFacts
 }
 
 // changeRequestKinds are the intake event kinds that ask for changes on
@@ -1711,11 +1714,18 @@ func (s *PGStore) TasksByParent(ctx context.Context, id string) ([]Task, error) 
 // rides the ON CONFLICT DO NOTHING. The intake recorder's every event,
 // the question, escalation and hand-over paths call it.
 func (s *PGStore) InsertIntakeEvent(ctx context.Context, e IntakeEvent) (int64, error) {
+	var asked []byte
+	if e.Asked != nil {
+		var err error
+		if asked, err = json.Marshal(e.Asked); err != nil {
+			return 0, err
+		}
+	}
 	var id int64
 	err := s.db.QueryRowContext(ctx,
-		`INSERT INTO intake_events (task_id, kind, author, body, delivery_id, comment_id, trusted, signalled)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING RETURNING id`,
-		e.TaskID, e.Kind, e.Author, e.Body, e.DeliveryID, e.CommentID, e.Trusted, e.Signalled).Scan(&id)
+		`INSERT INTO intake_events (task_id, kind, author, body, delivery_id, comment_id, trusted, signalled, asked)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING RETURNING id`,
+		e.TaskID, e.Kind, e.Author, e.Body, e.DeliveryID, e.CommentID, e.Trusted, e.Signalled, asked).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -1845,7 +1855,7 @@ func (s *PGStore) TouchedByPerson(ctx context.Context, taskID string, bots ...st
 
 // intakeColumns are the intake_events columns the reads select, in scan
 // order.
-const intakeColumns = `id, task_id, kind, author, body, created_at, delivery_id, comment_id, trusted, signalled`
+const intakeColumns = `id, task_id, kind, author, body, created_at, delivery_id, comment_id, trusted, signalled, asked`
 
 // IntakeEvents are task's intake rows in arrival order (id). The
 // runner's session guide and reconcile, the intake's own resolvers, the
@@ -1881,8 +1891,15 @@ func scanIntakeEvents(rows *sql.Rows, err error) ([]IntakeEvent, error) {
 	var out []IntakeEvent
 	for rows.Next() {
 		var e IntakeEvent
-		if err := rows.Scan(&e.ID, &e.TaskID, &e.Kind, &e.Author, &e.Body, &e.CreatedAt, &e.DeliveryID, &e.CommentID, &e.Trusted, &e.Signalled); err != nil {
+		var asked []byte
+		if err := rows.Scan(&e.ID, &e.TaskID, &e.Kind, &e.Author, &e.Body, &e.CreatedAt, &e.DeliveryID, &e.CommentID, &e.Trusted, &e.Signalled, &asked); err != nil {
 			return nil, err
+		}
+		if asked != nil {
+			e.Asked = new(AskFacts)
+			if err := json.Unmarshal(asked, e.Asked); err != nil {
+				return nil, fmt.Errorf("intake event %d: asked: %w", e.ID, err)
+			}
 		}
 		out = append(out, e)
 	}

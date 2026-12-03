@@ -327,7 +327,7 @@ func FaceOf(c Case, f Facts) AskFace {
 		face.Story = spec.Story(f).without(face.Ask, face.Why)
 	}
 	if f.Kind != question {
-		face.Story.Happened = asks(question) + agentWhole(f)
+		face.Story.Happened = agentWhole(f, asks(question))
 	}
 	var answers []Answer
 	for _, key := range spec.Answers(f) {

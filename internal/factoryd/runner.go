@@ -439,25 +439,41 @@ func (r *Runner) heldAtStart(ctx context.Context, t Task, s sessionSpec) (AgentA
 
 // AdmitAsk passes an agent's escalation or information request on card t
 // through the filing door as an ask on the card: the question is the ask,
-// the reason (for an information request, what it needs) its why line. A
-// refusal goes back to the agent, until its BriefTries-th try, which asks
-// as it stands.
-func (r *Runner) AdmitAsk(ctx context.Context, t Task, ask AgentAsk) error {
+// the reason (for an information request, what it needs) its why line,
+// and an escalation's reason passes the face's why rules too
+// (faceWhyFault). A refusal goes back to the agent, until its
+// BriefTries-th try, which asks
+// with the words as written, marked unchecked: no code changes an agent's
+// words on their way to a human, and the agent keeps its one way to ask.
+func (r *Runner) AdmitAsk(ctx context.Context, t Task, ask AgentAsk) (unchecked bool, err error) {
 	refs, err := botRefsOf(ctx, r.forgejo, r.cfg.Policy().Tree, t.Repository)
 	if err != nil {
-		return err
+		return false, err
 	}
 	key := escalateBriefKey(t.ID)
 	why := ask.Reason
 	if ask.Kind == AskInfo {
 		why = ask.Needs
 	}
-	if _, err := pass(BriefText{Title: ask.Question, Why: why}, BriefAsk, refs, r.briefs.Try(key)); err != nil {
+	try := r.briefs.Try(key)
+	unchecked, err = pass(BriefText{Title: ask.Question, Why: why}, BriefAsk, refs, try)
+	if fault := faceWhyFault(why); ask.Kind == AskEscalation && fault != "" {
+		var no *BriefRefusal
+		switch {
+		case try >= BriefTries:
+			unchecked = true
+		case errors.As(err, &no):
+			no.Lines = append(no.Lines, fault)
+		case err == nil:
+			err = &BriefRefusal{Lines: []string{fault}}
+		}
+	}
+	if err != nil {
 		r.briefs.Refused(key)
-		return err
+		return false, err
 	}
 	r.briefs.Reset(key)
-	return nil
+	return unchecked, nil
 }
 
 // noteFiled holds the plan a running session filed through its last step's

@@ -23,6 +23,9 @@ type AskAnchor struct {
 	Choices   []string
 	Asked     time.Time
 	Withdrawn int64
+	// Facts are the typed facts of the case's question, nil for a case
+	// stored without them.
+	Facts *AskFacts
 }
 
 // askAnchorsOf is the one function that builds the anchors of a card from
@@ -42,8 +45,12 @@ func askAnchorsOf(cases []Case, faces []CaseStep, asks map[int64]CaseAsk, withdr
 				continue
 			}
 			body := askBody(c)
-			out = append(out, AskAnchor{CaseID: c.ID, Comment: f.CommentID, Question: EscalationQuestion(body), Body: body,
-				Shaped: questionOfAsk(ask.Detail), Choices: askChoices(c, ask.Detail), Asked: f.StartedAt, Withdrawn: withdrawals[c.ID]})
+			a := AskAnchor{CaseID: c.ID, Comment: f.CommentID, Question: caseQuestion(c), Body: body,
+				Shaped: questionOfAsk(ask.Detail), Choices: askChoices(c, ask.Detail), Asked: f.StartedAt, Withdrawn: withdrawals[c.ID]}
+			if facts, ok := askedOf(c); ok {
+				a.Facts = &facts
+			}
+			out = append(out, a)
 		}
 	}
 	slices.SortStableFunc(out, func(a, b AskAnchor) int { return cmp.Or(cmp.Compare(a.Comment, b.Comment), a.Asked.Compare(b.Asked)) })
@@ -58,6 +65,15 @@ func caseAskOf(e Event) CaseAsk { return CaseAsk{At: e.At, Detail: e.Detail} }
 func withdrawalComment(e Event) int64 {
 	id, _ := toInt(e.Detail["withdrawal"])
 	return int64(id)
+}
+
+// caseQuestion is the question case c asks: an agent's typed question,
+// else its stop's first line.
+func caseQuestion(c Case) string {
+	if a, ok := askedOf(c); ok && a.Question != "" {
+		return a.Question
+	}
+	return EscalationQuestion(askBody(c))
 }
 
 // askBody is the stop's words a case's face asked: the face, else the

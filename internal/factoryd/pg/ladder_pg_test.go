@@ -317,7 +317,7 @@ func TestOpenTripHealedFindsTheLiveAsk(t *testing.T) {
 	ctx := context.Background()
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
-	asked := g.faced(t, AgentAsks+"Which file?\nWhy: two match\nRecommendation: a.txt")
+	asked := g.askFaced(t, whichFile)
 	healed := g.trip(t, HealedReason)
 	if healed != asked || len(g.forge.comments) != 1 {
 		t.Fatalf("healed %+v after %+v with %d comments; want the same case and comment, no new face", healed, asked, len(g.forge.comments))
@@ -374,7 +374,7 @@ func TestOpenTripHealedOnAReportCardFindsItsStop(t *testing.T) {
 func TestOpenTripWritesTheFaceWithTheCaseID(t *testing.T) {
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
-	out := g.faced(t, AgentAsks+"Which file?\nWhy: two match\nRecommendation: a.txt")
+	out := g.askFaced(t, whichFile)
 
 	asks := g.asks(t)
 	if len(asks) != 1 || asks[0].Detail["case_id"] != float64(out.CaseID) || asks[0].Detail["comment"] != 501.0 {
@@ -771,7 +771,7 @@ func TestOpenTripRestartWithNoLiveCaseAsksItsStopAgain(t *testing.T) {
 	}
 }
 
-var whichFile = AgentAsks + "Which file?\nWhy: two match\nRecommendation: a.txt"
+var whichFile = AgentAsk{Kind: AskEscalation, Question: "Which file?", Reason: "two match", Recommendation: "a.txt"}
 
 // A restart with no live case asks the card's last stop again through the
 // rungs: the new case takes rung 0's restart step and rung 1's
@@ -782,7 +782,7 @@ var whichFile = AgentAsks + "Which file?\nWhy: two match\nRecommendation: a.txt"
 func TestARestartsCaseClimbsBeforeItsFace(t *testing.T) {
 	ctx := context.Background()
 	g := newRungRig(t, "success")
-	if _, err := g.r.PgFaceStop(ctx, "t1", whichFile, nil); err != nil {
+	if _, err := g.r.PgFaceAsk(ctx, "t1", whichFile); err != nil {
 		t.Fatal(err)
 	}
 	if err := g.s.WithdrawCase(ctx, onlyLiveCase(t, g.s, "t1").ID, "the run that asked it is gone"); err != nil {
@@ -854,7 +854,7 @@ func TestARestartWithNoAskFacesRung2sAnalysis(t *testing.T) {
 func TestARestartLeavesACaseAtTheHumanWithItsFace(t *testing.T) {
 	ctx := context.Background()
 	g := newRungRig(t, "success")
-	if _, err := g.r.PgFaceStop(ctx, "t1", whichFile, nil); err != nil {
+	if _, err := g.r.PgFaceAsk(ctx, "t1", whichFile); err != nil {
 		t.Fatal(err)
 	}
 	c := onlyLiveCase(t, g.s, "t1")
@@ -1342,7 +1342,8 @@ func TestAnInformationRequestAsksTheHuman(t *testing.T) {
 	g := newTripRig(t, "success")
 	ctx := context.Background()
 	question := "Which Hetzner location does the load test's server use, fsn1 or nbg1?"
-	reason := AgentAsk{Kind: AskInfo, Question: question, Tried: "both regions' price lists", Needs: "the location the server runs in"}.PgReason()
+	words := AskFacts{Question: question, Tried: "both regions' price lists", Needs: "the location the server runs in"}
+	reason := AgentAsk{Kind: AskInfo, Question: words.Question, Tried: words.Tried, Needs: words.Needs}.PgReason()
 	asked := func() (Case, CaseAsk) {
 		t.Helper()
 		cs, err := g.s.CasesOf(ctx, "t1")
@@ -1359,7 +1360,7 @@ func TestAnInformationRequestAsksTheHuman(t *testing.T) {
 		}
 		return cs[i], ask
 	}
-	comment, err := g.r.RequestInfo(ctx, "t1", reason)
+	comment, err := g.r.RequestInfo(ctx, "t1", reason, &words)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1384,7 +1385,7 @@ func TestAnInformationRequestAsksTheHuman(t *testing.T) {
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET status = 'running' WHERE id = 't1'`); err != nil {
 		t.Fatal(err)
 	}
-	comment, err = g.r.RequestInfo(ctx, "t1", reason)
+	comment, err = g.r.RequestInfo(ctx, "t1", reason, &words)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1406,11 +1407,12 @@ func TestAWaitOnTheAuthorWithoutItsCaseGetsItAtTheMinutePass(t *testing.T) {
 	g := newTripRig(t, "success")
 	ctx := context.Background()
 	question := "Which Hetzner location does the load test's server use, fsn1 or nbg1?"
-	reason := AgentAsk{Kind: AskInfo, Question: question, Tried: "both regions' price lists", Needs: "the location the server runs in"}.PgReason()
+	words := AskFacts{Question: question, Tried: "both regions' price lists", Needs: "the location the server runs in"}
+	reason := AgentAsk{Kind: AskInfo, Question: words.Question, Tried: words.Tried, Needs: words.Needs}.PgReason()
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET status = 'waiting-poster' WHERE id = 't1'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.s.InsertIntakeEvent(ctx, IntakeEvent{TaskID: "t1", Kind: IntakeInfoRequest, Author: "factoryd", Body: reason, CommentID: 41}); err != nil {
+	if _, err := g.s.InsertIntakeEvent(ctx, IntakeEvent{TaskID: "t1", Kind: IntakeInfoRequest, Author: "factoryd", Body: reason, CommentID: 41, Asked: &words}); err != nil {
 		t.Fatal(err)
 	}
 	asked := func(when string) {
@@ -1452,8 +1454,9 @@ func TestARequestsRetryKnowsItsOwnRequest(t *testing.T) {
 	g := newTripRig(t, "success")
 	ctx := context.Background()
 	question := "Which Hetzner location does the load test's server use, fsn1 or nbg1?"
-	reason := AgentAsk{Kind: AskInfo, Question: question, Tried: "both regions' price lists", Needs: "the location the server runs in"}.PgReason()
-	if _, err := g.s.InsertIntakeEvent(ctx, IntakeEvent{TaskID: "t1", Kind: IntakeInfoRequest, Author: "factoryd", Body: reason, CommentID: 41}); err != nil {
+	words := AskFacts{Question: question, Tried: "both regions' price lists", Needs: "the location the server runs in"}
+	reason := AgentAsk{Kind: AskInfo, Question: words.Question, Tried: words.Tried, Needs: words.Needs}.PgReason()
+	if _, err := g.s.InsertIntakeEvent(ctx, IntakeEvent{TaskID: "t1", Kind: IntakeInfoRequest, Author: "factoryd", Body: reason, CommentID: 41, Asked: &words}); err != nil {
 		t.Fatal(err)
 	}
 	g.forge.failComment = true
@@ -1488,9 +1491,10 @@ func TestARequestsRetryKnowsItsOwnRequest(t *testing.T) {
 func TestTheChatAnswersAnInformationRequest(t *testing.T) {
 	g := newTripRig(t, "success")
 	ctx := context.Background()
-	reason := AgentAsk{Kind: AskInfo, Question: "Which Hetzner location does the load test's server use, fsn1 or nbg1?",
-		Tried: "both regions' price lists", Needs: "the location the server runs in"}.PgReason()
-	comment, err := g.r.RequestInfo(ctx, "t1", reason)
+	words := AskFacts{Question: "Which Hetzner location does the load test's server use, fsn1 or nbg1?",
+		Tried: "both regions' price lists", Needs: "the location the server runs in"}
+	reason := AgentAsk{Kind: AskInfo, Question: words.Question, Tried: words.Tried, Needs: words.Needs}.PgReason()
+	comment, err := g.r.RequestInfo(ctx, "t1", reason, &words)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1522,7 +1526,7 @@ func TestARequestOfACardThatCannotWaitPostsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	reason := AgentAsk{Kind: AskInfo, Question: "Which Hetzner location does the load test's server use, fsn1 or nbg1?"}.PgReason()
-	if _, err := g.r.RequestInfo(ctx, "t1", reason); !isTerminal(err) || len(g.forge.comments) != 0 {
+	if _, err := g.r.RequestInfo(ctx, "t1", reason, nil); !isTerminal(err) || len(g.forge.comments) != 0 {
 		t.Fatalf("the request of a closing card = %v with %d comments posted; want a terminal refusal and nothing posted", err, len(g.forge.comments))
 	}
 	if events, _ := g.s.IntakeEvents(ctx, "t1"); len(events) != 0 {

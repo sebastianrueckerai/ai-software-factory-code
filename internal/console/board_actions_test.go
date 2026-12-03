@@ -363,11 +363,12 @@ func TestRestartPlanClosesThePlanAndSaysWhenTheNewOneCannotBeFiled(t *testing.T)
 // raw reason never.
 func TestAnAsksOwnAnswersLeadAndTheRegistersFollow(t *testing.T) {
 	r := newRig(t)
-	reason := "The agent asks: which store?\nWhy: two fit\nRecommendation: SQLite, one file is enough"
+	reason := "The agent asks: which store?"
 	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-ch", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "add the feed"},
 		Escalation: reason, Choices: []string{"Postgres", "SQLite"}}}
 	facts := roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts = 1 })
 	facts["choices"], facts["reason"] = []any{"Postgres", "SQLite"}, reason
+	facts[factoryd.FactAsked] = factoryd.AskFacts{Question: "which store?", Why: "two fit", Recommendation: "SQLite, one file is enough"}
 	r.openCases = map[string][]factoryd.Case{"t-ch": {{ID: 1, TaskID: "t-ch", Kind: factoryd.CaseAgentEscalate, Status: factoryd.CaseAtHuman, Problem: "which store?",
 		Facts: facts}}}
 	ck, _ := r.loggedIn(t)

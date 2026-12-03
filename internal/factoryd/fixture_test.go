@@ -418,7 +418,7 @@ func TestExportFixtureTakesAnAsksKindFromItsCase(t *testing.T) {
 	ctx := context.Background()
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
-	out := g.faced(t, AgentAsks+"Which file?\nWhy: two match\nRecommendation: a.txt")
+	out := g.askFaced(t, AgentAsk{Kind: AskEscalation, Question: "Which file?", Reason: "two match", Recommendation: "a.txt"})
 	tl := &Timeline{Objects: g.r.objects, Events: g.s, Store: g.s}
 	task, _, err := g.s.Task(ctx, "t1")
 	if err != nil {

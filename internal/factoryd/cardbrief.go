@@ -349,6 +349,19 @@ func whyLine(why string) bool {
 	return n > 0 && n <= whyMax && !strings.Contains(why, "\n") && len(sentenceBreaks(why)) == 0
 }
 
+// faceWhyFault is the fault of an agent's why as a face shows it, past
+// the door's one sentence of at most whyMax runes (whyLine): "" for none.
+func faceWhyFault(why string) string {
+	why = strings.TrimSpace(why)
+	switch {
+	case strings.HasSuffix(why, "?"):
+		return "Your `reason` asks a question. Say as a statement why the question comes up now."
+	case strings.ContainsAny(why, ";\u2014"):
+		return "Your `reason` joins two clauses with a semicolon or a dash. Say it in one clause."
+	}
+	return ""
+}
+
 func resolves(refs RefResolver, n int) bool {
 	_, _, ok := refs.Issue(n)
 	return ok

@@ -462,6 +462,9 @@ type SessionResult struct {
 	// offered with its own escalation.
 	Reason  string
 	Choices []string
+	// Asked are the typed facts of the agent's escalation or request for
+	// information, which its case keeps.
+	Asked *AskFacts `json:",omitempty"`
 	// CheckIn is the check-in that ran at the session's start; nil when
 	// none ran. The workflow records its steps from it.
 	CheckIn *CheckInOutcome `json:",omitempty"`
@@ -1069,6 +1072,12 @@ const (
 	// too, takes no person's replan in its waits. A run from before takes
 	// one on a follow card.
 	versionFactoryPRUnbound workflow.Version = 1
+	// versionGateAsked (change id "gate-asked", read at the gate
+	// supervisor's escalation): the stop's reason holds the diagnosis, and
+	// the recommendation and the answer ride as typed facts (GateAsked). A
+	// run from before writes them as lines of the reason, as its history
+	// holds them, and its case shows no suggestion.
+	versionGateAsked workflow.Version = 1
 )
 
 // keysCard tells whether the run's card is its key's card in its plan: a
@@ -1177,6 +1186,7 @@ type taskRun struct {
 	// (versionCheckinMark), nil for none
 	tripMark          *CheckinStopMark
 	checkinStop       string           // the check-in spend stop the next trip is (CheckinStop*), "" for any other
+	askFacts          *AskFacts        // the typed facts of the next ask, which its case keeps; nil for none
 	autoMovedHead     workflow.Version // a moved head merges on its checks only with the gated change set, else every gate (versionAutoMovedHead)
 	gatedChange       string           // the change set of the head the gates passed (versionAutoMovedHead)
 	heldHeads         []string         // the heads the gates restarted on since the count of holds started, in order (versionAutoMovedHead)
@@ -1301,9 +1311,10 @@ type verdict struct {
 	final, reason string
 	findings      []string
 	stronger      bool
-	// escalate is the gate supervisor's reason for a human, cancelled its
-	// cancel of the activity (final failed)
+	// escalate is the gate supervisor's reason for a human, asked its
+	// typed facts, cancelled its cancel of the activity (final failed)
 	escalate  string
+	asked     *AskFacts
 	cancelled bool
 	// requested: the findings are a writer's change request, or the
 	// hold-out settlement's of a run from before; by is that writer, ""
@@ -2127,6 +2138,7 @@ func (t *taskRun) lifecycle() (string, error) {
 		t.recordUsage(u)
 		if decided && v.escalate != "" {
 			// a human's answer to a stopped session buys the next one
+			t.askFacts = v.asked
 			if final, why := held(t.awaitHuman(v.escalate, nil)); final != "" {
 				return t.finish(final, why)
 			}
@@ -2317,6 +2329,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			refund()
 			continue
 		case OutcomeNeedsInfo, OutcomeEscalate:
+			t.askFacts = res.Asked
 			if res.Outcome == OutcomeNeedsInfo {
 				if final, why := held(t.awaitPoster(res.Reason)); final != "" {
 					return t.finish(final, why)
@@ -3757,6 +3770,7 @@ func (t *taskRun) gateActivity(terminal bool, opts workflow.ActivityOptions, out
 		if !decided || v.escalate == "" {
 			return v, decided, err
 		}
+		t.askFacts = v.asked
 		if v, stop := t.gateEscalated(v.escalate); stop {
 			return v, true, nil
 		}
@@ -3961,6 +3975,7 @@ func (t *taskRun) watchRuns(terminal bool, run *gateRun, out any) (verdict, bool
 			}
 			v, stop := t.actOnGate(answered.trip, d, answered)
 			if stop && answered != run && v.escalate != "" {
+				t.askFacts = v.asked
 				v, stop = t.askBeside(answered, v.escalate)
 			}
 			if stop {
@@ -4086,15 +4101,17 @@ func CheckinReason(kind, reason string, findings []CheckFinding, review *Review)
 // The supervisor's words stand on one line each, so every line opening is
 // the code's.
 func GateStopReason(trip GateTrip, d GateDecision) string {
-	reason := fmt.Sprintf(GateStopped+"%s (attempt %d) past its bound of %s: %s", trip.Activity, trip.Attempt, trip.Bound,
+	return fmt.Sprintf(GateStopped+"%s (attempt %d) past its bound of %s: %s", trip.Activity, trip.Attempt, trip.Bound,
 		strings.ReplaceAll(d.Diagnosis, "\n", " "))
-	if d.Recommendation != "" {
-		reason += "\nRecommendation: " + strings.ReplaceAll(d.Recommendation, "\n", " ")
+}
+
+// GateAsked are the typed facts of the gate supervisor's escalation d: its
+// recommendation and the answer it names, which the stop's case keeps.
+func GateAsked(d GateDecision) *AskFacts {
+	if d.Recommendation == "" && d.Answer == "" {
+		return nil
 	}
-	if d.Answer != "" {
-		reason += "\nAnswer: " + d.Answer
-	}
-	return reason
+	return &AskFacts{Recommendation: d.Recommendation, Answer: d.Answer}
 }
 
 // actOnGate takes the decision on the still running activity: stop with
@@ -4108,7 +4125,17 @@ func (t *taskRun) actOnGate(trip GateTrip, d GateDecision, run *gateRun) (verdic
 	case ActionCancel:
 		return verdict{final: "failed", reason: "the gate supervisor cancelled " + trip.Activity + ": " + d.Diagnosis, cancelled: true}, true
 	case ActionEscalate:
-		return verdict{escalate: GateStopReason(trip, d)}, true
+		if workflow.GetVersion(t.ctx, "gate-asked", workflow.DefaultVersion, versionGateAsked) < versionGateAsked {
+			reason := GateStopReason(trip, d)
+			if d.Recommendation != "" {
+				reason += "\nRecommendation: " + strings.ReplaceAll(d.Recommendation, "\n", " ")
+			}
+			if d.Answer != "" {
+				reason += "\nAnswer: " + d.Answer
+			}
+			return verdict{escalate: reason}, true
+		}
+		return verdict{escalate: GateStopReason(trip, d), asked: GateAsked(d)}, true
 	}
 	return verdict{}, false
 }
@@ -4364,6 +4391,9 @@ type waitEnd interface {
 // resolved waits for nothing (versionCases).
 func (t *taskRun) awaitHumanUntil(reason string, choices []string, end waitEnd) (final, why string, answer []string) {
 	question := EscalationQuestion(reason)
+	if t.askFacts != nil && t.askFacts.Question != "" {
+		question = t.askFacts.Question
+	}
 	if err := t.ask(reason, question, choices); err != nil {
 		return "failed", escalateFailed + errMessage(err), nil
 	}
@@ -4392,7 +4422,8 @@ type queuedCase struct {
 func (t *taskRun) ask(reason, question string, choices []string) error {
 	t.resolution, t.caseID = nil, 0
 	var out TripOutcome
-	in := TripInput{TaskID: t.taskID, Reason: reason, Choices: choices, Head: t.head, CheckinStop: t.checkinStop, Death: t.death}
+	in := TripInput{TaskID: t.taskID, Reason: reason, Choices: choices, Head: t.head, CheckinStop: t.checkinStop, Death: t.death, Asked: t.askFacts}
+	t.askFacts = nil
 	if t.floorModel != nil && workflow.GetVersion(t.ctx, "trip-model", workflow.DefaultVersion, versionTripModel) >= versionTripModel {
 		in.Model = *t.floorModel
 	}
@@ -4992,7 +5023,14 @@ func (t *taskRun) awaitBurst(wake []string, pass func() (heard []int64, stop boo
 // awaitPoster asks the issue's author for what the agent needs (reason:
 // the agent's information request) and waits for the answer.
 func (t *taskRun) awaitPoster(reason string) (final, why string, changes []string) {
-	if err := workflow.ExecuteActivity(t.short, ActivityRequestInfo, t.taskID, reason).Get(t.ctx, &t.infoRequest); err != nil {
+	args := []any{t.taskID, reason}
+	if t.askFacts != nil {
+		// a request from before the typed facts schedules the inputs it
+		// always did
+		args = append(args, t.askFacts)
+	}
+	t.askFacts = nil
+	if err := workflow.ExecuteActivity(t.short, ActivityRequestInfo, args...).Get(t.ctx, &t.infoRequest); err != nil {
 		return "failed", "request information: " + errMessage(err), nil
 	}
 	t.anchors = append(t.anchors, anchor{comment: t.infoRequest, request: true, question: reason})
@@ -5333,10 +5371,11 @@ const AsklessReason = "the task waited for a human with no question open; the qu
 // console refuses a longer one.
 const MaxAnswer = 4000
 
-// EscalationQuestion is an escalation reason's first line, an agent's
-// question without its prefix.
+// EscalationQuestion is an escalation reason's first line. An agent's
+// question rides typed beside its reason (AskFacts), and its readers take
+// that.
 func EscalationQuestion(reason string) string {
-	q, _, _ := strings.Cut(strings.TrimPrefix(reason, AgentAsks), "\n")
+	q, _, _ := strings.Cut(reason, "\n")
 	return q
 }
 

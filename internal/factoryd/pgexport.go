@@ -53,6 +53,17 @@ const (
 // for a restart the card's newest live ask takes the ask, a step of rung 2
 // hands it up, and the face is production's (Face). No rung runs.
 func (r *Runner) PgFaceStop(ctx context.Context, taskID, reason string, choices []string) (int64, error) {
+	return r.pgFace(ctx, TripInput{TaskID: taskID, Reason: reason, Choices: choices})
+}
+
+// PgFaceAsk is PgFaceStop of an agent's escalation a, its facts typed on
+// the case as the session hands them on.
+func (r *Runner) PgFaceAsk(ctx context.Context, taskID string, a AgentAsk) (int64, error) {
+	return r.pgFace(ctx, a.PgTrip(taskID))
+}
+
+func (r *Runner) pgFace(ctx context.Context, in TripInput) (int64, error) {
+	taskID, reason, choices := in.TaskID, in.Reason, in.Choices
 	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return 0, err
@@ -63,7 +74,7 @@ func (r *Runner) PgFaceStop(ctx context.Context, taskID, reason string, choices 
 	} else {
 		var f CaseFacts
 		if f, err = r.tripFacts(ctx, t, "", ""); err == nil {
-			if c, _, err = r.tripCase(ctx, t, f, TripInput{TaskID: taskID, Reason: reason, Choices: choices}); err == nil {
+			if c, _, err = r.tripCase(ctx, t, f, in); err == nil {
 				c, _, err = r.store.OpenCase(ctx, c)
 			}
 		}

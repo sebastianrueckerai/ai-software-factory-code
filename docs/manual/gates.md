@@ -747,7 +747,9 @@ session's escalation buys the next session; to a gate's, it runs the
 gate again with the same arguments (a merge keeps its approval), and a
 change request sent meanwhile goes back to the agent. One `wait` and one
 `retry` per run; a disallowed or malformed answer, a refused or failed
-call escalates. The action, the diagnosis and the recommendation go on
+call escalates. The stop's case keeps the recommendation and the answer
+it names as typed facts: the face suggests that answer where it holds
+it, with the recommendation as its grounds. The action, the diagnosis and the recommendation go on
 the alert (`detail`, verdict `noise` for `wait`, `real` otherwise,
 `resolved_by` `supervisor`) and on the timeline (`gate_supervisor`). The
 call runs beside the gate:

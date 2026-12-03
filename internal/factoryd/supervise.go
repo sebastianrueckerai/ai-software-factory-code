@@ -471,7 +471,7 @@ func (s *Supervisor) AgentAsk(a AgentAsk) *Trip {
 		why := strings.TrimSuffix(oneLine(sanitize.Inbound(a.Reason)), ".")
 		return s.trip(&Trip{Kind: TripAgentCut, Detail: "the agent asks to cut the card: " + textutil.Truncate(why, 1000) + ". Its parts: " + strings.Join(parts, "; ")})
 	}
-	return s.trip(&Trip{Kind: kind, Detail: detail, decided: &Decision{Action: action, Reason: a.reason(), Choices: a.Choices, Tool: a.Tool, Need: a.Need}})
+	return s.trip(&Trip{Kind: kind, Detail: detail, decided: &Decision{Action: action, Reason: a.reason(), Choices: a.Choices, Tool: a.Tool, Need: a.Need, Asked: a.facts()}})
 }
 
 // TakeNudge is the nudge the last event earned, once.

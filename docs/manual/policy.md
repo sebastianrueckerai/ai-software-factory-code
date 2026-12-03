@@ -590,7 +590,19 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   `max_megapixels`, and both are sent explicitly.
 - `escalate` (`question`, `reason`, `recommendation`: what the
   agent would do and why, at most 2000 bytes; all required): free. The
-  issue comment and the console's escalation card show all three. The gateway posts it to factoryd's `POST /internal/escalations`
+  issue comment and the console's escalation card show all three. The
+  case keeps the question, the reason, the recommendation, the choices
+  and the picked `choice` as typed facts, and the face reads them as
+  fields: the reason is the why line as the agent wrote it, and the
+  picked choice is the suggested answer, with the recommendation as its
+  grounds. factoryd checks the question and the reason at the call, by
+  the rules of an ask on a card: the reason is one sentence of at most
+  160 characters, does not ask, and has no semicolon and no dash. A
+  refusal names the fault, and the agent asks again. On the third try
+  the words go to the human as written, and the face leads the why with
+  "Unchecked, in the agent's words:". A case stored before the typed
+  facts shows its stored text whole as its story line, with the kind's
+  own ask and why and no suggested answer. The gateway posts it to factoryd's `POST /internal/escalations`
   (bearer from secret `gateway-factoryd`, key `token`); factoryd hands
   it to the running session, answers 202 only once the session took it
   (a session that stops or ends first answers 409, and the agent is told
@@ -610,7 +622,10 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   comments the request on the issue, mentioning
   the author and the project's `notify` list (the policy's approvers when
   it is empty), whose Forgejo bells ring, moves the task to
-  `waiting-poster` and records an `info_request` alert. The issue author's
+  `waiting-poster` and records an `info_request` alert. The request's
+  anchor (column `asked` of `intake_events`) and its case keep the
+  question, what the agent tried and what it needs as typed facts, which
+  the face reads as fields. The issue author's
   next comment resumes it whatever their access (intake event
   `poster_comment`, signal `poster_comment`), and so does a writer's.
   That comment (roadmap 237) opens a

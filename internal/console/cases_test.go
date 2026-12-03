@@ -444,7 +444,8 @@ func TestCaseFaceScrubsTheQuestionAndNamesTheRecommendationsWriter(t *testing.T)
 	r := newRig(t)
 	seatCases(r)
 	r.openCases["t-a"][2].Kind = factoryd.CaseAgentEscalate
-	r.openCases["t-a"][2].Facts = map[string]any{"reason": factoryd.AgentAsks + "the pull from https://user:pass@git.example/x failed: go on?"}
+	question := "the pull from https://user:pass@git.example/x failed: go on?"
+	r.openCases["t-a"][2].Facts = map[string]any{"reason": factoryd.AgentAsks + question, factoryd.FactAsked: factoryd.AskFacts{Question: question}}
 	r.caseAsks = map[int64]factoryd.CaseAsk{3: {At: time.Now(), Detail: map[string]any{"recommendation": "wait", "recommended_by": "the check-in",
 		"preselected": map[string]any{"action": "close"}}},
 		4: {At: time.Now(), Detail: map[string]any{"recommendation": "close: no writer words"}}}

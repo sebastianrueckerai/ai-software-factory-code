@@ -439,6 +439,16 @@ func (g tripRig) trip(t *testing.T, reason string) TripOutcome {
 	return out
 }
 
+// askFaced is faced of the agent's ask a, its facts typed on the case.
+func (g tripRig) askFaced(t *testing.T, a AgentAsk) TripOutcome {
+	t.Helper()
+	out, err := g.r.OpenTrip(context.Background(), a.PgTrip("t1"), tripAttempt{N: 1})
+	if err != nil {
+		t.Fatalf("OpenTrip: %v", err)
+	}
+	return g.rung2Faces(t, out)
+}
+
 // faced is trip with rung 2's turn after it (rung2Faces).
 func (g tripRig) faced(t *testing.T, reason string) TripOutcome {
 	t.Helper()

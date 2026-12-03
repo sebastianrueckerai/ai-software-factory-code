@@ -660,7 +660,7 @@ func TestAnExtendOnAQuestionAtTheCapLeavesTheQuestionOpen(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
 	q := Case{ID: 7, TaskID: "t1", Kind: CaseAgentEscalate, Status: CaseAtHuman,
-		Facts: map[string]any{"trip": "trip-7", "reason": AgentAsks + "Which store keeps the snapshots?\nWhy: two fit\nRecommendation: SQLite", "choices": []any{"Postgres", "SQLite"}}}
+		Facts: map[string]any{"trip": "trip-7", "reason": AgentAsks + "Which store keeps the snapshots?", FactAsked: AskFacts{Question: "Which store keeps the snapshots?", Why: "two fit", Recommendation: "SQLite"}, "choices": []any{"Postgres", "SQLite"}}}
 	g.store.cases = append(g.store.cases, q)
 	card := g.store.tasks["t1"]
 	card.SpentEUR, card.HeldEUR, card.CeilingEUR = 1, 0, 10
@@ -724,7 +724,7 @@ func TestTheChatsRoomOnAWaitingQuestionDrawsAndLeavesItOpen(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
 	q := Case{ID: 7, TaskID: "t1", Kind: CaseAgentEscalate, Status: CaseAtHuman,
-		Facts: map[string]any{"trip": "trip-7", "reason": AgentAsks + "Which store keeps the snapshots?\nWhy: two fit\nRecommendation: SQLite", "choices": []any{"Postgres", "SQLite"}}}
+		Facts: map[string]any{"trip": "trip-7", "reason": AgentAsks + "Which store keeps the snapshots?", FactAsked: AskFacts{Question: "Which store keeps the snapshots?", Why: "two fit", Recommendation: "SQLite"}, "choices": []any{"Postgres", "SQLite"}}}
 	g.store.cases = append(g.store.cases, q)
 	card := g.store.tasks["t1"]
 	card.HeldEUR, card.CeilingEUR, card.Usage.Attempts = 0, 10, 1
@@ -751,7 +751,7 @@ func TestTheOffersPassKeepsAQuestionsFaceWithItsCaps(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
 	q := Case{ID: 7, TaskID: "t1", Kind: CaseAgentEscalate, Status: CaseAtHuman,
-		Facts: map[string]any{"trip": "trip-7", "reason": AgentAsks + "Which store keeps the snapshots?\nWhy: two fit\nRecommendation: SQLite", "choices": []any{"Postgres", "SQLite"}}}
+		Facts: map[string]any{"trip": "trip-7", "reason": AgentAsks + "Which store keeps the snapshots?", FactAsked: AskFacts{Question: "Which store keeps the snapshots?", Why: "two fit", Recommendation: "SQLite"}, "choices": []any{"Postgres", "SQLite"}}}
 	g.store.cases = append(g.store.cases, q)
 	card := g.store.tasks["t1"]
 	card.SpentEUR, card.HeldEUR = 1, 0
@@ -1271,7 +1271,7 @@ func TestAQuestionKeepsItsRecommendationThroughACap(t *testing.T) {
 	g := newFactsRig(t)
 	ctx := context.Background()
 	q := Case{ID: 7, TaskID: "t1", Kind: CaseAgentEscalate, Status: CaseAtHuman,
-		Facts: map[string]any{"trip": "trip-7", "reason": AgentAsks + "Which store keeps the snapshots?\nWhy: two fit\nRecommendation: SQLite", "choices": []any{"Postgres", "SQLite"}}}
+		Facts: map[string]any{"trip": "trip-7", "reason": AgentAsks + "Which store keeps the snapshots?", FactAsked: AskFacts{Question: "Which store keeps the snapshots?", Why: "two fit", Recommendation: "SQLite"}, "choices": []any{"Postgres", "SQLite"}}}
 	g.store.cases = append(g.store.cases, q)
 	g.store.caseSteps = map[int64][]CaseStep{7: {{CaseID: 7, Rung: 2, Actor: ChatUser, Outcome: StepHandedUp, Decision: ActHandover,
 		Grounds: "a stronger model reads the schema", Did: []CaseAction{{Action: ActHandover, Args: map[string]any{"model": "stronger"}, Result: resultRecommended}}}}}

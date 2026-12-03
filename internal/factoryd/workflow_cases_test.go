@@ -169,7 +169,7 @@ func TestWorkflowDedupesTheWebhookCopyOfTheAnswer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newWorkflowHarness(t)
 			h.escalationIDs = []int64{5, 9}
-			year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?\nWhy: none\nRecommendation: 2026"}
+			year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
 			h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
 			h.onChecks(ChecksResult{State: ChecksSuccess})
 			tc.first(h)
@@ -1859,7 +1859,7 @@ func TestWorkflowKeepsARepliesBeforeTheFaceOfASecondQuestion(t *testing.T) {
 	run := func(faceAt, replyAt time.Duration) int {
 		h := newWorkflowHarness(t)
 		h.escalationIDs = []int64{5, 9}
-		year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?\nWhy: none\nRecommendation: 2026"}
+		year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
 		h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
 		h.onChecks(ChecksResult{State: ChecksSuccess})
 		h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
@@ -1908,7 +1908,7 @@ func TestWorkflowFilesAKeptReplyUnderTheOlderQuestionItAnswers(t *testing.T) {
 	} {
 		h := newWorkflowHarness(t)
 		h.escalationIDs = []int64{5, 9}
-		year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?\nWhy: none\nRecommendation: 2026"}
+		year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
 		h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
 		h.onChecks(ChecksResult{State: ChecksSuccess})
 		h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
@@ -1939,7 +1939,7 @@ func TestWorkflowFilesAKeptReplyUnderTheOlderQuestionItAnswers(t *testing.T) {
 func twoHeldStops(t *testing.T, sigs func(h *workflowHarness)) (answers []string, summary string) {
 	h := newWorkflowHarness(t)
 	h.rungOne = true
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?\nWhy: none\nRecommendation: 2026"}
+	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
 	h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	sigs(h)
@@ -2007,7 +2007,7 @@ func TestWorkflowTakesCopiesOfACaseResolvedInsideItsWaits(t *testing.T) {
 func TestWorkflowTakesNoFaceOlderThanItsEscalation(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.escalationIDs = []int64{5, 9}
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?\nWhy: none\nRecommendation: 2026"}
+	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
 	h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
@@ -2129,8 +2129,8 @@ func TestWorkflowRecordsACommentKeptForAFaceThatNeverCame(t *testing.T) {
 func TestWorkflowFilesAReplyOlderThanTheNewestQuestionAtOnce(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.escalationIDs = []int64{5, 9}
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?\nWhy: none\nRecommendation: 2026"}
-	month := SessionResult{Outcome: OutcomeEscalate, SessionID: "s3", Reason: "The agent asks: Which month?\nWhy: none\nRecommendation: May"}
+	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
+	month := SessionResult{Outcome: OutcomeEscalate, SessionID: "s3", Reason: "The agent asks: Which month?", Asked: &AskFacts{Question: "Which month?", Why: "none", Recommendation: "May"}}
 	h.onSessions(licenseQuestion, year, month)
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
 	h.signalAfter(2*time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "2026", Comment: 10})
