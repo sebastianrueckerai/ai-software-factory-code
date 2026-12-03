@@ -4112,6 +4112,74 @@ func TestChatAskPressOfARetryRetriedSinceTheOffer(t *testing.T) {
 	chatRows(t, r.events, before, "sebastian")
 }
 
+// newerMerge supersedes card t-m's pending merge request 4 with request 5
+// at head def4567890, as a push after the offer does.
+func newerMerge(r *rig) {
+	r.approvals.mu.Lock()
+	defer r.approvals.mu.Unlock()
+	for i := range r.approvals.rows {
+		if r.approvals.rows[i].ID == 4 {
+			r.approvals.rows[i].Status = "superseded"
+		}
+	}
+	r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 5, Kind: factoryd.ApprovalMerge, TaskID: "t-m", Project: "sf/code",
+		PRNumber: 9, Status: "pending", Spec: json.RawMessage(`{"risk_class":"high","head_sha":"def4567890"}`)})
+}
+
+// newerMergeRefused is the refusal of a press whose offer captured merge
+// request 4 once request 5 is pending.
+const newerMergeRefused = "Refused: A newer merge request of #5 is pending since the offer: request 5 at head def4567, not request 4. Offer the choice again for the new head."
+
+// An ask that binds approve_merge captures the pending merge request it
+// offers: a newer request pending since the offer refuses the press, which
+// names the newer request and its head, and approves nothing.
+func TestChatAskPressRefusesANewerMergeRequest(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
+	ck, s := r.loggedIn(t)
+	g.replies = [][]string{{call(1, "ask", `{"ask":"Merge #5?","choices":["merge it","hold"],"tool":"approve_merge","args":{"task_id":"t-m"},"choice":"merge it"}`)}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"ask to merge #5"}})
+	if p, ok := chat.proposal(askToken(t, chat)); !ok || string(p.Args) != `{"task_id":"t-m","request":4}` {
+		t.Fatalf("the binding's arguments = %s, want the captured request 4", p.Args)
+	}
+	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
+	id := rows[len(rows)-1].ID
+	newerMerge(r)
+	before := r.events.count()
+	g.replies = [][]string{{say("A newer head waits, so I ask again.")}}
+	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"merge it"}})
+	equal(t, "the press after a newer request", []any{code, events}, []any{http.StatusOK, []string{
+		`tool {"arguments":{"task_id":"t-m","request":4},"duration_ms":0,"name":"approve_merge","result":"` + newerMergeRefused + `"}`,
+		`text {"text":"A newer head waits, so I ask again."}`, `done {}`}})
+	if len(r.fg.reviews) != 0 {
+		t.Fatalf("the refused press posted reviews %v", r.fg.reviews)
+	}
+	chatRows(t, r.events, before, "sebastian")
+}
+
+// A proposal of approve_merge, deny_merge or request_changes captures the
+// pending request it offers, and its Do it refuses a newer one.
+func TestChatProposalDoItRefusesANewerMergeRequest(t *testing.T) {
+	r, _, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	g.replies = [][]string{{call(1, "approve_merge", `{"task_id":"t-m"}`)}}
+	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"approve #5"}})
+	if len(tokens) != 1 || !strings.HasPrefix(events[0], `proposal {"arguments":{"task_id":"t-m","request":4},`) {
+		t.Fatalf("the proposal = %v, want the captured request 4", events)
+	}
+	newerMerge(r)
+	before := r.events.count()
+	g.replies = [][]string{{say("A newer head waits.")}}
+	_, events, _ = chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
+	equal(t, "the Do it after a newer request", events, []string{
+		`tool {"arguments":{"task_id":"t-m","request":4},"duration_ms":0,"name":"approve_merge","result":"` + newerMergeRefused + `"}`,
+		`text {"text":"A newer head waits."}`, `done {}`})
+	if len(r.fg.reviews) != 0 {
+		t.Fatalf("the refused Do it posted reviews %v", r.fg.reviews)
+	}
+	chatRows(t, r.events, before, "sebastian")
+}
+
 // An open ask needs its human as an escalation does: it counts in the
 // switcher's needs-you and waits-you sides and in the board's need-you
 // cell, and its row queues the messenger copy at the needs-you level for
@@ -5671,7 +5739,7 @@ func TestChatRefusalsNameTheState(t *testing.T) {
 		}
 	}
 	equal(t, "stream tail", events[9:], []string{
-		`proposal {"arguments":{"task_id":"t-mr"},"description":"Approve a merge, #15 t-mr \"Add the index.\"","expires":"EXPIRES","id":"TOKEN","tool":"approve_merge"}`,
+		`proposal {"arguments":{"task_id":"t-mr","request":5},"description":"Approve a merge, #15 t-mr \"Add the index.\"","expires":"EXPIRES","id":"TOKEN","tool":"approve_merge"}`,
 		`done {}`})
 	chatRows(t, r.events, before, "sebastian",
 		factoryd.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered,
@@ -5824,14 +5892,14 @@ func TestApproveMergeProposalWarns(t *testing.T) {
 			`c.go: three; d.go: four; e.go: five; and 2 more. Failing checks: test, security.`
 		r13 = `Approve a merge, #13 t-e "Use a replica?"`
 	)
-	proposal := func(task, desc string) string {
-		b, _ := json.Marshal(map[string]any{"id": "TOKEN", "tool": "approve_merge", "arguments": json.RawMessage(`{"task_id":"` + task + `"}`), "description": desc,
-			"expires": "EXPIRES"})
+	proposal := func(task string, request int, desc string) string {
+		b, _ := json.Marshal(map[string]any{"id": "TOKEN", "tool": "approve_merge", "arguments": json.RawMessage(fmt.Sprintf(`{"task_id":%q,"request":%d}`, task, request)),
+			"description": desc, "expires": "EXPIRES"})
 		return "proposal " + string(b)
 	}
 	refused := `tool {"arguments":{"task_id":"t-c1"},"duration_ms":0,"name":"approve_merge","result":"Refused: Card #21 runs an agent session, ` +
 		`not a pending merge request: send it a message, which reaches its session, and its pull request comes when the session ends."}`
-	equal(t, "stream", events, []string{proposal("t-r", r11), proposal("t-m", r5), proposal("t-e", r13), refused, `done {}`})
+	equal(t, "stream", events, []string{proposal("t-r", 6, r11), proposal("t-m", 4, r5), proposal("t-e", 7, r13), refused, `done {}`})
 	stored, _ := r.chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 1)
 	equal(t, "what the agent reads of the first", stored[0].ToolCalls[0].Result, "Proposed to sebastian: "+r11+" Nothing runs until they press Do it.")
 	long := strings.Repeat("y", 250)

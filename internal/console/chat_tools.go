@@ -35,7 +35,11 @@ type recommended struct {
 
 // toolInput holds every tool's arguments; each tool reads its own.
 type toolInput struct {
-	TaskID      string  `json:"task_id,omitempty"`
+	TaskID string `json:"task_id,omitempty"`
+	// Request is the pending approval request that approve_merge,
+	// deny_merge or request_changes decides, as the offer captured it, so
+	// a press decides the request the human read and refuses a newer one.
+	Request     int64   `json:"request,omitempty"`
 	CaseID      int64   `json:"case_id,omitempty"`
 	Title       string  `json:"title,omitempty"`
 	Body        string  `json:"body,omitempty"`
@@ -675,7 +679,8 @@ func cardBody(in toolInput) string {
 // an approve_merge's with its warning, an answer's Merge it of a human
 // card with the pull request's head, which it carries; a card of another project refuses it, and so do an
 // approve_merge or a deny_merge without a pending merge request and a
-// github_export the console would refuse.
+// github_export the console would refuse. An approve_merge, a deny_merge or
+// a request_changes carries the pending request it names (Request).
 func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 	if tool.name == "routine_write" || tool.name == "routine_delete" {
 		return t.describeRoutine(tool, *in)
@@ -858,15 +863,21 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 		}
 	}
 	desc := strings.Join(parts, ", ")
-	if tool.name == "deny_merge" {
-		if _, err := t.mergeRequest(*in); err != nil {
+	if tool.name == "request_changes" {
+		id, err := t.planRequest(*in)
+		if err != nil {
 			return "", err
 		}
+		in.Request = id
+	}
+	if tool.name == "deny_merge" || tool.name == "approve_merge" {
+		q, err := t.mergeRequest(*in)
+		if err != nil {
+			return "", err
+		}
+		in.Request = q.ID
 	}
 	if tool.name == "approve_merge" {
-		if _, err := t.mergeRequest(*in); err != nil {
-			return "", err
-		}
 		steps, err := t.c.readTimeline(t.r.Context(), k.ID)
 		if err != nil {
 			return "", err
@@ -1320,16 +1331,39 @@ func (t *turn) pending(in toolInput, kinds ...string) (factoryd.ApprovalRequest,
 }
 
 // mergeRequest is the pending merge approval request of card id in the
-// chat's project, refused while its case climbs its rungs (mergeOnRungs).
+// chat's project, refused while its case climbs its rungs (mergeOnRungs),
+// and refused when the call's offer captured another request (Request).
 func (t *turn) mergeRequest(in toolInput) (factoryd.ApprovalRequest, error) {
 	q, k, ok, err := t.pending(in, factoryd.ApprovalMerge)
 	if err == nil && !ok {
 		err = wrongState(k, t.c.capFactsOf(t.r.Context(), k), "a pending merge request")
 	}
+	if err == nil && in.Request != 0 && q.ID != in.Request {
+		var spec factoryd.MergeSpec
+		json.Unmarshal(q.Spec, &spec) // #nosec G104 -- a spec that does not decode names no head
+		err = refuse(http.StatusConflict, fmt.Sprintf("A newer merge request of #%d is pending since the offer: request %d at head %s, not request %d. Offer the choice again for the new head.",
+			k.IssueNumber, q.ID, factoryd.ShortSHA(spec.HeadSHA), in.Request))
+	}
 	if err == nil {
 		err = t.mergeOnRungs(k, q)
 	}
 	return q, err
+}
+
+// planRequest is the id of plan card in's pending plan request, 0 for
+// none, refused when the call's offer captured another one (Request).
+func (t *turn) planRequest(in toolInput) (int64, error) {
+	q, k, ok, err := t.pending(in, factoryd.ApprovalPlan)
+	switch {
+	case err != nil || in.Request == 0 || ok && q.ID == in.Request:
+		return q.ID, err
+	case !ok:
+		return 0, refuse(http.StatusConflict, fmt.Sprintf("Plan request %d of #%d was pending at the offer and is not pending now. Read the plan, then offer the choice again.", in.Request, k.IssueNumber))
+	}
+	var spec factoryd.PlanSpec
+	json.Unmarshal(q.Spec, &spec) // #nosec G104 -- a spec that does not decode names no revision
+	return 0, refuse(http.StatusConflict, fmt.Sprintf("A newer plan request of #%d is pending since the offer: request %d for revision %d, not request %d. Offer the choice again for the new revision.",
+		k.IssueNumber, q.ID, spec.Revision, in.Request))
 }
 
 // mergeOnRungs refuses a decision on card k's merge request q while its
@@ -2100,6 +2134,9 @@ func init() {
 			required: []string{"task_id", "text"},
 			about:    "Ask the planner for changes to a plan.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
+				if _, err := t.planRequest(in); err != nil {
+					return "", nil, err
+				}
 				a, err := t.planActor()
 				if err != nil {
 					return "", nil, err

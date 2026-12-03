@@ -1181,3 +1181,30 @@ func TestRung2ConfirmsAPlanOnceItsHoldoutsAreDecided(t *testing.T) {
 		t.Fatalf("questions %+v, want the confirmation answered by %s", qs, factoryd.ChatUser)
 	}
 }
+
+// request_changes captures the pending plan request it is offered on, and
+// its run refuses once a newer revision's request is pending: the refusal
+// names the newer request and its revision, and nothing is sent back.
+func TestRequestChangesRefusesANewerPlanRequest(t *testing.T) {
+	r, trn, _ := planGuardRig(t, true)
+	plan := func(id int64, revision int, status string) factoryd.ApprovalRequest {
+		return factoryd.ApprovalRequest{ID: id, Kind: factoryd.ApprovalPlan, TaskID: "t-p", Project: "sf/code", Status: status,
+			Spec: json.RawMessage(fmt.Sprintf(`{"revision":%d,"sha256":"5e1f"}`, revision))}
+	}
+	r.approvals.mu.Lock()
+	r.approvals.rows = append(r.approvals.rows, plan(30, 1, "pending"))
+	r.approvals.mu.Unlock()
+	tool, _ := trn.c.chatTool("request_changes")
+	in := toolInput{TaskID: "t-p", Text: "split the API card"}
+	if _, err := trn.describe(tool, &in); err != nil || in.Request != 30 {
+		t.Fatalf("the offer = request %d, %v, want request 30", in.Request, err)
+	}
+	r.approvals.mu.Lock()
+	r.approvals.rows[len(r.approvals.rows)-1].Status = "superseded"
+	r.approvals.rows = append(r.approvals.rows, plan(31, 2, "pending"))
+	r.approvals.mu.Unlock()
+	before := r.events.count()
+	_, _, err := tool.run(trn, in)
+	refusedAs(t, err, http.StatusConflict, "A newer plan request of #20 is pending since the offer: request 31 for revision 2, not request 30. Offer the choice again for the new revision.")
+	chatRows(t, r.events, before, "sebastian")
+}

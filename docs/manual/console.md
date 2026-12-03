@@ -450,7 +450,11 @@ resources page, a period that recurs and no instant.
   A `new_card`, or an `answer` that files a card, meets every check of
   the filing but the post at the ask and at a proposal: the fields, the
   project, the image, the brief, the roadmap item, the intake and the
-  ready check with its acceptance tests and queue cap. The binding is a proposal of
+  ready check with its acceptance tests and queue cap. An
+  `approve_merge`, a `deny_merge` or a `request_changes` captures the
+  pending request it offers (`request`), at the ask and at a proposal. A
+  newer request pending at the press refuses the press and names the
+  newer request with its head or revision. The binding is a proposal of
   kind `ask`, kept out of the pending Do it list, so only the ask row
   offers it. The binding has no expiry: it lives as long as its ask is
   open, and an ask that closes takes its binding with it. Every press of
