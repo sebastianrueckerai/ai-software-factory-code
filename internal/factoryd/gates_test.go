@@ -3204,6 +3204,35 @@ func TestGateReproductionWithoutACommand(t *testing.T) {
 	startedWithin(t, objects, "gate_reproduction", from)
 }
 
+// An alert-filed card whose issue carries no command and whose session
+// filed nothing with file_repro is unfiled: no pod runs, and the stage
+// returns the card to the agent. A card no alert filed is not.
+func TestGateReproductionMarksAnAlertCardWithoutAFilingUnfiled(t *testing.T) {
+	for _, c := range []struct {
+		source, issue string
+		repro         answers.ReproAnswer
+		want          ReproResult
+		skipped       string
+	}{
+		{SourceAlert, "", answers.ReproAnswer{}, ReproResult{Unfiled: true}, `"skipped":"no file_repro filing"`},
+		{SourceAlert, "", answers.ReproAnswer{NotReproduced: "the cache key"}, ReproResult{NotReproduced: "the cache key"}, `"not_reproduced":"the cache key"`},
+		{"", "", answers.ReproAnswer{}, ReproResult{}, `"skipped":"no reproduction command"`},
+	} {
+		task := gateTask
+		task.Source, task.ReproCommand, task.AgentRepro = c.source, c.issue, c.repro
+		kube := newFakeKube()
+		objects := &fakeObjectStore{}
+		r, _, _ := newTestRunner(t, task, kube, objects)
+		val, err := execActivity(t, r, ActivityGateReproduction, "t1", int64(9), "c1")
+		if res := getInto[ReproResult](t, val, err); res != c.want || len(kube.podOrder) != 0 {
+			t.Fatalf("source %q, filing %+v: result %+v, pods %d; want %+v and no pod", c.source, c.repro, res, len(kube.podOrder), c.want)
+		}
+		if tl := timeline(t, objects); !strings.Contains(tl, c.skipped) {
+			t.Fatalf("source %q: timeline = %s, want %s", c.source, tl, c.skipped)
+		}
+	}
+}
+
 // The reproduction heartbeats from its start: a slow namespace setup (a
 // previous namespace still terminating) never runs into the heartbeat
 // timeout before the pod exists.

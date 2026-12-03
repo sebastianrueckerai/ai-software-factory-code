@@ -90,7 +90,9 @@ func (g PolicyGate) large() bool {
 // with the base the head. NotReproduced is the agent's note that it fixed
 // a fault it did not reproduce exactly, and why. Escalate is
 // the start escalation of a reproduction whose sandbox could not start:
-// no command ran, and the human's answer runs the gate again.
+// no command ran, and the human's answer runs the gate again. Unfiled: an
+// alert filed the card, its issue carries no command, and the session
+// whose change the gate judges filed nothing with file_repro.
 type ReproResult struct {
 	Ran           bool
 	Command       string
@@ -101,7 +103,15 @@ type ReproResult struct {
 	InTest        bool   `json:",omitempty"`
 	NotReproduced string `json:",omitempty"`
 	Escalate      string `json:",omitempty"`
+	Unfiled       bool   `json:",omitempty"`
 }
+
+// reproUnfiled is the finding of an Unfiled reproduction.
+const reproUnfiled = "an alert filed this card, and the session that made this change filed no reproduction. " +
+	"Call file_repro before you end, with one of its two forms: `command`, the shell command that shows the fault, " +
+	"which the gate runs at the commit live when the alert fired, where it must fail, and on your change, where it must pass " +
+	"(with `in_test` when the test itself builds the state before the fix); " +
+	"or `not_reproduced`, the fault you fixed and why your change fixes it, when no command shows it"
 
 func (r ReproResult) Passed() bool { return !r.Ran || r.Exit == 0 }
 
@@ -778,12 +788,16 @@ func (r *Runner) GateReproduction(ctx context.Context, taskID string, pr int64, 
 			"\n\nThe model review is asked whether the change is a strict improvement with no drawback.")
 	}
 	if t.ReproCommand == "" {
+		unfiled := t.Source == SourceAlert && note == ""
 		detail := map[string]any{"pr": pr, "commit": commit, "skipped": "no reproduction command"}
-		if note != "" {
+		switch {
+		case note != "":
 			detail = map[string]any{"pr": pr, "commit": commit, "not_reproduced": note}
+		case unfiled:
+			detail["skipped"] = "no file_repro filing"
 		}
 		r.record(ctx, t.ID, "gate_reproduction", gateEnd(t, GateReproduction, detail))
-		return ReproResult{NotReproduced: note}, nil
+		return ReproResult{NotReproduced: note, Unfiled: unfiled}, nil
 	}
 	// a sandbox that cannot start, its image's pin, its pod's or its
 	// worker's egress probe, is the start escalation, as a session's is

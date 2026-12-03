@@ -823,6 +823,9 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 			v, stop = failed("reproduction gate", err)
 			return nil, v, stop
 		}
+		if g.Reproduction.Unfiled {
+			return []string{reproUnfiled}, verdict{}, false
+		}
 		if !g.Reproduction.Passed() {
 			return []string{fmt.Sprintf("the task's reproduction command failed (exit %d) against %s: %s\noutput tail:\n%s",
 				g.Reproduction.Exit, commit, g.Reproduction.Command, g.Reproduction.Output)}, verdict{}, false

@@ -641,8 +641,8 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ScreeningAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileScreening, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.ReproAnswer](policy.ToolFileRepro, "An alert filed this card, or you fixed a fault that no command shows? "+
-		"File `command`, the command that shows the fault, or `not_reproduced`, the fault in words. The reproduction gate reads your last filing. Your session goes on."),
+	mcp.AddTool(srv, filingTool[answers.ReproAnswer](policy.ToolFileRepro, "Call it before you end when an alert filed this card, or when you fixed a fault no command shows. "+
+		"File `command`, the command that shows the fault, or `not_reproduced`, the fault in words. The gate reads this session's last filing; your session goes on."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReproAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileRepro, in), nil, nil
 		})

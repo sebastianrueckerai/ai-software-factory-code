@@ -54,7 +54,12 @@ activities, each with a timeline step and a comment on the pull request:
    base too is recorded `not_reproduced_at_base` and proves no fix. Exit 0
    at the head passes the gate. Anything else at the head sends the next attempt back to the agent on the stronger rung with
    the exit code and the output tail as findings, like red checks. The
-   namespace and the token go when it ends.
+   namespace and the token go when it ends. A card an alert filed whose
+   issue carries no command, and whose session filed nothing with
+   `file_repro`, runs no pod: the gate records `no file_repro filing`,
+   and the stage sends the card back to the agent with a finding that
+   names `file_repro` and both its forms, like red checks. Only at the
+   stage's cap does the card go to a human.
 4. `ModelReview` asks the `review_model` of the task's class for
    `{"verdict": "approve|concerns", "summary", "findings"}` over the brief
    (with the issue author and their standing, writer or outside account:

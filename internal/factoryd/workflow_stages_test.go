@@ -264,6 +264,31 @@ func TestStagesHumanFindingsGoToTheCard(t *testing.T) {
 	}
 }
 
+// An alert-filed card whose session pushed a change and filed no
+// reproduction goes back to the agent with a finding that names
+// file_repro and both of its forms; the next session's filing passes.
+func TestStagesAnUnfiledReproductionGoesBackToTheAgent(t *testing.T) {
+	g := newGateHarnessWith(t, stagesWorkflow(3, nil), func(g *gateHarness) {
+		g.repro = []ReproResult{{Unfiled: true}, {NotReproduced: "the cache key"}}
+	})
+	g.onSessions(pushed("s1", "c1"), pushed("s2", "c1"))
+	g.onChecks(ChecksResult{State: ChecksSuccess})
+	g.signalAfter(10*time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+
+	g.run(t)
+	if len(g.sessions) != 2 || !slices.Equal(g.sessions[1].Findings, []string{reproUnfiled}) {
+		t.Fatalf("sessions %d, findings %q; want a second session told %q", len(g.sessions), g.sessions[len(g.sessions)-1].Findings, reproUnfiled)
+	}
+	for _, w := range []string{"file_repro", "`command`", "`not_reproduced`", "an alert filed this card"} {
+		if !strings.Contains(reproUnfiled, w) {
+			t.Errorf("finding %q does not name %q", reproUnfiled, w)
+		}
+	}
+	if !slices.Equal(g.steps[:4], []string{"policy", "repro c1", "policy", "repro c1"}) {
+		t.Fatalf("steps = %v, want the reproduction gate again on the second session's end", g.steps)
+	}
+}
+
 // on_findings fail ends the task at the stage.
 func TestStagesFailFindingsFailTheTask(t *testing.T) {
 	g := newGateHarnessWith(t, stagesWorkflow(3, func(w *policy.Process) {
