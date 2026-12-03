@@ -92,16 +92,9 @@ type fakeKube struct {
 	nextLogs    []string // the log bodies the next created pods take at their creation, in order
 }
 
-// hangLogs as a pod's log body keeps the stream open until the reader's
+// hangLogs in a pod's log body holds the stream there until the reader's
 // context ends: a worker that runs on without output.
 const hangLogs = "<hang>"
-
-type ctxReader struct{ ctx context.Context }
-
-func (r ctxReader) Read([]byte) (int, error) {
-	<-r.ctx.Done()
-	return 0, io.EOF
-}
 
 type fakePod struct {
 	ns, name string
@@ -471,9 +464,6 @@ func (k *fakeKube) PodLog(ctx context.Context, namespace, name string) (io.ReadC
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	if p.logs == hangLogs {
-		return io.NopCloser(ctxReader{ctx}), nil
-	}
 	body := p.logs
 	if before, after, ok := strings.Cut(body, cutLogs); ok {
 		k.mu.Lock()
@@ -486,7 +476,7 @@ func (k *fakeKube) PodLog(ctx context.Context, namespace, name string) (io.ReadC
 		}
 		body = before + after
 	}
-	r := heldLog(ctx, body, map[string]<-chan struct{}{sigtermLogs: p.term, tokenLogs: k.tokenTaken, gateLogs: k.gate, gate2Logs: k.gate2})
+	r := heldLog(ctx, body, map[string]<-chan struct{}{hangLogs: nil, sigtermLogs: p.term, tokenLogs: k.tokenTaken, gateLogs: k.gate, gate2Logs: k.gate2})
 	if rest, ok := strings.CutPrefix(body, trickleLogs); ok {
 		r = iotest.HalfReader(strings.NewReader(rest))
 	}
@@ -539,7 +529,7 @@ const (
 )
 
 // heldLog serves body, holding the stream at each marker of holds until
-// the marker's channel closes.
+// the marker's channel closes, a nil channel's until ctx ends.
 func heldLog(ctx context.Context, body string, holds map[string]<-chan struct{}) io.Reader {
 	var parts []io.Reader
 	for {
@@ -589,7 +579,7 @@ func (k *fakeKube) scriptPods(start int, bodies ...string) {
 // script assigns p's log body and unblocks its log streams.
 func (p *fakePod) script(body string) {
 	// the worker ends every line it prints
-	if body != hangLogs && body != "" && !strings.HasSuffix(body, "\n") {
+	if body != "" && !strings.HasSuffix(body, "\n") {
 		body += "\n"
 	}
 	p.logs = body

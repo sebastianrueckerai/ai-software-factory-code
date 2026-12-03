@@ -106,7 +106,8 @@ func TestStopOfASessionWithNothingToTakeAsksNothing(t *testing.T) {
 
 // A stop whose take begins while the pod answers a commit's ask: the take's
 // own ask waits for that answer, and the take's head is the tip and the
-// result's.
+// result's. The agent's escalation, sent while the pod holds the commit's
+// ask, is the stop.
 func TestAStopsTakeWaitsForACommitsAsk(t *testing.T) {
 	runner, objects, serve := commitRig(t, time.Hour, nil,
 		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
@@ -115,18 +116,26 @@ func TestAStopsTakeWaitsForACommitsAsk(t *testing.T) {
 	kube.keepDeleted = true
 	runner.stopWait = 3 * time.Second
 	setDetectors(runner, map[string]int{policy.DetectorNoProgress: 3})
-	setLimits(runner, func(l *policy.Limits) { l.AgentTime = 300 * time.Millisecond })
 	alone := yieldHold(t, serve, func() bool {
 		kube.mu.Lock()
 		defer kube.mu.Unlock()
 		return len(kube.deletedPods) > 0
 	}, 0)
+	hold := serve.hold
+	serve.hold = func(i int) int {
+		if i == 0 {
+			if err := runner.EscalateSession(t.Context(), "t2", licenseAsk); err != nil {
+				t.Errorf("EscalateSession = %v", err)
+			}
+		}
+		return hold(i)
+	}
 	close(kube.gate)
 
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
 		checkpointLine(agentHead(1))+sigtermLogs)
-	if err != nil || res.Outcome != OutcomeWallClock {
-		t.Fatalf("result = (%+v, %v), want a wall-clock stop", res, err)
+	if err != nil || res.Outcome != OutcomeEscalate {
+		t.Fatalf("result = (%+v, %v), want the escalation's stop", res, err)
 	}
 	if !alone() {
 		t.Fatal("the stop's take asked the pod while the commit's ask ran, want it to wait for the commit's answer")

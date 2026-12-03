@@ -1721,9 +1721,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		commitPush.tried, commitPush.asked, commitPush.at = head, head, time.Now()
 		gen := commitPush.gen.Load()
 		s := s
-		// the bundle in hand, the landing runs to its own bound, the
-		// session's end bounding it only when it waits too long
-		landCtx, cancel := context.WithTimeout(context.WithoutCancel(sessCtx), commitLandBound)
+		cut, cancel := context.WithCancel(context.WithoutCancel(sessCtx))
 		run := &commitRun{asked: make(chan struct{}), done: make(chan struct{}), cancel: cancel}
 		commitPush.run.Store(run)
 		go func() {
@@ -1759,6 +1757,10 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 				commitPush.retry.Store(true)
 				return
 			}
+			// the bundle in hand, the landing runs to its own bound, the
+			// session's end cutting it only when it waits too long
+			landCtx, landed := context.WithTimeout(cut, commitLandBound)
+			defer landed()
 			r.landWip(landCtx, t, s, commit, bundle, commitPush.ended.Load)
 		}()
 	}

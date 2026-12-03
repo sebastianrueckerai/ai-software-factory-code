@@ -2962,8 +2962,12 @@ func awaitTicks(t *testing.T, r *Runner, n int64) {
 // yieldHold holds the pod's first ask, a commit's, until begun says the push
 // that takes the session's work began, then until that push's own ask comes
 // or 2 s pass, and answers it with status (0 for the fake's own). alone
-// says whether the second ask came only once the first was answered.
+// says whether the second ask came only once the first was answered. The
+// yield waits an hour for the held answer, so no load decides the order.
 func yieldHold(t *testing.T, serve *wipServe, begun func() bool, status int) (alone func() bool) {
+	old := commitYieldWait
+	commitYieldWait = time.Hour
+	t.Cleanup(func() { commitYieldWait = old })
 	var answered, overlapped atomic.Bool
 	serve.hold = func(i int) int {
 		switch i {
@@ -3099,6 +3103,13 @@ func TestAHeadTheWorkerNoLongerNamesIsNotPushed(t *testing.T) {
 	runner, objects, serve := commitRig(t, 100*time.Millisecond, nil,
 		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
 		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("main\n"), 0o644) })
+	// the first push ends only once the session read all three checkpoints
+	serve.hold = func(i int) int {
+		if i == 0 {
+			eventually(t, "the three checkpoints read", func() bool { return linesRead(runner) >= 3 })
+		}
+		return 0
+	}
 	awaitThen(t, runner, "the first commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 1 },
 		func() { awaitTicks(t, runner, 10) }) // five gaps and more
 
@@ -3436,9 +3447,10 @@ func TestAPodDeathAfterACommitsPushKeepsTheCommit(t *testing.T) {
 		p.uid, p.node = deathUID, "sf-1"
 		p.containers = []ContainerState{{Name: "clone", State: "terminated", Reason: "Completed"}, {Name: "worker", State: "terminated", Reason: "Error", ExitCode: 137}}
 	}
-	at := time.Now().Add(time.Second)
+	// the guard's kill comes when the death is read, inside the pod's life
+	at := sync.OnceValue(time.Now)
 	kernel := &scriptedKernel{kills: func(int) []KernelKill {
-		return []KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: at, Seq: 711}}
+		return []KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: at(), Seq: 711}}
 	}}
 	runner.cfg.Cluster, runner.cfg.Kernel, runner.deathWait = newFakeClusterStore(), kernel, 200*time.Millisecond
 	awaitThen(t, runner, "the commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 1 }, nil)
@@ -3743,9 +3755,10 @@ func TestAPodDeathAfterARestartReportsTheLandedPush(t *testing.T) {
 		p.uid, p.node = deathUID, "sf-1"
 		p.containers = []ContainerState{{Name: "clone", State: "terminated", Reason: "Completed"}, {Name: "worker", State: "terminated", Reason: "Error", ExitCode: 137}}
 	}
-	at := time.Now().Add(time.Second)
+	// the guard's kill comes when the death is read, inside the pod's life
+	at := sync.OnceValue(time.Now)
 	kernel := &scriptedKernel{kills: func(int) []KernelKill {
-		return []KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: at, Seq: 711}}
+		return []KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: at(), Seq: 711}}
 	}}
 	runner.cfg.Cluster, runner.cfg.Kernel, runner.deathWait = newFakeClusterStore(), kernel, 200*time.Millisecond
 	session, landed := restartRig(t, runner, objects, serve, true, "")
@@ -3805,11 +3818,15 @@ func holdReceivePack(g *forgejoGit) (landing, release chan struct{}) {
 
 // A factoryd that stops while a commit's push lands on the fork waits for
 // that landing before its session returns: nothing of a returned session
-// lands on the branch its next attempt leases.
+// lands on the branch its next attempt leases. The landing's bound is an
+// hour, so the held landing, not the load, decides when it ends.
 func TestADetachedSessionWaitsForItsCommitsLanding(t *testing.T) {
 	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
 		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
 	})
+	old := commitLandBound
+	commitLandBound = time.Hour
+	t.Cleanup(func() { commitLandBound = old })
 	landing, release := holdReceivePack(serveForgejoGit(t, runner, serve, botLogin))
 	close(runner.kube.(*fakeKube).gate)
 	stop, returned := make(chan struct{}), make(chan struct{})
@@ -3867,6 +3884,34 @@ func TestACommitsLandingIsBoundedBelowTheSlotWait(t *testing.T) {
 	}
 	if tip := forkTip(serve); tip != serve.base {
 		t.Fatalf("task branch = %s, want the start", tip)
+	}
+}
+
+// A commit's landing runs to commitLandBound from the bundle in hand: the
+// ask of the pod before it takes none of it. The bound is an instant while
+// the pod stages the work and an hour once it answers, and the work lands.
+func TestACommitsLandingBoundStartsWithTheBundleInHand(t *testing.T) {
+	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
+		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
+	})
+	old := commitLandBound
+	commitLandBound = time.Nanosecond
+	t.Cleanup(func() { commitLandBound = old })
+	serve.hold = func(int) int {
+		commitLandBound = time.Hour
+		return 0
+	}
+	landed := func() bool {
+		return wipSteps(t, objects, "t2", "wip_pushed")+wipSteps(t, objects, "t2", "wip_push_failed") == 1
+	}
+	awaitThen(t, runner, "the commit's landing", landed, nil)
+
+	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
+		checkpointLine(agentHead(1))+gateLogs+pushedLine("c1")+"\n"+resultLine(true, "pushed")); err != nil {
+		t.Fatal(err)
+	}
+	if n, failed := wipSteps(t, objects, "t2", "wip_pushed"), wipSteps(t, objects, "t2", "wip_push_failed"); n != 1 || failed != 0 {
+		t.Fatalf("wip_pushed = %d, wip_push_failed = %d; want the landing within the bound it took with the bundle", n, failed)
 	}
 }
 
