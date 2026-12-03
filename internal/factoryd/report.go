@@ -519,7 +519,7 @@ func (r *Runner) fileRepro(ctx context.Context, t Task, raw json.RawMessage) ([]
 			"If you fixed a fault without reproducing it, file `not_reproduced`."}, nil
 	default:
 		if reason := ValidateReproCommand(a.Command); reason != "" {
-			return []string{tool + ": the command " + reason + ". File a command that runs in place: undo each cd with cd -, and create no git worktree."}, nil
+			return []string{tool + ": the command " + reason + ". File it again: undo each cd with cd -, and create no git worktree."}, nil
 		}
 	}
 	return nil, r.store.SetAgentRepro(ctx, t.ID, a)

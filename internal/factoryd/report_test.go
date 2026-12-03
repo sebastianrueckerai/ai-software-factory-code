@@ -879,7 +879,7 @@ func TestFileReproAnswer(t *testing.T) {
 		}
 		return found
 	}
-	const runsInPlace = ". File a command that runs in place: undo each cd with cd -, and create no git worktree."
+	const runsInPlace = ". File it again: undo each cd with cd -, and create no git worktree."
 	for _, c := range []struct{ task, answer, want string }{
 		{"t-alert", `{}`, "file_repro: file exactly one of `command` and `not_reproduced`."},
 		{"t-alert", `{"command":"go test ./x","not_reproduced":"the key"}`, "file_repro: file exactly one of `command` and `not_reproduced`."},
