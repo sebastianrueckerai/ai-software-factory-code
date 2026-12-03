@@ -1443,3 +1443,19 @@ func TestForgejoErrorsMaskTheCredentialTheRequestCarried(t *testing.T) {
 		}
 	}
 }
+
+// Forgejo answers a path of a repository without a commit, and a
+// directory, with a list: the file is not there.
+func TestForgejoFileContentOfAListIsNotFound(t *testing.T) {
+	for _, list := range []string{`[]`, `[{"name":"images.yaml","type":"file"}]`} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, list)
+		}))
+		f := &Forgejo{BaseURL: srv.URL, BotUser: "factory-bot", BotPassword: "bot-pw"}
+		_, _, err := f.FileContent(context.Background(), "miniflux-none", "miniflux-none", "main", "factory/images.yaml")
+		srv.Close()
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("FileContent of the answer %s = %v, want ErrNotFound", list, err)
+		}
+	}
+}
