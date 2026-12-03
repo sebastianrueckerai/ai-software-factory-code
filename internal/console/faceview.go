@@ -489,6 +489,8 @@ func (c *Console) waitsOf(ctx context.Context, v *boardView, k card) template.HT
 		words = "waits for " + k.WaitingOn
 	case k.Blocked > 0 && k.Status == "queued":
 		words = "waits for " + k.BlockedOn
+	case k.Status == "running" && strings.HasPrefix(k.QueueReason, factoryd.NodeWaitReason):
+		words = k.QueueReason
 	case k.Status == "waiting-image":
 		words = "waits for its image"
 	case k.Status == "queued":

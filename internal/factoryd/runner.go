@@ -199,6 +199,10 @@ type Runner struct {
 	// container may wait with a configuration error (configErrorGrace);
 	// a test shortens both
 	startPoll, configGrace time.Duration
+	// roomPoll is how often a session waiting for a node reads them again
+	roomPoll time.Duration
+	// rooms orders the sessions waiting for a node
+	rooms roomQueue
 	// workerPort replaces harness.MessagePort in tests
 	workerPort int
 	// newOwner names a RunSession attempt (LiveSession.Owner); nil: random
@@ -615,7 +619,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube Kube, forgejo *Forgejo, compl
 	runner := &Runner{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
 		Checkin: &checkinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token}, endpointWait: checkinBriefWait,
 		objects: objects, timeline: cfg.Timeline, grace: workerTerminationGrace, askMargin: 5 * time.Second, stopWait: workerTerminationGrace + 5*time.Second, cheapCap: cheapAttemptCap, deathWait: deathWait, ciDeathWait: ciRecordWait, ciDeathPoll: ciRecordPoll,
-		startPoll: 2 * time.Second, configGrace: configErrorGrace, Scrub: redact.New(), checksMargin: checksPollMargin,
+		startPoll: 2 * time.Second, roomPoll: roomPoll, configGrace: configErrorGrace, Scrub: redact.New(), checksMargin: checksPollMargin,
 		proofsWait: policy.ProofsCallWait, runnerStart: podStartWait}
 	return runner, nil
 }
@@ -684,6 +688,9 @@ func (s sessionSpec) readable(extra ...Repo) []Repo {
 // continues, and where it starts.
 type sessionSpec struct {
 	id string
+	// placed ends the session's claim on the room its pod takes, once the
+	// nodes count the pod; nil for a session that claimed none
+	placed func()
 	// owner is the RunSession attempt that runs the session
 	// (LiveSession.Owner), activity the activity it is an attempt of
 	// (LiveSession.Activity)
@@ -999,6 +1006,9 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 	// image pull can take minutes, but never past the session deadline.
 	wait := min(10*time.Minute, time.Until(deadline))
 	pod, err := r.awaitPodStart(ctx, ns, podName, wait, workerStop)
+	if s.placed != nil {
+		s.placed()
+	}
 	if err != nil {
 		if errors.Is(err, errWorkerStop) {
 			detached = true

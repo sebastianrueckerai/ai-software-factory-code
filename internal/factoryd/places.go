@@ -3,6 +3,7 @@ package factoryd
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"log"
 	"slices"
 	"sync/atomic"
@@ -79,7 +80,6 @@ func (r *nodeRoom) admits(holders []Task, t Task) bool {
 	if !r.read {
 		return false
 	}
-	free := slices.Clone(r.free)
 	var needs []podNeed
 	for _, h := range holders {
 		if h.ID != t.ID && !r.running[r.namespace(h.ID)] {
@@ -89,7 +89,14 @@ func (r *nodeRoom) admits(holders []Task, t Task) bool {
 	slices.SortFunc(needs, func(a, b podNeed) int {
 		return cmp.Or(cmp.Compare(b.mem, a.mem), cmp.Compare(b.storage, a.storage), cmp.Compare(b.cpu, a.cpu))
 	})
-	for _, need := range append(needs, r.need(t.Track)) {
+	return placeAll(r.free, append(needs, r.need(t.Track)))
+}
+
+// placeAll places each of needs, in order, on the first node of free with
+// room for it, and reports whether all fit.
+func placeAll(free []podNeed, needs []podNeed) bool {
+	free = slices.Clone(free)
+	for _, need := range needs {
 		i := slices.IndexFunc(free, need.fitsIn)
 		if i < 0 {
 			return false
@@ -97,6 +104,43 @@ func (r *nodeRoom) admits(holders []Task, t Task) bool {
 		free[i] = podNeed{free[i].storage - need.storage, free[i].cpu - need.cpu, free[i].mem - need.mem}
 	}
 	return true
+}
+
+// fits reports whether need finds a node beside reserved, the pods placed
+// but not yet counted on a node.
+func (r *nodeRoom) fits(reserved []podNeed, need podNeed) bool {
+	return r.read && placeAll(r.free, append(slices.Clone(reserved), need))
+}
+
+// shortfall says in words which resource of need no untainted node has
+// free beside reserved: the first of memory, CPU and storage that none
+// holds, else that no node holds all three.
+func (r *nodeRoom) shortfall(reserved []podNeed, need podNeed) string {
+	if !r.read {
+		return "the nodes cannot be read"
+	}
+	free := slices.Clone(r.free)
+	for _, n := range reserved {
+		if i := slices.IndexFunc(free, n.fitsIn); i >= 0 {
+			free[i] = podNeed{free[i].storage - n.storage, free[i].cpu - n.cpu, free[i].mem - n.mem}
+		}
+	}
+	switch {
+	case !slices.ContainsFunc(free, func(f podNeed) bool { return f.mem >= need.mem }):
+		return "no node has " + byteText(need.mem) + " of memory free"
+	case !slices.ContainsFunc(free, func(f podNeed) bool { return f.cpu >= need.cpu }):
+		return fmt.Sprintf("no node has %dm of CPU free", need.cpu)
+	case !slices.ContainsFunc(free, func(f podNeed) bool { return f.storage >= need.storage }):
+		return "no node has " + byteText(need.storage) + " of ephemeral storage free"
+	}
+	return fmt.Sprintf("no node has %s of memory, %dm of CPU and %s of ephemeral storage free together", byteText(need.mem), need.cpu, byteText(need.storage))
+}
+
+func byteText(b int64) string {
+	if b%(1<<30) == 0 {
+		return fmt.Sprintf("%dGi", b>>30)
+	}
+	return fmt.Sprintf("%dMi", b>>20)
 }
 
 var placesFailing atomic.Bool

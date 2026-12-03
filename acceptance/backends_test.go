@@ -301,6 +301,8 @@ func (s *acceptanceStore) SetAdmitted(_ context.Context, id string) error {
 	return nil
 }
 
+func (s *acceptanceStore) SetNodeWait(context.Context, string, string) error { return nil }
+
 func (s *acceptanceStore) SetQueueReason(_ context.Context, id, reason string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

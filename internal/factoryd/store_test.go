@@ -1367,6 +1367,16 @@ func (s *fakeStore) SetQueueReason(ctx context.Context, id, reason string, now t
 	return nil
 }
 
+func (s *fakeStore) SetNodeWait(_ context.Context, id, reason string) error {
+	t, ok := s.tasks[id]
+	if !ok || t.QueueReason == reason || (reason != "" && t.Status != "running") || (reason == "" && !strings.HasPrefix(t.QueueReason, NodeWaitReason)) {
+		return nil
+	}
+	t.QueueReason = reason
+	s.tasks[id] = t
+	return nil
+}
+
 // SetResumeWait mirrors Postgres: a parked card goes queued with its
 // resumption's first time kept.
 func (s *fakeStore) SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error) {

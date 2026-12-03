@@ -270,6 +270,12 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 	if s.cache, s.image, err = r.setupNamespace(ctx, &t, base); err != nil {
 		return reportEnd{}, err
 	}
+	release, err := r.awaitRoom(ctx, t, s, activity.GetWorkerStopChannel(ctx))
+	if err != nil {
+		return reportEnd{}, err
+	}
+	defer release()
+	s.placed = release
 	deadline, startedAt := sessionDeadline(activity.GetInfo(ctx).Deadline.Add(-extra.room), s.agentTime), time.Now()
 	s.added, s.budget = t.Usage.TimeAdded(), t.BudgetEUR
 	if extra.room > 0 {

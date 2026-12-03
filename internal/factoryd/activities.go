@@ -1366,6 +1366,12 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 		if s.cache, s.image, err = r.setupNamespace(ctx, &t, base); err != nil {
 			return SessionResult{}, named("namespace", err)
 		}
+		release, err := r.awaitRoom(ctx, t, s, activity.GetWorkerStopChannel(ctx))
+		if err != nil {
+			return SessionResult{}, err
+		}
+		defer release()
+		s.placed = release
 		deadline, startedAt = sessionDeadline(activity.GetInfo(ctx).Deadline, s.agentTime), time.Now()
 		if s.checkinExtra > 0 || in.RoomExtra > 0 {
 			deadline = earliest(deadline, activity.GetInfo(ctx).StartedTime.Add(s.remaining))

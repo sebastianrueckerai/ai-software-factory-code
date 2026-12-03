@@ -394,6 +394,9 @@ type Store interface {
 	// queue_since from the first refusal with a reason of that kind, the
 	// count's at any numbers.
 	SetQueueReason(ctx context.Context, id, reason string, now time.Time) error
+	// SetNodeWait shows on running card id why its next session pod waits
+	// for a node (a NodeWaitReason line); "" clears a line of that kind.
+	SetNodeWait(ctx context.Context, id, reason string) error
 	// ListTasksByStatus lists tasks in status, highest priority first.
 	ListTasksByStatus(ctx context.Context, status string) ([]Task, error)
 	// FreezeCards lists the freeze cards in status, every repository's, in
@@ -2750,6 +2753,14 @@ func (s *PGStore) ResumeWaiters(ctx context.Context, repository string) ([]Task,
 	return s.tasks(ctx, `SELECT `+taskColumns+`
 		FROM tasks WHERE ($1 = '' OR repository = $1) AND `+boundCards+` AND status = 'queued' AND resumed_at IS NOT NULL
 		ORDER BY resumed_at, id`, repository) // #nosec G202 -- boundCards is built from constants
+}
+
+// SetNodeWait sets running card id's node wait line; "" clears a line of
+// that kind and nothing else.
+func (s *PGStore) SetNodeWait(ctx context.Context, id, reason string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET queue_reason = $2 WHERE id = $1 AND queue_reason <> $2
+		AND ((status = 'running' AND $2 <> '') OR starts_with(queue_reason, $3))`, id, reason, NodeWaitReason)
+	return err
 }
 
 // SetQueueReason writes reason on card id, with now as queue_since when

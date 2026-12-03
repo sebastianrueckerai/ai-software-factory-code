@@ -74,6 +74,7 @@ func (r *Runner) AdmitResume(ctx context.Context, taskID string, since time.Time
 		}
 	}
 	if !resumesIntoSlot(t) {
+		r.rooms.markResumed(taskID)
 		return ResumeSlot{Granted: true}, nil
 	}
 	slot, err := r.admitResume(ctx, t, since)
@@ -81,6 +82,7 @@ func (r *Runner) AdmitResume(ctx context.Context, taskID string, since time.Time
 		return ResumeSlot{}, err
 	}
 	if slot.Granted {
+		r.rooms.markResumed(taskID)
 		wakeResumed(ctx, r.store, r.cfg.Workflows, t.Repository)
 	} else if t.ResumedAt == nil {
 		mirrorTaskState(ctx, r.forgejo, t, "queued")

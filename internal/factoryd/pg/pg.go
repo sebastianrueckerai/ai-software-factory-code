@@ -30,6 +30,7 @@ const (
 	stepReplan        = factoryd.PgStepReplan
 	providerRefused   = factoryd.PgProviderRefused
 	GateStopped       = factoryd.GateStopped
+	NodeWaitReason    = factoryd.NodeWaitReason
 
 	// Const aliases the moved files reach in their own const expressions:
 	// a var alias is no constant, so these carry the const-ness over.
