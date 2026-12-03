@@ -2744,6 +2744,24 @@ func (c *Console) readTimeline(ctx context.Context, taskID string) ([]map[string
 	return out, sc.Err()
 }
 
+// timelineEntries are the steps' rows, oldest first: a session's interim
+// pushes in a row read as one, the newest, with their count.
+func timelineEntries(steps []map[string]any) []timelineEntry {
+	var rows []timelineEntry
+	for i := 0; i < len(steps); i++ {
+		m, n := steps[i], 1
+		for m["step"] == "wip_pushed" && i+1 < len(steps) && steps[i+1]["step"] == "wip_pushed" && steps[i+1]["session"] == m["session"] {
+			i, n, m = i+1, n+1, steps[i+1]
+		}
+		if n > 1 {
+			m = maps.Clone(m)
+			m["pushes"] = n
+		}
+		rows = append(rows, entry(m))
+	}
+	return rows
+}
+
 func entry(m map[string]any) timelineEntry {
 	e := timelineEntry{}
 	raw, _ := m["time"].(string)
@@ -2916,10 +2934,7 @@ func (c *Console) timeline(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot read the timeline", http.StatusBadGateway)
 		return
 	}
-	var entries []timelineEntry
-	for _, m := range steps {
-		entries = append(entries, entry(m))
-	}
+	entries := timelineEntries(steps)
 	gates, longest := gateRows(steps, t, time.Now())
 	force, _ := c.inForce(r.Context())
 	v := &boardView{user: current(r).user, csrf: current(r).csrf, policy: force, byID: map[string]factoryd.Task{t.ID: t}}
@@ -3612,9 +3627,7 @@ func (c *Console) drawer(w http.ResponseWriter, r *http.Request, tab string) {
 			problem("timeline", "Reload the board.", err)
 			break
 		}
-		for _, m := range steps {
-			d.Entries = append(d.Entries, entry(m))
-		}
+		d.Entries = timelineEntries(steps)
 		d.Gates, d.Longest = gateRows(steps, bt.Task, time.Now())
 		if d.Chain, err = c.chainOf(ctx, v, bt, time.Now()); err != nil {
 			problem("chain", "Reload the board.", err)

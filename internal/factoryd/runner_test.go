@@ -86,6 +86,7 @@ type fakeKube struct {
 	servicePods map[string][]ServicePod   // ns/selector → its pods
 	cronJobsErr map[string]error          // "<kind> <namespace>" → injected failure of its read
 	tokenTaken  chan struct{}             // closed when a worker endpoint took a push token
+	gate        chan struct{}             // closed by a test to let a log go on past gateLogs
 	takeToken   sync.Once
 	nextLogs    []string // the log bodies the next created pods take at their creation, in order
 }
@@ -135,6 +136,7 @@ func newFakeKube() *fakeKube {
 		createdNs:   map[string]map[string]string{},
 		objects:     map[string]map[string]any{},
 		tokenTaken:  make(chan struct{}),
+		gate:        make(chan struct{}),
 	}
 }
 
@@ -482,7 +484,7 @@ func (k *fakeKube) PodLog(ctx context.Context, namespace, name string) (io.ReadC
 		}
 		body = before + after
 	}
-	r := heldLog(ctx, body, map[string]<-chan struct{}{sigtermLogs: p.term, tokenLogs: k.tokenTaken})
+	r := heldLog(ctx, body, map[string]<-chan struct{}{sigtermLogs: p.term, tokenLogs: k.tokenTaken, gateLogs: k.gate})
 	if rest, ok := strings.CutPrefix(body, trickleLogs); ok {
 		r = iotest.HalfReader(strings.NewReader(rest))
 	}
@@ -526,6 +528,10 @@ const sigtermLogs = "<sigterm>"
 // tokenLogs in a log body holds the stream there until a worker endpoint
 // took a push token: the worker waits for it before it pushes.
 const tokenLogs = "<token>"
+
+// gateLogs in a log body holds the stream there until the test closes the
+// fake's gate.
+const gateLogs = "<gate>"
 
 // heldLog serves body, holding the stream at each marker of holds until
 // the marker's channel closes.

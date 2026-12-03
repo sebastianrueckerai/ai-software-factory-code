@@ -157,9 +157,10 @@ type EventKind string
 //     bytes written); file_change names its tool (write, edit, patch)
 //   - checkpoint from the worker: diff {files, insertions, deletions}
 //     against the base commit (git diff --shortstat), card_diff, the same
-//     numbers against the merge base with main, and patch, the diff text
-//     capped; the adapter's own checkpoints (a model step starting)
-//     carry no detail
+//     numbers against the merge base with main, patch, the diff text
+//     capped, and head, the agent's HEAD commit ("" when unread), which
+//     starts factoryd's interim push when it moves; the adapter's own
+//     checkpoints (a model step starting) carry no detail
 //   - supervisor (factoryd): detector, trip, digest summary, decision,
 //     guidance, reason
 //   - note (an adapter): bytes, a dropped too-long opencode event line's

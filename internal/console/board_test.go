@@ -30,6 +30,36 @@ func TestEntryFormatsTheTimeLikeTheGates(t *testing.T) {
 	}
 }
 
+// A session's interim pushes in a row read as one row, the newest with
+// their count: a commit can start one a minute. A push of another session,
+// or one after another step, keeps its own row.
+func TestTimelineFoldsASessionsInterimPushesInARow(t *testing.T) {
+	wip := func(session, commit string) map[string]any {
+		return map[string]any{"step": "wip_pushed", "session": session, "commit": commit}
+	}
+	rows := timelineEntries([]map[string]any{
+		{"step": "session_start", "session": "s1"},
+		wip("s1", "c1"), wip("s1", "c2"), wip("s1", "c3"),
+		{"step": "checkin", "session": "s1"},
+		wip("s1", "c4"),
+		wip("s2", "c5"), wip("s2", "c6"),
+	})
+	var got []string
+	for _, r := range rows {
+		got = append(got, r.Step+" "+r.Detail)
+	}
+	want := []string{
+		`session_start {"session":"s1"}`,
+		`wip_pushed {"commit":"c3","pushes":3,"session":"s1"}`,
+		`checkin {"session":"s1"}`,
+		`wip_pushed {"commit":"c4","session":"s1"}`,
+		`wip_pushed {"commit":"c6","pushes":2,"session":"s2"}`,
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("rows = %q, want %q", got, want)
+	}
+}
+
 // The routines control's choice: within reads its period, 1 to 999 days
 // or hours; a number it does not take reads as 1, a unit as days; the
 // period is read with within alone, and week is no choice.

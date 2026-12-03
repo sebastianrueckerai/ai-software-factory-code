@@ -429,8 +429,8 @@ func TestChangedLinesCountsAMoveAsTheCheckpointDoes(t *testing.T) {
 // queued edit, shipped as a real bundle with the commit named in the
 // Wip-Commit header — POST /message as the message endpoint does, and
 // every other route with status. wipStatus answers /wip with that status
-// instead, and hang holds each /wip ask. It records each ask's bearer,
-// each answer's commit, the task branch's tip as each ask arrived, the
+// instead, and hang holds each /wip ask. It records each ask's bearer and
+// time, each answer's commit, the task branch's tip as each ask arrived, the
 // text of each /message, and the first error a shipped answer met; order
 // notes each /wip ask, /message and check-in conversation call as they
 // arrive, so a test can pin their interleaving. ship, when set, replaces
@@ -452,6 +452,7 @@ type wipServe struct {
 	base, seed, fork, dir  string
 	edits                  []func(dir string)
 	wipAuth, commits, tips []string
+	asked                  []time.Time
 	msgs                   []string
 	err                    error
 	order                  *wipOrder
@@ -487,6 +488,7 @@ func (s *wipServe) start(t *testing.T, r *Runner) {
 			s.order.add("wip")
 		}
 		s.wipAuth = append(s.wipAuth, req.Header.Get("Authorization"))
+		s.asked = append(s.asked, time.Now())
 		if s.hang > 0 {
 			time.Sleep(s.hang)
 		}
@@ -2740,5 +2742,315 @@ func TestStaleAttemptSendsNoInterimRefusal(t *testing.T) {
 	defer serve.mu.Unlock()
 	if len(serve.commits) != 1 || len(serve.msgs) != 0 || chat.calls != 0 {
 		t.Fatalf("WIPs shipped %d, messages %q, check-in calls %d; want the refused push and nothing after it", len(serve.commits), serve.msgs, chat.calls)
+	}
+}
+
+// commitRig is wipRig for the interim pushes the agent's commits start:
+// the session loop ticks every 20 ms and commitPushGap is gap.
+func commitRig(t *testing.T, gap time.Duration, base func(dir string), edits ...func(dir string)) (*Runner, *fakeObjectStore, *wipServe) {
+	t.Helper()
+	runner, objects, serve := wipRig(t, base, edits...)
+	runner.tick = 20 * time.Millisecond
+	old := commitPushGap
+	commitPushGap = gap
+	t.Cleanup(func() { commitPushGap = old })
+	return runner, objects, serve
+}
+
+// checkpointLine is the worker's checkpoint that shows the agent's HEAD
+// at head.
+func checkpointLine(head string) string {
+	return envLine(harness.Event{Kind: harness.EventCheckpoint, Time: time.Now(), Detail: map[string]any{
+		"diff": map[string]any{"files": 1, "insertions": 1, "deletions": 0}, "head": head}}) + "\n"
+}
+
+// agentHead is the id of the agent's n-th commit as a checkpoint names it.
+func agentHead(n int) string { return strings.Repeat(strconv.Itoa(n), 40) }
+
+// awaitThen waits up to 10 s for cond, then runs then and opens the log's
+// gate: the session reads on past gateLogs. A cond that never holds is the
+// test's failure.
+func awaitThen(t *testing.T, r *Runner, what string, cond func() bool, then func()) {
+	t.Helper()
+	gate := r.kube.(*fakeKube).gate
+	go func() {
+		defer close(gate)
+		for deadline := time.Now().Add(10 * time.Second); !cond(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Errorf("%s did not come within 10 s", what)
+				return
+			}
+		}
+		if then != nil {
+			then()
+		}
+	}()
+}
+
+// forkTip is the task branch's head on the fork.
+func forkTip(serve *wipServe) string {
+	tip, _ := wipGitRun(serve.fork, nil, "rev-parse", "refs/heads/factory/t2")
+	return tip
+}
+
+// wipAsks counts the /wip asks the pod has seen, read beside an ask that
+// holds the fake's lock.
+func wipAsks(serve *wipServe) int {
+	n := 0
+	for _, ev := range serve.order.all() {
+		if ev == "wip" {
+			n++
+		}
+	}
+	return n
+}
+
+// The agent's commit is its own word that the work is worth keeping: the
+// checkpoint that shows its HEAD past the session's start starts one
+// interim push at once, no check-in needed, and it lands factoryd's own
+// commit of the shipped tree on the start. The same HEAD again starts
+// none, though no gap holds it.
+func TestAnAgentsCommitStartsOneInterimPush(t *testing.T) {
+	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
+		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
+	})
+	head := agentHead(1)
+	awaitThen(t, runner, "the commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 1 },
+		func() { time.Sleep(200 * time.Millisecond) }) // ten ticks of the same HEAD
+
+	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
+		checkpointLine(head)+checkpointLine(head)+gateLogs+checkpointLine(head)+pushedLine("c1")+"\n"+resultLine(true, "pushed"))
+	if err != nil || res.Outcome != OutcomePushed || res.Commit != "c1" {
+		t.Fatalf("result = (%+v, %v), want the session's own pushed end", res, err)
+	}
+	if n := wipAsks(serve); n != 1 {
+		t.Fatalf("the pod saw %d /wip asks, want one for the one new HEAD", n)
+	}
+	tip := forkTip(serve)
+	if got := wipRun(t, "-C", serve.fork, "rev-list", "--parents", "-n", "1", tip); got != tip+" "+serve.base {
+		t.Fatalf("the landed head's parents = %q, want factoryd's commit on the start %s", got, serve.base)
+	}
+	if got := wipRun(t, "-C", serve.fork, "log", "-1", "--format=%ce", tip); got != wipEmail {
+		t.Fatalf("the landed head's committer = %q, want the interim push's %s", got, wipEmail)
+	}
+	if got := wipRun(t, "-C", serve.fork, "show", tip+":b.txt"); got != "one" {
+		t.Fatalf("the landed b.txt = %q, want the shipped one", got)
+	}
+	if n := wipSteps(t, objects, "t2", "wip_pushed"); n != 1 {
+		t.Fatalf("wip_pushed steps = %d, want the one push", n)
+	}
+	if step := timelineStep(t, objects, "t2", "wip_pushed"); step["commit"] != tip {
+		t.Fatalf("the wip_pushed step = %v, want the landed head %s", step, tip)
+	}
+}
+
+// A second commit inside the gap after the first commit's push waits out
+// the gap and is pushed then, replacing the tip: the branch holds one
+// commit past the start, the second commit's tree.
+func TestASecondCommitInsideTheGapIsPushedAfterIt(t *testing.T) {
+	const gap = 600 * time.Millisecond
+	runner, objects, serve := commitRig(t, gap, nil,
+		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
+		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\ntwo\n"), 0o644) })
+	awaitThen(t, runner, "the second commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 2 }, nil)
+
+	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
+		checkpointLine(agentHead(1))+checkpointLine(agentHead(2))+gateLogs+pushedLine("c1")+"\n"+resultLine(true, "pushed")); err != nil {
+		t.Fatal(err)
+	}
+	serve.mu.Lock()
+	asked := slices.Clone(serve.asked)
+	serve.mu.Unlock()
+	if len(asked) != 2 {
+		t.Fatalf("the pod saw %d /wip asks, want one per commit", len(asked))
+	}
+	// the first push asks as it starts, so the second ask, one gap after
+	// that start, comes at least the gap after the first ask less the
+	// first ask's own way to the pod
+	if apart := asked[1].Sub(asked[0]); apart < gap-50*time.Millisecond {
+		t.Fatalf("the second ask came %s after the first, want the %s gap", apart, gap)
+	}
+	tip := forkTip(serve)
+	if got := wipRun(t, "-C", serve.fork, "show", tip+":b.txt"); got != "one\ntwo" {
+		t.Fatalf("the landed b.txt = %q, want the second commit's", got)
+	}
+	if got := wipRun(t, "-C", serve.fork, "rev-list", "--count", serve.base+".."+tip); got != "1" {
+		t.Fatalf("commits past the start = %s, want the one WIP: each push replaces the tip", got)
+	}
+}
+
+// interimSlot taken by another session's push costs a commit's push no
+// wait: the session loop asks the pod nothing while the slot is taken, and
+// a later tick pushes once it is free. A push whose ask comes back to a
+// taken slot drops its bundle and asks again once the slot is free.
+func TestACommitsPushSkipsATakenSlot(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		hang time.Duration
+		// asks is the /wip asks while the slot was taken, and in all
+		asks, all int
+		file      string
+	}{
+		{name: "taken-before-the-ask", asks: 0, all: 1, file: "one"},
+		{name: "taken-during-the-ask", hang: 150 * time.Millisecond, asks: 1, all: 2, file: "one\ntwo"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner, objects, serve := commitRig(t, time.Hour, nil,
+				func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
+				func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\ntwo\n"), 0o644) })
+			serve.hang = tc.hang
+			if tc.hang == 0 {
+				interimSlot <- struct{}{}
+			}
+			asks := -1
+			// the loop has read the checkpoint, and with a hang the push has
+			// asked
+			read := func() bool {
+				l, ok, _ := runner.store.LiveSession(context.Background(), "t2")
+				return ok && l.Lines >= 1 && (tc.hang == 0 || wipAsks(serve) == 1)
+			}
+			awaitThen(t, runner, "the checkpoint", read, func() {
+				if tc.hang > 0 {
+					interimSlot <- struct{}{}
+				}
+				// the ask comes back to the taken slot, and ten ticks pass
+				time.Sleep(tc.hang + 200*time.Millisecond)
+				asks = wipAsks(serve)
+				<-interimSlot
+				for deadline := time.Now().Add(10 * time.Second); wipSteps(t, objects, "t2", "wip_pushed") == 0 && time.Now().Before(deadline); {
+					time.Sleep(5 * time.Millisecond)
+				}
+			})
+
+			if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
+				checkpointLine(agentHead(1))+gateLogs+pushedLine("c1")+"\n"+resultLine(true, "pushed")); err != nil {
+				t.Fatal(err)
+			}
+			if asks != tc.asks || wipAsks(serve) != tc.all {
+				t.Fatalf("/wip asks = %d while the slot was taken and %d in all, want %d and %d", asks, wipAsks(serve), tc.asks, tc.all)
+			}
+			if n := wipSteps(t, objects, "t2", "wip_push_failed"); n != 0 {
+				t.Fatalf("wip_push_failed steps = %d, want none: no push waited for the slot; timeline %s", n, objGet(objects, "sessions/t2/timeline.jsonl"))
+			}
+			if got := wipRun(t, "-C", serve.fork, "show", forkTip(serve)+":b.txt"); got != tc.file {
+				t.Fatalf("the landed b.txt = %q, want %q", got, tc.file)
+			}
+		})
+	}
+}
+
+// A commit's push the push rules refuse is the interim push's to
+// tolerate: recorded as every refusal, the session runs on to its own
+// end, and the same HEAD is not pushed again, at the next tick or the next
+// checkpoint.
+func TestARefusedCommitPushRunsOnAndIsNotRetried(t *testing.T) {
+	ci := func(body string) func(dir string) {
+		return func(dir string) {
+			os.MkdirAll(filepath.Join(dir, ".forgejo", "workflows"), 0o755)
+			os.WriteFile(filepath.Join(dir, ".forgejo", "workflows", "ci.yml"), []byte(body), 0o644)
+		}
+	}
+	runner, objects, serve := commitRig(t, 0, ci("gate: true\n"), ci("gate: false\n"), ci("gate: false\n"))
+	head := agentHead(1)
+	awaitThen(t, runner, "the refusal", func() bool { return wipSteps(t, objects, "t2", "wip_push_failed") == 1 },
+		func() { time.Sleep(200 * time.Millisecond) }) // ten ticks of the same HEAD
+
+	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
+		checkpointLine(head)+gateLogs+checkpointLine(head)+pushedLine("c1")+"\n"+resultLine(true, "pushed"))
+	if err != nil || res.Outcome != OutcomePushed || res.Commit != "c1" {
+		t.Fatalf("result = (%+v, %v), want the session's own end after the refusal", res, err)
+	}
+	if n := wipAsks(serve); n != 1 {
+		t.Fatalf("the pod saw %d /wip asks, want the one refused", n)
+	}
+	step := timelineStep(t, objects, "t2", "wip_push_failed")
+	if want := "refusing to push: .forgejo/ differs from the base"; step["at"] != "push" || !strings.Contains(fmt.Sprint(step["error"]), want) {
+		t.Fatalf("the wip_push_failed step = %v, want the rule's refusal at the push", step)
+	}
+	if n := wipSteps(t, objects, "t2", "wip_pushed"); n != 0 {
+		t.Fatalf("wip_pushed steps = %d, want none", n)
+	}
+	if tip := forkTip(serve); tip != serve.base {
+		t.Fatalf("task branch = %s, want the start alone", tip)
+	}
+}
+
+// The end push is the session's last word on the task branch: a commit's
+// push whose ask comes back after the worker asked for its push token
+// lands nothing, and records no failure, since its work is the end push's.
+func TestACommitsPushTheEndPushOvertookLandsNothing(t *testing.T) {
+	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
+		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
+	})
+	serve.hang = 300 * time.Millisecond
+	awaitThen(t, runner, "the commit's ask", func() bool { return wipAsks(serve) == 1 }, nil)
+
+	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
+		checkpointLine(agentHead(1))+gateLogs+pushRequestLine("c1")+"\n"+pushedLine("c1")+"\n"+resultLine(true, "pushed"))
+	if err != nil || res.Outcome != OutcomePushed || res.Commit != "c1" {
+		t.Fatalf("result = (%+v, %v), want the session's own pushed end", res, err)
+	}
+	serve.mu.Lock()
+	shipped := len(serve.commits)
+	serve.mu.Unlock()
+	if shipped != 1 {
+		t.Fatalf("the pod shipped %d WIPs, want the one the end push overtook", shipped)
+	}
+	if n, failed := wipSteps(t, objects, "t2", "wip_pushed"), wipSteps(t, objects, "t2", "wip_push_failed"); n != 0 || failed != 0 {
+		t.Fatalf("wip_pushed = %d, wip_push_failed = %d; want neither: the shipped work is dropped", n, failed)
+	}
+	if tip := forkTip(serve); tip != serve.base {
+		t.Fatalf("task branch = %s, want the start: no interim push after the end push began", tip)
+	}
+}
+
+// The pod the node's memory guard killed after a commit's push landed
+// lost only what came after it: the result's commit is the pushed head,
+// the next session's handover names it as the last push, and the next
+// session starts from it, an interim commit.
+func TestAPodDeathAfterACommitsPushKeepsTheCommit(t *testing.T) {
+	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
+		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
+	})
+	kube := runner.kube.(*fakeKube)
+	kube.nodeStates = map[string]NodeState{"sf-1": {Name: "sf-1", BootID: "b-1", Ready: true}}
+	kube.onCreatePod = func() {
+		p := kube.podOrder[len(kube.podOrder)-1]
+		p.uid, p.node = deathUID, "sf-1"
+		p.containers = []ContainerState{{Name: "clone", State: "terminated", Reason: "Completed"}, {Name: "worker", State: "terminated", Reason: "Error", ExitCode: 137}}
+	}
+	at := time.Now().Add(time.Second)
+	kernel := &scriptedKernel{kills: func(int) []KernelKill {
+		return []KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: at, Seq: 711}}
+	}}
+	runner.cfg.Cluster, runner.cfg.Kernel, runner.deathWait = newFakeClusterStore(), kernel, 200*time.Millisecond
+	awaitThen(t, runner, "the commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 1 }, nil)
+
+	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, checkpointLine(agentHead(1))+gateLogs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tip := forkTip(serve)
+	if tip == serve.base || res.Outcome != OutcomePlatformKilled || res.Commit != tip {
+		t.Fatalf("result = %+v, branch at %s; want platform_killed with the commit's pushed head as its commit", res, tip)
+	}
+	if want := "Work after the last push, commit " + tip[:7] + ", is lost."; res.Death == nil || len(res.Death.Lines) != 1 || !strings.Contains(res.Death.Lines[0], want) {
+		t.Fatalf("death = %+v, want its line to say %q", res.Death, want)
+	}
+
+	// Forgejo answers the fork's branch head and its committer as git holds
+	// them
+	serve.hub.mu.Lock()
+	serve.hub.branches = map[string]string{"factory/t2": tip}
+	serve.hub.committers = map[string]string{tip: wipRun(t, "-C", serve.fork, "log", "-1", "--format=%ce", tip)}
+	serve.hub.parents = map[string]string{tip: serve.base}
+	serve.hub.mu.Unlock()
+	kube.onCreatePod = nil
+	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 2, Model: "m", ParentSessionID: res.SessionID}, nil,
+		pushedLine("c2")+"\n"+resultLine(true, "pushed")); err != nil {
+		t.Fatal(err)
+	}
+	if env := podEnv(kube.podAt(1)); env["REPO_SHA"] != tip || env["START_WIP"] != "1" {
+		t.Fatalf("the next session's REPO_SHA = %q, START_WIP = %q; want the pushed head %s, an interim commit", env["REPO_SHA"], env["START_WIP"], tip)
 	}
 }

@@ -1047,6 +1047,51 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		unpushed string
 		running  sync.WaitGroup
 	}
+	// commitPush is the interim push the agent's own commit starts
+	// (startCommitPush). gen counts the session's other pushes begun: a
+	// commit push lands only when none began since it started, so it never
+	// lands over newer work. land is held while it lands, which the end push
+	// waits out, and ended says the end push began. retry says the last one
+	// did not take its HEAD and its gap is void. landed is the head it
+	// landed, for takeLanded. head, tried and at are the session loop's own:
+	// the newest HEAD a checkpoint showed, the HEAD the last interim push
+	// took, and when the last commit push started.
+	var commitPush struct {
+		land, mu              sync.Mutex
+		landed                string
+		gen                   atomic.Int64
+		running, ended, retry atomic.Bool
+		wg                    sync.WaitGroup
+		head, tried           string
+		at                    time.Time
+	}
+	// endCommitPush is the end push's beginning: no commit push starts or
+	// lands after it, and one landing ends first. The wait is bounded far
+	// inside the worker's 30 s wait for its token (pushWait): a landing that
+	// outlasts it read the branch's tip before the token went out, so its
+	// lease fails against the end push's head.
+	endCommitPush := func() {
+		commitPush.ended.Store(true)
+		commitPush.gen.Add(1)
+		landed := make(chan struct{})
+		go func() {
+			commitPush.land.Lock()
+			commitPush.land.Unlock()
+			close(landed)
+		}()
+		select {
+		case <-landed:
+		case <-time.After(10 * time.Second):
+		}
+	}
+	// takeLanded is the session's last pushed head: head, which another push
+	// landed after any commit push did, else the commit push's.
+	takeLanded := func(head string) string {
+		commitPush.mu.Lock()
+		defer commitPush.mu.Unlock()
+		head, commitPush.landed = cmp.Or(head, commitPush.landed), ""
+		return head
+	}
 	// podStopped is when stop() asked the pod to end: the grace the worker
 	// has to ship its work runs from then
 	var podStopped atomic.Int64
@@ -1111,6 +1156,20 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			out.overBound = fmt.Sprintf("%s %s at %s", overBoundNote, taskBranch(t), s.startRef)
 		}
 	}()
+	// a commit push under way lands before the outcome is read, within its
+	// own bound and the activity's. This runs before the defer above, whose
+	// over-bound head is newer and wins.
+	defer func() {
+		if !detached {
+			done := make(chan struct{})
+			go func() { commitPush.wg.Wait(); close(done) }()
+			select {
+			case <-done:
+			case <-time.After(min(wipPushBound, time.Until(activity.GetInfo(ctx).Deadline)-30*time.Second)):
+			}
+		}
+		out.wip = cmp.Or(takeLanded(""), out.wip)
+	}()
 	watch := newLimitWatch(s.policy.Limits, s.planner, time.Now(), time.Until(deadline))
 	watch.added, watch.budget = s.added, s.budget
 	// messages: the guidance this session's delivered messages carried
@@ -1137,6 +1196,9 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			if !r.holds(sessCtx, t.ID, s.owner) {
 				return
 			}
+			// the end push is forced onto the branch: no commit push lands
+			// after it
+			endCommitPush()
 			if err := r.answerPush(sessCtx, t, s, ns, podName, minted, *env.Push); err != nil {
 				log.Printf("task %s: push token for %s: %v", t.ID, env.Push.Commit, err)
 			}
@@ -1149,6 +1211,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			if !r.holds(sessCtx, t.ID, s.owner) {
 				return
 			}
+			endCommitPush()
 			refused.running.Add(1)
 			defer refused.running.Done()
 			settle := func(landed wipOutcome) {
@@ -1319,9 +1382,10 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			if out.result != nil || out.superseded {
 				return
 			}
+			commitPush.gen.Add(1)
 			landed := r.takeStopWork(sessCtx, t, s, ns, podName, workerStop, time.Unix(0, podStopped.Load()))
+			out.wip = cmp.Or(takeLanded(landed.head), out.wip)
 			if landed.head != "" {
-				out.wip = landed.head
 				out.overBound = fmt.Sprintf("%s %s at %s", stopTakenNote, taskBranch(t), landed.head)
 			} else if landed.unpushed != "" {
 				out.overBound = stopUnpushed + landed.unpushed
@@ -1428,9 +1492,14 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 				case <-pctx.Done():
 				}
 			}()
+			commitPush.gen.Add(1)
 			wip := r.interimPush(pctx, t, s, ns, podName, workerStop)
 			stopPush()
-			out.wip = cmp.Or(wip.head, out.wip)
+			out.wip = cmp.Or(takeLanded(wip.head), out.wip)
+			if wip.head != "" || wip.refusal != "" {
+				commitPush.tried = commitPush.head
+				commitPush.retry.Store(false)
+			}
 			if trip.Kind == TripSize && wip.head != "" {
 				trip.Detail += ", and the work is pushed as the branch's work in progress"
 				if text := wip.parts.text(); text != "" {
@@ -1590,6 +1659,59 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		return true, ctx.Err()
 	}
 
+	// startCommitPush starts an interim push when the agent's HEAD, as the
+	// checkpoints show it, moved past the session's start and past the HEAD
+	// the last interim push took: one at a time, commitPushGap apart, and
+	// never one that waits for interimSlot, which a later event or tick
+	// tries again. A failure or a refusal is recorded as every interim
+	// push's, and the session runs on.
+	startCommitPush := func() {
+		if commitPush.running.Load() || commitPush.ended.Load() {
+			return
+		}
+		if commitPush.retry.Swap(false) {
+			commitPush.tried, commitPush.at = "", time.Time{}
+		}
+		head := commitPush.head
+		if head == "" || head == s.startRef || head == commitPush.tried || time.Since(commitPush.at) < commitPushGap || len(interimSlot) == cap(interimSlot) {
+			return
+		}
+		commitPush.tried, commitPush.at = head, time.Now()
+		commitPush.running.Store(true)
+		commitPush.wg.Add(1)
+		gen := commitPush.gen.Load()
+		go func() {
+			defer commitPush.wg.Done()
+			defer commitPush.running.Store(false)
+			commit, bundle, _ := r.askWip(sessCtx, t, s, ns, podName, workerStop)
+			if bundle == "" {
+				return
+			}
+			defer os.Remove(bundle) // #nosec G104 -- the shipped bundle's temporary file
+			commitPush.land.Lock()
+			defer commitPush.land.Unlock()
+			if commitPush.gen.Load() != gen {
+				// a push begun since takes newer work, and if it lands
+				// nothing, a later tick tries this HEAD again
+				commitPush.retry.Store(true)
+				return
+			}
+			select {
+			case interimSlot <- struct{}{}:
+				defer func() { <-interimSlot }()
+			default:
+				commitPush.retry.Store(true)
+				return
+			}
+			// the bundle is in hand: the session's end no longer bounds the
+			// push
+			if head := r.landWip(context.WithoutCancel(sessCtx), t, s, commit, bundle).head; head != "" {
+				commitPush.mu.Lock()
+				commitPush.landed = head
+				commitPush.mu.Unlock()
+			}
+		}()
+	}
 	if ask, held := r.heldAtStart(ctx, t, s); held {
 		if end, err := onTrip(sup.AgentAsk(ask)); end {
 			return out, err
@@ -1627,6 +1749,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 					return out, err
 				}
 			}
+			startCommitPush()
 		case line, ok := <-lines:
 			if !ok {
 				// a cancellation answers as itself even when the log ended
@@ -1660,6 +1783,9 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 				// since the last tick counts first
 				r.takeRaise(ctx, t, s, watch, sup, &deadline)
 			}
+			if h := detailString(*ev, "head"); ev.Kind == harness.EventCheckpoint && wipCommitID.MatchString(h) {
+				commitPush.head = h
+			}
 			digest.add(*ev, now)
 			trip := sup.Event(*ev, now)
 			if n := sup.TakeNudge(); n != nil && trip == nil && r.holds(ctx, t.ID, s.owner) {
@@ -1671,6 +1797,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 					return out, err
 				}
 			}
+			startCommitPush()
 		}
 	}
 }

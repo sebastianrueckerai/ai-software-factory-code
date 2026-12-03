@@ -85,6 +85,12 @@ var (
 	wipSlotWait = 2 * time.Minute
 )
 
+// commitPushGap is the least time between two interim pushes the agent's
+// commits start (runSession): each holds interimSlot, which every session's
+// check-in and stop queue for, through a fetch and a push. A var, so a
+// test shortens it.
+var commitPushGap = time.Minute
+
 // interimPush is the check-in's interim push of the session's work in
 // progress: it asks the running pod's /wip for the work the agent holds,
 // and pushes what the push rules (pushrules.go) let it push to the task
@@ -209,6 +215,11 @@ func (r *Runner) shipWip(ctx context.Context, t Task, s sessionSpec, commit, bun
 	case <-ctx.Done():
 		return wipOutcome{unpushed: "the wait for the slot was cut"}
 	}
+	return r.landWip(ctx, t, s, commit, bundle)
+}
+
+// landWip is shipWip's push, run in interimSlot.
+func (r *Runner) landWip(ctx context.Context, t Task, s sessionSpec, commit, bundle string) wipOutcome {
 	// the bundle is in hand, so the pod and the caller's deadline no
 	// longer matter: the push runs to its own bound
 	pushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wipPushBound)

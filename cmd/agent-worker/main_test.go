@@ -1745,7 +1745,7 @@ func TestCheckpointMeasuresTheAgentDiffWithoutRunningAgentPrograms(t *testing.T)
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if stat, _, _, _, err := ck.diff(ctx); err != nil || stat != (diffStat{}) {
+	if stat, _, _, _, _, err := ck.diff(ctx); err != nil || stat != (diffStat{}) {
 		t.Fatalf("untouched tree: stat = %+v, err = %v, want an empty diff", stat, err)
 	}
 
@@ -1753,7 +1753,7 @@ func TestCheckpointMeasuresTheAgentDiffWithoutRunningAgentPrograms(t *testing.T)
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("1\nX\n3\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "new.txt"), []byte("n1\nn2\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "brief.json"), []byte("{}\n"), 0o600)
-	stat, _, patch, _, err := ck.diff(ctx)
+	stat, _, patch, _, _, err := ck.diff(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1792,7 +1792,7 @@ func TestCheckpointMeasuresTheAgentDiffWithoutRunningAgentPrograms(t *testing.T)
 	fmt.Fprintf(cfg, "[url \"ext::sh -c touch%% %s%% #\"]\n\tinsteadOf = %s\n[protocol \"ext\"]\n\tallow = always\n", spyLog, dir)
 	cfg.Close()
 
-	stat, _, _, _, err = ck.diff(ctx)
+	stat, _, _, _, _, err = ck.diff(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1898,7 +1898,7 @@ func TestCheckpointToleratesFileRemovedDuringStaging(t *testing.T) {
 		}
 		return e.runGitCtx(ctx, d, env, args...)
 	}
-	stat, _, patch, _, err := ck.diff(context.Background())
+	stat, _, patch, _, _, err := ck.diff(context.Background())
 	if err != nil {
 		t.Fatalf("diff with a vanished file: %v", err)
 	}
@@ -1938,7 +1938,7 @@ func TestACheckpointReadsEachMergeBaseOnce(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644)
 	trace := filepath.Join(t.TempDir(), "trace.json")
 	ck.e.gitTrace = []string{"GIT_TRACE2_EVENT=" + trace}
-	if _, _, _, _, err := ck.diff(context.Background()); err != nil {
+	if _, _, _, _, _, err := ck.diff(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(trace)
@@ -2006,6 +2006,68 @@ func TestCheckpointLoopEmitsOnlyChanges(t *testing.T) {
 	diff, _ := ev.Detail["diff"].(map[string]any)
 	if ev.Kind != harness.EventCheckpoint || diff["files"] != 1 || diff["insertions"] != 2 || diff["deletions"] != 0 {
 		t.Fatalf("checkpoint = %+v", ev)
+	}
+}
+
+// A checkpoint names the agent's HEAD, and a commit that leaves the diff as
+// it was is a change of its own: the commit is what factoryd's interim push
+// takes.
+func TestCheckpointNamesTheAgentsHeadAndEmitsOnACommit(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	seed, dir := t.TempDir(), filepath.Join(t.TempDir(), "repo")
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main", seed)
+	git("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "--allow-empty", "-m", "base")
+	git("clone", "-q", seed, dir)
+	e := workerEnv{branch: "b"}
+	base, mainHead, err := prepareRepo(dir, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ck, err := newCheckpointer(dir, e, base, mainHead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan harness.Event, 100)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ck.loop(ctx, 20*time.Millisecond, func(ev harness.Event) { events <- ev }, t.Logf)
+	}()
+	defer func() { cancel(); <-done }()
+	next := func(what string) harness.Event {
+		t.Helper()
+		select {
+		case ev := <-events:
+			return ev
+		case <-time.After(10 * time.Second):
+			t.Fatalf("no checkpoint after %s", what)
+		}
+		return harness.Event{}
+	}
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\nb\n"), 0o644)
+	if ev := next("a write"); ev.Detail["head"] != base {
+		t.Fatalf("checkpoint after a write = %+v, want the start %s as its head", ev.Detail, base)
+	}
+	git("-C", dir, "add", "-A")
+	git("-C", dir, "-c", "user.name=A", "-c", "user.email=a@a", "commit", "-q", "-m", "work")
+	head := git("-C", dir, "rev-parse", "HEAD")
+	ev := next("a commit")
+	diff, _ := ev.Detail["diff"].(map[string]any)
+	if ev.Detail["head"] != head || diff["files"] != 1 || diff["insertions"] != 2 || diff["deletions"] != 0 {
+		t.Fatalf("checkpoint after a commit = %+v, want head %s and the same diff of one file, 2 insertions", ev.Detail, head)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if len(events) != 0 {
+		t.Fatalf("%d more checkpoints without a further change", len(events))
 	}
 }
 
@@ -2475,7 +2537,7 @@ func TestCheckpointMeasuresTheCardAsItsPushDoes(t *testing.T) {
 			gitRun(t, "-C", dir, "reset", "-q", "--hard", c1)
 			write(dir, "own.txt", "own\nmore\n")
 
-			if _, card, _, _, err := ck.diff(context.Background()); err != nil || card != (diffStat{Files: 1, Insertions: 2}) {
+			if _, card, _, _, _, err := ck.diff(context.Background()); err != nil || card != (diffStat{Files: 1, Insertions: 2}) {
 				t.Fatalf("card_diff = %+v (%v), want own.txt's 2 lines", card, err)
 			}
 		})
@@ -2532,7 +2594,7 @@ func TestCheckpointCountsAMoveByItsChangedLines(t *testing.T) {
 			os.MkdirAll(filepath.Join(dir, "b"), 0o755)
 			os.WriteFile(filepath.Join(dir, "b", "x.go"), []byte(tc.moved), 0o644)
 
-			stat, card, _, files, err := ck.diff(context.Background())
+			stat, card, _, files, _, err := ck.diff(context.Background())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2611,7 +2673,7 @@ func TestCheckpointNamesTheChangedFilesPastThePatchCut(t *testing.T) {
 	for _, name := range want {
 		os.WriteFile(filepath.Join(dir, name), body, 0o644)
 	}
-	_, _, patch, files, err := ck.diff(context.Background())
+	_, _, patch, files, _, err := ck.diff(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2654,7 +2716,7 @@ func TestCheckpointBoundsItsNames(t *testing.T) {
 	for i := range maxCheckpointFiles + 5 {
 		os.WriteFile(filepath.Join(deep, fmt.Sprintf("n%03d-%s", i, strings.Repeat("x", 100))), []byte("x\n"), 0o644)
 	}
-	_, _, _, files, err := ck.diff(context.Background())
+	_, _, _, files, _, err := ck.diff(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

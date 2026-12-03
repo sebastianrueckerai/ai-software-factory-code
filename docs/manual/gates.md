@@ -727,11 +727,26 @@ change leaves the signal unread.
 The worker reports what the detectors read: commands with exit code and
 output tail, tool calls with arguments and their canonical hash, file
 changes with the content hash, and a checkpoint with the diff against
-the base (`--shortstat` numbers and the capped patch) every 15 s when it
-changed. It measures the diff in fresh repos of its own that borrow the
-base objects, never in the agent's repo: hooks and fsmonitor off, no
-external diff or textconv, no system or global config, no token in the
-environment.
+the base (`--shortstat` numbers and the capped patch) and the agent's
+HEAD commit, every 15 s when either changed. It measures the diff in
+fresh repos of its own that borrow the base objects, never in the agent's
+repo: hooks and fsmonitor off, no external diff or textconv, no system or
+global config, no token in the environment.
+
+Between a session's own pushes, factoryd pushes its work in progress to
+the task branch as an interim push. It asks the worker's `POST /wip` for
+a bundle of the work tree, checks it, and pushes its own commit of that
+tree on the session's start with the bot's credential. No token enters
+the pod. Four moments start one. A checkpoint whose HEAD moved past the
+session's start, and past the HEAD the last interim push took, starts
+one, so an agent's commit is on the branch within about a minute. These
+come at most once a minute and never beside another push of the session.
+They never wait for the push slot all sessions share: a busy slot is
+tried again a few seconds later. Each check-in pushes before its
+conversation. A stop whose end push did not land takes the work the same
+way, and so does an end push the card's line bound refused. A landed push
+records `wip_pushed`, a failed or refused one `wip_push_failed`, and the
+session goes on. The next session starts from the pushed head.
 
 Changing `TaskWorkflow`: a running workflow can wait days for its
 reviewer and replays on the new code, so every change to the commands it
