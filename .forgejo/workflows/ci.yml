@@ -102,7 +102,7 @@ jobs:
           set -euo pipefail
           tar -c . | docker run -i --rm --user 0:0 \
             -v ci-go-build:/cache/go-build -v ci-go-mod:/modcache \
-            -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go \
+            -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
             --entrypoint /bin/bash ci-runner:test \
             -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && scripts/pg-test.sh go test -race -timeout 30m ./... && go vet ./... && ( f="$(gofmt -l .)"; if [ -n "$f" ]; then printf "not gofmt-formatted:\n%s\n" "$f"; exit 1; fi ) && .forgejo/gosec.sh gosec && govulncheck -db file:///usr/local/share/govulndb ./...'
   image:
@@ -206,7 +206,7 @@ jobs:
           set -euo pipefail
           tar -c . | docker run -i --rm --user 0:0 \
             -v ci-go-build:/cache/go-build -v ci-go-mod:/modcache \
-            -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go \
+            -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
             -e OPENCODE_RECORD_BIN=/usr/local/bin/opencode -e OPENCODE_BAKE=/opt/opencode-home/.config/opencode \
             --entrypoint /bin/bash git.aisoftwarefactory.world/sf/opencode-worker:${GITHUB_SHA::7} \
             -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && go test -count=1 -timeout 30m -run "^(TestAgentDocLoopRecord|TestPluginReplacesABuiltinText)$/^coding$" ./internal/factoryd/'

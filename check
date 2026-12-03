@@ -28,6 +28,9 @@ if [ "${CHECK_LOCK:-}" != "$lock" ]; then
   exit "$code"
 fi
 echo $$ >"$lock"
+# No debug information, as in CI: the test build of internal/factoryd needs
+# about 800 MiB less.
+export GOFLAGS="${GOFLAGS:+$GOFLAGS }-gcflags=all=-dwarf=false"
 
 if [ "${1:-}" = test ]; then
   : "${2:?usage: bash check test <suite> [<name>]}" "${CHECK_REPORT:?bash check test writes its JUnit report to the file CHECK_REPORT names}"
