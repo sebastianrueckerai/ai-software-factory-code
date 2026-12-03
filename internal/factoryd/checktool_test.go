@@ -233,7 +233,16 @@ func TestCheckToolTimesOut(t *testing.T) {
 	}
 	var pid int
 	fmt.Sscan(string(b), &pid)
-	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(50 * time.Millisecond) {
+	// a sleep the signal ended stays a zombie where the pod's first process
+	// reaps no orphan: it runs no more, and kill still finds it
+	runs := func() bool {
+		if syscall.Kill(pid, 0) != nil {
+			return false
+		}
+		stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+		return err != nil || !strings.HasPrefix(string(stat)[strings.LastIndexByte(string(stat), ')')+1:], " Z ")
+	}
+	for deadline := time.Now().Add(5 * time.Second); runs(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the check's sleep %d outlived its timeout", pid)
 		}
