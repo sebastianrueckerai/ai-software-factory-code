@@ -361,6 +361,44 @@ func TestEscalationHandlerRefusesAToolThatCannotPark(t *testing.T) {
 	}
 }
 
+// A request_tool whose project's image list Forgejo cannot read is refused
+// at the call with that state and the action, call request_tool again: the
+// session takes no ask, and nothing is recorded or filed. A project with
+// no image list has no images, and the ask reaches the session.
+func TestEscalationHandlerRefusesAToolWhileTheImageListIsUnreadable(t *testing.T) {
+	r, store, rf, _ := parkRig(t, "", "default")
+	esc, unregister := r.liveSession("t-asker", sessionWorker{})
+	defer unregister()
+	post := func() (int, string) {
+		rec := httptest.NewRecorder()
+		EscalationHandler(store, r).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/escalations", strings.NewReader(
+			`{"task_id":"t-asker","kind":"missing_tool","tool":"sox","need":"mix the sound"}`)))
+		return rec.Code, strings.TrimSpace(rec.Body.String())
+	}
+	rf.contentsDown = true
+	want := "The factory could not read this project's image list, `factory/images.yaml` on main, to judge the ask. Call `request_tool` again."
+	if code, body := post(); code != http.StatusUnprocessableEntity || body != want {
+		t.Fatalf("an ask while the image list is unreadable = %d %q, want 422 %q", code, body, want)
+	}
+	select {
+	case a := <-esc:
+		t.Fatalf("a refused ask reached the session: %+v", a)
+	default:
+	}
+	if len(store.intakeEvents) != 0 || len(rf.issues) != 0 {
+		t.Fatalf("intake events %+v, issues %d; want nothing recorded or filed", store.intakeEvents, len(rf.issues))
+	}
+	rf.contentsDown = false
+	took := make(chan AgentAsk, 1)
+	go func() { took <- <-esc }()
+	if code, body := post(); code != http.StatusAccepted {
+		t.Fatalf("an ask on a project with no image list = %d %q, want 202", code, body)
+	}
+	if a := <-took; a.Kind != AskTool || a.Tool != "sox" {
+		t.Fatalf("took %+v", a)
+	}
+}
+
 // The park checks a tool card's ask again, from a tool card or a card that
 // continues one and carries its image: the next session gets the note, no
 // row is stored, and no card is filed.

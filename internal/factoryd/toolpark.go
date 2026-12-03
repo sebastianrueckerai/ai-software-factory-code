@@ -480,7 +480,8 @@ func parkRefusal(toolCard, configRepo bool, project, target string, pinned map[s
 }
 
 // admitToolAsk is ErrImageRequest where parkRefusal refuses card taskID's
-// request_tool for tool.
+// request_tool for tool, or where the project's image list cannot be read
+// to judge it.
 func (r *Runner) admitToolAsk(ctx context.Context, taskID, tool string) error {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
@@ -492,7 +493,8 @@ func (r *Runner) admitToolAsk(ctx context.Context, taskID, tool string) error {
 	}
 	_, declared, err := r.imagesOnMain(ctx, repo)
 	if err != nil {
-		return err
+		log.Printf("task %s: request_tool: %v", t.ID, err)
+		return ErrImageRequest("The factory could not read this project's image list, `" + imagesPath + "` on main, to judge the ask. Call `request_tool` again.")
 	}
 	if refusal := parkRefusal(policy.ToolCard(t.Source, t.ToolImage), r.configRepo(t.Repository), project, cmp.Or(cardImage(t.Image), toolImage(tool)), c.Images, declared); refusal != "" {
 		return ErrImageRequest(refusal)
