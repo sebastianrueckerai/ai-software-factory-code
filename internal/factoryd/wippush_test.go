@@ -189,8 +189,9 @@ func TestPushRuleRefusesAMisnamedMigration(t *testing.T) {
 
 // The additive rule refuses an added migration or a policy schema that
 // drops, renames, retypes or sets NOT NULL, naming the file, the
-// statement and the removal's name. An added column, a removal, and an
-// edit beside a contraction the base already holds pass.
+// statement and the removal's name, and a removal beside code. An added
+// column, a removal alone or beside a test, and an edit beside a
+// contraction the base already holds pass.
 func TestPushRuleRefusesAMigrationThatRemoves(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -201,6 +202,7 @@ func TestPushRuleRefusesAMigrationThatRemoves(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "internal", "policy"), 0o755)
 	os.WriteFile(filepath.Join(set, "20260102030405_seed.sql"), []byte("CREATE TABLE tasks (id text, lane text);\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "internal", "policy", "schema.sql"), []byte("CREATE TABLE IF NOT EXISTS ledger (id bigserial);\nDROP TABLE IF EXISTS policy_current;\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644)
 	base := wipCommit(t, dir, "base")
 	step := func(message string, files map[string]string) string {
 		t.Helper()
@@ -223,6 +225,9 @@ func TestPushRuleRefusesAMigrationThatRemoves(t *testing.T) {
 		{"a renamed policy column", map[string]string{"internal/policy/schema.sql": "CREATE TABLE IF NOT EXISTS ledger (id bigserial);\nDROP TABLE IF EXISTS policy_current;\nALTER TABLE ledger RENAME COLUMN id TO n;\n"},
 			[]string{"internal/policy/schema.sql", "`ALTER TABLE ledger RENAME COLUMN id TO n` renames"}},
 		{"a removal", map[string]string{removal: "ALTER TABLE tasks DROP COLUMN lane;\n"}, nil},
+		{"a removal beside a test", map[string]string{removal: "ALTER TABLE tasks DROP COLUMN lane;\n", "main_test.go": "package main\n"}, nil},
+		{"a removal beside code", map[string]string{removal: "ALTER TABLE tasks DROP COLUMN lane;\n", "main.go": "package main\n\nfunc main() {}\n"},
+			[]string{removal + " is a removal", "also changes main.go", "A removal changes no code"}},
 		{"a policy column beside the old drop", map[string]string{"internal/policy/schema.sql": "CREATE TABLE IF NOT EXISTS ledger (id bigserial);\nDROP TABLE IF EXISTS policy_current;\nALTER TABLE ledger ADD COLUMN IF NOT EXISTS ref text NOT NULL DEFAULT '';\n"}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {

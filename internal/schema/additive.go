@@ -57,18 +57,19 @@ func OnlyAddsRefusal(p string, c Contraction) string {
 		"A migration only adds, because the release that rolled last still runs on the new schema during a roll and after a revert. "+
 		"If that release still uses what the statement removes, add a new column or table beside the old one instead. "+
 		"If that release no longer uses it, move the statement into a removal: a migration of its own named "+
-		"internal/schema/migrations/<set>/<UTC yyyymmddhhmmss>_<slug>%s.",
+		"internal/schema/migrations/<set>/<UTC yyyymmddhhmmss>_<slug>%s, in a push that changes no code.",
 		p, c.Statement, c.Does, RemovalSuffix)
 }
 
 // Contractions scans a migration's SQL for the statements the release
 // before it cannot run beside. It reads every statement outside comments
 // and string literals, and the statements in the body of a DO block or a
-// function, where one may follow BEGIN, THEN, ELSE or LOOP. A drop of an index, a constraint, a trigger, a function, a
-// view, a policy or a rule that the same file creates again under its
-// name is a replacement and passes. A table the same file creates is new
-// to the release before it, and no statement on it contracts. The scan
-// cannot see SQL that a string holds, such as the text of an EXECUTE.
+// function, where one may also follow BEGIN, THEN, ELSE or LOOP. A drop
+// of an index, a constraint, a trigger, a function, a view, a policy or a
+// rule that the same file creates again under its name is a replacement
+// and passes. A table the same file creates is new to the release before
+// it, and no statement on it contracts. The scan cannot see SQL that a
+// string holds, such as the text of an EXECUTE.
 func Contractions(text string) []Contraction {
 	stmts := statements(tokenize(text, 0, len(text), nil))
 	created := map[string]bool{}

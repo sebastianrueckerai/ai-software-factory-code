@@ -275,19 +275,30 @@ func RefuseMisnamedMigrations(g PushGit, globs []string, own, base, head string)
 
 // RefuseRemovingMigrations stops a push that adds, to a migration of the
 // factory's schema or to the policy schema, a statement that the release
-// before it cannot run beside (schema.Contractions). A removal is exempt.
-// A file the push adds is judged whole, a file it edits by the statements
-// its base lacks. The listing runs with the flags of
-// RefuseMisnamedMigrations. CI runs the same scan over every file
-// (TestEveryMigrationOnlyAdds in internal/schema).
+// before it cannot run beside (schema.Contractions). A file the push adds
+// is judged whole, a file it edits by the statements its base lacks. A
+// removal is exempt from the scan and changes no code: a push that adds
+// one beside a change to a file that is no migration and no test is
+// refused. The listing runs with the flags of RefuseMisnamedMigrations.
+// CI runs the same scan over every file (TestEveryMigrationOnlyAdds in
+// internal/schema).
 func RefuseRemovingMigrations(g PushGit, own, base, head string) error {
 	out, err := g.Git(own, "-c", "core.quotePath=off", "diff", "--name-status", "--no-renames", base, head)
 	if err != nil {
 		return err
 	}
+	var removal, other string
 	for _, line := range strings.Split(out, "\n") {
 		status, p, ok := strings.Cut(line, "\t")
-		if !ok || (status != "A" && status != "M") || !schema.MustOnlyAdd(p) {
+		switch {
+		case !ok:
+			continue
+		case status == "A" && schema.IsRemoval(p):
+			removal = p
+		case !schema.IsMigration(p) && !strings.HasSuffix(p, "_test.go"):
+			other = p
+		}
+		if (status != "A" && status != "M") || !schema.MustOnlyAdd(p) {
 			continue
 		}
 		var before []schema.Contraction
@@ -307,6 +318,10 @@ func RefuseRemovingMigrations(g PushGit, own, base, head string) error {
 				return fmt.Errorf("%w: %s", ErrPushRefused, schema.OnlyAddsRefusal(p, c))
 			}
 		}
+	}
+	if removal != "" && other != "" {
+		return fmt.Errorf("%w: migration %s is a removal, and this push also changes %s. A removal changes no code. "+
+			"Push the removal with only migrations and tests beside it, and the change to %s in a push of its own.", ErrPushRefused, removal, other, other)
 	}
 	return nil
 }

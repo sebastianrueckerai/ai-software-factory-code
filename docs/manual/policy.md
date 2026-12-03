@@ -437,7 +437,9 @@ these only where a store test of the rolled release meets them.
 A removal is a migration that drops, renames, changes a type or sets NOT
 NULL. Its file name ends in `_removal.sql`:
 `<UTC yyyymmddhhmmss>_<slug>_removal.sql`. The scan skips it. A removal
-waits until the release that stopped using what it removes has rolled.
+changes no code: the push rule refuses a push that adds a removal beside
+a change to a file that is no migration and no test. A removal waits
+until the release that stopped using what it removes has rolled.
 Before that, the job `rolled-on-head` runs the store tests of a release
 that still uses it, and a test that touches it fails. `GateMigration`
 shows each removal to the human in a paragraph of its own. A revert does
@@ -445,11 +447,11 @@ not bring back what a removal took away. The migrations from before the
 rule stay as they are: `beforeTheRule` and `policyBeforeTheRule` in
 `internal/schema/additive_test.go` name them.
 
-The tests in `internal/policy` also check the policy schema's blocks
-that convert an older database. A block that converts goes in two
-releases: first its test, then the block, once the release without the
-test has rolled. Before that, the job `rolled-on-head` runs the old test
-on a schema without the block, and the test fails.
+Tests in `internal/policy` check the policy schema's blocks that convert
+an older database. Such a block goes in two releases: the first deletes
+its test, and the second, once the first has rolled, deletes the block.
+Before that, the job `rolled-on-head` runs the old test on a schema
+without the block, and the test fails.
 
 Both endpoints take the intake bearer token:
 
