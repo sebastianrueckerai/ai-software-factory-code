@@ -692,7 +692,11 @@ func (s *PGStore) Poke(ctx context.Context, id int64, repository string, logins 
 			}
 		}
 	}
-	if err := queueDeliveries(ctx, tx, repository, logins, ids, plan); err != nil {
+	to := make([]rowOf, len(logins))
+	for i, login := range logins {
+		to[i] = rowOf{login, ids[i]}
+	}
+	if err := queueDeliveries(ctx, tx, repository, to, plan); err != nil {
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE chat_poke_cursor SET event_id = greatest(event_id, $1)`, id); err != nil {

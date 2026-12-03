@@ -209,12 +209,19 @@ func (s *PGStore) PokeRecipients(ctx context.Context, repository string, base []
 	return joined, rows.Err()
 }
 
+// rowOf is one human's inbox row that a write queues the messenger copy
+// of: ID 0 for a repeat, which sends nothing new.
+type rowOf struct {
+	Login string
+	ID    int64
+}
+
 // queueDeliveries writes one pending outbox row per connection whose
-// member's effective level passes plan's row level, inside the poke's
+// human's effective level passes plan's row level, inside the poke's
 // transaction, so a notification is never lost between the event and the
 // send. The explicit level row wins; without one the derived default is
 // needs-you inside plan's notify list, off outside it.
-func queueDeliveries(ctx context.Context, tx *sql.Tx, repository string, logins []string, ids []int64, plan PokeDelivery) error {
+func queueDeliveries(ctx context.Context, tx *sql.Tx, repository string, to []rowOf, plan PokeDelivery) error {
 	if plan.RowLevel == "" || !plan.On {
 		return nil
 	}
@@ -241,9 +248,10 @@ func queueDeliveries(ctx context.Context, tx *sql.Tx, repository string, logins 
 		return err
 	}
 	row := levelRank(plan.RowLevel)
-	for i, login := range logins {
-		if ids[i] == 0 {
-			continue // a repeat sends nothing new
+	for _, r := range to {
+		login := r.Login
+		if r.ID == 0 {
+			continue
 		}
 		member := explicit[login]
 		if member == "" {
@@ -256,7 +264,7 @@ func queueDeliveries(ctx context.Context, tx *sql.Tx, repository string, logins 
 			continue
 		}
 		for _, link := range links[login] {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO notify_deliveries (message_id, link_id) VALUES ($1, $2)`, ids[i], link); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO notify_deliveries (message_id, link_id) VALUES ($1, $2)`, r.ID, link); err != nil {
 				return err
 			}
 		}
@@ -285,7 +293,7 @@ func (s *PGStore) AddAsk(ctx context.Context, repository, login string, m ChatMe
 		return 0, err
 	}
 	if !repeated {
-		if err := queueDeliveries(ctx, tx, repository, []string{login}, []int64{id}, plan); err != nil {
+		if err := queueDeliveries(ctx, tx, repository, []rowOf{{login, id}}, plan); err != nil {
 			return 0, err
 		}
 	}
