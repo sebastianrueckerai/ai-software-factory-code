@@ -25,7 +25,7 @@ import (
 // already running on the thread, and StartWake ends when the turn does;
 // a turn the budget stops on its way is delivered, its thread ending on
 // the stop row a fund resumes.
-func (c *Console) StartWake(ctx context.Context, project, login string, conversation int64, birth, text string, cases ...int64) error {
+func (c *Console) StartWake(ctx context.Context, project, login string, conversation int64, birth, text string, cards []string, cases ...int64) error {
 	if c.cfg.Chat == nil || c.cfg.Operator == nil {
 		return errors.New("the console has no chat")
 	}
@@ -70,13 +70,13 @@ func (c *Console) StartWake(ctx context.Context, project, login string, conversa
 		}
 	}()
 	id, err := c.cfg.Chat.AddChatMessage(ctx, p.Repository, login, factoryd.ChatMessage{Role: "user", Content: text,
-		Conversation: conversation, Queued: pos > 0, BirthKind: birth})
+		Conversation: conversation, Queued: pos > 0, BirthKind: birth, Cards: cards})
 	if err != nil {
 		return fmt.Errorf("store the wake's message: %w", err)
 	}
 	booked = true // from here a turn of the thread settles the cases: this one, or the one that reads the note
 	c.books.note(t.key(), id, cases)
-	t.wakeCases, t.wakeCards = slices.Clone(cases), factoryd.WakeCards(ctx, c.cfg.Tasks, p.Repository, text)
+	t.wakeCases, t.wakeCards = slices.Clone(cases), slices.Clone(cards)
 	t.detach()
 	t.quiet()
 	t.takeTurn(pos, wait)

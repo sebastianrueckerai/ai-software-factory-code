@@ -3,6 +3,8 @@ package console
 import (
 	"fmt"
 	"net/url"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -17,13 +19,13 @@ import (
 func TestWatchToolsStoreOnTheThread(t *testing.T) {
 	r, f, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{call(1, "watch_card", `{"task_id":"t-m"}`, "set_timer", `{"minutes":30,"note":"Check the build."}`,
+	g.replies = [][]string{{call(1, "watch_card", `{"task_id":"t-m"}`, "set_timer", `{"minutes":30,"note":"Check the build.","waits_for":"time"}`,
 		"unwatch_card", `{"task_id":"t-m"}`)}, {say("Watch set and ended.")}}
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"watch the cache card, set a check, then stop watching"}})
 	card := `#5 t-m \"Fix the cache. It drops entries.\"`
 	equal(t, "stream", events, []string{
 		`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"watch_card","result":"Watching ` + card + `: its moves wake this thread."}`,
-		`tool {"arguments":{"minutes":30,"note":"Check the build."},"duration_ms":0,"name":"set_timer",` +
+		`tool {"arguments":{"minutes":30,"note":"Check the build.","waits_for":"time"},"duration_ms":0,"name":"set_timer",` +
 			`"result":"Timer set, 30 minutes from now: Check the build."}`,
 		`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"unwatch_card","result":"Watch ended on ` + card + `."}`,
 		`text {"text":"Watch set and ended."}`,
@@ -53,17 +55,17 @@ func TestSetTimerBoundsAndCap(t *testing.T) {
 		f.watches = append(f.watches, storedWatch{repository: "sf/code", login: s.user, taskID: fmt.Sprintf("t-cap-%d", i)})
 	}
 	f.mu.Unlock()
-	g.replies = [][]string{{call(1, "watch_card", `{"task_id":"t-m"}`, "set_timer", `{"minutes":30,"note":"No room."}`,
-		"set_timer", `{"minutes":0,"note":"Too early."}`, "set_timer", `{"minutes":30,"note":""}`)}, {say("None set.")}}
+	g.replies = [][]string{{call(1, "watch_card", `{"task_id":"t-m"}`, "set_timer", `{"minutes":30,"note":"No room.","waits_for":"time"}`,
+		"set_timer", `{"minutes":0,"note":"Too early.","waits_for":"time"}`, "set_timer", `{"minutes":30,"note":"","waits_for":"time"}`)}, {say("None set.")}}
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"watch the cache card and set three timers"}})
 	equal(t, "stream", events, []string{
 		`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"watch_card",` +
 			`"result":"Refused: this project's watches and timers are full: it holds 16 of 16, end one first"}`,
-		`tool {"arguments":{"minutes":30,"note":"No room."},"duration_ms":0,"name":"set_timer",` +
+		`tool {"arguments":{"minutes":30,"note":"No room.","waits_for":"time"},"duration_ms":0,"name":"set_timer",` +
 			`"result":"Refused: this project's watches and timers are full: it holds 16 of 16, end one first"}`,
-		`tool {"arguments":{"minutes":0,"note":"Too early."},"duration_ms":0,"name":"set_timer",` +
+		`tool {"arguments":{"minutes":0,"note":"Too early.","waits_for":"time"},"duration_ms":0,"name":"set_timer",` +
 			`"result":"Refused: The timer is 1 to 1440 minutes from now."}`,
-		`tool {"arguments":{"minutes":30,"note":""},"duration_ms":0,"name":"set_timer",` +
+		`tool {"arguments":{"minutes":30,"note":"","waits_for":"time"},"duration_ms":0,"name":"set_timer",` +
 			`"result":"Refused: The note is 1 to 200 characters."}`,
 		`text {"text":"None set."}`,
 		`done {}`})
@@ -87,4 +89,49 @@ func TestWatchCardNamesTheWatcher(t *testing.T) {
 			` is already watched by alice's thread: its moves wake that thread, which you can read."}`,
 		`text {"text":"Twice refused."}`,
 		`done {}`})
+}
+
+// set_timer says what the timer waits for. card needs the card and binds
+// the timer to it; human needs an open ask in the thread, and the refusal
+// names the action: ask with ask, then set the timer. An ask in the same
+// reply holds the thread's ask, so the timer that follows it is set.
+func TestSetTimerSaysWhatItWaitsFor(t *testing.T) {
+	r, f, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	g.replies = [][]string{{call(1, "set_timer", `{"minutes":30,"note":"Read the answer.","waits_for":"human"}`,
+		"set_timer", `{"minutes":30,"note":"Check the card.","waits_for":"card"}`,
+		"set_timer", `{"minutes":30,"note":"Check the card.","waits_for":"time","task_id":"t-m"}`,
+		"set_timer", `{"minutes":30,"note":"Check the card.","waits_for":"card","task_id":"t-m"}`)}, {say("Set one.")}}
+	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"check the cache card in half an hour"}})
+	equal(t, "stream", events, []string{
+		`tool {"arguments":{"minutes":30,"note":"Read the answer.","waits_for":"human"},"duration_ms":0,"name":"set_timer",` +
+			`"result":"Refused: A timer that waits for the human needs an open ask in this thread, and this thread holds none. Ask with ` + "`ask`" + `, then set the timer in the same reply."}`,
+		`tool {"arguments":{"minutes":30,"note":"Check the card.","waits_for":"card"},"duration_ms":0,"name":"set_timer",` +
+			`"result":"Refused: A timer that waits for a card names it in ` + "`task_id`" + `."}`,
+		`tool {"arguments":{"minutes":30,"note":"Check the card.","waits_for":"time","task_id":"t-m"},"duration_ms":0,"name":"set_timer",` +
+			`"result":"Refused: A timer that waits for time names no card. To wait for the card, set ` + "`waits_for`" + ` to card. Else leave ` + "`task_id`" + ` out."}`,
+		`tool {"arguments":{"minutes":30,"note":"Check the card.","waits_for":"card","task_id":"t-m"},"duration_ms":0,"name":"set_timer",` +
+			`"result":"Timer set, 30 minutes from now: Check the card."}`,
+		`text {"text":"Set one."}`,
+		`done {}`})
+	f.mu.Lock()
+	timers := slices.Clone(f.timers)
+	f.mu.Unlock()
+	if len(timers) != 1 || timers[0].taskID != "t-m" || timers[0].waitsFor != "card" {
+		t.Fatalf("the stored timers = %+v, want one on t-m waiting for the card", timers)
+	}
+
+	instructed(t, f, "sf/code", s.user, "ask")
+	g.replies = [][]string{{call(1, "ask", `{"ask":"Keep the file or move the line?","choices":["keep the file","move the line"]}`,
+		"set_timer", `{"minutes":60,"note":"Read the answer.","waits_for":"human"}`)}}
+	_, events, _ = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"ask them, then read the answer"}})
+	if len(events) < 2 || !strings.Contains(events[1], `"result":"Timer set, 60 minutes from now, waiting for the human: Read the answer. It wakes this thread no sooner than the ask closes."`) {
+		t.Fatalf("the timer after the ask = %q, want it set", events)
+	}
+	f.mu.Lock()
+	timers = slices.Clone(f.timers)
+	f.mu.Unlock()
+	if len(timers) != 2 || timers[1].waitsFor != "human" || timers[1].taskID != "" {
+		t.Fatalf("the stored timers = %+v, want a second one waiting for the human", timers)
+	}
 }

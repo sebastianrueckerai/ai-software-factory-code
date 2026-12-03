@@ -203,7 +203,7 @@ func TestChatEscalateRefusalNamesTheError(t *testing.T) {
 }
 
 // A wake about a card files no escalation that names no card: the refusal
-// names the card the wake's first line names, and the ask that names it
+// names the card the Waker passed with the wake, and the ask that names it
 // files with it, so a later stop of that card or its plan waits on the ask.
 func TestChatEscalateInAWakeNamesItsCard(t *testing.T) {
 	r, chat, g := newChatRig(t)
@@ -221,7 +221,7 @@ func TestChatEscalateInAWakeNamesItsCard(t *testing.T) {
 		`"recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]`
 	g.replies = [][]string{{call(1, "escalate", "{"+ask+"}")}, {call(2, "escalate", "{"+ask+"}")}, {call(3, "escalate", `{"task_id":"t-r",`+ask+"}")}, {say("Asked.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeTimer,
-		"Timer: Re-check #11 on head bd1171a. Run the check it stood for."); err != nil {
+		"Timer: Re-check the board on head bd1171a. Run the check it stood for.", []string{"t-r"}); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
@@ -242,8 +242,8 @@ func TestChatEscalateInAWakeNamesItsCard(t *testing.T) {
 	equal(t, "the cards the filings are about", about, []string{"t-r"})
 }
 
-// A timer's note that names a pull request by its number names no card:
-// the escalation of its turn needs no task_id.
+// A timer that waits for no card names none, whatever its note says, such
+// as a pull request's number: the escalation of its turn needs no task_id.
 func TestChatEscalateInAWakeAboutAPullRequest(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
@@ -260,7 +260,7 @@ func TestChatEscalateInAWakeAboutAPullRequest(t *testing.T) {
 		`"recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]}`
 	g.replies = [][]string{{call(1, "escalate", ask)}, {call(2, "escalate", ask)}, {say("Asked.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeTimer,
-		"Timer: pull request #9 waits on sebastian. Run the check it stood for."); err != nil {
+		"Timer: pull request #9 waits on sebastian. Run the check it stood for.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	equal(t, "the cards the filing is about", about, []string{""})

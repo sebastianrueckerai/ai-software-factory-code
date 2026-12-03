@@ -3,7 +3,10 @@ package console
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -72,7 +75,11 @@ func (t *turn) unwatchCard(in toolInput) (string, error) {
 }
 
 // setTimer is the set_timer tool: one timer, its note the wake's first
-// line, bound to a card when the call names one.
+// line, waiting for what waits_for names. A timer that waits for a card
+// names it, one that has not ended, and ends with it. A timer that waits
+// for the human needs an open ask in this thread, this reply's or an
+// earlier one's (askStands), and does not fire while the thread holds an
+// open ask.
 func (t *turn) setTimer(in toolInput) (string, error) {
 	if in.Minutes < 1 || in.Minutes > 1440 {
 		return "", refuse(http.StatusBadRequest, "The timer is 1 to 1440 minutes from now.")
@@ -81,19 +88,51 @@ func (t *turn) setTimer(in toolInput) (string, error) {
 		return "", refuse(http.StatusBadRequest, "The note is 1 to 200 characters.")
 	}
 	taskID := ""
-	if in.TaskID != "" {
+	switch {
+	case !slices.Contains(factoryd.TimerWaits, in.WaitsFor):
+		return "", refuse(http.StatusBadRequest, "`waits_for` is card, time or human: what the timer waits for.")
+	case in.WaitsFor == factoryd.WaitsCard && in.TaskID == "":
+		return "", refuse(http.StatusBadRequest, "A timer that waits for a card names it in `task_id`.")
+	case in.WaitsFor == factoryd.WaitsCard:
 		task, _, err := t.liveNamed(in)
 		if err != nil {
 			return "", err
 		}
 		taskID = task.ID
+	case in.TaskID != "":
+		return "", refuse(http.StatusBadRequest, fmt.Sprintf("A timer that waits for %s names no card. To wait for the card, set `waits_for` to card. Else leave `task_id` out.", in.WaitsFor))
+	case in.WaitsFor == factoryd.WaitsHuman:
+		open, err := t.askStands()
+		if err != nil {
+			return "", err
+		}
+		if !open {
+			return "", refuse(http.StatusConflict, "A timer that waits for the human needs an open ask in this thread, and this thread holds none. Ask with `ask`, then set the timer in the same reply.")
+		}
 	}
 	due := time.Now().Add(time.Duration(in.Minutes) * time.Minute)
-	if err := t.c.cfg.Chat.AddChatTimer(t.r.Context(), t.p.Repository, t.owner, t.conv, due, in.Note, taskID); err != nil {
+	if err := t.c.cfg.Chat.AddChatTimer(t.r.Context(), t.p.Repository, t.owner, t.conv, due, in.Note, taskID, in.WaitsFor); err != nil {
 		if errors.Is(err, factoryd.ErrChatWakeCap) {
 			return "", refuse(http.StatusConflict, err.Error())
 		}
 		return "", refuse(http.StatusInternalServerError, "cannot set the timer")
 	}
+	if in.WaitsFor == factoryd.WaitsHuman {
+		return fmt.Sprintf("Timer set, %d minutes from now, waiting for the human: %s It wakes this thread no sooner than the ask closes.", in.Minutes, strings.TrimSuffix(in.Note, ".")+"."), nil
+	}
 	return fmt.Sprintf("Timer set, %d minutes from now: %s", in.Minutes, in.Note), nil
+}
+
+// askStands says this thread holds an open ask: the ask of this reply,
+// or a stored one no later row closed (factoryd.AskOpen).
+func (t *turn) askStands() (bool, error) {
+	if t.ask != nil {
+		return true, nil
+	}
+	open, err := t.c.cfg.Chat.OpenChatAsks(t.r.Context(), t.p.Repository, t.owner)
+	if err != nil {
+		log.Printf("console: the open asks of %s on %s: %v", t.owner, t.p.Repository, err)
+		return false, refuse(http.StatusInternalServerError, "The open asks of this thread could not be read, so no timer is set. Try again.")
+	}
+	return slices.ContainsFunc(open, func(m factoryd.ChatMessage) bool { return m.Conversation == t.conv }), nil
 }

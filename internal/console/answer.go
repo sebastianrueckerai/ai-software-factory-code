@@ -502,19 +502,29 @@ func (t *turn) asksAlready(k factoryd.Task) error {
 	return nil
 }
 
-// turnCards are the cards the turn is about: those its wake names, and
-// the card whose thread it answers in.
+// turnCards are the refs of the cards the turn is about: those its wakes
+// are about, and the card whose thread it answers in, each once.
 func (t *turn) turnCards() ([]string, error) {
-	cards := slices.Clone(t.wakeCards)
+	ids := slices.Clone(t.wakeCards)
 	th, ok, err := t.c.cfg.Chat.Conversation(t.r.Context(), t.p.Repository, t.owner, t.conv)
 	if err != nil {
 		log.Printf("console: thread %d of %s on %s: %v", t.conv, t.owner, t.p.Repository, err)
 		return nil, refuse(http.StatusInternalServerError, "cannot read the thread")
 	}
-	if ok && th.TaskID != "" && !slices.Contains(cards, th.TaskID) {
-		cards = append(cards, th.TaskID)
+	if ok && th.TaskID != "" {
+		ids = append(ids, th.TaskID)
 	}
-	return cards, nil
+	var refs []string
+	for _, id := range ids {
+		ref := id
+		if k, _, err := t.c.cfg.Tasks.Task(t.r.Context(), id); err == nil && k.IssueNumber != 0 {
+			ref = fmt.Sprintf("#%d", k.IssueNumber)
+		}
+		if !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	return refs, nil
 }
 
 // repeats reports whether two of choices read as one answer to the matcher.

@@ -181,7 +181,7 @@ func TestAWakeTurnRecordsItsReadsAndBooksItsOwnCost(t *testing.T) {
 	g.replies = [][]string{{call(1, "card", `{"task_id":"t-m"}`), usage(0.15)},
 		{call(2, ToolSchemaName, `{"name":"attach_analysis"}`)},
 		{call(1, "attach_analysis", `{"task_id":"t-e","case_id":7,"found":"the replica adds lag"}`), usage(0.25)}, {say("Handed up.")}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 2 cases wait for the factory agent.", 7, 8); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 2 cases wait for the factory agent.", nil, 7, 8); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	if len(reads) != 1 || reads[0].Tool != "card" || reads[0].Args != `{"task_id":"t-m"}` || reads[0].Bytes == 0 {
@@ -421,7 +421,7 @@ func TestAWakeTurnBooksItsCompactionCallToo(t *testing.T) {
 	}
 	g.compactCosts = []float64{0.2}
 	g.replies = [][]string{{refuseContext}, {say("Looked."), usage(0.1)}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", 7); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", nil, 7); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	if len(booked) != 1 || booked[0] < 0.299 || booked[0] > 0.301 {
@@ -467,7 +467,7 @@ func TestTwoWakeTurnsAtOnceBookTheirOwnCosts(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", w.login, w.conv, factoryd.EventCaseClimbed, "Wake.", w.id); err != nil {
+			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", w.login, w.conv, factoryd.EventCaseClimbed, "Wake.", nil, w.id); err != nil {
 				t.Errorf("StartWake: %v", err)
 			}
 		}()
@@ -553,7 +553,7 @@ func TestAWakesStopHandsItsCaseToTheHuman(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", ra.caseID); err != nil {
+	if err := r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", nil, ra.caseID); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 
@@ -627,7 +627,7 @@ func TestAHumansStopLeavesAQueuedWakesCase(t *testing.T) {
 	<-g.arrived
 	wakeDone := make(chan error, 1)
 	go func() {
-		wakeDone <- r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", 1, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", ra.caseID)
+		wakeDone <- r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", 1, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", nil, ra.caseID)
 	}()
 	if !waitFor(t, time.Second, func() bool {
 		rows, _ := chat.ChatMessages(ctx, "sf/code", "sebastian", 1, 10)

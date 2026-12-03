@@ -7,14 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // wakeCaseIDs are the cases handed to rung 2 that a wake was woken for, each
@@ -42,10 +41,11 @@ const (
 )
 
 // WakeStarter starts one wake turn on the member's thread: the console's
-// seam (Console.StartWake). The turn runs without the member's request
-// and ends before StartWake returns.
+// seam (Console.StartWake). cards are the task ids of the cards the wake
+// is about, cases the cases handed to rung 2 it was woken for. The turn
+// runs without the member's request and ends before StartWake returns.
 type WakeStarter interface {
-	StartWake(ctx context.Context, project, login string, conversation int64, birth, text string, cases ...int64) error
+	StartWake(ctx context.Context, project, login string, conversation int64, birth, text string, cards []string, cases ...int64) error
 }
 
 // ErrWakeVenueGone marks a wake refusal that no retry can settle: the
@@ -305,7 +305,7 @@ func (w *Waker) passProject(ctx context.Context, v policy.Version, name string, 
 	if len(watched) > 0 {
 		c := watched[0]
 		w.goWake(ctx, p.Repository, func(ctx context.Context) error {
-			if err := w.Start.StartWake(ctx, name, c.watch.Login, c.watch.Conversation, WakeCard, w.cardText(ctx, c.e)); err != nil {
+			if err := w.Start.StartWake(ctx, name, c.watch.Login, c.watch.Conversation, WakeCard, w.cardText(ctx, c.e), []string{c.e.TaskID}); err != nil {
 				if errors.Is(err, ErrWakeVenueGone) {
 					log.Printf("wake %s: %v", name, err)
 					// the watch's thread is gone for good: the row goes with it,
@@ -343,7 +343,7 @@ func (w *Waker) passProject(ctx context.Context, v policy.Version, name string, 
 	}
 	asks, text := pending, w.askText(ctx, pending, p.Repository)
 	w.goWake(ctx, p.Repository, func(ctx context.Context) error {
-		if err := w.Start.StartWake(ctx, name, logins[0], conv, EventCaseClimbed, text, wakeCaseIDs(pending)...); err != nil {
+		if err := w.Start.StartWake(ctx, name, logins[0], conv, EventCaseClimbed, text, askCards(pending), wakeCaseIDs(pending)...); err != nil {
 			log.Printf("wake %s: %v", name, err)
 			return w.Store.WakeMark(ctx, p.Repository, "cooldown", now)
 		}
@@ -367,24 +367,48 @@ type pendingCard struct {
 	watch ChatWatch
 }
 
-// fireTimer wakes the oldest due timer's own thread with its note, then
-// the row is gone: one timer at a time, never combined with anything. The
-// wake turn runs on its own goroutine and keeps its own bookkeeping. A
-// held turn or cooldown, and a refused wake (a stopped chat's among them),
-// each leave the row for a later pass.
+// fireTimer wakes the thread of the oldest due timer that may fire, with
+// its note, then the row is gone: one timer at a time, never combined
+// with anything. A timer that waits for the human does not fire while its
+// thread holds an open ask, nor when the thread cannot be read: the
+// human's answer starts the thread's next turn, so a wake then would pay
+// for a turn that has nothing to read. Its row stays, and it fires at its
+// time or, when its ask was still open then, at the first pass after the
+// ask closed (timerText). The wake turn runs on its own goroutine and
+// keeps its own bookkeeping. A held turn or cooldown, and a refused wake
+// (a stopped chat's among them), each leave the row for a later pass.
 func (w *Waker) fireTimer(ctx context.Context, name string, p policy.ProjectConfig, now time.Time) error {
 	due, err := w.Store.DueChatTimers(ctx, p.Repository, now)
 	if err != nil || len(due) == 0 {
 		return err
 	}
-	t := due[0]
 	if held, err := w.held(ctx, p.Repository, now); err != nil {
 		return err
 	} else if held {
 		return nil
 	}
+	i, text := -1, ""
+	for j, t := range due {
+		rows, err := w.Store.ChatMessages(ctx, t.Repository, t.Login, t.Conversation, wakeAskRows)
+		if err != nil {
+			log.Printf("wake timer %d: the asks of its thread: %v", t.ID, err)
+		}
+		if t.WaitsFor == WaitsHuman && (err != nil || len(OpenAsks(rows)) > 0) {
+			continue
+		}
+		i, text = j, timerText(t, rows, err, now)
+		break
+	}
+	if i < 0 {
+		return nil
+	}
+	t := due[i]
+	var cards []string
+	if t.TaskID != "" {
+		cards = []string{t.TaskID}
+	}
 	w.goWake(ctx, p.Repository, func(ctx context.Context) error {
-		if err := w.Start.StartWake(ctx, name, t.Login, t.Conversation, WakeTimer, w.timerText(ctx, t, now)); err != nil {
+		if err := w.Start.StartWake(ctx, name, t.Login, t.Conversation, WakeTimer, text, cards); err != nil {
 			if errors.Is(err, ErrWakeVenueGone) {
 				log.Printf("wake %s: %v", name, err)
 				// the timer's thread is gone for good: the row goes with it
@@ -454,7 +478,7 @@ func (w *Waker) fireRefill(ctx context.Context, v policy.Version, name string, p
 		return err
 	}
 	w.goWake(ctx, p.Repository, func(ctx context.Context) error {
-		if err := w.Start.StartWake(ctx, name, logins[0], conv, WakeRefill, refillText(name, below)); err != nil {
+		if err := w.Start.StartWake(ctx, name, logins[0], conv, WakeRefill, refillText(name, below), nil); err != nil {
 			log.Printf("wake %s: %v", name, err)
 			return w.Store.WakeMark(ctx, p.Repository, "cooldown", now)
 		}
@@ -487,21 +511,43 @@ func (w *Waker) held(ctx context.Context, repository string, now time.Time) (boo
 	return false, nil
 }
 
-// timerText is the timer's wake: its note, then what the turn does with
-// it, then what the note cannot know, the open asks of its thread at now
-// (OpenAsks) among its newest wakeAskRows rows.
-func (w *Waker) timerText(ctx context.Context, t ChatTimer, now time.Time) string {
+// timerText is timer t's wake: its note, then what the turn does with
+// it, then what the note cannot know, read from rows, its thread's newest
+// wakeAskRows rows oldest first, at now. A timer that waits for the human
+// names the thread's newest ask and the human's answer that closed it
+// (humanAnswered); any other names the thread's open asks (OpenAsks). A
+// read that failed (readErr) says so.
+func timerText(t ChatTimer, rows []ChatMessage, readErr error, now time.Time) string {
 	text := "Timer: " + t.Note + ". Run the check it stood for, then set a new timer if the thing still needs watching. "
-	rows, err := w.Store.ChatMessages(ctx, t.Repository, t.Login, t.Conversation, wakeAskRows)
-	if err != nil {
-		log.Printf("wake timer %d: the asks of its thread: %v", t.ID, err)
+	switch {
+	case readErr != nil:
 		return text + "The open asks of this thread could not be read."
+	case t.WaitsFor == WaitsHuman:
+		return text + humanAnswered(rows, now)
 	}
 	var asks []string
 	for _, m := range OpenAsks(rows) {
 		asks = append(asks, fmt.Sprintf("row %d asked %s", m.ID, ago(now.Sub(m.At))))
 	}
 	return text + "Open asks of this thread: " + cmp.Or(strings.Join(asks, ", "), "none") + "."
+}
+
+// humanAnswered is the sentence of a timer that waited for the human: the
+// newest ask among rows, its thread's rows oldest first, and the row that
+// closed it (AskCloser), the human's press or words, as a timer that waits
+// for the human fires only once its thread holds no open ask.
+func humanAnswered(rows []ChatMessage, now time.Time) string {
+	i := len(rows) - 1
+	for i >= 0 && rows[i].Kind != MessageAsk {
+		i--
+	}
+	if i < 0 {
+		return "It waited for the human, and the newest rows of this thread hold no ask."
+	}
+	ask := rows[i]
+	n, _ := AskCloser(rows, i)
+	return fmt.Sprintf("It waited for the human's answer to the ask of row %d, asked %s: row %d answered it %s with “%s”.",
+		ask.ID, ago(now.Sub(ask.At)), n.ID, ago(now.Sub(n.At)), textutil.Truncate(n.Content, 200))
 }
 
 // wakeAskRows bounds the rows of a timer's thread read for its open asks,
@@ -514,31 +560,19 @@ func (w *Waker) cardText(ctx context.Context, e Event) string {
 	return fmt.Sprintf("The watched card %s moved: read the card and act on where it stands.", cardRef(e, t))
 }
 
-// WakeCards are the cards a wake's text names in its first line, by
-// their refs (cardRef): the cards a wake turn looked at. A #n that is the
-// issue of no card of repository, a pull request's number in a timer's
-// note, names none; a read that fails keeps it.
-func WakeCards(ctx context.Context, tasks interface {
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error)
-}, repository, text string) []string {
-	first, _, _ := strings.Cut(text, "\n")
-	var out []string
-	for _, ref := range wakeRef.FindAllString(first, -1) {
-		if n, ok := strings.CutPrefix(ref, "#"); ok {
-			issue, _ := strconv.ParseInt(n, 10, 64)
-			if _, card, err := tasks.TaskByIssue(ctx, repository, issue); err == nil && !card {
-				continue
-			}
+// askCards are the task ids of the cards of asks, each once.
+func askCards(asks []pendingAsk) []string {
+	var ids []string
+	for _, a := range asks {
+		if a.e.TaskID != "" && !slices.Contains(ids, a.e.TaskID) {
+			ids = append(ids, a.e.TaskID)
 		}
-		out = append(out, ref)
 	}
-	return out
+	return ids
 }
 
-var wakeRef = regexp.MustCompile(`#\d+\b|\bt-[0-9a-z][0-9a-z-]*`)
-
 // askText is the wake's text: its first line the cases handed to rung 2 of
-// the batch counted, with the refs of their cards (WakeCards), then each
+// the batch counted, with the refs of their cards (cardRef), then each
 // with its card ref, its statement for rung 2 and the two ends of the turn,
 // then the project's board digest once.
 func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository string) string {

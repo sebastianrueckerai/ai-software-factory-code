@@ -70,7 +70,7 @@ func TestClosedIntakeRefusesTheRoadmapPullsFilings(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "queue_refill",
-		"The queue of ai-software-factory-code is below 6: read docs/roadmap.md of the project's doc repository, then end."); err != nil {
+		"The queue of ai-software-factory-code is below 6: read docs/roadmap.md of the project's doc repository, then end.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	refused := "Refused: The intake of ai-software-factory-code is closed: the roadmap is not pulled. Tell the human what needs filing. An ask or a need still files."
@@ -115,7 +115,7 @@ func TestAClosedIntakeStillTakesAReactiveWakesFiling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_timer", "Timer: the build broke."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_timer", "Timer: the build broke.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)

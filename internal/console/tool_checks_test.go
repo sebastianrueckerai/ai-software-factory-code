@@ -169,7 +169,7 @@ func TestAWatchOrATimerRefusesAnEndedCard(t *testing.T) {
 		in   toolInput
 	}{
 		{"watch_card", toolInput{TaskID: "t-done"}},
-		{"set_timer", toolInput{TaskID: "t-done", Minutes: 30, Note: "Read the card again."}},
+		{"set_timer", toolInput{TaskID: "t-done", Minutes: 30, Note: "Read the card again.", WaitsFor: factoryd.WaitsCard}},
 	} {
 		tool, _ := r.c.chatTool(tc.tool)
 		_, _, err := runWriteOn(tool, checkTurn(t, r, "agent", false), tc.in)

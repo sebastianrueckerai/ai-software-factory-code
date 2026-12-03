@@ -68,7 +68,7 @@ func TestChatReleasesAHoldOnlyOnTheHumansLine(t *testing.T) {
 	g.replies = [][]string{{call(1, "release_hold", `{"task_id":"t-k1"}`, "hold_card", `{"task_id":"t-k2","reason":"x"}`,
 		"close", `{"task_id":"t-k1","note":"its dependency closed"}`)}, {say("I asked them.")}}
 	before := r.events.count()
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "The hold of #31 waits."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "The hold of #31 waits.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
@@ -643,7 +643,7 @@ func TestAPlansCloseWaivesOnlyOnTheHumansPress(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.replies = [][]string{{call(1, "close", closeLR)}, {say("I asked them.")}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Plan #51 failed."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Plan #51 failed.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)

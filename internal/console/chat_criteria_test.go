@@ -245,7 +245,7 @@ func TestChatAnswersCriteriaOnlyOnTheHumansLine(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, tc.birth, "The criteria gap of #3 waits."); err != nil {
+			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, tc.birth, "The criteria gap of #3 waits.", nil); err != nil {
 				t.Fatalf("StartWake: %v", err)
 			}
 			rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
@@ -290,7 +290,7 @@ func TestChatRefusesTheWakeOverAnOlderHumanLine(t *testing.T) {
 		}
 	}
 	g.replies = [][]string{{call(1, "answer_criteria", `{"task_id":"t-plan","action":"waive","criterion":"c3","reason":"not mine to decide"}`)}, {say("I asked them.")}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "case_climbed", "The criteria gap of #3 waits."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "case_climbed", "The criteria gap of #3 waits.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)

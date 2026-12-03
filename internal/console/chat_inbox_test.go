@@ -120,7 +120,7 @@ func TestChatInboxAskStandsPastAPoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.replies = [][]string{{call(1, "ask", `{"ask":"Snapshots nightly?","choices":["Yes","No"]}`)}, {call(2, "ask", `{"ask":"Snapshots nightly?","choices":["Yes","No"]}`)}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", inbox, "wake_ask", "#13 asks about snapshots."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", inbox, "wake_ask", "#13 asks about snapshots.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	pokeID := inboxRows(t, chat, "sebastian", poke("#11 merged.", "t-r"))[0]

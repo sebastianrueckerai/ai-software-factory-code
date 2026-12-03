@@ -27,7 +27,7 @@ func TestStartWakeRunsATurnWithoutHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 2 asks wait."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 2 asks wait.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	if calls := g.calls(); len(calls) != 1 {
@@ -60,7 +60,7 @@ func TestEachTurnRunsOnItsOriginsModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.alias, g.replies = policy.Big, [][]string{{say("I looked.")}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	var models []any
@@ -85,7 +85,7 @@ func TestAWakesFailureStaysInItsThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits for a human."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits for a human.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
@@ -136,7 +136,7 @@ func TestARefusedWakeHandsItsCasesUp(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Rung 2: case 7.", 7); err != nil {
+			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Rung 2: case 7.", nil, 7); err != nil {
 				t.Fatalf("StartWake: %v", err)
 			}
 			if !slices.EqualFunc(handed, tc.hands, slices.Equal) || handDetail != tc.detail && len(tc.hands) > 0 ||
@@ -252,7 +252,7 @@ func TestInboxAskNeedsChoices(t *testing.T) {
 	wake := func(conv int64, args string, replies ...[]string) {
 		t.Helper()
 		g.replies = append([][]string{{call(1, "ask", args)}}, replies...)
-		if err := r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", conv, "wake_ask", "#13 asks which store."); err != nil {
+		if err := r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", conv, "wake_ask", "#13 asks which store.", nil); err != nil {
 			t.Fatalf("StartWake: %v", err)
 		}
 	}
@@ -307,7 +307,7 @@ func TestStartWakeQueuesBehindALiveTurn(t *testing.T) {
 	<-g.arrived // the member's model call is in flight and held
 	wakeDone := make(chan error, 1)
 	go func() {
-		wakeDone <- r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, "wake_ask", "Wake: 1 ask waits.")
+		wakeDone <- r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, "wake_ask", "Wake: 1 ask waits.", nil)
 	}()
 	queued := waitFor(t, time.Second, func() bool {
 		rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
@@ -353,7 +353,7 @@ func TestStartWakeRefusesAStoppedChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits.")
+	err = r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits.", nil)
 	if !errors.Is(err, factoryd.ErrChatUnfunded) {
 		t.Fatalf("StartWake on the stopped chat = %v, want ErrChatUnfunded", err)
 	}
@@ -364,7 +364,7 @@ func TestStartWakeRefusesAStoppedChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.replies = [][]string{{say("I looked.")}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits.", nil); err != nil {
 		t.Fatalf("StartWake after the fund: %v", err)
 	}
 	if rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10); len(rows) != 2 || rows[1].Content != "I looked." {
@@ -397,7 +397,7 @@ func TestStartWakeRefusalNamesAVenueThatIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, n := range map[string]int64{"archived": conv, "missing": conv + 400} {
-		err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", n, "wake_ask", "Wake: 1 ask waits.")
+		err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", n, "wake_ask", "Wake: 1 ask waits.", nil)
 		if !errors.Is(err, factoryd.ErrWakeVenueGone) {
 			t.Fatalf("%s venue: StartWake returned %v, want ErrWakeVenueGone", name, err)
 		}
@@ -423,7 +423,7 @@ func TestAWakeActsAsTheChatBot(t *testing.T) {
 	reads, updates := r.sessions.reads, r.sessions.tokens
 	r.sessions.mu.Unlock()
 	g.replies = [][]string{{call(1, "comment", `{"task_id":"t-m","text":"Looks right."}`)}, {say("Commented on #5.")}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	r.fg.mu.Lock()
@@ -459,7 +459,7 @@ func TestAWakeOnAProjectWithoutAChatTokenIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.replies = [][]string{{call(1, "comment", `{"task_id":"t-m","text":"Looks right."}`)}, {say("Commented on #5.")}}
-	err = r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits.")
+	err = r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits.", nil)
 	if err == nil || !strings.Contains(err.Error(), "ai-software-factory-code") || !strings.Contains(err.Error(), "tokens.chat") {
 		t.Fatalf("StartWake = %v, want a refusal naming the project and tokens.chat", err)
 	}
@@ -594,7 +594,7 @@ func mergeWake(t *testing.T, rule string, inbox bool, setup func(*rig), replies 
 	}
 	g.replies = replies
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed,
-		"Wake: 1 case waits for the factory agent.\n#5: merge of PR #9, high risk"); err != nil {
+		"Wake: 1 case waits for the factory agent.\n#5: merge of PR #9, high risk", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 20)

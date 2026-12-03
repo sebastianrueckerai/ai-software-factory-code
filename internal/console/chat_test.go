@@ -132,9 +132,9 @@ type storedWatch struct {
 // storedTimer is a fakeChat timer row: the thread it wakes, its due time
 // and its note.
 type storedTimer struct {
-	repository, login, note, taskID string
-	conversation                    int64
-	due                             time.Time
+	repository, login, note, taskID, waitsFor string
+	conversation                              int64
+	due                                       time.Time
 }
 
 // spendRow is a ledger row of a task of repository on day, chat when the
@@ -383,13 +383,13 @@ func (f *fakeChat) RemoveChatWatch(_ context.Context, repository, login, taskID 
 	return false, nil
 }
 
-func (f *fakeChat) AddChatTimer(_ context.Context, repository, login string, conversation int64, due time.Time, note, taskID string) error {
+func (f *fakeChat) AddChatTimer(_ context.Context, repository, login string, conversation int64, due time.Time, note, taskID, waitsFor string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if n := len(f.watches) + len(f.timers); n >= factoryd.WakeTimersMax {
 		return fmt.Errorf("%w: it holds %d of %d, end one first", factoryd.ErrChatWakeCap, n, factoryd.WakeTimersMax)
 	}
-	f.timers = append(f.timers, storedTimer{repository, login, note, taskID, conversation, due})
+	f.timers = append(f.timers, storedTimer{repository, login, note, taskID, waitsFor, conversation, due})
 	return nil
 }
 
@@ -1726,7 +1726,7 @@ func TestChatWakeBehindATurnDoesNotKeepTheMemberUnread(t *testing.T) {
 	<-g.arrived
 	wake := make(chan error, 1)
 	go func() {
-		wake <- r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, "wake_timer", "Timer: check the build.")
+		wake <- r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, "wake_timer", "Timer: check the build.", nil)
 	}()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 		chat.mu.Lock()
@@ -3466,7 +3466,7 @@ func choiceWake(t *testing.T, r *rig, chat *fakeChat, birth, text string, skills
 			t.Fatal(err)
 		}
 	}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", inbox, birth, text); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", inbox, birth, text, nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	return inbox
@@ -3583,7 +3583,7 @@ func TestChatChoiceAsTextPassesBesideAnAsk(t *testing.T) {
 		ck, s := r.loggedIn(t)
 		g.replies = [][]string{{call(1, "ask", choiceAsk)}, {say(choiceReply)}, {say("never read")}}
 		chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is left?"}})
-		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, factoryd.WakeTimer, "Timer: check the choice."); err != nil {
+		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, factoryd.WakeTimer, "Timer: check the choice.", nil); err != nil {
 			t.Fatalf("StartWake: %v", err)
 		}
 		if n := len(g.calls()); n != 2 {
@@ -3838,7 +3838,7 @@ func TestChatParkRefusesTheBoundTool(t *testing.T) {
 	token := askToken(t, chat)
 	before := r.events.count()
 	g.replies = [][]string{{call(1, "close", `{"task_id":"t-m"}`)}, {say("Their press runs it.")}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, factoryd.WakeTimer, "Timer: check #5."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, factoryd.WakeTimer, "Timer: check #5.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	equal(t, "the parked call in the wake", wakeResults(t, chat), []string{parkedClose})
@@ -3904,7 +3904,7 @@ func TestChatParkLivesAsLongAsTheAsk(t *testing.T) {
 	}
 	r.c.clock = func() time.Time { return time.Now().Add(time.Hour) }
 	g.replies = [][]string{{call(1, "close", `{"task_id":"t-m"}`)}, {say("Their press runs it.")}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, factoryd.WakeTimer, "Timer: check #5."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, factoryd.WakeTimer, "Timer: check #5.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	equal(t, "the parked call an hour later", wakeResults(t, chat), []string{parkedClose})
@@ -4349,7 +4349,7 @@ func TestChatAskPressOfASupersededAsk(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	id := askPress(t, r, chat, g, ck, s, "sebastian")
 	g.replies = [][]string{{call(1, "ask", `{"ask":"Hold #5 for a day?","choices":["hold it","not now"]}`)}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, factoryd.WakeTimer, "Timer: check #5 again."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, factoryd.WakeTimer, "Timer: check #5 again.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	before := r.events.count()

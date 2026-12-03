@@ -2119,7 +2119,7 @@ func (a *AcceptanceRig) RemoveChatWatch(context.Context, string, string, string)
 	return true, nil
 }
 
-func (a *AcceptanceRig) AddChatTimer(context.Context, string, string, int64, time.Time, string, string) error {
+func (a *AcceptanceRig) AddChatTimer(context.Context, string, string, int64, time.Time, string, string, string) error {
 	return nil
 }
 

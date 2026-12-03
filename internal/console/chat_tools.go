@@ -57,6 +57,7 @@ type toolInput struct {
 	Decision    string   `json:"decision,omitempty"`
 	Note        string   `json:"note,omitempty"`
 	Minutes     int      `json:"minutes,omitempty"`
+	WaitsFor    string   `json:"waits_for,omitempty"`
 	Action      string   `json:"action,omitempty"`
 	Criterion   string   `json:"criterion,omitempty"`
 	Reason      string   `json:"reason,omitempty"`
@@ -2463,10 +2464,11 @@ func init() {
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.unwatchCard(in); return s, nil, err }},
 		{name: "set_timer", title: "Set a timer",
 			params: map[string]any{"minutes": map[string]any{"type": "integer", "description": "minutes from now", "minimum": 1, "maximum": 1440},
-				"note":    str("note the wake carries, 1 to 200 characters"),
-				"task_id": str("card it dies with: task id, issue number or console link")},
-			required: []string{"minutes", "note"},
-			about:    "Set a one-shot timer that wakes this thread with its note.",
+				"note":      str("note the wake carries, 1 to 200 characters"),
+				"waits_for": enum("card needs task_id, human needs an open ask of this thread", factoryd.TimerWaits...),
+				"task_id":   str("the card it waits for: task id, issue number or link")},
+			required: []string{"minutes", "note", "waits_for"},
+			about:    "Wake this thread later with a note, for a card, a time or the human's answer.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.setTimer(in); return s, nil, err }},
 		{name: "delete_comment", write: true, check: (*turn).checkCard, internal: true,
 			run: func(t *turn, in toolInput) (string, *inverse, error) {

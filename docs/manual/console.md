@@ -588,12 +588,23 @@ resources page, a period that recurs and no instant.
   below full auto the plan's guard refuses them, naming `attach_analysis`.
   A wake counts its cases. `watch_card` and `set_timer` refuse a card
   that has ended and name its status: an ended card moves no more, and
-  its end takes the thread's watches and timers of it. A timer's wake
-  carries its note and the open
+  its end takes the thread's watches and timers of it. `set_timer` takes
+  `waits_for`, what the timer waits for. With `card`, the call names the
+  card in `task_id`, and the timer ends with it. With `time`, the timer
+  waits for its time alone and names no card. With `human`, the thread
+  needs an open ask, the reply's own or an earlier one, and the refusal
+  says to ask with `ask`, then set the timer. A timer that waits for the human does not fire while its
+  thread holds an open ask, since the human's answer starts the thread's
+  next turn: its row stays, and it fires at its time, or once the ask
+  closed if it was open then. Its wake names the newest ask and the row
+  that answered it. Any other timer's wake carries its note and the open
   asks of its thread at that time, each ask row's id and age, or none.
-  The cards a wake is about are those its first line names by issue or
-  by id. A number that is no card's issue, such as a pull request's,
-  names none, so `escalate` in that turn asks for no `task_id`.
+  The cards a wake is about are the task ids the Waker passes with it
+  and stores on the wake's row (`cards`): a timer's card, a watched
+  card, or the cards of the cases handed to rung 2. A wake about no card,
+  a refill's or a timer's that waits for no card, names none, so
+  `escalate` in that turn asks for no `task_id`. The inbox line of a
+  wake names the same cards.
   A project without a chat token gets no wake; the refusal names
   `tokens.chat`.
   `tell_card` reaches a running session on the supervisor's message path

@@ -167,22 +167,15 @@ var askedForReport = regexp.MustCompile(`(?i)\breports?\b`)
 // words asked for a report.
 func (t *turn) inboxViews(ctx context.Context, msgs []factoryd.ChatMessage) {
 	cards := map[string]factoryd.Task{}
-	card := func(ref string) (factoryd.Task, bool) {
-		if c, ok := cards[ref]; ok {
+	card := func(id string) (factoryd.Task, bool) {
+		if c, ok := cards[id]; ok {
 			return c, c.ID != ""
 		}
-		var c factoryd.Task
-		var err error
-		if n, isIssue := strings.CutPrefix(ref, "#"); isIssue {
-			issue, _ := strconv.ParseInt(n, 10, 64)
-			c, _, err = t.c.cfg.Tasks.TaskByIssue(ctx, t.p.Repository, issue)
-		} else {
-			c, _, err = t.c.cfg.Tasks.Task(ctx, ref)
-		}
+		c, _, err := t.c.cfg.Tasks.Task(ctx, id)
 		if err != nil {
 			c = factoryd.Task{}
 		}
-		cards[ref] = c
+		cards[id] = c
 		return c, c.ID != ""
 	}
 	report, working := false, t.c.turns.working(t.key())
@@ -196,8 +189,8 @@ func (t *turn) inboxViews(ctx context.Context, msgs []factoryd.ChatMessage) {
 		case ok && !rule.ForHuman:
 			// the thread's turn in flight is its newest note's
 			r := inboxRow{m: m, live: m.Queued || working && !slices.ContainsFunc(msgs[i+1:], func(n factoryd.ChatMessage) bool { return n.Role == "user" })}
-			for _, ref := range factoryd.WakeCards(ctx, t.c.cfg.Tasks, t.p.Repository, m.Content) {
-				if c, ok := card(ref); ok {
+			for _, id := range m.Cards {
+				if c, ok := card(id); ok {
 					r.cards = append(r.cards, c)
 				}
 			}

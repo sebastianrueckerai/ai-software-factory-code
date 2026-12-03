@@ -799,7 +799,7 @@ func (f *acceptChat) RemoveChatWatch(context.Context, string, string, string) (b
 	return true, nil
 }
 
-func (f *acceptChat) AddChatTimer(context.Context, string, string, int64, time.Time, string, string) error {
+func (f *acceptChat) AddChatTimer(context.Context, string, string, int64, time.Time, string, string, string) error {
 	return nil
 }
 
