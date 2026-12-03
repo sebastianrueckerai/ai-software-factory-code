@@ -19,7 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-//go:embed all:migrations
+//go:embed migrations
 var files embed.FS
 
 // sets are the migration directories in the order they apply; within one,

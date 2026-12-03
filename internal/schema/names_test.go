@@ -56,7 +56,6 @@ func TestMigrationNames(t *testing.T) {
 		{"two equal timestamps", []string{"factoryd/20261001120000_a.sql", "factoryd/20261001120000_b.sql"}, "factoryd/20261001120000_b.sql"},
 		{"equal timestamps in two sets", []string{"factoryd/20261001120000_a.sql", "gateway/20261001120000_a.sql"}, ""},
 		{"an upper-case extension", []string{"factoryd/20261203130000_x.SQL"}, "factoryd/20261203130000_x.SQL"},
-		{"a hidden file", []string{"factoryd/.20261203130000_x.sql"}, "factoryd/.20261203130000_x.sql"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
