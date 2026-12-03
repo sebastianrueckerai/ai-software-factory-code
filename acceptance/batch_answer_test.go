@@ -1209,6 +1209,10 @@ func (f *accBatchChat) EnsureChatTask(_ context.Context, name, repository string
 	return t, nil
 }
 
+func (f *accBatchChat) AddAsk(ctx context.Context, repository, login string, m factoryd.ChatMessage, _ factoryd.PokeDelivery) (int64, error) {
+	return f.AddChatMessage(ctx, repository, login, m)
+}
+
 func (f *accBatchChat) AddChatMessage(_ context.Context, _, _ string, m factoryd.ChatMessage) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

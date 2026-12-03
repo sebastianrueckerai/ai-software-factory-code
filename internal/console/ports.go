@@ -124,6 +124,9 @@ type ChatTokens interface {
 type Chat interface {
 	EnsureChatTask(ctx context.Context, name, repository string, budget float64, at time.Time) (factoryd.Task, error)
 	AddChatMessage(ctx context.Context, repository, login string, m factoryd.ChatMessage) (int64, error)
+	// AddAsk stores the ask tool's row as AddChatMessage does, with its
+	// messenger copy queued under plan in the same write
+	AddAsk(ctx context.Context, repository, login string, m factoryd.ChatMessage, plan factoryd.PokeDelivery) (int64, error)
 	ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]factoryd.ChatMessage, error)
 	// ChatMessagesAfter is a thread's rows after id after, oldest first,
 	// at most limit: a reader behind by more pages forward.

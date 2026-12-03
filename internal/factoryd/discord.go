@@ -110,30 +110,30 @@ func (d *Discord) exchange(ctx context.Context, code string) (string, error) {
 	return out.AccessToken, nil
 }
 
-// Send writes one notification to the channel with the card's link
-// button and returns the sent message's ref.
-func (d *Discord) Send(ctx context.Context, channel, text, cardURL string) (string, error) {
+// Send writes one notification to the channel with its link button,
+// label and url, and returns the sent message's ref.
+func (d *Discord) Send(ctx context.Context, channel, text, label, url string) (string, error) {
 	var res struct {
 		ID string `json:"id"`
 	}
 	if err := d.call(ctx, "POST", "/channels/"+channel+"/messages", "application/json", "Bot "+d.BotToken,
-		[]byte(`{"components":`+discordButton(cardURL)+`,"content":`+strconv.Quote(text)+`}`), &res); err != nil {
+		[]byte(`{"components":`+discordButton(label, url)+`,"content":`+strconv.Quote(text)+`}`), &res); err != nil {
 		return "", err
 	}
 	return res.ID, nil
 }
 
 // Edit rewrites a sent notification, keeping its button.
-func (d *Discord) Edit(ctx context.Context, channel, ref, text, cardURL string) error {
+func (d *Discord) Edit(ctx context.Context, channel, ref, text, label, url string) error {
 	return d.call(ctx, "PATCH", "/channels/"+channel+"/messages/"+ref, "application/json", "Bot "+d.BotToken,
-		[]byte(`{"components":`+discordButton(cardURL)+`,"content":`+strconv.Quote(text)+`}`), nil)
+		[]byte(`{"components":`+discordButton(label, url)+`,"content":`+strconv.Quote(text)+`}`), nil)
 }
 
 // discordButton is the one link button every notification carries, as
-// the components row around it: a link to the card, never answer
-// buttons (the ruling of 2026-10-17).
-func discordButton(cardURL string) string {
-	return `[{"components":[{"label":"Open the card","style":5,"type":2,"url":` + strconv.Quote(cardURL) + `}],"type":1}]`
+// the components row around it: a link to the card or the project, never
+// answer buttons (the ruling of 2026-10-17).
+func discordButton(label, url string) string {
+	return `[{"components":[{"label":` + strconv.Quote(label) + `,"style":5,"type":2,"url":` + strconv.Quote(url) + `}],"type":1}]`
 }
 
 // call makes one API call, auth as the Authorization header; any 2xx

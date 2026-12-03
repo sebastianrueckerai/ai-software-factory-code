@@ -48,6 +48,8 @@ type fakeChat struct {
 	chatTokens *fakeChatTokens
 	mu         sync.Mutex
 	msgs       map[string][]factoryd.ChatMessage // by repository and login
+	// askPlans are the messenger plans AddAsk queued, one per ask row
+	askPlans []askPlan
 	// started is the conversation each member opened last, by repository
 	// and login: the store's current row
 	started map[string]int64
@@ -190,6 +192,21 @@ func (f *fakeChat) AddChatMessage(_ context.Context, repository, login string, m
 	}
 	f.msgs[repository+" "+login] = append(f.msgs[repository+" "+login], m)
 	return m.ID, nil
+}
+
+// askPlan is one ask row's messenger plan as AddAsk queued it.
+type askPlan struct {
+	login string
+	id    int64
+	plan  factoryd.PokeDelivery
+}
+
+func (f *fakeChat) AddAsk(ctx context.Context, repository, login string, m factoryd.ChatMessage, plan factoryd.PokeDelivery) (int64, error) {
+	id, err := f.AddChatMessage(ctx, repository, login, m)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.askPlans = append(f.askPlans, askPlan{login, id, plan})
+	return id, err
 }
 
 func (f *fakeChat) ChatOpenQuestion(_ context.Context, repository, login string, conversation int64) (string, bool, error) {
@@ -787,16 +804,26 @@ func (f *fakeChat) ChatAsks(_ context.Context, repository, login string) ([]fact
 	var out []factoryd.ChatAsk
 	rows := f.msgs[repository+" "+login]
 	for i, m := range rows {
-		if (m.Kind != factoryd.MessageEscalation && m.Kind != factoryd.MessagePoke) || m.TaskID == "" {
+		if m.Kind != factoryd.MessageAsk && ((m.Kind != factoryd.MessageEscalation && m.Kind != factoryd.MessagePoke) || m.TaskID == "") {
 			continue
 		}
 		a := factoryd.ChatAsk{ChatMessage: m}
-		if m.Kind == factoryd.MessagePoke && len(m.Choices) > 0 {
+		if m.Kind == factoryd.MessageAsk || m.Kind == factoryd.MessagePoke && len(m.Choices) > 0 {
 			if j := slices.IndexFunc(rows[i+1:], func(n factoryd.ChatMessage) bool {
 				return n.Conversation == m.Conversation && n.Role == "user" && n.BirthKind == ""
 			}); j >= 0 {
 				a.Pressed = rows[i+1+j].At
 			}
+		}
+		if m.Kind == factoryd.MessageAsk {
+			if j := slices.IndexFunc(rows[i+1:], func(n factoryd.ChatMessage) bool {
+				return n.Conversation == m.Conversation && n.Kind == factoryd.MessageAsk
+			}); j >= 0 {
+				a.Superseded = rows[i+1+j].At
+			}
+			a.Live = slices.ContainsFunc(f.proposals, func(p *fakeProposal) bool {
+				return m.Proposal != "" && p.Token == m.Proposal && p.Kind == "ask" && p.used.IsZero()
+			})
 		}
 		out = append(out, a)
 	}
@@ -3976,6 +4003,55 @@ func TestChatAskPressRunsTheOfferCheckAgain(t *testing.T) {
 	}
 	chat.mu.Unlock()
 	chatRows(t, r.events, before, "sebastian")
+}
+
+// An open ask needs its human as an escalation does: it counts in the
+// switcher's needs-you and waits-you sides and in the board's need-you
+// cell, and its row queues the messenger copy at the needs-you level for
+// the project's approvers. A typed message leaves a bound ask open, and
+// the bound choice's press settles it everywhere.
+func TestChatAskCountsAndNotifies(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
+	ck, s := r.loggedIn(t)
+	counts := func() []int64 {
+		t.Helper()
+		rec := r.do(httptest.NewRequest(http.MethodGet, chatPath+"/conversations", nil), ck)
+		var list []factoryd.ChatConversation
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+			t.Fatal(rec.Code, err)
+		}
+		i := slices.IndexFunc(list, func(th factoryd.ChatConversation) bool { return th.Login == "sebastian" && th.Number == 1 })
+		if i < 0 {
+			t.Fatalf("the list = %+v, want thread 1", list)
+		}
+		body := r.do(httptest.NewRequest(http.MethodGet, "/?project=ai-software-factory-code", nil), ck).Body.String()
+		cell := regexp.MustCompile(`<b class="n">(\d+)</b> need you`).FindStringSubmatch(body)
+		if cell == nil {
+			t.Fatal("the board has no need-you cell")
+		}
+		n, _ := strconv.ParseInt(cell[1], 10, 64)
+		return []int64{list[i].NeedsYou, list[i].WaitsYou, n}
+	}
+	g.replies = [][]string{{say("ok")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"open the thread"}})
+	cards := counts()[2]
+	equal(t, "the counts before the ask", counts(), []int64{0, 0, cards})
+	id := askPress(t, r, chat, g, ck, s, "sebastian")
+	equal(t, "the open ask's counts: switcher needs-you, waits-you, board need-you", counts(), []int64{1, 1, cards + 1})
+	chat.mu.Lock()
+	plans := slices.Clone(chat.askPlans)
+	chat.mu.Unlock()
+	equal(t, "the ask's messenger plan", plans, []askPlan{{"sebastian", id,
+		factoryd.PokeDelivery{RowLevel: factoryd.LevelNeedsYou, Derived: []string{"sebastian"}, On: true}}})
+
+	g.replies = [][]string{{say("Your press decides it.")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"close it, do it now"}})
+	equal(t, "the bound ask's counts after typed words", counts(), []int64{1, 1, cards + 1})
+
+	g.replies = nil
+	chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"close it"}})
+	equal(t, "the counts after the press", counts(), []int64{0, 0, cards})
 }
 
 // A typed message answers nothing while a bound ask stands open: the

@@ -1640,6 +1640,10 @@ func (a *AcceptanceRig) EnsureChatTask(_ context.Context, name, repository strin
 	return t, nil
 }
 
+func (a *AcceptanceRig) AddAsk(ctx context.Context, repository, login string, m factoryd.ChatMessage, _ factoryd.PokeDelivery) (int64, error) {
+	return a.AddChatMessage(ctx, repository, login, m)
+}
+
 func (a *AcceptanceRig) AddChatMessage(_ context.Context, repository, login string, m factoryd.ChatMessage) (int64, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

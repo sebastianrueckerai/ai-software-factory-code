@@ -80,7 +80,7 @@ const mustHave = {
     "#7", "#8", "#9", "Speed up the find box", "Fix the login redirect", "Trim the roll notes"],
 
   busy: ["Factory console", "New task", "Settings", "Resources", "Costs", "Policy", "Notifications", "Log out", "sebastian", "Theme",
-    "waiting on you", "3 working", "3 need you", "61.40 of 120.00 EUR", "GitHub", "configuration", "version 4",
+    "waiting on you", "3 working", "4 need you", "61.40 of 120.00 EUR", "GitHub", "configuration", "version 4",
     "Needs you", "Queued", "In progress", "Done",
     "Merge", "high", "Approve", "Close",
     "How far back does the feed page by default?",

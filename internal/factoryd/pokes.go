@@ -136,7 +136,6 @@ func (p *Poker) Pass(ctx context.Context) error {
 					return err
 				}
 			}
-			_, project, inTree := tree.ProjectOf(e.Repository)
 			if e.Kind == EventPullRequestMerged && !Final(t.Status) && endsMerged(t, tree) {
 				// Finish lands the card in merged after its cleanup: a pass
 				// reading the merge first finds it on its way there
@@ -170,11 +169,7 @@ func (p *Poker) Pass(ctx context.Context) error {
 				// the member who set the level knows it: the row tells the others
 				to = slices.DeleteFunc(slices.Clone(to), func(login string) bool { return login == e.Actor })
 			}
-			plan := PokeDelivery{RowLevel: deliveryLevel(m), Derived: to, On: true}
-			if inTree {
-				plan.On = project.MessengersOn()
-			}
-			if err := p.poke(ctx, e, to, m, plan); err != nil {
+			if err := p.poke(ctx, e, to, m, pokePlan(tree, e.Repository, m, to)); err != nil {
 				return err
 			}
 		}
@@ -218,12 +213,29 @@ func (p *Poker) poke(ctx context.Context, e Event, logins []string, m ChatMessag
 	return nil
 }
 
-// deliveryLevel is the member level a poke's row asks for its messenger
-// copy: every ask that needs a person, a chat budget spent among them,
-// and the informs of a finished or failed card or plan; the rest stays
-// in the inbox.
+// pokePlan is row m's messenger half on repository: the level its kind
+// asks, derived the needs-you default for the members to, and the
+// project's switch.
+func pokePlan(tree policy.Tree, repository string, m ChatMessage, to []string) PokeDelivery {
+	plan := PokeDelivery{RowLevel: deliveryLevel(m), Derived: to, On: true}
+	if _, project, ok := tree.ProjectOf(repository); ok {
+		plan.On = project.MessengersOn()
+	}
+	return plan
+}
+
+// AskPlan is the messenger half of the chat's ask row m on repository, as
+// a poke's: an ask needs its human as an escalation does.
+func AskPlan(tree policy.Tree, repository string, m ChatMessage) PokeDelivery {
+	return pokePlan(tree, repository, m, pokeTo(tree, repository))
+}
+
+// deliveryLevel is the member level a row asks for its messenger copy:
+// every ask that needs a person, the chat's ask and a chat budget spent
+// among them, and the informs of a finished or failed card or plan; the
+// rest stays in the inbox.
 func deliveryLevel(m ChatMessage) string {
-	if m.Kind == MessageEscalation {
+	if m.Kind == MessageEscalation || m.Kind == MessageAsk {
 		return LevelNeedsYou
 	}
 	switch m.BirthKind {

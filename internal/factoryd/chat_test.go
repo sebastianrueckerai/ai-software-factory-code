@@ -336,10 +336,12 @@ func TestPGStoreBudgetStoppedThreads(t *testing.T) {
 }
 
 // The badge's ask rows are login's escalations and pokes about a card on
-// repository, every thread's, oldest first, with their choices. A poke
-// with choices carries the time of the human's first press or words after
-// it in its own thread; a wake's row, the agent's row, a press in another
-// thread or another human's press is none.
+// repository and their chat asks, every thread's, oldest first, with
+// their choices. A poke with choices and an ask carry the time of the
+// human's first press or words after it in its own thread; a wake's row,
+// the agent's row, a press in another thread or another human's press is
+// none. An ask carries the time of the next ask in its thread too, and
+// whether its binding stands untaken.
 func TestPGStoreChatAsks(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	failed := func(task string, n int64) ChatMessage {
@@ -363,6 +365,13 @@ func TestPGStoreChatAsks(t *testing.T) {
 		{"bob", "sf/code", "bob", ChatMessage{Role: "user", Content: "Try the failed card again", Conversation: 2}},
 		{"later", "sf/code", "anna", ChatMessage{Role: "user", Content: "later", Conversation: 1}},
 		{"other project", "linkshort/linkshort", "anna", failed("t-l", 1)},
+		{"chat ask", "sf/code", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Keep the cache?", Choices: []string{"keep it", "drop it"}, Conversation: 4}},
+		{"its answer", "sf/code", "anna", ChatMessage{Role: "user", Content: "keep it", Conversation: 4}},
+		{"older ask", "sf/code", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Close #5?", Choices: []string{"close it", "hold"}, Conversation: 5}},
+		{"bound ask", "sf/code", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Close #5 now?", Choices: []string{"close it", "hold"}, Conversation: 5, Proposal: "ask-5"}},
+		{"typed", "sf/code", "anna", ChatMessage{Role: "user", Content: "close it, do it now", Conversation: 5}},
+		{"taken ask", "sf/code", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Close #6?", Choices: []string{"close it", "hold"}, Conversation: 6, Proposal: "ask-6"}},
+		{"bob's ask", "sf/code", "bob", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Close #5?", Choices: []string{"close it", "hold"}, Conversation: 5}},
 	} {
 		id, err := s.AddChatMessage(ctx, m.repo, m.login, m.m)
 		if err != nil {
@@ -370,34 +379,55 @@ func TestPGStoreChatAsks(t *testing.T) {
 		}
 		ids[m.name] = id
 	}
-	thread, err := s.ChatMessages(ctx, "sf/code", "anna", 1, 100)
-	if err != nil {
+	for _, token := range []string{"ask-5", "ask-6"} {
+		if err := s.PutProposal(ctx, ChatProposal{Token: token, Kind: "ask", Repository: "sf/code", Login: "anna", Tool: "close",
+			Args: json.RawMessage(`{"task_id":"t-m"}`), Choice: "close it"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.TakeProposal(ctx, "ask", "ask-6", "sf/code", "anna", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(thread, func(m ChatMessage) bool { return m.ID == ids["press"] })
-	if i < 0 {
-		t.Fatalf("thread 1 = %+v, want the press", thread)
+	at := map[string]time.Time{}
+	for _, n := range []int64{1, 4, 5} {
+		thread, err := s.ChatMessages(ctx, "sf/code", "anna", n, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range thread {
+			for name, id := range ids {
+				if id == m.ID {
+					at[name] = m.At
+				}
+			}
+		}
 	}
 	got, err := s.ChatAsks(ctx, "sf/code", "anna")
 	if err != nil {
 		t.Fatal(err)
 	}
 	type row struct {
-		ID, Conversation int64
-		TaskID, Kind     string
-		Choices          []string
-		Pressed          string
+		ID, Conversation    int64
+		TaskID, Kind        string
+		Choices             []string
+		Pressed, Superseded string
+		Live                bool
 	}
 	stamp := func(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
 	var out []row
 	for _, a := range got {
-		out = append(out, row{a.ID, a.Conversation, a.TaskID, a.Kind, a.Choices, stamp(a.Pressed)})
+		out = append(out, row{a.ID, a.Conversation, a.TaskID, a.Kind, a.Choices, stamp(a.Pressed), stamp(a.Superseded), a.Live})
 	}
+	none := stamp(time.Time{})
 	want := []row{
-		{ids["ask"], 1, "t-e", MessageEscalation, []string{"Yes", "No"}, stamp(time.Time{})},
-		{ids["failed"], 1, "t-f", MessagePoke, []string{"Try the failed card again", "Not now"}, stamp(thread[i].At)},
-		{ids["inform"], 1, "t-f", MessagePoke, nil, stamp(time.Time{})},
-		{ids["other thread"], 2, "t-g", MessagePoke, []string{"Try the failed card again", "Not now"}, stamp(time.Time{})},
+		{ids["ask"], 1, "t-e", MessageEscalation, []string{"Yes", "No"}, none, none, false},
+		{ids["failed"], 1, "t-f", MessagePoke, []string{"Try the failed card again", "Not now"}, stamp(at["press"]), none, false},
+		{ids["inform"], 1, "t-f", MessagePoke, nil, none, none, false},
+		{ids["other thread"], 2, "t-g", MessagePoke, []string{"Try the failed card again", "Not now"}, none, none, false},
+		{ids["chat ask"], 4, "", MessageAsk, []string{"keep it", "drop it"}, stamp(at["its answer"]), none, false},
+		{ids["older ask"], 5, "", MessageAsk, []string{"close it", "hold"}, stamp(at["typed"]), stamp(at["bound ask"]), false},
+		{ids["bound ask"], 5, "", MessageAsk, []string{"close it", "hold"}, stamp(at["typed"]), none, true},
+		{ids["taken ask"], 6, "", MessageAsk, []string{"close it", "hold"}, none, none, false},
 	}
 	if !reflect.DeepEqual(out, want) {
 		t.Fatalf("the ask rows =\n%+v\nwant\n%+v", out, want)

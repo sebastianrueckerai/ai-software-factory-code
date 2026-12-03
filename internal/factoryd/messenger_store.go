@@ -264,6 +264,26 @@ func queueDeliveries(ctx context.Context, tx *sql.Tx, repository string, logins 
 	return nil
 }
 
+// AddAsk appends the chat's ask row m to login's thread m.Conversation on
+// repository as AddChatMessage does, and queues its messenger copy to
+// login under plan (AskPlan) in the same write, so a notification is never
+// lost between the ask and the send. It answers the row's id.
+func (s *PGStore) AddAsk(ctx context.Context, repository, login string, m ChatMessage, plan PokeDelivery) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
+	id, err := insertChatMessage(ctx, tx, repository, login, m)
+	if err != nil {
+		return 0, err
+	}
+	if err := queueDeliveries(ctx, tx, repository, []string{login}, []int64{id}, plan); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
 // levelRank orders the levels for a row's pass check.
 func levelRank(level string) int {
 	switch level {

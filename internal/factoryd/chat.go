@@ -1108,25 +1108,34 @@ func (s *PGStore) ChatAttachmentByID(ctx context.Context, repository string, id 
 	return a, true, nil
 }
 
-// ChatAsk is an ask or poke row as the settle rule reads it outside its
-// thread: the row, and for a poke with choices Pressed, the time of the
-// human's first press or words after it in its thread, a user row no
-// event wrote; zero for none.
+// ChatAsk is an escalation, poke or ask row as the settle rule reads it
+// outside its thread: the row; for a poke with choices or an ask Pressed,
+// the time of the human's first press or words after it in its thread, a
+// user row no event wrote; for an ask Superseded, the time of the next
+// ask in its thread, and Live, whether its binding stands untaken. Zero
+// times for none.
 type ChatAsk struct {
 	ChatMessage
-	Pressed time.Time
+	Pressed, Superseded time.Time
+	Live                bool
 }
 
-// ChatAsks are login's ask and poke rows on repository, every thread's,
-// oldest first, with their choices: the rows about a card, whose state
-// the settle rule derives at read (the notification-settling concept).
+// ChatAsks are login's escalation and poke rows about a card on
+// repository and their ask rows, every thread's, oldest first, with their
+// choices: the rows whose state the settle rule derives at read (the
+// notification-settling concept). An ask's facts are AskOpen's
+// (ChatAsk.Open).
 func (s *PGStore) ChatAsks(ctx context.Context, repository, login string) ([]ChatAsk, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT m.id, m.at, m.conversation, m.task_id, m.birth_kind, m.kind, m.content, m.choices,
-		CASE WHEN m.kind = $4 AND m.choices IS NOT NULL THEN (SELECT u.at FROM chat_messages u
+	rows, err := s.db.QueryContext(ctx, `SELECT m.id, m.at, m.conversation, m.task_id, m.birth_kind, m.kind, m.content, m.choices, m.proposal,
+		CASE WHEN m.kind = $4 AND m.choices IS NOT NULL OR m.kind = $5 THEN (SELECT u.at FROM chat_messages u
 			WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation AND u.id > m.id
-				AND u.role = 'user' AND u.birth_kind = '' ORDER BY u.id LIMIT 1) END
-		FROM chat_messages m WHERE m.repository = $1 AND m.login = $2 AND m.kind IN ($3, $4) AND m.task_id <> '' ORDER BY m.id`,
-		repository, login, MessageEscalation, MessagePoke)
+				AND u.role = 'user' AND u.birth_kind = '' ORDER BY u.id LIMIT 1) END,
+		CASE WHEN m.kind = $5 THEN (SELECT u.at FROM chat_messages u
+			WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation AND u.id > m.id
+				AND u.kind = $5 ORDER BY u.id LIMIT 1) END,
+		m.kind = $5 AND EXISTS (SELECT 1 FROM chat_proposals p WHERE p.token = m.proposal AND p.kind = 'ask' AND p.used_at IS NULL)
+		FROM chat_messages m WHERE m.repository = $1 AND m.login = $2 AND (m.kind IN ($3, $4) AND m.task_id <> '' OR m.kind = $5) ORDER BY m.id`,
+		repository, login, MessageEscalation, MessagePoke, MessageAsk)
 	if err != nil {
 		return nil, err
 	}
@@ -1135,8 +1144,9 @@ func (s *PGStore) ChatAsks(ctx context.Context, repository, login string) ([]Cha
 	for rows.Next() {
 		var a ChatAsk
 		var choices []byte
-		var pressed sql.NullTime
-		if err := rows.Scan(&a.ID, &a.At, &a.Conversation, &a.TaskID, &a.BirthKind, &a.Kind, &a.Content, &choices, &pressed); err != nil {
+		var pressed, superseded sql.NullTime
+		if err := rows.Scan(&a.ID, &a.At, &a.Conversation, &a.TaskID, &a.BirthKind, &a.Kind, &a.Content, &choices, &a.Proposal,
+			&pressed, &superseded, &a.Live); err != nil {
 			return nil, err
 		}
 		if len(choices) > 0 {
@@ -1144,7 +1154,7 @@ func (s *PGStore) ChatAsks(ctx context.Context, repository, login string) ([]Cha
 				return nil, err
 			}
 		}
-		a.Pressed = pressed.Time
+		a.Pressed, a.Superseded = pressed.Time, superseded.Time
 		out = append(out, a)
 	}
 	return out, rows.Err()

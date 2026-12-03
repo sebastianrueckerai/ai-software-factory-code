@@ -340,11 +340,19 @@ func (t *turn) quiet() {
 }
 
 // save appends m to the thread's conversation, even once the member
-// left, and answers its id; false once the turn failed.
+// left, and answers its id; false once the turn failed. An ask row needs
+// the thread's human as an escalation does: its messenger copy is queued
+// with it.
 func (t *turn) save(m factoryd.ChatMessage) (int64, bool) {
 	ctx := context.WithoutCancel(t.r.Context())
 	m.Conversation = t.conv
-	id, err := t.c.cfg.Chat.AddChatMessage(ctx, t.p.Repository, t.owner, m)
+	var id int64
+	var err error
+	if m.Kind == factoryd.MessageAsk {
+		id, err = t.c.cfg.Chat.AddAsk(ctx, t.p.Repository, t.owner, m, factoryd.AskPlan(t.tree, t.p.Repository, m))
+	} else {
+		id, err = t.c.cfg.Chat.AddChatMessage(ctx, t.p.Repository, t.owner, m)
+	}
 	if err != nil {
 		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)
 		t.fail("The conversation could not be stored.")
@@ -724,11 +732,13 @@ func choiceSettle(m factoryd.ChatMessage, pressed time.Time, events []factoryd.E
 }
 
 // settleCounts splits each thread's unread turns for the switcher's badge
-// (the notification-settling concept): the asks and the pokes with
-// choices still open are its needs-you side, read or not, the unread rows
-// past the seen marker that are neither its new side, and the thread's
-// distinct cards with an open ask or poke row are its waits-you side, the
-// tab title's count. A read that fails leaves the counts as they fall.
+// (the notification-settling concept): the escalations, the pokes with
+// choices and the chat's asks still open are its needs-you side, read or
+// not, the unread rows past the seen marker that are neither its new
+// side, and the thread's distinct cards with an open escalation or poke
+// row and its open asks are its waits-you side, the tab title's count. An
+// ask stands open by the rule its thread shows (factoryd.AskOpen). A read
+// that fails leaves the counts as they fall.
 func (c *Console) settleCounts(ctx context.Context, repository, login string, list []factoryd.ChatConversation) {
 	asks, err := c.cfg.Chat.ChatAsks(ctx, repository, login)
 	if err != nil {
@@ -747,7 +757,7 @@ func (c *Console) settleCounts(ctx context.Context, repository, login string, li
 	}
 	var ids, pokes []string
 	for _, a := range asks {
-		if !slices.Contains(ids, a.TaskID) {
+		if a.TaskID != "" && !slices.Contains(ids, a.TaskID) {
 			ids = append(ids, a.TaskID)
 		}
 		if choicePoke(a.ChatMessage) && !slices.Contains(pokes, a.TaskID) {
@@ -762,20 +772,24 @@ func (c *Console) settleCounts(ctx context.Context, repository, login string, li
 		if i < 0 {
 			continue
 		}
-		var s factoryd.PokeSettle
-		if choicePoke(m) {
-			s = choiceSettle(m, a.Pressed, events[m.TaskID], ends[m.TaskID], login)
-		} else {
-			s = factoryd.SettleOf(m, events[m.TaskID], statuses[m.TaskID], factoryd.ApprovalWaits(pending, m.TaskID))
+		var open bool
+		key := m.TaskID
+		switch {
+		case m.Kind == factoryd.MessageAsk:
+			open, key = a.Open(), "ask "+strconv.FormatInt(m.ID, 10)
+		case choicePoke(m):
+			open = choiceSettle(m, a.Pressed, events[m.TaskID], ends[m.TaskID], login).Open
+		default:
+			open = factoryd.SettleOf(m, events[m.TaskID], statuses[m.TaskID], factoryd.ApprovalWaits(pending, m.TaskID)).Open
 		}
-		if !s.Open {
+		if !open {
 			continue
 		}
 		if waiting[i] == nil {
 			waiting[i] = map[string]bool{}
 		}
-		waiting[i][m.TaskID] = true
-		if m.Kind != factoryd.MessageEscalation && !choicePoke(m) {
+		waiting[i][key] = true
+		if m.Kind != factoryd.MessageEscalation && m.Kind != factoryd.MessageAsk && !choicePoke(m) {
 			continue
 		}
 		list[i].NeedsYou++
@@ -787,6 +801,23 @@ func (c *Console) settleCounts(ctx context.Context, repository, login string, li
 		list[i].WaitsYou = int64(len(waiting[i]))
 		list[i].NewRows = max(list[i].NewRows, 0)
 	}
+}
+
+// openAsks counts login's chat asks on repository that stand open by the
+// rule their thread shows (factoryd.AskOpen): each one needs the human as
+// a card in Needs you does. None without a chat.
+func (c *Console) openAsks(ctx context.Context, repository, login string) (int, error) {
+	if c.cfg.Chat == nil {
+		return 0, nil
+	}
+	asks, err := c.cfg.Chat.ChatAsks(ctx, repository, login)
+	n := 0
+	for _, a := range asks {
+		if a.Kind == factoryd.MessageAsk && a.Open() {
+			n++
+		}
+	}
+	return n, err
 }
 
 // chatPost answers POST /projects/{name}/chat, the member's message, with

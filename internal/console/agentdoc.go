@@ -462,6 +462,10 @@ func (s *agentDocChat) AddChatMessage(_ context.Context, _ string, _ string, m f
 	return m.ID, nil
 }
 
+func (s *agentDocChat) AddAsk(ctx context.Context, repository, login string, m factoryd.ChatMessage, _ factoryd.PokeDelivery) (int64, error) {
+	return s.AddChatMessage(ctx, repository, login, m)
+}
+
 func (s *agentDocChat) ChatMessages(context.Context, string, string, int64, int) ([]factoryd.ChatMessage, error) {
 	rows := s.rows
 	if len(rows) > chatContextMax {

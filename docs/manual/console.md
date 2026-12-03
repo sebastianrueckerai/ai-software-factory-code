@@ -450,16 +450,30 @@ resources page, a period that recurs and no instant.
   project, the image, the brief, the roadmap item, the intake and the
   ready check with its acceptance tests and queue cap. The binding is a proposal of
   kind `ask`, kept out of the pending Do it list, so only the ask row
-  offers it. Every press lands as the human's row with its choice. The
-  bound choice's press also runs the call in code as the human's
-  session through `POST /projects/{name}/chat/answer`, streamed, its
-  `do-<token>` row landing as a confirmed call's does; any other
-  choice's press feeds the agent a turn, which reads the row as their
-  answer. While the binding
-  lives, a typed message settles nothing and the bound tool refuses in
-  the turn, naming the press as its answer; the binding lives the
-  proposal's 30 minutes, and its expiry leaves the question an
-  ordinary ask, its presses answering it by the row and the turn.
+  offers it. The binding has no expiry: it lives until a press takes
+  it. Every press lands as the human's row with its choice. The bound
+  choice's press then runs the offer's check again on the state of now,
+  then the call in code as the human's session through
+  `POST /projects/{name}/chat/answer`, streamed, its `do-<token>` row
+  landing as a confirmed call's does. A refusal of the check or of the
+  call lands as that row with its status, and the agent's turn reads it
+  at once. The human reads the refusal's reason in the row. A `set_pool`
+  choice runs the change the offer captured, so a project file that
+  moved since the offer refuses the press with 409 and writes nothing.
+  Any other choice's press feeds the agent a turn, which reads the row as
+  their answer. A press takes the binding, so a second press hears “A
+  press answered this ask already.” (404), and another human's press
+  hears “It is another human's.” (403). While the binding lives, a typed
+  message settles nothing and the bound tool refuses in the turn, naming
+  the press as its answer.
+  An open ask needs its human as an escalation does. It counts in the
+  thread switcher's needs-you side and the tab title's count, and in the
+  board's “need you” cell for the thread's human, by the rule that its
+  thread shows. It sends the thread's human the messenger copy that an
+  escalation sends, at the needs-you level and under the project's
+  messengers switch, with a link to the project. The copy's line gains
+  its settle reason once a press or the human's words answer the ask, or
+  another ask follows it.
   A reply that ends a turn no human started, one the Waker started for
   a timer, a watched card, a case, waiting asks or the queue's refill,
   and puts a choice to the human as text is refused once when the turn

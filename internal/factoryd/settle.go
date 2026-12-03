@@ -65,10 +65,29 @@ func HumanSaid(n ChatMessage) bool { return n.Role == "user" && n.BirthKind == "
 // AskOpen reports whether ask row msgs[i] of a thread, its rows oldest
 // first, stands open: until a later row answers it, a human's press or
 // typed message, or another ask. A poke, an escalation, a budget row or a
-// wake's row answers nothing. A bound ask stands while its binding lives
-// (live), whatever row follows it.
+// wake's row answers nothing. A bound ask stands while no press took its
+// binding (live), whatever row follows it. ChatAsk.Open is the same rule
+// on the facts ChatAsks reads.
 func AskOpen(msgs []ChatMessage, i int, live bool) bool {
 	return live || !slices.ContainsFunc(msgs[i+1:], func(n ChatMessage) bool { return HumanSaid(n) || n.Kind == MessageAsk })
+}
+
+// Open is AskOpen for an ask row read outside its thread: its binding
+// live, or neither its human's press or words (Pressed) nor another ask
+// (Superseded) after it.
+func (a ChatAsk) Open() bool { return a.Live || a.Pressed.IsZero() && a.Superseded.IsZero() }
+
+// Settle is ask row a's state outside its thread, as the messenger edit
+// reads it: open, else answered by login at its human's first press or
+// words, or superseded by the next ask, whichever came first.
+func (a ChatAsk) Settle(login string) PokeSettle {
+	switch {
+	case a.Open():
+		return PokeSettle{Open: true}
+	case !a.Pressed.IsZero() && (a.Superseded.IsZero() || a.Pressed.Before(a.Superseded)):
+		return PokeSettle{Word: "answered", By: login, At: a.Pressed}
+	}
+	return PokeSettle{Word: "superseded", At: a.Superseded}
 }
 
 // OpenAsks are the ask rows of msgs, a thread's rows oldest first, that

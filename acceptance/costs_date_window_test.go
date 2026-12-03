@@ -680,6 +680,10 @@ func (f *acceptChat) current(repository, login string) int64 {
 	return 1
 }
 
+func (f *acceptChat) AddAsk(ctx context.Context, repository, login string, m factoryd.ChatMessage, _ factoryd.PokeDelivery) (int64, error) {
+	return f.AddChatMessage(ctx, repository, login, m)
+}
+
 func (f *acceptChat) AddChatMessage(_ context.Context, repository, login string, m factoryd.ChatMessage) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

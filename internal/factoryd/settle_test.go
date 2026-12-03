@@ -335,3 +335,27 @@ func TestAMergeFaceStaysOpenWhileItsRequestPends(t *testing.T) {
 		t.Fatalf("the face once its request is decided = %+v, want it moved on", s)
 	}
 }
+
+// An ask read outside its thread stands open by AskOpen's rule: a live
+// binding holds it open whatever follows, else the human's first press or
+// words or the next ask settles it, whichever came first.
+func TestChatAskOpenAndSettle(t *testing.T) {
+	at := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
+	ask := ChatMessage{ID: 7, Kind: MessageAsk, At: at}
+	for _, c := range []struct {
+		name string
+		a    ChatAsk
+		want PokeSettle
+	}{
+		{"nothing after it", ChatAsk{ChatMessage: ask}, PokeSettle{Open: true}},
+		{"a live binding and words after it", ChatAsk{ChatMessage: ask, Live: true, Pressed: at.Add(time.Minute), Superseded: at.Add(2 * time.Minute)}, PokeSettle{Open: true}},
+		{"the human's press", ChatAsk{ChatMessage: ask, Pressed: at.Add(time.Hour)}, PokeSettle{Word: "answered", By: "anna", At: at.Add(time.Hour)}},
+		{"the next ask", ChatAsk{ChatMessage: ask, Superseded: at.Add(time.Minute)}, PokeSettle{Word: "superseded", At: at.Add(time.Minute)}},
+		{"the press before the next ask", ChatAsk{ChatMessage: ask, Pressed: at.Add(time.Minute), Superseded: at.Add(2 * time.Minute)}, PokeSettle{Word: "answered", By: "anna", At: at.Add(time.Minute)}},
+		{"the next ask before the press", ChatAsk{ChatMessage: ask, Pressed: at.Add(2 * time.Minute), Superseded: at.Add(time.Minute)}, PokeSettle{Word: "superseded", At: at.Add(time.Minute)}},
+	} {
+		if got := c.a.Settle("anna"); !reflect.DeepEqual(got, c.want) || got.Open != c.a.Open() {
+			t.Errorf("%s: Settle = %+v, Open %v, want %+v", c.name, got, c.a.Open(), c.want)
+		}
+	}
+}

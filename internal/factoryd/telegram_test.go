@@ -140,11 +140,11 @@ func TestTelegram(t *testing.T) {
 
 	// a notification carries the card's link, and its ref edits it later
 	n = mark()
-	ref, err := tg.Send(ctx, "4242", "api: the card asks a question", "https://console.example/cards/T-1")
+	ref, err := tg.Send(ctx, "4242", "api: the card asks a question", "Open the card", "https://console.example/cards/T-1")
 	if err != nil || ref != "11" {
 		t.Fatalf("the send = %q, %v", ref, err)
 	}
-	if err := tg.Edit(ctx, "4242", ref, "api: answered by sebastian", "https://console.example/cards/T-1"); err != nil {
+	if err := tg.Edit(ctx, "4242", ref, "api: answered by sebastian", "Open the card", "https://console.example/cards/T-1"); err != nil {
 		t.Fatal(err)
 	}
 	equalStrings(t, "the notification", took(n), []string{

@@ -138,17 +138,17 @@ func TestDiscord(t *testing.T) {
 	mu.Lock()
 	calls = nil
 	mu.Unlock()
-	ref, err := d.Send(ctx, "dm-1", "api: the card asks a question", "https://console.example/cards/T-1")
+	ref, err := d.Send(ctx, "dm-1", "api: the card asks a question", "Open the card", "https://console.example/cards/T-1")
 	if err != nil || ref != "m-1" {
 		t.Fatalf("the send = %q, %v", ref, err)
 	}
-	if err := d.Edit(ctx, "dm-1", ref, "api: answered by sebastian", "https://console.example/cards/T-1"); err != nil {
+	if err := d.Edit(ctx, "dm-1", ref, "api: answered by sebastian", "Open the card", "https://console.example/cards/T-1"); err != nil {
 		t.Fatal(err)
 	}
 	equalStrings(t, "the notification", calls, []string{
 		`say Bot bot-token {"components":[{"components":[{"label":"Open the card","style":5,"type":2,"url":"https://console.example/cards/T-1"}],"type":1}],"content":"api: the card asks a question"}`,
 		`edit Bot bot-token {"components":[{"components":[{"label":"Open the card","style":5,"type":2,"url":"https://console.example/cards/T-1"}],"type":1}],"content":"api: answered by sebastian"}`})
-	_, err = d.Send(ctx, "rated", "x", "https://console.example/cards/T-1")
+	_, err = d.Send(ctx, "rated", "x", "Open the card", "https://console.example/cards/T-1")
 	var de *DiscordError
 	if !errors.As(err, &de) || de.Status != 429 || de.RetryAfter != 7 || strings.Contains(err.Error(), "s3cret") {
 		t.Fatalf("the rate limit = %v", err)
