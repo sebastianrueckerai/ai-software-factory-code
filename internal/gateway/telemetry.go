@@ -191,11 +191,11 @@ func (t *Telemetry) auditRecord(row AuditRow) otellog.Record {
 	return r
 }
 
-// upstreamBody is the body an upstream error carries (a provider's
-// answer, LiteLLM's key API answer, an unreadable Replicate prediction):
-// dropped from the audit log records before the shared rules, the
-// gateway's booking note after it kept.
-var upstreamBody = regexp.MustCompile(`(?s)(provider answered \d{3}|key (?:generate|block): status \d{3}|unreadable prediction): .*?(; cost not reported, booked the hold [\d.]+ EUR)?$`)
+// upstreamBody is the body an upstream error carries (a model provider's
+// words through LiteLLM, a tool provider's answer, LiteLLM's key API
+// answer, an unreadable Replicate prediction): dropped from the audit log
+// records before the shared rules, the gateway's booking note after it kept.
+var upstreamBody = regexp.MustCompile(`(?s)(upstream \d{3}|provider answered \d{3}|key (?:generate|block): status \d{3}|unreadable prediction): .*?(; cost not reported, booked the hold [\d.]+ EUR)?$`)
 
 // scrub keeps keys and response bodies out of the audit log records.
 func (t *Telemetry) scrub(v string) string {

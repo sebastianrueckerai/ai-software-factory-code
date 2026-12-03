@@ -708,6 +708,7 @@ func TestChatCompletions(t *testing.T) {
 			},
 			wantStatus:      http.StatusTooManyRequests,
 			wantDecision:    "error_upstream",
+			wantReason:      "upstream 429: No deployments available",
 			wantBody:        `{"error":{"message":"No deployments available","type":"rate_limit_error","param":null,"code":"429"}}`,
 			wantUpstreamHit: 1,
 		},
@@ -718,7 +719,52 @@ func TestChatCompletions(t *testing.T) {
 			resp:            stubResp{status: http.StatusInternalServerError, body: `{"error":"boom"}`},
 			wantStatus:      http.StatusInternalServerError,
 			wantDecision:    "error_upstream",
+			wantReason:      `upstream 500: {"error":"boom"}`,
 			wantBody:        `{"error":"boom"}`,
+			wantUpstreamHit: 1,
+		},
+		{
+			name:            "a 503 in plain text is audited with its text",
+			task:            &runningTask,
+			reqBody:         chatBody("small"),
+			resp:            stubResp{status: http.StatusServiceUnavailable, body: "Service Unavailable: the model is overloaded, try later\n"},
+			wantStatus:      http.StatusServiceUnavailable,
+			wantDecision:    "error_upstream",
+			wantReason:      "upstream 503: Service Unavailable: the model is overloaded, try later",
+			wantBody:        "Service Unavailable: the model is overloaded, try later\n",
+			wantUpstreamHit: 1,
+		},
+		{
+			name:            "an error without a body says so in the audit row",
+			task:            &runningTask,
+			reqBody:         chatBody("small"),
+			resp:            stubResp{status: http.StatusBadGateway},
+			wantStatus:      http.StatusBadGateway,
+			wantDecision:    "error_upstream",
+			wantReason:      "upstream 502: (empty body)",
+			wantUpstreamHit: 1,
+		},
+		{
+			name:    "a provider's message keeps no key in the audit row",
+			task:    &runningTask,
+			reqBody: chatBody("small"),
+			resp: stubResp{status: http.StatusTooManyRequests,
+				body: `{"error":{"message":"key sk-live0123456789 is over its limit, Authorization: Bearer abcd1234efgh5678"}}`},
+			wantStatus:      http.StatusTooManyRequests,
+			wantDecision:    "error_upstream",
+			wantReason:      "upstream 429: key [redacted] is over its limit, Authorization: Bearer [redacted]",
+			wantBody:        `{"error":{"message":"key sk-live0123456789 is over its limit, Authorization: Bearer abcd1234efgh5678"}}`,
+			wantUpstreamHit: 1,
+		},
+		{
+			name:            "a provider's message is cut at 500 bytes in the audit row",
+			task:            &runningTask,
+			reqBody:         chatBody("small"),
+			resp:            stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"` + strings.Repeat("slow down ", 60) + `"}}`},
+			wantStatus:      http.StatusTooManyRequests,
+			wantDecision:    "error_upstream",
+			wantReason:      "upstream 429: " + strings.Repeat("slow down ", 50) + "…",
+			wantBody:        `{"error":{"message":"` + strings.Repeat("slow down ", 60) + `"}}`,
 			wantUpstreamHit: 1,
 		},
 		{
@@ -3272,7 +3318,7 @@ func TestProviderLimitZaiBodyFreeze(t *testing.T) {
 			if got := rr.Header().Get(HeaderDecision); got != RefusedProviderLimit {
 				t.Fatalf("decision = %q, want %q (body %s)", got, RefusedProviderLimit, rr.Body.String())
 			}
-			words := upstreamMessage([]byte(tt.resp.body))
+			words := s.upstreamMessage([]byte(tt.resp.body))
 			var body struct {
 				Error struct{ Message string }
 				Class string
@@ -3309,21 +3355,21 @@ func TestProviderLimitUndatedKeepsLadder(t *testing.T) {
 			name:        "a bare 429",
 			resp:        stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"rate limited","type":"rate_limit_error","param":null,"code":"429"}}`},
 			wantStatus:  http.StatusTooManyRequests,
-			wantReason:  "upstream 429",
+			wantReason:  "upstream 429: rate limited",
 			wantErrType: "rate_limit_error",
 		},
 		{
 			name:        "a relative hint in words",
 			resp:        stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"rate limited, try again in 1 second","type":"rate_limit_error","param":null,"code":"429"}}`},
 			wantStatus:  http.StatusTooManyRequests,
-			wantReason:  "upstream 429",
+			wantReason:  "upstream 429: rate limited, try again in 1 second",
 			wantErrType: "rate_limit_error",
 		},
 		{
 			name:        "a 402 with no readable datetime",
 			resp:        stubResp{status: http.StatusPaymentRequired, body: `{"error":{"message":"payment required","type":"insufficient_quota","param":null,"code":"402"}}`},
 			wantStatus:  http.StatusPaymentRequired,
-			wantReason:  "upstream 402",
+			wantReason:  "upstream 402: payment required",
 			wantErrType: "insufficient_quota",
 		},
 		{
@@ -3332,7 +3378,7 @@ func TestProviderLimitUndatedKeepsLadder(t *testing.T) {
 			resp: stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"rate limited","type":"rate_limit_error","param":null,"code":"429"}}`,
 				headers: map[string]string{"Retry-After": "30"}},
 			wantStatus:  http.StatusTooManyRequests,
-			wantReason:  "upstream 429",
+			wantReason:  "upstream 429: rate limited",
 			wantErrType: "rate_limit_error",
 		},
 		{
@@ -3341,7 +3387,7 @@ func TestProviderLimitUndatedKeepsLadder(t *testing.T) {
 			resp: stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"rate limited","type":"rate_limit_error","param":null,"code":"429"}}`,
 				headers: map[string]string{"x-ratelimit-reset-requests": "1s", "x-ratelimit-reset-tokens": "6m0s"}},
 			wantStatus:  http.StatusTooManyRequests,
-			wantReason:  "upstream 429",
+			wantReason:  "upstream 429: rate limited",
 			wantErrType: "rate_limit_error",
 		},
 		{
@@ -3349,7 +3395,7 @@ func TestProviderLimitUndatedKeepsLadder(t *testing.T) {
 			name:        "a retryDelay relative hint",
 			resp:        stubResp{status: http.StatusTooManyRequests, body: `{"error":{"message":"Resource has been exhausted, retryDelay: 32s","type":"rate_limit_error","param":null,"code":"429"}}`},
 			wantStatus:  http.StatusTooManyRequests,
-			wantReason:  "upstream 429",
+			wantReason:  "upstream 429: Resource has been exhausted, retryDelay: 32s",
 			wantErrType: "rate_limit_error",
 		},
 	}
@@ -3392,8 +3438,8 @@ func TestProviderLimitPatternSets(t *testing.T) {
 	if got := rr.Header().Get(HeaderDecision); got != "" {
 		t.Fatalf("default wording under the custom set decision header = %q, want none", got)
 	}
-	if rows := store.auditRows(); len(rows) == 0 || rows[len(rows)-1].Reason != "upstream 429" {
-		t.Fatalf("audit rows %+v, want upstream 429", rows)
+	if rows := store.auditRows(); len(rows) == 0 || rows[len(rows)-1].Reason != "upstream 429: Your limit will reset at 2026-11-15 01:04:50" {
+		t.Fatalf("audit rows %+v, want upstream 429 with the provider's words", rows)
 	}
 	// an entry without patterns freezes on the default set
 	rr, _ = runProviderLimitCall(t, setClass(pv, "utc-class"), stubResp{status: http.StatusTooManyRequests, body: zaiBody})

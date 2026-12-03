@@ -638,12 +638,17 @@ gateway's own keys (`LITELLM_MASTER_KEY`, the tool keys, `FACTORYD_TOKEN`,
 `sk-` keys and any run of 32 or more key characters that holds a digit, a
 `+` or an `=` and is no commit id, sha256 digest or lowercase path become
 `[redacted]` (Postgres keeps the whole text); and the
-body an upstream error carries (`provider answered <status>: ...`, `key
-generate|block: status <status>: ...`, `unreadable prediction: ...`)
-becomes `[body dropped]`, keeping the gateway's own `; cost not reported,
-booked the hold ... EUR` after it. No request or response body is logged. An
-escalation's row carries the agent's question (its first 500 bytes) as
-the reason.
+body an upstream error carries (`upstream <status>: ...`, `provider
+answered <status>: ...`, `key generate|block: status <status>: ...`,
+`unreadable prediction: ...`) becomes `[body dropped]`, keeping the
+gateway's own `; cost not reported, booked the hold ... EUR` after it. No
+request or response body is logged. An escalation's row carries the
+agent's question (its first 500 bytes) as the reason. A model call
+LiteLLM answered with an error status the gateway has no own decision for
+is audited `error_upstream` with the reason `upstream <status>: <words>`:
+the provider's error message, or the body when it is no error object
+(`(empty body)` for none), scrubbed by the rules above and cut at 500
+bytes, so the audit table keeps no key a provider echoes.
 
 Postgres is the authoritative audit record. The SigNoz copy is not proof:
 sandbox code may send OTLP to the same collector, so an agent

@@ -1420,7 +1420,7 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 				return
 			}
 			if isContextOverflow(res.StatusCode, respBody) {
-				reason := "the prompt is past the model's context window: " + upstreamMessage(respBody)
+				reason := "the prompt is past the model's context window: " + s.upstreamMessage(respBody)
 				s.auditCall(c, RefusedContext, reason, &c.task.SpentEUR)
 				w.Header().Set(HeaderDecision, RefusedContext)
 				writeError(w, http.StatusBadRequest, "context_length_exceeded", reason)
@@ -1432,7 +1432,7 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 				if class, entry := c.held, c.heldLimit; entry != nil {
 					if reset, ok := ParseProviderReset(res.Header, respBody, entry); ok {
 						until := reset.Add(time.Minute).UTC().Format(time.RFC3339)
-						words := upstreamMessage(respBody)
+						words := s.upstreamMessage(respBody)
 						// the class freezes: the next calls on it are
 						// answered locally until the hold lapses
 						s.armClassHold(ctx, c.pv, c.task, class, until, words)
@@ -1444,7 +1444,7 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 					}
 				}
 			}
-			s.auditCall(c, "error_upstream", fmt.Sprintf("upstream %d", res.StatusCode), &c.task.SpentEUR)
+			s.auditCall(c, "error_upstream", fmt.Sprintf("upstream %d: %s", res.StatusCode, cmp.Or(s.upstreamMessage(respBody), "(empty body)")), &c.task.SpentEUR)
 			w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
 			w.WriteHeader(res.StatusCode)
 			w.Write(respBody) // #nosec G104 -- best-effort response write, client disconnect is the only failure mode
@@ -1628,18 +1628,23 @@ func isContextOverflow(status int, body []byte) bool {
 	return slices.ContainsFunc(contextOverflow, func(w string) bool { return strings.Contains(lower, w) })
 }
 
+// maxUpstreamMessage bounds the provider's words an audit reason keeps.
+const maxUpstreamMessage = 500
+
 // upstreamMessage is an upstream error body's message, the body itself
-// cut when it is no error object.
-func upstreamMessage(body []byte) string {
+// when it is no error object, scrubbed and cut at maxUpstreamMessage bytes:
+// it lands in the audit table, so no key a provider echoes stays in it.
+func (s *Server) upstreamMessage(body []byte) string {
 	var e struct {
 		Error struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
+	msg := strings.TrimSpace(string(body))
 	if json.Unmarshal(body, &e) == nil && e.Error.Message != "" {
-		return e.Error.Message
+		msg = e.Error.Message
 	}
-	return strings.TrimSpace(string(body[:min(len(body), 500)]))
+	return textutil.Truncate(s.scrub.String(msg), maxUpstreamMessage)
 }
 
 func isBudgetExceeded(body []byte) bool {
