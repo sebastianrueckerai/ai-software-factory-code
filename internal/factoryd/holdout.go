@@ -26,9 +26,9 @@ import (
 
 // The plan proof states: a hold-out proposal waits for the human's okay
 // or drop; okayed is a hold-out kept, a claim without a test until the
-// prover files one; filed is the prover's last filing until its dry run
-// on main; stored runs at the criteria gate; opened is one whose test is
-// public.
+// prover files one; filed is the prover's last accepted filing until its
+// session ends; stored runs at the criteria gate; opened is one whose test
+// is public.
 const (
 	ProofProposed = "proposed"
 	ProofOkayed   = "okayed"
@@ -44,19 +44,48 @@ const (
 	ProofOriginHoldout   = "hold-out"
 )
 
-// The flags a proof's dry run on main may raise.
-const (
-	ProofFlagGreen      = "green on main"
-	ProofFlagUnrunnable = "unrunnable"
-)
+// ProofFlagUnrunnable flags a proof whose run at main does not fit its
+// kind, which the prover's last filing stores as it is, its result beside
+// it: a test of kind test that passed, an unclear run, one that timed out
+// or one that did not run. It opens at the gate without a blind try.
+const ProofFlagUnrunnable = "unrunnable"
+
+// AtMain is pp's run at main when the prover filed it, as one sentence a
+// human reads; "" for a row with no run.
+func (pp PlanProof) AtMain() string {
+	switch pp.Result {
+	case proofFailed:
+		return "It failed at main, as a proof must before the work."
+	case proofPassed:
+		if pp.Flag != "" {
+			return "It passed at main before the work, so it proves nothing."
+		}
+		return "It ran at main and wrote its artifact, as it must before the work."
+	case proofMissing:
+		return "At main its run found no test of its name, as when the test does not build."
+	case proofSkipped:
+		return "It skipped itself at main."
+	case proofNoReport:
+		return "Its run at main wrote no report."
+	case proofNoArtifact:
+		return "It ran at main but wrote no artifact."
+	case proofTimedOut:
+		return "Its run at main ran out of time."
+	case proofNotRun:
+		return "It did not run at main: the factory could not start its run."
+	}
+	return ""
+}
 
 // PlanProof is one blind proof of a plan task as plan_proofs stores it: a
 // criterion's test (origin criterion, Criterion its id) or a hold-out
 // (origin hold-out), a claim with inputs and expected numbers until the
 // prover files its test. Idx never changes; Round is the revision that
 // added it. Path, Suite, Name and Code are the test, Artifact the file a
-// judgement or human proof writes under CHECK_ARTIFACTS, Flag what its dry
-// run on main found.
+// judgement or human proof writes under CHECK_ARTIFACTS. Result is its run
+// at main when the prover filed it, a proof* outcome, proofNoArtifact,
+// proofTimedOut or proofNotRun, Output what that run showed (proofOutput),
+// Flag ProofFlagUnrunnable when the result does not fit the proof's kind.
 type PlanProof struct {
 	Idx       int    `json:"idx"`
 	Round     int    `json:"round"`
@@ -72,6 +101,8 @@ type PlanProof struct {
 	Name      string `json:"name"`
 	Code      string `json:"code"`
 	Artifact  string `json:"artifact"`
+	Result    string `json:"result"`
+	Output    string `json:"output"`
 	Flag      string `json:"flag"`
 }
 
@@ -322,7 +353,7 @@ func (s *PGStore) PutPlanProofs(ctx context.Context, id string, round int, propo
 // PlanProofs are task id's proof rows in idx order, every round's.
 func (s *PGStore) PlanProofs(ctx context.Context, id string) ([]PlanProof, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT idx, round, id, origin, criterion, claim, inputs, expected,
-		state, path, suite, name, code, artifact, flag FROM plan_proofs
+		state, path, suite, name, code, artifact, result, output, flag FROM plan_proofs
 		WHERE task_id = $1 ORDER BY idx`, id)
 	if err != nil {
 		return nil, err
@@ -332,7 +363,7 @@ func (s *PGStore) PlanProofs(ctx context.Context, id string) ([]PlanProof, error
 	for rows.Next() {
 		var h PlanProof
 		if err := rows.Scan(&h.Idx, &h.Round, &h.ID, &h.Origin, &h.Criterion, &h.Claim, &h.Inputs, &h.Expected,
-			&h.State, &h.Path, &h.Suite, &h.Name, &h.Code, &h.Artifact, &h.Flag); err != nil {
+			&h.State, &h.Path, &h.Suite, &h.Name, &h.Code, &h.Artifact, &h.Result, &h.Output, &h.Flag); err != nil {
 			return nil, err
 		}
 		out = append(out, h)
@@ -386,7 +417,8 @@ func (s *PGStore) SweepPlanProofs(ctx context.Context, id string) error {
 // transaction, every row it writes in state filed: a criterion's row in
 // place by its criterion, its round, claim, inputs and expected numbers
 // the filing's, or inserted with the next idx; a hold-out's, found by its
-// idx, takes the test's path, suite, name, code and artifact.
+// idx, takes the test's path, suite, name, code and artifact. Each takes
+// its run's result, output and flag.
 func (s *PGStore) FilePlanProofs(ctx context.Context, id string, filed []PlanProof) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -395,36 +427,33 @@ func (s *PGStore) FilePlanProofs(ctx context.Context, id string, filed []PlanPro
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
 	for _, pp := range filed {
 		if pp.Origin == ProofOriginHoldout {
-			res, err := tx.ExecContext(ctx, `UPDATE plan_proofs SET state = 'filed', path = $3, suite = $4, name = $5, code = $6, artifact = $7
-				WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out'`, id, pp.Idx, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact)
+			res, err := tx.ExecContext(ctx, `UPDATE plan_proofs SET state = 'filed', path = $3, suite = $4, name = $5, code = $6, artifact = $7,
+					result = $8, output = $9, flag = $10
+				WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out'`, id, pp.Idx, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact, pp.Result, pp.Output, pp.Flag)
 			if err := oneRow(res, err, fmt.Sprintf("hold-out %d of %s", pp.Idx, id)); err != nil {
 				return err
 			}
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO plan_proofs (task_id, idx, round, id, origin, criterion, claim, inputs, expected,
-				state, path, suite, name, code, artifact)
+				state, path, suite, name, code, artifact, result, output, flag)
 			VALUES ($1, (SELECT COALESCE(MAX(idx), 0) + 1 FROM plan_proofs WHERE task_id = $1), $2, $3, 'criterion', $3, $4, $5, $6,
-				'filed', $7, $8, $9, $10, $11)
+				'filed', $7, $8, $9, $10, $11, $12, $13, $14)
 			ON CONFLICT (task_id, criterion) WHERE criterion <> '' DO UPDATE SET state = 'filed', round = EXCLUDED.round,
 				claim = EXCLUDED.claim, inputs = EXCLUDED.inputs, expected = EXCLUDED.expected,
-				path = EXCLUDED.path, suite = EXCLUDED.suite, name = EXCLUDED.name, code = EXCLUDED.code, artifact = EXCLUDED.artifact`,
-			id, pp.Round, pp.Criterion, pp.Claim, pp.Inputs, pp.Expected, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact); err != nil {
+				path = EXCLUDED.path, suite = EXCLUDED.suite, name = EXCLUDED.name, code = EXCLUDED.code, artifact = EXCLUDED.artifact,
+				result = EXCLUDED.result, output = EXCLUDED.output, flag = EXCLUDED.flag`,
+			id, pp.Round, pp.Criterion, pp.Claim, pp.Inputs, pp.Expected, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact,
+			pp.Result, pp.Output, pp.Flag); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
-// StorePlanProofs moves every filed row of plan id to stored, each with
-// its flag by idx ("" for none).
-func (s *PGStore) StorePlanProofs(ctx context.Context, id string, flags map[int]string) error {
-	b, err := json.Marshal(flags)
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx, `UPDATE plan_proofs SET state = 'stored', flag = COALESCE($2::jsonb ->> idx::text, '')
-		WHERE task_id = $1 AND state = 'filed'`, id, b)
+// StorePlanProofs moves every filed row of plan id to stored.
+func (s *PGStore) StorePlanProofs(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE plan_proofs SET state = 'stored' WHERE task_id = $1 AND state = 'filed'`, id)
 	return err
 }
 

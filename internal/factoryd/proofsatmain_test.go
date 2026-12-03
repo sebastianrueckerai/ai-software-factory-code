@@ -295,7 +295,7 @@ func TestProofsAtMainNamesOnlyTheCriteriaNotMet(t *testing.T) {
 		p := proofsAtMainPlan()
 		p.Cards[1].Acceptance = p.Cards[1].Acceptance[:2]
 		rows := proofsAtMainRows()
-		rows[0].Flag = ProofFlagGreen
+		rows[0].Flag = ProofFlagUnrunnable
 		g := newProofsAtMainRig(t, "sizes", p, rows)
 		res, err := g.run(t)
 		if err != nil {

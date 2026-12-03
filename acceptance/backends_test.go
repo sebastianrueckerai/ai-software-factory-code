@@ -1524,7 +1524,7 @@ func (s *acceptanceStore) FilePlanProofs(context.Context, string, []factoryd.Pla
 	return nil
 }
 
-func (s *acceptanceStore) StorePlanProofs(context.Context, string, map[int]string) error { return nil }
+func (s *acceptanceStore) StorePlanProofs(context.Context, string) error { return nil }
 
 func (s *acceptanceStore) OpenPlanProof(context.Context, string, int) (bool, error) {
 	return false, nil

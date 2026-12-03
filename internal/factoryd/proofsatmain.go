@@ -150,7 +150,7 @@ func (r *Runner) runAt(ctx context.Context, t Task, repo Repo, ref, head string,
 		return nil, nil, err
 	}
 	defer done()
-	runs, outcomes, err := r.runProofs(ctx, t, repo, ref, head, "", entries)
+	runs, outcomes, err := r.runProofs(ctx, t, repo, ref, head, "", entries, proofsBudget)
 	var ended *proofsEnded
 	if errors.As(err, &ended) {
 		err = nil

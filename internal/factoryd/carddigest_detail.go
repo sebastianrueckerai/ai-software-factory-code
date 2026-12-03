@@ -332,7 +332,8 @@ func proofsDetail(b *strings.Builder, raw []byte) {
 }
 
 // openedDetail is a proof_opened event in full: what opened at the head,
-// its proof, its hold-out's claim, its code and its output.
+// its proof, its hold-out's claim, its code, its output, and its run at
+// main when the prover filed it.
 func openedDetail(b *strings.Builder, e Event) {
 	word := func(k string) string { v, _ := e.Detail[k].(string); return v }
 	fmt.Fprintf(b, "%s opened at %s: %s\n", word("criterion"), word("head"), word("outcome"))
@@ -346,9 +347,12 @@ func openedDetail(b *strings.Builder, e Event) {
 	for line := range strings.Lines(word("code")) {
 		b.WriteString("  " + strings.TrimSuffix(line, "\n") + "\n")
 	}
-	if word("message") != "" {
-		b.WriteString("output:\n")
-		for line := range strings.Lines(word("message")) {
+	for _, out := range []struct{ head, key string }{{"output:", "message"}, {"at main when filed: " + word("at_main"), "at_main_output"}} {
+		if word(out.key) == "" {
+			continue
+		}
+		b.WriteString(out.head + "\n")
+		for line := range strings.Lines(word(out.key)) {
 			b.WriteString("  " + strings.TrimSuffix(line, "\n") + "\n")
 		}
 	}
@@ -408,7 +412,10 @@ func proofsEventDetail(b *strings.Builder, e Event) {
 	}
 	fmt.Fprintf(b, "prover %s, filing %d\n", d.Prover, d.Filing)
 	for _, p := range d.Proofs {
-		line := cmp.Or(p.Criterion, "(no criterion)") + " " + p.Outcome + " on main"
+		line := cmp.Or(p.Criterion, "(no criterion)")
+		if p.Outcome != "" {
+			line += " " + p.Outcome + " at main"
+		}
 		if p.Path != "" {
 			line += fmt.Sprintf(": %s in %s at %s", p.Name, p.Suite, p.Path)
 		}

@@ -105,9 +105,12 @@ type approvalCard struct {
 
 // proofView is an opened proof as the drawer shows it: the original
 // code, and the pull request's version at the request's head when it
-// differs. Missing: the pull request holds no file at the path.
+// differs. Missing: the pull request holds no file at the path. AtMain
+// (PlanProof.AtMain) and AtMainOutput are its run at main when the prover
+// filed it.
 type proofView struct {
 	Criterion, Path, Original, Repository string
+	AtMain, AtMainOutput                  string
 	Missing, Changed                      bool
 }
 
@@ -278,7 +281,7 @@ func (c *Console) openedProofsOf(ctx context.Context, a actor, t factoryd.Task, 
 		if err != nil {
 			return nil, err
 		}
-		v := proofView{Criterion: cmp.Or(pp.Criterion, pp.ID), Path: pp.Path, Original: pp.Code}
+		v := proofView{Criterion: cmp.Or(pp.Criterion, pp.ID), Path: pp.Path, Original: pp.Code, AtMain: pp.AtMain(), AtMainOutput: pp.Output}
 		var raw []byte
 		err = c.as(ctx, a.s, http.MethodGet, route, nil, http.StatusOK, &raw)
 		switch ae := (*apiError)(nil); {

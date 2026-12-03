@@ -68,7 +68,8 @@ type fakeKube struct {
 	nodeReads    int                          // NodeStorage calls
 	ops          []string                     // namespace deletions and pod creations, in order
 	applies      []string                     // ns/name of every applied CNP, in order
-	onCreatePod  func()                       // runs on every CreatePod
+	onCreatePod  func()                       // runs on every CreatePod, under mu
+	createPodErr error                        // injected CreatePod failure
 	onDiagnosis  func()                       // runs on every PodDiagnosis, under mu
 	// keepDeleted keeps a deleted pod readable after its exit, as one
 	// whose deletion the API server has not completed yet
@@ -289,6 +290,9 @@ func (k *fakeKube) CreatePod(ctx context.Context, namespace, name string, pod ma
 	if _, ok := k.pods[namespace+"/"+name]; ok {
 		return ErrAlreadyExists
 	}
+	if k.createPodErr != nil {
+		return k.createPodErr
+	}
 	p := &fakePod{ns: namespace, name: name, phase: "Running", logsReady: make(chan struct{}), spec: pod, term: make(chan struct{})}
 	if len(k.nextLogs) > 0 {
 		p.script(k.nextLogs[0])
@@ -444,10 +448,30 @@ func (k *fakeKube) Nodes(ctx context.Context) ([]NodeState, error) {
 	return slices.SortedFunc(maps.Values(k.nodeStates), func(a, b NodeState) int { return strings.Compare(a.Name, b.Name) }), nil
 }
 
+// ServicePods serves the pods scripted for namespace and selector, or else
+// the namespace's pods whose labels hold every k=v of the selector, a
+// deleted one among them until it is gone.
 func (k *fakeKube) ServicePods(ctx context.Context, namespace, selector string) ([]ServicePod, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return slices.Clone(k.servicePods[namespace+"/"+selector]), nil
+	if pods, ok := k.servicePods[namespace+"/"+selector]; ok {
+		return slices.Clone(pods), nil
+	}
+	var out []ServicePod
+	for _, p := range k.podOrder {
+		if p.ns != namespace || k.pods[p.ns+"/"+p.name] != p {
+			continue
+		}
+		meta, _ := p.spec["metadata"].(map[string]any)
+		labels, _ := meta["labels"].(map[string]string)
+		if !slices.ContainsFunc(strings.Split(selector, ","), func(kv string) bool {
+			key, value, _ := strings.Cut(kv, "=")
+			return labels[key] != value
+		}) {
+			out = append(out, ServicePod{Namespace: p.ns, Name: p.name, Phase: p.phase})
+		}
+	}
+	return out, nil
 }
 
 // PodLog serves the scripted body; reading it to the end means the

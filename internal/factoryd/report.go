@@ -81,8 +81,8 @@ func openReport(ctx context.Context, store Store, workflows Workflows, budget po
 // pinned (pin; 0 is the version in force) and posts its last message on
 // the parent's issue. answers are the human's answers to the card's stops,
 // which its session gets as a work card's does. A retry after the session posts the kept report. A
-// prover's session ends in the dry run of its filing on main and the
-// store of its rows (storeProofs), which a retry after the session runs
+// prover's session ends in the store of its last accepted filing's rows
+// (storeProofs), which a retry after the session runs
 // alone, as does a retry with too little time left for a session and a
 // filing that stands. A prover's summary is factoryd's, never the model's
 // words.
@@ -113,7 +113,7 @@ func (r *Runner) RunReport(ctx context.Context, taskID, model string, pin int64,
 					return ReportResult{}, err
 				}
 			}
-			extra = reportExtra{role: "prover", reserve: proverDryRun, summary: func() string {
+			extra = reportExtra{role: "prover", summary: func() string {
 				if summary, err := r.proverSummary(ctx, t); err == nil {
 					return summary
 				}
@@ -164,7 +164,7 @@ func (r *Runner) RunReport(ctx context.Context, taskID, model string, pin int64,
 		}
 	}
 	if t.Source == SourceProver {
-		return ReportResult{}, r.storeProofs(ctx, t, repo, parent)
+		return ReportResult{}, r.storeProofs(ctx, t, parent)
 	}
 	// the verdict and its reasons go to the card and the timeline only
 	r.record(ctx, t.ID, "report", map[string]any{"parent": parent.ID})
@@ -187,15 +187,14 @@ type reportEnd struct {
 
 // reportExtra is what a session gets beyond a report session's: a
 // replan's planner the fork's branches its clone fetches and the record
-// its brief carries, the prover its role on its timeline lines, the time
-// its activity keeps for the dry run after it, and its session_end
-// summary in factoryd's words; the map step its alias, the directories its
-// worker maps and, for the planner, the finished map its brief carries.
+// its brief carries, the prover its role on its timeline lines and its
+// session_end summary in factoryd's words; the map step its alias, the
+// directories its worker maps and, for the planner, the finished map its
+// brief carries.
 type reportExtra struct {
 	branches []string
 	record   *carryState
 	role     string        // the session's role on its timeline lines; "" for none
-	reserve  time.Duration // what the activity keeps after the session, taken off its agent time and its deadline
 	room     time.Duration // the raise headroom the activity's window holds past the session's own time
 	added    time.Duration // with room, the agent time added to the card's cap when the session was scheduled
 	summary  func() string // the session_end summary in factoryd's words; nil keeps the agent's
@@ -211,29 +210,8 @@ type reportExtra struct {
 	answerComments []int64
 }
 
-// minReportTime is the least agent time a session keeps once its
-// activity's reserve is taken off.
+// minReportTime is the least time a prover's retry needs for a session.
 const minReportTime = 10 * time.Minute
-
-// reportTime is a session's agent time once reserve is kept for what runs
-// after it; under 10 minutes left is a terminal error that names the setting.
-func reportTime(agentTime, reserve time.Duration) (time.Duration, error) {
-	if reserve == 0 {
-		return agentTime, nil
-	}
-	if left := agentTime - reserve; left < minReportTime {
-		return 0, terminalError("agent_time %s leaves the session %s once %s are kept for the work after it: raise the class's agent_time to at least %s",
-			agentTime, left, reserve, reserve+minReportTime)
-	}
-	return agentTime - reserve, nil
-}
-
-// reportDeadline is a report session's deadline: its agent time from now,
-// cut to the activity's deadline less the reserve the work after the
-// session keeps, so a retry late in a run still leaves that work its time.
-func reportDeadline(activityDeadline time.Time, agentTime, reserve time.Duration) time.Time {
-	return sessionDeadline(activityDeadline.Add(-reserve), agentTime)
-}
 
 // reportSession runs one worker in report mode as step, with guide,
 // findings, a human's answers and extra, in the task's own sandbox: the read token on
@@ -255,10 +233,7 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 	if err != nil {
 		return reportEnd{}, err
 	}
-	if s.agentTime, err = reportTime(tc.AgentTime, extra.reserve); err != nil {
-		return reportEnd{}, err
-	}
-	s.checkIn = tc.CheckIn
+	s.agentTime, s.checkIn = tc.AgentTime, tc.CheckIn
 	if s.docs, err = r.docRepo(ctx, t, pin); err != nil {
 		return reportEnd{}, err
 	}
@@ -295,10 +270,10 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 	if s.cache, s.image, err = r.setupNamespace(ctx, &t, base); err != nil {
 		return reportEnd{}, err
 	}
-	deadline, startedAt := reportDeadline(activity.GetInfo(ctx).Deadline.Add(-extra.room), s.agentTime, extra.reserve), time.Now()
+	deadline, startedAt := sessionDeadline(activity.GetInfo(ctx).Deadline.Add(-extra.room), s.agentTime), time.Now()
 	s.added, s.budget = t.Usage.TimeAdded(), t.BudgetEUR
 	if extra.room > 0 {
-		s.ceiling, s.added = activity.GetInfo(ctx).Deadline.Add(-extra.reserve-sessionGrace), extra.added
+		s.ceiling, s.added = activity.GetInfo(ctx).Deadline.Add(-sessionGrace), extra.added
 	}
 	began := rfc3339(startedAt)
 	line := func(detail map[string]any) map[string]any {

@@ -634,7 +634,7 @@ func TestProverCarriesNoFilingRules(t *testing.T) {
 	lacks(t, "prover", "three filings at most", "must fail on main", "You push nothing", "per criterion its id, path, suite")
 }
 
-// The command the gate runs is the paragraph's, whole.
+// The command file_proofs and the gate run is the paragraph's, whole.
 func TestProverKeepsTheRunCommand(t *testing.T) {
 	const run = "mkdir -p /tmp/art && CHECK_REPORT=/tmp/<id>.xml CHECK_ARTIFACTS=/tmp/art bash check test <suite> <name>"
 	if p := built(t, "prover"); !strings.Contains(p.Standing(), run) {
@@ -643,15 +643,15 @@ func TestProverKeepsTheRunCommand(t *testing.T) {
 }
 
 // Standing words, counted from the files: no form, factory 89 and
-// narration 72 (161 chunks), paragraph 172: 333.
+// narration 72 (161 chunks), paragraph 175: 336.
 func TestProverStandingWords(t *testing.T) {
 	parts := built(t, "prover").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{0, 161, 172}; got != want {
+	if want := [3]int{0, 161, 175}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2]; total != 333 {
-		t.Errorf("standing words = %d, want 333", total)
+	if total := got[0] + got[1] + got[2]; total != 336 {
+		t.Errorf("standing words = %d, want 336", total)
 	}
 	env, err := prompts.SessionEnv("prover")
 	if err != nil || !slices.Contains(env, "OPENCODE_DISABLE_PROJECT_CONFIG=1") {

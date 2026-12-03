@@ -41,7 +41,7 @@ limits: {sessions: 3, agent_time: 10m, supervisor_calls: 3, supervisor_timeout: 
 classes:
   coder: {session: code, models: [small, big], tools: {}, review_model: big, supervisor_model: supervisor}
   planner: {session: plan, models: [small, big], tools: {}, review_model: big, supervisor_model: supervisor}
-  prover: {session: report, models: [small, big], session_model: big, supervisor_model: big, time: {agent_time: 90m, check_in: 0s}, tools: {file_proofs: {}, manual: {}}}
+  prover: {session: report, models: [small, big], session_model: big, supervisor_model: big, time: {agent_time: 190m, check_in: 0s}, tools: {file_proofs: {}, manual: {}}}
 prices:
   max_output_tokens: {small: 32768, big: 32768, supervisor: 32768}
 risk:

@@ -1117,6 +1117,11 @@ const (
 	DigestPartTime = 30 * time.Second
 )
 
+// ProofsCallWait is how long one file_proofs call waits on its run at
+// main, inside the same 600 s: a run that takes longer goes on, and the
+// next call with the same tests waits on it again.
+const ProofsCallWait = 570 * time.Second
+
 // LookTypeRefusal is analyze_image's refusal of the file or image name
 // that is of type ct.
 func LookTypeRefusal(name, ct string) string {
