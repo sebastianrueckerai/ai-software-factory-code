@@ -92,10 +92,10 @@ func TestChatGithubSync(t *testing.T) {
 	g.replies = [][]string{{fetchCall(1, "github_export", `{"remote":"acme/app","mode":"pull_requests"}`)}}
 	_, events, _ := chatPost(t, r, ck, s, demo, url.Values{"message": {"export"}})
 	equal(t, "export's proposal", events[1][:strings.Index(events[1], `,"id"`)],
-		`proposal {"arguments":{"remote":"acme/app","mode":"pull_requests"},"description":"Export to GitHub, remote acme/app, mode pull_requests","expires":"EXPIRES"`)
+		`proposal {"arguments":{"remote":"acme/app","mode":"pull_requests","seen":"acme/app mirror"},"description":"Export to GitHub, remote acme/app, mode pull_requests. GitHub checks the token and the repository only at the press.","expires":"EXPIRES"`)
 	g.replies = [][]string{{fetchCall(1, "github_sync", `{}`)}}
 	_, events, tokens := chatPost(t, r, ck, s, demo, url.Values{"message": {"sync from GitHub"}})
-	equal(t, "stream", events, []string{schemaEvent(t, r, "demo-app", "github_sync"), `proposal {"arguments":{},"description":"Sync from GitHub","expires":"EXPIRES","id":"TOKEN","tool":"github_sync"}`, `done {}`})
+	equal(t, "stream", events, []string{schemaEvent(t, r, "demo-app", "github_sync"), `proposal {"arguments":{},"description":"Sync from GitHub. GitHub checks the export's branch only at the press.","expires":"EXPIRES","id":"TOKEN","tool":"github_sync"}`, `done {}`})
 	before := r.events.count()
 	_, done, _ := chatPost(t, r, ck, s, demo+"/proposals/"+tokens[0], nil)
 	started := "Sync from GitHub of demo-app started: its result arrives as an event and on the projects page's export row."

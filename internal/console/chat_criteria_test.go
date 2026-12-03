@@ -350,7 +350,7 @@ func TestChatRowPressAnswersAFailedRead(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	tool, _ := r.c.chatTool("answer_criteria")
-	_, _, err = tool.run(&turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
+	_, _, err = runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
 		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, upto: line, line: line, conv: conv, owner: "sebastian"},
 		toolInput{TaskID: "t-int", Action: "waive", Criterion: "all_green", Reason: "CI covers it."})
 	refusedAs(t, err, http.StatusInternalServerError, "cannot read the approval requests")

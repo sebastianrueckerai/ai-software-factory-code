@@ -538,6 +538,25 @@ func retryMarker(id string) string {
 	return fmt.Sprintf("<!-- factoryd retry of %s -->", id)
 }
 
+// RetryRefusal is the refusal of a retry of card old that its row alone
+// decides: a plan, a report, the bump's card, no work card, or a card
+// that did not fail.
+func RetryRefusal(old Task) error {
+	switch {
+	case old.Track == policy.TrackPlan:
+		return ErrNoRetry(fmt.Sprintf("Card #%d is a plan: ask for changes to it, or replan it.", old.IssueNumber))
+	case old.Report():
+		return ErrNoRetry(fmt.Sprintf("Task %s is the %s report of task %s, not a work card: retry that card if it failed.", old.ID, old.Source, old.Parent))
+	case old.Source == SourceBump:
+		return ErrNoRetry(fmt.Sprintf("Card #%d is the bump's card, which no agent works on: run its routine again, and its lookup tries every group again.", old.IssueNumber))
+	case old.Track != policy.TrackDirect || !(old.PlanCard() || slices.Contains([]string{SourceWebhook, SourceAPI, SourceRoutine}, old.Source)):
+		return ErrNoRetry(fmt.Sprintf("Card #%d is no work card of a person, a routine or a plan: file the work as a new card if it is still needed.", old.IssueNumber))
+	case old.Status != "failed":
+		return ErrNoRetry(fmt.Sprintf("Card #%d did not fail: it is %s.", old.IssueNumber, old.Status))
+	}
+	return nil
+}
+
 // RetryCard files failed work card taskID again for by (item 119): a
 // card on the direct track that a person, a routine or a plan filed, or
 // that carries a plan card's key (Task.PlanCard), and not cut into a
@@ -569,17 +588,8 @@ func (r *Runner) RetryCard(ctx context.Context, taskID, by string) (int64, error
 		return 0, err
 	}
 	retried := ErrNoRetry(fmt.Sprintf("Card #%d was already retried.", old.IssueNumber))
-	switch {
-	case old.Track == policy.TrackPlan:
-		return 0, ErrNoRetry(fmt.Sprintf("Card #%d is a plan: ask for changes to it, or replan it.", old.IssueNumber))
-	case old.Report():
-		return 0, ErrNoRetry(fmt.Sprintf("Task %s is the %s report of task %s, not a work card: retry that card if it failed.", old.ID, old.Source, old.Parent))
-	case old.Source == SourceBump:
-		return 0, ErrNoRetry(fmt.Sprintf("Card #%d is the bump's card, which no agent works on: run its routine again, and its lookup tries every group again.", old.IssueNumber))
-	case old.Track != policy.TrackDirect || !(old.PlanCard() || slices.Contains([]string{SourceWebhook, SourceAPI, SourceRoutine}, old.Source)):
-		return 0, ErrNoRetry(fmt.Sprintf("Card #%d is no work card of a person, a routine or a plan: file the work as a new card if it is still needed.", old.IssueNumber))
-	case old.Status != "failed":
-		return 0, ErrNoRetry(fmt.Sprintf("Card #%d did not fail: it is %s.", old.IssueNumber, old.Status))
+	if err := RetryRefusal(old); err != nil {
+		return 0, err
 	}
 	// a card cut into a successor handed it its work and its dependents
 	switch succ, cut, err := r.store.Task(ctx, SuccessorID(old.ID)); {

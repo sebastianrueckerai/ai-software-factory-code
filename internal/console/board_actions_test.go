@@ -474,6 +474,7 @@ func TestTheDrawerAnswersFromTheCasesForm(t *testing.T) {
 // size, the carried pull request and the roadmap item reach the issue.
 func TestNewCardOnACaseCarriesEveryField(t *testing.T) {
 	r, _ := newWritesRig(t)
+	r.fg.setPull("/api/v1/repos/sf/code/pulls/9", "open", false)
 	_, err := runTool(t, r, "new_card", "member", toolInput{TaskID: "t-cap", Title: "Fix the cause", Body: "It is the cache.", Track: "direct",
 		TrackReason: "one change", Acceptance: []string{"The cache holds"}, Size: "small", CarryPR: 9, RoadmapItem: 12})
 	if err != nil {

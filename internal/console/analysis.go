@@ -11,23 +11,32 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// attachAnalysis is the attach_analysis tool: what the agent found about
-// a card's ask, recorded on the card, where the human reads it beside the
-// ask (the main agent concept); no inbox row repeats it. An ask already
-// settled is done; a card with no ask needs escalate, not an analysis.
-func (t *turn) attachAnalysis(in toolInput) (string, error) {
+// checkAnalysis is attach_analysis's check: what was found and the
+// recommendation's grounds, on a card of the project. Which ask the
+// analysis joins the store reads with the write: one already settled is
+// done, and a card with no ask needs escalate, not an analysis.
+func (t *turn) checkAnalysis(in *toolInput) error {
 	found, recommendation := strings.TrimSpace(in.Found), strings.TrimSpace(in.Recommendation)
 	switch {
 	case t.c.cfg.AttachAnalysis == nil:
-		return "", refuse(http.StatusConflict, "this factory records no analysis in its asks")
+		return refuse(http.StatusConflict, "this factory records no analysis in its asks")
 	case found == "" || len(found) > 2000:
-		return "", refuse(http.StatusBadRequest, "found: what you learned about the ask, 1 to 2000 characters")
+		return refuse(http.StatusBadRequest, "found: what you learned about the ask, 1 to 2000 characters")
 	case len(recommendation) > 2000:
-		return "", refuse(http.StatusBadRequest, "`recommendation`: 0 to 2000 characters, empty to suggest none")
+		return refuse(http.StatusBadRequest, "`recommendation`: 0 to 2000 characters, empty to suggest none")
 	}
 	if faults := factoryd.GroundsFaults(recommendation); len(faults) > 0 {
-		return "", refuse(http.StatusBadRequest, "recommendation: "+strings.Join(faults, " ")+" The answer you would pick goes in `recommended`, by its value or its label, and its reason here in plain words.")
+		return refuse(http.StatusBadRequest, "recommendation: "+strings.Join(faults, " ")+" The answer you would pick goes in `recommended`, by its value or its label, and its reason here in plain words.")
 	}
+	_, err := t.card(*in)
+	return err
+}
+
+// attachAnalysis is the attach_analysis tool: what the agent found about
+// a card's ask, recorded on the card, where the human reads it beside the
+// ask (the main agent concept); no inbox row repeats it.
+func (t *turn) attachAnalysis(in toolInput) (string, error) {
+	found, recommendation := strings.TrimSpace(in.Found), strings.TrimSpace(in.Recommendation)
 	k, err := t.card(in)
 	if err != nil {
 		return "", err

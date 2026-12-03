@@ -92,7 +92,7 @@ var writeCases = []writeCase{
 		}},
 	{name: "retry", tool: "retry", args: `{"task_id":"t-f"}`, confirm: true,
 		setup: func(r *AcceptanceRig) {
-			r.AddCard(factoryd.Task{ID: "t-f", Kind: "agent", Status: "failed", IssueNumber: 31, Objective: "Add the cache."})
+			r.AddCard(factoryd.Task{ID: "t-f", Kind: "agent", Status: "failed", Track: policy.TrackDirect, Source: factoryd.SourceWebhook, IssueNumber: 31, Objective: "Add the cache."})
 		},
 		result: "Retried #31 as #61; it starts once a work slot is free.", event: factoryd.EventCardRetried, calls: []string{"retry t-f by sebastian"}},
 	{name: "request_changes", tool: "request_changes", args: `{"task_id":"t-pl","text":"Split it in two."}`, confirm: true,

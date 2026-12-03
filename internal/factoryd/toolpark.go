@@ -190,6 +190,19 @@ type ImageAsk struct {
 // elsewhere is the fitting action of an ask refused for its project.
 const elsewhere = " Ask for the tool in the chat of the project whose cards need it."
 
+// ImageAskRefusal is the refusal of an ask for tool, for need, on image
+// that the call alone decides: a tool and a need of their bounds, and an
+// image name the factory builds.
+func ImageAskRefusal(tool, need, image string) string {
+	if refusal := policy.ToolAskRefusal(tool, need); refusal != "" {
+		return refusal
+	}
+	if image != "" && !policy.IsImageName(image) {
+		return "image " + image + ": lowercase letters, digits and dashes, at most 32; leave it out for an image named after the tool."
+	}
+	return ""
+}
+
 // RequestImage puts the ask of by, a human or the project agent, in the
 // project chat of
 // repository for tool, for need, on the tool card of image image, else of
@@ -200,11 +213,8 @@ const elsewhere = " Ask for the tool in the chat of the project whose cards need
 // repository or a project without agents and a new image past the
 // project's MaxImages names are ErrImageRequest.
 func (r *Runner) RequestImage(ctx context.Context, repository, tool, need, image, by string, admit func(title string) error) (ImageAsk, error) {
-	if refusal := policy.ToolAskRefusal(tool, need); refusal != "" {
+	if refusal := ImageAskRefusal(tool, need, image); refusal != "" {
 		return ImageAsk{}, ErrImageRequest(refusal)
-	}
-	if image != "" && !policy.IsImageName(image) {
-		return ImageAsk{}, ErrImageRequest("image " + image + ": lowercase letters, digits and dashes, at most 32; leave it out for an image named after the tool.")
 	}
 	project, c, ok := r.cfg.Policy().ProjectOf(repository)
 	switch {

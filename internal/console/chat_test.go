@@ -2204,6 +2204,7 @@ func TestChatOffersTheMembersTools(t *testing.T) {
 // with the next step.
 func TestChatNamesACardByItsIssue(t *testing.T) {
 	r, _, g := newChatRig(t)
+	withPlan(r)
 	ck, s := r.loggedIn(t)
 	finished := time.Now().Add(-30 * 24 * time.Hour)
 	r.tasks.mu.Lock()
@@ -2211,7 +2212,7 @@ func TestChatNamesACardByItsIssue(t *testing.T) {
 		IssueNumber: 3, Objective: "Add the schema.", FinishedAt: &finished}})
 	r.tasks.mu.Unlock()
 	g.replies = [][]string{{fetchCall(1, "history", `{"task_id":"#5"}`, "history", `{"task_id":5}`, "history", `{"task_id":"#3"}`,
-		"card", `{"task_id":"#99"}`, "close", `{"task_id":"#5"}`, "set_dependency", `{"task_id":"5","depends_on":11}`)}}
+		"card", `{"task_id":"#99"}`, "close", `{"task_id":"#5"}`, "set_dependency", `{"task_id":"32","depends_on":31}`)}}
 	r.events.Record(t.Context(), factoryd.Event{At: time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC), Repository: "sf/code", TaskID: "t-m",
 		IssueNumber: 5, Kind: factoryd.EventCardRetried, Actor: "sebastian", Via: factoryd.ViaButton})
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what about #5?"}})
@@ -2223,8 +2224,8 @@ func TestChatNamesACardByItsIssue(t *testing.T) {
 		`tool {"arguments":{"n":20,"task_id":"#3"},"duration_ms":0,"name":"history","result":"No events."}`,
 		`tool {"arguments":{"task_id":"#99"},"duration_ms":0,"name":"card","result":"Refused: Project ai-software-factory-code has no card #99: find the card you mean by the words of its title."}`,
 		`proposal {"arguments":{"task_id":"t-m"},"description":"Close a card, #5 t-m \"Fix the cache. It drops entries.\"","expires":"EXPIRES","id":"TOKEN","tool":"close"}`,
-		`proposal {"arguments":{"task_id":"t-m","depends_on":"t-r"},"description":"Set a dependency, #5 t-m \"Fix the cache. It drops entries.\", ` +
-			`depends on #11 t-r \"Speed up the board.\"","expires":"EXPIRES","id":"TOKEN","tool":"set_dependency"}`,
+		`proposal {"arguments":{"task_id":"t-k2","depends_on":"t-k1"},"description":"Set a dependency, #32 t-k2 \"Add the second link.\", ` +
+			`depends on #31 t-k1 \"Add the first link.\"","expires":"EXPIRES","id":"TOKEN","tool":"set_dependency"}`,
 		`done {}`})
 }
 
@@ -2250,7 +2251,7 @@ func TestChatNamesACardByItsConsoleLink(t *testing.T) {
 		"card", `{"task_id":"https://elsewhere.example/#card=t-x"}`,
 		"history", `{"task_id":"`+link+`ai-software-factory-code/5:receipt"}`, "card", `{"task_id":"#card=ai-software-factory-infra/4"}`,
 		"hold_card", `{"task_id":"`+link+`t-k1","release_card":"#card=t-d","reason":"it needs the lone card"}`,
-		"close", `{"task_id":" `+link+`t-m "}`, "set_dependency", `{"task_id":"#card=t-m","depends_on":"`+link+`t-r"}`)}}
+		"close", `{"task_id":" `+link+`t-m "}`, "set_dependency", `{"task_id":"#card=t-k2","depends_on":"`+link+`t-k1"}`)}}
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"hold " + link + "t-k1 until " + link + "t-d lands"}})
 	moved := "2026-10-11 09:30 #5 t-m card_retried by sebastian via button"
 	held := "#31 is on hold until #33 is merged or done, or a human releases it."
@@ -2264,8 +2265,8 @@ func TestChatNamesACardByItsConsoleLink(t *testing.T) {
 		`tool {"arguments":{"task_id":"` + link + `t-k1","release_card":"#card=t-d","reason":"it needs the lone card"},"duration_ms":0,"name":"hold_card","result":"` + held + `"}`,
 		`applied {"result":"` + held + `","tool":"hold_card"}`,
 		`proposal {"arguments":{"task_id":"t-m"},"description":"Close a card, #5 t-m \"Fix the cache. It drops entries.\"","expires":"EXPIRES","id":"TOKEN","tool":"close"}`,
-		`proposal {"arguments":{"task_id":"t-m","depends_on":"t-r"},"description":"Set a dependency, #5 t-m \"Fix the cache. It drops entries.\", ` +
-			`depends on #11 t-r \"Speed up the board.\"","expires":"EXPIRES","id":"TOKEN","tool":"set_dependency"}`,
+		`proposal {"arguments":{"task_id":"t-k2","depends_on":"t-k1"},"description":"Set a dependency, #32 t-k2 \"Add the second link.\", ` +
+			`depends on #31 t-k1 \"Add the first link.\"","expires":"EXPIRES","id":"TOKEN","tool":"set_dependency"}`,
 		`done {}`})
 	equal(t, "the hold", *holdOf(r, "t-k1"), factoryd.CardHold{Reason: "it needs the lone card", Release: "t-d", By: "sebastian"})
 }
@@ -4087,11 +4088,19 @@ func TestChatAskPressRunsTheOfferCheckAgain(t *testing.T) {
 }
 
 // The press runs the bound call against the state of now: a card retried
-// since the offer refuses the press of retry. retry checks no state at
-// the offer, so its run refuses, and the refusal lands as the press's do-
-// row, which the agent's turn reads at once.
+// since the offer refuses the press of retry. The offer checks the card's
+// row, a failed work card; whether a retry took it already the run reads
+// under the card's lock, so its run refuses, and the refusal lands as the
+// press's do- row, which the agent's turn reads at once.
 func TestChatAskPressOfARetryRetriedSinceTheOffer(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	r.tasks.mu.Lock()
+	for i := range r.tasks.tasks {
+		if r.tasks.tasks[i].ID == "t-m" {
+			r.tasks.tasks[i].Status, r.tasks.tasks[i].Source = "failed", factoryd.SourceWebhook
+		}
+	}
+	r.tasks.mu.Unlock()
 	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	g.replies = [][]string{{call(1, "ask", `{"ask":"Retry #5?","choices":["retry it","leave it"],"tool":"retry","args":{"task_id":"t-m"},"choice":"retry it"}`)}}
@@ -5223,9 +5232,10 @@ func TestChatReads(t *testing.T) {
 }
 
 // An agent's tell_card at a running card asks the human's OK by default,
-// then reaches the card's session as their message on factoryd's path,
-// one row, no undo; a comment runs at once on the card's issue as the
-// human, and its undo deletes it.
+// holding the route its offer names (Seen), then reaches the card's
+// session as their message on factoryd's path, one row, no undo; a
+// comment runs at once on the card's issue as the human, and its undo
+// deletes it.
 func TestTellCardStillRoutesARunningCard(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	var steered []string
@@ -5238,7 +5248,7 @@ func TestTellCardStillRoutesARunningCard(t *testing.T) {
 	g.replies = [][]string{{call(1, "tell_card", `{"task_id":"t-r","text":"Rebase on main first."}`, "comment", `{"task_id":"t-m","text":"Looks right."}`)}}
 	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"tell #11 to rebase"}})
 	equal(t, "stream", events, []string{
-		`proposal {"arguments":{"task_id":"t-r","text":"Rebase on main first."},"description":"Tell a card, #11 t-r \"Speed up the board.\", text Rebase on main first. → its session reads the message (#11 running, event card_steered)","expires":"EXPIRES","id":"TOKEN","tool":"tell_card"}`,
+		`proposal {"arguments":{"task_id":"t-r","text":"Rebase on main first.","seen":"card_steered"},"description":"Tell a card, #11 t-r \"Speed up the board.\", text Rebase on main first. → its session reads the message (#11 running, event card_steered)","expires":"EXPIRES","id":"TOKEN","tool":"tell_card"}`,
 		`tool {"arguments":{"task_id":"t-m","text":"Looks right."},"duration_ms":0,"name":"comment","result":"Commented on #5."}`,
 		`applied {"result":"Commented on #5.","tool":"comment","undo":"TOKEN"}`,
 		`done {}`})
@@ -5250,7 +5260,7 @@ func TestTellCardStillRoutesARunningCard(t *testing.T) {
 	}
 	_, events, _ = chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
 	equal(t, "Do it", events, []string{
-		`tool {"arguments":{"task_id":"t-r","text":"Rebase on main first."},"duration_ms":0,"name":"tell_card","result":"Told #11 (its session reads the message): The session of #11 has your message."}`,
+		`tool {"arguments":{"task_id":"t-r","text":"Rebase on main first.","seen":"card_steered"},"duration_ms":0,"name":"tell_card","result":"Told #11 (its session reads the message): The session of #11 has your message."}`,
 		`applied {"result":"Told #11 (its session reads the message): The session of #11 has your message.","tool":"tell_card"}`, `done {}`})
 	equal(t, "steered", steered, []string{"t-r sebastian: Rebase on main first."})
 	steer := factoryd.Event{Repository: "sf/code", TaskID: "t-r", IssueNumber: 11, Kind: factoryd.EventCardSteered, Detail: map[string]any{"text": "Rebase on main first.", "thread": int64(1)}}
@@ -5272,7 +5282,7 @@ func TestTellCardStillRoutesARunningCard(t *testing.T) {
 		_, _, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"tell #11 to rebase"}})
 		_, events, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
 		equal(t, fmt.Sprintf("the Do it the session refuses with %v", err), events, []string{
-			`tool {"arguments":{"task_id":"t-r","text":"Rebase on main first."},"duration_ms":0,"name":"tell_card","result":"Refused: ` + want + `"}`,
+			`tool {"arguments":{"task_id":"t-r","text":"Rebase on main first.","seen":"card_steered"},"duration_ms":0,"name":"tell_card","result":"Refused: ` + want + `"}`,
 			`text {"text":"It waits."}`, `done {}`})
 		chatRows(t, r.events, before, "sebastian")
 	}
@@ -5316,8 +5326,9 @@ func TestChatProposalDescriptionAndMalformedCalls(t *testing.T) {
 
 // A needs-you card's choices reach the project agent numbered: the card
 // tool lists them under the question, and an answer's proposal carries
-// them in its one line, so the member can say "take the second". Do it
-// posts the choice like any text, as the member, one row via chat.
+// them in its one line, so the member can say "take the second", and
+// holds the ask it was offered on, case 1. Do it posts the choice like any
+// text, as the member, one row via chat.
 func TestChatAnswersWithAChoice(t *testing.T) {
 	r, _, g := newChatRig(t)
 	r.tasks.tasks[2].Choices = []string{"a replica", "a shard", "both"}
@@ -5334,12 +5345,12 @@ func TestChatAnswersWithAChoice(t *testing.T) {
 	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"take the second"}})
 	equal(t, "stream", events, []string{
 		schemaEvent(t, r, "ai-software-factory-code", "answer"),
-		`proposal {"arguments":{"task_id":"t-e","text":"a shard"},` +
+		`proposal {"arguments":{"task_id":"t-e","text":"a shard","seen":"1"},` +
 			`"description":"Answer a card, #13 t-e \"Use a replica?\", text a shard, choices 1. a replica; 2. a shard; 3. both","expires":"EXPIRES","id":"TOKEN","tool":"answer"}`,
 		`done {}`})
 	_, events, _ = chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
 	equal(t, "Do it", events, []string{
-		`tool {"arguments":{"task_id":"t-e","text":"a shard"},"duration_ms":0,"name":"answer","result":"Case 1 took continue."}`,
+		`tool {"arguments":{"task_id":"t-e","text":"a shard","seen":"1"},"duration_ms":0,"name":"answer","result":"Case 1 took continue."}`,
 		`applied {"result":"Case 1 took continue.","tool":"answer"}`, `done {}`})
 	if got := r.fg.comments["/api/v1/repos/sf/code/issues/13/comments"]; got != "a shard" {
 		t.Fatalf("the comment = %q, want the second choice", got)

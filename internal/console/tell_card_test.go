@@ -61,7 +61,7 @@ func toldRefused(t *testing.T, r *rig, in toolInput) (string, int, string) {
 	if !ok {
 		t.Fatal("the chat offers no tool tell_card")
 	}
-	out, _, err := tool.run(&turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
+	out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
 		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, in)
 	var no *refusal
 	if errors.As(err, &no) {

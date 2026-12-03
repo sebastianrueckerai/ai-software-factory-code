@@ -46,31 +46,53 @@ func (t *turn) notesText() (string, error) {
 		n.By, n.At.UTC().Format(stampLayout), n.Content), nil
 }
 
+// checkNotes is notes_write's check: text to append or old to replace,
+// on the scratchpad as it is now (notesEdit). The write applies the edit
+// again on the scratchpad as it is then.
+func (t *turn) checkNotes(in *toolInput) error {
+	n, err := t.notes()
+	if err != nil {
+		return err
+	}
+	_, err = notesEdit(n.Content, *in)
+	return err
+}
+
+// notesEdit is scratchpad cur with in's text appended as its own
+// paragraph, or its one passage old replaced by new, within notesMax.
+func notesEdit(cur string, in toolInput) (string, error) {
+	text, old, new := in.Text, in.Old, in.New
+	next := cur
+	switch {
+	case (text == "") == (old == ""):
+		return "", refuse(http.StatusBadRequest, "`notes_write` takes `text` to append, or `old` and `new` to replace a passage")
+	case text != "" && next == "":
+		next = strings.TrimSpace(text)
+	case text != "":
+		next = strings.TrimRight(next, "\n") + "\n\n" + strings.TrimSpace(text)
+	case strings.Count(next, old) != 1:
+		return "", refuse(http.StatusUnprocessableEntity, fmt.Sprintf("the passage old is in the scratchpad %d times: read it with `notes_read` and copy one passage exactly", strings.Count(next, old)))
+	default:
+		next = strings.Replace(next, old, new, 1)
+	}
+	if len(next) > notesMax {
+		return "", refuse(http.StatusRequestEntityTooLarge, fmt.Sprintf("the scratchpad would be %d bytes, over its cap of %d: remove what graduated into the roadmap first (old with new empty)", len(next), notesMax))
+	}
+	return next, nil
+}
+
 // writeNotes is notes_write: text appended as its own paragraph, or old
 // replaced by new, on the scratchpad as it is at the write; a write that
 // another came between reads it again and applies once more.
 func (t *turn) writeNotes(text, old, new string) (string, error) {
-	if (text == "") == (old == "") {
-		return "", refuse(http.StatusBadRequest, "`notes_write` takes `text` to append, or `old` and `new` to replace a passage")
-	}
 	for range notesTries {
 		n, err := t.notes()
 		if err != nil {
 			return "", err
 		}
-		next := n.Content
-		switch {
-		case text != "" && next == "":
-			next = strings.TrimSpace(text)
-		case text != "":
-			next = strings.TrimRight(next, "\n") + "\n\n" + strings.TrimSpace(text)
-		case strings.Count(next, old) != 1:
-			return "", refuse(http.StatusUnprocessableEntity, fmt.Sprintf("the passage old is in the scratchpad %d times: read it with `notes_read` and copy one passage exactly", strings.Count(next, old)))
-		default:
-			next = strings.Replace(next, old, new, 1)
-		}
-		if len(next) > notesMax {
-			return "", refuse(http.StatusRequestEntityTooLarge, fmt.Sprintf("the scratchpad would be %d bytes, over its cap of %d: remove what graduated into the roadmap first (old with new empty)", len(next), notesMax))
+		next, err := notesEdit(n.Content, toolInput{Text: text, Old: old, New: new})
+		if err != nil {
+			return "", err
 		}
 		ok, err := t.c.cfg.Notes.PutNotes(t.r.Context(), t.p.Repository, t.a.s.user, next, n.Hash())
 		if err != nil {

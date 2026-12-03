@@ -105,7 +105,7 @@ func refused(t *testing.T, r *rig, name string, in toolInput) (int, string) {
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	tool, _ := r.c.chatTool(name)
 	v, _ := r.c.inForce(req.Context())
-	_, _, err := tool.run(&turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
+	_, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
 		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: v.Document.ChatOf(v.Projects["ai-software-factory-code"])}, in)
 	var no *refusal
 	if !errors.As(err, &no) {
@@ -569,7 +569,7 @@ func TestChatAskDigestsTheOtherReads(t *testing.T) {
 	v, _ := r.c.inForce(req.Context())
 	cfg := v.Document.ChatOf(v.Projects["ai-software-factory-code"])
 	cfg.DocRepo = "sf/docs"
-	out, _, err := tool.run(&turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
+	out, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
 		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, cfg: cfg,
 		task: factoryd.ChatTaskID("ai-software-factory-code", time.Now())}, toolInput{Path: "docs/plans/cache.md", Ask: "what is the store?"})
 	if err != nil || out != "docs/plans/cache.md: digest 3" {

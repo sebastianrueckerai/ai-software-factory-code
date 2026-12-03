@@ -220,7 +220,7 @@ func (r *rig) answerAs(t *testing.T, s *session, in toolInput) (string, error) {
 	}
 	trn := &turn{c: r.c, r: req, a: actor{s: s, repository: p.Repository, via: factoryd.ViaChat}, p: p}
 	tool, _ := r.c.chatTool("answer")
-	note, _, err := tool.run(trn, in)
+	note, _, err := trn.runWrite(tool, in)
 	return note, err
 }
 
@@ -1222,7 +1222,7 @@ func TestRequestChangesRefusesANewerPlanRequest(t *testing.T) {
 	r.approvals.rows = append(r.approvals.rows, plan(31, 2, "pending"))
 	r.approvals.mu.Unlock()
 	before := r.events.count()
-	_, _, err := tool.run(trn, in)
+	_, _, err := trn.runWrite(tool, in)
 	refusedAs(t, err, http.StatusConflict, "A newer plan request of #20 is pending since the offer: request 31 for revision 2, not request 30. Offer the choice again for the new revision.")
 	chatRows(t, r.events, before, "sebastian")
 }

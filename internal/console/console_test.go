@@ -142,6 +142,16 @@ func (f *fakeForgejo) setPullHead(path, sha string) {
 	f.issueReads[path] = map[string]any{"head": map[string]any{"sha": sha}}
 }
 
+// setPull makes the pull request at path read in state, merged when set.
+func (f *fakeForgejo) setPull(path, state string, merged bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.issueReads == nil {
+		f.issueReads = map[string]map[string]any{}
+	}
+	f.issueReads[path] = map[string]any{"state": state, "merged": merged}
+}
+
 // briefHead opens the issue body of a card the tests file with the why
 // line "The board needs it." and its summary.
 const briefHead = "Why: The board needs it.\n\nSummary: It builds what the title names. A test checks it.\n\n---\n\n"

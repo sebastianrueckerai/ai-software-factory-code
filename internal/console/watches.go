@@ -24,10 +24,21 @@ func (t *turn) watchNamed(in toolInput) (factoryd.Task, string, error) {
 	return task, fmt.Sprintf("#%d %s %q", task.IssueNumber, task.ID, factoryd.CardTitle(task)), nil
 }
 
+// liveNamed is watchNamed for a card that has not ended: an ended card
+// moves no more, and its end took the thread's watches and timers of it.
+func (t *turn) liveNamed(in toolInput) (factoryd.Task, string, error) {
+	task, name, err := t.watchNamed(in)
+	if err == nil && factoryd.Final(task.Status) {
+		err = refuse(http.StatusConflict, fmt.Sprintf("Card #%d %s, so it moves no more and wakes no thread. Read it with `card`, or name a card that has not ended.",
+			task.IssueNumber, factoryd.StatusMeaning(task.Status)))
+	}
+	return task, name, err
+}
+
 // watchCard is the watch_card tool: the thread subscribes to the card's
 // moves.
 func (t *turn) watchCard(in toolInput) (string, error) {
-	task, name, err := t.watchNamed(in)
+	task, name, err := t.liveNamed(in)
 	if err != nil {
 		return "", err
 	}
@@ -71,7 +82,7 @@ func (t *turn) setTimer(in toolInput) (string, error) {
 	}
 	taskID := ""
 	if in.TaskID != "" {
-		task, _, err := t.watchNamed(in)
+		task, _, err := t.liveNamed(in)
 		if err != nil {
 			return "", err
 		}

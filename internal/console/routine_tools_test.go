@@ -96,7 +96,9 @@ const depsBlock = "routines:\n  - name: dependency-update\n    title: Dependency
 // commits until Do it. Do it commits the project file with the routine
 // appended and every other line kept, through a pull request it merges,
 // and records one routine_written row via chat. A second write of the
-// same name replaces the entry and writes its brief beside it.
+// same name replaces the entry and writes its brief beside it. Each
+// proposal holds the routine it replaces, none for a new one
+// (routineSeen).
 func TestRoutineWriteProposesThenCommitsTheProjectFile(t *testing.T) {
 	r, g, infra, files := routineRig(t)
 	ck, s := r.loggedIn(t)
@@ -105,6 +107,7 @@ func TestRoutineWriteProposesThenCommitsTheProjectFile(t *testing.T) {
 	args := `{"name":"dependency-update","title":"Dependency update","schedule":[{"cron":"0 6 * * 4"}],"files":"agent"}`
 	g.replies = [][]string{{fetchCall(1, "routine_write", args)}}
 	_, proposed, tokens := chatPost(t, r, ck, s, "/projects/demo-app/chat", url.Values{"message": {"Every Thursday at six, update the dependencies"}})
+	args = offered(t, args, "none")
 	equal(t, "the proposal", proposed, []string{schemaEvent(t, r, "demo-app", "routine_write"), `proposal {"arguments":` + args + `,"description":"Write a routine, new in projects/demo-app.yaml:\n\n` +
 		`- name: dependency-update\n  title: Dependency update\n  schedule:\n    - cron: 0 6 * * 4\n  files: agent","expires":"EXPIRES","id":"TOKEN","tool":"routine_write"}`,
 		`done {}`})
@@ -132,6 +135,7 @@ func TestRoutineWriteProposesThenCommitsTheProjectFile(t *testing.T) {
 		`"brief_text":"Update the dependencies and run the tests."}`
 	g.replies = [][]string{{call(1, "routine_write", args)}}
 	_, proposed, tokens = chatPost(t, r, ck, s, "/projects/demo-app/chat", url.Values{"message": {"Also every 20 merges, with a brief"}})
+	args = offered(t, args, heldRoutine(rt))
 	equal(t, "the change's proposal", proposed, []string{`proposal {"arguments":` + args + `,"description":"Write a routine, in place of dependency-update in projects/demo-app.yaml:\n\n` +
 		`- name: dependency-update\n  title: Dependency update\n  schedule:\n    - cron: 0 6 * * 4\n    - merges: 20\n  files: agent\n` +
 		`  brief: routines/demo-app.dependency-update.md\n\nIts brief, routines/demo-app.dependency-update.md:\n\n` +
@@ -206,6 +210,9 @@ func TestRoutineDeleteRemovesTheRoutineAndItsBrief(t *testing.T) {
 	args := `{"name":"dependency-update"}`
 	g.replies = [][]string{{fetchCall(1, "routine_delete", args)}}
 	_, proposed, tokens := chatPost(t, r, ck, s, "/projects/demo-app/chat", url.Values{"message": {"stop updating the dependencies"}})
+	deps := policy.Routine{Name: "dependency-update", Title: "Dependency update", Schedule: []policy.Trigger{{Cron: "0 6 * * 4"}}, Files: policy.FilesAgent,
+		Brief: "routines/demo-app.dependency-update.md"}
+	args = offered(t, args, heldRoutine(deps))
 	equal(t, "the proposal", proposed, []string{schemaEvent(t, r, "demo-app", "routine_delete"), `proposal {"arguments":` + args + `,"description":"Delete a routine, out of projects/demo-app.yaml:\n\n` +
 		`- name: dependency-update\n  title: Dependency update\n  schedule:\n    - cron: 0 6 * * 4\n  files: agent\n  brief: routines/demo-app.dependency-update.md` +
 		`\n\nIts brief, routines/demo-app.dependency-update.md, goes too.","expires":"EXPIRES","id":"TOKEN","tool":"routine_delete"}`, `done {}`})
@@ -224,7 +231,8 @@ func TestRoutineDeleteRemovesTheRoutineAndItsBrief(t *testing.T) {
 	g.replies = [][]string{{call(1, "routine_delete", `{"name":"dependency-audit"}`)}}
 	_, _, tokens = chatPost(t, r, ck, s, "/projects/demo-app/chat", url.Values{"message": {"stop the audit"}})
 	_, done, _ = chatPost(t, r, ck, s, "/projects/demo-app/chat/proposals/"+tokens[0], nil)
-	equal(t, "the shared brief's Do it", done, ran("routine_delete", `{"name":"dependency-audit"}`,
+	deps.Name = "dependency-audit"
+	equal(t, "the shared brief's Do it", done, ran("routine_delete", offered(t, `{"name":"dependency-audit"}`, heldRoutine(deps)),
 		"Pull request #12 deleted routine dependency-audit from projects/demo-app.yaml."))
 	equal(t, "the shared brief's commit", lastCommit(t, infra), []string{"update factory/projects/demo-app.yaml blob1\n" + original + "routines:\n" + entry})
 
@@ -375,8 +383,10 @@ func TestRoutineWriteKeepsTheKeysItLeavesOut(t *testing.T) {
 	}
 	// a cron's spaces are made single, so the same routine with more
 	// spaces is the same
-	equal(t, "the same routine", write(" 0  6 * * 4"), []string{`tool {"arguments":{"name":"dependency-update","title":"Dependency update",` +
-		`"schedule":[{"cron":" 0  6 * * 4"}],"files":"agent"},"duration_ms":0,"name":"routine_write","result":"Refused: Nothing changes: projects/demo-app.yaml already holds this.` + routineKept + `"}`,
+	held := heldRoutine(policy.Routine{Name: "dependency-update", Title: "Dependency update", Schedule: []policy.Trigger{{Cron: "0 6 * * 4"}},
+		Files: policy.FilesAgent, WhileOpen: "file"})
+	equal(t, "the same routine", write(" 0  6 * * 4"), []string{`tool {"arguments":` + offered(t, `{"name":"dependency-update","title":"Dependency update",`+
+		`"schedule":[{"cron":" 0  6 * * 4"}],"files":"agent"}`, held) + `,"duration_ms":0,"name":"routine_write","result":"Refused: Nothing changes: projects/demo-app.yaml already holds this.` + routineKept + `"}`,
 		`text {"text":"It already holds this."}`, `done {}`})
 	if len(infra.contents) != 0 || len(infra.pulls) != 0 || r.events.count() != before {
 		t.Fatalf("nothing to change committed %+v, opened %+v or recorded %d rows", infra.contents, infra.pulls, r.events.count()-before)
@@ -437,6 +447,8 @@ func TestRoutineWriteMovesItsBrief(t *testing.T) {
 	args := `{"name":"dependency-update","title":"Dependency update","schedule":[{"cron":"0 6 * * 4"}],"files":"human","brief_text":"Update them and run the tests."}`
 	g.replies = [][]string{{fetchCall(1, "routine_write", args)}}
 	_, proposed, tokens := chatPost(t, r, ck, s, "/projects/demo-app/chat", url.Values{"message": {"give it a better brief"}})
+	args = offered(t, args, heldRoutine(policy.Routine{Name: "dependency-update", Title: "Dependency update", Schedule: []policy.Trigger{{Cron: "0 6 * * 4"}},
+		Files: policy.FilesHuman, Brief: "routines/deps.md"}))
 	equal(t, "the proposal", proposed, []string{schemaEvent(t, r, "demo-app", "routine_write"), `proposal {"arguments":` + args + `,"description":"Write a routine, in place of dependency-update in projects/demo-app.yaml:\n\n` +
 		`- name: dependency-update\n  title: Dependency update\n  schedule:\n    - cron: 0 6 * * 4\n  files: human\n  brief: routines/demo-app.dependency-update.md` +
 		`\n\nIts brief, routines/demo-app.dependency-update.md:\n\nUpdate them and run the tests.\n\nIts old brief, routines/deps.md, goes.","expires":"EXPIRES","id":"TOKEN","tool":"routine_write"}`,

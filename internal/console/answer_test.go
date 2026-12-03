@@ -135,7 +135,7 @@ func TestChatEscalate(t *testing.T) {
 	_, s := r.loggedIn(t)
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)
-	_, err := trn.escalate(toolInput{Ask: "Which store?"})
+	_, err := trn.runEscalate(toolInput{Ask: "Which store?"})
 	equal(t, "without the factory's escalation", err.Error(), "this factory files no escalation from the chat")
 	var filed []factoryd.HumanQuestion
 	var repo, about string
@@ -144,7 +144,7 @@ func TestChatEscalate(t *testing.T) {
 		filed = append(filed, q)
 		return 42, nil
 	}
-	got, err := trn.escalate(toolInput{Ask: " Which store? ", Why: " Postgres runs out of connections at the measured peak. ", Info: " The counts and the plan section both say so. ",
+	got, err := trn.runEscalate(toolInput{Ask: " Which store? ", Why: " Postgres runs out of connections at the measured peak. ", Info: " The counts and the plan section both say so. ",
 		Recommendation: " Postgres, plan section 3 ", Choice: " Postgres ", Choices: []string{" Postgres ", "SQLite"}, Act: " psql -c 'SHOW max_connections' ", TaskID: "t-r"})
 	equal(t, "the tool's answer", []any{got, err}, []any{"Filed the escalation as #42 in Needs you; the inbox carries it to the project's humans with its choices.", error(nil)})
 	equal(t, "what it filed", []any{repo, about, filed}, []any{"sf/code", "t-r", []factoryd.HumanQuestion{{
@@ -179,7 +179,7 @@ func TestChatEscalate(t *testing.T) {
 		{"2001 characters of act", "Which?", "why", "info", "rec", "", two, "act: the exact command or press a human does outside the factory, at most 2000 characters", strings.Repeat("x", 2001), ""},
 		{"a card of no project's", "Which?", "why", "info", "rec", "", two, "There is no card t-nope in this project.", "", "t-nope"},
 	} {
-		if _, err := trn.escalate(toolInput{Ask: in.ask, Why: in.why, Info: in.info, Recommendation: in.recommendation, Choice: in.choice, Choices: in.choices,
+		if _, err := trn.runEscalate(toolInput{Ask: in.ask, Why: in.why, Info: in.info, Recommendation: in.recommendation, Choice: in.choice, Choices: in.choices,
 			Act: in.act, TaskID: in.card}); err == nil || err.Error() != in.want {
 			t.Errorf("%s: escalate = %v, want %q", in.name, err, in.want)
 		}
@@ -197,7 +197,7 @@ func TestChatEscalateRefusalNamesTheError(t *testing.T) {
 	}
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)
-	_, err := trn.escalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres", Choice: "Postgres", Choices: []string{"Postgres", "SQLite"}})
+	_, err := trn.runEscalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres", Choice: "Postgres", Choices: []string{"Postgres", "SQLite"}})
 	refusedAs(t, err, http.StatusBadGateway, "The escalation could not be filed: forgejo rejected the card: Needs you is closed for sf/code. "+
 		"Try again, or post the question on the card's issue.")
 }
@@ -281,7 +281,7 @@ func TestChatEscalateInACaseWakeNamesTheCase(t *testing.T) {
 	trn := r.chatTurnOf(t, s, &events)
 	trn.a.wake, trn.a.birth = true, factoryd.EventCaseClimbed
 	r.c.books.add(trn.key(), []int64{61})
-	_, err := trn.escalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres", Choices: []string{"Postgres", "SQLite"}})
+	_, err := trn.runEscalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres", Choices: []string{"Postgres", "SQLite"}})
 	refusedAs(t, err, http.StatusConflict, "You hold case 61: hand it up with `attach_analysis`, its `case_id` and your recommendation, and it reaches the human with your analysis; a second card would ask twice.")
 	equal(t, "filings", filed, 0)
 }
@@ -315,7 +315,7 @@ func TestChatEscalateAboutACardThatAsksFilesNone(t *testing.T) {
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)
 	escalate := func(card string) (string, error) {
-		return trn.escalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres",
+		return trn.runEscalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres",
 			Choices: []string{"Postgres", "SQLite"}, TaskID: card})
 	}
 	for _, in := range []struct{ name, card, want string }{

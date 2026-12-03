@@ -182,7 +182,7 @@ func TestChatRequestImage(t *testing.T) {
 	args := `{"image":"video","need":"cut the demo video","tool":"ffmpeg"}`
 	proposed, done, _ := proposeAndDo(t, r, g, "request_image", args)
 	equal(t, "proposal", proposed, []string{
-		`proposal {"arguments":` + args + `,"description":"Ask for a sandbox tool, tool ffmpeg, need cut the demo video, image video","expires":"EXPIRES","id":"TOKEN","tool":"request_image"}`,
+		`proposal {"arguments":` + args + `,"description":"Ask for a sandbox tool, tool ffmpeg, need cut the demo video, image video. The press reads the project's images file and its open tool card.","expires":"EXPIRES","id":"TOKEN","tool":"request_image"}`,
 		`done {}`})
 	equal(t, "Do it", done, ran("request_image", args, `Filed tool card #50 t-tool \"Add ffmpeg to image video\".`+after))
 	equal(t, "the ask", r.imageAsks, []string{"sf/code: ffmpeg | cut the demo video | video, by sebastian"})

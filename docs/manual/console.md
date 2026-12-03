@@ -450,19 +450,43 @@ resources page, a period that recurs and no instant.
   actor and time. The ask may bind
   one choice to a write tool call (`tool`, `args`, `choice`, admitted
   as the propose path admits a call, whose refusal names the choice).
-  A `new_card`, or an `answer` that files a card, meets every check of
-  the filing but the post at the ask and at a proposal: the fields, the
-  project, the image, the brief, the roadmap item, the intake and the
-  ready check with its acceptance tests and queue cap. An
-  `approve_merge`, a `deny_merge` or a `request_changes` captures the
-  pending request it offers (`request`), at the ask and at a proposal. A
-  newer request pending at the press refuses the press and names the
-  newer request with its head or revision. The binding is a proposal of
+  Each write tool has one check of the factory's state and the call
+  (`tool_checks.go`). The offer runs it, at the ask and at a proposal,
+  as the human who presses would, and every run runs it again: the
+  agent's own call, the press of Do it or of a bound choice, and an
+  undo. The console refuses to start with a write tool that has no
+  check. A refusal names the state and the fitting action. A `new_card`,
+  or an `answer` that files a card, meets every check of the filing but
+  the post at the ask and at a proposal: the fields, the project, the
+  image, the pull request `carry_pr` names, which must be open, the
+  brief, the roadmap item, the intake and the ready check with its
+  acceptance tests and queue cap. A tool that waits on the human's word
+  (`hold_card`, `release_hold`, the close of a held card or a plan,
+  `replan`, `request_changes`, `answer_criteria`) passes its offer as
+  the human's press and is refused as the agent's own call in a turn on
+  no line the human typed. Where an outside system decides part of the
+  call, the offer checks what the factory knows and its line names what
+  only the press checks: `invite` (the Forgejo account), `github_export`
+  (the token and the repository), `github_sync` (the export's branch)
+  and `request_image` (the images file and the open tool card). An
+  `approve_merge`, a `deny_merge`, a `rerun_checks`, a `request_changes`
+  or an `answer_criteria` captures the pending request it offers
+  (`request`), at the ask and at a proposal. A newer request pending at
+  the press refuses the press and names the newer request with its head
+  or revision. A write whose press could write over a newer state holds
+  the state its offer read (`seen`): `set_autonomy` the level and the
+  queue cap, `set_accent` the accent, `edit` the brief, `hold_card` and
+  `release_hold` the hold, `tell_card` the route its line names with the
+  merge request or the ask it reaches, `answer` the card's open ask when
+  it names no case and no plan question, `github_export` the export it
+  replaces, and `routine_write` and `routine_delete` the routine's
+  entry. A press after that state moved is refused and names the state
+  of now. The binding is a proposal of
   kind `ask`, kept out of the pending Do it list, so only the ask row
   offers it. The binding has no expiry: it lives as long as its ask is
   open, and an ask that closes takes its binding with it. Every press of
   an open ask lands as the human's row with its choice. The bound
-  choice's press then runs the offer's check again on the state of now,
+  choice's press then runs the tool's check again on the state of now,
   then the call in code as the human's session through
   `POST /projects/{name}/chat/answer`, streamed, its `do-<token>` row
   landing as a confirmed call's does. A refusal of the check or of the
@@ -562,7 +586,10 @@ resources page, a period that recurs and no instant.
   run. In that wake the plan's
   `answer` and `request_changes` run as the agent at every level, and
   below full auto the plan's guard refuses them, naming `attach_analysis`.
-  A wake counts its cases. A timer's wake carries its note and the open
+  A wake counts its cases. `watch_card` and `set_timer` refuse a card
+  that has ended and name its status: an ended card moves no more, and
+  its end takes the thread's watches and timers of it. A timer's wake
+  carries its note and the open
   asks of its thread at that time, each ask row's id and age, or none.
   The cards a wake is about are those its first line names by issue or
   by id. A number that is no card's issue, such as a pull request's,

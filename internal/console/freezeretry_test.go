@@ -116,7 +116,7 @@ func runToolAs(t *testing.T, r *rig, user, name, decider string, in toolInput) (
 	if !ok {
 		t.Fatalf("there is no %s tool", name)
 	}
-	note, _, err := tool.run(&turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: decider},
+	note, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: decider},
 		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, in)
 	return note, err
 }

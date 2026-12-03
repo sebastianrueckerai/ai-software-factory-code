@@ -197,6 +197,23 @@ func TestAccessTableCatchesAMissingEntry(t *testing.T) {
 	}
 }
 
+// Every write tool has its one check, which its offer and its run both
+// run (checkWrite): New refuses to start a console with a write tool that
+// has none, so the next write tool cannot ship without one.
+func TestEveryWriteToolHasItsCheck(t *testing.T) {
+	c := &Console{}
+	if err := c.checkAccess(); err != nil {
+		t.Fatalf("the tools as committed are whole: %v", err)
+	}
+	i := slices.IndexFunc(tools, func(tool chatTool) bool { return tool.name == "set_accent" })
+	check := tools[i].check
+	tools[i].check = nil
+	t.Cleanup(func() { tools[i].check = check })
+	if err := c.checkAccess(); err == nil || err.Error() != "console: write tool set_accent has no check" {
+		t.Fatalf("checkAccess with set_accent unchecked = %v, want the tool's error", err)
+	}
+}
+
 // A member holding the rule's roles passes the same dispatcher (roadmap
 // 185): every POST route reaches its handler in the holder's session —
 // anything but the rule's refusal — and every write tool admits the

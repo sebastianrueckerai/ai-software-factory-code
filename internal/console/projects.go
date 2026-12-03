@@ -819,6 +819,30 @@ func (c *Console) pullHead(ctx context.Context, s *session, repo factoryd.Repo, 
 	return pr.Head.SHA, nil
 }
 
+// carryCheck refuses a card that carries pull request number of repo, read
+// as s, unless the pull request is open: its head is what the card's clone
+// starts from.
+func (c *Console) carryCheck(ctx context.Context, s *session, repo factoryd.Repo, number int64) error {
+	var pr struct {
+		State  string `json:"state"`
+		Merged bool   `json:"merged"`
+	}
+	path := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), number)
+	err := c.as(ctx, s, http.MethodGet, path, nil, http.StatusOK, &pr)
+	var no *apiError
+	switch {
+	case errors.As(err, &no) && no.status == http.StatusNotFound:
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("%s has no pull request #%d. Name an open pull request of %s in `carry_pr`, or leave `carry_pr` out.", repo, number, repo))
+	case err != nil:
+		return &forgejoRefusal{what: fmt.Sprintf("read pull request #%d", number), err: err}
+	case pr.Merged:
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("Pull request #%d of %s is merged, so its commits are on main already. Leave `carry_pr` out.", number, repo))
+	case pr.State != "open":
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("Pull request #%d of %s is %s. Reopen it first, or leave `carry_pr` out.", number, repo, pr.State))
+	}
+	return nil
+}
+
 // mergePull merges pull request number of repo as member s, its branch
 // deleted, at head when head is set: Forgejo refuses the merge of a head
 // that moved. Forgejo's 405 while it still checks the pull request's
@@ -854,6 +878,28 @@ var (
 	githubToken = regexp.MustCompile(`^[A-Za-z0-9_-]{8,255}$`)
 )
 
+// exportCheck is the check of a's export of project p to GitHub
+// repository remote as username with token in mode: a project the
+// console exports (exportable), and a remote, a login, a token and a mode
+// of GitHub's form. GitHub judges the token and the repository only at the
+// export.
+func (c *Console) exportCheck(ctx context.Context, a actor, p factoryd.Project, remote, username, token, mode string) error {
+	if err := c.exportable(ctx, a, p); err != nil {
+		return err
+	}
+	switch {
+	case !githubRepo.MatchString(remote):
+		return refuse(http.StatusBadRequest, "remote must be a GitHub repository, owner/name")
+	case !githubLogin.MatchString(username):
+		return refuse(http.StatusBadRequest, "username must be a GitHub login")
+	case !githubToken.MatchString(token):
+		return refuse(http.StatusBadRequest, "token must be a GitHub token: 8 to 255 letters, digits, _ or -")
+	case mode != factoryd.ModeMirror && mode != factoryd.ModePullRequests:
+		return refuse(http.StatusBadRequest, "Pick a mode: mirror, or pull requests (`mirror` or `pull_requests`).")
+	}
+	return nil
+}
+
 // doGithubExport exports project p's repository to GitHub repository
 // remote (owner/name) as username with token, in place of a push mirror p
 // had to it or to its last export's remote: in mode mirror (the default)
@@ -862,18 +908,8 @@ var (
 // action, as a token leaves the factory.
 func (c *Console) doGithubExport(ctx context.Context, a actor, p factoryd.Project, remote, username, token, mode string) (string, error) {
 	mode = cmp.Or(mode, factoryd.ModeMirror)
-	if err := c.exportable(ctx, a, p); err != nil {
+	if err := c.exportCheck(ctx, a, p, remote, username, token, mode); err != nil {
 		return "", err
-	}
-	switch {
-	case !githubRepo.MatchString(remote):
-		return "", refuse(http.StatusBadRequest, "remote must be a GitHub repository, owner/name")
-	case !githubLogin.MatchString(username):
-		return "", refuse(http.StatusBadRequest, "username must be a GitHub login")
-	case !githubToken.MatchString(token):
-		return "", refuse(http.StatusBadRequest, "token must be a GitHub token: 8 to 255 letters, digits, _ or -")
-	case mode != factoryd.ModeMirror && mode != factoryd.ModePullRequests:
-		return "", refuse(http.StatusBadRequest, "Pick a mode: mirror, or pull requests (`mirror` or `pull_requests`).")
 	}
 	old, _, err := c.cfg.Mirrors.Mirror(ctx, p.Name, factoryd.MirrorExport)
 	if err != nil {
@@ -923,18 +959,27 @@ func (c *Console) exportForm(project string) string {
 	return "Set the export's token on the settings page: " + strings.TrimSuffix(c.cfg.PublicURL, "/") + "/settings?project=" + project + "#export-" + project
 }
 
+// syncCheck is the check of a sync of project p from GitHub: an export
+// to sync from. GitHub answers the sync only after it starts.
+func (c *Console) syncCheck(ctx context.Context, p factoryd.Project) error {
+	_, ok, err := c.cfg.Mirrors.Mirror(ctx, p.Name, factoryd.MirrorExport)
+	switch {
+	case err != nil:
+		log.Printf("console: the export of %s: %v", p.Name, err)
+		return refuse(http.StatusInternalServerError, "cannot read the project's export")
+	case !ok:
+		return refuse(http.StatusNotFound, p.Name+" has no GitHub export")
+	}
+	return nil
+}
+
 // doGithubSync starts bringing project p's GitHub default branch back as
 // a pull request to main, which outlasts the request: its result, or why
 // it failed, is one github_synced event and the export row's last sync.
 // An approver's action, as it reads with the export's token.
 func (c *Console) doGithubSync(ctx context.Context, a actor, p factoryd.Project) (string, error) {
-	_, ok, err := c.cfg.Mirrors.Mirror(ctx, p.Name, factoryd.MirrorExport)
-	switch {
-	case err != nil:
-		log.Printf("console: the export of %s: %v", p.Name, err)
-		return "", refuse(http.StatusInternalServerError, "cannot read the project's export")
-	case !ok:
-		return "", refuse(http.StatusNotFound, p.Name+" has no GitHub export")
+	if err := c.syncCheck(ctx, p); err != nil {
+		return "", err
 	}
 	ctx = context.WithoutCancel(ctx)
 	go func() {

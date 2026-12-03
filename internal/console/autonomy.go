@@ -59,6 +59,29 @@ func autonomyRefusal(state string, queueCap int) string {
 	return ""
 }
 
+// autonomyCheck is the check of a change of project name's autonomy to
+// state with queueCap, which answers the state, the repository and the
+// queue cap in force: a state and a cap the file takes, on a project that
+// runs agents.
+func (c *Console) autonomyCheck(ctx context.Context, name, state string, queueCap int) (string, string, int, error) {
+	if line := autonomyRefusal(state, queueCap); line != "" {
+		return "", "", 0, refuse(http.StatusBadRequest, line)
+	}
+	v, ok := c.inForce(ctx)
+	if !ok {
+		return policy.AutonomyManual, "", 0, nil
+	}
+	p, ok := v.Projects[name]
+	if !ok {
+		return policy.AutonomyManual, "", 0, nil
+	}
+	if p.Agents == policy.AgentsNone {
+		return "", "", 0, refuse(http.StatusConflict, fmt.Sprintf("Project %s runs no agents, so its level is not set here: "+
+			"change autonomy in its project file, %s, by a reviewed commit.", name, policy.ProjectFile(name)))
+	}
+	return p.AutonomyState(), p.Repository, v.Tree.QueueCapOf(p.Repository), nil
+}
+
 // doSetAutonomy writes project name's autonomy state and queue cap, 0
 // for the file's own, into its project file as the human, an approver,
 // through commitProjectFile. Full auto writes autonomous with merge_rule
@@ -66,19 +89,10 @@ func autonomyRefusal(state string, queueCap int) string {
 // The change records one event naming the human. A project without
 // agents is refused: its level is what its file says.
 func (c *Console) doSetAutonomy(ctx context.Context, name, state string, queueCap int, a actor) error {
-	if line := autonomyRefusal(state, queueCap); line != "" {
-		return refuse(http.StatusBadRequest, line)
-	}
 	start := time.Now()
-	from, repo := policy.AutonomyManual, ""
-	if v, ok := c.inForce(ctx); ok {
-		if p, ok := v.Projects[name]; ok {
-			if p.Agents == policy.AgentsNone {
-				return refuse(http.StatusConflict, fmt.Sprintf("Project %s runs no agents, so its level is not set here: "+
-					"change autonomy in its project file, %s, by a reviewed commit.", name, policy.ProjectFile(name)))
-			}
-			from, repo = p.AutonomyState(), p.Repository
-		}
+	from, repo, _, err := c.autonomyCheck(ctx, name, state, queueCap)
+	if err != nil {
+		return err
 	}
 	pr, err := c.commitProjectFile(ctx, a, name, fmt.Sprintf("Project %s: autonomy %s", name, state), autonomyEdit(state, queueCap), nil)
 	if err != nil {
@@ -649,12 +663,6 @@ func (c *Console) doWriteDoc(ctx context.Context, a actor, docRepo, project, pat
 	if err != nil {
 		return "", err
 	}
-	switch {
-	case edit.Content != "" && edit.Old != "":
-		return "", refuse(http.StatusBadRequest, "content writes a new file and old and new edit an existing one: send one of the two")
-	case edit.Content == "" && edit.Old == "":
-		return "", refuseAgent(http.StatusBadRequest, "An edit names the passage `old` and its replacement `new`. A new file takes `content`.")
-	}
 	l := docLock(docRepo)
 	l.Lock()
 	defer l.Unlock()
@@ -662,35 +670,9 @@ func (c *Console) doWriteDoc(ctx context.Context, a actor, docRepo, project, pat
 	if err != nil {
 		return "", err
 	}
-	next := edit.Content
-	hash := factoryd.ContentHash(current)
-	changed := present && edit.Base != "" && edit.Base != hash
-	switch {
-	case present && edit.Content != "":
-		return "", refuse(http.StatusConflict, fmt.Sprintf("%s exists: edit a passage of it with old and new, base_sha256 %s", path, hash))
-	case changed && strings.Count(current, edit.Old) != 1:
-		return "", refuse(http.StatusConflict, docCurrent(path, current, "it changed since it was read and the passage old is no longer there once"))
-	case present && strings.Count(current, edit.Old) == 0:
-		return "", refuseAgent(http.StatusUnprocessableEntity, "the passage `old` is not in "+path+": read it with `read_doc` and `find`, and copy the passage exactly")
-	case present && strings.Count(current, edit.Old) > 1:
-		return "", refuse(http.StatusUnprocessableEntity, fmt.Sprintf("the passage old is in %s %d times: widen it until it is there once", path, strings.Count(current, edit.Old)))
-	case present:
-		next = strings.Replace(current, edit.Old, edit.New, 1)
-	case edit.Old != "":
-		return "", refuse(http.StatusNotFound, path+" does not exist on master: a new file takes content")
-	case edit.Base != "":
-		return "", refuse(http.StatusConflict, path+" does not exist on master: write it without base_sha256")
-	}
-	switch {
-	case strings.TrimSpace(next) == "":
-		return "", refuse(http.StatusBadRequest, "The document would be empty, and a chat deletes no document.")
-	case len(next) > docMax:
-		return "", refuse(http.StatusBadRequest, fmt.Sprintf("the document would be %d bytes, over the cap of %d", len(next), docMax))
-	}
-	if path == "docs/roadmap.md" {
-		if f := roadmapFindings(next); len(f) > 0 {
-			return "", refuse(http.StatusUnprocessableEntity, "The roadmap edit breaks the file's structure: "+strings.Join(f, "; ")+".")
-		}
+	next, changed, err := docEditNext(path, current, present, edit)
+	if err != nil {
+		return "", err
 	}
 	change := map[string]string{"operation": "create", "path": path, "content": base64.StdEncoding.EncodeToString([]byte(next))}
 	if present {
@@ -714,6 +696,67 @@ func (c *Console) doWriteDoc(ctx context.Context, a actor, docRepo, project, pat
 	}
 	return fmt.Sprintf("Committed %s to %s@master: %s, now base_sha256 %s.%s", cmp.Or(committed.Commit.SHA, "the change"), docRepo, path,
 		factoryd.ContentHash(next), note), nil
+}
+
+// docWriteCheck is the check of a write of edit to path under docs/ of
+// docRepo: a path the docs writer may write, and the edit on the file as
+// it is now (docEditNext). The write applies it again on the file as it is
+// then, under the repository's lock.
+func (c *Console) docWriteCheck(ctx context.Context, docRepo, path string, edit docEdit) error {
+	repo, err := c.docWriteRepoOf(docRepo, path)
+	if err != nil {
+		return err
+	}
+	current, _, present, err := c.docFile(ctx, repo, path)
+	if err != nil {
+		return err
+	}
+	_, _, err = docEditNext(path, current, present, edit)
+	return err
+}
+
+// docEditNext is document path, current when present, with edit applied:
+// its passage old replaced by new, or a new file's content, not empty,
+// within docMax, and a roadmap that keeps its structure. changed says the
+// file moved since the edit's base and the passage is still there once.
+func docEditNext(path, current string, present bool, edit docEdit) (string, bool, error) {
+	switch {
+	case edit.Content != "" && edit.Old != "":
+		return "", false, refuse(http.StatusBadRequest, "content writes a new file and old and new edit an existing one: send one of the two")
+	case edit.Content == "" && edit.Old == "":
+		return "", false, refuseAgent(http.StatusBadRequest, "An edit names the passage `old` and its replacement `new`. A new file takes `content`.")
+	}
+	next := edit.Content
+	hash := factoryd.ContentHash(current)
+	changed := present && edit.Base != "" && edit.Base != hash
+	switch {
+	case present && edit.Content != "":
+		return "", false, refuse(http.StatusConflict, fmt.Sprintf("%s exists: edit a passage of it with old and new, base_sha256 %s", path, hash))
+	case changed && strings.Count(current, edit.Old) != 1:
+		return "", false, refuse(http.StatusConflict, docCurrent(path, current, "it changed since it was read and the passage old is no longer there once"))
+	case present && strings.Count(current, edit.Old) == 0:
+		return "", false, refuseAgent(http.StatusUnprocessableEntity, "the passage `old` is not in "+path+": read it with `read_doc` and `find`, and copy the passage exactly")
+	case present && strings.Count(current, edit.Old) > 1:
+		return "", false, refuse(http.StatusUnprocessableEntity, fmt.Sprintf("the passage old is in %s %d times: widen it until it is there once", path, strings.Count(current, edit.Old)))
+	case present:
+		next = strings.Replace(current, edit.Old, edit.New, 1)
+	case edit.Old != "":
+		return "", false, refuse(http.StatusNotFound, path+" does not exist on master: a new file takes content")
+	case edit.Base != "":
+		return "", false, refuse(http.StatusConflict, path+" does not exist on master: write it without base_sha256")
+	}
+	switch {
+	case strings.TrimSpace(next) == "":
+		return "", false, refuse(http.StatusBadRequest, "The document would be empty, and a chat deletes no document.")
+	case len(next) > docMax:
+		return "", false, refuse(http.StatusBadRequest, fmt.Sprintf("the document would be %d bytes, over the cap of %d", len(next), docMax))
+	}
+	if path == "docs/roadmap.md" {
+		if f := roadmapFindings(next); len(f) > 0 {
+			return "", false, refuse(http.StatusUnprocessableEntity, "The roadmap edit breaks the file's structure: "+strings.Join(f, "; ")+".")
+		}
+	}
+	return next, changed, nil
 }
 
 // docCurrent is the refusal a stale compare-and-swap answers when the
