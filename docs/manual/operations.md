@@ -108,7 +108,7 @@ before the checks did not make it`. Debian
 packages come from snapshot.debian.org at one `DEBIAN_SNAPSHOT` and
 PostgreSQL's from apt-archive.postgresql.org at exact versions. Nothing
 moves on its own: the code project's routine `weekly-bump` runs the bump
-pass every Monday 06:00 (`files: pull-request`, `pass: bump` in its
+pass every Sunday 06:00 (`files: pull-request`, `pass: bump` in its
 project file; `internal/factoryd/bumppass.go`) and holds while its card
 is open. A program looks up the new versions, and a model works only when
 a check fails:
