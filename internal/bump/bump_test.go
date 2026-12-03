@@ -411,6 +411,24 @@ func TestAGroupWhoseMemberLacksTheNewVersionStays(t *testing.T) {
 	}
 }
 
+// go.mod's toolchain takes the version of group go, not of another golang
+// line: a held golang 1.25.3 above the group leaves the toolchain at the
+// group's 1.26.10.
+func TestTheToolchainTakesTheGoGroupsVersion(t *testing.T) {
+	files := goGroup()
+	files["upstream-images.txt"] = "docker.io/library/golang:1.25.3@sha256:" + strings.Repeat("d", 64) + " hold\n" + files["upstream-images.txt"]
+	files["go.mod"] = "module m\n\ntoolchain go1.26.9\n"
+	w, _ := newWeb(map[string]answer{
+		hub + "library/golang/tags/list?n=1000":        tagList("1.25.3", "1.26.10"),
+		hub + "library/golang/manifests/1.26.10":       index("sha256:" + strings.Repeat("a", 64)),
+		"GET https://go.dev/dl/?mode=json&include=all": {body: `[{"version":"go1.26.10","stable":true},{"version":"go1.25.3","stable":true}]`},
+	})
+	changed, report := Bump(context.Background(), w, files, nil)
+	if want := map[string]string{"go.mod": "module m\n\ntoolchain go1.26.10\n"}; !reflect.DeepEqual(changed, want) || len(report.Failed) != 0 {
+		t.Errorf("changed %v, failed %q; want %v and none", changed, report.Failed, want)
+	}
+}
+
 // A member whose lookup or download fails holds its whole group: the
 // golang image would move, but the go.dev tarball does not answer, so no
 // line, no Dockerfile and no go.mod moves, and the text names the group,

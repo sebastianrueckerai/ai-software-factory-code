@@ -670,15 +670,21 @@ func (p *pass) movedOnce(format string, a ...any) {
 }
 
 var (
-	goLine      = regexp.MustCompile(`(?m)^docker\.io/library/golang:(\d+\.\d+\.\d+)@`)
 	toolchain   = regexp.MustCompile(`(?m)^toolchain go\S+$`)
 	pluginEntry = regexp.MustCompile(`"@opencode-ai/plugin": "([^"]+)"`)
 )
 
-// theGo is the one Go of the builds: the version of the plain golang line.
+// theGoGroup is the group of the one Go of the builds, whose version go.mod's
+// toolchain takes.
+const theGoGroup = "go"
+
+// theGo is the one Go of the builds: the version of group go's first line.
 func (p *pass) theGo() string {
-	if m := goLine.FindStringSubmatch(p.files["upstream-images.txt"]); m != nil {
-		return m[1]
+	images, _ := pins.ParseImages(p.files[imagesList])
+	for i := range images {
+		if images[i].Group == theGoGroup {
+			return member{img: &images[i]}.key()
+		}
 	}
 	return ""
 }

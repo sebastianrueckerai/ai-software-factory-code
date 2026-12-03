@@ -176,7 +176,7 @@ a check fails:
   the Dockerfiles' `FROM` digests, `ADD --checksum` sums and version ARGs,
   `DEBIAN_SNAPSHOT` at the date of the Debian image's dated tag,
   the PostgreSQL ARGs at what bookworm-pgdg serves (libpq within its
-  major), go.mod's toolchain at the golang line's version, the
+  major), go.mod's toolchain at the version of group `go`, the
   plugin at opencode's version; then `go get -tool golang.org/x/vuln/cmd/govulncheck@latest`
   and `npm install --package-lock-only --ignore-scripts`. A group moves
   whole: the program computes every place of every line of the group first
