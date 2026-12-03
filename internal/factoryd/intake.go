@@ -2336,7 +2336,7 @@ func (in *Intake) Resync(ctx context.Context, t Task) error {
 				in.humanMerged(ctx, t.ID, pr.MergedBy, t.PRNumber, pr.HeadSHA)
 			}
 		case pr.State == "closed":
-			_, err = in.decide(ctx, t.ID, "pull_request_closed", healAuthor, t.PRNumber)
+			err = in.healPRClosed(ctx, t, repo)
 		}
 		if err != nil {
 			return err
@@ -2370,6 +2370,23 @@ func (in *Intake) Resync(ctx context.Context, t Task) error {
 		}
 	}
 	return closeErr
+}
+
+// healPRClosed records and signals agent card t's pull request closed
+// without a merge, unless the bot closed it: the factory's own close, as
+// the webhook skips its sender (handlePullRequest), lands on a workflow
+// that already knows. A closed pull request whose timeline names no closer
+// counts as a human's close.
+func (in *Intake) healPRClosed(ctx context.Context, t Task, repo Repo) error {
+	closer, _, err := in.Forgejo.IssueClosedBy(ctx, repo.Owner, repo.Name, t.PRNumber)
+	switch {
+	case err != nil && !errors.Is(err, errNoCloser):
+		return fmt.Errorf("pull request closer: %w", err)
+	case err == nil && closer == in.BotUser:
+		return nil
+	}
+	_, err = in.decide(ctx, t.ID, "pull_request_closed", healAuthor, t.PRNumber)
+	return err
 }
 
 // resyncComments records and signals the comments on issue or pull request
