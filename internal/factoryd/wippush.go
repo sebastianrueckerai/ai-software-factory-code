@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -87,9 +88,37 @@ var (
 
 // commitPushGap is the least time between two interim pushes the agent's
 // commits start (runSession): each holds interimSlot, which every session's
-// check-in and stop queue for, through a fetch and a push. A var, so a
-// test shortens it.
+// check-in and stop queue for, through a fetch and a push, and asks the pod
+// to stage up to wipBundleCap. A var, so a test shortens it.
 var commitPushGap = time.Minute
+
+// commitPushTries bounds the asks of one HEAD whose ask failed, not its
+// work: each comes commitPushGap after the last.
+const commitPushTries = 3
+
+// wipTip is the head the session's interim pushes last landed on the task
+// branch, which the next one's lease expects as the branch's tip.
+type wipTip struct {
+	mu   sync.Mutex
+	head string
+}
+
+func (w *wipTip) get() string {
+	if w == nil {
+		return ""
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.head
+}
+
+func (w *wipTip) set(head string) {
+	if w != nil {
+		w.mu.Lock()
+		w.head = head
+		w.mu.Unlock()
+	}
+}
 
 // interimPush is the check-in's interim push of the session's work in
 // progress: it asks the running pod's /wip for the work the agent holds,
@@ -103,7 +132,7 @@ var commitPushGap = time.Minute
 // whose start never resolved pushes nothing either. A push that lands
 // records the wip_pushed timeline step with the commit it landed.
 func (r *Runner) interimPush(ctx context.Context, t Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}) wipOutcome {
-	commit, bundle, out := r.askWip(ctx, t, s, ns, pod, workerStop)
+	commit, bundle, out := r.askWip(ctx, t, s, ns, pod, workerStop, false)
 	if bundle == "" {
 		return out
 	}
@@ -147,7 +176,7 @@ func (r *Runner) takeStopWork(ctx context.Context, t Task, s sessionSpec, ns, po
 	// a failed ask of the worker, which holds its endpoint for it, is
 	// asked again inside the hold
 	for try := 0; try < 3; try++ {
-		if commit, bundle, landed = r.askWip(askCtx, t, s, ns, pod, workerStop); !landed.askFailed || try == 2 {
+		if commit, bundle, landed = r.askWip(askCtx, t, s, ns, pod, workerStop, false); !landed.askFailed || try == 2 {
 			break
 		}
 		select {
@@ -170,17 +199,28 @@ func (r *Runner) takeStopWork(ctx context.Context, t Task, s sessionSpec, ns, po
 
 // askWip is the interim push's ask of the pod: the WIP commit and the
 // bundle the pod shipped, or no bundle and the outcome that says why.
-func (r *Runner) askWip(ctx context.Context, t Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}) (string, string, wipOutcome) {
+// onCommit marks the ask an agent's commit started, which the pod asks
+// once and holds back when the work is no commit to keep (503).
+func (r *Runner) askWip(ctx context.Context, t Task, s sessionSpec, ns, pod string, workerStop <-chan struct{}, onCommit bool) (string, string, wipOutcome) {
 	if s.report || !wipCommitID.MatchString(s.startRef) {
 		return "", "", wipOutcome{}
 	}
-	commit, bundle, err := r.postWorkerWip(ctx, workerStop, ns, pod, s.messageToken, r.endpointWait)
+	path, wait := "/wip", r.endpointWait
+	if onCommit {
+		path, wait = "/wip?"+WipOnCommit, 0
+	}
+	commit, bundle, err := r.postWorkerWip(ctx, workerStop, ns, pod, s.messageToken, path, wait)
 	var answer *workerAnswer
 	switch {
 	case errors.Is(err, errWorkerStop):
 		// factoryd stopping cuts the ask: its own shutdown is the last
 		// word, and the stop's logs already say it
 		return "", "", wipOutcome{unpushed: "factoryd stopped before the pod handed the work over"}
+	case errors.Is(err, context.Canceled) && ctx.Err() != nil:
+		// the caller gave the ask up: the session ends
+		return "", "", wipOutcome{unpushed: "the ask was cut"}
+	case errors.As(err, &answer) && answer.code == http.StatusServiceUnavailable:
+		return "", "", wipOutcome{unpushed: r.Scrub.String(answer.text)}
 	case errors.As(err, &answer) && answer.code == http.StatusConflict:
 		// the worker's staging refused the work itself, which the agent
 		// can change
@@ -225,6 +265,9 @@ func (r *Runner) landWip(ctx context.Context, t Task, s sessionSpec, commit, bun
 	pushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wipPushBound)
 	defer cancel()
 	head, parts, err := r.pushWip(pushCtx, t, s, commit, bundle)
+	if err == nil {
+		s.landed.set(head)
+	}
 	if err != nil {
 		text := r.Scrub.String(err.Error())
 		r.wipFailure(ctx, t, s, "push", text)
@@ -277,7 +320,10 @@ func (r *Runner) wipFailureFresh(ctx context.Context, t Task, s sessionSpec, at,
 // interim push replaces the branch's tip with the newest WIP tree, no
 // history kept between check-ins, and the session's end push — which
 // lands its own commit the same way — cannot be refused for the
-// replacement. It answers the commit it landed and the files it holds.
+// replacement. The lease expects the head the session's interim pushes
+// last landed, else the session's start: a branch some other push moved,
+// the session's end push among them, is not replaced. It answers the
+// commit it landed and the files it holds.
 func (r *Runner) pushWip(ctx context.Context, t Task, s sessionSpec, commit, bundle string) (string, wipParts, error) {
 	own, err := bareRepo(ctx)
 	if err != nil {
@@ -304,6 +350,11 @@ func (r *Runner) pushWip(ctx context.Context, t Task, s sessionSpec, commit, bun
 		if tip, err = run(nil, "rev-parse", "--verify", branch); err != nil {
 			return "", wipParts{}, err
 		}
+		if want := cmp.Or(s.landed.get(), s.startRef); tip != want {
+			return "", wipParts{}, fmt.Errorf("the task branch is at %s, not at %s, this session's last push: nothing is pushed", tip, want)
+		}
+	case strings.Contains(err.Error(), "couldn't find remote ref") && s.landed.get() != "":
+		return "", wipParts{}, fmt.Errorf("the task branch is gone, not at %s, this session's last push: nothing is pushed", s.landed.get())
 	case strings.Contains(err.Error(), "couldn't find remote ref"):
 		// a first push: the fork has no task branch yet, and main is the
 		// start. A fork Forgejo answers "not found" for is an access refusal,

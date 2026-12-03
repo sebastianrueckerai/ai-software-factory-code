@@ -676,6 +676,10 @@ type sessionSpec struct {
 	// startWip: startRef itself is an interim commit, no finished work
 	startWip bool
 	repo     Repo
+	// landed is what the session's interim pushes landed, shared by every
+	// copy of the spec; nil, as a spec built for one push holds it, reads
+	// as none
+	landed *wipTip
 	// docs is the project's document repository (chat.doc_repo), which the
 	// session reads at /workspace/docs; the zero Repo when it has none
 	docs Repo
@@ -865,6 +869,7 @@ const workerTerminationGrace = 60 * time.Second
 // log on from the lines that factoryd consumed, with the same session
 // record (roadmap 222, item 2).
 func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpec, deadline time.Time, progress func(events int), workerStop <-chan struct{}, live *LiveSession) (out sessionOutcome, err error) {
+	s.landed = &wipTip{}
 	var recorder *SessionRecorder
 	if live != nil {
 		recorder, err = ResumeSessionRecorder(ctx, r.store, r.objects, r.Scrub, t.ID, s.id)
@@ -1050,47 +1055,27 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 	// commitPush is the interim push the agent's own commit starts
 	// (startCommitPush). gen counts the session's other pushes begun: a
 	// commit push lands only when none began since it started, so it never
-	// lands over newer work. land is held while it lands, which the end push
-	// waits out, and ended says the end push began. retry says the last one
-	// did not take its HEAD and its gap is void. landed is the head it
-	// landed, for takeLanded. head, tried and at are the session loop's own:
-	// the newest HEAD a checkpoint showed, the HEAD the last interim push
-	// took, and when the last commit push started.
+	// lands over newer work, and ended says the end push began. One past
+	// that check holds interimSlot, which the other interim pushes wait for,
+	// so they land after it. retry says the last one left its HEAD to a
+	// later one, failed that its ask failed. The rest are the session loop's
+	// own: the HEAD the newest checkpoint shows ("" for none to keep), the
+	// HEAD the last interim push took, the one the last commit push asked
+	// for, its failed asks, and when it started.
 	var commitPush struct {
-		land, mu              sync.Mutex
-		landed                string
-		gen                   atomic.Int64
-		running, ended, retry atomic.Bool
-		wg                    sync.WaitGroup
-		head, tried           string
-		at                    time.Time
+		gen                           atomic.Int64
+		running, ended, retry, failed atomic.Bool
+		wg                            sync.WaitGroup
+		head, tried, asked            string
+		fails                         int
+		at                            time.Time
 	}
 	// endCommitPush is the end push's beginning: no commit push starts or
-	// lands after it, and one landing ends first. The wait is bounded far
-	// inside the worker's 30 s wait for its token (pushWait): a landing that
-	// outlasts it read the branch's tip before the token went out, so its
-	// lease fails against the end push's head.
+	// lands after it. One already pushing meets the end push's head in its
+	// lease.
 	endCommitPush := func() {
 		commitPush.ended.Store(true)
 		commitPush.gen.Add(1)
-		landed := make(chan struct{})
-		go func() {
-			commitPush.land.Lock()
-			commitPush.land.Unlock()
-			close(landed)
-		}()
-		select {
-		case <-landed:
-		case <-time.After(10 * time.Second):
-		}
-	}
-	// takeLanded is the session's last pushed head: head, which another push
-	// landed after any commit push did, else the commit push's.
-	takeLanded := func(head string) string {
-		commitPush.mu.Lock()
-		defer commitPush.mu.Unlock()
-		head, commitPush.landed = cmp.Or(head, commitPush.landed), ""
-		return head
 	}
 	// podStopped is when stop() asked the pod to end: the grace the worker
 	// has to ship its work runs from then
@@ -1168,7 +1153,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			case <-time.After(min(wipPushBound, time.Until(activity.GetInfo(ctx).Deadline)-30*time.Second)):
 			}
 		}
-		out.wip = cmp.Or(takeLanded(""), out.wip)
+		out.wip = cmp.Or(s.landed.get(), out.wip)
 	}()
 	watch := newLimitWatch(s.policy.Limits, s.planner, time.Now(), time.Until(deadline))
 	watch.added, watch.budget = s.added, s.budget
@@ -1183,7 +1168,11 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 	// ordinal keys its mint: one token per ask, fresh names on re-asks
 	// after a refused push.
 	minted := map[int]string{}
+	// the log's own goroutine reads the spec as it was: the session loop
+	// switches its model
+	tapSpec := s
 	answer := func(line []byte) {
+		s := tapSpec
 		var env struct {
 			Push  *harness.PushRequest `json:"push"`
 			Event *harness.Event       `json:"event"`
@@ -1239,7 +1228,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			var commit, bundle string
 			var landed wipOutcome
 			for try := 0; try < 3; try++ {
-				if commit, bundle, landed = r.askWip(askCtx, t, s, ns, podName, workerStop); !landed.askFailed || try == 2 {
+				if commit, bundle, landed = r.askWip(askCtx, t, s, ns, podName, workerStop, false); !landed.askFailed || try == 2 {
 					break
 				}
 				select {
@@ -1384,7 +1373,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			}
 			commitPush.gen.Add(1)
 			landed := r.takeStopWork(sessCtx, t, s, ns, podName, workerStop, time.Unix(0, podStopped.Load()))
-			out.wip = cmp.Or(takeLanded(landed.head), out.wip)
+			out.wip = cmp.Or(s.landed.get(), out.wip)
 			if landed.head != "" {
 				out.overBound = fmt.Sprintf("%s %s at %s", stopTakenNote, taskBranch(t), landed.head)
 			} else if landed.unpushed != "" {
@@ -1495,8 +1484,10 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			commitPush.gen.Add(1)
 			wip := r.interimPush(pctx, t, s, ns, podName, workerStop)
 			stopPush()
-			out.wip = cmp.Or(takeLanded(wip.head), out.wip)
+			out.wip = cmp.Or(s.landed.get(), out.wip)
 			if wip.head != "" || wip.refusal != "" {
+				// the check-in's push took the HEAD a dropped commit push
+				// left to a later one
 				commitPush.tried = commitPush.head
 				commitPush.retry.Store(false)
 			}
@@ -1670,29 +1661,39 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			return
 		}
 		if commitPush.retry.Swap(false) {
-			commitPush.tried, commitPush.at = "", time.Time{}
+			commitPush.tried = ""
+		}
+		if commitPush.failed.Swap(false) {
+			if commitPush.fails++; commitPush.fails < commitPushTries {
+				commitPush.tried = ""
+			}
 		}
 		head := commitPush.head
 		if head == "" || head == s.startRef || head == commitPush.tried || time.Since(commitPush.at) < commitPushGap || len(interimSlot) == cap(interimSlot) {
 			return
 		}
-		commitPush.tried, commitPush.at = head, time.Now()
+		if head != commitPush.asked {
+			commitPush.fails = 0
+		}
+		commitPush.tried, commitPush.asked, commitPush.at = head, head, time.Now()
 		commitPush.running.Store(true)
 		commitPush.wg.Add(1)
 		gen := commitPush.gen.Load()
+		s := s
 		go func() {
 			defer commitPush.wg.Done()
 			defer commitPush.running.Store(false)
-			commit, bundle, _ := r.askWip(sessCtx, t, s, ns, podName, workerStop)
+			commit, bundle, asked := r.askWip(sessCtx, t, s, ns, podName, workerStop, true)
 			if bundle == "" {
+				// a pod that held its work back (503) is asked again after
+				// the gap; a refusal waits for another HEAD
+				commitPush.failed.Store(asked.askFailed)
+				commitPush.retry.Store(asked.unpushed != "" && asked.refusal == "" && !asked.askFailed)
 				return
 			}
 			defer os.Remove(bundle) // #nosec G104 -- the shipped bundle's temporary file
-			commitPush.land.Lock()
-			defer commitPush.land.Unlock()
-			if commitPush.gen.Load() != gen {
-				// a push begun since takes newer work, and if it lands
-				// nothing, a later tick tries this HEAD again
+			if commitPush.ended.Load() || commitPush.gen.Load() != gen {
+				log.Printf("task %s: session %s: the interim push of commit %s drops its work: a push begun since takes newer work", t.ID, s.id, head)
 				commitPush.retry.Store(true)
 				return
 			}
@@ -1700,16 +1701,13 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			case interimSlot <- struct{}{}:
 				defer func() { <-interimSlot }()
 			default:
+				log.Printf("task %s: session %s: the interim push of commit %s found the slot taken: a later tick asks again", t.ID, s.id, head)
 				commitPush.retry.Store(true)
 				return
 			}
 			// the bundle is in hand: the session's end no longer bounds the
 			// push
-			if head := r.landWip(context.WithoutCancel(sessCtx), t, s, commit, bundle).head; head != "" {
-				commitPush.mu.Lock()
-				commitPush.landed = head
-				commitPush.mu.Unlock()
-			}
+			r.landWip(context.WithoutCancel(sessCtx), t, s, commit, bundle)
 		}()
 	}
 	if ask, held := r.heldAtStart(ctx, t, s); held {
@@ -1783,8 +1781,11 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 				// since the last tick counts first
 				r.takeRaise(ctx, t, s, watch, sup, &deadline)
 			}
-			if h := detailString(*ev, "head"); ev.Kind == harness.EventCheckpoint && wipCommitID.MatchString(h) {
-				commitPush.head = h
+			if h, ok := ev.Detail["head"].(string); ev.Kind == harness.EventCheckpoint && ok {
+				commitPush.head = ""
+				if wipCommitID.MatchString(h) {
+					commitPush.head = h
+				}
 			}
 			digest.add(*ev, now)
 			trip := sup.Event(*ev, now)
@@ -2184,12 +2185,12 @@ func (r *Runner) postWorkerUntil(ctx context.Context, workerStop <-chan struct{}
 // answered refusal, of any status, or a timed-out ask is final — the
 // interim push is given up, not retried — and only a transport that has
 // not answered is retried until wait, as postWorkerUntil retries it.
-func (r *Runner) postWorkerWip(ctx context.Context, workerStop <-chan struct{}, ns, pod, token string, wait time.Duration) (string, string, error) {
+func (r *Runner) postWorkerWip(ctx context.Context, workerStop <-chan struct{}, ns, pod, token, path string, wait time.Duration) (string, string, error) {
 	end := time.Now().Add(wait)
 	var commit, bundle string
 	var err error
 	for {
-		commit, bundle, err = r.postWip(ctx, ns, pod, token)
+		commit, bundle, err = r.postWip(ctx, ns, pod, token, path)
 		var answer *workerAnswer
 		if err == nil || postFinal(err) || errors.As(err, &answer) || errors.Is(err, context.DeadlineExceeded) {
 			return commit, bundle, err
@@ -2215,6 +2216,9 @@ func (r *Runner) postWorkerWip(ctx context.Context, workerStop <-chan struct{}, 
 // body's bundle.
 const wipCommitHeader = "Wip-Commit"
 
+// WipOnCommit is the query of the /wip ask an agent's commit starts.
+const WipOnCommit = "on=commit"
+
 // wipCommitID is the shape of a commit id the pod may name: it reaches
 // git's arguments, so nothing else passes.
 var wipCommitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
@@ -2230,7 +2234,7 @@ var wipAskTimeout = 30 * time.Second
 // postWip posts one /wip to the running worker's endpoint and reads its
 // answer: the WIP commit from the header, the bundle streamed from the body
 // into a temporary file.
-func (r *Runner) postWip(ctx context.Context, ns, pod, token string) (string, string, error) {
+func (r *Runner) postWip(ctx context.Context, ns, pod, token, path string) (string, string, error) {
 	ip, err := r.kube.PodIP(ctx, ns, pod)
 	if errors.Is(err, errPodEnded) {
 		return "", "", fmt.Errorf("%w: %w", harness.ErrNotRunning, err)
@@ -2240,7 +2244,7 @@ func (r *Runner) postWip(ctx context.Context, ns, pod, token string) (string, st
 	}
 	ctx, cancel := context.WithTimeout(ctx, wipAskTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+net.JoinHostPort(ip, strconv.Itoa(r.messagePort()))+"/wip", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+net.JoinHostPort(ip, strconv.Itoa(r.messagePort()))+path, nil)
 	if err != nil {
 		return "", "", err
 	}

@@ -51,9 +51,21 @@ type wipServe struct {
 	// started counts the /wip asks begun; served is the number, in that
 	// count, of the last ask whose answer shipped
 	started, served atomic.Int64
+	// ended: the agent's run is over. An ask an agent's commit started is
+	// refused from then on: the end push takes the work, and factoryd drops
+	// such an ask's work, so its answer must not end holdForAsk's wait.
+	ended atomic.Bool
 	// probe is a test's look at the staging repo before it is removed,
 	// probeEnv at the environment of each git the /wip path spawns.
 	probe, probeEnv func(dirOrEnv string)
+}
+
+// end marks the agent's run over and answers the asks begun so far, the
+// baseline of holdForAsk: an ask an agent's commit starts after it is held
+// back, so only factoryd's own ask can end the hold.
+func (w *wipServe) end() int64 {
+	w.ended.Store(true)
+	return w.started.Load()
 }
 
 func newWipServe(e workerEnv, repoDir, base, mainHead string, log func(string, ...any)) *wipServe {
@@ -75,7 +87,12 @@ func (w *wipServe) serve(mux *http.ServeMux, authorized func(http.ResponseWriter
 				w.served.Store(n)
 			}
 		}()
-		commit, bundle, done, err := w.stage()
+		onCommit := r.URL.RawQuery == factoryd.WipOnCommit
+		if onCommit && w.ended.Load() {
+			http.Error(rw, "the agent's run is over: the end push takes its work", http.StatusServiceUnavailable)
+			return
+		}
+		commit, bundle, done, err := w.stage(onCommit)
 		if done != nil {
 			// the staging repo outlives the body it answers, and a failed
 			// stage leaves one behind too: done is the only remover of the
@@ -84,9 +101,12 @@ func (w *wipServe) serve(mux *http.ServeMux, authorized func(http.ResponseWriter
 		}
 		if err != nil {
 			code := http.StatusInternalServerError
-			if errors.Is(err, factoryd.ErrPushRefused) {
+			switch {
+			case errors.Is(err, factoryd.ErrPushRefused):
 				// a refusal of the work itself, which factoryd hands the agent
 				code = http.StatusConflict
+			case errors.Is(err, errHeldBack):
+				code = http.StatusServiceUnavailable
 			}
 			http.Error(rw, err.Error(), code)
 			return
@@ -159,12 +179,16 @@ func (w *wipServe) holdForAsk(since int64, d time.Duration) bool {
 	return true
 }
 
+// errHeldBack refuses an ask an agent's commit started while the agent's
+// HEAD is no commit to keep (keptHead).
+var errHeldBack = errors.New("the agent's HEAD is no commit past the start on its branch, or a git operation is under way: the work is held back")
+
 // stage builds snapshot's answer with the staging repo held open: the
 // bundle it returns sits inside that repo, so done — which gives a test
 // its look and then removes the repo — must not run before the answer's
 // body is written. commit is empty, with no bundle, when the tree is the
-// start's.
-func (w *wipServe) stage() (commit, bundle string, done func(), err error) {
+// start's. onCommit holds back a HEAD that is no commit to keep.
+func (w *wipServe) stage(onCommit bool) (commit, bundle string, done func(), err error) {
 	own, err := os.MkdirTemp(filepath.Dir(w.repoDir), ".wip-")
 	if err != nil {
 		return "", "", nil, err
@@ -208,6 +232,9 @@ func (w *wipServe) stage() (commit, bundle string, done func(), err error) {
 	agent, err := git(nil, "rev-parse", "refs/heads/agent")
 	if err != nil {
 		return "", "", done, err
+	}
+	if onCommit && !keptHead(func(args ...string) (string, error) { return git(nil, args...) }, w.repoDir, w.e.branch, w.base, agent) {
+		return "", "", done, errHeldBack
 	}
 	bases := factoryd.ReadMainBases(pushRulesGit{context.Background(), w.e}, own, w.base, w.mainHead, agent)
 	if tree, err = factoryd.SyncOnMain(pushRulesGit{context.Background(), w.e}, own, bases, w.base, agent, tree); err != nil {

@@ -158,9 +158,10 @@ type EventKind string
 //   - checkpoint from the worker: diff {files, insertions, deletions}
 //     against the base commit (git diff --shortstat), card_diff, the same
 //     numbers against the merge base with main, patch, the diff text
-//     capped, and head, the agent's HEAD commit ("" when unread), which
-//     starts factoryd's interim push when it moves; the adapter's own
-//     checkpoints (a model step starting) carry no detail
+//     capped, and head, the agent's HEAD when it is a commit to keep (on
+//     the session's branch, past the start, no git operation under way),
+//     else "", which starts factoryd's interim push when it moves; the
+//     adapter's own checkpoints (a model step starting) carry no detail
 //   - supervisor (factoryd): detector, trip, digest summary, decision,
 //     guidance, reason
 //   - note (an adapter): bytes, a dropped too-long opencode event line's

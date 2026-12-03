@@ -2009,28 +2009,41 @@ func TestCheckpointLoopEmitsOnlyChanges(t *testing.T) {
 	}
 }
 
-// A checkpoint names the agent's HEAD, and a commit that leaves the diff as
-// it was is a change of its own: the commit is what factoryd's interim push
-// takes.
-func TestCheckpointNamesTheAgentsHeadAndEmitsOnACommit(t *testing.T) {
+// A checkpoint names the agent's HEAD only while it is a commit to keep,
+// and a commit that leaves the diff as it was is a change of its own: the
+// commit is what factoryd's interim push takes. The session resumes from
+// an earlier push W past main. Its start, a checkout of main (behind W), a
+// detached HEAD on the commit and a merge under way name none.
+func TestCheckpointNamesTheAgentsHeadOnlyForACommitToKeep(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	seed, dir := t.TempDir(), filepath.Join(t.TempDir(), "repo")
 	git := func(args ...string) string {
 		t.Helper()
-		out, err := exec.Command("git", args...).CombinedOutput()
+		out, err := exec.Command("git", append([]string{"-c", "user.name=A", "-c", "user.email=a@a"}, args...)...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, out)
 		}
 		return strings.TrimSpace(string(out))
 	}
 	git("init", "-q", "-b", "main", seed)
-	git("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "--allow-empty", "-m", "base")
+	git("-C", seed, "commit", "-q", "--allow-empty", "-m", "base")
+	git("-C", seed, "checkout", "-q", "-b", "pushed")
+	os.WriteFile(filepath.Join(seed, "w.txt"), []byte("w\n"), 0o644)
+	git("-C", seed, "add", "-A")
+	git("-C", seed, "commit", "-q", "-m", "an earlier push")
+	pushed := git("-C", seed, "rev-parse", "HEAD")
+	git("-C", seed, "checkout", "-q", "main")
 	git("clone", "-q", seed, dir)
-	e := workerEnv{branch: "b"}
+	e := workerEnv{branch: "b", repoSHA: pushed}
 	base, mainHead, err := prepareRepo(dir, e)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || base != pushed {
+		t.Fatalf("prepareRepo = %s, %v; want the earlier push %s as the start", base, err, pushed)
 	}
+	git("-C", dir, "checkout", "-q", "-b", "side")
+	os.WriteFile(filepath.Join(dir, "s.txt"), []byte("s\n"), 0o644)
+	git("-C", dir, "add", "-A")
+	git("-C", dir, "commit", "-q", "-m", "side")
+	git("-C", dir, "checkout", "-q", "b")
 	ck, err := newCheckpointer(dir, e, base, mainHead)
 	if err != nil {
 		t.Fatal(err)
@@ -2043,28 +2056,38 @@ func TestCheckpointNamesTheAgentsHeadAndEmitsOnACommit(t *testing.T) {
 		ck.loop(ctx, 20*time.Millisecond, func(ev harness.Event) { events <- ev }, t.Logf)
 	}()
 	defer func() { cancel(); <-done }()
-	next := func(what string) harness.Event {
+	// next reads checkpoints until one names want: a checkpoint taken
+	// while git was still at work may name the HEAD before it
+	next := func(what, want string) {
 		t.Helper()
-		select {
-		case ev := <-events:
-			return ev
-		case <-time.After(10 * time.Second):
-			t.Fatalf("no checkpoint after %s", what)
+		deadline := time.After(10 * time.Second)
+		for {
+			select {
+			case ev := <-events:
+				if head, ok := ev.Detail["head"].(string); ok && head == want {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("no checkpoint with head %q after %s", want, what)
+			}
 		}
-		return harness.Event{}
 	}
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\nb\n"), 0o644)
-	if ev := next("a write"); ev.Detail["head"] != base {
-		t.Fatalf("checkpoint after a write = %+v, want the start %s as its head", ev.Detail, base)
-	}
+	next("a write on the start", "")
 	git("-C", dir, "add", "-A")
-	git("-C", dir, "-c", "user.name=A", "-c", "user.email=a@a", "commit", "-q", "-m", "work")
+	git("-C", dir, "commit", "-q", "-m", "work")
 	head := git("-C", dir, "rev-parse", "HEAD")
-	ev := next("a commit")
-	diff, _ := ev.Detail["diff"].(map[string]any)
-	if ev.Detail["head"] != head || diff["files"] != 1 || diff["insertions"] != 2 || diff["deletions"] != 0 {
-		t.Fatalf("checkpoint after a commit = %+v, want head %s and the same diff of one file, 2 insertions", ev.Detail, head)
-	}
+	next("a commit", head)
+	git("-C", dir, "checkout", "-q", "main")
+	next("a checkout of main", "")
+	git("-C", dir, "checkout", "-q", "b")
+	next("the checkout back", head)
+	git("-C", dir, "checkout", "-q", "--detach")
+	next("a detached HEAD", "")
+	git("-C", dir, "checkout", "-q", "b")
+	next("the branch again", head)
+	git("-C", dir, "merge", "-q", "--no-ff", "--no-commit", "side")
+	next("a merge under way", "")
 	time.Sleep(200 * time.Millisecond)
 	if len(events) != 0 {
 		t.Fatalf("%d more checkpoints without a further change", len(events))

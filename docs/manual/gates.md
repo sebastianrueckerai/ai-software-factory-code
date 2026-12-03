@@ -737,16 +737,22 @@ Between a session's own pushes, factoryd pushes its work in progress to
 the task branch as an interim push. It asks the worker's `POST /wip` for
 a bundle of the work tree, checks it, and pushes its own commit of that
 tree on the session's start with the bot's credential. No token enters
-the pod. Four moments start one. A checkpoint whose HEAD moved past the
-session's start, and past the HEAD the last interim push took, starts
-one, so an agent's commit is on the branch within about a minute. These
-come at most once a minute and never beside another push of the session.
-They never wait for the push slot all sessions share: a busy slot is
-tried again a few seconds later. Each check-in pushes before its
+the pod. Four moments start one. A checkpoint names the agent's HEAD
+only while it is a commit to keep: on the session's branch, past the
+start and descending from it, with no rebase or merge under way. A
+checkout of main names none. A checkpoint whose HEAD differs from the
+HEAD the last interim push took starts one, so an agent's commit is on
+the branch within about a minute. These come at most once a minute and
+never after the end push began. The worker holds back their asks once
+the agent's run is over. They never wait for the push slot all sessions
+share: a busy slot is tried again after the minute. A failed ask is
+asked again at most three times. Each check-in pushes before its
 conversation. A stop whose end push did not land takes the work the same
-way, and so does an end push the card's line bound refused. A landed push
-records `wip_pushed`, a failed or refused one `wip_push_failed`, and the
-session goes on. The next session starts from the pushed head.
+way, and so does an end push the card's line bound refused. Every interim
+push leases the branch at the head the session last pushed, else at its
+start, so it never replaces a push it did not make. A landed push records
+`wip_pushed`, a failed or refused one `wip_push_failed`, and the session
+goes on. The next session starts from the pushed head.
 
 Changing `TaskWorkflow`: a running workflow can wait days for its
 reviewer and replays on the new code, so every change to the commands it

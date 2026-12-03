@@ -159,7 +159,7 @@ func runSession(ctx context.Context, log func(string, ...any), ws string, stdout
 	} else {
 		endRun(errors.New("the agent did not finish"))
 	}
-	asked := s.wip.started.Load()
+	asked := s.wip.end()
 	res = deliver(res, stopped, s.env, s.endPush(stdout, killOthers), emit)
 	if errors.Is(s.pushErr, errPushOverBound) {
 		var at time.Time
@@ -1628,7 +1628,7 @@ func (c *checkpointer) diff(ctx context.Context) (session, card diffStat, patch 
 // main's lines it lacks. Where the push refuses the tree until the agent
 // merges main, the agent's own lines since its fork are the card's; with
 // no fork or no HEAD to read, the work tree's against the start's main.
-// head is the agent's HEAD, "" when it could not be read.
+// head is the agent's HEAD when it is a commit to keep (keptHead), else "".
 func (c *checkpointer) cardTrees(ctx context.Context, run func(context.Context, string, []string, ...string) (string, error), tmp, tree string) (from, to, head string) {
 	// the fetch's haves, so only the agent's new objects transfer
 	for ref, id := range map[string]string{"refs/heads/base": c.base, "refs/heads/main": c.main} {
@@ -1643,18 +1643,43 @@ func (c *checkpointer) cardTrees(ctx context.Context, run func(context.Context, 
 	if err != nil {
 		return c.fork, tree, ""
 	}
+	if keptHead(func(args ...string) (string, error) { return run(ctx, tmp, nil, args...) }, c.work, c.e.branch, c.base, agent) {
+		head = agent
+	}
 	g := pushRulesGit{ctx, c.e}
 	bases := factoryd.ReadMainBases(g, tmp, c.base, c.main, agent)
 	if synced, err := factoryd.SyncOnMain(g, tmp, bases, c.base, agent, tree); err == nil {
 		if _, tip := pulledMain(g, tmp, bases); tip != "" {
-			return tip, synced, agent
+			return tip, synced, head
 		}
-		return c.fork, synced, agent
+		return c.fork, synced, head
 	}
 	if bases.ForkErr == nil {
-		return bases.Fork, tree, agent
+		return bases.Fork, tree, head
 	}
-	return c.fork, tree, agent
+	return c.fork, tree, head
+}
+
+// keptHead says whether head, the agent's HEAD fetched into git's own
+// repository, is a commit the agent keeps: on the session's branch, past
+// base and descending from it, with no rebase, merge, cherry-pick, revert
+// or bisect under way in the agent's repo. A checkout of main or of an
+// older commit, or a rebase's step, is none. repo is only stat'ed, its
+// HEAD read through upload-pack.
+func keptHead(git func(args ...string) (string, error), repo, branch, base, head string) bool {
+	for _, f := range []string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"} {
+		if _, err := os.Lstat(filepath.Join(repo, ".git", f)); err == nil {
+			return false
+		}
+	}
+	if head == base {
+		return false
+	}
+	if _, err := git("merge-base", "--is-ancestor", base, head); err != nil {
+		return false
+	}
+	refs, err := git("ls-remote", "--symref", uploadPack, repo, "HEAD")
+	return err == nil && slices.Contains(strings.Split(refs, "\n"), "ref: refs/heads/"+branch+"\tHEAD")
 }
 
 var shortstatPart = regexp.MustCompile(`(\d+) (file|insertion|deletion)`)
@@ -1687,7 +1712,7 @@ func (c *checkpointer) loop(ctx context.Context, every time.Duration, emit func(
 	var last, lastCard diffStat
 	// a commit moves HEAD and leaves the diff as it was: it is a change too,
 	// which factoryd's interim push takes
-	lastHead := c.base
+	lastHead := ""
 	for {
 		select {
 		case <-ctx.Done():
@@ -1703,13 +1728,10 @@ func (c *checkpointer) loop(ctx context.Context, every time.Duration, emit func(
 			}
 			continue
 		}
-		if stat == last && card == lastCard && (head == "" || head == lastHead) {
+		if stat == last && card == lastCard && head == lastHead {
 			continue
 		}
-		last, lastCard = stat, card
-		if head != "" {
-			lastHead = head
-		}
+		last, lastCard, lastHead = stat, card, head
 		emit(harness.Event{Time: time.Now(), Kind: harness.EventCheckpoint, Detail: map[string]any{
 			"diff":      map[string]any{"files": stat.Files, "insertions": stat.Insertions, "deletions": stat.Deletions},
 			"card_diff": map[string]any{"files": card.Files, "insertions": card.Insertions, "deletions": card.Deletions},
