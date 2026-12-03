@@ -196,7 +196,8 @@ func TestKubeSuspendKustomization(t *testing.T) {
 // reconciled and settles one interval later. A HelmRelease's runs from its
 // newest release's deploy until Ready reads True or False for its
 // generation, never before the deploy, and is Ready on True; Ready
-// Unknown, or a generation not observed yet, still runs. An object Flux
+// Unknown, or a generation not observed yet, still runs, from Ready's turn
+// to Unknown when that is after the deploy: an upgrade in flight. An object Flux
 // never applied has none.
 func TestKubeFluxRollouts(t *testing.T) {
 	k := stubKube(t, func(w http.ResponseWriter, r *http.Request) {
@@ -226,6 +227,10 @@ func TestKubeFluxRollouts(t *testing.T) {
 				 "status":{"conditions":[{"type":"Ready","status":"Unknown","observedGeneration":5,"lastTransitionTime":"2026-10-15T11:01:00Z",
 				  "message":"Running 'upgrade' action with timeout of 5m0s"}],
 				  "history":[{"lastDeployed":"2026-10-15T11:00:58Z"}]}},
+				{"metadata":{"namespace":"platform","name":"inflight","generation":7},
+				 "status":{"conditions":[{"type":"Ready","status":"Unknown","observedGeneration":7,"lastTransitionTime":"2026-12-03T16:58:58Z",
+				  "message":"Running 'upgrade' action with timeout of 5m0s"}],
+				  "history":[{"lastDeployed":"2026-11-24T01:32:37Z"}]}},
 				{"metadata":{"namespace":"platform","name":"unobserved","generation":6},
 				 "status":{"conditions":[{"type":"Ready","status":"True","observedGeneration":5,"lastTransitionTime":"2026-10-15T10:20:00Z"}],
 				  "history":[{"lastDeployed":"2026-10-15T10:19:00Z"}]}},
@@ -249,7 +254,9 @@ func TestKubeFluxRollouts(t *testing.T) {
 		{Kind: "Kustomization", Namespace: "demo-staging", Name: "demo-app", Scope: "demo-staging",
 			Applied: at("2026-10-15T10:58:00Z"), Settled: at("2026-10-15T10:58:00Z")},
 		{Kind: "HelmRelease", Namespace: "platform", Name: "signoz", Applied: at("2026-10-15T10:49:31Z"), Settled: at("2026-10-15T10:50:04Z"), Ready: true},
-		{Kind: "HelmRelease", Namespace: "platform", Name: "upgrading", Applied: at("2026-10-15T11:00:58Z"),
+		{Kind: "HelmRelease", Namespace: "platform", Name: "upgrading", Applied: at("2026-10-15T11:01:00Z"),
+			Message: "Running 'upgrade' action with timeout of 5m0s"},
+		{Kind: "HelmRelease", Namespace: "platform", Name: "inflight", Applied: at("2026-12-03T16:58:58Z"),
 			Message: "Running 'upgrade' action with timeout of 5m0s"},
 		{Kind: "HelmRelease", Namespace: "platform", Name: "unobserved", Applied: at("2026-10-15T10:19:00Z")},
 		{Kind: "HelmRelease", Namespace: "forgejo", Name: "failed", Applied: at("2026-10-15T10:42:10Z"), Settled: at("2026-10-15T10:47:10Z")},

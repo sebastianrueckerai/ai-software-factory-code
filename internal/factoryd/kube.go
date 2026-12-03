@@ -1475,8 +1475,9 @@ type fluxHelmRelease struct {
 }
 
 // rollout is the HelmRelease's newest release's — FluxRollouts builds
-// each listed one: from its deploy (an install, upgrade or rollback)
-// until Ready reads True or False for its generation, one failed for
+// each listed one: from its deploy (an install, upgrade or rollback), or
+// from Ready turning Unknown when that is later (the release of an
+// upgrade in flight enters the history only when it ends), until Ready reads True or False for its generation, one failed for
 // good settled as much as a ready one; Unknown or unobserved still runs.
 func (hr fluxHelmRelease) rollout() Rollout {
 	r := Rollout{Kind: "HelmRelease", Namespace: hr.Metadata.Namespace, Name: hr.Metadata.Name}
@@ -1487,6 +1488,9 @@ func (hr fluxHelmRelease) rollout() Rollout {
 	for _, c := range hr.Status.Conditions {
 		if c.Type == "Ready" {
 			r.Message = c.Message
+		}
+		if c.Type == "Ready" && c.Status == "Unknown" && c.LastTransitionTime.After(r.Applied) {
+			r.Applied = c.LastTransitionTime
 		}
 		if c.Type == "Ready" && c.Status != "Unknown" && c.ObservedGeneration == hr.Metadata.Generation {
 			r.Settled, r.Ready = c.LastTransitionTime, c.Status == "True"
