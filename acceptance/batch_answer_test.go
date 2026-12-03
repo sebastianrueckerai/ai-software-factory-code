@@ -27,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -644,6 +645,9 @@ func (s *accBatchStore) SetTaskPR(ctx context.Context, id string, number int64) 
 	panic("unused")
 }
 func (s *accBatchStore) SetAgentSummary(ctx context.Context, id, summary string) error {
+	panic("unused")
+}
+func (s *accBatchStore) SetAgentRepro(ctx context.Context, id string, repro answers.ReproAnswer) error {
 	panic("unused")
 }
 func (s *accBatchStore) CapRefusal(ctx context.Context, taskID string, since time.Time) (*factoryd.CapRefusal, error) {

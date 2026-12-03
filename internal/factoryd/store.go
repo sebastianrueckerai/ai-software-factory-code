@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -75,6 +76,10 @@ type Task struct {
 	// against that tree even though main has moved on; "" for every other
 	// card, whose base is SHA.
 	ReproBase string
+	// AgentRepro is the coding session's file_repro filing, its last call
+	// standing: the command of a card an alert filed, or the fault the
+	// agent fixed without reproducing it. GateReproduction reads it.
+	AgentRepro answers.ReproAnswer
 	// CreatedAt is when the work was asked for: the issue's created_at, or
 	// the API call (zero at CreateTask: now).
 	CreatedAt  time.Time
@@ -105,9 +110,7 @@ type Task struct {
 	Author       string
 	AuthorWriter bool
 	// AgentSummary is the agent's last message of its latest pushed
-	// session: its recommendation, and a not_reproduced line when it
-	// fixed a fault it did not reproduce exactly; a report
-	// task's report.
+	// session, its recommendation, or a report task's report.
 	AgentSummary string
 	// Parent is the task whose issue a report task reads and comments
 	// on; "" for every other task.
@@ -512,6 +515,9 @@ type Store interface {
 	// SetAgentSummary records the agent's last message of its latest
 	// pushed session.
 	SetAgentSummary(ctx context.Context, id, summary string) error
+	// SetAgentRepro records the coding session's file_repro filing; it
+	// replaces the earlier one.
+	SetAgentRepro(ctx context.Context, id string, repro answers.ReproAnswer) error
 	// CapRefusal is the task's newest model call since since the gateway
 	// refused at the month's or the project's cap, else at the day's, and
 	// whether a model call of the task's agent since was allowed; nil for
@@ -1495,7 +1501,7 @@ const taskColumns = `id, priority, required_capabilities, risk_class, round(budg
 	why, summary, brief_unchecked, chat_filed, COALESCE(tool_image, ''), COALESCE(accent, ''), github_pr, github_pr_url, github_pr_state,
 	COALESCE(alert_fingerprint, ''), admitted_at, rung, size, plan_revision, ships_ruling, ships_clauses, COALESCE(merge_commit, ''),
 	image, image_digest, image_egress, COALESCE(roadmap_item, 0), queue_reason, queue_since, resumed_at, closing_final, closing_reason,
-	hold_at, hold_by, hold_reason, COALESCE(hold_release, ''), moments`
+	hold_at, hold_by, hold_reason, COALESCE(hold_release, ''), moments, agent_repro_command, agent_repro_in_test, agent_not_reproduced`
 
 // scanTask scans one taskColumns row into a Task: oneTask and the task
 // lists scan through it here, the console's two reads in console_store.
@@ -1513,7 +1519,7 @@ func scanTask(scan func(dest ...any) error) (Task, error) {
 		&t.ModelAlias, &t.RevertedAt, &t.Track, &t.Process, &t.PlanKey, &t.PlanName, &t.Why, &t.Summary, &t.BriefUnchecked, &t.ChatFiled, &t.ToolImage, &t.Accent,
 		&t.GitHubPR, &t.GitHubPRURL, &t.GitHubPRState, &t.AlertFingerprint, &t.AdmittedAt, &t.Rung, &t.Size, &t.PlanRevision, &t.ShipsRuling, &ships, &t.MergeCommit,
 		&t.Image, &t.ImageDigest, &egress, &t.RoadmapItem, &t.QueueReason, &t.QueueSince, &t.ResumedAt, &t.ClosingFinal, &t.ClosingReason,
-		&holdAt, &hold.By, &hold.Reason, &hold.Release, &moments); err != nil {
+		&holdAt, &hold.By, &hold.Reason, &hold.Release, &moments, &t.AgentRepro.Command, &t.AgentRepro.InTest, &t.AgentRepro.NotReproduced); err != nil {
 		return Task{}, err
 	}
 	if len(moments) > 0 {
@@ -2136,6 +2142,12 @@ func (s *PGStore) SetTaskModelAlias(ctx context.Context, id, alias string) error
 // file write it; oneRow answers ErrNotFound for an unknown task.
 func (s *PGStore) SetAgentSummary(ctx context.Context, id, summary string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET agent_summary = $2 WHERE id = $1`, id, summary)
+	return oneRow(res, err, "task "+id)
+}
+
+func (s *PGStore) SetAgentRepro(ctx context.Context, id string, repro answers.ReproAnswer) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET agent_repro_command = $2, agent_repro_in_test = $3, agent_not_reproduced = $4 WHERE id = $1`,
+		id, repro.Command, repro.InTest, repro.NotReproduced)
 	return oneRow(res, err, "task "+id)
 }
 

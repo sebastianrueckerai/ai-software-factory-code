@@ -767,6 +767,21 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   `schema-copy`, `template-update`, `revert`, `screening`).
   factoryd refuses any other session's ask ("this card cannot be cut:
   finish it as it is, or escalate").
+- `file_repro` (exactly one of `command`, at most 2000 bytes, with an
+  optional `in_test`, and `not_reproduced`, at most 1000 bytes): free,
+  through the class's tool list (`file_repro: {}`). A coding session files
+  its reproduction for `GateReproduction`. The session goes on, and the
+  last filing replaces the earlier one on the task. `command` is the
+  shell command that shows the fault of a card an alert filed: the gate
+  runs it at the reproduction base, where it must fail, and at the head,
+  where it must pass. With `in_test` the test itself builds the state
+  before the fix, and the gate runs the command at the head alone.
+  `not_reproduced` is the fault the agent fixed without a command that
+  shows it, on any card. factoryd refuses at the call, with a line that
+  names the fault: both fields or neither, `in_test` without `command`, a
+  `command` on a card whose issue carries one or that no alert filed, and
+  a `command` that `ValidateReproCommand` refuses (a `cd` it does not undo,
+  a `git worktree`).
 
 The fal and Replicate outputs are usually file URLs (`v3.fal.media`,
 `replicate.delivery`), which the sandbox's egress cannot fetch: the

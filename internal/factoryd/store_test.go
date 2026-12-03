@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -1464,6 +1465,16 @@ func (s *fakeStore) SetAgentSummary(ctx context.Context, id, summary string) err
 		return fmt.Errorf("task %s: %w", id, ErrNotFound)
 	}
 	t.AgentSummary = summary
+	s.tasks[id] = t
+	return nil
+}
+
+func (s *fakeStore) SetAgentRepro(ctx context.Context, id string, repro answers.ReproAnswer) error {
+	t, ok := s.tasks[id]
+	if !ok {
+		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+	}
+	t.AgentRepro = repro
 	s.tasks[id] = t
 	return nil
 }
@@ -4561,8 +4572,17 @@ func TestPGStoreIntakeAuto(t *testing.T) {
 		IssueNumber: 8, Source: "webhook", Author: "sebastian", AuthorWriter: true, Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetAgentSummary(ctx, "t-w", "fixed it\nnot_reproduced: x"); err != nil {
+	if err := s.SetAgentSummary(ctx, "t-w", "fixed it"); err != nil {
 		t.Fatal(err)
+	}
+	if err := s.SetAgentRepro(ctx, "t-w", answers.ReproAnswer{Command: "go test ./x -run TestY", InTest: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAgentRepro(ctx, "t-w", answers.ReproAnswer{NotReproduced: "the cache key"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAgentRepro(ctx, "t-none", answers.ReproAnswer{NotReproduced: "x"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the filing of an unknown task = %v, want ErrNotFound", err)
 	}
 	if err := s.TransitionTask(ctx, "t-w", []string{"queued"}, "waiting-poster"); err != nil {
 		t.Fatal(err)
@@ -4574,8 +4594,8 @@ func TestPGStoreIntakeAuto(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _, _ = s.Task(ctx, "t-w")
-	if !got.AuthorWriter || got.AgentSummary != "fixed it\nnot_reproduced: x" || got.FinishedAt == nil || got.Gate != "" {
-		t.Fatalf("closed row = %+v; want writer, the summary, finished, no gate", got)
+	if !got.AuthorWriter || got.AgentSummary != "fixed it" || got.AgentRepro != (answers.ReproAnswer{NotReproduced: "the cache key"}) || got.FinishedAt == nil || got.Gate != "" {
+		t.Fatalf("closed row = %+v; want writer, the summary, the last filing alone, finished, no gate", got)
 	}
 	if ids, err := s.RecentlyFinishedTasks(ctx, time.Hour); err != nil || !slices.Contains(ids, "t-w") {
 		t.Fatalf("recently finished = %v, %v; want t-w", ids, err)

@@ -53,7 +53,7 @@ func TestGatewayDescriptionsAreCapped(t *testing.T) {
 	}
 }
 
-// The eleven session tools say the situation first and the gain second;
+// The twelve session tools say the situation first and the gain second;
 // their limits live in the refusals.
 func TestSessionToolDescriptions(t *testing.T) {
 	want := map[string]string{
@@ -68,6 +68,8 @@ func TestSessionToolDescriptions(t *testing.T) {
 		policy.ToolRequestTool:      "Check needs a program the sandbox lacks? Name its Debian package and why. Your work is pushed, the sandbox's image gets the program, the card starts again.",
 		policy.ToolDeploymentHealth: "Pod of this project crashing or restarting? Read the deployment's state: pods, restarts, last terminations, the hour's events.",
 		policy.ToolManual:           "Learn about the factory you work in: the card flow, the card states, the gates and how a plan becomes a feature.",
+		policy.ToolFileRepro: "An alert filed this card, or you fixed a fault that no command shows? " +
+			"File `command`, the command that shows the fault, or `not_reproduced`, the fault in words. The reproduction gate reads your last filing. Your session goes on.",
 	}
 	caps := map[string]policy.ToolCap{}
 	for _, tool := range slices.Concat(policy.PaidTools, policy.FreeTools) {

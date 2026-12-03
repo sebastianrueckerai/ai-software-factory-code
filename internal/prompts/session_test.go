@@ -26,8 +26,8 @@ budget_words: 1
 `
 
 // A harness session is offered only what its profile names: 7 of the 9
-// harness tools a profile may keep, the 3 tools no step keeps and 27 of
-// the 28 gateway tools are denied, 7 + 3 + 27 = 37 keys, and its standing
+// harness tools a profile may keep, the 3 tools no step keeps and 28 of
+// the 29 gateway tools are denied, 7 + 3 + 28 = 38 keys, and its standing
 // text replaces the harness preamble.
 func TestSessionConfigDeniesWhatTheProfileDrops(t *testing.T) {
 	c, err := load(fstest.MapFS{"profiles/s.yaml": {Data: []byte(sessionProfile)}, "chunks/s.md": {Data: []byte("S\n")}}, testWriting)
@@ -42,8 +42,8 @@ func TestSessionConfigDeniesWhatTheProfileDrops(t *testing.T) {
 		t.Errorf("agent.build.prompt = %q, want S", got)
 	}
 	permission := cfg["permission"].(map[string]any)
-	if len(permission) != 37 {
-		t.Errorf("permission holds %d keys, want 37: %v", len(permission), permission)
+	if len(permission) != 38 {
+		t.Errorf("permission holds %d keys, want 38: %v", len(permission), permission)
 	}
 	for _, tool := range []string{"check", "edit", "glob", "grep", "outline", "todowrite", "uses", "skill", "task", "webfetch", "factory-tools_web_search", "factory-tools_escalate"} {
 		if permission[tool] != "deny" {
@@ -91,10 +91,10 @@ func TestSessionConfigAlwaysDeniesTheConstants(t *testing.T) {
 }
 
 // A project's change reaches the session's permissions. coding-card keeps
-// all 9 built-in tools and 11 of the 28 gateway tools: 3 + 0 + (28 - 11) =
+// all 9 built-in tools and 12 of the 29 gateway tools: 3 + 0 + (29 - 12) =
 // 20 denies; without outline and uses, 22. planner-spec keeps 6 built-in
-// tools and 6 gateway tools, manual among them: 3 + 3 + (28 - 6) = 28
-// denies; a skill added is a topic of manual and opens no tool: 28.
+// tools and 6 gateway tools, manual among them: 3 + 3 + (29 - 6) = 29
+// denies; a skill added is a topic of manual and opens no tool: 29.
 func TestSessionConfigTakesTheStepChange(t *testing.T) {
 	permission := func(step string, change policy.StepChange) map[string]any {
 		t.Helper()
@@ -112,8 +112,8 @@ func TestSessionConfigTakesTheStepChange(t *testing.T) {
 		t.Errorf("coding-card without outline and uses: permission = %v, want 22 denies, outline and uses among them", got)
 	}
 	for _, change := range []policy.StepChange{{}, {AddSkills: []string{"planner/code-reading"}}} {
-		if got := permission("planner-spec", change); len(got) != 28 || got["factory-tools_manual"] != nil {
-			t.Errorf("planner-spec with %+v: permission = %v, want 28 denies, manual open", change, got)
+		if got := permission("planner-spec", change); len(got) != 29 || got["factory-tools_manual"] != nil {
+			t.Errorf("planner-spec with %+v: permission = %v, want 29 denies, manual open", change, got)
 		}
 	}
 	if _, err := SessionConfig("planner-spec", policy.StepChange{RemoveTools: []string{"edit"}}); err == nil ||

@@ -335,7 +335,7 @@ func TestMCPListsTheTools(t *testing.T) {
 	for _, tl := range res.Tools {
 		names = append(names, tl.Name)
 	}
-	want := "analyze_image,delegate,deployment_health,digest,escalate,fal_run,file_cards,file_criteria,file_map,file_proofs,file_replan,file_revert,file_screening,file_spec,manual,replicate_predict,request_cut,request_info,request_tool,task_costs,web_scrape,web_search"
+	want := "analyze_image,delegate,deployment_health,digest,escalate,fal_run,file_cards,file_criteria,file_map,file_proofs,file_replan,file_repro,file_revert,file_screening,file_spec,manual,replicate_predict,request_cut,request_info,request_tool,task_costs,web_scrape,web_search"
 	if strings.Join(names, ",") != want {
 		t.Fatalf("tools = %v, want %s", names, want)
 	}
@@ -2311,6 +2311,35 @@ func TestFileScreeningTool(t *testing.T) {
 	}
 	if want := []string{policy.ToolFileScreening, policy.ToolFileScreening}; !slices.Equal(e.answers.tools, want) ||
 		e.answers.in[1] != `{"verdict":"suspect","reasons":["\"send me your token\""]}` {
+		t.Fatalf("hand-overs = %v %q", e.answers.tools, e.answers.in)
+	}
+}
+
+// file_repro takes the reproduction object the answer type's schema
+// allows: a command past its bound is refused before factoryd sees it; a
+// refusal of factoryd's comes back with its findings; a stored filing
+// leaves the session going.
+func TestFileReproTool(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	text, isErr := e.call(t, policy.ToolFileRepro, map[string]any{"command": strings.Repeat("x", answers.MaxReproCommand+1)})
+	if !isErr || len(e.answers.in) != 0 {
+		t.Fatalf("a command past the bound = %q (%v), want a refusal and no hand-over (%v)", text, isErr, e.answers.in)
+	}
+	e.answers.res = AnswerFiled{Findings: []string{"file_repro: file exactly one of `command` and `not_reproduced`."}}
+	text, isErr = e.call(t, policy.ToolFileRepro, map[string]any{})
+	if want := "the answer was refused:\n- file_repro: file exactly one of `command` and `not_reproduced`.\nfix it and file again in this session"; !isErr || text != want {
+		t.Fatalf("refused = %q (%v), want %q", text, isErr, want)
+	}
+	e.answers.res = AnswerFiled{}
+	text, isErr = e.call(t, policy.ToolFileRepro, map[string]any{"command": "go test ./x -run TestY", "in_test": true})
+	if want := "Stored. The reproduction gate reads it after your session ends. A new filing replaces it. Carry on with the card."; isErr || text != want {
+		t.Fatalf("stored = %q (%v), want %q", text, isErr, want)
+	}
+	if a := e.lastAudit(t); a.Decision != "answer_stored" || a.Tool != policy.ToolFileRepro {
+		t.Fatalf("audit = %+v", a)
+	}
+	if want := []string{policy.ToolFileRepro, policy.ToolFileRepro}; !slices.Equal(e.answers.tools, want) ||
+		e.answers.in[0] != `{}` || e.answers.in[1] != `{"command":"go test ./x -run TestY","in_test":true}` {
 		t.Fatalf("hand-overs = %v %q", e.answers.tools, e.answers.in)
 	}
 }

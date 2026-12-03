@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -638,6 +639,15 @@ func (s *acceptanceStore) SetAgentSummary(_ context.Context, id, summary string)
 	defer s.mu.Unlock()
 	t := s.tasks[id]
 	t.AgentSummary = summary
+	s.tasks[id] = t
+	return nil
+}
+
+func (s *acceptanceStore) SetAgentRepro(_ context.Context, id string, repro answers.ReproAnswer) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.tasks[id]
+	t.AgentRepro = repro
 	s.tasks[id] = t
 	return nil
 }

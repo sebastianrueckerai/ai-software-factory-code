@@ -10,7 +10,7 @@ facts: session
 answer: ""
 tools:
   builtin: [check, outline, uses, bash, edit, glob, grep, read, todowrite]
-  gateway: [manual, delegate, escalate, request_info, request_tool, request_cut, digest, analyze_image, deployment_health, web_search, web_scrape]
+  gateway: [manual, delegate, escalate, request_info, request_tool, request_cut, file_repro, digest, analyze_image, deployment_health, web_search, web_scrape]
   chat: []
 agents_md: true
 budget_words: 671

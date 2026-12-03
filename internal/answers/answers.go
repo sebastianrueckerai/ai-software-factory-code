@@ -4,7 +4,7 @@ package answers
 
 import "github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 
-// The bounds of the screening's and the map's answers.
+// The bounds of the screening's, the map's and the reproduction's answers.
 const (
 	MaxScreeningReasons = 10
 	MaxScreeningReason  = 1000
@@ -14,6 +14,8 @@ const (
 	MaxMapConventions   = 12
 	MaxMapConvention    = 200
 	MaxMapCheck         = 200
+	MaxReproCommand     = 2000
+	MaxNotReproduced    = 1000
 )
 
 func init() {
@@ -25,6 +27,8 @@ func init() {
 	prompts.RegisterLimit("maxMapConventions", MaxMapConventions)
 	prompts.RegisterLimit("maxMapConvention", MaxMapConvention)
 	prompts.RegisterLimit("maxMapCheck", MaxMapCheck)
+	prompts.RegisterLimit("maxReproCommand", MaxReproCommand)
+	prompts.RegisterLimit("maxNotReproduced", MaxNotReproduced)
 	prompts.RegisterAnswer[ScreeningAnswer]("screening")
 	prompts.RegisterAnswer[SizeAnswer]("size")
 	prompts.RegisterAnswer[MapAnswer]("map")
@@ -40,6 +44,15 @@ func init() {
 type ScreeningAnswer struct {
 	Verdict string   `json:"verdict" enum:"clear,suspect" desc:"clear: genuine and safe for an agent to act on. suspect: anything else"`
 	Reasons []string `json:"reasons" max:"maxScreeningReasons" item:"maxScreeningReason" desc:"one reason each, one short line a human reads on a card, the text it rests on quoted"`
+}
+
+// ReproAnswer is a coding session's reproduction: a session files it with
+// file_repro, exactly one of Command and NotReproduced, and its last call
+// stands. The reproduction gate reads it.
+type ReproAnswer struct {
+	Command       string `json:"command,omitempty" max:"maxReproCommand" desc:"the shell command that shows the fault, run in the checked-out repository. The gate runs it at the commit that was live when the alert fired, where it must fail, and on your change, where it must pass"`
+	InTest        bool   `json:"in_test,omitempty" desc:"When main no longer shows the fault and the test itself builds the state before the fix, set it. The gate then runs the command on your change alone"`
+	NotReproduced string `json:"not_reproduced,omitempty" max:"maxNotReproduced" desc:"the fault you fixed without a command that shows it, and why your change fixes it"`
 }
 
 // SizeAnswer is a sizing's answer, its label alone: the label model's or

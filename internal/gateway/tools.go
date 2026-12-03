@@ -641,6 +641,11 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ScreeningAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileScreening, in), nil, nil
 		})
+	mcp.AddTool(srv, filingTool[answers.ReproAnswer](policy.ToolFileRepro, "An alert filed this card, or you fixed a fault that no command shows? "+
+		"File `command`, the command that shows the fault, or `not_reproduced`, the fault in words. The reproduction gate reads your last filing. Your session goes on."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReproAnswer) (*mcp.CallToolResult, any, error) {
+			return s.fileAnswer(ctx, c, policy.ToolFileRepro, in), nil, nil
+		})
 	mcp.AddTool(srv, filingTool[answers.MapAnswer](policy.ToolFileMap, "File your map of the repository. A refusal names what to fix: file again. A stored map is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.MapAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileMap, in), nil, nil
@@ -1630,8 +1635,9 @@ func filingTool[T any](name, description string) *mcp.Tool {
 
 // fileAnswer hands a session's answer to factoryd, which checks it against
 // the task it answers for: a refusal carries every finding back into the
-// session, a stored answer is the session's answer. Free, for the classes
-// that list the tool.
+// session, a stored answer is the session's answer, and a stored
+// reproduction leaves the session going. Free, for the classes that list
+// the tool.
 func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, answer any) *mcp.CallToolResult {
 	if c.task.Status != "running" {
 		return s.refuseTool(c, tool, "refused_task_status", "the task is "+c.task.Status)
@@ -1658,7 +1664,11 @@ func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, ans
 		return toolError("the answer was refused:\n- " + strings.Join(res.Findings, "\n- ") + "\nfix it and file again in this session")
 	}
 	s.auditTool(c, tool, "answer_stored", "", &c.task.SpentEUR, nil)
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "stored as this session's answer. You may end the session."}}}
+	stored := "stored as this session's answer. You may end the session."
+	if tool == policy.ToolFileRepro {
+		stored = "Stored. The reproduction gate reads it after your session ends. A new filing replaces it. Carry on with the card."
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: stored}}}
 }
 
 // delegate files the child card with factoryd; the session goes on.
