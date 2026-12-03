@@ -93,7 +93,7 @@ jobs:
   # a store test of the rolled release touches. The pull request's SQL
   # runs here and may do whatever the test database allows, such as put
   # a view where a renamed table was, so the job cannot tell a migration
-  # that hides what it removes; the scan of each migration at the push
+  # that hides what it removes. The scan of each migration at the push
   # and in internal/schema's test holds that. The job lives here, closed
   # to agent edits, as the package selection above does.
   rolled-on-head:

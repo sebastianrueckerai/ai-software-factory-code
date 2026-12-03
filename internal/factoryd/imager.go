@@ -596,7 +596,7 @@ func (i *Imager) woken(ctx context.Context, v policy.Version, desired map[string
 		return fmt.Sprintf("#%d merged without declaring image %s", card.IssueNumber, p.Target), RefusedUndeclared, true, nil
 	}
 	if n := failed[p.Project][p.Target]; n > 0 {
-		return fmt.Sprintf("#%d merged, but image %s's build failed %d times; the builder's run shows why", card.IssueNumber, p.Target, n), RefusedBuildFailed, true, nil
+		return fmt.Sprintf("#%d merged, but image %s's build failed %d times. The builder's run shows why", card.IssueNumber, p.Target, n), RefusedBuildFailed, true, nil
 	}
 	if !pinned {
 		return "", "", false, nil

@@ -69,7 +69,7 @@ func TestSessionToolDescriptions(t *testing.T) {
 		policy.ToolDeploymentHealth: "Pod of this project crashing or restarting? Read the deployment's state: pods, restarts, last terminations, the hour's events.",
 		policy.ToolManual:           "Learn about the factory you work in: the card flow, the card states, the gates and how a plan becomes a feature.",
 		policy.ToolFileRepro: "Call it before you end when an alert filed this card, or when you fixed a fault no command shows. " +
-			"File `command`, the command that shows the fault, or `not_reproduced`, the fault in words. The gate reads this session's last filing; your session goes on.",
+			"File `command`, the command that shows the fault, or `not_reproduced`, the fault in words. The gate reads this session's last filing. Your session goes on.",
 	}
 	caps := map[string]policy.ToolCap{}
 	for _, tool := range slices.Concat(policy.PaidTools, policy.FreeTools) {

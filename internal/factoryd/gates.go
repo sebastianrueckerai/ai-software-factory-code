@@ -108,10 +108,10 @@ type ReproResult struct {
 
 // reproUnfiled is the finding of an Unfiled reproduction.
 const reproUnfiled = "an alert filed this card, and the session that made this change filed no reproduction. " +
-	"Call file_repro before you end, with one of its two forms: `command`, the shell command that shows the fault, " +
-	"which the gate runs at the commit live when the alert fired, where it must fail, and on your change, where it must pass " +
-	"(with `in_test` when the test itself builds the state before the fix); " +
-	"or `not_reproduced`, the fault you fixed and why your change fixes it, when no command shows it"
+	"Call `file_repro` before you end, with one of its two forms. " +
+	"The first is `command`, the shell command that shows the fault. The gate runs it at the commit that was live when the alert fired, where it must fail, " +
+	"and on your change, where it must pass. When the test itself builds the state before the fix, set `in_test` too. " +
+	"The second is `not_reproduced`, the fault you fixed and why your change fixes it, when no command shows the fault"
 
 func (r ReproResult) Passed() bool { return !r.Ran || r.Exit == 0 }
 

@@ -1803,7 +1803,7 @@ func TestDeploymentHealthToolNeedsAProjectInTheCluster(t *testing.T) {
 		t.Fatalf("tools/list offers %s to a project without namespaces", policy.ToolDeploymentHealth)
 	}
 	want := "refused by policy (refused_capability): this card's project lists no namespaces, so nothing of it runs in the cluster to read. " +
-		"Go on without it. If the card needs a deployment's health, ask a human with `escalate`. " +
+		"Go on without `deployment_health`. If the card needs a deployment's health, ask a human with `escalate`. " +
 		"The tool did not run. Do not retry this call."
 	if text, isErr := e.call(t, policy.ToolDeploymentHealth, map[string]any{"deployment": "web"}); !isErr || text != want {
 		t.Fatalf("call = %q, %v; want %q", text, isErr, want)

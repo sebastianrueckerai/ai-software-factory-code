@@ -1023,7 +1023,7 @@ func TestImagerWakesAParkWhoseImageNeverBuilds(t *testing.T) {
 	}
 	*r.now = t0.Add(3 * 46 * time.Minute)
 	r.pass(t)
-	refusal := "#60 merged, but image browser's build failed 3 times; the builder's run shows why"
+	refusal := "#60 merged, but image browser's build failed 3 times. The builder's run shows why"
 	if want := []string{"t-a image_ready browser: " + refusal}; !reflect.DeepEqual(r.signals.got, want) || r.book.parks[0].Refused != refusal || r.book.parks[0].RefusedKind != RefusedBuildFailed {
 		t.Fatalf("signals %q, park %+v; want %q", r.signals.got, r.book.parks[0], want)
 	}

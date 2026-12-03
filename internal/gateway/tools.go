@@ -642,7 +642,7 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 			return s.fileAnswer(ctx, c, policy.ToolFileScreening, in), nil, nil
 		})
 	mcp.AddTool(srv, filingTool[answers.ReproAnswer](policy.ToolFileRepro, "Call it before you end when an alert filed this card, or when you fixed a fault no command shows. "+
-		"File `command`, the command that shows the fault, or `not_reproduced`, the fault in words. The gate reads this session's last filing; your session goes on."),
+		"File `command`, the command that shows the fault, or `not_reproduced`, the fault in words. The gate reads this session's last filing. Your session goes on."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReproAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileRepro, in), nil, nil
 		})
@@ -770,7 +770,7 @@ func (c *toolCaller) refusal(tool string) string {
 		return policy.ToolCardRefusal
 	case !policy.OffersTool(tool, p.Namespaces):
 		return "this card's project lists no namespaces, so nothing of it runs in the cluster to read. " +
-			"Go on without it. If the card needs a deployment's health, ask a human with `escalate`"
+			"Go on without `deployment_health`. If the card needs a deployment's health, ask a human with `escalate`"
 	}
 	return ""
 }
