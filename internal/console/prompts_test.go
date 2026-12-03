@@ -152,7 +152,7 @@ var stepClass = map[string]string{
 // shippedClassTools are the gateway tools of the session classes in the
 // infra repository's factory/policy.yaml.
 var shippedClassTools = map[string][]string{
-	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "list_resources",
+	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "file_repro", "list_resources",
 		"manual", "release_resource", "replicate_predict", "request_cut", "request_info", "request_tool", "resource_request_status", "ssh_certificate",
 		"web_scrape", "web_search"},
 	"analyzer":         {"analyze_image", "deployment_health", "digest", "escalate", "file_screening", "manual", "request_info", "web_scrape", "web_search"},
@@ -196,10 +196,10 @@ func TestShippedClassToolsAreTheCopy(t *testing.T) {
 }
 
 // Each session step is offered the gateway tools its job uses: the coder
-// eleven, the planner six, the prover two, and screening a look at an
+// twelve, the planner six, the prover two, and screening a look at an
 // image, its filing and the manual.
 func TestSessionGatewaySets(t *testing.T) {
-	coder := []string{"analyze_image", "delegate", "deployment_health", "digest", "escalate", "manual", "request_cut", "request_info", "request_tool", "web_scrape", "web_search"}
+	coder := []string{"analyze_image", "delegate", "deployment_health", "digest", "escalate", "file_repro", "manual", "request_cut", "request_info", "request_tool", "web_scrape", "web_search"}
 	want := map[string][]string{
 		"coding": coder, "coding-card": coder,
 		"planner-spec":     {"analyze_image", "digest", "file_spec", "manual", "web_scrape", "web_search"},

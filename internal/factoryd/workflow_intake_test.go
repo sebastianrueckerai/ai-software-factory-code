@@ -15,6 +15,7 @@ import (
 
 	"go.temporal.io/sdk/converter"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -700,13 +701,14 @@ func TestFinishClosedClosesAnOpenIssue(t *testing.T) {
 }
 
 // GatePolicy carries the project's merge rule and says on the pull
-// request when auto may merge; GateReproduction puts the agent's
-// not_reproduced note on the pull request and in its result, also when no
+// request when auto may merge; GateReproduction puts the agent's filed
+// not_reproduced fault on the pull request and in its result, also when no
 // command runs.
 func TestGatesOnAnAutoProject(t *testing.T) {
 	fj := &gateForgejo{files: []string{`{"filename":"internal/app/slug.go"}`}}
 	task := gateTask
-	task.AgentSummary = "Tightened the slug check.\nnot_reproduced: the reported URL is gone; the check refused every dash"
+	task.AgentSummary = "Tightened the slug check."
+	task.AgentRepro = answers.ReproAnswer{NotReproduced: "the reported URL is gone; the check refused every dash"}
 	r, store, objects := newGateRunner(t, task, fj)
 	store.projects = []Project{{Name: "repo", Repository: "sf/repo", MergeRule: policy.MergeAuto, Objects: "factory", Agents: "coder", File: true, GitToken: "g", MergeToken: "m"}}
 	v := testPolicyVersion()

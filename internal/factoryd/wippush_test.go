@@ -180,10 +180,83 @@ func TestPushRuleRefusesAMisnamedMigration(t *testing.T) {
 	}
 
 	os.Remove(filepath.Join(dir, "internal", "policy", "migrations", "0017_add_users.sql"))
+	os.WriteFile(filepath.Join(dir, "internal", "policy", "migrations", "20261110090000_add_users.SQL"), []byte("alter table x;\n"), 0o644)
+	upper := wipCommit(t, dir, "upper-case extension")
+	err = RefuseMisnamedMigrations(wipGit{}, []string{"internal/policy/migrations/**"}, dir, base, upper)
+	if err == nil || !strings.Contains(err.Error(), "internal/policy/migrations/20261110090000_add_users.SQL") {
+		t.Fatalf("RefuseMisnamedMigrations = %v, want the refusal of the upper-case extension naming the file", err)
+	}
+
+	os.Remove(filepath.Join(dir, "internal", "policy", "migrations", "20261110090000_add_users.SQL"))
 	os.WriteFile(filepath.Join(dir, "internal", "policy", "migrations", "20261110090000_add_users.sql"), []byte("alter table x;\n"), 0o644)
 	good := wipCommit(t, dir, "timestamped")
 	if err := RefuseMisnamedMigrations(wipGit{}, []string{"internal/policy/migrations/**"}, dir, base, good); err != nil {
 		t.Fatalf("RefuseMisnamedMigrations = %v, want the timestamped name to pass", err)
+	}
+}
+
+// The additive rule refuses an added migration or a policy schema that
+// drops, renames, retypes or sets NOT NULL, naming the file, the
+// statement and the removal's name, and a removal beside code. An added
+// column, a removal alone or beside a test, and an edit beside a
+// contraction the base already holds pass.
+func TestPushRuleRefusesAMigrationThatRemoves(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := t.TempDir()
+	wipRun(t, "init", "-q", "-b", "main", dir)
+	set := filepath.Join(dir, "internal", "schema", "migrations", "factoryd")
+	os.MkdirAll(set, 0o755)
+	os.MkdirAll(filepath.Join(dir, "internal", "policy"), 0o755)
+	os.WriteFile(filepath.Join(set, "20260102030405_seed.sql"), []byte("CREATE TABLE tasks (id text, lane text);\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "internal", "policy", "schema.sql"), []byte("CREATE TABLE IF NOT EXISTS ledger (id bigserial);\nDROP TABLE IF EXISTS policy_current;\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644)
+	base := wipCommit(t, dir, "base")
+	step := func(message string, files map[string]string) string {
+		t.Helper()
+		wipRun(t, "-C", dir, "reset", "-q", "--hard", base)
+		for p, text := range files {
+			os.WriteFile(filepath.Join(dir, p), []byte(text), 0o644)
+		}
+		return wipCommit(t, dir, message)
+	}
+	added := "internal/schema/migrations/factoryd/20261203120000_lane_gone.sql"
+	removal := "internal/schema/migrations/factoryd/20261203120000_lane_removal.sql"
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{"an added column", map[string]string{added: "ALTER TABLE tasks ADD COLUMN track text NOT NULL DEFAULT '';\n"}, nil},
+		{"a dropped column", map[string]string{added: "-- the lane is gone\nALTER TABLE tasks DROP COLUMN lane;\n"},
+			[]string{added, "`ALTER TABLE tasks DROP COLUMN lane` drops", "_removal.sql"}},
+		{"a drop in an upper-case extension", map[string]string{"internal/schema/migrations/factoryd/20261203130000_x.SQL": "ALTER TABLE tasks DROP COLUMN lane;\n"},
+			[]string{"20261203130000_x.SQL", "`ALTER TABLE tasks DROP COLUMN lane` drops"}},
+		{"a renamed policy column", map[string]string{"internal/policy/schema.sql": "CREATE TABLE IF NOT EXISTS ledger (id bigserial);\nDROP TABLE IF EXISTS policy_current;\nALTER TABLE ledger RENAME COLUMN id TO n;\n"},
+			[]string{"internal/policy/schema.sql", "`ALTER TABLE ledger RENAME COLUMN id TO n` renames"}},
+		{"a removal", map[string]string{removal: "ALTER TABLE tasks DROP COLUMN lane;\n"}, nil},
+		{"a removal beside a test", map[string]string{removal: "ALTER TABLE tasks DROP COLUMN lane;\n", "main_test.go": "package main\n"}, nil},
+		{"a removal beside code", map[string]string{removal: "ALTER TABLE tasks DROP COLUMN lane;\n", "main.go": "package main\n\nfunc main() {}\n"},
+			[]string{removal + " is a removal", "also changes main.go", "A removal changes no code"}},
+		{"a policy column beside the old drop", map[string]string{"internal/policy/schema.sql": "CREATE TABLE IF NOT EXISTS ledger (id bigserial);\nDROP TABLE IF EXISTS policy_current;\nALTER TABLE ledger ADD COLUMN IF NOT EXISTS ref text NOT NULL DEFAULT '';\n"}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := RefuseRemovingMigrations(wipGit{}, dir, base, step(c.name, c.files))
+			if c.want == nil {
+				if err != nil {
+					t.Fatalf("RefuseRemovingMigrations = %v, want a pass", err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrPushRefused) {
+				t.Fatalf("RefuseRemovingMigrations = %v, want a refusal", err)
+			}
+			for _, w := range c.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("refusal %q does not carry %q", err, w)
+				}
+			}
+		})
 	}
 }
 

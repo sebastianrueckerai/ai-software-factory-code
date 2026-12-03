@@ -479,13 +479,13 @@ func (b *imageBook) OpenImageParks(context.Context) ([]ImagePark, error) {
 	return out, nil
 }
 
-func (b *imageBook) WakeImagePark(_ context.Context, task string, created time.Time, refused string) error {
+func (b *imageBook) WakeImagePark(_ context.Context, task string, created time.Time, refused string, kind ParkRefusalKind) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for i, p := range b.parks {
 		if p.Task == task && p.CreatedAt.Equal(created) && p.WokenAt == nil {
 			now := time.Now()
-			b.parks[i].WokenAt, b.parks[i].Refused = &now, refused
+			b.parks[i].WokenAt, b.parks[i].Refused, b.parks[i].RefusedKind = &now, refused, kind
 		}
 	}
 	return nil
@@ -887,8 +887,11 @@ func TestImagerWakesParkedCards(t *testing.T) {
 			t.Errorf("park %s woken %v, want %v", p.Task, p.WokenAt, woken)
 		}
 	}
-	if p := r.book.parks[3]; p.Refused != "#61 closed without a merge" {
+	if p := r.book.parks[3]; p.Refused != "#61 closed without a merge" || p.RefusedKind != RefusedClosed {
 		t.Fatalf("t-d's park = %+v, want its refusal", p)
+	}
+	if p := r.book.parks[4]; p.Task != "t-e" || p.Refused != "#62 merged without declaring image docs" || p.RefusedKind != RefusedUndeclared {
+		t.Fatalf("t-e's park = %+v, want its refusal", p)
 	}
 	if _, _, writes := r.fj.state(); len(writes) != 0 {
 		t.Fatalf("writes %q, want none: the pins are at their desired keys", writes)
@@ -1020,8 +1023,8 @@ func TestImagerWakesAParkWhoseImageNeverBuilds(t *testing.T) {
 	}
 	*r.now = t0.Add(3 * 46 * time.Minute)
 	r.pass(t)
-	refusal := "#60 merged, but image browser's build failed 3 times; the builder's run shows why"
-	if want := []string{"t-a image_ready browser: " + refusal}; !reflect.DeepEqual(r.signals.got, want) || r.book.parks[0].Refused != refusal {
+	refusal := "#60 merged, but image browser's build failed 3 times. The builder's run shows why"
+	if want := []string{"t-a image_ready browser: " + refusal}; !reflect.DeepEqual(r.signals.got, want) || r.book.parks[0].Refused != refusal || r.book.parks[0].RefusedKind != RefusedBuildFailed {
 		t.Fatalf("signals %q, park %+v; want %q", r.signals.got, r.book.parks[0], want)
 	}
 }

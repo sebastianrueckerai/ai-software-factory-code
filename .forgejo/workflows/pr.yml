@@ -78,6 +78,54 @@ jobs:
       # the volumes' disk use at the job's end, for sizing their limits
       - if: always()
         run: bash scripts/ci-volume-use.sh
+  # A migration only adds: the release that rolled last runs on this pull
+  # request's schema, beside the new pod during a roll and alone after a
+  # revert. The rolled release is FACTORY_COMMIT of k8s/factoryd.yaml at
+  # the base, which every roll writes. When the pull request changes a
+  # migration or the policy schema, the job copies the rolled tree, adds
+  # every file of this head's migration directories that the tree lacks,
+  # and puts this head's policy schema in its place. Then the rolled
+  # tree's own pg-test.sh runs its store tests: the test packages that use
+  # a test database, except internal/schema, which tests each migration's
+  # own conversion. Each test migrates its database with the rolled code
+  # and this schema, as the live database is. A red test names what the
+  # rolled code needs that this schema took away. The job sees only what
+  # a store test of the rolled release touches. The pull request's SQL
+  # runs here and may do whatever the test database allows, such as put
+  # a view where a renamed table was, so the job cannot tell a migration
+  # that hides what it removes. The scan of each migration at the push
+  # and in internal/schema's test holds that. The job lives here, closed
+  # to agent edits, as the package selection above does.
+  rolled-on-head:
+    runs-on: pr-untrusted
+    steps:
+      - uses: actions/checkout@v4
+      - name: the store tests of the rolled release on this schema
+        run: |
+          set -euo pipefail
+          base=${{ github.event.pull_request.base.sha }}
+          git fetch -q --depth=1 origin "$base"
+          if git diff --quiet "$base" HEAD -- internal/schema/migrations internal/policy/schema.sql; then
+            echo "this pull request changes no migration and not the policy schema"; exit 0
+          fi
+          rolled=$(git show "$base:k8s/factoryd.yaml" | sed -n '/name: FACTORY_COMMIT/{n;s/.*value: "\([0-9a-f]\{40\}\)"/\1/p}')
+          if [ -z "$rolled" ]; then echo "k8s/factoryd.yaml at $base names no FACTORY_COMMIT"; exit 1; fi
+          git fetch -q --depth=1 origin "$rolled"
+          work=$(mktemp -d)
+          git archive "$rolled" | tar -x -C "$work"
+          added=""
+          for f in internal/schema/migrations/*/*; do
+            if [ ! -e "$work/$f" ]; then cp "$f" "$work/$f"; added="$added $f"; fi
+          done
+          cp internal/policy/schema.sql "$work/internal/policy/schema.sql"
+          pkgs=$(git grep -l -e schematest -e _TEST_DATABASE_URL "$rolled" -- '*_test.go' ':!internal/schema' |
+            sed "s|^$rolled:||; s|/[^/]*$||; s|^|./|" | sort -u | xargs)
+          echo "the store tests of $rolled with this head's policy schema and its migrations:${added:- none new}"
+          echo "packages: $pkgs"
+          cd "$work"
+          scripts/pg-test.sh go test -count=1 -timeout 30m $pkgs
+      - if: always()
+        run: bash scripts/ci-volume-use.sh
   vet-and-format:
     runs-on: pr-untrusted
     steps:

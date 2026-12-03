@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -808,7 +809,11 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 			v, stop = failed("migration gate", err)
 			return nil, v, stop
 		}
-		return []string{"schema migration, human review required: " + strings.Join(g.Policy.Migrations, ", ")}, verdict{}, false
+		lines := []string{"schema migration, human review required: " + strings.Join(g.Policy.Migrations, ", ")}
+		if removals := slices.DeleteFunc(slices.Clone(g.Policy.Migrations), func(p string) bool { return !schema.IsRemoval(p) }); len(removals) > 0 {
+			lines = append(lines, "removal, which a revert does not bring back: "+strings.Join(removals, ", "))
+		}
+		return lines, verdict{}, false
 	case policy.StageReproduction:
 		v, decided, err := t.reproduction(&g.Reproduction, commit)
 		if decided {
@@ -817,6 +822,9 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 		if err != nil {
 			v, stop = failed("reproduction gate", err)
 			return nil, v, stop
+		}
+		if g.Reproduction.Unfiled {
+			return []string{reproUnfiled}, verdict{}, false
 		}
 		if !g.Reproduction.Passed() {
 			return []string{fmt.Sprintf("the task's reproduction command failed (exit %d) against %s: %s\noutput tail:\n%s",

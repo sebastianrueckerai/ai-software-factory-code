@@ -1585,7 +1585,8 @@ func TestCommitAndPushRefusesWorkflowDirChanges(t *testing.T) {
 // next session as a finding, like every no-push. An exact path glob
 // (internal/policy/schema.sql) marks one file for review, not a
 // directory of timestamped migrations, so it judges no name; an edited
-// migration keeps its name.
+// migration keeps its name. An added migration of the factory's schema
+// that drops a column is refused by the additive rule beside it.
 func TestCommitAndPushRefusesMisnamedMigrations(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -1663,6 +1664,10 @@ func TestCommitAndPushRefusesMisnamedMigrations(t *testing.T) {
 		}},
 		{name: "no-globs-passes", agent: func(dir string) {
 			migrations(dir, "0017_add_users.sql")
+			commitAll(dir)
+		}},
+		{name: "dropped-column-refused", globs: globs, wantRefuse: "internal/schema/migrations/factoryd/20261203120000_y_gone.sql", agent: func(dir string) {
+			add(dir, "ALTER TABLE x DROP COLUMN y;\n", "internal", "schema", "migrations", "factoryd", "20261203120000_y_gone.sql")
 			commitAll(dir)
 		}},
 	} {

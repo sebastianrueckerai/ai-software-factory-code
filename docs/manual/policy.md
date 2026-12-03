@@ -395,12 +395,79 @@ negative, except a final `settlement` row). Costs are LiteLLM's USD prices
 booked 1:1 as EUR, which errs high. The schema of `policy_versions`,
 `policy_activations`, `ledger` and `holds` lives in
 `internal/policy/schema.sql`. Both binaries share the `gateway` database
-and migrate all of it at boot (`internal/schema`): factoryd's and the
-gateway's migrations (`internal/schema/migrations/<set>/`, by file name)
-and then the policy schema, under one advisory lock, so whichever boots
-first migrates and the other waits. Each file applies once with its row
-in `schema_migrations`, logged as `migration <set>/<file> applied`; a
-boot with nothing to apply logs `migrations up to date`.
+and migrate all of it at boot (`internal/schema`): the policy schema,
+whole at every boot, and then factoryd's and the gateway's migrations
+(`internal/schema/migrations/<set>/`, by file name), under one advisory
+lock, so whichever boots first migrates and the other waits. Each
+migration applies once with its row in `schema_migrations`, logged as
+`migration <set>/<file> applied`. A boot with nothing to apply logs
+`migrations up to date`.
+
+A migration only adds. The release that rolled last is the commit that
+`FACTORY_COMMIT` of `k8s/factoryd.yaml` names at `main`. It runs on the
+new schema beside the new pod while a roll goes on, and alone after a
+revert. So a migration may add a table, an index that is not unique, a
+column that is nullable or has a default, and a constraint on a table it
+creates or on a new column in its `ADD COLUMN`. It may not drop, rename,
+change a type, set NOT NULL on an existing column, add a NOT NULL column
+without a default to an existing table, or add a constraint or a unique
+index to an existing table. PostgreSQL checks a new constraint on each
+later write, `NOT VALID` or not, so it can refuse a write of the release
+that rolled last. The policy schema follows the same rule. Three checks
+hold it:
+
+- The push rule `RefuseRemovingMigrations` refuses a push that adds such
+  a statement to a migration or to the policy schema. The refusal names
+  the file, the statement and the rule, and the next session gets it as
+  a finding. The worker's push and factoryd's interim push run it.
+- The test `TestEveryMigrationOnlyAdds` (`internal/schema`) scans every
+  migration and the policy schema in CI.
+- The job `rolled-on-head` of `pr.yml` runs the store tests of the
+  release that rolled last on the pull request's schema (see
+  operations.md, "Build and test").
+
+The push rule and the test share one scan, `schema.Contractions`. It
+reads the statements in the file's order, outside comments and string
+literals, and the statements in the body of a `DO` block or a function,
+in dollar quotes or in plain quotes. A name without a schema is in
+`public`, and a temporary table or view counts for nothing. A statement
+on a table that the file created before it passes. A drop of an index, a
+function with its argument list, a view, or a trigger, a policy, a rule
+or a constraint on its table, that a later statement of the file creates
+again, is a replacement and passes, unless it cascades. A constraint or
+a unique index made again in place of one the file dropped passes too.
+The scan refuses what it cannot read: an `EXECUTE` in a body, a `COPY`
+with a `PROGRAM`, and a set `search_path`, also one an `ALTER DATABASE`
+or `ALTER ROLE` keeps for later sessions. It cannot judge what a
+statement does to rows, such as an `UPDATE` or a `DELETE`, nor a
+constraint made again with fewer values. The job `rolled-on-head` sees
+these only where a store test of the rolled release meets them.
+
+Every file in a migration directory is a migration, and the scan reads
+it whatever its name. A boot applies no migration while one file's name
+is not `<UTC yyyymmddhhmmss>_<slug>.sql` or an old numbered name. The
+push rule `RefuseMisnamedMigrations` refuses an added file whose name
+ends in `.sql`, in any case, and is not `<UTC yyyymmddhhmmss>_<slug>.sql`.
+
+A removal is a migration that holds a statement the scan refuses. Its
+file name ends in `_removal.sql`:
+`<UTC yyyymmddhhmmss>_<slug>_removal.sql`. The scan skips it. A removal
+changes no code: the push rule refuses a push that adds a removal beside
+a change to a file that is no migration and no test. A removal belongs
+after the release that stopped using what it removes has rolled. Only
+the job `rolled-on-head` holds that: it runs the store tests of the
+release that rolled last, and a test of that release that touches what
+the removal takes fails. `GateMigration` shows each removal to the human
+in a paragraph of its own. The factory takes no backup before a removal,
+and a revert does not bring back what a removal took away. The
+migrations from before the rule stay as they are: `beforeTheRule` and
+`policyBeforeTheRule` in `internal/schema/additive_test.go` name them.
+
+Tests in `internal/policy` check the policy schema's blocks that convert
+an older database. Such a block goes in two releases: the first deletes
+its test, and the second, once the first has rolled, deletes the block.
+Before that, the job `rolled-on-head` runs the old test on a schema
+without the block, and the test fails.
 
 Both endpoints take the intake bearer token:
 
@@ -608,7 +675,10 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   class's tool list (`request_tool: {}`), never a tool card's session; a
   report session's brief does not name it, and factoryd refuses it there
   ("this session cannot wait for a new image: finish with what the
-  sandbox has").
+  sandbox has"). factoryd refuses at the call, too, an ask that cannot
+  park: an ask on the configuration repository, and a new image past the
+  project's four. The agent reads why and what to do, and its session
+  goes on.
   The agent asks for a tool its sandbox lacks instead of installing it.
   It goes the way of an escalation (an `agent_tool_request` intake event,
   the session stops with outcome `missing_tool`, the work in progress on
@@ -632,13 +702,16 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   image from the branch, its findings naming the tool's arrival. A tool
   card closed unmerged, merged without declaring the image, or merged
   with an image whose three builds left no signed image, reaches the next
-  session as why the tool did not come; so do, at once, a new image past
-  the project's four, an ask on the configuration repository, and, as a
-  backstop, a tool card's own ask (it declares tools it never gets). A
+  session as why the tool did not come. The park checks the call's
+  refusals again, and one that refuses there reaches the next session the
+  same way, with no row stored. A
   park that ends without its image drops the card's dependency on the
   tool card, in `task_deps` and on Forgejo, so the card's issue can
   close; a drop that still fails after its retries blocks nothing, and
-  the card's timeline notes it. Any ask after a refused park goes to a human, and so does an ask
+  the card's timeline notes it. Any ask after a park the imager refused goes to a human, with advice by the
+  refusal's kind (`image_parks.refused_kind`: the tool card closed, merged without declaring the image, or
+  merged with failed builds. A park that the release before the kind woke has none and gets the advice to
+  read the refusal), and so does an ask
   for the tool whose image arrived from a card on that image; a card not
   on it takes it at once. After 24 hours without a wake the card asks a human; the
   image's arrival ends that wait too. The asking session takes no number
@@ -713,6 +786,25 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   `schema-copy`, `template-update`, `revert`, `screening`).
   factoryd refuses any other session's ask ("this card cannot be cut:
   finish it as it is, or escalate").
+- `file_repro` (exactly one of `command`, at most 2000 bytes, with an
+  optional `in_test`, and `not_reproduced`, at most 1000 bytes): free,
+  through the class's tool list (`file_repro: {}`). A coding session files
+  its reproduction for `GateReproduction`. The session goes on, and the
+  last filing replaces the earlier one on the task. A filing belongs to
+  its session: the start of the card's next session clears it, so the
+  gate never counts an earlier session's filing on a later session's
+  change. A session factoryd takes over after a restart keeps its
+  filing. `command` is the
+  shell command that shows the fault of a card an alert filed: the gate
+  runs it at the reproduction base, where it must fail, and at the head,
+  where it must pass. With `in_test` the test itself builds the state
+  before the fix, and the gate runs the command at the head alone.
+  `not_reproduced` is the fault the agent fixed without a command that
+  shows it, on any card. factoryd refuses at the call, with a line that
+  names the fault: both fields or neither, `in_test` without `command`, a
+  `command` on a card whose issue carries one or that no alert filed, and
+  a `command` that `ValidateReproCommand` refuses (a `cd` it does not undo,
+  a `git worktree`).
 
 The fal and Replicate outputs are usually file URLs (`v3.fal.media`,
 `replicate.delivery`), which the sandbox's egress cannot fetch: the

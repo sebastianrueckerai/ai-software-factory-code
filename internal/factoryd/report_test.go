@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -848,6 +849,78 @@ func TestFileScreeningAnswer(t *testing.T) {
 	}
 	store.tasks["t1"] = withStatus(store.tasks["t1"], "done")
 	if found := file("t1", `{"verdict":"clear","reasons":[]}`); len(found) != 1 || !strings.Contains(found[0], "not running") {
+		t.Fatalf("a task that is done: %q", found)
+	}
+}
+
+// file_repro stores a coding session's reproduction on its task, the last
+// filing standing whole. It refuses a filing with both or neither of
+// command and not_reproduced, in_test without a command, a command that
+// leaves the checkout or creates a worktree, a command on a card whose
+// issue carries one or that no alert filed, an unknown field and a task
+// that is not running. A not_reproduced fault is taken on every card.
+func TestFileReproAnswer(t *testing.T) {
+	alert := Task{ID: "t-alert", Status: "running", Repository: "sf/r", Source: SourceAlert, Track: policy.TrackDirect}
+	runner, _, store := newTestRunner(t, alert, newFakeKube(), &fakeObjectStore{})
+	ctx := context.Background()
+	for _, task := range []Task{
+		{ID: "t-issue", Status: "running", Repository: "sf/r", Source: "webhook", ReproCommand: "make repro", Track: policy.TrackDirect},
+		{ID: "t-plain", Status: "running", Repository: "sf/r", Source: "webhook", Track: policy.TrackDirect},
+	} {
+		if err := store.CreateTask(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := func(taskID, answer string) []string {
+		t.Helper()
+		found, err := runner.FileAnswer(ctx, taskID, policy.ToolFileRepro, json.RawMessage(answer))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	const runsInPlace = ". File it again: undo each cd with cd -, and create no git worktree."
+	for _, c := range []struct{ task, answer, want string }{
+		{"t-alert", `{}`, "file_repro: file exactly one of `command` and `not_reproduced`."},
+		{"t-alert", `{"command":"go test ./x","not_reproduced":"the key"}`, "file_repro: file exactly one of `command` and `not_reproduced`."},
+		{"t-alert", `{"command":"  ","not_reproduced":" "}`, "file_repro: file exactly one of `command` and `not_reproduced`."},
+		{"t-alert", `{"not_reproduced":"the key","in_test":true}`, "file_repro: `in_test` goes with `command` only."},
+		{"t-alert", `{"command":"cd /tmp/x && make repro"}`,
+			"file_repro: the command runs cd out of the checked-out worktree: the sandbox has one checkout, the command runs in place" + runsInPlace},
+		{"t-alert", `{"command":"git worktree add /tmp/w && go test ./..."}`,
+			"file_repro: the command creates a git worktree: the sandbox has one checkout, the command runs in place" + runsInPlace},
+		{"t-alert", `{"command":"go test ./x","extra":1}`, `file_repro: the answer does not decode: json: unknown field "extra"`},
+		{"t-issue", `{"command":"go test ./x"}`,
+			"file_repro: this card's issue carries its reproduction command, and the gate runs that command. If you fixed a fault without reproducing it, file `not_reproduced`."},
+		{"t-plain", `{"command":"go test ./x"}`,
+			"file_repro: `command` is only for a card that an alert filed. If you fixed a fault without reproducing it, file `not_reproduced`."},
+	} {
+		if found := file(c.task, c.answer); !slices.Equal(found, []string{c.want}) {
+			t.Errorf("%s %s: findings %q, want %q", c.task, c.answer, found, c.want)
+		}
+		if got, _, _ := store.Task(ctx, c.task); got.AgentRepro != (answers.ReproAnswer{}) {
+			t.Errorf("%s %s: a refused filing was stored: %+v", c.task, c.answer, got.AgentRepro)
+		}
+	}
+	for _, c := range []struct {
+		task, answer string
+		want         answers.ReproAnswer
+	}{
+		{"t-alert", `{"command":" cd internal/x && go test -run TestY && cd - ","in_test":true}`,
+			answers.ReproAnswer{Command: "cd internal/x && go test -run TestY && cd -", InTest: true}},
+		{"t-alert", `{"not_reproduced":" the cache key "}`, answers.ReproAnswer{NotReproduced: "the cache key"}},
+		{"t-issue", `{"not_reproduced":"the cache key"}`, answers.ReproAnswer{NotReproduced: "the cache key"}},
+		{"t-plain", `{"not_reproduced":"the cache key"}`, answers.ReproAnswer{NotReproduced: "the cache key"}},
+	} {
+		if found := file(c.task, c.answer); len(found) != 0 {
+			t.Fatalf("%s %s: findings %q", c.task, c.answer, found)
+		}
+		if got, _, _ := store.Task(ctx, c.task); got.AgentRepro != c.want {
+			t.Fatalf("%s %s: stored %+v, want %+v", c.task, c.answer, got.AgentRepro, c.want)
+		}
+	}
+	store.tasks["t-alert"] = withStatus(store.tasks["t-alert"], "done")
+	if found := file("t-alert", `{"not_reproduced":"x"}`); !slices.Equal(found, []string{"file_repro: the task is done, not running"}) {
 		t.Fatalf("a task that is done: %q", found)
 	}
 }

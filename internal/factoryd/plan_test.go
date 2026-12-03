@@ -219,8 +219,8 @@ func TestValidatePlan(t *testing.T) {
 		"eleven acceptance":  {change(func(p *Plan) { p.Cards[0].Acceptance = slices.Repeat([]PlanItem{{Text: "a"}}, 11) }), []string{"plan: card foundation: 11 acceptance tests, want 1 to 10"}},
 		// A spec plan (piece 5) drafts the spec the members confirm; the
 		// finding is the same for none and for a blank outcome.
-		"no spec":       {change(func(p *Plan) { p.Spec = nil }), []string{`plan: no spec: draft the spec first, {"spec": {"outcome": "the outcome in a few sentences", "glossary": ["term: what it is"]}}. The humans confirm it before the criteria are fixed`}},
-		"blank outcome": {change(func(p *Plan) { p.Spec.Outcome = "  " }), []string{`plan: no spec: draft the spec first, {"spec": {"outcome": "the outcome in a few sentences", "glossary": ["term: what it is"]}}. The humans confirm it before the criteria are fixed`}},
+		"no spec":       {change(func(p *Plan) { p.Spec = nil }), []string{`plan: no spec: draft the spec first, {"spec": {"outcome": "the outcome in a few sentences", "glossary": ["term: what it is"], "deploy": false}}. The humans confirm it before the criteria are fixed`}},
+		"blank outcome": {change(func(p *Plan) { p.Spec.Outcome = "  " }), []string{`plan: no spec: draft the spec first, {"spec": {"outcome": "the outcome in a few sentences", "glossary": ["term: what it is"], "deploy": false}}. The humans confirm it before the criteria are fixed`}},
 		// The criteria cases edit one field of the criteria block or one
 		// citation; a broken criterion stays properly cited and a broken
 		// citation changes no criterion, so each case yields only the
@@ -342,7 +342,10 @@ func TestValidatePlanRounds(t *testing.T) {
 			[]string{`plan: card stats: acceptance item 1 cites "gone", which is no criterion of the plan`}},
 		"round card on gone-card": {change(twoRounds(), func(p *Plan) { p.Cards[3].DependsOn = []string{"gone-card"} }),
 			[]string{`plan: card stats: depends on "gone-card", which is no card of the plan`}},
-		"before rounds": {testPlan(), nil},
+		"deploy, an outline left": {deploys(roundOne()), nil},
+		"deploy, the last round":  {deploys(twoRounds()), []string{noDeployOwner}},
+		"deploy, a settled owner": {change(deploys(twoRounds()), func(p *Plan) { p.Cards[0].Directories = []string{"cmd/server", "internal/", "deploy/"} }), nil},
+		"before rounds":           {testPlan(), nil},
 		"an outline before rounds": {change(testPlan(), func(p *Plan) { p.Outline = []string{"dashboards"} }),
 			[]string{"plan: outline: this plan was filed before planning rounds and files every card at once. Leave the outline out"}},
 		"an outline before rounds, a criterion uncited": {change(testPlan(), func(p *Plan) {
@@ -4491,24 +4494,29 @@ func TestRunPlanRunsOnTheClassSessionModel(t *testing.T) {
 	}
 }
 
-// deploySpec is a spec with a Deploy line; noDeployOwner the refusal of a
-// plan without a card owning deploy/ against it.
-const (
-	deploySpec    = "Uptime\n\nDeploy: one Deployment with one replica, a Service on 8080. ADMIN_TOKEN comes from a Secret."
-	noDeployOwner = "the spec has a Deploy line and no card owns deploy/: add a card whose directories include deploy/ and whose brief names " +
-		"the manifests' changes (the Secret, the environment, the volume, the service)"
-)
+// noDeployOwner is the refusal of a plan whose spec deploys and whose cards'
+// directories hold no deploy/.
+const noDeployOwner = "plan: the spec deploys, and no card has deploy/ in its directories. Add deploy/ to the directories of one card, " +
+	"and name in its brief each change to the manifests under deploy/, such as a Secret, an environment variable, a volume or a Service"
 
-// deployPlan is testPlan whose third card, redirects, owns deploy/.
+// deploys is p with its spec's deploy set.
+func deploys(p Plan) Plan {
+	s := *p.Spec
+	s.Deploy = true
+	p.Spec = &s
+	return p
+}
+
+// deployPlan is testPlan whose spec deploys and whose third card,
+// redirects, owns deploy/.
 func deployPlan() Plan {
-	p := testPlan()
+	p := deploys(testPlan())
 	p.Cards[2].Directories = []string{"deploy/staging", "internal/links"}
 	return p
 }
 
-// Stage 16 item 3.6: a spec's Deploy line ("Deploy:" or a Deploy
-// heading, any case, leading blanks) needs a card owning deploy/: the
-// first card listing deploy or a path under it, cleaned.
+// The deploy owner is the first card listing deploy or a path under it,
+// cleaned.
 func TestDeployOwner(t *testing.T) {
 	dot := testPlan()
 	dot.Cards[3].Directories = []string{"./deploy"}
@@ -4517,47 +4525,44 @@ func TestDeployOwner(t *testing.T) {
 	near := testPlan()
 	near.Cards[1].Directories = []string{"deployment", "internal/deploy"}
 	for _, c := range []struct {
-		name, spec string
-		p          Plan
-		needed     bool
-		owner      string
+		name  string
+		p     Plan
+		owner string
 	}{
-		{"third card", deploySpec, deployPlan(), true, "redirects"},
-		{"no card", deploySpec, testPlan(), true, ""},
-		{"no deploy line", "Link shortener\n\nBuild a link shortener.", deployPlan(), false, ""},
-		{"heading", "Uptime\n\n## Deploy\n\nOne Deployment.", dot, true, "integration"},
-		{"lower case, indented", "Uptime\n\n  deploy: staging only.", both, true, "redirects"},
-		{"other paths", deploySpec, near, true, ""},
-		{"a sentence", "Uptime\n\nSee the deployment notes. We deploy: later.\nDeployment notes: none.", deployPlan(), false, ""},
-		{"Deployment heading", "Uptime\n\n## Deployment\n\nOne replica.", deployPlan(), true, "redirects"},
-		{"Deployment line", "Uptime\n\nDeployment: one replica", testPlan(), true, ""},
-		{"blank before the colon", "Uptime\n\nDeploy : x", deployPlan(), true, "redirects"},
+		{"third card", deployPlan(), "redirects"},
+		{"no card", testPlan(), ""},
+		{"dot", dot, "integration"},
+		{"the first of two", both, "redirects"},
+		{"other paths", near, ""},
 	} {
-		if needed, owner := deployOwner(c.spec, c.p); needed != c.needed || owner != c.owner {
-			t.Errorf("%s: deployOwner = %v %q, want %v %q", c.name, needed, owner, c.needed, c.owner)
+		if owner := deployOwner(c.p); owner != c.owner {
+			t.Errorf("%s: deployOwner = %q, want %q", c.name, owner, c.owner)
 		}
 	}
 }
 
-// A plan without a deploy owner against a Deploy spec files no cards, as a
-// cycle does; with one the cards are filed and the plan comment marks the
-// owner's row.
-func TestFileRevisionRefusesAPlanWithoutDeployOwner(t *testing.T) {
-	r, store, objects, fj, _ := fileRig(t, testPlan())
-	store.tasks["t-plan"] = func(tk Task) Task { tk.Objective = deploySpec; return tk }(store.tasks["t-plan"])
-	if ref := requestPlan(t, r); !slices.Equal(ref.Refused, []string{noDeployOwner}) || len(ref.Filed) != 0 {
-		t.Fatalf("ref %+v", ref)
+// A spec that deploys needs a card owning deploy/: without one the plan is
+// refused, with one it passes, and a spec that does not deploy needs none.
+func TestValidatePlanDeployOwner(t *testing.T) {
+	for name, tc := range map[string]struct {
+		plan Plan
+		want []string
+	}{
+		"no owner":            {deploys(testPlan()), []string{noDeployOwner}},
+		"an owner":            {deployPlan(), nil},
+		"no deploy, no owner": {testPlan(), nil},
+	} {
+		if got := validatePlan(fencePlan(tc.plan), testShape, testLimits, nil); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: validatePlan = %q\nwant %q", name, got, tc.want)
+		}
 	}
-	if fj.next != 1 || len(store.tasks) != 1 || len(fj.comments) != 1 || len(store.approvals) != 0 ||
-		fj.comments[0].body != "Revision 1 files no cards. The planner was told:\n\n- "+noDeployOwner {
-		t.Fatalf("issues up to #%d, rows %d, comments %v, approvals %+v", fj.next, len(store.tasks), fj.comments, store.approvals)
-	}
-	if steps := planSteps(t, objects, "t-plan"); !slices.Equal(steps, []string{"plan_refused [" + noDeployOwner + "]"}) {
-		t.Fatalf("steps %v", steps)
-	}
+}
 
-	r, store, _, fj, _ = fileRig(t, deployPlan())
-	store.tasks["t-plan"] = func(tk Task) Task { tk.Objective = deploySpec; return tk }(store.tasks["t-plan"])
+// A spec that deploys files its cards, and the plan's comment marks the
+// owner's row in a deploy column. A plan whose spec does not deploy has no
+// deploy column, though a card lists deploy/.
+func TestThePlanCommentMarksTheDeployOwner(t *testing.T) {
+	r, _, _, fj, _ := fileRig(t, deployPlan())
 	if ref := requestPlan(t, r); !slices.Equal(ref.Filed, []int64{2, 3, 4, 5}) || len(ref.Refused) != 0 {
 		t.Fatalf("ref %+v", ref)
 	}
@@ -4574,37 +4579,12 @@ func TestFileRevisionRefusesAPlanWithoutDeployOwner(t *testing.T) {
 			t.Fatalf("comment lacks %q:\n%s", want, fj.comments[0].body)
 		}
 	}
-	if body := planComment(Task{ID: "t-plan", Objective: "Link shortener"}, 1, deployPlan(), nil); !strings.Contains(body,
+	quiet := deployPlan()
+	quiet.Spec.Deploy = false
+	if body := planComment(1, quiet, nil); !strings.Contains(body,
 		"| # | key | role | title | size | depends on | issue |\n|---|---|---|---|---|---|---|\n") ||
 		!strings.Contains(body, "| 3 | redirects | feature | Redirects and clicks | small | foundation, links-api |  |\n") {
-		t.Fatalf("a spec without a Deploy line has a deploy column:\n%s", body)
-	}
-}
-
-// A plan without the deploy owner its Deploy spec needs goes back to the
-// planner through the real RequestPlan: no card is filed, and the planner
-// revises in exactly one new session with the finding, whose revision with
-// an owner files the cards and ends the plan done.
-func TestPlanWithoutDeployOwnerThePlannerRevises(t *testing.T) {
-	ctx := context.Background()
-	r, store, _, fj, _ := fileRig(t, testPlan())
-	store.tasks["t-plan"] = func(tk Task) Task { tk.Objective = deploySpec; return tk }(store.tasks["t-plan"])
-	raw, sha, _ := planSHA(deployPlan())
-	if n, err := store.AddPlanRevision(ctx, "t-plan", raw, sha); n != 2 || err != nil {
-		t.Fatalf("revision 2: %d, %v", n, err)
-	}
-	h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: store.plans["t-plan"][0].SHA256}, PlanResult{Revision: 2, SHA256: sha})
-	h.requestPlan = func(taskID string, revision int) (PlanRef, error) {
-		return r.RequestPlan(ctx, "t-plan", revision, 7)
-	}
-	if final := h.run(t); final != "done" || h.finals[0][1] != "plan revision 2 filed 4 cards" {
-		t.Fatalf("finals %v", h.finals)
-	}
-	if len(h.plans) != 2 || h.plans[0] != nil || !slices.Equal(h.plans[1], []string{noDeployOwner}) || !slices.Equal(h.requests, []int{1, 2}) {
-		t.Fatalf("plans %q requests %v", h.plans, h.requests)
-	}
-	if fj.next != 5 || len(cardsByKey(t, store)) != 4 || !strings.HasPrefix(fj.comments[0].body, "Revision 1 files no cards. The planner was told:\n\n- "+noDeployOwner) {
-		t.Fatalf("issues up to #%d, cards %v, comments %v", fj.next, cardsByKey(t, store), fj.comments)
+		t.Fatalf("a spec that does not deploy has a deploy column:\n%s", body)
 	}
 }
 
@@ -5467,10 +5447,10 @@ func TestPlanCommentNamesTakeOffMain(t *testing.T) {
 	p := testPlan()
 	p.TakeOffMain = []string{"old-api", "old|ui", "old-cli"}
 	p.TakeOffReasons = map[string]string{"old-api": "its queue cannot run", "old|ui": "it shows a|b"}
-	if body := planComment(Task{ID: "t-plan", Objective: "Link shortener"}, 2, p, nil); !strings.Contains(body, "\nTakes off main: old-api: its queue cannot run; old\\|ui: it shows a\\|b; old-cli.\n") {
+	if body := planComment(2, p, nil); !strings.Contains(body, "\nTakes off main: old-api: its queue cannot run; old\\|ui: it shows a\\|b; old-cli.\n") {
 		t.Fatalf("the comment does not name take_off_main:\n%s", body)
 	}
-	if body := planComment(Task{ID: "t-plan", Objective: "Link shortener"}, 1, testPlan(), nil); strings.Contains(body, "Takes off main") {
+	if body := planComment(1, testPlan(), nil); strings.Contains(body, "Takes off main") {
 		t.Fatalf("a revision that takes nothing off main says it does:\n%s", body)
 	}
 }

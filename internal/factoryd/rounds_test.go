@@ -210,6 +210,10 @@ func TestARoundSettlesAKeyItsSuccessorMerged(t *testing.T) {
 		if err := json.Unmarshal([]byte(podEnv(kube.podAt(0))["FINDINGS"]), &got); err != nil || len(got) == 0 || !strings.HasPrefix(got[0], head) {
 			t.Fatalf("FINDINGS %q (%v), want the last plan to begin %q", got, err, head)
 		}
+		// the planner answers the spec again, and file_replan wants its deploy
+		if !strings.Contains(got[0], `"deploy":false`) {
+			t.Fatalf("the last plan %q shows its spec without deploy", got[0])
+		}
 	})
 	t.Run("the round's filing", func(t *testing.T) {
 		r, store, _, one := rig(t)
@@ -588,32 +592,14 @@ func TestFileRevisionWantsTheTasksOfEarlierRounds(t *testing.T) {
 	}
 }
 
-// The deploy owner a Deploy line needs may come in any round up to the
-// last: a round with an outline files without one, the last round needs
-// one, and a merged card of an earlier round owning deploy/ counts.
-func TestFileRevisionLeavesTheDeployOwnerToTheLastRound(t *testing.T) {
-	deploy := func(store *fakeStore) {
-		plan := store.tasks["t-plan"]
-		plan.Objective = deploySpec
-		store.tasks["t-plan"] = plan
-	}
-	r, store, _, _, _ := fileRig(t, roundOne())
-	deploy(store)
-	if ref := requestPlan(t, r); !slices.Equal(ref.Filed, []int64{2, 3, 4}) || len(ref.Refused) != 0 {
-		t.Fatalf("round 1 without a deploy owner: %+v, want its three cards filed", ref)
-	}
-
-	r, store, _, fj, _ := roundTwoFiling(t, roundOne(), twoRounds())
-	deploy(store)
-	if res := fileRound(t, r, store, 2); !slices.Equal(res.Refused, []string{noDeployOwner}) || len(res.Issues) != 0 || fj.next != 4 {
-		t.Fatalf("the last round without a deploy owner: %+v, last issue #%d; want the refusal", res, fj.next)
-	}
-
-	one, two := roundOne(), twoRounds()
+// The last round of a spec that deploys files over a merged card of an
+// earlier round owning deploy/, and the plan's comment marks that card's
+// row in the deploy column.
+func TestTheLastRoundFilesOverASettledDeployOwner(t *testing.T) {
+	one, two := deploys(roundOne()), deploys(twoRounds())
 	one.Cards[0].Directories = []string{"cmd/server", "internal/", "deploy/"}
 	two.Cards[0].Directories = one.Cards[0].Directories
-	r, store, _, fj, _ = roundTwoFiling(t, one, two)
-	deploy(store)
+	r, store, _, fj, _ := roundTwoFiling(t, one, two)
 	if res := fileRound(t, r, store, 2); len(res.Refused) != 0 || !slices.Equal(res.Issues, []int64{5, 6}) {
 		t.Fatalf("the last round over a settled deploy owner: %+v, want stats #5 and integration #6", res)
 	}
@@ -628,7 +614,6 @@ func TestFileRevisionLeavesTheDeployOwnerToTheLastRound(t *testing.T) {
 // and its details blocks are the round's cards. A plan filed before rounds
 // reads as before.
 func TestPlanCommentNamesTheRound(t *testing.T) {
-	plan := Task{ID: "t-plan", Objective: "Link shortener"}
 	details := func(body string) []string {
 		var out []string
 		for _, s := range strings.Split(body, "<details><summary>")[1:] {
@@ -637,13 +622,13 @@ func TestPlanCommentNamesTheRound(t *testing.T) {
 		}
 		return out
 	}
-	one := planComment(plan, 1, roundOne(), nil)
+	one := planComment(1, roundOne(), nil)
 	if !strings.Contains(one, "- click: one redirect served\n\nRound 1. Still to plan, in later rounds:\n- click stats\n- the acceptance tests\n\n"+
 		"| # | key | role | title | size | depends on | issue |\n|---|---|---|---|---|---|---|\n") || strings.Contains(one, "round |") ||
 		!slices.Equal(details(one), []string{"foundation", "links-api", "redirects"}) {
 		t.Fatalf("round 1's comment:\n%s", one)
 	}
-	two := planComment(plan, 2, twoRounds(), nil)
+	two := planComment(2, twoRounds(), nil)
 	if !strings.Contains(two, "- click: one redirect served\n\nRound 2, the last.\n\n"+
 		"| # | key | role | title | size | depends on | issue | round |\n|---|---|---|---|---|---|---|---|\n"+
 		"| 1 | foundation | foundation | Foundation of layout, contract and schema | medium |  |  | 1 |\n") ||
@@ -651,7 +636,7 @@ func TestPlanCommentNamesTheRound(t *testing.T) {
 		!slices.Equal(details(two), []string{"stats", "integration"}) {
 		t.Fatalf("round 2's comment:\n%s", two)
 	}
-	before := planComment(plan, 1, testPlan(), nil)
+	before := planComment(1, testPlan(), nil)
 	if strings.Contains(before, "Round ") || strings.Contains(before, "round |") ||
 		!slices.Equal(details(before), []string{"foundation", "links-api", "redirects", "integration"}) {
 		t.Fatalf("the comment of a plan filed before rounds:\n%s", before)

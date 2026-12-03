@@ -335,7 +335,7 @@ func TestMCPListsTheTools(t *testing.T) {
 	for _, tl := range res.Tools {
 		names = append(names, tl.Name)
 	}
-	want := "analyze_image,delegate,deployment_health,digest,escalate,fal_run,file_cards,file_criteria,file_map,file_proofs,file_replan,file_revert,file_screening,file_spec,manual,replicate_predict,request_cut,request_info,request_tool,task_costs,web_scrape,web_search"
+	want := "analyze_image,delegate,deployment_health,digest,escalate,fal_run,file_cards,file_criteria,file_map,file_proofs,file_replan,file_repro,file_revert,file_screening,file_spec,manual,replicate_predict,request_cut,request_info,request_tool,task_costs,web_scrape,web_search"
 	if strings.Join(names, ",") != want {
 		t.Fatalf("tools = %v, want %s", names, want)
 	}
@@ -1011,9 +1011,11 @@ func TestRequestTool(t *testing.T) {
 		if res, err := tc.session.ListTools(context.Background(), nil); err != nil || slices.ContainsFunc(res.Tools, func(tl *mcp.Tool) bool { return tl.Name == policy.ToolRequestTool }) {
 			t.Fatalf("%s: a tool card's tools list request_tool: %v", k.source, err)
 		}
-		if text, isErr := tc.call(t, policy.ToolRequestTool, map[string]any{"tool": "ffmpeg", "need": "n"}); !isErr || !strings.Contains(text, "refused_capability") ||
-			!strings.Contains(text, "a tool card declares tools its sandbox never gets") || len(tc.escalator.asks) != 0 {
-			t.Fatalf("%s: a tool card's request_tool = %q", k.source, text)
+		want := "refused by policy (refused_capability): this card is a tool card. Its own sandbox never gets the tools it declares in `factory/images.yaml`. " +
+			"Declare the tool there and finish. The factory's build and the check of `factory/images.yaml` on this pull request test the file. " +
+			"The tool did not run. Do not retry this call."
+		if text, isErr := tc.call(t, policy.ToolRequestTool, map[string]any{"tool": "ffmpeg", "need": "n"}); !isErr || text != want || len(tc.escalator.asks) != 0 {
+			t.Fatalf("%s: a tool card's request_tool = %q, want %q", k.source, text, want)
 		}
 	}
 }
@@ -1787,8 +1789,8 @@ func TestDeploymentHealthTool(t *testing.T) {
 }
 
 // A card whose project lists no namespaces runs nothing in the cluster: it
-// is not offered deployment_health, and a call is refused as for a tool its
-// classes do not list, with no read at factoryd.
+// is not offered deployment_health, and a call is refused with why and
+// what to do instead, with no read at factoryd.
 func TestDeploymentHealthToolNeedsAProjectInTheCluster(t *testing.T) {
 	pv := toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2})
 	pv.Projects = map[string]policy.ProjectConfig{"code": {Repository: "sf/code"}}
@@ -1800,8 +1802,11 @@ func TestDeploymentHealthToolNeedsAProjectInTheCluster(t *testing.T) {
 	if slices.ContainsFunc(res.Tools, func(tl *mcp.Tool) bool { return tl.Name == policy.ToolDeploymentHealth }) {
 		t.Fatalf("tools/list offers %s to a project without namespaces", policy.ToolDeploymentHealth)
 	}
-	if text, isErr := e.call(t, policy.ToolDeploymentHealth, map[string]any{"deployment": "web"}); !isErr || !strings.Contains(text, "refused_capability") {
-		t.Fatalf("call = %q, %v; want the refusal", text, isErr)
+	want := "refused by policy (refused_capability): this card's project lists no namespaces, so nothing of it runs in the cluster to read. " +
+		"Go on without `deployment_health`. If the card needs a deployment's health, ask a human with `escalate`. " +
+		"The tool did not run. Do not retry this call."
+	if text, isErr := e.call(t, policy.ToolDeploymentHealth, map[string]any{"deployment": "web"}); !isErr || text != want {
+		t.Fatalf("call = %q, %v; want %q", text, isErr, want)
 	}
 	if len(e.deployments.calls) != 0 {
 		t.Fatalf("factoryd read %v for a project without namespaces", e.deployments.calls)
@@ -2311,6 +2316,35 @@ func TestFileScreeningTool(t *testing.T) {
 	}
 }
 
+// file_repro takes the reproduction object the answer type's schema
+// allows: a command past its bound is refused before factoryd sees it; a
+// refusal of factoryd's comes back with its findings; a stored filing
+// leaves the session going.
+func TestFileReproTool(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	text, isErr := e.call(t, policy.ToolFileRepro, map[string]any{"command": strings.Repeat("x", answers.MaxReproCommand+1)})
+	if !isErr || len(e.answers.in) != 0 {
+		t.Fatalf("a command past the bound = %q (%v), want a refusal and no hand-over (%v)", text, isErr, e.answers.in)
+	}
+	e.answers.res = AnswerFiled{Findings: []string{"file_repro: file exactly one of `command` and `not_reproduced`."}}
+	text, isErr = e.call(t, policy.ToolFileRepro, map[string]any{})
+	if want := "the answer was refused:\n- file_repro: file exactly one of `command` and `not_reproduced`.\nfix it and file again in this session"; !isErr || text != want {
+		t.Fatalf("refused = %q (%v), want %q", text, isErr, want)
+	}
+	e.answers.res = AnswerFiled{}
+	text, isErr = e.call(t, policy.ToolFileRepro, map[string]any{"command": "go test ./x -run TestY", "in_test": true})
+	if want := "Stored. The reproduction gate reads it after your session ends. A new filing replaces it. Carry on with the card."; isErr || text != want {
+		t.Fatalf("stored = %q (%v), want %q", text, isErr, want)
+	}
+	if a := e.lastAudit(t); a.Decision != "answer_stored" || a.Tool != policy.ToolFileRepro {
+		t.Fatalf("audit = %+v", a)
+	}
+	if want := []string{policy.ToolFileRepro, policy.ToolFileRepro}; !slices.Equal(e.answers.tools, want) ||
+		e.answers.in[0] != `{}` || e.answers.in[1] != `{"command":"go test ./x -run TestY","in_test":true}` {
+		t.Fatalf("hand-overs = %v %q", e.answers.tools, e.answers.in)
+	}
+}
+
 // file_map takes the map object the answer type's schema allows: a list past
 // 40 directories is refused with the bound before factoryd sees it; a map
 // inside is handed over as filed.
@@ -2343,10 +2377,10 @@ func TestPlannerFilingTools(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	card := map[string]any{"key": "links-api", "role": "feature", "title": "t", "why": "w", "summary": "s", "brief": "b", "acceptance": []any{map[string]any{"text": "x"}}, "size": "small"}
 	for tool, args := range map[string]map[string]any{
-		policy.ToolFileSpec:     {"spec": map[string]any{"outcome": "o"}, "summary": "s"},
+		policy.ToolFileSpec:     {"spec": map[string]any{"outcome": "o", "deploy": false}, "summary": "s"},
 		policy.ToolFileCriteria: {"criteria": []any{map[string]any{"id": "all_green", "kind": "invariant", "suite": "./..."}}},
 		policy.ToolFileCards:    {"cards": []any{card}},
-		policy.ToolFileReplan:   {"spec": map[string]any{"outcome": "o"}, "summary": "s", "cards": []any{card}, "criteria": []any{map[string]any{"id": "all_green", "kind": "invariant", "suite": "./..."}}},
+		policy.ToolFileReplan:   {"spec": map[string]any{"outcome": "o", "deploy": true}, "summary": "s", "cards": []any{card}, "criteria": []any{map[string]any{"id": "all_green", "kind": "invariant", "suite": "./..."}}},
 		policy.ToolFileRevert:   {"cards": []any{map[string]any{"key": "links-api", "reason": "the redirects break"}}},
 	} {
 		before := len(e.answers.in)
@@ -2369,6 +2403,12 @@ func TestPlannerFilingTools(t *testing.T) {
 	}
 	if len(e.answers.in) != before {
 		t.Fatalf("a refused card was handed over: %v", e.answers.in[before:])
+	}
+	if text, isErr := e.call(t, policy.ToolFileSpec, map[string]any{"spec": map[string]any{"outcome": "o"}, "summary": "s"}); !isErr || !strings.Contains(text, "deploy") {
+		t.Fatalf("a spec without deploy = %q (%v), want a refusal naming deploy", text, isErr)
+	}
+	if len(e.answers.in) != before {
+		t.Fatalf("a spec without deploy was handed over: %v", e.answers.in[before:])
 	}
 	e.answers.res = AnswerFiled{Findings: []string{"plan: card links-api: brief empty"}}
 	text, isErr := e.call(t, policy.ToolFileCards, map[string]any{"cards": []any{card}})

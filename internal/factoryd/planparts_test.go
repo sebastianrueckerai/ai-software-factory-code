@@ -335,7 +335,7 @@ func TestAFollowUpNamesTheCardOfItsFilingThatDoesIt(t *testing.T) {
 func TestThePlansCommentAndRowsListTheFollowUps(t *testing.T) {
 	p := testPlan()
 	p.Cards[1].FollowUps = []answers.FollowUp{{What: "the redirect a slug answers", Card: "redirects"}}
-	body := planComment(Task{ID: "t-plan", Objective: "Link shortener"}, 1, p, nil)
+	body := planComment(1, p, nil)
 	want := "Size: small\nLeaves the redirect a slug answers to Redirects and clicks (redirects).\n</details>"
 	if !strings.Contains(body, want) || strings.Count(body, "Leaves ") != 1 {
 		t.Fatalf("comment:\n%s\nwant one follow-up line, under links-api: %q", body, want)
@@ -362,6 +362,29 @@ func TestFileCardsRefusesAFollowUpOfNoOtherCard(t *testing.T) {
 	}
 	if err != nil || !slices.Equal(res.Findings, want) || res.Revision != 0 {
 		t.Fatalf("findings %q, revision %d, %v; want %q", res.Findings, res.Revision, err, want)
+	}
+}
+
+// A spec that deploys refuses the file_cards whose cards own no deploy/,
+// so no revision waits for a human's confirmation. The planner's next
+// file_cards with an owner stores revision 1.
+func TestFileCardsRefusesASpecThatDeploysWithNoOwner(t *testing.T) {
+	r, store, _ := draftRig(t)
+	ctx := context.Background()
+	seedEarlierParts(t, r, deployPlan())
+	res, err := r.FilePart(ctx, "t-plan", stepPlanCards, mustPart(t, stepPlanCards, testPlan()))
+	if err != nil || !slices.Equal(res.Findings, []string{noDeployOwner}) || res.Revision != 0 {
+		t.Fatalf("findings %q, revision %d, %v; want %q", res.Findings, res.Revision, err, noDeployOwner)
+	}
+	if _, ok, _ := store.PlanRevision(ctx, "t-plan", 0); ok {
+		t.Fatal("a plan without its deploy owner was stored")
+	}
+	res, err = r.FilePart(ctx, "t-plan", stepPlanCards, mustPart(t, stepPlanCards, deployPlan()))
+	if err != nil || len(res.Findings) != 0 || res.Revision != 1 {
+		t.Fatalf("the cards with an owner: %+v, %v; want revision 1", res, err)
+	}
+	if got, _, err := r.planAt(ctx, "t-plan", 0); err != nil || !got.Spec.Deploy {
+		t.Fatalf("revision 1's spec %+v, %v; want it to deploy", got.Spec, err)
 	}
 }
 

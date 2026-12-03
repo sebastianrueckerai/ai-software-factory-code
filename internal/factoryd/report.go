@@ -453,7 +453,8 @@ func parseScreening(text string) ScreenResult {
 // FileAnswer is the hand-over of the filing tools that store one answer
 // object: the running task it answers for, its object checked and kept, a
 // report task's as its summary, which the report's reader parses, the map
-// step's and a planner step's in the plan draft (FilePart). The findings are
+// step's and a planner step's in the plan draft (FilePart), a coding
+// session's reproduction on its task (fileRepro). The findings are
 // why a filing is refused, none when it is stored.
 func (r *Runner) FileAnswer(ctx context.Context, taskID, tool string, raw json.RawMessage) ([]string, error) {
 	t, _, err := r.task(ctx, taskID)
@@ -469,6 +470,8 @@ func (r *Runner) FileAnswer(ctx context.Context, taskID, tool string, raw json.R
 	switch tool {
 	case policy.ToolFileMap:
 		return r.fileMap(ctx, t, raw)
+	case policy.ToolFileRepro:
+		return r.fileRepro(ctx, t, raw)
 	case policy.ToolFileScreening:
 		source, check = SourceScreening, checkScreeningFiling
 	default:
@@ -485,6 +488,41 @@ func (r *Runner) FileAnswer(ctx context.Context, taskID, tool string, raw json.R
 		return found, nil
 	}
 	return nil, r.store.SetAgentSummary(ctx, t.ID, stored)
+}
+
+// fileRepro stores a coding session's reproduction on its running task, the
+// last filing standing. A command is checked as the issue's is at intake,
+// and only a card an alert filed takes one: every other card's gate runs
+// its issue's command or none.
+func (r *Runner) fileRepro(ctx context.Context, t Task, raw json.RawMessage) ([]string, error) {
+	const tool = policy.ToolFileRepro
+	if t.Status != "running" {
+		return []string{tool + ": the task is " + t.Status + ", not running"}, nil
+	}
+	var a answers.ReproAnswer
+	if found := decodeFiling(tool, raw, &a); found != nil {
+		return found, nil
+	}
+	a.Command, a.NotReproduced = strings.TrimSpace(a.Command), strings.TrimSpace(a.NotReproduced)
+	switch {
+	case (a.Command == "") == (a.NotReproduced == ""):
+		return []string{tool + ": file exactly one of `command` and `not_reproduced`."}, nil
+	case a.NotReproduced != "":
+		if a.InTest {
+			return []string{tool + ": `in_test` goes with `command` only."}, nil
+		}
+	case t.ReproCommand != "":
+		return []string{tool + ": this card's issue carries its reproduction command, and the gate runs that command. " +
+			"If you fixed a fault without reproducing it, file `not_reproduced`."}, nil
+	case t.Source != SourceAlert:
+		return []string{tool + ": `command` is only for a card that an alert filed. " +
+			"If you fixed a fault without reproducing it, file `not_reproduced`."}, nil
+	default:
+		if reason := ValidateReproCommand(a.Command); reason != "" {
+			return []string{tool + ": the command " + reason + ". File it again: undo each cd with cd -, and create no git worktree."}, nil
+		}
+	}
+	return nil, r.store.SetAgentRepro(ctx, t.ID, a)
 }
 
 // decodeFiling decodes a filed object into v, refusing a field it lacks.

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 )
 
 // The push rules, one rule set for both pushes: the worker's end push
@@ -237,8 +238,9 @@ func workflowTreeEntries(g PushGit, own, commit string) (map[string]string, erro
 // guard).
 var migrationName = regexp.MustCompile(`^[0-9]{14}_[a-z0-9_]+\.sql$`)
 
-// RefuseMisnamedMigrations stops a push that adds a .sql file under one
-// of the policy's migration directory globs — a glob with ** in it; an
+// RefuseMisnamedMigrations stops a push that adds a .sql file, its
+// extension in any case, under one of the policy's migration directory
+// globs — a glob with ** in it; an
 // exact path like internal/policy/schema.sql marks one file for review,
 // not a directory of timestamped migrations — whose name is off the
 // pattern. Only added files are judged: an edited migration keeps its
@@ -262,12 +264,65 @@ func RefuseMisnamedMigrations(g PushGit, globs []string, own, base, head string)
 		return err
 	}
 	for _, p := range strings.Split(out, "\n") {
-		if !strings.HasSuffix(p, ".sql") || !slices.ContainsFunc(dirs, func(glob string) bool { return policy.GlobMatch(glob, p) }) {
+		if !strings.EqualFold(path.Ext(p), ".sql") || !slices.ContainsFunc(dirs, func(glob string) bool { return policy.GlobMatch(glob, p) }) {
 			continue
 		}
 		if !migrationName.MatchString(path.Base(p)) {
 			return fmt.Errorf("%w: migration %s is misnamed: <UTC yyyymmddhhmmss>_<slug>.sql, never the next number", ErrPushRefused, p)
 		}
+	}
+	return nil
+}
+
+// RefuseRemovingMigrations stops a push that adds, to a migration of the
+// factory's schema or to the policy schema, a statement that the release
+// before it cannot run beside (schema.Contractions). A file the push adds
+// is judged whole, a file it edits by the statements its base lacks. A
+// removal is exempt from the scan and changes no code: a push that adds
+// one beside a change to a file that is no migration and no test is
+// refused. The listing runs with the flags of RefuseMisnamedMigrations.
+// CI runs the same scan over every file (TestEveryMigrationOnlyAdds in
+// internal/schema).
+func RefuseRemovingMigrations(g PushGit, own, base, head string) error {
+	out, err := g.Git(own, "-c", "core.quotePath=off", "diff", "--name-status", "--no-renames", base, head)
+	if err != nil {
+		return err
+	}
+	var removal, other string
+	for _, line := range strings.Split(out, "\n") {
+		status, p, ok := strings.Cut(line, "\t")
+		switch {
+		case !ok:
+			continue
+		case status == "A" && schema.IsRemoval(p):
+			removal = p
+		case !schema.IsMigration(p) && !strings.HasSuffix(p, "_test.go"):
+			other = p
+		}
+		if (status != "A" && status != "M") || !schema.MustOnlyAdd(p) {
+			continue
+		}
+		var before []schema.Contraction
+		if status == "M" {
+			text, err := g.Git(own, "show", base+":"+p)
+			if err != nil {
+				return err
+			}
+			before = schema.Contractions(text)
+		}
+		text, err := g.Git(own, "show", head+":"+p)
+		if err != nil {
+			return err
+		}
+		for _, c := range schema.Contractions(text) {
+			if !slices.Contains(before, c) {
+				return fmt.Errorf("%w: %s", ErrPushRefused, schema.OnlyAddsRefusal(p, c))
+			}
+		}
+	}
+	if removal != "" && other != "" {
+		return fmt.Errorf("%w: migration %s is a removal, and this push also changes %s. A removal changes no code. "+
+			"Push the removal with only migrations and tests beside it, and the change to %s in a push of its own.", ErrPushRefused, removal, other, other)
 	}
 	return nil
 }

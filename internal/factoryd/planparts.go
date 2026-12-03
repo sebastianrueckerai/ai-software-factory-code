@@ -91,10 +91,10 @@ func planFragment(part json.RawMessage) (Plan, error) {
 
 // specBody is the spec a filed answer holds, nil for one that holds none.
 func specBody(s answers.SpecBody) *Spec {
-	if strings.TrimSpace(s.Outcome) == "" && len(s.Glossary) == 0 {
+	if strings.TrimSpace(s.Outcome) == "" && len(s.Glossary) == 0 && !s.Deploy {
 		return nil
 	}
-	return &Spec{Outcome: s.Outcome, Glossary: s.Glossary}
+	return &Spec{Outcome: s.Outcome, Glossary: s.Glossary, Deploy: s.Deploy}
 }
 
 // partDoor decodes part as step's answer and checks it at its own door,

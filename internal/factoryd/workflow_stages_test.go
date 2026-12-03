@@ -264,6 +264,31 @@ func TestStagesHumanFindingsGoToTheCard(t *testing.T) {
 	}
 }
 
+// An alert-filed card whose session pushed a change and filed no
+// reproduction goes back to the agent with a finding that names
+// file_repro and both of its forms; the next session's filing passes.
+func TestStagesAnUnfiledReproductionGoesBackToTheAgent(t *testing.T) {
+	g := newGateHarnessWith(t, stagesWorkflow(3, nil), func(g *gateHarness) {
+		g.repro = []ReproResult{{Unfiled: true}, {NotReproduced: "the cache key"}}
+	})
+	g.onSessions(pushed("s1", "c1"), pushed("s2", "c1"))
+	g.onChecks(ChecksResult{State: ChecksSuccess})
+	g.signalAfter(10*time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+
+	g.run(t)
+	if len(g.sessions) != 2 || !slices.Equal(g.sessions[1].Findings, []string{reproUnfiled}) {
+		t.Fatalf("sessions %d, findings %q; want a second session told %q", len(g.sessions), g.sessions[len(g.sessions)-1].Findings, reproUnfiled)
+	}
+	for _, w := range []string{"file_repro", "`command`", "`not_reproduced`", "an alert filed this card"} {
+		if !strings.Contains(reproUnfiled, w) {
+			t.Errorf("finding %q does not name %q", reproUnfiled, w)
+		}
+	}
+	if !slices.Equal(g.steps[:4], []string{"policy", "repro c1", "policy", "repro c1"}) {
+		t.Fatalf("steps = %v, want the reproduction gate again on the second session's end", g.steps)
+	}
+}
+
 // on_findings fail ends the task at the stage.
 func TestStagesFailFindingsFailTheTask(t *testing.T) {
 	g := newGateHarnessWith(t, stagesWorkflow(3, func(w *policy.Process) {
@@ -1753,11 +1778,11 @@ func TestStagesGreenChecksKeepTheBesideGatesLadder(t *testing.T) {
 
 // A pull request of risk class migration runs the model review like any
 // class (backlog 68): the migration finding and the review's verdict are
-// both on the card.
+// both on the card. A removal gets a line of its own.
 func TestStagesMigrationClassRunsTheReview(t *testing.T) {
 	g := newGateHarnessWith(t, stagesWorkflow(3, nil), func(g *gateHarness) {
 		g.gate = PolicyGate{Class: "migration", Outcome: policy.OutcomeRequiresApproval, PolicyVersion: 7,
-			Migrations: []string{"internal/schema/migrations/factoryd/0033_unjudged.sql"}}
+			Migrations: []string{"internal/schema/migrations/factoryd/0033_unjudged.sql", "internal/schema/migrations/factoryd/20261203120000_lane_removal.sql"}}
 		g.review = Review{Verdict: "approve", Summary: "judges the open rows"}
 	})
 	g.onSessions(pushed("s1", "c1"))
@@ -1767,7 +1792,7 @@ func TestStagesMigrationClassRunsTheReview(t *testing.T) {
 	if final := g.run(t); final != "done" {
 		t.Fatalf("final = %q, finals %v", final, g.finals)
 	}
-	want := []string{"policy", "migration internal/schema/migrations/factoryd/0033_unjudged.sql", "repro c1", "review c1", "criteria c1", "approval c1", "merge"}
+	want := []string{"policy", "migration internal/schema/migrations/factoryd/0033_unjudged.sql,internal/schema/migrations/factoryd/20261203120000_lane_removal.sql", "repro c1", "review c1", "criteria c1", "approval c1", "merge"}
 	if !slices.Equal(g.steps, want) {
 		t.Fatalf("steps = %v, want %v", g.steps, want)
 	}
@@ -1775,7 +1800,10 @@ func TestStagesMigrationClassRunsTheReview(t *testing.T) {
 	if in.Review.Verdict != "approve" || in.Review.Summary != "judges the open rows" {
 		t.Fatalf("card review = %+v", in.Review)
 	}
-	if want := []string{"migration: schema migration, human review required: internal/schema/migrations/factoryd/0033_unjudged.sql"}; !slices.Equal(in.WhyHuman, want) {
+	if want := []string{
+		"migration: schema migration, human review required: internal/schema/migrations/factoryd/0033_unjudged.sql, internal/schema/migrations/factoryd/20261203120000_lane_removal.sql",
+		"migration: removal, which a revert does not bring back: internal/schema/migrations/factoryd/20261203120000_lane_removal.sql",
+	}; !slices.Equal(in.WhyHuman, want) {
 		t.Fatalf("why human = %q, want %q", in.WhyHuman, want)
 	}
 }

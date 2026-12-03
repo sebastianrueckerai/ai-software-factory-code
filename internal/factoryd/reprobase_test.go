@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -25,7 +26,7 @@ import (
 //     deployed build's roll), and the reproduction runs against that tree
 //     even though main has moved on;
 //  2. a guard-class fix's filing names a reproduction that constructs the
-//     pre-fix state within the test itself (a ```repro-in-test block),
+//     pre-fix state within the test itself (file_repro with in_test),
 //     and the gate accepts base = head with that in-test pair;
 //  3. an ordinary card keeps today's pair: its base is restamped from
 //     main's head at session start and the base run shows the bug.
@@ -158,8 +159,8 @@ func TestSignalCardReproducesAtThePinnedBase(t *testing.T) {
 }
 
 // A guard-class card's in-test reproduction passes the gate (the #518
-// ruling): the agent's ```repro-in-test block constructs the pre-fix
-// state within the test itself, the gate runs that one command at the
+// ruling): the agent's file_repro command with in_test constructs the
+// pre-fix state within the test itself, the gate runs that one command at the
 // head — the base is the head, no base pod — and its passing proves the
 // fix, for the auto merge too.
 func TestGuardClassCardReproducesInTest(t *testing.T) {
@@ -167,7 +168,7 @@ func TestGuardClassCardReproducesInTest(t *testing.T) {
 	task := gateTask
 	task.Source = SourceAlert
 	task.ReproBase = "roll-7" // pinned, but no base run happens
-	task.AgentSummary = "Guarded the unwired intake.\n\n```repro-in-test\n" + cmd + "\n```\nMerge it."
+	task.AgentRepro = answers.ReproAnswer{Command: cmd, InTest: true}
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
 	r, hub, _ := newTestRunner(t, task, kube, objects)

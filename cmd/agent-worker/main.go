@@ -1228,6 +1228,9 @@ func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAge
 	if err := refuseMisnamedMigrations(e, send, guard, head); err != nil {
 		return "", err
 	}
+	if err := factoryd.RefuseRemovingMigrations(pushRulesGit{context.Background(), e}, send, guard, head); err != nil {
+		return "", err
+	}
 	var cred pushCred
 	for asks := 0; ; asks++ {
 		if cred, err = pushToken(head); err != nil {

@@ -9,8 +9,12 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
+	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -22,10 +26,63 @@ var files embed.FS
 // files apply in name order.
 var sets = []string{"factoryd", "gateway"}
 
+var (
+	stampedName  = regexp.MustCompile(`^(\d{14})_[a-z0-9_]+\.sql$`)
+	numberedName = regexp.MustCompile(`^(\d{4})_[a-z0-9_]+\.sql$`)
+	// lastNumbered are the last numbered names, recorded in
+	// schema_migrations before migrations were named by their time
+	lastNumbered = map[string]int{"factoryd": 36, "gateway": 10}
+)
+
+// nameFault is why name, an entry of set's directory, is no migration's
+// name, "" when it is one: <UTC yyyymmddhhmmss>_<slug>.sql, or a number up
+// to the set's last numbered name.
+func nameFault(set, name string) string {
+	if m := stampedName.FindStringSubmatch(name); m != nil {
+		if _, err := time.Parse("20060102150405", m[1]); err != nil {
+			return m[1] + " is not a time"
+		}
+		return ""
+	}
+	if m := numberedName.FindStringSubmatch(name); m != nil {
+		if n, _ := strconv.Atoi(m[1]); n > lastNumbered[set] {
+			return fmt.Sprintf("numbered past %s/%04d; name it <UTC yyyymmddhhmmss>_<slug>.sql", set, lastNumbered[set])
+		}
+		return ""
+	}
+	return "not <UTC yyyymmddhhmmss>_<slug>.sql"
+}
+
+// migrations are the entries of fsys's sets in the order they apply, each
+// as <set>/<name>. An entry whose name is no migration's is an error, so
+// no file applies that the checks of a migration (IsMigration) pass by.
+func migrations(fsys fs.FS) ([]string, error) {
+	var names []string
+	for _, set := range sets {
+		entries, err := fs.ReadDir(fsys, "migrations/"+set)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if f := nameFault(set, e.Name()); f != "" {
+				return nil, fmt.Errorf("migration %s/%s: %s", set, e.Name(), f)
+			}
+			names = append(names, set+"/"+e.Name())
+		}
+	}
+	return names, nil
+}
+
 // Migrate applies the policy schema, then every migration not yet recorded
 // in schema_migrations, each file with its record in one transaction. It
-// logs each migration it applies, or that the schema was up to date.
+// logs each migration it applies, or that the schema was up to date. An
+// entry of a set whose name is no migration's stops it before it applies
+// anything.
 func Migrate(ctx context.Context, db *sql.DB) (err error) {
+	names, err := migrations(files)
+	if err != nil {
+		return err
+	}
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
@@ -47,30 +104,23 @@ func Migrate(ctx context.Context, db *sql.DB) (err error) {
 	if err := policy.Migrate(ctx, db); err != nil {
 		return err
 	}
-	for _, set := range sets {
-		entries, err := files.ReadDir("migrations/" + set)
+	for _, name := range names {
+		var done bool
+		if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name = $1)`, name).Scan(&done); err != nil {
+			return err
+		}
+		if done {
+			continue
+		}
+		text, err := files.ReadFile("migrations/" + name)
 		if err != nil {
 			return err
 		}
-		for _, e := range entries {
-			name := set + "/" + e.Name()
-			var done bool
-			if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name = $1)`, name).Scan(&done); err != nil {
-				return err
-			}
-			if done {
-				continue
-			}
-			text, err := files.ReadFile("migrations/" + name)
-			if err != nil {
-				return err
-			}
-			if err := apply(ctx, conn, name, string(text)); err != nil {
-				return fmt.Errorf("migrate %s: %w", name, err)
-			}
-			log.Printf("migration %s applied", name)
-			applied++
+		if err := apply(ctx, conn, name, string(text)); err != nil {
+			return fmt.Errorf("migrate %s: %w", name, err)
 		}
+		log.Printf("migration %s applied", name)
+		applied++
 	}
 	if applied == 0 {
 		log.Printf("migrations up to date")
@@ -111,117 +161,119 @@ func splitStatements(text string) []string {
 	return stmts
 }
 
-// stripLineComments removes "--" to end-of-line comments, skipping over
-// single-quoted strings (” escapes included) and dollar-quoted blocks, so
-// a -- inside 'a--b' or $tag$...$tag$ stays put.
+// stripLineComments removes "--" to end-of-line comments outside string
+// literals, dollar-quoted blocks, quoted names and block comments, so a
+// -- inside 'a--b' or $tag$...$tag$ stays put.
 func stripLineComments(text string) string {
 	var b strings.Builder
 	b.Grow(len(text))
 	for i := 0; i < len(text); {
-		switch {
-		case text[i] == '\'':
-			j := i + 1
-			for j < len(text) {
-				if text[j] == '\'' {
-					if j+1 < len(text) && text[j+1] == '\'' { // '' escape
-						j += 2
-						continue
-					}
-					j++
-					break
-				}
-				j++
-			}
-			b.WriteString(text[i:j])
-			i = j
-		case text[i] == '$':
-			end, tag, ok := dollarTagAt(text, i)
-			if !ok {
-				b.WriteByte(text[i])
-				i++
-				continue
-			}
-			close := strings.Index(text[end:], tag)
-			if close < 0 { // unterminated: keep the rest verbatim
-				b.WriteString(text[i:])
-				return b.String()
-			}
-			j := end + close + len(tag)
-			b.WriteString(text[i:j])
-			i = j
-		case text[i] == '-' && i+1 < len(text) && text[i+1] == '-':
+		if end := quotedEnd(text, i); end > i {
+			b.WriteString(text[i:end])
+			i = end
+			continue
+		}
+		if strings.HasPrefix(text[i:], "--") {
 			if nl := strings.IndexByte(text[i:], '\n'); nl >= 0 {
 				i += nl // keep the newline
 			} else {
 				i = len(text)
 			}
-		default:
-			b.WriteByte(text[i])
-			i++
+			continue
 		}
+		b.WriteByte(text[i])
+		i++
 	}
 	return b.String()
 }
 
 // splitOutsideStrings splits text on every byte sep that lies outside a
-// single-quoted string and outside a dollar-quoted block. Comments must be
-// stripped before this runs.
+// string literal, a dollar-quoted block, a quoted name and a block
+// comment. Line comments must be stripped before this runs.
 func splitOutsideStrings(text string, sep byte) []string {
 	var parts []string
 	start := 0
 	for i := 0; i < len(text); {
-		switch {
-		case text[i] == '\'':
-			j := i + 1
-			for j < len(text) {
-				if text[j] == '\'' {
-					if j+1 < len(text) && text[j+1] == '\'' {
-						j += 2
-						continue
-					}
-					j++
-					break
-				}
-				j++
-			}
-			i = j
-		case text[i] == '$':
-			end, tag, ok := dollarTagAt(text, i)
-			if !ok {
-				i++
-				continue
-			}
-			close := strings.Index(text[end:], tag)
-			if close < 0 {
-				i = end
-			} else {
-				i = end + close + len(tag)
-			}
-		case text[i] == sep:
-			parts = append(parts, text[start:i])
-			i++
-			start = i
-		default:
-			i++
+		if end := quotedEnd(text, i); end > i {
+			i = end
+			continue
 		}
+		if text[i] == sep {
+			parts = append(parts, text[start:i])
+			start = i + 1
+		}
+		i++
 	}
 	return append(parts, text[start:])
 }
 
-// dollarTagAt reports the open tag "$tag$" of a dollar-quoted block at i:
-// its end (just past the closing delimiter) and the closing delimiter,
-// which carries the same tag ("$tag$"). ok is false when i does not open
-// one, so positional parameters like $1 never look like tags.
-func dollarTagAt(text string, i int) (end int, tag string, ok bool) {
-	j := i + 1
-	for j < len(text) && (isIdentByte(text[j])) {
-		j++
+// quotedEnd is the end of the string literal, dollar-quoted block, quoted
+// name or block comment that opens at i, or i when none does. An
+// unterminated one ends with the text.
+func quotedEnd(text string, i int) int {
+	if _, _, end, ok := literalAt(text, i); ok {
+		return end
 	}
-	if j >= len(text) || text[j] != '$' {
-		return 0, "", false
+	var closing string
+	switch {
+	case text[i] == '"':
+		closing = `"`
+	case strings.HasPrefix(text[i:], "/*"):
+		closing = "*/"
+	default:
+		return i
 	}
-	delim := text[i : j+1]
-	return j + 1, delim, true
+	if end := strings.Index(text[i+len(closing):], closing); end >= 0 {
+		return i + 2*len(closing) + end
+	}
+	return len(text)
+}
+
+// literalAt reports the string literal or dollar-quoted block that opens
+// at i: where its content starts and ends, and its end. A quote doubles
+// itself, and in an escape string (E and a quote) a backslash escapes the
+// next byte. ok is false when none opens at i: a $ or an E inside a word
+// opens nothing, nor does a positional parameter like $1. A quote opens a
+// string after any byte, as in B'101' or N'x'. An unterminated literal
+// ends with the text.
+func literalAt(text string, i int) (open, closing, end int, ok bool) {
+	if text[i] != '\'' && i > 0 && (isIdentByte(text[i-1]) || text[i-1] == '$') {
+		return 0, 0, 0, false
+	}
+	switch {
+	case text[i] == '$':
+		j := i + 1
+		for j < len(text) && isIdentByte(text[j]) {
+			j++
+		}
+		if j >= len(text) || text[j] != '$' || (j > i+1 && text[i+1] >= '0' && text[i+1] <= '9') {
+			return 0, 0, 0, false
+		}
+		tag := text[i : j+1]
+		c := strings.Index(text[j+1:], tag)
+		if c < 0 {
+			return j + 1, len(text), len(text), true
+		}
+		return j + 1, j + 1 + c, j + 1 + c + len(tag), true
+	case text[i] == '\'' || (text[i]|0x20) == 'e' && i+1 < len(text) && text[i+1] == '\'':
+		escapes := text[i] != '\''
+		open = i + 1
+		if escapes {
+			open++
+		}
+		for j := open; j < len(text); j++ {
+			switch {
+			case escapes && text[j] == '\\':
+				j++
+			case text[j] == '\'' && j+1 < len(text) && text[j+1] == '\'':
+				j++
+			case text[j] == '\'':
+				return open, j, j + 1, true
+			}
+		}
+		return open, len(text), len(text), true
+	}
+	return 0, 0, 0, false
 }
 
 func isIdentByte(c byte) bool {

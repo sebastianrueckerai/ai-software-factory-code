@@ -20,12 +20,16 @@ activities, each with a timeline step and a comment on the pull request:
    changed lines and the bound.
 2. `GateMigration`, when a migration-class path changed: the comment and
    the approval card list them under "schema migration: human review
-   required".
+   required". A migration only adds (see policy.md). A removal is a
+   migration whose name ends in `_removal.sql`. The comment gives the
+   removals a paragraph of their own, and the approval card a line of
+   their own. Both say that a revert does not bring back what a removal
+   took away.
 3. `GateReproduction`, when the task carries a reproduction
    (`repro_command`: the issue body's first fenced block labelled `repro`,
    or `repro_command` on `POST /tasks`; for an issue filed from a SigNoz
-   alert, which carries none, the repro block that opens the agent's last
-   message (no other issue takes the agent's),
+   alert, which carries none, the `command` the agent filed with
+   `file_repro` (no other issue takes the agent's),
    marked `ByAgent` for the review, which judges whether it tests the
    reported fault): a fresh sandbox namespace, a read
    token on the task's repository only, and one pod of the worker image
@@ -50,7 +54,12 @@ activities, each with a timeline step and a comment on the pull request:
    base too is recorded `not_reproduced_at_base` and proves no fix. Exit 0
    at the head passes the gate. Anything else at the head sends the next attempt back to the agent on the stronger rung with
    the exit code and the output tail as findings, like red checks. The
-   namespace and the token go when it ends.
+   namespace and the token go when it ends. A card an alert filed whose
+   issue carries no command, and whose session filed nothing with
+   `file_repro`, runs no pod: the gate records `no file_repro filing`,
+   and the stage sends the card back to the agent with a finding that
+   names `file_repro` and both its forms, like red checks. Only at the
+   stage's cap does the card go to a human.
 4. `ModelReview` asks the `review_model` of the task's class for
    `{"verdict": "approve|concerns", "summary", "findings"}` over the brief
    (with the issue author and their standing, writer or outside account:
@@ -131,8 +140,8 @@ activities, each with a timeline step and a comment on the pull request:
    test was wrong. A plain review answer that carries `note`,
    `adjudicated`, `dropped`, `criteria`, `behaviours` or `gate_criteria`
    is refused. When the agent fixed
-   a fault it did not reproduce exactly (a `not_reproduced:` line in its
-   last message, which the brief asks for; `GateReproduction` comments it
+   a fault it did not reproduce exactly (`not_reproduced` filed with
+   `file_repro`; `GateReproduction` comments it
    and records "not reproduced" instead of "skipped"), the answer must
    carry `"strict_improvement": true|false`. A gateway refusal
    (`refused_budget` at the task's cap: "model review refused by the
@@ -824,7 +833,11 @@ round files `min_cards` to `max_cards` cards, a later round 1 to
 `max_cards`; a later round holds at most one foundation card; the
 integration card comes only in the round that empties the outline, in
 its count, on its round's cards only; every criterion is cited by some
-card of some round, checked in the last round. `ValidatePlan` judges
+card of some round, checked in the last round. The spec's `deploy` says
+whether the work changes the manifests under `deploy/`. When it is true,
+one card of some round has `deploy/` in its `directories`, checked in the
+last round. The plan's comment marks that card in a deploy column.
+`ValidatePlan` judges
 it (one line per finding); factoryd adds every card's edge to the
 foundation card and the integration card's to every other, within one
 round (the earlier rounds are merged before a round starts), and refuses

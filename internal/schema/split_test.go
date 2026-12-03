@@ -127,40 +127,19 @@ func TestEveryMigrationFileSplitsIntoRealStatements(t *testing.T) {
 	}
 }
 
-// The carry column (the pull request whose head a card's clone supplies)
-// is additive: one column, nothing else.
-func TestTaskCarryMigrationOnlyAddsColumns(t *testing.T) {
-	text, err := files.ReadFile("migrations/factoryd/20261101000000_task_carry_pr.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{
-		"ALTER TABLE tasks ADD COLUMN IF NOT EXISTS carry_pr bigint NOT NULL DEFAULT 0",
-	}
-	if got := splitStatements(string(text)); !slices.Equal(got, want) {
-		t.Fatalf("statements = %#v, want %#v", got, want)
-	}
-}
-
-// The console's summary and accent (stage 15, phase 3a) are additive:
-// two nullable columns, nothing else.
-func TestTaskSummaryAccentMigrationOnlyAddsColumns(t *testing.T) {
-	text, err := files.ReadFile("migrations/factoryd/20261010234720_task_summary_accent.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{
-		"ALTER TABLE tasks ADD COLUMN IF NOT EXISTS human_summary text",
-		"ALTER TABLE tasks ADD COLUMN IF NOT EXISTS accent text",
-	}
-	if got := splitStatements(string(text)); !slices.Equal(got, want) {
-		t.Fatalf("statements = %#v, want %#v", got, want)
-	}
-}
-
 func firstLine(s string) string {
 	if nl := strings.IndexByte(s, '\n'); nl >= 0 {
 		return s[:nl]
 	}
 	return s
+}
+
+// An escape string's backslash escapes its quote, a quoted name and a block
+// comment hold a ";" as text: none ends a statement.
+func TestSplitStatementsReadsEscapeStringsNamesAndBlockComments(t *testing.T) {
+	text := `SELECT E'it\'s;'; /* one; two */ SELECT "a;b" FROM t; SELECT N'a.;'; SELECT 'x'`
+	want := []string{`SELECT E'it\'s;'`, `/* one; two */ SELECT "a;b" FROM t`, `SELECT N'a.;'`, `SELECT 'x'`}
+	if got := splitStatements(text); !slices.Equal(got, want) {
+		t.Fatalf("statements = %q, want %q", got, want)
+	}
 }

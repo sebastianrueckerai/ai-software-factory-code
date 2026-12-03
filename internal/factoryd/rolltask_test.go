@@ -408,35 +408,36 @@ type rollForgejo struct {
 	rawReads []string                     // "path@ref" of every raw file read
 	pinned   string                       // the FACTORY_COMMIT main's pins name, the last hand roll when empty
 
-	issues      []string // "title\n\nbody"
-	comments    []string // "#n body"
-	commentsOff bool     // the issue comments answer 500
-	commentFail string   // the issue whose next comment answers 500
-	commits     []map[string]any
-	synced      int
-	calls       []string
-	touched     map[string][]string            // commit -> the files it changes; a head listed here is the only commit its range holds; unlisted: main.go
-	rolled      map[string][]string            // commit -> the files it changes, over touched, for a range from the last merged roll
-	carries     map[string][]map[string]any    // base...head -> the commits the commits listing gives, the chain recorder's carry
-	forkParents map[string][]string            // fork commit -> its parents (a merge commit has several)
-	forkDiffs   map[string][]string            // fork "base...head" -> the files it changes
-	statuses    map[string][]map[string]string // commit -> its statuses (status, context, target_url, created_at)
-	reported    []string                       // "sha state context" of every status the roller reported
-	statusFails map[string]int                 // commit -> how many status posts on it answer 500 first
-	pulls       []string                       // "head title" of every pull request opened
-	pullBodies  []string                       // the body of each
-	deps        []string                       // "issue on dependency" of every issue dependency added
-	depsDown    bool                           // Forgejo answers 500 on the issue dependencies
-	logs        map[string]string              // a job's target_url -> its raw log, served to the bot's session
-	unreadable  map[string]bool                // a job's target_url whose log Forgejo cannot open
-	closed      []string                       // the number of every issue closed
-	jobs        map[int64][]map[string]any     // run id -> its jobs (actionJob), as actions/runs/{id}/jobs lists them
-	jobsDown    bool                           // actions/runs/{id}/jobs answers 500
-	runsDown    bool                           // actions/runs answers 500
-	jobLogs     map[string]string              // "job id/attempt" -> that attempt's log, as actions/jobs/{id}/logs serves it; unlisted: 404
-	rerun       int                            // the status a job's re-run answers; 0 is 204
-	rerunOf     map[int64]int                  // job id -> the status its re-run answers, over rerun
-	reruns      []string                       // "token job" of every job re-run asked
+	issues       []string // "title\n\nbody"
+	comments     []string // "#n body"
+	commentsOff  bool     // the issue comments answer 500
+	commentFail  string   // the issue whose next comment answers 500
+	commits      []map[string]any
+	synced       int
+	calls        []string
+	touched      map[string][]string            // commit -> the files it changes; a head listed here is the only commit its range holds; unlisted: main.go
+	rolled       map[string][]string            // commit -> the files it changes, over touched, for a range from the last merged roll
+	carries      map[string][]map[string]any    // base...head -> the commits the commits listing gives, the chain recorder's carry
+	forkParents  map[string][]string            // fork commit -> its parents (a merge commit has several)
+	forkDiffs    map[string][]string            // fork "base...head" -> the files it changes
+	statuses     map[string][]map[string]string // commit -> its statuses (status, context, target_url, created_at)
+	reported     []string                       // "sha state context" of every status the roller reported
+	statusFails  map[string]int                 // commit -> how many status posts on it answer 500 first
+	pulls        []string                       // "head title" of every pull request opened
+	pullBodies   []string                       // the body of each
+	deps         []string                       // "issue on dependency" of every issue dependency added
+	depsDown     bool                           // Forgejo answers 500 on the issue dependencies
+	logs         map[string]string              // a job's target_url -> its raw log, served to the bot's session
+	unreadable   map[string]bool                // a job's target_url whose log Forgejo cannot open
+	closed       []string                       // the number of every issue closed
+	jobs         map[int64][]map[string]any     // run id -> its jobs (actionJob), as actions/runs/{id}/jobs lists them
+	jobsDown     bool                           // actions/runs/{id}/jobs answers 500
+	contentsDown bool                           // the contents API answers 500
+	runsDown     bool                           // actions/runs answers 500
+	jobLogs      map[string]string              // "job id/attempt" -> that attempt's log, as actions/jobs/{id}/logs serves it; unlisted: 404
+	rerun        int                            // the status a job's re-run answers; 0 is 204
+	rerunOf      map[int64]int                  // job id -> the status its re-run answers, over rerun
+	reruns       []string                       // "token job" of every job re-run asked
 
 	// the roll branch's writes: what each contents commit changed on it,
 	// the pull request updates (its rebases), and the pull requests the
@@ -617,6 +618,8 @@ func (f *rollForgejo) srv(t *testing.T) (*Forgejo, *Registry) {
 				return
 			}
 			io.WriteString(w, content)
+		case r.Method == "GET" && strings.HasPrefix(p, "/contents/") && f.contentsDown:
+			http.Error(w, "boom", http.StatusInternalServerError)
 		case r.Method == "GET" && strings.HasPrefix(p, "/contents/"):
 			path := strings.TrimPrefix(p, "/contents/")
 			content, ok := f.files[repo+"@"+q.Get("ref")][path]

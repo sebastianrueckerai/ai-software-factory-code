@@ -848,6 +848,9 @@ func (h *forgejoHub) srv(t *testing.T) *httptest.Server {
 			io.WriteString(w, h.issue)
 		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/attachments/") && h.attachments != nil:
 			w.Write(h.attachments[strings.TrimPrefix(r.URL.Path, "/attachments/")])
+		case r.Method == "GET" && r.URL.Path == "/api/v1/repos/sf/repo/contents/"+imagesPath:
+			// the repository declares no images: a request_tool's check finds none
+			http.NotFound(w, r)
 		default:
 			t.Errorf("unexpected forgejo call %s %s", r.Method, r.URL.Path)
 		}

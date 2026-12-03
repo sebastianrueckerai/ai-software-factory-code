@@ -588,7 +588,7 @@ func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.Ha
 			switch {
 			case errors.Is(err, ErrNoLiveSession):
 				status = http.StatusConflict
-			case errors.Is(err, ErrNoImageWait), errors.Is(err, ErrNoCut):
+			case errors.Is(err, ErrNoImageWait), errors.Is(err, ErrNoCut), errors.As(err, new(ErrImageRequest)):
 				status = http.StatusUnprocessableEntity
 			}
 			http.Error(w, err.Error(), status)

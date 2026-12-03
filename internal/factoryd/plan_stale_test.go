@@ -697,7 +697,7 @@ func TestPlanCommentNamesTheReplacedCriterion(t *testing.T) {
 	p.Criteria[0].Replaces = "links_crud"
 	p.Cards[1].Acceptance[0].Criterion = "links_crud_v2"
 	p.Cards[3].Acceptance[1].Criterion = "links_crud_v2"
-	body := planComment(Task{ID: "t-plan", Objective: "Link shortener"}, 2, p, nil)
+	body := planComment(2, p, nil)
 	if !strings.Contains(body, "links_crud_v2 (replaces links_crud)") {
 		t.Fatalf("the comment hides the replaced id:\n%s", body)
 	}

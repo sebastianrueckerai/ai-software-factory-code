@@ -641,6 +641,11 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ScreeningAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileScreening, in), nil, nil
 		})
+	mcp.AddTool(srv, filingTool[answers.ReproAnswer](policy.ToolFileRepro, "Call it before you end when an alert filed this card, or when you fixed a fault no command shows. "+
+		"File `command`, the command that shows the fault, or `not_reproduced`, the fault in words. The gate reads this session's last filing. Your session goes on."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReproAnswer) (*mcp.CallToolResult, any, error) {
+			return s.fileAnswer(ctx, c, policy.ToolFileRepro, in), nil, nil
+		})
 	mcp.AddTool(srv, filingTool[answers.MapAnswer](policy.ToolFileMap, "File your map of the repository. A refusal names what to fix: file again. A stored map is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.MapAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, c, policy.ToolFileMap, in), nil, nil
@@ -747,12 +752,27 @@ func (s *Server) gate(ctx context.Context, c *toolCaller, tool string) *mcp.Call
 }
 
 // allows is the one admission check of a tool, for tools/list and for
-// every call: one of the task's classes lists it, it is no tool card's
-// request_tool, and the task's project is offered it (policy.OffersTool:
-// deployment_health only where the project lists namespaces).
+// every call: no refusal (refusal).
 func (c *toolCaller) allows(tool string) bool {
+	return c.refusal(tool) == ""
+}
+
+// refusal is why the task may not call tool, "" when it may: none of its
+// classes lists it, it is a tool card's request_tool, or it is
+// deployment_health and the task's project lists no namespaces
+// (policy.OffersTool).
+func (c *toolCaller) refusal(tool string) string {
 	_, p, _ := c.pv.ProjectOf(c.task.Repository)
-	return c.pv.Document.AllowsSessionTool(c.task.Classes, policy.ToolCard(c.task.Source, c.task.ToolImage), tool) && policy.OffersTool(tool, p.Namespaces)
+	switch {
+	case !c.pv.Document.AllowsTool(c.task.Classes, tool):
+		return fmt.Sprintf("%s is not allowed for capability classes %q under policy version %d", tool, c.task.Classes, c.pv.ID)
+	case !c.pv.Document.AllowsSessionTool(c.task.Classes, policy.ToolCard(c.task.Source, c.task.ToolImage), tool):
+		return policy.ToolCardRefusal
+	case !policy.OffersTool(tool, p.Namespaces):
+		return "this card's project lists no namespaces, so nothing of it runs in the cluster to read. " +
+			"Go on without `deployment_health`. If the card needs a deployment's health, ask a human with `escalate`"
+	}
+	return ""
 }
 
 // paidCall is one paid tool call. prepare validates the arguments and
@@ -1230,16 +1250,12 @@ const imageLookTimeout = 145 * time.Second
 // and the hand-over, inside opencode's 600 s on an MCP call.
 const digestTimeout = policy.DigestBudget + 20*time.Second
 
-// admitTool refuses a tool none of the task's classes lists in the policy.
+// admitTool refuses a tool the task may not call, with why (refusal).
 func (s *Server) admitTool(c *toolCaller, tool string) *mcp.CallToolResult {
-	switch {
-	case c.allows(tool):
-		return nil
-	case c.pv.Document.AllowsTool(c.task.Classes, tool):
-		return s.refuseTool(c, tool, "refused_capability", tool+" is not a tool card's: a tool card declares tools its sandbox never gets")
+	if why := c.refusal(tool); why != "" {
+		return s.refuseTool(c, tool, "refused_capability", why)
 	}
-	return s.refuseTool(c, tool, "refused_capability", fmt.Sprintf(
-		"%s is not allowed for capability classes %q under policy version %d", tool, c.task.Classes, c.pv.ID))
+	return nil
 }
 
 // escalate hands the agent's question to factoryd, which stops the session
@@ -1626,8 +1642,9 @@ func filingTool[T any](name, description string) *mcp.Tool {
 
 // fileAnswer hands a session's answer to factoryd, which checks it against
 // the task it answers for: a refusal carries every finding back into the
-// session, a stored answer is the session's answer. Free, for the classes
-// that list the tool.
+// session, a stored answer is the session's answer, and a stored
+// reproduction leaves the session going. Free, for the classes that list
+// the tool.
 func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, answer any) *mcp.CallToolResult {
 	if c.task.Status != "running" {
 		return s.refuseTool(c, tool, "refused_task_status", "the task is "+c.task.Status)
@@ -1654,7 +1671,11 @@ func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, ans
 		return toolError("the answer was refused:\n- " + strings.Join(res.Findings, "\n- ") + "\nfix it and file again in this session")
 	}
 	s.auditTool(c, tool, "answer_stored", "", &c.task.SpentEUR, nil)
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "stored as this session's answer. You may end the session."}}}
+	stored := "stored as this session's answer. You may end the session."
+	if tool == policy.ToolFileRepro {
+		stored = "Stored. The reproduction gate reads it after your session ends. A new filing replaces it. Carry on with the card."
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: stored}}}
 }
 
 // delegate files the child card with factoryd; the session goes on.
@@ -1703,7 +1724,7 @@ func (s *Server) handOver(ctx context.Context, c *toolCaller, tool string, e Esc
 	defer cancel()
 	if err := s.opts.Escalator.Escalate(ctx, c.task.ID, e); err != nil {
 		// factoryd refuses what this session cannot ask, as a report
-		// session's request_tool
+		// session's request_tool or one whose card cannot park
 		var pe *providerError
 		switch {
 		case errors.As(err, &pe) && pe.status == http.StatusUnprocessableEntity:

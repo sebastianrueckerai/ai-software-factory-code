@@ -1342,6 +1342,9 @@ const (
 	ToolFileScreening = "file_screening"
 	// ToolFileMap is the repository map step's filing of its map.
 	ToolFileMap = "file_map"
+	// ToolFileRepro is a coding session's filing of its reproduction: a
+	// command, or the fault it fixed without one. The session goes on.
+	ToolFileRepro = "file_repro"
 	// The planner's filings, one tool for each of its steps.
 	ToolFileSpec     = "file_spec"
 	ToolFileCriteria = "file_criteria"
@@ -1365,6 +1368,11 @@ const SourceToolRequest = "tool_request"
 // tool card: one filed to add a tool, or one that continues it (a retry, a
 // successor, a hand-over), which carries its image.
 func ToolCard(source, image string) bool { return source == SourceToolRequest || image != "" }
+
+// ToolCardRefusal is why a tool card's session may not call request_tool,
+// and what it does instead.
+const ToolCardRefusal = "this card is a tool card. Its own sandbox never gets the tools it declares in `factory/images.yaml`. " +
+	"Declare the tool there and finish. The factory's build and the check of `factory/images.yaml` on this pull request test the file"
 
 // OffersTool reports whether a project that deploys into namespaces is
 // offered tool: a tool that reads where a project runs needs the project
@@ -1397,7 +1405,7 @@ func CutAskRefusal(reason string, parts []string) string {
 }
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileMap, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileMap, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {
