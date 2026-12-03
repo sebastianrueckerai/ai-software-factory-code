@@ -420,7 +420,7 @@ func (c *Console) chatGet(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("console: the chat stop of %s: %v", repo, err)
 	}
-	t.settleRows(ctx, msgs, owner, t.conv, th.SeenUpto, stop)
+	t.settleRows(ctx, msgs, owner, th.SeenUpto, stop)
 	t.inboxViews(ctx, msgs)
 	// the owner's Clear old swept the rows up to their marker from view;
 	// an open ask, fund row or poke with choices stays whatever the
@@ -603,7 +603,7 @@ func (t *turn) attachRows(ctx context.Context, msgs []factoryd.ChatMessage) {
 }
 
 // settleRows stamps each poke row's derived state onto the log of
-// login's thread conv (the notification-settling concept): an ask past
+// login's thread (the notification-settling concept): an ask past
 // its settling event or its wait facts gets its reason line, a poke with
 // choices settles by choiceSettle, another poke the human has read
 // recedes, and a fund row settles by the chat's stop. A row whose choices
@@ -611,7 +611,7 @@ func (t *turn) attachRows(ctx context.Context, msgs []factoryd.ChatMessage) {
 // human's reason.
 // Nothing is written; the state derives at read, seenUpto the thread's
 // seen marker before this read.
-func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, login string, conv int64, seenUpto int64, stop chatStop) {
+func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, login string, seenUpto int64, stop chatStop) {
 	pending, err := t.c.cfg.Approvals.ApprovalRequests(ctx, "pending")
 	if err != nil {
 		log.Printf("console: the approval requests: %v", err)
@@ -635,22 +635,13 @@ func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, logi
 			threads[id], whose[id] = th.Conversation, th.Login
 		}
 	}
-	live := map[string]bool{}
-	if binds, err := t.c.cfg.Chat.LiveAskBinds(ctx, t.p.Repository, login, conv); err != nil {
-		log.Printf("console: the ask bindings of %s on %s: %v", login, t.p.Repository, err)
-	} else {
-		for _, b := range binds {
-			live[b.Token] = true
-		}
-	}
 	for i, m := range msgs {
 		if fundRow(m) {
 			msgs[i].Settled, msgs[i].Reason, msgs[i].SettledAt = fundSettle(m, stop)
 			continue
 		}
 		if m.Kind == factoryd.MessageAsk {
-			// a bound ask stands until a press takes its binding, no row between
-			msgs[i].Settled = !factoryd.AskOpen(msgs, i, live[m.Proposal])
+			msgs[i].Settled = !factoryd.AskOpen(msgs, i)
 			continue
 		}
 		if m.Kind != factoryd.MessagePoke && m.Kind != factoryd.MessageEscalation {
@@ -745,56 +736,61 @@ func (c *Console) settleCounts(ctx context.Context, repository, login string, li
 		log.Printf("console: the asks of %s on %s: %v", login, repository, err)
 		return
 	}
+	open, err := c.cfg.Chat.OpenChatAsks(ctx, repository, login)
+	if err != nil {
+		log.Printf("console: the open asks of %s on %s: %v", login, repository, err)
+		return
+	}
 	for i := range list {
 		list[i].NewRows = list[i].Unread
 	}
-	if len(asks) == 0 {
-		return
-	}
-	pending, err := c.cfg.Approvals.ApprovalRequests(ctx, "pending")
-	if err != nil {
-		log.Printf("console: the approval requests: %v", err)
-	}
-	var ids, pokes []string
-	for _, a := range asks {
-		if a.TaskID != "" && !slices.Contains(ids, a.TaskID) {
-			ids = append(ids, a.TaskID)
-		}
-		if choicePoke(a.ChatMessage) && !slices.Contains(pokes, a.TaskID) {
-			pokes = append(pokes, a.TaskID)
-		}
-	}
-	statuses, events, ends := askFacts(ctx, c, ids, pokes)
 	waiting := make([]map[string]bool, len(list))
-	for _, a := range asks {
-		m := a.ChatMessage
+	need := func(m factoryd.ChatMessage, key string) {
 		i := slices.IndexFunc(list, func(th factoryd.ChatConversation) bool { return th.Login == login && th.Number == m.Conversation })
 		if i < 0 {
-			continue
-		}
-		var open bool
-		key := m.TaskID
-		switch {
-		case m.Kind == factoryd.MessageAsk:
-			open, key = a.Open(), "ask "+strconv.FormatInt(m.ID, 10)
-		case choicePoke(m):
-			open = choiceSettle(m, a.Pressed, events[m.TaskID], ends[m.TaskID], login).Open
-		default:
-			open = factoryd.SettleOf(m, events[m.TaskID], statuses[m.TaskID], factoryd.ApprovalWaits(pending, m.TaskID)).Open
-		}
-		if !open {
-			continue
+			return
 		}
 		if waiting[i] == nil {
 			waiting[i] = map[string]bool{}
 		}
 		waiting[i][key] = true
 		if m.Kind != factoryd.MessageEscalation && m.Kind != factoryd.MessageAsk && !choicePoke(m) {
-			continue
+			return
 		}
 		list[i].NeedsYou++
 		if m.ID > list[i].SeenUpto {
 			list[i].NewRows--
+		}
+	}
+	for _, m := range open {
+		need(m, "ask "+strconv.FormatInt(m.ID, 10))
+	}
+	if len(asks) > 0 {
+		pending, err := c.cfg.Approvals.ApprovalRequests(ctx, "pending")
+		if err != nil {
+			log.Printf("console: the approval requests: %v", err)
+		}
+		var ids, pokes []string
+		for _, a := range asks {
+			if !slices.Contains(ids, a.TaskID) {
+				ids = append(ids, a.TaskID)
+			}
+			if choicePoke(a.ChatMessage) && !slices.Contains(pokes, a.TaskID) {
+				pokes = append(pokes, a.TaskID)
+			}
+		}
+		statuses, events, ends := askFacts(ctx, c, ids, pokes)
+		for _, a := range asks {
+			m := a.ChatMessage
+			var s factoryd.PokeSettle
+			if choicePoke(m) {
+				s = choiceSettle(m, a.Pressed, events[m.TaskID], ends[m.TaskID], login)
+			} else {
+				s = factoryd.SettleOf(m, events[m.TaskID], statuses[m.TaskID], factoryd.ApprovalWaits(pending, m.TaskID))
+			}
+			if s.Open {
+				need(m, m.TaskID)
+			}
 		}
 	}
 	for i := range list {
@@ -803,21 +799,14 @@ func (c *Console) settleCounts(ctx context.Context, repository, login string, li
 	}
 }
 
-// openAsks counts login's chat asks on repository that stand open by the
-// rule their thread shows (factoryd.AskOpen): each one needs the human as
-// a card in Needs you does. None without a chat.
-func (c *Console) openAsks(ctx context.Context, repository, login string) (int, error) {
+// openAsks are login's chat asks on repository that stand open by the
+// rule their thread shows (factoryd.AskOpen), oldest first: each one needs
+// the human as a card in Needs you does. None without a chat.
+func (c *Console) openAsks(ctx context.Context, repository, login string) ([]factoryd.ChatMessage, error) {
 	if c.cfg.Chat == nil {
-		return 0, nil
+		return nil, nil
 	}
-	asks, err := c.cfg.Chat.ChatAsks(ctx, repository, login)
-	n := 0
-	for _, a := range asks {
-		if a.Kind == factoryd.MessageAsk && a.Open() {
-			n++
-		}
-	}
-	return n, err
+	return c.cfg.Chat.OpenChatAsks(ctx, repository, login)
 }
 
 // chatPost answers POST /projects/{name}/chat, the member's message, with
@@ -1315,7 +1304,7 @@ func (t *turn) run(id, notice string) {
 		t.send("text", map[string]string{"text": notice + "\n\n"})
 	}
 	t.parked = map[string]bool{}
-	if binds, err := t.c.cfg.Chat.LiveAskBinds(ctx, t.p.Repository, t.owner, t.conv); err != nil {
+	if binds, err := t.c.cfg.Chat.LiveAskBinds(ctx, t.p.Repository, t.owner, t.conv, t.c.clock()); err != nil {
 		log.Printf("console: the ask bindings of %s on %s: %v", t.owner, t.p.Name, err)
 	} else {
 		for _, b := range binds {
@@ -1490,7 +1479,7 @@ func (t *turn) choiceText(answer factoryd.OperatorMessage) string {
 		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)
 		return ""
 	}
-	t.settleRows(ctx, rows, t.owner, t.conv, 0, chatStop{})
+	t.settleRows(ctx, rows, t.owner, 0, chatStop{})
 	if slices.ContainsFunc(rows, openAsk) {
 		return ""
 	}
@@ -1673,7 +1662,7 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 	case t.unfetched(call.Name):
 		result, status = fmt.Sprintf("Refused: %s is a rare tool and its schema is not in this thread. Call %s with name %q, then call %s.", call.Name, ToolSchemaName, call.Name, call.Name), http.StatusConflict
 	case t.parked[call.Name]:
-		result = "Refused: an open ask of this thread binds " + call.Name + "; the human's press runs it, a press answers it, and in a thread of their own so does their message."
+		result = "Refused: an open ask of this thread binds `" + call.Name + "`, and only the human's press runs it. " + askOpenRule
 	case t.gate(call.Name, &result):
 	case json.Unmarshal([]byte(cmp.Or(args, "{}")), &in) != nil:
 		result = "The arguments are no JSON object of " + call.Name + "'s parameters."

@@ -27,8 +27,9 @@ import (
 // of it land in the thread behind a turn in flight there (roadmap 263),
 // then 204; a choice of an ask row or of a poke's choices goes to
 // chatAskPress, streamed: a bound ask's bound choice runs its tool call in
-// code as the member's session, any other press feeds the agent a turn. A
-// card that waits no more says so: the first answer wins.
+// code as the member's session, any other press feeds the agent a turn,
+// and the press of a closed ask runs nothing (closedPress). A card that
+// waits no more says so: the first answer wins.
 func (c *Console) chatAnswer(w http.ResponseWriter, r *http.Request) {
 	t, ok := c.chatTurn(w, r)
 	if !ok {
@@ -59,6 +60,10 @@ func (c *Console) chatAnswer(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, refuse(http.StatusBadRequest, "the choice is none of the "+rows[i].Kind+"'s: press one of its buttons."))
 		return
 	}
+	if n, closed := factoryd.AskCloser(rows, i); closed && rows[i].Kind == factoryd.MessageAsk {
+		c.closedPress(w, t, n)
+		return
+	}
 	if rows[i].Kind != factoryd.MessageEscalation {
 		c.chatAskPress(w, r, t, rows[i], choice)
 		return
@@ -86,10 +91,10 @@ func (c *Console) chatAnswer(w http.ResponseWriter, r *http.Request) {
 }
 
 // chatAskPress answers chatAnswer's press of a choice row: the thread's
-// ask row, the ask tool's question, or a poke with choices. Every press
-// lands the human's row with its choice. A bound ask's binding lives until
-// a press takes it, and taking it settles the ask: a second press hears it
-// is answered, another human's that it is not theirs. The press of the
+// open ask row, the ask tool's question, or a poke with choices. Every
+// press lands the human's row with its choice, which closes the ask. A
+// bound ask's binding lives as long as its ask is open, and another
+// human's press hears that it is not theirs. The press of the
 // bound choice runs the bound call's offer check again (offerCheck), then
 // the call in code as the human's session, streamed, the do- row landing
 // as a Do it's does. A refusal of either lands as that row too, which the
@@ -156,8 +161,34 @@ func (c *Console) chatAskPress(w http.ResponseWriter, r *http.Request, t *turn, 
 	t.run(task.ID, "")
 }
 
-// askAnswered answers the press of an ask whose binding a press took.
+// askAnswered answers the press of an ask whose binding a press took in
+// the moment since its thread was read.
 const askAnswered = "A press answered this ask already."
+
+// askOpenRule is the rule that closes an ask, as a refusal names it.
+const askOpenRule = "The ask is open until the human presses a choice, a human writes in this thread, or a later ask replaces it."
+
+// closedPress answers the press of an ask that row n closed (AskCloser):
+// the press runs nothing, its binding is dead, and it lands as a factory
+// row that says why, streamed, which the thread then reads.
+func (c *Console) closedPress(w http.ResponseWriter, t *turn, n factoryd.ChatMessage) {
+	why := "This ask is closed: a later ask in this thread replaced it. Press a choice of the later ask."
+	if n.Kind != factoryd.MessageAsk {
+		why = fmt.Sprintf("This ask is closed: the answer “%s” came after it. If you want another answer, write it in this thread.", textutil.Truncate(n.Content, 120))
+	}
+	pos, wait := c.turns.enter(t.key())
+	defer c.turns.leave(t.key())
+	t.detach()
+	t.open(w)
+	if !t.takeTurn(pos, wait) {
+		return
+	}
+	if _, ok := t.save(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: why}); !ok {
+		return
+	}
+	t.send("note", map[string]string{"text": why})
+	t.send("done", struct{}{})
+}
 
 // pressCheck is bound call p's offer check run again at its press, on the
 // state of now: the check askBinding ran when the ask offered it. A
@@ -241,7 +272,7 @@ const inboxAskRefusal = "The inbox takes buttons only: give choices, or record w
 // outside the inbox their next message, is the answer the next turn
 // reads. A question may bind one choice to a tool call (tool, args,
 // choice): that choice's press runs the call in code as the member's own
-// session, after the offer's check passes again, while the ask stands.
+// session, after the offer's check passes again, while the ask is open.
 func (t *turn) askMember(in toolInput) (string, error) {
 	if len(in.Choices) == 0 {
 		th, _, err := t.c.cfg.Chat.Conversation(t.r.Context(), t.p.Repository, t.owner, t.conv)
@@ -276,9 +307,9 @@ func (t *turn) askMember(in toolInput) (string, error) {
 	}
 	t.ask = &factoryd.ChatMessage{Kind: factoryd.MessageAsk, Content: question, Choices: choices, Proposal: token}
 	if token == "" {
-		return "Asked the human; this turn ends. A press answers it, and in a thread of their own so does their next message.", nil
+		return "Asked the human. This turn ends. " + askOpenRule, nil
 	}
-	return fmt.Sprintf("Asked the human; this turn ends. Pressing “%s” runs %s; another press answers it.", in.Choice, strings.TrimSuffix(desc, ".")), nil
+	return fmt.Sprintf("Asked the human. This turn ends. Pressing “%s” runs %s. If another press or a message in this thread answers the ask first, nothing runs.", in.Choice, strings.TrimSuffix(desc, ".")), nil
 }
 
 // askBinding validates and stores the ask's bound action, the tool a

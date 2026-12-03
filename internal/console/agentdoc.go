@@ -482,7 +482,11 @@ func (s *agentDocChat) ChatAsks(context.Context, string, string) ([]factoryd.Cha
 	return nil, nil
 }
 
-func (s *agentDocChat) LiveAskBinds(context.Context, string, string, int64) ([]factoryd.ChatProposal, error) {
+func (s *agentDocChat) OpenChatAsks(context.Context, string, string) ([]factoryd.ChatMessage, error) {
+	return nil, nil
+}
+
+func (s *agentDocChat) LiveAskBinds(context.Context, string, string, int64, time.Time) ([]factoryd.ChatProposal, error) {
 	return nil, nil
 }
 

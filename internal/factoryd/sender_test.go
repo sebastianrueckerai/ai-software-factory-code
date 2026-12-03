@@ -334,10 +334,12 @@ func TestSender(t *testing.T) {
 // The chat's ask notifies its human as an escalation does: AddAsk queues
 // its copy in the row's own write under the needs-you level the human's
 // derived default passes, and nothing for a human below it or for a
-// project whose messengers are off. The sender carries it with the
-// project's link, which the ask's thread counts, and edits it once the
-// human's press answers it; a bound ask stays open past their typed words
-// while its binding stands.
+// project whose messengers are off. The sender carries it with a link to
+// the project's screen with the ask's thread open, and edits it once the
+// human answers it, by a press or in words, bound or not. An ask that
+// repeats the open ask it supersedes, the same question with the same
+// choices, sends nothing: the first copy stands for it and is edited when
+// the repeat closes.
 func TestSenderAsk(t *testing.T) {
 	var mu sync.Mutex
 	var calls []string
@@ -434,8 +436,8 @@ func TestSenderAsk(t *testing.T) {
 		t.Fatal(err)
 	}
 	equalStrings(t, "the sends", calls, []string{
-		"sendMessage 1 demo: Keep the cache? Open the project https://console.example/?project=demo",
-		"sendMessage 1 demo: Close #5 now? Open the project https://console.example/?project=demo"})
+		"sendMessage 1 demo: Keep the cache? Open the project https://console.example/?project=demo#chat=1",
+		"sendMessage 1 demo: Close #5 now? Open the project https://console.example/?project=demo#chat=3"})
 
 	answered := time.Date(2026, 12, 3, 9, 30, 0, 0, time.UTC)
 	for _, n := range []int64{1, 3} {
@@ -449,5 +451,31 @@ func TestSenderAsk(t *testing.T) {
 		t.Fatal(err)
 	}
 	equalStrings(t, "the settle edits", calls, []string{
-		"editMessageText 1 41 demo: Keep the cache? · answered by anna · 09:30 Open the project https://console.example/?project=demo"})
+		"editMessageText 1 41 demo: Keep the cache? · answered by anna · 09:30 Open the project https://console.example/?project=demo#chat=1",
+		"editMessageText 1 42 demo: Close #5 now? · answered by anna · 09:30 Open the project https://console.example/?project=demo#chat=3"})
+
+	first := ask("anna", "Pick a name?", "", 4, plan)
+	calls, sd.last = nil, nil
+	if err := sd.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	repeat := ask("anna", "Pick a name?", "", 4, plan)
+	equalStrings(t, "the copies of the first ask and its repeat", []string{fmt.Sprint(queued(first)), fmt.Sprint(queued(repeat))}, []string{"0", "1"})
+	sd.last = nil
+	if err := sd.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	equalStrings(t, "the sends of an ask and its repeat", calls, []string{
+		"sendMessage 1 demo: Pick a name? Open the project https://console.example/?project=demo#chat=4"})
+	other := ask("anna", "Pick a colour?", "", 4, plan)
+	if _, err := s.db.ExecContext(ctx, `UPDATE chat_messages SET at = $1 WHERE id = $2`, answered, other); err != nil {
+		t.Fatal(err)
+	}
+	calls, sd.last = nil, nil
+	if err := sd.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	equalStrings(t, "the copies once another ask supersedes the repeat", calls, []string{
+		"editMessageText 1 41 demo: Pick a name? · superseded · 09:30 Open the project https://console.example/?project=demo#chat=4",
+		"sendMessage 1 demo: Pick a colour? Open the project https://console.example/?project=demo#chat=4"})
 }

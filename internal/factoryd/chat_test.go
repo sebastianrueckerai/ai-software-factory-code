@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -336,12 +335,10 @@ func TestPGStoreBudgetStoppedThreads(t *testing.T) {
 }
 
 // The badge's ask rows are login's escalations and pokes about a card on
-// repository and their chat asks, every thread's, oldest first, with
-// their choices. A poke with choices and an ask carry the time of the
-// human's first press or words after it in its own thread; a wake's row,
-// the agent's row, a press in another thread or another human's press is
-// none. An ask carries the time of the next ask in its thread too, and
-// whether its binding stands untaken.
+// repository, every thread's, oldest first, with their choices. A poke
+// with choices carries the time of the human's first press or words after
+// it in its own thread; a wake's row, the agent's row, a press in another
+// thread or another human's press is none.
 func TestPGStoreChatAsks(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	failed := func(task string, n int64) ChatMessage {
@@ -365,13 +362,6 @@ func TestPGStoreChatAsks(t *testing.T) {
 		{"bob", "sf/code", "bob", ChatMessage{Role: "user", Content: "Try the failed card again", Conversation: 2}},
 		{"later", "sf/code", "anna", ChatMessage{Role: "user", Content: "later", Conversation: 1}},
 		{"other project", "linkshort/linkshort", "anna", failed("t-l", 1)},
-		{"chat ask", "sf/code", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Keep the cache?", Choices: []string{"keep it", "drop it"}, Conversation: 4}},
-		{"its answer", "sf/code", "anna", ChatMessage{Role: "user", Content: "keep it", Conversation: 4}},
-		{"older ask", "sf/code", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Close #5?", Choices: []string{"close it", "hold"}, Conversation: 5}},
-		{"bound ask", "sf/code", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Close #5 now?", Choices: []string{"close it", "hold"}, Conversation: 5, Proposal: "ask-5"}},
-		{"typed", "sf/code", "anna", ChatMessage{Role: "user", Content: "close it, do it now", Conversation: 5}},
-		{"taken ask", "sf/code", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Close #6?", Choices: []string{"close it", "hold"}, Conversation: 6, Proposal: "ask-6"}},
-		{"bob's ask", "sf/code", "bob", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Close #5?", Choices: []string{"close it", "hold"}, Conversation: 5}},
 	} {
 		id, err := s.AddChatMessage(ctx, m.repo, m.login, m.m)
 		if err != nil {
@@ -379,58 +369,106 @@ func TestPGStoreChatAsks(t *testing.T) {
 		}
 		ids[m.name] = id
 	}
-	for _, token := range []string{"ask-5", "ask-6"} {
-		if err := s.PutProposal(ctx, ChatProposal{Token: token, Kind: "ask", Repository: "sf/code", Login: "anna", Tool: "close",
-			Args: json.RawMessage(`{"task_id":"t-m"}`), Choice: "close it"}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := s.TakeProposal(ctx, "ask", "ask-6", "sf/code", "anna", time.Now()); err != nil {
+	thread, err := s.ChatMessages(ctx, "sf/code", "anna", 1, 100)
+	if err != nil {
 		t.Fatal(err)
 	}
-	at := map[string]time.Time{}
-	for _, n := range []int64{1, 4, 5} {
-		thread, err := s.ChatMessages(ctx, "sf/code", "anna", n, 100)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range thread {
-			for name, id := range ids {
-				if id == m.ID {
-					at[name] = m.At
-				}
-			}
-		}
+	i := slices.IndexFunc(thread, func(m ChatMessage) bool { return m.ID == ids["press"] })
+	if i < 0 {
+		t.Fatalf("thread 1 = %+v, want the press", thread)
 	}
 	got, err := s.ChatAsks(ctx, "sf/code", "anna")
 	if err != nil {
 		t.Fatal(err)
 	}
 	type row struct {
-		ID, Conversation    int64
-		TaskID, Kind        string
-		Choices             []string
-		Pressed, Superseded string
-		Live                bool
+		ID, Conversation int64
+		TaskID, Kind     string
+		Choices          []string
+		Pressed          string
 	}
 	stamp := func(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
 	var out []row
 	for _, a := range got {
-		out = append(out, row{a.ID, a.Conversation, a.TaskID, a.Kind, a.Choices, stamp(a.Pressed), stamp(a.Superseded), a.Live})
+		out = append(out, row{a.ID, a.Conversation, a.TaskID, a.Kind, a.Choices, stamp(a.Pressed)})
 	}
-	none := stamp(time.Time{})
 	want := []row{
-		{ids["ask"], 1, "t-e", MessageEscalation, []string{"Yes", "No"}, none, none, false},
-		{ids["failed"], 1, "t-f", MessagePoke, []string{"Try the failed card again", "Not now"}, stamp(at["press"]), none, false},
-		{ids["inform"], 1, "t-f", MessagePoke, nil, none, none, false},
-		{ids["other thread"], 2, "t-g", MessagePoke, []string{"Try the failed card again", "Not now"}, none, none, false},
-		{ids["chat ask"], 4, "", MessageAsk, []string{"keep it", "drop it"}, stamp(at["its answer"]), none, false},
-		{ids["older ask"], 5, "", MessageAsk, []string{"close it", "hold"}, stamp(at["typed"]), stamp(at["bound ask"]), false},
-		{ids["bound ask"], 5, "", MessageAsk, []string{"close it", "hold"}, stamp(at["typed"]), none, true},
-		{ids["taken ask"], 6, "", MessageAsk, []string{"close it", "hold"}, none, none, false},
+		{ids["ask"], 1, "t-e", MessageEscalation, []string{"Yes", "No"}, stamp(time.Time{})},
+		{ids["failed"], 1, "t-f", MessagePoke, []string{"Try the failed card again", "Not now"}, stamp(thread[i].At)},
+		{ids["inform"], 1, "t-f", MessagePoke, nil, stamp(time.Time{})},
+		{ids["other thread"], 2, "t-g", MessagePoke, []string{"Try the failed card again", "Not now"}, stamp(time.Time{})},
 	}
 	if !reflect.DeepEqual(out, want) {
 		t.Fatalf("the ask rows =\n%+v\nwant\n%+v", out, want)
+	}
+}
+
+// The open asks are login's ask rows on repository that no later row of
+// their thread closed, every thread's, oldest first: an ask the human
+// answered by a press or in words is closed, bound or not, and so is one
+// a later ask replaced; a wake's row and the agent's row close nothing.
+// ChatAskByID reads one ask row's closing times for the messenger edit.
+func TestPGStoreOpenChatAsks(t *testing.T) {
+	s, ctx := chatStore(t), context.Background()
+	ids := map[string]int64{}
+	for _, m := range []struct {
+		name, login string
+		m           ChatMessage
+	}{
+		{"answered", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Keep the cache?", Choices: []string{"keep it", "drop it"}, Conversation: 4}},
+		{"its answer", "anna", ChatMessage{Role: "user", Content: "keep it", Conversation: 4}},
+		{"older", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Close #5?", Choices: []string{"close it", "hold"}, Conversation: 5}},
+		{"bound", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Close #5 now?", Choices: []string{"close it", "hold"}, Conversation: 5, Proposal: "ask-5"}},
+		{"typed", "anna", ChatMessage{Role: "user", Content: "close it, do it now", Conversation: 5}},
+		{"open", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Close #6?", Choices: []string{"close it", "hold"}, Conversation: 6, Proposal: "ask-6"}},
+		{"wake", "anna", ChatMessage{Role: "user", BirthKind: "wake_timer", Content: "Timer: check #6.", Conversation: 6}},
+		{"agent", "anna", ChatMessage{Role: "assistant", Content: "It waits.", Conversation: 6}},
+		{"bob's", "bob", ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Close #5?", Choices: []string{"close it", "hold"}, Conversation: 5}},
+	} {
+		id, err := s.AddChatMessage(ctx, "sf/code", m.login, m.m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[m.name] = id
+	}
+	open, err := s.OpenChatAsks(ctx, "sf/code", "anna")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open) != 1 || open[0].ID != ids["open"] || open[0].Conversation != 6 || open[0].Proposal != "ask-6" || open[0].Content != "Close #6?" {
+		t.Fatalf("the open asks = %+v, want row %d of thread 6", open, ids["open"])
+	}
+	at := map[int64]time.Time{}
+	for _, n := range []int64{4, 5, 6} {
+		thread, err := s.ChatMessages(ctx, "sf/code", "anna", n, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range thread {
+			at[m.ID] = m.At
+		}
+	}
+	for _, c := range []struct {
+		name string
+		want PokeSettle
+	}{
+		{"answered", PokeSettle{Word: "answered", By: "anna", At: at[ids["its answer"]]}},
+		{"older", PokeSettle{Word: "superseded", At: at[ids["bound"]]}},
+		{"bound", PokeSettle{Word: "answered", By: "anna", At: at[ids["typed"]]}},
+		{"open", PokeSettle{Open: true}},
+	} {
+		a, ok, err := s.ChatAskByID(ctx, ids[c.name])
+		if err != nil || !ok || a.Conversation == 0 {
+			t.Fatalf("%s: ChatAskByID = %+v, %v, %v", c.name, a, ok, err)
+		}
+		got := a.Settle("anna")
+		got.At, c.want.At = got.At.UTC(), c.want.At.UTC()
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: Settle = %+v, want %+v", c.name, got, c.want)
+		}
+	}
+	if _, ok, err := s.ChatAskByID(ctx, ids["agent"]); err != nil || ok {
+		t.Fatalf("ChatAskByID of the agent's row = %v, %v, want none", ok, err)
 	}
 }
 
@@ -532,12 +570,13 @@ func TestPGStoreTakeProposal(t *testing.T) {
 
 // An ask binding is a proposal row of kind ask with the choice whose
 // press runs it and no expiry: stored and taken as a proposal is, the
-// choice carried both ways, and the conversation's live read answers the
-// binding with its tool until a press takes it, a day later as at once,
-// and a purge leaves it. Another thread's or another member's read does
-// not. The ask row carries the token, which the read of the thread
-// returns with the row. The store refuses an ask binding with an expiry
-// and a proposal without one.
+// choice carried both ways. The thread's live read answers the bindings
+// of its open asks with their tools, a day later as at once, and a purge
+// leaves them; another thread's or another human's read does not, nor
+// does a binding no ask row names. Once a later row closes the ask, its
+// binding is dead to the read and the purge deletes it. A binding that
+// the rule before stored with an expiry lives no longer than that. The
+// store refuses an ask binding with an expiry and a proposal without one.
 func TestPGStoreAskBinds(t *testing.T) {
 	s, ctx := chatStore(t), context.Background()
 	now := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
@@ -548,29 +587,44 @@ func TestPGStoreAskBinds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	ask := func(token string) {
+		t.Helper()
+		if id, err := s.AddChatMessage(ctx, "sf/code", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk,
+			Content: "Approve the merge of #22?", Choices: []string{"approve it", "hold"}, Conversation: 3, Proposal: token}); err != nil || id == 0 {
+			t.Fatalf("the ask row = %d, %v", id, err)
+		}
+	}
+	live := func(login string, n int64, at time.Time) []string {
+		t.Helper()
+		binds, err := s.LiveAskBinds(ctx, "sf/code", login, n, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tokens []string
+		for _, b := range binds {
+			tokens = append(tokens, b.Token)
+		}
+		return tokens
+	}
 	put("ask-1", "approve it")
 	put("ask-2", "merge it")
-	if id, err := s.AddChatMessage(ctx, "sf/code", "anna", ChatMessage{Role: "assistant", Kind: MessageAsk,
-		Content: "Approve the merge of #22?", Choices: []string{"approve it", "hold"}, Conversation: 3, Proposal: "ask-1"}); err != nil || id == 0 {
-		t.Fatalf("the ask row = %d, %v", id, err)
-	}
+	ask("ask-1")
 	if n, err := s.PurgeProposals(ctx, now.Add(24*time.Hour)); err != nil || n != 0 {
 		t.Fatalf("the purge a day later = %d, %v, want nothing purged", n, err)
 	}
-	live, err := s.LiveAskBinds(ctx, "sf/code", "anna", 3)
+	binds, err := s.LiveAskBinds(ctx, "sf/code", "anna", 3, now.Add(24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	slices.SortFunc(live, func(a, b ChatProposal) int { return strings.Compare(a.Token, b.Token) })
-	if len(live) != 2 || live[0].Token != "ask-1" || live[0].Tool != "approve_merge" || live[0].Choice != "approve it" ||
-		live[1].Token != "ask-2" || live[1].Description != "Approve the merge of #22" {
-		t.Fatalf("LiveAskBinds = %+v", live)
+	if len(binds) != 1 || binds[0].Token != "ask-1" || binds[0].Tool != "approve_merge" || binds[0].Choice != "approve it" ||
+		binds[0].Description != "Approve the merge of #22" {
+		t.Fatalf("LiveAskBinds = %+v, want ask-1 alone", binds)
 	}
-	if got, err := s.LiveAskBinds(ctx, "sf/code", "anna", 4); err != nil || len(got) != 0 {
-		t.Fatalf("another thread's LiveAskBinds = %+v, %v", got, err)
+	if got := live("anna", 4, now); got != nil {
+		t.Fatalf("another thread's LiveAskBinds = %q", got)
 	}
-	if got, err := s.LiveAskBinds(ctx, "sf/code", "bob", 3); err != nil || len(got) != 0 {
-		t.Fatalf("another member's thread 3 LiveAskBinds = %+v, %v", got, err)
+	if got := live("bob", 3, now); got != nil {
+		t.Fatalf("another human's thread 3 LiveAskBinds = %q", got)
 	}
 	rows, err := s.ChatMessages(ctx, "sf/code", "anna", 3, 10)
 	if err != nil || len(rows) != 1 || rows[0].Proposal != "ask-1" {
@@ -583,19 +637,49 @@ func TestPGStoreAskBinds(t *testing.T) {
 	if err != nil || p.Choice != "approve it" || p.Tool != "approve_merge" || !p.ExpiresAt.IsZero() {
 		t.Fatalf("the take a day later = %+v, %v", p, err)
 	}
-	if live, err := s.LiveAskBinds(ctx, "sf/code", "anna", 3); err != nil || len(live) != 1 || live[0].Token != "ask-2" {
-		t.Fatalf("LiveAskBinds after the take = %+v, %v", live, err)
+	if got := live("anna", 3, now); got != nil {
+		t.Fatalf("LiveAskBinds after the take = %q", got)
 	}
 	if _, err := s.TakeProposal(ctx, "ask", "ask-1", "sf/code", "anna", now); !errors.Is(err, ErrUsedProposal) {
 		t.Fatalf("a second take of the used binding = %v, want ErrUsedProposal", err)
 	}
-	if err := s.PutProposal(ctx, ChatProposal{Token: "ask-dated", Kind: "ask", Repository: "sf/code", Login: "anna", Tool: "approve_merge",
-		Args: json.RawMessage(`{}`), ExpiresAt: now.Add(time.Hour), Conversation: 3}); err == nil {
-		t.Fatal("an ask binding with an expiry was stored")
+	put("ask-3", "approve it")
+	ask("ask-3")
+	if got := live("anna", 3, now); !slices.Equal(got, []string{"ask-3"}) {
+		t.Fatalf("LiveAskBinds of the later ask = %q, want ask-3", got)
 	}
-	if err := s.PutProposal(ctx, ChatProposal{Token: "p-undated", Kind: "proposal", Repository: "sf/code", Login: "anna", Tool: "approve_merge",
-		Args: json.RawMessage(`{}`), Conversation: 3}); err == nil {
-		t.Fatal("a proposal without an expiry was stored")
+	if _, err := s.AddChatMessage(ctx, "sf/code", "anna", ChatMessage{Role: "user", Content: "hold it for now", Conversation: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if got := live("anna", 3, now); got != nil {
+		t.Fatalf("LiveAskBinds once the human answered in words = %q, want none", got)
+	}
+	if n, err := s.PurgeProposals(ctx, now); err != nil || n != 2 {
+		t.Fatalf("the purge of the closed asks' bindings = %d, %v, want 2", n, err)
+	}
+	if _, err := s.ReadProposal(ctx, "ask", "ask-2", "sf/code", "anna", now); err != nil {
+		t.Fatalf("the binding no ask row names = %v, want it kept", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO chat_proposals (token, kind, repository, login, tool, args, expires_at, conversation, choice)
+		VALUES ('ask-old', 'ask', 'sf/code', 'anna', 'approve_merge', '{}', $1, 3, 'approve it')`, now.Add(30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	ask("ask-old")
+	if got := live("anna", 3, now.Add(29*time.Minute)); !slices.Equal(got, []string{"ask-old"}) {
+		t.Fatalf("LiveAskBinds of the old rule's binding before its expiry = %q, want ask-old", got)
+	}
+	if got := live("anna", 3, now.Add(31*time.Minute)); got != nil {
+		t.Fatalf("LiveAskBinds of the old rule's binding past its expiry = %q, want none", got)
+	}
+	if err := s.PutProposal(ctx, ChatProposal{Token: "ask-dated", Kind: "ask", Repository: "sf/code", Login: "anna", Tool: "approve_merge",
+		Args: json.RawMessage(`{}`), ExpiresAt: now.Add(time.Hour), Conversation: 3}); !errors.Is(err, ErrProposalExpiry) {
+		t.Fatalf("an ask binding with an expiry = %v, want ErrProposalExpiry", err)
+	}
+	for _, kind := range []string{"proposal", "undo"} {
+		if err := s.PutProposal(ctx, ChatProposal{Token: kind + "-undated", Kind: kind, Repository: "sf/code", Login: "anna", Tool: "approve_merge",
+			Args: json.RawMessage(`{}`), Conversation: 3}); !errors.Is(err, ErrProposalExpiry) {
+			t.Fatalf("a %s without an expiry = %v, want ErrProposalExpiry", kind, err)
+		}
 	}
 }
 

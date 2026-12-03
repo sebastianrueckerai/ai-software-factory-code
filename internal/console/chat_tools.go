@@ -2734,7 +2734,7 @@ var toolNotes = `  diff, pr, file and ci read Forgejo; alerts, resources, settin
   give_room gives a card sessions' worth of time and money, each raise worked out from the card's own sessions: at a cap it answers the stop, on a live card it gives room ahead of time, and at a question it is refused. On your own decision the month's escalation pool bounds it and counts it; once the human confirmed it, the pool does not. Its money never passes the project's money left this month.
   write_doc commits straight to master: an edit of one passage that is in the file once, or a new file.
   The scratchpad steers nothing: what becomes direction moves into the roadmap with write_doc.
-  ask questions this conversation's human and ends the turn: a press answers it, and in a thread of their own so does their next message.
+  ask questions this conversation's human and ends the turn. The ask is open until the human presses a choice, a human writes in this thread, or a later ask replaces it.
   escalate asks the humans who are not in this conversation; a choice in their inbox or a reply in a thread of their own answers it.
   attach_analysis records what you found inside a card's open ask; the humans read it with the question.
   inbox reads the factory's thread: what woke the agent and what waits on a human. Its first page holds every open ask, and before pages the other rows.

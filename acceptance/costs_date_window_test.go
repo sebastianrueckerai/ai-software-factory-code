@@ -1005,6 +1005,9 @@ func (f *acceptChat) ProjectMonthSpend(_ context.Context, _ string, _ time.Time)
 }
 
 func (f *acceptChat) PutProposal(_ context.Context, p factoryd.ChatProposal) error {
+	if (p.Kind == "ask") != p.ExpiresAt.IsZero() {
+		return factoryd.ErrProposalExpiry
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.proposals = append(f.proposals, acceptProposal{ChatProposal: p})
@@ -1053,7 +1056,8 @@ func (f *acceptChat) PurgeProposals(_ context.Context, before time.Time) (int64,
 	defer f.mu.Unlock()
 	var n int64
 	f.proposals = slices.DeleteFunc(f.proposals, func(p acceptProposal) bool {
-		drop := !p.ExpiresAt.IsZero() && p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo")
+		drop := !p.ExpiresAt.IsZero() && p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo") ||
+			askDead(f.msgs[p.Repository+" "+p.Login], p.ChatProposal)
 		if drop {
 			n++
 		}
@@ -1062,17 +1066,23 @@ func (f *acceptChat) PurgeProposals(_ context.Context, before time.Time) (int64,
 	return n, nil
 }
 
-func (f *acceptChat) LiveAskBinds(_ context.Context, repository, login string, conversation int64) ([]factoryd.ChatProposal, error) {
+func (f *acceptChat) LiveAskBinds(_ context.Context, repository, login string, conversation int64, now time.Time) ([]factoryd.ChatProposal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	rows := threadRows(f.msgs[repository+" "+login], conversation)
 	var binds []factoryd.ChatProposal
 	for _, p := range f.proposals {
-		if p.Kind != "ask" || p.Repository != repository || p.Login != login || p.Conversation != conversation || !p.used.IsZero() {
-			continue
+		if p.Repository == repository && p.Login == login && p.Conversation == conversation && askLive(rows, p.ChatProposal, p.used, now) {
+			binds = append(binds, p.ChatProposal)
 		}
-		binds = append(binds, p.ChatProposal)
 	}
 	return binds, nil
+}
+
+func (f *acceptChat) OpenChatAsks(_ context.Context, repository, login string) ([]factoryd.ChatMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return openAsks(f.msgs[repository+" "+login]), nil
 }
 
 // acceptForgejo is the sign-in's provider: it hands out tokens and answers

@@ -1269,7 +1269,7 @@ func TestPoolProposalTopUp(t *testing.T) {
 	g.replies = [][]string{{call(1, "ask", bound)}}
 	_, events, _ = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"offer the top-up for my press"}})
 	equal(t, "the bound ask", events, []string{
-		`tool {"arguments":` + bound + `,"duration_ms":0,"name":"ask","result":"Asked the human; this turn ends. Pressing “top it up by 4 EUR” runs Set the pool, the pool stands at 10.00 EUR, top it up by 4.00 EUR, reason a second finding, it would stand at 14.00 EUR; another press answers it."}`,
+		`tool {"arguments":` + bound + `,"duration_ms":0,"name":"ask","result":"Asked the human. This turn ends. Pressing “top it up by 4 EUR” runs Set the pool, the pool stands at 10.00 EUR, top it up by 4.00 EUR, reason a second finding, it would stand at 14.00 EUR. If another press or a message in this thread answers the ask first, nothing runs."}`,
 		`done {}`})
 	ask, token := askRow()
 	if p, ok := r.chat.proposal(token); !ok || p.Choice != "top it up by 4 EUR" || p.Login != "sebastian" || p.Conversation != 1 ||
@@ -1327,8 +1327,9 @@ func TestPoolProposalTopUp(t *testing.T) {
 		if last := got[len(got)-1]; last["role"] != "tool" || last["content"] != refused {
 			t.Fatalf("the agent read %+v, want the refused press", last)
 		}
-		code, body, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(ask, 10)}, "choice": {"top it up by 4 EUR"}})
-		equal(t, "the refused attempt's replay", []any{code, body[0]}, []any{http.StatusNotFound, "A press answered this ask already."})
+		code, events, _ = chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(ask, 10)}, "choice": {"top it up by 4 EUR"}})
+		equal(t, "the refused attempt's replay", []any{code, events}, []any{http.StatusOK, []string{
+			`note {"text":"This ask is closed: the answer “top it up by 4 EUR” came after it. If you want another answer, write it in this thread."}`, `done {}`}})
 	}
 	g.replies = [][]string{{call(1, "ask", bound)}}
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"offer the top-up once more"}})

@@ -146,11 +146,14 @@ type Chat interface {
 	AddChatAttachment(ctx context.Context, repository, login string, a factoryd.ChatAttachment) (factoryd.ChatAttachment, error)
 	ChatAttachments(ctx context.Context, repository, login string, conversation int64) ([]factoryd.ChatAttachment, error)
 	ChatAttachmentByID(ctx context.Context, repository string, id int64) (factoryd.ChatAttachment, bool, error)
-	// ChatAsks are login's ask and poke rows on repository, every
-	// thread's, with their choices and a poke with choices' press, the
-	// settle rule's read for the switcher's badge and the tab title's
-	// count (the notification-settling concept)
+	// ChatAsks are login's escalation and poke rows about a card on
+	// repository, every thread's, with their choices and a poke with
+	// choices' press, the settle rule's read for the switcher's badge and
+	// the tab title's count (the notification-settling concept)
 	ChatAsks(ctx context.Context, repository, login string) ([]factoryd.ChatAsk, error)
+	// OpenChatAsks are login's chat asks on repository that stand open
+	// (factoryd.AskOpen), every thread's, oldest first
+	OpenChatAsks(ctx context.Context, repository, login string) ([]factoryd.ChatMessage, error)
 	CurrentConversation(ctx context.Context, repository, login string) (int64, error)
 	NewConversation(ctx context.Context, repository, login string) (int64, error)
 	// SideConversation makes a thread titled title that never becomes
@@ -175,10 +178,10 @@ type Chat interface {
 	ReadProposal(ctx context.Context, kind, token, repository, login string, now time.Time) (factoryd.ChatProposal, error)
 	TakeProposal(ctx context.Context, kind, token, repository, login string, now time.Time) (factoryd.ChatProposal, error)
 	PurgeProposals(ctx context.Context, before time.Time) (int64, error)
-	// LiveAskBinds are the thread's open ask bindings, each with its tool
-	// and its choice: the settle rule and the tool park of a bound ask
-	// read them
-	LiveAskBinds(ctx context.Context, repository, login string, conversation int64) ([]factoryd.ChatProposal, error)
+	// LiveAskBinds are the bindings of the thread's open asks at now,
+	// each with its tool and its choice: the tool park of a bound ask
+	// reads them
+	LiveAskBinds(ctx context.Context, repository, login string, conversation int64, now time.Time) ([]factoryd.ChatProposal, error)
 	// the threads (roadmap 239): one thread's row, the switch, the title,
 	// the seen marker, and a queued row's landing in its place (263)
 	Conversation(ctx context.Context, repository, login string, n int64) (factoryd.ChatConversation, bool, error)

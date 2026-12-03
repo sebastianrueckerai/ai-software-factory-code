@@ -1833,6 +1833,9 @@ func (a *AcceptanceRig) BudgetStoppedThreads(_ context.Context, repository strin
 }
 
 func (a *AcceptanceRig) PutProposal(_ context.Context, p factoryd.ChatProposal) error {
+	if (p.Kind == "ask") != p.ExpiresAt.IsZero() {
+		return factoryd.ErrProposalExpiry
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.proposals = append(a.proposals, &accProposal{ChatProposal: p})
@@ -1880,22 +1883,81 @@ func (a *AcceptanceRig) PurgeProposals(_ context.Context, before time.Time) (int
 	defer a.mu.Unlock()
 	n := len(a.proposals)
 	a.proposals = slices.DeleteFunc(a.proposals, func(p *accProposal) bool {
-		return !p.ExpiresAt.IsZero() && p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo")
+		return !p.ExpiresAt.IsZero() && p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo") ||
+			askDead(a.rowsOf(p.Repository, p.Login), p.ChatProposal)
 	})
 	return int64(n - len(a.proposals)), nil
 }
 
-func (a *AcceptanceRig) LiveAskBinds(_ context.Context, repository, login string, conversation int64) ([]factoryd.ChatProposal, error) {
+func (a *AcceptanceRig) LiveAskBinds(_ context.Context, repository, login string, conversation int64, now time.Time) ([]factoryd.ChatProposal, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	rows := threadRows(a.rowsOf(repository, login), conversation)
 	var binds []factoryd.ChatProposal
 	for _, p := range a.proposals {
-		if p.Kind != "ask" || p.Repository != repository || p.Login != login || p.Conversation != conversation || !p.used.IsZero() {
-			continue
+		if p.Repository == repository && p.Login == login && p.Conversation == conversation && askLive(rows, p.ChatProposal, p.used, now) {
+			binds = append(binds, p.ChatProposal)
 		}
-		binds = append(binds, p.ChatProposal)
 	}
 	return binds, nil
+}
+
+func (a *AcceptanceRig) OpenChatAsks(_ context.Context, repository, login string) ([]factoryd.ChatMessage, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return openAsks(a.rowsOf(repository, login)), nil
+}
+
+// rowsOf are login's rows on repository, every thread's, oldest first,
+// a.mu held.
+func (a *AcceptanceRig) rowsOf(repository, login string) []factoryd.ChatMessage {
+	var rows []factoryd.ChatMessage
+	for _, m := range a.msgs {
+		if m.Repository == repository && m.Login == login {
+			rows = append(rows, m.ChatMessage)
+		}
+	}
+	return rows
+}
+
+// threadRows are the rows of thread n among rows.
+func threadRows(rows []factoryd.ChatMessage, n int64) []factoryd.ChatMessage {
+	var out []factoryd.ChatMessage
+	for _, m := range rows {
+		if m.Conversation == n {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// openAsks are the open ask rows (factoryd.AskOpen) of rows, one human's
+// rows of every thread, oldest first, as the store's OpenChatAsks reads.
+func openAsks(rows []factoryd.ChatMessage) []factoryd.ChatMessage {
+	var out []factoryd.ChatMessage
+	for _, m := range rows {
+		thread := threadRows(rows, m.Conversation)
+		if m.Kind == factoryd.MessageAsk && factoryd.AskOpen(thread, slices.IndexFunc(thread, func(n factoryd.ChatMessage) bool { return n.ID == m.ID })) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// askLive says ask binding p, used at used, is live at now in its thread's
+// rows, as the store's LiveAskBinds reads it: untaken, within an expiry
+// the rule before stored, and named by an open ask.
+func askLive(rows []factoryd.ChatMessage, p factoryd.ChatProposal, used, now time.Time) bool {
+	i := slices.IndexFunc(rows, func(m factoryd.ChatMessage) bool { return m.Kind == factoryd.MessageAsk && m.Proposal == p.Token })
+	return p.Kind == "ask" && used.IsZero() && (p.ExpiresAt.IsZero() || !p.ExpiresAt.Before(now)) && i >= 0 && factoryd.AskOpen(rows, i)
+}
+
+// askDead says ask binding p is the binding of a closed ask among rows,
+// one human's rows of every thread, which the store's purge deletes.
+func askDead(rows []factoryd.ChatMessage, p factoryd.ChatProposal) bool {
+	thread := threadRows(rows, p.Conversation)
+	i := slices.IndexFunc(thread, func(m factoryd.ChatMessage) bool { return m.Kind == factoryd.MessageAsk && m.Proposal == p.Token })
+	return p.Kind == "ask" && i >= 0 && !factoryd.AskOpen(thread, i)
 }
 
 // Projects: the code project, a coder of maintenance, and no others.

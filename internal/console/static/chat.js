@@ -896,6 +896,9 @@ var chatView = (function () {
       }
       else if (ev.event === "proposal") add(into, chatView.proposalHTML(d));
       else if (ev.event === "applied") add(into, chatView.appliedHTML(d, into.classList.contains("undoing")));
+      // the press of a closed ask lands no row of the human's, only the
+      // factory's note why: the thread is read again
+      else if (ev.event === "note") stale = true;
       else if (ev.event === "view") document.dispatchEvent(new CustomEvent("view", {detail: d}));
       else if (ev.event === "budget") {
         // the stop row lands under the turn, the only fund control on it;
@@ -1730,5 +1733,16 @@ var chatView = (function () {
   });
   setInterval(listThreads, 10000);
 
-  load("");
+  // #chat=<n> opens the viewer's thread n, where an open ask stands: the
+  // board's need-you cell links it, and an ask's messenger link arrives on
+  // it, which the page then takes off its address
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest('a[href^="#chat="]');
+    if (!a) return;
+    e.preventDefault();
+    load(Number(a.getAttribute("href").slice(6)), "");
+  });
+  var arrived = /^#chat=(\d+)$/.exec(location.hash);
+  if (arrived) history.replaceState(history.state, "", location.pathname + location.search);
+  load(arrived ? Number(arrived[1]) : "");
 })();

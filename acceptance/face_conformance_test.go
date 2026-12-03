@@ -173,11 +173,12 @@ func TestFaceConformancePinned(t *testing.T) {
 	}
 }
 
-// TestBoundAskAnswersByItsButtonAlone pins the chat's bound ask: while
-// it stands open a typed message delivers the message but resolves
-// nothing — the ask stays open with its binding unused — and the
-// button's press settles the ask and runs the bound call exactly once.
-func TestBoundAskAnswersByItsButtonAlone(t *testing.T) {
+// TestBoundAskClosesOnTheHumansWords pins the chat's bound ask: it is
+// open until the human answers it, and a typed message answers it in
+// words as a press does. The message closes the ask, runs no bound call
+// and leaves the binding dead, so a later press of the bound button runs
+// nothing and lands the factory's row that says why.
+func TestBoundAskClosesOnTheHumansWords(t *testing.T) {
 	r, _, path := NewAcceptanceRig(t, false, nil)
 	ck, csrf := r.Login(t)
 	// the standing ask row and its binding, as the ask tool leaves them
@@ -193,33 +194,28 @@ func TestBoundAskAnswersByItsButtonAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if binds, err := r.LiveAskBinds(t.Context(), "sf/code", "sebastian", 1, time.Now()); err != nil || len(binds) != 1 {
+		t.Fatalf("the open ask's bindings = %+v, %v, want its one", binds, err)
+	}
 	before := len(r.ToolCalls("sf/code", "sebastian"))
-	// the typed message: the member's words, no press
 	r.Reply([]string{Say("Noted.")})
 	if code, body := postChat(t, r, path, ck, url.Values{"message": {"close it, do it now"}, "csrf": {csrf}}); code != http.StatusOK {
 		t.Fatalf("the typed message = %d: %s", code, body)
 	}
-	ask := chatAskOf(t, r, path, ck, token)
-	if ask["settled"] == true {
-		t.Fatalf("the typed message settled the bound ask: %v", ask)
+	if ask := chatAskOf(t, r, path, ck, token); ask["settled"] != true {
+		t.Fatalf("the typed message left the bound ask open: %v", ask)
 	}
-	if choices, _ := ask["choices"].([]any); len(choices) != 2 {
-		t.Errorf("the open ask lost its buttons: %v", ask)
+	if binds, err := r.LiveAskBinds(t.Context(), "sf/code", "sebastian", 1, time.Now()); err != nil || len(binds) != 0 {
+		t.Fatalf("the closed ask's bindings = %+v, %v, want none", binds, err)
 	}
-	if got := len(r.ToolCalls("sf/code", "sebastian")) - before; got != 0 {
-		t.Fatalf("%d bound tool calls ran on the typed message, want none", got)
-	}
-	// the press of the bound button alone settles it and runs the call
 	press := url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)},
 		"choice": {"close it"}, "csrf": {csrf}}
-	if code, body := postChat(t, r, path+"/answer", ck, press); code != http.StatusOK {
-		t.Fatalf("the press = %d: %s", code, body)
+	code, body := postChat(t, r, path+"/answer", ck, press)
+	if code != http.StatusOK || !strings.Contains(body, "This ask is closed: the answer “close it, do it now” came after it.") {
+		t.Fatalf("the press of the closed ask = %d: %s", code, body)
 	}
-	if ask := chatAskOf(t, r, path, ck, token); ask["settled"] != true {
-		t.Fatalf("the press did not settle the ask: %v", ask)
-	}
-	if got := len(r.ToolCalls("sf/code", "sebastian")) - before; got != 1 {
-		t.Fatalf("%d bound tool calls ran on the press, want exactly one", got)
+	if got := len(r.ToolCalls("sf/code", "sebastian")) - before; got != 0 {
+		t.Fatalf("%d bound tool calls ran, want none", got)
 	}
 }
 

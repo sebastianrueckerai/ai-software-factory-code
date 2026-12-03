@@ -1113,6 +1113,9 @@ type statusLine struct {
 	Filter                    boardFilter
 	State                     string
 	Working, Waiting, NeedYou int
+	// AskThread is the thread of the viewer's newest open chat ask, 0 for
+	// none: the need-you cell then opens that thread, not the column.
+	AskThread int64
 	// Spend is the month's count against CapEUR, the month cap: since
 	// Spend.Reset, the newest reset of that cap this month, when one
 	// restarted it, Spend.AllEUR the month's whole.
@@ -2360,7 +2363,10 @@ func (c *Console) statusLine(ctx context.Context, v *boardView, f boardFilter, p
 		log.Printf("console: the asks of %s on %s: %v", v.user, p.Repository, err)
 		d.Problems = append(d.Problems, "the chat's asks could not be read")
 	}
-	s.NeedYou += asks
+	if len(asks) > 0 {
+		s.NeedYou += len(asks)
+		s.AskThread = asks[len(asks)-1].Conversation
+	}
 	switch {
 	case s.NeedYou > 0:
 		s.State = "waiting on you"

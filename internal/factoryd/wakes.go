@@ -81,7 +81,6 @@ type WakeStore interface {
 	RoadmapPullStamp(ctx context.Context, repository string) (string, bool, error)
 	SetRoadmapPullStamp(ctx context.Context, repository, head string, at time.Time) error
 	ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]ChatMessage, error)
-	LiveAskBinds(ctx context.Context, repository, login string, conversation int64) ([]ChatProposal, error)
 }
 
 // The Waker wakes the project agent's turn on the factory's own events
@@ -494,16 +493,12 @@ func (w *Waker) held(ctx context.Context, repository string, now time.Time) (boo
 func (w *Waker) timerText(ctx context.Context, t ChatTimer, now time.Time) string {
 	text := "Timer: " + t.Note + ". Run the check it stood for, then set a new timer if the thing still needs watching. "
 	rows, err := w.Store.ChatMessages(ctx, t.Repository, t.Login, t.Conversation, wakeAskRows)
-	var binds []ChatProposal
-	if err == nil {
-		binds, err = w.Store.LiveAskBinds(ctx, t.Repository, t.Login, t.Conversation)
-	}
 	if err != nil {
 		log.Printf("wake timer %d: the asks of its thread: %v", t.ID, err)
 		return text + "The open asks of this thread could not be read."
 	}
 	var asks []string
-	for _, m := range OpenAsks(rows, binds) {
+	for _, m := range OpenAsks(rows) {
 		asks = append(asks, fmt.Sprintf("row %d asked %s", m.ID, ago(now.Sub(m.At))))
 	}
 	return text + "Open asks of this thread: " + cmp.Or(strings.Join(asks, ", "), "none") + "."

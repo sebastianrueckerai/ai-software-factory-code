@@ -4,7 +4,7 @@ import (
 	"context"
 	"log"
 	"net/url"
-	"slices"
+	"strconv"
 	"time"
 )
 
@@ -241,10 +241,10 @@ func (s *Sender) editPass(ctx context.Context, names map[string]string) {
 
 // link is the one button a row carries, its label and its URL: the
 // card's, or for the chat's ask, which names no card, its project's
-// screen, where the ask's thread counts it.
+// screen with the ask's thread open.
 func (s *Sender) link(names map[string]string, d Delivery) (string, string) {
 	if d.Kind == MessageAsk {
-		return "Open the project", s.PublicURL + "/?project=" + url.QueryEscape(names[d.Repository])
+		return "Open the project", s.PublicURL + "/?project=" + url.QueryEscape(names[d.Repository]) + "#chat=" + strconv.FormatInt(d.Conversation, 10)
 	}
 	return "Open the card", s.PublicURL + "/#card=" + CardLink(names[d.Repository], d.TaskID, d.Issue)
 }
@@ -254,14 +254,11 @@ func (s *Sender) link(names map[string]string, d Delivery) (string, string) {
 // its card.
 func (s *Sender) settleState(ctx context.Context, d Delivery) (PokeSettle, error) {
 	if d.Kind == MessageAsk {
-		asks, err := s.Store.ChatAsks(ctx, d.Repository, d.Login)
-		if err != nil {
-			return PokeSettle{}, err
+		a, ok, err := s.Store.ChatAskByID(ctx, d.MessageID)
+		if err != nil || !ok {
+			return PokeSettle{Word: "moved on", At: d.At}, err
 		}
-		if i := slices.IndexFunc(asks, func(a ChatAsk) bool { return a.ID == d.MessageID }); i >= 0 {
-			return asks[i].Settle(d.Login), nil
-		}
-		return PokeSettle{Word: "moved on", At: d.At}, nil
+		return a.Settle(d.Login), nil
 	}
 	t, _, err := s.Store.Task(ctx, d.TaskID)
 	if err != nil {

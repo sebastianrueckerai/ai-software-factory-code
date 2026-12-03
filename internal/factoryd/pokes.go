@@ -214,7 +214,7 @@ func (p *Poker) poke(ctx context.Context, e Event, logins []string, m ChatMessag
 }
 
 // pokePlan is row m's messenger half on repository: the level its kind
-// asks, derived the needs-you default for the members to, and the
+// asks, the humans in to who get the needs-you default, and the
 // project's switch.
 func pokePlan(tree policy.Tree, repository string, m ChatMessage, to []string) PokeDelivery {
 	plan := PokeDelivery{RowLevel: deliveryLevel(m), Derived: to, On: true}
@@ -230,8 +230,8 @@ func AskPlan(tree policy.Tree, repository string, m ChatMessage) PokeDelivery {
 	return pokePlan(tree, repository, m, pokeTo(tree, repository))
 }
 
-// deliveryLevel is the member level a row asks for its messenger copy:
-// every ask that needs a person, the chat's ask and a chat budget spent
+// deliveryLevel is the level a human must set to get a row's messenger
+// copy: every ask that needs a human, the chat's ask and a chat budget spent
 // among them, and the informs of a finished or failed card or plan; the
 // rest stays in the inbox.
 func deliveryLevel(m ChatMessage) string {

@@ -205,7 +205,7 @@ func TestInboxAskNeedsChoices(t *testing.T) {
 	rows := rowsIn(inbox)
 	ask := rows[len(rows)-1]
 	if ask.Kind != factoryd.MessageAsk || ask.Content != "Which store keeps the snapshots?" || !slices.Equal(ask.Choices, []string{"Postgres", "SQLite"}) ||
-		len(ask.ToolCalls) != 1 || ask.ToolCalls[0].Result != "Asked the human; this turn ends. A press answers it, and in a thread of their own so does their next message." {
+		len(ask.ToolCalls) != 1 || ask.ToolCalls[0].Result != "Asked the human. This turn ends. The ask is open until the human presses a choice, a human writes in this thread, or a later ask replaces it." {
 		t.Fatalf("the wake's ask row = %+v", ask)
 	}
 }

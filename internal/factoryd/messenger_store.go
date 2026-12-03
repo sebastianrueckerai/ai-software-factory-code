@@ -267,7 +267,9 @@ func queueDeliveries(ctx context.Context, tx *sql.Tx, repository string, logins 
 // AddAsk appends the chat's ask row m to login's thread m.Conversation on
 // repository as AddChatMessage does, and queues its messenger copy to
 // login under plan (AskPlan) in the same write, so a notification is never
-// lost between the ask and the send. It answers the row's id.
+// lost between the ask and the send. A repeat sends nothing: when m
+// supersedes an open ask with the same question and choices, that ask's
+// copies stand for m (askRepeat). It answers the row's id.
 func (s *PGStore) AddAsk(ctx context.Context, repository, login string, m ChatMessage, plan PokeDelivery) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -278,10 +280,34 @@ func (s *PGStore) AddAsk(ctx context.Context, repository, login string, m ChatMe
 	if err != nil {
 		return 0, err
 	}
-	if err := queueDeliveries(ctx, tx, repository, []string{login}, []int64{id}, plan); err != nil {
+	repeated, err := askRepeat(ctx, tx, repository, login, m.Conversation, id)
+	if err != nil {
 		return 0, err
 	}
+	if !repeated {
+		if err := queueDeliveries(ctx, tx, repository, []string{login}, []int64{id}, plan); err != nil {
+			return 0, err
+		}
+	}
 	return id, tx.Commit()
+}
+
+// askRepeat moves the messenger copies of the ask that ask row id
+// supersedes onto id, when that ask stood open and says the same question
+// with the same choices, and reports whether one moved. A copy pending or
+// sent then stands for the new ask: the sender edits it when the new ask
+// closes. A failed copy stays with its row.
+func askRepeat(ctx context.Context, tx *sql.Tx, repository, login string, conversation, id int64) (bool, error) {
+	res, err := tx.ExecContext(ctx, `UPDATE notify_deliveries d SET message_id = $4
+		FROM chat_messages n, (SELECT id, kind, content, choices FROM chat_messages WHERE repository = $1 AND login = $2 AND conversation = $3 AND id < $4
+			AND (kind = 'ask' OR role = 'user' AND birth_kind = '') ORDER BY id DESC LIMIT 1) prev
+		WHERE n.id = $4 AND d.message_id = prev.id AND prev.kind = 'ask' AND prev.content = n.content AND prev.choices IS NOT DISTINCT FROM n.choices
+			AND d.state <> 'failed' AND d.edited_at IS NULL`, repository, login, conversation, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // levelRank orders the levels for a row's pass check.
@@ -296,24 +322,26 @@ func levelRank(level string) int {
 }
 
 // Delivery is one outbox row with what its send needs: the link, the inbox
-// row, the project it copies and its card's issue number, 0 for none.
+// row and its thread, the project it copies and its card's issue number,
+// 0 for none.
 type Delivery struct {
-	ID         int64
-	MessageID  int64
-	LinkID     int64
-	Login      string
-	Venue      string
-	Address    string
-	Repository string
-	Content    string
-	Kind       string
-	BirthKind  string
-	TaskID     string
-	Issue      int64
-	At         time.Time
-	Tries      int
-	LastError  string
-	Ref        string
+	ID           int64
+	MessageID    int64
+	LinkID       int64
+	Login        string
+	Venue        string
+	Address      string
+	Repository   string
+	Conversation int64
+	Content      string
+	Kind         string
+	BirthKind    string
+	TaskID       string
+	Issue        int64
+	At           time.Time
+	Tries        int
+	LastError    string
+	Ref          string
 }
 
 // QueueDelivery adds a pending outbox row for inbox row message on link.
@@ -322,7 +350,7 @@ func (s *PGStore) QueueDelivery(ctx context.Context, message, link int64) error 
 	return err
 }
 
-const deliveryColumns = `d.id, d.message_id, d.link_id, l.login, l.venue, l.address, m.repository, m.content, m.kind, m.birth_kind, m.task_id,
+const deliveryColumns = `d.id, d.message_id, d.link_id, l.login, l.venue, l.address, m.repository, m.conversation, m.content, m.kind, m.birth_kind, m.task_id,
 	COALESCE((SELECT t.issue_number FROM tasks t WHERE t.id = m.task_id), 0), m.at, d.tries, d.last_error, d.ref`
 
 // DeliveriesDue are the pending rows whose next try has come, oldest
@@ -356,7 +384,7 @@ func scanDeliveries(rows *sql.Rows, err error) ([]Delivery, error) {
 	var out []Delivery
 	for rows.Next() {
 		var d Delivery
-		if err := rows.Scan(&d.ID, &d.MessageID, &d.LinkID, &d.Login, &d.Venue, &d.Address, &d.Repository, &d.Content,
+		if err := rows.Scan(&d.ID, &d.MessageID, &d.LinkID, &d.Login, &d.Venue, &d.Address, &d.Repository, &d.Conversation, &d.Content,
 			&d.Kind, &d.BirthKind, &d.TaskID, &d.Issue, &d.At, &d.Tries, &d.LastError, &d.Ref); err != nil {
 			return nil, err
 		}

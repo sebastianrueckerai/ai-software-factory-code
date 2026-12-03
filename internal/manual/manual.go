@@ -73,6 +73,6 @@ func Text() string {
 	}
 	b.WriteString("\nPlans:\n" + Plans)
 	b.WriteString("\nSandbox images:\n" + Images + "\n")
-	b.WriteString("\nA writer of your project can message you through the card's chat. Ask for a decision with escalate; ask the issue's author with request_info. A code session asks to cut a card that is too big with request_cut. The project agent's ask tool questions the thread's human in place: a press answers it, in a thread of their own so does their next message, and a bound choice's press runs the tool call the ask carries.\n")
+	b.WriteString("\nA writer of your project can message you through the card's chat. Ask for a decision with escalate; ask the issue's author with request_info. A code session asks to cut a card that is too big with request_cut. The project agent's ask tool questions the thread's human in place. The ask is open until the human presses a choice, a human writes in the thread, or a later ask replaces it. While it is open, a press of its bound choice runs the tool call the ask carries.\n")
 	return b.String()
 }

@@ -1446,6 +1446,9 @@ func (f *accBatchChat) ProjectMonthSpend(context.Context, string, time.Time) (fa
 }
 
 func (f *accBatchChat) PutProposal(_ context.Context, p factoryd.ChatProposal) error {
+	if (p.Kind == "ask") != p.ExpiresAt.IsZero() {
+		return factoryd.ErrProposalExpiry
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.proposals = append(f.proposals, accBatchProposal{ChatProposal: p})
@@ -1489,17 +1492,23 @@ func (f *accBatchChat) TakeProposal(_ context.Context, kind, token, repository, 
 	return factoryd.ChatProposal{}, factoryd.ErrNoProposal
 }
 
-func (f *accBatchChat) LiveAskBinds(_ context.Context, repository, login string, conversation int64) ([]factoryd.ChatProposal, error) {
+func (f *accBatchChat) LiveAskBinds(_ context.Context, repository, login string, conversation int64, now time.Time) ([]factoryd.ChatProposal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	rows := threadRows(f.msgs, conversation)
 	var binds []factoryd.ChatProposal
 	for _, p := range f.proposals {
-		if p.Kind != "ask" || p.Repository != repository || p.Login != login || p.Conversation != conversation || !p.used.IsZero() {
-			continue
+		if p.Repository == repository && p.Login == login && p.Conversation == conversation && askLive(rows, p.ChatProposal, p.used, now) {
+			binds = append(binds, p.ChatProposal)
 		}
-		binds = append(binds, p.ChatProposal)
 	}
 	return binds, nil
+}
+
+func (f *accBatchChat) OpenChatAsks(context.Context, string, string) ([]factoryd.ChatMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return openAsks(f.msgs), nil
 }
 
 func (f *accBatchChat) PurgeProposals(_ context.Context, before time.Time) (int64, error) {
@@ -1507,7 +1516,7 @@ func (f *accBatchChat) PurgeProposals(_ context.Context, before time.Time) (int6
 	defer f.mu.Unlock()
 	n := len(f.proposals)
 	f.proposals = slices.DeleteFunc(f.proposals, func(p accBatchProposal) bool {
-		return !p.ExpiresAt.IsZero() && p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo")
+		return !p.ExpiresAt.IsZero() && p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo") || askDead(f.msgs, p.ChatProposal)
 	})
 	return int64(n - len(f.proposals)), nil
 }

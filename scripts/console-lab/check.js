@@ -518,6 +518,37 @@ async function press(p, answer, words, label, fails) {
 // its reason, dims the card's answers until the board that answers it
 // lands; then the card reads that promise waived, asks on the two pages
 // still open, and its answers are live again.
+// askLink: on the busy board the open ask stands in thread 1. With a new
+// thread open, the need-you cell links #chat=1, and its click opens thread
+// 1 with the ask's choices in the answer row and takes the hash off; a
+// page that arrives on #chat=1, as an ask's messenger link does, opens it
+// the same way
+async function askLink(browser, fails) {
+  await seed("busy");
+  const choices = ["In #606's session", "A fresh session"];
+  const shown = async (page) => (await page.locator("#chat-answer").isVisible()) ? (await page.locator("#chat-answer button").allInnerTexts()).map((t) => t.trim()) : [];
+  const p = await open(browser, { width: 1440, height: 900 });
+  await p.page.goto(base + "/", { waitUntil: "load" });
+  await p.page.waitForTimeout(600);
+  await p.page.locator("#chat-new").click();
+  await p.page.waitForTimeout(600);
+  const cell = p.page.locator("a.cell.needs").first();
+  const href = await cell.getAttribute("href");
+  if (href !== "#chat=1") fails.push("ask link: the need-you cell links " + href + ", want #chat=1, the open ask's thread");
+  if (JSON.stringify(await shown(p.page)) === JSON.stringify(choices)) fails.push("ask link: the new thread shows the ask before the cell's click");
+  await cell.click();
+  await p.page.waitForTimeout(800);
+  if (JSON.stringify(await shown(p.page)) !== JSON.stringify(choices)) fails.push("ask link: a click on the need-you cell shows " + JSON.stringify(await shown(p.page)) + ", want the ask's choices " + JSON.stringify(choices));
+  if (await p.page.evaluate(() => location.hash) !== "") fails.push("ask link: the hash stays after the thread opened");
+  if (p.errors.length) fails.push("ask link: " + p.errors[0]);
+  await p.ctx.close();
+  const q = await open(browser, { width: 1440, height: 900 });
+  await q.page.goto(base + "/?project=ai-software-factory-code#chat=1", { waitUntil: "load" });
+  await q.page.waitForTimeout(800);
+  if (JSON.stringify(await shown(q.page)) !== JSON.stringify(choices)) fails.push("ask link: the messenger link's page shows " + JSON.stringify(await shown(q.page)) + ", want the ask's choices");
+  await q.ctx.close();
+}
+
 async function criteriaWaive(browser, fails) {
   await seed("criteria");
   const gap = labID(1344);
@@ -2816,6 +2847,7 @@ async function text(page) {
   const cp = await open(browser, { width: 1440, height: 900 });
   await cardPress(cp.page, fails);
   await cp.ctx.close();
+  await askLink(browser, fails);
   await criteriaWaive(browser, fails);
   await criteriaHuman(browser, fails);
   await localWalk(browser, fails);
