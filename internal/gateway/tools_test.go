@@ -2343,10 +2343,10 @@ func TestPlannerFilingTools(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	card := map[string]any{"key": "links-api", "role": "feature", "title": "t", "why": "w", "summary": "s", "brief": "b", "acceptance": []any{map[string]any{"text": "x"}}, "size": "small"}
 	for tool, args := range map[string]map[string]any{
-		policy.ToolFileSpec:     {"spec": map[string]any{"outcome": "o"}, "summary": "s"},
+		policy.ToolFileSpec:     {"spec": map[string]any{"outcome": "o", "deploy": false}, "summary": "s"},
 		policy.ToolFileCriteria: {"criteria": []any{map[string]any{"id": "all_green", "kind": "invariant", "suite": "./..."}}},
 		policy.ToolFileCards:    {"cards": []any{card}},
-		policy.ToolFileReplan:   {"spec": map[string]any{"outcome": "o"}, "summary": "s", "cards": []any{card}, "criteria": []any{map[string]any{"id": "all_green", "kind": "invariant", "suite": "./..."}}},
+		policy.ToolFileReplan:   {"spec": map[string]any{"outcome": "o", "deploy": true}, "summary": "s", "cards": []any{card}, "criteria": []any{map[string]any{"id": "all_green", "kind": "invariant", "suite": "./..."}}},
 		policy.ToolFileRevert:   {"cards": []any{map[string]any{"key": "links-api", "reason": "the redirects break"}}},
 	} {
 		before := len(e.answers.in)
@@ -2369,6 +2369,12 @@ func TestPlannerFilingTools(t *testing.T) {
 	}
 	if len(e.answers.in) != before {
 		t.Fatalf("a refused card was handed over: %v", e.answers.in[before:])
+	}
+	if text, isErr := e.call(t, policy.ToolFileSpec, map[string]any{"spec": map[string]any{"outcome": "o"}, "summary": "s"}); !isErr || !strings.Contains(text, "deploy") {
+		t.Fatalf("a spec without deploy = %q (%v), want a refusal naming deploy", text, isErr)
+	}
+	if len(e.answers.in) != before {
+		t.Fatalf("a spec without deploy was handed over: %v", e.answers.in[before:])
 	}
 	e.answers.res = AnswerFiled{Findings: []string{"plan: card links-api: brief empty"}}
 	text, isErr := e.call(t, policy.ToolFileCards, map[string]any{"cards": []any{card}})

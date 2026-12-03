@@ -112,10 +112,12 @@ type Plan struct {
 // Spec is the spec the planning session drafts (the spec-intake
 // concept, piece 5): the outcome in a few sentences and a glossary that
 // names each component once, the members' confirmation question carries
-// it and the criteria beside it.
+// it and the criteria beside it. Deploy is whether the work changes the
+// manifests under deploy/, which one card then owns (deployOwner).
 type Spec struct {
 	Outcome  string   `json:"outcome"`
 	Glossary []string `json:"glossary,omitempty"`
+	Deploy   bool     `json:"deploy,omitempty"`
 }
 
 // TakeOffReason is the reason the plan gives for taking key off main, ""
@@ -368,30 +370,24 @@ var (
 	suitePath      = regexp.MustCompile(`^(\.|[A-Za-z0-9_][A-Za-z0-9_-]*)(/[A-Za-z0-9_./-]*)?$`)
 	roles          = []string{RoleFoundation, RoleFeature, RoleIntegration}
 	criterionKinds = []string{CriterionTest, CriterionInvariant, CriterionJudgement, CriterionHuman}
-	// deployLine is a spec's line asking for a deployment: "Deploy:" or
-	// "Deployment:", or a Deploy or Deployment heading
-	deployLine = regexp.MustCompile(`(?im)^[ \t]*(deploy(ment)?[ \t]*:|#+[ \t]+deploy(ment)?\b)`)
 )
 
-// ErrNoDeployOwner refuses a plan whose spec has a Deploy line and no card
-// owning the deploy manifests; its text is the planner's finding.
-var ErrNoDeployOwner = errors.New("the spec has a Deploy line and no card owns deploy/: add a card whose directories include deploy/ " +
-	"and whose brief names the manifests' changes (the Secret, the environment, the volume, the service)")
+// deployOwnerFinding is the finding on a plan whose spec deploys and whose
+// cards own no deploy/.
+const deployOwnerFinding = "plan: the spec deploys, and no card has deploy/ in its directories. Add deploy/ to the directories of one card, " +
+	"and name in its brief each change to the manifests under deploy/, such as a Secret, an environment variable, a volume or a Service"
 
-// deployOwner is whether spec has a Deploy line, and the key of p's first
-// card whose directories hold deploy/ or a path under it.
-func deployOwner(spec string, p Plan) (needed bool, owner string) {
-	if !deployLine.MatchString(spec) {
-		return false, ""
-	}
+// deployOwner is the key of p's first card whose directories hold deploy/
+// or a path under it, "" when none does.
+func deployOwner(p Plan) string {
 	for _, c := range p.Cards {
 		for _, d := range c.Directories {
 			if d = path.Clean("/" + d); d == "/deploy" || strings.HasPrefix(d, "/deploy/") {
-				return true, c.Key
+				return c.Key
 			}
 		}
 	}
-	return true, ""
+	return ""
 }
 
 // readPlan decodes the planner's last message and judges it: decodePlan,
@@ -429,8 +425,9 @@ func decodePlan(text string) (Plan, []string) {
 // and the project's image pins (nil: none): p with its images normalised,
 // and one line per finding, none for a valid plan. The checks read the
 // cards of the round p files (roundCards). The cards of earlier rounds are
-// settled: only the key duplicates, the keys a card depends on, the cycle
-// and the criteria every card cites read them too. A plan filed before
+// settled: only the key duplicates, the keys a card depends on, the cycle,
+// the criteria every card cites and the deploy owner read them too. A spec
+// that deploys needs its deploy owner by the last round. A plan filed before
 // rounds files every card at once and holds no outline. take_off_main is
 // replanFindings' to judge.
 func judgePlan(p Plan, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (Plan, []string) {
@@ -513,6 +510,9 @@ func judgePlanWith(p Plan, shape policy.PlanShape, limits policy.Limits, pins ma
 		p.Cards[i].Image = cardImage(p.Cards[i].Image)
 	}
 	out = append(out, specFindings(p, shape)...)
+	if p.Spec != nil && p.Spec.Deploy && !laterRounds(p) && deployOwner(p) == "" {
+		out = append(out, deployOwnerFinding)
+	}
 	out = append(out, criteriaFindings(p, shape)...)
 	out = append(out, questionFindings(p.Questions)...)
 	if p.Round == 0 && len(p.Outline) > 0 {
@@ -1275,17 +1275,17 @@ func specBlock(p Plan) string {
 	return b.String()
 }
 
-// planComment is revision's comment on plan task t's issue before its
+// planComment is revision's comment on its plan task's issue before its
 // marker, the revision's record, which asks for no answer (its face does,
 // planFaceComment): the summary, the spec, the round with the outline
 // still to plan, and one row per card in filing order, with its issue once
-// filed (issues by key), its round in a later round's plan and, when t's
-// spec has a Deploy line, the deploy owner's mark; then the keys it takes
+// filed (issues by key), its round in a later round's plan and, when p's
+// spec deploys, the deploy owner's mark; then the keys it takes
 // off main, the criteria, the questions, and the brief of each card of the
 // round in a details block.
-func planComment(t Task, revision int, p Plan, issues map[string]int64) string {
+func planComment(revision int, p Plan, issues map[string]int64) string {
 	edges := planEdges(p)
-	needed, owner := deployOwner(t.Objective, p)
+	needed, owner := p.Spec != nil && p.Spec.Deploy, deployOwner(p)
 	var b strings.Builder
 	fmt.Fprintf(&b, "Plan revision %d, written by the planner.", revision)
 	if issues != nil {
@@ -3921,7 +3921,7 @@ func ConfirmationQuestion(revision int, p Plan) string {
 // postPlan puts revision's comment on the plan's issue, sanitised, with
 // the cards' issues once filed (putMarked).
 func (r *Runner) postPlan(ctx context.Context, t Task, repo Repo, revision int, p Plan, issues map[string]int64) (int64, error) {
-	return r.putMarked(ctx, t, repo, planMarker(t.ID, revision), planComment(t, revision, p, issues))
+	return r.putMarked(ctx, t, repo, planMarker(t.ID, revision), planComment(revision, p, issues))
 }
 
 // putMarked puts text on t's issue, sanitised, under marker: it edits the
@@ -4005,16 +4005,15 @@ const stepFiling = "filing"
 // fileRevision files the cards of plan task t's revision rev, which asks
 // no question, under version v, once however often it runs: until its
 // filing started with no replan asked since (stepFiling), it judges the
-// revision again, the deploy owner its spec needs by its last round and
-// the replan rules against the plan's record as it stands now included (a
-// finding refuses the filing, the planner gets it); files each card of
-// its round in topological order on the direct track at main's head, with
-// the card's author as the cards' (plans do not nest: the children are
-// direct cards); records the edges in Forgejo and task_deps; puts every
-// card's issue into the plan's comment; for a replan, records it, which
-// ends the replan; and takes off main the merged cards the revision names
-// in take_off_main (revertTakenOff). Its result and children_created hold
-// the issues of the round's cards.
+// revision again, the replan rules against the plan's record as it stands
+// now included (a finding refuses the filing, the planner gets it); files
+// each card of its round in topological order on the direct track at
+// main's head, with the card's author as the cards' (plans do not nest:
+// the children are direct cards); records the edges in Forgejo and
+// task_deps; puts every card's issue into the plan's comment; for a
+// replan, records it, which ends the replan; and takes off main the merged
+// cards the revision names in take_off_main (revertTakenOff). Its result
+// and children_created hold the issues of the round's cards.
 func (r *Runner) fileRevision(ctx context.Context, t Task, repo Repo, v policy.Version, rev PlanRevision) (ChildrenResult, error) {
 	revision := rev.Revision
 	shape, process, err := planShape(v, t)
@@ -4022,9 +4021,6 @@ func (r *Runner) fileRevision(ctx context.Context, t Task, repo Repo, v policy.V
 		return ChildrenResult{}, err
 	}
 	p, findings := readPlan("```json\n"+string(rev.Plan)+"\n```", shape, v.Document.Limits, projectPins(r.cfg.Policy(), t.Repository))
-	if needed, owner := deployOwner(t.Objective, p); needed && owner == "" && !laterRounds(p) {
-		findings = append(findings, ErrNoDeployOwner.Error())
-	}
 	// a card may have ended or merged since the revision was stored: it is
 	// judged again, as at its storing; once its filing started under this
 	// replan, it passed every check, its own cards are in the record, and

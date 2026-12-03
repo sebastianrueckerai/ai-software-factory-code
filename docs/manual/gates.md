@@ -828,7 +828,11 @@ round files `min_cards` to `max_cards` cards, a later round 1 to
 `max_cards`; a later round holds at most one foundation card; the
 integration card comes only in the round that empties the outline, in
 its count, on its round's cards only; every criterion is cited by some
-card of some round, checked in the last round. `ValidatePlan` judges
+card of some round, checked in the last round. The spec's `deploy` says
+whether the work changes the manifests under `deploy/`. When it is true,
+one card of some round has `deploy/` in its `directories`, checked in the
+last round. The plan's comment marks that card in a deploy column.
+`ValidatePlan` judges
 it (one line per finding); factoryd adds every card's edge to the
 foundation card and the integration card's to every other, within one
 round (the earlier rounds are merged before a round starts), and refuses

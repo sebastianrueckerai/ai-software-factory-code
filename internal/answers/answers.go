@@ -70,10 +70,12 @@ type SpecAnswer struct {
 	Questions []Question `json:"questions,omitempty" desc:"open points the spec leaves to the human: only a choice with no clearly correct answer"`
 }
 
-// SpecBody is the spec: the outcome and the glossary.
+// SpecBody is the spec: the outcome, the glossary and whether the work
+// deploys.
 type SpecBody struct {
 	Outcome  string   `json:"outcome" desc:"the outcome, a few sentences"`
 	Glossary []string `json:"glossary,omitempty" desc:"one entry per component, as term: what it is"`
+	Deploy   bool     `json:"deploy" desc:"true when the work changes the manifests under deploy/, such as a Secret, an environment variable, a volume or a Service. When it is true, one card has deploy/ in its directories"`
 }
 
 // CriteriaAnswer is the planner's second step: a session files it with

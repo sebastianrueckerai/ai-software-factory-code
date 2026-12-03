@@ -1083,8 +1083,8 @@ func TestGuidesCarryNoCheckedRule(t *testing.T) {
 		"a later round files",
 		// outlineFindings (TestValidatePlanOutline)
 		"parts; want at most",
-		// deployOwner/ErrNoDeployOwner: CreateChildren returns it to the
-		// planner as a finding, AcceptPlan refuses the plan without an owner
+		// judgePlan's deploy owner rule for a spec that deploys
+		// (TestValidatePlanDeployOwner)
 		"needs one card whose directories include deploy/",
 		// GateReproduction runs the repro block at base and head
 		"must bring its own test",
