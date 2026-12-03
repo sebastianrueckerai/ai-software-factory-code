@@ -659,7 +659,10 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   class's tool list (`request_tool: {}`), never a tool card's session; a
   report session's brief does not name it, and factoryd refuses it there
   ("this session cannot wait for a new image: finish with what the
-  sandbox has").
+  sandbox has"). factoryd refuses at the call, too, an ask that cannot
+  park: an ask on the configuration repository, and a new image past the
+  project's four. The agent reads why and what to do, and its session
+  goes on.
   The agent asks for a tool its sandbox lacks instead of installing it.
   It goes the way of an escalation (an `agent_tool_request` intake event,
   the session stops with outcome `missing_tool`, the work in progress on
@@ -683,13 +686,13 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   image from the branch, its findings naming the tool's arrival. A tool
   card closed unmerged, merged without declaring the image, or merged
   with an image whose three builds left no signed image, reaches the next
-  session as why the tool did not come; so do, at once, a new image past
-  the project's four, an ask on the configuration repository, and, as a
-  backstop, a tool card's own ask (it declares tools it never gets). A
+  session as why the tool did not come. The park checks the call's
+  refusals again, and one that refuses there reaches the next session the
+  same way, with no row stored. A
   park that ends without its image drops the card's dependency on the
   tool card, in `task_deps` and on Forgejo, so the card's issue can
   close; a drop that still fails after its retries blocks nothing, and
-  the card's timeline notes it. Any ask after a refused park goes to a human, and so does an ask
+  the card's timeline notes it. Any ask after a park the imager refused goes to a human, and so does an ask
   for the tool whose image arrived from a card on that image; a card not
   on it takes it at once. After 24 hours without a wake the card asks a human; the
   image's arrival ends that wait too. The asking session takes no number

@@ -1366,6 +1366,11 @@ const SourceToolRequest = "tool_request"
 // successor, a hand-over), which carries its image.
 func ToolCard(source, image string) bool { return source == SourceToolRequest || image != "" }
 
+// ToolCardRefusal is why a tool card's session may not call request_tool,
+// and what it does instead.
+const ToolCardRefusal = "this card is a tool card. Its own sandbox never gets the tools it declares in `factory/images.yaml`. " +
+	"Declare the tool there and finish. The factory's build and the check of `factory/images.yaml` on this pull request test the file"
+
 // OffersTool reports whether a project that deploys into namespaces is
 // offered tool: a tool that reads where a project runs needs the project
 // to declare it, and deployment_health reads the cluster, so a project that

@@ -37,10 +37,10 @@ type ImagePark struct {
 	WokenAt               *time.Time `json:",omitempty"`
 }
 
-// ToolPark is ParkForTool's answer: the park, whose Refused says why no
-// image comes; Ask, a question for a human, where the ask repeats one the
-// factory refused or one whose image arrived; Note, the next session's
-// line, where the ask is refused at once.
+// ToolPark is ParkForTool's answer: the park; Ask, a question for a human,
+// where the ask repeats one the factory refused or one whose image
+// arrived; Note, the next session's line, where the park refuses the ask
+// (parkRefusal).
 type ToolPark struct {
 	Park      ImagePark
 	Ask, Note string
@@ -92,12 +92,12 @@ func toolImage(tool string) string {
 // onto a tool card, the open one of the repository and image that has not
 // started, which it joins with its need, else a new one; the park's row
 // names the card before it is filed, so a retry files it once. The card
-// depends on it and waits in waiting-image. A tool card's own ask is
-// refused at once, and so is an ask on the configuration repository and a
-// new image past the project's MaxImages names, pinned or declared on
-// main: a Note. An ask after a refused park, or for the tool whose park on
-// the same image arrived, is an Ask for a human; the refusal is spent, so
-// the ask after the answer is judged afresh.
+// depends on it and waits in waiting-image. The ask is checked again
+// here, after the session's own call passed (admitToolAsk): parkRefusal's
+// refusal is a Note, with no row stored. An ask after a park the imager
+// refused, or for the tool whose park on the same image arrived, is an Ask
+// for a human; the refusal is spent, so the ask after the answer is judged
+// afresh.
 func (r *Runner) ParkForTool(ctx context.Context, taskID, tool, need string) (ToolPark, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
@@ -139,10 +139,6 @@ func (r *Runner) ParkForTool(ctx context.Context, taskID, tool, need string) (To
 		return r.askAgain(ctx, t, p, toolAskedAgain+fmt.Sprintf("image %[1]s arrived%[2]s; the agent asks for %[3]s again\nWhy: %[4]s\n"+
 			"Recommendation: see whether image %[1]s holds the tool where the card looks for it, then answer with what you find; or close this issue to end the card.",
 			p.Target, with, tool, need), false)
-	case policy.ToolCard(t.Source, t.ToolImage):
-		return r.refuse(ctx, t, p, toolCardRefusal, " Declare the tool and finish: the factory's build and the check of "+imagesPath+" on this pull request test the file.")
-	case r.Imager != nil && t.Repository == r.Imager.Config.Repo.String():
-		return r.refuse(ctx, t, p, configRepoRefusal, " Go on without the tool, or ask a human with escalate.")
 	}
 	raw, declared, err := r.imagesOnMain(ctx, repo)
 	if err != nil {
@@ -151,8 +147,9 @@ func (r *Runner) ParkForTool(ctx context.Context, taskID, tool, need string) (To
 	if retry {
 		return r.onToolCard(ctx, t, repo, prev, c.Images, declared, raw)
 	}
-	if refusal := capRefusal(project, p.Target, c.Images, declared); refusal != "" {
-		return r.refuse(ctx, t, p, refusal, " A human must free a name: ask one with escalate, or go on without the tool.")
+	if refusal := parkRefusal(policy.ToolCard(t.Source, t.ToolImage), r.configRepo(t.Repository), project, p.Target, c.Images, declared); refusal != "" {
+		r.record(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": tool, "need": need, "refused": refusal})
+		return ToolPark{Park: p, Note: toolRefused(tool, refusal)}, nil
 	}
 	if p.ToolTask, _, err = r.toolCardOf(ctx, t.Repository, p.Target, t.ID); err != nil {
 		return ToolPark{}, err
@@ -163,8 +160,8 @@ func (r *Runner) ParkForTool(ctx context.Context, taskID, tool, need string) (To
 	return r.onToolCard(ctx, t, repo, p, c.Images, declared, raw)
 }
 
-// ErrImageRequest refuses a member's ask in the project chat for a tool:
-// why, and what to do instead.
+// ErrImageRequest refuses an ask for a tool, a human's in the project chat
+// or a session's request_tool: why, and what to do instead.
 type ErrImageRequest string
 
 func (e ErrImageRequest) Error() string { return string(e) }
@@ -201,7 +198,7 @@ func (r *Runner) RequestImage(ctx context.Context, repository, tool, need, image
 	switch {
 	case !ok:
 		return ImageAsk{}, fmt.Errorf("repository %s is no project's", repository)
-	case r.Imager != nil && repository == r.Imager.Config.Repo.String():
+	case r.configRepo(repository):
 		return ImageAsk{}, ErrImageRequest("The factory refuses: " + repository + " is the factory's configuration repository, which declares no sandbox images." + elsewhere)
 	case c.Agents == policy.AgentsNone:
 		return ImageAsk{}, ErrImageRequest("The factory refuses: project " + project + " runs no agents, so none of its cards runs in a sandbox image." + elsewhere)
@@ -353,13 +350,6 @@ func (a toolAsker) onFactory() string {
 // which a join's need still reaches.
 var notStarted = []string{"queued", "waiting-deps"}
 
-// toolCardRefusal is why a tool card's own ask gets no image;
-// configRepoRefusal why an ask on the configuration repository does.
-const (
-	toolCardRefusal   = "this card declares tools in " + imagesPath + ", and its own sandbox never gets them"
-	configRepoRefusal = "this card's repository is the factory's configuration repository, which declares no sandbox images"
-)
-
 // The refusals of a park at the imager's wake: its tool card closed
 // unmerged, merged without declaring the image, or merged with an image
 // whose builds failed (the image and how many builds).
@@ -377,7 +367,8 @@ func cardImage(name string) string {
 	return name
 }
 
-// refusalAdvice is what a human does about refusal before answering.
+// refusalAdvice is what a human does about the imager's refusal of a park
+// before answering.
 func refusalAdvice(refusal string) string {
 	card, rest, _ := strings.Cut(refusal, " ")
 	switch {
@@ -385,26 +376,8 @@ func refusalAdvice(refusal string) string {
 		return "see why " + card + " closed, and reopen it or file the tool's card again, then answer"
 	case strings.HasPrefix(" "+rest, mergedUndeclared):
 		return "make " + imagesPath + " declare image " + strings.TrimPrefix(" "+rest, mergedUndeclared) + " with the tool, then answer"
-	case strings.HasPrefix(" "+rest, " merged, but image "):
-		return "read the builder's run, correct the image's entry in " + imagesPath + ", then answer"
-	case refusal == toolCardRefusal:
-		return "answer that the card declares the tool and finishes without it"
-	case refusal == configRepoRefusal:
-		return "answer how the card goes on without the tool"
 	}
-	return "free an image name in " + imagesPath + ", then answer"
-}
-
-// refuse records park p of card t as refused for refusal, woken at once,
-// and is the next session's line on it, with hint.
-func (r *Runner) refuse(ctx context.Context, t Task, p ImagePark, refusal, hint string) (ToolPark, error) {
-	p.Refused = refusal
-	p, err := r.store.ParkImage(ctx, p, false)
-	if err != nil {
-		return ToolPark{}, err
-	}
-	r.record(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": p.Tool, "need": p.Need, "refused": refusal})
-	return ToolPark{Park: p, Note: toolRefused(p.Tool, refusal) + hint}, nil
+	return "read the builder's run, correct the image's entry in " + imagesPath + ", then answer"
 }
 
 // askAgain is ask, card t's question for a human on its ask p; spend
@@ -484,6 +457,53 @@ func (r *Runner) parkWaits(ctx context.Context, t Task, p ImagePark) (ToolPark, 
 	}
 	r.record(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": p.Tool, "need": p.Need, "tool_card": p.ToolTask, "issue": p.ToolIssue})
 	return ToolPark{Park: p}, nil
+}
+
+// parkRefusal is why a session's request_tool cannot park on image target
+// of project, which pins pinned and whose file on main declares declared,
+// with the action that fits: from a tool card (toolCard), on the factory's
+// configuration repository (configRepo), or as a new image past the cap
+// (capRefusal). "" while it may park. The call checks it (admitToolAsk), and
+// the park again (ParkForTool).
+func parkRefusal(toolCard, configRepo bool, project, target string, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec) string {
+	switch {
+	case toolCard:
+		return policy.ToolCardRefusal
+	case configRepo:
+		return "this card's repository is the factory's configuration repository, which declares no sandbox images. " +
+			"Go on without the tool. If the card needs it, ask a human with `escalate`"
+	}
+	if refusal := capRefusal(project, target, pinned, declared); refusal != "" {
+		return refusal + ". Go on without the tool. If the card needs it, ask a human with `escalate` to free an image name"
+	}
+	return ""
+}
+
+// admitToolAsk is ErrImageRequest where parkRefusal refuses card taskID's
+// request_tool for tool.
+func (r *Runner) admitToolAsk(ctx context.Context, taskID, tool string) error {
+	t, repo, err := r.task(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	project, c, ok := r.cfg.Policy().ProjectOf(t.Repository)
+	if !ok {
+		return fmt.Errorf("task %s: repository %s is no project's", t.ID, t.Repository)
+	}
+	_, declared, err := r.imagesOnMain(ctx, repo)
+	if err != nil {
+		return err
+	}
+	if refusal := parkRefusal(policy.ToolCard(t.Source, t.ToolImage), r.configRepo(t.Repository), project, cmp.Or(cardImage(t.Image), toolImage(tool)), c.Images, declared); refusal != "" {
+		return ErrImageRequest(refusal)
+	}
+	return nil
+}
+
+// configRepo reports whether repository is the factory's configuration
+// repository, which declares no sandbox images.
+func (r *Runner) configRepo(repository string) bool {
+	return r.Imager != nil && repository == r.Imager.Config.Repo.String()
 }
 
 // capRefusal is why target cannot be a new image of project, which pins

@@ -329,7 +329,8 @@ var ErrNoCut = errors.New("this card cannot be cut: finish it as it is, or escal
 // request_cut, which the session's check-in judges. It returns nil only
 // once the session took the ask; a session that ends or stops first
 // answers ErrNoLiveSession, a report session's request_tool
-// ErrNoImageWait, and a cut of a session that cannot be cut ErrNoCut. A
+// ErrNoImageWait, a request_tool that cannot park ErrImageRequest
+// (admitToolAsk), and a cut of a session that cannot be cut ErrNoCut. A
 // session takes one replan ask: a later one answers errReplanAsked at
 // once. It takes one hold ask, and only when its run takes a held stop
 // (SessionInput.HoldStop): a later one answers nil at once, as the session
@@ -363,6 +364,10 @@ func (r *Runner) EscalateSession(ctx context.Context, taskID string, ask AgentAs
 		return ErrNoImageWait
 	case ask.Kind == AskCut && !ls.worker.cuttable:
 		return ErrNoCut
+	case ask.Kind == AskTool:
+		if err := r.admitToolAsk(ctx, taskID, ask.Tool); err != nil {
+			return err
+		}
 	}
 	select {
 	case ls.ch <- ask:

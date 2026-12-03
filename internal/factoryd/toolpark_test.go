@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -282,12 +284,90 @@ func TestParkForToolRetryFilesThePreassignedCard(t *testing.T) {
 	}
 }
 
-// A tool card declares tools and never gets them: its own request_tool is
-// refused at once, telling it to declare the tool and finish. A card that
-// continues a tool card, which carries its image, is refused the same.
+// parkRefusal refuses a tool card's request_tool, one on the configuration
+// repository, and a new image past the project's MaxImages names, pinned
+// or declared. Each refusal names the state and the action that fits. A
+// name the project has passes the cap, and so does a new name while the
+// project has room.
+func TestParkRefusal(t *testing.T) {
+	pinned := map[string]policy.ImagePin{"default": {}, "browser": {}}
+	declared := map[string]policy.ImageSpec{"default": {}, "video": {}, "docs": {}}
+	full := "image sox would be new, and project p has 4 images already (browser, default, docs, video), the most a project may have. " +
+		"Go on without the tool. If the card needs it, ask a human with `escalate` to free an image name"
+	config := "this card's repository is the factory's configuration repository, which declares no sandbox images. " +
+		"Go on without the tool. If the card needs it, ask a human with `escalate`"
+	card := "this card is a tool card. Its own sandbox never gets the tools it declares in `factory/images.yaml`. " +
+		"Declare the tool there and finish. The factory's build and the check of `factory/images.yaml` on this pull request test the file"
+	for _, c := range []struct {
+		name                 string
+		toolCard, configRepo bool
+		target               string
+		declared             map[string]policy.ImageSpec
+		want                 string
+	}{
+		{"a tool card", true, false, "video", declared, card},
+		{"configuration repository", false, true, "sox", nil, config},
+		{"a new name at the cap", false, false, "sox", declared, full},
+		{"a declared name at the cap", false, false, "video", declared, ""},
+		{"a new name with room", false, false, "sox", map[string]policy.ImageSpec{"video": {}}, ""},
+	} {
+		if got := parkRefusal(c.toolCard, c.configRepo, "p", c.target, pinned, c.declared); got != c.want {
+			t.Errorf("%s = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// A request_tool that cannot park is refused at the call with parkRefusal's
+// line: the session goes on and takes no ask, and nothing is recorded or
+// filed. An ask that may park reaches the session.
+func TestEscalationHandlerRefusesAToolThatCannotPark(t *testing.T) {
+	const file = "images:\n  default:\n    apt: [jq]\n  video:\n    apt: [ffmpeg]\n  docs:\n    apt: [pandoc]\n"
+	r, store, rf, _ := parkRig(t, file, "default", "browser")
+	esc, unregister := r.liveSession("t-asker", sessionWorker{})
+	defer unregister()
+	post := func(tool string) (int, string) {
+		rec := httptest.NewRecorder()
+		EscalationHandler(store, r).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/escalations", strings.NewReader(
+			`{"task_id":"t-asker","kind":"missing_tool","tool":"`+tool+`","need":"mix the sound"}`)))
+		return rec.Code, strings.TrimSpace(rec.Body.String())
+	}
+	full := "image sox would be new, and project ai-software-factory-code has 4 images already (browser, default, docs, video), the most a project may have. " +
+		"Go on without the tool. If the card needs it, ask a human with `escalate` to free an image name"
+	if code, body := post("sox"); code != http.StatusUnprocessableEntity || body != full {
+		t.Fatalf("a new image at the cap = %d %q, want 422 %q", code, body, full)
+	}
+	r.Imager = &Imager{Config: &ForgejoConfig{Repo: Repo{Owner: "sf", Name: "ai-software-factory-code"}}}
+	config := "this card's repository is the factory's configuration repository, which declares no sandbox images. " +
+		"Go on without the tool. If the card needs it, ask a human with `escalate`"
+	if code, body := post("video"); code != http.StatusUnprocessableEntity || body != config {
+		t.Fatalf("an ask on the configuration repository = %d %q, want 422 %q", code, body, config)
+	}
+	select {
+	case a := <-esc:
+		t.Fatalf("a refused ask reached the session: %+v", a)
+	default:
+	}
+	if len(store.intakeEvents) != 0 || len(rf.issues) != 0 {
+		t.Fatalf("intake events %+v, issues %d; want nothing recorded or filed", store.intakeEvents, len(rf.issues))
+	}
+	r.Imager = nil
+	took := make(chan AgentAsk, 1)
+	go func() { took <- <-esc }()
+	if code, body := post("video"); code != http.StatusAccepted {
+		t.Fatalf("an ask into a declared image = %d %q, want 202", code, body)
+	}
+	if a := <-took; a.Kind != AskTool || a.Tool != "video" {
+		t.Fatalf("took %+v", a)
+	}
+}
+
+// The park checks a tool card's ask again, from a tool card or a card that
+// continues one and carries its image: the next session gets the note, no
+// row is stored, and no card is filed.
 func TestParkForToolRefusesTheToolCard(t *testing.T) {
-	want := "The tool ffmpeg did not arrive: this card declares tools in factory/images.yaml, and its own sandbox never gets them. " +
-		"This session runs on the image the card ran on before. Declare the tool and finish: the factory's build and the check of factory/images.yaml on this pull request test the file."
+	want := "The tool ffmpeg did not arrive: this card is a tool card. Its own sandbox never gets the tools it declares in `factory/images.yaml`. " +
+		"Declare the tool there and finish. The factory's build and the check of `factory/images.yaml` on this pull request test the file. " +
+		"This session runs on the image the card ran on before."
 	for _, source := range []string{policy.SourceToolRequest, SourceSuccessor} {
 		r, store, rf, _ := parkRig(t, "", "default")
 		ctx := context.Background()
@@ -299,57 +379,39 @@ func TestParkForToolRefusesTheToolCard(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", source, err)
 		}
-		if p.Note != want || p.Ask != "" || len(rf.issues) != 0 || len(store.deps["t-tool"]) != 0 || store.tasks["t-tool"].Status != "running" {
-			t.Fatalf("%s: park = %+v, issues %d, deps %v; want the note %q", source, p, len(rf.issues), store.deps["t-tool"], want)
+		if _, had, _ := store.ImagePark(ctx, "t-tool"); p.Note != want || p.Ask != "" || had || len(rf.issues) != 0 || store.tasks["t-tool"].Status != "running" {
+			t.Fatalf("%s: park = %+v, row %v, issues %d; want the note %q", source, p, had, len(rf.issues), want)
 		}
 	}
 }
 
-// A new image past the project's MaxImages names, pinned or declared, is
-// refused at once: no card, the card keeps running for its next session,
-// told that a human must free a name. Any ask after a refused park goes
-// to a human, and the refusal is spent: the ask after the human's answer
-// is judged afresh. An ask for a name the project has passes the cap.
+// The park checks parkRefusal again: a new image past the cap at the park
+// reaches the next session as a note, with no row and no card, and the
+// card keeps running. The next ask is judged afresh. An ask for a name the
+// project has parks.
 func TestParkForToolRefusesANewImageAtTheCap(t *testing.T) {
 	const file = "images:\n  default:\n    apt: [jq]\n  video:\n    apt: [ffmpeg]\n  docs:\n    apt: [pandoc]\n"
 	r, store, rf, _ := parkRig(t, file, "default", "browser")
 	ctx := context.Background()
-	fact := "image sox would be new, and project ai-software-factory-code has 4 images already (browser, default, docs, video), the most a project may have"
-	p, err := r.ParkForTool(ctx, "t-asker", "sox", "mix the sound")
-	if err != nil {
-		t.Fatal(err)
+	note := "The tool sox did not arrive: image sox would be new, and project ai-software-factory-code has 4 images already (browser, default, docs, video), " +
+		"the most a project may have. Go on without the tool. If the card needs it, ask a human with `escalate` to free an image name. " +
+		"This session runs on the image the card ran on before."
+	for range 2 {
+		p, err := r.ParkForTool(ctx, "t-asker", "sox", "mix the sound")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Note != note || p.Ask != "" || p.Park.ToolTask != "" || len(rf.issues) != 0 {
+			t.Fatalf("park = %+v, issues %d; want the note %q, no card", p, len(rf.issues), note)
+		}
+		if _, had, _ := store.ImagePark(ctx, "t-asker"); had || store.tasks["t-asker"].Status != "running" {
+			t.Fatalf("park row stored %v, card %s; want no row, the card running", had, store.tasks["t-asker"].Status)
+		}
 	}
-	note := "The tool sox did not arrive: " + fact + ". This session runs on the image the card ran on before. " +
-		"A human must free a name: ask one with escalate, or go on without the tool."
-	if p.Park.Refused != fact || p.Note != note || p.Ask != "" || p.Park.ToolTask != "" || len(rf.issues) != 0 {
-		t.Fatalf("park = %+v, issues %d; want the cap's refusal, no card", p, len(rf.issues))
-	}
-	if store.tasks["t-asker"].Status != "running" {
-		t.Fatalf("refused card is %s, want running", store.tasks["t-asker"].Status)
-	}
-	// an ask into a declared image, which the cap lets pass, follows a refusal: a human
-	again, err := r.ParkForTool(ctx, "t-asker", "video", "cut the clip")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ask := "The agent asks again for a tool: video on image video, after the factory refused its last ask (sox on image sox): " + fact + "\n" +
-		"Why: cut the clip\n" +
-		"Recommendation: free an image name in factory/images.yaml, then answer; or answer how the card goes on without the tool, or close this issue to end the card."
-	if again.Ask != ask || again.Note != "" || len(rf.issues) != 0 || EscalationSource(ask) != "image" {
-		t.Fatalf("the ask after a refusal = %+v, want the question %q", again, ask)
-	}
-	if row, _, _ := store.ImagePark(ctx, "t-asker"); row.Refused != "" || row.WokenAt == nil || row.Target != "video" {
-		t.Fatalf("row after the human's turn = %+v, want the refusal spent", row)
-	}
-	third, err := r.ParkForTool(ctx, "t-asker", "sox", "mix the sound")
-	if err != nil || third.Ask != "" || third.Park.Refused != fact {
-		t.Fatalf("the ask after the answer = %+v %v, want a fresh refusal", third, err)
-	}
-	// a card on image video asks into video: no new name
 	tk := store.tasks["t-second"]
 	tk.Image = "video"
 	store.tasks["t-second"] = tk
-	if p, err := r.ParkForTool(ctx, "t-second", "sox", "mix the sound"); err != nil || p.Park.Refused != "" || p.Park.Target != "video" || len(rf.issues) != 1 {
+	if p, err := r.ParkForTool(ctx, "t-second", "sox", "mix the sound"); err != nil || p.Note != "" || p.Park.Target != "video" || len(rf.issues) != 1 {
 		t.Fatalf("an ask into a declared image = %+v %v, issues %d", p, err, len(rf.issues))
 	}
 }
@@ -584,19 +646,24 @@ func TestLeaveImagePark(t *testing.T) {
 	}
 }
 
-// An ask on the configuration repository is refused at once: its tree
-// holds no images file.
+// The park checks an ask on the configuration repository again, whose
+// tree holds no images file: the next session gets the note, and no row is
+// stored.
 func TestParkForToolRefusesTheConfigurationRepository(t *testing.T) {
 	r, store, rf, _ := parkRig(t, "", "default")
 	r.Imager = &Imager{Config: &ForgejoConfig{Repo: Repo{Owner: "sf", Name: "ai-software-factory-code"}}}
-	p, err := r.ParkForTool(context.Background(), "t-asker", "ffmpeg", "cut")
+	ctx := context.Background()
+	p, err := r.ParkForTool(ctx, "t-asker", "ffmpeg", "cut")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := "The tool ffmpeg did not arrive: this card's repository is the factory's configuration repository, which declares no sandbox images. " +
-		"This session runs on the image the card ran on before. Go on without the tool, or ask a human with escalate."
+		"Go on without the tool. If the card needs it, ask a human with `escalate`. This session runs on the image the card ran on before."
 	if p.Note != want || p.Park.ToolTask != "" || len(rf.issues) != 0 || store.tasks["t-asker"].Status != "running" {
 		t.Fatalf("park %+v, issues %d; want the note %q", p, len(rf.issues), want)
+	}
+	if _, had, _ := store.ImagePark(ctx, "t-asker"); had {
+		t.Fatal("a refused park stored a row")
 	}
 }
 
@@ -842,7 +909,7 @@ func TestWorkflowToolRefusalGoesToTheNextSession(t *testing.T) {
 	h.onSessions(missingTool("s1", "sox", "mix"), pushed("s2", "c2"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	note := "The tool sox did not arrive: image sox would be new. This session runs on the image the card ran on before."
-	h.onPark(ToolPark{Park: ImagePark{Target: "sox", Tool: "sox", Refused: "image sox would be new"}, Note: note})
+	h.onPark(ToolPark{Park: ImagePark{Target: "sox", Tool: "sox"}, Note: note})
 	h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{PR: 9})
 	if final := h.run(t); final != "done" {
 		t.Fatalf("final = %q", final)

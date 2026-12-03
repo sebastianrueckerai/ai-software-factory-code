@@ -1236,7 +1236,7 @@ func (s *Server) admitTool(c *toolCaller, tool string) *mcp.CallToolResult {
 	case c.allows(tool):
 		return nil
 	case c.pv.Document.AllowsTool(c.task.Classes, tool):
-		return s.refuseTool(c, tool, "refused_capability", tool+" is not a tool card's: a tool card declares tools its sandbox never gets")
+		return s.refuseTool(c, tool, "refused_capability", policy.ToolCardRefusal)
 	}
 	return s.refuseTool(c, tool, "refused_capability", fmt.Sprintf(
 		"%s is not allowed for capability classes %q under policy version %d", tool, c.task.Classes, c.pv.ID))
@@ -1703,7 +1703,7 @@ func (s *Server) handOver(ctx context.Context, c *toolCaller, tool string, e Esc
 	defer cancel()
 	if err := s.opts.Escalator.Escalate(ctx, c.task.ID, e); err != nil {
 		// factoryd refuses what this session cannot ask, as a report
-		// session's request_tool
+		// session's request_tool or one whose card cannot park
 		var pe *providerError
 		switch {
 		case errors.As(err, &pe) && pe.status == http.StatusUnprocessableEntity:

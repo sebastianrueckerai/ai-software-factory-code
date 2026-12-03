@@ -1011,9 +1011,11 @@ func TestRequestTool(t *testing.T) {
 		if res, err := tc.session.ListTools(context.Background(), nil); err != nil || slices.ContainsFunc(res.Tools, func(tl *mcp.Tool) bool { return tl.Name == policy.ToolRequestTool }) {
 			t.Fatalf("%s: a tool card's tools list request_tool: %v", k.source, err)
 		}
-		if text, isErr := tc.call(t, policy.ToolRequestTool, map[string]any{"tool": "ffmpeg", "need": "n"}); !isErr || !strings.Contains(text, "refused_capability") ||
-			!strings.Contains(text, "a tool card declares tools its sandbox never gets") || len(tc.escalator.asks) != 0 {
-			t.Fatalf("%s: a tool card's request_tool = %q", k.source, text)
+		want := "refused by policy (refused_capability): this card is a tool card. Its own sandbox never gets the tools it declares in `factory/images.yaml`. " +
+			"Declare the tool there and finish. The factory's build and the check of `factory/images.yaml` on this pull request test the file. " +
+			"The tool did not run. Do not retry this call."
+		if text, isErr := tc.call(t, policy.ToolRequestTool, map[string]any{"tool": "ffmpeg", "need": "n"}); !isErr || text != want || len(tc.escalator.asks) != 0 {
+			t.Fatalf("%s: a tool card's request_tool = %q, want %q", k.source, text, want)
 		}
 	}
 }
