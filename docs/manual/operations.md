@@ -49,15 +49,20 @@ The job `rolled-on-head` of `pr.yml` holds the rule that a migration
 only adds (policy.md). It runs when a pull request changes a migration
 or the policy schema. The release that rolled last is the commit that
 `FACTORY_COMMIT` of `k8s/factoryd.yaml` names at the pull request's
-base. The job copies that commit's tree, adds the head's migrations that
-the tree lacks, and puts the head's policy schema in its place. Then the
+base. The job copies that commit's tree, adds each file of the head's
+migration directories that the tree lacks, and puts the head's policy
+schema in its place. Then the
 tree's own `scripts/pg-test.sh` runs the tree's store tests: its test
 packages that use a test database, except `internal/schema`, whose tests
 check each migration's own conversion. Each test migrates its database
 with the rolled code and the head's schema, as the live database is
 during a roll. A red test names what the rolled code needs that the
-head's schema took away. Only SQL comes from the pull request, so the
-pull request cannot make the job pass. One run took 14 minutes on four
+head's schema took away. The job sees only what a store test of the
+rolled release touches. The pull request's SQL runs in the job and may
+do whatever the test database allows, such as put a view where a
+renamed table was, so the job cannot tell a migration that hides what
+it removes. The scan of each migration at the push and in CI holds that
+(policy.md). One run took 14 minutes on four
 cores, one package at a time. The job `test` runs the whole suite beside
 it, because such a pull request changes a file that is no Go file.
 

@@ -83,15 +83,19 @@ jobs:
   # revert. The rolled release is FACTORY_COMMIT of k8s/factoryd.yaml at
   # the base, which every roll writes. When the pull request changes a
   # migration or the policy schema, the job copies the rolled tree, adds
-  # this head's migrations that the tree lacks, and puts this head's
-  # policy schema in its place. Then the rolled tree's own pg-test.sh runs
-  # its store tests: the test packages that use a test database, except
-  # internal/schema, which tests each migration's own conversion. Each test
-  # migrates its database with the rolled code and this schema, as the
-  # live database is. A red test names what the rolled code needs that
-  # this schema took away. Only SQL comes from the pull request, so it
-  # cannot make the job pass, and the job lives here, closed to agent
-  # edits, as the package selection above does.
+  # every file of this head's migration directories that the tree lacks,
+  # and puts this head's policy schema in its place. Then the rolled
+  # tree's own pg-test.sh runs its store tests: the test packages that use
+  # a test database, except internal/schema, which tests each migration's
+  # own conversion. Each test migrates its database with the rolled code
+  # and this schema, as the live database is. A red test names what the
+  # rolled code needs that this schema took away. The job sees only what
+  # a store test of the rolled release touches. The pull request's SQL
+  # runs here and may do whatever the test database allows, such as put
+  # a view where a renamed table was, so the job cannot tell a migration
+  # that hides what it removes; the scan of each migration at the push
+  # and in internal/schema's test holds that. The job lives here, closed
+  # to agent edits, as the package selection above does.
   rolled-on-head:
     runs-on: pr-untrusted
     steps:
