@@ -316,6 +316,18 @@ func (s *acceptanceStore) SetQueueReason(_ context.Context, id, reason string, n
 	return nil
 }
 
+func (s *acceptanceStore) SlotHolders(context.Context) ([]factoryd.Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []factoryd.Task
+	for _, t := range s.tasks {
+		if factoryd.HoldsSlot(t) {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
 func (s *acceptanceStore) CountAdmitted(_ context.Context, repository string) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

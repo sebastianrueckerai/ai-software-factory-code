@@ -275,9 +275,9 @@ type Runner struct {
 	// value; factoryd sets the one built from its boot secrets before the
 	// worker starts.
 	Scrub *redact.Scrubber
-	// Places is how many session pods the nodes hold (SessionPlaces.Count),
-	// set after NewRunner; nil bounds no resumed card but by its project.
-	Places func(ctx context.Context) (int, error)
+	// Places reads the room the nodes have left (SessionPlaces.Room), set
+	// after NewRunner; nil bounds no resumed card but by its project.
+	Places func(ctx context.Context) (*nodeRoom, error)
 	// Writes reports whether login writes repository's code
 	// (Intake.Writes), the trust rule of a person's close of a plan's
 	// issue; factoryd sets it before the minute pass starts.
@@ -3356,7 +3356,7 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 		manifest, _ := json.Marshal(s.image)
 		env = append(env, map[string]any{"name": "IMAGE_MANIFEST", "value": string(manifest)})
 	}
-	pod := r.sandboxPodSpec(t, r.sandboxImage(t), s.cache, env, true)
+	pod := r.sandboxPodSpec(t, s.step, r.sandboxImage(t), s.cache, env, true)
 	// the clone init container alone holds the read token: the agent's
 	// container gets the clone in the workspace and no token (the push
 	// token reaches the worker on POST /push once the agent is dead). It
@@ -3371,10 +3371,27 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 	return requestEmptyDirs(pod)
 }
 
-// SessionNeed is what a session pod requests of a node.
-func (r *Runner) SessionNeed() podNeed {
-	return podNeedOf(requestEmptyDirs(r.sandboxPodSpec(Task{}, "", "cache", nil, true)))
+// TrackNeed is what the session pods of a card on track request of a node:
+// the largest request of any step the track can run, field by field. A
+// track that names no steps needs what an unmeasured step does.
+func (r *Runner) TrackNeed(track string) podNeed {
+	need := r.sessionNeed("")
+	if steps := trackSteps(track); len(steps) > 0 {
+		need = podNeed{}
+		for _, step := range steps {
+			n := r.sessionNeed(step)
+			need = podNeed{max(need.storage, n.storage), max(need.cpu, n.cpu), max(need.mem, n.mem)}
+		}
+	}
+	return need
 }
+
+func (r *Runner) sessionNeed(step string) podNeed {
+	return podNeedOf(requestEmptyDirs(r.sandboxPodSpec(Task{}, step, "", "cache", nil, true)))
+}
+
+// SessionNamespace is the namespace of the pods of task id's sessions.
+func (r *Runner) SessionNamespace(taskID string) string { return r.agentNamespace(taskID) }
 
 // sandboxImage is the image t's sandbox pods run: the one its latest
 // sandbox resolved, the factory's before any did.
@@ -3416,7 +3433,7 @@ func sandboxSecurityContext() map[string]any {
 // shared cache claim ("" none). Every sandbox pod carries the
 // worker label the egress policy selects: without it no policy would
 // confine its egress.
-func (r *Runner) sandboxPodSpec(t Task, image, cache string, env []map[string]any, gatewayToken bool) map[string]any {
+func (r *Runner) sandboxPodSpec(t Task, step, image, cache string, env []map[string]any, gatewayToken bool) map[string]any {
 	pullSecrets := []any{}
 	if r.cfg.PullSecret != "" {
 		pullSecrets = append(pullSecrets, map[string]any{"name": r.cfg.PullSecret})
@@ -3465,13 +3482,15 @@ func (r *Runner) sandboxPodSpec(t Task, image, cache string, env []map[string]an
 		// pod env would otherwise override.
 		map[string]any{"name": "GOFLAGS", "value": "-mod=mod -p=2"},
 		map[string]any{"name": "GOMEMLIMIT", "value": sandboxGoMemLimit})
+	labels := map[string]string{"app.kubernetes.io/name": "opencode-worker", "factory.ai/task": t.ID}
+	requests := sandboxRequests
+	if step != "" {
+		labels["factory.ai/step"] = step
+		requests = maps.Clone(sandboxRequests)
+		requests["memory"] = prompts.SessionMemory(step)
+	}
 	return map[string]any{
-		"metadata": map[string]any{
-			"labels": map[string]string{
-				"app.kubernetes.io/name": "opencode-worker",
-				"factory.ai/task":        t.ID,
-			},
-		},
+		"metadata": map[string]any{"labels": labels},
 		"spec": map[string]any{
 			"restartPolicy":                "Never",
 			"runtimeClassName":             "gvisor",
@@ -3490,7 +3509,7 @@ func (r *Runner) sandboxPodSpec(t Task, image, cache string, env []map[string]an
 				"image":   r.cfg.WorkerImage,
 				"command": []any{"/bin/sh", "-c", harnessCopy},
 				"resources": map[string]any{
-					"requests": sandboxRequests,
+					"requests": requests,
 					"limits":   sandboxLimits,
 				},
 				"volumeMounts":             []any{map[string]any{"name": "harness", "mountPath": "/factory"}},
@@ -3503,7 +3522,7 @@ func (r *Runner) sandboxPodSpec(t Task, image, cache string, env []map[string]an
 				"command": []any{"/bin/sh", "-c", cacheUmaskSh, "/factory/bin/agent-worker"},
 				"env":     env,
 				"resources": map[string]any{
-					"requests": sandboxRequests,
+					"requests": requests,
 					"limits":   sandboxLimits,
 				},
 				"volumeMounts":    mounts,

@@ -478,6 +478,18 @@ Both endpoints take the intake bearer token:
   its `lines` per ledger `kind` and `ref`, so a review is its own line,
   `model review/<alias>`).
 
+## Step profiles
+
+Each harness step has a profile under `internal/prompts/profiles/`. A
+profile with built-in tools may set `memory`, the memory request of the
+step's session pod: `1Gi` for a step whose peak stays under 1 GiB (every
+planner step and repo-map: 61 sessions on 2026-12-01 to 03 peaked at 829 MiB
+at most; planner-revert had none and runs as the other planner steps do),
+`4Gi` or absent for a step not measured yet. Every session pod keeps its 8Gi memory limit. The pod carries
+the step as the label `factory.ai/step`, which the telemetry agent copies
+onto the pod's metrics as `factory.step`, so a step's peak memory is read
+per step and a step moves to `1Gi` once its peak is measured.
+
 ## Tools
 
 The gateway serves the agent's tools over MCP at `/mcp` (streamable

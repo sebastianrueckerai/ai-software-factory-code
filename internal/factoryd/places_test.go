@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,51 +19,128 @@ const (
 	gib     = int64(1) << 30
 )
 
-func placesOf(t *testing.T, kube *fakeKube, repos ...CIRepo) int {
-	t.Helper()
+// A session requests 22 GiB of storage and 250m; the runner pod one gate
+// needs 15 GiB, 1000m and 1Gi. Heavy sessions (coding) request 4Gi of
+// memory, light ones (planner-cards) 1Gi.
+func testPlaces(kube *fakeKube, repos ...CIRepo) *SessionPlaces {
 	r := &Runner{cfg: testRunnerConfig()}
-	p := &SessionPlaces{Kube: kube, Repos: func(context.Context) ([]CIRepo, error) { return repos, nil },
-		Session: r.SessionNeed(), Runner: (&CISpawner{cfg: CIConfig{Label: "x"}}).RunnerNeed()}
-	n, err := p.Count(context.Background())
+	return &SessionPlaces{Kube: kube, Repos: func(context.Context) ([]CIRepo, error) { return repos, nil },
+		Need: func(track string) podNeed {
+			if track == "light" {
+				return r.sessionNeed("planner-cards")
+			}
+			return r.sessionNeed("coding-card")
+		},
+		Namespace: func(id string) string { return "ns-" + id },
+		Runner:    (&CISpawner{cfg: CIConfig{Label: "x"}}).RunnerNeed()}
+}
+
+func roomOf(t *testing.T, kube *fakeKube, repos ...CIRepo) *nodeRoom {
+	t.Helper()
+	room, err := testPlaces(kube, repos...).Room(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return n
+	return room
 }
 
-// A session requests 22 GiB, 250m and 4Gi; the runner pod one gate needs
-// requests 15 GiB, 1000m and 1Gi. Per node, memory 13240272Ki is 12.627Gi:
-//
-//	a: other pods 4Gi -> room 12.627-4-1 = 7.627Gi, 1 session; storage (80-20-15)/22 = 2
-//	b: other pods 5Gi and one session (4Gi, 22 GiB, 250m, not other) -> 12.627-5-1 = 6.627Gi, 1; storage (80-10-15)/22 = 2
-//	c: nothing -> 12.627-1 = 11.627Gi, 2; storage (100-15)/22 = 3
-//	d: as c, tainted NoSchedule -> 0
-//
-// So 1 + 1 + 2 + 0 = 4.
-func TestSessionPlacesAreWhatEachNodeHoldsBesideItsOtherPods(t *testing.T) {
+func holder(id, track string) Task { return Task{ID: id, Track: track} }
+
+// capacity is how many more cards of track the room admits beside holders:
+// each admitted card holds a slot and has no pod yet.
+func capacity(room *nodeRoom, holders []Task, track string) int {
+	n := 0
+	for {
+		if !room.admits(slices.Concat(holders, slices.Repeat([]Task{holder("x", track)}, n)), holder("new", track)) {
+			return n
+		}
+		n++
+	}
+}
+
+// Three nodes of production memory (13240272Ki, 12.627Gi), 250 GiB of
+// storage and 4 CPU; the runner pod takes 1Gi, 15 GiB and 1000m of each.
+// Memory left per node is 11.627Gi = 12191696Ki, storage 235 GiB, CPU 3000m.
+// A heavy session (4Gi = 4194304Ki, 22 GiB, 250m): memory gives 2, storage
+// 10, CPU 12, so 2 per node and 6 in all. A light one (1Gi): memory 11,
+// storage 10, CPU 12, so 10 per node and 30 in all.
+func threeNodes() *fakeKube {
 	kube := newFakeKube()
-	kube.nodes = []NodeStorage{
-		{Name: "a", Allocatable: 80 * gib, Requested: 20 * gib, AllocatableCPU: 4000, RequestedCPU: 500, AllocatableMemory: nodeMem, RequestedMemory: 4 * gib},
-		{Name: "b", Allocatable: 80 * gib, Requested: 32 * gib, AllocatableCPU: 4000, RequestedCPU: 750, AllocatableMemory: nodeMem, RequestedMemory: 9 * gib,
-			Sessions: podRequests{22 * gib, 250, 4 * gib}},
-		{Name: "c", Allocatable: 100 * gib, AllocatableCPU: 4000, AllocatableMemory: nodeMem},
-		{Name: "d", Allocatable: 100 * gib, AllocatableCPU: 4000, AllocatableMemory: nodeMem, Taints: []NodeTaint{{"k", "v", "NoSchedule"}}},
+	for _, n := range []string{"a", "b", "c"} {
+		kube.nodes = append(kube.nodes, NodeStorage{Name: n, Allocatable: 250 * gib, AllocatableCPU: 4000, AllocatableMemory: nodeMem})
 	}
-	if got := placesOf(t, kube); got != 4 {
-		t.Fatalf("places = %d, want 4 (1 + 1 + 2 + 0)", got)
+	return kube
+}
+
+func TestAdmissionHoldsMoreLightCardsThanHeavyOnes(t *testing.T) {
+	room := roomOf(t, threeNodes())
+	if got := capacity(room, nil, "heavy"); got != 6 {
+		t.Errorf("heavy cards admitted = %d, want 6 (2 per node)", got)
 	}
-	kube.nodes[3].Taints = []NodeTaint{{"k", "v", "NoExecute"}}
-	if got := placesOf(t, kube); got != 4 {
-		t.Fatalf("places with a NoExecute taint = %d, want 4", got)
+	if got := capacity(room, nil, "light"); got != 30 {
+		t.Errorf("light cards admitted = %d, want 30 (10 per node)", got)
 	}
-	kube.nodes[3].Taints = []NodeTaint{{"k", "v", "PreferNoSchedule"}}
-	if got := placesOf(t, kube); got != 6 {
-		t.Fatalf("places with a PreferNoSchedule taint = %d, want 6 (d holds 2)", got)
+}
+
+// Four heavy cards hold slots, placed two on a and two on b. a and b have
+// 12191696Ki - 8388608Ki = 3803088Ki (3.63Gi) of memory and 235 - 44 = 191
+// GiB of storage left, so 3 light cards each; c holds 10: 16 in all. Heavy
+// cards: only c's 2 are left.
+func TestAdmissionPlacesEachHolderOnANodeBeforeTheNewCard(t *testing.T) {
+	room := roomOf(t, threeNodes())
+	holders := []Task{holder("h1", "heavy"), holder("h2", "heavy"), holder("h3", "heavy"), holder("h4", "heavy")}
+	if got := capacity(room, holders, "light"); got != 16 {
+		t.Errorf("light cards beside 4 heavy = %d, want 16 (3 + 3 + 10)", got)
+	}
+	if got := capacity(room, holders, "heavy"); got != 2 {
+		t.Errorf("heavy cards beside 4 heavy = %d, want 2", got)
+	}
+}
+
+// One node. h1's pod runs and its requests (4Gi, 22 GiB, 250m) sit in the
+// node's requested: room 13240272Ki - 4194304Ki - 1048576Ki = 7997392Ki. h2
+// holds a slot and has no pod: it reserves 4194304Ki, leaving 3803088Ki, so
+// a new heavy card (4194304Ki) is refused and a light one (1048576Ki) is
+// not. Without h2 the new heavy card fits.
+func TestASlotHolderWithoutAPodReservesItsNeed(t *testing.T) {
+	kube := newFakeKube()
+	kube.nodes = []NodeStorage{{Name: "a", Allocatable: 250 * gib, Requested: 22 * gib, AllocatableCPU: 4000, RequestedCPU: 250,
+		AllocatableMemory: nodeMem, RequestedMemory: 4 * gib, SessionPods: []string{"ns-h1"}}}
+	room := roomOf(t, kube)
+	h1, h2 := holder("h1", "heavy"), holder("h2", "heavy")
+	if room.admits([]Task{h1, h2}, holder("new", "heavy")) {
+		t.Error("a heavy card was admitted beside a running session and a holder without a pod: 3803088Ki left")
+	}
+	if !room.admits([]Task{h1, h2}, holder("new", "light")) {
+		t.Error("a light card was refused with 3803088Ki left")
+	}
+	if !room.admits([]Task{h1}, holder("new", "heavy")) {
+		t.Error("a heavy card was refused beside one running session: 7997392Ki left")
+	}
+}
+
+func TestAdmissionRefusesWhenTheNodesCannotBeRead(t *testing.T) {
+	if (&nodeRoom{}).admits(nil, holder("new", "light")) {
+		t.Fatal("a card was admitted on nodes that were not read")
+	}
+}
+
+// Taints keep sessions off a node: only c is untainted, so 2 heavy cards.
+func TestAdmissionSkipsTaintedNodes(t *testing.T) {
+	kube := threeNodes()
+	kube.nodes[0].Taints = []NodeTaint{{"k", "v", "NoSchedule"}}
+	kube.nodes[1].Taints = []NodeTaint{{"k", "v", "NoExecute"}}
+	if got := capacity(roomOf(t, kube), nil, "heavy"); got != 2 {
+		t.Fatalf("heavy cards with two tainted nodes = %d, want 2", got)
+	}
+	kube.nodes[1].Taints = []NodeTaint{{"k", "v", "PreferNoSchedule"}}
+	if got := capacity(roomOf(t, kube), nil, "heavy"); got != 4 {
+		t.Fatalf("heavy cards with a PreferNoSchedule taint = %d, want 4", got)
 	}
 }
 
 // Each resource can be the one that binds; the caches' reserve takes storage.
-func TestSessionPlacesAreBoundByTheScarcestResource(t *testing.T) {
+func TestAdmissionIsBoundByTheScarcestResource(t *testing.T) {
 	big := int64(nodeMem) * 4
 	for _, c := range []struct {
 		name  string
@@ -81,24 +159,29 @@ func TestSessionPlacesAreBoundByTheScarcestResource(t *testing.T) {
 	} {
 		kube := newFakeKube()
 		kube.nodes = []NodeStorage{c.node}
-		if got := placesOf(t, kube, c.repos...); got != c.want {
-			t.Errorf("%s: places = %d, want %d", c.name, got, c.want)
+		if got := capacity(roomOf(t, kube, c.repos...), nil, "heavy"); got != c.want {
+			t.Errorf("%s: cards admitted = %d, want %d", c.name, got, c.want)
 		}
 	}
 }
 
-func TestSessionPlacesFailWhenTheNodesCannotBeRead(t *testing.T) {
+func TestAdmissionRoomFailsWhenTheNodesCannotBeRead(t *testing.T) {
 	kube := newFakeKube()
 	kube.nodesErr = errors.New("api down")
-	p := &SessionPlaces{Kube: kube, Repos: func(context.Context) ([]CIRepo, error) { return nil, nil }}
-	if _, err := p.Count(context.Background()); err == nil {
+	if _, err := testPlaces(kube).Room(context.Background()); err == nil {
 		t.Fatal("no error for an unreadable node list")
 	}
 }
 
-// places is a fixed count of sessions the nodes hold.
-func places(n int) func(context.Context) (int, error) {
-	return func(context.Context) (int, error) { return n, nil }
+// places is a room of n nodes that each hold exactly one session.
+func places(n int) func(context.Context) (*nodeRoom, error) {
+	need := podNeed{storage: 22 * gib, cpu: 250, mem: 4 * gib}
+	room := &nodeRoom{read: true, running: map[string]bool{}, need: func(string) podNeed { return need },
+		namespace: func(id string) string { return "ns-" + id }}
+	for range n {
+		room.free = append(room.free, need)
+	}
+	return func(context.Context) (*nodeRoom, error) { return room, nil }
 }
 
 func multiTree(wip int) policy.Tree {
@@ -248,11 +331,11 @@ func TestAnUnreadableNodeListAdmitsNothingAndLogsOnce(t *testing.T) {
 	placesFailing.Store(false)
 	fail := true
 	store, rec, bounded := placesFixture(5, 0, inRepo(parkedCard("p", "waiting-human"), "a/app"), queuedCard("q1", "a/app", 1), queuedCard("q2", "a/app", 2))
-	bounded.Places = func(context.Context) (int, error) {
+	bounded.Places = func(ctx context.Context) (*nodeRoom, error) {
 		if fail {
-			return 0, errors.New("api down")
+			return nil, errors.New("api down")
 		}
-		return 3, nil
+		return places(3)(ctx)
 	}
 	for _, id := range []string{"q1", "q2"} {
 		if err := bounded.Start(ctx, id); err != nil {

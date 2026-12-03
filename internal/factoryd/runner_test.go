@@ -1322,7 +1322,7 @@ func TestSandboxPodsTakeTheHarnessFromAnInitContainer(t *testing.T) {
 		image string
 		inits []string
 	}{
-		"sandbox":                    {r.sandboxPodSpec(task, "reg/project@sha256:def", "", nil, false), "reg/project@sha256:def", []string{"harness"}},
+		"sandbox":                    {r.sandboxPodSpec(task, "", "reg/project@sha256:def", "", nil, false), "reg/project@sha256:def", []string{"harness"}},
 		"session":                    {r.workerPodSpec(task, sessionSpec{id: "s-1", cache: "cache-agent-linkshort"}), "reg/worker@sha256:abc", []string{"harness", "clone"}},
 		"session on a project image": {r.workerPodSpec(project, sessionSpec{id: "s-1", cache: "cache-agent-linkshort"}), "reg/project@sha256:def", []string{"harness", "clone"}},
 		"repro": {r.reproPodSpec(task, Repo{Owner: "linkshort", Name: "linkshort"}, pullRef(1), "c1", ""),
@@ -7492,4 +7492,51 @@ func offersReplan(tool CheckinTool) bool {
 	decision, _ := props["decision"].(map[string]any)
 	enum, _ := decision["enum"].([]string)
 	return tool.Name == CheckinAnswerTool && slices.Contains(enum, CheckReplan)
+}
+
+// A session pod carries its step as a label and requests its step's memory:
+// 1Gi for planner-cards, 4Gi for coding-card, 8Gi limit for both.
+func TestSessionPodCarriesItsStepAndItsStepsMemory(t *testing.T) {
+	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
+	task := Task{ID: "t1", Repository: "linkshort/linkshort"}
+	for step, want := range map[string]string{"planner-cards": "1Gi", "coding-card": "4Gi", "planner-replan": "1Gi"} {
+		pod := r.workerPodSpec(task, sessionSpec{id: "s-1", step: step})
+		labels := pod["metadata"].(map[string]any)["labels"].(map[string]string)
+		res := pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["resources"].(map[string]any)
+		if labels["factory.ai/step"] != step || labels["factory.ai/task"] != "t1" {
+			t.Errorf("%s: labels %v", step, labels)
+		}
+		if got := res["requests"].(map[string]any)["memory"]; got != want {
+			t.Errorf("%s: memory request %v, want %s", step, got, want)
+		}
+		if got := res["limits"].(map[string]any)["memory"]; got != "8Gi" {
+			t.Errorf("%s: memory limit %v, want 8Gi", step, got)
+		}
+		if sandboxRequests["memory"] != "4Gi" {
+			t.Fatalf("a pod's request changed the shared default: %v", sandboxRequests)
+		}
+	}
+}
+
+// Every step of the plan track requests 1Gi, so a plan card needs 1Gi; the
+// direct track runs coding and coding-card, 4Gi; a card on no track needs
+// what an unmeasured step does.
+func TestTrackNeedIsTheLargestRequestOfItsSteps(t *testing.T) {
+	r := &Runner{cfg: testRunnerConfig()}
+	for track, want := range map[string]int64{"direct": 4 << 30, "plan": 1 << 30, "": 4 << 30} {
+		if got := r.TrackNeed(track).mem; got != want {
+			t.Errorf("track %q needs %d, want %d", track, got, want)
+		}
+	}
+	for step, want := range map[string]int64{"planner-spec": 1 << 30, "repo-map": 1 << 30, "coding": 4 << 30} {
+		if got := r.sessionNeed(step).mem; got != want {
+			t.Errorf("step %s needs %d, want %d", step, got, want)
+		}
+	}
+	steps := trackSteps("plan")
+	for _, s := range []string{"repo-map", "planner-spec", "planner-criteria", "planner-cards", "planner-replan", "planner-revert"} {
+		if !slices.Contains(steps, s) {
+			t.Errorf("plan track steps %v lack %s", steps, s)
+		}
+	}
 }

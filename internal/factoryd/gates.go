@@ -1463,7 +1463,7 @@ func (r *Runner) proofsPodSpec(t Task, repo Repo, ref, commit, at, bearer string
 // commit by itself, which Git's protocol v2 serves though the branch has
 // moved on since its head was read.
 func (r *Runner) runnerPodSpec(t Task, repo Repo, ref, commit, at string, mode []map[string]any) map[string]any {
-	pod := r.sandboxPodSpec(t, r.sandboxImage(t), "", slices.Concat(mode, []map[string]any{
+	pod := r.sandboxPodSpec(t, "", r.sandboxImage(t), "", slices.Concat(mode, []map[string]any{
 		{"name": "TASK_ID", "value": t.ID},
 		{"name": "REPRO_TIMEOUT", "value": strconv.Itoa(int(r.cfg.ReproTimeout.Seconds()))},
 		{"name": "GOPATH", "value": "/build/go"},

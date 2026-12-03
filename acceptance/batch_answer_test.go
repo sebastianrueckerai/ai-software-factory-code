@@ -464,6 +464,8 @@ func (s *accBatchStore) SetCardHold(context.Context, string, factoryd.CardHold) 
 func (s *accBatchStore) EndCardHold(context.Context, string, string) (bool, error) { panic("unused") }
 func (s *accBatchStore) HeldOn(context.Context, string) ([]factoryd.Task, error)   { panic("unused") }
 
+func (s *accBatchStore) SlotHolders(context.Context) ([]factoryd.Task, error) { return nil, nil }
+
 func (s *accBatchStore) CountAdmitted(ctx context.Context, repository string) (int, error) {
 	return s.tasks.CountAdmitted(ctx, repository)
 }

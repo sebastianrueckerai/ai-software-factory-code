@@ -49,17 +49,18 @@ type BoundedWorkflows struct {
 	Policy func() policy.Tree
 	// Now is the clock of the month the budget counts; nil is time.Now.
 	Now func() time.Time
-	// Places is how many session pods the nodes hold (SessionPlaces.Count):
-	// the cards holding a slot, over every project, stay under it. Nil
-	// bounds nothing but the projects (tests).
-	Places func(ctx context.Context) (int, error)
+	// Places reads the room the nodes have left (SessionPlaces.Room): the
+	// cards holding a slot, over every project, keep the session pods their
+	// tracks need on the nodes. Nil bounds nothing but the projects (tests).
+	Places func(ctx context.Context) (*nodeRoom, error)
 }
 
 // WorkBoundReason starts the reason of a card the count refused, "work
 // bound N of M" with N the slots held and M the project's bound, "work
-// bound N of M on the nodes" with M the sessions the nodes hold across
-// every project, or "work bound nodes unreadable": one kind of reason
-// whatever its numbers, so its first refusal's time holds.
+// bound N of N on the nodes" with N the slots held across every project
+// when the nodes have no room left for the card's session pod, or "work
+// bound nodes unreadable": one kind of reason whatever its numbers, so its
+// first refusal's time holds.
 const WorkBoundReason = "work bound "
 
 // The refusals admit records on a queued card beside the work bound's
@@ -172,23 +173,16 @@ func (w BoundedWorkflows) slotRoom(ctx context.Context, taskID string) (bool, er
 	if room == nil {
 		return true, nil
 	}
-	live, err := w.Store.CountAdmitted(ctx, "")
-	return room.read && live < room.places, err
-}
-
-// nodeRoom is what readPlaces read: the places the nodes hold, or that
-// they could not be read, which leaves no place.
-type nodeRoom struct {
-	places int
-	read   bool
+	holders, err := w.Store.SlotHolders(ctx)
+	return err == nil && room.admits(holders, t), err
 }
 
 // slotWait is why card t, holding no slot, may not take one now, as the
 // reason its row carries, "" when it may, and how many resumed cards are
 // ahead of it. A card waits while its project holds work_in_progress
-// slots, while the cards of every project hold as many slots as the nodes
-// hold places (room nil: no node bound), and while a resumed card that
-// could take a slot is ahead of it. resumed is whether t is one back from
+// slots, while the nodes have no room left for its session pod beside the
+// pods the slot holders of every project need (room nil: no node bound),
+// and while a resumed card that could take a slot is ahead of it. resumed is whether t is one back from
 // a wait. The caller holds admitMu.
 func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom, t Task, resumed bool) (why string, ahead int, err error) {
 	n, err := store.CountAdmitted(ctx, t.Repository)
@@ -218,12 +212,12 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 		if !room.read {
 			return reason("nodes unreadable"), ahead, nil
 		}
-		live, err := store.CountAdmitted(ctx, "")
+		holders, err := store.SlotHolders(ctx)
 		if err != nil {
 			return "", 0, err
 		}
-		if live >= room.places {
-			return reason(fmt.Sprintf("%d of %d on the nodes", live, room.places)), ahead, nil
+		if !room.admits(holders, t) {
+			return reason(fmt.Sprintf("%d of %d on the nodes", len(holders), len(holders))), ahead, nil
 		}
 	}
 	return "", ahead, nil

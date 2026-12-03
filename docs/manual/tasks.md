@@ -77,7 +77,7 @@ process of their own, and run outside the work bound.
 The work bound (`BoundedWorkflows`) is the one admission step every start
 passes: a queued card starts only while fewer than its project's
 `work_in_progress` cards hold a slot and fewer cards hold a slot, over
-every project, than the nodes hold session places (below), no human's hold keeps it, every
+every project, would leave no room on the nodes for its session pod (below), no human's hold keeps it, every
 card it depends on is done (or one ended closed, which its workflow takes
 to a person), and its project's month budget has headroom. Otherwise it
 stays queued, holding no slot.
@@ -145,21 +145,27 @@ order); the heal pass re-derives the same admission every minute.
 A card back from a wait (a human's answer, an approval, a dependency, a
 room given after a cap) passes the same bound at its session start
 (`AdmitResume`): it starts while the project's live count is under
-`work_in_progress` and the nodes' places, with no room beyond them, else it
+`work_in_progress` and the room on the nodes, with none beyond it, else it
 waits queued, holding no slot. The queue admits the resumed cards, oldest
 resumption first (by when the wait ended) across all projects, before any
 never-started card. The planner's sessions pass the same step.
 
-The session places are what the nodes can guarantee, read at each
-admission: per node that has no NoSchedule or NoExecute taint, the
-sessions that fit its memory, CPU and ephemeral storage, after the
-requests of its pods that are not sessions, the caches' reserve (storage)
-and one pull request runner pod, so the gates find room. A session pod
-requests 4Gi, 250m and 22 GiB. A card the places leave out waits queued
-with the reason "work bound N of M on the nodes", N the cards holding a
-slot and M the places; when the nodes cannot be read nothing new starts,
-the reason is "work bound nodes unreadable", and the next heal pass tries
-again.
+The room on the nodes is read at each admission. Per node that has no
+NoSchedule or NoExecute taint it is the allocatable memory, CPU and
+ephemeral storage, less the requests of every pod on it, the caches'
+reserve (storage) and one pull request runner pod, so the gates find room.
+A session pod requests 250m, 22 GiB and the memory its step's profile
+names (1Gi or 4Gi). A card's need is the largest such request over the
+steps its track can run: a direct card runs coding and coding-card, a plan
+card runs repo-map and the planner steps, and a track with a step no
+profile measures needs 4Gi. A card may start only if, after the need of
+every card holding a slot that has no session pod running (each placed on
+the first node with room, the largest first), some node still has room for
+its own need. Cards whose session pod runs are already in the nodes'
+requests. A card the room leaves out waits queued with the reason "work
+bound N of N on the nodes", N the cards holding a slot; when the nodes
+cannot be read nothing new starts, the reason is "work bound nodes
+unreadable", and the next heal pass tries again.
 
 CI pods are bound apart from the work bound. The CI spawner starts a
 runner pod only on a node with room for its ephemeral storage, CPU and

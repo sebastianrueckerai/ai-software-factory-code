@@ -1423,6 +1423,16 @@ func (s *fakeStore) PassedOver(ctx context.Context, t Task, since time.Time) (in
 	return issue, nil
 }
 
+func (s *fakeStore) SlotHolders(ctx context.Context) ([]Task, error) {
+	var out []Task
+	for _, t := range s.tasks {
+		if HoldsSlot(t) {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
 func (s *fakeStore) CountQueue(ctx context.Context, repository string) (int, error) {
 	n := 0
 	for _, t := range s.tasks {

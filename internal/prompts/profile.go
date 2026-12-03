@@ -6,6 +6,7 @@ package prompts
 
 import (
 	"bytes"
+	"cmp"
 	"embed"
 	"errors"
 	"fmt"
@@ -42,6 +43,21 @@ type Profile struct {
 	// BudgetToolWords is the most words the step's chat tools offered on a
 	// fresh thread hold, by ToolWords; 0 for a step with no chat tools.
 	BudgetToolWords int `yaml:"budget_tool_words"`
+	// Memory is the memory request of the step's session pod: MemoryLight
+	// for a step measured under 1 GiB, "" for MemoryHeavy until measured.
+	Memory string `yaml:"memory"`
+}
+
+// The memory a session pod requests: its limit is the same 8Gi for every
+// step.
+const (
+	MemoryLight = "1Gi"
+	MemoryHeavy = "4Gi"
+)
+
+// SessionMemory is the memory request of step's session pod.
+func SessionMemory(step string) string {
+	return cmp.Or(texts.profiles[step].Memory, MemoryHeavy)
 }
 
 // Tools are the tools a step may use. Every list is complete: a tool not
@@ -269,6 +285,12 @@ func readTexts(fsys fs.FS, dir string) (map[string]string, error) {
 func (c *catalog) check(p Profile) error {
 	bad := func(format string, args ...any) error {
 		return fmt.Errorf("step %s: "+format, append([]any{p.Step}, args...)...)
+	}
+	if !slices.Contains([]string{"", MemoryLight, MemoryHeavy}, p.Memory) {
+		return bad("memory %q, want %s, %s or none (%s)", p.Memory, MemoryLight, MemoryHeavy, MemoryHeavy)
+	}
+	if p.Memory != "" && len(p.Tools.Builtin) == 0 {
+		return bad("memory needs tools.builtin: only a harness session has a pod")
 	}
 	if p.Purpose != PurposeSession && !slices.Contains(policy.Purposes, p.Purpose) {
 		return bad("purpose %q is neither a policy purpose nor %s", p.Purpose, PurposeSession)

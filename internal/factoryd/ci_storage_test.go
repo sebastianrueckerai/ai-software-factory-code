@@ -316,9 +316,9 @@ func TestNodeStorageReadsNodesAndPodRequests(t *testing.T) {
 	// max(500m + 1 CPU, 2 CPU init) = 2000m, pod b 1000m, kube-system's dns 250m
 	// and its overhead 50m: 3300m; its memory: a max(1Gi + 2Gi, 1Gi) = 3Gi, dns
 	// 512Mi and its overhead 64Mi: 3Gi + 576Mi. The session pod worker-s-x1 adds
-	// 22 GiB, 250m and 4Gi, and is counted again as Sessions.
+	// 22 GiB, 250m and 4Gi, and its namespace is listed in SessionPods.
 	want := []NodeStorage{{Name: "n1", Allocatable: 96000000000, Requested: 92 * gi, AllocatableCPU: 4000, RequestedCPU: 3550,
-		AllocatableMemory: 16 * gi, RequestedMemory: 7*gi + 576<<20, Sessions: podRequests{22 * gi, 250, 4 * gi}, Taints: []NodeTaint{{"dedicated", "ci", "NoSchedule"}}},
+		AllocatableMemory: 16 * gi, RequestedMemory: 7*gi + 576<<20, SessionPods: []string{"factory-agents-1"}, Taints: []NodeTaint{{"dedicated", "ci", "NoSchedule"}}},
 		{Name: "n2", Allocatable: 80 * gi, Requested: 80 * gi}}
 	if fmt.Sprint(nodes) != fmt.Sprint(want) || fmt.Sprint(unplaced) != fmt.Sprint([]int64{22 * gi}) {
 		t.Fatalf("nodes %v, unplaced %v; want %v and [22 GiB]", nodes, unplaced, want)

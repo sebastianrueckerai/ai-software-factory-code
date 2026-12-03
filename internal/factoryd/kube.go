@@ -1715,9 +1715,9 @@ type NodeStorage struct {
 	// what its live pods request
 	AllocatableCPU, RequestedCPU       int64
 	AllocatableMemory, RequestedMemory int64
-	// what the node's live session pods (worker pods) request, included in
-	// the Requested fields
-	Sessions podRequests
+	// the namespaces of the live session pods (worker pods) on the node,
+	// whose requests the Requested fields include
+	SessionPods []string
 	// Taints that keep a pod without a toleration off the node
 	Taints []NodeTaint
 }
@@ -1797,7 +1797,7 @@ func (k *InClusterKube) NodeStorage(ctx context.Context) ([]NodeStorage, []int64
 		nodes = append(nodes, node)
 	}
 	var unplaced []int64
-	err := k.eachPod(ctx, func(name, nodeName string, req podRequests, readable bool) {
+	err := k.eachPod(ctx, func(namespace, name, nodeName string, req podRequests, readable bool) {
 		switch i, placed := at[nodeName]; {
 		case placed && !readable:
 			nodes[i].Requested, nodes[i].RequestedCPU, nodes[i].RequestedMemory = nodes[i].Allocatable, nodes[i].AllocatableCPU, nodes[i].AllocatableMemory
@@ -1806,7 +1806,7 @@ func (k *InClusterKube) NodeStorage(ctx context.Context) ([]NodeStorage, []int64
 			nodes[i].RequestedCPU += req.CPU
 			nodes[i].RequestedMemory += req.Memory
 			if strings.HasPrefix(name, gateway.SessionPod) {
-				nodes[i].Sessions = podRequests{nodes[i].Sessions.Storage + req.Storage, nodes[i].Sessions.CPU + req.CPU, nodes[i].Sessions.Memory + req.Memory}
+				nodes[i].SessionPods = append(nodes[i].SessionPods, namespace)
 			}
 		case nodeName == "" && readable && req.Storage > 0:
 			unplaced = append(unplaced, req.Storage)
@@ -1819,10 +1819,10 @@ func (k *InClusterKube) NodeStorage(ctx context.Context) ([]NodeStorage, []int64
 }
 
 // eachPod pages through the cluster's pods not yet ended and calls fn with
-// each one's name, its node ("" before it has one) and its requests of ephemeral
+// each one's namespace, name, its node ("" before it has one) and its requests of ephemeral
 // storage, CPU and memory; readable is false when a quantity of the pod
 // does not parse, which is logged.
-func (k *InClusterKube) eachPod(ctx context.Context, fn func(name, nodeName string, req podRequests, readable bool)) error {
+func (k *InClusterKube) eachPod(ctx context.Context, fn func(namespace, name, nodeName string, req podRequests, readable bool)) error {
 	type container struct {
 		Resources struct {
 			Requests map[string]string `json:"requests"`
@@ -1876,7 +1876,7 @@ func (k *InClusterKube) eachPod(ctx context.Context, fn func(name, nodeName stri
 			if bad != nil {
 				log.Printf("kube: pod %s/%s: %v: counted as filling its node", p.Metadata.Namespace, p.Metadata.Name, bad)
 			}
-			fn(p.Metadata.Name, p.Spec.NodeName, podRequests{max(sum.Storage, most.Storage) + over.Storage, max(sum.CPU, most.CPU) + over.CPU,
+			fn(p.Metadata.Namespace, p.Metadata.Name, p.Spec.NodeName, podRequests{max(sum.Storage, most.Storage) + over.Storage, max(sum.CPU, most.CPU) + over.CPU,
 				max(sum.Memory, most.Memory) + over.Memory}, bad == nil)
 		}
 		if cont = list.Metadata.Continue; cont == "" {

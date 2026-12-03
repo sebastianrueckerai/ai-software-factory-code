@@ -414,6 +414,8 @@ type Store interface {
 	// PassedOver is the issue of a card of t's project that the queue
 	// started ahead of t while t waited for a slot since since, 0 for none.
 	PassedOver(ctx context.Context, t Task, since time.Time) (int64, error)
+	// SlotHolders lists the cards CountAdmitted counts, over every project.
+	SlotHolders(ctx context.Context) ([]Task, error)
 	// CountQueue counts repository's queued cards not yet admitted
 	// (roadmap 239's queue cap).
 	CountQueue(ctx context.Context, repository string) (int, error)
@@ -2785,14 +2787,19 @@ func (s *PGStore) PassedOver(ctx context.Context, t Task, since time.Time) (int6
 // roll, a factory pull request) never count.
 func (s *PGStore) CountAdmitted(ctx context.Context, repository string) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `
-		SELECT count(*) FROM tasks
-		WHERE ($1 = '' OR repository = $1) AND `+slotCards+`
-			AND (status IN ('running', 'closing')
-				OR (status = 'in-review' AND gate <> $2)
-				OR (status = 'queued' AND admitted_at IS NOT NULL AND resumed_at IS NULL))`, repository, GateApproval).Scan(&n) // #nosec G202 -- slotCards is built from constants
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL, repository, GateApproval).Scan(&n) // #nosec G202 -- holdsSlotSQL is built from constants
 	return n, err
 }
+
+func (s *PGStore) SlotHolders(ctx context.Context) ([]Task, error) {
+	return s.tasks(ctx, `SELECT `+taskColumns+` FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL+` ORDER BY created_at, id`, "", GateApproval) // #nosec G202 -- the columns and holdsSlotSQL are built from constants
+}
+
+// holdsSlotSQL is HoldsSlot as a condition, with the approval gate as $2.
+var holdsSlotSQL = slotCards + `
+	AND (status IN ('running', 'closing')
+		OR (status = 'in-review' AND gate <> $2)
+		OR (status = 'queued' AND admitted_at IS NOT NULL AND resumed_at IS NULL))`
 
 // ListQueuedByRepository lists repository's bound queued cards in filing
 // order, the oldest first: created_at, then issue number (Forgejo stamps
