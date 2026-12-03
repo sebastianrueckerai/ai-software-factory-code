@@ -166,6 +166,49 @@ func TestPlanMapSessionReadsTheRootAtTheHead(t *testing.T) {
 	}
 }
 
+// A map step that does not run ends the run as a planner step that does not
+// run: its pod no node takes is the run's NotStarted, which costs no attempt
+// and no agent time, its image that no registry holds the run's start
+// failure, which asks a human; neither is an error Temporal retries, and no
+// planner session follows.
+func TestPlanMapThatDidNotRunEndsTheRunAsAPlannerStep(t *testing.T) {
+	const refusal = "Unschedulable: 0/3 nodes are available: 3 Insufficient memory."
+	pull := "start failed: image pull: container clone waits with ErrImagePull: reading manifest abc in reg/worker: manifest unknown"
+	for _, tc := range []struct {
+		name       string
+		conditions []PodCondition
+		containers []ContainerState
+		want       func(PlanResult) bool
+	}{
+		{name: "pod never started", conditions: []PodCondition{{Type: "PodScheduled", Status: "False", Reason: "Unschedulable", Message: "0/3 nodes are available: 3 Insufficient memory."}},
+			want: func(res PlanResult) bool { return strings.HasSuffix(res.NotStarted, ": "+refusal) && !res.StartFailed }},
+		{name: "start failed", containers: []ContainerState{{Name: "clone", State: "waiting", Reason: "ErrImagePull", Message: "reading manifest abc in reg/worker: manifest unknown"}},
+			want: func(res PlanResult) bool {
+				return res.StartFailed && strings.Contains(res.Escalate, pull) && res.NotStarted == ""
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _, kube := filePlanRig(t)
+			if err := r.setMap(context.Background(), "t-plan", nil); err != nil {
+				t.Fatal(err)
+			}
+			r.startPoll, r.startWait = 10*time.Millisecond, 50*time.Millisecond
+			kube.onCreatePod = func() {
+				p := kube.podOrder[len(kube.podOrder)-1]
+				p.phase, p.conditions, p.containers = "Pending", tc.conditions, tc.containers
+			}
+			val, err := execActivity(t, r, ActivityRunPlan, "t-plan", "factory/big", int64(7), []string(nil))
+			var res PlanResult
+			if err == nil {
+				err = val.Get(&res)
+			}
+			if err != nil || !tc.want(res) || len(kube.podOrder) != 1 {
+				t.Fatalf("RunPlan = %+v, %v with %d pods; want the map step's own result and no planner pod", res, err, len(kube.podOrder))
+			}
+		})
+	}
+}
+
 // file_map keeps what it checks: every text on one line and cut at its bound,
 // blank entries dropped, lists capped, and a map with no directory refused.
 // Bounds by hand: 40 directories, 12 conventions, a role of 160 bytes, a

@@ -195,10 +195,11 @@ type Runner struct {
 	ciDeathWait  time.Duration // ciRecordWait; a test shortens it
 	ciDeathPoll  time.Duration // ciRecordPoll; a test shortens it
 	tick         time.Duration // the supervision tick; a test sets it
-	// startPoll is how often a pod's start is read, configGrace how long a
+	// startPoll is how often a pod's start is read, startWait how long a
+	// pod may stay Pending (sessionStartWait), configGrace how long a
 	// container may wait with a configuration error (configErrorGrace);
-	// a test shortens both
-	startPoll, configGrace time.Duration
+	// a test shortens them
+	startPoll, startWait, configGrace time.Duration
 	// roomPoll is how often a session waiting for a node reads them again
 	roomPoll time.Duration
 	// rooms orders the sessions waiting for a node
@@ -619,7 +620,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube Kube, forgejo *Forgejo, compl
 	runner := &Runner{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
 		Checkin: &checkinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token}, endpointWait: checkinBriefWait,
 		objects: objects, timeline: cfg.Timeline, grace: workerTerminationGrace, askMargin: 5 * time.Second, stopWait: workerTerminationGrace + 5*time.Second, cheapCap: cheapAttemptCap, deathWait: deathWait, ciDeathWait: ciRecordWait, ciDeathPoll: ciRecordPoll,
-		startPoll: 2 * time.Second, roomPoll: roomPoll, configGrace: configErrorGrace, Scrub: redact.New(), checksMargin: checksPollMargin,
+		startPoll: 2 * time.Second, startWait: sessionStartWait, roomPoll: roomPoll, configGrace: configErrorGrace, Scrub: redact.New(), checksMargin: checksPollMargin,
 		proofsWait: policy.ProofsCallWait, runnerStart: podStartWait}
 	return runner, nil
 }
@@ -1004,7 +1005,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 
 	// The pod must leave Pending before its log endpoint is useful; a first
 	// image pull can take minutes, but never past the session deadline.
-	wait := min(10*time.Minute, time.Until(deadline))
+	wait := min(r.startWait, time.Until(deadline))
 	pod, err := r.awaitPodStart(ctx, ns, podName, wait, workerStop)
 	if s.placed != nil {
 		s.placed()
@@ -2767,6 +2768,10 @@ func (p *podPending) Error() string {
 // configErrorGrace is how long a container may wait with a configuration
 // error before the start fails.
 const configErrorGrace = 30 * time.Second
+
+// sessionStartWait is how long a session's pod may stay Pending: a first
+// image pull can take minutes.
+const sessionStartWait = 10 * time.Minute
 
 // waitsOn says what a pending pod waits on: the scheduler's refusal, or
 // its first container not done, init containers first.

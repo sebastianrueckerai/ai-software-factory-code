@@ -108,38 +108,46 @@ type planRun struct {
 // The step is a report session of the plan task on the small alias that starts
 // from head, reads the repository's root through the worker's map and
 // files its map with file_map, which keeps it in the draft; planMap then
-// stamps head on it. A session that files none is an error.
-func (r *Runner) planMap(ctx context.Context, t Task, repo Repo, head string, run planRun) (string, error) {
+// stamps head on it. A session that did not run, its pod never started or
+// its start failed, returns the run's result as stop, as a planner step's
+// does; one that ran and filed none is an error.
+func (r *Runner) planMap(ctx context.Context, t Task, repo Repo, head string, run planRun) (m string, stop *PlanResult, err error) {
 	held, err := r.heldMap(ctx, t.ID)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if held != nil && held.Head == head {
-		return renderMap(held.Answer), nil
+		return renderMap(held.Answer), nil, nil
 	}
 	if held != nil {
 		if err := r.setMap(ctx, t.ID, nil); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	t.SHA = head
 	end, err := r.reportSession(ctx, t, repo, run.model, t.Standing(), "repo-map", run.pin, "", nil, nil,
 		reportExtra{role: "repo-map", alias: policy.Small, directories: []string{"."}, room: run.room, added: run.added})
 	if err != nil {
-		return "", err
+		return "", nil, err
+	}
+	switch {
+	case end.start != nil:
+		return "", &PlanResult{Escalate: r.startEscalated(ctx, t.ID, end.start), StartFailed: true}, nil
+	case end.pending != nil:
+		return "", &PlanResult{NotStarted: end.why}, nil
 	}
 	filed, err := r.heldMap(ctx, t.ID)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if filed == nil {
-		return "", fmt.Errorf("the map session of %s ended without filing a map: %s", t.ID, textutil.Truncate(strings.TrimSpace(cmp.Or(end.report, end.why)), 300))
+		return "", nil, fmt.Errorf("the map session of %s ended without filing a map: %s", t.ID, textutil.Truncate(strings.TrimSpace(cmp.Or(end.report, end.why)), 300))
 	}
 	filed.Head = head
 	if err := r.setMap(ctx, t.ID, filed); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return renderMap(filed.Answer), nil
+	return renderMap(filed.Answer), nil, nil
 }
 
 // mapCheck is the check command of the map card t's plan filed, at

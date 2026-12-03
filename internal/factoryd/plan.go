@@ -2970,8 +2970,11 @@ func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, f
 	told := false
 	for i, name := range path {
 		if name == stepRepoMap {
-			if extra.repoMap, err = r.planMap(ctx, t, repo, head, run); err != nil {
+			var stop *PlanResult
+			if extra.repoMap, stop, err = r.planMap(ctx, t, repo, head, run); err != nil {
 				return PlanResult{}, err
+			} else if stop != nil {
+				return *stop, nil
 			}
 			continue
 		}
@@ -3015,9 +3018,7 @@ func (r *Runner) planStep(ctx context.Context, t Task, repo Repo, v policy.Versi
 	}
 	text, why := end.report, end.why
 	if end.start != nil {
-		reason := end.start.escalation(ThenAnswer)
-		r.record(ctx, t.ID, "plan_escalated", map[string]any{"reason": reason})
-		return PlanResult{Escalate: reason, StartFailed: true}, false, nil
+		return PlanResult{Escalate: r.startEscalated(ctx, t.ID, end.start), StartFailed: true}, false, nil
 	}
 	if text == "" {
 		if refused, err := r.providerRefusal(ctx, t.ID, began, why); err != nil || refused.Status != 0 {
@@ -3046,6 +3047,14 @@ func (r *Runner) planStep(ctx context.Context, t Task, repo Repo, v policy.Versi
 		res.NotStarted = why
 	}
 	return res, false, nil
+}
+
+// startEscalated is the escalation of a plan step whose start failed,
+// recorded on the timeline.
+func (r *Runner) startEscalated(ctx context.Context, taskID string, start *startFailure) string {
+	reason := start.escalation(ThenAnswer)
+	r.record(ctx, taskID, "plan_escalated", map[string]any{"reason": reason})
+	return reason
 }
 
 // noPlanFindings are the findings of a planner step that filed nothing: the
