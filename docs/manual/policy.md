@@ -438,7 +438,8 @@ or a constraint on its table, that a later statement of the file creates
 again, is a replacement and passes, unless it cascades. A constraint or
 a unique index made again in place of one the file dropped passes too.
 The scan refuses what it cannot read: an `EXECUTE` in a body, a `COPY`
-with a `PROGRAM`, and a set `search_path`. It cannot judge what a
+with a `PROGRAM`, and a set `search_path`, also one an `ALTER DATABASE`
+or `ALTER ROLE` keeps for later sessions. It cannot judge what a
 statement does to rows, such as an `UPDATE` or a `DELETE`, nor a
 constraint made again with fewer values. The job `rolled-on-head` sees
 these only where a store test of the rolled release meets them.
