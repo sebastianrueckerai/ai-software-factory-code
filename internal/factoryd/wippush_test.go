@@ -3440,9 +3440,10 @@ func TestAPodDeathAfterACommitsPushKeepsTheCommit(t *testing.T) {
 		p.uid, p.node = deathUID, "sf-1"
 		p.containers = []ContainerState{{Name: "clone", State: "terminated", Reason: "Completed"}, {Name: "worker", State: "terminated", Reason: "Error", ExitCode: 137}}
 	}
-	at := time.Now().Add(time.Second)
+	// the guard's kill comes when the death is read, inside the pod's life
+	at := sync.OnceValue(time.Now)
 	kernel := &scriptedKernel{kills: func(int) []KernelKill {
-		return []KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: at, Seq: 711}}
+		return []KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: at(), Seq: 711}}
 	}}
 	runner.cfg.Cluster, runner.cfg.Kernel, runner.deathWait = newFakeClusterStore(), kernel, 200*time.Millisecond
 	awaitThen(t, runner, "the commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 1 }, nil)
@@ -3747,9 +3748,10 @@ func TestAPodDeathAfterARestartReportsTheLandedPush(t *testing.T) {
 		p.uid, p.node = deathUID, "sf-1"
 		p.containers = []ContainerState{{Name: "clone", State: "terminated", Reason: "Completed"}, {Name: "worker", State: "terminated", Reason: "Error", ExitCode: 137}}
 	}
-	at := time.Now().Add(time.Second)
+	// the guard's kill comes when the death is read, inside the pod's life
+	at := sync.OnceValue(time.Now)
 	kernel := &scriptedKernel{kills: func(int) []KernelKill {
-		return []KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: at, Seq: 711}}
+		return []KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: at(), Seq: 711}}
 	}}
 	runner.cfg.Cluster, runner.cfg.Kernel, runner.deathWait = newFakeClusterStore(), kernel, 200*time.Millisecond
 	session, landed := restartRig(t, runner, objects, serve, true, "")
