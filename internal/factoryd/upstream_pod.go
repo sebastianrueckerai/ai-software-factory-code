@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -65,11 +66,13 @@ var (
 	upstreamSweepSlack = 5 * time.Minute
 )
 
-// The bump pod's name, and how much of the bump pod's or the agentdoc
-// pod's log factoryd reads, which ends with the result (the bump's files
-// are about 80 KB, the map and the card flow about 1.2 MB).
+// The bump pod's name, the file of its Secret that holds the pins the
+// store lacks after the copy, and how much of the bump pod's or the agentdoc pod's log
+// factoryd reads, which ends with the result (the bump's files are about
+// 80 KB, the map and the card flow about 1.2 MB).
 const (
 	bumpPodName    = "upstream-bump"
+	bumpRefused    = "refused.json"
 	resultLogBytes = 16 << 20
 )
 
@@ -128,15 +131,15 @@ var bumpFQDNs = append(slices.Clone(upstreamFQDNs),
 )
 
 // bumpProgram is the bump pod's program: main's files at their repository
-// paths in a directory of its own, then upstream-bump, which prints its
-// result last.
+// paths in a directory of its own, then upstream-bump over them and the
+// pins the store lacks after the copy, which prints its result last.
 var bumpProgram = func() string {
 	var b strings.Builder
 	b.WriteString("set -euo pipefail\nin=" + upstreamSecretDir + "\ncd \"$(mktemp -d)\"\nmkdir -p opencode-plugin\n")
 	for _, p := range bump.Files {
 		fmt.Fprintf(&b, "cp \"$in/%s\" %s\n", path.Base(p), p)
 	}
-	b.WriteString("exec upstream-bump -result\n")
+	b.WriteString("exec upstream-bump -result -refused \"$in/" + bumpRefused + "\"\n")
 	return b.String()
 }()
 
@@ -308,13 +311,22 @@ func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]stri
 }
 
 // Bump runs the weekly bump's lookup, upstream-bump in the runner image,
-// over files, each path of bump.Files with main's bytes, and returns what
-// it hands back: the files it changed and the pull request's text. The
-// pod holds no login, since the lookup writes nothing to the store, and
-// reaches the makers' hosts of bumpFQDNs alone.
-func (u *UpstreamPod) Bump(ctx context.Context, files map[string][]byte) (bump.Result, error) {
+// over files, each path of bump.Files with main's bytes, and refused, the
+// pins the store lacks after the copy with why, and returns what it hands back:
+// the files it changed and the pull request's text. The pod holds no
+// login, since the lookup writes nothing to the store, and reaches the
+// makers' hosts of bumpFQDNs alone.
+func (u *UpstreamPod) Bump(ctx context.Context, files map[string][]byte, refused map[string]string) (bump.Result, error) {
 	var res bump.Result
-	job := podRun{pod: bumpPodName, container: "bump", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: bumpProgram, files: files, egress: bumpEgressSpec(),
+	if refused == nil {
+		refused = map[string]string{}
+	}
+	in := maps.Clone(files)
+	var err error
+	if in[bumpRefused], err = json.Marshal(refused); err != nil {
+		return res, err
+	}
+	job := podRun{pod: bumpPodName, container: "bump", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: bumpProgram, files: in, egress: bumpEgressSpec(),
 		env: []any{
 			map[string]any{"name": "GOTOOLCHAIN", "value": "local"},
 			// the lookup reads the outside world's latest, so its go get
@@ -323,7 +335,7 @@ func (u *UpstreamPod) Bump(ctx context.Context, files map[string][]byte) (bump.R
 			map[string]any{"name": "GOSUMDB", "value": "sum.golang.org"},
 		},
 		deadline: bumpDeadline}
-	_, err := u.run(ctx, job, AdminAuth{}, func(ns, phase string, exit int32) error {
+	_, err = u.run(ctx, job, AdminAuth{}, func(ns, phase string, exit int32) error {
 		log, err := u.wholeLog(ctx, ns, job, phase, exit)
 		if err != nil {
 			return err

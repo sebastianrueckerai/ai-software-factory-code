@@ -50,11 +50,6 @@ func TestUpstreamImagesPinEachImageByDigest(t *testing.T) {
 			t.Errorf("upstream-images.txt: %s twice: one digest per tag", image)
 		}
 		seen[image] = true
-		if l.Lead != "" && len(slices.DeleteFunc(slices.Clone(lines), func(o pins.Image) bool {
-			return o.Rule == "hold" || !strings.HasPrefix(o.Ref, l.Lead+":")
-		})) != 1 {
-			t.Errorf("upstream-images.txt: %s goes with %s, which is not the name of one line the bump moves", l.Ref, l.Lead)
-		}
 	}
 }
 
@@ -75,18 +70,16 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 	golang := "docker.io/library/golang:" + goToolchain(t)
 	want := map[string][]string{
 		"Dockerfile": {
-			golang + "-alpine",
-			// codemap's cgo build, which needs gcc
+			golang,
 			golang,
 			"docker.io/library/debian:bookworm-slim",
 		},
 		"Dockerfile.sandbox": {
-			golang + "-alpine",
 			golang,
-			// alpine twice: the build stage and the stage that fetches
-			// the store's npm cache, the node base image having no
-			// downloader (roadmap 203, step 2)
-			golang + "-alpine",
+			golang,
+			// the stage that fetches the store's npm cache, the node base
+			// image having no downloader (roadmap 203, step 2)
+			golang,
 			"docker.io/library/node:22-bookworm-slim",
 			"docker.io/library/debian:bookworm-slim",
 		},

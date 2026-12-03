@@ -267,7 +267,7 @@ func TestRoutineRunFilesAHumanCard(t *testing.T) {
 		t.Errorf("body:\n%s", body)
 	}
 	for _, want := range []string{"upstream-images.txt", "upstream-files.txt", "go test ./internal/reproducible", "govulncheck",
-		"go get <module>@<fixed version>", "`patch`", "`hold`", "`with <name>`", "`hold with <name>`", "no registry and no release page"} {
+		"go get <module>@<fixed version>", "`patch`", "`hold`", "`group <name>`", "no registry and no release page"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the card names no %s:\n%s", want, body)
 		}

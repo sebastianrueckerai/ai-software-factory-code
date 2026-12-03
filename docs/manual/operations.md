@@ -143,13 +143,22 @@ a check fails:
   (`bumpFQDNs`). Each line goes to the newest stable release of its
   major: a tag that is no version (`bookworm-slim`, `22-bookworm-slim`)
   takes its digest now, and a word after a line of `upstream-images.txt`
-  refines it: `patch` keeps the minor, `hold` never moves the line, `with
-  <name>` gives it the version of that image's line, and `hold with <name>`
-  says so in the text when that line moves. A line of `upstream-files.txt`
-  takes the same words after its sha256, and its `with <name>` names an
-  image line too, so a vendored manifest of the infra repository
-  (`cnpg-operator`, `barman-cloud-plugin`, `local-path-provisioner`) moves
-  with the image it runs, with no release lookup of its own. A held line is
+  refines it: `patch` keeps the minor, and `hold` never moves the line.
+  Then `group <name>` puts the line in a group. A line of
+  `upstream-files.txt` takes the same words after its sha256. The lines of
+  both lists that name one group move together: the lookup looks up each
+  line, and the group moves to the newest version that each line has, or
+  no line of it moves. The text names a group that waits for a line (`group
+  go: 1.26.12 is missing from docker.io/library/golang`), and a group that
+  could not move with the line and why. A file whose URL names no release
+  takes the group's version in place of its own, so a vendored manifest of
+  the infra repository (`local-path-provisioner`) moves with the image it
+  runs. The lines of a group stand at one version, and its lines without
+  `hold` carry one rule, which a test of `internal/bump` holds. A held line
+  holds its whole group: the text names that group once, and each of its
+  lines as a held line. The Go group is the Debian `golang`
+  image, which every build stage uses, and go.dev's tarball, and go.mod's
+  toolchain follows it. A held line is
   looked up like any other and never moved: the text names it as `held at X,
   newest Y` when a newer version exists, names a failed lookup, and only
   counts the held lines with nothing newer. The lines of the parts that the
@@ -167,16 +176,27 @@ a check fails:
   the Dockerfiles' `FROM` digests, `ADD --checksum` sums and version ARGs,
   `DEBIAN_SNAPSHOT` at the date of the Debian image's dated tag,
   the PostgreSQL ARGs at what bookworm-pgdg serves (libpq within its
-  major), go.mod's toolchain at the plain golang line's version, the
+  major), go.mod's toolchain at the version of group `go`, the
   plugin at opencode's version; then `go get -tool golang.org/x/vuln/cmd/govulncheck@latest`
-  and `npm install --package-lock-only --ignore-scripts`. A pin it cannot
-  resolve stays as it is and stands in the pull request's text with the
-  error, beside the newer lines the rules leave (`opencode v2.4.1`).
+  and `npm install --package-lock-only --ignore-scripts`. A group moves
+  whole: the program computes every place of every line of the group first
+  and writes them together, so a download whose version ARG it cannot find
+  keeps its old sum too. A group it cannot move stays as it is and stands
+  in the pull request's text with the error, beside the newer lines the
+  rules leave (`opencode v2.4.1`).
 - **The pull request.** The pod hands the changed files and the text back
-  in its log. factoryd commits them on the bot's fork at a new card's
-  branch, copies what they add into the store with the copy pod before
-  the pull request opens, and files the routine's agent card with the
-  pull request on its row. A bump that moves nothing files nothing.
+  in its log. factoryd copies what they add into the store with the copy
+  pod, commits them on the bot's fork at a new card's branch, opens the
+  pull request and files the routine's agent card with the pull request on
+  its row. A group moves only when the store holds the copy of each of
+  its new lines. After the copy factoryd asks the store for each new line,
+  as the follow routine asks it. When the store lacks a new line, factoryd
+  runs the lookup again with that line refused, which holds its group, and
+  copies again, two lookups at most. The pull request's text names each
+  refused line with why, and the copy's findings. No pull request opens
+  when the copy pod fails as a whole or when the store does not answer.
+  A bump that moves nothing files nothing, and the run's note in the
+  routine's history names each refused line with why.
 - **The card.** Its run takes the pull request's head through the checks
   and gates first; a check that fails goes to a session as its finding,
   as on any card. The brief `routines/weekly-bump.md` in the

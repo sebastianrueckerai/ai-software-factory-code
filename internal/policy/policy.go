@@ -876,7 +876,7 @@ const BoundDefault = "default"
 // (waits.checks), not a bounds default.
 var DefaultBounds = map[string]int{
 	"GateReproduction": 900, "GateCriteria": 900, "ProofsAtMain": 900, "Merge": 90, "CopyUpstreamImages": 1740,
-	"FollowChecks": 1450, "FollowLand": 1450, "FollowJudge": 2940, "FollowReturn": 3550, "RoutineRun": 2880, BoundDefault: 120,
+	"FollowChecks": 1450, "FollowLand": 1450, "FollowJudge": 2940, "FollowReturn": 3550, "RoutineRun": 5520, BoundDefault: 120,
 }
 
 // BoundActivities are factoryd's activity names, the keys bounds takes

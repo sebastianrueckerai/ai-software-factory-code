@@ -26,11 +26,10 @@ var (
 const StoreGeneric = "https://git.aisoftwarefactory.world/api/packages/upstream/generic/"
 
 // File is one line of upstream-files.txt: a file's package name, version,
-// file name, URL and sha256, and a rule word as an image line takes it
-// (Rule, Lead as Image's): with <name> names an image line, whose version the
-// file's follows.
+// file name, URL and sha256, then the weekly bump's words as an image line
+// takes them (Rule and Group as Image's).
 type File struct {
-	Package, Version, Name, URL, SHA256, Rule, Lead string
+	Package, Version, Name, URL, SHA256, Rule, Group string
 }
 
 // StorePath is the line's <package>/<version>/<file> under StoreGeneric.
@@ -41,55 +40,50 @@ func (f File) StoreURL() string { return StoreGeneric + f.StorePath() }
 
 // String is the line as the list writes it.
 func (f File) String() string {
-	return strings.TrimSpace(strings.Join([]string{f.Package, f.Version, f.Name, f.URL, f.SHA256, ruleWords(f.Rule, f.Lead)}, " "))
+	return strings.TrimSpace(strings.Join([]string{f.Package, f.Version, f.Name, f.URL, f.SHA256, ruleWords(f.Rule, f.Group)}, " "))
 }
 
 // Image is one line of upstream-images.txt. Ref is an image or OCI chart,
 // name:tag@sha256:<digest>, or a file, https URL@sha256:<sha256>. Kind is
 // "", "bootstrap", "helm" or "onto"; Onto is an onto line's base image,
 // name:tag. Rule is the weekly bump's word for the line (cmd/upstream-bump):
-// "", RulePatch, RuleHold, or RuleWith and the image name of the line it
-// takes its version from, Lead. A held line may name a Lead too: the line it
-// moves with by hand, which the bump's text names when that line moves.
+// "", RulePatch or RuleHold. Group is the name of the line's group, "" for
+// a line of its own.
 type Image struct {
-	Ref, Kind, Onto, Rule, Lead string
+	Ref, Kind, Onto, Rule, Group string
 }
 
 // The words after a line's reference and its kind that refine how the
-// weekly bump moves it: patch keeps it in its minor, hold never moves it,
-// and with <name> gives it the version of the one line of that image name;
-// hold with <name> never moves it and says so when that line moves.
+// weekly bump moves it: patch keeps it in its minor, and hold never moves
+// it. Then group <name> puts the line in a group: the lines of both lists
+// that name one group move together, to one version, and a held line holds
+// its whole group.
 const (
 	RulePatch = "patch"
 	RuleHold  = "hold"
-	RuleWith  = "with"
 )
 
-// parseRule reads the words after a line's reference and its kind: none,
-// patch, hold, with <name> or hold with <name>.
-func parseRule(rest []string) (rule, lead string, ok bool) {
+// parseRule reads the words after a line's reference and its kind: nothing,
+// patch or hold, then nothing or group <name>.
+func parseRule(rest []string) (rule, group string, ok bool) {
+	if len(rest) > 0 && (rest[0] == RulePatch || rest[0] == RuleHold) {
+		rule, rest = rest[0], rest[1:]
+	}
 	switch {
 	case len(rest) == 0:
-		return "", "", true
-	case len(rest) == 1 && (rest[0] == RulePatch || rest[0] == RuleHold):
-		return rest[0], "", true
-	case len(rest) == 2 && rest[0] == RuleWith:
-		return rest[0], rest[1], true
-	case len(rest) == 3 && rest[0] == RuleHold && rest[1] == RuleWith:
-		return rest[0], rest[2], true
+		return rule, "", true
+	case len(rest) == 2 && rest[0] == "group":
+		return rule, rest[1], true
 	}
 	return "", "", false
 }
 
 // ruleWords is parseRule's words again.
-func ruleWords(rule, lead string) string {
-	switch {
-	case rule == RuleHold && lead != "":
-		return "hold with " + lead
-	case lead != "":
-		return rule + " " + lead
+func ruleWords(rule, group string) string {
+	if group == "" {
+		return rule
 	}
-	return rule
+	return strings.TrimSpace(rule + " group " + group)
 }
 
 var hex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -100,12 +94,12 @@ func ParseFiles(list string) ([]File, error) {
 	var out []File
 	var errs []error
 	for line, f := range listLines(list) {
-		rule, lead, ok := parseRule(f[min(5, len(f)):])
+		rule, group, ok := parseRule(f[min(5, len(f)):])
 		if len(f) < 5 || !ok || !strings.HasPrefix(f[3], "https://") || !hex64.MatchString(f[4]) {
-			errs = append(errs, fmt.Errorf("%q: want <package> <version> <file> <https URL> <64 hex of the file's sha256>, then nothing, patch, hold, with <name> or hold with <name>", line))
+			errs = append(errs, fmt.Errorf("%q: want <package> <version> <file> <https URL> <64 hex of the file's sha256>, then nothing, patch or hold, then nothing or group <name>", line))
 			continue
 		}
-		l := File{Package: f[0], Version: f[1], Name: f[2], URL: f[3], SHA256: f[4], Rule: rule, Lead: lead}
+		l := File{Package: f[0], Version: f[1], Name: f[2], URL: f[3], SHA256: f[4], Rule: rule, Group: group}
 		if strings.Contains(l.Package+l.Version+l.Name, "/") || l.Name != l.URL[strings.LastIndex(l.URL, "/")+1:] {
 			errs = append(errs, fmt.Errorf("%q: the store takes generic/<package>/<version>/<file>, the file its URL's name", line))
 			continue
@@ -129,8 +123,8 @@ func ParseImages(list string) ([]Image, error) {
 			l.Kind, l.Onto, rest = rest[0], rest[1], rest[2:]
 		}
 		var ok bool
-		if l.Rule, l.Lead, ok = parseRule(rest); !ok {
-			errs = append(errs, fmt.Errorf("%q: want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, hold, with <name> or hold with <name>", line))
+		if l.Rule, l.Group, ok = parseRule(rest); !ok {
+			errs = append(errs, fmt.Errorf("%q: want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch or hold, then nothing or group <name>", line))
 			continue
 		}
 		out = append(out, l)

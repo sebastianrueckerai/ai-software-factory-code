@@ -500,15 +500,14 @@ func goToolchain(t *testing.T) string {
 }
 
 // One Go builds what ships and what CI and a local run test with: the
-// golang base of every Dockerfile names go.mod's toolchain version, each
-// pinned by digest. Hand-derived from the four files: alpine for the
-// gateway's and the sandbox's build stages (the sandbox's twice: its
-// npm-cache fetch stage shares the store's copy), Debian for the runner's
-// toolchain stage.
+// golang base of every Dockerfile is the Debian golang image at go.mod's
+// toolchain version, pinned by digest. Hand-derived from the three files:
+// the gateway's build and codemap stages, the sandbox's build, codemap and
+// npm-cache stages, the runner's toolchain stage.
 func TestDockerfilesBuildWithOneGo(t *testing.T) {
 	v := goToolchain(t)
-	from := regexp.MustCompile(`(?m)^FROM \$\{UPSTREAM\}docker\.io/library/golang:([0-9.]+(?:-alpine)?)@sha256:[0-9a-f]{64}\b`)
-	want := map[string][]string{"Dockerfile": {v + "-alpine", v}, "Dockerfile.sandbox": {v + "-alpine", v, v + "-alpine"}, "Dockerfile.runner": {v}}
+	from := regexp.MustCompile(`(?m)^FROM \$\{UPSTREAM\}docker\.io/library/golang:([^@\s]+)@sha256:[0-9a-f]{64}\b`)
+	want := map[string][]string{"Dockerfile": {v, v}, "Dockerfile.sandbox": {v, v, v}, "Dockerfile.runner": {v}}
 	for file, versions := range want {
 		b, err := os.ReadFile(filepath.Join("..", "..", file))
 		if err != nil {
@@ -696,6 +695,27 @@ func TestDockerfileDownloadsCarryAChecksum(t *testing.T) {
 				if !pinned {
 					t.Errorf("%s: %q downloads without --checksum", f, line)
 				}
+			}
+		}
+	}
+}
+
+// Every wget of the Dockerfiles is GNU wget, which tries 20 times with a
+// read timeout of 900 s and prints progress dots on its own: each runs once
+// per try (-t 1) with a timeout (-T), quiet (-nv), inside the loop of five
+// bounded tries.
+func TestDockerfileWgetsAreBoundedAndQuiet(t *testing.T) {
+	for _, f := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "#") || !strings.Contains(line, "wget ") {
+				continue
+			}
+			if !strings.Contains(line, "until wget -nv -t 1 -T 60 ") {
+				t.Errorf("%s: %q, want until wget -nv -t 1 -T 60", f, strings.TrimSpace(line))
 			}
 		}
 	}

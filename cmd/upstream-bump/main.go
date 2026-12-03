@@ -6,13 +6,16 @@ package main
 // --package-lock-only --ignore-scripts`: no code of a dependency runs. It
 // writes the files and prints the pull request's text; with -result it
 // ends with the changed files and the text between two marker lines, as
-// the bump pod hands them to factoryd.
+// the bump pod hands them to factoryd. -refused names a JSON object of the
+// pins the store did not take, each key's why (bump.Bump): their groups
+// stay.
 //
-//	upstream-bump [-C dir] [-result]
+//	upstream-bump [-C dir] [-result] [-refused file]
 
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -32,11 +35,23 @@ import (
 func main() {
 	dir := flag.String("C", ".", "the repository's directory")
 	result := flag.Bool("result", false, "end with the changed files and the text between marker lines")
+	refusedFile := flag.String("refused", "", "a JSON object of the pins the store did not take, each key's why")
 	flag.Parse()
+	var refused map[string]string
+	if *refusedFile != "" {
+		b, err := os.ReadFile(*refusedFile)
+		if err == nil {
+			err = json.Unmarshal(b, &refused)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "upstream-bump: -refused: %v\n", err)
+			os.Exit(1)
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	w := &bump.Web{Client: &http.Client{Timeout: 10 * time.Minute}}
-	os.Exit(run(ctx, *dir, *result, w, command, os.Stdout, os.Stderr))
+	os.Exit(run(ctx, *dir, *result, refused, w, command, os.Stdout, os.Stderr))
 }
 
 // command runs name with args in dir, its output on stderr, and returns
@@ -53,7 +68,7 @@ func command(ctx context.Context, dir, name string, args ...string) error {
 
 var vulnRequire = regexp.MustCompile(`golang\.org/x/vuln (v\S+)`)
 
-func run(ctx context.Context, dir string, result bool, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
+func run(ctx context.Context, dir string, result bool, refused map[string]string, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
 	files := map[string]string{}
 	for _, p := range bump.Files {
 		b, err := os.ReadFile(filepath.Join(dir, p)) // #nosec G304 -- the repository's own files
@@ -63,7 +78,7 @@ func run(ctx context.Context, dir string, result bool, w *bump.Web, cmd func(ctx
 		}
 		files[p] = string(b)
 	}
-	changed, report := bump.Bump(ctx, w, files)
+	changed, report := bump.Bump(ctx, w, files, refused)
 	for p, s := range changed {
 		if err := os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644); err != nil { // #nosec G306 -- a repository file
 			fmt.Fprintf(stderr, "upstream-bump: %v\n", err)

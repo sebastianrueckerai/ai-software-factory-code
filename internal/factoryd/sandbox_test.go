@@ -79,7 +79,7 @@ func TestFactoryStackEgressHoldsNoPublicGoHost(t *testing.T) {
 // the other fails here.
 func TestFactoryStackIsTheFactoryImage(t *testing.T) {
 	dockerfile := sandboxDockerfile(t)
-	golang := regexp.MustCompile(`golang:(\d+\.\d+\.\d+)-alpine@`).FindStringSubmatch(dockerfile)
+	golang := regexp.MustCompile(`golang:(\d+\.\d+\.\d+)@`).FindStringSubmatch(dockerfile)
 	node := regexp.MustCompile(`ARG NODE_VERSION=(\S+)`).FindStringSubmatch(dockerfile)
 	if golang == nil || node == nil {
 		t.Fatal("Dockerfile.sandbox pins no golang base or no NODE_VERSION")
