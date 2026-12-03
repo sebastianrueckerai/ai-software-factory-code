@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -204,6 +205,9 @@ type Server struct {
 	// them and the first call re-derives the hold from the provider.
 	// known are the classes whose freeze rows this process has written or
 	// read (endForgottenHold).
+	flightMu sync.Mutex
+	flights  map[string]*flight // provider account → its calls in flight
+
 	holdMu sync.Mutex
 	holds  map[string]*classHold
 	known  map[string]bool
@@ -221,7 +225,7 @@ func NewServer(opts ServerOptions) *Server {
 	if tel == nil {
 		tel = noTelemetry()
 	}
-	return &Server{opts: opts, tel: tel, http: opts.HTTP, keysByTask: map[string]*liveKey{}, holds: map[string]*classHold{}, known: map[string]bool{}, scrub: redact.New(), now: time.Now}
+	return &Server{opts: opts, tel: tel, http: opts.HTTP, keysByTask: map[string]*liveKey{}, holds: map[string]*classHold{}, flights: map[string]*flight{}, known: map[string]bool{}, scrub: redact.New(), now: time.Now}
 }
 
 // classHold is one frozen model class: armed on a dated provider refusal
@@ -582,7 +586,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	call := &modelCall{pid: pid, task: task, hold: hold, alias: served, kind: purpose, held: held, heldLimit: heldLimit,
-		slot: slot, saUID: id.SAUID, models: models, pv: pv, started: s.now(), imgStripped: chatReq.image.stripped, note: note}
+		slot: slot, saUID: id.SAUID, models: models, pv: pv, started: s.now(), imgStripped: chatReq.image.stripped, note: note,
+		inFlight: req.Price.InFlight}
 	if purpose != "" && purpose != auditFactoryd {
 		// read only behind factoryd's token: a sandbox names no thread
 		if th := r.Header.Get(HeaderFactoryThread); len(th) <= maxThread {
@@ -1231,10 +1236,11 @@ type modelCall struct {
 	models     []string
 	pv         *policy.Version
 	key        *liveKey
-	overHold   string        // the booking's flag, on every audit row after it
-	deployment string        // the LiteLLM deployment that answered
-	up         *upstreamCall // nil until the call goes upstream
-	usage      policy.Usage  // the provider's, booked with the cost
+	overHold   string         // the booking's flag, on every audit row after it
+	deployment string         // the LiteLLM deployment that answered
+	up         *upstreamCall  // nil until the call goes upstream
+	inFlight   map[string]int // the price's bounds on calls in flight per provider account
+	usage      policy.Usage   // the provider's, booked with the cost
 	// the call row's own truth (roadmap 198 item 1): when it was admitted
 	// and what it ended with — the upstream status once it answered, the
 	// modeled cost finish booked (nil until then, and when none was
@@ -1350,6 +1356,14 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 	c.up = up
 	defer up.end()
 	c.usage.BodyBytes = len(body) - c.imgStripped
+
+	release, err := s.takeFlights(ctx, c.inFlight)
+	if err != nil {
+		s.finish(c, zeroCost, "")
+		s.refuse(w, c.pid, c.task.ID, c.kind, "client_canceled", err.Error(), c.alias, statusClientCanceled, "client_canceled")
+		return
+	}
+	defer release()
 
 	// a cached key can have been blocked under this call (factoryd's
 	// reconcile blocks the task's keys): drop it, mint a fresh one and
@@ -1486,6 +1500,73 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 		}
 		s.finish(c, cost, "allowed")
 		return
+	}
+}
+
+// flight counts one provider account's calls in flight; changed closes
+// when one ends, waking the calls that wait for a slot.
+type flight struct {
+	n       int
+	changed chan struct{}
+}
+
+// takeFlights takes a slot of every account in bounds (account → its bound
+// on calls in flight), waiting within ctx while an account is at its
+// bound. Accounts are taken in name order, so no two calls each hold a
+// slot the other waits for. A call counts against the bound its own price
+// read named: when the bound changes, calls in flight end into the same
+// count and new calls wait for the new bound.
+func (s *Server) takeFlights(ctx context.Context, bounds map[string]int) (release func(), err error) {
+	var taken []string
+	release = func() {
+		for _, account := range taken {
+			s.endFlight(account)
+		}
+	}
+	for _, account := range slices.Sorted(maps.Keys(bounds)) {
+		if bounds[account] <= 0 {
+			continue
+		}
+		if err := s.startFlight(ctx, account, bounds[account]); err != nil {
+			release()
+			return nil, fmt.Errorf("waited for a slot of provider account %s, which bounds its calls in flight at %d: %w", account, bounds[account], err)
+		}
+		taken = append(taken, account)
+	}
+	return release, nil
+}
+
+func (s *Server) startFlight(ctx context.Context, account string, bound int) error {
+	s.flightMu.Lock()
+	for {
+		f := s.flights[account]
+		if f == nil {
+			f = &flight{changed: make(chan struct{})}
+			s.flights[account] = f
+		}
+		if f.n < bound {
+			f.n++
+			s.flightMu.Unlock()
+			return nil
+		}
+		changed := f.changed
+		s.flightMu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
+		s.flightMu.Lock()
+	}
+}
+
+func (s *Server) endFlight(account string) {
+	s.flightMu.Lock()
+	defer s.flightMu.Unlock()
+	if f := s.flights[account]; f != nil {
+		f.n--
+		close(f.changed)
+		f.changed = make(chan struct{})
 	}
 }
 

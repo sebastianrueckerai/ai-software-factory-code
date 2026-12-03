@@ -4014,3 +4014,167 @@ func TestChatOrdersASessionsToolsByItsStep(t *testing.T) {
 		}
 	}
 }
+
+// A provider account's bound on calls in flight: with a bound of 1 on the
+// account both big and small call with, a second call reaches LiteLLM only
+// after the first's answer ended; a call whose caller leaves while it
+// waits never reaches LiteLLM, books nothing and is audited
+// client_canceled naming the account; without a bound calls run side by
+// side.
+func TestProviderAccountBoundsCallsInFlight(t *testing.T) {
+	bound := map[string]int{"zai-coding": 1}
+	rig := func(t *testing.T, inFlight map[string]int) (*Server, *memStore, *flightStub) {
+		up := &flightStub{arrived: make(chan struct{}, 2), release: make(chan struct{})}
+		up.Server = httptest.NewServer(http.HandlerFunc(up.serve))
+		t.Cleanup(up.Close)
+		t.Cleanup(func() { close(up.release) })
+		store := newMemStore(Task{Classes: coder, ModelAlias: "big", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+		s := NewServer(ServerOptions{
+			Auth:  fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
+			Store: store, Minter: &fakeMinter{}, LiteLLMURL: up.URL,
+			Prices: fakePrices{
+				"big":   {In: 1e-6, Out: 4e-6, MaxOutput: 32768, InFlight: inFlight},
+				"small": {In: 1e-7, Out: 4e-7, MaxOutput: 32768, InFlight: inFlight},
+			},
+		})
+		return s, store, up
+	}
+	call := func(ctx context.Context, s *Server, model string, done chan<- *httptest.ResponseRecorder) {
+		r := httptest.NewRequestWithContext(ctx, "POST", "/v1/chat/completions", strings.NewReader(chatBody(model)))
+		r.Header.Set("Content-Type", "application/json")
+		rr := httptest.NewRecorder()
+		s.Routes("test").ServeHTTP(rr, r)
+		done <- rr
+	}
+	arrive := func(t *testing.T, up *flightStub) {
+		t.Helper()
+		select {
+		case <-up.arrived:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no call reached LiteLLM")
+		}
+	}
+	// waiting returns once the store holds n holds, so the n-th call is
+	// past its hold and at the account's slot, then gives it a moment there
+	waiting := func(t *testing.T, store *memStore, n int) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+			store.mu.Lock()
+			held := len(store.holds)
+			store.mu.Unlock()
+			if held == n {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("holds = %d, want %d", held, n)
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	t.Run("a call over the bound waits for the answer before it", func(t *testing.T) {
+		s, store, up := rig(t, bound)
+		done := make(chan *httptest.ResponseRecorder, 2)
+		go call(context.Background(), s, "big", done)
+		arrive(t, up)
+		go call(context.Background(), s, "small", done)
+		waiting(t, store, 2)
+		if seen, _ := up.counts(); seen != 1 {
+			t.Fatalf("LiteLLM saw %d calls while the first ran, want 1", seen)
+		}
+		up.release <- struct{}{}
+		arrive(t, up)
+		up.release <- struct{}{}
+		for range 2 {
+			if rr := <-done; rr.Code != http.StatusOK {
+				t.Fatalf("status = %d (%s), want 200", rr.Code, rr.Body.String())
+			}
+		}
+		if _, most := up.counts(); most != 1 {
+			t.Fatalf("LiteLLM saw %d calls at once, want 1", most)
+		}
+	})
+
+	t.Run("a caller that leaves while it waits never reaches LiteLLM", func(t *testing.T) {
+		s, store, up := rig(t, bound)
+		done := make(chan *httptest.ResponseRecorder, 2)
+		go call(context.Background(), s, "big", done)
+		arrive(t, up)
+		ctx, cancel := context.WithCancel(context.Background())
+		go call(ctx, s, "small", done)
+		waiting(t, store, 2)
+		cancel()
+		rr := <-done
+		if rr.Code != statusClientCanceled || rr.Header().Get(HeaderDecision) != "client_canceled" {
+			t.Fatalf("waiting call = %d %q, want %d client_canceled", rr.Code, rr.Header().Get(HeaderDecision), statusClientCanceled)
+		}
+		rows := store.auditRows()
+		want := "waited for a slot of provider account zai-coding, which bounds its calls in flight at 1: context canceled"
+		if len(rows) != 1 || rows[0].Decision != "client_canceled" || rows[0].Reason != want || rows[0].ModelAlias != "small" {
+			t.Fatalf("audit rows %+v, want one client_canceled row of small with reason %q", rows, want)
+		}
+		store.mu.Lock()
+		held, spent := len(store.holds), store.tasks["42"].SpentEUR
+		store.mu.Unlock()
+		if held != 1 || spent != 2 {
+			t.Fatalf("holds %d, spent %v EUR, want the first call's hold alone and 2 EUR spent", held, spent)
+		}
+		up.release <- struct{}{}
+		if rr := <-done; rr.Code != http.StatusOK {
+			t.Fatalf("first call = %d, want 200", rr.Code)
+		}
+		if seen, _ := up.counts(); seen != 1 {
+			t.Fatalf("LiteLLM saw %d calls, want only the first", seen)
+		}
+	})
+
+	for name, inFlight := range map[string]map[string]int{"no bound": nil, "a bound of 0": {"zai-coding": 0}} {
+		t.Run(name+" runs calls side by side", func(t *testing.T) {
+			s, _, up := rig(t, inFlight)
+			done := make(chan *httptest.ResponseRecorder, 2)
+			go call(context.Background(), s, "big", done)
+			go call(context.Background(), s, "small", done)
+			arrive(t, up)
+			arrive(t, up)
+			up.release <- struct{}{}
+			up.release <- struct{}{}
+			<-done
+			<-done
+			if _, most := up.counts(); most != 2 {
+				t.Fatalf("LiteLLM saw at most %d calls at once, want 2", most)
+			}
+		})
+	}
+}
+
+// flightStub is a LiteLLM whose answers wait for release, counting the
+// calls it holds at once.
+type flightStub struct {
+	*httptest.Server
+	mu        sync.Mutex
+	now, most int
+	seen      int
+	arrived   chan struct{}
+	release   chan struct{}
+}
+
+func (f *flightStub) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	f.now++
+	f.seen++
+	f.most = max(f.most, f.now)
+	f.mu.Unlock()
+	f.arrived <- struct{}{}
+	<-f.release
+	f.mu.Lock()
+	f.now--
+	f.mu.Unlock()
+	w.Header().Set("x-litellm-response-cost", "0.0001")
+	w.Write([]byte(`{}`))
+}
+
+func (f *flightStub) counts() (seen, most int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.seen, f.most
+}

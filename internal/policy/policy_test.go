@@ -611,7 +611,7 @@ func TestLimited(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || p != (Price{In: 1e-6, Out: 4e-6, MaxOutput: tc.want}) {
+		if err != nil || !reflect.DeepEqual(p, Price{In: 1e-6, Out: 4e-6, MaxOutput: tc.want}) {
 			t.Fatalf("Limited(%s, published %d) = (%+v, %v), want a limit of %d", tc.alias, tc.published, p, err, tc.want)
 		}
 	}
@@ -707,7 +707,14 @@ func TestParseModelInfo(t *testing.T) {
 	 {"model_name":"half-priced","model_info":{"input_cost_per_token":1e-7,"output_cost_per_token":1e-7}},
 	 {"model_name":"half-priced","model_info":{"input_cost_per_token":null,"output_cost_per_token":1e-7}},
 	 {"model_name":"free","model_info":{"input_cost_per_token":0,"output_cost_per_token":0}},
-	 {"model_name":"negative","model_info":{"input_cost_per_token":-1e-6,"output_cost_per_token":2e-6}}]}`
+	 {"model_name":"negative","model_info":{"input_cost_per_token":-1e-6,"output_cost_per_token":2e-6}},
+	 {"model_name":"account","model_info":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,"provider_account":"zai-coding","calls_in_flight":4}},
+	 {"model_name":"account-too","model_info":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,"provider_account":"zai-coding","calls_in_flight":3}},
+	 {"model_name":"two-accounts","model_info":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,"provider_account":"zai-coding"}},
+	 {"model_name":"two-accounts","model_info":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,"provider_account":"openai-main","calls_in_flight":"8"}},
+	 {"model_name":"unbounded","model_info":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,"provider_account":"dashscope","calls_in_flight":0}},
+	 {"model_name":"odd-bound","model_info":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,"provider_account":"zai-coding","calls_in_flight":2.5}},
+	 {"model_name":"no-account","model_info":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,"calls_in_flight":2}}]}`
 	prices, unpriced, err := parseModelInfo([]byte(body))
 	if err != nil {
 		t.Fatal(err)
@@ -730,11 +737,18 @@ func TestParseModelInfo(t *testing.T) {
 		// LiteLLM's /model/info writes an OpenAI deployment's long-context
 		// tiers and max_output_tokens as strings
 		"string-rates": {In: 5e-6, CacheRead: 2e-7, Out: 1.5e-5, MaxOutput: 128000},
+		// an account's bound is the smallest any deployment names for it,
+		// so account takes account-too's 3
+		"account":     {In: 1e-6, CacheRead: 1e-6, Out: 2e-6, InFlight: map[string]int{"zai-coding": 3}},
+		"account-too": {In: 1e-6, CacheRead: 1e-6, Out: 2e-6, InFlight: map[string]int{"zai-coding": 3}},
+		// the router may serve either deployment: a call takes a slot of both
+		"two-accounts": {In: 1e-6, CacheRead: 1e-6, Out: 2e-6, InFlight: map[string]int{"zai-coding": 3, "openai-main": 8}},
+		"unbounded":    {In: 1e-6, CacheRead: 1e-6, Out: 2e-6},
 	}
 	if !reflect.DeepEqual(prices, want) {
 		t.Fatalf("prices = %+v, want %+v", prices, want)
 	}
-	for _, alias := range []string{"per-query", "odd-tier", "off-peak-odd", "odd-overrides", "sonar", "regional", "residency", "half-priced", "free", "negative"} {
+	for _, alias := range []string{"per-query", "odd-tier", "off-peak-odd", "odd-overrides", "sonar", "regional", "residency", "half-priced", "free", "negative", "odd-bound", "no-account"} {
 		if !unpriced[alias] {
 			t.Errorf("%s priced, want unpriced", alias)
 		}
@@ -815,7 +829,7 @@ func TestPriceBook(t *testing.T) {
 	defer srv.Close()
 	b := &PriceBook{BaseURL: srv.URL, MasterKey: "mk", TTL: time.Hour}
 	ctx := context.Background()
-	if p, err := b.Price(ctx, "a"); err != nil || p != (Price{In: 1e-6, CacheRead: 1e-6, Out: 4e-6}) {
+	if p, err := b.Price(ctx, "a"); err != nil || !reflect.DeepEqual(p, Price{In: 1e-6, CacheRead: 1e-6, Out: 4e-6}) {
 		t.Fatalf("Price(a) = (%+v, %v)", p, err)
 	}
 	if _, err := b.Price(ctx, "b"); err == nil || !strings.Contains(err.Error(), "cannot price") {

@@ -36,6 +36,13 @@ type Price struct {
 	// joined by " or " where they name more than one, since the router
 	// may serve any; "" where none names one.
 	Model string
+	// InFlight bounds the calls in flight of each provider account the
+	// alias's deployments call with (model_info provider_account and
+	// calls_in_flight), nil when none names a bound. The router may serve
+	// any deployment, so a call counts against every account named here,
+	// and an account's bound is the smallest any deployment of the table
+	// names for it, whichever alias the deployment serves.
+	InFlight map[string]int
 
 	inSet, cacheSet bool // parsing: an input, a cache-read rate was seen
 }
@@ -150,8 +157,14 @@ func parseModelInfo(body []byte) (map[string]Price, map[string]bool, error) {
 	}
 	prices, unpriced := map[string]Price{}, map[string]bool{}
 	named := map[string]map[string]bool{}
+	accounts, bounds := map[string]map[string]bool{}, map[string]int{}
 	for _, d := range info.Data {
 		dp, err := deploymentPrice(d.ModelInfo, d.LiteLLMParams.DataResidency != "")
+		var account string
+		var bound int
+		if err == nil {
+			account, bound, err = deploymentAccount(d.ModelInfo)
+		}
 		if err != nil {
 			log.Printf("LiteLLM prices: a deployment of %q is unpriced: %v", d.ModelName, err)
 			unpriced[d.ModelName] = true
@@ -162,6 +175,18 @@ func parseModelInfo(body []byte) (map[string]Price, map[string]bool, error) {
 				named[d.ModelName] = map[string]bool{}
 			}
 			named[d.ModelName][m] = true
+		}
+		if account != "" {
+			if accounts[d.ModelName] == nil {
+				accounts[d.ModelName] = map[string]bool{}
+			}
+			accounts[d.ModelName][account] = true
+		}
+		if was, ok := bounds[account]; bound > 0 && ok && was != bound {
+			log.Printf("LiteLLM prices: deployments of provider account %q bound its calls in flight at %d and %d; the smaller holds", account, was, bound)
+		}
+		if was, ok := bounds[account]; bound > 0 && (!ok || bound < was) {
+			bounds[account] = bound
 		}
 		p := prices[d.ModelName]
 		p.In = max(p.In, dp.In)
@@ -181,10 +206,47 @@ func parseModelInfo(body []byte) (map[string]Price, map[string]bool, error) {
 		p.Model = strings.Join(slices.Sorted(maps.Keys(set)), " or ")
 		prices[alias] = p
 	}
+	for alias, set := range accounts {
+		p := prices[alias]
+		for account := range set {
+			if n := bounds[account]; n > 0 {
+				if p.InFlight == nil {
+					p.InFlight = map[string]int{}
+				}
+				p.InFlight[account] = n
+			}
+		}
+		prices[alias] = p
+	}
 	for alias := range unpriced {
 		delete(prices, alias)
 	}
 	return prices, unpriced, nil
+}
+
+// deploymentAccount is the provider account a deployment calls with and
+// the account's bound on calls in flight, 0 for none: model_info's
+// provider_account and calls_in_flight, which LiteLLM passes through.
+// A bound that is no whole number, or names no account, is an error.
+func deploymentAccount(mi map[string]json.RawMessage) (string, int, error) {
+	var account string
+	if raw, ok := mi["provider_account"]; ok && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &account); err != nil {
+			return "", 0, fmt.Errorf("provider_account: %w", err)
+		}
+	}
+	raw, ok := mi["calls_in_flight"]
+	if !ok || string(raw) == "null" {
+		return account, 0, nil
+	}
+	n, err := number(raw)
+	if err != nil || n < 0 || n != math.Trunc(n) || n > math.MaxInt32 {
+		return "", 0, fmt.Errorf("calls_in_flight %s is no whole number of calls", raw)
+	}
+	if n > 0 && account == "" {
+		return "", 0, errors.New("calls_in_flight names no provider_account it bounds")
+	}
+	return account, int(n), nil
 }
 
 // deploymentPrice is one deployment's worst case over every per-token rate
