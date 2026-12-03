@@ -126,7 +126,7 @@ func TestDrawerShowsTheOpenedProofBesideTheRepositorysVersion(t *testing.T) {
 		pres int
 	}{
 		{"with its run at main", map[string]string{"8e3a1b0c acceptance/group_open_test.go": "v1 code"}, false, []string{
-			`<pre class="proof original" tabindex="0">v1 code</pre>`, `<p class="meta">At main when the prover filed it: missing</p>`,
+			`<pre class="proof original" tabindex="0">v1 code</pre>`, `<p class="meta">At main its run found no test of its name, as when the test does not build.</p>`,
 			`<pre class="proof at-main" tabindex="0">undefined: hours.Open</pre>`}, 2},
 		{"changed", map[string]string{"8e3a1b0c acceptance/group_open_test.go": "v2 code"}, false, []string{`<h5>group_open: acceptance/group_open_test.go, changed</h5>`,
 			`<pre class="proof original" tabindex="0">v1 code</pre>`, `<pre class="proof repository" tabindex="0">v2 code</pre>`}, 2},

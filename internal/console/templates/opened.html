@@ -73,7 +73,7 @@
 {{end}}{{with .Opened}}<h4>Opened proofs</h4><p class="meta">Each shows the original test, then the pull request's version when the two differ.</p>
 {{range .}}<h5>{{.Criterion}}: {{.Path}}, {{if .Missing}}not in the pull request{{else if .Changed}}changed{{else}}unchanged{{end}}</h5>
 <pre class="proof original" tabindex="0">{{.Original}}</pre>
-{{with .AtMain}}<p class="meta">At main when the prover filed it: {{.}}</p>
+{{with .AtMain}}<p class="meta">{{.}}</p>
 {{end}}{{with .AtMainOutput}}<pre class="proof at-main" tabindex="0">{{.}}</pre>
 {{end}}{{if .Changed}}<pre class="proof repository" tabindex="0">{{.Repository}}</pre>
 {{end}}{{end}}{{end}}{{if .OpenedUnread}}<p class="problem">The console could not read the opened proofs. Reload the board.</p>
