@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 )
 
 // readTree reads Files from dir, each that dir holds.
@@ -70,8 +72,7 @@ const goIndexOf2309 = `[{"version":"go1.27rc2","stable":false},{"version":"go1.2
 // archive serves libpq5 19.0 as it did that evening.
 func answersOf2309(t *testing.T) map[string]answer {
 	return map[string]answer{
-		hub + "library/golang/tags/list?n=1000":                                                tagList("1.25-bookworm", "1.26.10", "1.26.10-alpine", "1.26.11", "1.26.11-alpine", "1.27.4", "1.27.4-alpine", "1.27rc2"),
-		hub + "library/golang/manifests/1.26.11-alpine":                                        index("sha256:f496f8c537ed506626ee1a6913afb32c45068a48697163c088f604cc775a0c38"),
+		hub + "library/golang/tags/list?n=1000":                                                tagList("1.25-bookworm", "1.26.10", "1.26.10-bookworm", "1.26.11", "1.26.11-bookworm", "1.27.4", "1.27.4-bookworm", "1.27rc2"),
 		hub + "library/golang/manifests/1.26.11":                                               index("sha256:6327cb290853a5d13091c436b88259b4f35ff70e49b1f8d9e5d1dd1757e9c6ba"),
 		hub + "library/node/tags/list?n=1000":                                                  tagList("22-bookworm-slim", "22.22.0-bookworm-slim", "24-bookworm-slim"),
 		hub + "library/node/manifests/22-bookworm-slim":                                        index("sha256:d20a7b8b4184bf74fe77499b5460a3d69e582bc733d50287e40c3fe791764851"),
@@ -85,9 +86,11 @@ func answersOf2309(t *testing.T) map[string]answer {
 		quay + "cilium/cilium-envoy/tags/list?n=1000":                                          tagList("v1.37.7-1791291218-293ab4c1e2b1fec84de8fc5a2e3017889aaeac4d"),
 		hub + "temporalio/server/tags/list?n=1000":                                             tagList("1.31.4", "1.32.1", "1.32.2", "latest"),
 		hub + "temporalio/server/manifests/1.32.2":                                             index("sha256:3e11544607762c3187c12a63e289e03beddf46c21ebb52b47ccb77db179d6313"),
+		hub + "temporalio/admin-tools/tags/list?n=1000":                                        tagList("1.32.1", "1.32.2"),
 		hub + "temporalio/admin-tools/manifests/1.32.2":                                        index("sha256:d6655e288364110b61204fbae5f103232b2c5c78e647a27bc11603d274145809"),
 		quay + "cilium/cilium/tags/list?n=1000":                                                tagList("v1.19.9", "v1.20.4", "v1.20.5", "v1.21.0-pre.1"),
 		quay + "cilium/cilium/manifests/v1.20.5":                                               index("sha256:a54ced05354670afb7fecd075e91130dff5cca16518da7ff3d1ef093c5c2d0ae"),
+		quay + "cilium/operator-generic/tags/list?n=1000":                                      tagList("v1.20.4", "v1.20.5"),
 		quay + "cilium/operator-generic/manifests/v1.20.5":                                     index("sha256:3362404f43b6a01cf6e370fb637dac427b7b0259ff2629faa9e5b665121a3a76"),
 		gh + "SigNoz/charts/releases?per_page=100":                                             releaseList("signoz-mcp-server-1.0.0", "signoz-0.151.0", "signoz-0.150.0", "k8s-infra-0.17.1"),
 		gh + "moby/buildkit/releases?per_page=100":                                             {body: recorded(t, "github-moby-buildkit.json")},
@@ -116,8 +119,12 @@ func answersOf2309(t *testing.T) map[string]answer {
 // testdata/pass/after, which are #2309's but where the rule differs:
 // DEBIAN_SNAPSHOT is the date of the Debian image (bookworm-20261123-slim)
 // where #2309 wrote 20261122T000000Z by hand, cilium-envoy holds where
-// #2309 moved it with Cilium's chart, and a download's sha256 is its
-// recorded body's.
+// #2309 moved it with Cilium's chart, a download's sha256 is its recorded
+// body's, and the buildkit image stands at its file's version in group
+// buildkit. Each group's members
+// move together: the golang image and the go.dev file to 1.26.11, the
+// buildkit image and file to v0.35.1, cilium and operator-generic to
+// v1.20.5, and temporal stays.
 func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 	w, f := newWeb(answersOf2309(t))
 	before, after := readTree(t, filepath.Join("testdata", "pass", "before")), readTree(t, filepath.Join("testdata", "pass", "after"))
@@ -133,37 +140,33 @@ func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 	}
 	want := Report{
 		Moved: []string{
-			"docker.io/library/golang 1.26.10-alpine → 1.26.11-alpine",
 			"docker.io/library/golang 1.26.10 → 1.26.11",
+			"golang 1.26.10 → 1.26.11",
 			"docker.io/library/node 22-bookworm-slim: a new digest",
 			"docker.io/library/debian bookworm-slim: a new digest",
-			"docker.io/moby/buildkit v0.33.0 → v0.35.1",
+			"DEBIAN_SNAPSHOT 20261108T000000Z → 20261123T000000Z",
+			"docker.io/moby/buildkit v0.34.2 → v0.35.1",
+			"buildkit v0.34.2 → v0.35.1",
 			"signoz-0.149.0 → signoz-0.151.0",
 			"quay.io/cilium/cilium v1.20.4 → v1.20.5",
 			"quay.io/cilium/operator-generic v1.20.4 → v1.20.5",
-			"buildkit v0.34.2 → v0.35.1",
 			"forgejo-runner v13.2.1 → v13.2.2",
 			"govulndb 20261105T234957Z → 20261124T155600Z-d2ea60770940",
 			"opencode v1.19.5 → v1.19.6",
 			"node v24.22.2 → v24.22.3",
-			"golang 1.26.10 → 1.26.11",
-			"DEBIAN_SNAPSHOT 20261108T000000Z → 20261123T000000Z",
 			"postgresql-17 17.11-1.pgdg12+2 → 17.12-1.pgdg12+1",
 			"libpq5 18.6-1.pgdg12+2 → 18.7-1.pgdg12+2",
 			"postgresql-common 293.pgdg12+1 → 297.pgdg12+1",
 		},
-		Held: []string{
-			"quay.io/cilium/cilium-envoy v1.37.7-1791291218-293ab4c1e2b1fec84de8fc5a2e3017889aaeac4d: quay.io/cilium/cilium moved to v1.20.5; quay.io/cilium/cilium-envoy is held and moves by hand with it",
-		},
-		HeldKept: 1,
-		Newer:    []string{"docker.io/library/golang 1.27.4-alpine", "docker.io/library/golang 1.27.4", "opencode v2.4.1", "node v26.13.1", "golang go1.27.4", "libpq5 19.0-2.pgdg12+1"},
+		HeldKept: 2,
+		Newer:    []string{"docker.io/library/golang 1.27.4", "golang go1.27.4", "opencode v2.4.1", "node v26.13.1", "libpq5 19.0-2.pgdg12+1"},
 	}
 	if !reflect.DeepEqual(report, want) {
 		t.Errorf("report\n%#v\nwant\n%#v", report, want)
 	}
 	for _, a := range f.asked {
-		if strings.Contains(a, "alpine/manifests") || strings.Contains(a, "cilium-envoy/manifests") || strings.Contains(a, "admin-tools/tags") || strings.Contains(a, "operator-generic/tags") {
-			t.Errorf("asked %s: a held line asks for its tags only, a with line none", a)
+		if strings.Contains(a, "alpine/manifests") || strings.Contains(a, "cilium-envoy/manifests") {
+			t.Errorf("asked %s: a held line asks for its tags only", a)
 		}
 	}
 }
@@ -203,7 +206,7 @@ func TestAFileLineWhoseBytesMoveUnderItsVersionStays(t *testing.T) {
 		"GET https://github.com/sigstore/cosign/releases/download/v3.1.5/cosign-linux-amd64": {body: "cosign v3.1.5\n"},
 	})
 	changed, report := Bump(context.Background(), w, map[string]string{"upstream-files.txt": line})
-	want := []string{"cosign stable: https://github.com/sigstore/cosign/releases/download/v3.1.5/cosign-linux-amd64 is other bytes under the same version, which the store never serves; the line stays"}
+	want := []string{"cosign stable: https://github.com/sigstore/cosign/releases/download/v3.1.5/cosign-linux-amd64 is other bytes under the same version, which the store never serves"}
 	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("changed %v, moved %q, failed %q; want the line as it is and %q", changed, report.Moved, report.Failed, want)
 	}
@@ -237,30 +240,20 @@ func TestAPinThatCannotBeResolvedStaysAndIsNamed(t *testing.T) {
 	}
 }
 
-// A with line whose lead is held, absent or named twice is no lead: the
-// line stays and says why.
-func TestAWithLineNeedsOneLeadThatMoves(t *testing.T) {
-	w, _ := newWeb(map[string]answer{})
-	list := "docker.io/library/golang:1.26.10@sha256:aa hold\n" +
-		"docker.io/library/golang:1.26.10-alpine@sha256:bb with docker.io/library/golang\n"
-	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": list})
-	want := []string{"docker.io/library/golang:1.26.10-alpine@sha256:bb: with docker.io/library/golang: no line of that name leads it (one, not held, in the list)"}
-	if len(changed) != 0 || !reflect.DeepEqual(report.Failed, want) {
-		t.Errorf("changed %v, failed %q; want nothing changed and %q", changed, report.Failed, want)
-	}
-}
-
 // The text lists what moved, then the held lines that have news and how
-// many have none, then the newer lines and what failed.
+// many have none, then the groups that wait for a member, the newer lines
+// and what failed.
 func TestTheReportReadsInItsOrder(t *testing.T) {
 	r := Report{Moved: []string{"quay.io/cilium/cilium v1.20.5 → v1.20.6"},
-		Held:     []string{"quay.io/cilium/cilium-envoy v1.39.6-1: quay.io/cilium/cilium moved to v1.20.6; quay.io/cilium/cilium-envoy is held and moves by hand with it"},
+		Held:     []string{"quay.io/cilium/cilium-envoy held at v1.39.6-1, newest v1.39.7-1"},
 		HeldKept: 3,
+		Waiting:  []string{"group go: 1.26.12 is missing from docker.io/library/golang"},
 		Newer:    []string{"opencode v2.4.1"},
 		Failed:   []string{"node v24.22.3: GET https://nodejs.org/dist/index.json: 503 Service Unavailable"}}
 	want := "The factory's lookup moved the pins below to the newest release of their lines: upstream-bump, run in the bump pod.\n" +
 		"\nMoved:\n- quay.io/cilium/cilium v1.20.5 → v1.20.6\n" +
-		"\nHeld by rule (hold in the lists), not moved:\n- quay.io/cilium/cilium-envoy v1.39.6-1: quay.io/cilium/cilium moved to v1.20.6; quay.io/cilium/cilium-envoy is held and moves by hand with it\n- held lines with nothing newer: 3\n" +
+		"\nHeld by rule (hold in the lists), not moved:\n- quay.io/cilium/cilium-envoy held at v1.39.6-1, newest v1.39.7-1\n- held lines with nothing newer: 3\n" +
+		"\nA group moves only to a version that each of its lines has. These groups wait for a line:\n- group go: 1.26.12 is missing from docker.io/library/golang\n" +
 		"\nNewer lines exist, which the rules of upstream-images.txt or a pin's major leave:\n- opencode v2.4.1\n" +
 		"\nNot resolved, kept as they were:\n- node v24.22.3: GET https://nodejs.org/dist/index.json: 503 Service Unavailable\n"
 	if got := r.Text(); got != want {
@@ -274,35 +267,26 @@ func sumOf(body string) string {
 }
 
 // A held line is looked up and never moved. The text names it when its
-// maker has a newer version (held at, newest), when the lookup fails, or
-// when its lead moved, and only counts the held lines with nothing newer.
+// maker has a newer version (held at, newest) or when the lookup fails,
+// and only counts the held lines with nothing newer.
 func TestAHeldLineIsLookedUpAndNeverMoved(t *testing.T) {
 	list := "docker.io/a/one:1.2.3@sha256:aa hold\n" +
 		"docker.io/a/two:2.0.0@sha256:bb hold\n" +
 		"docker.io/a/three:4.5.6@sha256:cc hold\n" +
-		"docker.io/a/four:5.0.0@sha256:dd hold\n" +
-		"docker.io/a/lead:1.0.0@sha256:ee\n" +
-		"docker.io/a/follower:1.0.0@sha256:ff hold with docker.io/a/lead\n"
+		"docker.io/a/four:5.0.0@sha256:dd hold\n"
 	w, _ := newWeb(map[string]answer{
-		hub + "a/one/tags/list?n=1000":      tagList("1.2.3", "1.2.4", "1.3.0"),
-		hub + "a/two/tags/list?n=1000":      tagList("2.0.0", "3.0.0"),
-		hub + "a/three/tags/list?n=1000":    tagList("4.5.6", "4.5.5"),
-		hub + "a/lead/tags/list?n=1000":     tagList("1.0.0", "1.0.1"),
-		hub + "a/lead/manifests/1.0.1":      index("sha256:" + strings.Repeat("1", 64)),
-		hub + "a/follower/tags/list?n=1000": tagList("1.0.0"),
+		hub + "a/one/tags/list?n=1000":   tagList("1.2.3", "1.2.4", "1.3.0"),
+		hub + "a/two/tags/list?n=1000":   tagList("2.0.0", "3.0.0"),
+		hub + "a/three/tags/list?n=1000": tagList("4.5.6", "4.5.5"),
 	})
 	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": list})
-	if want := strings.Replace(list, "a/lead:1.0.0@sha256:ee", "a/lead:1.0.1@sha256:"+strings.Repeat("1", 64), 1); changed["upstream-images.txt"] != want {
-		t.Errorf("list\n%s\nwant\n%s", changed["upstream-images.txt"], want)
-	}
 	wantHeld := []string{
 		"docker.io/a/one held at 1.2.3, newest 1.3.0",
 		"docker.io/a/two held at 2.0.0, newest 3.0.0",
 		"docker.io/a/four 5.0.0: not looked up: GET https://registry-1.docker.io/v2/a/four/tags/list?n=1000: 404 Not Found no recorded answer",
-		"docker.io/a/follower 1.0.0: docker.io/a/lead moved to 1.0.1; docker.io/a/follower is held and moves by hand with it",
 	}
-	if !reflect.DeepEqual(report.Held, wantHeld) || report.HeldKept != 1 || len(report.Failed) != 0 {
-		t.Errorf("held %q kept %d failed %q; want %q, 1 and none", report.Held, report.HeldKept, report.Failed, wantHeld)
+	if len(changed) != 0 || !reflect.DeepEqual(report.Held, wantHeld) || report.HeldKept != 1 || len(report.Failed) != 0 {
+		t.Errorf("changed %v, held %q kept %d failed %q; want nothing changed, %q, 1 and none", changed, report.Held, report.HeldKept, report.Failed, wantHeld)
 	}
 }
 
@@ -322,53 +306,188 @@ func TestAHeldFileLineNamesItsNewestRelease(t *testing.T) {
 	}
 }
 
-// A file line that follows an image line takes that line's version and no
-// lookup of its own: the manifest of a maker's release moves with the
-// image the release ships, and the file's name and URL carry the version
-// as the lead's tag spells it.
-func TestAFileLineFollowsItsImageLine(t *testing.T) {
+// A file line and the image lines of its group move together: the
+// manifest of a maker's release moves with the image the release ships.
+// Each member is looked up. A file whose URL names no release takes the
+// group's version in place of its own, in its URL and its version.
+func TestAFileLineMovesWithTheImagesOfItsGroup(t *testing.T) {
 	const (
 		cnpg   = "ghcr.io/cloudnative-pg/cloudnative-pg"
 		barman = "ghcr.io/cloudnative-pg/plugin-barman-cloud"
+		lpp    = "docker.io/rancher/local-path-provisioner"
 		oldSum = "1580a4aaf1d72f6c3ef898c9e776a1a5f767eb493ed8f5821b9f88a8e766c3bd"
 	)
-	images := cnpg + ":1.30.1@sha256:" + strings.Repeat("a", 64) + " bootstrap\n" +
-		barman + ":v0.15.0@sha256:" + strings.Repeat("b", 64) + " bootstrap\n"
-	files := "cnpg-operator 1.30.1 cnpg-1.30.1.yaml https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.1/cnpg-1.30.1.yaml " + oldSum + " with " + cnpg + "\n" +
-		"barman-cloud-plugin v0.15.0 manifest.yaml https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.15.0/manifest.yaml " + oldSum + " with " + barman + "\n"
-	const cnpgBody, barmanBody = "cnpg 1.30.2\n", "barman v0.16.0\n"
-	w, f := newWeb(map[string]answer{
-		"GET https://ghcr.io/v2/cloudnative-pg/cloudnative-pg/tags/list?n=1000":                             tagList("1.30.1", "1.30.2"),
-		"GET https://ghcr.io/v2/cloudnative-pg/cloudnative-pg/manifests/1.30.2":                             index("sha256:" + strings.Repeat("c", 64)),
-		"GET https://ghcr.io/v2/cloudnative-pg/plugin-barman-cloud/tags/list?n=1000":                        tagList("v0.15.0", "v0.16.0"),
-		"GET https://ghcr.io/v2/cloudnative-pg/plugin-barman-cloud/manifests/v0.16.0":                       index("sha256:" + strings.Repeat("d", 64)),
-		"GET https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.2/cnpg-1.30.2.yaml":   {body: cnpgBody},
-		"GET https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml": {body: barmanBody},
+	images := cnpg + ":1.30.1@sha256:" + strings.Repeat("a", 64) + " bootstrap group cnpg\n" +
+		barman + ":v0.15.0@sha256:" + strings.Repeat("b", 64) + " bootstrap group barman-cloud\n" +
+		lpp + ":v0.0.36@sha256:" + strings.Repeat("e", 64) + " bootstrap group local-path-provisioner\n"
+	files := "cnpg-operator 1.30.1 cnpg-1.30.1.yaml https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.1/cnpg-1.30.1.yaml " + oldSum + " group cnpg\n" +
+		"barman-cloud-plugin v0.15.0 manifest.yaml https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.15.0/manifest.yaml " + oldSum + " group barman-cloud\n" +
+		"local-path-provisioner v0.0.36 local-path-storage.yaml https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.36/deploy/local-path-storage.yaml " + oldSum + " group local-path-provisioner\n"
+	const cnpgBody, barmanBody, lppBody = "cnpg 1.30.2\n", "barman v0.16.0\n", "local-path v0.0.37\n"
+	w, _ := newWeb(map[string]answer{
+		"GET https://ghcr.io/v2/cloudnative-pg/cloudnative-pg/tags/list?n=1000":                                       tagList("1.30.1", "1.30.2"),
+		"GET https://ghcr.io/v2/cloudnative-pg/cloudnative-pg/manifests/1.30.2":                                       index("sha256:" + strings.Repeat("c", 64)),
+		"GET https://ghcr.io/v2/cloudnative-pg/plugin-barman-cloud/tags/list?n=1000":                                  tagList("v0.15.0", "v0.16.0"),
+		"GET https://ghcr.io/v2/cloudnative-pg/plugin-barman-cloud/manifests/v0.16.0":                                 index("sha256:" + strings.Repeat("d", 64)),
+		hub + "rancher/local-path-provisioner/tags/list?n=1000":                                                       tagList("v0.0.36", "v0.0.37"),
+		hub + "rancher/local-path-provisioner/manifests/v0.0.37":                                                      index("sha256:" + strings.Repeat("f", 64)),
+		gh + "cloudnative-pg/cloudnative-pg/releases?per_page=100":                                                    releaseList("v1.30.2", "v1.30.1"),
+		gh + "cloudnative-pg/plugin-barman-cloud/releases?per_page=100":                                               releaseList("v0.16.0", "v0.15.0"),
+		"GET https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.2/cnpg-1.30.2.yaml":             {body: cnpgBody},
+		"GET https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml":           {body: barmanBody},
+		"GET https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.37/deploy/local-path-storage.yaml": {body: lppBody},
 	})
 	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": images, "upstream-files.txt": files})
-	want := "cnpg-operator 1.30.2 cnpg-1.30.2.yaml https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.2/cnpg-1.30.2.yaml " + sumOf(cnpgBody) + " with " + cnpg + "\n" +
-		"barman-cloud-plugin v0.16.0 manifest.yaml https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml " + sumOf(barmanBody) + " with " + barman + "\n"
-	if changed["upstream-files.txt"] != want {
-		t.Errorf("files\n%s\nwant\n%s", changed["upstream-files.txt"], want)
+	wantImages := cnpg + ":1.30.2@sha256:" + strings.Repeat("c", 64) + " bootstrap group cnpg\n" +
+		barman + ":v0.16.0@sha256:" + strings.Repeat("d", 64) + " bootstrap group barman-cloud\n" +
+		lpp + ":v0.0.37@sha256:" + strings.Repeat("f", 64) + " bootstrap group local-path-provisioner\n"
+	wantFiles := "cnpg-operator 1.30.2 cnpg-1.30.2.yaml https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.2/cnpg-1.30.2.yaml " + sumOf(cnpgBody) + " group cnpg\n" +
+		"barman-cloud-plugin v0.16.0 manifest.yaml https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml " + sumOf(barmanBody) + " group barman-cloud\n" +
+		"local-path-provisioner v0.0.37 local-path-storage.yaml https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.37/deploy/local-path-storage.yaml " + sumOf(lppBody) + " group local-path-provisioner\n"
+	if changed["upstream-images.txt"] != wantImages || changed["upstream-files.txt"] != wantFiles {
+		t.Errorf("images\n%s\nwant\n%s\nfiles\n%s\nwant\n%s", changed["upstream-images.txt"], wantImages, changed["upstream-files.txt"], wantFiles)
 	}
-	if len(report.Failed) != 0 {
-		t.Errorf("failed %q", report.Failed)
+	if len(report.Failed) != 0 || len(report.Waiting) != 0 {
+		t.Errorf("failed %q, waiting %q", report.Failed, report.Waiting)
 	}
-	for _, a := range f.asked {
-		if strings.Contains(a, "api.github.com") {
-			t.Errorf("asked %s: a file line that follows an image line looks up no release", a)
+}
+
+// goGroup is a Go group at 1.26.10: the golang image, the go.dev tarball
+// and the Dockerfile and go.mod that follow the image.
+func goGroup() map[string]string {
+	return map[string]string{
+		"upstream-images.txt": "docker.io/library/golang:1.26.10@sha256:" + strings.Repeat("a", 64) + " patch group go\n",
+		"upstream-files.txt":  "golang 1.26.10 go1.26.10.linux-amd64.tar.gz https://go.dev/dl/go1.26.10.linux-amd64.tar.gz " + strings.Repeat("b", 64) + " patch group go\n",
+		"Dockerfile":          "FROM ${UPSTREAM}docker.io/library/golang:1.26.10@sha256:" + strings.Repeat("a", 64) + " AS build\n",
+		"go.mod":              "module m\n\ntoolchain go1.26.10\n",
+	}
+}
+
+// go.dev serves Go 1.26.12 before Docker Hub has its image: the Go group
+// moves to 1.26.11, the newest version that each member has, and its text
+// names the version it waits for and the member that lacks it.
+func TestAGroupMovesToTheNewestVersionEveryMemberHas(t *testing.T) {
+	const body = "go1.26.11\n"
+	w, f := newWeb(map[string]answer{
+		hub + "library/golang/tags/list?n=1000":              tagList("1.26.10", "1.26.11"),
+		hub + "library/golang/manifests/1.26.11":             index("sha256:" + strings.Repeat("c", 64)),
+		"GET https://go.dev/dl/?mode=json&include=all":       {body: `[{"version":"go1.26.12","stable":true},{"version":"go1.26.11","stable":true},{"version":"go1.26.10","stable":true}]`},
+		"GET https://go.dev/dl/go1.26.11.linux-amd64.tar.gz": {body: body},
+	})
+	changed, report := Bump(context.Background(), w, goGroup())
+	want := map[string]string{
+		"upstream-images.txt": "docker.io/library/golang:1.26.11@sha256:" + strings.Repeat("c", 64) + " patch group go\n",
+		"upstream-files.txt":  "golang 1.26.11 go1.26.11.linux-amd64.tar.gz https://go.dev/dl/go1.26.11.linux-amd64.tar.gz " + sumOf(body) + " patch group go\n",
+		"Dockerfile":          "FROM ${UPSTREAM}docker.io/library/golang:1.26.11@sha256:" + strings.Repeat("c", 64) + " AS build\n",
+		"go.mod":              "module m\n\ntoolchain go1.26.11\n",
+	}
+	if !reflect.DeepEqual(changed, want) {
+		t.Errorf("changed\n%v\nwant\n%v", changed, want)
+	}
+	if w := []string{"group go: 1.26.12 is missing from docker.io/library/golang"}; !reflect.DeepEqual(report.Waiting, w) || len(report.Failed) != 0 {
+		t.Errorf("waiting %q, failed %q; want %q and none", report.Waiting, report.Failed, w)
+	}
+	if slices.Contains(f.asked, "GET https://go.dev/dl/go1.26.12.linux-amd64.tar.gz") {
+		t.Error("the tarball of a version the group does not take was fetched")
+	}
+}
+
+// At 1.26.11 with go.dev at 1.26.12 and Docker Hub at 1.26.11, the Go
+// group has no version newer than its own that each member has: nothing
+// moves, and the text names the wait.
+func TestAGroupWhoseMemberLacksTheNewVersionStays(t *testing.T) {
+	files := goGroup()
+	for p, s := range files {
+		files[p] = strings.ReplaceAll(s, "1.26.10", "1.26.11")
+	}
+	w, _ := newWeb(map[string]answer{
+		hub + "library/golang/tags/list?n=1000":        tagList("1.26.10", "1.26.11"),
+		hub + "library/golang/manifests/1.26.11":       index("sha256:" + strings.Repeat("a", 64)),
+		"GET https://go.dev/dl/?mode=json&include=all": {body: `[{"version":"go1.26.12","stable":true},{"version":"go1.26.11","stable":true}]`},
+	})
+	changed, report := Bump(context.Background(), w, files)
+	if want := []string{"group go: 1.26.12 is missing from docker.io/library/golang"}; len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Waiting, want) {
+		t.Errorf("changed %v, moved %q, waiting %q; want nothing moved and %q", changed, report.Moved, report.Waiting, want)
+	}
+}
+
+// A member whose lookup or download fails holds its whole group: the
+// golang image would move, but the go.dev tarball does not answer, so no
+// line, no Dockerfile and no go.mod moves, and the text names the group,
+// the member and why.
+func TestAMemberThatCannotMoveHoldsItsGroup(t *testing.T) {
+	w, _ := newWeb(map[string]answer{
+		hub + "library/golang/tags/list?n=1000":        tagList("1.26.10", "1.26.11"),
+		hub + "library/golang/manifests/1.26.11":       index("sha256:" + strings.Repeat("c", 64)),
+		"GET https://go.dev/dl/?mode=json&include=all": {body: `[{"version":"go1.26.11","stable":true},{"version":"go1.26.10","stable":true}]`},
+	})
+	changed, report := Bump(context.Background(), w, goGroup())
+	want := []string{"group go: golang 1.26.10: GET https://go.dev/dl/go1.26.11.linux-amd64.tar.gz: 404 Not Found no recorded answer"}
+	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Failed, want) {
+		t.Errorf("changed %v, moved %q, failed %q; want nothing moved and %q", changed, report.Moved, report.Failed, want)
+	}
+}
+
+// A group whose members stand at two versions, or carry two rules, does
+// not move: it moves whole only from one version, by one rule.
+func TestAGroupOfMembersAtTwoVersionsStays(t *testing.T) {
+	w, _ := newWeb(map[string]answer{})
+	for name, tc := range map[string]struct{ list, want string }{
+		"two versions": {"docker.io/a/one:1.2.3@sha256:aa group g\ndocker.io/a/two:1.2.4@sha256:bb group g\n",
+			"group g: docker.io/a/one stands at 1.2.3 and docker.io/a/two at 1.2.4: the lines of a group stand at one version"},
+		"two rules": {"docker.io/a/one:1.2.3@sha256:aa patch group g\ndocker.io/a/two:1.2.3@sha256:bb group g\n",
+			`group g: docker.io/a/one carries the rule "patch" and docker.io/a/two the rule "": the lines of a group carry one rule`},
+	} {
+		changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": tc.list})
+		if len(changed) != 0 || !reflect.DeepEqual(report.Failed, []string{tc.want}) {
+			t.Errorf("%s: changed %v, failed %q; want nothing changed and %q", name, changed, report.Failed, tc.want)
 		}
 	}
 }
 
-// A file line whose lead no line of the list gives stays and says why.
-func TestAFileLineWithoutItsLeadStays(t *testing.T) {
-	const line = "cnpg-operator 1.30.1 cnpg-1.30.1.yaml https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.1/cnpg-1.30.1.yaml 1580a4aaf1d72f6c3ef898c9e776a1a5f767eb493ed8f5821b9f88a8e766c3bd with ghcr.io/cloudnative-pg/cloudnative-pg\n"
-	w, _ := newWeb(map[string]answer{})
-	changed, report := Bump(context.Background(), w, map[string]string{"upstream-files.txt": line})
-	want := []string{"cnpg-operator 1.30.1: with ghcr.io/cloudnative-pg/cloudnative-pg: no line of that name leads it (one, not held, in the list)"}
-	if len(changed) != 0 || !reflect.DeepEqual(report.Failed, want) {
-		t.Errorf("changed %v, failed %q; want nothing changed and %q", changed, report.Failed, want)
+// A download moves whole or not at all: a Dockerfile that reads the file
+// by a version ARG it does not set keeps the old sum in its ADD, and the
+// file's group stays.
+func TestADownloadWhoseArgIsMissingStaysWhole(t *testing.T) {
+	const old, body = "1580a4aaf1d72f6c3ef898c9e776a1a5f767eb493ed8f5821b9f88a8e766c3bd", "buildkit v0.35.1\n"
+	add := "ADD --checksum=sha256:" + old + " https://git.aisoftwarefactory.world/api/packages/upstream/generic/buildkit/v${BUILDKIT_VERSION}/buildkit-v${BUILDKIT_VERSION}.linux-amd64.tar.gz /buildkit.tar.gz\n"
+	files := map[string]string{
+		"upstream-files.txt": "buildkit v0.34.2 buildkit-v0.34.2.linux-amd64.tar.gz https://github.com/moby/buildkit/releases/download/v0.34.2/buildkit-v0.34.2.linux-amd64.tar.gz " + old + "\n",
+		"Dockerfile.runner":  "ARG BUILDKIT_VERSION=0.33.0\n" + add,
+	}
+	w, _ := newWeb(map[string]answer{
+		gh + "moby/buildkit/releases?per_page=100":                                                           releaseList("v0.35.1", "v0.34.2"),
+		"GET https://github.com/moby/buildkit/releases/download/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz": {body: body},
+	})
+	changed, report := Bump(context.Background(), w, files)
+	want := []string{`buildkit v0.34.2: Dockerfile.runner: no line "ARG BUILDKIT_VERSION=0.34.2" to move`}
+	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Failed, want) {
+		t.Errorf("changed %v, moved %q, failed %q; want nothing moved and %q", changed, report.Moved, report.Failed, want)
+	}
+}
+
+// The repository's own lists: each group has two lines or more, which
+// carry one rule and stand at one version, so the bump can move each
+// group whole. The bump keeps them so.
+func TestTheListsGroupsStandAtOneVersion(t *testing.T) {
+	files := map[string]string{}
+	for p, b := range pins.ListFiles() {
+		files[p] = string(b)
+	}
+	p := &pass{files: files}
+	for _, g := range p.groups() {
+		if g.name == "" {
+			continue
+		}
+		if len(g.members) < 2 {
+			t.Errorf("group %s has one line", g.name)
+		}
+		if err := g.uniform(); err != nil {
+			t.Errorf("group %s: %v", g.name, err)
+		}
+	}
+	if len(p.report.Failed) != 0 {
+		t.Errorf("the lists: %q", p.report.Failed)
 	}
 }
 

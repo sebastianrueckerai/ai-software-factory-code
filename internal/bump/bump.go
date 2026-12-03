@@ -3,11 +3,11 @@ package bump
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
@@ -21,20 +21,32 @@ var Files = []string{"upstream-images.txt", "upstream-files.txt", "Dockerfile", 
 
 var dockerfiles = []string{"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox"}
 
+const (
+	imagesList  = "upstream-images.txt"
+	filesList   = "upstream-files.txt"
+	vulnDBURL   = "https://vuln.go.dev/vulndb.zip"
+	debianImage = "docker.io/library/debian"
+)
+
 // Report is what a bump did, in lines for the pull request's text.
 type Report struct {
 	// Moved names each pin that moved: its line, from and to.
 	Moved []string `json:"moved,omitempty"`
-	// Held names each line hold keeps that has news: a newer version, a
-	// lookup that failed, or a lead that moved.
+	// Held names each line hold keeps that has news: a newer version or a
+	// lookup that failed.
 	Held []string `json:"held,omitempty"`
 	// HeldKept counts the held lines with none.
 	HeldKept int `json:"held_kept,omitempty"`
+	// Waiting names each group whose members do not all have the newest
+	// version that one member has: the group, that version and the members
+	// that lack it.
+	Waiting []string `json:"waiting,omitempty"`
 	// Newer names the newer lines a rule left: a newer major, or a newer
 	// minor of a patch line.
 	Newer []string `json:"newer,omitempty"`
-	// Failed names each pin the bump could not resolve, which it kept, and
-	// why: the pin, then ": " and the error.
+	// Failed names each group the bump could not move whole, which it kept,
+	// and why: the group, the member, then ": " and the error. A line of no
+	// group is named by its pin alone.
 	Failed []string `json:"failed,omitempty"`
 }
 
@@ -48,6 +60,7 @@ func (r Report) Text() string {
 	}{
 		{"Moved", r.Moved},
 		{"Held by rule (hold in the lists), not moved", r.held()},
+		{"A group moves only to a version that each of its lines has. These groups wait for a line", r.Waiting},
 		{"Newer lines exist, which the rules of upstream-images.txt or a pin's major leave", r.Newer},
 		{"Not resolved, kept as they were", r.Failed},
 	} {
@@ -75,13 +88,6 @@ type pass struct {
 	w      *Web
 	files  map[string]string
 	report Report
-	// images: each image line's reference that moved, old to new
-	images map[string]string
-	// tags: each image name whose tag moved, to its new tag
-	tags map[string]string
-	// leads: each image name that one line of the list holds, not held, to
-	// the tag it has now
-	leads map[string]string
 	// downloads: each file line that moved
 	downloads []download
 }
@@ -94,13 +100,15 @@ type download struct {
 
 // Bump moves the pins in files, each of Files by its path, to the newest
 // release of their lines, and keeps every place that names a pin in step.
-// It returns the files it changed. A pin it cannot resolve stays as it is
-// and stands in the report with why.
+// The lines of a group move together, to the newest version that every
+// member has, or not at all. Bump returns the files it changed. A group it
+// cannot move whole stays as it is and stands in the report with why.
 func Bump(ctx context.Context, w *Web, files map[string]string) (map[string]string, Report) {
-	p := &pass{ctx: ctx, w: w, files: maps.Clone(files), images: map[string]string{}, tags: map[string]string{}, leads: map[string]string{}}
-	p.imageList()
-	p.fileList()
-	p.dockerfiles()
+	p := &pass{ctx: ctx, w: w, files: maps.Clone(files)}
+	for _, g := range p.groups() {
+		p.group(g)
+	}
+	p.postgresql()
 	p.goMod()
 	p.plugin()
 	changed := map[string]string{}
@@ -112,296 +120,413 @@ func Bump(ctx context.Context, w *Web, files map[string]string) (map[string]stri
 	return changed, p.report
 }
 
-func (p *pass) moved(format string, a ...any) {
-	p.report.Moved = append(p.report.Moved, fmt.Sprintf(format, a...))
-}
 func (p *pass) failed(format string, a ...any) {
 	p.report.Failed = append(p.report.Failed, fmt.Sprintf(format, a...))
 }
 
-// imageList moves the lines of upstream-images.txt: each line its own
-// lead's first, then the with lines after the line they follow.
-func (p *pass) imageList() {
-	const list = "upstream-images.txt"
-	lines, err := pins.ParseImages(p.files[list])
-	if err != nil {
-		for _, e := range strings.Split(err.Error(), "\n") {
-			p.failed("%s: %s", list, e)
-		}
-	}
-	names := map[string]int{}
-	for _, l := range lines {
-		if name, _, _, ok := splitImage(l.Ref); ok && !strings.HasPrefix(l.Ref, "https://") {
-			names[name]++
-		}
-	}
-	for _, follow := range []bool{false, true} {
-		for _, l := range lines {
-			if (l.Rule == pins.RuleWith) != follow || l.Rule == pins.RuleHold {
-				continue
-			}
-			now, err := p.imageLine(l, names)
-			if err != nil {
-				p.failed("%s: %v", strings.Fields(l.Ref)[0], err)
-				continue
-			}
-			if now != l.Ref {
-				p.images[l.Ref] = now
-			}
-		}
-	}
-	for _, l := range lines {
-		if l.Rule == pins.RuleHold {
-			p.heldImage(l)
-		}
-	}
-	p.files[list] = rewriteImages(p.files[list], p.images)
+// group is the lines of both lists that move together: the lines that
+// name one group, or one line that names none (name "").
+type group struct {
+	name    string
+	members []member
 }
 
-// heldImage looks held line l up, as the bump looks up any line, and
-// leaves it as it is.
-func (p *pass) heldImage(l pins.Image) {
-	if strings.HasPrefix(l.Ref, "https://") {
-		u, _, _ := strings.Cut(l.Ref, "@")
-		tag, pick, newer, _, err := p.releases(u, false)
-		p.held(u, tag, l.Lead, cmp.Or(newer, pick), err)
-		return
+// prefix starts a line of the report on g's member.
+func (g *group) prefix() string {
+	if g.name == "" {
+		return ""
 	}
-	name, tag, _, ok := splitImage(l.Ref)
-	if !ok {
-		p.held(l.Ref, "", l.Lead, "", nil)
-		return
-	}
-	tags, err := imageSource(name).tags(p.ctx, p.w)
-	pick, newer := Newest(tag, tags, false, false)
-	p.held(name, tag, l.Lead, cmp.Or(newer, pick), err)
+	return "group " + g.name + ": "
 }
 
-// held reports held line name at tag: its newest version when that is
-// newer, a lookup that failed, and the move of the line it names to move
-// with by hand. A line with none of these only counts.
-func (p *pass) held(name, tag, lead, newest string, err error) {
-	line := strings.TrimSpace(name + " " + tag)
-	news := err != nil
+// member is one line of a group: an image line or a file line.
+type member struct {
+	img  *pins.Image
+	file *pins.File
+}
+
+func (m member) rule() string {
+	if m.file != nil {
+		return m.file.Rule
+	}
+	return m.img.Rule
+}
+
+// pin is m as the report names it: an image line's reference, a file
+// line's package and version.
+func (m member) pin() string {
+	if m.file != nil {
+		return m.file.Package + " " + m.file.Version
+	}
+	return m.img.Ref
+}
+
+// label is m's name without its version: an image's name, a file's URL
+// in the images' list, a file line's package.
+func (m member) label() string {
+	if m.file != nil {
+		return m.file.Package
+	}
+	if name, _, _, ok := splitImage(m.img.Ref); ok {
+		return name
+	}
+	u, _, _ := strings.Cut(m.img.Ref, "@")
+	return u
+}
+
+// key is the version m stands at: the numbers of an image's tag, of a
+// file's release, or of a file's version, else the tag or the version
+// itself.
+func (m member) key() string {
+	cur, release := "", true
 	switch {
-	case err != nil:
-		line += ": not looked up: " + err.Error()
-	case newest != "" && newest != tag:
-		line = fmt.Sprintf("%s held at %s, newest %s", name, tag, newest)
-		news = true
-	}
-	if to, moved := p.tags[lead]; moved && lead != "" {
-		line += fmt.Sprintf(": %s moved to %s; %s is held and moves by hand with it", lead, to, name)
-		news = true
-	}
-	if !news {
-		p.report.HeldKept++
-		return
-	}
-	p.report.Held = append(p.report.Held, line)
-}
-
-// imageLine is the line's reference moved to the newest of its line.
-func (p *pass) imageLine(l pins.Image, names map[string]int) (string, error) {
-	if strings.HasPrefix(l.Ref, "https://") {
-		u, sum, _ := strings.Cut(l.Ref, "@sha256:")
-		d, err := p.download(u, sum, "", l.Rule == pins.RulePatch)
-		if err != nil {
-			return "", err
+	case m.file != nil:
+		cur = m.file.Version
+		if _, tag, ok := fileSource(m.file.URL); ok {
+			cur = tag
 		}
-		if d.from != d.to {
-			p.moved("%s → %s", d.from, d.to)
-		}
-		return d.newURL + "@sha256:" + d.newSum, nil
-	}
-	name, tag, digest, ok := splitImage(l.Ref)
-	if !ok {
-		return "", fmt.Errorf("not name:tag@sha256:<digest>")
-	}
-	pick := tag
-	switch l.Rule {
-	case pins.RuleWith:
-		lead, err := p.lead(l.Lead)
-		if err != nil {
-			return "", err
-		}
-		v, ok := parseVersion(tag, false)
-		lv, lok := parseVersion(lead, false)
-		if !ok || !lok || len(v.nums) != len(lv.nums) {
-			return "", fmt.Errorf("with %s: its tag %s and the lead's %s are not versions of the same parts", l.Lead, tag, lead)
-		}
-		pick = v.prefix + joinNums(lv.nums) + v.suffix
+	case strings.HasPrefix(m.img.Ref, "https://"):
+		u, _, _ := strings.Cut(m.img.Ref, "@")
+		_, cur, _ = fileSource(u)
 	default:
-		tags, err := imageSource(name).tags(p.ctx, p.w)
-		if err != nil {
-			return "", err
+		_, cur, _, _ = splitImage(m.img.Ref)
+		release = false
+	}
+	if v, ok := parseVersion(cur, release); ok {
+		return joinNums(v.nums)
+	}
+	return cur
+}
+
+// uniform is an error when g's members carry different rules or stand at
+// different versions: a group moves whole from one version, by one rule.
+func (g *group) uniform() error {
+	first := g.members[0]
+	for _, m := range g.members[1:] {
+		if m.rule() != first.rule() {
+			return fmt.Errorf("%s carries the rule %q and %s the rule %q: the lines of a group carry one rule", first.label(), first.rule(), m.label(), m.rule())
 		}
-		var newer string
-		pick, newer = Newest(tag, tags, false, l.Rule == pins.RulePatch)
-		if newer != "" {
-			p.report.Newer = append(p.report.Newer, name+" "+newer)
+		if m.key() != first.key() {
+			return fmt.Errorf("%s stands at %s and %s at %s: the lines of a group stand at one version", first.label(), first.key(), m.label(), m.key())
 		}
 	}
-	now, err := amd64Digest(p.ctx, p.w, name, pick)
-	if err != nil {
-		return "", err
+	return nil
+}
+
+// groups reads the two lists into their groups, in the order of each
+// group's first line, the images' list first.
+func (p *pass) groups() []*group {
+	images, err := pins.ParseImages(p.files[imagesList])
+	p.listFailed(imagesList, err)
+	files, err := pins.ParseFiles(p.files[filesList])
+	p.listFailed(filesList, err)
+	var out []*group
+	named := map[string]*group{}
+	add := func(name string, m member) {
+		if g := named[name]; g != nil {
+			g.members = append(g.members, m)
+			return
+		}
+		g := &group{name: name, members: []member{m}}
+		if name != "" {
+			named[name] = g
+		}
+		out = append(out, g)
 	}
-	if names[name] == 1 {
-		p.leads[name] = pick
+	for i := range images {
+		add(images[i].Group, member{img: &images[i]})
 	}
+	for i := range files {
+		add(files[i].Group, member{file: &files[i]})
+	}
+	return out
+}
+
+func (p *pass) listFailed(list string, err error) {
+	if err == nil {
+		return
+	}
+	for _, e := range strings.Split(err.Error(), "\n") {
+		p.failed("%s: %s", list, e)
+	}
+}
+
+// group moves g whole: every member to the newest version that the line
+// of each member has, or no member when one cannot move. A held group is
+// looked up only.
+func (p *pass) group(g *group) {
+	if err := g.uniform(); err != nil {
+		p.failed("group %s: %v", g.name, err)
+		return
+	}
+	if g.members[0].rule() == pins.RuleHold {
+		for _, m := range g.members {
+			p.held(m)
+		}
+		return
+	}
+	lines := make([]line, len(g.members))
+	for i, m := range g.members {
+		var err error
+		if lines[i], err = p.look(m); err != nil {
+			p.failed("%s%s: %v", g.prefix(), m.pin(), err)
+			return
+		}
+	}
+	key := p.common(g, lines)
+	c := &change{files: maps.Clone(p.files)}
+	for i, m := range g.members {
+		if err := p.move(c, m, lines[i], key); err != nil {
+			p.failed("%s%s: %v", g.prefix(), m.pin(), err)
+			return
+		}
+	}
+	p.files = c.files
+	p.report.Moved = append(p.report.Moved, c.moved...)
+	p.downloads = append(p.downloads, c.downloads...)
+}
+
+// look is member m's line, and names the newer line its rule leaves.
+func (p *pass) look(m member) (line, error) {
+	var (
+		src           source
+		cur, name     string
+		release, find = true, false
+	)
 	switch {
-	case pick != tag:
-		p.tags[name] = pick
-		p.moved("%s %s → %s", name, tag, pick)
-	case now != digest:
-		p.moved("%s %s: a new digest", name, tag)
+	case m.file != nil && m.file.URL == vulnDBURL:
+	case m.file != nil:
+		src, cur, find = fileSource(m.file.URL)
+		name = m.file.Package
+	case strings.HasPrefix(m.img.Ref, "https://"):
+		u, _, _ := strings.Cut(m.img.Ref, "@")
+		src, cur, find = fileSource(u)
+	default:
+		n, tag, _, ok := splitImage(m.img.Ref)
+		if !ok {
+			return line{}, errors.New("not name:tag@sha256:<digest>")
+		}
+		src, cur, name, release, find = imageSource(n), tag, n, false, true
 	}
-	return name + ":" + pick + "@" + now, nil
-}
-
-// lead is the tag of the one line of image name that the list does not
-// hold.
-func (p *pass) lead(name string) (string, error) {
-	tag, ok := p.leads[name]
-	if !ok {
-		return "", fmt.Errorf("with %s: no line of that name leads it (one, not held, in the list)", name)
-	}
-	return tag, nil
-}
-
-func joinNums(nums []int) string {
-	s := make([]string, len(nums))
-	for i, n := range nums {
-		s[i] = strconv.Itoa(n)
-	}
-	return strings.Join(s, ".")
-}
-
-// releases is the release tag of the file at u, the newest of its line
-// among its maker's (in its minor with patch), and the newest the line
-// leaves out. ok is false for a URL that names no release.
-func (p *pass) releases(u string, patch bool) (tag, pick, newer string, ok bool, err error) {
-	src, tag, ok := fileSource(u)
-	if !ok {
-		return "", "", "", false, nil
+	if !find {
+		return line{}, nil
 	}
 	tags, err := src.tags(p.ctx, p.w)
 	if err != nil {
-		return tag, tag, "", true, err
+		return line{}, err
 	}
-	pick, newer = Newest(tag, tags, true, patch)
-	return tag, pick, newer, true, nil
-}
-
-// download is the file at u moved to the newest release of its line,
-// with the sha256 of the program's own download. A file whose release
-// stays, or whose URL names no release, keeps its URL and its sum. name,
-// when set, leads its newer lines.
-func (p *pass) download(u, sum, name string, patch bool) (download, error) {
-	d := download{oldURL: u, newURL: u, oldSum: sum, newSum: sum}
-	tag, pick, newer, ok, err := p.releases(u, patch)
-	if !ok || err != nil {
-		return d, err
-	}
+	l, newer := lineOf(cur, tags, release, m.rule() == pins.RulePatch)
 	if newer != "" {
 		p.report.Newer = append(p.report.Newer, strings.TrimSpace(name+" "+newer))
 	}
-	d.from, d.to = tag, pick
-	if pick == tag {
-		return d, nil
-	}
-	o, _ := parseVersion(tag, true)
-	n, _ := parseVersion(pick, true)
-	d.oldVersion, d.newVersion = joinNums(o.nums), joinNums(n.nums)
-	return p.sumAt(d)
+	return l, nil
 }
 
-// sumAt moves d's URL from its old version to its new one and takes the
-// sha256 of the file there.
-func (p *pass) sumAt(d download) (download, error) {
+// common is the newest key that the line of every member has, "" when no
+// member lists its versions. A newer key of one member that another
+// lacks is named. The members stand at one key (uniform), which each line
+// holds, so a common key exists.
+func (p *pass) common(g *group, lines []line) string {
+	var keys []string
+	listed, newest := false, ""
+	for _, l := range lines {
+		if l.at == nil {
+			continue
+		}
+		if top := l.newest(); !listed || compareKeys(top, newest) > 0 {
+			newest = top
+		}
+		if !listed {
+			keys, listed = slices.Collect(maps.Keys(l.at)), true
+			continue
+		}
+		keys = slices.DeleteFunc(keys, func(k string) bool { _, in := l.at[k]; return !in })
+	}
+	if !listed {
+		return ""
+	}
+	key := slices.MaxFunc(keys, compareKeys)
+	if key != newest {
+		var lack []string
+		for i, l := range lines {
+			if _, in := l.at[newest]; l.at != nil && !in {
+				lack = append(lack, g.members[i].label())
+			}
+		}
+		p.report.Waiting = append(p.report.Waiting, fmt.Sprintf("group %s: %s is missing from %s", g.name, newest, strings.Join(lack, ", ")))
+	}
+	return key
+}
+
+// change is one group's move: the files as it leaves them, and the lines
+// and downloads it adds to the pass.
+type change struct {
+	files     map[string]string
+	moved     []string
+	downloads []download
+}
+
+// move moves member m of line l to key in c, each place that names it
+// with it. key "" keeps a member's version.
+func (p *pass) move(c *change, m member, l line, key string) error {
+	if m.file != nil {
+		return p.moveFile(c, *m.file, l, key)
+	}
+	ref, now := m.img.Ref, ""
+	name, tag, digest, ok := splitImage(ref)
+	if strings.HasPrefix(ref, "https://") {
+		u, sum, _ := strings.Cut(ref, "@sha256:")
+		d, err := p.download(u, sum, "", l, key)
+		if err != nil {
+			return err
+		}
+		if d.from != d.to {
+			c.moved = append(c.moved, fmt.Sprintf("%s → %s", d.from, d.to))
+		}
+		now = d.newURL + "@sha256:" + d.newSum
+	} else if ok {
+		pick := l.at[key]
+		at, err := amd64Digest(p.ctx, p.w, name, pick)
+		if err != nil {
+			return err
+		}
+		now = name + ":" + pick + "@" + at
+		switch {
+		case pick != tag:
+			c.moved = append(c.moved, fmt.Sprintf("%s %s → %s", name, tag, pick))
+		case at != digest:
+			c.moved = append(c.moved, fmt.Sprintf("%s %s: a new digest", name, tag))
+		}
+	}
+	if now == ref {
+		return nil
+	}
+	c.files[imagesList] = rewriteImages(c.files[imagesList], map[string]string{ref: now})
+	if strings.HasPrefix(ref, "https://") {
+		return nil
+	}
+	for _, df := range dockerfiles {
+		c.files[df] = strings.ReplaceAll(c.files[df], ref, now)
+	}
+	if name == debianImage {
+		return p.moveSnapshot(c, now)
+	}
+	return nil
+}
+
+// moveFile moves file line l as move does.
+func (p *pass) moveFile(c *change, l pins.File, ln line, key string) error {
+	var d download
+	var err error
+	if l.URL == vulnDBURL {
+		d = download{oldURL: l.URL, newURL: l.URL, oldSum: l.SHA256, oldVersion: l.Version}
+		d.newVersion, d.newSum, err = vulnDB(p.ctx, p.w, l.Version, l.SHA256)
+	} else {
+		d, err = p.download(l.URL, l.SHA256, l.Version, ln, key)
+	}
+	if err != nil {
+		return err
+	}
+	now := l
+	if d.oldVersion != d.newVersion {
+		now.Version = strings.ReplaceAll(l.Version, d.oldVersion, d.newVersion)
+		now.Name = strings.ReplaceAll(l.Name, d.oldVersion, d.newVersion)
+	}
+	now.URL, now.SHA256 = d.newURL, d.newSum
+	if now == l {
+		return nil
+	}
+	if now.Version == l.Version {
+		// the store keeps a version's first upload for good
+		return fmt.Errorf("%s is other bytes under the same version, which the store never serves", now.URL)
+	}
+	d.pkg, d.oldVersion, d.newVersion = l.Package, l.Version, now.Version
+	for _, df := range dockerfiles {
+		if c.files[df], err = moveDownload(c.files[df], d); err != nil {
+			return fmt.Errorf("%s: %w", df, err)
+		}
+	}
+	c.files[filesList] = rewriteLines(c.files[filesList], map[string]string{l.String(): now.String()})
+	c.downloads = append(c.downloads, d)
+	c.moved = append(c.moved, fmt.Sprintf("%s %s → %s", l.Package, l.Version, now.Version))
+	return nil
+}
+
+// download is the file at u moved to key: its URL at key's version, with
+// the sha256 of the program's own download. A URL that names a release
+// takes the tag of key in its line l, any other URL key in place of the
+// numbers of its version own. A file at its version, or at key "", keeps
+// its URL and its sum.
+func (p *pass) download(u, sum, own string, l line, key string) (download, error) {
+	d := download{oldURL: u, newURL: u, oldSum: sum, newSum: sum}
+	_, tag, release := fileSource(u)
+	switch {
+	case key == "":
+		return d, nil
+	case release:
+		d.from, d.to = tag, l.at[key]
+		if d.to == tag {
+			return d, nil
+		}
+		o, _ := parseVersion(tag, true)
+		n, _ := parseVersion(d.to, true)
+		d.oldVersion, d.newVersion = joinNums(o.nums), joinNums(n.nums)
+	default:
+		v, ok := parseVersion(own, true)
+		if !ok || len(v.nums) != len(keyNums(key)) {
+			return d, fmt.Errorf("its URL names no release, and its version %q and the group's %s are not versions of the same parts", own, key)
+		}
+		d.oldVersion, d.newVersion = joinNums(v.nums), key
+		if d.oldVersion == d.newVersion {
+			return d, nil
+		}
+	}
 	d.newURL = strings.ReplaceAll(d.oldURL, d.oldVersion, d.newVersion)
 	var err error
 	d.newSum, err = p.w.sum(p.ctx, d.newURL)
 	return d, err
 }
 
-// follow is the file of line l moved to the version of the image line it
-// follows: the numbers of the lead's tag in place of the line's.
-func (p *pass) follow(l pins.File) (download, error) {
-	d := download{oldURL: l.URL, newURL: l.URL, oldSum: l.SHA256, newSum: l.SHA256}
-	lead, err := p.lead(l.Lead)
-	if err != nil {
-		return d, err
-	}
-	v, ok := parseVersion(l.Version, true)
-	lv, lok := parseVersion(lead, false)
-	if !ok || !lok || len(v.nums) != len(lv.nums) {
-		return d, fmt.Errorf("with %s: its version %s and the lead's %s are not versions of the same parts", l.Lead, l.Version, lead)
-	}
-	d.oldVersion, d.newVersion = joinNums(v.nums), joinNums(lv.nums)
-	if d.oldVersion == d.newVersion {
-		return d, nil
-	}
-	return p.sumAt(d)
-}
-
-// heldFile looks held file line l up, as heldImage does.
-func (p *pass) heldFile(l pins.File) {
-	tag, pick, newer, ok, err := p.releases(l.URL, false)
-	if !ok {
-		tag = l.Version
-	}
-	p.held(l.Package, tag, l.Lead, cmp.Or(newer, pick), err)
-}
-
-// fileList moves the lines of upstream-files.txt.
-func (p *pass) fileList() {
-	const list = "upstream-files.txt"
-	lines, err := pins.ParseFiles(p.files[list])
-	if err != nil {
-		for _, e := range strings.Split(err.Error(), "\n") {
-			p.failed("%s: %s", list, e)
+// held looks held member m up, as the bump looks up any line, and leaves
+// it as it is. The text names it when its maker has a newer version or
+// when the lookup fails, and only counts it otherwise.
+func (p *pass) held(m member) {
+	var (
+		src       source
+		name, tag string
+		release   = true
+		find      bool
+	)
+	switch {
+	case m.file != nil:
+		name, tag = m.file.Package, m.file.Version
+		if s, t, ok := fileSource(m.file.URL); ok {
+			src, tag, find = s, t, true
+		}
+	case strings.HasPrefix(m.img.Ref, "https://"):
+		name, _, _ = strings.Cut(m.img.Ref, "@")
+		src, tag, find = fileSource(name)
+	default:
+		n, t, _, ok := splitImage(m.img.Ref)
+		name = m.img.Ref
+		if ok {
+			src, name, tag, release, find = imageSource(n), n, t, false, true
 		}
 	}
-	moved := map[string]string{}
-	for _, l := range lines {
-		var d download
-		switch {
-		case l.Rule == pins.RuleHold:
-			p.heldFile(l)
-			continue
-		case l.Rule == pins.RuleWith:
-			d, err = p.follow(l)
-		case l.URL == "https://vuln.go.dev/vulndb.zip":
-			d = download{oldURL: l.URL, newURL: l.URL, oldSum: l.SHA256, oldVersion: l.Version}
-			d.newVersion, d.newSum, err = vulnDB(p.ctx, p.w, l.Version, l.SHA256)
-		default:
-			d, err = p.download(l.URL, l.SHA256, l.Package, l.Rule == pins.RulePatch)
+	line := strings.TrimSpace(name + " " + tag)
+	if find {
+		tags, err := src.tags(p.ctx, p.w)
+		pick, newer := Newest(tag, tags, release, false)
+		switch newest := cmp.Or(newer, pick); {
+		case err != nil:
+			p.report.Held = append(p.report.Held, line+": not looked up: "+err.Error())
+			return
+		case newest != tag:
+			p.report.Held = append(p.report.Held, fmt.Sprintf("%s held at %s, newest %s", name, tag, newest))
+			return
 		}
-		if err != nil {
-			p.failed("%s %s: %v", l.Package, l.Version, err)
-			continue
-		}
-		now := l
-		if d.oldVersion != d.newVersion {
-			now.Version = strings.ReplaceAll(l.Version, d.oldVersion, d.newVersion)
-			now.Name = strings.ReplaceAll(l.Name, d.oldVersion, d.newVersion)
-		}
-		now.URL, now.SHA256 = d.newURL, d.newSum
-		if now == l {
-			continue
-		}
-		if now.Version == l.Version {
-			// the store keeps a version's first upload for good
-			p.failed("%s %s: %s is other bytes under the same version, which the store never serves; the line stays", l.Package, l.Version, now.URL)
-			continue
-		}
-		d.pkg, d.oldVersion, d.newVersion = l.Package, l.Version, now.Version
-		p.downloads = append(p.downloads, d)
-		moved[l.String()] = now.String()
-		p.moved("%s %s → %s", l.Package, l.Version, now.Version)
 	}
-	p.files[list] = rewriteLines(p.files[list], moved)
+	p.report.HeldKept++
 }
 
 var (
@@ -411,77 +536,47 @@ var (
 	pgdgArgs      = regexp.MustCompile(`(?m)^ARG (POSTGRESQL_VERSION|LIBPQ_VERSION|POSTGRESQL_COMMON_VERSION)=(\S+)$`)
 )
 
-// dockerfiles keeps the Dockerfiles in step: a FROM by its image line's
-// reference, a download by its sum and the version ARG its store path
-// names, DEBIAN_SNAPSHOT with the Debian image, and the PostgreSQL
-// packages at what their archive serves now.
-func (p *pass) dockerfiles() {
-	for _, df := range dockerfiles {
-		s := p.files[df]
-		for old, now := range p.images {
-			if !strings.HasPrefix(old, "https://") {
-				s = strings.ReplaceAll(s, old, now)
-			}
-		}
-		for _, d := range p.downloads {
-			s = p.moveDownload(df, s, d)
-		}
-		p.files[df] = s
-	}
-	p.debianSnapshot()
-	p.postgresql()
-}
-
 // moveDownload moves d in Dockerfile s: each ADD of its old sum takes the
 // new one, and the ARG the ADD's store path names
-// (generic/<package>/v${ARG}/) its new version.
-func (p *pass) moveDownload(df, s string, d download) string {
+// (generic/<package>/v${ARG}/) its new version. A Dockerfile with no such
+// ARG line is an error, and the caller keeps s.
+func moveDownload(s string, d download) (string, error) {
 	arg := regexp.MustCompile(`/generic/` + regexp.QuoteMeta(d.pkg) + `/([^/$]*)\$\{(\w+)\}([^/]*)/`)
 	for _, add := range addChecksum.FindAllStringSubmatch(s, -1) {
 		if add[1] != d.oldSum {
 			continue
 		}
+		if m := arg.FindStringSubmatch(add[0]); m != nil && d.oldVersion != d.newVersion {
+			value := func(v string) string { return strings.TrimSuffix(strings.TrimPrefix(v, m[1]), m[3]) }
+			old := "ARG " + m[2] + "=" + value(d.oldVersion)
+			line := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(old) + `$`)
+			if !line.MatchString(s) {
+				return s, fmt.Errorf("no line %q to move", old)
+			}
+			s = line.ReplaceAllLiteralString(s, "ARG "+m[2]+"="+value(d.newVersion))
+		}
 		s = strings.Replace(s, add[0], strings.Replace(add[0], d.oldSum, d.newSum, 1), 1)
-		m := arg.FindStringSubmatch(add[0])
-		if m == nil || d.oldVersion == d.newVersion {
-			continue
-		}
-		value := func(v string) string { return strings.TrimSuffix(strings.TrimPrefix(v, m[1]), m[3]) }
-		old := "ARG " + m[2] + "=" + value(d.oldVersion)
-		line := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(old) + `$`)
-		if !line.MatchString(s) {
-			p.failed("%s: %s %s: no line %q to move", df, d.pkg, d.newVersion, old)
-			continue
-		}
-		s = line.ReplaceAllLiteralString(s, "ARG "+m[2]+"="+value(d.newVersion))
 	}
-	return s
+	return s, nil
 }
 
-// debianSnapshot moves DEBIAN_SNAPSHOT to the time the new Debian image was
-// made from, when the image moved.
-func (p *pass) debianSnapshot() {
-	var image string
-	for old, now := range p.images {
-		if strings.HasPrefix(old, "docker.io/library/debian:") {
-			image = now
-		}
-	}
-	if image == "" {
-		return
-	}
-	name, tag, _, _ := splitImage(image)
+// moveSnapshot moves DEBIAN_SNAPSHOT in c to the time the Debian image ref
+// was made from: the packages move with their image.
+func (p *pass) moveSnapshot(c *change, ref string) error {
+	name, tag, _, _ := splitImage(ref)
 	snap, err := debianSnapshot(p.ctx, p.w, name, tag)
 	if err != nil {
-		p.failed("DEBIAN_SNAPSHOT: %v", err)
-		return
+		return fmt.Errorf("DEBIAN_SNAPSHOT: %w", err)
 	}
 	for _, df := range dockerfiles {
-		if m := debianSnapArg.FindString(p.files[df]); m != "" && m != "ARG DEBIAN_SNAPSHOT="+snap {
-			p.files[df] = strings.Replace(p.files[df], m, "ARG DEBIAN_SNAPSHOT="+snap, 1)
-			p.movedOnce("DEBIAN_SNAPSHOT %s → %s", strings.TrimPrefix(m, "ARG DEBIAN_SNAPSHOT="), snap)
+		if m := debianSnapArg.FindString(c.files[df]); m != "" && m != "ARG DEBIAN_SNAPSHOT="+snap {
+			c.files[df] = strings.Replace(c.files[df], m, "ARG DEBIAN_SNAPSHOT="+snap, 1)
+			if line := fmt.Sprintf("DEBIAN_SNAPSHOT %s → %s", strings.TrimPrefix(m, "ARG DEBIAN_SNAPSHOT="), snap); !slices.Contains(c.moved, line) {
+				c.moved = append(c.moved, line)
+			}
 		}
 	}
+	return nil
 }
 
 // postgresql moves the PostgreSQL ARGs to the newest version their PGDG

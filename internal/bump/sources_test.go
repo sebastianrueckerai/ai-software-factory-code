@@ -18,13 +18,13 @@ func TestRegistryTagsTakeATokenAndFollowThePages(t *testing.T) {
 	w, f := newWeb(map[string]answer{
 		"GET https://auth.docker.io/token?scope=repository%3Alibrary%2Fgolang%3Apull&service=registry.docker.io": {body: `{"token":"t1","access_token":"t1"}`},
 		"GET https://registry-1.docker.io/v2/library/golang/tags/list?n=1000": {token: "t1", challenge: hubChallenge,
-			header: map[string]string{"Link": `</v2/library/golang/tags/list?last=1.26.10-alpine&n=1000>; rel="next"`},
-			body:   `{"name":"library/golang","tags":["1.26.10","1.26.10-alpine"]}`},
-		"GET https://registry-1.docker.io/v2/library/golang/tags/list?last=1.26.10-alpine&n=1000": {token: "t1", challenge: hubChallenge,
-			body: `{"name":"library/golang","tags":["1.26.11","1.26.11-alpine","1.27.4"]}`},
+			header: map[string]string{"Link": `</v2/library/golang/tags/list?last=1.26.10-bookworm&n=1000>; rel="next"`},
+			body:   `{"name":"library/golang","tags":["1.26.10","1.26.10-bookworm"]}`},
+		"GET https://registry-1.docker.io/v2/library/golang/tags/list?last=1.26.10-bookworm&n=1000": {token: "t1", challenge: hubChallenge,
+			body: `{"name":"library/golang","tags":["1.26.11","1.26.11-bookworm","1.27.4"]}`},
 	})
 	got, err := registryTags{"docker.io/library/golang"}.tags(context.Background(), w)
-	if want := []string{"1.26.10", "1.26.10-alpine", "1.26.11", "1.26.11-alpine", "1.27.4"}; err != nil || !reflect.DeepEqual(got, want) {
+	if want := []string{"1.26.10", "1.26.10-bookworm", "1.26.11", "1.26.11-bookworm", "1.27.4"}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("tags = %v, %v; want %v", got, err, want)
 	}
 	if n := slices.Index(f.asked, "GET https://auth.docker.io/token?scope=repository%3Alibrary%2Fgolang%3Apull&service=registry.docker.io"); n != 1 || len(f.asked) != 4 {

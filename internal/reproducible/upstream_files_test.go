@@ -167,29 +167,31 @@ func TestPinsParseTheLists(t *testing.T) {
 		"bad v1 tool.tar.gz https://example.org/tool.tar.gz abc\n" +
 		"held v1 held.tar.gz https://example.org/held.tar.gz " + sum + " hold\n" +
 		"kept v1 kept.tar.gz https://example.org/kept.tar.gz " + sum + " patch\n" +
-		"manifest v1 m.yaml https://example.org/v1/m.yaml " + sum + " with example.org/m\n" +
-		"both v1 both.yaml https://example.org/both.yaml " + sum + " hold with example.org/m\n" +
+		"manifest v1 m.yaml https://example.org/v1/m.yaml " + sum + " group m\n" +
+		"both v1 both.yaml https://example.org/both.yaml " + sum + " hold group m\n" +
 		"later v1 later.yaml https://example.org/later.yaml " + sum + " later\n" +
-		"bare v1 bare.yaml https://example.org/bare.yaml " + sum + " with\n" +
+		"bare v1 bare.yaml https://example.org/bare.yaml " + sum + " group\n" +
+		"old v1 old.yaml https://example.org/old.yaml " + sum + " with example.org/m\n" +
 		"other v1 other.tar.gz https://example.org/tool.tar.gz " + sum + "\n" +
 		"a/b v1 tool.tar.gz https://example.org/tool.tar.gz " + sum)
 	want := []pins.File{
 		{Package: "tool", Version: "v1", Name: "tool.tar.gz", URL: "https://example.org/dl/v1/tool.tar.gz", SHA256: sum},
 		{Package: "held", Version: "v1", Name: "held.tar.gz", URL: "https://example.org/held.tar.gz", SHA256: sum, Rule: "hold"},
 		{Package: "kept", Version: "v1", Name: "kept.tar.gz", URL: "https://example.org/kept.tar.gz", SHA256: sum, Rule: "patch"},
-		{Package: "manifest", Version: "v1", Name: "m.yaml", URL: "https://example.org/v1/m.yaml", SHA256: sum, Rule: "with", Lead: "example.org/m"},
-		{Package: "both", Version: "v1", Name: "both.yaml", URL: "https://example.org/both.yaml", SHA256: sum, Rule: "hold", Lead: "example.org/m"},
+		{Package: "manifest", Version: "v1", Name: "m.yaml", URL: "https://example.org/v1/m.yaml", SHA256: sum, Group: "m"},
+		{Package: "both", Version: "v1", Name: "both.yaml", URL: "https://example.org/both.yaml", SHA256: sum, Rule: "hold", Group: "m"},
 	}
 	if !slices.Equal(files, want) {
 		t.Errorf("files %+v, want %+v", files, want)
 	}
-	shape := "want <package> <version> <file> <https URL> <64 hex of the file's sha256>, then nothing, patch, hold, with <name> or hold with <name>"
+	shape := "want <package> <version> <file> <https URL> <64 hex of the file's sha256>, then nothing, patch or hold, then nothing or group <name>"
 	store := "the store takes generic/<package>/<version>/<file>, the file its URL's name"
 	if got, wantErr := fmt.Sprint(err), `"short v1 tool.tar.gz https://example.org/tool.tar.gz": `+shape+"\n"+
 		`"plain v1 tool.tar.gz http://example.org/tool.tar.gz `+sum+`": `+shape+"\n"+
 		`"bad v1 tool.tar.gz https://example.org/tool.tar.gz abc": `+shape+"\n"+
 		`"later v1 later.yaml https://example.org/later.yaml `+sum+` later": `+shape+"\n"+
-		`"bare v1 bare.yaml https://example.org/bare.yaml `+sum+` with": `+shape+"\n"+
+		`"bare v1 bare.yaml https://example.org/bare.yaml `+sum+` group": `+shape+"\n"+
+		`"old v1 old.yaml https://example.org/old.yaml `+sum+` with example.org/m": `+shape+"\n"+
 		`"other v1 other.tar.gz https://example.org/tool.tar.gz `+sum+`": `+store+"\n"+
 		`"a/b v1 tool.tar.gz https://example.org/tool.tar.gz `+sum+`": `+store; got != wantErr {
 		t.Errorf("files error\n%s\nwant\n%s", got, wantErr)
@@ -201,8 +203,8 @@ func TestPinsParseTheLists(t *testing.T) {
 		"tool v1 tool.tar.gz https://example.org/dl/v1/tool.tar.gz " + sum,
 		"held v1 held.tar.gz https://example.org/held.tar.gz " + sum + " hold",
 		"kept v1 kept.tar.gz https://example.org/kept.tar.gz " + sum + " patch",
-		"manifest v1 m.yaml https://example.org/v1/m.yaml " + sum + " with example.org/m",
-		"both v1 both.yaml https://example.org/both.yaml " + sum + " hold with example.org/m",
+		"manifest v1 m.yaml https://example.org/v1/m.yaml " + sum + " group m",
+		"both v1 both.yaml https://example.org/both.yaml " + sum + " hold group m",
 	} {
 		if got := files[i].String(); got != want {
 			t.Errorf("String = %s, want %s", got, want)
@@ -217,31 +219,35 @@ func TestPinsParseTheLists(t *testing.T) {
 		"example.org/e:3" + digest + " later\n" +
 		"https://example.org/f.bin" + digest + " onto\n" +
 		"example.org/g:4" + digest + " patch\n" +
-		"example.org/h:5" + digest + " bootstrap with example.org/g\n" +
+		"example.org/h:5" + digest + " bootstrap group g\n" +
 		"https://example.org/i.bin" + digest + " onto example.org/a:1 hold\n" +
 		"example.org/j:6" + digest + " hold patch\n" +
-		"example.org/l:8" + digest + " bootstrap hold with example.org/g\n" +
-		"example.org/m:9" + digest + " hold with\n" +
-		"example.org/k:7" + digest + " bootstrap with\n")
+		"example.org/l:8" + digest + " bootstrap hold group g\n" +
+		"example.org/n:10" + digest + " patch group g\n" +
+		"example.org/m:9" + digest + " hold group\n" +
+		"example.org/o:11" + digest + " group g patch\n" +
+		"example.org/k:7" + digest + " bootstrap with example.org/g\n")
 	wantImages := []pins.Image{
 		{Ref: "example.org/a:1" + digest},
 		{Ref: "example.org/b:2" + digest, Kind: "bootstrap"},
 		{Ref: "https://example.org/c-1.tgz" + digest, Kind: "helm"},
 		{Ref: "https://example.org/d.bin" + digest, Kind: "onto", Onto: "example.org/a:1"},
 		{Ref: "example.org/g:4" + digest, Rule: "patch"},
-		{Ref: "example.org/h:5" + digest, Kind: "bootstrap", Rule: "with", Lead: "example.org/g"},
+		{Ref: "example.org/h:5" + digest, Kind: "bootstrap", Group: "g"},
 		{Ref: "https://example.org/i.bin" + digest, Kind: "onto", Onto: "example.org/a:1", Rule: "hold"},
-		{Ref: "example.org/l:8" + digest, Kind: "bootstrap", Rule: "hold", Lead: "example.org/g"},
+		{Ref: "example.org/l:8" + digest, Kind: "bootstrap", Rule: "hold", Group: "g"},
+		{Ref: "example.org/n:10" + digest, Rule: "patch", Group: "g"},
 	}
 	if !slices.Equal(images, wantImages) {
 		t.Errorf("images %+v, want %+v", images, wantImages)
 	}
-	kinds := "want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, hold, with <name> or hold with <name>"
+	kinds := "want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch or hold, then nothing or group <name>"
 	if got, wantErr := fmt.Sprint(err), `"example.org/e:3`+digest+` later": `+kinds+"\n"+
 		`"https://example.org/f.bin`+digest+` onto": `+kinds+"\n"+
 		`"example.org/j:6`+digest+` hold patch": `+kinds+"\n"+
-		`"example.org/m:9`+digest+` hold with": `+kinds+"\n"+
-		`"example.org/k:7`+digest+` bootstrap with": `+kinds; got != wantErr {
+		`"example.org/m:9`+digest+` hold group": `+kinds+"\n"+
+		`"example.org/o:11`+digest+` group g patch": `+kinds+"\n"+
+		`"example.org/k:7`+digest+` bootstrap with example.org/g": `+kinds; got != wantErr {
 		t.Errorf("images error\n%s\nwant\n%s", got, wantErr)
 	}
 }
@@ -418,29 +424,5 @@ func TestUpstreamFilesUploadWhatTheStoreLacks(t *testing.T) {
 	}
 	if strings.Contains(strings.TrimPrefix(string(calls), string(before)), "https://example.org/") {
 		t.Errorf("a file the store holds was fetched:\n%s", calls)
-	}
-}
-
-// A file line that follows an image line names the one line of that image
-// name that the bump moves, and its version is a version of that line's
-// tag: the numbers that the bump copies from the tag.
-func TestUpstreamFileLinesFollowOneImageLine(t *testing.T) {
-	for _, f := range pins.Files() {
-		if f.Lead == "" {
-			continue
-		}
-		var tags []string
-		for _, l := range pins.Images() {
-			if name, tag, ok := strings.Cut(strings.Split(l.Ref, "@")[0], ":"); ok && name == f.Lead && l.Rule != pins.RuleHold {
-				tags = append(tags, tag)
-			}
-		}
-		if f.Rule != pins.RuleWith || len(tags) != 1 {
-			t.Errorf("upstream-files.txt: %s follows %s, which is not the name of one line the bump moves", f.Package, f.Lead)
-			continue
-		}
-		if !strings.Contains(f.Version, strings.TrimPrefix(tags[0], "v")) || !strings.Contains(f.URL, strings.TrimPrefix(tags[0], "v")) {
-			t.Errorf("upstream-files.txt: %s is at %s and names %s, but %s is at %s", f.Package, f.Version, f.URL, f.Lead, tags[0])
-		}
 	}
 }

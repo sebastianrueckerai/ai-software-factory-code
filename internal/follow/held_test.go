@@ -16,7 +16,7 @@ func TestTargetsOfMoves(t *testing.T) {
 	files := map[string][]byte{ImagesList: []byte(images()), FilesList: []byte(filesList())}
 	moves := []Move{
 		{Key: "ghcr.io/berriai/litellm", After: "1.108.17"},
-		{Key: "docker.io/library/golang:1.26.*-alpine", After: "1.26.12-alpine"},
+		{Key: "docker.io/library/golang:1.26.*-bookworm", After: "1.26.12-bookworm"},
 		{Key: "chart temporal", After: "1.8.0"},
 		{Key: "file node", After: "v24.22.3"},
 		{Key: "copy cnpg", After: "v1.30.2"},
@@ -28,7 +28,7 @@ func TestTargetsOfMoves(t *testing.T) {
 	}
 	want := []Target{
 		{"ghcr.io/berriai/litellm", KindImage, "ghcr.io/berriai/litellm@" + dg("d"), dg("d")},
-		{"docker.io/library/golang:1.26.*-alpine", KindImage, "docker.io/library/golang@" + dg("a"), dg("a")},
+		{"docker.io/library/golang:1.26.*-bookworm", KindImage, "docker.io/library/golang@" + dg("a"), dg("a")},
 		{"chart temporal", KindChart, "helm/temporal-1.8.0.tgz", ""},
 		{"file node", KindFile, "generic/node/v24.22.3/node-v24.22.3-linux-x64.tar.xz", ""},
 		{"copy cnpg", KindFile, "generic/cnpg/v1.30.2/cnpg.yaml", ""},

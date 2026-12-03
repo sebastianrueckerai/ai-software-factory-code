@@ -4,6 +4,7 @@
 package bump
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -47,35 +48,82 @@ func (v version) kin(o version) bool {
 	return v.prefix == o.prefix && v.suffix == o.suffix && len(v.nums) == len(o.nums)
 }
 
-// Newest is the newest tag of cur's line among tags, never older than cur,
-// and the newest kin tag the line leaves out, "" for none: a newer major,
-// or with patch a newer minor. A line is cur's first number, with patch
-// its first two. A tag that is no version is its own line.
-func Newest(cur string, tags []string, release, patch bool) (pick, newer string) {
+// line is the versions one member of a group may take: by its key, each
+// tag of the member's line no older than its own. A version's key is its
+// numbers (1.26.11 of go1.26.11, v1.26.11 and 1.26.11-bookworm), so the
+// members of a group meet on a key, and a tag that is no version is its
+// own key. A member with no list of versions has at nil: it takes the
+// group's key.
+type line struct {
+	at map[string]string
+}
+
+// lineOf is cur's line among tags, and the newest kin tag the line leaves
+// out, "" for none: a newer major, or with patch a newer minor. A line is
+// cur's first number, with patch its first two. A tag that is no version
+// is its own line.
+func lineOf(cur string, tags []string, release, patch bool) (l line, newer string) {
 	c, ok := parseVersion(cur, release)
 	if !ok {
-		return cur, ""
+		return line{at: map[string]string{cur: cur}}, ""
 	}
 	keep := 1
 	if patch {
 		keep = 2
 	}
-	best, other := c, version{}
-	pick = cur
+	l = line{at: map[string]string{joinNums(c.nums): cur}}
+	var other version
 	for _, tag := range tags {
 		v, ok := parseVersion(tag, release)
 		if !ok || !c.kin(v) {
 			continue
 		}
 		if slices.Equal(v.nums[:min(keep, len(v.nums))], c.nums[:min(keep, len(c.nums))]) {
-			if slices.Compare(v.nums, best.nums) > 0 {
-				best, pick = v, tag
+			if slices.Compare(v.nums, c.nums) > 0 {
+				l.at[joinNums(v.nums)] = tag
 			}
 		} else if slices.Compare(v.nums, c.nums) > 0 && (other.nums == nil || slices.Compare(v.nums, other.nums) > 0) {
 			other, newer = v, tag
 		}
 	}
-	return pick, newer
+	return l, newer
+}
+
+// newest is the newest key of l.
+func (l line) newest() string {
+	return slices.MaxFunc(slices.Collect(maps.Keys(l.at)), compareKeys)
+}
+
+// compareKeys orders two keys of versions by their numbers.
+func compareKeys(a, b string) int {
+	return slices.Compare(keyNums(a), keyNums(b))
+}
+
+func keyNums(key string) []int {
+	var nums []int
+	for _, n := range strings.Split(key, ".") {
+		i, err := strconv.Atoi(n)
+		if err != nil {
+			return nil
+		}
+		nums = append(nums, i)
+	}
+	return nums
+}
+
+func joinNums(nums []int) string {
+	s := make([]string, len(nums))
+	for i, n := range nums {
+		s[i] = strconv.Itoa(n)
+	}
+	return strings.Join(s, ".")
+}
+
+// Newest is the newest tag of cur's line among tags, never older than cur,
+// and the newest kin tag the line leaves out, as lineOf.
+func Newest(cur string, tags []string, release, patch bool) (pick, newer string) {
+	l, newer := lineOf(cur, tags, release, patch)
+	return l.at[l.newest()], newer
 }
 
 // debianLess orders two Debian package versions as dpkg does, the epoch

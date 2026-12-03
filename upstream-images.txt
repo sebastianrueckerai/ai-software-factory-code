@@ -20,19 +20,21 @@
 # (cmd/upstream-bump) moves each line to the newest stable release of its
 # major, and a tag that is no version (bookworm-slim, 22-bookworm-slim) to
 # its digest now. A word after the reference and its kind refines the
-# line: patch keeps it in its minor, hold never moves it, and with <name>
-# gives it the version of the one line of that image name; hold with <name>
-# never moves it, and the bump's text says so when that line moves. The bump
-# looks a held line up too: its text names the line, held at its version
-# and the newest, when a newer one exists, and only counts the others. A line
+# line: patch keeps it in its minor, and hold never moves it. Then
+# group <name> puts the line in a group: the lines of this list and of
+# upstream-files.txt that name one group move together, to the newest
+# version that every member has, or not at all, and a group with a held
+# line holds. The bump looks a held line up too: its text names the line,
+# held at its version and the newest, when a newer one exists, and only
+# counts the others. A line
 # of a part that the cluster does not follow by itself holds at the version
 # the cluster runs, which an upgrade by hand moves with the part.
 
 # the images' builds
-docker.io/library/golang:1.26.11@sha256:e38b9d87c900de416a12351135e18daa9e477a79faa60fcb108f9b8279b85f8c patch
+docker.io/library/golang:1.26.11@sha256:e38b9d87c900de416a12351135e18daa9e477a79faa60fcb108f9b8279b85f8c patch group go
 docker.io/library/node:22-bookworm-slim@sha256:d20a7b8b4184bf74fe77499b5460a3d69e582bc733d50287e40c3fe791764851
 docker.io/library/debian:bookworm-slim@sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f
-docker.io/moby/buildkit:v0.35.1@sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12
+docker.io/moby/buildkit:v0.35.1@sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12 group buildkit
 
 # the ts-go template's builds (the infra repository's factory/templates)
 docker.io/library/node:24-bookworm-slim@sha256:e0e989b967dacc279681ed81774b2ce9eeebbb0efb8e0c427573235bebf1eda1
@@ -56,9 +58,9 @@ quay.io/openbao/openbao:2.7.3@sha256:b9418c63e2185157d8ee8689a8a93265d5aadad677d
 docker.io/gomods/athens:v0.20.0@sha256:c5f8bf703716a603d65c71ec03c426a1466c91c4d061ec8f84e93cb2f963f6ba
 # LiteLLM stays in its minor: the bump moves this line within it, and the
 # follow routine moves the cluster to the line, its chart with it
-ghcr.io/berriai/litellm:1.108.19@sha256:91ffe5f486ed35397d96c4e672692bed0e43fe7738a4d78eac87108cbe86be91 patch
-docker.io/temporalio/server:1.32.2@sha256:3e11544607762c3187c12a63e289e03beddf46c21ebb52b47ccb77db179d6313
-docker.io/temporalio/admin-tools:1.32.2@sha256:d6655e288364110b61204fbae5f103232b2c5c78e647a27bc11603d274145809 with docker.io/temporalio/server
+ghcr.io/berriai/litellm:1.108.19@sha256:91ffe5f486ed35397d96c4e672692bed0e43fe7738a4d78eac87108cbe86be91 patch group litellm
+docker.io/temporalio/server:1.32.2@sha256:3e11544607762c3187c12a63e289e03beddf46c21ebb52b47ccb77db179d6313 group temporal
+docker.io/temporalio/admin-tools:1.32.2@sha256:d6655e288364110b61204fbae5f103232b2c5c78e647a27bc11603d274145809 group temporal
 docker.io/temporalio/ui:2.58.1@sha256:0e2c36ce783ac7aa8918d093035d69be8ce231dd49514ed1d1465a760b535336
 docker.io/signoz/signoz:v0.152.0@sha256:a1da4418aa1c46a85b0e55db9b4e410f6cb8d4053c576f42991621b8968e52bd
 docker.io/signoz/signoz-otel-collector:v0.144.19@sha256:6ad0a1653b444c976d024e45f7bf3a7f4c88dd410fdec24129cc029e99d0ba28
@@ -74,9 +76,9 @@ docker.io/otel/opentelemetry-collector-contrib:0.139.0@sha256:87b591b18a0a330b62
 
 # the platform's charts: an OCI chart is copied as the images are, an HTTP
 # chart repository's archive uploaded to the store's Helm repository
-quay.io/jetstack/charts/cert-manager:v1.21.3@sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240 with quay.io/jetstack/cert-manager-controller
+quay.io/jetstack/charts/cert-manager:v1.21.3@sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240 group cert-manager
 ghcr.io/openbao/charts/openbao:0.30.8@sha256:91ec229677b4b6bf14cbb45ddbb6a04dd15afd504459fca33f44646287269c66
-ghcr.io/berriai/litellm-helm:1.108.19@sha256:f67f129c0dade2daf757b50ad1de35acedaad436e28470570c5ee82c155cd834 with ghcr.io/berriai/litellm
+ghcr.io/berriai/litellm-helm:1.108.19@sha256:f67f129c0dade2daf757b50ad1de35acedaad436e28470570c5ee82c155cd834 patch group litellm
 code.forgejo.org/forgejo-helm/forgejo:17.3.3@sha256:420f4ece79befff4c7b58afff86eda5632eede333a583571f274ddad409c6eb8
 https://github.com/temporalio/helm-charts/releases/download/temporal-1.8.0/temporal-1.8.0.tgz@sha256:e65b454d620129f3d7da2c16611a7f754e2d89b20b7a135dc5f0916a062f3a9e helm
 https://github.com/SigNoz/charts/releases/download/signoz-0.151.0/signoz-0.151.0.tgz@sha256:c09021f5c095eba3d273b3484a154ebc8ddf668f07a775ba4f357ba93ea87004 helm
@@ -108,16 +110,16 @@ quay.io/cilium/operator-generic:v1.20.0@sha256:79e630e3f5e2344a2c352d341a619c1cb
 
 # Forgejo's path, referenced at the upstream
 code.forgejo.org/forgejo/forgejo:17.0.2-rootless@sha256:020d7e5ed6228f147c9681a9c4a3bff485a07c59108e4731a2e94672f0f2202a bootstrap
-ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2@sha256:7172ea6acc90b0af204e513ee7b5f05fb04a44dcf96a8666655de88511758d7f bootstrap
+ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2@sha256:7172ea6acc90b0af204e513ee7b5f05fb04a44dcf96a8666655de88511758d7f bootstrap group cnpg
 ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:6ebbabac7feb9da3490278b77cbbe2c412ebcf1ecde8278a156e1b86d554feb5 bootstrap
-ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0@sha256:44860fd00b3d294bf501c059dc2832822485aa26c2d5a29c31572ff765869000 bootstrap
-ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0@sha256:bfe9ea224a26134086e4bc5af46600ad5f6fb8c1efe3bd82e711b7e9300cf595 bootstrap with ghcr.io/cloudnative-pg/plugin-barman-cloud
-quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9b262e9493ab3e0daebc2c9cfbddc6df68b9ac91afc036a759584f3d49d607e5 bootstrap
-quay.io/jetstack/cert-manager-cainjector:v1.21.3@sha256:165691f631d61931a27e4fbbb82bbed8205431d0446b3c14d170081aeff75f0a bootstrap with quay.io/jetstack/cert-manager-controller
-quay.io/jetstack/cert-manager-webhook:v1.21.3@sha256:fc2845cc042ab57c8b98c5ff62462d50dcd5d8d3302f9e6875cd05042ce1020b bootstrap with quay.io/jetstack/cert-manager-controller
-quay.io/jetstack/cert-manager-acmesolver:v1.21.3@sha256:5d9c98380d108c34fba252ce675857a9b63e00271ecb64ecfa7f58626723dac0 bootstrap with quay.io/jetstack/cert-manager-controller
-quay.io/jetstack/cert-manager-startupapicheck:v1.21.3@sha256:6b9e17adc075c80c0c5cb1f901654f0efa4c5d4b1a8b369985ac67f5bbb0b8d2 bootstrap with quay.io/jetstack/cert-manager-controller
-docker.io/rancher/local-path-provisioner:v0.0.37@sha256:c3f2c60ee2490eb83ac00101d7e239fd8c20a5b8b4038e2dfc36a7e66fe99c08 bootstrap
+ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0@sha256:44860fd00b3d294bf501c059dc2832822485aa26c2d5a29c31572ff765869000 bootstrap group barman-cloud
+ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0@sha256:bfe9ea224a26134086e4bc5af46600ad5f6fb8c1efe3bd82e711b7e9300cf595 bootstrap group barman-cloud
+quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9b262e9493ab3e0daebc2c9cfbddc6df68b9ac91afc036a759584f3d49d607e5 bootstrap group cert-manager
+quay.io/jetstack/cert-manager-cainjector:v1.21.3@sha256:165691f631d61931a27e4fbbb82bbed8205431d0446b3c14d170081aeff75f0a bootstrap group cert-manager
+quay.io/jetstack/cert-manager-webhook:v1.21.3@sha256:fc2845cc042ab57c8b98c5ff62462d50dcd5d8d3302f9e6875cd05042ce1020b bootstrap group cert-manager
+quay.io/jetstack/cert-manager-acmesolver:v1.21.3@sha256:5d9c98380d108c34fba252ce675857a9b63e00271ecb64ecfa7f58626723dac0 bootstrap group cert-manager
+quay.io/jetstack/cert-manager-startupapicheck:v1.21.3@sha256:6b9e17adc075c80c0c5cb1f901654f0efa4c5d4b1a8b369985ac67f5bbb0b8d2 bootstrap group cert-manager
+docker.io/rancher/local-path-provisioner:v0.0.37@sha256:c3f2c60ee2490eb83ac00101d7e239fd8c20a5b8b4038e2dfc36a7e66fe99c08 bootstrap group local-path-provisioner
 docker.io/library/busybox:1.38.0@sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4 bootstrap
 ghcr.io/fluxcd/source-controller:v1.9.5@sha256:b2ac269f9d13d82514bcbf0e7057a4ae1d98504058b9353cead7e2452a64384f bootstrap hold
 ghcr.io/fluxcd/kustomize-controller:v1.9.5@sha256:ed11ebded23c9e9fe475f7d54b08cc34697e8f01bcd5cfd144fd5aef7b5d8f0d bootstrap hold
