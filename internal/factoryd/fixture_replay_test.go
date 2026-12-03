@@ -1160,7 +1160,7 @@ var replayCoverage = map[string]string{
 	"I4":  "internal/console TestChatCarriesAQuestionAStopOrAFailureLeftUnanswered",
 	"I5":  "internal/factoryd/pg TestIdenticalPlanRefileResolvesItsCase",
 	"I6":  "testdata/fixtures/1347.json",
-	"I7":  "TestBudgetFloorWithFindingsAsksOnce",
+	"I7":  "internal/facefixtures TestBudgetFloorWithFindingsAsksOnce",
 	"I8":  "TestVerifyReturnsTheAdoptedHead",
 	"I9":  "testdata/fixtures/1383.json",
 	"I10": "internal/console TestChatModelRefusal",

@@ -1,4 +1,4 @@
-package factoryd_test
+package facefixtures_test
 
 import (
 	"encoding/json"
