@@ -2563,7 +2563,7 @@ func (r *Runner) switchModel(ctx context.Context, t Task, s *sessionSpec, ns, po
 		return err
 	}
 	text := fmt.Sprintf("factoryd: this session continues on the stronger model, %s: %s. Carry on from where you are.", aliasOf(to), d.Reason)
-	if err := r.postWorker(ctx, ns, pod, s.messageToken, "/message", map[string]string{"text": text, "model": to}); err != nil {
+	if err := r.postWorker(ctx, ns, pod, s.messageToken, "/message", map[string]string{"step": s.step, "text": text, "model": to}); err != nil {
 		if undo := r.store.SetTaskModelAlias(ctx, t.ID, aliasOf(from)); undo != nil {
 			log.Printf("task %s: restore the session's alias: %v", t.ID, undo)
 		}
