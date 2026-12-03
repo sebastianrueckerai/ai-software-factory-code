@@ -131,8 +131,8 @@ func blindPlan() Plan {
 }
 
 // blindRows are blindPlan's rows: size_bound stored, group_open opened,
-// door stored but flagged, no row for no_proof; the hold-outs key_log and
-// lock_log stored.
+// door stored but flagged with its run at main, no row for no_proof; the
+// hold-outs key_log and lock_log stored.
 func blindRows() []PlanProof {
 	return []PlanProof{
 		{Idx: 1, Origin: ProofOriginCriterion, Criterion: "size_bound", ID: "size_bound", State: ProofStored, Suite: "proofs/size_bound", Name: "TestSizeBound",
@@ -140,7 +140,7 @@ func blindRows() []PlanProof {
 		{Idx: 2, Origin: ProofOriginCriterion, Criterion: "group_open", ID: "group_open", State: ProofOpened, Suite: "./acceptance", Name: "TestGroupOpen",
 			Path: "acceptance/group_open_test.go", Code: "package acceptance // group_open v1"},
 		{Idx: 3, Origin: ProofOriginCriterion, Criterion: "door", ID: "door", State: ProofStored, Flag: ProofFlagUnrunnable, Suite: "proofs/door", Name: "TestDoor",
-			Path: "proofs/door/door_test.go", Code: "package door // flagged"},
+			Path: "proofs/door/door_test.go", Code: "package door // flagged", Result: proofMissing, Output: "undefined: doors.Open"},
 		{Idx: 4, Origin: ProofOriginHoldout, ID: "key_log", Claim: "Every key turn lands in the log", Inputs: "three turns of key 7", Expected: "three log rows",
 			State: ProofStored, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"},
 		{Idx: 5, Origin: ProofOriginHoldout, ID: "lock_log", Claim: "Each lock turn lands", Inputs: "one turn", Expected: "one row",
@@ -1341,7 +1341,7 @@ func TestGateCriteriaOpensTheBlindProofsThatAreNotGreen(t *testing.T) {
 		{"criterion": "size_bound", "head": "c1", "outcome": proofFailed, "message": sizeBoundMsg, "path": "proofs/size_bound/size_bound_test.go",
 			"suite": "./proofs/size_bound", "name": "TestSizeBound", "code": sizeBoundCode},
 		{"criterion": "door", "head": "c1", "outcome": proofFlagged, "message": ProofFlagUnrunnable, "path": "proofs/door/door_test.go",
-			"suite": "./proofs/door", "name": "TestDoor", "code": "package door // flagged"},
+			"suite": "./proofs/door", "name": "TestDoor", "code": "package door // flagged", "at_main": proofMissing, "at_main_output": "undefined: doors.Open"},
 		{"criterion": "key_log", "head": "c1", "outcome": proofFailed, "message": "Failed\n--- FAIL: TestKeyLog (0.00s)", "path": "proofs/key_log/key_log_test.go",
 			"suite": "./proofs/key_log", "name": "TestKeyLog", "code": "package key_log", "holdout": "Every key turn lands in the log: three turns of key 7: three log rows"},
 	}

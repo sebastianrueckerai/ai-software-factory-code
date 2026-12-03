@@ -1043,7 +1043,7 @@ func TestCardDigestShowsTheBlindTryAndTheOpening(t *testing.T) {
 		"opened": []string{"size_bound", "door"}})
 	g.event(31, EventProofOpened, FactoryDecider, map[string]any{"criterion": "size_bound", "head": "8e3a1b0c9d", "outcome": proofFailed,
 		"message": sizeBoundMsg, "path": "proofs/size_bound/size_bound_test.go", "suite": "./proofs/size_bound",
-		"name": "TestSizeBound", "code": sizeBoundCode})
+		"name": "TestSizeBound", "code": sizeBoundCode, "at_main": proofFailed, "at_main_output": "Failed\nwant 400, got 404"})
 	g.event(32, EventProofOpened, FactoryDecider, map[string]any{"criterion": "reads_calm", "head": "8e3a1b0c9d",
 		"outcome": proofNoArtifact, "message": "Failed\npanic: no page", "path": "proofs/reads_calm/reads_calm_test.go",
 		"suite": "./proofs/reads_calm", "name": "TestReadsCalm", "code": "package reads_calm"})
@@ -1082,7 +1082,7 @@ func TestCardDigestShowsTheBlindTryAndTheOpening(t *testing.T) {
 	}
 	for _, w := range []string{"size_bound opened at 8e3a1b0c9d: failed\n" +
 		"TestSizeBound in ./proofs/size_bound at proofs/size_bound/size_bound_test.go\ncode:\n  package size_bound\n",
-		"output:\n  Failed\n  === RUN   TestSizeBound\n"} {
+		"output:\n  Failed\n  === RUN   TestSizeBound\n", "at main when filed: failed\n  Failed\n  want 400, got 404\n"} {
 		if !strings.Contains(opened, w) {
 			t.Fatalf("CardStep(3) =\n%s\nwant it to hold\n%s", opened, w)
 		}

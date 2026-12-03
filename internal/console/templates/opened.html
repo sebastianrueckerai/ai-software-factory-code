@@ -73,7 +73,9 @@
 {{end}}{{with .Opened}}<h4>Opened proofs</h4><p class="meta">Each shows the original test, then the pull request's version when the two differ.</p>
 {{range .}}<h5>{{.Criterion}}: {{.Path}}, {{if .Missing}}not in the pull request{{else if .Changed}}changed{{else}}unchanged{{end}}</h5>
 <pre class="proof original" tabindex="0">{{.Original}}</pre>
-{{if .Changed}}<pre class="proof repository" tabindex="0">{{.Repository}}</pre>
+{{with .AtMain}}<p class="meta">At main when the prover filed it: {{.}}</p>
+{{end}}{{with .AtMainOutput}}<pre class="proof at-main" tabindex="0">{{.}}</pre>
+{{end}}{{if .Changed}}<pre class="proof repository" tabindex="0">{{.Repository}}</pre>
 {{end}}{{end}}{{end}}{{if .OpenedUnread}}<p class="problem">The console could not read the opened proofs. Reload the board.</p>
 {{end}}{{if .HeadUnread}}<p class="problem">The head's current checks could not be read: {{.HeadUnreadWhy}}. Reload the board, or read the checks on the pull request.</p>
 {{end}}{{template "evidence-criteria" .}}{{else if eq .Kind "resource"}}<h4>The server</h4><p>{{.Resource.ServerType}}{{if .Resource.VolumeGB}} with a {{.Resource.VolumeGB}} GB volume{{end}}, for {{.Resource.Purpose}}. {{lease .Resource.LeaseMinutes}}, {{eur .Monthly}} EUR a month, {{eur .Resource.ReservationEUR}} EUR for this lease.</p>

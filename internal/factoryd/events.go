@@ -120,8 +120,9 @@ const (
 	// when it was filed and it had no try. Detail {"criterion", "head",
 	// "outcome" (a proof* word, "no artifact", or "flagged"), "message" (the
 	// output the builder got, or the flag), "path", "suite", "name", "code",
-	// and "holdout", the claim with its inputs and expected numbers, for a
-	// hold-out}. The test is public from here on.
+	// "at_main" and "at_main_output" (the proof's result and output at main
+	// when it was filed), and "holdout", the claim with its inputs and
+	// expected numbers, for a hold-out}. The test is public from here on.
 	EventProofOpened = "proof_opened"
 )
 

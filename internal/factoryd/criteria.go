@@ -797,7 +797,8 @@ func (r *Runner) criteriaStand(ctx context.Context, home string, p Plan) (*Crite
 // openProof records o's opening at head on card t and on its plan, unless
 // the timeline holds it already, and then turns its row opened, whatever
 // the store answers: a retry after a stop between the two records no
-// second event.
+// second event. The detail carries the proof's run at main when the
+// prover filed it, if its row kept one.
 func (r *Runner) openProof(ctx context.Context, t Task, head string, o openedProof) error {
 	pp := o.run.stored
 	id := cmp.Or(pp.Criterion, pp.ID)
@@ -805,6 +806,9 @@ func (r *Runner) openProof(ctx context.Context, t Task, head string, o openedPro
 		"path": pp.Path, "suite": o.run.suite, "name": o.run.name, "code": pp.Code}
 	if o.outcome == proofFlagged {
 		detail["message"] = pp.Flag
+	}
+	if pp.Result != "" {
+		detail["at_main"], detail["at_main_output"] = pp.Result, pp.Output
 	}
 	if o.run.holdout() {
 		detail["holdout"] = pp.Claim + ": " + pp.Inputs + ": " + pp.Expected

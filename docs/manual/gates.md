@@ -235,7 +235,10 @@ activities, each with a timeline step and a comment on the pull request:
    `OpenPlanProof` turns its row opened, the event `proof_opened` lands
    on the card and the plan once per head, and a finding hands the
    builder the criterion, the proof's code and the run's output. A proof
-   its run at main flagged opens without a blind try. An opened proof
+   its run at main flagged opens without a blind try. The event also
+   carries the proof's result and output at main when the prover filed
+   it (`at_main`, `at_main_output`), and the card's drawer shows them
+   beside the opened proof's code. An opened proof
    that runs red, or whose file is gone or not at its path in the head,
    is a finding.
    A judgement or human criterion's proof writes an artifact, which the

@@ -113,9 +113,10 @@ func TestMergeDrawerRendersTheAskAndItsActions(t *testing.T) {
 
 // The drawer's merge card of a plan's integration card shows each opened
 // proof of the plan: the original, and beside it the pull request's
-// version at the request's head when the two differ. No stored proof
-// reaches it, a feature card's shows none, and so does the board's
-// column copy of the card.
+// version at the request's head when the two differ, and its run at main
+// when the prover filed it, when it kept one. No stored proof reaches it,
+// a feature card's shows none, and so does the board's column copy of
+// the card.
 func TestDrawerShowsTheOpenedProofBesideTheRepositorysVersion(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -124,6 +125,9 @@ func TestDrawerShowsTheOpenedProofBesideTheRepositorysVersion(t *testing.T) {
 		want []string
 		pres int
 	}{
+		{"with its run at main", map[string]string{"8e3a1b0c acceptance/group_open_test.go": "v1 code"}, false, []string{
+			`<pre class="proof original" tabindex="0">v1 code</pre>`, `<p class="meta">At main when the prover filed it: missing</p>`,
+			`<pre class="proof at-main" tabindex="0">undefined: hours.Open</pre>`}, 2},
 		{"changed", map[string]string{"8e3a1b0c acceptance/group_open_test.go": "v2 code"}, false, []string{`<h5>group_open: acceptance/group_open_test.go, changed</h5>`,
 			`<pre class="proof original" tabindex="0">v1 code</pre>`, `<pre class="proof repository" tabindex="0">v2 code</pre>`}, 2},
 		{"unchanged", map[string]string{"8e3a1b0c acceptance/group_open_test.go": "v1 code"}, false, []string{`<h5>group_open: acceptance/group_open_test.go, unchanged</h5>`,
@@ -150,6 +154,9 @@ func TestDrawerShowsTheOpenedProofBesideTheRepositorysVersion(t *testing.T) {
 				{Idx: 2, Origin: factoryd.ProofOriginCriterion, Criterion: "group_open", ID: "group_open", Path: "acceptance/group_open_test.go",
 					Code: "v1 code", State: factoryd.ProofOpened},
 			}}
+			if tc.name == "with its run at main" {
+				r.tasks.proofs["t-plan"][1].Result, r.tasks.proofs["t-plan"][1].Output = "missing", "undefined: hours.Open"
+			}
 			r.approvals.rows = append(r.approvals.rows, factoryd.ApprovalRequest{ID: 41, Kind: factoryd.ApprovalMerge, TaskID: "t-int",
 				Project: "sf/code", PRNumber: 14, Status: "pending", Spec: json.RawMessage(`{"risk_class":"normal","head_sha":"8e3a1b0c"}`)})
 			r.fg.rawAt = tc.raw
