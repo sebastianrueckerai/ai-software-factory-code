@@ -19,9 +19,11 @@
 #     store's copy of that line, upstream/files/<the file's name>:<12 hex>:
 #     nothing in the store is readable without a login, and a pod's pull
 #     secret is a login only for its kubelet.
-# A word after these (patch, hold or with <name>) is the weekly bump's
-# (cmd/upstream-bump), which the copy leaves alone. A copy the store holds
-# already is not made again, so only a new line touches its upstream.
+# The words after these (patch or hold, group <name>) are the weekly
+# bump's (cmd/upstream-bump), which the copy leaves alone. A copy the store
+# holds already is not made again, so only a new line touches its upstream.
+# Each line the copy could not make is named by its reference first:
+# upstream-copy: <reference>: <why>.
 # crane reads the store's login from its docker config; the Helm
 # repository's take REGISTRY_USER and REGISTRY_PASSWORD.
 set -euo pipefail
@@ -31,8 +33,9 @@ helm=https://${store%%/*}/api/packages/${store#*/}/helm
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 status=0
+# fail <reference> <why>
 fail() {
-  echo "upstream-copy: $*" >&2
+  echo "upstream-copy: $1: $2" >&2
   status=1
 }
 # image <name>:<tag>@sha256:<digest>
@@ -40,18 +43,18 @@ image() {
   local ref=$1 image=${1%@*} digest=${1#*@}
   local name=${image%:*} tag=${image##*:} hex=${digest#sha256:}
   if [ "$image" = "$ref" ] || [ "$name" = "$image" ] || [ "$hex" = "$digest" ]; then
-    fail "$ref: want name:tag@sha256:<digest>"
+    fail "$ref" "want name:tag@sha256:<digest>"
     return
   fi
   if ! crane manifest "$store/$name@$digest" >/dev/null 2>&1; then
     if ! crane copy "$name@$digest" "$store/$name:$tag-${hex:0:12}"; then
-      fail "$ref: the copy failed"
+      fail "$ref" "the copy failed"
       return
     fi
     echo "copied $ref"
   fi
   if [ "$(crane digest "$store/$name:$tag" 2>/dev/null)" != "$digest" ] && ! crane tag "$store/$name@$digest" "$tag"; then
-    fail "$ref: tagging $tag failed"
+    fail "$ref" "tagging $tag failed"
   fi
 }
 # fetch <https URL>@sha256:<hex>: the file in $work, checked
@@ -81,7 +84,7 @@ while read -r ref kind base _; do
       if fetch "$ref" && curl -fsS -o /dev/null -u "$login" -X POST --upload-file "$file" "$helm/api/charts"; then
         echo "uploaded $ref"
       else
-        fail "$ref: the upload failed"
+        fail "$ref" "the upload failed"
       fi
       ;;
     onto)
@@ -91,14 +94,14 @@ while read -r ref kind base _; do
       fi
       on=$(awk -v b="$base@sha256:" 'index($1, b) == 1 { print $1; exit }' "$list")
       if [ -z "$on" ]; then
-        fail "$ref: no line $base to put it onto"
+        fail "$ref" "no line $base to put it onto"
       elif fetch "$ref" && crane append -b "$store/${base%:*}@${on#*@}" -f "$file" -t "$dst"; then
         echo "made $dst"
       else
-        fail "$ref: the image failed"
+        fail "$ref" "the image failed"
       fi
       ;;
-    *) fail "$ref: a file line ends in helm or onto <name>:<tag>" ;;
+    *) fail "$ref" "a file line ends in helm or onto <name>:<tag>" ;;
   esac
 done < "$list"
 exit "$status"

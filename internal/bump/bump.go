@@ -84,10 +84,11 @@ func (r Report) held() []string {
 
 // pass is one bump over the files.
 type pass struct {
-	ctx    context.Context
-	w      *Web
-	files  map[string]string
-	report Report
+	ctx     context.Context
+	w       *Web
+	files   map[string]string
+	refused map[string]string
+	report  Report
 	// downloads: each file line that moved
 	downloads []download
 }
@@ -101,10 +102,13 @@ type download struct {
 // Bump moves the pins in files, each of Files by its path, to the newest
 // release of their lines, and keeps every place that names a pin in step.
 // The lines of a group move together, to the newest version that every
-// member has, or not at all. Bump returns the files it changed. A group it
-// cannot move whole stays as it is and stands in the report with why.
-func Bump(ctx context.Context, w *Web, files map[string]string) (map[string]string, Report) {
-	p := &pass{ctx: ctx, w: w, files: maps.Clone(files)}
+// member has, or not at all. refused names each pin the bump may not move
+// to, with why, by its key: an image line's reference, a file line's
+// store path (pins.File.StorePath). Bump returns the files it changed. A
+// group it cannot move whole stays as it is and stands in the report with
+// why.
+func Bump(ctx context.Context, w *Web, files, refused map[string]string) (map[string]string, Report) {
+	p := &pass{ctx: ctx, w: w, files: maps.Clone(files), refused: refused}
 	for _, g := range p.groups() {
 		p.group(g)
 	}
@@ -401,6 +405,9 @@ func (p *pass) move(c *change, m member, l line, key string) error {
 	if now == ref {
 		return nil
 	}
+	if why, ok := p.refused[now]; ok {
+		return fmt.Errorf("the store holds no copy of %s: %s", now, why)
+	}
 	c.files[imagesList] = rewriteImages(c.files[imagesList], map[string]string{ref: now})
 	if strings.HasPrefix(ref, "https://") {
 		return nil
@@ -439,6 +446,9 @@ func (p *pass) moveFile(c *change, l pins.File, ln line, key string) error {
 	if now.Version == l.Version {
 		// the store keeps a version's first upload for good
 		return fmt.Errorf("%s is other bytes under the same version, which the store never serves", now.URL)
+	}
+	if why, ok := p.refused[now.StorePath()]; ok {
+		return fmt.Errorf("the store holds no copy of %s: %s", now.StorePath(), why)
 	}
 	d.pkg, d.oldVersion, d.newVersion = l.Package, l.Version, now.Version
 	for _, df := range dockerfiles {

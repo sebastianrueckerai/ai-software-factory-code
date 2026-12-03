@@ -183,10 +183,14 @@ a check fails:
   in the pull request's text with the error, beside the newer lines the
   rules leave (`opencode v2.4.1`).
 - **The pull request.** The pod hands the changed files and the text back
-  in its log. factoryd commits them on the bot's fork at a new card's
-  branch, copies what they add into the store with the copy pod before
-  the pull request opens, and files the routine's agent card with the
-  pull request on its row. A bump that moves nothing files nothing.
+  in its log. factoryd copies what they add into the store with the copy
+  pod, commits them on the bot's fork at a new card's branch, opens the
+  pull request and files the routine's agent card with the pull request on
+  its row. A group moves only when the store took the copy
+  of each of its new lines: when the copy names a new line as failed,
+  factoryd runs the lookup again with that line refused, which holds its
+  group, and copies again, two lookups at most. A copy pod that fails as
+  a whole opens no pull request. A bump that moves nothing files nothing.
 - **The card.** Its run takes the pull request's head through the checks
   and gates first; a check that fails goes to a session as its finding,
   as on any card. The brief `routines/weekly-bump.md` in the

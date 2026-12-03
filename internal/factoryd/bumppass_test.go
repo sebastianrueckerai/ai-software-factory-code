@@ -92,22 +92,26 @@ func (f *bumpForge) handler(t *testing.T, issues http.HandlerFunc) http.HandlerF
 }
 
 // bumpRun is the code project's runner with the weekly bump of pass bump,
-// main's files at m1, the pod whose bump hands back res and whose copy
-// records the files it got, and the shared log of the forge's calls and
-// the pods' runs.
+// main's files at m1, the pod whose bump hands back res, then each of more
+// in turn, and records the pins refused to it, and whose copy records the
+// files it got and prints copyLog's next, and the shared log of the forge's
+// calls and the pods' runs.
 type bumpRun struct {
-	r      *Runner
-	store  *fakeStore
-	issues *codeIssues
-	wf     *fakeWorkflows
-	forge  *bumpForge
-	copied map[string]string
-	log    []string
+	r       *Runner
+	store   *fakeStore
+	issues  *codeIssues
+	wf      *fakeWorkflows
+	forge   *bumpForge
+	copied  map[string]string
+	copyLog []string
+	refused []string
+	log     []string
 }
 
-func newBumpRun(t *testing.T, res bump.Result) *bumpRun {
+func newBumpRun(t *testing.T, res bump.Result, more ...bump.Result) *bumpRun {
 	t.Helper()
 	b := &bumpRun{}
+	results := append([]bump.Result{res}, more...)
 	b.r, b.store, b.issues, b.wf = routineRunner(t, routineTree(t))
 	b.forge = &bumpForge{log: &b.log, main: map[string]string{}}
 	for _, p := range slices.Concat(bump.Files, upstreamScripts) {
@@ -123,9 +127,19 @@ func newBumpRun(t *testing.T, res bump.Result) *bumpRun {
 		if _, login := secret["password"]; login {
 			b.log = append(b.log, "copy pod")
 			b.copied = secret
-			return "", 0
+			if len(b.copyLog) == 0 {
+				return "", 0
+			}
+			out := b.copyLog[0]
+			b.copyLog = b.copyLog[1:]
+			return out, 1
 		}
 		b.log = append(b.log, "bump pod")
+		b.refused = append(b.refused, secret["refused.json"])
+		res := results[0]
+		if len(results) > 1 {
+			results = results[1:]
+		}
 		return bumpLog(t, res), 0
 	}
 	b.r.Upstream = u
@@ -248,4 +262,89 @@ func TestRoutineRunBumpRefusesAFileNoBumpWrites(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the bump pod handed back .forgejo/workflows/pr.yml, which is no file of a bump") || len(b.forge.commits) != 0 {
 		t.Errorf("err %v, commits %v", err, b.forge.commits)
 	}
+}
+
+// A group moves only when the store took the copy of each new pin: the
+// copy names the buildkit file as failed, so the lookup runs again with
+// that pin refused, the second copy takes what is left, and the pull
+// request carries the second lookup's files and text, where the group
+// stands as not resolved.
+func TestRoutineRunBumpHoldsTheGroupWhoseCopyFailed(t *testing.T) {
+	const buildkit = "buildkit v0.35.1 buildkit-v0.35.1.linux-amd64.tar.gz https://github.com/moby/buildkit/releases/download/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz " +
+		"1c778f5e6d1f4bc4d1d8f2b8a6c5e7f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5 group buildkit\n"
+	first := bump.Result{Files: map[string]string{"upstream-files.txt": buildkit + bumped.Files["upstream-files.txt"]},
+		Report: bump.Report{Moved: []string{"buildkit v0.34.2 → v0.35.1", "node v24.22.2 → v24.22.3"}}}
+	second := bump.Result{Files: map[string]string{"upstream-files.txt": bumped.Files["upstream-files.txt"]},
+		Report: bump.Report{Moved: []string{"node v24.22.2 → v24.22.3"},
+			Failed: []string{"group buildkit: buildkit v0.34.2: the store holds no copy of buildkit/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz: the upload failed"}}}
+	b := newBumpRun(t, first, second)
+	b.copyLog = []string{"finding: upstream-files: buildkit/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz: the upload failed\n" +
+		"finding: upstream-files: go-modules/abc/go-modules.tar.gz: the tarball failed\n"}
+	if _, err := b.RoutineRun(t); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"{}", `{"buildkit/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz":"the upload failed"}`}; !slices.Equal(b.refused, want) {
+		t.Errorf("refused %q, want %q: the second lookup refuses the new pin the copy failed, not the tarball", b.refused, want)
+	}
+	if want := []string{"bump pod", "copy pod", "bump pod", "copy pod", "POST " + codeRepoAPI + "/pulls"}; !slices.Equal(slices.DeleteFunc(slices.Clone(b.log), func(e string) bool {
+		return e != "bump pod" && e != "copy pod" && e != "POST "+codeRepoAPI+"/pulls"
+	}), want) {
+		t.Errorf("log %q, want %q", b.log, want)
+	}
+	if b.copied["upstream-files.txt"] != second.Files["upstream-files.txt"] {
+		t.Errorf("the second copy got %q, want the second lookup's list", b.copied["upstream-files.txt"])
+	}
+	if len(b.forge.pulls) != 1 || b.forge.pulls[0]["body"] != strings.TrimSpace(second.Report.Text()) {
+		t.Errorf("pulls %v, want the second lookup's text alone", b.forge.pulls)
+	}
+	got := ""
+	for _, f := range b.forge.commits[0]["files"].([]any) {
+		if f := f.(map[string]any); f["path"] == "upstream-files.txt" {
+			content, _ := base64.StdEncoding.DecodeString(f["content"].(string))
+			got = string(content)
+		}
+	}
+	if got != second.Files["upstream-files.txt"] {
+		t.Errorf("committed %q, want the second lookup's list", got)
+	}
+}
+
+// A copy that fails as a whole moves no pin: the routine's run fails with
+// why, and no pull request opens.
+func TestRoutineRunBumpWhoseCopyFailsOpensNothing(t *testing.T) {
+	b := newBumpRun(t, bumped)
+	podKube(b.r.Upstream).run = func(secret map[string]string) (string, int32) {
+		if _, login := secret["password"]; login {
+			return "crane: command not found\n", 127
+		}
+		return bumpLog(t, bumped), 0
+	}
+	_, err := b.RoutineRun(t)
+	if err == nil || !strings.HasPrefix(err.Error(), "the copy into the store before the pull request: the upstream copy pod failed with exit 127") || len(b.forge.pulls) != 0 {
+		t.Errorf("err %v, pulls %v: want the copy's failure and no pull request", err, b.forge.pulls)
+	}
+}
+
+// A copy that names a new pin as failed in each of bumpRounds lookups
+// moves nothing: the run fails with the last copy's findings, and no pull
+// request opens.
+func TestRoutineRunBumpWhoseCopiesKeepFailingOpensNothing(t *testing.T) {
+	var results []bump.Result
+	var logs []string
+	for _, v := range []string{"v24.22.3", "v24.22.4"} {
+		results = append(results, bump.Result{Files: map[string]string{"upstream-files.txt": "node " + v + " node-" + v + "-linux-x64.tar.xz https://nodejs.org/dist/" + v + "/node-" + v + "-linux-x64.tar.xz " + strings.Repeat("a", 64) + "\n"},
+			Report: bump.Report{Moved: []string{"node v24.22.2 → " + v}}})
+		logs = append(logs, "finding: upstream-files: node/"+v+"/node-"+v+"-linux-x64.tar.xz: the upload failed\n")
+	}
+	b := newBumpRun(t, results[0], results[1:]...)
+	b.copyLog = logs
+	_, err := b.RoutineRun(t)
+	if want := "the copy into the store failed for a new pin in each of 2 lookups, so no group moves: upstream-files: node/v24.22.4/node-v24.22.4-linux-x64.tar.xz: the upload failed"; err == nil || !strings.Contains(err.Error(), want) || len(b.forge.pulls) != 0 || len(b.refused) != 2 {
+		t.Errorf("err %v, pulls %v, refused %q: want %q, no pull request and two lookups", err, b.forge.pulls, b.refused, want)
+	}
+}
+
+// RoutineRun runs the weekly bump once, by its cron.
+func (b *bumpRun) RoutineRun(t *testing.T) (RoutineRunResult, error) {
+	return b.r.RoutineRun(t.Context(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: time.Now()})
 }

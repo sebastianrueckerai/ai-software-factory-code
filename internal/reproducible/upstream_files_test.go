@@ -415,7 +415,7 @@ func TestUpstreamFilesUploadWhatTheStoreLacks(t *testing.T) {
 	cmd = exec.Command(script, "moved")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "REGISTRY_USER=u", "REGISTRY_PASSWORD=p")
-	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "moved v4 moved.zip: the store holds sha256 "+sum("old bytes")+", the line pins "+newsum) {
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "moved/v4/moved.zip: the store holds sha256 "+sum("old bytes")+", the line pins "+newsum) {
 		t.Errorf("upstream-files on a store copy of other bytes: %v: %s, want moved.zip named with both sums", err, out)
 	}
 	calls, err := os.ReadFile(filepath.Join(dir, "calls"))

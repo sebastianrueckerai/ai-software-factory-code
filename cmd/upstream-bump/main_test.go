@@ -74,7 +74,7 @@ func TestTheCommandHandsBackTheBumpGoAndNpmMade(t *testing.T) {
 		return nil
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, true, w, cmd, &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, true, nil, w, cmd, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	if want := []string{": go get -tool golang.org/x/vuln/cmd/govulncheck@latest", "/opencode-plugin: npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}; !reflect.DeepEqual(calls, want) {
@@ -112,7 +112,7 @@ func TestAFailedGoStepIsNamedAndTheBumpStands(t *testing.T) {
 		return errors.New("go get -tool golang.org/x/vuln/cmd/govulncheck@latest: exit status 1: proxy.golang.org: no such host")
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, true, w, cmd, &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, true, nil, w, cmd, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	got, err := bump.DecodeResult(stdout.String())
