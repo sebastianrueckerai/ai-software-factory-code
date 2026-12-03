@@ -44,6 +44,8 @@ type Project struct {
 	Envelope policy.Envelope
 	// Budget is the file's budget block; nil without one.
 	Budget *policy.ProjectBudget
+	// CacheGiB is the cap of each of its two caches.
+	CacheGiB int
 	// Tokens name a seed project's seeded secrets.
 	Tokens policy.SeedTokens
 	// Process names the process the project's cards follow and Tracks are
@@ -149,7 +151,7 @@ func projectsOf(rows []Project, v policy.Version) []Project {
 			p.Tokens = *c.Tokens
 		}
 		p.Template, p.TemplateFiles, p.Images = c.Template, v.Templates[c.Template], c.Images
-		p.Companions = c.Companions
+		p.Companions, p.CacheGiB = c.Companions, c.CacheCap()
 		byName[name] = p
 	}
 	out := slices.Collect(maps.Values(byName))

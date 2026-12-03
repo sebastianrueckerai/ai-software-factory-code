@@ -2943,7 +2943,7 @@ func (r *Runner) setupNamespace(ctx context.Context, t *Task, base ForgejoToken)
 			return copyPullSecret(ctx, r.kube, r.cfg.FactoryNamespace, r.cfg.PullSecret, ns)
 		}},
 		{"cache claim", func() error {
-			return r.kube.Create(ctx, core+"/persistentvolumeclaims", cacheClaim(cache))
+			return r.kube.Create(ctx, core+"/persistentvolumeclaims", cacheClaim(cache, p.CacheGiB))
 		}},
 	}
 	for _, step := range steps {

@@ -1584,7 +1584,7 @@ func (h *smokeHub) spawner(t *testing.T, kube *fakeKube) (*CISpawner, CIRepo) {
 	t.Cleanup(srv.Close)
 	kube.sourceData["factory/forgejo-registry"] = map[string]string{".dockerconfigjson": "{}"}
 	builds, _, _ := newTestBuildVMs(t, 2)
-	repo := CIRepo{Repo: Repo{Owner: "demo", Name: "demo"}, Token: "projects-tok", Project: "demo", Cache: "cache-ci-demo", Staging: "demo-staging"}
+	repo := CIRepo{Repo: Repo{Owner: "demo", Name: "demo"}, Token: "projects-tok", Project: "demo", Cache: "cache-ci-demo", CacheGiB: 10, Staging: "demo-staging"}
 	cfg := testCIConfig()
 	cfg.Repos = func(context.Context) ([]CIRepo, error) { return []CIRepo{repo}, nil }
 	spawner, err := NewCISpawner(cfg, &Forgejo{BaseURL: srv.URL, HTTP: srv.Client()}, kube, builds)

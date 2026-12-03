@@ -994,17 +994,18 @@ func (k *InClusterKube) ServicePods(ctx context.Context, namespace, selector str
 const CacheClass = "factory-cache"
 
 // cacheClaim is the claim manifest of the cache of name, class
-// CacheClass, 20Gi ReadWriteOnce — local-path does not enforce the
-// request — so every namespace's claim of one name reaches one
-// directory on a node. The provision and the CI spawner Create it.
-func cacheClaim(name string) map[string]any {
+// CacheClass, ReadWriteOnce, so every namespace's claim of one name
+// reaches one directory on a node. It requests the cache's cap of gib:
+// local-path does not enforce it, and infra's setup prunes the directory
+// to it. The provision and the CI spawner Create it.
+func cacheClaim(name string, gib int) map[string]any {
 	return map[string]any{
 		"apiVersion": "v1", "kind": "PersistentVolumeClaim",
 		"metadata": map[string]any{"name": name},
 		"spec": map[string]any{
 			"storageClassName": CacheClass,
 			"accessModes":      []any{"ReadWriteOnce"},
-			"resources":        map[string]any{"requests": map[string]any{"storage": "20Gi"}},
+			"resources":        map[string]any{"requests": map[string]any{"storage": strconv.Itoa(gib) + "Gi"}},
 		},
 	}
 }

@@ -64,7 +64,7 @@ func TestCISpawnerSpawnsOnlyWhatFitsTheNodesStorage(t *testing.T) {
 // cache, whether or not a pod mounts it: the directory outlives its pods. A
 // pod of 15 GiB with one project's two caches needs 15 + 2 x 10 = 35 GiB.
 func TestCISpawnerReservesEveryCachesCapOnEveryNode(t *testing.T) {
-	demo := CIRepo{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", Cache: "cache-ci-demo", AgentCache: "cache-agent-demo"}
+	demo := CIRepo{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", Cache: "cache-ci-demo", AgentCache: "cache-agent-demo", CacheGiB: 10}
 	for name, tc := range map[string]struct {
 		repos []CIRepo
 		node  int64 // allocatable, GiB
@@ -104,7 +104,7 @@ func TestCISpawnerPinsThePodToTheNodeItChose(t *testing.T) {
 	hub := &ciHub{jobs: []CIJob{{ID: 1, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
 	spawner := newTestCISpawner(t, kube, hub)
 	spawner.cfg.Repos = func(context.Context) ([]CIRepo, error) {
-		return []CIRepo{{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", Cache: "cache-ci-demo", AgentCache: "cache-agent-demo"}}, nil
+		return []CIRepo{{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", Cache: "cache-ci-demo", AgentCache: "cache-agent-demo", CacheGiB: 10}}, nil
 	}
 	spawner.poll(context.Background())
 	pod := kube.pods["factory-agents-ci-1/"+ciPodName]
@@ -137,7 +137,7 @@ func TestCISpawnerSaysWhenTheReserveLeavesNoRoom(t *testing.T) {
 	spawner := newTestCISpawner(t, kube, hub)
 	spawner.cfg.Queue = NewCIQueue(m)
 	spawner.cfg.Repos = func(context.Context) ([]CIRepo, error) {
-		return []CIRepo{{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", Cache: "cache-ci-demo", AgentCache: "cache-agent-demo"}}, nil
+		return []CIRepo{{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", Cache: "cache-ci-demo", AgentCache: "cache-agent-demo", CacheGiB: 10}}, nil
 	}
 	spawner.poll(context.Background())
 	want := "the caches' caps leave no node room for a pull request runner pod: 20 GiB reserved on every node for 2 caches (cache-ci-demo, cache-agent-demo), the roomiest node has 34 GiB free of requests and the pod requests 15 GiB; pull request jobs stay queued"
@@ -160,7 +160,7 @@ func TestCISpawnerRaisesAJobNoNodeHasRoomFor(t *testing.T) {
 	hub := &ciHub{jobs: []CIJob{{ID: 1, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
 	spawner := newTestCISpawner(t, kube, hub)
 	spawner.cfg.Repos = func(context.Context) ([]CIRepo, error) {
-		return []CIRepo{{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", Cache: "cache-ci-demo", AgentCache: "cache-agent-demo"}}, nil
+		return []CIRepo{{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", Cache: "cache-ci-demo", AgentCache: "cache-agent-demo", CacheGiB: 10}}, nil
 	}
 	at := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 	spawner.now = func() time.Time { return at }
@@ -231,16 +231,26 @@ func TestCISpawnerFitsCPUMemoryAndTaintsBesideStorage(t *testing.T) {
 	}
 }
 
-// Each cache counts once, whatever the number of repositories that name it.
+// Each cache counts once at its project's cap, whatever the number of
+// repositories that name it.
 func TestCacheReserveCountsEachCacheOnce(t *testing.T) {
 	repos := []CIRepo{
-		{Cache: "cache-ci-a", AgentCache: "cache-agent-a"},
-		{Cache: "cache-ci-a", AgentCache: "cache-agent-a"},
-		{Cache: "cache-ci-b", AgentCache: "cache-agent-b"},
+		{Cache: "cache-ci-a", AgentCache: "cache-agent-a", CacheGiB: 10},
+		{Cache: "cache-ci-a", AgentCache: "cache-agent-a", CacheGiB: 10},
+		{Cache: "cache-ci-b", AgentCache: "cache-agent-b", CacheGiB: 2},
 		{},
 	}
-	if got := cacheReserve(repos); got != 4*cacheCapBytes {
-		t.Fatalf("reserve = %d GiB, want 4 caches x 10 GiB", got/gi)
+	if got := cacheReserve(repos); got != 24*gi {
+		t.Fatalf("reserve = %d GiB, want 2 caches x 10 GiB + 2 caches x 2 GiB", got/gi)
+	}
+}
+
+// A cache's claim requests its project's cap, which infra's setup prunes
+// the directory to.
+func TestCacheClaimRequestsTheCap(t *testing.T) {
+	got := cacheClaim("cache-ci-m", 2)["spec"].(map[string]any)["resources"].(map[string]any)["requests"].(map[string]any)["storage"]
+	if got != "2Gi" {
+		t.Fatalf("storage request = %v, want 2Gi", got)
 	}
 }
 

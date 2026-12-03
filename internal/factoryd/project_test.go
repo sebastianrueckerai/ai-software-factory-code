@@ -84,6 +84,7 @@ func TestProjectsOf(t *testing.T) {
 	demo.GitToken, demo.MergeToken = "g", "m"
 	demo.Envelope = policy.Envelope{MonthlyEUR: 5, ServerTypes: []string{"cx23"}, MaxCount: 1, MaxLeaseHours: 2, Standing: policy.Standing{ServerTypes: []string{}}}
 	demo.Egress = []string{"api.example.com"}
+	demo.CacheGiB = policy.DefaultCacheGiB
 	if !reflect.DeepEqual(got[2], demo) {
 		t.Fatalf("demo-app = %+v\nwant %+v", got[2], demo)
 	}
@@ -213,6 +214,7 @@ func TestPGProjects(t *testing.T) {
 	want := demoProject()
 	want.Envelope = policy.Envelope{MonthlyEUR: 5, ServerTypes: []string{"cx23"}, MaxCount: 1, MaxLeaseHours: 2, Standing: policy.Standing{ServerTypes: []string{}}}
 	want.Egress = []string{"api.example.com"}
+	want.CacheGiB = policy.DefaultCacheGiB
 	want.ReadTokenHash, want.HookSecretHash, want.PullToken, want.GitToken, want.MergeToken, want.GateToken, want.ChatToken, want.HostKeyHash, want.StagingHash =
 		"h1", "k1", "p1", "g1", "m1", "a1", "c1", "s1", "t1"
 	want.CreatedAt, want.UpdatedAt = got.CreatedAt, got.UpdatedAt
@@ -264,5 +266,19 @@ func TestProjectsOfCompanions(t *testing.T) {
 	want := []policy.Companion{{Repository: "sf/ai-software-factory-infra", Sandbox: true}, {Repository: "sf/other"}}
 	if !reflect.DeepEqual(demo.Companions, want) {
 		t.Fatalf("companions = %+v, want %+v", demo.Companions, want)
+	}
+}
+
+// A project carries its file's cache cap, and the default without one.
+func TestProjectsOfCacheCap(t *testing.T) {
+	files := testFiles(testPolicyYAML)
+	files["projects/demo-app.yaml"] = []byte(policy.Header("projects/demo-app.yaml") + "\n" + demoFile + "cache_gib: 2\n")
+	tree, err := policy.ParseTree(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := projectsOf(nil, policy.Version{ID: 1, Tree: tree})
+	if got[0].CacheGiB != 10 || got[1].Name != "demo-app" || got[1].CacheGiB != 2 {
+		t.Fatalf("caps = %s %d, %s %d; want the default 10, then demo-app's 2", got[0].Name, got[0].CacheGiB, got[1].Name, got[1].CacheGiB)
 	}
 }

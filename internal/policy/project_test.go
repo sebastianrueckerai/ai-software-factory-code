@@ -614,3 +614,28 @@ func TestProjectStepsRoundTrip(t *testing.T) {
 		t.Fatalf("project schema steps = %+v, want an object of the three keys of StepChange", step)
 	}
 }
+
+// A project's cache_gib caps each of its caches below the default; absent,
+// the default holds, and a cap outside 1 to the default is refused.
+func TestProjectCacheCap(t *testing.T) {
+	with := func(line string) map[string][]byte {
+		files := fixtureTree(t)
+		files["projects/demo-app.yaml"] = append(files["projects/demo-app.yaml"], line...)
+		return files
+	}
+	for line, want := range map[string]int{"cache_gib: 2\n": 2, "": 10} {
+		tree, err := ParseTree(with(line))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := tree.Projects["demo-app"].CacheCap(); got != want {
+			t.Errorf("%q: CacheCap = %d, want %d", line, got, want)
+		}
+	}
+	for _, n := range []string{"11", "-1"} {
+		want := "project demo-app: cache_gib " + n + ": set 1 to 10 GiB, or leave it out for 10"
+		if _, err := ParseTree(with("cache_gib: " + n + "\n")); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("cache_gib %s: ParseTree error = %v, want it to contain %q", n, err, want)
+		}
+	}
+}

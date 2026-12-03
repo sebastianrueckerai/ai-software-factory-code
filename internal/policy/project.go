@@ -61,6 +61,10 @@ var DefaultProject = ProjectDefault{Quota: Quota{CPU: "2", Memory: "4Gi", Storag
 // slot at once when its file sets no work_in_progress.
 const DefaultWorkInProgress = 5
 
+// DefaultCacheGiB is the cap of each of a project's two caches, in GiB,
+// when its file sets no cache_gib, and the largest cap a file may set.
+const DefaultCacheGiB = 10
+
 // DefaultSurge is how many sessions beyond work_in_progress a project's
 // resumed cards may hold at once when its file sets no surge.
 const DefaultSurge = 2
@@ -327,6 +331,11 @@ type ProjectConfig struct {
 	// stamp, the queued cards a slot has not taken yet; a filing at the
 	// cap refuses. Absent: 8.
 	QueueCap int `yaml:"queue_cap,omitempty" json:"queue_cap,omitempty"`
+	// CacheGiB caps each of the project's two caches, its CI cache and its
+	// agents' cache: every node keeps this much room for each, and infra's
+	// prune holds the cache to it. 1 to DefaultCacheGiB; absent:
+	// DefaultCacheGiB.
+	CacheGiB int `yaml:"cache_gib,omitempty" json:"cache_gib,omitempty"`
 	// RefillBelow is the queue depth the project's roadmap pull wakes at:
 	// when the waiting cards fall below it, one turn reads the doc
 	// repository's roadmap and files its ripe items. Absent or 0: no
@@ -489,6 +498,10 @@ type Companion struct {
 	// /workspace/companions/<name>; absent: no clone, the gates still pin.
 	Sandbox bool `yaml:"sandbox,omitempty" json:"sandbox,omitempty"`
 }
+
+// CacheCap is the cap of each of the project's caches in GiB: its
+// cache_gib, else DefaultCacheGiB.
+func (p ProjectConfig) CacheCap() int { return cmp.Or(p.CacheGiB, DefaultCacheGiB) }
 
 // AutonomyState is the project's autonomy as the selector shows it: full
 // auto when autonomous runs merge_rule auto, else the level, else
@@ -748,6 +761,9 @@ func (p ProjectConfig) Validate(name string) error {
 	}
 	if p.WorkInProgress < 0 {
 		bad("work_in_progress %d: a count of cards", p.WorkInProgress)
+	}
+	if p.CacheGiB < 0 || p.CacheGiB > DefaultCacheGiB {
+		bad("cache_gib %d: set 1 to %d GiB, or leave it out for %d", p.CacheGiB, DefaultCacheGiB, DefaultCacheGiB)
 	}
 	if p.Surge != nil && *p.Surge < 0 {
 		bad("surge %d: a count of cards", *p.Surge)
