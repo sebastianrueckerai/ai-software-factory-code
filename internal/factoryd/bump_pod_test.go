@@ -48,16 +48,16 @@ func TestBumpPodRunsUpstreamBumpOverMainsFilesWithoutALogin(t *testing.T) {
 				t.Errorf("namespace %s %v: not one the sweep takes", ns, k.namespaces[ns])
 			}
 		}
-		wantSecret := map[string]string{"refused.json": `{"buildkit/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz":"the upload failed"}`}
+		wantSecret := map[string]string{"refused.json": `{"buildkit/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz":"the upload failed"}`, "only": "buildkit"}
 		for p, b := range bumpFiles() {
 			wantSecret[path.Base(p)] = string(b)
 		}
 		if !maps.Equal(secret, wantSecret) {
-			t.Errorf("the pod's Secret = %v, want main's files and the refused pins alone %v", secret, wantSecret)
+			t.Errorf("the pod's Secret = %v, want main's files, the refused pins and the one group alone %v", secret, wantSecret)
 		}
 		return bumpLog(t, want), 0
 	}
-	got, err := u.Bump(t.Context(), bumpFiles(), map[string]string{"buildkit/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz": "the upload failed"})
+	got, err := u.Bump(t.Context(), bumpFiles(), map[string]string{"buildkit/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz": "the upload failed"}, "buildkit")
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Bump = %+v, %v; want %+v", got, err, want)
 	}
@@ -92,24 +92,28 @@ func TestBumpPodThatFailsSaysWhy(t *testing.T) {
 	podKube(u).run = func(map[string]string) (string, int32) {
 		return "bash: line 13: upstream-bump: command not found\n", 127
 	}
-	_, err := u.Bump(t.Context(), bumpFiles(), nil)
+	_, err := u.Bump(t.Context(), bumpFiles(), nil, "")
 	if err == nil || !strings.HasPrefix(err.Error(), "the bump pod failed with exit 127: bash: line 13: upstream-bump: command not found") {
 		t.Errorf("err = %v", err)
 	}
 	podKube(u).run = func(map[string]string) (string, int32) { return "go: downloading x\n", 0 }
-	if _, err := u.Bump(t.Context(), bumpFiles(), nil); err == nil || err.Error() != "the log holds no result between its marker lines" {
+	if _, err := u.Bump(t.Context(), bumpFiles(), nil, ""); err == nil || err.Error() != "the log holds no result between its marker lines" {
 		t.Errorf("a pod that printed no result: %v", err)
 	}
 }
 
 // The program puts each file at its repository path and runs upstream-bump
-// there over the refused pins, whose last lines are the result.
+// there over the refused pins and the one group, whose last lines are the
+// result.
 func TestBumpPodProgramRunsUpstreamBumpOverTheFilesInPlace(t *testing.T) {
 	in, bin := t.TempDir(), t.TempDir()
 	for p, b := range bumpFiles() {
 		if err := os.WriteFile(filepath.Join(in, path.Base(p)), b, 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(in, bumpOnly), []byte("group go"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	stub := "#!/bin/sh\nfor f in " + strings.Join(bump.Files, " ") + "; do grep -qx \"main's $f\" \"$f\" || { echo \"$f is not in place\"; exit 3; }; done\necho \"upstream-bump $*\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "upstream-bump"), []byte(stub), 0o755); err != nil {
@@ -118,7 +122,7 @@ func TestBumpPodProgramRunsUpstreamBumpOverTheFilesInPlace(t *testing.T) {
 	cmd := exec.Command("bash", "-c", strings.ReplaceAll(bumpProgram, upstreamSecretDir, in))
 	cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "TMPDIR=" + t.TempDir()}
 	out, err := cmd.CombinedOutput()
-	if err != nil || string(out) != "upstream-bump -result -refused "+in+"/refused.json\n" {
+	if err != nil || string(out) != "upstream-bump -result -refused "+in+"/refused.json -only group go\n" {
 		t.Errorf("the program: %v: %s", err, out)
 	}
 }

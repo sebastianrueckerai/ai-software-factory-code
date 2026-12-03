@@ -55,7 +55,7 @@ func (r *Runner) bumpPass(ctx context.Context, p Project, rt policy.Routine, bri
 		refused  = map[string]string{}
 	)
 	for round := 1; ; round++ {
-		if res, err = r.Upstream.Bump(ctx, files, refused); err != nil {
+		if res, err = r.Upstream.Bump(ctx, files, refused, ""); err != nil {
 			return Task{}, IssueRef{}, "", err
 		}
 		if len(res.Files) == 0 {

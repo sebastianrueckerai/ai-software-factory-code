@@ -74,7 +74,7 @@ func TestTheCommandHandsBackTheBumpGoAndNpmMade(t *testing.T) {
 		return nil
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, true, nil, w, cmd, &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, true, nil, "", w, cmd, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	if want := []string{": go get -tool golang.org/x/vuln/cmd/govulncheck@latest", "/opencode-plugin: npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}; !reflect.DeepEqual(calls, want) {
@@ -100,6 +100,35 @@ func TestTheCommandHandsBackTheBumpGoAndNpmMade(t *testing.T) {
 			t.Errorf("the text lacks %q or does not lead the output:\n%s", line, stdout.String())
 		}
 	}
+	if want := []bump.Move{{Group: "opencode v1.19.5", From: "v1.19.5", To: "v1.19.6"}, {Group: bump.Govulncheck, From: "v1.9.0", To: "v1.10.0"}}; !reflect.DeepEqual(got.Report.Groups, want) {
+		t.Errorf("groups %v, want %v", got.Report.Groups, want)
+	}
+}
+
+// A bump of one group runs no go step unless that group is govulncheck's
+// module: the opencode line moves alone, with its plugin's lockfile.
+func TestABumpOfOneGroupLeavesGovulncheck(t *testing.T) {
+	dir := repo(t)
+	w := &bump.Web{Client: &http.Client{Transport: web{
+		"https://api.github.com/repos/anomalyco/opencode/releases?per_page=100":                     `[{"tag_name":"v1.19.6"},{"tag_name":"v1.19.5"}]`,
+		"https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-linux-x64.tar.gz": "opencode v1.19.6\n",
+	}}}
+	var calls []string
+	cmd := func(ctx context.Context, at, name string, args ...string) error {
+		calls = append(calls, strings.TrimPrefix(at, dir)+": "+name+" "+strings.Join(args, " "))
+		return nil
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), dir, true, nil, "opencode v1.19.5", w, cmd, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if want := []string{"/opencode-plugin: npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}; !reflect.DeepEqual(calls, want) {
+		t.Errorf("calls %q, want %q", calls, want)
+	}
+	got, err := bump.DecodeResult(stdout.String())
+	if want := []bump.Move{{Group: "opencode v1.19.5", From: "v1.19.5", To: "v1.19.6"}}; err != nil || !reflect.DeepEqual(got.Report.Groups, want) {
+		t.Errorf("groups %v (%v), want %v", got.Report.Groups, err, want)
+	}
 }
 
 // A go or npm step that fails is named in the text; the bump stands.
@@ -112,7 +141,7 @@ func TestAFailedGoStepIsNamedAndTheBumpStands(t *testing.T) {
 		return errors.New("go get -tool golang.org/x/vuln/cmd/govulncheck@latest: exit status 1: proxy.golang.org: no such host")
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, true, nil, w, cmd, &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, true, nil, "", w, cmd, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	got, err := bump.DecodeResult(stdout.String())

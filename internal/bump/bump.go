@@ -48,7 +48,27 @@ type Report struct {
 	// and why: the group, the member, then ": " and the error. A line of no
 	// group is named by its pin alone.
 	Failed []string `json:"failed,omitempty"`
+	// Groups names each group that moved, with the version it stood at and
+	// the version it moved to.
+	Groups []Move `json:"groups,omitempty"`
 }
+
+// Move is one group's move: the group's key (group.key, PostgreSQL or
+// Govulncheck), and the version its first line stood at and moved to. A
+// group that kept its tag and took a new digest moved from a version to
+// the same version.
+type Move struct {
+	Group string `json:"group"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+}
+
+// The keys of the two moves outside the lists: the PostgreSQL packages of
+// the Dockerfiles, and govulncheck's module in go.mod (cmd/upstream-bump).
+const (
+	PostgreSQL  = "postgresql"
+	Govulncheck = "govulncheck"
+)
 
 // Text is the report as the pull request's description.
 func (r Report) Text() string {
@@ -104,16 +124,23 @@ type download struct {
 // The lines of a group move together, to the newest version that every
 // member has, or not at all. refused names each pin the bump may not move
 // to, with why, by its key: an image line's reference, a file line's
-// store path (pins.File.StorePath). Bump returns the files it changed. A
-// group it cannot move whole stays as it is and stands in the report with
-// why.
-func Bump(ctx context.Context, w *Web, files, refused map[string]string) (map[string]string, Report) {
+// store path (pins.File.StorePath). only, when set, names the one group
+// that may move, by its key (Move.Group): every other group stays and is
+// not looked up. Bump returns the files it changed. A group it cannot move
+// whole stays as it is and stands in the report with why.
+func Bump(ctx context.Context, w *Web, files, refused map[string]string, only string) (map[string]string, Report) {
 	p := &pass{ctx: ctx, w: w, files: maps.Clone(files), refused: refused}
 	for _, g := range p.groups() {
-		p.group(g)
+		if only == "" || g.key() == only {
+			p.group(g)
+		}
 	}
-	p.postgresql()
-	p.goMod()
+	if only == "" || only == PostgreSQL {
+		p.postgresql()
+	}
+	if only == "" || only == theGoGroup {
+		p.goMod()
+	}
 	p.plugin()
 	changed := map[string]string{}
 	for path, s := range p.files {
@@ -133,6 +160,16 @@ func (p *pass) failed(format string, a ...any) {
 type group struct {
 	name    string
 	members []member
+}
+
+// key names g in a bump: its name, or for a line of no group its pin
+// without the digest.
+func (g *group) key() string {
+	if g.name != "" {
+		return g.name
+	}
+	pin, _, _ := strings.Cut(g.members[0].pin(), "@")
+	return pin
 }
 
 // prefix starts a line of the report on g's member.
@@ -163,6 +200,21 @@ func (m member) pin() string {
 		return m.file.Package + " " + m.file.Version
 	}
 	return m.img.Ref
+}
+
+// version is m's version as the report names it: an image's tag, the
+// release of a file in the images' list, a file line's version.
+func (m member) version() string {
+	switch {
+	case m.file != nil:
+		return m.file.Version
+	case strings.HasPrefix(m.img.Ref, "https://"):
+		u, _, _ := strings.Cut(m.img.Ref, "@")
+		_, tag, _ := fileSource(u)
+		return tag
+	}
+	_, tag, _, _ := splitImage(m.img.Ref)
+	return tag
 }
 
 // label is m's name without its version: an image's name, a file's URL
@@ -300,15 +352,23 @@ func (p *pass) group(g *group) {
 	}
 	key := p.common(g, lines)
 	c := &change{files: maps.Clone(p.files)}
+	var to string
 	for i, m := range g.members {
-		if err := p.move(c, m, lines[i], key); err != nil {
+		now, err := p.move(c, m, lines[i], key)
+		if err != nil {
 			p.failed("%s%s: %v", g.prefix(), m.pin(), err)
 			return
+		}
+		if i == 0 {
+			to = now.version()
 		}
 	}
 	p.files = c.files
 	p.report.Moved = append(p.report.Moved, c.moved...)
 	p.downloads = append(p.downloads, c.downloads...)
+	if len(c.moved) > 0 {
+		p.report.Groups = append(p.report.Groups, Move{Group: g.key(), From: g.members[0].version(), To: to})
+	}
 }
 
 // look is member m's line, and names the newer line its rule leaves.
@@ -392,10 +452,12 @@ type change struct {
 }
 
 // move moves member m of line l to key in c, each place that names it
-// with it. key "" keeps a member's version.
-func (p *pass) move(c *change, m member, l line, key string) error {
+// with it, and returns m as it stands after. key "" keeps a member's
+// version.
+func (p *pass) move(c *change, m member, l line, key string) (member, error) {
 	if m.file != nil {
-		return p.moveFile(c, *m.file, l, key)
+		now, err := p.moveFile(c, *m.file, l, key)
+		return member{file: &now}, err
 	}
 	ref, now := m.img.Ref, ""
 	name, tag, digest, ok := splitImage(ref)
@@ -403,7 +465,7 @@ func (p *pass) move(c *change, m member, l line, key string) error {
 		u, sum, _ := strings.Cut(ref, "@sha256:")
 		d, err := p.download(u, sum, "", l, key)
 		if err != nil {
-			return err
+			return m, err
 		}
 		if d.from != d.to {
 			c.moved = append(c.moved, fmt.Sprintf("%s → %s", d.from, d.to))
@@ -413,7 +475,7 @@ func (p *pass) move(c *change, m member, l line, key string) error {
 		pick := l.at[key]
 		at, err := amd64Digest(p.ctx, p.w, name, pick)
 		if err != nil {
-			return err
+			return m, err
 		}
 		now = name + ":" + pick + "@" + at
 		switch {
@@ -424,26 +486,28 @@ func (p *pass) move(c *change, m member, l line, key string) error {
 		}
 	}
 	if now == ref {
-		return nil
+		return m, nil
 	}
 	if why, ok := p.refused[now]; ok {
-		return fmt.Errorf("the store holds no copy of %s: %s", now, why)
+		return m, fmt.Errorf("the store holds no copy of %s: %s", now, why)
 	}
+	img := *m.img
+	img.Ref = now
 	c.files[imagesList] = rewriteImages(c.files[imagesList], map[string]string{ref: now})
 	if strings.HasPrefix(ref, "https://") {
-		return nil
+		return member{img: &img}, nil
 	}
 	for _, df := range dockerfiles {
 		c.files[df] = strings.ReplaceAll(c.files[df], ref, now)
 	}
 	if name == debianImage {
-		return p.moveSnapshot(c, now)
+		return member{img: &img}, p.moveSnapshot(c, now)
 	}
-	return nil
+	return member{img: &img}, nil
 }
 
-// moveFile moves file line l as move does.
-func (p *pass) moveFile(c *change, l pins.File, ln line, key string) error {
+// moveFile moves file line l as move does, and returns the line after.
+func (p *pass) moveFile(c *change, l pins.File, ln line, key string) (pins.File, error) {
 	var d download
 	var err error
 	if l.URL == vulnDBURL {
@@ -453,7 +517,7 @@ func (p *pass) moveFile(c *change, l pins.File, ln line, key string) error {
 		d, err = p.download(l.URL, l.SHA256, l.Version, ln, key)
 	}
 	if err != nil {
-		return err
+		return l, err
 	}
 	now := l
 	if d.oldVersion != d.newVersion {
@@ -462,25 +526,25 @@ func (p *pass) moveFile(c *change, l pins.File, ln line, key string) error {
 	}
 	now.URL, now.SHA256 = d.newURL, d.newSum
 	if now == l {
-		return nil
+		return l, nil
 	}
 	if now.Version == l.Version {
 		// the store keeps a version's first upload for good
-		return fmt.Errorf("%s is other bytes under the same version, which the store never serves", now.URL)
+		return l, fmt.Errorf("%s is other bytes under the same version, which the store never serves", now.URL)
 	}
 	if why, ok := p.refused[now.StorePath()]; ok {
-		return fmt.Errorf("the store holds no copy of %s: %s", now.StorePath(), why)
+		return l, fmt.Errorf("the store holds no copy of %s: %s", now.StorePath(), why)
 	}
 	d.pkg, d.oldVersion, d.newVersion = l.Package, l.Version, now.Version
 	for _, df := range dockerfiles {
 		if c.files[df], err = moveDownload(c.files[df], d); err != nil {
-			return fmt.Errorf("%s: %w", df, err)
+			return l, fmt.Errorf("%s: %w", df, err)
 		}
 	}
 	c.files[filesList] = rewriteLines(c.files[filesList], map[string]string{l.String(): now.String()})
 	c.downloads = append(c.downloads, d)
 	c.moved = append(c.moved, fmt.Sprintf("%s %s → %s", l.Package, l.Version, now.Version))
-	return nil
+	return now, nil
 }
 
 // download is the file at u moved to key: its URL at key's version, with
@@ -614,6 +678,12 @@ func (p *pass) moveSnapshot(c *change, ref string) error {
 // dist serves: the server within its major, as its package's name holds,
 // and libpq within its major too, a newer one named.
 func (p *pass) postgresql() {
+	var move *Move
+	defer func() {
+		if move != nil {
+			p.report.Groups = append(p.report.Groups, *move)
+		}
+	}()
 	served := map[string]map[string][]string{}
 	for _, df := range dockerfiles {
 		s := p.files[df]
@@ -652,6 +722,9 @@ func (p *pass) postgresql() {
 			}
 			s = strings.Replace(s, a[0], "ARG "+a[1]+"="+now, 1)
 			p.movedOnce("%s %s → %s", pkg, a[2], now)
+			if move == nil {
+				move = &Move{Group: PostgreSQL, From: pkg + " " + a[2], To: pkg + " " + now}
+			}
 		}
 		p.files[df] = s
 	}
