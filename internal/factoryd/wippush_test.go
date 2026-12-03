@@ -43,6 +43,7 @@ import (
 	"unicode/utf8"
 
 	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -3414,5 +3415,236 @@ func TestAHeldBackCommitIsAskedAgain(t *testing.T) {
 	}
 	if n, failed := wipAsks(serve), wipSteps(t, objects, "t2", "wip_push_failed"); n != 2 || failed != 0 {
 		t.Fatalf("/wip asks = %d, wip_push_failed = %d; want the held-back ask and the one that landed, nothing failed", n, failed)
+	}
+}
+
+// restartRig runs a session whose commit's interim push lands (none with
+// land false), detaches it as a stopping factoryd does, and has Forgejo's
+// API answer the fork as git holds it, as the next factoryd reads it. The
+// pod's log goes on with rest after gateLogs, which the reattached session
+// reads once the test opens the gate. It answers the session's id and the
+// branch's head at the restart.
+func restartRig(t *testing.T, runner *Runner, objects *fakeObjectStore, serve *wipServe, land bool, rest string) (string, string) {
+	t.Helper()
+	// a checkpoint with no commit to keep is a line the session reads
+	head := map[bool]string{true: agentHead(1)}[land]
+	body := checkpointLine(head) + gateLogs + rest
+	stop := make(chan struct{})
+	go func() {
+		defer close(stop)
+		eventually(t, "the checkpoint read", func() bool {
+			l, ok, _ := runner.store.LiveSession(context.Background(), "t2")
+			return ok && l.Lines == 1
+		})
+		if land {
+			eventually(t, "the commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 1 })
+		}
+	}()
+	if _, err := runSessionIn(t, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, []string{body}, func(env *testsuite.TestActivityEnvironment) {
+		env.SetWorkerStopChannel(stop)
+	}); err == nil || !strings.Contains(err.Error(), "factoryd stopping") {
+		t.Fatalf("err = %v, want the detach", err)
+	}
+	l, ok, err := runner.store.LiveSession(context.Background(), "t2")
+	if err != nil || !ok {
+		t.Fatalf("live row = %+v, %v, %v; want the detached session's", l, ok, err)
+	}
+	tip := forkTip(serve)
+	serve.hub.mu.Lock()
+	serve.hub.branches = map[string]string{"factory/t2": tip}
+	if tip != serve.base {
+		serve.hub.committers = map[string]string{tip: wipRun(t, "-C", serve.fork, "log", "-1", "--format=%ce", tip)}
+		serve.hub.parents = map[string]string{tip: wipRun(t, "-C", serve.fork, "rev-parse", tip+"^")}
+	}
+	serve.hub.mu.Unlock()
+	return l.SessionID, tip
+}
+
+// reattach runs the next factoryd's retry of the detached session.
+func reattach(t *testing.T, runner *Runner, session string) (SessionResult, error) {
+	t.Helper()
+	return runSessionIn(t, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, func(env *testsuite.TestActivityEnvironment) {
+		env.SetHeartbeatDetails(sessionProgress{SessionID: session, Running: true, Events: 1})
+	})
+}
+
+// A factoryd restart reattaches to a session whose commit's interim push
+// had landed. The session's start is the commit its pod was made with, not
+// the branch's head the push moved, and that head is the session's last
+// push: a check-in's interim push and a commit's push land on it, and the
+// end push's commit is still the result.
+func TestARestartKeepsTheSessionsStartAndItsLandedPush(t *testing.T) {
+	ships := []func(dir string){
+		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
+		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\ntwo\n"), 0o644) },
+	}
+	t.Run("a check-in's push", func(t *testing.T) {
+		runner, objects, serve := commitRig(t, time.Hour, nil, ships...)
+		runner.Checkin = &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
+		session, landed := restartRig(t, runner, objects, serve, true, commands(0, 24)+pushedLine("c1")+"\n"+resultLine(true, "pushed"))
+		close(runner.kube.(*fakeKube).gate)
+		res, err := reattach(t, runner, session)
+		if err != nil || res.Outcome != OutcomePushed || res.Commit != "c1" {
+			t.Fatalf("result = (%+v, %v), want the session's own end", res, err)
+		}
+		tip := forkTip(serve)
+		if n, failed := wipSteps(t, objects, "t2", "wip_pushed"), wipSteps(t, objects, "t2", "wip_push_failed"); n != 2 || failed != 0 || tip == landed {
+			t.Fatalf("wip_pushed = %d, wip_push_failed = %d, tip %s; want the check-in's push landed over %s", n, failed, tip, landed)
+		}
+		if got := wipRun(t, "-C", serve.fork, "rev-list", "--parents", "-n", "1", tip); got != tip+" "+serve.base {
+			t.Fatalf("the check-in's head's parents = %q, want the pod's start %s", got, serve.base)
+		}
+	})
+	t.Run("a commit's push", func(t *testing.T) {
+		runner, objects, serve := commitRig(t, 0, nil, ships...)
+		kube := runner.kube.(*fakeKube)
+		session, landed := restartRig(t, runner, objects, serve, true,
+			checkpointLine(agentHead(2))+tokenLogs+pushedLine("c1")+"\n"+resultLine(true, "pushed"))
+		close(kube.gate)
+		go func() {
+			eventually(t, "the second commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 2 })
+			kube.takeToken.Do(func() { close(kube.tokenTaken) })
+		}()
+		res, err := reattach(t, runner, session)
+		if err != nil || res.Outcome != OutcomePushed || res.Commit != "c1" {
+			t.Fatalf("result = (%+v, %v), want the session's own end", res, err)
+		}
+		tip := forkTip(serve)
+		if failed := wipSteps(t, objects, "t2", "wip_push_failed"); failed != 0 || tip == landed {
+			t.Fatalf("wip_push_failed = %d, tip %s; want the commit's push landed over %s; timeline %s", failed, tip, landed, objGet(objects, "sessions/t2/timeline.jsonl"))
+		}
+		if got := wipRun(t, "-C", serve.fork, "show", tip+":b.txt"); got != "one\ntwo" {
+			t.Fatalf("the landed b.txt = %q, want the second commit's", got)
+		}
+	})
+	t.Run("the end push", func(t *testing.T) {
+		runner, objects, serve := commitRig(t, 0, nil, ships...)
+		kube := runner.kube.(*fakeKube)
+		logs := tapLog(t)
+		session, landed := restartRig(t, runner, objects, serve, true,
+			checkpointLine(agentHead(2))+gate2Logs+pushRequestLine("c1")+"\n"+tokenLogs+pushedLine("c1")+"\n"+resultLine(true, "pushed"))
+		// the end push asks for its token once the second commit's ask
+		// came, which is answered after that, and the worker pushes once
+		// that work was dropped
+		serve.hold = func(i int) int {
+			if i == 1 {
+				close(kube.gate2)
+				eventually(t, "the end push's token", func() bool { return slices.Contains(serve.order.all(), "push") })
+			}
+			return 0
+		}
+		close(kube.gate)
+		go func() {
+			eventually(t, "the dropped work", func() bool { return logs.has("drops its work") })
+			kube.takeToken.Do(func() { close(kube.tokenTaken) })
+		}()
+		res, err := reattach(t, runner, session)
+		if err != nil || res.Outcome != OutcomePushed || res.Commit != "c1" {
+			t.Fatalf("result = (%+v, %v), want the end push's commit", res, err)
+		}
+		if n, tip := wipSteps(t, objects, "t2", "wip_pushed"), forkTip(serve); n != 1 || tip != landed {
+			t.Fatalf("wip_pushed = %d, tip %s; want only the push before the restart, %s", n, tip, landed)
+		}
+	})
+}
+
+// A restart after the session's end push landed, its result not yet read:
+// the branch's head is no interim commit, so it is the session's start,
+// nothing counts as its interim push, and a commit's push after the
+// reattach, which does not descend from it, leaves the end push's commit
+// the branch's tip.
+func TestARestartAfterTheEndPushLandedKeepsIt(t *testing.T) {
+	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
+		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
+	})
+	session, _ := restartRig(t, runner, objects, serve, false, checkpointLine(agentHead(2))+gate2Logs+pushedLine("c1")+"\n"+resultLine(true, "pushed"))
+	os.WriteFile(filepath.Join(serve.seed, "e.txt"), []byte("end\n"), 0o644)
+	end := wipCommit(t, serve.seed, "the end push's commit")
+	wipRun(t, "-C", serve.seed, "push", "-q", "-f", serve.fork, end+":refs/heads/factory/t2")
+	serve.hub.mu.Lock()
+	serve.hub.branches = map[string]string{"factory/t2": end}
+	serve.hub.parents = map[string]string{end: serve.base}
+	serve.hub.mu.Unlock()
+	kube := runner.kube.(*fakeKube)
+	close(kube.gate)
+	// the session ends once the commit's push is through
+	go func() {
+		defer close(kube.gate2)
+		eventually(t, "the commit's push", func() bool {
+			return wipSteps(t, objects, "t2", "wip_pushed")+wipSteps(t, objects, "t2", "wip_push_failed") == 1
+		})
+	}()
+
+	if _, err := reattach(t, runner, session); err != nil {
+		t.Fatal(err)
+	}
+	if tip := forkTip(serve); tip != end {
+		t.Fatalf("task branch = %s, want the end push's commit %s", tip, end)
+	}
+	if n := wipSteps(t, objects, "t2", "wip_pushed"); n != 0 {
+		t.Fatalf("wip_pushed = %d, want none over the end push", n)
+	}
+	if step := timelineStep(t, objects, "t2", "wip_push_failed"); !strings.Contains(fmt.Sprint(step["error"]), "does not descend from the session's start "+end) {
+		t.Fatalf("the wip_push_failed step = %v, want the refusal of work that does not descend from the end push", step)
+	}
+}
+
+// A pod that dies after a restart lost only what came after the push its
+// session landed before it: the result's commit is that head, and the next
+// session's handover names it.
+func TestAPodDeathAfterARestartReportsTheLandedPush(t *testing.T) {
+	runner, objects, serve := commitRig(t, time.Hour, nil, func(dir string) {
+		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
+	})
+	kube := runner.kube.(*fakeKube)
+	kube.nodeStates = map[string]NodeState{"sf-1": {Name: "sf-1", BootID: "b-1", Ready: true}}
+	kube.onCreatePod = func() {
+		p := kube.podOrder[len(kube.podOrder)-1]
+		p.uid, p.node = deathUID, "sf-1"
+		p.containers = []ContainerState{{Name: "clone", State: "terminated", Reason: "Completed"}, {Name: "worker", State: "terminated", Reason: "Error", ExitCode: 137}}
+	}
+	at := time.Now().Add(time.Second)
+	kernel := &scriptedKernel{kills: func(int) []KernelKill {
+		return []KernelKill{{Source: "guard", Node: "sf-1", PodUID: deathUID, At: at, Seq: 711}}
+	}}
+	runner.cfg.Cluster, runner.cfg.Kernel, runner.deathWait = newFakeClusterStore(), kernel, 200*time.Millisecond
+	session, landed := restartRig(t, runner, objects, serve, true, "")
+	close(kube.gate)
+
+	res, err := reattach(t, runner, session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if landed == serve.base || res.Outcome != OutcomePlatformKilled || res.Commit != landed {
+		t.Fatalf("result = %+v; want platform_killed with the push landed before the restart, %s, as its commit", res, landed)
+	}
+	if want := "Work after the last push, commit " + landed[:7] + ", is lost."; res.Death == nil || len(res.Death.Lines) != 1 || !strings.Contains(res.Death.Lines[0], want) {
+		t.Fatalf("death = %+v, want its line to say %q", res.Death, want)
+	}
+}
+
+// A restart before the session pushed anything reattaches as before: its
+// start is the pod's, nothing counts as landed, and a check-in's push leases
+// the branch at that start and lands.
+func TestARestartBeforeAnyPushLandsTheCheckinsPush(t *testing.T) {
+	runner, objects, serve := commitRig(t, time.Hour, nil, func(dir string) {
+		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
+	})
+	runner.Checkin = &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
+	session, tip := restartRig(t, runner, objects, serve, false, commands(0, 24)+pushedLine("c1")+"\n"+resultLine(true, "pushed"))
+	if tip != serve.base {
+		t.Fatalf("branch at the restart = %s, want the start %s", tip, serve.base)
+	}
+	close(runner.kube.(*fakeKube).gate)
+	res, err := reattach(t, runner, session)
+	if err != nil || res.Outcome != OutcomePushed || res.Commit != "c1" {
+		t.Fatalf("result = (%+v, %v), want the session's own end", res, err)
+	}
+	tip = forkTip(serve)
+	if n, failed := wipSteps(t, objects, "t2", "wip_pushed"), wipSteps(t, objects, "t2", "wip_push_failed"); n != 1 || failed != 0 {
+		t.Fatalf("wip_pushed = %d, wip_push_failed = %d; want the check-in's push", n, failed)
+	}
+	if got := wipRun(t, "-C", serve.fork, "rev-list", "--parents", "-n", "1", tip); got != tip+" "+serve.base {
+		t.Fatalf("the check-in's head's parents = %q, want the start %s", got, serve.base)
 	}
 }

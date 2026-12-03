@@ -677,8 +677,9 @@ type sessionSpec struct {
 	startWip bool
 	repo     Repo
 	// landed is what the session's interim pushes landed, shared by every
-	// copy of the spec; nil, as a spec built for one push holds it, reads
-	// as none
+	// copy of the spec: a reattach reads it from the branch
+	// (reattachStart). nil, as a spec built for one push holds it, reads as
+	// none.
 	landed *wipTip
 	// docs is the project's document repository (chat.doc_repo), which the
 	// session reads at /workspace/docs; the zero Repo when it has none
@@ -869,7 +870,9 @@ const workerTerminationGrace = 60 * time.Second
 // log on from the lines that factoryd consumed, with the same session
 // record (roadmap 222, item 2).
 func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpec, deadline time.Time, progress func(events int), workerStop <-chan struct{}, live *LiveSession) (out sessionOutcome, err error) {
-	s.landed = &wipTip{}
+	if s.landed == nil {
+		s.landed = &wipTip{}
+	}
 	var recorder *SessionRecorder
 	if live != nil {
 		recorder, err = ResumeSessionRecorder(ctx, r.store, r.objects, r.Scrub, t.ID, s.id)

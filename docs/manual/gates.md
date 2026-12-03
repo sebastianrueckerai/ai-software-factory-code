@@ -750,7 +750,10 @@ asked again at most three times. Each check-in pushes before its
 conversation. A stop whose end push did not land takes the work the same
 way, and so does an end push the card's line bound refused. Every interim
 push leases the branch at the head the session last pushed, else at its
-start, so it never replaces a push it did not make. A landed push records
+start, so it never replaces a push it did not make. A factoryd that
+reattaches to a running session takes the start from the pod's own
+`REPO_SHA`. It takes the last push from the branch when the head is an
+interim commit on that start. A landed push records
 `wip_pushed`, a failed or refused one `wip_push_failed`, and the session
 goes on. The next session starts from the pushed head.
 
