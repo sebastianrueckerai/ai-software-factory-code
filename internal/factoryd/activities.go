@@ -3294,22 +3294,18 @@ const (
 	jobLogMaxBytes = 4096
 )
 
-// logTail is log's last maxLines lines, each with its leading Forgejo
-// Actions timestamp stripped, cut down to at most maxBytes by dropping
+// logTail is what log says of its job's failure, each line with its
+// leading Forgejo Actions timestamp stripped: the last lines of each
+// failed step (failedSteps), cut down to at most maxBytes by dropping
 // whole lines from the front: the kept text always starts at a line, never
 // mid-line. A single line past the byte cap on its own is cut hard at the
 // nearest UTF-8 rune boundary, since no line boundary can satisfy it.
 func logTail(log []byte, maxLines, maxBytes int) string {
 	lines := strings.Split(strings.TrimRight(string(log), "\n"), "\n")
-	if section := resultsSection(lines); len(section) > 0 {
-		lines = section
-	} else if len(lines) > maxLines {
-		lines = lines[len(lines)-maxLines:]
-	}
 	for i, line := range lines {
 		lines[i] = stripLogTimestamp(line)
 	}
-	tail := strings.Join(lines, "\n")
+	tail := strings.Join(failedSteps(lines, maxLines), "\n")
 	for len(tail) > maxBytes {
 		_, rest, ok := strings.Cut(tail, "\n")
 		if !ok {
@@ -3324,24 +3320,30 @@ func logTail(log []byte, maxLines, maxBytes int) string {
 	return tail
 }
 
-// resultsSection is what a failed job's log says of its failure when it
-// has a scanner's shape: the bare "Results:" line through the "Summary:"
-// block its indented counts close. The per-file checking chatter before
-// the section and the runner's post-amble after it never reach a finding.
-// nil for a log without the shape, where the tail still speaks.
-func resultsSection(lines []string) []string {
-	start := slices.IndexFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "Results:" })
-	if start < 0 {
-		return nil
-	}
-	end := len(lines) - 1
-	if off := slices.IndexFunc(lines[start+1:], func(l string) bool { return strings.TrimSpace(l) == "Summary:" }); off >= 0 {
-		end = start + 1 + off
-		for j := end + 1; j < len(lines) && strings.HasPrefix(lines[j], "  "); j++ {
-			end = j
+// failedSteps are the last lines of each failed step of a job's log, at
+// most maxLines in all, shared evenly. The runner writes a line of its own
+// only for an error, and a failed step ends on one ("RUN exit status 1").
+// A step after it that runs anyway (if: always()) writes on below that
+// line, so the log's own tail may show only a passing step. A log without
+// a runner line keeps its last maxLines lines.
+func failedSteps(lines []string, maxLines int) []string {
+	var ends []int
+	for i, line := range lines {
+		if strings.HasPrefix(line, runnerLogPrefix) {
+			ends = append(ends, i)
 		}
 	}
-	return lines[start : end+1]
+	if len(ends) == 0 {
+		return lines[max(0, len(lines)-maxLines):]
+	}
+	each := max(1, maxLines/len(ends))
+	var out []string
+	from := 0
+	for _, end := range ends {
+		out = append(out, lines[max(from, end+1-each):end+1]...)
+		from = end + 1
+	}
+	return out
 }
 
 // stripLogTimestamp removes line's leading RFC3339Nano timestamp and

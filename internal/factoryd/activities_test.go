@@ -1138,47 +1138,38 @@ func TestLogTailCapped(t *testing.T) {
 	}
 }
 
-// logTail keeps a failed scanner's findings, not the log's tail: the bare
-// "Results:" line through the "Summary:" block its counts close, when the
-// log has one. The per-file checking chatter before it and the runner's
-// git post-amble after it never reach a finding again.
-func TestLogTailKeepsTheResultsSection(t *testing.T) {
-	log := strings.Join([]string{
-		"[gosec] 2026/10/19 12:01:53 Checking file: /run/cmd/factoryd/main.go",
-		"[gosec] 2026/10/19 12:01:53 Checking file: /run/internal/gateway/server.go",
-		"Results:",
-		"[/run/internal/gateway/server.go:917] - G704 (CWE-918): SSRF via taint analysis (Confidence: HIGH, Severity: HIGH)",
-		"    916: ",
-		"  > 917: \t\tres, err := s.http.Do(upReq)",
-		"",
-		"Autofix: ",
-		"",
-		"Summary:",
-		"  Gosec  : 2.29.0",
-		"  Files  : 205",
-		"  Issues : 1",
-		"",
-		"⚙️ [runner]: RUN exit status 1",
-		"[command]/usr/bin/git config --global --add safe.directory /run",
-		"  ✅  Success - Post actions/checkout@v4",
-		"🏁  Job failed",
-		"Job 'security' failed",
-	}, "\n")
-	want := strings.Join([]string{
-		"Results:",
-		"[/run/internal/gateway/server.go:917] - G704 (CWE-918): SSRF via taint analysis (Confidence: HIGH, Severity: HIGH)",
-		"    916: ",
-		"  > 917: \t\tres, err := s.http.Do(upReq)",
-		"",
-		"Autofix: ",
-		"",
-		"Summary:",
-		"  Gosec  : 2.29.0",
-		"  Files  : 205",
-		"  Issues : 1",
-	}, "\n")
-	if got := logTail([]byte(log), jobLogMaxLines, jobLogMaxBytes); got != want {
-		t.Fatalf("logTail = %q, want %q", got, want)
+// logTail keeps what each failed step of a job said last: a run step that
+// fails ends on the runner's line "RUN exit status", and the steps after it
+// (if: always()) write on below that line. Here gosec fails, the tests
+// after it pass and the store tests of the last step fail: the excerpt is
+// each failed step's last 20 lines of the 40, through its runner line, and
+// never the passing tests between them or the runner's post-amble.
+func TestLogTailKeepsEachFailedStep(t *testing.T) {
+	ts := "2026-12-03T22:00:00.0000000Z "
+	marker := "\u2699\ufe0f [runner]: RUN exit status 1"
+	var log strings.Builder
+	for i := 1; i <= 30; i++ {
+		fmt.Fprintf(&log, "%sgosec line %d\n", ts, i)
+	}
+	log.WriteString(ts + marker + "\n")
+	for i := 1; i <= 30; i++ {
+		fmt.Fprintf(&log, "%sok  \tpkg/p%d\t1.0s\n", ts, i)
+	}
+	for i := 1; i <= 25; i++ {
+		fmt.Fprintf(&log, "%sstore line %d\n", ts, i)
+	}
+	log.WriteString(ts + marker + "\n" + ts + "\u2b50 Run Post actions/checkout@v4\n" + ts + "\U0001F3C1  Job failed\n")
+	var want []string
+	for i := 12; i <= 30; i++ {
+		want = append(want, fmt.Sprintf("gosec line %d", i))
+	}
+	want = append(want, marker)
+	for i := 7; i <= 25; i++ {
+		want = append(want, fmt.Sprintf("store line %d", i))
+	}
+	want = append(want, marker)
+	if got := logTail([]byte(log.String()), jobLogMaxLines, jobLogMaxBytes); got != strings.Join(want, "\n") {
+		t.Fatalf("logTail = %q, want %q", got, strings.Join(want, "\n"))
 	}
 }
 

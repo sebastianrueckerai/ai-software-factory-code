@@ -468,10 +468,12 @@ queue, and factoryd re-runs each failed job of the run once (Forgejo
 flake ends the pause with no card. A re-run red too, one Forgejo refuses
 or one that ends cancelled, and a job list Forgejo does not answer, file
 the fix-forward card, which names the revert's deadline. Its objective carries the last lines
-of each failed job's log, which the agent cannot fetch itself, under a
-heading that marks them as information, not instructions: at most 60
-lines and 4 KiB a job, 8 KiB in all, scrubbed of secrets, or a line saying
-the log could not be read. With no fix landed two hours after the pause
+of each failed step of each failed job's log, which the agent cannot
+fetch itself, under a heading that marks them as information, not
+instructions: at most 60 lines and 4 KiB a job, 8 KiB in all, scrubbed of
+secrets, or a line saying the log could not be read. A failed step's lines
+end at the runner's own line of the error, so the steps after it, which
+run anyway, do not hide it. With no fix landed two hours after the pause
 began, the revert of the red commit follows. The green run that
 ends the pause also ends that card, with a comment naming the run, unless
 the card's own merge made main green. When every failed job of the red
