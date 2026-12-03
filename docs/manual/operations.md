@@ -43,8 +43,25 @@ its `postgres` database, runs the command and removes it all again.
 Each package behind `FACTORYD_TEST_DATABASE_URL` migrates its own database
 `factory_test_<package>_<hash>`, dropped and created empty at its first test
 (`internal/schema/schematest`), so the packages run in parallel; that
-URL's user must be allowed to create databases. The API-server tests
-run only with `FACTORYD_APISERVER` (host:port of a throwaway k3s),
+URL's user must be allowed to create databases.
+
+The job `rolled-on-head` of `pr.yml` holds the rule that a migration
+only adds (policy.md). It runs when a pull request changes a migration
+or the policy schema. The release that rolled last is the commit that
+`FACTORY_COMMIT` of `k8s/factoryd.yaml` names at the pull request's
+base. The job copies that commit's tree, adds the head's migrations that
+the tree lacks, and puts the head's policy schema in its place. Then the
+tree's own `scripts/pg-test.sh` runs the tree's store tests: its test
+packages that use a test database, except `internal/schema`, whose tests
+check each migration's own conversion. Each test migrates its database
+with the rolled code and the head's schema, as the live database is
+during a roll. A red test names what the rolled code needs that the
+head's schema took away. Only SQL comes from the pull request, so the
+pull request cannot make the job pass. One run took 14 minutes on four
+cores, one package at a time. The job `test` runs the whole suite beside
+it, because such a pull request changes a file that is no Go file.
+
+The API-server tests run only with `FACTORYD_APISERVER` (host:port of a throwaway k3s),
 `FACTORYD_APISERVER_SA` (factoryd's token and the CA, k8s/factoryd.yaml's
 RBAC and admission policies applied) and `FACTORYD_APISERVER_ADMIN` (an
 admin's token; for the cache tests also the CA, and the cluster runs

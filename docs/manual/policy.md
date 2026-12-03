@@ -445,6 +445,12 @@ not bring back what a removal took away. The migrations from before the
 rule stay as they are: `beforeTheRule` and `policyBeforeTheRule` in
 `internal/schema/additive_test.go` name them.
 
+The tests in `internal/policy` also check the policy schema's blocks
+that convert an older database. A block that converts goes in two
+releases: first its test, then the block, once the release without the
+test has rolled. Before that, the job `rolled-on-head` runs the old test
+on a schema without the block, and the test fails.
+
 Both endpoints take the intake bearer token:
 
 - `GET /policy`: the version in force, `{id, sha256, document, loaded_at, activated_at}`.
