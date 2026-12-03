@@ -710,7 +710,7 @@ func TestGateMigrationShowsARemoval(t *testing.T) {
 		t.Fatalf("comments = %q, want two, the first without a removal", fj.comments)
 	}
 	_, after, ok := strings.Cut(fj.comments[1], "**removal**")
-	if !ok || !strings.Contains(after, removal) || strings.Contains(after, plain) || !strings.Contains(after, "`rolled-on-head`") {
+	if !ok || !strings.Contains(after, removal) || strings.Contains(after, plain) || !strings.Contains(after, "runs that release's store tests on this schema") {
 		t.Fatalf("comment = %q, want a removal paragraph that lists %s alone and names the check", fj.comments[1], removal)
 	}
 }
