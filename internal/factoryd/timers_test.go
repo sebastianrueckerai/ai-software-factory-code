@@ -199,6 +199,60 @@ func TestWatchesDieWithTheCard(t *testing.T) {
 	}
 }
 
+// A timer's wake states what its note cannot know, the open asks of its
+// thread: none, then the ask row and its age once one stands open.
+func TestTimerStatesTheOpenAsksOfItsThread(t *testing.T) {
+	w, s, starter, clock := newWakeRig(t, nil)
+	ctx := t.Context()
+	conv, err := s.NewConversation(ctx, "sf/wake", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fired := 0
+	fire := func() string {
+		t.Helper()
+		if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the Go pin", ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := drainPass(t, w); err != nil {
+			t.Fatalf("Pass: %v", err)
+		}
+		calls := starter.recorded()
+		if len(calls) != fired+1 {
+			t.Fatalf("%d wakes, want %d", len(calls), fired+1)
+		}
+		fired++
+		return calls[fired-1].text
+	}
+	const charge = "Timer: Check the Go pin. Run the check it stood for, then set a new timer if the thing still needs watching. "
+	if got, want := fire(), charge+"Open asks of this thread: none."; got != want {
+		t.Fatalf("the wake with no ask =\n%s\nwant\n%s", got, want)
+	}
+	*clock = clock.Add(30 * time.Minute)
+	id, err := s.AddChatMessage(ctx, "sf/wake", "sebastian", ChatMessage{Role: "assistant", Kind: MessageAsk,
+		Content: "Keep the file or move the line?", Choices: []string{"keep the file", "move the line"}, Conversation: conv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE chat_messages SET at = $1 WHERE id = $2`, clock.Add(-3*time.Hour), id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddChatMessage(ctx, "sf/wake", "sebastian", ChatMessage{Role: "assistant", Content: "The ask waits.", Conversation: conv}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := fire(), fmt.Sprintf("%sOpen asks of this thread: row %d asked 3 h ago.", charge, id); got != want {
+		t.Fatalf("the wake with an open ask =\n%s\nwant\n%s", got, want)
+	}
+	// the human's typed answer settles it
+	*clock = clock.Add(30 * time.Minute)
+	if _, err := s.AddChatMessage(ctx, "sf/wake", "sebastian", ChatMessage{Role: "user", Content: "move the line", Conversation: conv}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := fire(), charge+"Open asks of this thread: none."; got != want {
+		t.Fatalf("the wake after the answer =\n%s\nwant\n%s", got, want)
+	}
+}
+
 // Sixteen watches and timers are a project's cap: the seventeenth add is
 // refused naming the cap, an upsert of a watched card stays inside it,
 // and a removed watch frees its slot.

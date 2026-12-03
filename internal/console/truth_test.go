@@ -350,7 +350,7 @@ func TestHumanCardSaysWhatItWaitsFor(t *testing.T) {
 		Objective: "Narrow the close refusal", CreatedAt: time.Now()}})
 	id := r.seedScene(s)
 
-	const wait = `<span class="why">It waits for <a class="ref-link" href="#card=t-2100">#2100</a> <span class="ref-of">(Narrow the close refusal, queued)</span> to be done first.</span>`
+	const wait = `<span class="why">It waits for <a class="ref-link" href="#card=ai-software-factory-code/2100">#2100</a> <span class="ref-of">(Narrow the close refusal, queued)</span> to be done first.</span>`
 	face, opened := smallCard(t, r, ck, id), drawer(t, r, ck, id, "overview")
 	if !strings.Contains(face, wait) {
 		t.Errorf("the small card's why line does not say it waits for #2100:\n%s", face)
@@ -410,7 +410,7 @@ func TestFindMatchesWhatTheFaceShows(t *testing.T) {
 	if got := find("region"); !strings.Contains(got, `data-card="t-esc"`) || strings.Contains(got, `class="found"`) {
 		t.Errorf("a word of the ask does not find the card alone:\n%s", got)
 	}
-	if got := find("snapshot store"); !strings.Contains(got, `<p class="found">Pick the snapshot store of <a class="ref-link" href="#card=t-13">#13</a> <span class="ref-of">(Keep the snapshots, queued)</span></p>`) {
+	if got := find("snapshot store"); !strings.Contains(got, `<p class="found">Pick the snapshot store of <a class="ref-link" href="#card=ai-software-factory-code/13">#13</a> <span class="ref-of">(Keep the snapshots, queued)</span></p>`) {
 		t.Errorf("a word of the title finds no card that shows its title, its #13 a link:\n%s", got)
 	}
 	for _, q := range []string{"quokka", "waiting-human"} {

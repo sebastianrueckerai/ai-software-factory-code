@@ -276,7 +276,7 @@ func levelRank(level string) int {
 }
 
 // Delivery is one outbox row with what its send needs: the link, the inbox
-// row and the project it copies.
+// row, the project it copies and its card's issue number, 0 for none.
 type Delivery struct {
 	ID         int64
 	MessageID  int64
@@ -289,6 +289,7 @@ type Delivery struct {
 	Kind       string
 	BirthKind  string
 	TaskID     string
+	Issue      int64
 	At         time.Time
 	Tries      int
 	LastError  string
@@ -301,7 +302,8 @@ func (s *PGStore) QueueDelivery(ctx context.Context, message, link int64) error 
 	return err
 }
 
-const deliveryColumns = `d.id, d.message_id, d.link_id, l.login, l.venue, l.address, m.repository, m.content, m.kind, m.birth_kind, m.task_id, m.at, d.tries, d.last_error, d.ref`
+const deliveryColumns = `d.id, d.message_id, d.link_id, l.login, l.venue, l.address, m.repository, m.content, m.kind, m.birth_kind, m.task_id,
+	COALESCE((SELECT t.issue_number FROM tasks t WHERE t.id = m.task_id), 0), m.at, d.tries, d.last_error, d.ref`
 
 // DeliveriesDue are the pending rows whose next try has come, oldest
 // first, at most limit, each joined with its link and its landed inbox
@@ -335,7 +337,7 @@ func scanDeliveries(rows *sql.Rows, err error) ([]Delivery, error) {
 	for rows.Next() {
 		var d Delivery
 		if err := rows.Scan(&d.ID, &d.MessageID, &d.LinkID, &d.Login, &d.Venue, &d.Address, &d.Repository, &d.Content,
-			&d.Kind, &d.BirthKind, &d.TaskID, &d.At, &d.Tries, &d.LastError, &d.Ref); err != nil {
+			&d.Kind, &d.BirthKind, &d.TaskID, &d.Issue, &d.At, &d.Tries, &d.LastError, &d.Ref); err != nil {
 			return nil, err
 		}
 		out = append(out, d)

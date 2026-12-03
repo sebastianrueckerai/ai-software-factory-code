@@ -346,9 +346,9 @@ func (tool chatTool) normalized(args string) string {
 }
 
 // byTaskID names in's cards by their task ids, those a typed action's
-// args and recommended args name too: a card named by a console link is
-// the card it names, and one named by its issue number, "#5" or 5, is the
-// chat project's card of that issue.
+// args and recommended args name too: a card named by a console link or
+// its <project>/<number> is the card it names, and one named by its issue
+// number, "#5" or 5, is the chat project's card of that issue.
 func (t *turn) byTaskID(in *toolInput) error {
 	for _, id := range []*string{&in.TaskID, &in.DependsOn, &in.Card, &in.ReleaseCard} {
 		if err := t.cardID(id); err != nil {
@@ -403,6 +403,13 @@ func (t *turn) argCards(args map[string]any) (bool, error) {
 // cardID names card id by its task id as byTaskID does.
 func (t *turn) cardID(id *string) error {
 	*id = linkedCard(*id)
+	if strings.Contains(*id, "/") {
+		k, err := t.c.cardIn(t.r.Context(), t.a, *id)
+		if err == nil {
+			*id = k.ID
+		}
+		return err
+	}
 	n, err := strconv.ParseInt(strings.TrimPrefix(*id, "#"), 10, 64)
 	if err != nil || n <= 0 {
 		return nil
@@ -422,10 +429,11 @@ func (t *turn) cardID(id *string) error {
 	return nil
 }
 
-// linkedCard is the task id console link s names, the card=<id> of its
+// linkedCard is the card console link s names, the card=<id> of its
 // fragment without the drawer's :<section>: "https://…/#card=t-1:receipt"
-// and "#card=t-1" name t-1. Any other s is itself. The host decides
-// nothing: cardIn keeps a card of another project out.
+// and "#card=t-1" name t-1, "#card=code/7" names code/7. Any other s is
+// itself. The host decides nothing: cardIn keeps a card of another
+// project out.
 func linkedCard(s string) string {
 	u, err := url.Parse(strings.TrimSpace(s))
 	if err != nil {
@@ -450,11 +458,180 @@ var carryAsk = regexp.MustCompile(`(?i)refs/pull|(?:carry|fetch|get|restore|re-?
 func refuseTrack(in toolInput) error {
 	switch {
 	case trackLabels[in.Track] == "":
-		return refuse(http.StatusBadRequest, "track: direct builds at once, plan plans first, human is a person's card")
+		return refuse(http.StatusBadRequest, "track: direct builds at once, plan plans first, human is a person's card.")
 	case strings.TrimSpace(in.TrackReason) == "":
-		return refuse(http.StatusBadRequest, "`track_reason`: why the card takes track "+in.Track+", one line")
+		return refuse(http.StatusBadRequest, "`track_reason`: why the card takes track "+in.Track+", one line.")
 	}
 	return nil
+}
+
+// retry is how a chat tool's refused call is kept, so the next call sends
+// the corrected short fields alone and not the long text again (keptCall).
+type retry struct {
+	// key are the arguments a retry names as its kept call did: the card
+	// or the case it is about
+	key []string
+	// long are the arguments, args.<name> for one in args, whose absence
+	// marks a call as a retry
+	long []string
+	// action is the action a call names to take part, "" for any
+	action string
+	// kept ends a refusal by the tool's own checks (keptRefusal); none
+	// refuses a retry of no whole call, and without it a retry with nothing
+	// kept runs as sent
+	kept, none string
+}
+
+// retries are the tools whose refused calls are kept.
+var retries = map[string]retry{
+	"new_card": {long: []string{"title", "body"},
+		kept: "The card is kept. A call without `title` and `body` retries it with the fields you send laid over it.",
+		none: "No refused card is kept in this thread. Send the whole card with its `title`, `why`, `summary`, `body`, `acceptance`, `track` and `track_reason`."},
+	"edit": {key: []string{"task_id"}, long: []string{"title", "body"},
+		kept: "The edit is kept. A call with the same `task_id` and without `title` and `body` retries it with the fields you send laid over it."},
+	"answer": {key: []string{"task_id", "case_id", "action"}, long: []string{"args.title", "args.body"}, action: factoryd.ActFileCard,
+		kept: "The answer is kept. A call with the same `task_id`, `case_id` and `action` and without `title` and `body` in `args` retries it with the fields you send laid over it.",
+		none: "No refused `file_card` answer is kept for this case. Send the whole answer with `args` holding `title`, `why`, `summary` and `body`."},
+	"escalate": {long: []string{"ask"},
+		kept: "The ask is kept. A call without `ask` retries it with the fields you send laid over it.",
+		none: "No refused ask is kept in this thread. Send the whole ask with its `ask`, `why`, `info`, `recommendation` and `choices`."},
+	"routine_write": {key: []string{"name"}, long: []string{"brief_text"},
+		kept: "The routine is kept. A call with the same `name` and without `brief_text` retries it with the fields you send laid over it."},
+}
+
+// keptRefusal is err, the refusal of tool name's call in by the tool's
+// own checks, ending with the sentence that says how a retry lays its
+// fields over the call (retry). A failure (5xx or no refusal), a refusal
+// of state (stateRefusal) and an answer of another action name no retry;
+// admitTool's refusals never reach it.
+func keptRefusal(name string, in toolInput, err error) error {
+	r, ok := retries[name]
+	var no *refusal
+	if !ok || r.action != "" && in.Action != r.action || !errors.As(err, &no) || no.status >= http.StatusInternalServerError || errors.As(err, new(stateRefusal)) {
+		return err
+	}
+	return refuseAgent(no.status, strings.TrimSuffix(no.msg, ".")+". "+r.kept)
+}
+
+// keptCall is in, tool's call with args, as it runs: a call that sends
+// none of the tool's long arguments retries the refused calls of its key
+// back to the last call that ran or the last whole one, each field it
+// sends laid over theirs, and a call with one is whole and inherits
+// nothing. A retry of no whole call is refused where the tool has a none,
+// and a retry with nothing kept runs as sent where it has none.
+func (t *turn) keptCall(tool chatTool, args string, in toolInput) (toolInput, error) {
+	r, ok := retries[tool.name]
+	whole := func(m map[string]any) bool {
+		return slices.ContainsFunc(r.long, func(path string) bool { return !blank(argAt(m, path)) })
+	}
+	chain := []map[string]any{fields(args)}
+	if !ok || r.action != "" && chain[0]["action"] != r.action || whole(chain[0]) {
+		return in, nil
+	}
+	rows, err := t.c.cfg.Chat.ChatMessages(t.r.Context(), t.p.Repository, t.owner, t.conv, chatContextMax)
+	if err != nil {
+		return in, err
+	}
+	key := t.retryKey(r, chain[0])
+	based := false
+look:
+	for _, row := range slices.Backward(append(rows, factoryd.ChatMessage{ToolCalls: t.calls})) {
+		for _, c := range slices.Backward(row.ToolCalls) {
+			m := fields(tool.normalized(c.Arguments))
+			switch {
+			case c.Name != tool.name || t.retryKey(r, m) != key:
+				continue
+			case !strings.HasPrefix(c.Result, "Refused: "):
+				break look
+			}
+			if chain, based = append(chain, m), whole(m); based {
+				break look
+			}
+		}
+	}
+	switch {
+	case r.none != "" && !based:
+		return in, refuseAgent(http.StatusBadRequest, r.none)
+	case len(chain) == 1:
+		return in, nil
+	}
+	merged := map[string]any{}
+	for _, m := range slices.Backward(chain) {
+		lay(merged, m)
+	}
+	b, err := json.Marshal(merged)
+	var out toolInput
+	if err == nil {
+		err = json.Unmarshal(b, &out)
+	}
+	return out, err
+}
+
+// retryKey is the key r names in call m, its card as its task id.
+func (t *turn) retryKey(r retry, m map[string]any) string {
+	var key []string
+	for _, k := range r.key {
+		v := ""
+		if !blank(m[k]) {
+			v = fmt.Sprint(m[k])
+		}
+		if k == "task_id" {
+			_ = t.cardID(&v) // a card that does not resolve keeps its words
+		}
+		key = append(key, v)
+	}
+	return strings.Join(key, "\x00")
+}
+
+// fields are a call's arguments, none for args that do not decode.
+func fields(args string) map[string]any {
+	var m map[string]any
+	json.Unmarshal([]byte(cmp.Or(args, "{}")), &m) // #nosec G104 -- args that do not decode send nothing
+	return m
+}
+
+// argAt is m's argument at path, args.title the title in args.
+func argAt(m map[string]any, path string) any {
+	head, rest, nested := strings.Cut(path, ".")
+	if sub, ok := m[head].(map[string]any); nested && ok {
+		return argAt(sub, rest)
+	} else if nested {
+		return nil
+	}
+	return m[head]
+}
+
+// lay lays src's arguments that send something over dst's, into the
+// objects they nest in.
+func lay(dst, src map[string]any) {
+	for k, v := range src {
+		if sub, ok := v.(map[string]any); ok {
+			d, _ := dst[k].(map[string]any)
+			if d == nil {
+				d = map[string]any{}
+				dst[k] = d
+			}
+			lay(d, sub)
+		} else if !blank(v) {
+			dst[k] = v
+		}
+	}
+}
+
+// blank says v, an argument as it decodes, sends nothing: null, blank
+// text, an empty list or zero.
+func blank(v any) bool {
+	switch v := v.(type) {
+	case nil:
+		return true
+	case string:
+		return strings.TrimSpace(v) == ""
+	case []any:
+		return len(v) == 0
+	case float64:
+		return v == 0
+	}
+	return false
 }
 
 // refuseCarry refuses a new_card whose brief asks the sandbox to obtain an
@@ -519,25 +696,21 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 		if err := refuseTrack(*in); err != nil {
 			return "", err
 		}
-		if _, err := pinnedImage(t.p, in.Image); err != nil {
-			return "", err
-		}
 		// the run's text but for the attachments line, which the console writes
 		if err := t.refuseCard(*in, cardBody(*in)); err != nil {
 			return "", err
 		}
-		_, err := t.c.cardBrief(t.r.Context(), t.a, t.p.Repository, factoryd.BriefText{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: cardBody(*in)},
-			in.Track, t.briefTry(tool.name))
+		_, _, _, err := t.c.fileCheck(t.r.Context(), t.a, t.p.Name, factoryd.BriefText{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: cardBody(*in)},
+			t.briefTry(tool.name), in.Track, in.TrackReason, "", in.Size, in.Rung, in.RungReason, in.Image, in.CarryPR, in.RoadmapItem, in.RefileOf)
 		if t.briefDone(tool.name, err); err != nil {
 			return "", err
 		}
 	}
 	if tool.name == "answer" && in.Action == factoryd.ActFileCard {
-		var args map[string]any
-		json.Unmarshal(in.Args, &args) // #nosec G104 -- args that do not decode refuse at the run
-		arg := func(key string) string { s, _ := args[key].(string); return s }
-		_, err := t.c.cardBrief(t.r.Context(), t.a, t.p.Repository, factoryd.BriefText{Title: arg("title"), Why: arg("why"), Summary: arg("summary"), Body: arg("body")},
-			cmpOr(arg("track"), policy.TrackDirect), t.briefTry(factoryd.ActFileCard))
+		var f toolInput
+		json.Unmarshal(in.Args, &f) // #nosec G104 -- args that do not decode refuse at the run
+		_, _, _, err := t.c.fileCheck(t.r.Context(), t.a, t.p.Name, factoryd.BriefText{Title: f.Title, Why: f.Why, Summary: f.Summary, Body: f.Body},
+			t.briefTry(factoryd.ActFileCard), cmpOr(f.Track, policy.TrackDirect), f.TrackReason, "", f.Size, f.Rung, f.RungReason, f.Image, f.CarryPR, f.RoadmapItem, f.RefileOf)
 		if t.briefDone(factoryd.ActFileCard, err); err != nil {
 			return "", err
 		}
@@ -1514,7 +1687,7 @@ func (t *turn) setView(in toolInput, reset bool) (string, *inverse, error) {
 			if err != nil {
 				return "", nil, err
 			}
-			e["card"] = task.ID
+			e["card"] = factoryd.CardLink(t.p.Name, task.ID, task.IssueNumber)
 		}
 		switch in.Theme {
 		case "":
@@ -1786,7 +1959,7 @@ func init() {
 			}},
 		{name: "new_card", title: "File a card", write: true,
 			params: map[string]any{"title": str(writingguide.TitleLine), "why": str(writingguide.WhyLine), "summary": str(writingguide.SummaryLine),
-				"body":    str("description, Markdown"),
+				"body":    str("Markdown, left out with the title to retry a kept card"),
 				"task_id": str("card whose case this filing answers"),
 				"acceptance": map[string]any{"type": "array", "minItems": 1, "maxItems": factoryd.MaxCardAcceptance,
 					"items":       map[string]any{"type": "string"},
@@ -1802,8 +1975,7 @@ func init() {
 				"refile_of":    map[string]any{"type": "integer", "minimum": 1, "description": "issue of the closed or failed card it replaces"},
 				"attachments": map[string]any{"type": "array", "maxItems": 4, "items": map[string]any{"type": "string"},
 					"description": "thread's images to attach (img1, as their rows show)"}},
-			required: []string{"title", "why", "track", "track_reason"},
-			about:    "File a card on the project. A card nobody asked for needs a roadmap line that grants it.",
+			about: "File a card on the project. A card nobody asked for needs a roadmap line that grants it.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				if err := refuseTrack(in); err != nil {
 					return "", nil, err
@@ -1857,7 +2029,7 @@ func init() {
 					"title":      str(writingguide.TitleLine),
 					"why":        str(writingguide.WhyLine),
 					"summary":    str(writingguide.SummaryLine),
-					"body":       map[string]any{"type": "string", "description": "file_card's description"},
+					"body":       map[string]any{"type": "string", "description": "file_card's text, left out with title to retry a kept one"},
 					"size":       map[string]any{"type": "string", "enum": policy.CardSizes, "description": "file_card's size"},
 					"criterion":  map[string]any{"type": "string", "description": "answer_criteria's criterion"},
 					"verdict":    map[string]any{"type": "string", "enum": []string{"met", "not_met", "waive"}, "description": "answer_criteria's verdict"}}},
@@ -2063,7 +2235,7 @@ func init() {
 			}},
 		{name: "edit", title: "Edit a card", write: true,
 			params: map[string]any{"task_id": taskParam, "title": str(writingguide.TitleLine), "why": str(writingguide.WhyLine), "summary": str(writingguide.SummaryLine),
-				"body": str("new description, empty keeps it")},
+				"body": str("new text, left out with the title to retry a kept edit")},
 			required: []string{"task_id"},
 			about:    "Edit a card's brief: a field left out keeps its value.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
@@ -2238,11 +2410,11 @@ func init() {
 						"merges": map[string]any{"type": "integer", "description": "a run every n merged cards of the project", "minimum": 1},
 						"on":     enum("a run on each such event", policy.RoutineEvents...)}}},
 				"files":      enum("what a run files", policy.FilesHuman, policy.FilesAgent, policy.FilesReport),
-				"brief_text": str("each filed card's body, Markdown, unset keeps it"),
+				"brief_text": str("card body, Markdown, unset keeps it and retries a kept call"),
 				"while_open": enum("what a run does while the last card is open, unset keeps it", policy.WhileOpenHold, policy.WhileOpenFile),
 				"missed":     enum("what a run does when the factory was down, unset keeps it", policy.MissedValues...),
 				"tell":       enum("whether a filing tells the inbox, unset keeps it", policy.TellValues...)},
-			required: []string{"name", "title", "why", "schedule", "files"},
+			required: []string{"name"},
 			about:    "Create or change a project routine by pull request on its project file.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				s, err := t.writeRoutine(in)
@@ -2285,7 +2457,7 @@ func init() {
 				return s, nil, err
 			}},
 		{name: "escalate", title: "Escalate to the humans", write: true,
-			params: map[string]any{"ask": str("question the humans answer"),
+			params: map[string]any{"ask": str("question the humans answer, left out to retry a kept ask"),
 				"why":            str(writingguide.AskWhyLine),
 				"info":           str("facts a reader needs, with what would change your mind"),
 				"recommendation": str("answer you would pick and where you read it"),
@@ -2294,8 +2466,7 @@ func init() {
 					"description": "answers the humans may press, each once"},
 				"act":     str("command or press a human does that the factory cannot"),
 				"task_id": str("card or plan the ask is about")},
-			required: []string{"ask", "why", "info", "recommendation", "choices"},
-			about:    "Ask the humans for a decision, with its why and info.",
+			about: "Ask the humans for a decision, with its why and info.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				s, err := t.escalate(in)
 				return s, nil, err

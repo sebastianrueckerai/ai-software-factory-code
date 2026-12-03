@@ -15,4 +15,4 @@ tools:
   attached: [analyze_image, read_attachment, summarize_attachment]
 agents_md: false
 budget_words: 1248
-budget_tool_words: 1932
+budget_tool_words: 1955

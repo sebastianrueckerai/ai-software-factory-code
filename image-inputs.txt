@@ -1,0 +1,13 @@
+# Each image's inputs in the build context, one image per line: its name,
+# then the paths it reads. ci.yml builds the image at a SOURCE_DATE_EPOCH
+# of the newest commit touching them (roadmap 250), so a commit that
+# touches none keeps the image's digest. The paths are what each
+# Dockerfile copies and the runner's warm step mounts, which
+# internal/reproducible holds them to. This file is no image's input, as
+# the lists in ci.yml were none: a line changes with its Dockerfile, which
+# is one, and an edit of one line must not move the other images' digests.
+gateway Dockerfile .dockerignore go.mod go.sum cmd internal pins.go upstream-files.txt upstream-images.txt
+sandbox Dockerfile.sandbox .dockerignore go.mod go.sum cmd internal opencode-plugin pins.go upstream-files.txt upstream-images.txt
+# the sandbox's base stage copies nothing from the context
+sandbox-base Dockerfile.sandbox
+runner Dockerfile.runner .dockerignore go.mod go.sum cmd internal acceptance scripts proofs pins.go upstream-files.txt upstream-images.txt

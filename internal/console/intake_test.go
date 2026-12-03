@@ -180,7 +180,7 @@ func TestNewCardRefusesATakenRoadmapItem(t *testing.T) {
 	g.replies = [][]string{{call(1, "new_card", `{"title":"Build roadmap 276","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The plan's item.\n\nAcceptance:\n- The pull files it","track":"direct","track_reason":"the pull","roadmap_item":276}`)}, {say("It is taken.")}}
 	code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file roadmap item 276"}})
 	equal(t, "code", code, 200)
-	if !strings.Contains(events[0], "\"result\":\"Refused: Card t-holder (#12, running) already builds roadmap item 276. Wait for it to end, or close it and file again with `refile_of` 12.\"") {
+	if !strings.Contains(events[0], "\"result\":\"Refused: Card t-holder (#12, running) already builds roadmap item 276. Wait for it to end, or close it and file again with `refile_of` 12."+cardKept+"\"") {
 		t.Errorf("the taken item's new_card = %v", events)
 	}
 	if len(r.fg.issues) != 0 {

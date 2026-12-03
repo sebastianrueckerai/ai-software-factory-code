@@ -1141,7 +1141,7 @@ func TestRunSessionHappyPathPushesInOwnSandbox(t *testing.T) {
 		t.Fatalf("task role binding = %v", rb)
 	}
 	quota := kube.objects["/api/v1/namespaces/"+ns+"/resourcequotas"]
-	if hard := quota["spec"].(map[string]any)["hard"].(map[string]any); hard["pods"] != "2" || hard["limits.memory"] != "8Gi" {
+	if hard := quota["spec"].(map[string]any)["hard"].(map[string]any); hard["pods"] != "2" || hard["requests.memory"] != "8Gi" || hard["limits.memory"] != "16Gi" {
 		t.Fatalf("resource quota = %v", quota)
 	}
 	if kube.objects["/api/v1/namespaces/"+ns+"/limitranges"] == nil {
@@ -1173,8 +1173,8 @@ func TestRunSessionHappyPathPushesInOwnSandbox(t *testing.T) {
 	if sc["readOnlyRootFilesystem"] != true || sc["runAsNonRoot"] != true || sc["allowPrivilegeEscalation"] != false {
 		t.Fatalf("container securityContext = %v", sc)
 	}
-	// ephemeral-storage: workspace 4, home 1, tmp 4, the harness 1 and the module cache 8
-	if res := fmt.Sprint(container["resources"]); res != "map[limits:map[cpu:2 memory:4Gi] requests:map[cpu:250m ephemeral-storage:22Gi memory:512Mi]]" {
+	// ephemeral-storage: workspace 4, home 1, tmp 8, the harness 1 and the module cache 8
+	if res := fmt.Sprint(container["resources"]); res != "map[limits:map[cpu:2 memory:8Gi] requests:map[cpu:250m ephemeral-storage:22Gi memory:4Gi]]" {
 		t.Fatalf("container resources = %s", res)
 	}
 	if dns := fmt.Sprint(spec["dnsConfig"]); dns != "map[options:[map[name:ndots value:1]]]" {

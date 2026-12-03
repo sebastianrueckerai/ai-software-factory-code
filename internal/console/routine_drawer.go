@@ -84,8 +84,8 @@ type routineDrawerData struct {
 }
 
 // topRow is a row of a drawer's top block: its term, its value with the
-// value's class, the card the value links (its task id, "" for none), and
-// the quieter words after it.
+// value's class, the card the value links (its console link, "" for none),
+// and the quieter words after it.
 type topRow struct {
 	Term  string
 	Value template.HTML
@@ -99,11 +99,11 @@ type topRow struct {
 // hue, how long it took or "open", the card's cost once it ended, and
 // its note.
 type routineRun struct {
-	Due                                    template.HTML
-	Outcome, Class, Duration, Note, TaskID string
-	Issue                                  int64
-	EUR                                    float64
-	Costs                                  bool
+	Due                                  template.HTML
+	Outcome, Class, Duration, Note, Link string
+	Issue                                int64
+	EUR                                  float64
+	Costs                                bool
 }
 
 // filedNothing are the outcomes of a run that filed nothing, whose row
@@ -202,12 +202,12 @@ func (c *Console) showRoutineDrawer(w http.ResponseWriter, r *http.Request, tab 
 	if rt.HasCron() {
 		schedule.Why = escaped(loc.String())
 	}
-	last := topRow{Term: "Last", Value: escaped(runWords(rv.Last)), Card: rv.Last.TaskID}
+	last := topRow{Term: "Last", Value: escaped(runWords(rv.Last)), Card: factoryd.CardLink(project, rv.Last.TaskID, rv.Last.Issue)}
 	switch {
 	case rv.Last.Run == 0:
 		last.Value, last.Class = "no run yet", "muted"
 	case rv.Held:
-		last.Value, last.Class, last.Card = escaped(rv.Last.Note), "warn", rv.Open.ID
+		last.Value, last.Class, last.Card = escaped(rv.Last.Note), "warn", factoryd.CardLink(project, rv.Open.ID, rv.Open.IssueNumber)
 	}
 	if rv.Last.Run > 0 {
 		last.Why = moment(rv.Last.Due, runDue)
@@ -240,7 +240,7 @@ func (c *Console) showRoutineDrawer(w http.ResponseWriter, r *http.Request, tab 
 			d.Problems = append(d.Problems, "The routine's runs could not be read: "+errText(err)+". Open the routine again, or read its runs on Forgejo.")
 		}
 		for _, run := range runs {
-			d.Runs = append(d.Runs, routineRunOf(run))
+			d.Runs = append(d.Runs, routineRunOf(project, run))
 		}
 		if tab == "runs" && len(runs) == routineRunsShown {
 			d.Older = rv.State.Runs - len(runs)
@@ -282,11 +282,12 @@ func routineAnswers(rv factoryd.RoutineView, f boardFilter, csrf, tab string) []
 	return append(out, answer(factoryd.AnswerRunNow, "run"))
 }
 
-// routineRunOf is run as its drawer row, its due time its moment.
-func routineRunOf(run factoryd.RoutineRun) routineRun {
+// routineRunOf is run of project's routine as its drawer row, its due time
+// its moment.
+func routineRunOf(project string, run factoryd.RoutineRun) routineRun {
 	o := cmp.Or(run.Outcome, "running")
 	row := routineRun{Due: moment(run.Due, runDue), Outcome: o, Class: cmp.Or(outcomeClasses[o], "st-closed"), Note: run.Note,
-		TaskID: run.TaskID, Issue: run.Issue, EUR: run.CostEUR, Costs: run.TaskID != "" && !run.Ended.IsZero()}
+		Link: factoryd.CardLink(project, run.TaskID, run.Issue), Issue: run.Issue, EUR: run.CostEUR, Costs: run.TaskID != "" && !run.Ended.IsZero()}
 	switch {
 	case slices.Contains(filedNothing, o):
 	case run.Ended.IsZero():

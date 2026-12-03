@@ -39,6 +39,9 @@ var funcs = template.FuncMap{
 	// away reports whether a link leaves the console, so it opens its own
 	// tab while a console path stays in this one
 	"away": func(href string) bool { return !strings.HasPrefix(href, "/") },
+	// cardHref is the href that opens the drawer of the card a console link
+	// names (factoryd.CardLink); its slash stays a slash
+	"cardHref": func(link string) string { return "#card=" + link },
 	// servers is n with the noun in its number: 1 server, 2 servers
 	"servers": func(n int) string {
 		if n == 1 {
@@ -448,9 +451,10 @@ type card struct {
 	HeldFor  int64
 	IssueURL string
 	PRURL    string
-	// RollID is the roll task a merged card waits for.
-	RollID string
-	Reason string // an escalation's reason, which the find reads
+	// RollID is the roll task a merged card waits for, RollIssue its issue.
+	RollID    string
+	RollIssue int64
+	Reason    string // an escalation's reason, which the find reads
 	// MayExtend: the viewer may give the live agent card more room,
 	// MayReplan send it back to the planner, MayRetry file the failed plan
 	// card again; each an approver's action.
@@ -1734,6 +1738,8 @@ type boardView struct {
 	requests map[int64]approvalCard
 	// rooms are the room facts the opened card read, by card
 	rooms map[string]factoryd.CaseFacts
+	// names are the projects' names by repository, read once (cardLink)
+	names map[string]string
 }
 
 // viewOf reads what every card of a render shares, and the projects
@@ -1771,6 +1777,22 @@ func (c *Console) projectsOf(r *http.Request, f boardFilter) (*boardView, []fact
 		_, v.planTrack[p.Repository] = p.Tracks.Track(policy.TrackPlan)
 	}
 	return v, all, nil
+}
+
+// cardLink is card id of repository as a console link names it
+// (factoryd.CardLink), by the name of its project as cardIn reads it back.
+func (c *Console) cardLink(ctx context.Context, v *boardView, repository, id string, issue int64) string {
+	if v.names == nil {
+		v.names = map[string]string{}
+		ps, err := c.cfg.Projects.Projects(ctx)
+		if err != nil {
+			log.Printf("console: the projects for the card links: %v", err)
+		}
+		for _, p := range ps {
+			v.names[p.Repository] = p.Name
+		}
+	}
+	return factoryd.CardLink(v.names[repository], id, issue)
 }
 
 // humanLane: t has no agent, so its card is in the human lane: a human
@@ -1828,7 +1850,7 @@ func (c *Console) boardCard(ctx context.Context, v *boardView, bt factoryd.Board
 		fiveColumn(t))
 	if bt.Status == "merged" {
 		k.Stage = deployStage(bt.ChainState, bt.RollIssue, bt.ChainRun)
-		k.RollID = bt.RollID
+		k.RollID, k.RollIssue = bt.RollID, bt.RollIssue
 		if bt.RollID == "" && bt.ChainRun > 0 {
 			k.StageURL = c.runURL(bt.Repository, bt.ChainRun)
 		}
@@ -2900,11 +2922,11 @@ func (c *Console) timeline(w http.ResponseWriter, r *http.Request) {
 	}
 	gates, longest := gateRows(steps, t, time.Now())
 	force, _ := c.inForce(r.Context())
-	chain, err := c.chainOf(r.Context(), bt, force, time.Now())
+	v := &boardView{user: current(r).user, csrf: current(r).csrf, policy: force, byID: map[string]factoryd.Task{t.ID: t}}
+	chain, err := c.chainOf(r.Context(), v, bt, time.Now())
 	if err != nil {
 		log.Printf("console: the chain of %s: %v", t.ID, err)
 	}
-	v := &boardView{user: current(r).user, csrf: current(r).csrf, byID: map[string]factoryd.Task{t.ID: t}}
 	c.render(w, "timeline.html", map[string]any{"User": current(r).user, "CSRF": current(r).csrf, "Factory": c.factoryWriter(r),
 		"Card": c.card(t), "Face": c.faceOf(r.Context(), v, need{Card: c.card(t)}, false), "Entries": entries, "Gates": gates, "Longest": longest, "Chain": chain})
 }
@@ -3254,11 +3276,13 @@ type drawerTab struct{ Name, Title string }
 // the stored receipt of a merged task.
 var drawerTabs = []drawerTab{{"overview", "Overview"}, {"chat", "Session"}, {"activity", "Activity"}, {"files", "Files"}, {"receipt", "Receipt"}}
 
-// drawerData is the card drawer on one tab. Overview: the opened card.
-// Activity: the timeline page's gates and steps. Files: the pull
-// request's changed files. Chat: the newest session's messages.
+// drawerData is the card drawer on one tab, Link the card's console link,
+// which the URL follows. Overview: the opened card. Activity: the timeline
+// page's gates and steps. Files: the pull request's changed files. Chat:
+// the newest session's messages.
 type drawerData struct {
 	Card      card
+	Link      string
 	Tab       string
 	Tabs      []drawerTab
 	Opened    *openedView
@@ -3350,14 +3374,14 @@ type chainReadout struct {
 type chainRow struct {
 	Why     string        // the row's label: carry run, required, head of main
 	Ref     string        // the row's fact: a run's number, a context's name
-	RefURL  string        // the fact's link: a run on the forge, a card's id
+	RefURL  string        // the fact's link: a run on the forge, a card's console link
 	Card    bool          // the fact's link opens a card of this board
 	At      template.HTML // the fact's clock, "" to leave it out
 	Age     string        // the fact's age, "" to leave it out
 	Verdict string        // the fact's verdict word
 	Hue     string        // the verdict's colour class
 	Act     string        // the action that acts on the row, a card of this board
-	ActID   string        // the action card's id
+	ActLink string        // the action card's console link
 }
 
 // chainVerdict is a chain row's verdict word and hue: green for a
@@ -3381,7 +3405,7 @@ func chainVerdict(status string) (word, hue string) {
 // stall; for a done card the chain covered, the cover run. nil while the
 // chain holds nothing to say: no pull request, a roll that carries it, a
 // change no run has picked up, a done card no green covers.
-func (c *Console) chainOf(ctx context.Context, bt factoryd.BoardTask, force policy.Version, now time.Time) (*chainReadout, error) {
+func (c *Console) chainOf(ctx context.Context, v *boardView, bt factoryd.BoardTask, now time.Time) (*chainReadout, error) {
 	if bt.PRNumber == 0 || bt.Status == "merged" && bt.RollID != "" || bt.Status != "merged" && bt.Status != "done" {
 		return nil, nil
 	}
@@ -3410,7 +3434,7 @@ func (c *Console) chainOf(ctx context.Context, bt factoryd.BoardTask, force poli
 	rows := []chainRow{carry}
 	hint := fmt.Sprintf("run %d %s · %s", f.CarryRun, word, age(f.CarryAt))
 	open := hue == "st-failed" || f.CarryStatus == "stalled"
-	if _, cfg, ok := force.ProjectOf(bt.Repository); ok {
+	if _, cfg, ok := v.policy.ProjectOf(bt.Repository); ok {
 		if requires := cfg.Chain.Resolved().Requires; len(requires) > 0 {
 			rows = append(rows, chainRow{Why: "required", Ref: strings.Join(requires, " "), Verdict: word, Hue: hue})
 		}
@@ -3423,11 +3447,11 @@ func (c *Console) chainOf(ctx context.Context, bt factoryd.BoardTask, force poli
 	}
 	switch {
 	case f.Repair != nil && !factoryd.Final(f.Repair.Status):
-		rows = append(rows, chainRow{Why: "repair card", Ref: fmt.Sprintf("#%d", f.Repair.IssueNumber), RefURL: f.Repair.ID,
+		rows = append(rows, chainRow{Why: "repair card", Ref: fmt.Sprintf("#%d", f.Repair.IssueNumber), RefURL: c.cardLink(ctx, v, bt.Repository, f.Repair.ID, f.Repair.IssueNumber),
 			Card: true, Age: age(f.Repair.CreatedAt), Verdict: f.Repair.Status, Hue: statusClass(f.Repair.Status)})
 		hint = fmt.Sprintf("run %d red · repair card #%d", f.CarryRun, f.Repair.IssueNumber)
 	case f.Stall != nil && !factoryd.Final(f.Stall.Status) && (f.CarryStatus == "stalled" || f.HeadStatus == "stalled"):
-		carry.Act, carry.ActID = fmt.Sprintf("stall card #%d", f.Stall.IssueNumber), f.Stall.ID
+		carry.Act, carry.ActLink = fmt.Sprintf("stall card #%d", f.Stall.IssueNumber), c.cardLink(ctx, v, bt.Repository, f.Stall.ID, f.Stall.IssueNumber)
 		hint = fmt.Sprintf("run %d stalled %s · stall card #%d", f.CarryRun, age(f.CarryAt), f.Stall.IssueNumber)
 	case !f.RerunAt.IsZero() && f.HeadRun > 0:
 		rows = append(rows, chainRow{Why: "re-run", Ref: fmt.Sprintf("run %d", f.HeadRun),
@@ -3566,7 +3590,7 @@ func (c *Console) drawer(w http.ResponseWriter, r *http.Request, tab string) {
 		}
 	}
 	ctx := r.Context()
-	d := drawerData{Card: k, Tab: tab, Tabs: drawerTabs}
+	d := drawerData{Card: k, Link: c.cardLink(ctx, v, bt.Repository, bt.ID, bt.IssueNumber), Tab: tab, Tabs: drawerTabs}
 	// the drawer's head carries the title as filed, a human card's too
 	if title := factoryd.CardTitle(bt.Task); title != "" {
 		d.Card.Title = title
@@ -3592,7 +3616,7 @@ func (c *Console) drawer(w http.ResponseWriter, r *http.Request, tab string) {
 			d.Entries = append(d.Entries, entry(m))
 		}
 		d.Gates, d.Longest = gateRows(steps, bt.Task, time.Now())
-		if d.Chain, err = c.chainOf(ctx, bt, v.policy, time.Now()); err != nil {
+		if d.Chain, err = c.chainOf(ctx, v, bt, time.Now()); err != nil {
 			problem("chain", "Reload the board.", err)
 		}
 	case "files":

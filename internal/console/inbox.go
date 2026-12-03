@@ -64,7 +64,7 @@ func (t *turn) inboxText(in toolInput) (string, error) {
 		if re != nil && !re.MatchString(m.Content) {
 			continue
 		}
-		if (factoryd.AskFamily(m) != "" || choicePoke(m)) && !m.Settled {
+		if openAsk(m) {
 			if !paging {
 				asks = append(asks, m)
 			}

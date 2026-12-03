@@ -108,7 +108,10 @@ func TestSender(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, status, budget_eur, track) VALUES ('T-1', 'waiting-human', 0, 'direct')`); err != nil {
+	// T-7 has issue 7 of sf/code, so its link names demo/7; T-1 has no
+	// issue and T-gone no row, so theirs name their task ids
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO tasks (id, status, budget_eur, track, repository, issue_number) VALUES
+		('T-1', 'waiting-human', 0, 'direct', 'sf/code', 0), ('T-7', 'running', 0, 'direct', 'sf/code', 7)`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -231,8 +234,8 @@ func TestSender(t *testing.T) {
 
 	equalStrings(t, "the first pass", called(), []string{
 		"editMessageText 1 77 demo: the card asks a question · moved on · 12:00 Open the card https://console.example/#card=T-gone",
-		"sendMessage 1 demo: the run finished Open the card https://console.example/#card=T-7",
-		`say {"components":[{"components":[{"label":"Open the card","style":5,"type":2,"url":"https://console.example/#card=T-7"}],"type":1}],"content":"demo: the run finished"}`,
+		"sendMessage 1 demo: the run finished Open the card https://console.example/#card=demo/7",
+		`say {"components":[{"components":[{"label":"Open the card","style":5,"type":2,"url":"https://console.example/#card=demo/7"}],"type":1}],"content":"demo: the run finished"}`,
 		"sendMessage 5 demo: the card asks a question Open the card https://console.example/#card=T-1"})
 	if state, _, _ := row(bob, "1"); state != "sent" {
 		t.Fatalf("bob's row = %s", state)

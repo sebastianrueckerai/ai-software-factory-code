@@ -296,15 +296,15 @@ func TestChatCardInFull(t *testing.T) {
 			s2Cost + "cost: small, 4 calls, prompt tokens per call median 40,000 max 52,000, 77% cached, 0.0018 EUR per call\n" +
 			"pull request #9 https://git.example/sf/code/pulls/9, head c0ffee1, open\n" +
 			"reviews: concerns (2 findings): see pr\naudit: clear: see pr\nchecks: 1/2: see pr\nsessions: 1: see session\n" +
-			"objective: Speed up the board.",
+			"objective: Speed up the board.\ncomments: none",
 		"#22 · budget 2.00 spent 0.00 holds 0.00 EUR · waiting-deps\nflags: none\n\n" +
 			`#22 t-c2 "Build the web UI." waiting-deps (waits for the cards it depends on), 0.00 of 2.00 EUR` + "\n" +
 			"track direct of process maintenance\nissue https://git.example/sf/code/issues/22\nsessions: 0 of 3\ncost: no model calls\n" +
-			"depends on #21 (runs an agent session)\ndepends on #19 (is done)\nplan: see plan\nobjective: Build the web UI.",
+			"depends on #21 (runs an agent session)\ndepends on #19 (is done)\nplan: see plan\nobjective: Build the web UI.\ncomments: none",
 		"#21 · budget 2.00 spent 0.50 holds 0.00 EUR · running, session\nflags: none\n\n" +
 			`#21 t-c1 "Build the API." running (runs an agent session), gate session (an agent works in a sandbox), 0.50 of 2.00 EUR` + "\n" +
 			"track direct of process maintenance\nissue https://git.example/sf/code/issues/21\nsessions: 3 of 4\ncost: no model calls\n" +
-			"needed by #22 (waits for the cards it depends on)\nplan: see plan\nobjective: Build the API.",
+			"needed by #22 (waits for the cards it depends on)\nplan: see plan\nobjective: Build the API.\ncomments: none",
 	})
 	r.objects["sessions/t-r/timeline.jsonl"] = []byte(readsTimeline + `{"step":"signal","time":"2026-10-11T10:00:00Z","signal":"pr_merged","author":"sebastian"}` + "\n")
 	if got := reads(t, r, g, "card", `{"task_id":"t-r"}`)[0]; !strings.Contains(got, "\npull request #9 https://git.example/sf/code/pulls/9, head c0ffee1, merged\n") {
@@ -320,6 +320,38 @@ func TestChatCardInFull(t *testing.T) {
 		`{"step":"checks_rerun","time":"2026-10-11T10:00:00Z","commit":"c0ffee1","head":"c0ffee3"}` + "\n")
 	if got := reads(t, r, g, "card", `{"task_id":"t-r"}`)[0]; !strings.Contains(got, "\npull request #9 https://git.example/sf/code/pulls/9, head c0ffee3, open\n") {
 		t.Errorf("the card of a pull request whose checks ran again on an empty commit reads\n%s", got)
+	}
+}
+
+// A card's read ends on why it closed, when it did, and the newest
+// comments of its issue in every state: a closed card's carry the comment
+// its human closed it with, and a long one is cut to its bound.
+func TestChatCardReadsItsComments(t *testing.T) {
+	r, g := newReadsRig(t)
+	r.tasks.mu.Lock()
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-x", Kind: "agent", Status: "closed", Repository: "sf/code",
+		IssueNumber: 42, BudgetEUR: 2, Objective: "Drop the old images.", ClosingReason: "closed in Forgejo by sebastian: Not needed: the image went with #2440."}})
+	r.tasks.mu.Unlock()
+	at := time.Date(2026, 12, 2, 18, 5, 0, 0, time.UTC)
+	var cs []factoryd.IssueComment
+	for i := range 6 {
+		c := factoryd.IssueComment{Body: fmt.Sprintf("note %d", i+1), CreatedAt: at.Add(time.Duration(i) * time.Minute)}
+		c.User.UserName = "factory-agent"
+		cs = append(cs, c)
+	}
+	cs[5].User.UserName, cs[5].Body = "sebastian", "Not needed:\nthe image went with #2440. "+strings.Repeat("x", 700)
+	r.fg.mu.Lock()
+	r.fg.listed = map[string][]factoryd.IssueComment{"/api/v1/repos/sf/code/issues/42/comments": cs}
+	r.fg.mu.Unlock()
+	got := reads(t, r, g, "card", `{"task_id":"t-x"}`)[0]
+	_, tail, _ := strings.Cut(got, "\nobjective: Drop the old images.")
+	equal(t, "the close and the comments", tail, "\nwhy it closed: closed in Forgejo by sebastian: Not needed: the image went with #2440."+
+		"\ncomments, the newest 5 of 6:"+
+		"\nfactory-agent 2026-12-02 18:06Z: note 2\nfactory-agent 2026-12-02 18:07Z: note 3"+
+		"\nfactory-agent 2026-12-02 18:08Z: note 4\nfactory-agent 2026-12-02 18:09Z: note 5"+
+		"\nsebastian 2026-12-02 18:10Z: Not needed: the image went with #2440. "+strings.Repeat("x", 561)+"…")
+	for _, id := range []string{"#42", "ai-software-factory-code/42", "https://console.example/#card=ai-software-factory-code/42:receipt"} {
+		equal(t, "the read of "+id, reads(t, r, g, "card", `{"task_id":"`+id+`"}`)[0], got)
 	}
 }
 

@@ -247,7 +247,7 @@ func TestAMergedCardNamesItsRoll(t *testing.T) {
 	r.tasks.tasks = []factoryd.BoardTask{card("t-roll", 1162, "failure"), card("t-none", 0, "failure")}
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	progress := col(t, body, "In progress")
-	want := `<span class="st st-merged"><i class="dot" aria-hidden="true"></i><a href="#card=t-r">blocked by roll #1162</a></span>`
+	want := `<span class="st st-merged"><i class="dot" aria-hidden="true"></i><a href="#card=ai-software-factory-code/1162">blocked by roll #1162</a></span>`
 	if !strings.Contains(progress, want) {
 		t.Errorf("In progress lacks %s:\n%s", want, progress)
 	}
@@ -290,11 +290,11 @@ func TestARollCardShowsOnTheBoard(t *testing.T) {
 		t.Fatalf("In progress lacks the roll card:\n%s", progress)
 	}
 	drawer := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-roll/drawer?tab=overview", nil), ck).Body.String()
-	if !strings.Contains(drawer, `<h4>It carries</h4><ul><li><a class="ref-link" href="#card=t-m">#7</a>`) {
+	if !strings.Contains(drawer, `<h4>It carries</h4><ul><li><a class="ref-link" href="#card=ai-software-factory-code/7">#7</a>`) {
 		t.Errorf("the roll's opened card does not list the card it carries:\n%s", drawer)
 	}
 	drawer = r.do(httptest.NewRequest(http.MethodGet, "/cards/t-m/drawer?tab=overview", nil), ck).Body.String()
-	if !strings.Contains(drawer, `<a href="#card=t-roll">blocked by roll #1162</a>`) {
+	if !strings.Contains(drawer, `<a href="#card=ai-software-factory-code/1162">blocked by roll #1162</a>`) {
 		t.Errorf("the merged card's opened card does not name its roll:\n%s", drawer)
 	}
 }

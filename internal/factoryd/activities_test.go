@@ -1481,6 +1481,12 @@ func TestAClosedCardStoresWhyItClosed(t *testing.T) {
 			s.InsertIntakeEvent(context.Background(), IntakeEvent{TaskID: "t1", Kind: "issue_closed", Author: login, CommentID: 4, Trusted: true})
 		}
 	}
+	// a comment by login, said ago before the next row
+	commented := func(login, body string, ago time.Duration) func(*fakeStore) {
+		return func(s *fakeStore) {
+			s.InsertIntakeEvent(context.Background(), IntakeEvent{TaskID: "t1", Kind: "issue_comment", Author: login, Body: body, CreatedAt: s.clock().Add(-ago)})
+		}
+	}
 	for _, tc := range []struct {
 		name, reason string
 		records      []func(*fakeStore)
@@ -1513,6 +1519,13 @@ func TestAClosedCardStoresWhyItClosed(t *testing.T) {
 		{"a record over a human's close", ReasonIssueClosed + " without merge",
 			[]func(*fakeStore){record("Retried as #12."), closedBy("alice")}, "Retried as #12."},
 		{"a human's close in Forgejo", ReasonIssueClosed + " without merge", []func(*fakeStore){closedBy("alice")}, "closed in Forgejo by alice"},
+		{"a close with its comment", ReasonIssueClosed + " without merge",
+			[]func(*fakeStore){commented("alice", "Not needed: the image went with #40. Thanks.", 10*time.Second), closedBy("alice")},
+			"closed in Forgejo by alice: Not needed: the image went with #40."},
+		{"a comment an hour before the close", ReasonIssueClosed + " without merge",
+			[]func(*fakeStore){commented("alice", "Looks fine.", time.Hour), closedBy("alice")}, "closed in Forgejo by alice"},
+		{"another's comment beside the close", ReasonIssueClosed + " without merge",
+			[]func(*fakeStore){commented("bob", "Why close it?", 0), closedBy("alice")}, "closed in Forgejo by alice"},
 		{"a close before the plan filed", ReasonIssueClosed + " before the plan filed its cards", []func(*fakeStore){closedBy("alice")},
 			"closed in Forgejo by alice"},
 		{"no record", ReasonIssueClosed + " without merge", nil, ReasonIssueClosed + " without merge"},

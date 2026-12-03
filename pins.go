@@ -1,8 +1,7 @@
 // Package pins holds the repository's lists of outside inputs as compiled
-// in: upstream-files.txt, upstream-images.txt and factory/images.yaml. Go
-// code that needs a pin reads it here, so a bump changes the lists and no
-// Go source. ParseFiles and ParseImages read any copy of the lists, a
-// pushed head's among them.
+// in: upstream-files.txt and upstream-images.txt. Go code that needs a pin
+// reads it here, so a bump changes the lists and no Go source. ParseFiles
+// and ParseImages read any copy of the lists, a pushed head's among them.
 package pins
 
 import (
@@ -13,8 +12,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 var (
@@ -22,8 +19,6 @@ var (
 	filesList string
 	//go:embed upstream-images.txt
 	imagesList string
-	//go:embed factory/images.yaml
-	imagesYAML []byte
 )
 
 // StoreGeneric is the store's generic package registry, where a line of
@@ -161,9 +156,8 @@ func listLines(list string) iter.Seq2[string, []string] {
 }
 
 var (
-	files      = mustParse("upstream-files.txt", filesList, ParseFiles)
-	images     = mustParse("upstream-images.txt", imagesList, ParseImages)
-	imagesFile = mustImagesFile()
+	files  = mustParse("upstream-files.txt", filesList, ParseFiles)
+	images = mustParse("upstream-images.txt", imagesList, ParseImages)
 )
 
 func mustParse[T any](name, list string, parse func(string) ([]T, error)) []T {
@@ -172,14 +166,6 @@ func mustParse[T any](name, list string, parse func(string) ([]T, error)) []T {
 		panic(fmt.Sprintf("%s:\n%v", name, err))
 	}
 	return v
-}
-
-func mustImagesFile() policy.ImagesFile {
-	f, findings := policy.ParseImagesFile(imagesYAML)
-	if len(findings) > 0 {
-		panic("factory/" + strings.Join(findings, "\nfactory/"))
-	}
-	return f
 }
 
 // ListFiles is the two lists as compiled in, by their file names: the
@@ -202,6 +188,3 @@ func FileOf(pkg string) File {
 
 // Images is upstream-images.txt's lines.
 func Images() []Image { return slices.Clone(images) }
-
-// ImagesFile is factory/images.yaml, the factory repository's own images.
-func ImagesFile() policy.ImagesFile { return imagesFile }

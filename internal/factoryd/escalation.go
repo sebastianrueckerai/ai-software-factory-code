@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -277,21 +278,23 @@ func endClosed(ctx context.Context, store closeRecords, id string, from []string
 // close answer (IntakeCloseAnswer), else the factory's newest close record
 // (closeBodyReason), else the close of its issue in Forgejo by closer, or
 // with closer "" by the author of its newest issue_closed row, unless the
-// factory's account bot closed it.
+// factory's account bot closed it. A Forgejo close carries the first
+// sentence of the comment its closer wrote with it (closeComment), when
+// the webhook delivered that comment.
 func closedWhy(ctx context.Context, store closeRecords, id, closer, bot string) (string, error) {
 	rows, err := store.IntakeEvents(ctx, id)
 	if err != nil {
 		return "", err
 	}
-	var answer, record *IntakeEvent
+	var answer, record, closed *IntakeEvent
 	for i, e := range slices.Backward(rows) {
 		switch {
 		case e.Kind == IntakeCloseAnswer && answer == nil:
 			answer = &rows[i]
 		case e.Kind == IntakeFactoryClosed && record == nil:
 			record = &rows[i]
-		case e.Kind == "issue_closed" && closer == "":
-			closer = e.Author
+		case e.Kind == "issue_closed" && closed == nil && (closer == "" || e.Author == closer):
+			closed = &rows[i]
 		}
 	}
 	if answer != nil {
@@ -302,11 +305,30 @@ func closedWhy(ctx context.Context, store closeRecords, id, closer, bot string) 
 			return why, nil
 		}
 	}
+	if closed != nil {
+		closer = cmp.Or(closer, closed.Author)
+	}
 	if closer == "" || closer == bot {
 		return "", nil
 	}
-	return "closed in Forgejo by " + closer, nil
+	why := "closed in Forgejo by " + closer
+	if closed == nil {
+		return why, nil
+	}
+	for _, e := range slices.Backward(rows) {
+		if e.Kind == "issue_comment" && e.Author == closer && e.CreatedAt.Sub(closed.CreatedAt).Abs() <= closeComment {
+			if said := leadSentence(e.Body); said != "" {
+				return why + ": " + said, nil
+			}
+		}
+	}
+	return why, nil
 }
+
+// closeComment bounds how far apart a comment and the close of its writer
+// lie for the comment to come with the close, as Forgejo's Close with
+// comment posts both.
+const closeComment = time.Minute
 
 // answerReason is why a close answer by actor ended a card: "closed by"
 // who answered, and the first sentence of note. A note that names its

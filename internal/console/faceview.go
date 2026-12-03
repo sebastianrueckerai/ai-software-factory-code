@@ -23,10 +23,11 @@ import (
 // in place of the foot, its ask as its title, and the suggested answer.
 // The small card marks no terms: its texts take links alone.
 type faceView struct {
-	// ID is the card's task, Ref its number ("#2100", "" without an
-	// issue), Key where the board puts it, which a swap compares.
-	ID, Ref, Key string
-	Title, Why   template.HTML
+	// ID is the card's task, Link its console link (factoryd.CardLink),
+	// Ref its number ("#2100", "" without an issue), Key where the board
+	// puts it, which a swap compares.
+	ID, Link, Ref, Key string
+	Title, Why         template.HTML
 	// Gone says why the card needed a human no more, on a card that runs
 	// on after the factory closed its ask, until its next step.
 	Gone template.HTML
@@ -151,7 +152,7 @@ func (c *Console) faceOf(ctx context.Context, v *boardView, n need, needs bool) 
 		return c.approvalFace(ctx, v, *n.Approval)
 	}
 	k := n.Card
-	f := faceView{ID: k.ID, Key: k.Place, Accent: k.Accent, Status: k.Status, Open: k.MayWriteSummary, Unchecked: k.BriefUnchecked,
+	f := faceView{ID: k.ID, Link: c.cardLink(ctx, v, k.Repository, k.ID, k.IssueNumber), Key: k.Place, Accent: k.Accent, Status: k.Status, Open: k.MayWriteSummary, Unchecked: k.BriefUnchecked,
 		Stale: k.Stale, Final: k.Final() && !needs && !c.working(ctx, v, k), Needs: needs}
 	if k.IssueNumber > 0 {
 		f.Ref = "#" + strconv.FormatInt(k.IssueNumber, 10)
@@ -276,6 +277,7 @@ func (c *Console) approvalFace(ctx context.Context, v *boardView, a approvalCard
 	}
 	t := v.byID[a.TaskID]
 	t.ID, t.Repository = cmp.Or(t.ID, a.TaskID), cmp.Or(t.Repository, a.Project)
+	f.Link = c.cardLink(ctx, v, t.Repository, a.TaskID, a.Issue)
 	page := factoryd.CardPages(factoryd.BoardTask{Task: t}, nil, nil, []factoryd.ApprovalRequest{a.ApprovalRequest}, func(factoryd.ApprovalRequest) factoryd.Request { return a.Request })[0]
 	k, face := page.Case, page.Face
 	f.Place = c.placeOf(ctx, v, card{Task: t, PlanName: a.PlanName}, true)
@@ -324,14 +326,11 @@ func (c *Console) placeOf(ctx context.Context, v *boardView, k card, asks bool) 
 		}
 		return template.HTML(template.HTMLEscapeString(words)) // #nosec G203 -- the words are escaped above
 	case t.PlanCard():
-		name := k.PlanName
-		if name == "" {
-			_, name, _ = c.planIssue(ctx, v.byID, t.Parent)
-		}
-		if name == "" {
+		issue, name, repository := c.planIssue(ctx, v.byID, t.Parent)
+		if name = cmp.Or(k.PlanName, name); name == "" {
 			return ""
 		}
-		out := `<a class="ref-link" href="#card=` + template.HTMLEscapeString(t.Parent) + `">` + template.HTMLEscapeString(name) + `</a>`
+		out := `<a class="ref-link" href="#card=` + template.HTMLEscapeString(c.cardLink(ctx, v, repository, t.Parent, issue)) + `">` + template.HTMLEscapeString(name) + `</a>`
 		if p, ok, _ := v.planOf(ctx, c, t.Parent); ok {
 			if i := slices.IndexFunc(p.FilingOrder(), func(pc factoryd.PlanCard) bool { return pc.Key == t.PlanKey }); t.PlanKey != "" && i >= 0 {
 				out += fmt.Sprintf(" %d/%d", i+1, len(p.Cards))
@@ -430,7 +429,7 @@ func (c *Console) stateOf(ctx context.Context, v *boardView, f *faceView, k card
 		stage := template.HTMLEscapeString(k.Stage)
 		switch {
 		case k.RollID != "":
-			word = template.HTML(`<a href="#card=` + template.HTMLEscapeString(k.RollID) + `">` + stage + `</a>`) // #nosec G203 -- the card id and stage are escaped
+			word = template.HTML(`<a href="#card=` + template.HTMLEscapeString(c.cardLink(ctx, v, k.Repository, k.RollID, k.RollIssue)) + `">` + stage + `</a>`) // #nosec G203 -- the card's link and stage are escaped
 		case k.StageURL != "":
 			word = template.HTML(`<a href="` + template.HTMLEscapeString(k.StageURL) + `" target="_blank" rel="noopener">` + stage + `</a>`) // #nosec G203 -- the forge address is configuration and escaped, the stage is escaped
 		default:

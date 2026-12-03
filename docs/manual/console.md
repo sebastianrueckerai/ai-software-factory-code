@@ -69,7 +69,10 @@ resources page, a period that recurs and no instant.
   ones first) in four columns: Needs you, Queued (`queued`,
   `waiting-deps`, `waiting-image`), In progress and Done; they are the one
   board. `?project=<name>` (a select at the top) shows one
-  project. Needs you holds approval requests, escalations with their
+  project. A link opens a card's drawer by its project and number,
+  `#card=ai-software-factory-code/2442`. A card without a number has
+  the link `#card=<task id>`.
+  Needs you holds approval requests, escalations with their
   reason, read from the escalation's intake event, and an answer box,
   human tasks, and cards waiting on their author. A helper task (a card's
   screening, a plan's proof writing) is no card: while it runs
@@ -360,7 +363,12 @@ resources page, a period that recurs and no instant.
   checks, plan and sessions; a pending merge request names its risk, the
   review's verdict and whether it found a strict improvement, its head's
   first 7 characters and, on red checks, the jobs found red, or green
-  since a re-run on the head), `history` (the project's events, or one
+  since a re-run on the head. A closed card's read says why it closed.
+  A close in Forgejo carries the first sentence of the comment its
+  closer wrote within a minute of it, when the webhook delivered that
+  comment. In every state the read ends on the newest 5 comments of the
+  card's issue, each with its writer and time, cut to 600 characters),
+  `history` (the project's events, or one
   card's with `task_id`), `card_step` (one
   step of the card's life in full, by its number), `board_digest` (the
   board in a few lines: the live cards with their flags, a card whose
@@ -435,7 +443,11 @@ resources page, a period that recurs and no instant.
   status change, its end, a retry or a close, with that event's word,
   actor and time. The ask may bind
   one choice to a write tool call (`tool`, `args`, `choice`, admitted
-  as the propose path admits a call): the binding is a proposal of
+  as the propose path admits a call, whose refusal names the choice).
+  A `new_card`, or an `answer` that files a card, meets every check of
+  the filing but the post at the ask and at a proposal: the fields, the
+  project, the image, the brief, the roadmap item, the intake and the
+  ready check with its acceptance tests and queue cap. The binding is a proposal of
   kind `ask`, kept out of the pending Do it list, so only the ask row
   offers it. Every press lands as the human's row with its choice. The
   bound choice's press also runs the call in code as the human's
@@ -446,7 +458,23 @@ resources page, a period that recurs and no instant.
   lives, a typed message settles nothing and the bound tool refuses in
   the turn, naming the press as its answer; the binding lives the
   proposal's 30 minutes, and its expiry leaves the question an
-  ordinary ask, its presses answering it by the row and the turn. A wake, the turn the Waker starts on a human's
+  ordinary ask, its presses answering it by the row and the turn.
+  A reply that ends a turn no human started, one the Waker started for
+  a timer, a watched card, a case, waiting asks or the queue's refill,
+  and puts a choice to the human as text is refused once when the turn
+  ran no tool that asks them (`ask`, `escalate`, `attach_analysis`,
+  `new_card` on track human) and no row of the thread asks them open: an
+  ask, an escalation or a poke with choices, as the inbox lists them
+  first. Text opens no inbox row, sends no notification and Clear hides
+  it. A turn a human's message or press started is never refused. The
+  human reads its reply, so a plain question such as “Which repository
+  do you mean?” is the right reply there. A retry and a fund's resume
+  are not refused either. The model reads the refusal after its reply and goes
+  on in the same turn. The check reads the reply outside its code: words
+  that name a choice as the human's (“your choice”, “pick between”), or
+  a question put to them (“Should I merge it?”, not “It asks: use a
+  replica?”). The reply after a refusal ends the turn whatever it says.
+  A wake, the turn the Waker starts on a human's
   thread with no human behind it, makes every Forgejo call as
   `factory-chat` with the project's chat token (`Forgejo.Access`'s
   `Chat`): it needs no login of the human and reads none. A wake's turn
@@ -491,8 +519,13 @@ resources page, a period that recurs and no instant.
   run. In that wake the plan's
   `answer` and `request_changes` run as the agent at every level, and
   below full auto the plan's guard refuses them, naming `attach_analysis`.
-  A wake counts its cases. A project
-  without a chat token gets no wake; the refusal names `tokens.chat`.
+  A wake counts its cases. A timer's wake carries its note and the open
+  asks of its thread at that time, each ask row's id and age, or none.
+  The cards a wake is about are those its first line names by issue or
+  by id. A number that is no card's issue, such as a pull request's,
+  names none, so `escalate` in that turn asks for no `task_id`.
+  A project without a chat token gets no wake; the refusal names
+  `tokens.chat`.
   `tell_card` reaches a running session on the supervisor's message path
   (`Runner.MessageSession`). The project agent's profile
   (`internal/prompts/profiles/project-agent.yaml`) splits its tools in
@@ -524,7 +557,18 @@ resources page, a period that recurs and no instant.
   `invite`, `github_export`, `github_sync`, `close`, `edit`,
   `give_room` and `set_dependency`; `confirm: []` asks for none.
   `new_card` takes a `track` (`direct`, `plan` or `human`) and a one-line
-  `track_reason`, both required. `close` closes the card's issue as the human (the face's Close
+  `track_reason`, both required. A refused call of `new_card`, `edit`,
+  `answer`'s `file_card`, `escalate` or `routine_write` is kept, whatever
+  refused it. A refusal by the tool's own checks says so; a refusal of a
+  state that no field changes, such as a running session's title and
+  body, does not. A call without the tool's long fields (`title` and
+  `body`, `ask` for `escalate`, `brief_text` for `routine_write`) that
+  names the same card, case or routine is a retry: it is laid over the
+  refused calls back to the last whole one and judged whole, and a
+  refused retry is kept in turn. A call that carries a long field is
+  whole and inherits nothing. A call that runs ends what was kept. A
+  retry with nothing kept is refused, but an `edit` or a `routine_write`
+  runs as sent, as a field it leaves out keeps its value. `close` closes the card's issue as the human (the face's Close
   button too; a failed card's close ends it `closed`, with an issue or without, and
   Close shows on every failed card; a done plan whose later rounds are still to plan
   shows Close too, and its close ends it `closed`: no later round starts, and a

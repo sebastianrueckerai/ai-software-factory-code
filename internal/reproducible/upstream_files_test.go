@@ -92,13 +92,14 @@ func storePath(url string) string {
 	return rest
 }
 
-// infraFiles are the packages of upstream-files.txt that the infra
-// repository's follow reads: no build of this repository downloads them.
-var infraFiles = []string{"cnpg-operator", "barman-cloud-plugin", "local-path-provisioner", "go"}
+// notBuilt are the packages of upstream-files.txt that no build of this
+// repository downloads: the infra repository's follow reads four, and the
+// factory image's stack as a project image's entry (FactoryStack) golang.
+var notBuilt = []string{"cnpg-operator", "barman-cloud-plugin", "local-path-provisioner", "go", "golang"}
 
 // buildFiles is upstream-files.txt's lines that the builds read.
 func buildFiles() []pins.File {
-	return slices.DeleteFunc(pins.Files(), func(f pins.File) bool { return slices.Contains(infraFiles, f.Package) })
+	return slices.DeleteFunc(pins.Files(), func(f pins.File) bool { return slices.Contains(notBuilt, f.Package) })
 }
 
 // Every file the builds download with ADD is the store's copy of a line of
@@ -112,8 +113,8 @@ func buildFiles() []pins.File {
 // gotestsum; node and the PGDG key serve both images.
 func TestUpstreamFilesNameEveryDownload(t *testing.T) {
 	listed := buildFiles()
-	if len(listed) == 0 || len(listed)+len(infraFiles) != len(pins.Files()) {
-		t.Fatalf("upstream-files.txt lists %d lines the builds read and the %d lines of the infra repository, want its %d", len(listed), len(infraFiles), len(pins.Files()))
+	if len(listed) == 0 || len(listed)+len(notBuilt) != len(pins.Files()) {
+		t.Fatalf("upstream-files.txt lists %d lines the builds read and the %d lines no build reads, want its %d", len(listed), len(notBuilt), len(pins.Files()))
 	}
 	want := map[string]string{}
 	for _, f := range []string{"Dockerfile.runner", "Dockerfile.sandbox"} {

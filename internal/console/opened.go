@@ -958,7 +958,7 @@ func (c *Console) planFoldOf(ctx context.Context, v *boardView, k card, p *facto
 		return nil
 	}
 	clean := func(s string) string { return sanitize.Outbound(scrubText(s), v.policy.Document.LinkHosts) }
-	f := &planFold{Name: clean(p.Name), Outcome: clean(p.Outcome), Whole: "#card=" + p.Task}
+	f := &planFold{Name: clean(p.Name), Outcome: clean(p.Outcome), Whole: "#card=" + c.cardLink(ctx, v, k.Repository, p.Task, int64(p.Issue))}
 	ended := 0
 	for i, ref := range p.Cards {
 		row := planRow{Issue: ref.Issue, Title: template.HTML(template.HTMLEscapeString(clean(ref.Title))), State: ref.State, This: i+1 == p.Index && p.Index > 0} // #nosec G203 -- the title is escaped

@@ -55,7 +55,6 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 # the root package (pins.go) compiles the lists in
 COPY pins.go upstream-files.txt upstream-images.txt ./
-COPY factory/images.yaml factory/
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/ ./cmd/agent-worker ./cmd/agentdoc
 
 # codemap links tree-sitter's C: it builds with cgo on the Debian golang
@@ -82,7 +81,6 @@ RUN mkdir -p "$HOME/.config/go/telemetry" && printf off > "$HOME/.config/go/tele
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY pins.go upstream-files.txt upstream-images.txt ./
-COPY factory/images.yaml factory/
 RUN CGO_ENABLED=1 go build -tags osusergo -trimpath -buildvcs=false -ldflags='-s -w -extldflags "-static"' -o /out/codemap ./cmd/codemap
 
 # The store's npm cache of the opencode plugin lockfile (roadmap 203,

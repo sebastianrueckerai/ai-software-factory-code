@@ -60,6 +60,8 @@ const metricsPath = "/projects/ai-software-factory-code/metrics";
 
 // labID is issue's task id in the lab, as lab_test.go's labID makes it.
 const labID = (issue) => "t-" + crypto.createHash("sha256").update("lab " + issue).digest("hex").slice(0, 12);
+// labLink is the console link of the lab's card of issue
+const labLink = (issue) => "ai-software-factory-code/" + issue;
 
 // mustHave are the inventory's controls and data points as the lab's
 // scenarios word them; a missing word is a missing control.
@@ -390,7 +392,7 @@ async function lateRead(page, label, fails) {
 // Needs you lets it go.
 async function cardPress(page, fails) {
   const id = labID(607), sel = '#board .cards > [data-card="' + id + '"]';
-  await page.goto(base + "/#card=" + id, { waitUntil: "load" });
+  await page.goto(base + "/#card=" + labLink(607), { waitUntil: "load" });
   await page.waitForSelector("#drawer .o-answers button");
   await page.waitForTimeout(600);
   const where = () => page.evaluate((s) => {
@@ -710,7 +712,7 @@ async function localWalk(browser, fails) {
         await p.idle();
         await read(p, "#chat", s + " chat thread " + (i + 1));
       }
-      const doors = await p.evaluate(() => [...new Set(Array.from(document.querySelectorAll("[data-card]")).map((c) => "#card=" + c.dataset.card)
+      const doors = await p.evaluate(() => [...new Set(Array.from(document.querySelectorAll("[data-card]")).map((c) => "#card=" + (c.dataset.link || c.dataset.card))
         .concat(Array.from(document.querySelectorAll("[data-ghost]")).map((g) => "#routine=" + g.dataset.ghost + ":overview")))]);
       const pages = ["/costs", "/resources", "/settings", "/settings/new", "/policy", "/notifications", "/tasks/new", metricsPath];
       await p.goto(base + "/settings", { waitUntil: "load" });
@@ -1040,7 +1042,7 @@ async function text(page) {
       const merged = p.page.locator('#board [data-card="' + labID(623) + '"]');
       const word = merged.locator(".foot .st a");
       if ((await word.count()) !== 1 || (await word.innerText()).trim() !== "blocked by roll #626") fails.push("quiet: the merged card's face does not read the linked word blocked by roll #626");
-      else if ((await word.getAttribute("href")) !== "#card=" + labID(626)) fails.push("quiet: the roll word links " + (await word.getAttribute("href")) + ", not the roll card's drawer");
+      else if ((await word.getAttribute("href")) !== "#card=" + labLink(626)) fails.push("quiet: the roll word links " + (await word.getAttribute("href")) + ", not the roll card's drawer");
       else {
         await word.click();
         await p.page.waitForTimeout(600);
@@ -1594,7 +1596,7 @@ async function text(page) {
       await p.page.keyboard.type("costs", { delay: 40 });
       await p.page.waitForTimeout(1200);
       const found = new URL(p.page.url());
-      if (found.hash !== "#card=" + drawer || found.searchParams.get("q") !== "costs") fails.push("find with a drawer: the find writes " + p.page.url() + ", want q=costs and #card=" + drawer);
+      if (found.hash !== "#card=" + labLink(606) || found.searchParams.get("q") !== "costs") fails.push("find with a drawer: the find writes " + p.page.url() + ", want q=costs and #card=" + labLink(606));
       await p.page.locator("#drawer-close").click();
       await p.page.waitForTimeout(400);
       const closed = new URL(p.page.url());
@@ -1755,7 +1757,7 @@ async function text(page) {
       }
       for (const child of [606, 617, 533]) {
         const href = await placeOf(child).locator("a").getAttribute("href").catch(() => null);
-        if (href !== "#card=" + labID(531)) fails.push("plan name: card #" + child + "'s place links " + href + ", not plan #531's drawer");
+        if (href !== "#card=" + labLink(531)) fails.push("plan name: card #" + child + "'s place links " + href + ", not plan #531's drawer");
       }
       // the plan's own card in Needs you names the plan in its band
       const place = (await p.page.locator('#needs-you [data-card="' + labID(558) + '"] .band .place').allInnerTexts()).map((t) => t.trim());
@@ -1807,7 +1809,7 @@ async function text(page) {
       // the Runs tab links each run's card, #781 the newest
       await p.page.goto(base + "/#routine=ai-software-factory-code/weekly-bump:runs", { waitUntil: "load" });
       await p.page.waitForTimeout(600);
-      if (!(await d.locator('a[href="#card=' + labID(781) + '"]').count())) fails.push("routines: the Runs tab does not link #781");
+      if (!(await d.locator('a[href="#card=' + labLink(781) + '"]').count())) fails.push("routines: the Runs tab does not link #781");
       // "Skip the next run" is the routine's opened card's answer: the ghost
       // then reads skipped once, and the drawer offers the undo
       await p.page.goto(base + "/#routine=ai-software-factory-code/weekly-bump", { waitUntil: "load" });
@@ -2110,7 +2112,7 @@ async function text(page) {
         await failedRow.locator(".said").click();
         await p.page.waitForTimeout(300);
         const hash = decodeURIComponent(await p.page.evaluate(() => location.hash));
-        if (hash !== "#card=" + labID(597)) fails.push('inbox: the failed card\'s row opens no drawer, hash "' + hash + '"');
+        if (hash !== "#card=" + labLink(597)) fails.push('inbox: the failed card\'s row opens no drawer, hash "' + hash + '"');
         await p.page.keyboard.press("Escape");
         await p.page.waitForTimeout(300);
         // a poke's choice is a press through /answer, never a typed
@@ -2205,13 +2207,13 @@ async function text(page) {
       await ref.first().click();
       await p.page.waitForTimeout(400);
       let hash = decodeURIComponent(await p.page.evaluate(() => location.hash));
-      if (hash !== "#card=" + labID(606)) fails.push('poke: the ref link opens no drawer, hash "' + hash + '"');
+      if (hash !== "#card=" + labLink(606)) fails.push('poke: the ref link opens no drawer, hash "' + hash + '"');
       if (!(await p.page.locator('#board [data-card="' + labID(606) + '"].lit').count())) fails.push("poke: the ref link lights no card");
       await p.page.keyboard.press("Escape");
       await askRow.locator(".said").first().click();
       await p.page.waitForTimeout(300);
       hash = decodeURIComponent(await p.page.evaluate(() => location.hash));
-      if (hash !== "#card=" + labID(606)) fails.push('poke: the row body opens no drawer, hash "' + hash + '"');
+      if (hash !== "#card=" + labLink(606)) fails.push('poke: the row body opens no drawer, hash "' + hash + '"');
       await p.page.keyboard.press("Escape");
       // Clear old (the sweep): a shrunk log holds the member's scroll over
       // a background refresh, the sweep takes the settled rows from view,
@@ -2297,8 +2299,8 @@ async function text(page) {
   // day, its reset's ↺, and the month;
   // the panel's Reset opens its confirm, which names the money and stays
   // open through the board's refreshes, and Cancel closes it; on the
-  // phone the press is 44 px high. The day's, the project month's and
-  // the premium's Reset each stand on their gauge's line, left of the gauge,
+  // phone the press is 44 px high. The day's, the project month's, the
+  // premium's and the pool's Reset each stand on their gauge's line, left of the gauge,
   // and the premium's confirm names its count; every row's label says
   // when its count resets by itself, and no row runs wider than the panel
   await seed("busy");
@@ -2336,7 +2338,7 @@ async function text(page) {
     await rp.page.waitForTimeout(200);
     if (await form.isVisible()) fails.push(label + ": Cancel leaves the confirm open");
     const presses = await rp.page.locator("#status-panel details.rst > summary").evaluateAll((ss) => ss.map((x) => x.getAttribute("aria-label")).join(" | "));
-    if (presses !== "Reset today's count | Reset the project's month count | Reset this month's premium count") fails.push(label + ": the panel's Resets are " + presses + ", want the day's, the project's month's and the premium's");
+    if (presses !== "Reset today's count | Reset the project's month count | Reset this month's premium count | Reset the project's pool count") fails.push(label + ": the panel's Resets are " + presses + ", want the day's, the project's month's, the premium's and the pool's");
     const rows = await rp.page.evaluate(() => Array.from(document.querySelectorAll("#status-panel .sp-g")).map((g) => {
       const s = g.querySelector(":scope > .rst > summary"), m = g.querySelector(":scope > .gauge").getBoundingClientRect(), p = s && s.getBoundingClientRect();
       return { label: g.querySelector(".lbl").textContent.trim(), turn: /^\(resets \d+ \w+ at \d\d:\d\d CES?T\)$/.test((g.querySelector(".lbl .turn") || {}).textContent || ""),

@@ -158,7 +158,7 @@ func TestChatNewCardImage(t *testing.T) {
 	g.replies = [][]string{{call(1, "new_card", args)}, {say("Refused.")}}
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file it on video"}})
 	equal(t, "the proposal of an unpinned image", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + unpinned + `"}`, `text {"text":"Refused."}`, `done {}`})
+		`tool {"arguments":` + args + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + unpinned + cardKept + `"}`, `text {"text":"Refused."}`, `done {}`})
 	r.projects.rows[0].Images = nil
 	code, msg = refused(t, r, "new_card", toolInput{Title: "Shoot the page", Why: "The board needs it.", Summary: "It builds what the title names. A test checks it.", Track: policy.TrackDirect, TrackReason: "one screenshot", Image: "video"})
 	equal(t, "a project without images", []any{code, msg}, []any{http.StatusConflict,

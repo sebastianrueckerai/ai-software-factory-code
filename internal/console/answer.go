@@ -294,7 +294,8 @@ func (t *turn) askMember(in toolInput) (string, error) {
 // press of choice runs with args, under the checks the propose path runs
 // in call: the tool exists and writes, the arguments normalise and
 // decode, admitTool passes for the member's roles, describe writes the
-// human-facing line. A set_pool choice binds the offer's own capture —
+// human-facing line, and a refusal of these names the choice it binds. A
+// set_pool choice binds the offer's own capture —
 // describe read the project file, its blob and its pool — in the row,
 // so the press runs the change the member read, never one the press
 // re-reads. It answers the binding's token and its description; both ""
@@ -323,15 +324,16 @@ func (t *turn) askBinding(name string, args json.RawMessage, choice string, choi
 		return "", "", refuse(http.StatusBadRequest, "args: no JSON object of "+name+"'s parameters")
 	}
 	asked := in
-	if err := t.byTaskID(&in); err != nil {
-		return "", "", err
+	err := t.byTaskID(&in)
+	if err == nil {
+		err = t.admitTool(name, in)
 	}
-	if err := t.admitTool(name, in); err != nil {
-		return "", "", err
+	var desc string
+	if err == nil {
+		desc, err = t.describe(tool, &in)
 	}
-	desc, err := t.describe(tool, &in)
 	if err != nil {
-		return "", "", err
+		return "", "", refuseAgent(refusalCode(err), fmt.Sprintf("The choice “%s” binds %s, which refuses it: %s", choice, name, t.sentence(err)))
 	}
 	if !reflect.DeepEqual(in, asked) {
 		if b, err := json.Marshal(in); err == nil {

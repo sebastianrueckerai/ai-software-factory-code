@@ -89,7 +89,7 @@ func TestChatNewCardRefusesFlaggedText(t *testing.T) {
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file a card"}})
 	refusal := "Refused: The card's title or description holds text the sanitiser or the provider would change on its way to the agent: " +
 		`description, line 2: "fixes #12" a closing keyword before an issue reference; the sanitiser neutralises it as "(fixes) #12" so nothing closes` +
-		". Rewrite those and file the card again."
+		". Rewrite those and file the card again." + cardKept
 	filed := "Filed sf/code#41 on track human."
 	said, _ := json.Marshal(refusal)
 	equal(t, "stream", events, []string{
@@ -124,7 +124,7 @@ func TestChatNewCardRefusesFlaggedTitle(t *testing.T) {
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file a card"}})
 	refusal := "Refused: The card's title or description holds text the sanitiser or the provider would change on its way to the agent: " +
 		`title: "Fixes #12" a closing keyword before an issue reference; the sanitiser neutralises it as "(fixes) #12" so nothing closes` +
-		". Rewrite those and file the card again."
+		". Rewrite those and file the card again." + cardKept
 	filed := "Filed sf/code#41 on track human."
 	said, _ := json.Marshal(refusal)
 	equal(t, "stream", events, []string{
@@ -235,7 +235,7 @@ func TestChatNewCardProposalRefusesFlaggedText(t *testing.T) {
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file a card"}})
 	said, _ := json.Marshal("Refused: The card's title or description holds text the sanitiser or the provider would change on its way to the agent: " +
 		`description, line 2: "fixes #12" a closing keyword before an issue reference; the sanitiser neutralises it as "(fixes) #12" so nothing closes` +
-		". Rewrite those and file the card again.")
+		". Rewrite those and file the card again." + cardKept)
 	equal(t, "the proposal", events, []string{
 		`tool {"arguments":` + bad + `,"duration_ms":0,"name":"new_card","result":` + string(said) + `}`, `text {"text":"Refused."}`, `done {}`})
 }

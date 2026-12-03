@@ -684,13 +684,25 @@ func TestWakeTextCountsCases(t *testing.T) {
 	}
 	// the inbox reads the cards a wake looked at from its first line alone
 	for i, want := range [][]string{{"t-1"}, {"t-2", "t-3"}} {
-		if got := WakeCards(calls[i].text); !slices.Equal(got, want) {
+		if got := WakeCards(t.Context(), s, "sf/wake", calls[i].text); !slices.Equal(got, want) {
 			t.Errorf("wake %d names the cards %q, want %q", i, got, want)
 		}
 	}
-	// a card with an issue is named by it, and a later line names no card
-	if got := WakeCards("Wake: 2 cases wait for the factory agent: #44, t-6.\n#99: Which file?"); !slices.Equal(got, []string{"#44", "t-6"}) {
+}
+
+// A wake names a card by its issue or its id, in its first line alone;
+// a #n that is no card's issue of the repository, as a pull request's
+// number in a timer's note, names none.
+func TestWakeCardsAreTheStoresCards(t *testing.T) {
+	s := &fakeStore{tasks: map[string]Task{
+		"t-6": {ID: "t-6", Repository: "sf/wake", IssueNumber: 44, PRNumber: 46},
+		"t-7": {ID: "t-7", Repository: "sf/other", IssueNumber: 47},
+	}}
+	if got := WakeCards(t.Context(), s, "sf/wake", "Wake: 2 cases wait for the factory agent: #44, t-6.\n#99: Which file?"); !slices.Equal(got, []string{"#44", "t-6"}) {
 		t.Errorf("the cards of a wake by issue and id = %q, want #44 and t-6", got)
+	}
+	if got := WakeCards(t.Context(), s, "sf/wake", "Timer: pull request #46 of #44 and #47 wait on sebastian. Run the check it stood for."); !slices.Equal(got, []string{"#44"}) {
+		t.Errorf("the cards of a timer that names a pull request = %q, want #44 alone", got)
 	}
 }
 

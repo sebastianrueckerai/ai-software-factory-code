@@ -15,6 +15,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
+// cardKept ends a refusal of a chat's new_card call, which keeps the card.
+const cardKept = " The card is kept. A call without `title` and `body` retries it with the fields you send laid over it."
+
 // acceptedBrief and liveBrief are factoryd's: the brief the door accepts
 // and card #2100's live title under the accepted why line and summary.
 var (
@@ -246,6 +249,435 @@ func TestTheThirdRefusedNewCardFilesMarkedUnchecked(t *testing.T) {
 	if results, _ = agentCalls(t, r, g, chatPath, "new_card", args); !strings.HasPrefix(results[0], "Refused: ") {
 		t.Fatalf("the next turn's first try read %q", results[0])
 	}
+}
+
+// A refused new_card is kept: the retry sends the corrected fields alone
+// and files the card with the kept text, judged whole as a fresh call, at
+// the proposal and at the run. A call with a title or a body is whole and
+// inherits nothing, and a retry with nothing kept in its thread, none
+// refused or the kept one filed, is refused.
+func TestARefusedNewCardKeepsTheRest(t *testing.T) {
+	const (
+		badWhy  = "The board needs it. The human asked."
+		kept    = " The card is kept. A call without `title` and `body` retries it with the fields you send laid over it."
+		whyNo   = "Refused: The why line gives the reason in one sentence: who needs this, or which problem it removes."
+		sumNo   = " The summary says what gets built, what it changes and how it is checked, under 600 characters."
+		nothing = "Refused: No refused card is kept in this thread. Send the whole card with its `title`, `why`, `summary`, `body`, `acceptance`, `track` and `track_reason`."
+		body    = "Count the hits per route.\n\nShow them on the metrics page, one line per route."
+		filed   = "Filed sf/code#41 on track direct."
+		why     = `{"why":"The board needs it."}`
+	)
+	card := func(why, summary string) string {
+		return jsonOf(t, map[string]any{"title": "Cache metrics", "why": why, "summary": summary, "body": body, "acceptance": []string{"The hits count"},
+			"track": "direct", "track_reason": "one small change", "size": "small"})
+	}
+	issue := briefHead + body + "\n\nAcceptance:\n- The hits count\n\nSize: small"
+	for _, tc := range []struct {
+		name    string
+		confirm []string
+		rounds  [][]string
+		results []string
+		// statuses are the new_card calls' stored statuses, oldest first, a
+		// Do it's run the last
+		statuses []int
+		// title and body are the issue filed, none for ""
+		title, body string
+	}{
+		{"a refused why line, then the why line alone, at the proposal", nil,
+			[][]string{{"new_card", card(badWhy, "It builds what the title names. A test checks it.")}, {"new_card", why}},
+			[]string{whyNo + kept, ""}, []int{400, 0, 0}, "Cache metrics", issue},
+		{"a retry in the response of the refused call", []string{},
+			[][]string{{"new_card", card(badWhy, "It builds what the title names. A test checks it."), "new_card", why}},
+			[]string{whyNo + kept, filed}, []int{400, 0}, "Cache metrics", issue},
+		{"a refused why line and summary, then both alone", []string{},
+			[][]string{{"new_card", card(badWhy, "")}, {"new_card", `{"why":"The board needs it.","summary":"It builds what the title names. A test checks it."}`}},
+			[]string{whyNo + sumNo + kept, filed}, []int{400, 0}, "Cache metrics", issue},
+		{"a retry refused again keeps the card", []string{},
+			[][]string{{"new_card", card(badWhy, "It builds what the title names. A test checks it.")}, {"new_card", `{"why":"` + badWhy + `"}`}, {"new_card", why}},
+			[]string{whyNo + kept, whyNo + kept, filed}, []int{400, 400, 0}, "Cache metrics", issue},
+		{"a whole call after a refusal inherits nothing", []string{},
+			[][]string{{"new_card", card(badWhy, "It builds what the title names. A test checks it.")},
+				{"new_card", `{"title":"Drop the debug lines","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Remove them from the request log.","acceptance":["The log holds no debug line"],"track":"direct","track_reason":"one small change"}`}},
+			[]string{whyNo + kept, filed}, []int{400, 0}, "Drop the debug lines", briefHead + "Remove them from the request log.\n\nAcceptance:\n- The log holds no debug line"},
+		{"a refused body, then a refused whole call, which the retry lays over", []string{},
+			[][]string{{"new_card", jsonOf(t, map[string]any{"title": "Re-land the feed fix", "why": "The board needs it.", "summary": "It builds what the title names. A test checks it.",
+				"body": "Carry pull request #9 to green checks.", "acceptance": []string{"The feed loads"}, "track": "direct", "track_reason": "the fix is known", "size": "small"})},
+				{"new_card", `{"title":"Drop the debug lines","why":"` + badWhy + `","summary":"It builds what the title names. A test checks it.","body":"Remove them from the request log.","acceptance":["The log holds no debug line"],"track":"direct","track_reason":"one small change"}`},
+				{"new_card", why}},
+			[]string{"Refused: The sandbox holds no git credential, so its agent cannot fetch a pull request's commits mid-session: name `carry_pr` as the pull request's number, " +
+				"which supplies its head in the clone." + kept, whyNo + kept, filed}, []int{400, 400, 0}, "Drop the debug lines", briefHead + "Remove them from the request log.\n\nAcceptance:\n- The log holds no debug line"},
+		{"a retry with nothing kept", []string{},
+			[][]string{{"new_card", why}, {"new_card", card(badWhy, "It builds what the title names. A test checks it.")}, {"new_card", why}, {"new_card", why}},
+			[]string{nothing, whyNo + kept, filed, nothing}, []int{400, 400, 0, 400}, "Cache metrics", issue},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, g := newWritesRig(t)
+			if tc.confirm != nil {
+				r.ledger.chat = &policy.ChatConfig{Confirm: tc.confirm}
+			}
+			before := r.events.count()
+			results, tokens := agentRounds(t, r, g, chatPath, tc.rounds...)
+			equal(t, "the results", results, tc.results)
+			if len(tokens) > 0 {
+				doIt(t, r, chatPath, tokens[0])
+			}
+			rows, err := r.chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var statuses []int
+			for _, m := range rows {
+				for _, c := range m.ToolCalls {
+					if c.Name == "new_card" {
+						statuses = append(statuses, c.Status)
+					}
+				}
+			}
+			equal(t, "the stored statuses", statuses, tc.statuses)
+			if len(r.fg.issues) != 1 {
+				t.Fatalf("%d issues filed, want one", len(r.fg.issues))
+			}
+			equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{tc.title, tc.body})
+			for _, e := range r.events.all()[before:] {
+				if e.Kind == factoryd.EventCardFiled && e.Detail["brief_unchecked"] != nil {
+					t.Errorf("the filing %+v is marked unchecked, want it judged and passed", e)
+				}
+			}
+		})
+	}
+
+	t.Run("another thread's kept card", func(t *testing.T) {
+		r, g := newWritesRig(t)
+		r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
+		results, _ := agentCalls(t, r, g, chatPath, "new_card", card(badWhy, "It builds what the title names. A test checks it."))
+		equal(t, "the first thread's result", results, []string{whyNo + kept})
+		if _, err := r.chat.NewConversation(t.Context(), "sf/code", "sebastian"); err != nil {
+			t.Fatal(err)
+		}
+		results, _ = agentCalls(t, r, g, chatPath, "new_card", why)
+		equal(t, "the new thread's result", results, []string{nothing})
+		equal(t, "the issues filed", len(r.fg.issues), 0)
+	})
+}
+
+// A kept card's retry is laid over the kept card, then judged by every
+// filing check, at the proposal and at the run; a retry those checks
+// refuse is kept in turn, so the next retry lays its fields over both and
+// files the card. An ask's bound new_card is judged as sent: it neither
+// retries the kept card nor is kept, and a retry after it still finds the
+// kept card.
+func TestAKeptCardMeetsTheFilingChecks(t *testing.T) {
+	const (
+		badWhy  = "The board needs it. The human asked."
+		kept    = " The card is kept. A call without `title` and `body` retries it with the fields you send laid over it."
+		whyNo   = "Refused: The why line gives the reason in one sentence: who needs this, or which problem it removes."
+		summary = "It builds what the title names. A test checks it."
+		body    = "Count the hits per route."
+		why     = `{"why":"The board needs it."}`
+	)
+	card := func(why string, acceptance ...string) map[string]any {
+		c := map[string]any{"title": "Cache metrics", "why": why, "summary": summary, "body": body, "track": "direct", "track_reason": "one small change", "size": "small"}
+		if len(acceptance) > 0 {
+			c["acceptance"] = acceptance
+		}
+		return c
+	}
+	// stored are the stored calls of new_card and ask, a status and a result each
+	stored := func(t *testing.T, r *rig) ([]int, []string) {
+		rows, err := r.chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var codes []int
+		var results []string
+		for _, m := range rows {
+			for _, c := range m.ToolCalls {
+				if c.Name == "new_card" || c.Name == "ask" {
+					codes, results = append(codes, c.Status), append(results, c.Result)
+				}
+			}
+		}
+		return codes, results
+	}
+	statuses := func(t *testing.T, r *rig) []int {
+		codes, _ := stored(t, r)
+		return codes
+	}
+
+	for _, at := range []struct {
+		name    string
+		confirm []string
+	}{{"at the proposal", nil}, {"at the run", []string{}}} {
+		t.Run("a retry meets the ready check "+at.name, func(t *testing.T) {
+			r, g := newWritesRig(t)
+			if at.confirm != nil {
+				r.ledger.chat = &policy.ChatConfig{Confirm: at.confirm}
+			}
+			results, tokens := agentRounds(t, r, g, chatPath, []string{"new_card", jsonOf(t, card(badWhy))}, []string{"new_card", why},
+				[]string{"new_card", `{"acceptance":["The hits count"]}`})
+			last, want := "Filed sf/code#41 on track direct.", []int{http.StatusBadRequest, http.StatusConflict, 0}
+			if at.confirm == nil {
+				equal(t, "the proposal tokens", len(tokens), 1)
+				doIt(t, r, chatPath, tokens[0])
+				last, want = "", append(want, 0)
+			}
+			equal(t, "the results", results, []string{whyNo + kept,
+				"Refused: The ready check refuses the filing: card Cache metrics: 0 acceptance tests, want 1 to 10." + kept, last})
+			equal(t, "the stored statuses", statuses(t, r), want)
+			if len(r.fg.issues) != 1 {
+				t.Fatalf("%d issues filed, want one", len(r.fg.issues))
+			}
+			equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{"Cache metrics", briefHead + body + "\n\nAcceptance:\n- The hits count\n\nSize: small"})
+		})
+	}
+
+	t.Run("a retry meets the queue cap", func(t *testing.T) {
+		r, g := newWritesRig(t)
+		// t-m, t-a and t-b are queued
+		r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", MergeRule: policy.MergeHuman, QueueCap: 3}}
+		results, tokens := agentRounds(t, r, g, chatPath, []string{"new_card", jsonOf(t, card(badWhy, "The hits count"))}, []string{"new_card", why})
+		equal(t, "the results", results, []string{whyNo + kept,
+			"Refused: The ready check refuses the filing: card Cache metrics: the queue holds 3 of its 3 cards; file it when one starts." + kept})
+		equal(t, "the proposals", len(tokens), 0)
+		r.tasks.mu.Lock()
+		for i := range r.tasks.tasks {
+			if r.tasks.tasks[i].ID == "t-b" {
+				r.tasks.tasks[i].Status = "running"
+			}
+		}
+		r.tasks.mu.Unlock()
+		results, tokens = agentRounds(t, r, g, chatPath, []string{"new_card", `{}`})
+		equal(t, "the retry once a card starts", results, []string{""})
+		doIt(t, r, chatPath, tokens[0])
+		equal(t, "the stored statuses", statuses(t, r), []int{http.StatusBadRequest, http.StatusConflict, 0, 0})
+		if len(r.fg.issues) != 1 {
+			t.Fatalf("%d issues filed, want one", len(r.fg.issues))
+		}
+		equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{"Cache metrics", briefHead + body + "\n\nAcceptance:\n- The hits count\n\nSize: small"})
+	})
+
+	t.Run("an ask's bound card", func(t *testing.T) {
+		r, g := newWritesRig(t)
+		ask := func(args string) string {
+			return `{"ask":"File the card?","choices":["file it","hold"],"tool":"new_card","args":` + args + `,"choice":"file it"}`
+		}
+		other := `{"title":"Drop the debug lines","why":"The board needs it.","summary":"` + summary + `","body":"Remove them from the request log.",` +
+			`"acceptance":["The log holds no debug line"],"track":"direct","track_reason":"one small change"}`
+		results, tokens := agentRounds(t, r, g, chatPath, []string{"new_card", jsonOf(t, card(badWhy, "The hits count"))}, []string{"ask", ask(why)},
+			[]string{"new_card", why})
+		equal(t, "the results", results, []string{whyNo + kept,
+			"Refused: The choice “file it” binds new_card, which refuses it: track: direct builds at once, plan plans first, human is a person's card.", ""})
+		equal(t, "the proposal tokens", len(tokens), 1)
+		// the proposal ends the turn, so the next ask asks in a turn of its own
+		agentRounds(t, r, g, chatPath, []string{"ask", ask(other)})
+		codes, results := stored(t, r)
+		equal(t, "the stored statuses", codes, []int{http.StatusBadRequest, http.StatusBadRequest, 0, 0})
+		equal(t, "the ask's stored result", results[3], "Asked the human; this turn ends. Pressing “file it” runs File a card, title Drop the debug lines, "+
+			"why The board needs it., body Remove them from the request log., track direct, track_reason one small change, summary "+summary+
+			", acceptance The log holds no debug line; another press answers it.")
+		r.chat.mu.Lock()
+		var stored [][]any
+		for _, p := range r.chat.proposals {
+			var args map[string]any
+			if err := json.Unmarshal(p.Args, &args); err != nil {
+				t.Fatal(err)
+			}
+			stored = append(stored, []any{p.Kind, args["title"], args["body"], args["acceptance"]})
+		}
+		r.chat.mu.Unlock()
+		equal(t, "the stored proposals", stored, [][]any{
+			{"proposal", "Cache metrics", body, []any{"The hits count"}},
+			{"ask", "Drop the debug lines", "Remove them from the request log.", []any{"The log holds no debug line"}}})
+	})
+}
+
+// edit, answer's file_card, escalate and routine_write keep a refused call
+// as new_card does: the retry sends the field alone and lands the kept
+// long text byte for byte; a call with a long
+// argument inherits nothing; a kept call of another card, case or tool is
+// never used; and a retry with nothing kept is refused with the tool's
+// words, or runs as sent where a field left out keeps its value.
+func TestEveryToolKeepsItsRefusedCall(t *testing.T) {
+	const (
+		badWhy  = "The board needs it. The human asked."
+		goodWhy = "So the board loads at once."
+		whyNo   = "Refused: The why line gives the reason in one sentence: who needs this, or which problem it removes."
+		text    = "Entries vanish under load.\n\nThey come back after a restart, one by one."
+	)
+	t.Run("edit", func(t *testing.T) {
+		const kept = " The edit is kept. A call with the same `task_id` and without `title` and `body` retries it with the fields you send laid over it."
+		rig := func(t *testing.T) (*rig, *chatGateway) {
+			r, g := newWritesRig(t)
+			r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
+			r.tasks.mu.Lock()
+			for i := range r.tasks.tasks {
+				if r.tasks.tasks[i].ID == "t-m" {
+					r.tasks.tasks[i].Why, r.tasks.tasks[i].Summary = "So it stops.", "The cache keeps its entries."
+				}
+			}
+			r.tasks.mu.Unlock()
+			return r, g
+		}
+		refusedEdit := jsonOf(t, map[string]any{"task_id": "t-m", "why": badWhy, "body": text})
+		r, g := rig(t)
+		results, _ := agentRounds(t, r, g, chatPath, []string{"edit", refusedEdit}, []string{"edit", `{"task_id":"#5","why":"` + goodWhy + `"}`})
+		equal(t, "the refusal and the retry", results, []string{whyNo + kept, "Edited #5. The card's next session reads the edit."})
+		equal(t, "the patch", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/5 {"body":"Why: So the board loads at once.\n\nSummary: ` +
+			`The cache keeps its entries.\n\n---\n\nEntries vanish under load.\n\nThey come back after a restart, one by one."}`})
+
+		patched := r.fg.patched
+		r, g = rig(t)
+		results, _ = agentRounds(t, r, g, chatPath, []string{"edit", refusedEdit},
+			[]string{"edit", `{"task_id":"https://console.example/#card=ai-software-factory-code/5:receipt","why":"` + goodWhy + `"}`})
+		equal(t, "a retry naming the card by its link", results, []string{whyNo + kept, "Edited #5. The card's next session reads the edit."})
+		equal(t, "the link's patch", r.fg.patched, patched)
+
+		r, g = rig(t)
+		results, _ = agentRounds(t, r, g, chatPath, []string{"edit", refusedEdit}, []string{"edit", `{"task_id":"t-m","title":"Fix the cache eviction","why":"` + goodWhy + `"}`})
+		equal(t, "a whole edit after a refusal", results[1], "Edited #5. The card's next session reads the edit.")
+		equal(t, "its patch", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/5 {"body":"Why: So the board loads at once.\n\nSummary: ` +
+			`The cache keeps its entries.\n\n---\n\nIt drops entries.","title":"Fix the cache eviction"}`})
+
+		r, g = rig(t)
+		results, _ = agentRounds(t, r, g, chatPath, []string{"edit", refusedEdit}, []string{"edit", `{"task_id":"t-a","why":"` + goodWhy + `"}`})
+		equal(t, "another card's edit", results[1], "Edited #21. The card's next session reads the edit.")
+		for _, p := range r.fg.patched {
+			if strings.Contains(p, "Entries vanish") {
+				t.Errorf("another card's edit used the kept body: %s", p)
+			}
+		}
+
+		r, g = rig(t)
+		results, _ = agentCalls(t, r, g, chatPath, "edit", `{"task_id":"t-m","why":"`+goodWhy+`"}`)
+		equal(t, "an edit with nothing kept runs as sent", results, []string{"Edited #5. The card's next session reads the edit."})
+		equal(t, "its patch", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/5 {"body":"Why: So the board loads at once.\n\nSummary: ` +
+			`The cache keeps its entries.\n\n---\n\nIt drops entries."}`})
+	})
+
+	t.Run("answer's file_card", func(t *testing.T) {
+		const (
+			kept = " The answer is kept. A call with the same `task_id`, `case_id` and `action` and without `title` and `body` in `args` retries it with the fields you send laid over it."
+			none = "Refused: No refused `file_card` answer is kept for this case. Send the whole answer with `args` holding `title`, `why`, `summary` and `body`."
+		)
+		answer := func(task string, args map[string]any) string {
+			return jsonOf(t, map[string]any{"task_id": task, "action": factoryd.ActFileCard, "text": "the cause is elsewhere", "args": args})
+		}
+		refusedAnswer := answer("t-cap", map[string]any{"title": acceptedBrief.Title, "why": badWhy, "summary": acceptedBrief.Summary, "body": text + "\n\nAcceptance:\n- A plan with none closes"})
+		retry := answer("t-cap", map[string]any{"why": acceptedBrief.Why})
+		r, g := newWritesRig(t)
+		results, tokens := agentRounds(t, r, g, chatPath, []string{"answer", refusedAnswer}, []string{"answer", retry})
+		equal(t, "the refusal and the retry", results, []string{whyNo + kept, ""})
+		if done := doIt(t, r, chatPath, tokens[0]); len(r.fg.issues) != 1 {
+			t.Fatalf("%d issues filed, want one: %q", len(r.fg.issues), done)
+		}
+		equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{acceptedBrief.Title, "Why: " + acceptedBrief.Why + "\n\nSummary: " +
+			acceptedBrief.Summary + "\n\n---\n\nEntries vanish under load.\n\nThey come back after a restart, one by one.\n\nAcceptance:\n- A plan with none closes\n\nFiled from #14, case 1 (session_cap)."})
+
+		r, g = newWritesRig(t)
+		results, tokens = agentRounds(t, r, g, chatPath, []string{"answer", refusedAnswer},
+			[]string{"answer", answer("t-cap", map[string]any{"title": "Drop the debug lines", "why": acceptedBrief.Why, "summary": acceptedBrief.Summary,
+				"body": "Acceptance:\n- The log holds no debug line"})})
+		equal(t, "a whole answer after a refusal", results, []string{whyNo + kept, ""})
+		doIt(t, r, chatPath, tokens[0])
+		if len(r.fg.issues) != 1 {
+			t.Fatalf("%d issues filed, want one", len(r.fg.issues))
+		}
+		equal(t, "its issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{"Drop the debug lines",
+			"Why: " + acceptedBrief.Why + "\n\nSummary: " + acceptedBrief.Summary + "\n\n---\n\nAcceptance:\n- The log holds no debug line\n\nFiled from #14, case 1 (session_cap)."})
+
+		r, g = newWritesRig(t)
+		results, _ = agentRounds(t, r, g, chatPath, []string{"answer", refusedAnswer}, []string{"answer", answer("t-a", map[string]any{"why": acceptedBrief.Why})},
+			[]string{"new_card", `{"why":"` + acceptedBrief.Why + `"}`})
+		equal(t, "another card's and another tool's retry", results, []string{whyNo + kept, none,
+			"Refused: No refused card is kept in this thread. Send the whole card with its `title`, `why`, `summary`, `body`, `acceptance`, `track` and `track_reason`."})
+
+		r, g = newWritesRig(t)
+		results, _ = agentCalls(t, r, g, chatPath, "answer", retry)
+		equal(t, "a retry with nothing kept", results, []string{none})
+		equal(t, "the issues filed", len(r.fg.issues), 0)
+	})
+
+	t.Run("escalate", func(t *testing.T) {
+		const (
+			kept = " The ask is kept. A call without `ask` retries it with the fields you send laid over it."
+			none = "Refused: No refused ask is kept in this thread. Send the whole ask with its `ask`, `why`, `info`, `recommendation` and `choices`."
+		)
+		rig := func(t *testing.T) (*rig, *chatGateway, *[]factoryd.HumanQuestion) {
+			r, g := newWritesRig(t)
+			r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
+			var filed []factoryd.HumanQuestion
+			r.c.cfg.Escalate = func(ctx context.Context, _ string, q factoryd.HumanQuestion, _, _ string) (int64, error) {
+				if _, refused, _ := factoryd.AdmitBrief(factoryd.BriefText{Title: q.Ask, Why: q.Why}, factoryd.BriefAsk, anyRef{}, factoryd.BriefTry(ctx)); refused != nil {
+					return 0, &factoryd.BriefRefusal{Lines: refused}
+				}
+				filed = append(filed, q)
+				return 42, nil
+			}
+			return r, g, &filed
+		}
+		const info, rec = "The cache drops entries under load.\n\nA restart brings them back.", "Narrow it: the logs of run 12 show the drops."
+		refusedAsk := jsonOf(t, map[string]any{"ask": "Should the cache keep its entries?", "why": badWhy, "info": info, "recommendation": rec, "choices": []string{"Keep them", "Drop them"}})
+		r, g, filed := rig(t)
+		results, _ := agentRounds(t, r, g, chatPath, []string{"escalate", refusedAsk}, []string{"escalate", `{"why":"` + goodWhy + `"}`})
+		if len(results) != 2 || results[0] != whyNo+kept || len(*filed) != 1 {
+			t.Fatalf("the refusal and the retry read %q, %d filed", results, len(*filed))
+		}
+		q := (*filed)[0]
+		equal(t, "the ask filed", []any{q.Ask, q.Why, q.Info, q.Recommendation, len(q.Choices)},
+			[]any{"Should the cache keep its entries?", goodWhy, "The cache drops entries under load.\n\nA restart brings them back.", rec, 2})
+
+		r, g, filed = rig(t)
+		agentRounds(t, r, g, chatPath, []string{"escalate", refusedAsk},
+			[]string{"escalate", jsonOf(t, map[string]any{"ask": "Should the cache drop its entries?", "why": goodWhy, "info": "None yet.", "recommendation": rec, "choices": []string{"Yes", "No"}})})
+		if len(*filed) != 1 || (*filed)[0].Info != "None yet." {
+			t.Fatalf("a whole ask after a refusal filed %+v", *filed)
+		}
+
+		r, g, filed = rig(t)
+		results, _ = agentRounds(t, r, g, chatPath, []string{"new_card", `{"title":"Cache metrics","why":"` + badWhy + `","summary":"It builds what the title names. A test checks it.","body":"Count hits.","track":"direct","track_reason":"one small change"}`},
+			[]string{"escalate", `{"why":"` + goodWhy + `"}`})
+		equal(t, "another tool's kept call", results[1], none)
+
+		r, g, filed = rig(t)
+		results, _ = agentCalls(t, r, g, chatPath, "escalate", `{"why":"`+goodWhy+`"}`)
+		equal(t, "a retry with nothing kept", results, []string{none})
+		equal(t, "the asks filed", len(*filed), 0)
+	})
+
+	t.Run("routine_write", func(t *testing.T) {
+		const kept = " The routine is kept. A call with the same `name` and without `brief_text` retries it with the fields you send laid over it."
+		write := func(name, why string) string {
+			return jsonOf(t, map[string]any{"name": name, "title": "Dependency update", "why": why, "schedule": []map[string]any{{"cron": "0 6 * * 4"}}, "files": "agent",
+				"brief_text": "Update the dependencies.\n\nRun the tests after each one."})
+		}
+		r, g, infra, _ := routineRig(t)
+		results, tokens := agentRounds(t, r, g, "/projects/demo-app/chat", []string{"routine_write", write("dependency-update", badWhy)},
+			[]string{"routine_write", `{"name":"dependency-update","why":"So the dependencies stay current."}`})
+		equal(t, "the refusal and the retry", results, []string{whyNo + kept, ""})
+		doIt(t, r, "/projects/demo-app/chat", tokens[0])
+		commit := lastCommit(t, infra)
+		equal(t, "the brief written", commit[len(commit)-1], "create factory/routines/demo-app.dependency-update.md\nUpdate the dependencies.\n\nRun the tests after each one.\n")
+
+		r, g, infra, _ = routineRig(t)
+		results, tokens = agentRounds(t, r, g, "/projects/demo-app/chat", []string{"routine_write", write("dependency-update", badWhy)},
+			[]string{"routine_write", `{"name":"dependency-update","title":"Dependency update","schedule":[{"cron":"0 6 * * 4"}],"files":"agent","brief_text":"Bump one."}`})
+		equal(t, "a whole write after a refusal", results, []string{whyNo + kept, ""})
+		doIt(t, r, "/projects/demo-app/chat", tokens[0])
+		commit = lastCommit(t, infra)
+		equal(t, "its brief", commit[len(commit)-1], "create factory/routines/demo-app.dependency-update.md\nBump one.\n")
+		if strings.Contains(commit[0], "why:") {
+			t.Errorf("a whole write inherited the kept why line: %q", commit[0])
+		}
+
+		r, g, infra, _ = routineRig(t)
+		results, tokens = agentRounds(t, r, g, "/projects/demo-app/chat", []string{"routine_write", write("dependency-update", badWhy)},
+			[]string{"routine_write", `{"name":"weekly-check","title":"Weekly check","schedule":[{"cron":"0 6 * * 1"}],"files":"agent"}`})
+		equal(t, "another routine's write", results, []string{whyNo + kept, ""})
+		doIt(t, r, "/projects/demo-app/chat", tokens[0])
+		if commit := lastCommit(t, infra); len(commit) != 1 || strings.Contains(commit[0], "Update the dependencies") {
+			t.Errorf("another routine's write used the kept call: %q", commit)
+		}
+	})
 }
 
 // A restarted plan files its plan anew under the old plan's why line and

@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"log"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -78,6 +80,8 @@ type WakeStore interface {
 	ChatIntakeClosed(ctx context.Context, repository string) (bool, error)
 	RoadmapPullStamp(ctx context.Context, repository string) (string, bool, error)
 	SetRoadmapPullStamp(ctx context.Context, repository, head string, at time.Time) error
+	ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]ChatMessage, error)
+	LiveAskBinds(ctx context.Context, repository, login string, conversation int64, now time.Time) ([]ChatProposal, error)
 }
 
 // The Waker wakes the project agent's turn on the factory's own events
@@ -381,7 +385,7 @@ func (w *Waker) fireTimer(ctx context.Context, name string, p policy.ProjectConf
 		return nil
 	}
 	w.goWake(ctx, p.Repository, func(ctx context.Context) error {
-		if err := w.Start.StartWake(ctx, name, t.Login, t.Conversation, WakeTimer, timerText(t)); err != nil {
+		if err := w.Start.StartWake(ctx, name, t.Login, t.Conversation, WakeTimer, w.timerText(ctx, t, now)); err != nil {
 			if errors.Is(err, ErrWakeVenueGone) {
 				log.Printf("wake %s: %v", name, err)
 				// the timer's thread is gone for good: the row goes with it
@@ -485,10 +489,29 @@ func (w *Waker) held(ctx context.Context, repository string, now time.Time) (boo
 }
 
 // timerText is the timer's wake: its note, then what the turn does with
-// it.
-func timerText(t ChatTimer) string {
-	return "Timer: " + t.Note + ". Run the check it stood for, then set a new timer if the thing still needs watching."
+// it, then what the note cannot know, the open asks of its thread at now
+// (OpenAsks) among its newest wakeAskRows rows.
+func (w *Waker) timerText(ctx context.Context, t ChatTimer, now time.Time) string {
+	text := "Timer: " + t.Note + ". Run the check it stood for, then set a new timer if the thing still needs watching. "
+	rows, err := w.Store.ChatMessages(ctx, t.Repository, t.Login, t.Conversation, wakeAskRows)
+	var binds []ChatProposal
+	if err == nil {
+		binds, err = w.Store.LiveAskBinds(ctx, t.Repository, t.Login, t.Conversation, now)
+	}
+	if err != nil {
+		log.Printf("wake timer %d: the asks of its thread: %v", t.ID, err)
+		return text + "The open asks of this thread could not be read."
+	}
+	var asks []string
+	for _, m := range OpenAsks(rows, binds) {
+		asks = append(asks, fmt.Sprintf("row %d asked %s", m.ID, ago(now.Sub(m.At))))
+	}
+	return text + "Open asks of this thread: " + cmp.Or(strings.Join(asks, ", "), "none") + "."
 }
+
+// wakeAskRows bounds the rows of a timer's thread read for its open asks,
+// as the console's inbox reads them.
+const wakeAskRows = 500
 
 // cardText is the watched card's wake: the card, then the turn's charge.
 func (w *Waker) cardText(ctx context.Context, e Event) string {
@@ -497,10 +520,24 @@ func (w *Waker) cardText(ctx context.Context, e Event) string {
 }
 
 // WakeCards are the cards a wake's text names in its first line, by
-// their refs (cardRef): the cards a wake turn looked at.
-func WakeCards(text string) []string {
+// their refs (cardRef): the cards a wake turn looked at. A #n that is the
+// issue of no card of repository, a pull request's number in a timer's
+// note, names none; a read that fails keeps it.
+func WakeCards(ctx context.Context, tasks interface {
+	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (Task, bool, error)
+}, repository, text string) []string {
 	first, _, _ := strings.Cut(text, "\n")
-	return wakeRef.FindAllString(first, -1)
+	var out []string
+	for _, ref := range wakeRef.FindAllString(first, -1) {
+		if n, ok := strings.CutPrefix(ref, "#"); ok {
+			issue, _ := strconv.ParseInt(n, 10, 64)
+			if _, card, err := tasks.TaskByIssue(ctx, repository, issue); err == nil && !card {
+				continue
+			}
+		}
+		out = append(out, ref)
+	}
+	return out
 }
 
 var wakeRef = regexp.MustCompile(`#\d+\b|\bt-[0-9a-z][0-9a-z-]*`)

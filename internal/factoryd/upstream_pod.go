@@ -132,7 +132,7 @@ var bumpFQDNs = append(slices.Clone(upstreamFQDNs),
 // result last.
 var bumpProgram = func() string {
 	var b strings.Builder
-	b.WriteString("set -euo pipefail\nin=" + upstreamSecretDir + "\ncd \"$(mktemp -d)\"\nmkdir -p factory opencode-plugin\n")
+	b.WriteString("set -euo pipefail\nin=" + upstreamSecretDir + "\ncd \"$(mktemp -d)\"\nmkdir -p opencode-plugin\n")
 	for _, p := range bump.Files {
 		fmt.Fprintf(&b, "cp \"$in/%s\" %s\n", path.Base(p), p)
 	}

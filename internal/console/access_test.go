@@ -314,6 +314,63 @@ func TestChatTimelineIsACard(t *testing.T) {
 	}
 }
 
+// A card's console link names it by its project and its number, a card
+// without a number by its task id: cardIn resolves both, a project's chat
+// reaches no other project's card by either, and a number no card of the
+// project holds, a number 0 and a malformed link name none. The drawer's
+// route takes the link with its slash escaped and renders the card it
+// names, the link on its content.
+func TestCardInResolvesACardsLink(t *testing.T) {
+	r, _, _ := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	r.tasks.mu.Lock()
+	r.tasks.tasks = append(r.tasks.tasks,
+		factoryd.BoardTask{Task: factoryd.Task{ID: "t-n", Kind: "agent", Status: "queued", Repository: "sf/code", IssueNumber: 2442, Objective: "Warm the cache."}},
+		factoryd.BoardTask{Task: factoryd.Task{ID: "t-i", Kind: "agent", Status: "queued", Repository: "sf/infra", IssueNumber: 7, Objective: "Pin the chart."}},
+		factoryd.BoardTask{Task: factoryd.Task{ID: "t-0", Kind: "agent", Status: "queued", Repository: "sf/code", Objective: "Repair the chain."}})
+	r.tasks.mu.Unlock()
+	chat, button := actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, actor{s: s, via: factoryd.ViaButton}
+	for _, c := range []struct {
+		a         actor
+		ref, want string
+	}{
+		{chat, "ai-software-factory-code/2442", "t-n"},
+		{chat, "t-n", "t-n"},
+		{chat, "t-0", "t-0"},
+		{button, "ai-software-factory-infra/7", "t-i"},
+		{chat, "ai-software-factory-infra/7", ""},
+		{chat, "t-i", ""},
+		{chat, "ai-software-factory-code/9999", ""},
+		{chat, "ai-software-factory-code/0", ""},
+		{chat, "ai-software-factory-code/x", ""},
+		{chat, "ai-software-factory-code/2442/x", ""},
+		{chat, "ai-software-factory-code/", ""},
+		{chat, "/2442", ""},
+		{chat, "nowhere/2442", ""},
+	} {
+		got, err := r.c.cardIn(t.Context(), c.a, c.ref)
+		switch {
+		case c.want == "" && refusalCode(err) != http.StatusNotFound:
+			t.Errorf("cardIn(%q) = %q, %v, want 404", c.ref, got.ID, err)
+		case c.want != "" && (err != nil || got.ID != c.want):
+			t.Errorf("cardIn(%q) = %q, %v, want %s", c.ref, got.ID, err, c.want)
+		}
+	}
+	for ref, want := range map[string]string{
+		"ai-software-factory-code%2F2442": `<div class="drawer-content" data-drawer="t-n" data-link="ai-software-factory-code/2442">`,
+		"t-n":                             `<div class="drawer-content" data-drawer="t-n" data-link="ai-software-factory-code/2442">`,
+		"t-0":                             `<div class="drawer-content" data-drawer="t-0" data-link="t-0">`,
+	} {
+		rec := r.do(httptest.NewRequest(http.MethodGet, "/cards/"+ref+"/drawer", nil), ck)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("GET /cards/%s/drawer = %d, want %s:\n%s", ref, rec.Code, want, rec.Body)
+		}
+	}
+	if rec := r.do(httptest.NewRequest(http.MethodGet, "/cards/ai-software-factory-code%2F9999/drawer", nil), ck); rec.Code != http.StatusNotFound {
+		t.Errorf("GET the drawer of a number no card holds = %d, want 404", rec.Code)
+	}
+}
+
 // The opened card's answers keep their doors' rules: a writer who is no
 // approver sees the merge disabled beside the line that says so, and gets
 // 403 for an approver's answer, on a merge case (approve_merge), on a

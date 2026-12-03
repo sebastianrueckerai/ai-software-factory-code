@@ -2054,7 +2054,7 @@ func TestChatToolSentences(t *testing.T) {
 		"replan", "set_pool", "write_doc", "set_autonomy", "routine_write", "routine_delete", "routine_run", "routine_skip"})
 	equal(t, "the defaulted parameters", []any{required["new_card"], required["deny_merge"], required["edit"], required["set_accent"],
 		required["session_step"], required["answer"]},
-		[]any{[]any{"title", "why", "track", "track_reason"}, []any{"task_id", "note"}, []any{"task_id"}, []any{"task_id"}, []any{"task_id"}, []any{"task_id"}})
+		[]any{nil, []any{"task_id", "note"}, []any{"task_id"}, []any{"task_id"}, []any{"task_id"}, []any{"task_id"}})
 	equal(t, "the schemas' defaults", []any{defaults["new_card track"], defaults["deny_merge action"], defaults["github_export mode"],
 		defaults["set_autonomy queue_cap"], defaults["history n"], defaults["session_step from"], defaults["give_room sessions"], defaults["give_room money"]},
 		[]any{nil, "request_changes", "mirror", nil, float64(20), float64(1), float64(1), true})
@@ -2163,23 +2163,26 @@ func TestChatNamesACardByItsIssue(t *testing.T) {
 }
 
 // A card is named by a console link too, the whole URL or its fragment,
-// with the drawer's section after the id or none: the reads answer the
-// card it names, a proposal stores its task id, a hold takes it as its
-// release card, and a link to another project's card is refused as no
-// card of this one, whatever host the link names.
+// by its task id or by its project and number, with the drawer's section
+// after it or none: the reads answer the card it names, a proposal stores
+// its task id, a hold takes it as its release card, and a link to another
+// project's card is refused as no card of this one, whatever host the
+// link names.
 func TestChatNamesACardByItsConsoleLink(t *testing.T) {
 	r, _, g := newChatRig(t)
 	withPlan(r)
 	ck, s := r.loggedIn(t)
 	r.tasks.mu.Lock()
 	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-x", Kind: "agent", Status: "queued", Repository: "sf/other",
-		IssueNumber: 4, Objective: "Warm the cache."}})
+		IssueNumber: 4, Objective: "Warm the cache."}},
+		factoryd.BoardTask{Task: factoryd.Task{ID: "t-y", Kind: "agent", Status: "queued", Repository: "sf/infra", IssueNumber: 4, Objective: "Pin the chart."}})
 	r.tasks.mu.Unlock()
 	r.events.Record(t.Context(), factoryd.Event{At: time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC), Repository: "sf/code", TaskID: "t-m",
 		IssueNumber: 5, Kind: factoryd.EventCardRetried, Actor: "sebastian", Via: factoryd.ViaButton})
 	link := "https://console.aisoftwarefactory.world/#card="
 	g.replies = [][]string{{fetchCall(1, "history", `{"task_id":"`+link+`t-m"}`, "history", `{"task_id":"#card=t-m:receipt"}`,
 		"card", `{"task_id":"https://elsewhere.example/#card=t-x"}`,
+		"history", `{"task_id":"`+link+`ai-software-factory-code/5:receipt"}`, "card", `{"task_id":"#card=ai-software-factory-infra/4"}`,
 		"hold_card", `{"task_id":"`+link+`t-k1","release_card":"#card=t-d","reason":"it needs the lone card"}`,
 		"close", `{"task_id":" `+link+`t-m "}`, "set_dependency", `{"task_id":"#card=t-m","depends_on":"`+link+`t-r"}`)}}
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"hold " + link + "t-k1 until " + link + "t-d lands"}})
@@ -2190,6 +2193,8 @@ func TestChatNamesACardByItsConsoleLink(t *testing.T) {
 		`tool {"arguments":{"n":20,"task_id":"` + link + `t-m"},"duration_ms":0,"name":"history","result":"` + moved + `"}`,
 		`tool {"arguments":{"n":20,"task_id":"#card=t-m:receipt"},"duration_ms":0,"name":"history","result":"` + moved + `"}`,
 		`tool {"arguments":{"task_id":"https://elsewhere.example/#card=t-x"},"duration_ms":0,"name":"card","result":"Refused: There is no card t-x in this project."}`,
+		`tool {"arguments":{"n":20,"task_id":"` + link + `ai-software-factory-code/5:receipt"},"duration_ms":0,"name":"history","result":"` + moved + `"}`,
+		`tool {"arguments":{"task_id":"#card=ai-software-factory-infra/4"},"duration_ms":0,"name":"card","result":"Refused: There is no card ai-software-factory-infra/4 in this project."}`,
 		`tool {"arguments":{"task_id":"` + link + `t-k1","release_card":"#card=t-d","reason":"it needs the lone card"},"duration_ms":0,"name":"hold_card","result":"` + held + `"}`,
 		`applied {"result":"` + held + `","tool":"hold_card"}`,
 		`proposal {"arguments":{"task_id":"t-m"},"description":"Close a card, #5 t-m \"Fix the cache. It drops entries.\"","expires":"EXPIRES","id":"TOKEN","tool":"close"}`,
@@ -2517,7 +2522,7 @@ func TestChatReadThenReply(t *testing.T) {
 			"track direct of process maintenance\nissue https://git.example/sf/code/issues/5\nsessions: 0 of 3\ncost: no model calls\n" +
 			"merge request 4 pending for pull request #9, risk high, review approve, strict improvement no, head abc123; " +
 			"a human decides because the project's merge rule is human, risk class high is requires_approval; recommendation: Adds the column; merge it.\n" +
-			"objective: Fix the cache. It drops entries.\n\nAcceptance:\n- The cache keeps entries across a restart\n"},
+			"objective: Fix the cache. It drops entries.\n\nAcceptance:\n- The cache keeps entries across a restart\n\ncomments: none"},
 	})
 }
 
@@ -2926,7 +2931,7 @@ func TestChatBoardView(t *testing.T) {
 	}
 	// the card opens the drawer, its tab with it; the theme rides
 	ev = post("?project=ai-software-factory-code", `{"card":"11","tab":"chat","theme":"light"}`)
-	if !slices.Contains(ev, `view {"card":"t-r","query":"?project=ai-software-factory-code","tab":"chat","theme":"light"}`) {
+	if !slices.Contains(ev, `view {"card":"ai-software-factory-code/11","query":"?project=ai-software-factory-code","tab":"chat","theme":"light"}`) {
 		t.Errorf("the card, tab and theme do not ride along:\n%s", strings.Join(ev, "\n"))
 	}
 	// the POST's view field is bounded: one too long reads as absent (its
@@ -3234,10 +3239,6 @@ func TestAMergeProposalTakesTheHeadItNamed(t *testing.T) {
 	}
 }
 
-// A refused Do it is not the end: the refusal feeds the agent another
-// model call, which reads the refused row and files again, its acceptance
-// argument carrying the tests the ready check wants. A successful Do it
-// stays turn-free.
 // Each tool call of one answer keeps its own at: a refactor that hoists
 // the start time out of the call loop would give them all the same
 // instant, and this test would catch it.
@@ -3274,44 +3275,50 @@ func TestChatTwoCallsEachKeepTheirOwnTime(t *testing.T) {
 	}
 }
 
+// The ready check refuses a card before it is proposed: the refusal feeds
+// the same turn, whose next call files again with the acceptance tests it
+// wants. A Do it the check refuses, the queue filled since the proposal,
+// is not the end either: the refusal feeds the agent another model call,
+// whose new proposal the same check refuses until a card starts.
 func TestChatApplyRefusalFeedsTurn(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
 	noTests := `{"title":"Documents in the chat","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The agent reads what the human sends.","track":"direct","track_reason":"one feature","size":"small"}`
 	withTests := `{"title":"Documents in the chat","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The agent reads what the human sends.","track":"direct","track_reason":"one feature","size":"small","acceptance":["The agent reads a document the human sends","The chat shows what was read"]}`
-	refusal := "Refused: The ready check refuses the filing: card Documents in the chat: 0 acceptance tests, want 1 to 10"
-	g.replies = [][]string{{call(1, "new_card", noTests)}, {call(1, "new_card", withTests)}}
-	_, _, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file roadmap 300 as a card"}})
-	if len(tokens) != 1 {
-		t.Fatalf("%d proposals, want 1", len(tokens))
-	}
-	_, events, tokens := chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
-	equal(t, "the refused Do it", events, []string{
+	refusal := "Refused: The ready check refuses the filing: card Documents in the chat: 0 acceptance tests, want 1 to 10." + cardKept
+	full := "Refused: The ready check refuses the filing: card Documents in the chat: the queue holds 3 of its 3 cards; file it when one starts." + cardKept
+	desc := "File a card, title Documents in the chat, why The board needs it., body The agent reads what the human sends., track direct, track_reason one feature, size small, summary It builds what the title names. A test checks it., acceptance The agent reads a document the human sends; The chat shows what was read"
+	g.replies = [][]string{{call(1, "new_card", noTests)}, {call(2, "new_card", withTests)}, {call(3, "new_card", withTests)}, {say("The queue is full. I file the card when one starts.")}}
+	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file roadmap 300 as a card"}})
+	equal(t, "the refused proposal", events, []string{
 		`tool {"arguments":` + noTests + `,"duration_ms":0,"name":"new_card","result":"` + refusal + `"}`,
-		`proposal {"arguments":` + withTests + `,"description":"File a card, title Documents in the chat, why The board needs it., body The agent reads what the human sends., track direct, track_reason one feature, size small, summary It builds what the title names. A test checks it., acceptance The agent reads a document the human sends; The chat shows what was read","expires":"EXPIRES","id":"TOKEN","tool":"new_card"}`,
+		`proposal {"arguments":` + withTests + `,"description":"` + desc + `","expires":"EXPIRES","id":"TOKEN","tool":"new_card"}`,
 		`done {}`})
-	if n := len(g.calls()); n != 2 {
-		t.Fatalf("%d model calls, want the refusal to feed a second", n)
-	}
-	seen, _ := json.Marshal(g.calls()[1]["messages"])
-	if !strings.Contains(string(seen), refusal) {
-		t.Fatalf("the corrective call's messages lack the refusal: %s", seen)
+	// t-m and two more queued cards, none admitted, fill a cap of 3
+	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", MergeRule: policy.MergeHuman, QueueCap: 3}}
+	for _, id := range []string{"t-q1", "t-q2"} {
+		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: id, Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code"}})
 	}
 	_, events, _ = chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
-	filed := "Filed sf/code#41 on track direct."
-	equal(t, "the corrected Do it", events, []string{
-		`tool {"arguments":` + withTests + `,"duration_ms":0,"name":"new_card","result":"` + filed + `"}`,
-		`applied {"result":"` + filed + `","tool":"new_card"}`, `done {}`})
-	if n := len(g.calls()); n != 2 {
-		t.Fatalf("%d model calls after the corrected Do it, want still 2", n)
+	equal(t, "the refused Do it", events, []string{
+		`tool {"arguments":` + withTests + `,"duration_ms":0,"name":"new_card","result":"` + full + `"}`,
+		`tool {"arguments":` + withTests + `,"duration_ms":0,"name":"new_card","result":"` + full + `"}`,
+		`text {"text":"The queue is full. I file the card when one starts."}`, `done {}`})
+	if n := len(g.calls()); n != 4 {
+		t.Fatalf("%d model calls, want the refused Do it to feed two more", n)
 	}
-	stored, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 3)
-	if got := stored[0].ToolCalls[0].Result; got != refusal {
-		t.Fatalf("the refused Do it's row = %q, want %q", got, refusal)
+	seen, _ := json.Marshal(g.calls()[2]["messages"])
+	if !strings.Contains(string(seen), full) {
+		t.Fatalf("the corrective call's messages lack the refusal: %s", seen)
 	}
-	if got := stored[2].ToolCalls[0].Result; got != filed+" It cannot be undone." {
-		t.Fatalf("the corrected Do it's row = %q, want %q", got, filed+" It cannot be undone.")
+	stored, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 10)
+	var results []string
+	for _, m := range stored {
+		for _, c := range m.ToolCalls {
+			results = append(results, c.Result)
+		}
 	}
+	equal(t, "the stored results", results, []string{refusal, "Proposed to sebastian: " + desc + ". Nothing runs until they press Do it.", full, full})
 }
 
 // The ask tool questions the conversation's human in place: one row of
@@ -3357,6 +3364,197 @@ func TestChatAskOffersChoices(t *testing.T) {
 	row = answer.Messages[len(answer.Messages)-3]
 	if row.Kind != "ask" || !row.Settled {
 		t.Fatalf("the answered ask row = %+v", row)
+	}
+}
+
+const (
+	choiceReply = "Pull request #9 must not merge, and it needs your choice. Pick between keeping the file and moving the line."
+	choiceAsk   = `{"ask":"Keep the file or move the line?","choices":["keep the file","move the line"]}`
+	askedEnds   = `,"duration_ms":0,"name":"ask","result":"Asked the human; this turn ends. A press answers it, and in a thread of their own so does their next message."}`
+)
+
+// choiceWake runs a wake turn of birth with text on the human's inbox and
+// answers the inbox's number.
+func choiceWake(t *testing.T, r *rig, chat *fakeChat, birth, text string) int64 {
+	t.Helper()
+	inbox, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", inbox, birth, text); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	return inbox
+}
+
+// A reply of a wake's turn, a timer's or a case's, that puts a choice to
+// the human as text while no ask stands open is refused once: the model
+// reads the refusal after its reply and goes on in the same turn, and the
+// ask it calls then is the thread's open ask.
+func TestChatChoiceAsTextIsRefusedOnce(t *testing.T) {
+	if faults := facefixtures.TextFaults(choiceRefusal); len(faults) > 0 {
+		t.Fatalf("the refusal breaks the guide: %q", faults)
+	}
+	for _, w := range []struct{ birth, text string }{
+		{factoryd.WakeTimer, "Timer: check the choice. Run the check it stood for."},
+		{factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent: t-r."},
+	} {
+		t.Run(w.birth, func(t *testing.T) {
+			r, chat, g := newChatRig(t)
+			g.replies = [][]string{{say(choiceReply)}, {call(1, "ask", choiceAsk)}}
+			inbox := choiceWake(t, r, chat, w.birth, w.text)
+			if n := len(g.calls()); n != 2 {
+				t.Fatalf("%d model calls, want the refusal to feed a second", n)
+			}
+			msgs := messages(t, g.calls()[1])
+			equal(t, "what the second call reads last", msgs[len(msgs)-2:], []map[string]any{
+				{"role": "assistant", "content": choiceReply}, {"role": "user", "content": "Refused: No human started this turn, and this reply puts a choice to the human as text. " +
+					"Text opens no inbox row, sends no notification, and Clear hides it. Put the choice through `ask`, or decide it yourself and say what you decided."}})
+			rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", inbox, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if last := rows[len(rows)-1]; last.Kind != factoryd.MessageAsk || last.Content != "Keep the file or move the line?" {
+				t.Fatalf("the thread's last row = %+v, want the ask the refusal led to", last)
+			}
+		})
+	}
+}
+
+// A turn a human's message started is theirs to read: a choice or a plain
+// clarifying question in its reply ends it untouched.
+func TestChatChoiceAsTextPassesInAHumansTurn(t *testing.T) {
+	for _, reply := range []string{choiceReply, "Which repository do you mean?"} {
+		r, _, g := newChatRig(t)
+		ck, s := r.loggedIn(t)
+		g.replies = [][]string{{say(reply)}, {say("never read")}}
+		_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is left?"}})
+		equal(t, "the turn", events, []string{`text {"text":"` + reply + `"}`, `done {}`})
+		if n := len(g.calls()); n != 1 {
+			t.Fatalf("%q: %d model calls, want 1", reply, n)
+		}
+	}
+}
+
+// The refusal comes once a turn: the same reply after it ends the turn.
+func TestChatChoiceAsTextEndsTheTurnTheSecondTime(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	g.replies = [][]string{{say(choiceReply)}, {say(choiceReply)}, {say("never read")}}
+	inbox := choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+	if n := len(g.calls()); n != 2 {
+		t.Fatalf("%d model calls, want the reply after the refusal to end the turn", n)
+	}
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", inbox, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := rows[len(rows)-1]; last.Role != "assistant" || last.Content != choiceReply {
+		t.Fatalf("the thread's last row = %+v, want the second reply", last)
+	}
+}
+
+// A wake's choice in text passes when an ask carries it: one called beside
+// the text, a tool that asks the humans earlier in the turn, an ask of an
+// earlier turn that still stands open, or an open escalation row of the
+// thread; a plain report passes too.
+func TestChatChoiceAsTextPassesBesideAnAsk(t *testing.T) {
+	t.Run("an ask in the same reply", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		g.replies = [][]string{{say(choiceReply), call(1, "ask", choiceAsk)}}
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		if n := len(g.calls()); n != 1 {
+			t.Fatalf("%d model calls, want 1", n)
+		}
+	})
+	t.Run("an escalation earlier in the turn", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
+		r.c.cfg.Escalate = func(context.Context, string, factoryd.HumanQuestion, string, string) (int64, error) { return 42, nil }
+		g.replies = [][]string{{call(1, "escalate", `{"ask":"Fill the store?","why":"The build reads its files from the store.",`+
+			`"info":"The store answers 404 for four files.","recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]}`)},
+			{say(choiceReply)}, {say("never read")}}
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		if n := len(g.calls()); n != 2 {
+			t.Fatalf("%d model calls, want 2", n)
+		}
+	})
+	t.Run("a card filed on track human", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
+		g.replies = [][]string{{call(1, "new_card", `{"title":"Keep the file or move the line?","why":"The build needs the pin.",`+
+			`"summary":"It asks where the pin goes.","body":"Pull request #9 drops the pin.","track":"human","track_reason":"a human decides it"}`)},
+			{say(choiceReply)}, {say("never read")}}
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		if len(r.fg.issues) != 1 {
+			t.Fatalf("%d issues filed, want the human card", len(r.fg.issues))
+		}
+		if n := len(g.calls()); n != 2 {
+			t.Fatalf("%d model calls, want 2", n)
+		}
+	})
+	t.Run("an open ask of an earlier turn", func(t *testing.T) {
+		r, _, g := newChatRig(t)
+		ck, s := r.loggedIn(t)
+		g.replies = [][]string{{call(1, "ask", choiceAsk)}, {say(choiceReply)}, {say("never read")}}
+		chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is left?"}})
+		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, factoryd.WakeTimer, "Timer: check the choice."); err != nil {
+			t.Fatalf("StartWake: %v", err)
+		}
+		if n := len(g.calls()); n != 2 {
+			t.Fatalf("%d model calls, want 2", n)
+		}
+	})
+	t.Run("an open escalation of the thread", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "sf/code",
+			IssueNumber: 14, Objective: "needs you: which store?"}})
+		inbox, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageEscalation,
+			Content: "#14 needs you: Which store?", Choices: []string{"Postgres", "SQLite"}, TaskID: "t-h", Conversation: inbox}); err != nil {
+			t.Fatal(err)
+		}
+		g.replies = [][]string{{say(choiceReply)}, {say("never read")}}
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		if n := len(g.calls()); n != 1 {
+			t.Fatalf("%d model calls, want 1", n)
+		}
+	})
+	t.Run("a plain report", func(t *testing.T) {
+		r, chat, g := newChatRig(t)
+		g.replies = [][]string{{say("#5 waits for a work slot. Nothing needs you.")}, {say("never read")}}
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		if n := len(g.calls()); n != 1 {
+			t.Fatalf("%d model calls, want 1", n)
+		}
+	})
+}
+
+// putsChoice reads a choice named as the reader's and a question put to
+// them, outside code and quotes; a report, a question the reply relays
+// and a question in code are none.
+func TestPutsChoice(t *testing.T) {
+	for _, c := range []struct {
+		reply string
+		want  bool
+	}{
+		{choiceReply, true},
+		{"**The Go pin still needs your choice.** Its checks pass.", true},
+		{"Two ways stand. Pick between keeping `images.yaml` and moving the line.", true},
+		{"The fix is ready.\n\nShould I merge #12 now?", true},
+		{"Do you want the replica or the shard?", true},
+		{"Nothing moved since 07:37 UTC. Nothing needs you.", false},
+		{"It asks: use a replica?", false},
+		{"You asked “should I merge it?” and the answer is no.", false},
+		{"The check runs `ok := x == y?`.", false},
+		{"I filed #2441, and it needs no choice from you now.", false},
+		{"See [the run](https://ci.example/run?id=4).", false},
+	} {
+		if got := putsChoice(c.reply); got != c.want {
+			t.Errorf("putsChoice(%q) = %v, want %v", c.reply, got, c.want)
+		}
 	}
 }
 
@@ -3469,6 +3667,43 @@ func TestChatAskBindsOnlyWriteTools(t *testing.T) {
 	}
 }
 
+// An ask's bound choice meets the checks its press would meet: a new_card
+// the ready check refuses is refused at the ask, the refusal naming the
+// choice; one that passes binds, and its press files the card.
+func TestChatAskChecksItsBoundCard(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	card := `{"title":"Documents in the chat","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The agent reads what the human sends.","track":"direct","track_reason":"one feature","size":"small"%s}`
+	ask := `{"ask":"File the documents card?","choices":["file it","hold"],"tool":"new_card","args":%s,"choice":"file it"}`
+	refused := fmt.Sprintf(ask, fmt.Sprintf(card, ""))
+	withTests := fmt.Sprintf(card, `,"acceptance":["The agent reads a document the human sends"]`)
+	bound := fmt.Sprintf(ask, withTests)
+	g.replies = [][]string{{call(1, "ask", refused)}, {call(2, "ask", bound)}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"offer the documents card for my press"}})
+	var ask1 int64
+	var results []string
+	var codes []int
+	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
+	for _, m := range rows {
+		if m.Kind == factoryd.MessageAsk {
+			ask1 = m.ID
+		}
+		for _, c := range m.ToolCalls {
+			results, codes = append(results, c.Result), append(codes, c.Status)
+		}
+	}
+	equal(t, "the ask turn's codes", codes, []int{http.StatusConflict, 0})
+	equal(t, "the ask turn's results", results, []string{
+		"Refused: The choice “file it” binds new_card, which refuses it: The ready check refuses the filing: card Documents in the chat: 0 acceptance tests, want 1 to 10",
+		"Asked the human; this turn ends. Pressing “file it” runs File a card, title Documents in the chat, why The board needs it., body The agent reads what the human sends., " +
+			"track direct, track_reason one feature, size small, summary It builds what the title names. A test checks it., acceptance The agent reads a document the human sends; another press answers it."})
+	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(ask1, 10)}, "choice": {"file it"}})
+	filed := "Filed sf/code#41 on track direct."
+	equal(t, "the press", []any{code, events}, []any{http.StatusOK, []string{
+		`tool {"arguments":` + withTests + `,"duration_ms":0,"name":"new_card","result":"` + filed + `"}`,
+		`applied {"result":"` + filed + `","tool":"new_card"}`, `done {}`}})
+}
+
 // The binding admits by the human's roles: a writer who is no approver
 // binds no approve_merge; the refusal names the rule and nothing lands.
 func TestChatAskBindingAdmitsByRole(t *testing.T) {
@@ -3480,7 +3715,7 @@ func TestChatAskBindingAdmitsByRole(t *testing.T) {
 	g.replies = [][]string{{call(1, "ask", args)}, {say("I will ask plainly.")}}
 	_, events, _ := chatPost(t, r, ak, as, chatPath, url.Values{"message": {"should we approve #5?"}})
 	equal(t, "the unadmitted binding", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"ask","result":"Refused: Only the approvers of project ai-software-factory-code may authorize spend."}`,
+		`tool {"arguments":` + args + `,"duration_ms":0,"name":"ask","result":"Refused: The choice “approve it” binds approve_merge, which refuses it: Only the approvers of project ai-software-factory-code may authorize spend."}`,
 		`text {"text":"I will ask plainly."}`, `done {}`})
 	chat.mu.Lock()
 	binds := slices.DeleteFunc(slices.Clone(chat.proposals), func(p *fakeProposal) bool { return p.Kind != "ask" })
@@ -5075,7 +5310,8 @@ func TestIsClaim(t *testing.T) {
 func TestChatProposalStatesInGet(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{call(1, "new_card", `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one count"}`, "new_card", `{"title":"Cache alerts","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one alert"}`)}, {say("It needs acceptance tests.")}}
+	g.replies = [][]string{{call(1, "new_card", `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one count","acceptance":["The board shows the count"]}`,
+		"new_card", `{"title":"Cache alerts","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one alert","acceptance":["The board shows the alert"]}`)}}
 	_, _, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file two cards"}})
 	states := func() []factoryd.ProposalState {
 		t.Helper()
@@ -5166,12 +5402,12 @@ func TestChatRefusalsNameTheState(t *testing.T) {
 		"#14 t-cap \"Trim the logs.\" waiting-human ("+human+")\n"+
 		"issue https://git.example/sf/code/issues/14\nsessions: 3 of 3\nat its session cap: 3 of 3 sessions used, 0 granted\ncost: no model calls\n"+
 		"the question it waits on: the session cap is reached: every finding sent to the agent so far goes to a human\nlast: the checks failed\n"+
-		"objective: Trim the logs.")
+		"objective: Trim the logs.\ncomments: none")
 	equal(t, "the card with a merge request", stored[0].ToolCalls[7].Result, "#15 · budget 0.00 spent 0.00 holds 0.00 EUR · waiting-human\nflags: none\n\n"+
 		"#15 t-mr \"Add the index.\" waiting-human ("+human+")\n"+
 		"issue https://git.example/sf/code/issues/15\nsessions: 3 of 3\ncost: no model calls\n"+
 		"pull request #16 https://git.example/sf/code/pulls/16, open\nmerge request 5 pending for pull request #16, risk low, review none\n"+
-		"objective: Add the index.")
+		"objective: Add the index.\ncomments: none")
 	ra := newRealRunner(t, policy.AutonomyManual)
 	ra.seed(t, factoryd.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, IssueNumber: 5, BudgetEUR: 3, Objective: "Fix the cache."})
 	ra.wire(r, "t-m", false)

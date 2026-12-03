@@ -248,6 +248,8 @@ func (c *Console) scopeOf(sc scope, r *http.Request) (string, string, error) {
 		if err != nil {
 			return "", "", err
 		}
+		// the handler reads the task id, whichever form the path named
+		r.SetPathValue("id", t.ID)
 		return t.Repository, "card " + cardRef(button(r), t), nil
 	case scApproval:
 		q, err := c.pendingRequest(ctx, button(r), pathID(r))

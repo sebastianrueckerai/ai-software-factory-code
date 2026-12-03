@@ -15,8 +15,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# One check at a time per checkout: three beside each other passed a
-# sandbox's 4Gi and the OOM kill took the session's unpushed work.
+# One check at a time per checkout: three beside each other pass a
+# sandbox's memory limit and the OOM kill takes the session's unpushed work.
 lock=${TMPDIR:-/tmp}/check-$(pwd -P | cksum | cut -d" " -f1).lock
 if [ "${CHECK_LOCK:-}" != "$lock" ]; then
   code=0
@@ -51,7 +51,7 @@ if [ "${1:-}" = changed ]; then
     exit 1
   }
   pkgs=$(scripts/affected-packages.sh "$base")
-  # two packages at once in a sandbox's 4Gi
+  # two packages at once in a sandbox's memory limit
   scripts/pg-test.sh go test -p 2 -timeout 30m $pkgs
   exit
 fi

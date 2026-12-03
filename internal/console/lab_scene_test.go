@@ -319,7 +319,7 @@ func TestLabSceneFilesIssue(t *testing.T) {
 		labID(105) + " #105 human waiting-human  nord/booking"})
 	board := r.do(httptest.NewRequest(http.MethodGet, "/?project=nord-booking", nil), ck).Body.String()
 	for _, n := range []int64{103, 104, 105} {
-		if !strings.Contains(board, `href="#card=`+labID(n)+`"`) {
+		if !strings.Contains(board, fmt.Sprintf(`href="#card=nord-booking/%d"`, n)) {
 			t.Errorf("the board lacks card #%d", n)
 		}
 	}

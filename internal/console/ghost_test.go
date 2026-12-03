@@ -79,7 +79,7 @@ func TestBoardPlacesGhostsAtTheFootOfTheirLane(t *testing.T) {
 		`<button type="button" class="open" data-routine="ai-software-factory-code/weekly-bump"><span class="visually-hidden">Open the routine Weekly bump</span></button>`,
 		`<p class="para"><span class="glyph" aria-hidden="true">↻</span> <strong class="title">Weekly bump</strong>.</p>`,
 		`<p class="foot"><span class="it">every Monday 06:00</span> <span class="it soon">` + string(moment(bump.Next, "Mon 15:04 MST")) + ` · in 20 min · human card</span> ` +
-			`<span class="it">last run <a class="ref-link" href="#card=t-781">#781</a> <span class="ref-of">(needs you)</span></span></p>`,
+			`<span class="it">last run <a class="ref-link" href="#card=ai-software-factory-code/781">#781</a> <span class="ref-of">(needs you)</span></span></p>`,
 	} {
 		if !strings.Contains(bumpG, want) {
 			t.Fatalf("the bump's ghost lacks %s:\n%s", want, bumpG)

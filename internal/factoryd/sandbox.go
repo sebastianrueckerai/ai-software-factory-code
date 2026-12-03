@@ -1,7 +1,6 @@
 package factoryd
 
 import (
-	"maps"
 	"slices"
 	"strings"
 
@@ -31,15 +30,14 @@ var sandboxTools = []struct {
 var factoryTools = []string{"Go 1.26", "Node 24 with npm"}
 
 // FactoryStack is what the factory's image adds to the sandbox base as an
-// image of factory/images.yaml: Go as the factory repository's own
-// factory/images.yaml pins go.dev/dl's tarball, Node at upstream-files.txt's
-// line, the Go env and PATH of the image's final stage, and its
+// image of factory/images.yaml: Go and Node at upstream-files.txt's golang
+// and node lines, the Go env and PATH of the image's final stage, and its
 // registries. A test holds it to Dockerfile.sandbox.
 func FactoryStack() policy.ImageSpec {
-	node := pins.FileOf("node")
+	golang, node := pins.FileOf("golang"), pins.FileOf("node")
 	return policy.ImageSpec{
 		Upstream: []policy.UpstreamLine{
-			factoryGo(),
+			{Name: "go", URL: golang.URL, SHA256: golang.SHA256, To: "/usr/local/go", Strip: 1},
 			{Name: "node", URL: node.URL, SHA256: node.SHA256, To: "/usr/local", Strip: 1},
 		},
 		Env: map[string]string{
@@ -50,18 +48,6 @@ func FactoryStack() policy.ImageSpec {
 		Path:   []string{"/usr/local/go/bin", "/home/worker/go/bin"},
 		Egress: slices.Clone(sandboxRegistries),
 	}
-}
-
-// factoryGo is the go line of the factory repository's factory/images.yaml,
-// its images in name order; a line named go without a URL when none has one.
-func factoryGo() policy.UpstreamLine {
-	images := pins.ImagesFile().Images
-	for _, name := range slices.Sorted(maps.Keys(images)) {
-		if i := slices.IndexFunc(images[name].Upstream, func(u policy.UpstreamLine) bool { return u.Name == "go" }); i >= 0 {
-			return images[name].Upstream[i]
-		}
-	}
-	return policy.UpstreamLine{Name: "go"}
 }
 
 // sandboxIncidental are the image's packages that are no tool the agent

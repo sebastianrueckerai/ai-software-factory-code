@@ -1770,6 +1770,15 @@ func AgentName(t Task) string {
 	return name + " (" + t.ID + ")"
 }
 
+// CardLink is how a console link names card id after #card=: its
+// project's name and its issue number, "code/2442", else its task id.
+func CardLink(project, id string, issue int64) string {
+	if project == "" || issue <= 0 {
+		return id
+	}
+	return fmt.Sprintf("%s/%d", project, issue)
+}
+
 // ForAgent is refusal why of card t as an agent reads it: the card's name
 // with its task id (AgentName).
 func ForAgent(why string, t Task) string {

@@ -67,7 +67,7 @@ func TestAcceptancePlanChildHeadlineAndChip(t *testing.T) {
 	if n := strings.Count(body, ">drawer-files</a>") + strings.Count(body, ">drawer-files</strong>"); n != 0 {
 		t.Errorf("%d faces title the plan child by its bare key", n)
 	}
-	if got := strings.Count(body, `<span class="it place"><a class="ref-link" href="#card=t-plan531">display fixes</a>`); got != 1 {
+	if got := strings.Count(body, `<span class="it place"><a class="ref-link" href="#card=ai-software-factory-code/531">display fixes</a>`); got != 1 {
 		t.Errorf("%d places name plan #531 display fixes, want the child's one:\n%s", got, body)
 	}
 	drawer := r.request(http.MethodGet, "/cards/t-drawer/drawer", nil, ck).Body.String()

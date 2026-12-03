@@ -500,7 +500,7 @@ func TestCardWaitingOnTheProvider(t *testing.T) {
 }
 
 // The page holds the drawer, empty and hidden, every card's open link
-// opens it by #card=<id>, and the ? list names the keys Escape and ?; the
+// opens it by #card=<project>/<number>, and the ? list names the keys Escape and ?; the
 // script binds them on the board only, never with a modifier, and the
 // head's script paints the theme chosen and moves the page nowhere.
 func TestKeysAndDrawerOnThePage(t *testing.T) {
@@ -509,7 +509,7 @@ func TestKeysAndDrawerOnThePage(t *testing.T) {
 	r.tasks.set("", factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "Fix the cache.", IssueNumber: 11})
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	for _, want := range []string{`<aside id="drawer" class="drawer" aria-label="The card" hidden></aside>`,
-		`<a class="open" href="#card=t-run"><span class="visually-hidden">Open #11</span></a>` + "\n" + `<p class="para"><strong class="title">Fix the cache.</strong></p>`,
+		`<a class="open" href="#card=ai-software-factory-code/11"><span class="visually-hidden">Open #11</span></a>` + "\n" + `<p class="para"><strong class="title">Fix the cache.</strong></p>`,
 		`<button type="button" id="keys-toggle" class="keys-toggle" aria-haspopup="dialog" aria-controls="keys" aria-keyshortcuts="Shift+?" title="Keys" aria-label="Keys">?</button>`,
 		`<div id="keys" class="overlay" role="dialog" aria-modal="true" aria-labelledby="keys-title" hidden>`,
 		`<dt><kbd>Escape</kbd></dt><dd>close the card's drawer, the document, or this list</dd>`,
@@ -612,35 +612,35 @@ func TestDrawerOverview(t *testing.T) {
 	tab := drawerTabMarkup
 	card := drawer(t, r, ck, "t-c4", "")
 	for _, want := range []string{
-		`<div class="drawer-content" data-drawer="t-c4">`,
+		`<div class="drawer-content" data-drawer="t-c4" data-link="linkshort/4">`,
 		`<nav class="tabs" role="tablist" aria-label="The card's tabs">` + tab("t-c4", "overview", "Overview", true) +
 			tab("t-c4", "chat", "Session", false) + tab("t-c4", "activity", "Activity", false) + tab("t-c4", "files", "Files", false) +
 			tab("t-c4", "receipt", "Receipt", false) + `</nav>`,
 		`<h2 class="o-title" tabindex="-1">Links API.</h2>`,
-		`<span class="it place"><a class="ref-link" href="#card=t-plan">Link shortener</a> 2/3</span>`,
+		`<span class="it place"><a class="ref-link" href="#card=linkshort/1">Link shortener</a> 2/3</span>`,
 		`<summary>The full brief<span class="hint">waits on 1 card</span></summary>`,
-		`<div class="o-body"><p>Card links-api of plan <a class="ref-link" href="#card=t-plan">#1</a> <span class="ref-of">(Link shortener, 0 of 3 cards done)</span> (3 of 4), ` +
+		`<div class="o-body"><p>Card links-api of plan <a class="ref-link" href="#card=linkshort/1">#1</a> <span class="ref-of">(Link shortener, 0 of 3 cards done)</span> (3 of 4), ` +
 			`filed for sebastian. Written by the planner.</p>` + "\n" +
-			`<p>Build the links API.` + "\n" + `Depends on: <a class="ref-link" href="#card=t-c3">#3</a> <span class="ref-of">(card 3, queued)</span></p>`,
-		`<h4>It waits on</h4><ul><li><a class="ref-link" href="#card=t-c3">#3</a> <span class="ref-of">(card 3, queued)</span></li></ul>`,
-		`<ol class="plan-rows"><li><a class="ref-link" href="#card=t-c2">#2</a> <span class="ref-of">(card 2, queued)</span></li>` +
-			`<li class="this" aria-current="true"><a class="ref-link" href="#card=t-c4">#4</a> <span class="ref-of">(Links API, queued)</span> <span class="meta">this card</span></li>` +
+			`<p>Build the links API.` + "\n" + `Depends on: <a class="ref-link" href="#card=linkshort/3">#3</a> <span class="ref-of">(card 3, queued)</span></p>`,
+		`<h4>It waits on</h4><ul><li><a class="ref-link" href="#card=linkshort/3">#3</a> <span class="ref-of">(card 3, queued)</span></li></ul>`,
+		`<ol class="plan-rows"><li><a class="ref-link" href="#card=linkshort/2">#2</a> <span class="ref-of">(card 2, queued)</span></li>` +
+			`<li class="this" aria-current="true"><a class="ref-link" href="#card=linkshort/4">#4</a> <span class="ref-of">(Links API, queued)</span> <span class="meta">this card</span></li>` +
 			`<li>Acceptance tests <span class="meta">not filed yet</span></li></ol>`,
-		`<a href="#card=t-plan">open the plan's card</a>`,
+		`<a href="#card=linkshort/1">open the plan's card</a>`,
 		`<a href="/tasks/t-c4/timeline">the full timeline</a>`,
 	} {
 		if !strings.Contains(card, want) {
 			t.Errorf("t-c4's overview lacks %s:\n%s", want, card)
 		}
 	}
-	if strings.Contains(card, "#card=t-c5") {
+	if strings.Contains(card, "#card=linkshort/5") {
 		t.Errorf("t-c4 waits on its done #5:\n%s", card)
 	}
 
 	plan := drawer(t, r, ck, "t-plan", "overview")
 	for _, want := range []string{`<h2 class="o-title" tabindex="-1">Link shortener.</h2>`, `<span class="it place">plan of 3 cards</span>`,
 		`<summary>The plan<span class="hint">Link shortener, 3 cards, 0 ended</span></summary>`,
-		`<li><a class="ref-link" href="#card=t-c2">#2</a> <span class="ref-of">(card 2, queued)</span></li>`,
+		`<li><a class="ref-link" href="#card=linkshort/2">#2</a> <span class="ref-of">(card 2, queued)</span></li>`,
 	} {
 		if !strings.Contains(plan, want) {
 			t.Errorf("the plan's overview lacks %s:\n%s", want, plan)
@@ -648,6 +648,15 @@ func TestDrawerOverview(t *testing.T) {
 	}
 	if strings.Contains(plan, "open the plan's card") || strings.Contains(plan, `class="this"`) {
 		t.Errorf("the plan's own card links itself or marks a card as this one:\n%s", plan)
+	}
+	// a plan whose issue is not filed yet is linked by its task id
+	for i := range r.tasks.tasks {
+		if r.tasks.tasks[i].ID == "t-plan" {
+			r.tasks.tasks[i].IssueNumber = 0
+		}
+	}
+	if card := drawer(t, r, ck, "t-c4", "overview"); !strings.Contains(card, `<a href="#card=t-plan">open the plan's card</a>`) {
+		t.Errorf("t-c4's overview does not link its plan without a number by its task id:\n%s", card)
 	}
 
 	merge := drawer(t, r, ck, "t-m", "overview")
@@ -1105,8 +1114,9 @@ func TestNeedsYouCardOpensItsDrawer(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
 	lane := col(t, r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String(), "Needs you")
-	for _, id := range []string{"t-res", "t-m"} {
-		if want := `<a class="open" href="#card=` + id + `">`; !strings.Contains(faceOf(t, lane, id), want) {
+	// t-m is issue 9 of sf/code; t-res, a request whose card has no issue, keeps its id
+	for id, link := range map[string]string{"t-res": "t-res", "t-m": "ai-software-factory-code/9"} {
+		if want := `<a class="open" href="#card=` + link + `">`; !strings.Contains(faceOf(t, lane, id), want) {
 			t.Errorf("a writer's Needs you lacks %q:\n%s", want, lane)
 		}
 	}
@@ -1639,7 +1649,7 @@ func TestFindAndDrawerSpeakThePlanName(t *testing.T) {
 	drawer := func() string {
 		return r.do(httptest.NewRequest(http.MethodGet, "/cards/t-c5/drawer?tab=overview&project=linkshort", nil), ck).Body.String()
 	}
-	const link = `<span class="it place"><a class="ref-link" href="#card=t-plan">`
+	const link = `<span class="it place"><a class="ref-link" href="#card=linkshort/1">`
 	if d := drawer(); !strings.Contains(d, link+`Fix prod latency</a></span>`) {
 		t.Errorf("the drawer lacks its named plan:\n%s", d)
 	}
