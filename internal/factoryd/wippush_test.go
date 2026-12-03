@@ -2962,8 +2962,12 @@ func awaitTicks(t *testing.T, r *Runner, n int64) {
 // yieldHold holds the pod's first ask, a commit's, until begun says the push
 // that takes the session's work began, then until that push's own ask comes
 // or 2 s pass, and answers it with status (0 for the fake's own). alone
-// says whether the second ask came only once the first was answered.
+// says whether the second ask came only once the first was answered. The
+// yield waits an hour for the held answer, so no load decides the order.
 func yieldHold(t *testing.T, serve *wipServe, begun func() bool, status int) (alone func() bool) {
+	old := commitYieldWait
+	commitYieldWait = time.Hour
+	t.Cleanup(func() { commitYieldWait = old })
 	var answered, overlapped atomic.Bool
 	serve.hold = func(i int) int {
 		switch i {
@@ -3805,11 +3809,15 @@ func holdReceivePack(g *forgejoGit) (landing, release chan struct{}) {
 
 // A factoryd that stops while a commit's push lands on the fork waits for
 // that landing before its session returns: nothing of a returned session
-// lands on the branch its next attempt leases.
+// lands on the branch its next attempt leases. The landing's bound is an
+// hour, so the held landing, not the load, decides when it ends.
 func TestADetachedSessionWaitsForItsCommitsLanding(t *testing.T) {
 	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
 		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
 	})
+	old := commitLandBound
+	commitLandBound = time.Hour
+	t.Cleanup(func() { commitLandBound = old })
 	landing, release := holdReceivePack(serveForgejoGit(t, runner, serve, botLogin))
 	close(runner.kube.(*fakeKube).gate)
 	stop, returned := make(chan struct{}), make(chan struct{})
