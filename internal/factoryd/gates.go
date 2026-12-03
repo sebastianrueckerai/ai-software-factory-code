@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -717,13 +718,19 @@ func (r *Runner) imagesFindings(ctx context.Context, repo Repo, pr int64, commit
 }
 
 // GateMigration flags the pull request's schema migrations for the human's
-// review, on the pull request (the approval card lists them too).
+// review, on the pull request (the approval card lists them too). A
+// removal (schema.IsRemoval) gets its own paragraph.
 func (r *Runner) GateMigration(ctx context.Context, taskID string, pr int64, migrations []string) error {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return err
 	}
 	msg := "**schema migration: human review required**. This pull request changes:\n" + listPaths(migrations)
+	if removals := slices.DeleteFunc(slices.Clone(migrations), func(p string) bool { return !schema.IsRemoval(p) }); len(removals) > 0 {
+		msg += "\n**removal**: these migrations may drop, rename, change a type or set NOT NULL:\n" + listPaths(removals) +
+			"\nThe release that rolled last must no longer use what they remove. The job `rolled-on-head` runs its store tests on this schema. " +
+			"A revert does not bring back what a removal took away.\n"
+	}
 	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr, msg); err != nil {
 		return err
 	}

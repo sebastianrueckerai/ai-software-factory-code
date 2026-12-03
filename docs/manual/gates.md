@@ -20,7 +20,10 @@ activities, each with a timeline step and a comment on the pull request:
    changed lines and the bound.
 2. `GateMigration`, when a migration-class path changed: the comment and
    the approval card list them under "schema migration: human review
-   required".
+   required". A migration only adds (see policy.md). A removal, a
+   migration whose name ends in `_removal.sql`, gets a paragraph of its
+   own in the comment. It names each removal and says that a revert does
+   not bring back what it removes.
 3. `GateReproduction`, when the task carries a reproduction
    (`repro_command`: the issue body's first fenced block labelled `repro`,
    or `repro_command` on `POST /tasks`; for an issue filed from a SigNoz

@@ -693,6 +693,27 @@ func TestGateMigrationComments(t *testing.T) {
 	startedWithin(t, objects, "gate_migration", from)
 }
 
+// A removal gets its own paragraph in the gate's comment, and a plain
+// migration none.
+func TestGateMigrationShowsARemoval(t *testing.T) {
+	fj := &gateForgejo{}
+	r, _, _ := newGateRunner(t, gateTask, fj)
+	plain := "internal/schema/migrations/factoryd/20261203120000_track.sql"
+	removal := "internal/schema/migrations/factoryd/20261203130000_lane_removal.sql"
+	for _, migrations := range [][]string{{plain}, {plain, removal}} {
+		if _, err := execActivity(t, r, ActivityGateMigration, "t1", int64(9), migrations); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(fj.comments) != 2 || strings.Contains(fj.comments[0], "**removal**") {
+		t.Fatalf("comments = %q, want two, the first without a removal", fj.comments)
+	}
+	_, after, ok := strings.Cut(fj.comments[1], "**removal**")
+	if !ok || !strings.Contains(after, removal) || strings.Contains(after, plain) || !strings.Contains(after, "`rolled-on-head`") {
+		t.Fatalf("comment = %q, want a removal paragraph that lists %s alone and names the check", fj.comments[1], removal)
+	}
+}
+
 // parseReview reads the ladder's checked answer: a strict improvement as
 // asked, its texts trimmed.
 func TestParseReview(t *testing.T) {
