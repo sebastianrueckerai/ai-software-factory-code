@@ -207,9 +207,15 @@ type Runner struct {
 	liveMu  sync.Mutex
 	live    map[string]*liveSession // by task: its running session
 	sandbox map[string][2]string    // by task: namespace and name of its running sandbox pod
-	// proofsMu orders a prover's filing, which stores while its session
-	// runs, against the store after the session (storeProofs)
+	// proofsMu guards proving and orders a prover's filing, which stores
+	// while its session runs, against the store after the session
+	// (storeProofs)
 	proofsMu sync.Mutex
+	proving  map[string]*proofsRun // by prover task: its run at main in flight or not yet answered
+	// proofsWait is how long a file_proofs call waits on its run at main
+	// (policy.ProofsCallWait), runnerStart how long a runner pod may take
+	// to start (podStartWait); a test shortens both
+	proofsWait, runnerStart time.Duration
 	// starting is when the task's session began its start check-in, by
 	// task, until the check-in ends
 	starting map[string]time.Time
@@ -296,9 +302,12 @@ type liveSession struct {
 // message endpoint; report marks a report session, whose card restarts on
 // no image, cuttable a session whose card the planner can cut (cuttable),
 // and holdStop one whose run takes a held stop (SessionInput.HoldStop).
+// deadline is the session's deadline at its start: a raise only moves it
+// later.
 type sessionWorker struct {
 	session, ns, pod, token    string
 	report, cuttable, holdStop bool
+	deadline                   time.Time
 }
 
 // ErrNoLiveSession: the task has no session running in this factoryd.
@@ -503,16 +512,16 @@ func (r *Runner) startCheckin(taskID string) (done func()) {
 	}
 }
 
-// sessionDone is the channel that closes when task id's live session
-// ends; ok false when the task has none in this factoryd.
-func (r *Runner) sessionDone(id string) (done <-chan struct{}, ok bool) {
+// sessionEnd is task id's live session: the channel that closes when it
+// ends, and its worker; ok false when the task has none in this factoryd.
+func (r *Runner) sessionEnd(id string) (done <-chan struct{}, worker sessionWorker, ok bool) {
 	r.liveMu.Lock()
 	defer r.liveMu.Unlock()
 	ls, ok := r.live[id]
 	if !ok {
-		return nil, false
+		return nil, sessionWorker{}, false
 	}
-	return ls.done, true
+	return ls.done, ls.worker, true
 }
 
 func (r *Runner) sandboxPod(taskID string) (ns, name string, ok bool) {
@@ -606,7 +615,8 @@ func NewRunner(cfg RunnerConfig, store Store, kube Kube, forgejo *Forgejo, compl
 	runner := &Runner{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
 		Checkin: &checkinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token}, endpointWait: checkinBriefWait,
 		objects: objects, timeline: cfg.Timeline, grace: workerTerminationGrace, askMargin: 5 * time.Second, stopWait: workerTerminationGrace + 5*time.Second, cheapCap: cheapAttemptCap, deathWait: deathWait, ciDeathWait: ciRecordWait, ciDeathPoll: ciRecordPoll,
-		startPoll: 2 * time.Second, configGrace: configErrorGrace, Scrub: redact.New(), checksMargin: checksPollMargin}
+		startPoll: 2 * time.Second, configGrace: configErrorGrace, Scrub: redact.New(), checksMargin: checksPollMargin,
+		proofsWait: policy.ProofsCallWait, runnerStart: podStartWait}
 	return runner, nil
 }
 
@@ -1382,7 +1392,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		return env.Event, false
 	}
 	// the agent's escalate reaches the session here until it stops
-	escalations, unregister := r.liveSession(t.ID, sessionWorker{session: s.id, ns: ns, pod: podName, token: s.messageToken, report: s.report, cuttable: cuttable(t, s), holdStop: s.holdStop})
+	escalations, unregister := r.liveSession(t.ID, sessionWorker{session: s.id, ns: ns, pod: podName, token: s.messageToken, report: s.report, cuttable: cuttable(t, s), holdStop: s.holdStop, deadline: deadline})
 	defer unregister()
 	// halt is the stop without its wait: the stop written to the session's
 	// row, the trip abandoned and the pod deleted; false when the session

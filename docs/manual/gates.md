@@ -905,28 +905,44 @@ report task of source `prover` and class `prover` at main's head. Its
 session writes one test per criterion of kind test, judgement and human
 and per okayed hold-out on main and files the set through `file_proofs`,
 three filings at most, the last that passed standing. The call checks
-the set's shape. A set of the right shape runs at main inside the same
-call: one runner pod in the session's namespace fetches main's head,
-checks out the commit the session read and runs every test, within 570
-seconds (the call's bound), its worker's budget 450 of them. Each test's
-result decides on it:
+the set's shape. A set of the right shape runs at main while the session
+runs: first factoryd deletes any runner pod left in the session's
+namespace and waits until it is gone, because the namespace's quota
+holds the session's pod and one runner pod. Then one runner pod fetches
+main's head, checks out the commit the session read and runs every
+test. Its worker's budget is the gate's 35 minutes, cut to end 2 minutes
+before the session's deadline. The call waits on the run for at most 570
+seconds. A run that takes longer goes on, and the call says so. A call
+with the same tests waits on that run again. A call with other tests
+ends the run in flight, which counts no filing, and runs its own. Each
+test's result decides on it:
 
 - A test of kind test that fails, and a judgement's or a human's test
   that runs to a verdict and writes its artifact, stand.
-- A test of kind test that passes proves nothing: the call refuses it in
-  every filing and names the test.
+- A test of kind test that passes proves nothing: the call refuses it
+  and names the test.
+- A test whose time ran out (its own timeout, or the run's budget before
+  or during it) has the result `timed out`.
+- A runner pod that does not start (the cluster refuses it, as the
+  namespace's quota does, it waits past its 10 minutes for a node or its
+  image, or its fetch fails) runs no test: each test has the result `not run`, and
+  the call says why in one finding.
 - Any other result is unclear: the test did not build, the report names
   no test of that name, the test was skipped, the run wrote no report, or
   a judgement's or a human's test wrote no artifact. The call refuses it
   with the result and the run's output, so the prover corrects the test
-  or files it again unchanged. The third filing stores it flagged
-  `unrunnable`, and a flagged proof opens at the gate without a blind
-  try.
+  or files it again unchanged.
 
-A run that does not finish (the pod does not start, the fetch fails, the
-bound passes) counts no filing. Each row keeps its result (`result`) and
-the run's output (`output`, at most 4 KiB) in `plan_proofs`. After the
-session factoryd stores the last accepted filing's rows as they are. A
-hold-out is a claim with its inputs and expected numbers and no code,
-shown as `holdout-<idx>` outside the prover's brief.
+Every such filing counts. The third filing refuses nothing: it stores
+every test with its result, and each test whose result does not fit its
+kind is flagged `unrunnable`, so it opens at the gate without a blind
+try. A run that does not finish (the runner pod ends before it reports
+every test) counts no filing, and a session that ends during a run files
+nothing. After a factoryd restart, the next call starts a new run of its
+tests, and only a run that ends counts. Each row keeps its result
+(`result`) and the run's output (`output`, at most 4 KiB) in
+`plan_proofs`. After the session factoryd stores the last accepted
+filing's rows as they are. A hold-out is a claim with its inputs and
+expected numbers and no code, shown as `holdout-<idx>` outside the
+prover's brief.
 

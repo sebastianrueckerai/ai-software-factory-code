@@ -84,18 +84,22 @@ const maxDelegateBrief = 16 << 10
 
 // ProofsFiler files a prover's tests (the file_proofs tool): factoryd
 // checks the filing's shape against the proofs the plan owes, runs each
-// test at main and keeps an accepted filing with each test's run. Implemented by
-// Factoryd; tests substitute a fake.
+// test at main, waits on that run up to policy.ProofsCallWait and keeps an
+// accepted filing with each test's run. Implemented by Factoryd; tests
+// substitute a fake.
 type ProofsFiler interface {
 	FileProofs(ctx context.Context, taskID string, proofs []ProofIn) (ProofsFiled, error)
 }
 
 // ProofsFiled is a filing's answer: its number, the filings left, and
-// every finding that refused it.
+// every finding that refused it. Running: its run at main goes on past
+// the call. Replaced: the call ended a run of other tests.
 type ProofsFiled struct {
 	Filing   int      `json:"filing"`
 	Left     int      `json:"left"`
 	Findings []string `json:"findings"`
+	Running  bool     `json:"running,omitempty"`
+	Replaced bool     `json:"replaced,omitempty"`
 }
 
 // AnswerFiler files a session's answer object (the file_screening,
@@ -1249,10 +1253,10 @@ const imageLookTimeout = 145 * time.Second
 // and the hand-over, inside opencode's 600 s on an MCP call.
 const digestTimeout = policy.DigestBudget + 20*time.Second
 
-// proofsTimeout bounds a filing of proofs at factoryd: its run at main
-// (policy.ProofsBudget), which factoryd keeps itself, and the hand-over,
-// inside opencode's 600 s on an MCP call.
-const proofsTimeout = policy.ProofsBudget + 20*time.Second
+// proofsTimeout bounds a filing of proofs at factoryd: its wait on the run
+// at main (policy.ProofsCallWait), which factoryd keeps itself, and the
+// hand-over, inside opencode's 600 s on an MCP call.
+const proofsTimeout = policy.ProofsCallWait + 20*time.Second
 
 // admitTool refuses a tool the task may not call, with why (refusal).
 func (s *Server) admitTool(c *toolCaller, tool string) *mcp.CallToolResult {
@@ -1587,9 +1591,10 @@ func (s *Server) digest(ctx context.Context, c *toolCaller, in DigestIn) *mcp.Ca
 // fileProofs hands a prover's filing to factoryd, which checks its shape
 // against the proofs the plan owes and runs each test at main: a refusal
 // carries every finding back into the session with the filings left, an
-// accepted filing stands until a later one passes. The audit names the filing and counts its findings,
-// never their words, which may name a hold-out. Free, for the classes
-// that list it.
+// accepted filing stands until a later one passes, and a run that goes on
+// past the call says to call again with the same tests. The audit names
+// the filing and counts its findings, never their words, which may name a
+// hold-out. Free, for the classes that list it.
 func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mcp.CallToolResult {
 	tool := policy.ToolFileProofs
 	if c.task.Status != "running" {
@@ -1615,19 +1620,28 @@ func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mc
 	res, err := s.opts.ProofsFiler.FileProofs(ctx, c.task.ID, in.Proofs)
 	if err != nil {
 		s.auditTool(c, tool, "error_proofs", textutil.Truncate(err.Error(), 500), &c.task.SpentEUR, nil)
-		return toolError("the filing did not reach factoryd: " + err.Error())
+		return toolError("the filing did not reach factoryd, or factoryd restarted during it. Call `file_proofs` again with the same tests.")
 	}
-	if len(res.Findings) > 0 {
+	replaced := ""
+	if res.Replaced {
+		replaced = "The run of your earlier tests at main ended unfinished and counts no filing.\n"
+	}
+	switch {
+	case res.Running:
+		s.auditTool(c, tool, "proofs_running", fmt.Sprintf("filing %d, %d proofs", res.Filing, len(in.Proofs)), &c.task.SpentEUR, nil)
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: replaced + fmt.Sprintf("filing %d still runs at main. "+
+			"Call `file_proofs` again with the same tests to wait for its verdict. A call with other tests ends this run, and the run counts no filing.", res.Filing)}}}
+	case len(res.Findings) > 0:
 		s.auditTool(c, tool, "proofs_refused", fmt.Sprintf("filing %d, %d findings", res.Filing, len(res.Findings)), &c.task.SpentEUR, nil)
 		next := fmt.Sprintf("fix it and file again in this session. Filings left: %d", res.Left)
 		if res.Left == 0 {
 			next = "no filing is left: end the session"
 		}
-		return toolError("the filing was refused:\n- " + strings.Join(res.Findings, "\n- ") + "\n" + next)
+		return toolError(replaced + "the filing was refused:\n- " + strings.Join(res.Findings, "\n- ") + "\n" + next)
 	}
 	s.auditTool(c, tool, "proofs_filed", fmt.Sprintf("filing %d, %d proofs", res.Filing, len(in.Proofs)), &c.task.SpentEUR, nil)
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{
-		Text: fmt.Sprintf("filing %d stands with each test's run at main. Filings left: %d. You may end the session.", res.Filing, res.Left)}}}
+		Text: replaced + fmt.Sprintf("filing %d stands with each test's run at main. Filings left: %d. You may end the session.", res.Filing, res.Left)}}}
 }
 
 // filingTool is the tool name files a T answer through: its schema is the

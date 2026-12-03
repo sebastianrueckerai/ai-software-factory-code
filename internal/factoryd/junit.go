@@ -19,6 +19,8 @@ const (
 	proofMissing  = "missing"
 	proofSkipped  = "skipped"
 	proofNoReport = "no report"
+	proofTimedOut = "timed out" // a filed proof whose run at main ran out of time: its own timeout, or the run's budget before or during it
+	proofNotRun   = "not run"   // a filed proof whose runner pod did not start
 )
 
 // maxReportXML caps a report's unzipped size.

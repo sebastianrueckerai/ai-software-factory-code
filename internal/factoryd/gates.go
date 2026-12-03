@@ -1092,16 +1092,18 @@ func (r *Runner) runProofs(ctx context.Context, t Task, repo Repo, ref, commit, 
 		out[e.ID] = proofResult(run, ok, runErr, e.Name)
 	}
 	if len(unreached) > 0 {
-		return runs, out, &proofsEnded{unreached: unreached, of: len(entries)}
+		return runs, out, &proofsEnded{unreached: unreached, of: len(entries), cause: endCause(err)}
 	}
 	return runs, out, nil
 }
 
 // proofsEnded is a proofs pod that ended before it reported unreached,
-// of its entries: killed, evicted or drained.
+// of its entries: killed, evicted or drained; cause is the platform
+// death's phrase, "" when none was read.
 type proofsEnded struct {
 	unreached []string
 	of        int
+	cause     string
 }
 
 func (e *proofsEnded) Error() string {
@@ -1185,30 +1187,41 @@ func wavesSince(began time.Time, call time.Duration) int {
 // podStartWait is how long a runner pod may take to start.
 const podStartWait = 10 * time.Minute
 
+// runnerPodPrefix begins every runner pod's name.
+const runnerPodPrefix = "repro-"
+
+// podRefused is a runner pod the cluster did not create.
+type podRefused struct{ error }
+
+func (e *podRefused) Unwrap() error { return e.error }
+
 // runnerPod creates the runner pod of spec in the task's namespace, awaits
-// its start and hands it to read. A pod whose log ended before its report
-// has its death read and stored; a platform death wraps read's error in a
-// *platformEnd. A pod that ctx ends is deleted, so it holds no share of
-// the namespace's quota.
+// its start (r.runnerStart) and hands it to read. A pod the cluster does
+// not create is a *podRefused. A pod whose log ended before its report has
+// its death read and stored; a platform death wraps read's error in a
+// *platformEnd. A pod that did not start, or that ctx ends, is deleted, so
+// it holds no share of the namespace's quota.
 func (r *Runner) runnerPod(ctx context.Context, t Task, spec map[string]any, read func(ns, podName string) error) error {
-	ns, podName := r.agentNamespace(t.ID), "repro-"+strings.TrimPrefix(newID("s-"), "s-")
+	ns, podName := r.agentNamespace(t.ID), runnerPodPrefix+strings.TrimPrefix(newID("s-"), "s-")
 	created := time.Now()
 	if err := r.kube.CreatePod(ctx, ns, podName, spec); err != nil {
-		return fmt.Errorf("create pod: %w", err)
+		return &podRefused{fmt.Errorf("create pod: %w", err)}
 	}
 	defer r.trackPod(t.ID, ns, podName)()
+	ran := false
 	defer func() {
-		if ctx.Err() == nil {
+		if ran && ctx.Err() == nil {
 			return
 		}
 		if err := r.kube.DeletePod(context.WithoutCancel(ctx), ns, podName); err != nil && !errors.Is(err, ErrNotFound) {
 			log.Printf("task %s: delete runner pod %s: %v", t.ID, podName, err)
 		}
 	}()
-	pod, err := r.awaitPodStart(ctx, ns, podName, podStartWait, nil)
+	pod, err := r.awaitPodStart(ctx, ns, podName, r.runnerStart, nil)
 	if err != nil {
 		return err
 	}
+	ran = true
 	err = read(ns, podName)
 	if !errors.Is(err, errLogEnded) || ctx.Err() != nil {
 		return err

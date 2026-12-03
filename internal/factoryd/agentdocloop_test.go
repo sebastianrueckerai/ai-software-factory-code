@@ -90,7 +90,7 @@ classes:
     models: [small, big]
     session_model: big
     supervisor_model: big
-    time: {agent_time: 90m, check_in: 0s}
+    time: {agent_time: 190m, check_in: 0s}
     tools:
       file_proofs: {}
       escalate: {}

@@ -81,7 +81,7 @@ func main() {
 	// the longest hand-overs are a digest and a filing of proofs
 	// (digestTimeout, proofsTimeout, 590 s); every call bounds itself shorter
 	factoryd := &gateway.Factoryd{BaseURL: cfg.FactorydURL, Token: cfg.FactorydToken,
-		HTTP: &http.Client{Timeout: max(policy.DigestBudget, policy.ProofsBudget) + 30*time.Second}}
+		HTTP: &http.Client{Timeout: max(policy.DigestBudget, policy.ProofsCallWait) + 30*time.Second}}
 	// the tool connectors' clients dial through the egress guard (roadmap
 	// 42): every connection on an agent's behalf resolves once, refuses
 	// non-public addresses and dials the address it checked; LiteLLM,

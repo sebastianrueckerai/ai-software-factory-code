@@ -44,10 +44,38 @@ const (
 	ProofOriginHoldout   = "hold-out"
 )
 
-// ProofFlagUnrunnable flags a proof whose run at main neither failed as
-// it must nor passed, which the prover's last filing stores as it is: it
-// opens at the gate without a blind try.
+// ProofFlagUnrunnable flags a proof whose run at main does not fit its
+// kind, which the prover's last filing stores as it is, its result beside
+// it: a test of kind test that passed, an unclear run, one that timed out
+// or one that did not run. It opens at the gate without a blind try.
 const ProofFlagUnrunnable = "unrunnable"
+
+// AtMain is pp's run at main when the prover filed it, as one sentence a
+// human reads; "" for a row with no run.
+func (pp PlanProof) AtMain() string {
+	switch pp.Result {
+	case proofFailed:
+		return "It failed at main, as a proof must before the work."
+	case proofPassed:
+		if pp.Flag != "" {
+			return "It passed at main before the work, so it proves nothing."
+		}
+		return "It ran at main and wrote its artifact, as it must before the work."
+	case proofMissing:
+		return "At main its run found no test of its name, as when the test does not build."
+	case proofSkipped:
+		return "It skipped itself at main."
+	case proofNoReport:
+		return "Its run at main wrote no report."
+	case proofNoArtifact:
+		return "It ran at main but wrote no artifact."
+	case proofTimedOut:
+		return "Its run at main ran out of time."
+	case proofNotRun:
+		return "It did not run at main: the factory could not start its run."
+	}
+	return ""
+}
 
 // PlanProof is one blind proof of a plan task as plan_proofs stores it: a
 // criterion's test (origin criterion, Criterion its id) or a hold-out
@@ -55,9 +83,9 @@ const ProofFlagUnrunnable = "unrunnable"
 // prover files its test. Idx never changes; Round is the revision that
 // added it. Path, Suite, Name and Code are the test, Artifact the file a
 // judgement or human proof writes under CHECK_ARTIFACTS. Result is its run
-// at main when the prover filed it, a proof* outcome or proofNoArtifact,
-// Output what that run showed (mainOutput), Flag ProofFlagUnrunnable when
-// the result was unclear.
+// at main when the prover filed it, a proof* outcome, proofNoArtifact,
+// proofTimedOut or proofNotRun, Output what that run showed (proofOutput),
+// Flag ProofFlagUnrunnable when the result does not fit the proof's kind.
 type PlanProof struct {
 	Idx       int    `json:"idx"`
 	Round     int    `json:"round"`

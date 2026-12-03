@@ -1175,8 +1175,9 @@ func proofIn(id, code string) map[string]any {
 
 // file_proofs is the prover's filing in the session it runs in: a refused
 // one comes back with every finding and the filings left, the session goes
-// on; an accepted one stands. The audit counts the findings and never
-// quotes them.
+// on; an accepted one stands; one whose run goes on says to call again,
+// and that the call ended a run of other tests. The audit counts the
+// findings and never quotes them.
 func TestFileProofsTool(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	args := map[string]any{"proofs": []any{proofIn("size_bound", "package size_bound")}}
@@ -1200,9 +1201,18 @@ func TestFileProofsTool(t *testing.T) {
 	if a := e.lastAudit(t); a.Decision != "proofs_filed" || a.Reason != "filing 2, 1 proofs" {
 		t.Fatalf("audit = %+v", a)
 	}
+	e.proofs.res = ProofsFiled{Filing: 1, Left: 3, Running: true, Replaced: true}
+	text, isErr = e.call(t, policy.ToolFileProofs, args)
+	if want := "The run of your earlier tests at main ended unfinished and counts no filing.\nfiling 1 still runs at main. " +
+		"Call `file_proofs` again with the same tests to wait for its verdict. A call with other tests ends this run, and the run counts no filing."; isErr || text != want {
+		t.Fatalf("still running = %q (%v), want %q", text, isErr, want)
+	}
+	if a := e.lastAudit(t); a.Decision != "proofs_running" || a.Reason != "filing 1, 1 proofs" {
+		t.Fatalf("audit = %+v", a)
+	}
 	want := []ProofIn{{Criterion: "size_bound", Path: "proofs/size_bound/size_bound_test.go", Suite: "./proofs/size_bound", Name: "TestSizeBound",
 		Code: "package size_bound"}}
-	if len(e.proofs.calls) != 3 || e.proofs.calls[0] != "42" || !slices.Equal(e.proofs.in[2], want) {
+	if len(e.proofs.calls) != 4 || e.proofs.calls[0] != "42" || !slices.Equal(e.proofs.in[2], want) {
 		t.Fatalf("filer calls = %v %+v, want task 42 with the entries as given", e.proofs.calls, e.proofs.in)
 	}
 }
@@ -1232,7 +1242,7 @@ func TestFileProofsRefused(t *testing.T) {
 		}
 	}
 	e.proofs.err = errors.New("no route")
-	if text, isErr := e.call(t, policy.ToolFileProofs, args); !isErr || text != "the filing did not reach factoryd: no route" {
+	if text, isErr := e.call(t, policy.ToolFileProofs, args); !isErr || text != "the filing did not reach factoryd, or factoryd restarted during it. Call `file_proofs` again with the same tests." {
 		t.Fatalf("filer error = %q", text)
 	}
 	if a := e.lastAudit(t); a.Decision != "error_proofs" {
