@@ -210,6 +210,10 @@ func TestARoundSettlesAKeyItsSuccessorMerged(t *testing.T) {
 		if err := json.Unmarshal([]byte(podEnv(kube.podAt(0))["FINDINGS"]), &got); err != nil || len(got) == 0 || !strings.HasPrefix(got[0], head) {
 			t.Fatalf("FINDINGS %q (%v), want the last plan to begin %q", got, err, head)
 		}
+		// the planner answers the spec again, and file_replan wants its deploy
+		if !strings.Contains(got[0], `"deploy":false`) {
+			t.Fatalf("the last plan %q shows its spec without deploy", got[0])
+		}
 	})
 	t.Run("the round's filing", func(t *testing.T) {
 		r, store, _, one := rig(t)

@@ -117,7 +117,7 @@ type Plan struct {
 type Spec struct {
 	Outcome  string   `json:"outcome"`
 	Glossary []string `json:"glossary,omitempty"`
-	Deploy   bool     `json:"deploy,omitempty"`
+	Deploy   bool     `json:"deploy"`
 }
 
 // TakeOffReason is the reason the plan gives for taking key off main, ""
@@ -810,7 +810,7 @@ func specFindings(p Plan, shape policy.PlanShape) []string {
 	if !shape.Integration || (p.Spec != nil && strings.TrimSpace(p.Spec.Outcome) != "") {
 		return nil
 	}
-	return []string{`plan: no spec: draft the spec first, {"spec": {"outcome": "the outcome in a few sentences", "glossary": ["term: what it is"]}}. The humans confirm it before the criteria are fixed`}
+	return []string{`plan: no spec: draft the spec first, {"spec": {"outcome": "the outcome in a few sentences", "glossary": ["term: what it is"], "deploy": false}}. The humans confirm it before the criteria are fixed`}
 }
 
 // criteriaFindings are a plan's criteria's findings (the spec-intake

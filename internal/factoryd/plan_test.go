@@ -219,8 +219,8 @@ func TestValidatePlan(t *testing.T) {
 		"eleven acceptance":  {change(func(p *Plan) { p.Cards[0].Acceptance = slices.Repeat([]PlanItem{{Text: "a"}}, 11) }), []string{"plan: card foundation: 11 acceptance tests, want 1 to 10"}},
 		// A spec plan (piece 5) drafts the spec the members confirm; the
 		// finding is the same for none and for a blank outcome.
-		"no spec":       {change(func(p *Plan) { p.Spec = nil }), []string{`plan: no spec: draft the spec first, {"spec": {"outcome": "the outcome in a few sentences", "glossary": ["term: what it is"]}}. The humans confirm it before the criteria are fixed`}},
-		"blank outcome": {change(func(p *Plan) { p.Spec.Outcome = "  " }), []string{`plan: no spec: draft the spec first, {"spec": {"outcome": "the outcome in a few sentences", "glossary": ["term: what it is"]}}. The humans confirm it before the criteria are fixed`}},
+		"no spec":       {change(func(p *Plan) { p.Spec = nil }), []string{`plan: no spec: draft the spec first, {"spec": {"outcome": "the outcome in a few sentences", "glossary": ["term: what it is"], "deploy": false}}. The humans confirm it before the criteria are fixed`}},
+		"blank outcome": {change(func(p *Plan) { p.Spec.Outcome = "  " }), []string{`plan: no spec: draft the spec first, {"spec": {"outcome": "the outcome in a few sentences", "glossary": ["term: what it is"], "deploy": false}}. The humans confirm it before the criteria are fixed`}},
 		// The criteria cases edit one field of the criteria block or one
 		// citation; a broken criterion stays properly cited and a broken
 		// citation changes no criterion, so each case yields only the
