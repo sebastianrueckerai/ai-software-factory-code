@@ -3103,6 +3103,13 @@ func TestAHeadTheWorkerNoLongerNamesIsNotPushed(t *testing.T) {
 	runner, objects, serve := commitRig(t, 100*time.Millisecond, nil,
 		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
 		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("main\n"), 0o644) })
+	// the first push ends only once the session read all three checkpoints
+	serve.hold = func(i int) int {
+		if i == 0 {
+			eventually(t, "the three checkpoints read", func() bool { return linesRead(runner) >= 3 })
+		}
+		return 0
+	}
 	awaitThen(t, runner, "the first commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 1 },
 		func() { awaitTicks(t, runner, 10) }) // five gaps and more
 
