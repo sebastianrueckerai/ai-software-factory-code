@@ -153,7 +153,8 @@ func (g factsRig) timeline(t *testing.T) {
 // which the review judged, and the head it started from, h1, held two
 // review findings. A newer session that pushed h3, which no gate judged,
 // names h2's findings with no gate on its head; at the card's head h2 it
-// names none, the review judging h2. One that pushed nothing says so.
+// names none, the review judging h2. One that pushed nothing says so, and
+// one whose pod never started says it never ran.
 func TestTripFactsReadTheLastSession(t *testing.T) {
 	g := newFactsRig(t)
 	g.card()
@@ -206,8 +207,14 @@ func TestTripFactsReadTheLastSession(t *testing.T) {
 	}
 	write([3]any{factsAt(11, 0), "session_start", map[string]any{"session": "s4", "attempt": 4}},
 		[3]any{factsAt(11, 12), "session_end", map[string]any{"session": "s4", "outcome": "no_push"}})
+	g.store.spends = append(g.store.spends, fakeSpend{task: "t1", at: factsAt(11, 5)})
 	if got, _ := g.r.tripFacts(context.Background(), g.store.tasks["t1"], "", ""); !reflect.DeepEqual(got.LastSession, &LastSessionFacts{Judged: []string{"review"}}) {
 		t.Errorf("after a session that pushed nothing, the last session = %+v, want it unpushed", got.LastSession)
+	}
+	write([3]any{factsAt(12, 0), "session_start", map[string]any{"session": "s5", "attempt": 5}},
+		[3]any{factsAt(12, 10), "session_end", map[string]any{"session": "s5", "outcome": string(OutcomeNotStarted)}})
+	if got, _ := g.r.tripFacts(context.Background(), g.store.tasks["t1"], "", ""); !reflect.DeepEqual(got.LastSession, &LastSessionFacts{Judged: []string{"review"}, NotRun: string(OutcomeNotStarted)}) {
+		t.Errorf("after a session whose pod never started, the last session = %+v, want it never run", got.LastSession)
 	}
 }
 

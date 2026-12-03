@@ -143,6 +143,8 @@ func skeletonRig(t *testing.T) digestRig {
 	g.event(580, EventQuestionAnswered, "sebastian", map[string]any{"answer": "Grant one session", "comment": 27002})
 	g.session(t, 581, 590, 4, "no_push")
 	g.session(t, 600, 610, 5, "no_push")
+	g.spend(digestAt(582), 0.10)
+	g.spend(digestAt(601), 0.20)
 	g.store.cases = []Case{
 		{ID: 1, TaskID: "t1410", Kind: CaseSessionCap, StateKey: "k-cap", Status: CaseResolved, CommentID: 27001,
 			Money: &CaseMoney{Kind: string(CaseSessionCap), BudgetEUR: 5, SpentEUR: 4.10}},
@@ -162,7 +164,7 @@ func TestCardDigestRendersTheSkeleton(t *testing.T) {
 		"   4 +1:02   checkin gate           → confirmed " + idA + " " + idB + ", handover\n" +
 		"   5 +2:10   ask                    → session_cap: Card 1410 asks: grant one more session?\n" +
 		"   6 +9:40   answer by sebastian    → Grant one session\n" +
-		"   7 +9:41   session 4 small        → no push ×2\n" +
+		"   7 +9:41   session 4 small        → no push ×2, 0.30 EUR, 2 calls\n" +
 		"flags: grant_bought_nothing(session 4), session_no_push(session 4)\n"
 	if got := d.Render(); got != want {
 		t.Fatalf("Render =\n%s\nwant\n%s", got, want)
@@ -174,7 +176,7 @@ func TestCardDigestRendersTheSkeleton(t *testing.T) {
 		{Text: "The check-in at the gate: confirmed 2, handover."},
 		{Text: "It asked: Card 1410 asks: grant one more session?"},
 		{Text: "Answered by sebastian:", Quote: "Grant one session"},
-		{Text: "Session 4 on small: no push, 2 times."},
+		{Text: "Session 4 on small: no push, 2 times, 0.30 EUR in 2 calls."},
 	}
 	got := d.Life()
 	for i := range got {
@@ -259,19 +261,46 @@ func TestCardDigestFlagsAGrantThatBoughtNothing(t *testing.T) {
 		{"an answer", 5, func(t *testing.T, g digestRig) {
 			g.event(10, EventQuestionAnswered, "sebastian", map[string]any{"answer": "Grant one session"})
 			g.session(t, 11, 20, 4, "no_push")
+			g.spend(digestAt(12), 0.05)
 		}, bought},
 		{"a granted session", 5, func(t *testing.T, g digestRig) {
 			g.event(10, EventSessionGranted, "sebastian", map[string]any{"comment": 27002})
 			g.session(t, 11, 20, 4, "escalate")
+			g.spend(digestAt(12), 0.05)
 		}, bought},
 		{"a fund", 6, func(t *testing.T, g digestRig) {
 			g.event(10, EventCardFunded, "sebastian", map[string]any{"amount_eur": 1.0, "from_eur": 5.0, "to_eur": 6.0})
 			g.session(t, 11, 20, 4, "no_push")
+			g.spend(digestAt(12), 0.05)
 		}, bought},
 		{"a later push", 5, func(t *testing.T, g digestRig) {
 			g.event(10, EventQuestionAnswered, "sebastian", map[string]any{"answer": "Grant one session"})
 			g.session(t, 11, 20, 4, "no_push")
+			g.spend(digestAt(12), 0.05)
 			g.session(t, 21, 30, 5, "pushed")
+			g.spend(digestAt(22), 0.05)
+		}, nil},
+		{"a session whose pod never started", 5, func(t *testing.T, g digestRig) {
+			g.event(10, EventQuestionAnswered, "sebastian", map[string]any{"answer": "Grant one session"})
+			g.session(t, 11, 20, 4, string(OutcomeNotStarted))
+		}, nil},
+		{"a session a cap refused", 5, func(t *testing.T, g digestRig) {
+			g.event(10, EventSessionGranted, "sebastian", map[string]any{"comment": 27002})
+			g.session(t, 11, 20, 4, "escalate")
+			g.store.spends = append(g.store.spends, fakeSpend{task: "t1410", at: digestAt(12), refused: policy.RefusedProjectCap})
+		}, nil},
+		{"a session cut before its first call, then one that ran", 5, func(t *testing.T, g digestRig) {
+			g.event(10, EventQuestionAnswered, "sebastian", map[string]any{"answer": "Grant one session"})
+			g.session(t, 11, 20, 4, "no_push")
+			g.session(t, 21, 30, 5, "no_push")
+			g.spend(digestAt(22), 0.05)
+		}, []DigestFlag{{"grant_bought_nothing", "session 5"}}},
+		{"no run of three sessions without a push when one never ran", 5, func(t *testing.T, g digestRig) {
+			g.session(t, 11, 20, 4, "no_push")
+			g.spend(digestAt(12), 0.05)
+			g.session(t, 21, 30, 5, "no_push")
+			g.session(t, 31, 40, 6, "no_push")
+			g.spend(digestAt(32), 0.05)
 		}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -296,6 +325,7 @@ func planAnswerRig(t *testing.T) digestRig {
 	}
 	g.event(10, EventPlanQuestionAnswered, "sebastian", map[string]any{"revision": 1, "index": 0, "answer": "Keep the table"})
 	g.session(t, 13, 20, 0, "reported")
+	g.spend(digestAt(14), 0.05)
 	return g
 }
 
@@ -314,7 +344,7 @@ func TestCardDigestCountsAFiledRevisionAsTheGrantsResult(t *testing.T) {
 	want := "#1410 · plan #1410 session-metrics · budget 5.00 spent 0.00 holds 0.00 EUR · slot held · running\n" +
 		"   1 +0:00   filed by webhook       → direct card\n" +
 		"   2 +0:10   answer by sebastian    → Keep the table\n" +
-		"   3 +0:13   session 0 small        → reported\n" +
+		"   3 +0:13   session 0 small        → reported, 0.05 EUR, 1 call\n" +
 		"   4 +0:15   revision               → revision 2, 3 cards\n" +
 		"flags: none\n"
 	if got := d.Render(); got != want {
@@ -355,15 +385,26 @@ func TestCardDigestRaisesNoFlagOnAMoneyAskOverFindings(t *testing.T) {
 	}
 }
 
+// k1's answer at minute 10 was tried by the session at 11 that ran; k3's
+// at 30 by the sessions at 31 and 41, whose agent never ran, which judge
+// no answer.
 func TestCardDigestFlagsAnswerChangedNothing(t *testing.T) {
 	g := newDigestRig(nil)
+	resolved, later := digestAt(10), digestAt(30)
 	g.store.cases = []Case{
-		{ID: 1, TaskID: "t1410", Kind: CaseAgentEscalate, StateKey: "k1", Status: CaseResolved},
+		{ID: 1, TaskID: "t1410", Kind: CaseAgentEscalate, StateKey: "k1", Status: CaseResolved, ResolvedAt: &resolved},
 		{ID: 2, TaskID: "t1410", Kind: CaseAgentEscalate, StateKey: "k2", Status: CaseWithdrawn},
-		{ID: 3, TaskID: "t1410", Kind: CaseAgentEscalate, StateKey: "k1", Status: CaseAtHuman},
+		{ID: 3, TaskID: "t1410", Kind: CaseAgentEscalate, StateKey: "k1", Status: CaseAtHuman, OpenedAt: digestAt(30)},
 		{ID: 4, TaskID: "t1410", Kind: CaseAgentEscalate, StateKey: "k2", Status: CaseOpen},
+		{ID: 5, TaskID: "t1410", Kind: CaseAgentTimeCap, StateKey: "k3", Status: CaseResolved, ResolvedAt: &later},
+		{ID: 6, TaskID: "t1410", Kind: CaseAgentTimeCap, StateKey: "k3", Status: CaseOpen, OpenedAt: digestAt(50)},
 	}
 	g.store.caseSteps = map[int64][]CaseStep{3: {{CaseID: 3, Rung: 2, Outcome: StepHandedUp}}}
+	g.session(t, 11, 20, 1, "escalate")
+	g.spend(digestAt(12), 0.05)
+	g.session(t, 31, 40, 2, string(OutcomeNotStarted))
+	g.session(t, 41, 45, 3, "escalate")
+	g.store.spends = append(g.store.spends, fakeSpend{task: "t1410", at: digestAt(42), refused: policy.RefusedProjectCap})
 	if got, want := g.digest(t).Flags, []DigestFlag{{"answer_changed_nothing", "k1"}}; !slices.Equal(got, want) {
 		t.Fatalf("Flags = %v, want %v", got, want)
 	}
@@ -380,10 +421,10 @@ func TestCardDigestFlagsTheOtherPatterns(t *testing.T) {
 			g.line(t, 10, "checkin", map[string]any{"round": 1, "record": CheckInRecord{Moment: CheckInGate, ToolCalls: 3}})
 		}, []DigestFlag{{"checkin_cut", "+0:10"}}},
 		{"a push between them", nil, func(t *testing.T, g digestRig) {
-			g.session(t, 5, 10, 1, "no_push")
-			g.session(t, 15, 20, 2, "pushed")
-			g.session(t, 25, 30, 3, "no_push")
-			g.session(t, 35, 40, 4, "no_push")
+			for i, outcome := range []string{"no_push", "pushed", "no_push", "no_push"} {
+				g.session(t, 5+10*i, 10+10*i, i+1, outcome)
+				g.spend(digestAt(6+10*i), 0.05)
+			}
 		}, nil},
 		{"a failed dependency", nil, func(t *testing.T, g digestRig) {
 			g.store.tasks["t7"] = Task{ID: "t7", Kind: "agent", Repository: "sf/app", IssueNumber: 7, Status: "failed"}
@@ -1611,10 +1652,13 @@ func TestSessionNoPushReadsThePolicyBound(t *testing.T) {
 	g := newDigestRig(nil)
 	g.session(t, 5, 10, 1, "no_push")
 	g.session(t, 15, 20, 2, "no_push")
+	g.spend(digestAt(6), 0.05)
+	g.spend(digestAt(16), 0.05)
 	if got := g.digest(t).Flags; len(got) != 0 {
 		t.Fatalf("Flags after two sessions without a push = %v, want none", got)
 	}
 	g.session(t, 25, 30, 3, "no_push")
+	g.spend(digestAt(26), 0.05)
 	if got, want := g.digest(t).Flags, []DigestFlag{{"session_no_push", "session 1"}}; !slices.Equal(got, want) {
 		t.Fatalf("Flags after three = %v, want %v", got, want)
 	}

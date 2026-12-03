@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -705,6 +706,8 @@ func timeCapLine(f Facts) string {
 	switch limit, used := seconds(f.AgentTimeCapS), seconds(f.AgentTimeS); {
 	case limit <= 0:
 		return ""
+	case f.LastSession != nil && f.LastSession.NotRun != "":
+		return fmt.Sprintf("The card reached its agent time of %s, and its last session never ran: %s.", minutesWord(limit), notRanWords(f.LastSession.NotRun))
 	case used >= limit:
 		return "Its sessions used all " + minutesWord(limit) + " of agent time it was given."
 	default:
@@ -748,6 +751,8 @@ func progressLine(f Facts) string {
 	switch {
 	case s == nil || f.Planner:
 		return ""
+	case s.NotRun != "":
+		return "The last session never ran: " + notRanWords(s.NotRun) + "."
 	case !s.Pushed:
 		return "The last session pushed no change."
 	}
@@ -756,6 +761,27 @@ func progressLine(f Facts) string {
 		return ""
 	}
 	return fmt.Sprintf("Before the last session, %s %s open.", plural(len(before), word), wasWere(len(before)))
+}
+
+// notRanWords says why a session's agent never ran, by notRunOf's word.
+func notRanWords(why string) string {
+	switch why {
+	case string(OutcomeNotStarted):
+		return "its sandbox never started"
+	case notRunCut:
+		return "the factory ended it before the model answered its agent"
+	case policy.RefusedDayCap:
+		return "the factory's spending had reached its limit for the day"
+	case policy.RefusedMonthCap:
+		return "the factory's spending had reached its limit for the month"
+	case policy.RefusedProjectCap:
+		return "this project's spending had reached its limit for the month"
+	case policy.RefusedBudget:
+		return "the card's budget had no room for its first call"
+	case gateway.RefusedProviderLimit, "error_upstream":
+		return "the model provider refused its first call"
+	}
+	return "the factory refused its first call to the model"
 }
 
 // findingsBefore are the findings on the head the card's last session

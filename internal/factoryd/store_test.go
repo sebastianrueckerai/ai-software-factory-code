@@ -2787,24 +2787,29 @@ func (s *fakeStore) PlatformDeaths(_ context.Context, since time.Time) ([]PodDea
 	return out, nil
 }
 
-// fakeSpend is one gateway audit row of a task: its time and its call's
-// cost.
+// fakeSpend is one gateway audit row of a task, an agent's model call:
+// its time, its cost, and the gateway's decision when it refused it.
 type fakeSpend struct {
-	task string
-	at   time.Time
-	eur  float64
+	task    string
+	at      time.Time
+	eur     float64
+	refused string
 }
 
-func (s *fakeStore) SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (float64, int, error) {
-	var eur float64
-	n := 0
+func (s *fakeStore) SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (CallWindow, error) {
+	var w CallWindow
 	for _, sp := range s.spends {
 		if sp.task == taskID && !sp.at.Before(from) && sp.at.Before(to) {
-			eur += sp.eur
-			n++
+			w.EUR += sp.eur
+			w.Calls++
+			if sp.refused == "" {
+				w.Answered++
+			} else if w.Refused == "" {
+				w.Refused = sp.refused
+			}
 		}
 	}
-	return eur, n, nil
+	return w, nil
 }
 
 func (s *fakeStore) NewestCallAt(ctx context.Context, taskID string) (time.Time, error) {
@@ -5324,7 +5329,10 @@ func TestPGStoreSettlesSpendFromTheLedger(t *testing.T) {
 
 // SpendAndCallsBetween sums the call costs of a task's audit rows in
 // [from, to), whatever their kind, and counts the rows, one without a
-// cost too: 0.25 + 0.10 over three rows of t1. The rows at 00:40:59 and
+// cost too: 0.25 + 0.10 over five rows of t1. The agent's call at 00:41
+// alone was allowed: the check-in's and the tool's are not the agent's
+// model calls, the one its caller left is no refusal, and the gateway
+// refused the one at 00:42 at the project cap. The rows at 00:40:59 and
 // at the window's end, 00:55, and t2's lie outside.
 func TestPGStoreSpendAndCallsBetweenReadsTheWindow(t *testing.T) {
 	ctx := context.Background()
@@ -5337,6 +5345,8 @@ func TestPGStoreSpendAndCallsBetweenReadsTheWindow(t *testing.T) {
 		INSERT INTO audit (task_id, decision, reason, kind, tool, call_cost_eur, ts) VALUES
 		('t1', 'allowed', '', 'agent', '', 0.40, '2026-11-01 00:40:59Z'),
 		('t1', 'allowed', '', 'agent', '', 0.25, '2026-11-01 00:41:00Z'),
+		('t1', 'client_canceled', 'caller left', 'agent', '', NULL, '2026-11-01 00:41:30Z'),
+		('t1', 'refused_project_cap', 'no headroom', 'agent', '', NULL, '2026-11-01 00:42:00Z'),
 		('t1', 'allowed', '', 'checkin', '', 0.10, '2026-11-01 00:50:00Z'),
 		('t1', 'allowed', '', 'agent', 'web_fetch', NULL, '2026-11-01 00:54:59Z'),
 		('t1', 'allowed', '', 'agent', '', 0.07, '2026-11-01 00:55:00Z'),
@@ -5344,11 +5354,11 @@ func TestPGStoreSpendAndCallsBetweenReadsTheWindow(t *testing.T) {
 		t.Fatalf("seed the audit rows: %v", err)
 	}
 	from, to := time.Date(2026, 11, 1, 0, 41, 0, 0, time.UTC), time.Date(2026, 11, 1, 0, 55, 0, 0, time.UTC)
-	if eur, n, err := s.SpendAndCallsBetween(ctx, "t1", from, to); err != nil || math.Abs(eur-0.35) > 1e-9 || n != 3 {
-		t.Fatalf("SpendAndCallsBetween t1 = %v, %d, %v; want 0.35 over 3 rows", eur, n, err)
+	if w, err := s.SpendAndCallsBetween(ctx, "t1", from, to); err != nil || math.Abs(w.EUR-0.35) > 1e-9 || w.Calls != 5 || w.Answered != 1 || w.Refused != policy.RefusedProjectCap {
+		t.Fatalf("SpendAndCallsBetween t1 = %+v, %v; want 0.35 over 5 rows, 1 answered, refused at the project cap", w, err)
 	}
-	if eur, n, err := s.SpendAndCallsBetween(ctx, "t3", from, to); err != nil || eur != 0 || n != 0 {
-		t.Fatalf("SpendAndCallsBetween of a task with no row = %v, %d, %v; want 0 over 0 rows", eur, n, err)
+	if w, err := s.SpendAndCallsBetween(ctx, "t3", from, to); err != nil || w != (CallWindow{}) {
+		t.Fatalf("SpendAndCallsBetween of a task with no row = %+v, %v; want 0 over 0 rows", w, err)
 	}
 }
 

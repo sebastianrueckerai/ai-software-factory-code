@@ -668,8 +668,8 @@ func (s *acceptanceStore) CheckinSpent(context.Context, string) (float64, error)
 	return 0, nil
 }
 
-func (s *acceptanceStore) SpendAndCallsBetween(context.Context, string, time.Time, time.Time) (float64, int, error) {
-	return 0, 0, nil
+func (s *acceptanceStore) SpendAndCallsBetween(context.Context, string, time.Time, time.Time) (factoryd.CallWindow, error) {
+	return factoryd.CallWindow{}, nil
 }
 
 func (s *acceptanceStore) NewestCallAt(context.Context, string) (time.Time, error) {

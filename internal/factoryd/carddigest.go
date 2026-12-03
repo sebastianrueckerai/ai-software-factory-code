@@ -106,6 +106,9 @@ type DigestStep struct {
 	state string
 	// calls are a session's model calls, by the audit rows
 	calls int
+	// notRun is why an ended session's agent never ran (notRunOf), ""
+	// when it ran or still runs
+	notRun string
 	// commit is the head a checks, proofs, review or audit line judged
 	commit string
 	// gate is a gate run's entries

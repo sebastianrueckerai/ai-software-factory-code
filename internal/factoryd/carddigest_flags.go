@@ -165,6 +165,18 @@ func (d CardDigest) frozenOver(at, next time.Time) bool {
 	return false
 }
 
+// noneRan reports whether sessions started in (from, to] and the agent of
+// none of them ran: what came after an answer then never tried it.
+func (d CardDigest) noneRan(from, to time.Time) bool {
+	tried, ran := false, false
+	for _, s := range d.Steps {
+		if s.Kind == "session" && s.At.After(from) && !s.At.After(to) {
+			tried, ran = true, ran || s.notRun == ""
+		}
+	}
+	return tried && !ran
+}
+
 // digestFlags are the patterns the card's life d shows, by name: one pass
 // over its steps, then t's cases, its row, its dependencies, its owned
 // wait, its events oldest first, and a plan's proofs, all read from
@@ -179,7 +191,9 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 	// a grant is open until a session pushes, or, on a plan, the planner's
 	// session files a revision; afterNoPush names the first session after
 	// it that ended without a push — never one a provider-limit freeze
-	// emptied, which the limit bought, not the grant
+	// emptied, which the limit bought, not the grant. A session whose
+	// agent never ran is no work: it neither closes the grant nor counts
+	// in a run without a push
 	granted, afterNoPush := false, ""
 	run, runFirst := 0, ""
 	refusedAt := ""
@@ -206,7 +220,7 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 			// grant closes on the revision, as on a push
 			granted, afterNoPush = false, ""
 		case "session":
-			if s.state == "" {
+			if s.state == "" || s.notRun != "" {
 				continue
 			}
 			attempt, _, _ := strings.Cut(s.Actor, " ")
@@ -286,7 +300,9 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 		if c.Status != CaseOpen && c.Status != CaseAtHuman {
 			continue
 		}
-		if slices.ContainsFunc(cases, func(o Case) bool { return o.ID < c.ID && o.Status == CaseResolved && o.StateKey == c.StateKey }) {
+		if slices.ContainsFunc(cases, func(o Case) bool {
+			return o.ID < c.ID && o.Status == CaseResolved && o.StateKey == c.StateKey && !(o.ResolvedAt != nil && d.noneRan(*o.ResolvedAt, c.OpenedAt))
+		}) {
 			add("answer_changed_nothing", c.StateKey)
 		}
 		if Final(t.Status) {

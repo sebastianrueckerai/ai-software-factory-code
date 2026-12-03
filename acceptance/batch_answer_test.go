@@ -662,7 +662,7 @@ func (s *accBatchStore) ModelAnswered(ctx context.Context, taskID string, since 
 func (s *accBatchStore) CheckinSpent(context.Context, string) (float64, error) {
 	panic("unused")
 }
-func (s *accBatchStore) SpendAndCallsBetween(context.Context, string, time.Time, time.Time) (float64, int, error) {
+func (s *accBatchStore) SpendAndCallsBetween(context.Context, string, time.Time, time.Time) (factoryd.CallWindow, error) {
 	panic("unused")
 }
 func (s *accBatchStore) NewestCallAt(context.Context, string) (time.Time, error) {
