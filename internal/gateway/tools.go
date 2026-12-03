@@ -1230,16 +1230,20 @@ const imageLookTimeout = 145 * time.Second
 // and the hand-over, inside opencode's 600 s on an MCP call.
 const digestTimeout = policy.DigestBudget + 20*time.Second
 
-// admitTool refuses a tool none of the task's classes lists in the policy.
+// admitTool refuses a tool none of the task's classes lists in the policy,
+// a tool card's request_tool, and deployment_health of a project that
+// lists no namespaces (policy.OffersTool).
 func (s *Server) admitTool(c *toolCaller, tool string) *mcp.CallToolResult {
 	switch {
 	case c.allows(tool):
 		return nil
-	case c.pv.Document.AllowsTool(c.task.Classes, tool):
+	case !c.pv.Document.AllowsTool(c.task.Classes, tool):
+		return s.refuseTool(c, tool, "refused_capability", fmt.Sprintf(
+			"%s is not allowed for capability classes %q under policy version %d", tool, c.task.Classes, c.pv.ID))
+	case tool == policy.ToolRequestTool:
 		return s.refuseTool(c, tool, "refused_capability", policy.ToolCardRefusal)
 	}
-	return s.refuseTool(c, tool, "refused_capability", fmt.Sprintf(
-		"%s is not allowed for capability classes %q under policy version %d", tool, c.task.Classes, c.pv.ID))
+	return s.refuseTool(c, tool, "refused_capability", "this card's project lists no namespaces, so nothing of it runs in the cluster to read")
 }
 
 // escalate hands the agent's question to factoryd, which stops the session

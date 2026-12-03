@@ -1802,8 +1802,10 @@ func TestDeploymentHealthToolNeedsAProjectInTheCluster(t *testing.T) {
 	if slices.ContainsFunc(res.Tools, func(tl *mcp.Tool) bool { return tl.Name == policy.ToolDeploymentHealth }) {
 		t.Fatalf("tools/list offers %s to a project without namespaces", policy.ToolDeploymentHealth)
 	}
-	if text, isErr := e.call(t, policy.ToolDeploymentHealth, map[string]any{"deployment": "web"}); !isErr || !strings.Contains(text, "refused_capability") {
-		t.Fatalf("call = %q, %v; want the refusal", text, isErr)
+	want := "refused by policy (refused_capability): this card's project lists no namespaces, so nothing of it runs in the cluster to read. " +
+		"The tool did not run. Do not retry this call."
+	if text, isErr := e.call(t, policy.ToolDeploymentHealth, map[string]any{"deployment": "web"}); !isErr || text != want {
+		t.Fatalf("call = %q, %v; want %q", text, isErr, want)
 	}
 	if len(e.deployments.calls) != 0 {
 		t.Fatalf("factoryd read %v for a project without namespaces", e.deployments.calls)
