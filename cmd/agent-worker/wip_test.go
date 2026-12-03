@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -394,7 +395,7 @@ func postCommitWip(t *testing.T, h http.Handler) int {
 
 // The ask an agent's commit starts ships only a commit the agent keeps: on
 // the session's branch and past the start. HEAD at the start, or detached,
-// is held back with 503, which no hold counts. Once the agent's run is
+// is held back with 503, which no hold counts, before any staging. Once the agent's run is
 // over every such ask is held back, so none ends the hold of an end push
 // the line bound refused: factoryd's own ask after the refusal does.
 func TestWipHoldsBackACommitsAskThatHasNoCommitToKeep(t *testing.T) {
@@ -402,9 +403,19 @@ func TestWipHoldsBackACommitsAskThatHasNoCommitToKeep(t *testing.T) {
 	run := func(args ...string) string {
 		return gitRun(t, append([]string{"-C", dir, "-c", "user.name=A", "-c", "user.email=a@a"}, args...)...)
 	}
+	// every git that stages the work tree runs with GIT_WORK_TREE
+	var staged atomic.Int32
+	wip.probeEnv = func(env string) {
+		if strings.Contains(env, "GIT_WORK_TREE=") {
+			staged.Add(1)
+		}
+	}
 	os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b\n"), 0o644)
 	if code := postCommitWip(t, h); code != http.StatusServiceUnavailable {
 		t.Fatalf("an ask with HEAD at the start answered %d, want 503", code)
+	}
+	if n := staged.Load(); n != 0 {
+		t.Fatalf("the held-back ask ran %d staging gits, want none", n)
 	}
 	run("add", "-A")
 	run("commit", "-q", "-m", "work")

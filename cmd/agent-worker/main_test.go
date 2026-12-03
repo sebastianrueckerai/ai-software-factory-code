@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -2048,6 +2049,14 @@ func TestCheckpointNamesTheAgentsHeadOnlyForACommitToKeep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// measured counts the checkpoints measured: each writes one tree
+	var measured atomic.Int64
+	ck.stage = func(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+		if len(args) > 0 && args[0] == "write-tree" {
+			defer measured.Add(1)
+		}
+		return e.runGitCtx(ctx, dir, env, args...)
+	}
 	events := make(chan harness.Event, 100)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -2088,7 +2097,12 @@ func TestCheckpointNamesTheAgentsHeadOnlyForACommitToKeep(t *testing.T) {
 	next("the branch again", head)
 	git("-C", dir, "merge", "-q", "--no-ff", "--no-commit", "side")
 	next("a merge under way", "")
-	time.Sleep(200 * time.Millisecond)
+	from := measured.Load()
+	for deadline := time.Now().Add(10 * time.Second); measured.Load() < from+3; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no three more checkpoints measured within 10 s")
+		}
+	}
 	if len(events) != 0 {
 		t.Fatalf("%d more checkpoints without a further change", len(events))
 	}

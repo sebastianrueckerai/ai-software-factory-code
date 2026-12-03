@@ -519,7 +519,18 @@ func (r *Runner) tripFacts(ctx context.Context, t Task, head, model string) (Cas
 			if err == nil {
 				f.Checks, f.NoRunner = checksWord(res.State), res.NoRunner
 			}
-			return err
+			if err != nil || f.Checks != "pending" {
+				return err
+			}
+			// an interim commit starts no checks ([skip ci], wipMessage):
+			// its checks are none, not pending. A head whose kind cannot be
+			// read keeps them pending.
+			if repo, err := SplitRepo(t.Repository); err == nil {
+				if wip, _, err := r.wipCommit(ctx, repo, f.Head); err == nil && wip {
+					f.Checks = ""
+				}
+			}
+			return nil
 		}},
 		{"live session", func() error {
 			// the card keeps its status while a rung works, so the status

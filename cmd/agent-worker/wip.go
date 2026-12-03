@@ -216,6 +216,14 @@ func (w *wipServe) stage(onCommit bool) (commit, bundle string, done func(), err
 		"+HEAD:refs/heads/agent", "+"+w.base+":refs/heads/start", "+"+w.mainHead+":refs/heads/main"); err != nil {
 		return "", "", done, err
 	}
+	agent, err := git(nil, "rev-parse", "refs/heads/agent")
+	if err != nil {
+		return "", "", done, err
+	}
+	// a held-back ask pays for no staging
+	if onCommit && !keptHead(func(args ...string) (string, error) { return git(nil, args...) }, w.repoDir, w.e.branch, w.base, agent) {
+		return "", "", done, errHeldBack
+	}
 	env := []string{"GIT_DIR=" + filepath.Join(own, ".git"), "GIT_WORK_TREE=" + w.repoDir}
 	for _, args := range [][]string{{"read-tree", "refs/heads/agent"}, {"add", "-A"}} {
 		if _, err := git(env, args...); err != nil {
@@ -228,13 +236,6 @@ func (w *wipServe) stage(onCommit bool) (commit, bundle string, done func(), err
 	tree, err := git(env, "write-tree")
 	if err != nil {
 		return "", "", done, err
-	}
-	agent, err := git(nil, "rev-parse", "refs/heads/agent")
-	if err != nil {
-		return "", "", done, err
-	}
-	if onCommit && !keptHead(func(args ...string) (string, error) { return git(nil, args...) }, w.repoDir, w.e.branch, w.base, agent) {
-		return "", "", done, errHeldBack
 	}
 	bases := factoryd.ReadMainBases(pushRulesGit{context.Background(), w.e}, own, w.base, w.mainHead, agent)
 	if tree, err = factoryd.SyncOnMain(pushRulesGit{context.Background(), w.e}, own, bases, w.base, agent, tree); err != nil {

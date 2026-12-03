@@ -1633,10 +1633,11 @@ func (r *Runner) startRef(ctx context.Context, t *Task, repo Repo, given string)
 // pushes landed. The start is the commit its pod was made with (REPO_SHA),
 // and the landed tip the branch's head when it is an interim commit on that
 // start, the one shape this session's interim pushes leave. Any other head
-// past the start is the session's own end push, whose result line may be
-// all that is left to read: the start is that head, so the result reads
-// the push from the branch, and no interim push replaces it, since none
-// descends from it.
+// that descends from the start is the session's own end push, whose result
+// line may be all that is left to read: the start is that head, so the
+// result reads the push from the branch, and no interim push replaces it,
+// since none descends from it. A head from another history is no push of
+// this session: the start stays the pod's, and nothing landed.
 func (r *Runner) reattachStart(ctx context.Context, t Task, repo Repo, l LiveSession) (string, *wipTip, error) {
 	env, err := r.kube.PodEnv(ctx, l.Namespace, l.Pod, workerContainer)
 	if err != nil {
@@ -1662,6 +1663,11 @@ func (r *Runner) reattachStart(ctx context.Context, t Task, repo Repo, l LiveSes
 	}
 	if wip && parent == start {
 		landed.set(head)
+		return start, landed, nil
+	}
+	if on, err := r.forgejo.reaches(ctx, fork.Owner, fork.Name, head, start); err != nil {
+		return "", nil, fmt.Errorf("does %s descend from %s: %w", head, start, err)
+	} else if !on {
 		return start, landed, nil
 	}
 	return head, landed, nil

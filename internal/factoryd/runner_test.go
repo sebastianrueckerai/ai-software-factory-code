@@ -802,6 +802,17 @@ func (h *forgejoHub) srv(t *testing.T) *httptest.Server {
 			default:
 				fmt.Fprintf(w, `{"total_commits":1,"commits":[{"sha":%q,"parents":[{"sha":%q}]}]}`, head, base)
 			}
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/api/v1/repos/factory-agent/") && strings.HasSuffix(r.URL.Path, "/commits") && r.URL.Query().Get("not") != "":
+			// the commits of sha past not: none when not reaches sha
+			// through the parents
+			sha := r.URL.Query().Get("sha")
+			for c, i := r.URL.Query().Get("not"), 0; c != "" && i < 64; c, i = h.parents[c], i+1 {
+				if c == sha {
+					io.WriteString(w, `[]`)
+					return
+				}
+			}
+			fmt.Fprintf(w, `[{"sha":%q}]`, sha)
 		case r.Method == "GET" && r.URL.Path == "/api/v1/repos/sf/repo/commits" && r.URL.Query().Get("not") == "main":
 			// main reaches every merge base: none lies past main
 			io.WriteString(w, `[]`)
@@ -7258,6 +7269,7 @@ func TestSessionEndedWithAFailedReleaseIsReadByItsRetry(t *testing.T) {
 	runner.store = store
 	hub.mu.Lock()
 	hub.branches = map[string]string{"factory/t6": "c1"}
+	hub.parents = map[string]string{"c1": "m0"}
 	hub.mu.Unlock()
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t6", Attempt: 1, Model: "m"}, nil)
 	if err != nil || res.Outcome != OutcomePushed || res.Commit != "c1" || res.SessionID != first.SessionID {

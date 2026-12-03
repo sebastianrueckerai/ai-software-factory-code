@@ -96,6 +96,21 @@ var commitPushGap = time.Minute
 // work: each comes commitPushGap after the last.
 const commitPushTries = 3
 
+// commitLandBound bounds the landing of an interim push an agent's commit
+// started, which holds interimSlot: far under wipSlotWait, so a stop's take
+// of another session never runs out of its wait behind an optional push.
+// commitYieldWait bounds how long a check-in, a stop's take or the
+// over-bound hold waits for such a push's ask, which the pod answers one at
+// a time, before it asks the pod itself. Vars, so a test shortens them.
+var (
+	commitLandBound = 30 * time.Second
+	commitYieldWait = 10 * time.Second
+)
+
+// errWipLease is a push whose lease the task branch no longer matches:
+// another push moved it.
+var errWipLease = errors.New("the task branch moved")
+
 // wipTip is the head the session's interim pushes last landed on the task
 // branch, which the next one's lease expects as the branch's tip.
 type wipTip struct {
@@ -255,22 +270,31 @@ func (r *Runner) shipWip(ctx context.Context, t Task, s sessionSpec, commit, bun
 	case <-ctx.Done():
 		return wipOutcome{unpushed: "the wait for the slot was cut"}
 	}
-	return r.landWip(ctx, t, s, commit, bundle)
+	// the bundle is in hand, so the pod and the caller's deadline no
+	// longer matter
+	return r.landWip(context.WithoutCancel(ctx), t, s, commit, bundle, nil)
 }
 
-// landWip is shipWip's push, run in interimSlot.
-func (r *Runner) landWip(ctx context.Context, t Task, s sessionSpec, commit, bundle string) wipOutcome {
-	// the bundle is in hand, so the pod and the caller's deadline no
-	// longer matter: the push runs to its own bound
-	pushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wipPushBound)
+// landWip is shipWip's push, run in interimSlot within ctx and at most
+// wipPushBound. A push whose lease the end push took (endPushed) records
+// nothing: the end push holds the work. A push of the tree the branch holds
+// lands nothing new and records nothing.
+func (r *Runner) landWip(ctx context.Context, t Task, s sessionSpec, commit, bundle string, endPushed func() bool) wipOutcome {
+	pushCtx, cancel := context.WithTimeout(ctx, wipPushBound)
 	defer cancel()
+	prev := s.landed.get()
 	head, parts, err := r.pushWip(pushCtx, t, s, commit, bundle)
 	if err == nil {
 		s.landed.set(head)
 	}
+	rec := context.WithoutCancel(ctx)
 	if err != nil {
 		text := r.Scrub.String(err.Error())
-		r.wipFailure(ctx, t, s, "push", text)
+		if errors.Is(err, errWipLease) && endPushed != nil && endPushed() {
+			log.Printf("task %s: session %s: interim push, at the push: the end push took the branch: %s", t.ID, s.id, text)
+			return wipOutcome{unpushed: text}
+		}
+		r.wipFailure(rec, t, s, "push", text)
 		if errors.Is(err, ErrPushRefused) || errors.Is(err, ErrPushOverBound) {
 			// the rules judged the work itself, and the work can
 			// change: the refusal is the agent's to act on
@@ -278,7 +302,9 @@ func (r *Runner) landWip(ctx context.Context, t Task, s sessionSpec, commit, bun
 		}
 		return wipOutcome{unpushed: text}
 	}
-	r.record(ctx, t.ID, "wip_pushed", map[string]any{"session": s.id, "commit": head})
+	if head != prev {
+		r.record(rec, t.ID, "wip_pushed", map[string]any{"session": s.id, "commit": head})
+	}
 	return wipOutcome{head: head, parts: parts}
 }
 
@@ -351,10 +377,10 @@ func (r *Runner) pushWip(ctx context.Context, t Task, s sessionSpec, commit, bun
 			return "", wipParts{}, err
 		}
 		if want := cmp.Or(s.landed.get(), s.startRef); tip != want {
-			return "", wipParts{}, fmt.Errorf("the task branch is at %s, not at %s, this session's last push: nothing is pushed", tip, want)
+			return "", wipParts{}, fmt.Errorf("%w: the task branch is at %s, not at %s, this session's last push: nothing is pushed", errWipLease, tip, want)
 		}
 	case strings.Contains(err.Error(), "couldn't find remote ref") && s.landed.get() != "":
-		return "", wipParts{}, fmt.Errorf("the task branch is gone, not at %s, this session's last push: nothing is pushed", s.landed.get())
+		return "", wipParts{}, fmt.Errorf("%w: the task branch is gone, not at %s, this session's last push: nothing is pushed", errWipLease, s.landed.get())
 	case strings.Contains(err.Error(), "couldn't find remote ref"):
 		// a first push: the fork has no task branch yet, and main is the
 		// start. A fork Forgejo answers "not found" for is an access refusal,
@@ -418,6 +444,16 @@ func (r *Runner) pushWip(ctx context.Context, t Task, s sessionSpec, commit, bun
 	if err != nil {
 		return "", wipParts{}, err
 	}
+	g := rulesGit{ctx}
+	if tip != "" {
+		// the first push fetched main as its start; a later one reads it
+		// for the parts, which are information, never a reason to refuse
+		_ = fetch(r.repoURL(s.repo), prBase)
+		if tipTree, err := run(nil, "rev-parse", tip+"^{tree}"); err == nil && tipTree == tree {
+			// the branch holds this tree: an earlier push landed it
+			return tip, listWipParts(g, own, s.startRef, tip), nil
+		}
+	}
 	// the pushed commit is factoryd's own: the shipped tree, the start as
 	// its only parent, the factory's identity and message — never the
 	// sandbox's commit
@@ -428,12 +464,6 @@ func (r *Runner) pushWip(ctx context.Context, t Task, s sessionSpec, commit, bun
 	// no line bound: the push is the card's work in progress, which
 	// survives a session that cannot finish within the bound, and the end
 	// push owns the line-bound rule
-	g := rulesGit{ctx}
-	if tip != "" {
-		// the first push fetched main as its start; a later one reads it
-		// for the parts, which are information, never a reason to refuse
-		_ = fetch(r.repoURL(s.repo), prBase)
-	}
 	parts := listWipParts(g, own, s.startRef, head)
 	if err := RefuseWorkflowDirChange(g, own, s.startRef, head); err != nil {
 		return "", wipParts{}, err
@@ -442,6 +472,9 @@ func (r *Runner) pushWip(ctx context.Context, t Task, s sessionSpec, commit, bun
 		return "", wipParts{}, err
 	}
 	if _, err := gitRun(ctx, own, login, nil, lim(wipGitOutput, nil), "push", "-q", "--force-with-lease=refs/heads/"+branch+":"+tip, fork, head+":refs/heads/"+branch); err != nil {
+		if strings.Contains(err.Error(), "(stale info)") {
+			return "", wipParts{}, fmt.Errorf("%w: %w", errWipLease, err)
+		}
 		return "", wipParts{}, err
 	}
 	return head, parts, nil
@@ -660,7 +693,10 @@ var wipIdentity = []string{
 // commit shares: the committer alone says who made a commit.
 const wipEmail = "factory-wip@factory.local"
 
-// wipMessage is the interim push's commit message.
+// wipMessage is the interim push's commit message. [skip ci] keeps
+// Forgejo Actions from running on it, a push or a pull request's
+// synchronize alike (its SKIP_WORKFLOW_STRINGS): no gate judges an interim
+// commit, so its checks would be spent for nothing.
 func wipMessage(t Task, s sessionSpec) string {
-	return Attribution{Role: "agent", Task: t.ID, Session: s.id, Human: t.Author}.Message("factory task " + t.ID + ": work in progress")
+	return Attribution{Role: "agent", Task: t.ID, Session: s.id, Human: t.Author}.Message("factory task " + t.ID + ": work in progress [skip ci]")
 }

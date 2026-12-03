@@ -47,6 +47,14 @@ func newFactsRig(t *testing.T) factsRig {
 			http.NotFound(w, r)
 			return
 		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/demo-app/demo-app/commits/w1/status":
+			fmt.Fprint(w, `{"state":"","statuses":[]}`)
+			return
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/factory-agent/demo-app/git/commits/w1":
+			fmt.Fprintf(w, `{"commit":{"committer":{"email":%q}},"parents":[{"sha":"h2"}]}`, wipEmail)
+			return
+		}
 		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/repos/demo-app/demo-app/commits/h2/status" {
 			t.Errorf("unexpected forgejo call %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusInternalServerError)
@@ -230,6 +238,24 @@ func TestTripFactsReadTheLastSession(t *testing.T) {
 //     sets none, and a session may spend the default 60 percent with
 //     nothing pushed; with nothing spent this month the month's money
 //     left is the whole 50
+//
+// An interim commit at the head starts no checks ([skip ci]): its checks
+// are none, not pending, so no rung waits for them to settle.
+func TestTripFactsReadsNoChecksOnAnInterimHead(t *testing.T) {
+	g := newFactsRig(t)
+	g.card()
+	got, err := g.r.tripFacts(context.Background(), g.store.tasks["t1"], "w1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Head != "w1" || got.Checks != "" || slices.Contains(got.Partial, "checks") {
+		t.Fatalf("facts head %q, checks %q, partial %q; want w1 with no checks", got.Head, got.Checks, got.Partial)
+	}
+	if refusal := checksRunRefusal(got, 1, ActReplan, nil); refusal != "" {
+		t.Fatalf("replan refusal = %q, want none on an interim head", refusal)
+	}
+}
+
 func TestTripFactsReadsTheCard(t *testing.T) {
 	g := newFactsRig(t)
 	g.card()
