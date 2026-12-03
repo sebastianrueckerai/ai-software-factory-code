@@ -161,117 +161,118 @@ func splitStatements(text string) []string {
 	return stmts
 }
 
-// stripLineComments removes "--" to end-of-line comments, skipping over
-// single-quoted strings (” escapes included) and dollar-quoted blocks, so
-// a -- inside 'a--b' or $tag$...$tag$ stays put.
+// stripLineComments removes "--" to end-of-line comments outside string
+// literals, dollar-quoted blocks, quoted names and block comments, so a
+// -- inside 'a--b' or $tag$...$tag$ stays put.
 func stripLineComments(text string) string {
 	var b strings.Builder
 	b.Grow(len(text))
 	for i := 0; i < len(text); {
-		switch {
-		case text[i] == '\'':
-			j := i + 1
-			for j < len(text) {
-				if text[j] == '\'' {
-					if j+1 < len(text) && text[j+1] == '\'' { // '' escape
-						j += 2
-						continue
-					}
-					j++
-					break
-				}
-				j++
-			}
-			b.WriteString(text[i:j])
-			i = j
-		case text[i] == '$':
-			end, tag, ok := dollarTagAt(text, i)
-			if !ok {
-				b.WriteByte(text[i])
-				i++
-				continue
-			}
-			close := strings.Index(text[end:], tag)
-			if close < 0 { // unterminated: keep the rest verbatim
-				b.WriteString(text[i:])
-				return b.String()
-			}
-			j := end + close + len(tag)
-			b.WriteString(text[i:j])
-			i = j
-		case text[i] == '-' && i+1 < len(text) && text[i+1] == '-':
+		if end := quotedEnd(text, i); end > i {
+			b.WriteString(text[i:end])
+			i = end
+			continue
+		}
+		if strings.HasPrefix(text[i:], "--") {
 			if nl := strings.IndexByte(text[i:], '\n'); nl >= 0 {
 				i += nl // keep the newline
 			} else {
 				i = len(text)
 			}
-		default:
-			b.WriteByte(text[i])
-			i++
+			continue
 		}
+		b.WriteByte(text[i])
+		i++
 	}
 	return b.String()
 }
 
 // splitOutsideStrings splits text on every byte sep that lies outside a
-// single-quoted string and outside a dollar-quoted block. Comments must be
-// stripped before this runs.
+// string literal, a dollar-quoted block, a quoted name and a block
+// comment. Line comments must be stripped before this runs.
 func splitOutsideStrings(text string, sep byte) []string {
 	var parts []string
 	start := 0
 	for i := 0; i < len(text); {
-		switch {
-		case text[i] == '\'':
-			j := i + 1
-			for j < len(text) {
-				if text[j] == '\'' {
-					if j+1 < len(text) && text[j+1] == '\'' {
-						j += 2
-						continue
-					}
-					j++
-					break
-				}
-				j++
-			}
-			i = j
-		case text[i] == '$':
-			end, tag, ok := dollarTagAt(text, i)
-			if !ok {
-				i++
-				continue
-			}
-			close := strings.Index(text[end:], tag)
-			if close < 0 {
-				i = end
-			} else {
-				i = end + close + len(tag)
-			}
-		case text[i] == sep:
-			parts = append(parts, text[start:i])
-			i++
-			start = i
-		default:
-			i++
+		if end := quotedEnd(text, i); end > i {
+			i = end
+			continue
 		}
+		if text[i] == sep {
+			parts = append(parts, text[start:i])
+			start = i + 1
+		}
+		i++
 	}
 	return append(parts, text[start:])
 }
 
-// dollarTagAt reports the open tag "$tag$" of a dollar-quoted block at i:
-// its end (just past the closing delimiter) and the closing delimiter,
-// which carries the same tag ("$tag$"). ok is false when i does not open
-// one, so positional parameters like $1 never look like tags.
-func dollarTagAt(text string, i int) (end int, tag string, ok bool) {
-	j := i + 1
-	for j < len(text) && (isIdentByte(text[j])) {
-		j++
+// quotedEnd is the end of the string literal, dollar-quoted block, quoted
+// name or block comment that opens at i, or i when none does. An
+// unterminated one ends with the text.
+func quotedEnd(text string, i int) int {
+	if _, _, end, ok := literalAt(text, i); ok {
+		return end
 	}
-	if j >= len(text) || text[j] != '$' {
-		return 0, "", false
+	var closing string
+	switch {
+	case text[i] == '"':
+		closing = `"`
+	case strings.HasPrefix(text[i:], "/*"):
+		closing = "*/"
+	default:
+		return i
 	}
-	delim := text[i : j+1]
-	return j + 1, delim, true
+	if end := strings.Index(text[i+len(closing):], closing); end >= 0 {
+		return i + 2*len(closing) + end
+	}
+	return len(text)
+}
+
+// literalAt reports the string literal or dollar-quoted block that opens
+// at i: where its content starts and ends, and its end. A quote doubles
+// itself, and in an E” string a backslash escapes the next byte. ok is
+// false when none opens at i: a $ or an E inside a word opens nothing,
+// nor does a positional parameter like $1. An unterminated literal ends
+// with the text.
+func literalAt(text string, i int) (open, closing, end int, ok bool) {
+	if i > 0 && (isIdentByte(text[i-1]) || text[i-1] == '$') {
+		return 0, 0, 0, false
+	}
+	switch {
+	case text[i] == '$':
+		j := i + 1
+		for j < len(text) && isIdentByte(text[j]) {
+			j++
+		}
+		if j >= len(text) || text[j] != '$' || (j > i+1 && text[i+1] >= '0' && text[i+1] <= '9') {
+			return 0, 0, 0, false
+		}
+		tag := text[i : j+1]
+		c := strings.Index(text[j+1:], tag)
+		if c < 0 {
+			return j + 1, len(text), len(text), true
+		}
+		return j + 1, j + 1 + c, j + 1 + c + len(tag), true
+	case text[i] == '\'' || (text[i]|0x20) == 'e' && i+1 < len(text) && text[i+1] == '\'':
+		escapes := text[i] != '\''
+		open = i + 1
+		if escapes {
+			open++
+		}
+		for j := open; j < len(text); j++ {
+			switch {
+			case escapes && text[j] == '\\':
+				j++
+			case text[j] == '\'' && j+1 < len(text) && text[j+1] == '\'':
+				j++
+			case text[j] == '\'':
+				return open, j, j + 1, true
+			}
+		}
+		return open, len(text), len(text), true
+	}
+	return 0, 0, 0, false
 }
 
 func isIdentByte(c byte) bool {

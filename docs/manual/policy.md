@@ -407,11 +407,15 @@ migration applies once with its row in `schema_migrations`, logged as
 A migration only adds. The release that rolled last is the commit that
 `FACTORY_COMMIT` of `k8s/factoryd.yaml` names at `main`. It runs on the
 new schema beside the new pod while a roll goes on, and alone after a
-revert. So a migration may add a table, an index, a constraint, or a
-column that is nullable or has a default. It may not drop, rename,
-change a type, set NOT NULL on an existing column, or add a NOT NULL
-column without a default to an existing table. The policy schema follows
-the same rule. Three checks hold it:
+revert. So a migration may add a table, an index that is not unique, a
+column that is nullable or has a default, and a constraint on a table it
+creates or on a new column in its `ADD COLUMN`. It may not drop, rename,
+change a type, set NOT NULL on an existing column, add a NOT NULL column
+without a default to an existing table, or add a constraint or a unique
+index to an existing table. PostgreSQL checks a new constraint on each
+later write, `NOT VALID` or not, so it can refuse a write of the release
+that rolled last. The policy schema follows the same rule. Three checks
+hold it:
 
 - The push rule `RefuseRemovingMigrations` refuses a push that adds such
   a statement to a migration or to the policy schema. The refusal names
@@ -424,28 +428,40 @@ the same rule. Three checks hold it:
   operations.md, "Build and test").
 
 The push rule and the test share one scan, `schema.Contractions`. It
-reads each statement outside comments and string literals, and the
-statements in a `DO` block or a function body. A drop of an index, a
-constraint, a trigger, a function or a view that the same file creates
-again under its name is a replacement and passes. A statement on a table
-that the same file creates passes. The scan cannot see SQL inside a
-string, such as the text of an `EXECUTE`. It cannot judge what a
-statement does to rows, such as an `UPDATE`, a `DELETE`, or a CHECK
+reads the statements in the file's order, outside comments and string
+literals, and the statements in the body of a `DO` block or a function,
+in dollar quotes or in plain quotes. A name without a schema is in
+`public`, and a temporary table or view counts for nothing. A statement
+on a table that the file created before it passes. A drop of an index, a
+function with its argument list, a view, or a trigger, a policy, a rule
+or a constraint on its table, that a later statement of the file creates
+again, is a replacement and passes, unless it cascades. A constraint or
+a unique index made again in place of one the file dropped passes too.
+The scan refuses what it cannot read: an `EXECUTE` in a body, a `COPY`
+with a `PROGRAM`, and a set `search_path`. It cannot judge what a
+statement does to rows, such as an `UPDATE` or a `DELETE`, nor a
 constraint made again with fewer values. The job `rolled-on-head` sees
 these only where a store test of the rolled release meets them.
 
-A removal is a migration that drops, renames, changes a type or sets NOT
-NULL. Its file name ends in `_removal.sql`:
+Every file in a migration directory is a migration, and the scan reads
+it whatever its name. A boot applies no migration while one file's name
+is not `<UTC yyyymmddhhmmss>_<slug>.sql` or an old numbered name. The
+push rule `RefuseMisnamedMigrations` refuses an added file whose name
+ends in `.sql`, in any case, and is not `<UTC yyyymmddhhmmss>_<slug>.sql`.
+
+A removal is a migration that holds a statement the scan refuses. Its
+file name ends in `_removal.sql`:
 `<UTC yyyymmddhhmmss>_<slug>_removal.sql`. The scan skips it. A removal
 changes no code: the push rule refuses a push that adds a removal beside
-a change to a file that is no migration and no test. A removal waits
-until the release that stopped using what it removes has rolled.
-Before that, the job `rolled-on-head` runs the store tests of a release
-that still uses it, and a test that touches it fails. `GateMigration`
-shows each removal to the human in a paragraph of its own. A revert does
-not bring back what a removal took away. The migrations from before the
-rule stay as they are: `beforeTheRule` and `policyBeforeTheRule` in
-`internal/schema/additive_test.go` name them.
+a change to a file that is no migration and no test. A removal belongs
+after the release that stopped using what it removes has rolled. Only
+the job `rolled-on-head` holds that: it runs the store tests of the
+release that rolled last, and a test of that release that touches what
+the removal takes fails. `GateMigration` shows each removal to the human
+in a paragraph of its own. The factory takes no backup before a removal,
+and a revert does not bring back what a removal took away. The
+migrations from before the rule stay as they are: `beforeTheRule` and
+`policyBeforeTheRule` in `internal/schema/additive_test.go` name them.
 
 Tests in `internal/policy` check the policy schema's blocks that convert
 an older database. Such a block goes in two releases: the first deletes
