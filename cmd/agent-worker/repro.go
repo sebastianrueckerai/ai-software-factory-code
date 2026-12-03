@@ -509,16 +509,18 @@ func repro(ws string) harness.Repro {
 // directly.
 func reproduce(e reproEnv, dir string) harness.Repro {
 	if e.argv != nil {
-		return runBounded(dir, nil, e.timeout, fmt.Sprintf("timed out after %s", e.timeout), e.argv[0], e.argv[1:]...)
+		rep, _ := runBounded(dir, nil, e.timeout, fmt.Sprintf("timed out after %s", e.timeout), e.argv[0], e.argv[1:]...)
+		return rep
 	}
-	return runBounded(dir, nil, e.timeout, fmt.Sprintf("timed out after %s", e.timeout), "/bin/sh", "-c", e.command)
+	rep, _ := runBounded(dir, nil, e.timeout, fmt.Sprintf("timed out after %s", e.timeout), "/bin/sh", "-c", e.command)
+	return rep
 }
 
 // runBounded runs name with args in dir, under env (nil: the worker's
 // own), its output (stdout and stderr) tail kept, killed with its process
-// group at timeout, when late ends the output. Exit -1: it could not run
-// or ran out of time.
-func runBounded(dir string, env []string, timeout time.Duration, late, name string, args ...string) harness.Repro {
+// group at timeout, when late ends the output, and timedOut is true. Exit
+// -1: it could not run or ran out of time.
+func runBounded(dir string, env []string, timeout time.Duration, late, name string, args ...string) (rep harness.Repro, timedOut bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	out := &tailBuffer{max: maxReproOutput}
@@ -532,13 +534,13 @@ func runBounded(dir string, env []string, timeout time.Duration, late, name stri
 	var exit *exec.ExitError
 	switch {
 	case ctx.Err() != nil:
-		return harness.Repro{Exit: -1, Output: out.String() + "\n(" + late + ")"}
+		return harness.Repro{Exit: -1, Output: out.String() + "\n(" + late + ")"}, true
 	case errors.As(err, &exit):
-		return harness.Repro{Exit: exit.ExitCode(), Output: out.String()}
+		return harness.Repro{Exit: exit.ExitCode(), Output: out.String()}, false
 	case err != nil:
-		return harness.Repro{Exit: -1, Output: fmt.Sprintf("run: %v", err)}
+		return harness.Repro{Exit: -1, Output: fmt.Sprintf("run: %v", err)}, false
 	}
-	return harness.Repro{Exit: 0, Output: out.String()}
+	return harness.Repro{Exit: 0, Output: out.String()}, false
 }
 
 // proofsFailed is the closing envelope of a run that ran no entry, and why.
@@ -563,12 +565,12 @@ func proofs(ws string, list []harness.Proof, began time.Time, emit func(harness.
 
 // runProofList runs e's entries in ws/repo in order, within the budget
 // from began, emitting one "proof" envelope per entry as it ends. An
-// entry the budget cut short at the deadline had no try: it is not
-// started, as the entries after it.
+// entry the budget cut short at the deadline timed out and had no try: it
+// is not started, as the entries after it, which time out too.
 func runProofList(e proofsEnv, ws string, began time.Time, emit func(harness.WorkerEnvelope)) {
 	deadline := began.Add(e.budget)
 	for i, p := range e.proofs {
-		run := harness.ProofRun{ID: p.ID, Exit: -1, Output: fmt.Sprintf("proofs mode: the run's %s ran out before this entry", e.budget)}
+		run := harness.ProofRun{ID: p.ID, Exit: -1, TimedOut: true, Output: fmt.Sprintf("proofs mode: the run's %s ran out before this entry", e.budget)}
 		if left := time.Until(deadline); left > 0 {
 			timeout, late := e.timeout, fmt.Sprintf("timed out after %s", e.timeout)
 			shortened := left < timeout
@@ -576,7 +578,7 @@ func runProofList(e proofsEnv, ws string, began time.Time, emit func(harness.Wor
 				timeout, late = left, fmt.Sprintf("the run's %s ran out", e.budget)
 			}
 			run = runProof(p, filepath.Join(ws, "repo"), filepath.Join(ws, "proofs", strconv.Itoa(i)), timeout, late)
-			if shortened && run.Exit == -1 && !time.Now().Before(deadline) {
+			if shortened && run.TimedOut {
 				run.Started = false
 			}
 		}
@@ -616,8 +618,8 @@ func runProof(p harness.Proof, repo, own string, timeout time.Duration, late str
 		args = append(args, p.Name)
 	}
 	env := append(os.Environ(), "CHECK_REPORT="+filepath.Join(own, "report.xml"), "CHECK_ARTIFACTS="+filepath.Join(own, "artifacts"))
-	r := runBounded(repo, env, timeout, late, "/bin/bash", args...)
-	run := harness.ProofRun{ID: p.ID, Started: true, Exit: r.Exit, Output: r.Output, Suite: moved, Declared: declared}
+	r, timedOut := runBounded(repo, env, timeout, late, "/bin/bash", args...)
+	run := harness.ProofRun{ID: p.ID, Started: true, TimedOut: timedOut, Exit: r.Exit, Output: r.Output, Suite: moved, Declared: declared}
 	if searchErr != nil {
 		run.Output += "\nproofs mode: the search for a moved " + p.Name + ": " + searchErr.Error()
 	}

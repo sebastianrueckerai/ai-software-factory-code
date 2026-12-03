@@ -1068,30 +1068,36 @@ printf '</testsuites>\n'
 }
 
 // Each entry has its timeout, and all share the run's budget: an entry
-// its own timeout ends had its try; one the budget cuts short says so and
-// had none, as one it does not reach, which does not start. An entry the
-// budget shortens that ends before the deadline had its try.
+// its own timeout ends had its try and timed out; one the budget cuts
+// short says so, timed out and had no try, as one it does not reach,
+// which does not start. An entry before them ran, its try complete. An
+// entry the budget shortens that ends before the deadline had its try.
 func TestProofsTimeOutPerEntryAndWithinTheBudget(t *testing.T) {
-	list := []harness.Proof{{ID: "slow", Suite: "./slow"}, {ID: "fast", Suite: "./a", Name: "TestA"}}
+	list := []harness.Proof{{ID: "first", Suite: "./a", Name: "TestA"}, {ID: "slow", Suite: "./slow"}, {ID: "fast", Suite: "./b", Name: "TestB"}}
+	first := harness.ProofRun{ID: "first", Exit: 1, Started: true}
 	for _, tc := range []struct {
 		timeout, budget time.Duration
 		slow            string
 		slowStarted     bool
 		fast            harness.ProofRun
 	}{
-		{300 * time.Millisecond, time.Minute, "\n(timed out after 300ms)", true, harness.ProofRun{ID: "fast", Exit: 0, Started: true}},
-		{time.Minute, 300 * time.Millisecond, "\n(the run's 300ms ran out)", false, harness.ProofRun{ID: "fast", Exit: -1, Output: "proofs mode: the run's 300ms ran out before this entry"}},
+		{time.Second, time.Minute, "\n(timed out after 1s)", true, harness.ProofRun{ID: "fast", Exit: 1, Started: true}},
+		{time.Minute, 2 * time.Second, "\n(the run's 2s ran out)", false,
+			harness.ProofRun{ID: "fast", Exit: -1, TimedOut: true, Output: "proofs mode: the run's 2s ran out before this entry"}},
 	} {
-		ws, _ := proofsWorkspace(t, "if [ \"$2\" = ./slow ]; then sleep 30; fi\n")
+		ws, _ := proofsWorkspace(t, "if [ \"$2\" = ./slow ]; then sleep 30; fi\nexit 1\n")
 		began := time.Now()
 		var got emitted
 		runProofList(proofsEnv{proofs: list, timeout: tc.timeout, budget: tc.budget}, ws, time.Now(), got.emit)
 		runs := got.runs(t)
-		if len(runs) != 2 || runs[0].ID != "slow" || runs[0].Exit != -1 || runs[0].Started != tc.slowStarted || !strings.HasSuffix(runs[0].Output, tc.slow) {
-			t.Fatalf("timeout %s, budget %s: runs = %+v", tc.timeout, tc.budget, runs)
+		if len(runs) != 3 || !reflect.DeepEqual(runs[0], first) {
+			t.Fatalf("timeout %s, budget %s: runs = %+v, want first %+v", tc.timeout, tc.budget, runs, first)
 		}
-		if !reflect.DeepEqual(runs[1], tc.fast) {
-			t.Errorf("timeout %s, budget %s: fast = %+v, want %+v", tc.timeout, tc.budget, runs[1], tc.fast)
+		if slow := runs[1]; slow.ID != "slow" || slow.Exit != -1 || !slow.TimedOut || slow.Started != tc.slowStarted || !strings.HasSuffix(slow.Output, tc.slow) {
+			t.Fatalf("timeout %s, budget %s: slow = %+v", tc.timeout, tc.budget, slow)
+		}
+		if !reflect.DeepEqual(runs[2], tc.fast) {
+			t.Errorf("timeout %s, budget %s: fast = %+v, want %+v", tc.timeout, tc.budget, runs[2], tc.fast)
 		}
 		if took := time.Since(began); took > 10*time.Second {
 			t.Errorf("timeout %s, budget %s: took %s", tc.timeout, tc.budget, took)
@@ -1100,8 +1106,8 @@ func TestProofsTimeOutPerEntryAndWithinTheBudget(t *testing.T) {
 	ws, _ := proofsWorkspace(t, "exit 1\n")
 	var got emitted
 	runProofList(proofsEnv{proofs: []harness.Proof{{ID: "short", Suite: "./a"}}, timeout: time.Minute, budget: 30 * time.Second}, ws, time.Now(), got.emit)
-	if r := got.runs(t)[0]; r.Exit != 1 || !r.Started {
-		t.Errorf("an entry the budget shortens, ended before the deadline = %+v, want exit 1 and started", r)
+	if r := got.runs(t)[0]; r.Exit != 1 || !r.Started || r.TimedOut {
+		t.Errorf("an entry the budget shortens, ended before the deadline = %+v, want exit 1, started, not timed out", r)
 	}
 }
 
@@ -1334,7 +1340,7 @@ func TestProofsCountTheWaitAgainstTheBudget(t *testing.T) {
 	}
 	var got emitted
 	proofsReport(context.Background(), ws, nil, func(workerEnv) egressProbe { return closedSandbox(t) }, late, got.emit)
-	if runs := got.runs(t); !reflect.DeepEqual(runs, []harness.ProofRun{{ID: "a", Exit: -1, Output: "proofs mode: the run's 1s ran out before this entry"}}) {
+	if runs := got.runs(t); !reflect.DeepEqual(runs, []harness.ProofRun{{ID: "a", Exit: -1, TimedOut: true, Output: "proofs mode: the run's 1s ran out before this entry"}}) {
 		t.Fatalf("runs = %+v, want a out of budget", runs)
 	}
 	if _, err := os.Stat(filepath.Join(repo, "ran")); !errors.Is(err, os.ErrNotExist) {
