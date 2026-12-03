@@ -4169,7 +4169,7 @@ func TestARaiseAtTheSpendLimitFundsTheNextSession(t *testing.T) {
 	if room := RoomFor(f, 1, true); err != nil || res.Args["sessions"] != 1 || res.Args["money"] != true || Cents(room.EUR) != 50 || Cents(room.Limit) != 50 {
 		t.Fatalf("the room presses %+v (%v), want a room of 1 that raises the limit by 0.50 EUR and adds 0.50 EUR", res, err)
 	}
-	if why := PressRefusal(facts, res); why != "" {
+	if why := HumanRefusal(facts.CaseFacts, res); why != "" {
 		t.Fatalf("the table refuses the room: %s", why)
 	}
 	if _, err := store.DrawCard(ctx, "t-3", *r.caseDraw(k, f, Case{ID: 1}, ActInput{Rung: 3, Res: res}, "board")); err != nil {

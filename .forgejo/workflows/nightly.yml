@@ -22,6 +22,6 @@ jobs:
           set -euo pipefail
           tar -c . | docker run -i --rm --user 0:0 \
             -v ci-go-build:/cache/go-build -v ci-go-mod:/modcache \
-            -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go \
+            -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
             --entrypoint /bin/bash ci-runner:test \
             -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && scripts/pg-test.sh go test -race -count=1 -timeout 30m ./... && go vet ./...'

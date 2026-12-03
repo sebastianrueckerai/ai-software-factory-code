@@ -1,14 +1,7 @@
 package factoryd
 
-// PressRefusal is why the action table refuses the human's press res on
-// facts f, "" when it takes it.
-func PressRefusal(f Facts, res Resolution) string {
-	a, ok := ActionByName(res.Action)
-	if !ok {
-		return "no action " + res.Action
-	}
-	return a.refusal(f.CaseFacts, 3, res)
-}
+// For the tests of internal/facefixtures: they import that package, which
+// imports this one, so they cannot be of package factoryd.
 
 // EndedRefusal is why Act refuses action on case c of card t because the
 // card ended, "" where it takes it.

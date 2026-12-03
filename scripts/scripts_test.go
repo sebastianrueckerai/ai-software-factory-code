@@ -382,6 +382,41 @@ func TestEveryGosecRunGoesThroughTheScript(t *testing.T) {
 	}
 }
 
+// Every build of the module's tests writes no debug information: pr.yml's
+// env, each docker run of go in main's CI and the nightly run, and bash
+// check. The test build of internal/factoryd then fits CI's GOMEMLIMIT.
+func TestEveryTestBuildDropsDebugInformation(t *testing.T) {
+	const flag = "-gcflags=all=-dwarf=false"
+	read := func(f string) string {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	if pr := read("../.forgejo/workflows/pr.yml"); !regexp.MustCompile(`(?m)^env:\n(?:  \S.*\n)*  GOFLAGS: `+flag+`$`).MatchString(pr) || strings.Count(pr, "GOFLAGS") != 1 {
+		t.Errorf("pr.yml's env sets GOFLAGS to something other than %s, or a job or step sets it again", flag)
+	}
+	for _, f := range []string{"../.forgejo/workflows/ci.yml", "../.forgejo/workflows/nightly.yml"} {
+		goRuns := 0
+		for _, run := range regexp.MustCompile(`docker run (?:.*\\\n)*.*`).FindAllString(read(f), -1) {
+			if !strings.Contains(run, "go test") && !strings.Contains(run, "go vet") {
+				continue
+			}
+			goRuns++
+			if !strings.Contains(run, " -e GOFLAGS="+flag+" ") {
+				t.Errorf("%s runs go without %s: %s", f, flag, run)
+			}
+		}
+		if goRuns == 0 {
+			t.Errorf("%s has no docker run of go test or go vet", f)
+		}
+	}
+	if !strings.Contains(read("../check"), "\nexport GOFLAGS=\"${GOFLAGS:+$GOFLAGS }"+flag+"\"\n") {
+		t.Errorf("check does not add %s to GOFLAGS", flag)
+	}
+}
+
 // ci-volume-use.sh reads each CI volume's disk use in MiB, each from its own
 // path: a volume holding an n MiB file reads n or n+1 (du rounds the
 // directory's own blocks up), and an absent one reads 0.

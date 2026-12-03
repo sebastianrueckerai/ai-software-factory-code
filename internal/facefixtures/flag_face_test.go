@@ -1,4 +1,4 @@
-package factoryd_test
+package facefixtures_test
 
 import (
 	"slices"
@@ -104,7 +104,7 @@ func TestAnEndedCardsOpenIssueCanBeAnswered(t *testing.T) {
 				t.Errorf("a press on %q: %v", a.Label, err)
 				continue
 			}
-			if why := factoryd.PressRefusal(x.facts, res); why != "" {
+			if why := factoryd.HumanRefusal(x.facts.CaseFacts, res); why != "" {
 				t.Errorf("a press on %q is refused on the ended card: %s", a.Label, why)
 			}
 		}
@@ -136,7 +136,7 @@ func TestNoAnswerOnAnEndedCardIsRefused(t *testing.T) {
 				t.Errorf("%s: a press on %q: %v", name, a.Label, err)
 				continue
 			}
-			if why := factoryd.PressRefusal(x.facts, res); why != "" {
+			if why := factoryd.HumanRefusal(x.facts.CaseFacts, res); why != "" {
 				t.Errorf("%s: a press on %q with its defaults is refused: %s", name, a.Label, why)
 			}
 		}

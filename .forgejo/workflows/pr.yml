@@ -29,9 +29,14 @@ on:
 # memory without it, and gVisor holds that memory where the host cannot
 # reclaim it, so the 5Gi pod was killed mid-test. With it the compile
 # peaks near 3.3 GiB. TestPullRequestJobsKeepGoUnderThePodLimit ties it
-# to the pod's limit (ciLimits in internal/factoryd/ci.go).
+# to the pod's limit (ciLimits in internal/factoryd/ci.go). The compiler
+# writes no debug information: the compile of that test binary then needs
+# about 800 MiB less, and stack traces and the race detector read the
+# pclntab, not DWARF. scripts/scripts_test.go holds the flag in every
+# place that builds the module's tests.
 env:
   GOMEMLIMIT: 3000MiB
+  GOFLAGS: -gcflags=all=-dwarf=false
 jobs:
   test:
     runs-on: pr-untrusted

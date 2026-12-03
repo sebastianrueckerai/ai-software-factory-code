@@ -1,4 +1,4 @@
-package factoryd_test
+package facefixtures_test
 
 import (
 	"fmt"
@@ -225,7 +225,7 @@ func actRefusal(x faced, a factoryd.Answer) string {
 	if err != nil {
 		return err.Error()
 	}
-	return factoryd.PressRefusal(x.facts, res)
+	return factoryd.HumanRefusal(x.facts.CaseFacts, res)
 }
 
 func labels(as []factoryd.Answer) []string {
@@ -281,7 +281,7 @@ func TestAppendixAnswersApply(t *testing.T) {
 					t.Errorf("%s: a press on %q: %v", name, a.Label, err)
 					continue
 				}
-				if why := factoryd.PressRefusal(x.facts, res); why != "" {
+				if why := factoryd.HumanRefusal(x.facts.CaseFacts, res); why != "" {
 					t.Errorf("%s: a press on %q with its defaults is refused: %s", name, a.Label, why)
 				}
 			}
@@ -648,11 +648,11 @@ func TestClearingTheAuditClearsOnlyTheTickedFindings(t *testing.T) {
 		}
 	}
 	res, err := clear.Press(x.facts, map[string]string{"findings": two}, "The rig's fakes.")
-	if err != nil || res.Args["findings"] != two || factoryd.PressRefusal(x.facts, res) != "" {
-		t.Fatalf("two ticked = %+v, %v, refusal %q; want the two findings alone", res, err, factoryd.PressRefusal(x.facts, res))
+	if err != nil || res.Args["findings"] != two || factoryd.HumanRefusal(x.facts.CaseFacts, res) != "" {
+		t.Fatalf("two ticked = %+v, %v, refusal %q; want the two findings alone", res, err, factoryd.HumanRefusal(x.facts.CaseFacts, res))
 	}
 	res.Args["findings"] = ""
-	if got := factoryd.PressRefusal(x.facts, res); got != "no finding is ticked: tick at least one finding to clear" {
+	if got := factoryd.HumanRefusal(x.facts.CaseFacts, res); got != "no finding is ticked: tick at least one finding to clear" {
 		t.Errorf("the table takes no finding with %q, want the refusal to tick one", got)
 	}
 }
@@ -1076,8 +1076,8 @@ func TestTheBudgetStopAnswersWithRoom(t *testing.T) {
 			t.Errorf("%s: the room opens at %v, want 1 with its money", tc.name, got)
 		}
 		res, err := room.Press(facts, nil, "")
-		if err != nil || res.Action != factoryd.ActExtend || res.Args["sessions"] != 1 || res.Args["money"] != true || factoryd.PressRefusal(facts, res) != "" {
-			t.Errorf("%s: the press = %+v, %v, refusal %q; want a room of 1 with money the table takes", tc.name, res, err, factoryd.PressRefusal(facts, res))
+		if err != nil || res.Action != factoryd.ActExtend || res.Args["sessions"] != 1 || res.Args["money"] != true || factoryd.HumanRefusal(facts.CaseFacts, res) != "" {
+			t.Errorf("%s: the press = %+v, %v, refusal %q; want a room of 1 with money the table takes", tc.name, res, err, factoryd.HumanRefusal(facts.CaseFacts, res))
 		}
 	}
 }
@@ -1102,8 +1102,8 @@ func TestRoomOpensAtTheProposal(t *testing.T) {
 		t.Errorf("the room opens at %v, want 3 without money", got)
 	}
 	res, err := room.Press(facts, nil, "")
-	if err != nil || res.Args["sessions"] != 3 || res.Args["money"] != false || factoryd.PressRefusal(facts, res) != "" {
-		t.Errorf("the press = %+v, %v, refusal %q; want the proposal's room", res, err, factoryd.PressRefusal(facts, res))
+	if err != nil || res.Args["sessions"] != 3 || res.Args["money"] != false || factoryd.HumanRefusal(facts.CaseFacts, res) != "" {
+		t.Errorf("the press = %+v, %v, refusal %q; want the proposal's room", res, err, factoryd.HumanRefusal(facts.CaseFacts, res))
 	}
 	facts.Recommend = factoryd.Recommendation{}
 	if got := room.Defaults(facts); got["sessions"] != "1" || got["money"] != "" {
