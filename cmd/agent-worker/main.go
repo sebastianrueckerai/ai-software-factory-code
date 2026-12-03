@@ -1518,6 +1518,9 @@ type checkpointer struct {
 	// patch and the names. It defaults to the worker's own runGitCtx; only a
 	// test replaces it, to make one staging step fail.
 	stage func(ctx context.Context, dir string, env []string, args ...string) (string, error)
+	// the last checkpoint emitted
+	last, lastCard diffStat
+	lastHead       string
 }
 
 func newCheckpointer(agentRepo string, e workerEnv, base, mainHead string) (*checkpointer, error) {
@@ -1712,35 +1715,39 @@ const checkpointEvery = 15 * time.Second
 func (c *checkpointer) loop(ctx context.Context, every time.Duration, emit func(harness.Event), log func(string, ...any)) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
-	var last, lastCard diffStat
-	// a commit moves HEAD and leaves the diff as it was: it is a change too,
-	// which factoryd's interim push takes
-	lastHead := ""
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 		}
-		measure, cancel := context.WithTimeout(ctx, time.Minute)
-		stat, card, patch, files, head, err := c.diff(measure)
-		cancel()
-		if err != nil {
-			if ctx.Err() == nil {
-				log("checkpoint: %v", err)
-			}
-			continue
+		if err := c.checkpoint(ctx, emit); err != nil && ctx.Err() == nil {
+			log("checkpoint: %v", err)
 		}
-		if stat == last && card == lastCard && head == lastHead {
-			continue
-		}
-		last, lastCard, lastHead = stat, card, head
-		emit(harness.Event{Time: time.Now(), Kind: harness.EventCheckpoint, Detail: map[string]any{
-			"diff":      map[string]any{"files": stat.Files, "insertions": stat.Insertions, "deletions": stat.Deletions},
-			"card_diff": map[string]any{"files": card.Files, "insertions": card.Insertions, "deletions": card.Deletions},
-			"patch":     patch,
-			"files":     files,
-			"head":      head,
-		}})
 	}
+}
+
+// checkpoint measures the diff once and emits it when the numbers or the
+// head changed since the last one it emitted.
+func (c *checkpointer) checkpoint(ctx context.Context, emit func(harness.Event)) error {
+	measure, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	stat, card, patch, files, head, err := c.diff(measure)
+	if err != nil {
+		return err
+	}
+	// a commit moves HEAD and leaves the diff as it was: it is a change too,
+	// which factoryd's interim push takes
+	if stat == c.last && card == c.lastCard && head == c.lastHead {
+		return nil
+	}
+	c.last, c.lastCard, c.lastHead = stat, card, head
+	emit(harness.Event{Time: time.Now(), Kind: harness.EventCheckpoint, Detail: map[string]any{
+		"diff":      map[string]any{"files": stat.Files, "insertions": stat.Insertions, "deletions": stat.Deletions},
+		"card_diff": map[string]any{"files": card.Files, "insertions": card.Insertions, "deletions": card.Deletions},
+		"patch":     patch,
+		"files":     files,
+		"head":      head,
+	}})
+	return nil
 }

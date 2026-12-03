@@ -18,7 +18,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1967,7 +1966,7 @@ func TestACheckpointReadsEachMergeBaseOnce(t *testing.T) {
 	}
 }
 
-func TestCheckpointLoopEmitsOnlyChanges(t *testing.T) {
+func TestCheckpointEmitsOnlyChanges(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	seed, dir := t.TempDir(), filepath.Join(t.TempDir(), "repo")
 	for _, args := range [][]string{{"init", "-q", "-b", "main", seed}, {"-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "--allow-empty", "-m", "base"},
@@ -1985,33 +1984,26 @@ func TestCheckpointLoopEmitsOnlyChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events := make(chan harness.Event, 100)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ck.loop(ctx, 20*time.Millisecond, func(ev harness.Event) { events <- ev }, t.Logf)
-	}()
-	time.Sleep(200 * time.Millisecond)
+	var events []harness.Event
+	checkpoint := func() {
+		t.Helper()
+		if err := ck.checkpoint(context.Background(), func(ev harness.Event) { events = append(events, ev) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkpoint()
 	if len(events) != 0 {
 		t.Fatalf("%d checkpoints for an untouched tree, want none", len(events))
 	}
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\nb\n"), 0o644)
-	var ev harness.Event
-	select {
-	case ev = <-events:
-	case <-time.After(10 * time.Second):
-		t.Fatal("no checkpoint after a change")
+	checkpoint()
+	checkpoint()
+	if len(events) != 1 {
+		t.Fatalf("%d checkpoints for one change, want one", len(events))
 	}
-	time.Sleep(200 * time.Millisecond)
-	cancel()
-	<-done
-	if len(events) != 0 {
-		t.Fatalf("%d more checkpoints without a further change", len(events))
-	}
-	diff, _ := ev.Detail["diff"].(map[string]any)
-	if ev.Kind != harness.EventCheckpoint || diff["files"] != 1 || diff["insertions"] != 2 || diff["deletions"] != 0 {
-		t.Fatalf("checkpoint = %+v", ev)
+	diff, _ := events[0].Detail["diff"].(map[string]any)
+	if events[0].Kind != harness.EventCheckpoint || diff["files"] != 1 || diff["insertions"] != 2 || diff["deletions"] != 0 {
+		t.Fatalf("checkpoint = %+v", events[0])
 	}
 }
 
@@ -2054,63 +2046,37 @@ func TestCheckpointNamesTheAgentsHeadOnlyForACommitToKeep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// measured counts the checkpoints measured: each writes one tree
-	var measured atomic.Int64
-	ck.stage = func(ctx context.Context, dir string, env []string, args ...string) (string, error) {
-		if len(args) > 0 && args[0] == "write-tree" {
-			defer measured.Add(1)
-		}
-		return e.runGitCtx(ctx, dir, env, args...)
-	}
-	events := make(chan harness.Event, 100)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ck.loop(ctx, 20*time.Millisecond, func(ev harness.Event) { events <- ev }, t.Logf)
-	}()
-	defer func() { cancel(); <-done }()
-	// next reads checkpoints until one names want: a checkpoint taken
-	// while git was still at work may name the HEAD before it
-	next := func(what, want string) {
+	// next takes two checkpoints once git is done: the first names head
+	// with diff against W, the second, of the same repo, emits nothing
+	next := func(what, head string, diff diffStat) {
 		t.Helper()
-		deadline := time.After(10 * time.Second)
-		for {
-			select {
-			case ev := <-events:
-				if head, ok := ev.Detail["head"].(string); ok && head == want {
-					return
-				}
-			case <-deadline:
-				t.Fatalf("no checkpoint with head %q after %s", want, what)
+		var events []harness.Event
+		for range 2 {
+			if err := ck.checkpoint(context.Background(), func(ev harness.Event) { events = append(events, ev) }); err != nil {
+				t.Fatalf("checkpoint after %s: %v", what, err)
 			}
+		}
+		want := map[string]any{"files": diff.Files, "insertions": diff.Insertions, "deletions": diff.Deletions}
+		if len(events) != 1 || events[0].Detail["head"] != head || !reflect.DeepEqual(events[0].Detail["diff"], want) {
+			t.Fatalf("checkpoints after %s = %+v; want one with head %q and diff %v", what, events, head, want)
 		}
 	}
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\nb\n"), 0o644)
-	next("a write on the start", "")
+	next("a write on the start", "", diffStat{Files: 1, Insertions: 2})
 	git("-C", dir, "add", "-A")
 	git("-C", dir, "commit", "-q", "-m", "work")
 	head := git("-C", dir, "rev-parse", "HEAD")
-	next("a commit", head)
+	next("a commit", head, diffStat{Files: 1, Insertions: 2})
 	git("-C", dir, "checkout", "-q", "main")
-	next("a checkout of main", "")
+	next("a checkout of main", "", diffStat{Files: 1, Deletions: 1})
 	git("-C", dir, "checkout", "-q", "b")
-	next("the checkout back", head)
+	next("the checkout back", head, diffStat{Files: 1, Insertions: 2})
 	git("-C", dir, "checkout", "-q", "--detach")
-	next("a detached HEAD", "")
+	next("a detached HEAD", "", diffStat{Files: 1, Insertions: 2})
 	git("-C", dir, "checkout", "-q", "b")
-	next("the branch again", head)
+	next("the branch again", head, diffStat{Files: 1, Insertions: 2})
 	git("-C", dir, "merge", "-q", "--no-ff", "--no-commit", "side")
-	next("a merge under way", "")
-	from := measured.Load()
-	for deadline := time.Now().Add(10 * time.Second); measured.Load() < from+3; time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("no three more checkpoints measured within 10 s")
-		}
-	}
-	if len(events) != 0 {
-		t.Fatalf("%d more checkpoints without a further change", len(events))
-	}
+	next("a merge under way", "", diffStat{Files: 2, Insertions: 3})
 }
 
 // Every session end pushes the work: a failed session's too (the

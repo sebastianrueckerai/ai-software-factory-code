@@ -66,8 +66,15 @@ func TestCheckpointCarriesTreeAfterFileRemovedEndToEnd(t *testing.T) {
 		ck.loop(ctx, 20*time.Millisecond, func(ev harness.Event) { events <- ev }, t.Logf)
 	}()
 	// the agent edits a line, then removes a committed file from the work
-	// tree mid-session; each change reaches the loop through its own tick
-	os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("k\nx\n"), 0o644)
+	// tree mid-session; each change reaches the loop through its own tick.
+	// The edit lands whole, by a rename, so no tick sees keep.txt emptied.
+	tmp := filepath.Join(t.TempDir(), "keep.txt")
+	if err := os.WriteFile(tmp, []byte("k\nx\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, "keep.txt")); err != nil {
+		t.Fatal(err)
+	}
 	var edit harness.Event
 	select {
 	case edit = <-events:
