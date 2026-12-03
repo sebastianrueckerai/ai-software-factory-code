@@ -1289,6 +1289,9 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 			} else if taken {
 				live = &l
 				s.id, s.parent, s.parentStop, s.parentOutcome, s.parentTrip, s.parentDeadEnd, s.findings = l.SessionID, in.ParentSessionID, in.ParentStop, in.ParentOutcome, in.ParentTrip, in.ParentDeadEnd, in.Findings
+				if s.startRef, s.landed, err = r.reattachStart(ctx, t, repo, l); err != nil {
+					return SessionResult{}, named("reattach start", err)
+				}
 			}
 		case perr == nil && l.Activity == s.activity:
 			// the phase Unknown, or none: the node may be lost while the
@@ -1624,6 +1627,50 @@ func (r *Runner) startRef(ctx context.Context, t *Task, repo Repo, given string)
 	}
 	t.SHA = main
 	return main, nil
+}
+
+// reattachStart is a reattached session's start and what its interim
+// pushes landed. The start is the commit its pod was made with (REPO_SHA),
+// and the landed tip the branch's head when it is an interim commit on that
+// start, the one shape this session's interim pushes leave. Any other head
+// that descends from the start is the session's own end push, whose result
+// line may be all that is left to read: the start is that head, so the
+// result reads the push from the branch, and no interim push replaces it,
+// since none descends from it. A head from another history is no push of
+// this session: the start stays the pod's, and nothing landed.
+func (r *Runner) reattachStart(ctx context.Context, t Task, repo Repo, l LiveSession) (string, *wipTip, error) {
+	env, err := r.kube.PodEnv(ctx, l.Namespace, l.Pod, workerContainer)
+	if err != nil {
+		return "", nil, err
+	}
+	start, landed := env["REPO_SHA"], &wipTip{}
+	if start == "" {
+		return "", nil, fmt.Errorf("pod %s holds no REPO_SHA", l.Pod)
+	}
+	fork := r.forgejo.Fork(repo)
+	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, taskBranch(t))
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return start, landed, nil
+	case err != nil:
+		return "", nil, fmt.Errorf("branch head: %w", err)
+	case head == start:
+		return start, landed, nil
+	}
+	wip, parent, err := r.wipCommit(ctx, repo, head)
+	if err != nil {
+		return "", nil, fmt.Errorf("read commit %s: %w", head, err)
+	}
+	if wip && parent == start {
+		landed.set(head)
+		return start, landed, nil
+	}
+	if on, err := r.forgejo.reaches(ctx, fork.Owner, fork.Name, head, start); err != nil {
+		return "", nil, fmt.Errorf("does %s descend from %s: %w", head, start, err)
+	} else if !on {
+		return start, landed, nil
+	}
+	return head, landed, nil
 }
 
 // maxWipWalk bounds how many interim commits interimStart follows.

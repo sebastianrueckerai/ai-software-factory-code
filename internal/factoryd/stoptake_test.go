@@ -103,3 +103,40 @@ func TestStopOfASessionWithNothingToTakeAsksNothing(t *testing.T) {
 		t.Fatalf("the pod was asked %q, want no ask of a session that holds nothing", order)
 	}
 }
+
+// A stop whose take begins while the pod answers a commit's ask: the take's
+// own ask waits for that answer, and the take's head is the tip and the
+// result's.
+func TestAStopsTakeWaitsForACommitsAsk(t *testing.T) {
+	runner, objects, serve := commitRig(t, time.Hour, nil,
+		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
+		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\ntwo\n"), 0o644) })
+	kube := runner.kube.(*fakeKube)
+	kube.keepDeleted = true
+	runner.stopWait = 3 * time.Second
+	setDetectors(runner, map[string]int{policy.DetectorNoProgress: 3})
+	setLimits(runner, func(l *policy.Limits) { l.AgentTime = 300 * time.Millisecond })
+	alone := yieldHold(t, serve, func() bool {
+		kube.mu.Lock()
+		defer kube.mu.Unlock()
+		return len(kube.deletedPods) > 0
+	}, 0)
+	close(kube.gate)
+
+	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
+		checkpointLine(agentHead(1))+sigtermLogs)
+	if err != nil || res.Outcome != OutcomeWallClock {
+		t.Fatalf("result = (%+v, %v), want a wall-clock stop", res, err)
+	}
+	if !alone() {
+		t.Fatal("the stop's take asked the pod while the commit's ask ran, want it to wait for the commit's answer")
+	}
+	tip := forkTip(serve)
+	if n := wipSteps(t, objects, "t2", "wip_push_failed"); n != 0 || res.Commit != tip {
+		t.Fatalf("wip_push_failed steps = %d, result commit %q; want none, and the branch's tip %s", n, res.Commit, tip)
+	}
+	take := shipped(serve)[1]
+	if got, want := wipRun(t, "-C", serve.fork, "rev-parse", tip+"^{tree}"), wipRun(t, "-C", serve.seed, "rev-parse", take+"^{tree}"); got != want {
+		t.Fatalf("the tip's tree = %s, want the take's shipped tree %s", got, want)
+	}
+}

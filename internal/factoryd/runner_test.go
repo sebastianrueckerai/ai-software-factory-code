@@ -86,6 +86,8 @@ type fakeKube struct {
 	servicePods map[string][]ServicePod   // ns/selector → its pods
 	cronJobsErr map[string]error          // "<kind> <namespace>" → injected failure of its read
 	tokenTaken  chan struct{}             // closed when a worker endpoint took a push token
+	gate        chan struct{}             // closed by a test to let a log go on past gateLogs
+	gate2       chan struct{}             // closed by a test to let a log go on past gate2Logs
 	takeToken   sync.Once
 	nextLogs    []string // the log bodies the next created pods take at their creation, in order
 }
@@ -135,6 +137,8 @@ func newFakeKube() *fakeKube {
 		createdNs:   map[string]map[string]string{},
 		objects:     map[string]map[string]any{},
 		tokenTaken:  make(chan struct{}),
+		gate:        make(chan struct{}),
+		gate2:       make(chan struct{}),
 	}
 }
 
@@ -482,7 +486,7 @@ func (k *fakeKube) PodLog(ctx context.Context, namespace, name string) (io.ReadC
 		}
 		body = before + after
 	}
-	r := heldLog(ctx, body, map[string]<-chan struct{}{sigtermLogs: p.term, tokenLogs: k.tokenTaken})
+	r := heldLog(ctx, body, map[string]<-chan struct{}{sigtermLogs: p.term, tokenLogs: k.tokenTaken, gateLogs: k.gate, gate2Logs: k.gate2})
 	if rest, ok := strings.CutPrefix(body, trickleLogs); ok {
 		r = iotest.HalfReader(strings.NewReader(rest))
 	}
@@ -526,6 +530,13 @@ const sigtermLogs = "<sigterm>"
 // tokenLogs in a log body holds the stream there until a worker endpoint
 // took a push token: the worker waits for it before it pushes.
 const tokenLogs = "<token>"
+
+// gateLogs and gate2Logs in a log body hold the stream there until the
+// test closes the fake's gate or gate2.
+const (
+	gateLogs  = "<gate>"
+	gate2Logs = "<gate2>"
+)
 
 // heldLog serves body, holding the stream at each marker of holds until
 // the marker's channel closes.
@@ -791,6 +802,17 @@ func (h *forgejoHub) srv(t *testing.T) *httptest.Server {
 			default:
 				fmt.Fprintf(w, `{"total_commits":1,"commits":[{"sha":%q,"parents":[{"sha":%q}]}]}`, head, base)
 			}
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/api/v1/repos/factory-agent/") && strings.HasSuffix(r.URL.Path, "/commits") && r.URL.Query().Get("not") != "":
+			// the commits of sha past not: none when not reaches sha
+			// through the parents
+			sha := r.URL.Query().Get("sha")
+			for c, i := r.URL.Query().Get("not"), 0; c != "" && i < 64; c, i = h.parents[c], i+1 {
+				if c == sha {
+					io.WriteString(w, `[]`)
+					return
+				}
+			}
+			fmt.Fprintf(w, `[{"sha":%q}]`, sha)
 		case r.Method == "GET" && r.URL.Path == "/api/v1/repos/sf/repo/commits" && r.URL.Query().Get("not") == "main":
 			// main reaches every merge base: none lies past main
 			io.WriteString(w, `[]`)
@@ -7247,6 +7269,7 @@ func TestSessionEndedWithAFailedReleaseIsReadByItsRetry(t *testing.T) {
 	runner.store = store
 	hub.mu.Lock()
 	hub.branches = map[string]string{"factory/t6": "c1"}
+	hub.parents = map[string]string{"c1": "m0"}
 	hub.mu.Unlock()
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t6", Attempt: 1, Model: "m"}, nil)
 	if err != nil || res.Outcome != OutcomePushed || res.Commit != "c1" || res.SessionID != first.SessionID {

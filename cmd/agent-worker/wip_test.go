@@ -18,12 +18,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
@@ -377,6 +379,69 @@ func TestWipFailedStageRemovesStagingDir(t *testing.T) {
 	}
 	if len(leaks) != 0 {
 		t.Fatalf("the failed POST left %d staging dir(s) behind: %v", len(leaks), leaks)
+	}
+}
+
+// postCommitWip posts the /wip ask an agent's commit starts and answers
+// its status.
+func postCommitWip(t *testing.T, h http.Handler) int {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/wip?"+factoryd.WipOnCommit, nil)
+	req.Header.Set("Authorization", "Bearer session-secret")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Code
+}
+
+// The ask an agent's commit starts ships only a commit the agent keeps: on
+// the session's branch and past the start. HEAD at the start, or detached,
+// is held back with 503, which no hold counts, before any staging. Once the agent's run is
+// over every such ask is held back, so none ends the hold of an end push
+// the line bound refused: factoryd's own ask after the refusal does.
+func TestWipHoldsBackACommitsAskThatHasNoCommitToKeep(t *testing.T) {
+	h, wip, dir, _, _, _, _, _ := seedWipSession(t)
+	run := func(args ...string) string {
+		return gitRun(t, append([]string{"-C", dir, "-c", "user.name=A", "-c", "user.email=a@a"}, args...)...)
+	}
+	// every git that stages the work tree runs with GIT_WORK_TREE
+	var staged atomic.Int32
+	wip.probeEnv = func(env string) {
+		if strings.Contains(env, "GIT_WORK_TREE=") {
+			staged.Add(1)
+		}
+	}
+	os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b\n"), 0o644)
+	if code := postCommitWip(t, h); code != http.StatusServiceUnavailable {
+		t.Fatalf("an ask with HEAD at the start answered %d, want 503", code)
+	}
+	if n := staged.Load(); n != 0 {
+		t.Fatalf("the held-back ask ran %d staging gits, want none", n)
+	}
+	run("add", "-A")
+	run("commit", "-q", "-m", "work")
+	run("checkout", "-q", "--detach")
+	if code := postCommitWip(t, h); code != http.StatusServiceUnavailable {
+		t.Fatalf("an ask with a detached HEAD answered %d, want 503", code)
+	}
+	run("checkout", "-q", "factory/t-wip")
+	if code := postCommitWip(t, h); code != http.StatusOK {
+		t.Fatalf("an ask with a commit on the branch answered %d, want 200", code)
+	}
+
+	since := wip.end()
+	done := make(chan bool)
+	go func() { done <- wip.holdForAsk(since, 10*time.Second) }()
+	if code := postCommitWip(t, h); code != http.StatusServiceUnavailable {
+		t.Fatalf("a commit's ask after the agent's run answered %d, want 503", code)
+	}
+	if served := wip.served.Load(); served > since {
+		t.Fatalf("served = %d past the hold's baseline %d: a commit's ask after the agent's run would end the hold", served, since)
+	}
+	if code, _, _ := postWip(t, h); code != http.StatusOK {
+		t.Fatalf("factoryd's own ask answered %d, want 200", code)
+	}
+	if !<-done {
+		t.Fatal("the hold ran out although factoryd's own ask was answered")
 	}
 }
 

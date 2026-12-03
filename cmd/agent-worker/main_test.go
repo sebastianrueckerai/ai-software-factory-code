@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1745,7 +1746,7 @@ func TestCheckpointMeasuresTheAgentDiffWithoutRunningAgentPrograms(t *testing.T)
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if stat, _, _, _, err := ck.diff(ctx); err != nil || stat != (diffStat{}) {
+	if stat, _, _, _, _, err := ck.diff(ctx); err != nil || stat != (diffStat{}) {
 		t.Fatalf("untouched tree: stat = %+v, err = %v, want an empty diff", stat, err)
 	}
 
@@ -1753,7 +1754,7 @@ func TestCheckpointMeasuresTheAgentDiffWithoutRunningAgentPrograms(t *testing.T)
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("1\nX\n3\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "new.txt"), []byte("n1\nn2\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "brief.json"), []byte("{}\n"), 0o600)
-	stat, _, patch, _, err := ck.diff(ctx)
+	stat, _, patch, _, _, err := ck.diff(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1792,7 +1793,7 @@ func TestCheckpointMeasuresTheAgentDiffWithoutRunningAgentPrograms(t *testing.T)
 	fmt.Fprintf(cfg, "[url \"ext::sh -c touch%% %s%% #\"]\n\tinsteadOf = %s\n[protocol \"ext\"]\n\tallow = always\n", spyLog, dir)
 	cfg.Close()
 
-	stat, _, _, _, err = ck.diff(ctx)
+	stat, _, _, _, _, err = ck.diff(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1898,7 +1899,7 @@ func TestCheckpointToleratesFileRemovedDuringStaging(t *testing.T) {
 		}
 		return e.runGitCtx(ctx, d, env, args...)
 	}
-	stat, _, patch, _, err := ck.diff(context.Background())
+	stat, _, patch, _, _, err := ck.diff(context.Background())
 	if err != nil {
 		t.Fatalf("diff with a vanished file: %v", err)
 	}
@@ -1938,7 +1939,7 @@ func TestACheckpointReadsEachMergeBaseOnce(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644)
 	trace := filepath.Join(t.TempDir(), "trace.json")
 	ck.e.gitTrace = []string{"GIT_TRACE2_EVENT=" + trace}
-	if _, _, _, _, err := ck.diff(context.Background()); err != nil {
+	if _, _, _, _, _, err := ck.diff(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(trace)
@@ -2006,6 +2007,104 @@ func TestCheckpointLoopEmitsOnlyChanges(t *testing.T) {
 	diff, _ := ev.Detail["diff"].(map[string]any)
 	if ev.Kind != harness.EventCheckpoint || diff["files"] != 1 || diff["insertions"] != 2 || diff["deletions"] != 0 {
 		t.Fatalf("checkpoint = %+v", ev)
+	}
+}
+
+// A checkpoint names the agent's HEAD only while it is a commit to keep,
+// and a commit that leaves the diff as it was is a change of its own: the
+// commit is what factoryd's interim push takes. The session resumes from
+// an earlier push W past main. Its start, a checkout of main (behind W), a
+// detached HEAD on the commit and a merge under way name none.
+func TestCheckpointNamesTheAgentsHeadOnlyForACommitToKeep(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	seed, dir := t.TempDir(), filepath.Join(t.TempDir(), "repo")
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-c", "user.name=A", "-c", "user.email=a@a"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main", seed)
+	git("-C", seed, "commit", "-q", "--allow-empty", "-m", "base")
+	git("-C", seed, "checkout", "-q", "-b", "pushed")
+	os.WriteFile(filepath.Join(seed, "w.txt"), []byte("w\n"), 0o644)
+	git("-C", seed, "add", "-A")
+	git("-C", seed, "commit", "-q", "-m", "an earlier push")
+	pushed := git("-C", seed, "rev-parse", "HEAD")
+	git("-C", seed, "checkout", "-q", "main")
+	git("clone", "-q", seed, dir)
+	e := workerEnv{branch: "b", repoSHA: pushed}
+	base, mainHead, err := prepareRepo(dir, e)
+	if err != nil || base != pushed {
+		t.Fatalf("prepareRepo = %s, %v; want the earlier push %s as the start", base, err, pushed)
+	}
+	git("-C", dir, "checkout", "-q", "-b", "side")
+	os.WriteFile(filepath.Join(dir, "s.txt"), []byte("s\n"), 0o644)
+	git("-C", dir, "add", "-A")
+	git("-C", dir, "commit", "-q", "-m", "side")
+	git("-C", dir, "checkout", "-q", "b")
+	ck, err := newCheckpointer(dir, e, base, mainHead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// measured counts the checkpoints measured: each writes one tree
+	var measured atomic.Int64
+	ck.stage = func(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+		if len(args) > 0 && args[0] == "write-tree" {
+			defer measured.Add(1)
+		}
+		return e.runGitCtx(ctx, dir, env, args...)
+	}
+	events := make(chan harness.Event, 100)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ck.loop(ctx, 20*time.Millisecond, func(ev harness.Event) { events <- ev }, t.Logf)
+	}()
+	defer func() { cancel(); <-done }()
+	// next reads checkpoints until one names want: a checkpoint taken
+	// while git was still at work may name the HEAD before it
+	next := func(what, want string) {
+		t.Helper()
+		deadline := time.After(10 * time.Second)
+		for {
+			select {
+			case ev := <-events:
+				if head, ok := ev.Detail["head"].(string); ok && head == want {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("no checkpoint with head %q after %s", want, what)
+			}
+		}
+	}
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\nb\n"), 0o644)
+	next("a write on the start", "")
+	git("-C", dir, "add", "-A")
+	git("-C", dir, "commit", "-q", "-m", "work")
+	head := git("-C", dir, "rev-parse", "HEAD")
+	next("a commit", head)
+	git("-C", dir, "checkout", "-q", "main")
+	next("a checkout of main", "")
+	git("-C", dir, "checkout", "-q", "b")
+	next("the checkout back", head)
+	git("-C", dir, "checkout", "-q", "--detach")
+	next("a detached HEAD", "")
+	git("-C", dir, "checkout", "-q", "b")
+	next("the branch again", head)
+	git("-C", dir, "merge", "-q", "--no-ff", "--no-commit", "side")
+	next("a merge under way", "")
+	from := measured.Load()
+	for deadline := time.Now().Add(10 * time.Second); measured.Load() < from+3; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no three more checkpoints measured within 10 s")
+		}
+	}
+	if len(events) != 0 {
+		t.Fatalf("%d more checkpoints without a further change", len(events))
 	}
 }
 
@@ -2475,7 +2574,7 @@ func TestCheckpointMeasuresTheCardAsItsPushDoes(t *testing.T) {
 			gitRun(t, "-C", dir, "reset", "-q", "--hard", c1)
 			write(dir, "own.txt", "own\nmore\n")
 
-			if _, card, _, _, err := ck.diff(context.Background()); err != nil || card != (diffStat{Files: 1, Insertions: 2}) {
+			if _, card, _, _, _, err := ck.diff(context.Background()); err != nil || card != (diffStat{Files: 1, Insertions: 2}) {
 				t.Fatalf("card_diff = %+v (%v), want own.txt's 2 lines", card, err)
 			}
 		})
@@ -2532,7 +2631,7 @@ func TestCheckpointCountsAMoveByItsChangedLines(t *testing.T) {
 			os.MkdirAll(filepath.Join(dir, "b"), 0o755)
 			os.WriteFile(filepath.Join(dir, "b", "x.go"), []byte(tc.moved), 0o644)
 
-			stat, card, _, files, err := ck.diff(context.Background())
+			stat, card, _, files, _, err := ck.diff(context.Background())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2611,7 +2710,7 @@ func TestCheckpointNamesTheChangedFilesPastThePatchCut(t *testing.T) {
 	for _, name := range want {
 		os.WriteFile(filepath.Join(dir, name), body, 0o644)
 	}
-	_, _, patch, files, err := ck.diff(context.Background())
+	_, _, patch, files, _, err := ck.diff(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2654,7 +2753,7 @@ func TestCheckpointBoundsItsNames(t *testing.T) {
 	for i := range maxCheckpointFiles + 5 {
 		os.WriteFile(filepath.Join(deep, fmt.Sprintf("n%03d-%s", i, strings.Repeat("x", 100))), []byte("x\n"), 0o644)
 	}
-	_, _, _, files, err := ck.diff(context.Background())
+	_, _, _, files, _, err := ck.diff(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
