@@ -537,11 +537,11 @@ func TestRunSessionAgentInfoRequest(t *testing.T) {
 }
 
 // A pushed session leaves the agent's last message on the task row: its
-// recommendation and a not_reproduced line for the gates.
+// recommendation.
 func TestRunSessionKeepsTheAgentsLastWord(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix the slug", Repository: "sf/ai-software-factory-code", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
 	runner, _, store := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
-	last := "Fixed the slug check.\nnot_reproduced: the report's URL is gone; the check refused every dash"
+	last := "Fixed the slug check.\nThe report's URL is gone, and the check refused every dash."
 	logs := envLine(harness.Event{Kind: harness.EventFinished, Time: time.Now(), Detail: map[string]any{"success": true, "summary": last}}) + "\n" +
 		pushedLine("c0ffee") + "\n" + resultLine(true, "pushed branch factory/t1 at c0ffee")
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, nil, logs)

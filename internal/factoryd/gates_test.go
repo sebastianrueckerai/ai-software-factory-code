@@ -29,6 +29,7 @@ import (
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -3738,10 +3739,9 @@ func TestReportMergeRetriesExhausted(t *testing.T) {
 }
 
 // An alert-filed issue carries no reproduction and takes the agent's own:
-// the repro block of its last message, run at the base and
-// the head the same way and marked as the agent's; the issue's command
-// wins over it.
-func TestGateReproductionTakesTheAgentsReproBlock(t *testing.T) {
+// the command of its file_repro filing, run at the base and the head the
+// same way and marked as the agent's; the issue's command wins over it.
+func TestGateReproductionTakesTheAgentsFiledCommand(t *testing.T) {
 	for _, c := range []struct{ issue, want string }{
 		{"", "printf 'package links\\n' > r_test.go\ngo test ./internal/links -run TestRepro"},
 		{"make repro", "make repro"},
@@ -3749,7 +3749,7 @@ func TestGateReproductionTakesTheAgentsReproBlock(t *testing.T) {
 		task := gateTask
 		task.Source = SourceAlert
 		task.ReproCommand = c.issue
-		task.AgentSummary = "Fixed the bound.\n\n```repro\nprintf 'package links\\n' > r_test.go\ngo test ./internal/links -run TestRepro\n```\nMerge it."
+		task.AgentRepro = answers.ReproAnswer{Command: "printf 'package links\\n' > r_test.go\ngo test ./internal/links -run TestRepro"}
 		kube := newFakeKube()
 		r, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
 		var res ReproResult
@@ -3855,17 +3855,17 @@ func TestGateReproductionKeepsThePlainRefusalWithoutTheSignature(t *testing.T) {
 	}
 }
 
-// Only an alert's issue takes the agent's block: an outside
-// account's bug, a writer's issue and an API task without a command run no
-// reproduction, whatever the agent wrote.
-func TestGateReproductionIgnoresTheAgentsBlockOutsideAlerts(t *testing.T) {
+// Only an alert's issue takes the agent's command: an outside account's
+// bug, a writer's issue and an API task without a command run no
+// reproduction, whatever the agent filed.
+func TestGateReproductionIgnoresTheAgentsCommandOutsideAlerts(t *testing.T) {
 	for _, c := range []struct {
 		source, author string
 		writer         bool
 	}{{"webhook", "outsider", false}, {"webhook", "sebastian", true}, {"api", "factory-agent", true}} {
 		task := gateTask
 		task.Source, task.Author, task.AuthorWriter = c.source, c.author, c.writer
-		task.AgentSummary = "```repro\ngit log -1 | grep fix\n```\nMerge it."
+		task.AgentRepro = answers.ReproAnswer{Command: "git log -1 | grep fix"}
 		kube := newFakeKube()
 		r, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
 		val, err := execActivity(t, r, ActivityGateReproduction, "t1", int64(9), "c1")

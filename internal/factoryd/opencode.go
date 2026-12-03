@@ -896,16 +896,12 @@ const answersHeading = "Answers to this task's escalations (newest first, each w
 const toolsLine = "Factory tools: the MCP server factory-tools, each as factory-tools_<tool>."
 
 // codingFacts ends a coding session's brief with what its paragraph does
-// not say: the integration card's task, the alert's repro blocks and
-// what the checks need installed. When to call a tool is the tool's
-// description's.
+// not say: the integration card's task and what the checks need
+// installed. When to call a tool is the tool's description's.
 func codingFacts(brief harness.TaskBrief) string {
 	var parts []string
 	if brief.CardRole == RoleIntegration {
 		parts = append(parts, integrationLine)
-	}
-	if brief.AuthorStanding == harness.StandingTelemetry {
-		parts = append(parts, alertLines)
 	}
 	if line := installLine(brief.Image, brief.Tools); line != "" {
 		parts = append(parts, line)
@@ -914,14 +910,6 @@ func codingFacts(brief harness.TaskBrief) string {
 }
 
 const integrationLine = "This is the integration card: turn the spec's acceptance tests into Go tests under acceptance/ and make them pass."
-
-// alertLines is what a card filed from a SigNoz alert owes its last
-// message.
-const alertLines = "Open your last message with a ```repro block " +
-	"holding the shell command that reproduced the alert's fault: the factory runs it at the reproduction base — the commit live when the alert fired, pinned at the card's filing — " +
-	"where it must fail, and on your change, where it must pass. " +
-	"When your change guards a condition main no longer has (main already holds the fixed condition, so no tree shows the bug), open the block as " +
-	"```repro-in-test instead: a command that builds the pre-fix state within the test itself, which the factory runs on your change alone, the base the head."
 
 // installLine is the sentence on what the checks need: go install
 // and go run where image m has Go, npm where it has Node (the factory's

@@ -28,8 +28,8 @@ activities, each with a timeline step and a comment on the pull request:
 3. `GateReproduction`, when the task carries a reproduction
    (`repro_command`: the issue body's first fenced block labelled `repro`,
    or `repro_command` on `POST /tasks`; for an issue filed from a SigNoz
-   alert, which carries none, the repro block that opens the agent's last
-   message (no other issue takes the agent's),
+   alert, which carries none, the `command` the agent filed with
+   `file_repro` (no other issue takes the agent's),
    marked `ByAgent` for the review, which judges whether it tests the
    reported fault): a fresh sandbox namespace, a read
    token on the task's repository only, and one pod of the worker image
@@ -135,8 +135,8 @@ activities, each with a timeline step and a comment on the pull request:
    test was wrong. A plain review answer that carries `note`,
    `adjudicated`, `dropped`, `criteria`, `behaviours` or `gate_criteria`
    is refused. When the agent fixed
-   a fault it did not reproduce exactly (a `not_reproduced:` line in its
-   last message, which the brief asks for; `GateReproduction` comments it
+   a fault it did not reproduce exactly (`not_reproduced` filed with
+   `file_repro`; `GateReproduction` comments it
    and records "not reproduced" instead of "skipped"), the answer must
    carry `"strict_improvement": true|false`. A gateway refusal
    (`refused_budget` at the task's cap: "model review refused by the

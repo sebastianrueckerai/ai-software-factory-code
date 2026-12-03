@@ -765,15 +765,14 @@ func (r *Runner) GateReproduction(ctx context.Context, taskID string, pr int64, 
 		return ReproResult{}, err
 	}
 	// an alert-filed issue carries no reproduction: it takes the agent's
-	// own, which proves the fault the same way, failing at the base
-	// or, for a guard-class fix, constructing the pre-fix
-	// state within the test itself (roadmap 194); no other issue does
+	// file_repro command, which proves the fault the same way, failing at
+	// the base or, in test, constructing the pre-fix state within the
+	// test itself (roadmap 194); no other issue does
 	byAgent, inTest := false, false
-	if t.ReproCommand == "" && t.Source == SourceAlert {
-		t.ReproCommand, inTest = AgentRepro(t.AgentSummary)
-		byAgent = t.ReproCommand != ""
+	if t.ReproCommand == "" && t.Source == SourceAlert && t.AgentRepro.Command != "" {
+		t.ReproCommand, inTest, byAgent = t.AgentRepro.Command, t.AgentRepro.InTest, true
 	}
-	note := NotReproduced(t.AgentSummary)
+	note := t.AgentRepro.NotReproduced
 	if note != "" {
 		r.commentOnce(ctx, t, repo, pr, "The agent fixed a fault it did not reproduce exactly:\n\n"+fenced(r.untrusted(t, note))+
 			"\n\nThe model review is asked whether the change is a strict improvement with no drawback.")
@@ -1236,53 +1235,6 @@ func (r *Runner) commentOnce(ctx context.Context, t Task, repo Repo, pr int64, b
 	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, pr, body); err != nil {
 		log.Printf("task %s: comment once on #%d: %v", t.ID, pr, err)
 	}
-}
-
-// notReproducedPrefix opens the line of the agent's last message that
-// says it fixed a fault without reproducing it exactly, and why (the
-// session brief asks for it).
-const notReproducedPrefix = "not_reproduced:"
-
-// reproInTestFence opens a guard-class fix's reproduction (roadmap 194):
-// a command that constructs the pre-fix state within the test itself,
-// which the gate runs at the head with the base the head. Main already
-// holds the fixed condition, so no tree shows the bug.
-const reproInTestFence = "```repro-in-test"
-
-// AgentRepro is the reproduction the agent's last message names: its
-// first fenced block labelled repro-in-test (a guard-class fix's,
-// roadmap 194) or repro, and whether the in-test label opened it. ""
-// when it names none, or the block is empty or never closed.
-func AgentRepro(summary string) (cmd string, inTest bool) {
-	lines := strings.Split(strings.ReplaceAll(summary, "\r\n", "\n"), "\n")
-	for i, l := range lines {
-		switch strings.TrimSpace(l) {
-		case reproInTestFence:
-			inTest = true
-		case "```repro":
-		default:
-			continue
-		}
-		for j := i + 1; j < len(lines); j++ {
-			if strings.TrimSpace(lines[j]) == "```" {
-				return strings.TrimSpace(strings.Join(lines[i+1:j], "\n")), inTest
-			}
-		}
-		return "", inTest
-	}
-	return "", false
-}
-
-// NotReproduced is the agent's not_reproduced note in its last message
-// summary: the rest of the first line that opens with the prefix, "" when
-// there is none.
-func NotReproduced(summary string) string {
-	for _, line := range strings.Split(summary, "\n") {
-		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), notReproducedPrefix); ok {
-			return strings.TrimSpace(rest)
-		}
-	}
-	return ""
 }
 
 // readRepro follows the repro pod's log to its report, or to the start
