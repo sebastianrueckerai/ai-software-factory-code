@@ -10,7 +10,7 @@ tokens: {read: forgejo-ci-registrar, actions: forgejo-ci-registrar, merge: forge
 routines:
   - name: weekly-bump
     title: Update the fixed versions of outside software every week
-    why: Outside software held at one version misses its makers' fixes, so each week an agent updates it and the checks prove the update.
+    why: Outside software held at one version misses its makers' fixes, so each week a program moves it, and the checks decide which group lands.
     schedule:
       - cron: "0 6 * * 1"
     files: pull-request

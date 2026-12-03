@@ -168,6 +168,7 @@ type fakeStore struct {
 	// project + "/" + routine
 	routineStates map[string]RoutineState
 	routineRuns   map[string][]RoutineRun
+	bumpDrops     map[string][]BumpDrop
 	routineCursor int64
 	// monitorCursor is the monitor's cursor, nil until its first read
 	monitorCursor *int64
@@ -459,7 +460,7 @@ func (s *fakeStore) UnnamedOpenPlans(ctx context.Context) ([]Task, error) {
 func newFakeStore() *fakeStore {
 	return &fakeStore{tasks: map[string]Task{}, sessions: map[string]Session{},
 		started: map[string]bool{}, finished: map[string]time.Time{}, settled: map[string]bool{},
-		routineStates: map[string]RoutineState{}, routineRuns: map[string][]RoutineRun{}, closed: map[string]time.Time{},
+		routineStates: map[string]RoutineState{}, routineRuns: map[string][]RoutineRun{}, bumpDrops: map[string][]BumpDrop{}, closed: map[string]time.Time{},
 		callTotals: map[string]TaskCallTotals{}}
 }
 
@@ -3056,11 +3057,11 @@ func (s *fakeStore) BeginRoutineRun(ctx context.Context, r RoutineRun, skip bool
 	return run, true, nil
 }
 
-func (s *fakeStore) RoutineRunFiled(ctx context.Context, project, routine string, run int, taskID string, issue int64) error {
+func (s *fakeStore) RoutineRunFiled(ctx context.Context, project, routine string, run int, taskID string, issue int64, note string) error {
 	runs := s.routineRuns[project+"/"+routine]
 	for i := range runs {
 		if runs[i].Run == run && runs[i].Ended.IsZero() {
-			runs[i].Outcome, runs[i].TaskID, runs[i].Issue = "filed", taskID, issue
+			runs[i].Outcome, runs[i].TaskID, runs[i].Issue, runs[i].Note = "filed", taskID, issue, note
 			return nil
 		}
 	}
@@ -3094,6 +3095,25 @@ func (s *fakeStore) RoutineRuns(ctx context.Context, project, routine string, li
 	runs := slices.Clone(s.routineRuns[project+"/"+routine])
 	slices.Reverse(runs)
 	return runs[:min(limit, len(runs))], nil
+}
+
+func (s *fakeStore) BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error) {
+	return slices.Clone(s.bumpDrops[project+"/"+routine]), nil
+}
+
+func (s *fakeStore) EndBumpTrials(ctx context.Context, project, routine string, run int, note string, drops []BumpDrop) error {
+	key := project + "/" + routine
+	runs := s.routineRuns[key]
+	i := slices.IndexFunc(runs, func(r RoutineRun) bool { return r.Run == run })
+	if i < 0 {
+		return fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, ErrNotFound)
+	}
+	runs[i].Note = note
+	for _, d := range drops {
+		s.bumpDrops[key] = slices.DeleteFunc(s.bumpDrops[key], func(o BumpDrop) bool { return o.Group == d.Group && o.To == d.To })
+		s.bumpDrops[key] = append(s.bumpDrops[key], d)
+	}
+	return nil
 }
 
 func (s *fakeStore) RoutineRunOfTask(ctx context.Context, taskID string) (RoutineRun, bool, error) {

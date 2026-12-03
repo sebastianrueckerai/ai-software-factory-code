@@ -1864,7 +1864,9 @@ func (in *Intake) handlePullRequest(ctx context.Context, body []byte) error {
 	kind := "pull_request_closed"
 	if p.PullRequest.Merged {
 		kind = "pull_request_merged"
-		if p.PullRequest.MergeSHA != "" {
+		// the card's merge commit is its own pull request's: a bump card's
+		// trial merges another of its branch's pull requests
+		if p.PullRequest.MergeSHA != "" && (t.PRNumber == 0 || p.PullRequest.Index == t.PRNumber) {
 			if err := in.Store.SetTaskMergeCommit(ctx, taskID, p.PullRequest.MergeSHA); err != nil {
 				log.Printf("task %s: record the merge commit: %v", taskID, err)
 			}

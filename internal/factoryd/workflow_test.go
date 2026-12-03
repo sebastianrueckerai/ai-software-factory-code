@@ -264,6 +264,13 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 		ActivityCloseNotReproduced: func(ctx context.Context, taskID string) error { return nil },
 		ActivityRollCommit:         func(ctx context.Context, taskID string) (string, error) { return "", nil },
 		ActivityRerunChecks:        func(ctx context.Context, taskID, sha string) (string, error) { return "", nil },
+		ActivityBumpPlan:           func(ctx context.Context, taskID string) (BumpPlan, error) { return BumpPlan{}, nil },
+		ActivityBumpTrial:          func(ctx context.Context, taskID, group string) (BumpTrial, error) { return BumpTrial{}, nil },
+		ActivityBumpLand: func(ctx context.Context, taskID string, tr BumpTrial, head string) (BumpLanded, error) {
+			return BumpLanded{}, nil
+		},
+		ActivityBumpClose: func(ctx context.Context, taskID string, pr int64, why string) error { return nil },
+		ActivityBumpEnd:   func(ctx context.Context, taskID string, o BumpOutcome) error { return nil },
 		ActivityGateAudit: func(ctx context.Context, taskID string, pr PullRequest, commit string, g GateResults, round int) (AuditResult, error) {
 			return AuditResult{}, nil
 		},

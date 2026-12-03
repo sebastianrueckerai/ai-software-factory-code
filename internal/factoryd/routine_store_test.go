@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"math"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
@@ -221,20 +223,51 @@ func checkRoutineStore(t *testing.T, s routineCardStore) {
 		t.Fatalf("the toggle undone: %+v", st)
 	}
 
-	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 1, "t-1", 790); err != nil {
+	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 1, "t-1", 790, "moved go 1.26.10 → 1.26.11"); err != nil {
 		t.Fatal(err)
 	}
 	runs, err := s.RoutineRuns(ctx, "linkshort", "weekly-bump", 10)
 	if err != nil || len(runs) != 2 || runs[0].Run != 2 || !runs[0].Ended.IsZero() {
 		t.Fatalf("runs %+v %v", runs, err)
 	}
-	if r := runs[1]; r.Run != 1 || r.TaskID != "t-1" || r.Issue != 790 || r.Outcome != "filed" || !r.Ended.IsZero() || r.Started.IsZero() {
+	if r := runs[1]; r.Run != 1 || r.TaskID != "t-1" || r.Issue != 790 || r.Outcome != "filed" || r.Note != "moved go 1.26.10 → 1.26.11" || !r.Ended.IsZero() || r.Started.IsZero() {
 		t.Fatalf("the filed run %+v", r)
+	}
+
+	// the trial loop's end: the run's note, and each drop over an earlier
+	// drop of the same group and version
+	at := time.Date(2026, 12, 6, 7, 30, 0, 0, time.UTC)
+	goDrop := BumpDrop{Move: bump.Move{Group: "go", From: "1.26.10", To: "1.26.11"}, PR: 2402, At: at,
+		Checks: []FailedCheck{{Name: "pr / test (pull_request)", Tail: "FAIL", OnMain: true}}}
+	if err := s.EndBumpTrials(ctx, "linkshort", "weekly-bump", 1, "dropped go 1.26.10 → 1.26.11", []BumpDrop{goDrop}); err != nil {
+		t.Fatal(err)
+	}
+	again := goDrop
+	again.PR, again.At, again.Checks = 2502, at.Add(week), []FailedCheck{{Name: "image-build"}}
+	kit := BumpDrop{Move: bump.Move{Group: "buildkit", From: "v0.34.2", To: "v0.35.1"}, PR: 2503, At: at.Add(week), Checks: []FailedCheck{}}
+	if err := s.EndBumpTrials(ctx, "linkshort", "weekly-bump", 1, "dropped go 1.26.10 → 1.26.11 and buildkit v0.34.2 → v0.35.1", []BumpDrop{again, kit}); err != nil {
+		t.Fatal(err)
+	}
+	same := func(d, want BumpDrop) bool {
+		return d.Move == want.Move && d.PR == want.PR && d.At.Equal(want.At) && reflect.DeepEqual(d.Checks, want.Checks)
+	}
+	drops, err := s.BumpDrops(ctx, "linkshort", "weekly-bump")
+	if err != nil || len(drops) != 2 || !(same(drops[0], again) && same(drops[1], kit) || same(drops[0], kit) && same(drops[1], again)) {
+		t.Fatalf("drops %+v %v: want go's second drop over its first, and buildkit's", drops, err)
+	}
+	if other, err := s.BumpDrops(ctx, "linkshort", "audit"); err != nil || len(other) != 0 {
+		t.Fatalf("another routine's drops %+v %v", other, err)
+	}
+	if runs, err := s.RoutineRuns(ctx, "linkshort", "weekly-bump", 10); err != nil || runs[1].Note != "dropped go 1.26.10 → 1.26.11 and buildkit v0.34.2 → v0.35.1" {
+		t.Fatalf("the run's note after the trial loop %+v %v", runs, err)
+	}
+	if err := s.EndBumpTrials(ctx, "linkshort", "weekly-bump", 9, "", nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a trial loop's end on a run that never began: %v", err)
 	}
 	if last, err := s.RoutineRuns(ctx, "linkshort", "weekly-bump", 1); err != nil || len(last) != 1 || last[0].Run != 2 {
 		t.Fatalf("the last run %+v %v", last, err)
 	}
-	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 9, "t-9", 799); !errors.Is(err, ErrNotFound) {
+	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 9, "t-9", 799, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a run that never began filed: %v", err)
 	}
 	if err := s.EndRoutineRun(ctx, "linkshort", "weekly-bump", 9, "done", "", "", 0, 0); !errors.Is(err, ErrNotFound) {
@@ -248,7 +281,7 @@ func checkRoutineStore(t *testing.T, s routineCardStore) {
 	if err := s.EndRoutineRun(ctx, "linkshort", "weekly-bump", 3, "held", "held: #790 is still open", "t-1", 790, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 3, "t-3", 791); !errors.Is(err, ErrNotFound) {
+	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 3, "t-3", 791, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("an ended run filed: %v", err)
 	}
 	if got, ok, err := s.RoutineRunOfTask(ctx, "t-1"); err != nil || !ok || got.Run != 1 || got.Routine != "weekly-bump" || got.Project != "linkshort" || !got.Ended.IsZero() {

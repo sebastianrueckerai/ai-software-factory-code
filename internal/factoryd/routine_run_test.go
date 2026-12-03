@@ -259,15 +259,15 @@ func TestRoutineRunFilesAHumanCard(t *testing.T) {
 		t.Errorf("routine_ran %+v", ran)
 	}
 	title, body, _ := strings.Cut(card.Objective, "\n\n")
-	if title != "Update the fixed versions of outside software every week" || card.Why != "Outside software held at one version misses its makers' fixes, so each week an agent updates it and the checks prove the update." {
+	if title != "Update the fixed versions of outside software every week" || card.Why != "Outside software held at one version misses its makers' fixes, so each week a program moves it, and the checks decide which group lands." {
 		t.Errorf("title %q, why %q, objective %q", title, card.Why, card.Objective)
 	}
 	if !strings.Contains(body, "```\n\nInfo: The factory's lookup (`upstream-bump`) opened this card's pull request.") ||
-		!strings.Contains(body, "that is not this card's.\n\nfiled by the factory · routine weekly-bump · run 1\n\nChoices:\n- I did it\n- Have the factory do it\n- Not now\n\nThe factory asks. Answer on the card in the console or in the chat's inbox, or close this issue once decided.") {
+		!strings.Contains(body, "as their own work.\n\nfiled by the factory · routine weekly-bump · run 1\n\nChoices:\n- I did it\n- Have the factory do it\n- Not now\n\nThe factory asks. Answer on the card in the console or in the chat's inbox, or close this issue once decided.") {
 		t.Errorf("body:\n%s", body)
 	}
-	for _, want := range []string{"upstream-images.txt", "upstream-files.txt", "go test ./internal/reproducible", "govulncheck",
-		"go get <module>@<fixed version>", "`patch`", "`hold`", "`group <name>`", "no registry and no release page"} {
+	for _, want := range []string{"upstream-images.txt", "upstream-files.txt", "No agent works on this card.", "tries each moved group alone",
+		"main keeps its old version"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the card names no %s:\n%s", want, body)
 		}
@@ -282,7 +282,7 @@ func TestRoutineRunFilesAHumanCard(t *testing.T) {
 	}
 	asked := recordedEvents(r, EventQuestionAsked)
 	if len(asked) != 1 || asked[0].TaskID != card.ID || asked[0].Detail["ask"] != "Update the fixed versions of outside software every week" ||
-		asked[0].Detail["why"] != "Outside software held at one version misses its makers' fixes, so each week an agent updates it and the checks prove the update." || !reflect.DeepEqual(asked[0].Detail["choices"], []string{"I did it", "Have the factory do it", "Not now"}) ||
+		asked[0].Detail["why"] != "Outside software held at one version misses its makers' fixes, so each week a program moves it, and the checks decide which group lands." || !reflect.DeepEqual(asked[0].Detail["choices"], []string{"I did it", "Have the factory do it", "Not now"}) ||
 		asked[0].Detail["held"] != true || !reflect.DeepEqual(asked[0].Detail["labels"], []string{"human", "routine"}) {
 		t.Fatalf("question_asked %+v, want the card's one, held, labelled human and routine", asked)
 	}
@@ -347,7 +347,7 @@ func TestGoHandsTheCardOver(t *testing.T) {
 	if want := title + "\n\n" + text; n.Objective != want {
 		t.Fatalf("objective %q, want %q", n.Objective, want)
 	}
-	if len(issues.issues) != 1 || issues.issues[0] != title+"\n\n"+"Why: Outside software held at one version misses its makers' fixes, so each week an agent updates it and the checks prove the update.\n\n---\n\n"+text {
+	if len(issues.issues) != 1 || issues.issues[0] != title+"\n\n"+"Why: Outside software held at one version misses its makers' fixes, so each week a program moves it, and the checks decide which group lands.\n\n---\n\n"+text {
 		t.Fatalf("issues %q, want the hand-over's issue carrying the objective", issues.issues)
 	}
 	if got := issues.labels[71]; !slices.Equal(got, []string{"routine", "state/queued"}) {
@@ -424,7 +424,7 @@ func TestGoJoinsTheHandOverWithoutBlankLines(t *testing.T) {
 	if want := "Bump the dependencies\n\nhanded over by sebastian"; n.Objective != want {
 		t.Fatalf("objective %q, want %q", n.Objective, want)
 	}
-	if issues.issues[0] != "Bump the dependencies\n\n"+"Why: Outside software held at one version misses its makers' fixes, so each week an agent updates it and the checks prove the update.\n\n---\n\n"+"handed over by sebastian" {
+	if issues.issues[0] != "Bump the dependencies\n\n"+"Why: Outside software held at one version misses its makers' fixes, so each week a program moves it, and the checks decide which group lands.\n\n---\n\n"+"handed over by sebastian" {
 		t.Fatalf("the issue %q, want the objective", issues.issues[0])
 	}
 	if err := store.CreateTask(ctx, Task{ID: "t-one", Kind: "human", Status: "waiting-human", Repository: "sf/ai-software-factory-code",
@@ -516,7 +516,7 @@ func TestRoutineRunHeldWhileOpen(t *testing.T) {
 			issues.older = map[int64]string{781: "Update the fixed versions of outside software every week"}
 			store.tasks["t-781"] = Task{ID: "t-781", Kind: "human", Status: "waiting-human", Repository: "sf/ai-software-factory-code", IssueNumber: 781, Source: SourceRoutine}
 			last, _, _ := store.BeginRoutineRun(ctx, RoutineRun{Project: codeProject, Routine: "weekly-bump", Due: onTime.Add(-7 * 24 * time.Hour), Trigger: "cron"}, true)
-			if err := store.RoutineRunFiled(ctx, codeProject, "weekly-bump", last.Run, "t-781", 781); err != nil {
+			if err := store.RoutineRunFiled(ctx, codeProject, "weekly-bump", last.Run, "t-781", 781, ""); err != nil {
 				t.Fatal(err)
 			}
 			res, err := r.RoutineRun(ctx, RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: onTime})
@@ -553,7 +553,7 @@ func TestRoutineRunHeldWhileOpen(t *testing.T) {
 	store.tasks["t-781"] = Task{ID: "t-781", Kind: "human", Status: "done", Repository: "sf/ai-software-factory-code", IssueNumber: 781, Source: SourceRoutine,
 		FinishedAt: &onTime}
 	last, _, _ := store.BeginRoutineRun(ctx, RoutineRun{Project: codeProject, Routine: "weekly-bump", Due: onTime.Add(-7 * 24 * time.Hour), Trigger: "cron"}, true)
-	if err := store.RoutineRunFiled(ctx, codeProject, "weekly-bump", last.Run, "t-781", 781); err != nil {
+	if err := store.RoutineRunFiled(ctx, codeProject, "weekly-bump", last.Run, "t-781", 781, ""); err != nil {
 		t.Fatal(err)
 	}
 	if res, err := r.RoutineRun(ctx, RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: onTime}); err != nil ||
@@ -702,7 +702,7 @@ func TestRoutineRunNeedsMeToggle(t *testing.T) {
 		t.Fatalf("the flipped bump's card %+v", card)
 	}
 	if obj := card.Objective; !strings.HasPrefix(obj, "Update the fixed versions of outside software every week\n\nThe factory's lookup") ||
-		!strings.HasSuffix(obj, "that is not this card's.") || strings.Contains(obj, "Run the skill") {
+		!strings.HasSuffix(obj, "as their own work.") || strings.Contains(obj, "Run the skill") {
 		t.Errorf("objective:\n%s", obj)
 	}
 	if body := issues.issues[0]; strings.Contains(body, "Run the skill") || !strings.HasSuffix(body, "filed by the factory · routine weekly-bump · run 1") {
@@ -950,7 +950,7 @@ func TestTaskEndedFinishesTheRun(t *testing.T) {
 	store := newFakeStore()
 	due := time.Now().Truncate(time.Minute)
 	filed, _, _ := store.BeginRoutineRun(ctx, RoutineRun{Project: codeProject, Routine: "weekly-bump", Due: due.Add(-7 * 24 * time.Hour), Trigger: "cron"}, true)
-	if err := store.RoutineRunFiled(ctx, codeProject, "weekly-bump", filed.Run, "t-781", 781); err != nil {
+	if err := store.RoutineRunFiled(ctx, codeProject, "weekly-bump", filed.Run, "t-781", 781, ""); err != nil {
 		t.Fatal(err)
 	}
 	held, _, _ := store.BeginRoutineRun(ctx, RoutineRun{Project: codeProject, Routine: "weekly-bump", Due: due, Trigger: "cron"}, true)

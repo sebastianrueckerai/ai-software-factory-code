@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -68,7 +69,7 @@ type RoutineStore interface {
 	BeginRoutineRun(ctx context.Context, r RoutineRun, skip bool) (run RoutineRun, began bool, err error)
 	// RoutineRunFiled records the card a run filed and leaves the run open
 	// until EndRoutineRun. ErrNotFound for a run that never began or ended.
-	RoutineRunFiled(ctx context.Context, project, routine string, run int, taskID string, issue int64) error
+	RoutineRunFiled(ctx context.Context, project, routine string, run int, taskID string, issue int64, note string) error
 	EndRoutineRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64) error
 	// RepointRoutineRun moves the open run that filed taskID onto
 	// newTaskID and its issue: the go action's hand-over, so the hold
@@ -86,6 +87,13 @@ type RoutineStore interface {
 	// row of each project and moves the merge pass's cursor to through, in
 	// one transaction.
 	CountRoutineMerges(ctx context.Context, through int64, merged map[string]int) error
+	// BumpDrops are the groups the trial loop of the routine dropped, one
+	// for each group and version, oldest first.
+	BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error)
+	// EndBumpTrials records the end of run's trial loop in one transaction:
+	// note as the run's note, and each of drops over an earlier drop of its
+	// group and version.
+	EndBumpTrials(ctx context.Context, project, routine string, run int, note string, drops []BumpDrop) error
 }
 
 const routineStateColumns = `project, routine, merges, skip_next, skip_by, runs, needs_me, needs_me_by`
@@ -238,12 +246,12 @@ func (s *PGStore) BeginRoutineRun(ctx context.Context, r RoutineRun, skip bool) 
 }
 
 // RoutineRunFiled records the card a run filed — outcome "filed", the
-// task id and issue — and leaves the run open until EndRoutineRun;
+// task id and issue, and the note — and leaves the run open until EndRoutineRun;
 // ErrNotFound for a run that never began or already ended. The run
 // workflow files the card it just opened here.
-func (s *PGStore) RoutineRunFiled(ctx context.Context, project, routine string, run int, taskID string, issue int64) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE routine_runs SET outcome = 'filed', task_id = $4, issue_number = $5
-		WHERE project = $1 AND routine = $2 AND run = $3 AND ended IS NULL`, project, routine, run, taskID, issue)
+func (s *PGStore) RoutineRunFiled(ctx context.Context, project, routine string, run int, taskID string, issue int64, note string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE routine_runs SET outcome = 'filed', task_id = $4, issue_number = $5, note = $6
+		WHERE project = $1 AND routine = $2 AND run = $3 AND ended IS NULL`, project, routine, run, taskID, issue, note)
 	return routineRunChanged(res, err, project, routine, run)
 }
 
@@ -363,4 +371,52 @@ func (s *PGStore) MergedEvents(ctx context.Context, after int64, limit int) ([]E
 type RoutineRunStore interface {
 	RoutineStore
 	Project(ctx context.Context, name string) (Project, bool, error)
+}
+
+func (s *PGStore) BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT grp, from_version, version, pr, checks, dropped_at FROM bump_drops
+		WHERE project = $1 AND routine = $2 ORDER BY dropped_at, grp, version`, project, routine)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BumpDrop
+	for rows.Next() {
+		var d BumpDrop
+		var checks []byte
+		if err := rows.Scan(&d.Group, &d.From, &d.To, &d.PR, &checks, &d.At); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(checks, &d.Checks); err != nil {
+			return nil, fmt.Errorf("bump drop %s %s: checks: %w", d.Group, d.To, err)
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *PGStore) EndBumpTrials(ctx context.Context, project, routine string, run int, note string, drops []BumpDrop) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
+	for _, d := range drops {
+		checks, err := json.Marshal(d.Checks)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, dropped_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			ON CONFLICT (project, routine, grp, version) DO UPDATE SET from_version = EXCLUDED.from_version, run = EXCLUDED.run,
+				pr = EXCLUDED.pr, checks = EXCLUDED.checks, dropped_at = EXCLUDED.dropped_at`,
+			project, routine, d.Group, d.To, d.From, run, d.PR, checks, d.At); err != nil {
+			return err
+		}
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE routine_runs SET note = $4 WHERE project = $1 AND routine = $2 AND run = $3`, project, routine, run, note)
+	if err := routineRunChanged(res, err, project, routine, run); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

@@ -60,12 +60,12 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		r.routineRan(ctx, p.Repository, in, rt.Words(), run.Run, outcome, note, "", 0, poke)
 		return RoutineRunResult{Outcome: outcome, Note: note}, nil
 	}
-	filed := func(taskID string, issue int64, poke string) (RoutineRunResult, error) {
-		if err := r.Routines.RoutineRunFiled(ctx, in.Project, in.Routine, run.Run, taskID, issue); err != nil {
+	filed := func(taskID string, issue int64, note, poke string) (RoutineRunResult, error) {
+		if err := r.Routines.RoutineRunFiled(ctx, in.Project, in.Routine, run.Run, taskID, issue, note); err != nil {
 			return RoutineRunResult{}, err
 		}
-		r.routineRan(ctx, p.Repository, in, rt.Words(), run.Run, "filed", "", taskID, issue, poke)
-		return RoutineRunResult{Outcome: "filed", TaskID: taskID, Issue: issue}, nil
+		r.routineRan(ctx, p.Repository, in, rt.Words(), run.Run, "filed", note, taskID, issue, poke)
+		return RoutineRunResult{Outcome: "filed", Note: note, TaskID: taskID, Issue: issue}, nil
 	}
 
 	if run.Outcome == "skipped" {
@@ -109,7 +109,7 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		}
 		// the card's question_asked row pokes the inbox under the routine's
 		// decider line, tell quiet or not
-		return filed(t.ID, issue, "")
+		return filed(t.ID, issue, "", "")
 	case policy.FilesAgent:
 		b := RoutineCard(rt, brief)
 		objective := IssueObjective(b.Title, b.Body)
@@ -119,7 +119,7 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		if err != nil {
 			return RoutineRunResult{}, err
 		}
-		return filed(t.ID, ref.Number, told(fmt.Sprintf("%s Filed #%d %q.", NothingForYou, ref.Number, rt.Title)))
+		return filed(t.ID, ref.Number, "", told(fmt.Sprintf("%s Filed #%d %q.", NothingForYou, ref.Number, rt.Title)))
 	case policy.FilesPullRequest:
 		if rt.Pass == policy.PassFollow {
 			outcome, note, err := r.followPass(ctx, p, rt, run.Run)
@@ -136,7 +136,7 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 			if t.ID == "" {
 				return end("no change", note, "")
 			}
-			return filed(t.ID, ref.Number, told(fmt.Sprintf("%s Filed #%d %q.", NothingForYou, ref.Number, rt.Title)))
+			return filed(t.ID, ref.Number, note, told(fmt.Sprintf("%s Filed #%d %q.", NothingForYou, ref.Number, rt.Title)))
 		}
 		cards, err := r.TemplatePass(ctx)
 		if err != nil {

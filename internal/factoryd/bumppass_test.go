@@ -77,6 +77,12 @@ func (f *bumpForge) handler(t *testing.T, issues http.HandlerFunc) http.HandlerF
 		case p == codeRepoAPI+"/pulls" && r.Method == http.MethodPost:
 			f.pulls = append(f.pulls, in)
 			answer(http.StatusCreated, map[string]any{"number": 2400, "html_url": "https://git.example/sf/ai-software-factory-code/pulls/2400"})
+		case p == codeRepoAPI+"/pulls/2400" && r.Method == http.MethodGet:
+			answer(http.StatusOK, map[string]any{"number": 2400, "state": "open", "head": map[string]any{"sha": "c7", "ref": "factory/x"}})
+		case p == codeRepoAPI+"/issues/71" && r.Method == http.MethodGet:
+			answer(http.StatusOK, map[string]any{"number": 71, "state": "open"})
+		case strings.HasPrefix(p, codeForkAPI+"/git/commits/"):
+			answer(http.StatusOK, map[string]any{"sha": strings.TrimPrefix(p, codeForkAPI+"/git/commits/"), "commit": map[string]any{"message": "Update the fixed versions of outside software every week"}})
 		case p == codeRepoAPI+"/pulls/2400" && r.Method == http.MethodPatch:
 			f.patches = append(f.patches, in)
 			answer(http.StatusCreated, map[string]any{"number": 2400})
@@ -164,7 +170,7 @@ var bumped = bump.Result{
 		"upstream-files.txt": "node v24.22.3 node-v24.22.3-linux-x64.tar.xz https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz " + strings.Repeat("4", 64) + "\n",
 		"go.mod":             "module m\n\ntoolchain go1.26.11\n",
 	},
-	Report: bump.Report{Moved: []string{"node v24.22.2 → v24.22.3"},
+	Report: bump.Report{Moved: []string{"node v24.22.2 → v24.22.3"}, Groups: []bump.Move{{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.3"}},
 		Failed: []string{"ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:6ebb: GET https://ghcr.io/v2/cloudnative-pg/postgresql/tags/list?n=1000: 429 Too Many Requests"}},
 }
 
@@ -186,11 +192,11 @@ func TestRoutineRunBumpFilesTheCardOfItsPullRequest(t *testing.T) {
 		card.Objective != "Update the fixed versions of outside software every week\n\n"+strings.TrimSpace(brief)+"\n\n"+text {
 		t.Fatalf("card %+v", card)
 	}
-	if want := (RoutineRunResult{Outcome: "filed", TaskID: card.ID, Issue: 71}); res != want {
+	if want := (RoutineRunResult{Outcome: "filed", Note: "moved node v24.22.2 → v24.22.3", TaskID: card.ID, Issue: 71}); res != want {
 		t.Errorf("result %+v, want %+v", res, want)
 	}
 	// the card's summary names the pin the lookup could not resolve
-	if summary := "Summary: The factory's lookup moved 1 pin in this card's pull request. Its checks and review judge it, and an agent works on it only when a check fails. " +
+	if summary := "Summary: The factory's lookup moved 1 pin in this card's pull request. Its checks and review judge it, and no agent works on it. When a check fails after one re-run, the factory tries each group alone. " +
 		"Not resolved, kept as they were: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie.\n"; len(b.issues.issues) != 1 || !strings.Contains(b.issues.issues[0], summary) {
 		t.Errorf("issues %q, want the summary %q", b.issues.issues, summary)
 	}
@@ -231,8 +237,8 @@ func TestRoutineRunBumpFilesTheCardOfItsPullRequest(t *testing.T) {
 	if !(at("bump pod") >= 0 && at("bump pod") < at("copy pod") && at("copy pod") < at(read) && at(read) < at("POST "+codeRepoAPI+"/pulls")) {
 		t.Errorf("log %q: want the bump, the copy, the store's answer for the new pin, then the pull request", b.log)
 	}
-	if run := b.store.routineRuns[codeProject+"/weekly-bump"][0]; run.Outcome != "filed" || run.TaskID != card.ID {
-		t.Errorf("run %+v: want it filed with the card, so hold holds the next", run)
+	if run := b.store.routineRuns[codeProject+"/weekly-bump"][0]; run.Outcome != "filed" || run.TaskID != card.ID || run.Note != "moved node v24.22.2 → v24.22.3" {
+		t.Errorf("run %+v: want it filed with the card and the group it moved in its note", run)
 	}
 }
 
@@ -304,7 +310,7 @@ func TestRoutineRunBumpHoldsTheGroupsWhoseCopiesTheStoreLacks(t *testing.T) {
 	first := bump.Result{Files: map[string]string{"upstream-files.txt": vulndbLine + craneLine + node},
 		Report: bump.Report{Moved: []string{"govulndb 20261124T155600Z → 20261203T101500Z", "crane v0.22.1 → v0.22.2", "node v24.22.2 → v24.22.3"}}}
 	second := bump.Result{Files: map[string]string{"upstream-files.txt": node},
-		Report: bump.Report{Moved: []string{"node v24.22.2 → v24.22.3"},
+		Report: bump.Report{Moved: []string{"node v24.22.2 → v24.22.3"}, Groups: []bump.Move{{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.3"}},
 			Failed: []string{
 				"govulndb 20261124T155600Z: the store holds no copy of govulndb/20261203T101500Z/vulndb.zip: the copy before the pull request did not make it",
 				"crane v0.22.1: the store holds no copy of crane/v0.22.2/go-containerregistry_Linux_x86_64.tar.gz: the copy before the pull request did not make it"}}}

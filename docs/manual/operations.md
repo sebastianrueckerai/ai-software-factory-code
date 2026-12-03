@@ -150,8 +150,8 @@ PostgreSQL's from apt-archive.postgresql.org at exact versions. Nothing
 moves on its own: the code project's routine `weekly-bump` runs the bump
 pass every Sunday 06:00 (`files: pull-request`, `pass: bump` in its
 project file; `internal/factoryd/bumppass.go`) and holds while its card
-is open. A program looks up the new versions, and a model works only when
-a check fails:
+is open. A program looks up the new versions, the checks decide which
+group lands, and no model works on the bump:
 
 - **The lookup.** factoryd hands main's lists, Dockerfiles, `go.mod`,
   `go.sum` and plugin package files to a one-shot
@@ -214,11 +214,55 @@ a check fails:
   refused line with why, and the copy's findings. No pull request opens
   when the copy pod fails as a whole or when the store does not answer.
   A bump that moves nothing files nothing, and the run's note in the
-  routine's history names each refused line with why.
-- **The card.** Its run takes the pull request's head through the checks
-  and gates first; a check that fails goes to a session as its finding,
-  as on any card. The brief `routines/weekly-bump.md` in the
-  configuration says what such a session needs to know.
+  routine's history names each refused line with why. The run's note of a
+  bump that files its card names each group that moved, each group that
+  waits for a line, and each version tried again.
+- **The card.** No session starts on it. Its run takes the pull request's
+  head through the checks and gates as a pull request the factory opened
+  itself (`RunState.Bump`, `internal/factoryd/bumptrial.go`), and the
+  approval merges it when they pass. A red check runs once more at once
+  (the empty commit of `RerunChecks`), so a CI pod that its node killed
+  does not count. A check that fails again starts the trial loop.
+  Findings of the review or the audit go to the card's approval, as on
+  any pull request the factory opened.
+- **The trial loop.** factoryd closes the bump's pull request and deletes
+  its branch. It runs the lookup on the current main (`BumpPlan`) and
+  tries each group that moves there alone, one after the other: the
+  lookup with `-only <group>` moves that group and holds every other, the
+  copy into the store follows, and a pull request opens from the card's
+  branch (`BumpTrial`). Green checks merge it as `factory-merge`
+  (`BumpLand`), when the project's merge rule is `auto` and main still
+  stands at the trial's base, so the checks ran on the main the move
+  merges into. When main moved, the trial is built again on the new main,
+  three times at most, and then the group waits for the next bump. A red
+  check runs once more. A group still red is closed and its branch
+  deleted: main never holds it. A group that waits for a line does not
+  move, so it is not tried. A decision on the card, such as its issue
+  closed, stops the loop before the next group. Each step is its own
+  activity with its own bound (`BumpPlan` 23 minutes, `BumpTrial` 92,
+  `BumpLand` 24, the checks wait the project's checks bound), and the loop
+  as a whole has none. A usual week costs one run of the checks. A red
+  week costs one run for each moved group more, about 20 minutes each,
+  and a red group its re-run: the eleven groups of the week of 24
+  November take four to eight hours.
+- **What the run remembers.** Each dropped group is a row of
+  `bump_drops`: the group, the version it did not take and the version
+  main keeps, the trial's pull request, the failed checks with their
+  logs' last lines, and the time (`EndBumpTrials`). The next bump that
+  moves the group to the same version tries it again only by this loop,
+  which costs one run of the checks, and its text says so. The run's note
+  names what merged, each dropped group with its failed checks, each
+  group not tried to the end, and each group that waits for a line. The
+  card's comment holds the same report with the logs' last lines. The
+  card ends done when a group merged, else closed: it always ends, so a
+  dropped group does not hold the next week's bump.
+- **The store.** A trial copies only its own group's new lines. The copy
+  before the bump's pull request copied them already, and the store keeps
+  a version's first upload, so the trial's copy finds them in place and
+  uploads nothing. A trial of a version the bump's pull request did not
+  move, because main moved in between, copies that version once. A copy
+  only ever uploads the bytes of a pinned sha256, so the real move of the
+  same version later reads the same bytes.
 Each build imports and exports (`mode=max`)
 its image's layer cache in the in-cluster build cache,
 `build-cache.forgejo.svc.cluster.local:5000/cache/<image>:main` (infra

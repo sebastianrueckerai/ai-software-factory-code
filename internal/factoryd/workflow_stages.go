@@ -695,7 +695,9 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 			return nil, verdict{final: final, reason: why}, true
 		}
 		if checks.State == ChecksFailure {
-			if commit != t.redHead || commit == t.rerunHead {
+			// a bump's red head runs again at once, any other's when it
+			// comes back red
+			if commit != t.redHead && !t.bump || commit == t.rerunHead {
 				t.redHead = commit
 			} else {
 				if err := workflow.ExecuteActivity(t.short, ActivityRerunChecks, t.taskID, commit).Get(t.ctx, head); err != nil {
@@ -727,6 +729,10 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 		case ChecksTimeout:
 			return nil, verdict{final: "failed", reason: fmt.Sprintf("checks did not finish within %s", t.checksBound())}, true
 		case ChecksFailure:
+			if t.bump {
+				t.bumpRed = checks.Failed
+				return nil, verdict{trial: true, reason: "the checks failed after their one re-run"}, true
+			}
 			findings := checks.Findings
 			if len(findings) == 0 {
 				findings = []string{"the checks failed on " + commit}

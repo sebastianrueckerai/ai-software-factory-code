@@ -566,6 +566,10 @@ type RunState struct {
 	// any card's workflow (roadmap 187): its run verifies that pull request,
 	// it opens none of its own.
 	FactoryPR bool
+	// Bump: the card of a run of a routine of pass bump, a FactoryPR card:
+	// a red check of its pull request runs once more, then the trial loop
+	// takes the card (bumpTrials).
+	Bump bool
 	// Climbed: a session's findings went to the agent with the stronger
 	// rung (retry_stronger).
 	Climbed bool
@@ -629,9 +633,18 @@ const (
 type ChecksResult struct {
 	State    ChecksState
 	Findings []string
+	// Failed is each failed check of a failure, as its finding names it.
+	Failed []FailedCheck `json:",omitempty"`
 	// NoRunner says the checks are pending because no runner took any of
 	// their jobs.
 	NoRunner bool `json:",omitempty"`
+}
+
+// FailedCheck is one failed check of a head: the status's name, the last
+// lines of its job's log, and OnMain when main's head fails the same check.
+type FailedCheck struct {
+	Name, Tail string
+	OnMain     bool `json:",omitempty"`
 }
 
 // sessionGrace is how long past its own supervisor deadline a session may
@@ -1193,6 +1206,8 @@ type taskRun struct {
 	planCard          bool           // the task is its key's card in its parent plan (RunState.PlanCard)
 	rolling           bool           // a roll task's run: a fold wakes the approval wait
 	orphanPR          bool           // the card of a pull request factoryd opened outside a card's workflow: verify opens none
+	bump              bool           // the weekly bump's card (RunState.Bump)
+	bumpRed           []FailedCheck  // the bump's pull request's checks that failed after their one re-run
 	redHead           string         // the last head whose checks failed
 	rerunHead         string         // the head the last RerunChecks made
 	// beside are the gates scheduled beside the checks wait, in their
@@ -1294,6 +1309,9 @@ type verdict struct {
 	// rerun: a human asked to run a factory pull request's red checks
 	// again
 	rerun bool
+	// trial: the weekly bump's pull request failed its checks after their
+	// one re-run, and the trial loop takes the card
+	trial bool
 	// reask: a refused switch to the plan track voided the approval
 	// request, which is asked again
 	reask bool
@@ -1554,6 +1572,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	t.infoRequest = st.InfoRequest
 	t.standing, t.source, t.planCard = st.Standing, st.Source, st.PlanCard
 	t.orphanPR = st.FactoryPR && st.PR.Number != 0
+	t.bump = st.Bump
 	if st.PR.Number != 0 && (t.wipStart < versionWipStart || !st.Unfinished) {
 		t.judged = append(t.judged, st.Head)
 	}
@@ -2838,6 +2857,9 @@ func (t *taskRun) factoryPR(head string) (string, error) {
 	last := t.verify(head)
 	if last.final != "" {
 		return t.finish(last.final, last.reason)
+	}
+	if last.trial {
+		return t.bumpTrials()
 	}
 	if last.requested && t.factoryActions() {
 		return t.finish("closed", factoryPRClosed+": "+strings.Join(last.findings, "; "))

@@ -175,6 +175,11 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivityOpenTrip:                    r.openTrip,
 		ActivityRoutineRun:                  r.RoutineRun,
 		ActivityRoutineRunFailed:            r.RoutineRunFailed,
+		ActivityBumpPlan:                    r.BumpPlan,
+		ActivityBumpTrial:                   r.BumpTrial,
+		ActivityBumpLand:                    r.BumpLand,
+		ActivityBumpClose:                   r.BumpClose,
+		ActivityBumpEnd:                     r.BumpEnd,
 		ActivityParkForTool:                 r.ParkForTool,
 		ActivityImageArrived:                r.ImageArrived,
 		ActivityLeaveImagePark:              r.LeaveImagePark,
@@ -2561,6 +2566,10 @@ func (r *Runner) Reconcile(ctx context.Context, taskID string) (RunState, error)
 	}
 	st := RunState{Status: t.Status, Usage: t.Usage, Size: t.Size, Standing: t.Standing(), Report: t.Report(), Stronger: t.Source == SourceScreening,
 		Roll: t.Source == SourceRoll, FactoryPR: factoryPRSources(t.Source), Source: t.Source, PlanCard: t.PlanCard()}
+	if _, st.Bump, err = r.bumpCard(ctx, t); err != nil {
+		return RunState{}, err
+	}
+	st.FactoryPR = st.FactoryPR || st.Bump
 	if t.Status == "closing" {
 		st.ClosingFinal, st.ClosingReason = t.ClosingFinal, t.ClosingReason
 	}
@@ -3297,12 +3306,15 @@ func checksResult(cs CombinedStatus, baseURL string, excerptOf func(targetURL st
 				display = strings.TrimSuffix(baseURL, "/") + display
 			}
 			finding := fmt.Sprintf("check %q: %s — %s (%s)", s.Context, s.State, s.Description, display)
+			failed := FailedCheck{Name: s.Context}
 			if excerptOf != nil && target != "" {
 				if tail, err := excerptOf(target); err == nil && tail != "" {
+					failed.Tail = tail
 					finding += "\n" + tail
 				}
 			}
 			res.Findings = append(res.Findings, finding)
+			res.Failed = append(res.Failed, failed)
 		}
 		return res
 	}
@@ -3356,6 +3368,9 @@ func (r *Runner) annotateMainFailures(ctx context.Context, t Task, repo Repo, he
 		if mainFails && h >= 0 && r.sameFailures(ctx, t, repo, head.Statuses[h].TargetURL, onMain.TargetURL) {
 			res.Findings[i] += mainFailureSuffix + onMain.Context + ")"
 		}
+	}
+	for i, f := range res.Failed {
+		_, res.Failed[i].OnMain = failing[checkOf(f.Name)]
 	}
 }
 
