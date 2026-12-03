@@ -102,6 +102,8 @@ type CIRepo struct {
 	Cache string
 	// AgentCache is the claim of the project's agents' cache.
 	AgentCache string
+	// CacheGiB is the cap of each of the two caches.
+	CacheGiB int
 	// Staging is the namespace of the project's staging environment, which
 	// its main workflow's smokeLabel job smoke-tests; "" none.
 	Staging string
@@ -121,7 +123,7 @@ func CIReposOf(f *Forgejo, projects interface {
 			if !p.Coder() {
 				continue
 			}
-			r := CIRepo{Repo: p.Repo(), Token: f.Access(p).Actions, Cache: ciCacheName(p.Name), AgentCache: agentCacheName(p.Name)}
+			r := CIRepo{Repo: p.Repo(), Token: f.Access(p).Actions, Cache: ciCacheName(p.Name), AgentCache: agentCacheName(p.Name), CacheGiB: p.CacheGiB}
 			if p.Objects == policy.ObjectsFactory {
 				r.Project = p.Name
 				if e, ok := p.Staging(); ok {
@@ -443,32 +445,32 @@ func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiti
 	}
 }
 
-// cacheCapBytes is the size a project's cache directory on a node may
-// reach: infra's local-path setup prunes a directory above its
-// FACTORY_CACHE_CAP_MB (10240 by default). local-path enforces no limit and
-// a pod's request does not count the directory, which stays on the node up
-// to 14 days after its last claim, so the node-fit check reserves the cap
-// of every cache the factory runs on every node, whether or not a pod
-// mounts it now.
-const cacheCapBytes = 10 << 30
-
 // ciCacheName and agentCacheName are the claims of project name's CI and
 // agent caches.
 func ciCacheName(name string) string    { return "cache-ci-" + name }
 func agentCacheName(name string) string { return "cache-agent-" + name }
 
 // cacheReserve is the storage every node keeps for the caches of repos:
-// the cap of each distinct cache, once.
+// the cap of each distinct cache, once. A cache directory may reach its
+// project's cap (infra's local-path setup prunes it to the size its claim
+// requests); local-path enforces no limit and a pod's request does not
+// count the directory, which stays on the node up to 14 days after its
+// last claim, so every node keeps the cap of every cache the factory runs,
+// whether or not a pod mounts it now.
 func cacheReserve(repos []CIRepo) int64 {
-	names := map[string]bool{}
+	caps := map[string]int64{}
 	for _, r := range repos {
 		for _, c := range []string{r.Cache, r.AgentCache} {
 			if c != "" {
-				names[c] = true
+				caps[c] = int64(r.CacheGiB) << 30
 			}
 		}
 	}
-	return int64(len(names)) * cacheCapBytes
+	var sum int64
+	for _, b := range caps {
+		sum += b
+	}
+	return sum
 }
 
 // storageFit is the room each node has for runner pods, as one poll reads
@@ -934,7 +936,7 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 	}
 	if !kind.smoke {
 		steps = append(steps, ciSetupStep{"cache claim", func() error {
-			return s.kube.Create(ctx, core+"/persistentvolumeclaims", cacheClaim(repo.Cache))
+			return s.kube.Create(ctx, core+"/persistentvolumeclaims", cacheClaim(repo.Cache, repo.CacheGiB))
 		}})
 	}
 	if vm != nil {

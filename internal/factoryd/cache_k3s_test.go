@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // k3sCluster is a client on the API server FACTORYD_APISERVER (host:port),
@@ -67,7 +69,7 @@ func (c k3sCluster) taskNamespace(t *testing.T, ns, claim string) {
 		t.Fatal(err)
 	}
 	if err := retryForbidden(ctx, func() error {
-		return c.Create(ctx, "/api/v1/namespaces/"+ns+"/persistentvolumeclaims", cacheClaim(claim))
+		return c.Create(ctx, "/api/v1/namespaces/"+ns+"/persistentvolumeclaims", cacheClaim(claim, policy.DefaultCacheGiB))
 	}); err != nil {
 		t.Fatalf("factoryd's cache claim in %s: %v", ns, err)
 	}
@@ -227,8 +229,8 @@ func TestCacheRightsOnAnAPIServer(t *testing.T) {
 	c.taskNamespace(t, ns, claim)
 	claims := "/api/v1/namespaces/" + ns + "/persistentvolumeclaims"
 	c.asFactoryd()
-	refused("factoryd: a claim not named cache-*", c.Create(ctx, claims, cacheClaim("other")))
-	other := cacheClaim("cache-other")
+	refused("factoryd: a claim not named cache-*", c.Create(ctx, claims, cacheClaim("other", policy.DefaultCacheGiB)))
+	other := cacheClaim("cache-other", policy.DefaultCacheGiB)
 	other["spec"].(map[string]any)["storageClassName"] = "local-path"
 	refused("factoryd: a cache claim of another class", c.Create(ctx, claims, other))
 	for field, value := range map[string]any{
@@ -237,24 +239,24 @@ func TestCacheRightsOnAnAPIServer(t *testing.T) {
 		"dataSource":    map[string]any{"kind": "PersistentVolumeClaim", "name": claim},
 		"dataSourceRef": map[string]any{"kind": "PersistentVolumeClaim", "name": claim},
 	} {
-		pinned := cacheClaim("cache-pinned-" + strings.ToLower(field))
+		pinned := cacheClaim("cache-pinned-"+strings.ToLower(field), policy.DefaultCacheGiB)
 		pinned["spec"].(map[string]any)[field] = value
 		refused("factoryd: a cache claim with "+field, c.Create(ctx, claims, pinned))
 	}
 
 	// anyone else, in factoryd's namespaces or their own (review-task113 I1)
 	c.asAdmin()
-	refused("admin: a factory-cache claim in a factory-agents namespace", c.Create(ctx, claims, cacheClaim("cache-ci-ai-software-factory-code")))
+	refused("admin: a factory-cache claim in a factory-agents namespace", c.Create(ctx, claims, cacheClaim("cache-ci-ai-software-factory-code", policy.DefaultCacheGiB)))
 	if err := c.CreateNamespace(ctx, plain, map[string]string{"pod-security.kubernetes.io/enforce": "restricted"}); err != nil {
 		t.Fatal(err)
 	}
 	plainClaims := "/api/v1/namespaces/" + plain + "/persistentvolumeclaims"
-	refused("admin: a factory-cache claim in its own namespace", c.Create(ctx, plainClaims, cacheClaim("cache-ci-ai-software-factory-code")))
-	beta := cacheClaim("cache-beta")
+	refused("admin: a factory-cache claim in its own namespace", c.Create(ctx, plainClaims, cacheClaim("cache-ci-ai-software-factory-code", policy.DefaultCacheGiB)))
+	beta := cacheClaim("cache-beta", policy.DefaultCacheGiB)
 	delete(beta["spec"].(map[string]any), "storageClassName")
 	beta["metadata"].(map[string]any)["annotations"] = map[string]any{"volume.beta.kubernetes.io/storage-class": "factory-cache"}
 	refused("admin: a factory-cache claim by the beta annotation", c.Create(ctx, plainClaims, beta))
-	local := cacheClaim("data")
+	local := cacheClaim("data", policy.DefaultCacheGiB)
 	local["spec"].(map[string]any)["storageClassName"] = "local-path"
 	if err := c.Create(ctx, plainClaims, local); err != nil {
 		t.Errorf("admin: a local-path claim: %v, want admitted", err)

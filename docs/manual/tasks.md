@@ -153,9 +153,12 @@ CI pods are bound apart from the work bound. The CI spawner starts a
 runner pod only on a node with room for its ephemeral storage, CPU and
 memory, and pins the pod there: the node's allocatable less what every pod
 placed on it requests, in every namespace, as the scheduler counts it, and
-less the storage of the pods still unplaced and 10 GiB for each cache the
+less the storage of the pods still unplaced and the cap of each cache the
 factory runs (each project's CI cache and agent cache) on every node, since
 a cache's directory stays on a node up to 14 days after its last pod. A
+project file's `cache_gib` sets the cap of its two caches, 1 to 10 GiB,
+10 when absent; the cache's claim requests it, and infra's local-path
+setup prunes the directory to it. A
 node with a NoSchedule or NoExecute taint takes none. A job that does not
 fit stays queued in Forgejo, and the log names the shortfall.
 `CI_MAX_CONCURRENT` stays the outer cap.
