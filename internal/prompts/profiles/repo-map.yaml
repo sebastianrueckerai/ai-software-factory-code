@@ -7,8 +7,8 @@ paragraph: repo-map
 facts: session
 answer: ""
 tools:
-  builtin: [glob, grep, outline, read]
-  gateway: [file_map, manual]
+  builtin: [outline, glob, grep, read]
+  gateway: [manual, file_map]
   chat: []
 agents_md: true
 budget_words: 347

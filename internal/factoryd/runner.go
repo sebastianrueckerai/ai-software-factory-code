@@ -3260,7 +3260,7 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 		cloneEnv = append(cloneEnv, map[string]any{"name": "TASK_PR", "value": strconv.FormatInt(t.PRNumber, 10)})
 	}
 	env = append(env, map[string]any{"name": "STEP", "value": s.step})
-	if c := s.change; !c.Empty() {
+	if c := s.change; len(c.RemoveTools)+len(c.AddSkills)+len(c.RemoveSkills) > 0 {
 		change, _ := json.Marshal(c)
 		env = append(env, map[string]any{"name": "STEP_CHANGE", "value": string(change)})
 	}

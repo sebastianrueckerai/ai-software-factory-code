@@ -129,6 +129,9 @@ type ChatToolCall struct {
 	// human's audit: every step's call and answer. The model never reads
 	// it; the report is the result.
 	Trail string `json:"trail,omitempty"`
+	// Handed is the skill whose text the call answered with in place of
+	// running: the first call of a tool with instructions in its thread.
+	Handed string `json:"handed,omitempty"`
 	// Proposal is the token of a call proposed to the member.
 	Proposal string `json:"proposal,omitempty"`
 	// Status is the HTTP status a refused call answered, 0 for one that

@@ -11,13 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The first byte of the SHA-256 of s-000000000003 is 0x26, even, so chance
-// gives that session the gate; of s-000000000001 it is 0x19, odd, so that
-// session runs direct (sha256sum).
-const (
-	gatedSession  = "s-000000000003"
-	directSession = "s-000000000001"
-)
+const gatedSession = "s-000000000003"
 
 type gateEnv struct {
 	session   *mcp.ClientSession
@@ -26,14 +20,10 @@ type gateEnv struct {
 	delegator *fakeDelegator
 }
 
-// newGateEnv is an MCP session of a coding-card caller named session, on a
-// project whose coding-card step has the gate set to gate.
-func newGateEnv(t *testing.T, session, gate string) *gateEnv {
+// newGateEnv is an MCP session of a coding-card caller named session.
+func newGateEnv(t *testing.T, session string) *gateEnv {
 	t.Helper()
 	pv := toolPolicy(policy.ToolCap{})
-	project := pv.Projects["code"]
-	project.Steps = map[string]policy.StepChange{"coding-card": {Gate: gate}}
-	pv.Projects["code"] = project
 	task := running("coder")
 	e := &gateEnv{store: newMemStore(task), escalator: &fakeEscalator{}, delegator: &fakeDelegator{}}
 	c := &toolCaller{pv: &pv, task: task, session: session, step: "coding-card"}
@@ -81,17 +71,17 @@ var (
 )
 
 func TestGateFirstCallHandsOutTheSkillAndTheSecondRuns(t *testing.T) {
-	e := newGateEnv(t, gatedSession, "chance")
+	e := newGateEnv(t, gatedSession)
 	text, isErr := e.call(t, policy.ToolEscalate, anEscalation)
-	if want := skillText(t, "ask-human") + "\n\nNow call escalate again, written this way."; isErr || text != want {
+	if want := skillText(t, "escalate") + "\n\nNow call escalate again, written this way."; isErr || text != want {
 		t.Fatalf("the first escalate = %q (error %v), want %q", text, isErr, want)
 	}
 	if len(e.escalator.calls) != 0 {
 		t.Fatalf("the first escalate asked a human: %v", e.escalator.calls)
 	}
 	rows := e.store.auditRows()
-	if a := rows[len(rows)-1]; a.Decision != "skill_handed" || a.Tool != policy.ToolEscalate || a.Reason != "ask-human" || a.Session != gatedSession {
-		t.Fatalf("the hand-out's audit row = %+v, want skill_handed of ask-human on escalate in the session", a)
+	if a := rows[len(rows)-1]; a.Decision != "skill_handed" || a.Tool != policy.ToolEscalate || a.Reason != "escalate" || a.Session != gatedSession || a.Step != "coding-card" {
+		t.Fatalf("the hand-out's audit row = %+v, want skill_handed of escalate on escalate in the session and step coding-card", a)
 	}
 	if text, isErr := e.call(t, policy.ToolEscalate, anEscalation); isErr || !strings.HasPrefix(text, "escalated; this session will end") || len(e.escalator.calls) != 1 {
 		t.Fatalf("the second escalate = %q (error %v) with %d calls, want it to run", text, isErr, len(e.escalator.calls))
@@ -99,7 +89,7 @@ func TestGateFirstCallHandsOutTheSkillAndTheSecondRuns(t *testing.T) {
 }
 
 func TestGateTheOtherToolOfTheSkillRunsAtOnce(t *testing.T) {
-	e := newGateEnv(t, gatedSession, "on")
+	e := newGateEnv(t, gatedSession)
 	if text, _ := e.call(t, policy.ToolEscalate, map[string]any{}); !strings.HasSuffix(text, "Now call escalate again, written this way.") {
 		t.Fatalf("the first escalate with no arguments = %q, want the hand-out", text)
 	}
@@ -107,19 +97,19 @@ func TestGateTheOtherToolOfTheSkillRunsAtOnce(t *testing.T) {
 		t.Fatalf("request_info after escalate's hand-out = %q (error %v), want it to run", text, isErr)
 	}
 	text, isErr := e.call(t, policy.ToolDelegate, aDelegation)
-	if want := skillText(t, "delegate-card") + "\n\nNow call delegate again, written this way."; isErr || text != want || len(e.delegator.calls) != 0 {
+	if want := skillText(t, "delegate") + "\n\nNow call delegate again, written this way."; isErr || text != want || len(e.delegator.calls) != 0 {
 		t.Fatalf("the first delegate = %q (error %v, %d filed), want the hand-out of another skill", text, isErr, len(e.delegator.calls))
 	}
 }
 
 func TestGateAManualReadLiftsTheGate(t *testing.T) {
-	e := newGateEnv(t, gatedSession, "on")
-	if text, isErr := e.call(t, policy.ToolManual, map[string]any{"topic": "delegate-card"}); isErr || text != skillText(t, "delegate-card") {
-		t.Fatalf("manual of delegate-card = %q (error %v), want the skill's body", text, isErr)
+	e := newGateEnv(t, gatedSession)
+	if text, isErr := e.call(t, policy.ToolManual, map[string]any{"topic": "delegate"}); isErr || text != skillText(t, "delegate") {
+		t.Fatalf("manual of delegate = %q (error %v), want the skill's body", text, isErr)
 	}
 	rows := e.store.auditRows()
-	if a := rows[len(rows)-1]; a.Decision != "skill_read" || a.Tool != policy.ToolManual || a.Reason != "delegate-card" || a.Session != gatedSession {
-		t.Fatalf("the read's audit row = %+v, want skill_read of delegate-card on manual in the session", a)
+	if a := rows[len(rows)-1]; a.Decision != "skill_read" || a.Tool != policy.ToolManual || a.Reason != "delegate" || a.Session != gatedSession {
+		t.Fatalf("the read's audit row = %+v, want skill_read of delegate on manual in the session", a)
 	}
 	if text, isErr := e.call(t, policy.ToolDelegate, aDelegation); isErr || len(e.delegator.calls) != 1 {
 		t.Fatalf("delegate after the manual's read = %q (error %v), want it to run", text, isErr)
@@ -129,44 +119,26 @@ func TestGateAManualReadLiftsTheGate(t *testing.T) {
 	}
 }
 
-func TestGateIsPerSession(t *testing.T) {
-	e := newGateEnv(t, gatedSession, "on")
-	e.store.addAudit(AuditRow{TaskID: "42", Session: "s-earlier", Tool: policy.ToolEscalate, Decision: "skill_handed", Reason: "ask-human"})
-	if text, _ := e.call(t, policy.ToolEscalate, anEscalation); !strings.HasSuffix(text, "Now call escalate again, written this way.") {
-		t.Fatalf("escalate = %q, want the hand-out: the task's earlier session had it, this one did not", text)
+// The topic request_info reads escalate's instructions, so after it
+// escalate runs at its first call too.
+func TestGateAReadOfAToolsTopicLiftsTheGateOfItsSkill(t *testing.T) {
+	e := newGateEnv(t, gatedSession)
+	if text, isErr := e.call(t, policy.ToolManual, map[string]any{"topic": "request_info"}); isErr || text != skillText(t, "escalate") {
+		t.Fatalf("manual of request_info = %q (error %v), want escalate's body", text, isErr)
+	}
+	rows := e.store.auditRows()
+	if a := rows[len(rows)-1]; a.Decision != "skill_read" || a.Reason != "escalate" {
+		t.Fatalf("the read's audit row = %+v, want skill_read of escalate", a)
+	}
+	if text, isErr := e.call(t, policy.ToolEscalate, anEscalation); isErr || !strings.HasPrefix(text, "escalated; this session will end") {
+		t.Fatalf("escalate after the read of request_info = %q (error %v), want it to run", text, isErr)
 	}
 }
 
-// A session without the gate is today's session: every gated tool runs at
-// its first call, and the manual lists the factory and the four skills.
-func TestGateLeavesADirectSessionAlone(t *testing.T) {
-	const head = "Call manual with one of these topics:\n" +
-		"factory: how the factory works: the card states, the gates, the process\n" +
-		"debugging: when an error does not show its cause, or a reported fault does not happen"
-	today := head + "\n" +
-		"delegate-card: before delegate\n" +
-		"ask-human: before escalate or request_info\n" +
-		"request-tool: when a command needs a program the sandbox lacks"
-	for name, tc := range map[string]struct{ session, gate string }{
-		"no gate key":      {gatedSession, ""},
-		"off":              {gatedSession, "off"},
-		"chance, odd hash": {directSession, "chance"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			e := newGateEnv(t, tc.session, tc.gate)
-			if got, isErr := e.call(t, policy.ToolManual, nil); isErr || got != today {
-				t.Errorf("manual = %q (error %v), want today's %q", got, isErr, today)
-			}
-			if text, isErr := e.call(t, policy.ToolEscalate, anEscalation); isErr || !strings.HasPrefix(text, "escalated; this session will end") {
-				t.Errorf("the first escalate = %q (error %v), want it to run", text, isErr)
-			}
-			if text, isErr := e.call(t, policy.ToolDelegate, aDelegation); isErr || len(e.delegator.calls) != 1 {
-				t.Errorf("the first delegate = %q (error %v), want it to run", text, isErr)
-			}
-		})
-	}
-	gated := newGateEnv(t, gatedSession, "chance")
-	if got, isErr := gated.call(t, policy.ToolManual, nil); isErr || got != head {
-		t.Errorf("the gated manual = %q (error %v), want %q", got, isErr, head)
+func TestGateIsPerSession(t *testing.T) {
+	e := newGateEnv(t, gatedSession)
+	e.store.addAudit(AuditRow{TaskID: "42", Session: "s-earlier", Tool: policy.ToolEscalate, Decision: "skill_handed", Reason: "escalate"})
+	if text, _ := e.call(t, policy.ToolEscalate, anEscalation); !strings.HasSuffix(text, "Now call escalate again, written this way.") {
+		t.Fatalf("escalate = %q, want the hand-out: the task's earlier session had it, this one did not", text)
 	}
 }

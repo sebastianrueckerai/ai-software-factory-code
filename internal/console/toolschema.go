@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
@@ -59,25 +58,25 @@ func threadTools(rows []factoryd.ChatMessage) []string {
 	return slices.DeleteFunc(slices.Clone(policy.ChatTools), func(name string) bool { return !fetched[name] })
 }
 
-// change is the project's change to the project agent's step as the thread
-// runs it: the gate's chance is settled by the thread's ID.
+// change is the project agent's step as the thread runs it: without the
+// tools of a skill that the thread is not offered.
 func (t *turn) change() policy.StepChange {
-	change := t.tree.StepChangeOf(t.p.Repository, "project-agent").Resolve("c-" + strconv.FormatInt(t.conv, 10))
-	change.RemoveTools = slices.Concat(change.RemoveTools, slices.DeleteFunc(prompts.SkillTools("project-agent"), t.offers))
-	return change
+	return policy.StepChange{RemoveTools: slices.DeleteFunc(prompts.SkillTools("project-agent"), t.offers)}
 }
 
 // threadSkills are the skills whose text the thread's rows hold: the topics
-// its manual calls read, and the skill of each tool with a gate that a row
-// called, as that tool's first call answered with the skill's text.
+// its manual calls read, and the skill of each tool that a row called, as
+// that tool's first call answered with the skill's text.
 func threadSkills(rows []factoryd.ChatMessage, change policy.StepChange) []string {
 	var skills []string
 	for _, m := range rows {
 		for _, c := range m.ToolCalls {
 			var in toolInput
 			if c.Name == policy.ToolManual && json.Unmarshal([]byte(c.Arguments), &in) == nil {
-				skills = append(skills, in.Topic)
-			} else if skill, ok := prompts.GatedBy("project-agent", c.Name, change); ok {
+				if skill, _, ok := prompts.Skill("project-agent", in.Topic, change); ok {
+					skills = append(skills, skill)
+				}
+			} else if skill, _, ok := prompts.Gate("project-agent", c.Name, change); ok {
 				skills = append(skills, skill)
 			}
 		}
@@ -85,14 +84,15 @@ func threadSkills(rows []factoryd.ChatMessage, change policy.StepChange) []strin
 	return skills
 }
 
-// gate sets result to the skill's text at the first call of a gated tool
-// in a gated thread, which then does not run. False lets the call run.
+// gate sets result to the skill's text at the first call of a tool with
+// instructions in a thread, which then does not run. False lets the call
+// run.
 func (t *turn) gate(tool string, result *string) bool {
 	skill, text, ok := prompts.Gate("project-agent", tool, t.change())
 	if !ok || slices.Contains(t.skills, skill) {
 		return false
 	}
-	t.skills, *result = append(t.skills, skill), text
+	t.skills, t.handed, *result = append(t.skills, skill), skill, text
 	return true
 }
 
@@ -193,9 +193,9 @@ func (t *turn) manual(topic string) (string, error) {
 	case prompts.ManualFactory:
 		return t.systemText()
 	}
-	body, ok := prompts.Skill("project-agent", topic, t.change())
+	skill, body, ok := prompts.Skill("project-agent", topic, t.change())
 	if ok {
-		t.skills = append(t.skills, topic)
+		t.skills = append(t.skills, skill)
 	}
 	return body, nil
 }

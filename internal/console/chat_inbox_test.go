@@ -119,7 +119,7 @@ func TestChatInboxAskStandsPastAPoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.replies = [][]string{{call(1, "ask", `{"ask":"Snapshots nightly?","choices":["Yes","No"]}`)}}
+	g.replies = [][]string{{call(1, "ask", `{"ask":"Snapshots nightly?","choices":["Yes","No"]}`)}, {call(2, "ask", `{"ask":"Snapshots nightly?","choices":["Yes","No"]}`)}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", inbox, "wake_ask", "#13 asks about snapshots."); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
@@ -140,8 +140,9 @@ func TestChatInboxAskStandsPastAPoke(t *testing.T) {
 	equal(t, "the inbox read", out[0], fmt.Sprintf("The inbox of sebastian on ai-software-factory-code:\n"+
 		"%d 10-11 09:30Z ask: Snapshots nightly? (open)\n"+
 		"%d 10-11 09:30Z poke #11: #11 merged. (seen)\n"+
+		"%d 10-11 09:30Z assistant: called ask\n"+
 		"%d 10-11 09:30Z wake turn: #13 asks about snapshots.\n"+
-		"That is the whole window.", row.ID, pokeID, row.ID-1))
+		"That is the whole window.", row.ID, pokeID, row.ID-1, row.ID-2))
 
 	g.replies = [][]string{{say("Nightly, then.")}}
 	if code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {strconv.FormatInt(inbox, 10)},

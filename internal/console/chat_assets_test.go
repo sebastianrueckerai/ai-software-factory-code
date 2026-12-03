@@ -16,7 +16,8 @@ import (
 // holds img1, a PNG, and img2, a JPEG.
 func assetRig(t *testing.T) (r *rig, g *chatGateway, jpg []byte, post func(args ...string) []string) {
 	t.Helper()
-	r, _, g = newChatRig(t)
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card")
 	r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
 	var b bytes.Buffer
 	if err := jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, 1, 1)), nil); err != nil {

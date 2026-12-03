@@ -296,6 +296,10 @@ func newReplayRig(t *testing.T, fx Fixture) *replayRig {
 
 // seed writes the card, its plan with one revision that holds it, and its
 // dependencies as the fixture records them.
+// recordedReasonKinds names a recorded check-in's reason kind as the
+// answer tool's enum names it now.
+var recordedReasonKinds = strings.NewReplacer("policy class", CheckPolicyClass, " ", "_")
+
 func (g *replayRig) seed() {
 	g.t.Helper()
 	ctx := context.Background()
@@ -666,7 +670,7 @@ func (g *replayRig) runSession(ctx context.Context, in SessionInput) (SessionRes
 	id := fmt.Sprintf("s%d", n)
 	res := SessionResult{Outcome: SessionOutcome(s.Outcome), SessionID: id, Commit: s.Commit, Summary: s.Summary}
 	if s.CheckIn != nil {
-		res.CheckIn = &CheckInOutcome{Decision: s.CheckIn.Decision, ReasonKind: strings.ReplaceAll(s.CheckIn.ReasonKind, " ", "_"), Reason: s.CheckIn.Reason,
+		res.CheckIn = &CheckInOutcome{Decision: s.CheckIn.Decision, ReasonKind: recordedReasonKinds.Replace(s.CheckIn.ReasonKind), Reason: s.CheckIn.Reason,
 			Record: &CheckInRecord{Moment: s.CheckIn.Moment, Session: id, Decision: s.CheckIn.Decision, Reason: s.CheckIn.Reason}}
 		if res.Outcome == OutcomeCheckinHuman {
 			res.Reason = s.CheckIn.Reason

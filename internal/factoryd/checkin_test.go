@@ -1138,7 +1138,7 @@ func TestParseCheckinAnswerRefusesOutsideItsEnums(t *testing.T) {
 	}
 	ask := moments["gate"]
 	_, err := parseCheckinAnswer(`{"decision":"hand_up","reason_kind":"policy class","reason":"r"}`, ask)
-	if err == nil || err.Error() != `unknown reason_kind "policy class"; allowed: goal_conflict, spend_above_policy, policy_class, access_factory_lacks` {
+	if err == nil || err.Error() != `unknown reason_kind "policy class"; allowed: goal_conflict, spend_above_policy, change_needs_human_approval, access_factory_lacks` {
 		t.Fatalf("a free-text reason_kind = %v, want the reason kind named", err)
 	}
 }
@@ -1215,7 +1215,7 @@ func TestReplanAnswerNamesPRAndGate(t *testing.T) {
 		for _, answer := range []string{
 			`{"decision":"continue","guidance":"keep going"}`,
 			`{"decision":"handover","handover":"the state is on the branch"}`,
-			`{"decision":"hand_up","reason_kind":"policy_class","reason":"r"}`,
+			`{"decision":"hand_up","reason_kind":"change_needs_human_approval","reason":"r"}`,
 		} {
 			if _, err := parseCheckinAnswer(answer, gateAsk); err != nil {
 				t.Errorf("the gate-trigger ask refused %s: %v", answer, err)
@@ -1852,6 +1852,12 @@ func TestMomentAnswerSchemaDescribesTheDecision(t *testing.T) {
 	for _, name := range []string{"continue:", "handover:", "hand_up:"} {
 		if !strings.Contains(decision, name) {
 			t.Errorf("the decision's description %q lacks %s", decision, name)
+		}
+	}
+	for _, ask := range []*CheckInAsk{{Moment: CheckInDead}, {Moment: CheckInGate}} {
+		d, _ := momentAnswerSchema(ask)["properties"].(map[string]any)["decision"].(map[string]any)["description"].(string)
+		if strings.Contains(d, "continue") || !strings.Contains(d, "handover:") || !strings.Contains(d, "hand_up:") {
+			t.Errorf("the %s decision's description %q must name handover and hand_up and not continue", ask.Moment, d)
 		}
 	}
 	for _, field := range []string{"decision", "reason_kind", "reason", "handover", "guidance"} {

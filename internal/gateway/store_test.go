@@ -298,6 +298,48 @@ func TestRowsCarryTheSessionAndTheAuthor(t *testing.T) {
 	}
 }
 
+// Requires a disposable Postgres (GATEWAY_TEST_DATABASE_URL). A tool
+// call's audit row keeps its session and its step, and a session holds a
+// skill once a row of it read the skill or had it handed out: another
+// session of the same task, another skill or another decision does not.
+func TestAuditRowsKeepTheSessionAndTheStep(t *testing.T) {
+	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("GATEWAY_TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	s, err := OpenStore(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.db.Close()
+	if _, err := s.db.ExecContext(ctx, `TRUNCATE audit`); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []AuditRow{
+		{TaskID: "t1", Session: "s-1", Step: "coding", Tool: "escalate", Decision: DecisionSkillHanded, Reason: "escalate"},
+		{TaskID: "t1", Session: "s-1", Step: "coding", Tool: "manual", Decision: DecisionSkillRead, Reason: "debugging"},
+		{TaskID: "t1", Session: "s-1", Step: "coding", Tool: "delegate", Decision: "refused_brief", Reason: "delegate"},
+	} {
+		if err := s.InsertAudit(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rows string
+	if err := s.db.QueryRowContext(ctx, `SELECT string_agg(session || ' ' || step || ' ' || decision, ';' ORDER BY id) FROM audit`).Scan(&rows); err != nil ||
+		rows != "s-1 coding skill_handed;s-1 coding skill_read;s-1 coding refused_brief" {
+		t.Fatalf("audit rows = (%q, %v), want each with session s-1 and step coding", rows, err)
+	}
+	for _, tc := range []struct {
+		session, skill string
+		want           bool
+	}{{"s-1", "escalate", true}, {"s-1", "debugging", true}, {"s-1", "delegate", false}, {"s-2", "escalate", false}} {
+		if has, err := s.HasSkill(ctx, "t1", tc.session, tc.skill); err != nil || has != tc.want {
+			t.Errorf("HasSkill(%s, %s) = (%v, %v), want %v", tc.session, tc.skill, has, err, tc.want)
+		}
+	}
+}
+
 // Requires a disposable Postgres (GATEWAY_TEST_DATABASE_URL). A class's
 // freeze stands while its newest freeze row is a class_frozen: big's arm
 // stands with its reset and words, small's ended with its class_resumed,

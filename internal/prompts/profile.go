@@ -24,19 +24,21 @@ import (
 
 // Profile is one step's choices: what enters its context and what it may call.
 type Profile struct {
-	Step        string   `yaml:"step"`      // the step's id, equal to the file name
-	Purpose     string   `yaml:"purpose"`   // a policy.Purposes entry, or PurposeSession
-	Reader      string   `yaml:"reader"`    // ReaderHuman, ReaderModel or ReaderCode
-	Forms       []string `yaml:"forms"`     // writingguide form names, in output order
-	Chunks      []string `yaml:"chunks"`    // names of chunks/<name>.md, in output order
-	Paragraph   string   `yaml:"paragraph"` // name of steps/<name>.md, "" for none
-	Facts       string   `yaml:"facts"`     // the registered renderer
-	Answer      string   `yaml:"answer"`    // the registered answer type, "" for none
-	Skills      []string `yaml:"skills"`    // "<agent>/<name>" under skills/, none or at least two
-	Tools       Tools    `yaml:"tools"`
-	Gated       Gated    `yaml:"gated"`        // what a gated session changes, for a step with a skill that gates a tool
-	AgentsMD    bool     `yaml:"agents_md"`    // the harness loads the repository's AGENTS.md
-	BudgetWords int      `yaml:"budget_words"` // the most words the step's fixture prompt holds
+	Step      string   `yaml:"step"`      // the step's id, equal to the file name
+	Purpose   string   `yaml:"purpose"`   // a policy.Purposes entry, or PurposeSession
+	Reader    string   `yaml:"reader"`    // ReaderHuman, ReaderModel or ReaderCode
+	Forms     []string `yaml:"forms"`     // writingguide form names, in output order
+	Chunks    []string `yaml:"chunks"`    // names of chunks/<name>.md, in output order
+	Paragraph string   `yaml:"paragraph"` // name of steps/<name>.md, "" for none
+	Facts     string   `yaml:"facts"`     // the registered renderer
+	Answer    string   `yaml:"answer"`    // the registered answer type, "" for none
+	Skills    []string `yaml:"skills"`    // "<agent>/<name>" under skills/, none or at least two
+	Tools     Tools    `yaml:"tools"`
+	// Gated names, per skill by its base name, the tools whose first call
+	// in a session hands the skill's text out and does nothing else.
+	Gated       map[string][]string `yaml:"gated"`
+	AgentsMD    bool                `yaml:"agents_md"`    // the harness loads the repository's AGENTS.md
+	BudgetWords int                 `yaml:"budget_words"` // the most words the step's fixture prompt holds
 	// BudgetToolWords is the most words the step's chat tools offered on a
 	// fresh thread hold, by ToolWords; 0 for a step with no chat tools.
 	BudgetToolWords int `yaml:"budget_tool_words"`
@@ -50,14 +52,6 @@ type Tools struct {
 	Chat     []string `yaml:"chat"`     // core chat tools: full schema on every turn
 	Rare     []string `yaml:"rare"`     // chat tools behind tool_schema: one index line until fetched
 	Attached []string `yaml:"attached"` // chat tools offered only while the thread holds an attachment
-}
-
-// Gated is what a session with the gate changes in a step's texts.
-type Gated struct {
-	// Skills names, per skill by its base name, the tools whose first call
-	// hands the skill's text out and does nothing else.
-	Skills map[string][]string `yaml:"skills"`
-	Drop   string              `yaml:"drop"` // a sentence of the paragraph the session's prompt leaves out, "" for none
 }
 
 // skillNamed is the profile's skill with the base name name.
@@ -151,8 +145,7 @@ func CheckStepChange(step string, change policy.StepChange) error {
 
 func (c *catalog) checkStepChange(step string, change policy.StepChange) error {
 	p, ok := c.profiles[step]
-	lists := len(change.RemoveTools)+len(change.AddSkills)+len(change.RemoveSkills) > 0
-	if !ok || len(p.Tools.Builtin) == 0 && (lists || len(p.Gated.Skills) == 0) {
+	if !ok || len(p.Tools.Builtin) == 0 {
 		var harness []string
 		for _, q := range c.sorted() {
 			if len(q.Tools.Builtin) > 0 {
@@ -167,17 +160,6 @@ func (c *catalog) checkStepChange(step string, change policy.StepChange) error {
 	}
 	bad := func(format string, args ...any) error {
 		return fmt.Errorf("step %s: "+format, append([]any{step}, args...)...)
-	}
-	if change.Gate != "" && !slices.Contains(policy.GateValues, change.Gate) {
-		return bad("gate is %s: set one of %s", change.Gate, strings.Join(policy.GateValues, ", "))
-	}
-	if change.Gate == policy.GateOn || change.Gate == policy.GateChance {
-		if !slices.ContainsFunc(c.resolve(step, change).Skills, func(skill string) bool { return len(p.Gated.Skills[path.Base(skill)]) > 0 }) {
-			return bad("gate is %s, but no skill of the step gates a tool: drop gate", change.Gate)
-		}
-	}
-	if len(p.Tools.Builtin) == 0 {
-		return nil
 	}
 	for _, tool := range change.RemoveTools {
 		if !slices.Contains(p.Tools.Builtin, tool) {

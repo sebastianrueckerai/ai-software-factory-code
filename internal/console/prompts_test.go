@@ -152,7 +152,7 @@ var stepClass = map[string]string{
 // shippedClassTools are the gateway tools of the session classes in the
 // infra repository's factory/policy.yaml.
 var shippedClassTools = map[string][]string{
-	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "guide", "list_resources",
+	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "list_resources",
 		"manual", "release_resource", "replicate_predict", "request_cut", "request_info", "request_tool", "resource_request_status", "ssh_certificate",
 		"web_scrape", "web_search"},
 	"analyzer":         {"analyze_image", "deployment_health", "digest", "escalate", "file_screening", "manual", "request_info", "web_scrape", "web_search"},
@@ -558,11 +558,11 @@ func TestProjectAgentHasNoOwnSentences(t *testing.T) {
 func TestProjectAgentStandingWords(t *testing.T) {
 	parts := built(t, "project-agent").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{1044, 89, 116}; got != want {
+	if want := [3]int{1044, 89, 104}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2]; total != 1249 {
-		t.Errorf("standing words = %d, want 1249", total)
+	if total := got[0] + got[1] + got[2]; total != 1237 {
+		t.Errorf("standing words = %d, want 1237", total)
 	}
 }
 
@@ -709,11 +709,11 @@ func TestPlannerStepsCarryNoForm(t *testing.T) {
 // 226.
 func TestPlannerStepsStandingWords(t *testing.T) {
 	for step, want := range map[string][4]int{
-		"planner-spec":     {0, 183, 99, 282},
+		"planner-spec":     {0, 183, 108, 291},
 		"planner-criteria": {0, 183, 136, 319},
-		"planner-cards":    {0, 183, 135, 318},
-		"planner-replan":   {0, 183, 52, 235},
-		"planner-revert":   {0, 183, 43, 226},
+		"planner-cards":    {0, 183, 136, 319},
+		"planner-replan":   {0, 183, 57, 240},
+		"planner-revert":   {0, 183, 46, 229},
 	} {
 		parts := built(t, step).Parts()
 		got := [4]int{parts.Forms, parts.Chunks, parts.Paragraph, parts.Forms + parts.Chunks + parts.Paragraph}

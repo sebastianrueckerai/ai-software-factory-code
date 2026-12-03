@@ -1883,8 +1883,8 @@ func TestCodingDropsItsForms(t *testing.T) {
 // makes 562.
 func TestCodingStandingWords(t *testing.T) {
 	for step, want := range map[string][4]int{
-		"coding":      {0, 453, 102, 555},
-		"coding-card": {0, 453, 109, 562},
+		"coding":      {0, 453, 89, 542},
+		"coding-card": {0, 453, 96, 549},
 	} {
 		p, err := prompts.Build(step, sessionBrief{Brief: harness.TaskBrief{Step: step}, Tag: "T"})
 		if err != nil {

@@ -613,11 +613,11 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in FalIn) (*mcp.CallToolResult, any, error) {
 			return s.paid(ctx, c, policy.ToolFal, s.fal(c, in)), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolEscalate, Description: "Decision, access or information only a human can give? Ask here with 2 to 5 choices. Your session ends, the card goes on with the answer.", InputSchema: escalateSchema},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolEscalate, Description: "Decision or access you cannot settle yourself? Ask here with 2 to 5 choices. Your session ends. Higher levels answer, up to a human, and the card goes on.", InputSchema: escalateSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in EscalateIn) (*mcp.CallToolResult, any, error) {
 			return s.escalate(ctx, c, in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestInfo, Description: "Issue lacks what you need to reproduce the fault? Ask its author here, do not guess. Say what you tried, what you need."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestInfo, Description: "Issue lacks a fact only its author knows? Ask the author here, do not guess. Say what you tried, what you need."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestInfoIn) (*mcp.CallToolResult, any, error) {
 			return s.requestInfo(ctx, c, in), nil, nil
 		})
@@ -719,7 +719,7 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 // it: the gate's chance settled by the session's ID, and without the tools
 // of a skill that the task is not admitted to.
 func (c *toolCaller) change() policy.StepChange {
-	change := c.pv.StepChangeOf(c.task.Repository, c.step).Resolve(c.session)
+	change := c.pv.StepChangeOf(c.task.Repository, c.step)
 	change.RemoveTools = slices.Concat(change.RemoveTools, slices.DeleteFunc(prompts.SkillTools(c.step), c.allows))
 	return change
 }
@@ -1024,7 +1024,7 @@ func (s *Server) auditTool(c *toolCaller, tool, decision, reason string, spend, 
 // over-hold flag.
 func (s *Server) auditBooked(c *toolCaller, tool, decision, reason string, spend, hold *float64, overHold string) {
 	if err := s.opts.Store.InsertAudit(context.Background(), AuditRow{
-		TaskID: c.task.ID, Session: c.session, Decision: decision, Reason: reason, Tool: tool, SpendEUR: spend,
+		TaskID: c.task.ID, Session: c.session, Step: c.step, Decision: decision, Reason: reason, Tool: tool, SpendEUR: spend,
 		PolicyVersion: &c.pv.ID, HoldEUR: hold, OverHold: overHold,
 	}); err != nil {
 		log.Printf("insert audit row (task %s, tool %s, decision %s): %v", c.task.ID, tool, decision, err) // #nosec G706 -- the task id is the stored row's, found by the verified JWT; tool and decision are constants
@@ -1395,11 +1395,11 @@ func (s *Server) manualRead(c *toolCaller, topic string) *mcp.CallToolResult {
 	if _, topics := prompts.ManualTool(c.step, c.change()); topic == "" && topics {
 		text = prompts.ManualIndex(c.step, c.change())
 	} else if topic != "" && topic != prompts.ManualFactory {
-		body, ok := prompts.Skill(c.step, topic, c.change())
+		skill, body, ok := prompts.Skill(c.step, topic, c.change())
 		if !ok {
 			return s.refuseTool(c, tool, "refused_arguments", body)
 		}
-		s.auditTool(c, tool, DecisionSkillRead, topic, &c.task.SpentEUR, nil)
+		s.auditTool(c, tool, DecisionSkillRead, skill, &c.task.SpentEUR, nil)
 		text = body
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}

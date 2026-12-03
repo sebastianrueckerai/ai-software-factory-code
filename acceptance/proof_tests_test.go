@@ -463,7 +463,7 @@ func TestGuideAndFactsNameCarriedTests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const guide = "names claim, inputs, expected, suite and name; the citing card, or a proof card you file, lands the test, so a card whose directories hold the suite writes it"
+	const guide = "names claim, inputs, expected, suite and name; a card whose directories hold the suite writes it"
 	if !strings.Contains(string(src), guide) {
 		t.Fatalf("the criterion's kind description names no carry rule; want the sentence %q", guide)
 	}

@@ -184,6 +184,7 @@ func TestClosingAMergedCard(t *testing.T) {
 // nothing is refused.
 func TestChatEdit(t *testing.T) {
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	before := r.events.count()
 	args := `{"task_id":"t-m","title":"Fix the cache eviction","why":"So the board loads at once.","summary":"The cache keeps its entries. A test reads them back."}`
 	proposed, done, _ := proposeAndDo(t, r, g, "edit", args)
@@ -549,6 +550,7 @@ func TestChatSetDependencyOnAPlanCardsSuccessor(t *testing.T) {
 // track and the reason.
 func TestChatNewCardSize(t *testing.T) {
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	before := r.events.count()
 	args := `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.","acceptance":["The hits count"],"track":"direct","track_reason":"one small change","size":"large"}`
 	proposed, done, _ := proposeAndDo(t, r, g, "new_card", args)
@@ -566,6 +568,7 @@ func TestChatNewCardSize(t *testing.T) {
 // before its first session.
 func TestChatNewCardFilesWithoutASize(t *testing.T) {
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	before := r.events.count()
 	args := `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.","acceptance":["The hits count"],"track":"direct","track_reason":"one small change"}`
 	_, done, _ := proposeAndDo(t, r, g, "new_card", args)
@@ -582,6 +585,7 @@ func TestChatNewCardFilesWithoutASize(t *testing.T) {
 // project's refusal.
 func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	// the run refuses, and the chat's call keeps the card (keptRefusal)
 	runNoTrack, runNoReason := "track: direct builds at once, plan plans first, human is a person's card.", "`track_reason`: why the card takes track direct, one line."
 	noTrack, noReason := runNoTrack+cardKept, runNoReason+cardKept
@@ -620,6 +624,7 @@ func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
 // Do it, and the run refuses it too.
 func TestChatNewCardCarriesAPullRequest(t *testing.T) {
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	before := r.events.count()
 	args := `{"title":"Re-land the feed fix","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Carry pull request #9 to green checks.","acceptance":["The checks are green"],"track":"direct","track_reason":"the fix is known","size":"small","carry_pr":9}`
 	proposed, done, _ := proposeAndDo(t, r, g, "new_card", args)
@@ -678,6 +683,7 @@ func TestChatNewCardRefusesALinkToNoDocument(t *testing.T) {
 	docs := map[string]string{"docs/plans/2026-10-14-lane-collapse.md": "# Lane collapse\n", "README.md": "# Read me\n", "docs/README.md": "# Docs\n",
 		"docs/notes.md": "# Notes\n", "guide/notes.md": "# Guide notes\n"}
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs"}
 	f := withDocs(t, r, docs)
 	args := `{"title":"Collapse the lanes","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Builds [the plan](../plans/2026-10-14-lane-collapse.md) as [the readme](README.md) says.","acceptance":["The board shows no lanes"],"track":"direct","track_reason":"the plan is written","size":"small"}`
@@ -705,6 +711,7 @@ func TestChatNewCardRefusesALinkToNoDocument(t *testing.T) {
 		`tool {"arguments":` + inAcceptance + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + none + cardKept + `"}`, `text {"text":"Refused."}`, `done {}`})
 
 	r, g = newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	withDocs(t, r, docs)
 	args = `{"title":"Collapse the lanes","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Builds [the plan](../plans/2026-10-15-none.md).","acceptance":["The board shows no lanes"],"track":"direct","track_reason":"the plan is written","size":"small"}`
 	_, done, _ = proposeAndDo(t, r, g, "new_card", args)
@@ -1199,6 +1206,7 @@ func TestPoolProposalAccess(t *testing.T) {
 // rebase, its attempt spent, and the replay is 404.
 func TestPoolProposalTopUp(t *testing.T) {
 	r, g, infra := poolChatRig(t, 10, 3)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	poolChatReload(r, 14)
 	ck, s := r.loggedIn(t)
 	args := `{"action":"top_up","eur":5,"reason":"a second finding"}`
@@ -1341,6 +1349,7 @@ func TestPoolProposalTopUp(t *testing.T) {
 // (roadmap 222, item 5); a rung without a reason is refused.
 func TestChatNewCardRung(t *testing.T) {
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	args := `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.\n\nAcceptance:\n- The metrics work","track":"direct","track_reason":"small and clear","size":"small","rung":"frontier","rung_reason":"touches the queue"}`
 	_, done, _ := proposeAndDo(t, r, g, "new_card", args)
 	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))

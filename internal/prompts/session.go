@@ -3,7 +3,6 @@ package prompts
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -24,6 +23,18 @@ var alwaysDenied = []string{"skill", "task", "webfetch"}
 // denied there. A change CheckStepChange refuses is an error.
 func SessionConfig(step string, change policy.StepChange) (map[string]any, error) {
 	return texts.sessionConfig(step, change)
+}
+
+// ToolOrder is the order of harness step's tools in a model request: its
+// factory tools as factory-tools_<tool>, then its built-in tools, each in
+// the profile's order. The harness sends its tools sorted by name.
+func ToolOrder(step string) []string {
+	p := texts.profiles[step]
+	var order []string
+	for _, tool := range p.Tools.Gateway {
+		order = append(order, "factory-tools_"+tool)
+	}
+	return append(order, p.Tools.Builtin...)
 }
 
 // SessionEnv is the process environment: OPENCODE_DISABLE_PROJECT_CONFIG=1
@@ -53,10 +64,6 @@ func (c *catalog) sessionConfig(step string, change policy.StepChange) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	prompt := standing.Standing()
-	if change.Gated() && p.Gated.Drop != "" {
-		prompt = strings.Replace(prompt, " "+p.Gated.Drop, "", 1)
-	}
 	permission := map[string]any{}
 	for _, tool := range alwaysDenied {
 		permission[tool] = "deny"
@@ -72,7 +79,7 @@ func (c *catalog) sessionConfig(step string, change policy.StepChange) (map[stri
 		}
 	}
 	return map[string]any{
-		"agent":      map[string]any{"build": map[string]any{"prompt": prompt}},
+		"agent":      map[string]any{"build": map[string]any{"prompt": standing.Standing()}},
 		"permission": permission,
 	}, nil
 }

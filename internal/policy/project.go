@@ -2,7 +2,6 @@ package policy
 
 import (
 	"cmp"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
@@ -362,8 +361,8 @@ type ProjectConfig struct {
 	Steps map[string]StepChange `yaml:"steps,omitempty" json:"steps,omitempty"`
 }
 
-// StepChange is one step's change in a project: built-in tools taken away,
-// skills added and taken away, and the gate. A project never adds a tool.
+// StepChange is one harness step's change in a project: built-in tools
+// taken away, skills added and taken away. A project never adds a tool.
 type StepChange struct {
 	// RemoveTools are built-in tools of the step's profile its sessions
 	// do not get. Absent: none.
@@ -374,55 +373,6 @@ type StepChange struct {
 	// RemoveSkills are skills of the step's profile its sessions do not
 	// get. Absent: none.
 	RemoveSkills []string `yaml:"remove_skills,omitempty" json:"remove_skills,omitempty"`
-	// Gate hands a skill out at the first call of a tool it gates, and
-	// that call does nothing else: on for every session of the step,
-	// chance for each second one, by its ID. Absent: off.
-	Gate string `yaml:"gate,omitempty" json:"gate,omitempty"`
-}
-
-// The values of StepChange.Gate.
-const (
-	GateOff    = "off"
-	GateOn     = "on"
-	GateChance = "chance"
-)
-
-// GateValues are the values a project file may give a step's gate.
-var GateValues = []string{GateOff, GateOn, GateChance}
-
-// The variants a session records: with the gate, or without.
-const (
-	VariantGate   = "gate"
-	VariantDirect = "direct"
-)
-
-// Resolve is the change as session runs it: chance becomes on when the
-// first byte of the SHA-256 of the session's ID is even, and off
-// otherwise, so the same ID gives the same variant again.
-func (c StepChange) Resolve(session string) StepChange {
-	if c.Gate == GateChance {
-		c.Gate = GateOff
-		if sha256.Sum256([]byte(session))[0]%2 == 0 {
-			c.Gate = GateOn
-		}
-	}
-	return c
-}
-
-// Gated is true for a resolved change whose session runs with the gate.
-func (c StepChange) Gated() bool { return c.Gate == GateOn }
-
-// Variant is the variant a session with the resolved change records.
-func (c StepChange) Variant() string {
-	if c.Gated() {
-		return VariantGate
-	}
-	return VariantDirect
-}
-
-// Empty is true for a change that leaves the step as its profile has it.
-func (c StepChange) Empty() bool {
-	return len(c.RemoveTools)+len(c.AddSkills)+len(c.RemoveSkills) == 0 && !c.Gated()
 }
 
 // The lanes of a part: alone merges once its checks are green, human waits

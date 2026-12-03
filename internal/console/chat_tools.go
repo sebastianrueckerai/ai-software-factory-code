@@ -2580,6 +2580,18 @@ func init() {
 			s, err := t.askMember(in)
 			return s, nil, err
 		}})
+	slices.SortStableFunc(tools, func(a, b chatTool) int {
+		return cmp.Compare(chatOrder(a.name), chatOrder(b.name))
+	})
+}
+
+// chatOrder is name's place in policy.ChatTools, after them for a tool that
+// no agent is offered.
+func chatOrder(name string) int {
+	if i := slices.Index(policy.ChatTools, name); i >= 0 {
+		return i
+	}
+	return len(policy.ChatTools)
 }
 
 // imagesText is the project_images read: the project's pins in force,

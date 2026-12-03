@@ -1,4 +1,4 @@
-before a reply with a table
+Rules for adding a table in a reply. Read when your reply compares several things by the same facts.
 
 ## Tables
 

@@ -3911,3 +3911,57 @@ func TestFactorydForcedAnswerToolPassesForEveryDirectPurpose(t *testing.T) {
 		})
 	}
 }
+
+// A session's request reaches the model with its tools in the order of its
+// step: the harness sends them sorted by name, and the coding step's list
+// starts with manual, then the tools that hand out their instructions,
+// then the built-in tools. A tool the step does not name keeps its place
+// after them; a request with no step goes on as sent.
+func TestChatOrdersASessionsToolsByItsStep(t *testing.T) {
+	stub := newStubUpstream(t)
+	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.1"}})
+	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
+	s := NewServer(ServerOptions{
+		Auth:       fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
+		Store:      store,
+		Minter:     &fakeMinter{},
+		LiteLLMURL: stub.URL,
+		Prices:     testPrices,
+	})
+	const sorted = `{"messages":[{"role":"user","content":"hi"}],"model":"small","tools":[` +
+		`{"type":"function","function":{"name":"bash"}},{"type":"function","function":{"name":"factory-tools_escalate"}},` +
+		`{"type":"function","function":{"name":"factory-tools_manual"}},{"type":"function","function":{"name":"invalid"}},` +
+		`{"type":"function","function":{"name":"read"}}]}`
+	for step, want := range map[string][]string{
+		"coding": {"factory-tools_manual", "factory-tools_escalate", "bash", "read", "invalid"},
+		"":       {"bash", "factory-tools_escalate", "factory-tools_manual", "invalid", "read"},
+	} {
+		r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(sorted))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer forged-but-fakeAuth-ignores")
+		r.Header.Set("X-Factory-Step", step)
+		rr := httptest.NewRecorder()
+		s.Routes("test").ServeHTTP(rr, r)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("step %q: status %d: %s", step, rr.Code, rr.Body)
+		}
+		_, bodies, _ := stub.seen()
+		var got struct {
+			Tools []struct {
+				Function struct {
+					Name string `json:"name"`
+				} `json:"function"`
+			} `json:"tools"`
+		}
+		if err := json.Unmarshal([]byte(bodies[len(bodies)-1]), &got); err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, tool := range got.Tools {
+			names = append(names, tool.Function.Name)
+		}
+		if !slices.Equal(names, want) {
+			t.Errorf("step %q: the model's tools = %q, want %q", step, names, want)
+		}
+	}
+}

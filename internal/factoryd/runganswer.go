@@ -117,7 +117,7 @@ func AnswerSchema(f CaseFacts, rung int) map[string]any {
 			"decision": map[string]any{
 				"type":        "string",
 				"enum":        decisionEnum(f, rung),
-				"description": "the action this rung takes, one of the offered actions, or hand_up when the rung cannot resolve",
+				"description": "the action you take, one of the offered actions, or hand_up when you cannot resolve",
 			},
 			"model": map[string]any{
 				"type":        "string",
@@ -129,7 +129,7 @@ func AnswerSchema(f CaseFacts, rung int) map[string]any {
 			"recommendation": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"action":  map[string]any{"type": "string", "enum": actionsFrom(f, rung), "description": "the action the answer recommends: one of the offered actions, or on hand_up one the rungs above can take"},
+					"action":  map[string]any{"type": "string", "enum": actionsFrom(f, rung), "description": "the action the answer recommends: one of the offered actions, or on hand_up one a later step can take"},
 					"grounds": map[string]any{"type": "string", "description": "why, in plain words"},
 				},
 				"required":             []string{"action", "grounds"},

@@ -18,10 +18,10 @@ import (
 // tool_schema and attachedTools the 3 an attachment brings, each in
 // policy.ChatTools order.
 var (
-	coreTools = []string{"manual", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff", "plan", "pr", "file", "tree", "grep",
-		"outline", "uses", "web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search", "new_card", "comment", "tell_card",
-		"retry", "request_changes", "approve_merge", "deny_merge", "answer_criteria", "close", "edit", "give_room", "hold_card", "release_hold", "read_doc",
-		"notes_read", "notes_write", "escalate", "active_threads", "chat_search", "inbox", "watch_card", "unwatch_card", "set_timer", "ask"}
+	coreTools = []string{"manual", "new_card", "edit", "escalate", "ask", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff", "plan",
+		"pr", "file", "tree", "grep", "outline", "uses", "web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search",
+		"comment", "tell_card", "retry", "request_changes", "approve_merge", "deny_merge", "answer_criteria", "close", "give_room", "hold_card", "release_hold",
+		"read_doc", "notes_read", "notes_write", "active_threads", "chat_search", "inbox", "watch_card", "unwatch_card", "set_timer"}
 	rareTools = []string{"board", "ci", "alerts", "deployment_health", "cluster_facts", "resources", "settings", "policy", "project_images",
 		"promote_resource", "release_resource", "request_image", "answer", "rerun_checks", "set_accent", "invite", "github_export", "github_sync", "set_dependency",
 		"replan", "set_pool", "write_doc", "show_doc", "set_autonomy", "routines", "routine_write", "routine_delete", "routine_run", "routine_skip",
@@ -252,19 +252,23 @@ func TestToolBudget(t *testing.T) {
 	}
 }
 
-// The chat's manual call with no topic lists the factory and the project
-// agent's skills, with a skill's name answers its body, and with a topic
-// that is no skill of the job the refusal that names the topics to read.
+// The chat's manual call with no topic lists the factory, the project
+// agent's skill that belongs to no tool, then the instructions of each
+// complex tool under its name; a topic answers its body, and a topic that
+// is none of the job's the refusal that names the topics to read.
 func TestTheChatAnswersAManualCall(t *testing.T) {
 	a := newAgentRig(t)
 	var events []string
 	trn := a.r.chatTurnOf(t, a.s, &events)
 	res, _, _ := trn.call(factoryd.OperatorCall{Name: policy.ToolManual, Arguments: `{}`})
 	const index = "Call manual with one of these topics:\n" +
-		"factory: how the factory works: the card states, the gates, the process\n" +
-		"card-text: before new_card or edit\n" +
-		"ask: before escalate or ask\n" +
-		"tables: before a reply with a table"
+		"factory: Card flow, gates and how a plan becomes a feature. Read when a state, a gate or a refusal is unclear.\n" +
+		"tables: Rules for adding a table in a reply. Read when your reply compares several things by the same facts.\n" +
+		"Instructions of a tool, which the tool also gives at its first call:\n" +
+		"new_card: What a card's title and body must hold.\n" +
+		"edit: The same text as new_card.\n" +
+		"escalate: When to ask a human, and how to word the question and its choices.\n" +
+		"ask: The same text as escalate."
 	if res != index {
 		t.Errorf("manual = %q, want %q", res, index)
 	}
@@ -281,7 +285,7 @@ func TestTheChatAnswersAManualCall(t *testing.T) {
 		t.Errorf("the turn's skills = %q, want tables alone", trn.skills)
 	}
 	res, _, _ = trn.call(factoryd.OperatorCall{Name: policy.ToolManual, Arguments: `{"topic":"debugging"}`})
-	const want = "manual: debugging is no topic of this job: read one of factory, card-text, ask, tables"
+	const want = "manual: debugging is no topic of this job: read one of factory, tables, new_card, edit, escalate, ask"
 	if res != want {
 		t.Errorf("manual debugging = %q, want %q", res, want)
 	}

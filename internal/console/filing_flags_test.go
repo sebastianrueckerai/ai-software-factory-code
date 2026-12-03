@@ -79,7 +79,8 @@ func TestFilingFlags(t *testing.T) {
 // change, the refusal naming the finding, so the agent rewrites the text
 // and files again; the rewritten card is filed as written (roadmap 125).
 func TestChatNewCardRefusesFlaggedText(t *testing.T) {
-	r, _, g := newChatRig(t)
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
 	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
 	ck, s := r.loggedIn(t)
 	before := r.events.count()
@@ -114,7 +115,8 @@ func TestChatNewCardRefusesFlaggedText(t *testing.T) {
 // finding names the title, and the rewritten title alone is filed
 // (roadmap 125).
 func TestChatNewCardRefusesFlaggedTitle(t *testing.T) {
-	r, _, g := newChatRig(t)
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
 	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
 	ck, s := r.loggedIn(t)
 	before := r.events.count()
@@ -228,7 +230,8 @@ func TestNewTaskAnsweredFormEscapesText(t *testing.T) {
 // The proposal of a new_card judges the filing flags as its run does, so
 // the agent rewrites the text before Do it.
 func TestChatNewCardProposalRefusesFlaggedText(t *testing.T) {
-	r, _, g := newChatRig(t)
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
 	ck, s := r.loggedIn(t)
 	bad := `{"body":"Count hits.\nThis fixes #12.","title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one count"}`
 	g.replies = [][]string{{call(1, "new_card", bad)}, {say("Refused.")}}

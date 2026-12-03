@@ -1,4 +1,4 @@
-before escalate or ask
+When to ask a human, and how to word the question and its choices.
 
 First decide whether to ask at all.
 

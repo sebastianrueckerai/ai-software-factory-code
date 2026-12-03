@@ -573,13 +573,13 @@ func TestPartsAndTheFollowPass(t *testing.T) {
 func TestProjectStepsRoundTrip(t *testing.T) {
 	files := fixtureTree(t)
 	files["projects/demo-app.yaml"] = append(files["projects/demo-app.yaml"],
-		"steps:\n  coding-card: {remove_tools: [outline, uses], add_skills: [coding/code-reading], gate: chance}\n  planner-spec: {add_skills: [planner/code-reading], remove_skills: [planner/x]}\n"...)
+		"steps:\n  coding-card: {remove_tools: [outline, uses], add_skills: [coding/code-reading]}\n  planner-spec: {add_skills: [planner/code-reading], remove_skills: [planner/x]}\n"...)
 	tree, err := ParseTree(files)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]StepChange{
-		"coding-card":  {RemoveTools: []string{"outline", "uses"}, AddSkills: []string{"coding/code-reading"}, Gate: "chance"},
+		"coding-card":  {RemoveTools: []string{"outline", "uses"}, AddSkills: []string{"coding/code-reading"}},
 		"planner-spec": {AddSkills: []string{"planner/code-reading"}, RemoveSkills: []string{"planner/x"}},
 	}
 	got := tree.Projects["demo-app"].Steps
@@ -598,7 +598,7 @@ func TestProjectStepsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"coding-card":{"remove_tools":["outline","uses"],"add_skills":["coding/code-reading"],"gate":"chance"},"planner-spec":{"add_skills":["planner/code-reading"],"remove_skills":["planner/x"]}}`; string(j) != want {
+	if want := `{"coding-card":{"remove_tools":["outline","uses"],"add_skills":["coding/code-reading"]},"planner-spec":{"add_skills":["planner/code-reading"],"remove_skills":["planner/x"]}}`; string(j) != want {
 		t.Fatalf("JSON = %s, want %s", j, want)
 	}
 	if got := tree.Projects["linkshort"].Steps; got != nil {
@@ -610,31 +610,7 @@ func TestProjectStepsRoundTrip(t *testing.T) {
 		t.Fatalf("ParseTree with add_tools = %v, want a refusal naming add_tools", err)
 	}
 	step := resolvedSchema(t, "project.schema.json").Schema().Properties["steps"]
-	if step == nil || step.AdditionalProperties == nil || len(step.AdditionalProperties.Properties) != 4 {
-		t.Fatalf("project schema steps = %+v, want an object of the four keys of StepChange", step)
-	}
-	if gate := step.AdditionalProperties.Properties["gate"]; gate == nil || !reflect.DeepEqual(gate.Enum, []any{"off", "on", "chance"}) {
-		t.Fatalf("project schema gate = %+v, want the enum off, on, chance", gate)
-	}
-}
-
-// chance gives a session the gate when the first byte of the SHA-256 of
-// its ID is even: sha256sum gives 19... for s-000000000001 (odd) and
-// 26... for s-000000000003 (even). on and off do not look at the ID.
-func TestStepChangeResolve(t *testing.T) {
-	for _, row := range []struct{ gate, session, want, variant string }{
-		{"chance", "s-000000000001", "off", "direct"},
-		{"chance", "s-000000000003", "on", "gate"},
-		{"on", "s-000000000001", "on", "gate"},
-		{"off", "s-000000000003", "off", "direct"},
-		{"", "s-000000000003", "", "direct"},
-	} {
-		got := StepChange{Gate: row.gate, RemoveTools: []string{"uses"}}.Resolve(row.session)
-		if got.Gate != row.want || got.Variant() != row.variant || got.Gated() != (row.variant == "gate") || !slices.Equal(got.RemoveTools, []string{"uses"}) {
-			t.Errorf("gate %q of %s resolves to %+v, variant %s; want gate %q, variant %s", row.gate, row.session, got, got.Variant(), row.want, row.variant)
-		}
-	}
-	if !(StepChange{Gate: "off"}).Empty() || !(StepChange{}).Empty() || (StepChange{Gate: "on"}).Empty() || (StepChange{AddSkills: []string{"a/b"}}).Empty() {
-		t.Error("Empty is true only for a change with no list and no gate that is on")
+	if step == nil || step.AdditionalProperties == nil || len(step.AdditionalProperties.Properties) != 3 {
+		t.Fatalf("project schema steps = %+v, want an object of the three keys of StepChange", step)
 	}
 }

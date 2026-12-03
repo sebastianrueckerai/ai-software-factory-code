@@ -58,7 +58,6 @@ var enums = map[string][]string{
 	"ProjectConfig.Agents":    AgentModes,
 	"ProjectConfig.Model":     ModelValues,
 	"ProjectConfig.Autonomy":  AutonomyValues,
-	"StepChange.Gate":         GateValues,
 	"SeedTokens.Read":         SeedSecrets,
 	"SeedTokens.Actions":      SeedSecrets,
 	"SeedTokens.Merge":        SeedSecrets,

@@ -1,4 +1,4 @@
-before delegate
+Which work may go to a new card, and what its text must hold.
 
 Delegate only work that this card's acceptance does not need: if this card fails without it, do it here. Do not delegate a fault your own change made, a decision (that is a question for escalate), or a vague wish such as "clean up the parser".
 

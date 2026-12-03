@@ -533,6 +533,55 @@ Metrics:
 `model_alias` is the part of `MODEL` after the provider
 (`small`), the gateway's alias.
 
+### The instructions of a complex tool
+
+The first call of a complex tool in a session or a chat thread answers
+with the tool's instructions and does nothing else; the next call runs.
+The coding steps' complex tools are `delegate`, `escalate`,
+`request_info` and `request_tool`; the project agent's are `new_card`,
+`edit`, `escalate` and `ask`. Each call is recorded, so these counts can
+be read per step: the sessions that called a complex tool, the calls
+that got the instructions, the sessions that never called a complex tool
+again after them, and the calls a refusal stopped.
+
+A coding session's calls are gateway audit rows with the session and the
+step: `skill_handed` for a call answered with the instructions (`reason`
+names them), `skill_read` for the manual's read of a topic,
+`refused_arguments` and `refused_brief` for a format refusal, any other
+decision for a call that ran. In the `gateway` database:
+
+```sql
+WITH c AS (
+  SELECT id, task_id, session, step, decision FROM audit
+  WHERE session <> '' AND tool IN ('delegate', 'escalate', 'request_info', 'request_tool')
+    AND ts > now() - interval '30 days')
+SELECT step,
+  count(DISTINCT session) AS sessions,
+  count(*) FILTER (WHERE decision = 'skill_handed') AS handed,
+  count(DISTINCT session) FILTER (WHERE decision = 'skill_handed' AND NOT EXISTS (
+    SELECT 1 FROM c AS later WHERE later.task_id = c.task_id AND later.session = c.session AND later.id > c.id)) AS stalled,
+  count(*) FILTER (WHERE decision IN ('refused_arguments', 'refused_brief')) AS refused
+FROM c GROUP BY step ORDER BY step;
+```
+
+A chat thread's calls are the tool calls of its rows in `chat_messages`:
+`handed` names the instructions a call was answered with, and a result
+that starts with `Refused:` is a refusal of any kind:
+
+```sql
+WITH c AS (
+  SELECT m.conversation, m.id, n.ord, n.call->>'handed' AS handed, n.call->>'result' AS result
+  FROM chat_messages m, jsonb_array_elements(m.tool_calls) WITH ORDINALITY AS n(call, ord)
+  WHERE n.call->>'name' IN ('new_card', 'edit', 'escalate', 'ask') AND m.at > now() - interval '30 days')
+SELECT 'project-agent' AS step,
+  count(DISTINCT conversation) AS threads,
+  count(*) FILTER (WHERE handed <> '') AS handed,
+  count(DISTINCT conversation) FILTER (WHERE handed <> '' AND NOT EXISTS (
+    SELECT 1 FROM c AS later WHERE later.conversation = c.conversation AND (later.id, later.ord) > (c.id, c.ord))) AS stalled,
+  count(*) FILTER (WHERE result LIKE 'Refused:%') AS refused
+FROM c;
+```
+
 
 ## factoryd's own network
 

@@ -117,7 +117,7 @@ func TestSessionConfigTakesTheStepChange(t *testing.T) {
 		}
 	}
 	if _, err := SessionConfig("planner-spec", policy.StepChange{RemoveTools: []string{"edit"}}); err == nil ||
-		err.Error() != "step planner-spec: remove_tools names edit, which the step lacks: name one of bash, glob, grep, outline, read, uses" {
+		err.Error() != "step planner-spec: remove_tools names edit, which the step lacks: name one of outline, uses, bash, glob, grep, read" {
 		t.Errorf("SessionConfig with a tool the step lacks = %v, want the refusal", err)
 	}
 }

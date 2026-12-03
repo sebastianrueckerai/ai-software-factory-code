@@ -132,6 +132,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 	chatTool := func(tool string, args func(factoryd.BriefText) map[string]any) func(t *testing.T, b factoryd.BriefText) (string, string, string) {
 		return func(t *testing.T, b factoryd.BriefText) (string, string, string) {
 			r, g := newWritesRig(t)
+			instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 			results, tokens := agentCalls(t, r, g, chatPath, tool, jsonOf(t, args(b)))
 			if results[0] != "" {
 				return results[0], "", ""
@@ -160,6 +161,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 		})},
 		{"chat escalate", factoryd.BriefAsk, func(t *testing.T, b factoryd.BriefText) (string, string, string) {
 			r, g := newWritesRig(t)
+			instructed(t, r.chat, "sf/code", "sebastian", "escalate")
 			var filed []factoryd.HumanQuestion
 			r.c.cfg.Escalate = func(ctx context.Context, _ string, q factoryd.HumanQuestion, _, _ string) (int64, error) {
 				if _, refused, _ := factoryd.AdmitBrief(factoryd.BriefText{Title: q.Ask, Why: q.Why}, factoryd.BriefAsk, anyRef{}, factoryd.BriefTry(ctx)); refused != nil {
@@ -232,6 +234,7 @@ func liveCard(t *testing.T, body string) string {
 // next turn's filing counts from one again.
 func TestTheThirdRefusedNewCardFilesMarkedUnchecked(t *testing.T) {
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 	r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
 	args := liveCard(t, "Count the refusals.")
 	before := r.events.count()
@@ -709,6 +712,7 @@ func TestRestartedPlanCarriesTheBrief(t *testing.T) {
 // door refuses in one response are each refused, and none files.
 func TestOneResponsesFilingsShareATry(t *testing.T) {
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 	r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
 	results, _ := agentCalls(t, r, g, chatPath, "new_card", liveCard(t, "Count the refusals."), "new_card", liveCard(t, "Count the closes."),
 		"new_card", liveCard(t, "Count the waivers."))
@@ -788,6 +792,7 @@ func TestCaseFormFilesAsWritten(t *testing.T) {
 // intake may have made before the row is marked from it.
 func TestAConfirmedChatCardStaysTheAgents(t *testing.T) {
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs"}
 	f := withDocs(t, r, map[string]string{"docs/plan.md": "# The plan\n"})
 	ck, s := r.loggedIn(t)

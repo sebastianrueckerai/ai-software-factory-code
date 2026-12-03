@@ -2254,7 +2254,7 @@ func TestDeliverOnAnInterimHeadLandsOnlyAFinishedSession(t *testing.T) {
 			if tc.change {
 				os.WriteFile(filepath.Join(dir, "own.txt"), []byte("a\nb\nc\n"), 0o644)
 			}
-			tel, err := newSessionTelemetry(sdktrace.NewTracerProvider(), sdkmetric.NewMeterProvider(), "t1", "s-2", "factory/small", "", "direct")
+			tel, err := newSessionTelemetry(sdktrace.NewTracerProvider(), sdkmetric.NewMeterProvider(), "t1", "s-2", "factory/small", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2652,7 +2652,7 @@ func TestCheckpointCountsAMoveByItsChangedLines(t *testing.T) {
 func TestSessionLinesMaskTheSessionsOwnTokens(t *testing.T) {
 	const read, push = "0123456789abcdef0123456789abcdef01234567", "fedcba9876543210fedcba9876543210fedcba98"
 	hash := strings.Repeat("ab", 32)
-	tel, err := newSessionTelemetry(sdktrace.NewTracerProvider(), sdkmetric.NewMeterProvider(), "t1", "s-1", "factory/small", "", "direct")
+	tel, err := newSessionTelemetry(sdktrace.NewTracerProvider(), sdkmetric.NewMeterProvider(), "t1", "s-1", "factory/small", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,7 +20,8 @@ import (
 // records the decider: the level, the merge rule, the chat task behind it
 // (roadmap 239's recording).
 func TestChatRecordsTheDecider(t *testing.T) {
-	r, _, g := newChatRig(t)
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card")
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
 	args := `{"title":"Fix the feed","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The feed drops items.","acceptance":["The feed keeps its items"],"track":"direct","track_reason":"one bug","size":"small"}`
 	g.replies = [][]string{{call(1, "new_card", args)}, {say("Filed it.")}}

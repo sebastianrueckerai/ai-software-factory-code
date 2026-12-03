@@ -1012,7 +1012,7 @@ func TestMCPChatSendListsToolsAndApplied(t *testing.T) {
 
 func TestMCPChatReadTwoProposalsOnARow(t *testing.T) {
 	r, g := newWritesRig(t)
-	g.replies = [][]string{{fetchCall(1, "set_dependency", `{"task_id":"t-b","depends_on":"t-a"}`,
+	g.replies = [][]string{{call(1, "new_card", `{}`)}, {fetchCall(1, "set_dependency", `{"task_id":"t-b","depends_on":"t-a"}`,
 		"new_card", `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.","acceptance":["The hits count"],"track":"direct","track_reason":"one small change","size":"large"}`)}}
 	session := tokenSession(t, r)
 	var a struct{ Proposals []struct{ ID string } }
@@ -1023,7 +1023,7 @@ func TestMCPChatReadTwoProposalsOnARow(t *testing.T) {
 		t.Fatalf("chat_send raised %+v, want two proposals", a.Proposals)
 	}
 	if got, want := answerOf(t, session, "chat_read", map[string]any{"after": 1}),
-		`{"messages":[{"id":2,"role":"assistant","text":"","at":"2026-10-11T09:30:02Z","source":"laptop","proposals":[{"id":"`+a.Proposals[0].ID+
+		`{"messages":[{"id":2,"role":"assistant","text":"","at":"2026-10-11T09:30:02Z","source":"laptop"},{"id":3,"role":"assistant","text":"","at":"2026-10-11T09:30:03Z","source":"laptop","proposals":[{"id":"`+a.Proposals[0].ID+
 			`","state":"pending"},{"id":"`+a.Proposals[1].ID+`","state":"pending"}]}],"more":false}`; got != want {
 		t.Fatalf("chat_read = %s\nwant %s", got, want)
 	}
@@ -1225,7 +1225,7 @@ func TestMCPChatConfirmApplies(t *testing.T) {
 	r, _, g := newChatRig(t)
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyManual, MergeRule: policy.MergeHuman}}
 	args := `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Track the cache hit rate.\n\nAcceptance:\n- The metrics report works\n","track":"direct","track_reason":"a small read","size":"small"}`
-	g.replies = [][]string{{call(1, "new_card", args)}}
+	g.replies = [][]string{{call(1, "new_card", args)}, {call(2, "new_card", args)}}
 	session := tokenSession(t, r)
 	id := raised(t, session, "file a card for cache metrics")
 	before := r.events.count()

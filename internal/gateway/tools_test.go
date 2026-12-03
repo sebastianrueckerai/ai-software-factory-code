@@ -2346,7 +2346,7 @@ func TestPlannerFilingTools(t *testing.T) {
 		policy.ToolFileSpec:     {"spec": map[string]any{"outcome": "o"}, "summary": "s"},
 		policy.ToolFileCriteria: {"criteria": []any{map[string]any{"id": "all_green", "kind": "invariant", "suite": "./..."}}},
 		policy.ToolFileCards:    {"cards": []any{card}},
-		policy.ToolFileReplan:   {"spec": map[string]any{"outcome": "o"}, "summary": "s", "cards": []any{card}},
+		policy.ToolFileReplan:   {"spec": map[string]any{"outcome": "o"}, "summary": "s", "cards": []any{card}, "criteria": []any{map[string]any{"id": "all_green", "kind": "invariant", "suite": "./..."}}},
 		policy.ToolFileRevert:   {"cards": []any{map[string]any{"key": "links-api", "reason": "the redirects break"}}},
 	} {
 		before := len(e.answers.in)
@@ -2456,15 +2456,17 @@ func TestManualAnswersItsTopics(t *testing.T) {
 		t.Errorf("the description = %q, want %q", tool.Description, want)
 	}
 	if topic := schema.Properties["topic"]; schema.Type != "object" || len(schema.Properties) != 1 || schema.Required != nil || topic.Type != "string" ||
-		!slices.Equal(topic.Enum, []string{"factory", "debugging", "delegate-card", "ask-human", "request-tool"}) {
-		t.Errorf("the schema = %+v, want an object of the optional string topic, its enum factory and the four skills", schema)
+		!slices.Equal(topic.Enum, []string{"factory", "debugging", "delegate", "escalate", "request_info", "request_tool"}) {
+		t.Errorf("the schema = %+v, want an object of the optional string topic, its enum factory, debugging and the four tools", schema)
 	}
 	const index = "Call manual with one of these topics:\n" +
-		"factory: how the factory works: the card states, the gates, the process\n" +
-		"debugging: when an error does not show its cause, or a reported fault does not happen\n" +
-		"delegate-card: before delegate\n" +
-		"ask-human: before escalate or request_info\n" +
-		"request-tool: when a command needs a program the sandbox lacks"
+		"factory: Card flow, gates and how a plan becomes a feature. Read when a state, a gate or a refusal is unclear.\n" +
+		"debugging: Steps to find the cause of a fault. Read when an error does not show its cause, or a reported fault does not happen.\n" +
+		"Instructions of a tool, which the tool also gives at its first call:\n" +
+		"delegate: Which work may go to a new card, and what its text must hold.\n" +
+		"escalate: When to ask for a decision, and how to word the question and its choices.\n" +
+		"request_info: The same text as escalate.\n" +
+		"request_tool: What to try when the sandbox lacks a program, and how to request it."
 	if got, isErr := callManual(t, session, nil); isErr || got != index {
 		t.Errorf("manual with no topic = %q (error %v), want %q", got, isErr, index)
 	}
@@ -2474,47 +2476,48 @@ func TestManualAnswersItsTopics(t *testing.T) {
 	if rows := store.auditRows(); len(rows) != 0 {
 		t.Errorf("the index and the factory manual wrote audit rows %+v, want none", rows)
 	}
-	full, err := os.ReadFile("../prompts/skills/coding/request-tool.md")
+	full, err := os.ReadFile("../prompts/skills/coding/request_tool.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, body, _ := strings.Cut(strings.TrimSpace(string(full)), "\n\n")
-	if got, isErr := callManual(t, session, map[string]any{"topic": "request-tool"}); isErr || got != body {
-		t.Errorf("manual request-tool = %q (error %v), want the file without its first two lines", got, isErr)
+	if got, isErr := callManual(t, session, map[string]any{"topic": "request_tool"}); isErr || got != body {
+		t.Errorf("manual request_tool = %q (error %v), want the file without its first two lines", got, isErr)
 	}
-	if rows := store.auditRows(); len(rows) != 1 || rows[0].Decision != DecisionSkillRead || rows[0].Tool != policy.ToolManual || rows[0].Reason != "request-tool" || rows[0].Session != "s-1" {
-		t.Errorf("audit rows = %+v, want the one skill_read of request-tool on manual in s-1", rows)
+	if rows := store.auditRows(); len(rows) != 1 || rows[0].Decision != DecisionSkillRead || rows[0].Tool != policy.ToolManual || rows[0].Reason != "request_tool" || rows[0].Session != "s-1" {
+		t.Errorf("audit rows = %+v, want the one skill_read of request_tool on manual in s-1", rows)
 	}
 	got, isErr := callManual(t, session, map[string]any{"topic": "tables"})
 	if !isErr {
 		t.Fatal("a topic of another job is answered")
 	}
-	const want = "manual: tables is no topic of this job: read one of factory, debugging, delegate-card, ask-human, request-tool"
+	const want = "manual: tables is no topic of this job: read one of factory, debugging, delegate, escalate, request_info, request_tool"
 	if !strings.Contains(got, "refused_arguments") || !strings.Contains(got, want) {
 		t.Errorf("the refusal = %q, want refused_arguments holding %q", got, want)
 	}
 }
 
-// A task whose class lacks delegate and escalate has no topic for delegate:
-// its skill is listed nowhere and is refused. ask-human stays, as the class
-// still holds request_info.
+// A task whose class lacks delegate and escalate has no topic for either:
+// the instructions they share with request_info stand under request_info,
+// and delegate is refused.
 func TestManualListsOnlyWhatTheSessionHas(t *testing.T) {
 	session, _ := manualSession(t, "coding", nil, policy.ToolDelegate, policy.ToolEscalate)
 	_, schema := listedManual(t, session)
-	if enum := schema.Properties["topic"].Enum; !slices.Equal(enum, []string{"factory", "debugging", "ask-human", "request-tool"}) {
-		t.Errorf("the topics = %q, want them without delegate-card", enum)
+	if enum := schema.Properties["topic"].Enum; !slices.Equal(enum, []string{"factory", "debugging", "request_info", "request_tool"}) {
+		t.Errorf("the topics = %q, want them without delegate", enum)
 	}
 	const index = "Call manual with one of these topics:\n" +
-		"factory: how the factory works: the card states, the gates, the process\n" +
-		"debugging: when an error does not show its cause, or a reported fault does not happen\n" +
-		"ask-human: before escalate or request_info\n" +
-		"request-tool: when a command needs a program the sandbox lacks"
+		"factory: Card flow, gates and how a plan becomes a feature. Read when a state, a gate or a refusal is unclear.\n" +
+		"debugging: Steps to find the cause of a fault. Read when an error does not show its cause, or a reported fault does not happen.\n" +
+		"Instructions of a tool, which the tool also gives at its first call:\n" +
+		"request_info: When to ask for a decision, and how to word the question and its choices.\n" +
+		"request_tool: What to try when the sandbox lacks a program, and how to request it."
 	if got, isErr := callManual(t, session, nil); isErr || got != index {
 		t.Errorf("manual with no topic = %q (error %v), want %q", got, isErr, index)
 	}
-	const want = "manual: delegate-card is no topic of this job: read one of factory, debugging, ask-human, request-tool"
-	if got, isErr := callManual(t, session, map[string]any{"topic": "delegate-card"}); !isErr || !strings.Contains(got, want) {
-		t.Errorf("manual delegate-card = %q (error %v), want the refusal %q", got, isErr, want)
+	const want = "manual: delegate is no topic of this job: read one of factory, debugging, request_info, request_tool"
+	if got, isErr := callManual(t, session, map[string]any{"topic": "delegate"}); !isErr || !strings.Contains(got, want) {
+		t.Errorf("manual delegate = %q (error %v), want the refusal %q", got, isErr, want)
 	}
 }
 
@@ -2556,7 +2559,7 @@ func TestManualOfAStepWithNoSkills(t *testing.T) {
 }
 
 // The manual follows the project's change to the step: coding-card given
-// coding/code-reading lists it last and answers it; a project with no
+// coding/code-reading lists it after debugging and answers it; a project with no
 // steps keeps the profile's four and refuses it.
 func TestManualFollowsTheProjectsStepChange(t *testing.T) {
 	full, err := os.ReadFile("../prompts/skills/coding/code-reading.md")
@@ -2570,8 +2573,8 @@ func TestManualFollowsTheProjectsStepChange(t *testing.T) {
 		read  bool
 	}{
 		"code-reading added": {map[string]policy.StepChange{"coding-card": {AddSkills: []string{"coding/code-reading"}}},
-			[]string{"factory", "debugging", "delegate-card", "ask-human", "request-tool", "code-reading"}, true},
-		"no steps": {nil, []string{"factory", "debugging", "delegate-card", "ask-human", "request-tool"}, false},
+			[]string{"factory", "debugging", "code-reading", "delegate", "escalate", "request_info", "request_tool"}, true},
+		"no steps": {nil, []string{"factory", "debugging", "delegate", "escalate", "request_info", "request_tool"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			session, _ := manualSession(t, "coding-card", tc.steps)

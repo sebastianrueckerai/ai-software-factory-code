@@ -1,4 +1,4 @@
-before escalate or request_info
+When to ask for a decision, and how to word the question and its choices.
 
 First decide whether to ask at all.
 

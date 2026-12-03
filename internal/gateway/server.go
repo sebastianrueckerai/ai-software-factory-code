@@ -24,6 +24,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/health"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
@@ -455,6 +456,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, pid, id.TaskID, purpose, "refused_body", err.Error(), chatReq.Model, http.StatusBadRequest, "invalid_request_error")
 		return
 	}
+	orderTools(chatReq.fields, prompts.ToolOrder(r.Header.Get("X-Factory-Step")))
 	task, ok, err := s.opts.Store.Task(ctx, id.TaskID)
 	if err != nil {
 		s.refuse(w, pid, id.TaskID, purpose, "error_store", err.Error(), chatReq.Model, http.StatusInternalServerError, "server_error")
@@ -917,6 +919,31 @@ func checkTools(fields map[string]json.RawMessage) error {
 		return errors.New("tool_choice must be auto, none, required or a function")
 	}
 	return nil
+}
+
+// orderTools sorts a request's tools into order, the tools order lacks
+// last in the request's own order. checkTools has admitted the list.
+func orderTools(fields map[string]json.RawMessage, order []string) {
+	var tools []json.RawMessage
+	if len(order) == 0 || json.Unmarshal(fields["tools"], &tools) != nil {
+		return
+	}
+	rank := func(tool json.RawMessage) int {
+		var t struct {
+			Function struct {
+				Name string `json:"name"`
+			} `json:"function"`
+		}
+		_ = json.Unmarshal(tool, &t)
+		if i := slices.Index(order, t.Function.Name); i >= 0 {
+			return i
+		}
+		return len(order)
+	}
+	slices.SortStableFunc(tools, func(a, b json.RawMessage) int { return cmp.Compare(rank(a), rank(b)) })
+	if b, err := json.Marshal(tools); err == nil {
+		fields["tools"] = b
+	}
 }
 
 // checkMessages admits text content, and for the vision purpose one

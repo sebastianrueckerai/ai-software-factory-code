@@ -193,6 +193,8 @@ type turn struct {
 	// trail is the research tool's steps this turn last captured, which
 	// the row's call stores beside the thread; empty once it is stamped.
 	trail string
+	// handed is the skill the call last run handed out, "" for none.
+	handed string
 	// pool is the set_pool call this turn last captured: the change with
 	// the project file's blob and pool the proposal read, which its Do it
 	// — the amount the one thing a correction may change — or an ask's
@@ -1381,9 +1383,10 @@ func (t *turn) run(id, notice string) {
 			}
 			answer.ToolCalls[i].Arguments = objectArgs(call.Arguments)
 			row.ToolCalls = append(row.ToolCalls, factoryd.ChatToolCall{ID: call.ID, Name: call.Name, Arguments: answer.ToolCalls[i].Arguments,
-				Result: result, At: start, Ms: time.Since(start).Milliseconds(), ReadAt: t.freshRead, Proposal: token, Trail: t.trail, Status: code})
+				Result: result, At: start, Ms: time.Since(start).Milliseconds(), ReadAt: t.freshRead, Proposal: token, Trail: t.trail, Status: code,
+				Handed: t.handed})
 			t.calls = row.ToolCalls
-			t.trail = ""
+			t.trail, t.handed = "", ""
 			results = append(results, factoryd.OperatorMessage{Role: "tool", ToolCallID: call.ID, Content: result})
 		}
 		t.endBriefRound()

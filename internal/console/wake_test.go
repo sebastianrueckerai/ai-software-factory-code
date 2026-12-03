@@ -140,6 +140,7 @@ func TestARefusedWakeHandsItsCasesUp(t *testing.T) {
 // choices asks in the inbox as anywhere.
 func TestInboxAskNeedsChoices(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
 	ck, s := r.loggedIn(t)
 	ctx := t.Context()
 	inbox, err := chat.EnsureInbox(ctx, "sf/code", "sebastian")
@@ -179,7 +180,7 @@ func TestInboxAskNeedsChoices(t *testing.T) {
 		}
 	}
 
-	wake(inbox, bare, []string{say("I recorded it instead.")})
+	wake(inbox, bare, []string{call(2, "ask", bare)}, []string{say("I recorded it instead.")})
 	equal(t, "a wake's bare ask in the inbox", lastAsk(inbox), refused)
 	wake(1, bare, []string{say("I will ask with two choices.")})
 	equal(t, "a wake's bare ask in an own thread", lastAsk(1), "Refused: choices: 2 to 5 answers of 1 to 60 characters")

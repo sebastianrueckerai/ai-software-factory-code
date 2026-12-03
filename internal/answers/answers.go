@@ -86,7 +86,7 @@ type CriteriaAnswer struct {
 // and the rest stay empty.
 type Criterion struct {
 	ID       string `json:"id" desc:"snake_case, unique in the plan"`
-	Kind     string `json:"kind" enum:"test,invariant,judgement,human" desc:"test: names claim, inputs, expected, suite and name; the citing card, or a proof card you file, lands the test, so a card whose directories hold the suite writes it. invariant: names suite alone, a package path whose tests stay green. judgement: names claim, inputs (what the artifact a test writes must show) and prompt. human: names claim and evidence"`
+	Kind     string `json:"kind" enum:"test,invariant,judgement,human" desc:"test: names claim, inputs, expected, suite and name; a card whose directories hold the suite writes it. invariant: names suite alone, a package path whose tests stay green. judgement: names claim, inputs (what the artifact a test writes must show) and prompt. human: names claim and evidence"`
 	Promise  string `json:"promise,omitempty" desc:"the claim in plain words, for a human who reads the board, not the plan"`
 	Claim    string `json:"claim,omitempty"`
 	Inputs   string `json:"inputs,omitempty"`
@@ -112,7 +112,7 @@ type ReplanAnswer struct {
 	Spec      SpecBody    `json:"spec"`
 	Summary   string      `json:"summary" desc:"a paragraph: what gets built, in which order"`
 	Outline   []string    `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order"`
-	Criteria  []Criterion `json:"criteria,omitempty" desc:"the spec's proof, one object per criterion"`
+	Criteria  []Criterion `json:"criteria" desc:"the spec's proof, one object per criterion"`
 	Cards     []Card      `json:"cards" desc:"the revision's cards: a kept card by its key, a changed card as a new card naming the old one in from"`
 	Questions []Question  `json:"questions,omitempty" desc:"open points the plan leaves to the human: only a choice with no clearly correct answer"`
 }
@@ -154,7 +154,7 @@ type Card struct {
 	FollowUps   []FollowUp `json:"follow_ups,omitempty" desc:"work this card leaves to another card of this filing, one line each; omit it when it leaves none"`
 	Acceptance  []Item     `json:"acceptance"`
 	Size        string     `json:"size" enum:"small,medium,large" desc:"anything bigger is two cards"`
-	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model rung the card starts on: cheap for routine, well-specified work, frontier for a large change; omit it to derive it from the size"`
+	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model the card starts on: cheap for routine, well-specified work, frontier for a large change; omit it to derive it from the size"`
 	RungReason  string     `json:"rung_reason,omitempty" desc:"one line"`
 	Image       string     `json:"image,omitempty" desc:"the project's pinned image the card runs on; omit it for the default"`
 	From        string     `json:"from,omitempty" desc:"the key of the old card whose work this card starts from"`
