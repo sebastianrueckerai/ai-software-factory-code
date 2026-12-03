@@ -374,7 +374,7 @@ func TestChatAnswerToolSchemaHasAnswersArray(t *testing.T) {
 	if !ok || params["answers"] == nil {
 		t.Fatalf("the tool's parameters = %#v, they name no answers", def.Parameters)
 	}
-	if !strings.Contains(def.Description, "the plan's confirmation by your own decision") {
+	if !strings.Contains(def.Description, "or confirm a plan by your own decision") {
 		t.Errorf("the tool's about = %q", def.Description)
 	}
 	if d := params["decision"].(map[string]any)["description"].(string); !strings.Contains(d, "confirm accepts the plan") {

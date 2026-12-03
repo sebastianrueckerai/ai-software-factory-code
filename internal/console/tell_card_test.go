@@ -200,14 +200,14 @@ func TestTellCardGateWithoutARequest(t *testing.T) {
 }
 
 // tell_card needs the member's OK by default, which its sentence
-// carries, and the system read names its routes.
+// carries, and the manual's factory topic names its routes.
 func TestTellCardIsAChatTool(t *testing.T) {
 	if !slices.Contains(policy.DefaultChat.Confirm, "tell_card") {
 		t.Fatalf("DefaultChat.Confirm = %v, want tell_card", policy.DefaultChat.Confirm)
 	}
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{call(1, "system", `{}`)}, {say("read it.")}}
+	g.replies = [][]string{{call(1, "manual", `{"topic":"factory"}`)}, {say("read it.")}}
 	if code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"how does the factory work?"}}); code != http.StatusOK ||
 		events[len(events)-1] != "done {}" {
 		t.Fatalf("turn = %d %v", code, events)

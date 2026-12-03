@@ -8,7 +8,7 @@ facts: session
 answer: ""
 tools:
   builtin: [bash, edit, glob, grep, read]
-  gateway: [file_proofs, manual]
+  gateway: [manual, file_proofs]
   chat: []
 agents_md: false
-budget_words: 421
+budget_words: 455

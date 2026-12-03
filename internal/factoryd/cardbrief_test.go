@@ -67,6 +67,10 @@ func TestCheckBriefRefuses(t *testing.T) {
 		want string
 	}{
 		{"a title over 70 runes", titled(title2101), BriefWork, "The title has 111 characters. Keep it under 70."},
+		{"a line number in the text", with(func(b *BriefText) { b.Body = "Fix the date bug near line 88 of `due.go`." }), BriefWork,
+			`The text names "line 88". Lines move with a merge. Name the function or the type.`},
+		{"a line number after a file in the summary", with(func(b *BriefText) { b.Summary = "It fixes the zone read at due.go:88. A test checks it." }), BriefWork,
+			`The text names "due.go:88". Lines move with a merge. Name the function or the type.`},
 		{"a second title over 70 runes", titled(title2100), BriefWork, "The title has 105 characters. Keep it under 70."},
 		{"an ask over 110 runes", titled(title2101), BriefAsk, "The ask has 111 characters. Keep it under 110."},
 		{"a human's title over 70 runes", titled(title2101), BriefHumanIssue, "The title has 111 characters. Keep it under 70."},
@@ -132,6 +136,11 @@ func TestCheckBriefAccepts(t *testing.T) {
 		job  BriefJob
 	}{
 		{"the work brief", acceptedBrief, BriefWork},
+		{"a line number in a quoted error", with(func(b *BriefText) {
+			b.Body = "The build stops with `due.go:88: undefined: zone`, and the first line of the log names it."
+		}), BriefWork},
+		{"a time and a port", with(func(b *BriefText) { b.Body = "The job runs at 12:30 and reads localhost:8080 once." }), BriefWork},
+		{"a human's issue with a line number", with(func(b *BriefText) { b.Body = "It breaks near line 88 of due.go." }), BriefHumanIssue},
 		{"the pronoun I after task and step", with(func(b *BriefText) {
 			b.Summary = "This is the task I filed last week. The step I missed was the login."
 		}), BriefWork},

@@ -219,7 +219,7 @@ func TestChatEscalateInAWakeNamesItsCard(t *testing.T) {
 	}
 	const ask = `"ask":"Fill the store?","why":"The build reads its files from the store.","info":"The store answers 404 for four files.",` +
 		`"recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]`
-	g.replies = [][]string{{call(1, "escalate", "{"+ask+"}")}, {call(2, "escalate", `{"task_id":"t-r",`+ask+"}")}, {say("Asked.")}}
+	g.replies = [][]string{{call(1, "escalate", "{"+ask+"}")}, {call(2, "escalate", "{"+ask+"}")}, {call(3, "escalate", `{"task_id":"t-r",`+ask+"}")}, {say("Asked.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeTimer,
 		"Timer: Re-check #11 on head bd1171a. Run the check it stood for."); err != nil {
 		t.Fatalf("StartWake: %v", err)
@@ -234,7 +234,8 @@ func TestChatEscalateInAWakeNamesItsCard(t *testing.T) {
 			results = append(results, c.Result)
 		}
 	}
-	equal(t, "the two calls", results, []string{
+	equal(t, "the three calls", results, []string{
+		agentSkill(t, "escalate") + "\n\nNow call escalate again, written this way.",
 		"Refused: `task_id`: this turn is about #11. Name the card or plan the ask is about, so a later stop of that card or its plan waits on this ask and asks no second time. " +
 			"The ask is kept. A call without `ask` retries it with the fields you send laid over it.",
 		"Filed the escalation as #42 in Needs you; the inbox carries it to the project's humans with its choices. It cannot be undone."})
@@ -255,8 +256,9 @@ func TestChatEscalateInAWakeAboutAPullRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.replies = [][]string{{call(1, "escalate", `{"ask":"Fill the store?","why":"The build reads its files from the store.","info":"The store answers 404 for four files.",`+
-		`"recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]}`)}, {say("Asked.")}}
+	ask := `{"ask":"Fill the store?","why":"The build reads its files from the store.","info":"The store answers 404 for four files.",` +
+		`"recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]}`
+	g.replies = [][]string{{call(1, "escalate", ask)}, {call(2, "escalate", ask)}, {say("Asked.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeTimer,
 		"Timer: pull request #9 waits on sebastian. Run the check it stood for."); err != nil {
 		t.Fatalf("StartWake: %v", err)

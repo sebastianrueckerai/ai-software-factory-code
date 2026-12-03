@@ -130,6 +130,7 @@ func TestChatProjectImagesRead(t *testing.T) {
 func TestChatNewCardImage(t *testing.T) {
 	pins := map[string]policy.ImagePin{"chromium": {Tools: []string{"chromium"}}, "default": {Tools: []string{"jq"}}}
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 	r.projects.rows[0].Images = pins
 	before := r.events.count()
 	args := `{"title":"Shoot the page","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Screenshot the landing page.","acceptance":["The page is shot"],"track":"direct","track_reason":"one screenshot","size":"small","image":"chromium"}`
@@ -143,6 +144,7 @@ func TestChatNewCardImage(t *testing.T) {
 		Detail: map[string]any{"track": "direct", "reason": "one screenshot", "title": "Shoot the page", "size": "small", "image": "chromium", "thread": int64(1)}})
 
 	r, g = newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 	r.projects.rows[0].Images = pins
 	args = `{"title":"Shoot the page","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Screenshot the landing page.","acceptance":["The page is shot"],"track":"direct","track_reason":"one screenshot","size":"small","image":"default"}`
 	_, done, _ = proposeAndDo(t, r, g, "new_card", args)

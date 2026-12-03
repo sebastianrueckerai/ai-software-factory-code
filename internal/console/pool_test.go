@@ -632,6 +632,7 @@ func TestPoolPolicyFailure(t *testing.T) {
 // row holds, not the policy in force.
 func TestPoolProposalDisplay(t *testing.T) {
 	r, g, _ := poolChatRig(t, 10, 3)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	poolChatReload(r, 14)
 	ck, s := r.loggedIn(t)
 	states := func() map[string]factoryd.ProposalState {

@@ -66,7 +66,7 @@ const (
 const (
 	CheckGoalConflict = "goal_conflict"
 	CheckSpend        = "spend_above_policy"
-	CheckPolicyClass  = "policy_class"
+	CheckPolicyClass  = "change_needs_human_approval"
 	CheckAccess       = "access_factory_lacks"
 )
 
@@ -583,15 +583,35 @@ var (
 // closed where findings are judged and repeats closed to the earlier
 // findings' ids, absent with none.
 func momentAnswerSchema(ask *CheckInAsk) map[string]any {
+	decisions := askDecisions(ask)
+	tool := gateAnswerTool
 	if ask.Moment == CheckInSession || ask.Moment == CheckInDead {
-		return sessionAnswerTool.WithEnum("decision", askDecisions(ask)).WithEnum("reason_kind", checkReasonKinds).Parameters
+		tool = sessionAnswerTool
 	}
-	ids := make([]string, len(ask.Priors))
-	for i, p := range ask.Priors {
-		ids[i] = p.ID
+	tool = tool.WithEnum("decision", decisions).WithEnum("reason_kind", checkReasonKinds)
+	if ask.Moment == CheckInGate {
+		ids := make([]string, len(ask.Priors))
+		for i, p := range ask.Priors {
+			ids[i] = p.ID
+		}
+		tool = tool.WithEnum("findings.verdict", checkVerdicts).WithEnum("findings.repeats", ids)
 	}
-	return gateAnswerTool.WithEnum("decision", askDecisions(ask)).WithEnum("reason_kind", checkReasonKinds).
-		WithEnum("findings.verdict", checkVerdicts).WithEnum("findings.repeats", ids).Parameters
+	var meanings []string
+	for _, d := range decisions {
+		if m, ok := decisionMeanings[d]; ok {
+			meanings = append(meanings, d+": "+m)
+		}
+	}
+	tool.Parameters["properties"].(map[string]any)["decision"].(map[string]any)["description"] = strings.Join(meanings, " ")
+	return tool.Parameters
+}
+
+// decisionMeanings describes the decisions the statement does not: the
+// answer's description names only the decisions its check-in offers.
+var decisionMeanings = map[string]string{
+	ActContinue:   "the session runs on with your guidance.",
+	CheckHandover: "the session stops and the next one starts from your note.",
+	RungHandUp:    "only a human can act.",
 }
 
 // momentAnswerTool is the answer tool the check-in's calls post.
@@ -603,14 +623,14 @@ func momentAnswerTool(ask *CheckInAsk) CheckinTool {
 // checkinTools is the tool list the statement names: the transcript and the
 // card factoryd answers, the workspace through the pod.
 var checkinTools = []CheckinTool{
-	{Name: "transcript_search", Description: "search the parent session's record for lines holding a text, exact and case-sensitive",
+	{Name: "transcript_search", Description: "search the session's record for lines holding a text, exact and case-sensitive",
 		Parameters: toolSchema(map[string]any{"query": toolArg("the text to find")}, "query")},
-	{Name: "transcript_read", Description: "read a span of the parent session's record by event number",
+	{Name: "transcript_read", Description: "read a span of the session's record by event number",
 		Parameters: toolSchema(map[string]any{"from": map[string]any{"type": "integer"}, "to": map[string]any{"type": "integer"}}, "from", "to")},
-	{Name: "card_facts", Description: "the card's digest, its steps and flags, then its budget, spend, attempt and sessions, and the interim push's head when one landed", Parameters: toolSchema(nil)},
-	{Name: "card_step", Description: "one step of the card's digest in full, by the number its line starts with",
+	{Name: "card_facts", Description: "the card's steps and flags, then its budget, spend, attempt and sessions, and the head of the work-in-progress push when one landed", Parameters: toolSchema(nil)},
+	{Name: "card_step", Description: "one step of the card in full, by the number its line starts with",
 		Parameters: toolSchema(map[string]any{"step": map[string]any{"type": "integer", "minimum": 1, "description": "the step's number"}}, "step")},
-	{Name: "gates", Description: "the gates' full results for the round", Parameters: toolSchema(nil)},
+	{Name: "gates", Description: "the gates' full results", Parameters: toolSchema(nil)},
 	{Name: "read_file", Description: "read a file of the repository by its path, as grep prints it",
 		Parameters: toolSchema(map[string]any{"path": toolArg("the file's path in the repository, or absolute under /workspace")}, "path")},
 	{Name: "grep", Description: "git grep the repository at a ref for a fixed string as a whole word, no regex, under a first line naming the commit of each ref it searched",
@@ -671,7 +691,7 @@ type checkinAnswerFinding struct {
 
 // sessionAnswer is a session or a dead session's moment's final answer.
 type sessionAnswer struct {
-	Decision   string `json:"decision" desc:"continue: the session runs on with your guidance. handover: the session stops and the next one starts from your note. hand_up: only a human can act."`
+	Decision   string `json:"decision"`
 	Guidance   string `json:"guidance,omitempty" desc:"the exact instruction the agent takes next"`
 	ReasonKind string `json:"reason_kind,omitempty" desc:"why only a human can act"`
 	Reason     string `json:"reason,omitempty" desc:"one sentence with the state of the work"`

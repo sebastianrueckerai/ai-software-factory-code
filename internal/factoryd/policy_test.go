@@ -527,7 +527,7 @@ func TestCheckTreeStepChanges(t *testing.T) {
 		t.Fatalf("CheckTree with an unknown step = %v, want %s", err, want)
 	}
 	_, err = CheckTree(with("steps:\n  planner-spec: {remove_tools: [edit]}\n"), ladder)
-	if want := "projects/demo-app.yaml: steps: step planner-spec: remove_tools names edit, which the step lacks: name one of bash, glob, grep, outline, read, uses"; err == nil || err.Error() != want {
+	if want := "projects/demo-app.yaml: steps: step planner-spec: remove_tools names edit, which the step lacks: name one of outline, uses, bash, glob, grep, read"; err == nil || err.Error() != want {
 		t.Fatalf("CheckTree with a tool the step lacks = %v, want %s", err, want)
 	}
 }

@@ -64,7 +64,7 @@ func TestClosedIntakeRefusesTheRoadmapPullsFilings(t *testing.T) {
 		t.Fatalf("the intake switch's POST = %d: %s", rec.Code, rec.Body.String())
 	}
 	before := len(r.events.all())
-	g.replies = [][]string{{call(1, "new_card", `{"title":"Build roadmap 276","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"the pull","roadmap_item":276}`)}, {say("Your intake is closed, so the roadmap was not pulled. Tell me what to file.")}}
+	g.replies = [][]string{{call(1, "new_card", `{"title":"Build roadmap 276","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"the pull","roadmap_item":276}`)}, {call(2, "new_card", `{"title":"Build roadmap 276","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"the pull","roadmap_item":276}`)}, {say("Your intake is closed, so the roadmap was not pulled. Tell me what to file.")}}
 	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestAClosedIntakeStillTakesAReactiveWakesFiling(t *testing.T) {
 		t.Fatalf("the intake switch's POST = %d: %s", rec.Code, rec.Body.String())
 	}
 	before := len(r.events.all())
-	g.replies = [][]string{{call(1, "new_card", `{"title":"Fix the flux","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.\n\nAcceptance:\n- The metrics work","track":"direct","track_reason":"the timer's ask"}`)}, {say("Filed it.")}}
+	g.replies = [][]string{{call(1, "new_card", `{"title":"Fix the flux","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.\n\nAcceptance:\n- The metrics work","track":"direct","track_reason":"the timer's ask"}`)}, {call(2, "new_card", `{"title":"Fix the flux","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Count hits.\n\nAcceptance:\n- The metrics work","track":"direct","track_reason":"the timer's ask"}`)}, {say("Filed it.")}}
 	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +150,8 @@ func TestAClosedIntakeStillTakesAReactiveWakesFiling(t *testing.T) {
 // The member's explicit ask still files and starts on a closed intake:
 // their own turn's new_card lands on track direct, ready to start.
 func TestMembersAskStillFilesAndStartsOnAClosedIntake(t *testing.T) {
-	r, _, g := newChatRig(t)
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
 	ck, s := r.loggedIn(t)
 	if rec := r.do(post("/projects/ai-software-factory-code/intake", url.Values{"csrf": {s.csrf}, "intake": {"closed"}}), ck); rec.Code != http.StatusNoContent {
@@ -173,7 +174,8 @@ func TestMembersAskStillFilesAndStartsOnAClosedIntake(t *testing.T) {
 // A roadmap item one card already builds is refused naming the card
 // (2026-11-01), before any issue is posted; an item no card cites files.
 func TestNewCardRefusesATakenRoadmapItem(t *testing.T) {
-	r, _, g := newChatRig(t)
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
 	r.tasks.roadmap = map[string]factoryd.Task{"sf/code 276": {ID: "t-holder", Status: "running", IssueNumber: 12}}
 	ck, s := r.loggedIn(t)
@@ -219,7 +221,8 @@ func TestRoadmapRefusalByHolderState(t *testing.T) {
 // new_card's refile_of writes the "Refile of #N" line beside the Roadmap
 // line, and needs the item it frees.
 func TestNewCardRefileOf(t *testing.T) {
-	r, _, g := newChatRig(t)
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
 	ck, s := r.loggedIn(t)
 	g.replies = [][]string{{call(1, "new_card", `{"title":"Refile 66","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The plan again.\n\nAcceptance:\n- The pull files it","track":"direct","track_reason":"the pull","refile_of":1547}`)}, {say("Refused.")}}
@@ -237,7 +240,8 @@ func TestNewCardRefileOf(t *testing.T) {
 // holder is freed by its own issue's number only, from the field or from
 // the body's own line, and a wrong number leaves the item held.
 func TestNewCardRefileCheckReadsWhatTheIntakeReads(t *testing.T) {
-	r, _, g := newChatRig(t)
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAssisted, MergeRule: policy.MergeHuman}}
 	r.tasks.roadmap = map[string]factoryd.Task{"sf/code 66": {ID: "t-h", Status: "closed", IssueNumber: 1547}}
 	// the cards whose issues the bodies' refile lines name

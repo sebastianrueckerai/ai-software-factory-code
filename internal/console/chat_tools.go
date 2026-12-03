@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
@@ -41,6 +42,7 @@ type toolInput struct {
 	Track       string  `json:"track,omitempty"`
 	TrackReason string  `json:"track_reason,omitempty"`
 	Text        string  `json:"text,omitempty"`
+	Topic       string  `json:"topic,omitempty"`
 	EUR         float64 `json:"eur,omitempty"`
 	// Sessions and Money are give_room's count of sessions' worth and its
 	// money, which normalized sets to their defaults when left out.
@@ -207,8 +209,8 @@ type inverse struct {
 
 // chatTool is one of the project agent's tools: a read, or a console
 // action (write) it runs through the action's own function as the member.
-// Its about is one short sentence, what it reads or does; the system read
-// carries the depth.
+// Its about is one short sentence, what it reads or does; the manual's
+// factory topic carries the depth.
 type chatTool struct {
 	name, title, about string
 	params             map[string]any // the arguments' JSON Schema properties
@@ -1739,10 +1741,11 @@ var tools []chatTool
 
 func init() {
 	tools = []chatTool{
-		{name: "system", title: "Read the manual",
-			about: "The factory's manual: states, gates, how tools work, autonomy, the process and its limits.",
-			run: func(t *turn, _ toolInput) (string, *inverse, error) {
-				s, err := t.systemText()
+		{name: policy.ToolManual, title: "Read the manual",
+			about:  prompts.ManualAbout,
+			params: map[string]any{"topic": str("a topic of the list")},
+			run: func(t *turn, in toolInput) (string, *inverse, error) {
+				s, err := t.manual(in.Topic)
 				return s, nil, err
 			}},
 		{name: "board", title: "Read the board",
@@ -1867,7 +1870,7 @@ func init() {
 		{name: "web_scrape", title: "Read a web page",
 			params:   map[string]any{"url": str("page's http(s) address"), "ask": str("what the digest answers (default the page's gist)")},
 			required: []string{"url"},
-			about:    "One web page, digested to the ask, never raw.",
+			about:    "One web page, reduced to what answers your ask, never the raw page.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.webScrape(in); return s, nil, err }},
 		{name: "research", title: "Research a question",
 			params:   map[string]any{"ask": str("question to research")},
@@ -2046,7 +2049,7 @@ func init() {
 						"description": "its decision when this one is the plan's confirmation"}},
 					"required": []string{"question"}}}},
 			required: []string{"task_id"},
-			about:    "Answer a card's case or a plan's open questions, the plan's confirmation by your own decision.",
+			about:    "Answer a card's case or a plan's open questions, or confirm a plan by your own decision.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.answer(in)
 				return note, nil, err
@@ -2572,11 +2575,23 @@ func init() {
 			"args":   map[string]any{"type": "object", "description": "bound tool's arguments as it reads them"},
 			"choice": str("choice whose press runs the bound tool call")},
 		required: []string{"ask", "choices"},
-		about:    "Ask the thread's human a question their press answers, one choice bound to a tool call.",
+		about:    "Ask the thread's human a question with choices to press, where one choice may run a tool call.",
 		run: func(t *turn, in toolInput) (string, *inverse, error) {
 			s, err := t.askMember(in)
 			return s, nil, err
 		}})
+	slices.SortStableFunc(tools, func(a, b chatTool) int {
+		return cmp.Compare(chatOrder(a.name), chatOrder(b.name))
+	})
+}
+
+// chatOrder is name's place in policy.ChatTools, after them for a tool that
+// no agent is offered.
+func chatOrder(name string) int {
+	if i := slices.Index(policy.ChatTools, name); i >= 0 {
+		return i
+	}
+	return len(policy.ChatTools)
 }
 
 // imagesText is the project_images read: the project's pins in force,
@@ -2740,7 +2755,7 @@ func (t *turn) systemText() (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString(manual.Loop + "; a human steers through the chat, and every tool here is one of the console's actions.\n\n")
-	b.WriteString("Card states:\n")
+	b.WriteString("Card flow:\n" + manual.Flow + "\nCard states:\n")
 	for _, s := range factoryd.Statuses {
 		fmt.Fprintf(&b, "  %s: %s\n", s, factoryd.StatusMeaning(s))
 	}
@@ -2756,6 +2771,7 @@ func (t *turn) systemText() (string, error) {
 	for _, g := range gateOrder {
 		fmt.Fprintf(&b, "  %s: %s\n", g, factoryd.GateMeaning(g))
 	}
+	b.WriteString("\nPlans:\n" + manual.Plans)
 	b.WriteString("\nSandbox images:\n" + manual.Images + "\n")
 	b.WriteString("\nThe tools:\n" + toolNotes)
 	b.WriteString("\nAutonomy states:\n")
@@ -2785,7 +2801,7 @@ func (t *turn) systemText() (string, error) {
 }
 
 // limitLines are the policy's task budget and limits, one indented line
-// each, as the system and policy reads show them.
+// each, as the manual's factory topic and the policy read show them.
 func limitLines(d policy.Document) string {
 	l := d.Limits
 	checkIn := "none"

@@ -102,7 +102,7 @@ func TestToolTextsKeepTheirSemantics(t *testing.T) {
 // The check tool, which the factory's plugin adds, says the situation first
 // and the gain second.
 func TestCheckToolText(t *testing.T) {
-	want := "Change done? Run the repository's checks here, as the pull request's CI runs them. A failure caught here costs one fix, not a new round."
+	want := "Change done? Run the repository's checks here, as the pull request's CI runs them. A failure caught here costs one fix, not a new session."
 	if got, ok := ToolText("check"); !ok || got != want {
 		t.Fatalf("ToolText(check) = %q, %v; want %q", got, ok, want)
 	}

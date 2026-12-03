@@ -1,4 +1,4 @@
-before you read a code file whole, or to find who calls a function
+How to read only the part of a code file you need. Read before you read a code file whole, or to find who calls a function.
 
 With outline: outline the file or its directory first. Each declaration comes with its line range, so read only the range you need, with offset and limit. uses on a path:line from the outline names the callers and what it calls.
 

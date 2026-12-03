@@ -132,6 +132,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 	chatTool := func(tool string, args func(factoryd.BriefText) map[string]any) func(t *testing.T, b factoryd.BriefText) (string, string, string) {
 		return func(t *testing.T, b factoryd.BriefText) (string, string, string) {
 			r, g := newWritesRig(t)
+			instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 			results, tokens := agentCalls(t, r, g, chatPath, tool, jsonOf(t, args(b)))
 			if results[0] != "" {
 				return results[0], "", ""
@@ -160,6 +161,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 		})},
 		{"chat escalate", factoryd.BriefAsk, func(t *testing.T, b factoryd.BriefText) (string, string, string) {
 			r, g := newWritesRig(t)
+			instructed(t, r.chat, "sf/code", "sebastian", "escalate")
 			var filed []factoryd.HumanQuestion
 			r.c.cfg.Escalate = func(ctx context.Context, _ string, q factoryd.HumanQuestion, _, _ string) (int64, error) {
 				if _, refused, _ := factoryd.AdmitBrief(factoryd.BriefText{Title: q.Ask, Why: q.Why}, factoryd.BriefAsk, anyRef{}, factoryd.BriefTry(ctx)); refused != nil {
@@ -232,6 +234,7 @@ func liveCard(t *testing.T, body string) string {
 // next turn's filing counts from one again.
 func TestTheThirdRefusedNewCardFilesMarkedUnchecked(t *testing.T) {
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 	r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
 	args := liveCard(t, "Count the refusals.")
 	before := r.events.count()
@@ -312,6 +315,7 @@ func TestARefusedNewCardKeepsTheRest(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, g := newWritesRig(t)
+			instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 			if tc.confirm != nil {
 				r.ledger.chat = &policy.ChatConfig{Confirm: tc.confirm}
 			}
@@ -348,12 +352,14 @@ func TestARefusedNewCardKeepsTheRest(t *testing.T) {
 
 	t.Run("another thread's kept card", func(t *testing.T) {
 		r, g := newWritesRig(t)
+		instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 		r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
 		results, _ := agentCalls(t, r, g, chatPath, "new_card", card(badWhy, "It builds what the title names. A test checks it."))
 		equal(t, "the first thread's result", results, []string{whyNo + kept})
 		if _, err := r.chat.NewConversation(t.Context(), "sf/code", "sebastian"); err != nil {
 			t.Fatal(err)
 		}
+		instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 		results, _ = agentCalls(t, r, g, chatPath, "new_card", why)
 		equal(t, "the new thread's result", results, []string{nothing})
 		equal(t, "the issues filed", len(r.fg.issues), 0)
@@ -410,6 +416,7 @@ func TestAKeptCardMeetsTheFilingChecks(t *testing.T) {
 	}{{"at the proposal", nil}, {"at the run", []string{}}} {
 		t.Run("a retry meets the ready check "+at.name, func(t *testing.T) {
 			r, g := newWritesRig(t)
+			instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 			if at.confirm != nil {
 				r.ledger.chat = &policy.ChatConfig{Confirm: at.confirm}
 			}
@@ -433,6 +440,7 @@ func TestAKeptCardMeetsTheFilingChecks(t *testing.T) {
 
 	t.Run("a retry meets the queue cap", func(t *testing.T) {
 		r, g := newWritesRig(t)
+		instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 		// t-m, t-a and t-b are queued
 		r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", MergeRule: policy.MergeHuman, QueueCap: 3}}
 		results, tokens := agentRounds(t, r, g, chatPath, []string{"new_card", jsonOf(t, card(badWhy, "The hits count"))}, []string{"new_card", why})
@@ -458,6 +466,7 @@ func TestAKeptCardMeetsTheFilingChecks(t *testing.T) {
 
 	t.Run("an ask's bound card", func(t *testing.T) {
 		r, g := newWritesRig(t)
+		instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 		ask := func(args string) string {
 			return `{"ask":"File the card?","choices":["file it","hold"],"tool":"new_card","args":` + args + `,"choice":"file it"}`
 		}
@@ -508,6 +517,7 @@ func TestEveryToolKeepsItsRefusedCall(t *testing.T) {
 		const kept = " The edit is kept. A call with the same `task_id` and without `title` and `body` retries it with the fields you send laid over it."
 		rig := func(t *testing.T) (*rig, *chatGateway) {
 			r, g := newWritesRig(t)
+			instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 			r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
 			r.tasks.mu.Lock()
 			for i := range r.tasks.tasks {
@@ -586,6 +596,7 @@ func TestEveryToolKeepsItsRefusedCall(t *testing.T) {
 			"Why: " + acceptedBrief.Why + "\n\nSummary: " + acceptedBrief.Summary + "\n\n---\n\nAcceptance:\n- The log holds no debug line\n\nFiled from #14, case 1 (session_cap)."})
 
 		r, g = newWritesRig(t)
+		instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 		results, _ = agentRounds(t, r, g, chatPath, []string{"answer", refusedAnswer}, []string{"answer", answer("t-a", map[string]any{"why": acceptedBrief.Why})},
 			[]string{"new_card", `{"why":"` + acceptedBrief.Why + `"}`})
 		equal(t, "another card's and another tool's retry", results, []string{whyNo + kept, none,
@@ -604,6 +615,7 @@ func TestEveryToolKeepsItsRefusedCall(t *testing.T) {
 		)
 		rig := func(t *testing.T) (*rig, *chatGateway, *[]factoryd.HumanQuestion) {
 			r, g := newWritesRig(t)
+			instructed(t, r.chat, "sf/code", "sebastian", "escalate")
 			r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
 			var filed []factoryd.HumanQuestion
 			r.c.cfg.Escalate = func(ctx context.Context, _ string, q factoryd.HumanQuestion, _, _ string) (int64, error) {
@@ -634,6 +646,7 @@ func TestEveryToolKeepsItsRefusedCall(t *testing.T) {
 		}
 
 		r, g, filed = rig(t)
+		instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 		results, _ = agentRounds(t, r, g, chatPath, []string{"new_card", `{"title":"Cache metrics","why":"` + badWhy + `","summary":"It builds what the title names. A test checks it.","body":"Count hits.","track":"direct","track_reason":"one small change"}`},
 			[]string{"escalate", `{"why":"` + goodWhy + `"}`})
 		equal(t, "another tool's kept call", results[1], none)
@@ -709,6 +722,7 @@ func TestRestartedPlanCarriesTheBrief(t *testing.T) {
 // door refuses in one response are each refused, and none files.
 func TestOneResponsesFilingsShareATry(t *testing.T) {
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 	r.ledger.chat = &policy.ChatConfig{Confirm: []string{}}
 	results, _ := agentCalls(t, r, g, chatPath, "new_card", liveCard(t, "Count the refusals."), "new_card", liveCard(t, "Count the closes."),
 		"new_card", liveCard(t, "Count the waivers."))
@@ -788,6 +802,7 @@ func TestCaseFormFilesAsWritten(t *testing.T) {
 // intake may have made before the row is marked from it.
 func TestAConfirmedChatCardStaysTheAgents(t *testing.T) {
 	r, g := newWritesRig(t)
+	instructed(t, r.chat, "sf/code", "sebastian", "new_card")
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs"}
 	f := withDocs(t, r, map[string]string{"docs/plan.md": "# The plan\n"})
 	ck, s := r.loggedIn(t)

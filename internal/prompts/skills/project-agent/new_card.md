@@ -1,4 +1,4 @@
-before new_card or edit
+What a card's title and body must hold.
 
 Whoever builds from the card knows nothing of this thread, and a human who did not follow it reads the same text.
 

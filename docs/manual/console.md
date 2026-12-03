@@ -349,10 +349,11 @@ resources page, a period that recurs and no instant.
   whose every tool call was refused in 5 rounds in a row ends on a row
   that says so, and the next message goes on. When a wake's turn ends
   this way, each ask the factory agent held goes to the human at once,
-  and its card says that the factory agent did not answer. Its tools (`policy.ChatTools`) are the reads `system` (the
-  factory's manual, rendered from the code at call time; its states,
-  gates and section on sandbox images come from `internal/manual`, which
-  the workers' `manual` tool reads too), `board`, `find_cards` (the
+  and its card says that the factory agent did not answer. Its tools (`policy.ChatTools`) are the reads `manual` (with no topic
+  the list of topics; with the topic `factory` the factory's manual,
+  rendered from the code at call time, whose states, gates and section on
+  sandbox images come from `internal/manual`, which the workers' `manual`
+  tool reads too; with a skill's name that skill), `board`, `find_cards` (the
   board's find box over the project's cards, open and finished of every
   age: words, `#N`, a task id and key:value facts, up to 25 cards on the
   board read's line, then how many more matched),

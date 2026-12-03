@@ -18,10 +18,10 @@ import (
 // tool_schema and attachedTools the 3 an attachment brings, each in
 // policy.ChatTools order.
 var (
-	coreTools = []string{"system", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff", "plan", "pr", "file", "tree", "grep",
-		"outline", "uses", "web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search", "new_card", "comment", "tell_card",
-		"retry", "request_changes", "approve_merge", "deny_merge", "answer_criteria", "close", "edit", "give_room", "hold_card", "release_hold", "read_doc",
-		"notes_read", "notes_write", "escalate", "active_threads", "chat_search", "inbox", "watch_card", "unwatch_card", "set_timer", "ask"}
+	coreTools = []string{"manual", "new_card", "edit", "escalate", "ask", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff", "plan",
+		"pr", "file", "tree", "grep", "outline", "uses", "web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search",
+		"comment", "tell_card", "retry", "request_changes", "approve_merge", "deny_merge", "answer_criteria", "close", "give_room", "hold_card", "release_hold",
+		"read_doc", "notes_read", "notes_write", "active_threads", "chat_search", "inbox", "watch_card", "unwatch_card", "set_timer"}
 	rareTools = []string{"board", "ci", "alerts", "deployment_health", "cluster_facts", "resources", "settings", "policy", "project_images",
 		"promote_resource", "release_resource", "request_image", "answer", "rerun_checks", "set_accent", "invite", "github_export", "github_sync", "set_dependency",
 		"replan", "set_pool", "write_doc", "show_doc", "set_autonomy", "routines", "routine_write", "routine_delete", "routine_run", "routine_skip",
@@ -124,12 +124,12 @@ func toolEvent(t *testing.T, line string) (string, any, string) {
 	return e.Name, e.Arguments, e.Result
 }
 
-// A fresh thread with no attachment offers the 46 core tools, tool_schema
-// and guide, 48, and no rare or attached tool.
+// A fresh thread with no attachment offers the 46 core tools and
+// tool_schema, 47, and no rare or attached tool.
 func TestOfferedHoldsTheCoreAndToolSchema(t *testing.T) {
 	calls, _ := newAgentRig(t).turn(t, [][]string{{say("ok")}})
 	names, _ := requestTools(t, calls[0])
-	equal(t, "the tools", names, append(slices.Clone(coreTools), ToolSchemaName, prompts.GuideToolName))
+	equal(t, "the tools", names, append(slices.Clone(coreTools), ToolSchemaName))
 }
 
 // tool_schema's description indexes the 32 rare tools, one "name: about"
@@ -196,7 +196,7 @@ func TestAttachedToolsFollowTheAttachment(t *testing.T) {
 	}
 	calls, _ = a.turn(t, [][]string{{say("ok")}}, testFile{name: "spec.md", data: []byte("one line\n")})
 	names, _ = requestTools(t, calls[0])
-	equal(t, "the tools with an attachment", names, slices.Concat(coreTools, attachedTools, []string{ToolSchemaName, prompts.GuideToolName}))
+	equal(t, "the tools with an attachment", names, slices.Concat(coreTools, attachedTools, []string{ToolSchemaName}))
 }
 
 // tool_schema of a core tool or of a name no rare tool has answers what
@@ -252,25 +252,41 @@ func TestToolBudget(t *testing.T) {
 	}
 }
 
-// The chat's guide call answers one of the project agent's skills with its
-// body, and a name that is no skill of the job with the refusal that names
-// the skills to read.
-func TestTheChatAnswersAGuideCall(t *testing.T) {
+// The chat's manual call with no topic lists the factory, the project
+// agent's skill that belongs to no tool, then the instructions of each
+// complex tool under its name; a topic answers its body, and a topic that
+// is none of the job's the refusal that names the topics to read.
+func TestTheChatAnswersAManualCall(t *testing.T) {
 	a := newAgentRig(t)
 	var events []string
 	trn := a.r.chatTurnOf(t, a.s, &events)
-	res, _, _ := trn.call(factoryd.OperatorCall{Name: prompts.GuideToolName, Arguments: `{"name":"tables"}`})
+	res, _, _ := trn.call(factoryd.OperatorCall{Name: policy.ToolManual, Arguments: `{}`})
+	const index = "Call manual with one of these topics:\n" +
+		"factory: Card flow, gates and how a plan becomes a feature. Read when a state, a gate or a refusal is unclear.\n" +
+		"tables: Rules for adding a table in a reply. Read when your reply compares several things by the same facts.\n" +
+		"Instructions of a tool, which the tool also gives at its first call:\n" +
+		"new_card: What a card's title and body must hold.\n" +
+		"edit: The same text as new_card.\n" +
+		"escalate: When to ask a human, and how to word the question and its choices.\n" +
+		"ask: The same text as escalate."
+	if res != index {
+		t.Errorf("manual = %q, want %q", res, index)
+	}
+	res, _, _ = trn.call(factoryd.OperatorCall{Name: policy.ToolManual, Arguments: `{"topic":"tables"}`})
 	full, err := os.ReadFile("../prompts/skills/project-agent/tables.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, body, _ := strings.Cut(strings.TrimSpace(string(full)), "\n\n")
 	if res != body {
-		t.Errorf("guide = %q, want the tables skill's body", res)
+		t.Errorf("manual tables = %q, want the tables skill's body", res)
 	}
-	res, _, _ = trn.call(factoryd.OperatorCall{Name: prompts.GuideToolName, Arguments: `{"name":"debugging"}`})
-	const want = "guide: debugging is no skill of this job: read one of card-text, ask, tables"
+	if !slices.Equal(trn.skills, []string{"tables"}) {
+		t.Errorf("the turn's skills = %q, want tables alone", trn.skills)
+	}
+	res, _, _ = trn.call(factoryd.OperatorCall{Name: policy.ToolManual, Arguments: `{"topic":"debugging"}`})
+	const want = "manual: debugging is no topic of this job: read one of factory, tables, new_card, edit, escalate, ask"
 	if res != want {
-		t.Errorf("guide = %q, want %q", res, want)
+		t.Errorf("manual debugging = %q, want %q", res, want)
 	}
 }

@@ -1525,23 +1525,24 @@ func TestReportSessionGetsNoRequestTool(t *testing.T) {
 }
 
 // A project's change to the session's step reaches the pod: STEP_CHANGE
-// holds its JSON only when it changes something, and TOOLS loses guide
-// when the change takes every skill of coding-card's four.
+// holds its JSON only when it changes something, and TOOLS keeps manual
+// when the change takes every skill of coding-card's four: its topic
+// factory stays.
 func TestWorkerPodSpecCarriesTheStepChange(t *testing.T) {
 	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
 	doc := testPolicyVersion().Document
 	coder := doc.Classes["coder"]
-	coder.Tools = map[string]policy.ToolCap{policy.ToolGuide: {}, policy.ToolRequestInfo: {}}
+	coder.Tools = map[string]policy.ToolCap{policy.ToolManual: {}, policy.ToolRequestInfo: {}}
 	doc.Classes["coder"] = coder
 	task := Task{ID: "t1", Repository: "sf/repo", RequiredCapabilities: []string{"coder"}, Track: "direct"}
 	for _, tc := range []struct {
 		change      policy.StepChange
 		tools, json string
 	}{
-		{policy.StepChange{}, `["guide","request_info"]`, ""},
-		{policy.StepChange{RemoveTools: []string{"outline", "uses"}}, `["guide","request_info"]`, `{"remove_tools":["outline","uses"]}`},
-		{policy.StepChange{RemoveSkills: []string{"coding/debugging", "coding/delegate-card", "coding/ask-human", "coding/request-tool"}}, `["request_info"]`,
-			`{"remove_skills":["coding/debugging","coding/delegate-card","coding/ask-human","coding/request-tool"]}`},
+		{policy.StepChange{}, `["manual","request_info"]`, ""},
+		{policy.StepChange{RemoveTools: []string{"outline", "uses"}}, `["manual","request_info"]`, `{"remove_tools":["outline","uses"]}`},
+		{policy.StepChange{RemoveSkills: []string{"coding/debugging", "coding/delegate", "coding/escalate", "coding/request_tool"}}, `["manual","request_info"]`,
+			`{"remove_skills":["coding/debugging","coding/delegate","coding/escalate","coding/request_tool"]}`},
 	} {
 		pod := r.workerPodSpec(task, sessionSpec{id: "s-1", step: "coding-card", change: tc.change, policy: doc})
 		env := containerEnv(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))
@@ -2975,6 +2976,22 @@ func TestRunSessionPassesThePinnedStepChange(t *testing.T) {
 	}
 	if got, want := podEnv(kube.podAt(0))["STEP_CHANGE"], `{"remove_tools":["outline"]}`; got != want {
 		t.Fatalf("STEP_CHANGE = %q, want %q", got, want)
+	}
+}
+
+// The timeline's session_start names the session's step, so a reading
+// per step can join a session's audit rows and tool calls to it.
+func TestRunSessionNamesItsStep(t *testing.T) {
+	task := Task{ID: "t5", Status: "running", Objective: "steps", Repository: "sf/repo", Track: "direct"}
+	kube, objects := newFakeKube(), &fakeObjectStore{}
+	runner, _, _ := newTestRunner(t, task, kube, objects)
+	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t5", Attempt: 1, Model: "m"}, nil,
+		pushedLine("c0ffee")+"\n"+resultLine(true, "pushed")); err != nil {
+		t.Fatal(err)
+	}
+	timeline, _ := objects.Get(context.Background(), "sessions/t5/timeline.jsonl")
+	if !strings.Contains(string(timeline), `"session_step":"coding"`) {
+		t.Errorf("the timeline lacks the step coding:\n%s", timeline)
 	}
 }
 

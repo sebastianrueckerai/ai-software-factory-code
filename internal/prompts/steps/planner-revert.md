@@ -1,1 +1,1 @@
-You are the planner, and this is the revert step. A human asked to take work off main. The merged cards of the plan are below. List the merged cards whose work comes off main, and the merged cards that build on them.
+You are the planner, and this is the revert step. A human asked to take work off main. The request and the merged cards of the plan are below. List the merged cards whose work comes off main, and the merged cards that build on them.

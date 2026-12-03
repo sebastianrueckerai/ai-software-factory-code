@@ -1,4 +1,4 @@
-when an error does not show its cause, or a reported fault does not happen
+Steps to find the cause of a fault. Read when an error does not show its cause, or a reported fault does not happen.
 
 Work in this order. Do not change product code before step 5.
 

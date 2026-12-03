@@ -115,7 +115,7 @@ type DeltaCard struct {
 	Why         string     `json:"why" line:"why"`
 	Summary     string     `json:"summary" line:"summary"`
 	Brief       string     `json:"brief" line:"brief"`
-	Directories []string   `json:"directories" desc:"the directories the card may change"`
+	Directories []string   `json:"directories" desc:"the directories the card works in"`
 	DependsOn   []string   `json:"depends_on" desc:"keys of the plan's existing cards"`
 	Acceptance  []PlanItem `json:"acceptance" desc:"every criterion the card closes"`
 	Size        string     `json:"size" enum:"small,medium,large"`

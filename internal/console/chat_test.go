@@ -30,7 +30,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -1624,7 +1623,7 @@ func TestChatTextReply(t *testing.T) {
 	for _, tool := range calls[0]["tools"].([]any) {
 		tools = append(tools, tool.(map[string]any)["function"].(map[string]any)["name"].(string))
 	}
-	equal(t, "tools", tools, append(slices.Clone(coreTools), ToolSchemaName, prompts.GuideToolName))
+	equal(t, "tools", tools, append(slices.Clone(coreTools), ToolSchemaName))
 	task, ok, _ := r.tasks.Task(t.Context(), factoryd.ChatTaskID("ai-software-factory-code", time.Now()))
 	if !ok || task.Kind != factoryd.KindChat || task.Status != "running" || task.BudgetEUR != 10 || task.Repository != "sf/code" {
 		t.Fatalf("chat task = %v %+v, want kind chat, running, budget 10 on sf/code", ok, task)
@@ -2015,13 +2014,9 @@ func TestChatToolSentences(t *testing.T) {
 	var marked []string
 	required, defaults := map[string]any{}, map[string]any{}
 	all := offeredTools(t, r, chat, g)
-	// guide is offered beside the ChatTools, which hold no member for it.
-	equal(t, "the tools offered", len(all), len(policy.ChatTools)+1)
+	equal(t, "the tools offered", len(all), len(policy.ChatTools))
 	for _, f := range all {
 		name, about := f["name"].(string), f["description"].(string)
-		if name == prompts.GuideToolName {
-			continue // its description is the head line and one trigger line per skill
-		}
 		sentence, ok := strings.CutSuffix(about, " (needs OK).")
 		if ok {
 			marked = append(marked, name)
@@ -2030,7 +2025,11 @@ func TestChatToolSentences(t *testing.T) {
 		body := strings.TrimSuffix(sentence, ".")
 		// new_card alone carries the approved two-sentence description: the
 		// action first, the roadmap rule second, both short
-		if name == "new_card" {
+		if name == policy.ToolManual {
+			// the manual's line is built for the thread: it names how to call
+			// the tool and one of the thread's own topics
+			equal(t, "the manual's line", about, `Learn about your tools, your skills and the factory you work in. Call with no topic for the list of topics, with topic "factory" for the process, or with another, such as "tables", for that part of your job.`)
+		} else if name == "new_card" {
 			if len(sentence) > 100 || body == sentence || strings.ContainsAny(body, ";!?\n") {
 				t.Errorf("%s: %q is no short sentence", name, about)
 			}
@@ -2049,8 +2048,8 @@ func TestChatToolSentences(t *testing.T) {
 			}
 		}
 	}
-	equal(t, "the tools marked (needs OK)", marked, []string{"new_card", "tell_card", "retry", "request_changes", "approve_merge", "deny_merge",
-		"close", "edit", "give_room", "promote_resource", "release_resource", "request_image", "answer", "invite", "github_export", "github_sync", "set_dependency",
+	equal(t, "the tools marked (needs OK)", marked, []string{"new_card", "edit", "tell_card", "retry", "request_changes", "approve_merge", "deny_merge",
+		"close", "give_room", "promote_resource", "release_resource", "request_image", "answer", "invite", "github_export", "github_sync", "set_dependency",
 		"replan", "set_pool", "write_doc", "set_autonomy", "routine_write", "routine_delete", "routine_run", "routine_skip"})
 	equal(t, "the defaulted parameters", []any{required["new_card"], required["deny_merge"], required["edit"], required["set_accent"],
 		required["session_step"], required["answer"]},
@@ -2120,7 +2119,7 @@ func TestChatOffersTheMembersTools(t *testing.T) {
 		g.replies = [][]string{{say("ok")}}
 		chatPost(t, r, ck, s, "/projects/"+c.project+"/chat", url.Values{"message": {"what is open?"}})
 		names, byName := requestTools(t, g.calls()[0])
-		equal(t, c.who+"'s tools", names, append(slices.Clone(c.core), ToolSchemaName, prompts.GuideToolName))
+		equal(t, c.who+"'s tools", names, append(slices.Clone(c.core), ToolSchemaName))
 		var indexed []string
 		for _, l := range indexLines(t, byName) {
 			name, _, _ := strings.Cut(l, ": ")
@@ -2536,12 +2535,12 @@ func (l cappedPolicies) CurrentPolicy(ctx context.Context) (policy.Version, bool
 	return v, ok, err
 }
 
-// The system tool is the factory's manual rendered from the code at call
-// time: the paragraph, the states in words, the process's gates in its
+// The manual tool's topic factory is the factory's manual rendered from
+// the code at call time: the paragraph, the states in words, the process's gates in its
 // order, what the tools' sentences leave to it, the autonomy states, the
 // process, the budgets and the chat's bounds. It lists no tool and no OK:
 // the schemas carry both. A read, it records nothing.
-func TestSystemTool(t *testing.T) {
+func TestManualToolsFactoryTopic(t *testing.T) {
 	const first = "Signals and humans file cards; a card runs agent sessions in a sandbox; " +
 		"its pull request passes the gates (checks, policy, review, audit, approval), merges and deploys; " +
 		"a human steers through the chat, and every tool here is one of the console's actions."
@@ -2549,23 +2548,23 @@ func TestSystemTool(t *testing.T) {
 		t.Helper()
 		ck, s := r.loggedIn(t)
 		before := r.events.count()
-		g.replies = [][]string{{call(1, "system", `{}`)}, {say("read it.")}}
+		g.replies = [][]string{{call(1, "manual", `{"topic":"factory"}`)}, {say("read it.")}}
 		code, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"how does the factory work?"}})
 		if code != 200 || len(events) != 3 {
 			t.Fatalf("stream = %v", []any{code, events})
 		}
 		toolLine := events[0]
-		if !strings.HasPrefix(toolLine, `tool {"arguments":{},"duration_ms":0,"name":"system","result":"`) {
+		if !strings.HasPrefix(toolLine, `tool {"arguments":{"topic":"factory"},"duration_ms":0,"name":"manual","result":"`) {
 			t.Fatalf("tool line prefix mismatch: %s", toolLine)
 		}
-		resultJSON := strings.TrimPrefix(toolLine, `tool {"arguments":{},"duration_ms":0,"name":"system","result":"`)
+		resultJSON := strings.TrimPrefix(toolLine, `tool {"arguments":{"topic":"factory"},"duration_ms":0,"name":"manual","result":"`)
 		resultJSON = strings.TrimSuffix(resultJSON, `"}`)
 		var result string
 		if err := json.Unmarshal([]byte(`"`+resultJSON+`"`), &result); err != nil {
 			t.Fatalf("unmarshal result: %v", err)
 		}
 		if !strings.HasPrefix(result, first) {
-			t.Errorf("the system result does not start with the manual's first paragraph:\n%s", result)
+			t.Errorf("the manual result does not start with its first paragraph:\n%s", result)
 		}
 		equal(t, "stream tail", events[1:], []string{
 			`text {"text":"read it."}`, `done {}`})
@@ -2591,7 +2590,10 @@ func TestSystemTool(t *testing.T) {
 	contains(got, first+"\n",
 		"\n  queued: waits for a free work slot, in filing order\n",
 		"\n  waiting-human: waits on a human: an answer, an approval or a decision\n",
-		"\n  human: a human decides\n\nSandbox images:\nA sandbox image is the sandbox base with the tools a project's cards need. ",
+		"\n\nCard flow:\nissue, alert, roadmap item or a human's request\n",
+		"\nfailed, closed: the card ends without a merge.\n\nCard states:\n",
+		"\n  human: a human decides\n\nPlans:\nA feature is built from a plan card.",
+		"\n7. The plan closes when every criterion is met or waived.\n\nSandbox images:\nA sandbox image is the sandbox base with the tools a project's cards need. ",
 		"\nSandbox images:\n"+manual.Images+"\n\nThe tools:\n",
 		"\nThe tools:\n  diff, pr, file and ci read Forgejo; alerts, resources, settings and policy read what their console pages show.\n",
 		"\n  A card's sessions are numbered from 1, the first; n names one, the newest by default.\n",
@@ -3134,6 +3136,7 @@ func TestChatProposalIsTheMembersOnce(t *testing.T) {
 // it; the member's runs it once, one row via chat.
 func TestChatProposalIsStored(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card")
 	r.repoWriters["sf/code"] = append(r.repoWriters["sf/code"], "anna")
 	r.forgetWriters()
 	ck, s := r.loggedIn(t)
@@ -3282,6 +3285,7 @@ func TestChatTwoCallsEachKeepTheirOwnTime(t *testing.T) {
 // whose new proposal the same check refuses until a card starts.
 func TestChatApplyRefusalFeedsTurn(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card")
 	ck, s := r.loggedIn(t)
 	noTests := `{"title":"Documents in the chat","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The agent reads what the human sends.","track":"direct","track_reason":"one feature","size":"small"}`
 	withTests := `{"title":"Documents in the chat","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The agent reads what the human sends.","track":"direct","track_reason":"one feature","size":"small","acceptance":["The agent reads a document the human sends","The chat shows what was read"]}`
@@ -3315,6 +3319,9 @@ func TestChatApplyRefusalFeedsTurn(t *testing.T) {
 	var results []string
 	for _, m := range stored {
 		for _, c := range m.ToolCalls {
+			if c.Name == policy.ToolManual {
+				continue
+			}
 			results = append(results, c.Result)
 		}
 	}
@@ -3326,7 +3333,8 @@ func TestChatApplyRefusalFeedsTurn(t *testing.T) {
 // answer, pressed or typed, is the member's next message, and it settles
 // the ask.
 func TestChatAskOffersChoices(t *testing.T) {
-	r, _, g := newChatRig(t)
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	args := `{"ask":"File the card now?","choices":["file it","hold"]}`
 	g.replies = [][]string{{call(1, "ask", args)}, {say("Filed.")}}
@@ -3375,11 +3383,20 @@ const (
 
 // choiceWake runs a wake turn of birth with text on the human's inbox and
 // answers the inbox's number.
-func choiceWake(t *testing.T, r *rig, chat *fakeChat, birth, text string) int64 {
+func choiceWake(t *testing.T, r *rig, chat *fakeChat, birth, text string, skills ...string) int64 {
 	t.Helper()
 	inbox, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 	if err != nil {
 		t.Fatal(err)
+	}
+	var seed []factoryd.ChatToolCall
+	for i, skill := range skills {
+		seed = append(seed, factoryd.ChatToolCall{ID: "seed_" + strconv.Itoa(i), Name: policy.ToolManual, Arguments: `{"topic":"` + skill + `"}`})
+	}
+	if len(seed) > 0 {
+		if _, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", factoryd.ChatMessage{Conversation: inbox, Role: "assistant", ToolCalls: seed}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", inbox, birth, text); err != nil {
 		t.Fatalf("StartWake: %v", err)
@@ -3402,7 +3419,7 @@ func TestChatChoiceAsTextIsRefusedOnce(t *testing.T) {
 		t.Run(w.birth, func(t *testing.T) {
 			r, chat, g := newChatRig(t)
 			g.replies = [][]string{{say(choiceReply)}, {call(1, "ask", choiceAsk)}}
-			inbox := choiceWake(t, r, chat, w.birth, w.text)
+			inbox := choiceWake(t, r, chat, w.birth, w.text, "escalate")
 			if n := len(g.calls()); n != 2 {
 				t.Fatalf("%d model calls, want the refusal to feed a second", n)
 			}
@@ -3461,7 +3478,7 @@ func TestChatChoiceAsTextPassesBesideAnAsk(t *testing.T) {
 	t.Run("an ask in the same reply", func(t *testing.T) {
 		r, chat, g := newChatRig(t)
 		g.replies = [][]string{{say(choiceReply), call(1, "ask", choiceAsk)}}
-		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.", "escalate")
 		if n := len(g.calls()); n != 1 {
 			t.Fatalf("%d model calls, want 1", n)
 		}
@@ -3473,7 +3490,7 @@ func TestChatChoiceAsTextPassesBesideAnAsk(t *testing.T) {
 		g.replies = [][]string{{call(1, "escalate", `{"ask":"Fill the store?","why":"The build reads its files from the store.",`+
 			`"info":"The store answers 404 for four files.","recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]}`)},
 			{say(choiceReply)}, {say("never read")}}
-		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.", "escalate")
 		if n := len(g.calls()); n != 2 {
 			t.Fatalf("%d model calls, want 2", n)
 		}
@@ -3484,7 +3501,7 @@ func TestChatChoiceAsTextPassesBesideAnAsk(t *testing.T) {
 		g.replies = [][]string{{call(1, "new_card", `{"title":"Keep the file or move the line?","why":"The build needs the pin.",`+
 			`"summary":"It asks where the pin goes.","body":"Pull request #9 drops the pin.","track":"human","track_reason":"a human decides it"}`)},
 			{say(choiceReply)}, {say("never read")}}
-		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.", "new_card")
 		if len(r.fg.issues) != 1 {
 			t.Fatalf("%d issues filed, want the human card", len(r.fg.issues))
 		}
@@ -3493,7 +3510,8 @@ func TestChatChoiceAsTextPassesBesideAnAsk(t *testing.T) {
 		}
 	})
 	t.Run("an open ask of an earlier turn", func(t *testing.T) {
-		r, _, g := newChatRig(t)
+		r, chat, g := newChatRig(t)
+		instructed(t, chat, "sf/code", "sebastian", "escalate")
 		ck, s := r.loggedIn(t)
 		g.replies = [][]string{{call(1, "ask", choiceAsk)}, {say(choiceReply)}, {say("never read")}}
 		chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is left?"}})
@@ -3563,6 +3581,7 @@ func TestPutsChoice(t *testing.T) {
 // ask row is stored.
 func TestChatAskBounds(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	args := `{"ask":"Go?","choices":["only"]}`
 	g.replies = [][]string{{call(1, "ask", args)}, {say("I will ask with two choices.")}}
@@ -3583,6 +3602,7 @@ func TestChatAskBounds(t *testing.T) {
 // nothing.
 func TestChatAskRefusesAChoiceAButtonCannotCarry(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	args := `{"ask":"Which store?","choices":["Postgres","I keep SQLite"]}`
 	g.replies = [][]string{{call(1, "ask", args)}, {say("I will ask again.")}}
@@ -3606,6 +3626,7 @@ func TestChatAskRefusesAChoiceAButtonCannotCarry(t *testing.T) {
 // the ask row is the bound action's one surface.
 func TestChatAskBindsAToolCall(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	args := `{"ask":"Close #5 now?","choices":["close it","hold"],"tool":"close","args":{"task_id":"t-m"},"choice":"close it"}`
 	g.replies = [][]string{{call(1, "ask", args)}}
@@ -3646,6 +3667,7 @@ func TestChatAskBindsAToolCall(t *testing.T) {
 // feeds the model its correction, and no ask row or binding lands.
 func TestChatAskBindsOnlyWriteTools(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	args := `{"ask":"Close #5 now?","choices":["close it","hold"],"tool":"board","args":{},"choice":"close it"}`
 	g.replies = [][]string{{call(1, "ask", args)}, {say("I will ask without a binding.")}}
@@ -3672,6 +3694,7 @@ func TestChatAskBindsOnlyWriteTools(t *testing.T) {
 // choice; one that passes binds, and its press files the card.
 func TestChatAskChecksItsBoundCard(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	card := `{"title":"Documents in the chat","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The agent reads what the human sends.","track":"direct","track_reason":"one feature","size":"small"%s}`
 	ask := `{"ask":"File the documents card?","choices":["file it","hold"],"tool":"new_card","args":%s,"choice":"file it"}`
@@ -3689,6 +3712,9 @@ func TestChatAskChecksItsBoundCard(t *testing.T) {
 			ask1 = m.ID
 		}
 		for _, c := range m.ToolCalls {
+			if c.Name == policy.ToolManual {
+				continue
+			}
 			results, codes = append(results, c.Result), append(codes, c.Status)
 		}
 	}
@@ -3708,9 +3734,11 @@ func TestChatAskChecksItsBoundCard(t *testing.T) {
 // binds no approve_merge; the refusal names the rule and nothing lands.
 func TestChatAskBindingAdmitsByRole(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	r.repoWriters["sf/code"] = append(r.repoWriters["sf/code"], "anna")
 	r.forgetWriters()
 	ak, as := r.as(t, "anna")
+	instructed(t, chat, "sf/code", "anna", "escalate")
 	args := `{"ask":"Approve #5?","choices":["approve it","hold"],"tool":"approve_merge","args":{"task_id":"t-m"},"choice":"approve it"}`
 	g.replies = [][]string{{call(1, "ask", args)}, {say("I will ask plainly.")}}
 	_, events, _ := chatPost(t, r, ak, as, chatPath, url.Values{"message": {"should we approve #5?"}})
@@ -3736,6 +3764,7 @@ func TestChatAskBindingAdmitsByRole(t *testing.T) {
 // typed reply. Nothing runs until the press.
 func TestChatParkRefusesTheBoundTool(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	args := `{"ask":"Close #5 now?","choices":["close it","hold"],"tool":"close","args":{"task_id":"t-m"},"choice":"close it"}`
 	g.replies = [][]string{{call(1, "ask", args)}}
@@ -3768,6 +3797,7 @@ func TestChatParkRefusesTheBoundTool(t *testing.T) {
 // member may press.
 func TestChatParkLiftsOnExpiry(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	args := `{"ask":"Close #5 now?","choices":["close it","hold"],"tool":"close","args":{"task_id":"t-m"},"choice":"close it"}`
 	g.replies = [][]string{{call(1, "ask", args)}}
@@ -3815,6 +3845,7 @@ func askPress(t *testing.T, r *rig, chat *fakeChat, g *chatGateway, ck *http.Coo
 // reads the answer in between.
 func TestChatAskPressRunsTheBoundAction(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	id := askPress(t, r, chat, g, ck, s, "sebastian")
 	before := r.events.count()
@@ -3856,6 +3887,7 @@ func TestChatAskPressRunsTheBoundAction(t *testing.T) {
 // runs.
 func TestChatAskPressOfAnotherChoiceSettles(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	id := askPress(t, r, chat, g, ck, s, "sebastian")
 	before := r.events.count()
@@ -3866,13 +3898,13 @@ func TestChatAskPressOfAnotherChoiceSettles(t *testing.T) {
 	}
 	equal(t, "the settling press", events, []string{`text {"text":"Holding it."}`, `done {}`})
 	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
-	if rows[2].Role != "user" || rows[2].Content != "hold" {
-		t.Fatalf("the human's row = %+v", rows[2])
+	if rows[3].Role != "user" || rows[3].Content != "hold" {
+		t.Fatalf("the human's row = %+v", rows[3])
 	}
 	if got := messages(t, g.calls()[1]); got[len(got)-1]["content"] != "hold" {
 		t.Fatalf("the model read %+v, want the choice", got[len(got)-1])
 	}
-	if p, ok := chat.proposal(rows[1].Proposal); !ok || p.used.IsZero() {
+	if p, ok := chat.proposal(rows[2].Proposal); !ok || p.used.IsZero() {
 		t.Fatalf("the settling press left the binding live: %+v", p)
 	}
 	chatRows(t, r.events, before, "sebastian")
@@ -3883,6 +3915,7 @@ func TestChatAskPressOfAnotherChoiceSettles(t *testing.T) {
 // it, and nothing runs. A used binding's press still hears it is gone.
 func TestChatAskPressOfAnExpiredBindingSettles(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	id := askPress(t, r, chat, g, ck, s, "sebastian")
 	chat.mu.Lock()
@@ -3900,8 +3933,8 @@ func TestChatAskPressOfAnExpiredBindingSettles(t *testing.T) {
 	}
 	equal(t, "the settling press", events, []string{`text {"text":"Holding it."}`, `done {}`})
 	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
-	if rows[2].Role != "user" || rows[2].Content != "close it" {
-		t.Fatalf("the human's row = %+v", rows[2])
+	if rows[3].Role != "user" || rows[3].Content != "close it" {
+		t.Fatalf("the human's row = %+v", rows[3])
 	}
 	if got := messages(t, g.calls()[1]); got[len(got)-1]["content"] != "close it" {
 		t.Fatalf("the model read %+v, want the choice", got[len(got)-1])
@@ -3914,6 +3947,7 @@ func TestChatAskPressOfAnExpiredBindingSettles(t *testing.T) {
 // and nothing runs.
 func TestChatAskTypedMessageRunsNothing(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	askPress(t, r, chat, g, ck, s, "sebastian")
 	before := r.events.count()
@@ -3938,6 +3972,7 @@ func TestChatAskTypedMessageRunsNothing(t *testing.T) {
 // press then settles the ask and runs the bound tool call exactly once.
 func TestChatAskTypedMessageLeavesThePress(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	id := askPress(t, r, chat, g, ck, s, "sebastian")
 	var token string
@@ -3988,6 +4023,7 @@ func TestChatAskTypedMessageLeavesThePress(t *testing.T) {
 // hears it is not theirs.
 func TestChatAskPressIsSingleUse(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	id := askPress(t, r, chat, g, ck, s, "sebastian")
 	g.replies = nil
@@ -4001,6 +4037,7 @@ func TestChatAskPressIsSingleUse(t *testing.T) {
 	r.repoWriters["sf/code"] = append(r.repoWriters["sf/code"], "anna")
 	r.forgetWriters()
 	ak, as := r.as(t, "anna")
+	instructed(t, chat, "sf/code", "anna", "escalate")
 	aid := askPress(t, r, chat, g, ak, as, "anna")
 	code, body, _ = chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "owner": {"anna"}, "message": {strconv.FormatInt(aid, 10)}, "choice": {"close it"}})
 	equal(t, "another human's press", []any{code, body[0]}, []any{http.StatusForbidden, "It is another human's."})
@@ -4012,6 +4049,7 @@ func TestChatAskPressIsSingleUse(t *testing.T) {
 // started with.
 func TestChatParkCoversTheSameAnswer(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	args := `{"ask":"Close #5 now?","choices":["close it","hold"],"tool":"close","args":{"task_id":"t-m"},"choice":"close it"}`
 	g.replies = [][]string{{call(1, "ask", args, "close", `{"task_id":"t-m"}`)}}
@@ -4036,6 +4074,7 @@ func TestChatParkCoversTheSameAnswer(t *testing.T) {
 // runs the bound call — the ask asks the thread's human.
 func TestChatAskBindsForTheThreadsOwner(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	g.replies = [][]string{{say("ok")}}
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"open the thread"}})
@@ -5309,6 +5348,7 @@ func TestIsClaim(t *testing.T) {
 // its Do it, used after it, expired once its 30 minutes passed unused.
 func TestChatProposalStatesInGet(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card")
 	ck, s := r.loggedIn(t)
 	g.replies = [][]string{{call(1, "new_card", `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one count","acceptance":["The board shows the count"]}`,
 		"new_card", `{"title":"Cache alerts","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one alert","acceptance":["The board shows the alert"]}`)}}

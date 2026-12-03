@@ -197,17 +197,18 @@ type ChatConfig struct {
 const DefaultParallelTurns = 3
 
 // ChatTools are the project agent's tools, one per console action and
-// the reads.
-var ChatTools = []string{"system", "board", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff",
+// the reads, in the order of its tool list: manual first, then the tools
+// whose first call hands out their instructions.
+var ChatTools = []string{ToolManual, "new_card", "edit", "escalate", "ask", "board", "find_cards", "card", "history", "card_step", "board_digest", "costs", "diff",
 	"plan", "pr", "file", "tree", "grep", "outline", "uses", "web_search", "web_scrape", "research", "session", "session_steps", "session_step", "session_search", "ci",
 	"alerts", "deployment_health", "cluster_facts", "resources", "settings", "policy", "project_images",
 	"promote_resource", "release_resource",
-	"new_card", "request_image", "answer", "comment", "tell_card", "retry",
+	"request_image", "answer", "comment", "tell_card", "retry",
 	"request_changes", "approve_merge", "deny_merge", "rerun_checks", "answer_criteria", "set_accent", "invite", "github_export",
-	"github_sync", "close", "edit", "give_room", "set_dependency", "hold_card", "release_hold", "replan", "set_pool",
+	"github_sync", "close", "give_room", "set_dependency", "hold_card", "release_hold", "replan", "set_pool",
 	"read_doc", "write_doc", "show_doc", "set_autonomy", "routines", "routine_write", "routine_delete", "routine_run", "routine_skip",
-	"notes_read", "notes_write", "escalate", "attach_analysis", "active_threads", "chat_search", "inbox", "board_view", "board_view_reset",
-	"watch_card", "unwatch_card", "set_timer", "analyze_image", "read_attachment", "summarize_attachment", "ask"}
+	"notes_read", "notes_write", "attach_analysis", "active_threads", "chat_search", "inbox", "board_view", "board_view_reset",
+	"watch_card", "unwatch_card", "set_timer", "analyze_image", "read_attachment", "summarize_attachment"}
 
 // ChatModels are the aliases a chat block may name.
 var ChatModels = []string{Big, Small, Premium}
@@ -1314,10 +1315,6 @@ const (
 	ToolRequestStatus  = "resource_request_status"
 	ToolRequestInfo    = "request_info"
 	ToolManual         = "manual"
-	// ToolGuide returns one of the session's skills, whose trigger lines its
-	// description holds; a profile's skills key offers it, no tool list names
-	// it.
-	ToolGuide = "guide"
 	// ToolDeploymentHealth reads a Deployment of the task's project as
 	// factoryd sees it: its pods, restarts, last terminations and the last
 	// hour's events, never a log or a Secret.
@@ -1400,7 +1397,7 @@ func CutAskRefusal(reason string, parts []string) string {
 }
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileMap, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolGuide}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileMap, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {

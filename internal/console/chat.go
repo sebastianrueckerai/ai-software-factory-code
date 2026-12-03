@@ -169,6 +169,9 @@ type turn struct {
 	// attachment: both derive from the rows context reads.
 	fetched  []string
 	attached bool
+	// skills are the skills whose text the thread holds (threadSkills),
+	// with those this turn read or was handed.
+	skills []string
 	// parked are the tools this thread's open ask bindings name: their
 	// call refuses while the binding stands, for the member's press runs
 	// the bound tool, not the model's reading of a typed reply.
@@ -190,6 +193,8 @@ type turn struct {
 	// trail is the research tool's steps this turn last captured, which
 	// the row's call stores beside the thread; empty once it is stamped.
 	trail string
+	// handed is the skill the call last run handed out, "" for none.
+	handed string
 	// pool is the set_pool call this turn last captured: the change with
 	// the project file's blob and pool the proposal read, which its Do it
 	// — the amount the one thing a correction may change — or an ask's
@@ -1378,9 +1383,10 @@ func (t *turn) run(id, notice string) {
 			}
 			answer.ToolCalls[i].Arguments = objectArgs(call.Arguments)
 			row.ToolCalls = append(row.ToolCalls, factoryd.ChatToolCall{ID: call.ID, Name: call.Name, Arguments: answer.ToolCalls[i].Arguments,
-				Result: result, At: start, Ms: time.Since(start).Milliseconds(), ReadAt: t.freshRead, Proposal: token, Trail: t.trail, Status: code})
+				Result: result, At: start, Ms: time.Since(start).Milliseconds(), ReadAt: t.freshRead, Proposal: token, Trail: t.trail, Status: code,
+				Handed: t.handed})
 			t.calls = row.ToolCalls
-			t.trail = ""
+			t.trail, t.handed = "", ""
 			results = append(results, factoryd.OperatorMessage{Role: "tool", ToolCallID: call.ID, Content: result})
 		}
 		t.endBriefRound()
@@ -1634,14 +1640,13 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 	switch {
 	case call.Name == ToolSchemaName:
 		result = t.toolSchema(cmp.Or(args, "{}"))
-	case call.Name == prompts.GuideToolName:
-		result = t.guide(cmp.Or(args, "{}"))
 	case !ok:
 		result = "There is no tool " + call.Name + "."
 	case t.unfetched(call.Name):
 		result, status = fmt.Sprintf("Refused: %s is a rare tool and its schema is not in this thread. Call %s with name %q, then call %s.", call.Name, ToolSchemaName, call.Name, call.Name), http.StatusConflict
 	case t.parked[call.Name]:
 		result = "Refused: an open ask of this thread binds " + call.Name + "; the human's press runs it, a press answers it, and in a thread of their own so does their message."
+	case t.gate(call.Name, &result):
 	case json.Unmarshal([]byte(cmp.Or(args, "{}")), &in) != nil:
 		result = "The arguments are no JSON object of " + call.Name + "'s parameters."
 	default:
@@ -2292,6 +2297,7 @@ func (t *turn) context() ([]factoryd.OperatorMessage, error) {
 	t.attached = slices.ContainsFunc(history, func(m factoryd.ChatMessage) bool { return len(m.Attachments) > 0 })
 	live := liveRows(th, history)
 	t.fetched = threadTools(live)
+	t.skills = threadSkills(live, t.change())
 	now := status
 	if line := imagesFact(t.p); line != "" {
 		now += "\n" + line

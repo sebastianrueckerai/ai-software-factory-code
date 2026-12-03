@@ -1,4 +1,4 @@
-before delegate
+Which work may go to a new card, and what its text must hold.
 
 Delegate only work that this card's acceptance does not need: if this card fails without it, do it here. Do not delegate a fault your own change made, a decision (that is a question for escalate), or a vague wish such as "clean up the parser".
 
@@ -7,7 +7,7 @@ The follow-up card starts after your work is merged, in a fresh session of a che
 - Describe the code as it will be after your merge, not as you found it.
 - One card is one behaviour that can be checked on its own. Two behaviours are two delegate calls.
 - Say how the code behaves now, the behaviour to reach, and why. Describe the behaviour, not the edit: the reader chooses the edit.
-- Name the files, functions, types and routes the work touches, never a line number. Lines move with your merge.
+- Name the files, functions, types and routes the work touches.
 - Hand over what you learned: the command that shows the problem, the exact error string, the cause if you know it. The reader would otherwise spend the session finding it again.
 - Say what stays out of scope, and name the neighbouring change the reader will want to make and must not.
 - Explain each reference at its first use, as "#2011 (the plan's last card)". Keep code, identifiers and error strings exact, in backticks.

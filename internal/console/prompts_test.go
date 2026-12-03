@@ -152,7 +152,7 @@ var stepClass = map[string]string{
 // shippedClassTools are the gateway tools of the session classes in the
 // infra repository's factory/policy.yaml.
 var shippedClassTools = map[string][]string{
-	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "guide", "list_resources",
+	"coder": {"analyze_image", "cloud_prices", "commission_server", "delegate", "deployment_health", "digest", "escalate", "fal_run", "list_resources",
 		"manual", "release_resource", "replicate_predict", "request_cut", "request_info", "request_tool", "resource_request_status", "ssh_certificate",
 		"web_scrape", "web_search"},
 	"analyzer":         {"analyze_image", "deployment_health", "digest", "escalate", "file_screening", "manual", "request_info", "web_scrape", "web_search"},
@@ -558,11 +558,11 @@ func TestProjectAgentHasNoOwnSentences(t *testing.T) {
 func TestProjectAgentStandingWords(t *testing.T) {
 	parts := built(t, "project-agent").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{1044, 55, 116}; got != want {
+	if want := [3]int{1044, 89, 104}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2]; total != 1215 {
-		t.Errorf("standing words = %d, want 1215", total)
+	if total := got[0] + got[1] + got[2]; total != 1237 {
+		t.Errorf("standing words = %d, want 1237", total)
 	}
 }
 
@@ -597,16 +597,16 @@ func TestScreeningPromptHasNoShape(t *testing.T) {
 	lacks(t, "screening", "clear|suspect", "Answer with one JSON object", "You are an analyzer")
 }
 
-// Standing words, counted from the files: factory 55, narration 72 and the
-// attacks chunk 80 (207 chunks), paragraph 46: 253.
+// Standing words, counted from the files: factory 89, narration 72 and the
+// attacks chunk 80 (241 chunks), paragraph 46: 287.
 func TestScreeningStandingWords(t *testing.T) {
 	parts := built(t, "screening").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{0, 207, 46}; got != want {
+	if want := [3]int{0, 241, 46}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2]; total != 253 {
-		t.Errorf("standing words = %d, want 253", total)
+	if total := got[0] + got[1] + got[2]; total != 287 {
+		t.Errorf("standing words = %d, want 287", total)
 	}
 }
 
@@ -642,16 +642,16 @@ func TestProverKeepsTheRunCommand(t *testing.T) {
 	}
 }
 
-// Standing words, counted from the files: no form, factory 55 and
-// narration 72 (127 chunks), paragraph 172: 299.
+// Standing words, counted from the files: no form, factory 89 and
+// narration 72 (161 chunks), paragraph 172: 333.
 func TestProverStandingWords(t *testing.T) {
 	parts := built(t, "prover").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{0, 127, 172}; got != want {
+	if want := [3]int{0, 161, 172}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
-	if total := got[0] + got[1] + got[2]; total != 299 {
-		t.Errorf("standing words = %d, want 299", total)
+	if total := got[0] + got[1] + got[2]; total != 333 {
+		t.Errorf("standing words = %d, want 333", total)
 	}
 	env, err := prompts.SessionEnv("prover")
 	if err != nil || !slices.Contains(env, "OPENCODE_DISABLE_PROJECT_CONFIG=1") {
@@ -675,12 +675,12 @@ func TestRepoMapLoadsProjectConfig(t *testing.T) {
 	}
 }
 
-// Standing words, counted from the files: factory 55 and narration 72 (127
-// chunks), paragraph 79: 206.
+// Standing words, counted from the files: factory 89 and narration 72 (161
+// chunks), paragraph 79: 240.
 func TestRepoMapStandingWords(t *testing.T) {
 	parts := built(t, "repo-map").Parts()
 	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{0, 127, 79}; got != want {
+	if want := [3]int{0, 161, 79}; got != want {
 		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
 	}
 }
@@ -703,17 +703,17 @@ func TestPlannerStepsCarryNoForm(t *testing.T) {
 }
 
 // Standing words, counted from the files by hand: no planner step carries a
-// form; the chunks are 149 (factory 55, narration 72 and the planner chunk
-// 22). Spec 0 + 149 + 99 = 248, criteria 0 + 149 + 136 = 285, cards
-// 0 + 149 + 135 = 284, replan 0 + 149 + 52 = 201 and revert 0 + 149 + 43 =
-// 192.
+// form; the chunks are 183 (factory 89, narration 72 and the planner chunk
+// 22). Spec 0 + 183 + 99 = 282, criteria 0 + 183 + 136 = 319, cards
+// 0 + 183 + 135 = 318, replan 0 + 183 + 52 = 235 and revert 0 + 183 + 43 =
+// 226.
 func TestPlannerStepsStandingWords(t *testing.T) {
 	for step, want := range map[string][4]int{
-		"planner-spec":     {0, 149, 99, 248},
-		"planner-criteria": {0, 149, 136, 285},
-		"planner-cards":    {0, 149, 135, 284},
-		"planner-replan":   {0, 149, 52, 201},
-		"planner-revert":   {0, 149, 43, 192},
+		"planner-spec":     {0, 183, 108, 291},
+		"planner-criteria": {0, 183, 136, 319},
+		"planner-cards":    {0, 183, 136, 319},
+		"planner-replan":   {0, 183, 57, 240},
+		"planner-revert":   {0, 183, 46, 229},
 	} {
 		parts := built(t, step).Parts()
 		got := [4]int{parts.Forms, parts.Chunks, parts.Paragraph, parts.Forms + parts.Chunks + parts.Paragraph}

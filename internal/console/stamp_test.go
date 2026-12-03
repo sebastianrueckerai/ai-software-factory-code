@@ -81,6 +81,9 @@ func TestTokenStampsEveryDecisionEvent(t *testing.T) {
 			r, g := tc.rig(t)
 			session := tokenSessionOf(t, r, tc.login, tc.repository)
 			g.replies = [][]string{{fetchCall(1, tc.tool, tc.args)}}
+			if tc.tool == "new_card" {
+				g.replies = append(g.replies, []string{fetchCall(2, tc.tool, tc.args)})
+			}
 			id := raised(t, session, "do it")
 			before := r.events.count()
 			g.replies = [][]string{}
@@ -151,6 +154,7 @@ func TestTokenStampsChatRows(t *testing.T) {
 // A browser's turn writes rows and events no token names.
 func TestCookieRowsCarryNoStamp(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyManual, MergeRule: policy.MergeHuman}}
 	args := `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Track the cache hit rate.\n\nAcceptance:\n- The metrics report works\n","track":"direct","track_reason":"a small read","size":"small"}`
 	before := r.events.count()

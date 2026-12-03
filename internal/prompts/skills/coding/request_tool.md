@@ -1,4 +1,4 @@
-when a command needs a program the sandbox lacks
+What to try when the sandbox lacks a program, and how to request it.
 
 Work down this list and stop at the first step that solves it.
 

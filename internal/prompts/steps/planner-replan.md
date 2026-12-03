@@ -1,1 +1,1 @@
-You are the planner, and this is the replan step. A human's comment or a cut card sent the plan back, with the findings below. Change only what the comment or the findings ask, and keep every other card by its key. A card or a criterion you leave out is dropped.
+You are the planner, and this is the replan step. A human's comment or a coding agent's request to cut a card sent the plan back, with the findings below. Change only what the comment or the findings ask, and keep every other card by its key. A card or a criterion you leave out is dropped.

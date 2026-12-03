@@ -19,10 +19,21 @@ var alwaysDenied = []string{"skill", "task", "webfetch"}
 // permission, with a deny for every alwaysDenied tool, for every
 // BuiltinTools entry the changed profile lacks and for every
 // factory-tools_<tool> over policy.PaidTools and policy.FreeTools the
-// profile lacks; guide comes with the changed profile's skills and is never
-// denied there. A change CheckStepChange refuses is an error.
+// profile lacks. A change CheckStepChange refuses is an error.
 func SessionConfig(step string, change policy.StepChange) (map[string]any, error) {
 	return texts.sessionConfig(step, change)
+}
+
+// ToolOrder is the order of harness step's tools in a model request: its
+// factory tools as factory-tools_<tool>, then its built-in tools, each in
+// the profile's order. The harness sends its tools sorted by name.
+func ToolOrder(step string) []string {
+	p := texts.profiles[step]
+	var order []string
+	for _, tool := range p.Tools.Gateway {
+		order = append(order, "factory-tools_"+tool)
+	}
+	return append(order, p.Tools.Builtin...)
 }
 
 // SessionEnv is the process environment: OPENCODE_DISABLE_PROJECT_CONFIG=1
@@ -62,7 +73,7 @@ func (c *catalog) sessionConfig(step string, change policy.StepChange) (map[stri
 		}
 	}
 	for _, tool := range slices.Concat(policy.PaidTools, policy.FreeTools) {
-		if !slices.Contains(p.Tools.Gateway, tool) && !(tool == policy.ToolGuide && len(p.Skills) > 0) {
+		if !slices.Contains(p.Tools.Gateway, tool) {
 			permission["factory-tools_"+tool] = "deny"
 		}
 	}

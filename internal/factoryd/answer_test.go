@@ -109,7 +109,7 @@ func TestMomentAnswerSchemaFromTheGenerator(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInDead}
 	want := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"decision"}, "properties": map[string]any{
 		"decision": map[string]any{"type": "string", "enum": []string{CheckHandover, RungHandUp},
-			"description": "continue: the session runs on with your guidance. handover: the session stops and the next one starts from your note. hand_up: only a human can act."},
+			"description": "handover: the session stops and the next one starts from your note. hand_up: only a human can act."},
 		"guidance": map[string]any{"type": "string", "description": "the exact instruction the agent takes next"},
 		"reason_kind": map[string]any{"type": "string", "enum": []string{"", CheckGoalConflict, CheckSpend, CheckPolicyClass, CheckAccess},
 			"description": "why only a human can act"},

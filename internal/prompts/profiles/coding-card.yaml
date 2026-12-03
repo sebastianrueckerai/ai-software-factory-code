@@ -2,14 +2,15 @@ step: coding-card
 purpose: session
 reader: human
 forms: []
-skills: [coding/debugging, coding/delegate-card, coding/ask-human, coding/request-tool]
+skills: [coding/debugging, coding/delegate, coding/escalate, coding/request_tool]
+gated: {delegate: [delegate], escalate: [escalate, request_info], request_tool: [request_tool]}
 chunks: [factory, narration, coding-guide]
 paragraph: coding-card
 facts: session
 answer: ""
 tools:
-  builtin: [bash, check, edit, glob, grep, outline, read, todowrite, uses]
-  gateway: [analyze_image, delegate, deployment_health, digest, escalate, manual, request_cut, request_info, request_tool, web_scrape, web_search]
+  builtin: [check, outline, uses, bash, edit, glob, grep, read, todowrite]
+  gateway: [manual, delegate, escalate, request_info, request_tool, request_cut, digest, analyze_image, deployment_health, web_search, web_scrape]
   chat: []
 agents_md: true
-budget_words: 619
+budget_words: 671
