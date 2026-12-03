@@ -415,7 +415,7 @@ func TestCriteriaRerunConfirmsOverAClosedCard(t *testing.T) {
 		"Type the line that shows main meets the promises, then confirm again."; rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
 		t.Fatalf("an empty confirm = %d %q, want 400 with %q", rec.Code, rec.Body.String(), want)
 	}
-	const line = "main at 6e3b46e: the tests pass and ci / test is green"
+	const line = "main at 6e3b46e: the tests pass and ci / check is green"
 	rec = r.do(post("/tasks/t-plan/resolve", inCode(askForm(s.csrf, 30, factoryd.ActConfirmCriteria, "note", line))), ck)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("confirm with evidence = %d %q", rec.Code, rec.Body.String())

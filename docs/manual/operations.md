@@ -45,26 +45,40 @@ Each package behind `FACTORYD_TEST_DATABASE_URL` migrates its own database
 (`internal/schema/schematest`), so the packages run in parallel; that
 URL's user must be allowed to create databases.
 
-The job `rolled-on-head` of `pr.yml` holds the rule that a migration
-only adds (policy.md). It runs when a pull request changes a migration
-or the policy schema. The release that rolled last is the commit that
-`FACTORY_COMMIT` of `k8s/factoryd.yaml` names at the pull request's
-base. The job copies that commit's tree, adds each file of the head's
-migration directories that the tree lacks, and puts the head's policy
-schema in its place. Then the
-tree's own `scripts/pg-test.sh` runs the tree's store tests: its test
-packages that use a test database, except `internal/schema`, whose tests
-check each migration's own conversion. Each test migrates its database
-with the rolled code and the head's schema, as the live database is
-during a roll. A red test names what the rolled code needs that the
-head's schema took away. The job sees only what a store test of the
-rolled release touches. The pull request's SQL runs in the job and may
-do whatever the test database allows, such as put a view where a
-renamed table was, so the job cannot tell a migration that hides what
-it removes. The scan of each migration at the push and in CI holds that
-(policy.md). One run took 14 minutes on four
-cores, one package at a time. The job `test` runs the whole suite beside
-it, because such a pull request changes a file that is no Go file.
+`pr.yml` checks a pull request in one job, `check`, on one runner pod.
+Its steps run in this order: gofmt, `go vet`, gosec, govulncheck, the
+tests of the selected packages, and the store tests of the rolled
+release. Each step after gofmt runs when a step before it failed, so one
+run names every fault. The steps share one checkout, one module download
+and the packages that `go vet` compiled. Main's `ci.yml` runs the same
+checks in its own job `check`. The checks gate compares a red `check` of
+a pull request with main's red `check`. It says the failure is on main
+too only when main's job failed the same way: each test that fails on
+the pull request fails on main, and each failed step that names no test
+failed on main under its own name. When main fails another way, or its
+job cannot be read, the finding stays the pull request's own.
+
+The last step of the job `check` holds the rule that a migration only
+adds (policy.md). It tests only when a pull request changes a migration
+or the policy schema, and ends at once otherwise. The release that
+rolled last is the commit that `FACTORY_COMMIT` of `k8s/factoryd.yaml`
+names at the pull request's base. The step copies that commit's tree,
+adds each file of the head's migration directories that the tree lacks,
+and puts the head's policy schema in its place. Then the tree's own
+`scripts/pg-test.sh` runs the tree's store tests: its test packages that
+use a test database, except `internal/schema`, whose tests check each
+migration's own conversion. Each test migrates its database with the
+rolled code and the head's schema, as the live database is during a
+roll. A red test names what the rolled code needs that the head's schema
+took away. The step sees only what a store test of the rolled release
+touches. The pull request's SQL runs in the step and may do whatever the
+test database allows, such as put a view where a renamed table was, so
+the step cannot tell a migration that hides what it removes. The scan of
+each migration at the push and in CI holds that (policy.md). One run
+took 14 minutes on four cores, one package at a time. It runs after the
+tests of the whole suite, because such a pull request changes a file
+that is no Go file. The job `check` of such a pull request takes about
+twice as long as one of a pull request without a migration.
 
 The API-server tests run only with `FACTORYD_APISERVER` (host:port of a throwaway k3s),
 `FACTORYD_APISERVER_SA` (factoryd's token and the CA, k8s/factoryd.yaml's
@@ -92,7 +106,7 @@ images and Cilium's from the store too, by digest or by that tag, and
  upstreams). The file inputs come from the store too (roadmap 203,
  step 2): every `ADD` download and the build VM's buildkit tarball read
  the store's copy of an `upstream-files.txt` line at the line's sha256
- (`scripts/upstream-files` fills them), each Go build — the CI test job,
+ (`scripts/upstream-files` fills them), each Go build — the CI check job,
  the images' builder stages, the build VM's — restores the store's
  `go-modules` tarball of its `go.sum` and runs with `GOPROXY=off
  GOFLAGS=-mod=mod`, and the sandbox image's `npm ci` runs `--offline`

@@ -92,7 +92,7 @@ func TestCIRunsEmitsEachFinishedJobAndRunOnce(t *testing.T) {
 	jobs := histograms(t, reader, "factory.ci.job.duration")
 	want := map[string]histPoint{
 		// 101: 10:00:00 to 10:04:18
-		"event=pull_request,job=test,status=success": {1, 258},
+		"event=pull_request,job=check,status=success": {1, 258},
 		// 103: 10:04:20 to 10:05:13
 		"event=pull_request,job=image-build,status=success": {1, 53},
 	}
@@ -207,8 +207,8 @@ func TestCIQueueMeasuresWaitingToPickedUp(t *testing.T) {
 	// 8 left waiting at 10 s, 7 at 20 s; 9 vanished while waiting (cancelled)
 	got := histograms(t, reader, "factory.ci.job.queue")
 	want := map[string]histPoint{
-		"job=vet-and-format,label=pr-untrusted": {1, 10},
-		"job=test,label=pr-untrusted":           {1, 20},
+		"job=job-env-audit,label=pr-untrusted": {1, 10},
+		"job=check,label=pr-untrusted":         {1, 20},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("queue %v, want %v", got, want)
@@ -233,9 +233,9 @@ func TestCIQueueCountsJobsTakenBeforeTheyWereSeen(t *testing.T) {
 	m, reader := testMetrics(t)
 	q := NewCIQueue(m)
 	ctx := context.Background()
-	q.Observe(ctx, "ubuntu-latest", []CIJob{{ID: 1, Name: "test", Status: "running", TaskID: 11}})
+	q.Observe(ctx, "ubuntu-latest", []CIJob{{ID: 1, Name: "check", Status: "running", TaskID: 11}})
 	for range 2 {
-		q.Observe(ctx, "ubuntu-latest", []CIJob{{ID: 1, Name: "test", Status: "running", TaskID: 11},
+		q.Observe(ctx, "ubuntu-latest", []CIJob{{ID: 1, Name: "check", Status: "running", TaskID: 11},
 			{ID: 2, Name: "image", Status: "running", TaskID: 12}})
 	}
 	if got := sums(t, reader, "factory.ci.job.queue.unmeasured"); !reflect.DeepEqual(got, map[string]float64{"job=image,label=ubuntu-latest": 1}) {
@@ -258,8 +258,8 @@ func TestCIJobsOfAHeadListsNameQueueAndRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []map[string]any{
-		{"name": "test", "status": "success", "queue_s": 30.0, "run_s": 258.0},
-		{"name": "vet-and-format", "status": "success", "run_s": 146.0},
+		{"name": "check", "status": "success", "queue_s": 30.0, "run_s": 258.0},
+		{"name": "job-env-audit", "status": "success", "run_s": 146.0},
 		{"name": "image-build", "status": "success", "run_s": 53.0},
 	}
 	if !reflect.DeepEqual(jobs, want) {

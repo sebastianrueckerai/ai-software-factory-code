@@ -111,7 +111,7 @@ func TestRunSettlesAFalseTestOutcomeClaim(t *testing.T) {
 	if len(rows) != 1 || rows[0].Detail["verdict"] != "approve" || rows[0].Detail["turned_from"] != "concerns" || rows[0].Detail["reviewed"] != true {
 		t.Fatalf("model_review rows %+v, want the turn beside the verdict", rows)
 	}
-	if input := gw.lastInput(t); !strings.Contains(input, `"checks":[{"context":"ci / test","state":"success"}]`) {
+	if input := gw.lastInput(t); !strings.Contains(input, `"checks":[{"context":"ci / check","state":"success"}]`) {
 		t.Fatalf("the review input lacks the head's check runs: %s", input)
 	}
 }

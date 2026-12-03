@@ -217,7 +217,7 @@ func (g *gitForgejo) server(t *testing.T) *httptest.Server {
 			io.WriteString(w, `[]`)
 		case r.Method == http.MethodGet && strings.HasPrefix(p, repo+"/commits/"):
 			g.statuses = append(g.statuses, strings.TrimSuffix(strings.TrimPrefix(p, repo+"/commits/"), "/status"))
-			io.WriteString(w, `{"state":"success","total_count":1,"statuses":[{"context":"pr / test (pull_request)","status":"success"}]}`)
+			io.WriteString(w, `{"state":"success","total_count":1,"statuses":[{"context":"pr / check (pull_request)","status":"success"}]}`)
 		default:
 			t.Errorf("unexpected forgejo call %s %s", r.Method, r.URL.Path)
 			http.Error(w, "unexpected", http.StatusTeapot)

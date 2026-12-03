@@ -107,7 +107,7 @@ func (f *replayForge) serve(t *testing.T) *httptest.Server {
 			if i := slices.Index(f.heads, head); state == "failure" && i >= 0 {
 				target = fmt.Sprintf("/demo-app/demo-app/actions/runs/%d/jobs/0", 100+i)
 			}
-			fmt.Fprintf(w, `{"state":%q,"statuses":[{"status":%[1]q,"context":"ci / test","target_url":%q}]}`, state, target)
+			fmt.Fprintf(w, `{"state":%q,"statuses":[{"status":%[1]q,"context":"ci / check","target_url":%q}]}`, state, target)
 		case p == repo+"/actions/runs":
 			var runs []string
 			for i := range f.heads {

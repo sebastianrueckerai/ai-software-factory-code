@@ -23,7 +23,7 @@ const gateOpenPR = `{"number":12,"state":"open","merged":false,"html_url":"u12",
 func gateGreenForge() *prForgejo {
 	return &prForgejo{
 		pulls:         map[int64]string{12: gateOpenPR},
-		statusesBySHA: map[string][]string{"c7": {statusBody("success", [4]string{"success", "pr / test", "", ""})}},
+		statusesBySHA: map[string][]string{"c7": {statusBody("success", [4]string{"success", "pr / check", "", ""})}},
 		labels:        map[int64][]string{10: {LabelPlan, "state/done"}},
 	}
 }

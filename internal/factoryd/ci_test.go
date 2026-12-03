@@ -1294,7 +1294,7 @@ func TestCISpawnerDoesNotReclaimATornDownBuildJob(t *testing.T) {
 // Main CI's jobs on the trusted runner are timed, never served.
 func TestCISpawnerTimesTrustedJobsWithoutServingThem(t *testing.T) {
 	kube := newFakeKube()
-	hub := &ciHub{jobs: []CIJob{{ID: 60, Name: "test", RunsOn: []string{"ubuntu-latest"}, Status: "waiting"}}}
+	hub := &ciHub{jobs: []CIJob{{ID: 60, Name: "check", RunsOn: []string{"ubuntu-latest"}, Status: "waiting"}}}
 	spawner := newTestCISpawner(t, kube, hub)
 	m, reader := testMetrics(t)
 	spawner.cfg.Queue = NewCIQueue(m)
@@ -1310,7 +1310,7 @@ func TestCISpawnerTimesTrustedJobsWithoutServingThem(t *testing.T) {
 		t.Fatalf("registered %v for a trusted job", hub.registered)
 	}
 	got := histograms(t, reader, "factory.ci.job.queue")
-	if !reflect.DeepEqual(got, map[string]histPoint{"job=test,label=ubuntu-latest": {1, 30}}) {
+	if !reflect.DeepEqual(got, map[string]histPoint{"job=check,label=ubuntu-latest": {1, 30}}) {
 		t.Fatalf("queue %v", got)
 	}
 	if s, ok := spawner.cfg.Queue.Seconds(300); !ok || s != 30 {

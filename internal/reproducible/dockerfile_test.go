@@ -578,7 +578,7 @@ func imageInputs(t *testing.T, image string) []string {
 
 // ci.yml takes each image's epoch from the image's line of
 // image-inputs.txt, which a card may edit, where no agent may push to
-// .forgejo/: the runner image's in the test job and its own, the
+// .forgejo/: the runner image's in the check job and its own, the
 // gateway's, the sandbox's and the sandbox base's.
 func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 	ci, err := os.ReadFile(filepath.Join("..", "..", ".forgejo", "workflows", "ci.yml"))

@@ -269,7 +269,7 @@ func judgedGate(t *testing.T, answer string, readsCalmRun harness.ProofRun, page
 	objects := &fakeObjectStore{}
 	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, objects)
 	hub.files = map[string]string{"c1:acceptance/group_open_test.go": "package acceptance // group_open v2"}
-	hub.statuses = map[string]string{"c1": statusBody("success", [4]string{"success", "pr / test", "", ""})}
+	hub.statuses = map[string]string{"c1": statusBody("success", [4]string{"success", "pr / check", "", ""})}
 	worker := proofsWorker(t, r)
 	ll := &fakeLiteLLM{content: answer}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)

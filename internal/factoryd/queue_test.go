@@ -1402,7 +1402,7 @@ func checksOnRead(answers map[string][]ChecksResult) func(string) ChecksResult {
 // redTest is the test check red on sha, its log's tail named.
 func redTest(sha string) ChecksResult {
 	return ChecksResult{State: ChecksFailure, Findings: []string{
-		`check "pr / test": failure — 1 test failed (https://git.example/sf/r/actions/runs/96)` + "\n--- FAIL: TestRace on " + sha}}
+		`check "pr / check": failure — 1 test failed (https://git.example/sf/r/actions/runs/96)` + "\n--- FAIL: TestRace on " + sha}}
 }
 
 var redAtMerge = MergeResult{Refusal: "the checks are red on c1: the merge waits for a green head", RedHead: true}
@@ -1551,7 +1551,7 @@ func TestQueueRedHeadIsReStaged(t *testing.T) {
 // checks, green by then, go to a new card; a change request instead
 // sends the agent, whose fix enters the queue anew.
 func TestQueueRedHeadLeavesTheQueueAfterThreeReruns(t *testing.T) {
-	const tail = `check "pr / test": failure — 1 test failed (https://git.example/sf/r/actions/runs/96)` + "\n--- FAIL: TestRace on c1-rerun-rerun-rerun"
+	const tail = `check "pr / check": failure — 1 test failed (https://git.example/sf/r/actions/runs/96)` + "\n--- FAIL: TestRace on c1-rerun-rerun-rerun"
 	const left = "the checks are still red after the merge queue's turns: main moved on 0 of 4 turns, and the red checks ran again on 3, so the pull request left the queue until a human answers"
 	const asked = left + "\n\n" + tail
 	harness := func(t *testing.T, last []ChecksResult) *queueHarness {
@@ -1757,7 +1757,7 @@ func TestQueueLeftEscalationLinksTheJob(t *testing.T) {
 	runner, hub, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
 	runner.forgejo.PublicURL = "https://git.example"
 	red := checksResult(CombinedStatus{State: "failure", Statuses: []CommitStatus{
-		{Context: "pr / test", State: "failure", Description: "1 test failed", TargetURL: "/sf/r/actions/runs/96/jobs/0"}}},
+		{Context: "pr / check", State: "failure", Description: "1 test failed", TargetURL: "/sf/r/actions/runs/96/jobs/0"}}},
 		runner.forgejo.PublicURL, func(string) (string, error) { return "--- FAIL: TestRace, see https://evil.test/x", nil })
 	if _, err := runner.PgFaceStop(context.Background(), "t1", leftQueue+"\n\n"+red.Findings[0], nil); err != nil {
 		t.Fatal(err)
@@ -1796,7 +1796,7 @@ func TestQueueFlakyCheckIsAStepNotAFinding(t *testing.T) {
 		}
 	}
 	want := map[string]any{"commit": "c1", "head": "c1-rerun",
-		"checks": []string{`check "pr / test": failure — 1 test failed (https://git.example/sf/r/actions/runs/96)`}}
+		"checks": []string{`check "pr / check": failure — 1 test failed (https://git.example/sf/r/actions/runs/96)`}}
 	if len(flaky) != 1 || fmt.Sprint(flaky[0]) != fmt.Sprint(want) {
 		t.Fatalf("checks_flaky steps = %v, want %v", flaky, want)
 	}

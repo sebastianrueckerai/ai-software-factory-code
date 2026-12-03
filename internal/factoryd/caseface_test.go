@@ -102,7 +102,7 @@ func TestACaseEndedSaysWhenInUTC(t *testing.T) {
 // the face, and the comment that asks on the card's issue.
 func TestAnAsksMomentsTravelToItsFace(t *testing.T) {
 	since := time.Date(2026, 11, 16, 5, 12, 0, 0, time.UTC)
-	q := StallQuestion("sf/code", "abc1234def", since, []string{"ci / test"}, nil)
+	q := StallQuestion("sf/code", "abc1234def", since, []string{"ci / check"}, nil)
 	card := Task{ID: "t-stall", Kind: "human", Repository: "sf/code", IssueNumber: 7, Status: "waiting-human"}
 	row := stored(t, HumanAsk{Q: q, By: "factoryd", Asker: SourceChainStall, Via: ViaFactoryd}.Event(card).Detail)
 	c, err := CaseFromAsk(card, Event{Detail: row}, "")

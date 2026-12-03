@@ -1738,7 +1738,7 @@ func TestConfirmDeliveredCriteriaOverAClosedIntegrationCard(t *testing.T) {
 		s.tasks["t-int"] = Task{ID: "t-int", Repository: "sf/code", IssueNumber: 9, Parent: "t-plan", Source: SourcePlan, PlanKey: "integration", Status: status}
 		return s
 	}
-	const line = "main at 6e3b46e: the three tests pass and ci / test is green"
+	const line = "main at 6e3b46e: the three tests pass and ci / check is green"
 	s := seed("closed")
 	if _, err := ConfirmDeliveredCriteria(ctx, s, "t-plan", "sebastian", " "); !errors.Is(err, ErrNoEvidence) ||
 		err.Error() != "#9 is closed: a confirmation over closed cards needs your evidence" {
@@ -2334,7 +2334,7 @@ func TestCriteriaGateOnMainCutAfterItsRowsDoesNotHang(t *testing.T) {
 		if len(*calls) != 2 || len(pending) != 1 || pending[0].Reason != "criteria never judged: the criteria gate has not settled c3" {
 			t.Fatalf("calls %v, pending %+v; want two cut runs and the rerun ask on c3", *calls, pending)
 		}
-		if n, err := ConfirmDeliveredCriteria(ctx, s, "t-plan", "sebastian", "ci / test is green on main at m1"); err != nil || n != 1 {
+		if n, err := ConfirmDeliveredCriteria(ctx, s, "t-plan", "sebastian", "ci / check is green on main at m1"); err != nil || n != 1 {
 			t.Fatalf("confirm = %d, %v; want 1, nil", n, err)
 		}
 		r.CriteriaPass(ctx)
@@ -4213,8 +4213,8 @@ func pendingGate(t *testing.T, statuses []string, later CriteriaResult) (r *Runn
 }
 
 var (
-	checksRunning = statusBody("pending", [4]string{"pending", "pr / test", "", "running"})
-	checksGreen   = statusBody("success", [4]string{"success", "pr / test", "", ""})
+	checksRunning = statusBody("pending", [4]string{"pending", "pr / check", "", "running"})
+	checksGreen   = statusBody("success", [4]string{"success", "pr / check", "", ""})
 )
 
 // An invariant's checks still running record one pending outcome; a later

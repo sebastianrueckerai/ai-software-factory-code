@@ -191,7 +191,7 @@ func (f *gateForgejo) srv(t *testing.T) *httptest.Server {
 				fmt.Fprintf(w, `{"state":%q,"statuses":%s}`, state, f.statusesRaw)
 				return
 			}
-			fmt.Fprintf(w, `{"state":%q,"statuses":[{"context":"ci / test","status":%q}]}`, state, state)
+			fmt.Fprintf(w, `{"state":%q,"statuses":[{"context":"ci / check","status":%q}]}`, state, state)
 		case r.Method == "GET" && p == "/issues/9/comments":
 			var out []map[string]any
 			for i, c := range f.comments {
@@ -5153,11 +5153,11 @@ func TestReviewInputCarriesTheCheckRuns(t *testing.T) {
 		statuses string
 		want     []reviewCheck
 	}{
-		"two green and one red": {`[{"context":"ci / test","status":"success"},{"context":"ci / race","status":"success"},{"context":"ci / lint","status":"failure","description":"gofmt needs b.go"}]`,
-			[]reviewCheck{{Context: "ci / test", State: "success"}, {Context: "ci / race", State: "success"},
+		"two green and one red": {`[{"context":"ci / check","status":"success"},{"context":"ci / race","status":"success"},{"context":"ci / lint","status":"failure","description":"gofmt needs b.go"}]`,
+			[]reviewCheck{{Context: "ci / check", State: "success"}, {Context: "ci / race", State: "success"},
 				{Context: "ci / lint", State: "failure", Description: "gofmt needs b.go"}}},
-		"checks still pending": {`[{"context":"ci / test","status":"pending"},{"context":"ci / race","status":"pending"}]`,
-			[]reviewCheck{{Context: "ci / test", State: "pending"}, {Context: "ci / race", State: "pending"}}},
+		"checks still pending": {`[{"context":"ci / check","status":"pending"},{"context":"ci / race","status":"pending"}]`,
+			[]reviewCheck{{Context: "ci / check", State: "pending"}, {Context: "ci / race", State: "pending"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fj := &gateForgejo{diff: "diff --git a/b.go b/b.go\n--- /dev/null\n+++ b/b.go\n@@ -0,0 +1 @@\n+package a\n", statusesRaw: tc.statuses}

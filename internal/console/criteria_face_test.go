@@ -93,7 +93,7 @@ func askParts(t *testing.T, card string) (string, []string, string) {
 // of its own before its merge page. No other action repeats a merge's
 // answer.
 func TestEveryMergeStateHasItsFace(t *testing.T) {
-	const red = `{"state":"failure","statuses":[{"context":"ci / test","status":"failure"}]}`
+	const red = `{"state":"failure","statuses":[{"context":"ci / check","status":"failure"}]}`
 	for _, tc := range []struct {
 		name, spec, checks string
 		writer             bool

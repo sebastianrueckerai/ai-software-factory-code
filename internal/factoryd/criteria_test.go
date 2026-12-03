@@ -755,7 +755,7 @@ func TestGateCriteriaRecordsNoHeadForAnotherHeadsChecks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r, hub, store := newTestRunner(t, seedCriteriaPlan(t), newFakeKube(), &fakeObjectStore{})
 			seedBlindPlan(t, store, Plan{Criteria: []PlanCriterion{{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."}}}, nil)
-			hub.statuses = map[string]string{cmp.Or(tc.checked, "c1"): statusBody("success", [4]string{"success", "pr / test", "", ""})}
+			hub.statuses = map[string]string{cmp.Or(tc.checked, "c1"): statusBody("success", [4]string{"success", "pr / check", "", ""})}
 			if _, err := runCriteriaChecked(t, r, tc.checked); err != nil {
 				t.Fatal(err)
 			}
@@ -1120,7 +1120,7 @@ func TestGateCriteriaRunsTheStoredProofs(t *testing.T) {
 	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, objects)
 	hub.files = map[string]string{"c1:acceptance/group_open_test.go": "package acceptance"}
 	worker := proofsWorker(t, r)
-	hub.statuses = map[string]string{"c1": statusBody("success", [4]string{"success", "pr / test", "", ""})}
+	hub.statuses = map[string]string{"c1": statusBody("success", [4]string{"success", "pr / check", "", ""})}
 	seedProofRows(t, store)
 	done := make(chan struct{})
 	var res CriteriaResult
@@ -1263,7 +1263,7 @@ func TestGateCriteriaOpensTheBlindProofsThatAreNotGreen(t *testing.T) {
 	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, objects)
 	hub.files = map[string]string{"c1:acceptance/group_open_test.go": "package acceptance // group_open v2"}
 	worker := proofsWorker(t, r)
-	hub.statuses = map[string]string{"c1": statusBody("success", [4]string{"success", "pr / test", "", ""})}
+	hub.statuses = map[string]string{"c1": statusBody("success", [4]string{"success", "pr / check", "", ""})}
 	seedBlindPlan(t, store, blindPlan(), blindRows())
 	results, errs := runCriteriaWithPods(t, r, kube, proofLines(
 		harness.ProofRun{ID: "size_bound", Started: true, Exit: 1, Output: "=== RUN   TestSizeBound\n--- FAIL: TestSizeBound (0.00s)\n", Report: junitGz(t, sizeBoundFail)},
@@ -1927,7 +1927,7 @@ func TestGateCriteriaInvariantFollowsGreenChecks(t *testing.T) {
 			r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
 			worker := proofsWorker(t, r)
 			seedBlindPlan(t, store, invariantPlan(), blindRows()[:1])
-			hub.statuses = map[string]string{tc.read: statusBody("success", [4]string{"success", "pr / test", "", ""})}
+			hub.statuses = map[string]string{tc.read: statusBody("success", [4]string{"success", "pr / check", "", ""})}
 			done := make(chan struct{})
 			var res CriteriaResult
 			var err error
@@ -1961,16 +1961,16 @@ func TestGateCriteriaInvariantFollowsGreenChecks(t *testing.T) {
 func TestGateCriteriaInvariantUnmetOnRedChecks(t *testing.T) {
 	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), newFakeKube(), &fakeObjectStore{})
 	seedBlindPlan(t, store, Plan{Criteria: []PlanCriterion{{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."}}}, nil)
-	hub.statuses = map[string]string{"c1": statusBody("failure", [4]string{"failure", "pr / test", "", ""})}
+	hub.statuses = map[string]string{"c1": statusBody("failure", [4]string{"failure", "pr / check", "", ""})}
 	res, err := runCriteria(t, r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	row, ok := invariantGateRow(store)
-	if !ok || row.Verdict != "unmet" || !strings.Contains(row.Evidence, "pr / test") {
+	if !ok || row.Verdict != "unmet" || !strings.Contains(row.Evidence, "pr / check") {
 		t.Fatalf("row = %+v (%v), want unmet naming the failing check", row, ok)
 	}
-	if len(res.Findings) != 1 || !strings.HasPrefix(res.Findings[0], "criterion all_green: the required checks are not green on c1:\n") || !strings.Contains(res.Findings[0], "pr / test") {
+	if len(res.Findings) != 1 || !strings.HasPrefix(res.Findings[0], "criterion all_green: the required checks are not green on c1:\n") || !strings.Contains(res.Findings[0], "pr / check") {
 		t.Fatalf("findings = %q, want one naming the criterion and the check", res.Findings)
 	}
 }
@@ -1984,7 +1984,7 @@ func TestGateCriteriaInvariantHeldOnPendingChecks(t *testing.T) {
 		[]CriterionVerdict{{Criterion: "all_green", Verdict: "met", Evidence: "the required checks passed on 0ldhead0", Kind: CriterionInvariant}}); err != nil {
 		t.Fatal(err)
 	}
-	hub.statuses = map[string]string{"c1": statusBody("pending", [4]string{"pending", "pr / test", "", "running"})}
+	hub.statuses = map[string]string{"c1": statusBody("pending", [4]string{"pending", "pr / check", "", "running"})}
 	res, err := runCriteria(t, r)
 	if err != nil {
 		t.Fatal(err)
@@ -2005,7 +2005,7 @@ func TestGateCriteriaInvariantOnlyRunsNoPod(t *testing.T) {
 	kube := newFakeKube()
 	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
 	seedBlindPlan(t, store, Plan{Criteria: []PlanCriterion{{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."}}}, nil)
-	hub.statuses = map[string]string{"c1": statusBody("success", [4]string{"success", "pr / test", "", ""})}
+	hub.statuses = map[string]string{"c1": statusBody("success", [4]string{"success", "pr / check", "", ""})}
 	if _, err := runCriteria(t, r); err != nil {
 		t.Fatal(err)
 	}
@@ -2050,12 +2050,12 @@ func TestCriteriaReportInvariantOnChecks(t *testing.T) {
 		proofs         int
 		pending        bool
 	}{
-		"red": {ChecksResult{State: ChecksFailure, Findings: []string{"check \"pr / test\": failure\nline two\nline three", "check \"pr / vet\": failure"}},
-			"criterion all_green: the required checks are not green on 01234567: check \"pr / test\": failure; check \"pr / vet\": failure",
-			[]string{"criterion all_green: the required checks are not green on 01234567:\ncheck \"pr / test\": failure\nline two\nline three\ncheck \"pr / vet\": failure"}, nil, 1, false},
-		"timeout": {ChecksResult{State: ChecksTimeout, Findings: []string{"check \"pr / test\" timed out"}},
-			"criterion all_green: the required checks are not green on 01234567: check \"pr / test\" timed out",
-			[]string{"criterion all_green: the required checks are not green on 01234567:\ncheck \"pr / test\" timed out"}, nil, 1, false},
+		"red": {ChecksResult{State: ChecksFailure, Findings: []string{"check \"pr / check\": failure\nline two\nline three", "check \"pr / changes\": failure"}},
+			"criterion all_green: the required checks are not green on 01234567: check \"pr / check\": failure; check \"pr / changes\": failure",
+			[]string{"criterion all_green: the required checks are not green on 01234567:\ncheck \"pr / check\": failure\nline two\nline three\ncheck \"pr / changes\": failure"}, nil, 1, false},
+		"timeout": {ChecksResult{State: ChecksTimeout, Findings: []string{"check \"pr / check\" timed out"}},
+			"criterion all_green: the required checks are not green on 01234567: check \"pr / check\" timed out",
+			[]string{"criterion all_green: the required checks are not green on 01234567:\ncheck \"pr / check\" timed out"}, nil, 1, false},
 		"red without findings": {ChecksResult{State: ChecksFailure},
 			"criterion all_green: the required checks are not green on 01234567",
 			[]string{"criterion all_green: the required checks are not green on 01234567"}, nil, 1, false},

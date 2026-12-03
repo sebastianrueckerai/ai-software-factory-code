@@ -1,7 +1,7 @@
 # The whole suite under the race detector once a night (roadmap 222,
 # item 3): pull requests run without -race, main runs it on every push,
 # and this run covers the days main does not move. The same docker runner
-# and the same warm caches as ci.yml's test job.
+# and the same warm caches as ci.yml's check job.
 name: nightly
 on:
   schedule:

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # gosec over the packages `go list ./...` names in the module of the
-# working directory: the one way pr.yml's security job, main's CI and
+# working directory: the one way pr.yml's check job, main's CI and
 # `bash check` run it. It lives in .forgejo, which no agent branch may
 # change, since it runs every pull request's scan and main's. The
 # arguments are the gosec command: the runner image's binary, or a go run

@@ -117,7 +117,7 @@ func TestStagesGreenHeadIsReadBeforeTheRequest(t *testing.T) {
 // the request exists only from the next pass, on the head the green read
 // answered.
 func TestStagesRedHeadAtApprovalGoesBackToTheAgent(t *testing.T) {
-	finding := `check "vet-and-format": failure — go vet failed (https://git.example/sf/r/actions/runs/95)`
+	finding := `check "check": failure — go vet failed (https://git.example/sf/r/actions/runs/95)`
 	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
 	g.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))
 	g.onChecks(ChecksResult{State: ChecksSuccess})
@@ -168,7 +168,7 @@ func TestStagesPendingHeadAtApprovalWaitsForItsChecks(t *testing.T) {
 // exists only from the next pass, on the head the green read answered.
 func TestStagesPendingHeadAtApprovalWaitsToRed(t *testing.T) {
 	pending := `check "test" is still pending on c1 (running)`
-	red := `check "pr / test": failure — 1 test failed (https://git.example/sf/r/actions/runs/95)`
+	red := `check "pr / check": failure — 1 test failed (https://git.example/sf/r/actions/runs/95)`
 	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
 	g.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))
 	g.onChecks(ChecksResult{State: ChecksSuccess},

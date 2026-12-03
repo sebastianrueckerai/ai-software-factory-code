@@ -94,7 +94,7 @@ func (g *recutForgejo) server(t *testing.T) *httptest.Server {
 			w.WriteHeader(http.StatusCreated)
 			io.WriteString(w, `{}`)
 		case r.Method == http.MethodGet && p == repo+"/commits/c7/status":
-			io.WriteString(w, `{"state":"success","total_count":1,"statuses":[{"status":"success","context":"pr / test"}]}`)
+			io.WriteString(w, `{"state":"success","total_count":1,"statuses":[{"status":"success","context":"pr / check"}]}`)
 		case r.Method == http.MethodGet && strings.HasPrefix(p, repo+"/issues/") && strings.HasSuffix(p, "/timeline"):
 			io.WriteString(w, `[]`)
 		case strings.HasSuffix(p, "/labels") || strings.HasSuffix(p, "/dependencies"):

@@ -701,7 +701,7 @@ func (f *accForgejo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{"id":1,"sha1":"acc-mint-secret"}`)
 	case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/commits/") && strings.HasSuffix(r.URL.Path, "/status"):
-		_, _ = io.WriteString(w, `{"state":"success","statuses":[{"context":"ci / test","status":"success"}]}`)
+		_, _ = io.WriteString(w, `{"state":"success","statuses":[{"context":"ci / check","status":"success"}]}`)
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pulls/9.diff"):
 		_, _ = io.WriteString(w, "diff --git a/Makefile b/Makefile\n+check:\n")
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pulls/9"):

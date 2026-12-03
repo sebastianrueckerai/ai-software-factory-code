@@ -93,7 +93,7 @@ func TestCheckinPRFactsReadTheForge(t *testing.T) {
 	forge := &prForgejo{
 		pulls: map[int64]string{12: openPR},
 		statusesBySHA: map[string][]string{
-			"c7": {statusBody("success", [4]string{"success", "pr / test", "", ""})},
+			"c7": {statusBody("success", [4]string{"success", "pr / check", "", ""})},
 		},
 	}
 	r := &Runner{store: s, forgejo: &Forgejo{BaseURL: forge.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}}
@@ -127,7 +127,7 @@ func TestASuccessorOfTheIntegrationCardIsTheGatesTrigger(t *testing.T) {
 	succ.ID, succ.Source = SuccessorID("t-int"), SourceSuccessor
 	s.tasks[succ.ID] = succ
 	forge := &prForgejo{pulls: map[int64]string{12: openPR},
-		statusesBySHA: map[string][]string{"c7": {statusBody("success", [4]string{"success", "pr / test", "", ""})}}}
+		statusesBySHA: map[string][]string{"c7": {statusBody("success", [4]string{"success", "pr / check", "", ""})}}}
 	r := &Runner{store: s, forgejo: &Forgejo{BaseURL: forge.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}}
 	if got, err := r.gateTrigger(context.Background(), succ, p); err != nil || !got {
 		t.Fatalf("gateTrigger of the successor = %v, %v; want true", got, err)
@@ -147,7 +147,7 @@ func gateTriggerAsk(t *testing.T, s *fakeStore, card Task) *CheckInAsk {
 	forge := &prForgejo{
 		pulls: map[int64]string{12: openPR},
 		statusesBySHA: map[string][]string{
-			"c7": {statusBody("success", [4]string{"success", "pr / test", "", ""})},
+			"c7": {statusBody("success", [4]string{"success", "pr / check", "", ""})},
 		},
 	}
 	r := &Runner{store: s, forgejo: &Forgejo{BaseURL: forge.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}}

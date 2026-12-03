@@ -28,7 +28,7 @@ func TestRollerPausesTheQueueOnARedMain(t *testing.T) {
 		runs:     []map[string]any{pushRun(58, commitC2, "failure"), pushRun(57, commitC1, "success")},
 		files:    map[string]map[string]string{codeRepo + "@main": mainPins()},
 		registry: registryOf(map[string]string{"sf/factory-gateway/manifests/c1c1c1c": gwOldIdx, "sf/opencode-worker/manifests/c1c1c1c": workerOldIdx, "sf/ci-runner/manifests/c1c1c1c": runnerIdx}, gwOldIdx, workerOldIdx, runnerIdx),
-		statuses: map[string][]map[string]string{commitC2: {{"status": "failure", "context": "ci / test (push)", "target_url": test}, {"status": "failure", "context": "ci / image (push)", "target_url": image}}},
+		statuses: map[string][]map[string]string{commitC2: {{"status": "failure", "context": "ci / check (push)", "target_url": test}, {"status": "failure", "context": "ci / image (push)", "target_url": image}}},
 		logs:     map[string]string{test: readTestdata(t, "joblog-run1208-test.log"), image: readTestdata(t, "joblog-run1198-image.log")},
 		jobs:     map[int64][]map[string]any{58: {actionJob(5801, "test", "failure", 1), actionJob(5802, "image", "failure", 1)}},
 		jobLogs:  map[string]string{"5801/2": readTestdata(t, "joblog-run1208-test.log"), "5802/2": readTestdata(t, "joblog-run1198-image.log")},
@@ -58,7 +58,7 @@ func TestRollerPausesTheQueueOnARedMain(t *testing.T) {
 	if !ok || pause.RunID != 58 || pause.SHA != commitC2 || pause.FixTask == "" || pause.RevertTask != "" {
 		t.Fatalf("pause = %+v (%v), want run 58's with its fix card", pause, ok)
 	}
-	if len(f.issues) != 1 || !strings.HasPrefix(f.issues[0], "Fix the failing checks ci / test (push), ci / image (push) on main\n\n") || !strings.Contains(f.issues[0], "CI run 0 on main, at commit "+commitC2) ||
+	if len(f.issues) != 1 || !strings.HasPrefix(f.issues[0], "Fix the failing checks ci / check (push), ci / image (push) on main\n\n") || !strings.Contains(f.issues[0], "CI run 0 on main, at commit "+commitC2) ||
 		!strings.Contains(f.issues[0], "The run: https://git.example/"+codeRepo+"/actions/runs/0.") {
 		t.Fatalf("issues %q, want the one fix-forward card", f.issues)
 	}
@@ -902,7 +902,7 @@ func TestRollerFixCardCarriesTheFailedJobsLogTails(t *testing.T) {
 func TestRollerFixCardReadsEachJobsLogAtItsAttempt(t *testing.T) {
 	f, roller, store, _ := lostMain(t)
 	f.statuses[commitC2] = []map[string]string{
-		{"status": "failure", "context": "ci / test (push)", "target_url": "https://git.example"},
+		{"status": "failure", "context": "ci / check (push)", "target_url": "https://git.example"},
 		{"status": "failure", "context": "ci / image (push)", "target_url": "https://git.example"},
 	}
 	f.jobs[58][1]["status"] = "failure"
@@ -1161,7 +1161,7 @@ func lostMain(t *testing.T) (*rollForgejo, *Roller, *fakeStore, *fakeWorkflows) 
 			"sf/factory-gateway/manifests/c2c2c2c": gwOldIdx, "sf/opencode-worker/manifests/c2c2c2c": workerOldIdx, "sf/ci-runner/manifests/c2c2c2c": runnerIdx,
 		}, gwOldIdx, workerOldIdx, runnerIdx),
 		statuses: map[string][]map[string]string{commitC2: {
-			{"status": "failure", "context": "ci / test (push)", "target_url": job},
+			{"status": "failure", "context": "ci / check (push)", "target_url": job},
 			{"status": "success", "context": "ci / image (push)", "target_url": "/" + codeRepo + "/actions/runs/1208/jobs/1"},
 		}},
 		// 30000 lines of 40 bytes ahead of run 1208's tail
@@ -1260,10 +1260,10 @@ func TestRollerFilesARerunCardWhenTheReRunLostItsRunnerToo(t *testing.T) {
 	}
 	fix := store.tasks[pause.FixTask]
 	if len(f.reruns) != 1 || len(f.issues) != 0 || fix.Why != "A lost runner, not the code, turned main red." ||
-		!strings.HasPrefix(fix.Objective, "Re-run the check ci / test (push) on main after a lost runner\n\n```\nRe-run the check ci / test (push) on main after a lost runner\n```\n\nInfo: CI run 1208 on main, at commit "+ShortSHA(commitC2)+", failed, but none of its steps did") ||
+		!strings.HasPrefix(fix.Objective, "Re-run the check ci / check (push) on main after a lost runner\n\n```\nRe-run the check ci / check (push) on main after a lost runner\n```\n\nInfo: CI run 1208 on main, at commit "+ShortSHA(commitC2)+", failed, but none of its steps did") ||
 		!strings.Contains(fix.Objective, "No change to the code fixes that, so no agent works on this card. The factory re-ran it once, and the re-run's jobs lost their runner too: "+
 			"the runner or its node is at fault, not the code. Check the forgejo-runner pod in namespace forgejo (its restarts, its dind container, its node), then re-run the run from its page.") ||
-		!strings.Contains(fix.Objective, "ci / test (push), https://git.example"+job+":\n\n```\n⚙️ [runner]: context canceled\\nGet \"https://127.0.0.1:2376/v1.51/containers/6e2dfaae97bc") ||
+		!strings.Contains(fix.Objective, "ci / check (push), https://git.example"+job+":\n\n```\n⚙️ [runner]: context canceled\\nGet \"https://127.0.0.1:2376/v1.51/containers/6e2dfaae97bc") ||
 		!strings.Contains(fix.Objective, "Re-run each job from its page.") {
 		t.Fatalf("re-runs %q, issues %q, card %q; want one re-run and the one re-run card, with no issue, naming the second loss", f.reruns, f.issues, fix.Objective)
 	}
@@ -1338,7 +1338,7 @@ func TestRollerFilesTheFixCardWhenTheReRunFailsAStep(t *testing.T) {
 	if !ok || pause.RunID != 58 || pause.SHA != commitC2 || pause.FixTask == "" || !pause.Since.Equal(paused) {
 		t.Fatalf("pause = %+v (%v), want run 58's with its fix card, since the pause at %s", pause, ok, paused)
 	}
-	if len(f.reruns) != 1 || len(f.issues) != 1 || !strings.HasPrefix(f.issues[0], "Fix the failing check ci / test (push) on main\n\n") ||
+	if len(f.reruns) != 1 || len(f.issues) != 1 || !strings.HasPrefix(f.issues[0], "Fix the failing check ci / check (push) on main\n\n") ||
 		!strings.Contains(f.issues[0], "The run: https://git.example/"+codeRepo+"/actions/runs/1208.") {
 		t.Fatalf("re-runs %q, issues %q; want one re-run and the one fix-forward card", f.reruns, f.issues)
 	}
@@ -1451,7 +1451,7 @@ func TestRollerFilesARerunCardWhenARunnerWasKilledOrItsDockerRestarted(t *testin
 		files:    map[string]map[string]string{codeRepo + "@main": mainPins()},
 		registry: registryOf(map[string]string{"sf/factory-gateway/manifests/c1c1c1c": gwOldIdx, "sf/opencode-worker/manifests/c1c1c1c": workerOldIdx, "sf/ci-runner/manifests/c1c1c1c": runnerIdx}, gwOldIdx, workerOldIdx, runnerIdx),
 		statuses: map[string][]map[string]string{commitC2: {
-			{"status": "failure", "context": "ci / test (push)", "target_url": test, "created_at": "2026-10-15T07:13:45Z"},
+			{"status": "failure", "context": "ci / check (push)", "target_url": test, "created_at": "2026-10-15T07:13:45Z"},
 			{"status": "failure", "context": "ci / image (push)", "target_url": image, "created_at": "2026-10-15T07:04:49Z"},
 		}},
 		logs:  map[string]string{test: readTestdata(t, "joblog-runner-killed.log"), image: readTestdata(t, "joblog-dind-restart.log")},
@@ -1470,8 +1470,8 @@ func TestRollerFilesARerunCardWhenARunnerWasKilledOrItsDockerRestarted(t *testin
 	}
 	// 07:13:45 less the last tick's 07:02:43.4584859 is 11m1.54s
 	card := store.tasks[pause.FixTask].Objective
-	if len(f.issues) != 0 || !strings.HasPrefix(card, "Re-run the checks ci / test (push), ci / image (push) on main after a lost runner\n\n") ||
-		!strings.Contains(card, "ci / test (push), https://git.example"+test+": Forgejo failed it at 2026-10-15T07:13:45Z, 11m2s after its log's last line, its runner silent since:\n\n```\ntick 38\n```") ||
+	if len(f.issues) != 0 || !strings.HasPrefix(card, "Re-run the checks ci / check (push), ci / image (push) on main after a lost runner\n\n") ||
+		!strings.Contains(card, "ci / check (push), https://git.example"+test+": Forgejo failed it at 2026-10-15T07:13:45Z, 11m2s after its log's last line, its runner silent since:\n\n```\ntick 38\n```") ||
 		!strings.Contains(card, "ci / image (push), https://git.example"+image+":\n\n```\n⚙️ [runner]: failed to inspect exec: Cannot connect to the Docker daemon at tcp://127.0.0.1:2376.") ||
 		!strings.Contains(card, "No change to the code fixes that, so no agent works on this card. factoryd re-runs such a run once itself, but Forgejo offered no re-run: "+
 			"it has no rerun API (that came with Forgejo 17), or the project's Actions token lacks the right.") {
@@ -1500,7 +1500,7 @@ func TestRollerFilesARerunCardWhenAJobLeftNoLog(t *testing.T) {
 		files:    map[string]map[string]string{codeRepo + "@main": mainPins()},
 		registry: registryOf(map[string]string{"sf/factory-gateway/manifests/c1c1c1c": gwOldIdx, "sf/opencode-worker/manifests/c1c1c1c": workerOldIdx, "sf/ci-runner/manifests/c1c1c1c": runnerIdx}, gwOldIdx, workerOldIdx, runnerIdx),
 		statuses: map[string][]map[string]string{commitC2: {
-			{"status": "failure", "context": "ci / test (push)", "target_url": test, "created_at": "2026-10-15T07:13:45Z"},
+			{"status": "failure", "context": "ci / check (push)", "target_url": test, "created_at": "2026-10-15T07:13:45Z"},
 			{"status": "failure", "context": "ci / image (push)", "target_url": image, "created_at": "2026-10-15T07:13:45Z"},
 		}},
 		logs:       map[string]string{test: ""},
@@ -1519,8 +1519,8 @@ func TestRollerFilesARerunCardWhenAJobLeftNoLog(t *testing.T) {
 		t.Fatalf("pause = %+v (%v), want run 58's with its card", pause, ok)
 	}
 	card := store.tasks[pause.FixTask].Objective
-	if len(f.issues) != 0 || !strings.HasPrefix(card, "Re-run the checks ci / test (push), ci / image (push) on main after a lost runner\n\n") ||
-		!strings.Contains(card, "ci / test (push), https://git.example"+test+": its log is empty, its runner lost before the job's first line.") ||
+	if len(f.issues) != 0 || !strings.HasPrefix(card, "Re-run the checks ci / check (push), ci / image (push) on main after a lost runner\n\n") ||
+		!strings.Contains(card, "ci / check (push), https://git.example"+test+": its log is empty, its runner lost before the job's first line.") ||
 		!strings.Contains(card, "ci / image (push), https://git.example"+image+": the factory cannot read its log (forgejo job log "+image+": status 500). A runner lost before the job's first line leaves none.") ||
 		!strings.Contains(card, "No change to the code fixes that, so no agent works on this card. The factory re-runs such a run once itself, but its re-run failed "+
 			"(forgejo POST /api/v1/repos/"+codeRepo+"/actions/jobs/5801/rerun: status 500: ).") {
@@ -1603,7 +1603,7 @@ func TestRollerReRunsAMainRunLeftBlocked(t *testing.T) {
 	if !ok || pause.RunID != 58 || pause.FixTask == "" {
 		t.Fatalf("pause = %+v (%v), want run 58's with its card", pause, ok)
 	}
-	if card := store.tasks[pause.FixTask].Objective; len(f.reruns) != 1 || len(f.issues) != 0 || !strings.HasPrefix(card, "Re-run the check ci / test (push) on main after a lost runner") {
+	if card := store.tasks[pause.FixTask].Objective; len(f.reruns) != 1 || len(f.issues) != 0 || !strings.HasPrefix(card, "Re-run the check ci / check (push) on main after a lost runner") {
 		t.Fatalf("re-runs %q, issues %q, card %q; want one re-run and the re-run card with no issue", f.reruns, f.issues, card)
 	}
 	if fix := store.tasks[pause.FixTask]; fix.Source != SourceRerun || fix.Kind != "human" {

@@ -73,7 +73,7 @@ func TestOutbound(t *testing.T) {
 // on an allowed host or under one, a protocol-relative one without its
 // lead; a foreign or defanged one is no link.
 func TestLinks(t *testing.T) {
-	in := "check \"pr / test\": failure (https://git.example/sf/r/actions/runs/96/jobs/0)\n" +
+	in := "check \"pr / check\": failure (https://git.example/sf/r/actions/runs/96/jobs/0)\n" +
 		"see https://evil.test/x, hxxps://evil[.]test/y and (//docs.example.org/a)\n" +
 		"again https://git.example/sf/r/actions/runs/96/jobs/0"
 	got := Links(in, []string{"git.example", "example.org"})

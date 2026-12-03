@@ -356,7 +356,7 @@ func TestWorkflowJudgesAHeadThePolicyGateFoundOnACardWithNoAgent(t *testing.T) {
 		checks := w.Stages[i]
 		w.Stages = slices.Insert(slices.Delete(w.Stages, i, i+1), 1, checks)
 	}
-	red := ChecksResult{State: ChecksFailure, Findings: []string{`check "pr / test (pull_request)": failure`}}
+	red := ChecksResult{State: ChecksFailure, Findings: []string{`check "pr / check (pull_request)": failure`}}
 	green := ChecksResult{State: ChecksSuccess}
 	for name, tc := range map[string]struct {
 		wf     TaskWorkflow
@@ -904,7 +904,7 @@ func TestWorkflowMovedHeadRedChecksGoToTheAgent(t *testing.T) {
 	g := newGateHarness(t)
 	g.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))
 	g.branchHead = "c2"
-	failing := `check "pr / test": failure — 1 test failed (https://git.example/sf/r/actions/runs/95)`
+	failing := `check "pr / check": failure — 1 test failed (https://git.example/sf/r/actions/runs/95)`
 	g.policyErrs = []error{headMovedError("pull request #9's head moved to c2 after its checks passed on c1")}
 	g.onChecks(ChecksResult{State: ChecksFailure, Findings: []string{failing}}, ChecksResult{State: ChecksSuccess})
 	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
@@ -1122,7 +1122,7 @@ func TestWorkflowMergeConflictGoesBackToTheAgent(t *testing.T) {
 func TestWorkflowRedHeadWaitsForTheHuman(t *testing.T) {
 	const line = "the checks are red on c1: the merge waits for a green head"
 	red := MergeResult{Refusal: line, RedHead: true}
-	failing := `check "pr / test": failure — 1 test failed (https://git.example/sf/r/actions/runs/95)`
+	failing := `check "pr / check": failure — 1 test failed (https://git.example/sf/r/actions/runs/95)`
 	for _, tc := range []struct {
 		name     string
 		setup    func(*gateHarness)

@@ -154,7 +154,7 @@ func jsonOf(v any) string {
 // judges the alert noise and goes on the timeline; the call is the task's.
 func TestSuperviseGateWaitChecks(t *testing.T) {
 	c := newGateCase(t, ActivityWaitChecks, `{"action":"wait","diagnosis":"lint passed, test runs; one job waits for a runner"}`, map[string]string{
-		"GET /api/v1/repos/sf/r/commits/c1/status": `{"state":"pending","statuses":[{"status":"success","context":"ci / lint","description":"ok","target_url":"https://git.example/sf/r/actions/runs/4/jobs/0"},{"status":"pending","context":"ci / test","description":"running"}]}`,
+		"GET /api/v1/repos/sf/r/commits/c1/status": `{"state":"pending","statuses":[{"status":"success","context":"ci / lint","description":"ok","target_url":"https://git.example/sf/r/actions/runs/4/jobs/0"},{"status":"pending","context":"ci / check","description":"running"}]}`,
 	})
 	c.runner.cfg.CIQueue.Observe(context.Background(), "ubuntu", []CIJob{{ID: 5, Name: "build", Status: "waiting"}})
 	live := liveRun(c.runner.cfg.Gates, "7", time.Now().Add(-45*time.Second), 30*time.Second)
@@ -173,7 +173,7 @@ func TestSuperviseGateWaitChecks(t *testing.T) {
 	// the scrubber keeps the URL path (a lowercase path, not a key)
 	want := `{"checks":{"commit":"c1","runner_queue":[{"job":"build","label":"ubuntu","waiting_s":0}],"state":"pending",` +
 		`"statuses":[{"context":"ci / lint","description":"ok","status":"success","target_url":"https://git.example/sf/r/actions/runs/4/jobs/0"},` +
-		`{"context":"ci / test","description":"running","status":"pending","target_url":""}]}}`
+		`{"context":"ci / check","description":"running","status":"pending","target_url":""}]}}`
 	if got := jsonOf(bundle["state"]); got != want {
 		t.Fatalf("state = %s\nwant    %s", got, want)
 	}

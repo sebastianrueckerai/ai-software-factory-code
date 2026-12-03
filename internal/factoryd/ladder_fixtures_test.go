@@ -82,7 +82,7 @@ func (f *tripForge) serve(t *testing.T) *httptest.Server {
 			if state == "failure" && f.redLog != "" {
 				target = "/demo-app/demo-app/actions/runs/7/jobs/0"
 			}
-			fmt.Fprintf(w, `{"state":%q,"statuses":[{"status":%[1]q,"context":"ci / test","target_url":%q}]}`, state, target)
+			fmt.Fprintf(w, `{"state":%q,"statuses":[{"status":%[1]q,"context":"ci / check","target_url":%q}]}`, state, target)
 		case strings.HasPrefix(r.URL.Path, issue+"/labels"):
 			fmt.Fprint(w, `[]`)
 		default:
