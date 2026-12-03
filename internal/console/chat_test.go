@@ -3285,8 +3285,8 @@ func TestChatApplyRefusalFeedsTurn(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	noTests := `{"title":"Documents in the chat","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The agent reads what the human sends.","track":"direct","track_reason":"one feature","size":"small"}`
 	withTests := `{"title":"Documents in the chat","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The agent reads what the human sends.","track":"direct","track_reason":"one feature","size":"small","acceptance":["The agent reads a document the human sends","The chat shows what was read"]}`
-	refusal := "Refused: The ready check refuses the filing: card Documents in the chat: 0 acceptance tests, want 1 to 10"
-	full := "Refused: The ready check refuses the filing: card Documents in the chat: the queue holds 3 of its 3 cards; file it when one starts"
+	refusal := "Refused: The ready check refuses the filing: card Documents in the chat: 0 acceptance tests, want 1 to 10." + cardKept
+	full := "Refused: The ready check refuses the filing: card Documents in the chat: the queue holds 3 of its 3 cards; file it when one starts." + cardKept
 	desc := "File a card, title Documents in the chat, why The board needs it., body The agent reads what the human sends., track direct, track_reason one feature, size small, summary It builds what the title names. A test checks it., acceptance The agent reads a document the human sends; The chat shows what was read"
 	g.replies = [][]string{{call(1, "new_card", noTests)}, {call(2, "new_card", withTests)}, {call(3, "new_card", withTests)}, {say("The queue is full. I file the card when one starts.")}}
 	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file roadmap 300 as a card"}})

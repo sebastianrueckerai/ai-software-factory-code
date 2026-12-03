@@ -158,6 +158,10 @@ func TestRoutineWriteProposesThenCommitsTheProjectFile(t *testing.T) {
 		factoryd.Event{Repository: "demo-app/demo-app", Kind: factoryd.EventRoutineWritten, Detail: routineDetail(map[string]any{"routine": "dependency-update", "created": false})})
 }
 
+// routineKept ends a refusal of a chat's routine_write call, which keeps
+// the routine.
+const routineKept = " The routine is kept. A call with the same `name` and without `brief_text` retries it with the fields you send laid over it."
+
 // A schedule the routine's check refuses comes back as the tool's
 // result, naming the fault, before any proposal: nothing is proposed or
 // committed and the agent answers on. A trigger that sets none of its
@@ -175,7 +179,7 @@ func TestRoutineWriteRefusesABadSchedule(t *testing.T) {
 		g.replies = [][]string{{call(1, "routine_write", args)}, {say("The schedule needs a cron.")}}
 		_, events, tokens := chatPost(t, r, ck, s, "/projects/demo-app/chat", url.Values{"message": {"every monday, update the dependencies"}})
 		equal(t, "the stream", []any{events, len(tokens)}, []any{[]string{
-			`tool {"arguments":` + args + `,"duration_ms":0,"name":"routine_write","result":"Refused: projects/demo-app.yaml: routine \"dependency-update\": ` + why + `"}`,
+			`tool {"arguments":` + args + `,"duration_ms":0,"name":"routine_write","result":"Refused: projects/demo-app.yaml: routine \"dependency-update\": ` + why + `.` + routineKept + `"}`,
 			`text {"text":"The schedule needs a cron."}`, `done {}`}, 0})
 	}
 	if len(infra.contents) != 0 || r.events.count() != before {
@@ -372,7 +376,7 @@ func TestRoutineWriteKeepsTheKeysItLeavesOut(t *testing.T) {
 	// a cron's spaces are made single, so the same routine with more
 	// spaces is the same
 	equal(t, "the same routine", write(" 0  6 * * 4"), []string{`tool {"arguments":{"name":"dependency-update","title":"Dependency update",` +
-		`"schedule":[{"cron":" 0  6 * * 4"}],"files":"agent"},"duration_ms":0,"name":"routine_write","result":"Refused: Nothing changes: projects/demo-app.yaml already holds this."}`,
+		`"schedule":[{"cron":" 0  6 * * 4"}],"files":"agent"},"duration_ms":0,"name":"routine_write","result":"Refused: Nothing changes: projects/demo-app.yaml already holds this.` + routineKept + `"}`,
 		`text {"text":"It already holds this."}`, `done {}`})
 	if len(infra.contents) != 0 || len(infra.pulls) != 0 || r.events.count() != before {
 		t.Fatalf("nothing to change committed %+v, opened %+v or recorded %d rows", infra.contents, infra.pulls, r.events.count()-before)

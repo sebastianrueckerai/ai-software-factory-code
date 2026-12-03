@@ -110,6 +110,13 @@ type briefRefusal struct{ refusal }
 
 func (e *briefRefusal) Unwrap() error { return &e.refusal }
 
+// stateRefusal refuses a call for a state that no field of it changes: a
+// running session holds its card's title and body, the intake is closed,
+// the ask answered is not live. Its refusal names no retry (keptRefusal).
+type stateRefusal struct{ error }
+
+func (e stateRefusal) Unwrap() error { return e.error }
+
 func refuseBrief(lines []string) error {
 	return &briefRefusal{refusal{http.StatusBadRequest, strings.Join(lines, " ")}}
 }
@@ -719,7 +726,7 @@ func (c *Console) chatFiling(ctx context.Context, a actor, p factoryd.Project, r
 			return refuse(http.StatusServiceUnavailable, "The intake of "+p.Name+" could not be read. Try again.")
 		}
 		if closed {
-			return refuse(http.StatusForbidden, "The intake of "+p.Name+" is closed: the roadmap is not pulled. Tell the human what needs filing. An ask or a need still files.")
+			return stateRefusal{refuse(http.StatusForbidden, "The intake of "+p.Name+" is closed: the roadmap is not pulled. Tell the human what needs filing. An ask or a need still files.")}
 		}
 	}
 	if v, ok := c.inForce(ctx); ok && check != nil {
@@ -1581,13 +1588,13 @@ func (c *Console) noLiveCase(ctx context.Context, a actor, t factoryd.Task, id i
 		}
 	}
 	if len(open) == 0 {
-		return refuse(http.StatusConflict, why+" Card "+ref+" asks nothing now.")
+		return stateRefusal{refuse(http.StatusConflict, why+" Card "+ref+" asks nothing now.")}
 	}
 	live := make([]string, len(open))
 	for i, k := range open {
 		live[i] = fmt.Sprintf("%d (%s)", k.ID, strings.ReplaceAll(string(k.Kind), "_", " "))
 	}
-	return refuseAgent(http.StatusConflict, why+" Card "+ref+"'s open asks, by `case_id`: "+strings.Join(live, ", ")+".")
+	return stateRefusal{refuseAgent(http.StatusConflict, why+" Card "+ref+"'s open asks, by `case_id`: "+strings.Join(live, ", ")+".")}
 }
 
 // typedAnswer is the chat's typed answer: action with its args, continue
@@ -2700,10 +2707,10 @@ func (c *Console) doEdit(ctx context.Context, a actor, id string, edit factoryd.
 	onIssue := edit.Title != "" || edit.Body != ""
 	switch {
 	case onIssue && t.Status == "running":
-		return "", refuse(http.StatusConflict, "Card "+ref+" runs a session, which keeps the title and the body it started with. "+
-			"Edit them after the session ends. The why line and the summary can change now.")
+		return "", stateRefusal{refuse(http.StatusConflict, "Card "+ref+" runs a session, which keeps the title and the body it started with. "+
+			"Edit them after the session ends. The why line and the summary can change now.")}
 	case onIssue && t.IssueNumber == 0:
-		return "", refuse(http.StatusConflict, "The card has no issue yet.")
+		return "", stateRefusal{refuse(http.StatusConflict, "The card has no issue yet.")}
 	}
 	b := factoryd.BriefText{Title: cmp.Or(edit.Title, factoryd.CardTitle(t)), Why: cmp.Or(edit.Why, t.Why),
 		Summary: cmp.Or(edit.Summary, t.Summary), Body: edit.Body}

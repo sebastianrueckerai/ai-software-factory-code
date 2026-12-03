@@ -235,7 +235,8 @@ func TestChatEscalateInAWakeNamesItsCard(t *testing.T) {
 		}
 	}
 	equal(t, "the two calls", results, []string{
-		"Refused: `task_id`: this turn is about #11. Name the card or plan the ask is about, so a later stop of that card or its plan waits on this ask and asks no second time.",
+		"Refused: `task_id`: this turn is about #11. Name the card or plan the ask is about, so a later stop of that card or its plan waits on this ask and asks no second time. " +
+			"The ask is kept. A call without `ask` retries it with the fields you send laid over it.",
 		"Filed the escalation as #42 in Needs you; the inbox carries it to the project's humans with its choices. It cannot be undone."})
 	equal(t, "the cards the filings are about", about, []string{"t-r"})
 }

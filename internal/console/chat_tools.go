@@ -458,17 +458,11 @@ var carryAsk = regexp.MustCompile(`(?i)refs/pull|(?:carry|fetch|get|restore|re-?
 func refuseTrack(in toolInput) error {
 	switch {
 	case trackLabels[in.Track] == "":
-		return refuse(http.StatusBadRequest, trackRefusal)
+		return refuse(http.StatusBadRequest, "track: direct builds at once, plan plans first, human is a person's card.")
 	case strings.TrimSpace(in.TrackReason) == "":
-		return refuse(http.StatusBadRequest, trackReasonRefusal(in.Track))
+		return refuse(http.StatusBadRequest, "`track_reason`: why the card takes track "+in.Track+", one line.")
 	}
 	return nil
-}
-
-const trackRefusal = "track: direct builds at once, plan plans first, human is a person's card."
-
-func trackReasonRefusal(track string) string {
-	return "`track_reason`: why the card takes track " + track + ", one line."
 }
 
 // retry is how a chat tool's refused call is kept, so the next call sends
@@ -482,59 +476,49 @@ type retry struct {
 	long []string
 	// action is the action a call names to take part, "" for any
 	action string
-	// keeps are the refusals that judge one short field alone, and door
-	// says every refusal of the filing door does, as the door then judges
-	// short fields alone
-	keeps []string
-	door  bool
-	// kept ends a refusal that keeps the call, none refuses a retry with
-	// nothing kept, "" runs it as sent
+	// kept ends a refusal by the tool's own checks (keptRefusal); none
+	// refuses a retry of no whole call, and without it a retry with nothing
+	// kept runs as sent
 	kept, none string
 }
-
-var briefKeeps = []string{factoryd.WhyRefused, factoryd.SummaryRefused}
 
 // retries are the tools whose refused calls are kept.
 var retries = map[string]retry{
 	"new_card": {long: []string{"title", "body"},
-		keeps: append([]string{trackRefusal, trackReasonRefusal(policy.TrackDirect), trackReasonRefusal(policy.TrackPlan), trackReasonRefusal(factoryd.LabelHuman)}, briefKeeps...),
-		kept:  "The rest of the card is kept. Call `new_card` again with the corrected fields alone, without `title` and `body`.",
-		none:  "No refused card is kept in this thread. Send the whole card with its `title`, `why`, `summary`, `body`, `acceptance`, `track` and `track_reason`."},
-	"edit": {key: []string{"task_id"}, long: []string{"title", "body"}, keeps: briefKeeps,
-		kept: "The rest of the edit is kept. Call `edit` again with the same `task_id` and the corrected fields alone, without `title` and `body`."},
-	"answer": {key: []string{"task_id", "case_id", "action"}, long: []string{"args.title", "args.body"}, action: factoryd.ActFileCard, keeps: briefKeeps,
-		kept: "The rest of the answer is kept. Call `answer` again with the same `task_id`, `case_id` and `action`, and `args` with the corrected fields alone, without `title` and `body`.",
+		kept: "The card is kept. A call without `title` and `body` retries it with the fields you send laid over it.",
+		none: "No refused card is kept in this thread. Send the whole card with its `title`, `why`, `summary`, `body`, `acceptance`, `track` and `track_reason`."},
+	"edit": {key: []string{"task_id"}, long: []string{"title", "body"},
+		kept: "The edit is kept. A call with the same `task_id` and without `title` and `body` retries it with the fields you send laid over it."},
+	"answer": {key: []string{"task_id", "case_id", "action"}, long: []string{"args.title", "args.body"}, action: factoryd.ActFileCard,
+		kept: "The answer is kept. A call with the same `task_id`, `case_id` and `action` and without `title` and `body` in `args` retries it with the fields you send laid over it.",
 		none: "No refused `file_card` answer is kept for this case. Send the whole answer with `args` holding `title`, `why`, `summary` and `body`."},
-	"escalate": {long: []string{"ask"}, keeps: []string{factoryd.WhyRefused},
-		kept: "The rest of the ask is kept. Call `escalate` again with the corrected fields alone, without `ask`.",
+	"escalate": {long: []string{"ask"},
+		kept: "The ask is kept. A call without `ask` retries it with the fields you send laid over it.",
 		none: "No refused ask is kept in this thread. Send the whole ask with its `ask`, `why`, `info`, `recommendation` and `choices`."},
-	"routine_write": {key: []string{"name"}, long: []string{"brief_text"}, door: true,
-		kept: "The rest of the routine is kept. Call `routine_write` again with the same `name` and the corrected fields alone, without `brief_text`."},
+	"routine_write": {key: []string{"name"}, long: []string{"brief_text"},
+		kept: "The routine is kept. A call with the same `name` and without `brief_text` retries it with the fields you send laid over it."},
 }
 
-// keptRefusal is err, tool name's refusal, ending with the sentence that
-// keeps the call when it judges short fields alone (retry).
-func keptRefusal(name string, err error) error {
+// keptRefusal is err, the refusal of tool name's call in by the tool's
+// own checks, ending with the sentence that says how a retry lays its
+// fields over the call (retry). A failure (5xx or no refusal), a refusal
+// of state (stateRefusal) and an answer of another action name no retry;
+// admitTool's refusals never reach it.
+func keptRefusal(name string, in toolInput, err error) error {
 	r, ok := retries[name]
 	var no *refusal
-	if !ok || !errors.As(err, &no) {
+	if !ok || r.action != "" && in.Action != r.action || !errors.As(err, &no) || no.status >= http.StatusInternalServerError || errors.As(err, new(stateRefusal)) {
 		return err
 	}
-	rest := no.msg
-	for _, k := range r.keeps {
-		rest = strings.ReplaceAll(rest, k, "")
-	}
-	if strings.TrimSpace(rest) != "" && !(r.door && no.status == http.StatusBadRequest && errors.As(err, new(*briefRefusal))) {
-		return err
-	}
-	return refuseAgent(no.status, no.msg+" "+r.kept)
+	return refuseAgent(no.status, strings.TrimSuffix(no.msg, ".")+". "+r.kept)
 }
 
 // keptCall is in, tool's call with args, as it runs: a call that sends
-// none of the tool's long arguments retries the calls the thread's last
-// refusals of its key kept, each field it sends laid over the kept ones,
-// and a call with one is whole and inherits nothing. A retry with nothing
-// kept is refused, or runs as sent where the tool has no none.
+// none of the tool's long arguments retries the refused calls of its key
+// back to the last call that ran or the last whole one, each field it
+// sends laid over theirs, and a call with one is whole and inherits
+// nothing. A retry of no whole call is refused where the tool has a none,
+// and a retry with nothing kept runs as sent where it has none.
 func (t *turn) keptCall(tool chatTool, args string, in toolInput) (toolInput, error) {
 	r, ok := retries[tool.name]
 	whole := func(m map[string]any) bool {
@@ -549,6 +533,7 @@ func (t *turn) keptCall(tool chatTool, args string, in toolInput) (toolInput, er
 		return in, err
 	}
 	key := t.retryKey(r, chain[0])
+	based := false
 look:
 	for _, row := range slices.Backward(append(rows, factoryd.ChatMessage{ToolCalls: t.calls})) {
 		for _, c := range slices.Backward(row.ToolCalls) {
@@ -556,19 +541,19 @@ look:
 			switch {
 			case c.Name != tool.name || t.retryKey(r, m) != key:
 				continue
-			case !strings.Contains(c.Result, r.kept):
+			case !strings.HasPrefix(c.Result, "Refused: "):
 				break look
 			}
-			if chain = append(chain, m); whole(m) {
+			if chain, based = append(chain, m), whole(m); based {
 				break look
 			}
 		}
 	}
 	switch {
-	case len(chain) == 1 && r.none == "":
-		return in, nil
-	case len(chain) == 1:
+	case r.none != "" && !based:
 		return in, refuseAgent(http.StatusBadRequest, r.none)
+	case len(chain) == 1:
+		return in, nil
 	}
 	merged := map[string]any{}
 	for _, m := range slices.Backward(chain) {

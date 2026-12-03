@@ -584,8 +584,7 @@ func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
 	r, g := newWritesRig(t)
 	// the run refuses, and the chat's call keeps the card (keptRefusal)
 	runNoTrack, runNoReason := "track: direct builds at once, plan plans first, human is a person's card.", "`track_reason`: why the card takes track direct, one line."
-	kept := " The rest of the card is kept. Call `new_card` again with the corrected fields alone, without `title` and `body`."
-	noTrack, noReason := runNoTrack+kept, runNoReason+kept
+	noTrack, noReason := runNoTrack+cardKept, runNoReason+cardKept
 	ck, s := r.loggedIn(t)
 	for args, refusal := range map[string]string{
 		`{"title":"Cache metrics"}`: noTrack,
@@ -663,7 +662,7 @@ func TestChatNewCardCarriesAPullRequest(t *testing.T) {
 	g.replies = [][]string{{call(1, "new_card", args)}, {say("Refused.")}}
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"re-land the feed fix"}})
 	equal(t, "the proposal of a carry brief without carry_pr", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + refusal + `"}`, `text {"text":"Refused."}`, `done {}`})
+		`tool {"arguments":` + args + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + refusal + cardKept + `"}`, `text {"text":"Refused."}`, `done {}`})
 }
 
 // A card's relative link, in its title or its body, resolves against the
@@ -702,8 +701,8 @@ func TestChatNewCardRefusesALinkToNoDocument(t *testing.T) {
 	g.replies = [][]string{{call(1, "new_card", args, "new_card", inAcceptance)}, {say("Refused.")}}
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"collapse the lanes"}})
 	equal(t, "the proposals of a link to no file, in the body and in an acceptance item", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + none + `"}`,
-		`tool {"arguments":` + inAcceptance + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + none + `"}`, `text {"text":"Refused."}`, `done {}`})
+		`tool {"arguments":` + args + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + none + cardKept + `"}`,
+		`tool {"arguments":` + inAcceptance + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + none + cardKept + `"}`, `text {"text":"Refused."}`, `done {}`})
 
 	r, g = newWritesRig(t)
 	withDocs(t, r, docs)

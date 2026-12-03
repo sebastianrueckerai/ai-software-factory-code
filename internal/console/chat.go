@@ -1671,7 +1671,7 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 			break
 		}
 		desc, err := t.describe(tool, &in)
-		if err = keptRefusal(tool.name, err); err != nil {
+		if err = keptRefusal(tool.name, in, err); err != nil {
 			result, status = "Refused: "+t.sentence(err), refusalCode(err)
 			break
 		}
@@ -1744,7 +1744,7 @@ func (t *turn) runTool(tool chatTool, args string, in toolInput) (string, int) {
 	var proposed bool
 	t.a.proposed = &proposed
 	out, inv, err := tool.run(t, in)
-	err = keptRefusal(tool.name, err)
+	err = keptRefusal(tool.name, in, err)
 	t.a.proposed = nil
 	t.asked = t.asked || err == nil && asksHuman(tool.name, in)
 	result := out

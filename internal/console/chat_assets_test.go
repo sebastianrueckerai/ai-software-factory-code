@@ -121,7 +121,7 @@ func TestChatNewCardAttachesARepeatedNameOnce(t *testing.T) {
 func TestChatNewCardUnknownAttachmentFilesNothing(t *testing.T) {
 	r, _, _, post := assetRig(t)
 	events := post(call(1, "new_card", `{"title":"Fix the button","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"one fix","size":"small","acceptance":["x"],"attachments":["img1","img7"]}`))
-	if len(events) != 3 || !strings.Contains(events[0], `"result":"Refused: no image \"img7\": the conversation's images are img2, img1"`) {
+	if len(events) != 3 || !strings.Contains(events[0], `"result":"Refused: no image \"img7\": the conversation's images are img2, img1.`+cardKept+`"`) {
 		t.Fatalf("the stream = %v", events)
 	}
 	if len(r.fg.issues) != 0 || len(r.fg.assets) != 0 {
