@@ -106,6 +106,8 @@ type fakeForgejo struct {
 	pullDiff string            // PR 9's diff; empty answers the short fixture
 	// posted are the comment bodies per path, in the order they came
 	posted map[string][]string
+	// listed, when it holds a path, is the comments its read answers
+	listed map[string][]factoryd.IssueComment
 	// scene is a lab scene's repository, answered after the rig's own:
 	// its labels are labLabels, and file numbers an issue filed on it and
 	// makes it a card
@@ -446,6 +448,8 @@ func (f *fakeForgejo) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusCreated)
 		w.Write([]byte(`{}`))
+	case r.Method == http.MethodGet && f.listed[r.URL.Path] != nil:
+		json.NewEncoder(w).Encode(f.listed[r.URL.Path])
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/comments"):
 		out := []map[string]string{}
 		for _, b := range f.posted[r.URL.Path] {

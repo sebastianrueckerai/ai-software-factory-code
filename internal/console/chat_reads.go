@@ -205,7 +205,50 @@ func (t *turn) cardText(in toolInput) (string, error) {
 			fmt.Fprintf(&b, "\n%s: %s", f.name, textutil.Truncate(f.v, 2000))
 		}
 	}
+	if k.Status == "closed" && k.ClosingReason != "" {
+		fmt.Fprintf(&b, "\nwhy it closed: %s", k.ClosingReason)
+	}
+	if k.IssueNumber > 0 {
+		b.WriteString(t.commentLines(k))
+	}
 	return b.String(), nil
+}
+
+// cardComments bounds the comments a card's read shows: the newest of its
+// issue, each on one line of at most commentMax runes.
+const (
+	cardComments = 5
+	commentMax   = 600
+)
+
+// commentLines are the newest cardComments comments on card k's issue,
+// read from Forgejo in every state of the card, each with its writer and
+// time: a human's words on the issue, the close's included, which no
+// event carries. A read Forgejo refuses is a line that says so.
+func (t *turn) commentLines(k factoryd.Task) string {
+	path, err := issuePath(k, "/comments")
+	if err != nil {
+		return "\ncomments: " + errText(err)
+	}
+	var cs []factoryd.IssueComment
+	if err := t.c.as(t.r.Context(), t.a.s, http.MethodGet, path, nil, http.StatusOK, &cs); err != nil {
+		return "\ncomments: Forgejo refused the read: " + forgejoCause(err)
+	}
+	head := "\ncomments:"
+	if len(cs) == 0 {
+		return head + " none"
+	}
+	if len(cs) > cardComments {
+		head = fmt.Sprintf("\ncomments, the newest %d of %d:", cardComments, len(cs))
+		cs = cs[len(cs)-cardComments:]
+	}
+	var b strings.Builder
+	b.WriteString(head)
+	for _, c := range cs {
+		fmt.Fprintf(&b, "\n%s %s: %s", c.User.UserName, c.CreatedAt.UTC().Format("2006-01-02 15:04Z"),
+			textutil.Truncate(strings.Join(strings.Fields(c.Body), " "), commentMax))
+	}
+	return b.String()
 }
 
 // maxRefs bounds the cards and pull requests a card's read names.

@@ -363,7 +363,12 @@ resources page, a period that recurs and no instant.
   checks, plan and sessions; a pending merge request names its risk, the
   review's verdict and whether it found a strict improvement, its head's
   first 7 characters and, on red checks, the jobs found red, or green
-  since a re-run on the head), `history` (the project's events, or one
+  since a re-run on the head. A closed card's read says why it closed.
+  A close in Forgejo carries the first sentence of the comment its
+  closer wrote within a minute of it, when the webhook delivered that
+  comment. In every state the read ends on the newest 5 comments of the
+  card's issue, each with its writer and time, cut to 600 characters),
+  `history` (the project's events, or one
   card's with `task_id`), `card_step` (one
   step of the card's life in full, by its number), `board_digest` (the
   board in a few lines: the live cards with their flags, a card whose

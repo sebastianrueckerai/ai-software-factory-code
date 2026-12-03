@@ -2522,7 +2522,7 @@ func TestChatReadThenReply(t *testing.T) {
 			"track direct of process maintenance\nissue https://git.example/sf/code/issues/5\nsessions: 0 of 3\ncost: no model calls\n" +
 			"merge request 4 pending for pull request #9, risk high, review approve, strict improvement no, head abc123; " +
 			"a human decides because the project's merge rule is human, risk class high is requires_approval; recommendation: Adds the column; merge it.\n" +
-			"objective: Fix the cache. It drops entries.\n\nAcceptance:\n- The cache keeps entries across a restart\n"},
+			"objective: Fix the cache. It drops entries.\n\nAcceptance:\n- The cache keeps entries across a restart\n\ncomments: none"},
 	})
 }
 
@@ -5402,12 +5402,12 @@ func TestChatRefusalsNameTheState(t *testing.T) {
 		"#14 t-cap \"Trim the logs.\" waiting-human ("+human+")\n"+
 		"issue https://git.example/sf/code/issues/14\nsessions: 3 of 3\nat its session cap: 3 of 3 sessions used, 0 granted\ncost: no model calls\n"+
 		"the question it waits on: the session cap is reached: every finding sent to the agent so far goes to a human\nlast: the checks failed\n"+
-		"objective: Trim the logs.")
+		"objective: Trim the logs.\ncomments: none")
 	equal(t, "the card with a merge request", stored[0].ToolCalls[7].Result, "#15 · budget 0.00 spent 0.00 holds 0.00 EUR · waiting-human\nflags: none\n\n"+
 		"#15 t-mr \"Add the index.\" waiting-human ("+human+")\n"+
 		"issue https://git.example/sf/code/issues/15\nsessions: 3 of 3\ncost: no model calls\n"+
 		"pull request #16 https://git.example/sf/code/pulls/16, open\nmerge request 5 pending for pull request #16, risk low, review none\n"+
-		"objective: Add the index.")
+		"objective: Add the index.\ncomments: none")
 	ra := newRealRunner(t, policy.AutonomyManual)
 	ra.seed(t, factoryd.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, IssueNumber: 5, BudgetEUR: 3, Objective: "Fix the cache."})
 	ra.wire(r, "t-m", false)
