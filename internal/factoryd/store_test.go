@@ -2033,7 +2033,7 @@ func (s *fakeStore) SettleSpendFinal(ctx context.Context, id string, reported fl
 func (s *fakeStore) InsertSession(ctx context.Context, sess Session) error {
 	s.sessions[sess.ID] = sess
 	if t, ok := s.tasks[sess.TaskID]; ok {
-		t.ModelAlias = sess.Model
+		t.ModelAlias, t.AgentRepro = sess.Model, answers.ReproAnswer{}
 		s.tasks[sess.TaskID] = t
 	}
 	return nil
@@ -4545,6 +4545,33 @@ func TestPGStoreChatIntakeRow(t *testing.T) {
 	}
 	if !row.Closed || row.By != "sebastian" || !row.At.Equal(at) {
 		t.Fatalf("the row = %+v, want closed by sebastian at %s", row, at)
+	}
+}
+
+// A filing belongs to the session that made it: a new session of the
+// card starts without one, so the gate never counts an earlier session's
+// filing on a change a later session made.
+func TestPGStoreANewSessionStartsWithoutTheLastFiling(t *testing.T) {
+	ctx := context.Background()
+	s := pgSessionStore(t)
+	if err := s.CreateTask(ctx, Task{ID: "t-a", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/r", Source: SourceAlert, Objective: "o"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InsertSession(ctx, Session{ID: "s-1", TaskID: "t-a", Model: "factory/small"}); err != nil {
+		t.Fatal(err)
+	}
+	filed := answers.ReproAnswer{Command: "go test ./x -run TestY", InTest: true}
+	if err := s.SetAgentRepro(ctx, "t-a", filed); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := s.Task(ctx, "t-a"); got.AgentRepro != filed {
+		t.Fatalf("the filing of s-1 = %+v, want %+v", got.AgentRepro, filed)
+	}
+	if err := s.InsertSession(ctx, Session{ID: "s-2", TaskID: "t-a", ParentSessionID: "s-1", Model: "factory/big"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := s.Task(ctx, "t-a"); got.AgentRepro != (answers.ReproAnswer{}) || got.ModelAlias != "factory/big" {
+		t.Fatalf("after s-2 starts: filing %+v, model %q; want no filing and s-2's model", got.AgentRepro, got.ModelAlias)
 	}
 }
 

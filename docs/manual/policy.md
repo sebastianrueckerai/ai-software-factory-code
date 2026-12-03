@@ -787,7 +787,11 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   optional `in_test`, and `not_reproduced`, at most 1000 bytes): free,
   through the class's tool list (`file_repro: {}`). A coding session files
   its reproduction for `GateReproduction`. The session goes on, and the
-  last filing replaces the earlier one on the task. `command` is the
+  last filing replaces the earlier one on the task. A filing belongs to
+  its session: the start of the card's next session clears it, so the
+  gate never counts an earlier session's filing on a later session's
+  change. A session factoryd takes over after a restart keeps its
+  filing. `command` is the
   shell command that shows the fault of a card an alert filed: the gate
   runs it at the reproduction base, where it must fail, and at the head,
   where it must pass. With `in_test` the test itself builds the state

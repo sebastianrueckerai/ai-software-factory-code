@@ -76,9 +76,10 @@ type Task struct {
 	// against that tree even though main has moved on; "" for every other
 	// card, whose base is SHA.
 	ReproBase string
-	// AgentRepro is the coding session's file_repro filing, its last call
-	// standing: the command of a card an alert filed, or the fault the
-	// agent fixed without reproducing it. GateReproduction reads it.
+	// AgentRepro is the running or last session's file_repro filing, its
+	// last call standing: the command of a card an alert filed, or the
+	// fault the agent fixed without reproducing it. A new session starts
+	// without one (InsertSession). GateReproduction reads it.
 	AgentRepro answers.ReproAnswer
 	// CreatedAt is when the work was asked for: the issue's created_at, or
 	// the API call (zero at CreateTask: now).
@@ -3013,10 +3014,12 @@ func oneRow(res sql.Result, err error, what string) error {
 	return nil
 }
 
-// InsertSession inserts session s and makes its model the task's
-// ModelAlias in one statement. NewSessionRecorder, at a session's start,
-// is its sole caller; a fresh session's restart state is "{}", never
-// NULL (the column refuses it).
+// InsertSession inserts session s, makes its model the task's ModelAlias
+// and clears the task's file_repro filing, in one statement: a filing
+// belongs to the session that made it. NewSessionRecorder, at a session's
+// start, is its sole caller; a session factoryd adopts after a restart
+// inserts no row and keeps its filing. A fresh session's restart state is
+// "{}", never NULL (the column refuses it).
 func (s *PGStore) InsertSession(ctx context.Context, sess Session) error {
 	findings, err := toJSON(sess.Findings)
 	if err != nil {
@@ -3038,7 +3041,7 @@ func (s *PGStore) InsertSession(ctx context.Context, sess Session) error {
 	_, err = s.db.ExecContext(ctx,
 		`WITH s AS (INSERT INTO sessions (id, task_id, parent_session_id, findings, restart_state, created_at, model)
 		            VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, COALESCE($6, now()), $7))
-		 UPDATE tasks SET model_alias = $7 WHERE id = $2`,
+		 UPDATE tasks SET model_alias = $7, agent_repro_command = '', agent_repro_in_test = false, agent_not_reproduced = '' WHERE id = $2`,
 		sess.ID, sess.TaskID, sess.ParentSessionID, findings, restart, created, sess.Model)
 	return err
 }
