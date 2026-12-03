@@ -202,19 +202,36 @@ func (m member) key() string {
 	return cur
 }
 
-// uniform is an error when g's members carry different rules or stand at
-// different versions: a group moves whole from one version, by one rule.
+// uniform is an error when g's members stand at different versions, or
+// when its members without hold carry different rules: a group moves whole
+// from one version, by one rule, and a held member holds it.
 func (g *group) uniform() error {
 	first := g.members[0]
-	for _, m := range g.members[1:] {
-		if m.rule() != first.rule() {
-			return fmt.Errorf("%s carries the rule %q and %s the rule %q: the lines of a group carry one rule", first.label(), first.rule(), m.label(), m.rule())
-		}
+	var ruled *member
+	for i, m := range g.members {
 		if m.key() != first.key() {
 			return fmt.Errorf("%s stands at %s and %s at %s: the lines of a group stand at one version", first.label(), first.key(), m.label(), m.key())
 		}
+		switch {
+		case m.rule() == pins.RuleHold:
+		case ruled == nil:
+			ruled = &g.members[i]
+		case m.rule() != ruled.rule():
+			return fmt.Errorf("%s carries the rule %q and %s the rule %q: the lines of a group carry one rule", ruled.label(), ruled.rule(), m.label(), m.rule())
+		}
 	}
 	return nil
+}
+
+// holders are the labels of g's members that carry hold.
+func (g *group) holders() []string {
+	var out []string
+	for _, m := range g.members {
+		if m.rule() == pins.RuleHold {
+			out = append(out, m.label())
+		}
+	}
+	return out
 }
 
 // groups reads the two lists into their groups, in the order of each
@@ -256,14 +273,18 @@ func (p *pass) listFailed(list string, err error) {
 }
 
 // group moves g whole: every member to the newest version that the line
-// of each member has, or no member when one cannot move. A held group is
-// looked up only.
+// of each member has, or no member when one cannot move. A group with a
+// held member holds whole: each member is looked up only, and the text
+// names once the members that hold a group of more lines.
 func (p *pass) group(g *group) {
 	if err := g.uniform(); err != nil {
 		p.failed("group %s: %v", g.name, err)
 		return
 	}
-	if g.members[0].rule() == pins.RuleHold {
+	if held := g.holders(); len(held) > 0 {
+		if len(held) < len(g.members) {
+			p.report.Held = append(p.report.Held, fmt.Sprintf("group %s holds every line, since hold is on %s", g.name, strings.Join(held, ", ")))
+		}
 		for _, m := range g.members {
 			p.held(m)
 		}

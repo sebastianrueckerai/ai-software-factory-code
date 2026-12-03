@@ -20,9 +20,9 @@
 #
 # After the sha256 come the bump's words, as on an image line of
 # upstream-images.txt: patch keeps a line in its minor, hold never moves it
-# (the bump's text names a newer release), and group <name> moves the line
-# with the lines of both lists that name that group, so a manifest and its
-# images agree. A line whose URL names no release takes its group's
+# (the bump's text names a newer release) and holds its whole group, and
+# group <name> moves the line with the lines of both lists that name that
+# group, so a manifest and its images agree. A line whose URL names no release takes its group's
 # version in place of its own.
 
 # Dockerfile.runner's downloads; the buildkit tarball also runs the

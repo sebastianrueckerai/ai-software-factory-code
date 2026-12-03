@@ -8,6 +8,6 @@ You work on this card only because a check of the pull request failed. Fix what 
 - A line or a group that the lookup could not move stays as it was. Leave it, unless a check fails on it.
 - Your sandbox reaches no registry and no release page, so you cannot look up a version, a digest or a sha256. When a fix needs one, say so in your summary and do not guess.
 
-A line of `upstream-images.txt` may carry words after its kind, and a line of `upstream-files.txt` after its sha256. `patch` keeps the line in its minor. `hold` never moves the line. `group <name>` puts the line in a group, and each line of a group carries the same rule and the same version. Change a word only when a check shows the rule is wrong for that line, and say why in your summary.
+A line of `upstream-images.txt` may carry words after its kind, and a line of `upstream-files.txt` after its sha256. `patch` keeps the line in its minor. `hold` never moves the line, and a held line holds its whole group. `group <name>` puts the line in a group. Each line of a group stands at the same version, and each line of a group that does not carry `hold` carries the same rule. Change a word only when a check shows the rule is wrong for that line, and say why in your summary.
 
 The infra repository's references move to the new lines after the merge, as their own work; that is not this card's.

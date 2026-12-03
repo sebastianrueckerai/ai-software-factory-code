@@ -428,8 +428,9 @@ func TestAMemberThatCannotMoveHoldsItsGroup(t *testing.T) {
 	}
 }
 
-// A group whose members stand at two versions, or carry two rules, does
-// not move: it moves whole only from one version, by one rule.
+// A group whose members stand at two versions, or whose members without
+// hold carry two rules, does not move: it moves whole only from one
+// version, by one rule.
 func TestAGroupOfMembersAtTwoVersionsStays(t *testing.T) {
 	w, _ := newWeb(map[string]answer{})
 	for name, tc := range map[string]struct{ list, want string }{
@@ -437,6 +438,8 @@ func TestAGroupOfMembersAtTwoVersionsStays(t *testing.T) {
 			"group g: docker.io/a/one stands at 1.2.3 and docker.io/a/two at 1.2.4: the lines of a group stand at one version"},
 		"two rules": {"docker.io/a/one:1.2.3@sha256:aa patch group g\ndocker.io/a/two:1.2.3@sha256:bb group g\n",
 			`group g: docker.io/a/one carries the rule "patch" and docker.io/a/two the rule "": the lines of a group carry one rule`},
+		"two rules beside a hold": {"docker.io/a/one:1.2.3@sha256:aa patch group g\ndocker.io/a/two:1.2.3@sha256:bb hold group g\ndocker.io/a/three:1.2.3@sha256:cc group g\n",
+			`group g: docker.io/a/one carries the rule "patch" and docker.io/a/three the rule "": the lines of a group carry one rule`},
 	} {
 		changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": tc.list}, nil)
 		if len(changed) != 0 || !reflect.DeepEqual(report.Failed, []string{tc.want}) {
@@ -463,6 +466,25 @@ func TestADownloadWhoseArgIsMissingStaysWhole(t *testing.T) {
 	want := []string{`buildkit v0.34.2: Dockerfile.runner: no line "ARG BUILDKIT_VERSION=0.34.2" to move`}
 	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("changed %v, moved %q, failed %q; want nothing moved and %q", changed, report.Moved, report.Failed, want)
+	}
+}
+
+// A held line holds its whole group, whose other lines carry no rule: no
+// line moves, each is looked up as a held line, and the text says once
+// that the group holds and no error.
+func TestAHeldLineHoldsItsGroup(t *testing.T) {
+	list := "docker.io/a/one:1.2.3@sha256:aa group g\n" +
+		"docker.io/a/two:1.2.3@sha256:bb hold group g\n" +
+		"docker.io/a/three:1.2.3@sha256:cc group g\n"
+	w, _ := newWeb(map[string]answer{
+		hub + "a/one/tags/list?n=1000":   tagList("1.2.3", "1.3.0"),
+		hub + "a/two/tags/list?n=1000":   tagList("1.2.3"),
+		hub + "a/three/tags/list?n=1000": tagList("1.2.3"),
+	})
+	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": list}, nil)
+	wantHeld := []string{"group g holds every line, since hold is on docker.io/a/two", "docker.io/a/one held at 1.2.3, newest 1.3.0"}
+	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Held, wantHeld) || report.HeldKept != 2 || len(report.Failed) != 0 {
+		t.Errorf("changed %v, moved %q, held %q kept %d, failed %q; want nothing moved, %q, 2 and no error", changed, report.Moved, report.Held, report.HeldKept, report.Failed, wantHeld)
 	}
 }
 

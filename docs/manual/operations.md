@@ -153,8 +153,10 @@ a check fails:
   could not move with the line and why. A file whose URL names no release
   takes the group's version in place of its own, so a vendored manifest of
   the infra repository (`local-path-provisioner`) moves with the image it
-  runs. The lines of a group carry one rule and stand at one version, which
-  a test of `internal/bump` holds. The Go group is the Debian `golang`
+  runs. The lines of a group stand at one version, and its lines without
+  `hold` carry one rule, which a test of `internal/bump` holds. A held line
+  holds its whole group: the text names that group once, and each of its
+  lines as a held line. The Go group is the Debian `golang`
   image, which every build stage uses, and go.dev's tarball, and go.mod's
   toolchain follows it. A held line is
   looked up like any other and never moved: the text names it as `held at X,

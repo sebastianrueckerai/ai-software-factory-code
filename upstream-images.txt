@@ -23,8 +23,9 @@
 # line: patch keeps it in its minor, and hold never moves it. Then
 # group <name> puts the line in a group: the lines of this list and of
 # upstream-files.txt that name one group move together, to the newest
-# version that every member has, or not at all, and a group with a held
-# line holds. The bump looks a held line up too: its text names the line,
+# version that every member has, or not at all. A held line holds its
+# whole group, and the text names that group once. The bump looks a held
+# line up too: its text names the line,
 # held at its version and the newest, when a newer one exists, and only
 # counts the others. A line
 # of a part that the cluster does not follow by itself holds at the version

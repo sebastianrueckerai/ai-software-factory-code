@@ -56,7 +56,8 @@ type Image struct {
 // The words after a line's reference and its kind that refine how the
 // weekly bump moves it: patch keeps it in its minor, and hold never moves
 // it. Then group <name> puts the line in a group: the lines of both lists
-// that name one group move together, to one version.
+// that name one group move together, to one version, and a held line holds
+// its whole group.
 const (
 	RulePatch = "patch"
 	RuleHold  = "hold"
