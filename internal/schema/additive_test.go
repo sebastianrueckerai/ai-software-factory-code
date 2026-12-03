@@ -122,6 +122,14 @@ func TestContractions(t *testing.T) {
 			"ALTER TABLE tasks DROP COLUMN lane; SELECT set_config('search_path', 'archive', true)",
 			[]Contraction{{"SET search_path = archive", doesPath}, {"SET LOCAL search_path TO public", doesPath},
 				{"SELECT set_config('search_path', 'archive', true)", doesPath}}},
+		{"a string after a type's letter", "SELECT B'101', X'1F', N'a.'; ALTER TABLE tasks DROP COLUMN lane; SELECT 'y'",
+			[]Contraction{{"ALTER TABLE tasks DROP COLUMN lane", doesDrop}}},
+		{"a body in BEGIN ATOMIC", "CREATE FUNCTION g() RETURNS void LANGUAGE sql BEGIN ATOMIC DROP TABLE x; END",
+			[]Contraction{{"DROP TABLE x", doesDrop}}},
+		{"a search path kept for later sessions", "ALTER DATABASE gateway SET search_path TO archive",
+			[]Contraction{{"ALTER DATABASE gateway SET search_path TO archive", doesPath}}},
+		{"NOT NULL dropped from a domain, a domain's default dropped", "ALTER DOMAIN d DROP NOT NULL; ALTER DOMAIN d DROP DEFAULT",
+			[]Contraction{{"ALTER DOMAIN d DROP DEFAULT", doesDrop}}},
 		{"a function's own search path", "CREATE FUNCTION k() RETURNS int LANGUAGE sql SET search_path = public AS $$ SELECT 1 $$", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {

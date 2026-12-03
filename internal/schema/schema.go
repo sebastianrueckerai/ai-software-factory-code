@@ -231,12 +231,13 @@ func quotedEnd(text string, i int) int {
 
 // literalAt reports the string literal or dollar-quoted block that opens
 // at i: where its content starts and ends, and its end. A quote doubles
-// itself, and in an E” string a backslash escapes the next byte. ok is
-// false when none opens at i: a $ or an E inside a word opens nothing,
-// nor does a positional parameter like $1. An unterminated literal ends
-// with the text.
+// itself, and in an escape string (E and a quote) a backslash escapes the
+// next byte. ok is false when none opens at i: a $ or an E inside a word
+// opens nothing, nor does a positional parameter like $1. A quote opens a
+// string after any byte, as in B'101' or N'x'. An unterminated literal
+// ends with the text.
 func literalAt(text string, i int) (open, closing, end int, ok bool) {
-	if i > 0 && (isIdentByte(text[i-1]) || text[i-1] == '$') {
+	if text[i] != '\'' && i > 0 && (isIdentByte(text[i-1]) || text[i-1] == '$') {
 		return 0, 0, 0, false
 	}
 	switch {

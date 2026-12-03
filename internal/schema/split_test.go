@@ -134,11 +134,11 @@ func firstLine(s string) string {
 	return s
 }
 
-// An E” string's backslash escapes its quote, a quoted name and a block
+// An escape string's backslash escapes its quote, a quoted name and a block
 // comment hold a ";" as text: none ends a statement.
 func TestSplitStatementsReadsEscapeStringsNamesAndBlockComments(t *testing.T) {
-	text := `SELECT E'it\'s;'; /* one; two */ SELECT "a;b" FROM t; SELECT 'x'`
-	want := []string{`SELECT E'it\'s;'`, `/* one; two */ SELECT "a;b" FROM t`, `SELECT 'x'`}
+	text := `SELECT E'it\'s;'; /* one; two */ SELECT "a;b" FROM t; SELECT N'a.;'; SELECT 'x'`
+	want := []string{`SELECT E'it\'s;'`, `/* one; two */ SELECT "a;b" FROM t`, `SELECT N'a.;'`, `SELECT 'x'`}
 	if got := splitStatements(text); !slices.Equal(got, want) {
 		t.Fatalf("statements = %q, want %q", got, want)
 	}

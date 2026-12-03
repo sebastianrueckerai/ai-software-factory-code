@@ -90,8 +90,8 @@ func OnlyAddsRefusal(p string, c Contraction) string {
 // again, is a replacement and passes, unless it cascades. A constraint
 // or a unique index added to an existing table contracts, unless it
 // replaces one the file dropped before. Dynamic SQL in a body (EXECUTE),
-// COPY with a PROGRAM and a set search path contract too: the scan
-// cannot read what they do.
+// COPY with a PROGRAM and a set search path, also one kept for later
+// sessions, contract too: the scan cannot read what they do.
 func Contractions(text string) []Contraction {
 	sc := scan{src: text, tables: map[string]bool{}, dropped: map[string]bool{}}
 	for _, s := range statements(tokenize(text, 0, len(text), false, nil)) {
@@ -350,15 +350,14 @@ func (sc *scan) statement(s stmt) {
 		sc.add(s, doesPath)
 	}
 	for i := range s {
-		if (i == 0 || slices.Contains(starters, s.word(i-1))) && sc.judge(s[i:]) {
-			return
+		if i == 0 || slices.Contains(starters, s.word(i-1)) {
+			sc.judge(s[i:])
 		}
 	}
 }
 
-// judge reads the statement s from its start. It reports false when no
-// statement it judges starts there.
-func (sc *scan) judge(s stmt) bool {
+// judge reads the statement s from its start, if it is one it judges.
+func (sc *scan) judge(s stmt) {
 	switch {
 	case s.at(0, "create"):
 		sc.create(s)
@@ -368,7 +367,9 @@ func (sc *scan) judge(s stmt) bool {
 		switch {
 		case s.holds("rename"), s.holds("set", "schema"):
 			sc.add(s, doesRename)
-		case s.holds("drop"):
+		case s.holds("search_path"):
+			sc.add(s, doesPath)
+		case s.holds("drop") && !s.holds("drop", "not", "null"):
 			sc.add(s, doesDrop)
 		}
 	case s.at(0, "drop") && s.word(1) != "":
@@ -381,10 +382,7 @@ func (sc *scan) judge(s stmt) bool {
 		if s.word(s.skip(s.skip(1, "session"), "local")) == "search_path" {
 			sc.add(s, doesPath)
 		}
-	default:
-		return false
 	}
-	return true
 }
 
 // create records what a CREATE makes: a table that no release before the
