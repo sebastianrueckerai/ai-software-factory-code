@@ -752,12 +752,27 @@ func (s *Server) gate(ctx context.Context, c *toolCaller, tool string) *mcp.Call
 }
 
 // allows is the one admission check of a tool, for tools/list and for
-// every call: one of the task's classes lists it, it is no tool card's
-// request_tool, and the task's project is offered it (policy.OffersTool:
-// deployment_health only where the project lists namespaces).
+// every call: no refusal (refusal).
 func (c *toolCaller) allows(tool string) bool {
+	return c.refusal(tool) == ""
+}
+
+// refusal is why the task may not call tool, "" when it may: none of its
+// classes lists it, it is a tool card's request_tool, or it is
+// deployment_health and the task's project lists no namespaces
+// (policy.OffersTool).
+func (c *toolCaller) refusal(tool string) string {
 	_, p, _ := c.pv.ProjectOf(c.task.Repository)
-	return c.pv.Document.AllowsSessionTool(c.task.Classes, policy.ToolCard(c.task.Source, c.task.ToolImage), tool) && policy.OffersTool(tool, p.Namespaces)
+	switch {
+	case !c.pv.Document.AllowsTool(c.task.Classes, tool):
+		return fmt.Sprintf("%s is not allowed for capability classes %q under policy version %d", tool, c.task.Classes, c.pv.ID)
+	case !c.pv.Document.AllowsSessionTool(c.task.Classes, policy.ToolCard(c.task.Source, c.task.ToolImage), tool):
+		return policy.ToolCardRefusal
+	case !policy.OffersTool(tool, p.Namespaces):
+		return "this card's project lists no namespaces, so nothing of it runs in the cluster to read. " +
+			"Go on without it. If the card needs a deployment's health, ask a human with `escalate`"
+	}
+	return ""
 }
 
 // paidCall is one paid tool call. prepare validates the arguments and
@@ -1235,20 +1250,12 @@ const imageLookTimeout = 145 * time.Second
 // and the hand-over, inside opencode's 600 s on an MCP call.
 const digestTimeout = policy.DigestBudget + 20*time.Second
 
-// admitTool refuses a tool none of the task's classes lists in the policy,
-// a tool card's request_tool, and deployment_health of a project that
-// lists no namespaces (policy.OffersTool).
+// admitTool refuses a tool the task may not call, with why (refusal).
 func (s *Server) admitTool(c *toolCaller, tool string) *mcp.CallToolResult {
-	switch {
-	case c.allows(tool):
-		return nil
-	case !c.pv.Document.AllowsTool(c.task.Classes, tool):
-		return s.refuseTool(c, tool, "refused_capability", fmt.Sprintf(
-			"%s is not allowed for capability classes %q under policy version %d", tool, c.task.Classes, c.pv.ID))
-	case tool == policy.ToolRequestTool:
-		return s.refuseTool(c, tool, "refused_capability", policy.ToolCardRefusal)
+	if why := c.refusal(tool); why != "" {
+		return s.refuseTool(c, tool, "refused_capability", why)
 	}
-	return s.refuseTool(c, tool, "refused_capability", "this card's project lists no namespaces, so nothing of it runs in the cluster to read")
+	return nil
 }
 
 // escalate hands the agent's question to factoryd, which stops the session

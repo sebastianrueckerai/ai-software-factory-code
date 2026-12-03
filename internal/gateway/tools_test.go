@@ -1789,8 +1789,8 @@ func TestDeploymentHealthTool(t *testing.T) {
 }
 
 // A card whose project lists no namespaces runs nothing in the cluster: it
-// is not offered deployment_health, and a call is refused as for a tool its
-// classes do not list, with no read at factoryd.
+// is not offered deployment_health, and a call is refused with why and
+// what to do instead, with no read at factoryd.
 func TestDeploymentHealthToolNeedsAProjectInTheCluster(t *testing.T) {
 	pv := toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2})
 	pv.Projects = map[string]policy.ProjectConfig{"code": {Repository: "sf/code"}}
@@ -1803,6 +1803,7 @@ func TestDeploymentHealthToolNeedsAProjectInTheCluster(t *testing.T) {
 		t.Fatalf("tools/list offers %s to a project without namespaces", policy.ToolDeploymentHealth)
 	}
 	want := "refused by policy (refused_capability): this card's project lists no namespaces, so nothing of it runs in the cluster to read. " +
+		"Go on without it. If the card needs a deployment's health, ask a human with `escalate`. " +
 		"The tool did not run. Do not retry this call."
 	if text, isErr := e.call(t, policy.ToolDeploymentHealth, map[string]any{"deployment": "web"}); !isErr || text != want {
 		t.Fatalf("call = %q, %v; want %q", text, isErr, want)
