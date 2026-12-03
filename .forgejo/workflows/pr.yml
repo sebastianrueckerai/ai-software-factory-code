@@ -110,7 +110,7 @@ jobs:
           work=$(mktemp -d)
           git archive "$rolled" | tar -x -C "$work"
           added=""
-          for f in internal/schema/migrations/*/*.sql; do
+          for f in internal/schema/migrations/*/*; do
             if [ ! -e "$work/$f" ]; then cp "$f" "$work/$f"; added="$added $f"; fi
           done
           cp internal/policy/schema.sql "$work/internal/policy/schema.sql"

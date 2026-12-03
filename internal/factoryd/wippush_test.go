@@ -180,6 +180,14 @@ func TestPushRuleRefusesAMisnamedMigration(t *testing.T) {
 	}
 
 	os.Remove(filepath.Join(dir, "internal", "policy", "migrations", "0017_add_users.sql"))
+	os.WriteFile(filepath.Join(dir, "internal", "policy", "migrations", "20261110090000_add_users.SQL"), []byte("alter table x;\n"), 0o644)
+	upper := wipCommit(t, dir, "upper-case extension")
+	err = RefuseMisnamedMigrations(wipGit{}, []string{"internal/policy/migrations/**"}, dir, base, upper)
+	if err == nil || !strings.Contains(err.Error(), "internal/policy/migrations/20261110090000_add_users.SQL") {
+		t.Fatalf("RefuseMisnamedMigrations = %v, want the refusal of the upper-case extension naming the file", err)
+	}
+
+	os.Remove(filepath.Join(dir, "internal", "policy", "migrations", "20261110090000_add_users.SQL"))
 	os.WriteFile(filepath.Join(dir, "internal", "policy", "migrations", "20261110090000_add_users.sql"), []byte("alter table x;\n"), 0o644)
 	good := wipCommit(t, dir, "timestamped")
 	if err := RefuseMisnamedMigrations(wipGit{}, []string{"internal/policy/migrations/**"}, dir, base, good); err != nil {
@@ -222,6 +230,8 @@ func TestPushRuleRefusesAMigrationThatRemoves(t *testing.T) {
 		{"an added column", map[string]string{added: "ALTER TABLE tasks ADD COLUMN track text NOT NULL DEFAULT '';\n"}, nil},
 		{"a dropped column", map[string]string{added: "-- the lane is gone\nALTER TABLE tasks DROP COLUMN lane;\n"},
 			[]string{added, "`ALTER TABLE tasks DROP COLUMN lane` drops", "_removal.sql"}},
+		{"a drop in an upper-case extension", map[string]string{"internal/schema/migrations/factoryd/20261203130000_x.SQL": "ALTER TABLE tasks DROP COLUMN lane;\n"},
+			[]string{"20261203130000_x.SQL", "`ALTER TABLE tasks DROP COLUMN lane` drops"}},
 		{"a renamed policy column", map[string]string{"internal/policy/schema.sql": "CREATE TABLE IF NOT EXISTS ledger (id bigserial);\nDROP TABLE IF EXISTS policy_current;\nALTER TABLE ledger RENAME COLUMN id TO n;\n"},
 			[]string{"internal/policy/schema.sql", "`ALTER TABLE ledger RENAME COLUMN id TO n` renames"}},
 		{"a removal", map[string]string{removal: "ALTER TABLE tasks DROP COLUMN lane;\n"}, nil},

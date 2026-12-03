@@ -238,8 +238,9 @@ func workflowTreeEntries(g PushGit, own, commit string) (map[string]string, erro
 // guard).
 var migrationName = regexp.MustCompile(`^[0-9]{14}_[a-z0-9_]+\.sql$`)
 
-// RefuseMisnamedMigrations stops a push that adds a .sql file under one
-// of the policy's migration directory globs — a glob with ** in it; an
+// RefuseMisnamedMigrations stops a push that adds a .sql file, its
+// extension in any case, under one of the policy's migration directory
+// globs — a glob with ** in it; an
 // exact path like internal/policy/schema.sql marks one file for review,
 // not a directory of timestamped migrations — whose name is off the
 // pattern. Only added files are judged: an edited migration keeps its
@@ -263,7 +264,7 @@ func RefuseMisnamedMigrations(g PushGit, globs []string, own, base, head string)
 		return err
 	}
 	for _, p := range strings.Split(out, "\n") {
-		if !strings.HasSuffix(p, ".sql") || !slices.ContainsFunc(dirs, func(glob string) bool { return policy.GlobMatch(glob, p) }) {
+		if !strings.EqualFold(path.Ext(p), ".sql") || !slices.ContainsFunc(dirs, func(glob string) bool { return policy.GlobMatch(glob, p) }) {
 			continue
 		}
 		if !migrationName.MatchString(path.Base(p)) {

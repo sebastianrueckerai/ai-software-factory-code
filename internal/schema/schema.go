@@ -9,23 +9,80 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
+	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-//go:embed migrations
+//go:embed all:migrations
 var files embed.FS
 
 // sets are the migration directories in the order they apply; within one,
 // files apply in name order.
 var sets = []string{"factoryd", "gateway"}
 
+var (
+	stampedName  = regexp.MustCompile(`^(\d{14})_[a-z0-9_]+\.sql$`)
+	numberedName = regexp.MustCompile(`^(\d{4})_[a-z0-9_]+\.sql$`)
+	// lastNumbered are the last numbered names, recorded in
+	// schema_migrations before migrations were named by their time
+	lastNumbered = map[string]int{"factoryd": 36, "gateway": 10}
+)
+
+// nameFault is why name, an entry of set's directory, is no migration's
+// name, "" when it is one: <UTC yyyymmddhhmmss>_<slug>.sql, or a number up
+// to the set's last numbered name.
+func nameFault(set, name string) string {
+	if m := stampedName.FindStringSubmatch(name); m != nil {
+		if _, err := time.Parse("20060102150405", m[1]); err != nil {
+			return m[1] + " is not a time"
+		}
+		return ""
+	}
+	if m := numberedName.FindStringSubmatch(name); m != nil {
+		if n, _ := strconv.Atoi(m[1]); n > lastNumbered[set] {
+			return fmt.Sprintf("numbered past %s/%04d; name it <UTC yyyymmddhhmmss>_<slug>.sql", set, lastNumbered[set])
+		}
+		return ""
+	}
+	return "not <UTC yyyymmddhhmmss>_<slug>.sql"
+}
+
+// migrations are the entries of fsys's sets in the order they apply, each
+// as <set>/<name>. An entry whose name is no migration's is an error, so
+// no file applies that the checks of a migration (IsMigration) pass by.
+func migrations(fsys fs.FS) ([]string, error) {
+	var names []string
+	for _, set := range sets {
+		entries, err := fs.ReadDir(fsys, "migrations/"+set)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if f := nameFault(set, e.Name()); f != "" {
+				return nil, fmt.Errorf("migration %s/%s: %s", set, e.Name(), f)
+			}
+			names = append(names, set+"/"+e.Name())
+		}
+	}
+	return names, nil
+}
+
 // Migrate applies the policy schema, then every migration not yet recorded
 // in schema_migrations, each file with its record in one transaction. It
-// logs each migration it applies, or that the schema was up to date.
+// logs each migration it applies, or that the schema was up to date. An
+// entry of a set whose name is no migration's stops it before it applies
+// anything.
 func Migrate(ctx context.Context, db *sql.DB) (err error) {
+	names, err := migrations(files)
+	if err != nil {
+		return err
+	}
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
@@ -47,30 +104,23 @@ func Migrate(ctx context.Context, db *sql.DB) (err error) {
 	if err := policy.Migrate(ctx, db); err != nil {
 		return err
 	}
-	for _, set := range sets {
-		entries, err := files.ReadDir("migrations/" + set)
+	for _, name := range names {
+		var done bool
+		if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name = $1)`, name).Scan(&done); err != nil {
+			return err
+		}
+		if done {
+			continue
+		}
+		text, err := files.ReadFile("migrations/" + name)
 		if err != nil {
 			return err
 		}
-		for _, e := range entries {
-			name := set + "/" + e.Name()
-			var done bool
-			if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name = $1)`, name).Scan(&done); err != nil {
-				return err
-			}
-			if done {
-				continue
-			}
-			text, err := files.ReadFile("migrations/" + name)
-			if err != nil {
-				return err
-			}
-			if err := apply(ctx, conn, name, string(text)); err != nil {
-				return fmt.Errorf("migrate %s: %w", name, err)
-			}
-			log.Printf("migration %s applied", name)
-			applied++
+		if err := apply(ctx, conn, name, string(text)); err != nil {
+			return fmt.Errorf("migrate %s: %w", name, err)
 		}
+		log.Printf("migration %s applied", name)
+		applied++
 	}
 	if applied == 0 {
 		log.Printf("migrations up to date")

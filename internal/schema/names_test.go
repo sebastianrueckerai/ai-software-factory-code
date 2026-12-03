@@ -1,21 +1,11 @@
 package schema
 
 import (
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
-)
-
-var (
-	stampedName  = regexp.MustCompile(`^(\d{14})_[a-z0-9_]+\.sql$`)
-	numberedName = regexp.MustCompile(`^(\d{4})_[a-z0-9_]+\.sql$`)
-	lastNumbered = map[string]int{"factoryd": 36, "gateway": 10}
 )
 
 func migrationNameFindings(fsys fs.FS) []string {
@@ -29,23 +19,11 @@ func migrationNameFindings(fsys fs.FS) []string {
 		seen := map[string]string{}
 		for _, e := range entries {
 			name := set + "/" + e.Name()
-			var prefix string
-			if m := stampedName.FindStringSubmatch(e.Name()); m != nil {
-				if _, err := time.Parse("20060102150405", m[1]); err != nil {
-					out = append(out, name+": "+m[1]+" is not a time")
-					continue
-				}
-				prefix = m[1]
-			} else if m := numberedName.FindStringSubmatch(e.Name()); m != nil {
-				if n, _ := strconv.Atoi(m[1]); n > lastNumbered[set] {
-					out = append(out, fmt.Sprintf("%s: numbered past %s/%04d; name it <UTC yyyymmddhhmmss>_<slug>.sql", name, set, lastNumbered[set]))
-					continue
-				}
-				prefix = m[1]
-			} else {
-				out = append(out, name+": not <UTC yyyymmddhhmmss>_<slug>.sql")
+			if f := nameFault(set, e.Name()); f != "" {
+				out = append(out, name+": "+f)
 				continue
 			}
+			prefix, _, _ := strings.Cut(e.Name(), "_")
 			if first, ok := seen[prefix]; ok {
 				out = append(out, name+" shares "+prefix+" with "+first)
 			}
@@ -77,6 +55,8 @@ func TestMigrationNames(t *testing.T) {
 		{"month 13", []string{"factoryd/20261301120000_x.sql"}, "factoryd/20261301120000_x.sql"},
 		{"two equal timestamps", []string{"factoryd/20261001120000_a.sql", "factoryd/20261001120000_b.sql"}, "factoryd/20261001120000_b.sql"},
 		{"equal timestamps in two sets", []string{"factoryd/20261001120000_a.sql", "gateway/20261001120000_a.sql"}, ""},
+		{"an upper-case extension", []string{"factoryd/20261203130000_x.SQL"}, "factoryd/20261203130000_x.SQL"},
+		{"a hidden file", []string{"factoryd/.20261203130000_x.sql"}, "factoryd/.20261203130000_x.sql"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -96,5 +76,25 @@ func TestMigrationNames(t *testing.T) {
 				t.Fatalf("findings = %v, want one naming %s", f, tc.bad)
 			}
 		})
+	}
+}
+
+// Migrate applies no entry of a set whose name is no migration's, so a
+// file that the checks of a migration pass by, such as one ending in
+// .SQL, stops the boot and every test that migrates a database.
+func TestMigrationsRefuseAMisnamedEntry(t *testing.T) {
+	if _, err := migrations(files); err != nil {
+		t.Fatalf("shipped migrations: %v", err)
+	}
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, files); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "migrations", "factoryd", "20261203130000_x.SQL"), []byte("DROP TABLE tasks;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	names, err := migrations(os.DirFS(dir))
+	if err == nil || !strings.Contains(err.Error(), "migration factoryd/20261203130000_x.SQL: not <UTC yyyymmddhhmmss>_<slug>.sql") {
+		t.Fatalf("migrations = %d names, %v; want the refusal naming factoryd/20261203130000_x.SQL", len(names), err)
 	}
 }

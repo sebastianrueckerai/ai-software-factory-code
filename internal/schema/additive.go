@@ -27,10 +27,11 @@ func IsRemoval(p string) bool {
 	return IsMigration(p) && strings.HasSuffix(p, RemovalSuffix)
 }
 
-// IsMigration reports whether p is a migration of a set.
+// IsMigration reports whether p is a migration of a set: any file in a
+// set's directory, as Migrate reads each entry there, whatever its name.
 func IsMigration(p string) bool {
 	dir, name := path.Split(p)
-	return strings.HasSuffix(name, ".sql") && slices.ContainsFunc(sets, func(set string) bool {
+	return name != "" && slices.ContainsFunc(sets, func(set string) bool {
 		return dir == "internal/schema/migrations/"+set+"/"
 	})
 }

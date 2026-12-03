@@ -170,7 +170,8 @@ func TestMustOnlyAdd(t *testing.T) {
 		"internal/schema/migrations/factoryd/20261203120000_x_removal.sql": false,
 		"internal/policy/schema.sql":                                       true,
 		"internal/schema/migrations/other/20261203120000_x.sql":            false,
-		"internal/schema/migrations/factoryd/notes.md":                     false,
+		"internal/schema/migrations/factoryd/20261203130000_x.SQL":         true,
+		"internal/schema/migrations/factoryd/notes.md":                     true,
 		"migrations/factoryd/20261203120000_x.sql":                         false,
 	} {
 		if got := MustOnlyAdd(p); got != want {
