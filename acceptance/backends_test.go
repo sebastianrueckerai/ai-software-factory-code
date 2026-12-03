@@ -320,7 +320,7 @@ func (s *acceptanceStore) CountAdmitted(_ context.Context, repository string) (i
 	defer s.mu.Unlock()
 	n := 0
 	for _, t := range s.tasks {
-		if t.Repository != repository || t.Kind != "agent" || t.Unbound() {
+		if repository != "" && t.Repository != repository || t.Kind != "agent" || t.Unbound() {
 			continue
 		}
 		if slices.Contains([]string{"running", "closing"}, t.Status) || (t.Status == "in-review" && t.Gate != factoryd.GateApproval) ||

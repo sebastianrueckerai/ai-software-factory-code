@@ -76,7 +76,8 @@ process of their own, and run outside the work bound.
 
 The work bound (`BoundedWorkflows`) is the one admission step every start
 passes: a queued card starts only while fewer than its project's
-`work_in_progress` cards hold a slot, no human's hold keeps it, every
+`work_in_progress` cards hold a slot and fewer cards hold a slot, over
+every project, than the nodes hold session places (below), no human's hold keeps it, every
 card it depends on is done (or one ended closed, which its workflow takes
 to a person), and its project's month budget has headroom. Otherwise it
 stays queued, holding no slot.
@@ -144,10 +145,21 @@ order); the heal pass re-derives the same admission every minute.
 A card back from a wait (a human's answer, an approval, a dependency, a
 room given after a cap) passes the same bound at its session start
 (`AdmitResume`): it starts while the project's live count is under
-`work_in_progress` plus `surge` (2 unless the project's file says
-otherwise), else it waits queued, holding no slot. The queue admits the
-resumed cards, oldest resumption first (by when the wait ended), before any
+`work_in_progress` and the nodes' places, with no room beyond them, else it
+waits queued, holding no slot. The queue admits the resumed cards, oldest
+resumption first (by when the wait ended) across all projects, before any
 never-started card. The planner's sessions pass the same step.
+
+The session places are what the nodes can guarantee, read at each
+admission: per node that has no NoSchedule or NoExecute taint, the
+sessions that fit its memory, CPU and ephemeral storage, after the
+requests of its pods that are not sessions, the caches' reserve (storage)
+and one pull request runner pod, so the gates find room. A session pod
+requests 4Gi, 250m and 22 GiB. A card the places leave out waits queued
+with the reason "work bound N of M on the nodes", N the cards holding a
+slot and M the places; when the nodes cannot be read nothing new starts,
+the reason is "work bound nodes unreadable", and the next heal pass tries
+again.
 
 CI pods are bound apart from the work bound. The CI spawner starts a
 runner pod only on a node with room for its ephemeral storage, CPU and

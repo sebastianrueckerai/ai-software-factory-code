@@ -164,10 +164,10 @@ func TestBoundedStartTakesNoSlotFromAFixForwardCard(t *testing.T) {
 	}
 }
 
-// The fix-forward card stays in the pull and the surge wake: the pull starts
+// The fix-forward card stays in the pull and the resume wake: the pull starts
 // it when its first start failed, and a resumed one is listed among the
-// resume waiters its surge bound counts.
-func TestAFixForwardCardStaysInThePullAndTheSurgeWake(t *testing.T) {
+// resume waiters its work bound counts.
+func TestAFixForwardCardStaysInThePullAndTheResumeWake(t *testing.T) {
 	ctx := context.Background()
 	store, rec, bounded := boundedFixture(t, 1,
 		Task{ID: "t-rev", Repository: "demo/app", Kind: "agent", Track: "direct", Status: "in-review", Gate: GateChecks},

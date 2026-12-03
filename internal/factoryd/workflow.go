@@ -766,9 +766,8 @@ const (
 	// before keeps its recorded 45m + 1m options.
 	versionChecksWait workflow.Version = 1
 	// versionSurgeResume (change id "surge-resume"): a card back from a
-	// wait starts its session through the surge bound, AdmitResume: while
-	// its project's live count is under work_in_progress plus surge, else
-	// it waits queued. A run from before resumes at the bound at once.
+	// wait starts its session through the work bound, AdmitResume: while
+	// the bound has room, else it waits queued. A run from before resumes at the bound at once.
 	versionSurgeResume workflow.Version = 1
 	// versionCheckinClock (change id "checkin-clock"): the time a session's
 	// check-in took is no agent time of the card, and a session that opens
@@ -1227,7 +1226,7 @@ type taskRun struct {
 	// checksWait: the checks wait's own timeout follows its bound
 	// (versionChecksWait)
 	checksWait workflow.Version
-	// surge: a resumed card's session passes the surge bound
+	// surge: a resumed card's session passes the work bound
 	// (versionSurgeResume)
 	surge workflow.Version
 	// waitEnded is when the wait of a human ended, the time a resumed card
