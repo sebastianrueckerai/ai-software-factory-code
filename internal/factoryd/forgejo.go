@@ -2210,11 +2210,15 @@ func (f *Forgejo) SyncFork(ctx context.Context, fork Repo) error {
 }
 
 // FileContent reads path at ref with its blob sha, which a change of the
-// file must name.
+// file must name. Forgejo answers a directory, and any path of a repository
+// without a commit, with a list: no file there, ErrNotFound.
 func (f *Forgejo) FileContent(ctx context.Context, owner, repo, ref, path string) (content []byte, blob string, err error) {
 	body, err := f.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/contents/%s?ref=%s", owner, repo, path, url.QueryEscape(ref)), nil, http.StatusOK)
 	if err != nil {
 		return nil, "", err
+	}
+	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '[' {
+		return nil, "", fmt.Errorf("forgejo contents %s: a directory or an empty repository, no file: %w", path, ErrNotFound)
 	}
 	var res struct {
 		Content  string `json:"content"`
