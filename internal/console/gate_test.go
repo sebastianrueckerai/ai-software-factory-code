@@ -51,8 +51,8 @@ func instructed(t *testing.T, chat *fakeChat, repository, login string, skills .
 
 const anAsk = `{"question":"Which of the two plans goes first?"}`
 
-// The first call of a gated tool in a gated thread answers with the skill's
-// text and does nothing; the second call, and the first call of the
+// The first call of a tool with instructions in a thread answers with the
+// skill's text and does nothing; the second call, and the first call of the
 // skill's other tool, run. A tool of another skill still has its first call.
 func TestTheChatsGateHandsOutTheSkillOnce(t *testing.T) {
 	trn := gatedTurn(t, 2)
@@ -84,10 +84,11 @@ func TestTheChatsGateIsLiftedByAManualReadAndByTheThreadsRows(t *testing.T) {
 		t.Fatalf("ask after the manual's read = %q, want it to run", res)
 	}
 	rows := []factoryd.ChatMessage{
-		{Role: "assistant", ToolCalls: []factoryd.ChatToolCall{{Name: "new_card", Arguments: `{}`}, {Name: "costs", Arguments: `{}`}}},
+		{Role: "assistant", ToolCalls: []factoryd.ChatToolCall{{Name: "new_card", Arguments: `{}`, Handed: "new_card"}, {Name: "costs", Arguments: `{}`}}},
+		{Role: "assistant", ToolCalls: []factoryd.ChatToolCall{{Name: "escalate", Arguments: `{}`, Result: "Refused: escalate waits on the human's answer to the open ask."}}},
 		{Role: "assistant", ToolCalls: []factoryd.ChatToolCall{{Name: policy.ToolManual, Arguments: `{"topic":"tables"}`}}},
 	}
 	if got := threadSkills(rows, policy.StepChange{}); len(got) != 2 || got[0] != "new_card" || got[1] != "tables" {
-		t.Fatalf("threadSkills = %q, want new_card from the new_card call and tables from the manual call", got)
+		t.Fatalf("threadSkills = %q, want new_card from the handed-out call and tables from the manual call, not escalate from a call refused before its hand-out", got)
 	}
 }

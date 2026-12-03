@@ -3319,6 +3319,9 @@ func TestChatApplyRefusalFeedsTurn(t *testing.T) {
 	var results []string
 	for _, m := range stored {
 		for _, c := range m.ToolCalls {
+			if c.Name == policy.ToolManual {
+				continue
+			}
 			results = append(results, c.Result)
 		}
 	}
@@ -3380,11 +3383,20 @@ const (
 
 // choiceWake runs a wake turn of birth with text on the human's inbox and
 // answers the inbox's number.
-func choiceWake(t *testing.T, r *rig, chat *fakeChat, birth, text string) int64 {
+func choiceWake(t *testing.T, r *rig, chat *fakeChat, birth, text string, skills ...string) int64 {
 	t.Helper()
 	inbox, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 	if err != nil {
 		t.Fatal(err)
+	}
+	var seed []factoryd.ChatToolCall
+	for i, skill := range skills {
+		seed = append(seed, factoryd.ChatToolCall{ID: "seed_" + strconv.Itoa(i), Name: policy.ToolManual, Arguments: `{"topic":"` + skill + `"}`})
+	}
+	if len(seed) > 0 {
+		if _, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", factoryd.ChatMessage{Conversation: inbox, Role: "assistant", ToolCalls: seed}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", inbox, birth, text); err != nil {
 		t.Fatalf("StartWake: %v", err)
@@ -3407,7 +3419,7 @@ func TestChatChoiceAsTextIsRefusedOnce(t *testing.T) {
 		t.Run(w.birth, func(t *testing.T) {
 			r, chat, g := newChatRig(t)
 			g.replies = [][]string{{say(choiceReply)}, {call(1, "ask", choiceAsk)}}
-			inbox := choiceWake(t, r, chat, w.birth, w.text)
+			inbox := choiceWake(t, r, chat, w.birth, w.text, "escalate")
 			if n := len(g.calls()); n != 2 {
 				t.Fatalf("%d model calls, want the refusal to feed a second", n)
 			}
@@ -3466,7 +3478,7 @@ func TestChatChoiceAsTextPassesBesideAnAsk(t *testing.T) {
 	t.Run("an ask in the same reply", func(t *testing.T) {
 		r, chat, g := newChatRig(t)
 		g.replies = [][]string{{say(choiceReply), call(1, "ask", choiceAsk)}}
-		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.", "escalate")
 		if n := len(g.calls()); n != 1 {
 			t.Fatalf("%d model calls, want 1", n)
 		}
@@ -3478,7 +3490,7 @@ func TestChatChoiceAsTextPassesBesideAnAsk(t *testing.T) {
 		g.replies = [][]string{{call(1, "escalate", `{"ask":"Fill the store?","why":"The build reads its files from the store.",`+
 			`"info":"The store answers 404 for four files.","recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]}`)},
 			{say(choiceReply)}, {say("never read")}}
-		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.", "escalate")
 		if n := len(g.calls()); n != 2 {
 			t.Fatalf("%d model calls, want 2", n)
 		}
@@ -3489,7 +3501,7 @@ func TestChatChoiceAsTextPassesBesideAnAsk(t *testing.T) {
 		g.replies = [][]string{{call(1, "new_card", `{"title":"Keep the file or move the line?","why":"The build needs the pin.",`+
 			`"summary":"It asks where the pin goes.","body":"Pull request #9 drops the pin.","track":"human","track_reason":"a human decides it"}`)},
 			{say(choiceReply)}, {say("never read")}}
-		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.")
+		choiceWake(t, r, chat, factoryd.WakeTimer, "Timer: check the choice.", "new_card")
 		if len(r.fg.issues) != 1 {
 			t.Fatalf("%d issues filed, want the human card", len(r.fg.issues))
 		}
@@ -3498,7 +3510,8 @@ func TestChatChoiceAsTextPassesBesideAnAsk(t *testing.T) {
 		}
 	})
 	t.Run("an open ask of an earlier turn", func(t *testing.T) {
-		r, _, g := newChatRig(t)
+		r, chat, g := newChatRig(t)
+		instructed(t, chat, "sf/code", "sebastian", "escalate")
 		ck, s := r.loggedIn(t)
 		g.replies = [][]string{{call(1, "ask", choiceAsk)}, {say(choiceReply)}, {say("never read")}}
 		chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is left?"}})
@@ -3681,6 +3694,7 @@ func TestChatAskBindsOnlyWriteTools(t *testing.T) {
 // choice; one that passes binds, and its press files the card.
 func TestChatAskChecksItsBoundCard(t *testing.T) {
 	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
 	card := `{"title":"Documents in the chat","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The agent reads what the human sends.","track":"direct","track_reason":"one feature","size":"small"%s}`
 	ask := `{"ask":"File the documents card?","choices":["file it","hold"],"tool":"new_card","args":%s,"choice":"file it"}`
@@ -3698,6 +3712,9 @@ func TestChatAskChecksItsBoundCard(t *testing.T) {
 			ask1 = m.ID
 		}
 		for _, c := range m.ToolCalls {
+			if c.Name == policy.ToolManual {
+				continue
+			}
 			results, codes = append(results, c.Result), append(codes, c.Status)
 		}
 	}

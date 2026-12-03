@@ -542,7 +542,8 @@ The coding steps' complex tools are `delegate`, `escalate`,
 `edit`, `escalate` and `ask`. Each call is recorded, so these counts can
 be read per step: the sessions that called a complex tool, the calls
 that got the instructions, the sessions that never called a complex tool
-again after them, and the calls a refusal stopped.
+again after them, and the calls a format refusal stopped. Any later call
+of a complex tool counts as calling again, a refused one included.
 
 A coding session's calls are gateway audit rows with the session and the
 step: `skill_handed` for a call answered with the instructions (`reason`
@@ -564,21 +565,26 @@ SELECT step,
 FROM c GROUP BY step ORDER BY step;
 ```
 
-A chat thread's calls are the tool calls of its rows in `chat_messages`:
-`handed` names the instructions a call was answered with, and a result
-that starts with `Refused:` is a refusal of any kind:
+A chat thread is one human's conversation in one project, and its calls
+are the tool calls of its rows in `chat_messages`: `handed` names the
+instructions a call was answered with. A format refusal is a call whose
+arguments were no JSON object, or one refused with status 400, a field
+the call got wrong:
 
 ```sql
 WITH c AS (
-  SELECT m.conversation, m.id, n.ord, n.call->>'handed' AS handed, n.call->>'result' AS result
+  SELECT m.repository, m.login, m.conversation, m.id, n.ord, n.call->>'handed' AS handed,
+    (n.call->>'status')::int AS status, n.call->>'result' AS result
   FROM chat_messages m, jsonb_array_elements(m.tool_calls) WITH ORDINALITY AS n(call, ord)
   WHERE n.call->>'name' IN ('new_card', 'edit', 'escalate', 'ask') AND m.at > now() - interval '30 days')
 SELECT 'project-agent' AS step,
-  count(DISTINCT conversation) AS threads,
+  count(DISTINCT (repository, login, conversation)) AS threads,
   count(*) FILTER (WHERE handed <> '') AS handed,
-  count(DISTINCT conversation) FILTER (WHERE handed <> '' AND NOT EXISTS (
-    SELECT 1 FROM c AS later WHERE later.conversation = c.conversation AND (later.id, later.ord) > (c.id, c.ord))) AS stalled,
-  count(*) FILTER (WHERE result LIKE 'Refused:%') AS refused
+  count(DISTINCT (repository, login, conversation)) FILTER (WHERE handed <> '' AND NOT EXISTS (
+    SELECT 1 FROM c AS later
+    WHERE (later.repository, later.login, later.conversation) = (c.repository, c.login, c.conversation)
+      AND (later.id, later.ord) > (c.id, c.ord))) AS stalled,
+  count(*) FILTER (WHERE status = 400 OR result LIKE 'The arguments are no JSON object%') AS refused
 FROM c;
 ```
 

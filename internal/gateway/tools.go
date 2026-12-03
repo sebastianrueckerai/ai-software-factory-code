@@ -715,8 +715,7 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 	return srv
 }
 
-// change is the project's change to the caller's step as its session runs
-// it: the gate's chance settled by the session's ID, and without the tools
+// change is the project's change to the caller's step, without the tools
 // of a skill that the task is not admitted to.
 func (c *toolCaller) change() policy.StepChange {
 	change := c.pv.StepChangeOf(c.task.Repository, c.step)
@@ -724,10 +723,11 @@ func (c *toolCaller) change() policy.StepChange {
 	return change
 }
 
-// gate answers the first call of a gated tool in a gated session with the
-// skill's text in place of running it, and nil for every other call: the
-// session has the text once the manual tool or a tool of the same skill
-// gave it. A read that fails lets the call run.
+// gate answers the first call of a tool with instructions in a session
+// with the skill's text in place of running it, and nil for every other
+// call: the session has the text once the manual tool or a tool of the
+// same skill gave it. A read or a record that fails lets the call run, so
+// a broken store never hands the text out on every call.
 func (s *Server) gate(ctx context.Context, c *toolCaller, tool string) *mcp.CallToolResult {
 	skill, text, ok := prompts.Gate(c.step, tool, c.change())
 	if !ok || !c.allows(tool) || c.task.Status != "running" {
@@ -740,7 +740,9 @@ func (s *Server) gate(ctx context.Context, c *toolCaller, tool string) *mcp.Call
 	if has || err != nil {
 		return nil
 	}
-	s.auditTool(c, tool, DecisionSkillHanded, skill, &c.task.SpentEUR, nil)
+	if s.auditTool(c, tool, DecisionSkillHanded, skill, &c.task.SpentEUR, nil) != nil {
+		return nil
+	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
 }
 
@@ -1016,19 +1018,21 @@ func (s *Server) refuseBrief(c *toolCaller, tool, lines string) *mcp.CallToolRes
 	return toolError(lines)
 }
 
-func (s *Server) auditTool(c *toolCaller, tool, decision, reason string, spend, hold *float64) {
-	s.auditBooked(c, tool, decision, reason, spend, hold, "")
+func (s *Server) auditTool(c *toolCaller, tool, decision, reason string, spend, hold *float64) error {
+	return s.auditBooked(c, tool, decision, reason, spend, hold, "")
 }
 
 // auditBooked audits a tool call after its booking, with the booking's
 // over-hold flag.
-func (s *Server) auditBooked(c *toolCaller, tool, decision, reason string, spend, hold *float64, overHold string) {
-	if err := s.opts.Store.InsertAudit(context.Background(), AuditRow{
+func (s *Server) auditBooked(c *toolCaller, tool, decision, reason string, spend, hold *float64, overHold string) error {
+	err := s.opts.Store.InsertAudit(context.Background(), AuditRow{
 		TaskID: c.task.ID, Session: c.session, Step: c.step, Decision: decision, Reason: reason, Tool: tool, SpendEUR: spend,
 		PolicyVersion: &c.pv.ID, HoldEUR: hold, OverHold: overHold,
-	}); err != nil {
+	})
+	if err != nil {
 		log.Printf("insert audit row (task %s, tool %s, decision %s): %v", c.task.ID, tool, decision, err) // #nosec G706 -- the task id is the stored row's, found by the verified JWT; tool and decision are constants
 	}
+	return err
 }
 
 func refusedArgs(reason string) (float64, string, string) { return 0, "refused_arguments", reason }

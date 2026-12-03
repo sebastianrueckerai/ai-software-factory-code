@@ -19,8 +19,7 @@ var alwaysDenied = []string{"skill", "task", "webfetch"}
 // permission, with a deny for every alwaysDenied tool, for every
 // BuiltinTools entry the changed profile lacks and for every
 // factory-tools_<tool> over policy.PaidTools and policy.FreeTools the
-// profile lacks; guide comes with the changed profile's skills and is never
-// denied there. A change CheckStepChange refuses is an error.
+// profile lacks. A change CheckStepChange refuses is an error.
 func SessionConfig(step string, change policy.StepChange) (map[string]any, error) {
 	return texts.sessionConfig(step, change)
 }

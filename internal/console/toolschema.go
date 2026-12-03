@@ -65,8 +65,7 @@ func (t *turn) change() policy.StepChange {
 }
 
 // threadSkills are the skills whose text the thread's rows hold: the topics
-// its manual calls read, and the skill of each tool that a row called, as
-// that tool's first call answered with the skill's text.
+// its manual calls read, and the skill each handed-out call names.
 func threadSkills(rows []factoryd.ChatMessage, change policy.StepChange) []string {
 	var skills []string
 	for _, m := range rows {
@@ -76,8 +75,8 @@ func threadSkills(rows []factoryd.ChatMessage, change policy.StepChange) []strin
 				if skill, _, ok := prompts.Skill("project-agent", in.Topic, change); ok {
 					skills = append(skills, skill)
 				}
-			} else if skill, _, ok := prompts.Gate("project-agent", c.Name, change); ok {
-				skills = append(skills, skill)
+			} else if c.Handed != "" {
+				skills = append(skills, c.Handed)
 			}
 		}
 	}

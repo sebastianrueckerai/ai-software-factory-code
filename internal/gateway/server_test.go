@@ -76,8 +76,8 @@ type memStore struct {
 	tasks  map[string]Task
 	audits []AuditRow
 	events []EventRow
-	// failEvents refuses every event row
-	failEvents bool
+	// failEvents refuses every event row, failAudits every audit row
+	failEvents, failAudits bool
 	// unbounded counts the event rows written with no deadline within
 	// five seconds
 	unbounded int
@@ -282,6 +282,9 @@ func (m *memStore) setPolicy(v policy.Version) {
 func (m *memStore) InsertAudit(_ context.Context, row AuditRow) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.failAudits {
+		return errors.New("audit insert refused")
+	}
 	m.audits = append(m.audits, row)
 	return nil
 }

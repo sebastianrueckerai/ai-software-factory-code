@@ -142,3 +142,16 @@ func TestGateIsPerSession(t *testing.T) {
 		t.Fatalf("escalate = %q, want the hand-out: the task's earlier session had it, this one did not", text)
 	}
 }
+
+// A hand-out the store cannot record would come again at every call, so
+// the call runs instead.
+func TestGateLetsTheCallRunWhenItCannotRecordTheHandOut(t *testing.T) {
+	e := newGateEnv(t, gatedSession)
+	e.store.failAudits = true
+	if text, isErr := e.call(t, policy.ToolEscalate, anEscalation); isErr || strings.HasSuffix(text, "Now call escalate again, written this way.") {
+		t.Fatalf("the first escalate = %q (error %v), want it to run", text, isErr)
+	}
+	if len(e.escalator.calls) != 1 {
+		t.Fatalf("escalations = %v, want the one call", e.escalator.calls)
+	}
+}
