@@ -33,9 +33,21 @@ type ImagePark struct {
 	ToolTask              string
 	ToolIssue             int64
 	Refused               string
+	RefusedKind           ParkRefusalKind `json:",omitempty"`
 	CreatedAt             time.Time
 	WokenAt               *time.Time `json:",omitempty"`
 }
+
+// A ParkRefusalKind is why the imager woke a park without its image; ""
+// on a park that no wake refused, or that the release before the kind
+// woke.
+type ParkRefusalKind string
+
+const (
+	RefusedClosed      ParkRefusalKind = "closed"       // the tool card closed without a merge
+	RefusedUndeclared  ParkRefusalKind = "undeclared"   // it merged without declaring the image
+	RefusedBuildFailed ParkRefusalKind = "build_failed" // it merged, and the image's builds failed
+)
 
 // ToolPark is ParkForTool's answer: the park; Ask, a question for a human,
 // where the ask repeats one the factory refused or one whose image
@@ -128,7 +140,7 @@ func (r *Runner) ParkForTool(ctx context.Context, taskID, tool, need string) (To
 	case had && prev.Refused != "":
 		return r.askAgain(ctx, t, p, toolAskedAgain+fmt.Sprintf("%s on image %s, after the factory refused its last ask (%s on image %s): %s\nWhy: %s\n"+
 			"Recommendation: %s; or answer how the card goes on without the tool, or close this issue to end the card.",
-			tool, p.Target, prev.Tool, prev.Target, prev.Refused, need, refusalAdvice(prev.Refused)), true)
+			tool, p.Target, prev.Tool, prev.Target, prev.Refused, need, refusalAdvice(prev)), true)
 	case had && prev.WokenAt != nil && prev.Refused == "" && prev.ToolTask != "" && prev.Target == p.Target && strings.EqualFold(prev.Tool, tool) && cmp.Or(own, "default") != prev.Target:
 		return ToolPark{Park: prev}, nil
 	case had && prev.WokenAt != nil && prev.Refused == "" && prev.ToolTask != "" && prev.Target == p.Target && strings.EqualFold(prev.Tool, tool):
@@ -350,15 +362,6 @@ func (a toolAsker) onFactory() string {
 // which a join's need still reaches.
 var notStarted = []string{"queued", "waiting-deps"}
 
-// The refusals of a park at the imager's wake: its tool card closed
-// unmerged, merged without declaring the image, or merged with an image
-// whose builds failed (the image and how many builds).
-const (
-	closedUnmerged    = " closed without a merge"
-	mergedUndeclared  = " merged without declaring image "
-	mergedBuildFailed = " merged, but image %s's build failed %d times; the builder's run shows why"
-)
-
 // cardImage is the image name a card keeps: "" for default.
 func cardImage(name string) string {
 	if name == "default" {
@@ -367,17 +370,20 @@ func cardImage(name string) string {
 	return name
 }
 
-// refusalAdvice is what a human does about the imager's refusal of a park
-// before answering.
-func refusalAdvice(refusal string) string {
-	card, rest, _ := strings.Cut(refusal, " ")
-	switch {
-	case " "+rest == closedUnmerged:
-		return "see why " + card + " closed, and reopen it or file the tool's card again, then answer"
-	case strings.HasPrefix(" "+rest, mergedUndeclared):
-		return "make " + imagesPath + " declare image " + strings.TrimPrefix(" "+rest, mergedUndeclared) + " with the tool, then answer"
+// refusalAdvice is what a human does about the imager's refusal of park
+// p before answering, by the refusal's kind. A park without a kind, which
+// the release before the kind woke, gets the advice to read the refusal
+// the question quotes.
+func refusalAdvice(p ImagePark) string {
+	switch p.RefusedKind {
+	case RefusedClosed:
+		return fmt.Sprintf("see why #%d closed, and reopen it or file the tool's card again, then answer", p.ToolIssue)
+	case RefusedUndeclared:
+		return "make " + imagesPath + " declare image " + p.Target + " with the tool, then answer"
+	case RefusedBuildFailed:
+		return "read the builder's run, correct the image's entry in " + imagesPath + ", then answer"
 	}
-	return "read the builder's run, correct the image's entry in " + imagesPath + ", then answer"
+	return "read why the factory refused the last ask, act on it, then answer"
 }
 
 // askAgain is ask, card t's question for a human on its ask p; spend
@@ -853,7 +859,7 @@ func (r *imageReady) over() bool { return r.sig != nil }
 func (r *imageReady) stop() {}
 
 // imageParkColumns reads an image_parks row p with its tool card's issue.
-const imageParkColumns = `p.task, p.project, p.target, p.tool, p.need, p.tool_task, COALESCE(t.issue_number, 0), p.refused, p.created_at, p.woken_at
+const imageParkColumns = `p.task, p.project, p.target, p.tool, p.need, p.tool_task, COALESCE(t.issue_number, 0), p.refused, p.refused_kind, p.created_at, p.woken_at
 	FROM image_parks p LEFT JOIN tasks t ON t.id = p.tool_task `
 
 // ImagePark is task's latest park on an image.
@@ -888,7 +894,7 @@ func (s *PGStore) imageParks(ctx context.Context, query string, args ...any) ([]
 	var out []ImagePark
 	for rows.Next() {
 		var p ImagePark
-		if err := rows.Scan(&p.Task, &p.Project, &p.Target, &p.Tool, &p.Need, &p.ToolTask, &p.ToolIssue, &p.Refused, &p.CreatedAt, &p.WokenAt); err != nil {
+		if err := rows.Scan(&p.Task, &p.Project, &p.Target, &p.Tool, &p.Need, &p.ToolTask, &p.ToolIssue, &p.Refused, &p.RefusedKind, &p.CreatedAt, &p.WokenAt); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -899,19 +905,20 @@ func (s *PGStore) imageParks(ctx context.Context, query string, args ...any) ([]
 // ParkImage records park p as its task's latest, parked now: waiting
 // (waits), else woken at once, as a refusal is.
 func (s *PGStore) ParkImage(ctx context.Context, p ImagePark, waits bool) (ImagePark, error) {
-	err := s.db.QueryRowContext(ctx, `INSERT INTO image_parks (task, project, target, tool, need, tool_task, refused, created_at, woken_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, now(), CASE WHEN $8 THEN NULL ELSE now() END)
+	err := s.db.QueryRowContext(ctx, `INSERT INTO image_parks (task, project, target, tool, need, tool_task, refused, refused_kind, created_at, woken_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $9, now(), CASE WHEN $8 THEN NULL ELSE now() END)
 		ON CONFLICT (task) DO UPDATE SET project = EXCLUDED.project, target = EXCLUDED.target, tool = EXCLUDED.tool, need = EXCLUDED.need,
-			tool_task = EXCLUDED.tool_task, refused = EXCLUDED.refused, created_at = EXCLUDED.created_at, woken_at = EXCLUDED.woken_at
-		RETURNING created_at, woken_at`, p.Task, p.Project, p.Target, p.Tool, p.Need, p.ToolTask, p.Refused, waits).Scan(&p.CreatedAt, &p.WokenAt)
+			tool_task = EXCLUDED.tool_task, refused = EXCLUDED.refused, refused_kind = EXCLUDED.refused_kind, created_at = EXCLUDED.created_at, woken_at = EXCLUDED.woken_at
+		RETURNING created_at, woken_at`, p.Task, p.Project, p.Target, p.Tool, p.Need, p.ToolTask, p.Refused, waits, p.RefusedKind).Scan(&p.CreatedAt, &p.WokenAt)
 	return p, err
 }
 
 // WakeImagePark wakes task's park of created, with refused as why no image
-// comes; a later park, or one woken already, stays as it is.
-func (s *PGStore) WakeImagePark(ctx context.Context, task string, created time.Time, refused string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE image_parks SET woken_at = now(), refused = $3 WHERE task = $1 AND created_at = $2 AND woken_at IS NULL`,
-		task, created, refused)
+// comes and kind as its kind; a later park, or one woken already, stays as
+// it is.
+func (s *PGStore) WakeImagePark(ctx context.Context, task string, created time.Time, refused string, kind ParkRefusalKind) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE image_parks SET woken_at = now(), refused = $3, refused_kind = $4 WHERE task = $1 AND created_at = $2 AND woken_at IS NULL`,
+		task, created, refused, kind)
 	return err
 }
 

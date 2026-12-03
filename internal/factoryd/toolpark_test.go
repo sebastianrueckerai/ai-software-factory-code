@@ -457,23 +457,33 @@ func TestParkForToolRefusesANewImageAtTheCap(t *testing.T) {
 // The human's question after a refused park points at what refused it: a
 // tool card that closed unmerged, one merged without the image, or one
 // whose image's builds failed.
+//
+// The advice follows the refusal's kind, never its words: a park the
+// release before the kind stored has none and gets the advice to read the
+// refusal.
 func TestParkForToolAfterAWakeRefusal(t *testing.T) {
-	for refusal, advice := range map[string]string{
-		"#31 closed without a merge":                                                       "see why #31 closed, and reopen it or file the tool's card again, then answer",
-		"#31 merged without declaring image ffmpeg":                                        "make factory/images.yaml declare image ffmpeg with the tool, then answer",
-		"#31 merged, but image ffmpeg's build failed 3 times; the builder's run shows why": "read the builder's run, correct the image's entry in factory/images.yaml, then answer",
+	for _, c := range []struct {
+		kind            ParkRefusalKind
+		refusal, advice string
+	}{
+		{RefusedClosed, "the tool card ended", "see why #31 closed, and reopen it or file the tool's card again, then answer"},
+		{RefusedUndeclared, "the tool card ended", "make factory/images.yaml declare image ffmpeg with the tool, then answer"},
+		{RefusedBuildFailed, "the tool card ended", "read the builder's run, correct the image's entry in factory/images.yaml, then answer"},
+		{"", "#31 closed without a merge", "read why the factory refused the last ask, act on it, then answer"},
 	} {
+		refusal, advice := c.refusal, c.advice
 		r, store, rf, _ := parkRig(t, "", "default")
 		ctx := context.Background()
+		store.tasks["t-31"] = Task{ID: "t-31", IssueNumber: 31, Status: "closed"}
 		if _, err := store.ParkImage(ctx, ImagePark{Task: "t-asker", Project: "ai-software-factory-code", Target: "ffmpeg", Tool: "ffmpeg", ToolTask: "t-31",
-			Refused: refusal}, false); err != nil {
+			Refused: refusal, RefusedKind: c.kind}, false); err != nil {
 			t.Fatal(err)
 		}
 		p, err := r.ParkForTool(ctx, "t-asker", "ffmpeg", "cut")
 		want := "The agent asks again for a tool: ffmpeg on image ffmpeg, after the factory refused its last ask (ffmpeg on image ffmpeg): " + refusal + "\nWhy: cut\n" +
 			"Recommendation: " + advice + "; or answer how the card goes on without the tool, or close this issue to end the card."
 		if err != nil || p.Ask != want || len(rf.issues) != 0 {
-			t.Fatalf("%s: park = %+v %v, issues %d; want %q", refusal, p, err, len(rf.issues), want)
+			t.Fatalf("%q %s: park = %+v %v, issues %d; want %q", c.kind, refusal, p, err, len(rf.issues), want)
 		}
 	}
 }
@@ -808,19 +818,19 @@ func TestPGStoreImageParks(t *testing.T) {
 		t.Fatalf("another project's parks = %+v %v, want none", parks, err)
 	}
 	// a stale wake names an earlier park: it wakes nothing
-	if err := s.WakeImagePark(ctx, asker, p.CreatedAt.Add(-time.Second), ""); err != nil {
+	if err := s.WakeImagePark(ctx, asker, p.CreatedAt.Add(-time.Second), "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if open, _ := s.OpenImageParks(ctx); len(open) != 1 {
 		t.Fatalf("a stale wake woke %+v", open)
 	}
-	if err := s.WakeImagePark(ctx, asker, p.CreatedAt, "#50 closed without a merge"); err != nil {
+	if err := s.WakeImagePark(ctx, asker, p.CreatedAt, "#50 closed without a merge", RefusedClosed); err != nil {
 		t.Fatal(err)
 	}
 	if open, _ := s.OpenImageParks(ctx); len(open) != 0 {
 		t.Fatalf("open after the wake = %+v", open)
 	}
-	if got, _, _ := s.ImagePark(ctx, asker); got.WokenAt == nil || got.Refused != "#50 closed without a merge" {
+	if got, _, _ := s.ImagePark(ctx, asker); got.WokenAt == nil || got.Refused != "#50 closed without a merge" || got.RefusedKind != RefusedClosed {
 		t.Fatalf("woken row = %+v", got)
 	}
 	// a new park replaces the row: open again, unrefused

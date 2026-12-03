@@ -130,7 +130,7 @@ type ImageStore interface {
 	// OpenImageParks are the parks that wait; WakeImagePark wakes task's
 	// park of created with refused, a later one left as it is.
 	OpenImageParks(ctx context.Context) ([]ImagePark, error)
-	WakeImagePark(ctx context.Context, task string, created time.Time, refused string) error
+	WakeImagePark(ctx context.Context, task string, created time.Time, refused string, kind ParkRefusalKind) error
 	Task(ctx context.Context, id string) (Task, bool, error)
 	// ImagePins are the pins the imager last saw in force; SaveImagePin
 	// replaces a row whole.
@@ -544,7 +544,7 @@ func (i *Imager) wake(ctx context.Context, v policy.Version, desired map[string]
 	}
 	var errs []error
 	for _, p := range parks {
-		refusal, ready, err := i.woken(ctx, v, desired, failed, start, p)
+		refusal, kind, ready, err := i.woken(ctx, v, desired, failed, start, p)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("task %s: %w", p.Task, err))
 			continue
@@ -556,7 +556,7 @@ func (i *Imager) wake(ctx context.Context, v policy.Version, desired map[string]
 			errs = append(errs, fmt.Errorf("task %s: %w", p.Task, err))
 			continue
 		}
-		if err := i.Store.WakeImagePark(ctx, p.Task, p.CreatedAt, refusal); err != nil {
+		if err := i.Store.WakeImagePark(ctx, p.Task, p.CreatedAt, refusal, kind); err != nil {
 			errs = append(errs, fmt.Errorf("task %s: %w", p.Task, err))
 			continue
 		}
@@ -567,42 +567,42 @@ func (i *Imager) wake(ctx context.Context, v policy.Version, desired map[string]
 
 // woken is whether park p's wait is over at the end of the pass begun at
 // start under v, which read desired and failed, and the refusal it ends
-// with. A park with a tool card is over once the card merged and the pin
+// with and its kind. A park with a tool card is over once the card merged and the pin
 // in force carries the desired key a pass begun after the merge read; with
 // a refusal once it closed unmerged, or once a pass begun after its merge
 // read a file that does not declare the image or found the image's builds
 // failed. One without a tool card is over once its image is pinned.
-func (i *Imager) woken(ctx context.Context, v policy.Version, desired map[string]map[string]string, failed map[string]map[string]int, start time.Time, p ImagePark) (refusal string, over bool, err error) {
+func (i *Imager) woken(ctx context.Context, v policy.Version, desired map[string]map[string]string, failed map[string]map[string]int, start time.Time, p ImagePark) (refusal string, kind ParkRefusalKind, over bool, err error) {
 	pin, pinned := v.Projects[p.Project].Images[p.Target]
 	if p.ToolTask == "" {
-		return "", pinned, nil
+		return "", "", pinned, nil
 	}
 	card, ok, err := i.Store.Task(ctx, p.ToolTask)
 	if err != nil || !ok {
-		return "", false, err
+		return "", "", false, err
 	}
 	switch card.Status {
 	case "failed", "closed":
-		return fmt.Sprintf("#%d"+closedUnmerged, card.IssueNumber), true, nil
+		return fmt.Sprintf("#%d closed without a merge", card.IssueNumber), RefusedClosed, true, nil
 	case "merged", "done":
 	default:
-		return "", false, nil
+		return "", "", false, nil
 	}
 	names, read := desired[p.Project]
 	if card.FinishedAt == nil || !start.After(*card.FinishedAt) || !read {
-		return "", false, nil
+		return "", "", false, nil
 	}
 	if _, ok := names[p.Target]; !ok {
-		return fmt.Sprintf("#%d"+mergedUndeclared+"%s", card.IssueNumber, p.Target), true, nil
+		return fmt.Sprintf("#%d merged without declaring image %s", card.IssueNumber, p.Target), RefusedUndeclared, true, nil
 	}
 	if n := failed[p.Project][p.Target]; n > 0 {
-		return fmt.Sprintf("#%d"+mergedBuildFailed, card.IssueNumber, p.Target, n), true, nil
+		return fmt.Sprintf("#%d merged, but image %s's build failed %d times; the builder's run shows why", card.IssueNumber, p.Target, n), RefusedBuildFailed, true, nil
 	}
 	if !pinned {
-		return "", false, nil
+		return "", "", false, nil
 	}
 	at, err := i.Store.ImageReadAt(ctx, p.Project, p.Target, pin.Key)
-	return "", err == nil && at.After(*card.FinishedAt), err
+	return "", "", err == nil && at.After(*card.FinishedAt), err
 }
 
 // declared reads factory/images.yaml at the head of repository's default

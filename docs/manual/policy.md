@@ -708,7 +708,10 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   park that ends without its image drops the card's dependency on the
   tool card, in `task_deps` and on Forgejo, so the card's issue can
   close; a drop that still fails after its retries blocks nothing, and
-  the card's timeline notes it. Any ask after a park the imager refused goes to a human, and so does an ask
+  the card's timeline notes it. Any ask after a park the imager refused goes to a human, with advice by the
+  refusal's kind (`image_parks.refused_kind`: the tool card closed, merged without declaring the image, or
+  merged with failed builds; a park the release before the kind woke has none and gets the advice to read
+  the refusal), and so does an ask
   for the tool whose image arrived from a card on that image; a card not
   on it takes it at once. After 24 hours without a wake the card asks a human; the
   image's arrival ends that wait too. The asking session takes no number
