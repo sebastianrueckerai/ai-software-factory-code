@@ -440,6 +440,7 @@ var sandbox = {document: document, console: {log: function () {}, error: functio
   URL: {createObjectURL: function () { return ""; }},
   getComputedStyle: function () { return {fontSize: "16px"}; }};
 sandbox.window = sandbox;
+sandbox.location = {hash: "", pathname: "/", search: ""};
 vm.createContext(sandbox);
 vm.runInNewContext(fs.readFileSync("static/time.js", "utf8") + fs.readFileSync(process.argv[1], "utf8"), sandbox);
 var drain = function () { return new Promise(function (res) { setImmediate(res); }).then(function () {
@@ -578,6 +579,7 @@ var sandbox = {document: document, console: {log: function () {}, error: functio
   TextDecoder: function () { this.decode = function () { return ""; }; },
   getComputedStyle: function () { return {fontSize: "16px"}; }};
 sandbox.window = sandbox;
+sandbox.location = {hash: "", pathname: "/", search: ""};
 sandbox.window.innerHeight = 800;
 sandbox.window.matchMedia = function () { return {matches: false}; };
 vm.createContext(sandbox);
@@ -684,6 +686,7 @@ var sandbox = {document: document, console: {log: function () {}, error: functio
   URL: {createObjectURL: function () { return ""; }},
   getComputedStyle: function () { return {fontSize: "16px"}; }};
 sandbox.window = sandbox;
+sandbox.location = {hash: "", pathname: "/", search: ""};
 vm.createContext(sandbox);
 vm.runInNewContext(fs.readFileSync("static/time.js", "utf8") + fs.readFileSync(process.argv[1], "utf8"), sandbox);
 var fire = function (kind, e) { (listeners[kind] || []).forEach(function (fn) { fn(e); }); };
@@ -793,6 +796,7 @@ var sandbox = {document: document, console: {log: function () {}, error: functio
   URLSearchParams: function (p) { this.toString = function () { return Object.keys(p).map(function (k) { return k + "=" + p[k]; }).join("&"); }; },
   getComputedStyle: function () { return {fontSize: "16px"}; }};
 sandbox.window = sandbox;
+sandbox.location = {hash: "", pathname: "/", search: ""};
 vm.createContext(sandbox);
 vm.runInNewContext(fs.readFileSync("static/time.js", "utf8") + fs.readFileSync(process.argv[1], "utf8"), sandbox);
 var fire = function (on, kind, e) { listeners.forEach(function (l) { if (l.el === on && l.kind === kind) l.fn(e); }); };
@@ -931,6 +935,7 @@ var sandbox = {document: document, console: {log: function () {}, error: functio
   TextDecoder: function () { this.decode = function (v) { return v == null ? "" : String(v); }; },
   getComputedStyle: function () { return {fontSize: "16px"}; }};
 sandbox.window = sandbox;
+sandbox.location = {hash: "", pathname: "/", search: ""};
 vm.createContext(sandbox);
 vm.runInNewContext(fs.readFileSync("static/time.js", "utf8") + fs.readFileSync(process.argv[1], "utf8"), sandbox);
 var fire = function (on, kind, e) { listeners.forEach(function (l) { if (l.el === on && l.kind === kind) l.fn(e); }); };
@@ -1059,6 +1064,7 @@ var sandbox = {document: document, console: {log: function () {}, error: functio
   URL: {createObjectURL: function () { return ""; }},
   getComputedStyle: function () { return {fontSize: "16px"}; }};
 sandbox.window = sandbox;
+sandbox.location = {hash: "", pathname: "/", search: ""};
 vm.createContext(sandbox);
 vm.runInNewContext(fs.readFileSync("static/time.js", "utf8") + fs.readFileSync(process.argv[1], "utf8"), sandbox);
 var out = {};
@@ -1178,6 +1184,7 @@ var sandbox = {document: document, console: {log: function () {}, error: functio
   TextDecoder: function () { this.decode = function (v) { return v == null ? "" : String(v); }; },
   getComputedStyle: function () { return {fontSize: "16px"}; }};
 sandbox.window = sandbox;
+sandbox.location = {hash: "", pathname: "/", search: ""};
 vm.createContext(sandbox);
 vm.runInNewContext(fs.readFileSync("static/time.js", "utf8") + fs.readFileSync(process.argv[1], "utf8"), sandbox);
 var tick = function () { return new Promise(function (done) { setTimeout(done, 0); }); };
@@ -1323,6 +1330,7 @@ var sandbox = {document: document, console: {log: function () {}, error: functio
   TextDecoder: function () { this.decode = function (v) { return v == null ? "" : String(v); }; },
   getComputedStyle: function () { return {fontSize: "16px"}; }};
 sandbox.window = sandbox;
+sandbox.location = {hash: "", pathname: "/", search: ""};
 vm.createContext(sandbox);
 vm.runInNewContext(fs.readFileSync("static/time.js", "utf8") + fs.readFileSync(process.argv[1], "utf8"), sandbox);
 var tick = function () { return new Promise(function (done) { setTimeout(done, 0); }); };
@@ -1489,6 +1497,7 @@ var sandbox = {document: document, console: {log: function () {}, error: functio
   TextDecoder: function () { this.decode = function (v) { return v == null ? "" : String(v); }; },
   getComputedStyle: function () { return {fontSize: "16px"}; }};
 sandbox.window = sandbox;
+sandbox.location = {hash: "", pathname: "/", search: ""};
 vm.createContext(sandbox);
 vm.runInNewContext(fs.readFileSync("static/time.js", "utf8") + fs.readFileSync(process.argv[1], "utf8"), sandbox);
 var tick = function () { return new Promise(function (done) { setTimeout(done, 0); }); };

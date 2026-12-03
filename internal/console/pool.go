@@ -342,13 +342,18 @@ func (t *turn) poolPress(p factoryd.ChatProposal, fix *poolCorrection) poolPress
 	if err != nil {
 		return poolPress{err: err}
 	}
+	return poolPress{res: res, words: t.poolWords(res)}
+}
+
+// poolWords is a landed pool change's result as the human and the agent
+// read it.
+func (t *turn) poolWords(res poolResult) string {
 	was := fmt.Sprintf("was %s EUR", textutil.EUR(res.from))
 	if res.from == 0 {
 		was = "was the policy's"
 	}
-	return poolPress{res: res, words: fmt.Sprintf(
-		"The pool of %s is %s EUR now, %s: %s#%d carries the change and the policy in force holds it.",
-		t.p.Name, textutil.EUR(res.to), was, t.c.cfg.InfraRepo, res.pr)}
+	return fmt.Sprintf("The pool of %s is %s EUR now, %s: %s#%d carries the change and the policy in force holds it.",
+		t.p.Name, textutil.EUR(res.to), was, t.c.cfg.InfraRepo, res.pr)
 }
 
 // poolLanded streams a pool press's already-landed result: the tool block and

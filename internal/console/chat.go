@@ -39,7 +39,7 @@ import (
 
 const (
 	chatHistory    = 100              // messages GET answers
-	chatTTL        = 30 * time.Minute // a proposal's and an undo's life
+	chatTTL        = 30 * time.Minute // a proposal's and an undo's life, not an ask binding's
 	chatMessageMax = 8 << 10
 	chatViewMax    = 4 << 10 // the view field a chat's POST carries
 	// the composer's images and documents: how many ride one message,
@@ -61,7 +61,7 @@ const (
 // the expired ones but a used proposal; its Token "" when the store
 // fails. A proposal holds what its call captured beside its arguments,
 // an undo nothing, and an ask binding is stored by askBinding, which
-// carries a set_pool offer's capture the same way.
+// carries a set_pool offer's capture the same way and no expiry.
 func (t *turn) keep(kind, tool string, args json.RawMessage, description string) factoryd.ChatProposal {
 	p := factoryd.ChatProposal{Token: randomToken(), Kind: kind, Repository: t.p.Repository, Login: t.owner,
 		Tool: tool, Args: args, Description: description, ExpiresAt: time.Now().Add(chatTTL), Conversation: t.conv}
@@ -73,15 +73,12 @@ func (t *turn) keep(kind, tool string, args json.RawMessage, description string)
 	return p
 }
 
-// store is keep's row put under a fresh token, which it answers; "" when
-// the store fails.
+// store puts row p, which answers its token; "" when the store fails. A
+// row with no ExpiresAt, an ask's binding, never expires.
 func (t *turn) store(p factoryd.ChatProposal) string {
-	ctx, now := context.WithoutCancel(t.r.Context()), time.Now()
-	if _, err := t.c.cfg.Chat.PurgeProposals(ctx, now); err != nil {
+	ctx := context.WithoutCancel(t.r.Context())
+	if _, err := t.c.cfg.Chat.PurgeProposals(ctx, time.Now()); err != nil {
 		log.Printf("console: the chat's proposals: %v", err)
-	}
-	if p.ExpiresAt.IsZero() {
-		p.ExpiresAt = now.Add(chatTTL)
 	}
 	if err := t.c.cfg.Chat.PutProposal(ctx, p); err != nil {
 		log.Printf("console: the chat of %s on %s: %v", t.a.s.user, t.p.Repository, err)
@@ -343,11 +340,19 @@ func (t *turn) quiet() {
 }
 
 // save appends m to the thread's conversation, even once the member
-// left, and answers its id; false once the turn failed.
+// left, and answers its id; false once the turn failed. An ask row needs
+// the thread's human as an escalation does: its messenger copy is queued
+// with it.
 func (t *turn) save(m factoryd.ChatMessage) (int64, bool) {
 	ctx := context.WithoutCancel(t.r.Context())
 	m.Conversation = t.conv
-	id, err := t.c.cfg.Chat.AddChatMessage(ctx, t.p.Repository, t.owner, m)
+	var id int64
+	var err error
+	if m.Kind == factoryd.MessageAsk {
+		id, err = t.c.cfg.Chat.AddAsk(ctx, t.p.Repository, t.owner, m, factoryd.AskPlan(t.tree, t.p.Repository, m))
+	} else {
+		id, err = t.c.cfg.Chat.AddChatMessage(ctx, t.p.Repository, t.owner, m)
+	}
 	if err != nil {
 		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)
 		t.fail("The conversation could not be stored.")
@@ -415,7 +420,7 @@ func (c *Console) chatGet(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("console: the chat stop of %s: %v", repo, err)
 	}
-	t.settleRows(ctx, msgs, owner, t.conv, th.SeenUpto, stop)
+	t.settleRows(ctx, msgs, owner, th.SeenUpto, stop)
 	t.inboxViews(ctx, msgs)
 	// the owner's Clear old swept the rows up to their marker from view;
 	// an open ask, fund row or poke with choices stays whatever the
@@ -598,7 +603,7 @@ func (t *turn) attachRows(ctx context.Context, msgs []factoryd.ChatMessage) {
 }
 
 // settleRows stamps each poke row's derived state onto the log of
-// login's thread conv (the notification-settling concept): an ask past
+// login's thread (the notification-settling concept): an ask past
 // its settling event or its wait facts gets its reason line, a poke with
 // choices settles by choiceSettle, another poke the human has read
 // recedes, and a fund row settles by the chat's stop. A row whose choices
@@ -606,7 +611,7 @@ func (t *turn) attachRows(ctx context.Context, msgs []factoryd.ChatMessage) {
 // human's reason.
 // Nothing is written; the state derives at read, seenUpto the thread's
 // seen marker before this read.
-func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, login string, conv int64, seenUpto int64, stop chatStop) {
+func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, login string, seenUpto int64, stop chatStop) {
 	pending, err := t.c.cfg.Approvals.ApprovalRequests(ctx, "pending")
 	if err != nil {
 		log.Printf("console: the approval requests: %v", err)
@@ -630,22 +635,13 @@ func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, logi
 			threads[id], whose[id] = th.Conversation, th.Login
 		}
 	}
-	live := map[string]bool{}
-	if binds, err := t.c.cfg.Chat.LiveAskBinds(ctx, t.p.Repository, login, conv, time.Now()); err != nil {
-		log.Printf("console: the ask bindings of %s on %s: %v", login, t.p.Repository, err)
-	} else {
-		for _, b := range binds {
-			live[b.Token] = true
-		}
-	}
 	for i, m := range msgs {
 		if fundRow(m) {
 			msgs[i].Settled, msgs[i].Reason, msgs[i].SettledAt = fundSettle(m, stop)
 			continue
 		}
 		if m.Kind == factoryd.MessageAsk {
-			// a bound ask's press or expiry answers it, no row between
-			msgs[i].Settled = !factoryd.AskOpen(msgs, i, live[m.Proposal])
+			msgs[i].Settled = !factoryd.AskOpen(msgs, i)
 			continue
 		}
 		if m.Kind != factoryd.MessagePoke && m.Kind != factoryd.MessageEscalation {
@@ -727,69 +723,90 @@ func choiceSettle(m factoryd.ChatMessage, pressed time.Time, events []factoryd.E
 }
 
 // settleCounts splits each thread's unread turns for the switcher's badge
-// (the notification-settling concept): the asks and the pokes with
-// choices still open are its needs-you side, read or not, the unread rows
-// past the seen marker that are neither its new side, and the thread's
-// distinct cards with an open ask or poke row are its waits-you side, the
-// tab title's count. A read that fails leaves the counts as they fall.
+// (the notification-settling concept): the escalations, the pokes with
+// choices and the chat's asks still open are its needs-you side, read or
+// not, the unread rows past the seen marker that are neither its new
+// side, and the thread's distinct cards with an open escalation or poke
+// row and its open asks are its waits-you side, the tab title's count. An
+// ask stands open by the rule its thread shows (factoryd.AskOpen). A read
+// that fails leaves the counts as they fall.
 func (c *Console) settleCounts(ctx context.Context, repository, login string, list []factoryd.ChatConversation) {
 	asks, err := c.cfg.Chat.ChatAsks(ctx, repository, login)
 	if err != nil {
 		log.Printf("console: the asks of %s on %s: %v", login, repository, err)
 		return
 	}
+	open, err := c.cfg.Chat.OpenChatAsks(ctx, repository, login)
+	if err != nil {
+		log.Printf("console: the open asks of %s on %s: %v", login, repository, err)
+		return
+	}
 	for i := range list {
 		list[i].NewRows = list[i].Unread
 	}
-	if len(asks) == 0 {
-		return
-	}
-	pending, err := c.cfg.Approvals.ApprovalRequests(ctx, "pending")
-	if err != nil {
-		log.Printf("console: the approval requests: %v", err)
-	}
-	var ids, pokes []string
-	for _, a := range asks {
-		if !slices.Contains(ids, a.TaskID) {
-			ids = append(ids, a.TaskID)
-		}
-		if choicePoke(a.ChatMessage) && !slices.Contains(pokes, a.TaskID) {
-			pokes = append(pokes, a.TaskID)
-		}
-	}
-	statuses, events, ends := askFacts(ctx, c, ids, pokes)
 	waiting := make([]map[string]bool, len(list))
-	for _, a := range asks {
-		m := a.ChatMessage
+	need := func(m factoryd.ChatMessage, key string) {
 		i := slices.IndexFunc(list, func(th factoryd.ChatConversation) bool { return th.Login == login && th.Number == m.Conversation })
 		if i < 0 {
-			continue
-		}
-		var s factoryd.PokeSettle
-		if choicePoke(m) {
-			s = choiceSettle(m, a.Pressed, events[m.TaskID], ends[m.TaskID], login)
-		} else {
-			s = factoryd.SettleOf(m, events[m.TaskID], statuses[m.TaskID], factoryd.ApprovalWaits(pending, m.TaskID))
-		}
-		if !s.Open {
-			continue
+			return
 		}
 		if waiting[i] == nil {
 			waiting[i] = map[string]bool{}
 		}
-		waiting[i][m.TaskID] = true
-		if m.Kind != factoryd.MessageEscalation && !choicePoke(m) {
-			continue
+		waiting[i][key] = true
+		if m.Kind != factoryd.MessageEscalation && m.Kind != factoryd.MessageAsk && !choicePoke(m) {
+			return
 		}
 		list[i].NeedsYou++
 		if m.ID > list[i].SeenUpto {
 			list[i].NewRows--
 		}
 	}
+	for _, m := range open {
+		need(m, "ask "+strconv.FormatInt(m.ID, 10))
+	}
+	if len(asks) > 0 {
+		pending, err := c.cfg.Approvals.ApprovalRequests(ctx, "pending")
+		if err != nil {
+			log.Printf("console: the approval requests: %v", err)
+		}
+		var ids, pokes []string
+		for _, a := range asks {
+			if !slices.Contains(ids, a.TaskID) {
+				ids = append(ids, a.TaskID)
+			}
+			if choicePoke(a.ChatMessage) && !slices.Contains(pokes, a.TaskID) {
+				pokes = append(pokes, a.TaskID)
+			}
+		}
+		statuses, events, ends := askFacts(ctx, c, ids, pokes)
+		for _, a := range asks {
+			m := a.ChatMessage
+			var s factoryd.PokeSettle
+			if choicePoke(m) {
+				s = choiceSettle(m, a.Pressed, events[m.TaskID], ends[m.TaskID], login)
+			} else {
+				s = factoryd.SettleOf(m, events[m.TaskID], statuses[m.TaskID], factoryd.ApprovalWaits(pending, m.TaskID))
+			}
+			if s.Open {
+				need(m, m.TaskID)
+			}
+		}
+	}
 	for i := range list {
 		list[i].WaitsYou = int64(len(waiting[i]))
 		list[i].NewRows = max(list[i].NewRows, 0)
 	}
+}
+
+// openAsks are login's chat asks on repository that stand open by the
+// rule their thread shows (factoryd.AskOpen), oldest first: each one needs
+// the human as a card in Needs you does. None without a chat.
+func (c *Console) openAsks(ctx context.Context, repository, login string) ([]factoryd.ChatMessage, error) {
+	if c.cfg.Chat == nil {
+		return nil, nil
+	}
+	return c.cfg.Chat.OpenChatAsks(ctx, repository, login)
 }
 
 // chatPost answers POST /projects/{name}/chat, the member's message, with
@@ -1287,7 +1304,7 @@ func (t *turn) run(id, notice string) {
 		t.send("text", map[string]string{"text": notice + "\n\n"})
 	}
 	t.parked = map[string]bool{}
-	if binds, err := t.c.cfg.Chat.LiveAskBinds(ctx, t.p.Repository, t.owner, t.conv, time.Now()); err != nil {
+	if binds, err := t.c.cfg.Chat.LiveAskBinds(ctx, t.p.Repository, t.owner, t.conv, t.c.clock()); err != nil {
 		log.Printf("console: the ask bindings of %s on %s: %v", t.owner, t.p.Name, err)
 	} else {
 		for _, b := range binds {
@@ -1462,7 +1479,7 @@ func (t *turn) choiceText(answer factoryd.OperatorMessage) string {
 		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)
 		return ""
 	}
-	t.settleRows(ctx, rows, t.owner, t.conv, 0, chatStop{})
+	t.settleRows(ctx, rows, t.owner, 0, chatStop{})
 	if slices.ContainsFunc(rows, openAsk) {
 		return ""
 	}
@@ -1645,7 +1662,7 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 	case t.unfetched(call.Name):
 		result, status = fmt.Sprintf("Refused: %s is a rare tool and its schema is not in this thread. Call %s with name %q, then call %s.", call.Name, ToolSchemaName, call.Name, call.Name), http.StatusConflict
 	case t.parked[call.Name]:
-		result = "Refused: an open ask of this thread binds " + call.Name + "; the human's press runs it, a press answers it, and in a thread of their own so does their message."
+		result = "Refused: an open ask of this thread binds `" + call.Name + "`, and only the human's press runs it. " + askOpenRule
 	case t.gate(call.Name, &result):
 	case json.Unmarshal([]byte(cmp.Or(args, "{}")), &in) != nil:
 		result = "The arguments are no JSON object of " + call.Name + "'s parameters."
@@ -2164,8 +2181,7 @@ func (t *turn) stalePool(source string) error {
 // apply is the member's Do it on proposal p — fix, when the press
 // corrected it, the one amount the row lets change — the tool runs with
 // its stored arguments, streamed, and the result lands in the
-// conversation. A refusal feeds the agent a turn, which reads the refused
-// row and answers it as an in-turn refusal; a success ends the stream.
+// conversation (pressed).
 func (t *turn) apply(p factoryd.ChatProposal, fix *poolCorrection) {
 	t.a.decider = "member"
 	t.pool = p.Pool
@@ -2185,9 +2201,17 @@ func (t *turn) apply(p factoryd.ChatProposal, fix *poolCorrection) {
 		}
 		result, code = t.runTool(tool, string(p.Args), in)
 	}
+	t.pressed(p, string(p.Args), start, result, code)
+}
+
+// pressed lands press p's result, its call with args run from start, as
+// the press's do- row. A refusal feeds the agent a turn, which reads the
+// refused row and answers it as an in-turn refusal; a success ends the
+// stream.
+func (t *turn) pressed(p factoryd.ChatProposal, args string, start time.Time, result string, code int) {
 	t.freshRead = time.Now()
 	if _, ok := t.save(factoryd.ChatMessage{Role: "assistant", ToolCalls: []factoryd.ChatToolCall{
-		{ID: "do-" + p.Token[:12], Name: p.Tool, Arguments: string(p.Args), Result: result, At: start,
+		{ID: "do-" + p.Token[:12], Name: p.Tool, Arguments: args, Result: result, At: start,
 			Ms: time.Since(start).Milliseconds(), ReadAt: t.freshRead, Status: code}}}); !ok {
 		return
 	}

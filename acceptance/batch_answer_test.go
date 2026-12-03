@@ -1209,6 +1209,10 @@ func (f *accBatchChat) EnsureChatTask(_ context.Context, name, repository string
 	return t, nil
 }
 
+func (f *accBatchChat) AddAsk(ctx context.Context, repository, login string, m factoryd.ChatMessage, _ factoryd.PokeDelivery) (int64, error) {
+	return f.AddChatMessage(ctx, repository, login, m)
+}
+
 func (f *accBatchChat) AddChatMessage(_ context.Context, _, _ string, m factoryd.ChatMessage) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -1442,6 +1446,9 @@ func (f *accBatchChat) ProjectMonthSpend(context.Context, string, time.Time) (fa
 }
 
 func (f *accBatchChat) PutProposal(_ context.Context, p factoryd.ChatProposal) error {
+	if (p.Kind == "ask") != p.ExpiresAt.IsZero() {
+		return factoryd.ErrProposalExpiry
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.proposals = append(f.proposals, accBatchProposal{ChatProposal: p})
@@ -1460,7 +1467,7 @@ func (f *accBatchChat) ReadProposal(_ context.Context, kind, token, repository, 
 			return factoryd.ChatProposal{}, factoryd.ErrOthersProposal
 		case !p.used.IsZero():
 			return factoryd.ChatProposal{}, factoryd.ErrUsedProposal
-		case now.After(p.ExpiresAt):
+		case !p.ExpiresAt.IsZero() && now.After(p.ExpiresAt):
 			return factoryd.ChatProposal{}, factoryd.ErrNoProposal
 		}
 		return p.ChatProposal, nil
@@ -1472,7 +1479,7 @@ func (f *accBatchChat) TakeProposal(_ context.Context, kind, token, repository, 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i, p := range f.proposals {
-		if p.Kind != kind || p.Token != token || p.Repository != repository || !p.used.IsZero() || now.After(p.ExpiresAt) {
+		if p.Kind != kind || p.Token != token || p.Repository != repository || !p.used.IsZero() || !p.ExpiresAt.IsZero() && now.After(p.ExpiresAt) {
 			continue
 		}
 		if p.Login != login {
@@ -1488,14 +1495,20 @@ func (f *accBatchChat) TakeProposal(_ context.Context, kind, token, repository, 
 func (f *accBatchChat) LiveAskBinds(_ context.Context, repository, login string, conversation int64, now time.Time) ([]factoryd.ChatProposal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	rows := threadRows(f.msgs, conversation)
 	var binds []factoryd.ChatProposal
 	for _, p := range f.proposals {
-		if p.Kind != "ask" || p.Repository != repository || p.Login != login || p.Conversation != conversation || !p.used.IsZero() || now.After(p.ExpiresAt) {
-			continue
+		if p.Repository == repository && p.Login == login && p.Conversation == conversation && askLive(rows, p.ChatProposal, p.used, now) {
+			binds = append(binds, p.ChatProposal)
 		}
-		binds = append(binds, p.ChatProposal)
 	}
 	return binds, nil
+}
+
+func (f *accBatchChat) OpenChatAsks(context.Context, string, string) ([]factoryd.ChatMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return openAsks(f.msgs), nil
 }
 
 func (f *accBatchChat) PurgeProposals(_ context.Context, before time.Time) (int64, error) {
@@ -1503,7 +1516,7 @@ func (f *accBatchChat) PurgeProposals(_ context.Context, before time.Time) (int6
 	defer f.mu.Unlock()
 	n := len(f.proposals)
 	f.proposals = slices.DeleteFunc(f.proposals, func(p accBatchProposal) bool {
-		return p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo")
+		return !p.ExpiresAt.IsZero() && p.ExpiresAt.Before(before) && (p.used.IsZero() || p.Kind == "undo") || askDead(f.msgs, p.ChatProposal)
 	})
 	return int64(n - len(f.proposals)), nil
 }

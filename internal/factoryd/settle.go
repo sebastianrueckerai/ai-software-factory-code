@@ -63,20 +63,49 @@ func AskFamily(m ChatMessage) string {
 func HumanSaid(n ChatMessage) bool { return n.Role == "user" && n.BirthKind == "" }
 
 // AskOpen reports whether ask row msgs[i] of a thread, its rows oldest
-// first, stands open: until a later row answers it, a human's press or
-// typed message, or another ask. A poke, an escalation, a budget row or a
-// wake's row answers nothing. A bound ask stands while its binding lives
-// (live), whatever row follows it.
-func AskOpen(msgs []ChatMessage, i int, live bool) bool {
-	return live || !slices.ContainsFunc(msgs[i+1:], func(n ChatMessage) bool { return HumanSaid(n) || n.Kind == MessageAsk })
+// first, stands open: until a later row closes it (AskCloser). A bound
+// ask and an unbound one follow the same rule, and an ask's binding lives
+// only while its ask stands open. ChatAsk.Open is the same rule on the
+// facts ChatAsks reads, askClosedSQL the same rule in SQL.
+func AskOpen(msgs []ChatMessage, i int) bool {
+	_, closed := AskCloser(msgs, i)
+	return !closed
+}
+
+// AskCloser is the first row after ask row msgs[i] that closes it: a row
+// the human pressed or typed (HumanSaid), or a later ask, which replaces
+// it. A poke, an escalation, a budget row or a wake's row closes nothing.
+func AskCloser(msgs []ChatMessage, i int) (ChatMessage, bool) {
+	j := slices.IndexFunc(msgs[i+1:], func(n ChatMessage) bool { return HumanSaid(n) || n.Kind == MessageAsk })
+	if j < 0 {
+		return ChatMessage{}, false
+	}
+	return msgs[i+1+j], true
+}
+
+// Open is AskOpen for an ask row read outside its thread: neither its
+// human's press or words (Pressed) nor another ask (Superseded) after it.
+func (a ChatAsk) Open() bool { return a.Pressed.IsZero() && a.Superseded.IsZero() }
+
+// Settle is ask row a's state outside its thread, as the messenger edit
+// reads it: open, else answered by login at its human's first press or
+// words, or superseded by the next ask, whichever came first.
+func (a ChatAsk) Settle(login string) PokeSettle {
+	switch {
+	case a.Open():
+		return PokeSettle{Open: true}
+	case !a.Pressed.IsZero() && (a.Superseded.IsZero() || a.Pressed.Before(a.Superseded)):
+		return PokeSettle{Word: "answered", By: login, At: a.Pressed}
+	}
+	return PokeSettle{Word: "superseded", At: a.Superseded}
 }
 
 // OpenAsks are the ask rows of msgs, a thread's rows oldest first, that
-// stand open (AskOpen), binds the thread's live ask bindings.
-func OpenAsks(msgs []ChatMessage, binds []ChatProposal) []ChatMessage {
+// stand open (AskOpen).
+func OpenAsks(msgs []ChatMessage) []ChatMessage {
 	var out []ChatMessage
 	for i, m := range msgs {
-		if m.Kind == MessageAsk && AskOpen(msgs, i, m.Proposal != "" && slices.ContainsFunc(binds, func(b ChatProposal) bool { return b.Token == m.Proposal })) {
+		if m.Kind == MessageAsk && AskOpen(msgs, i) {
 			out = append(out, m)
 		}
 	}

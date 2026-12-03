@@ -335,3 +335,60 @@ func TestAMergeFaceStaysOpenWhileItsRequestPends(t *testing.T) {
 		t.Fatalf("the face once its request is decided = %+v, want it moved on", s)
 	}
 }
+
+// An ask read outside its thread stands open by AskOpen's rule: the
+// human's first press or words or the next ask settles it, whichever came
+// first, whether the ask binds a call or not.
+func TestChatAskOpenAndSettle(t *testing.T) {
+	at := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
+	ask := ChatMessage{ID: 7, Kind: MessageAsk, At: at}
+	bound := ChatMessage{ID: 7, Kind: MessageAsk, At: at, Proposal: "ask-7"}
+	for _, c := range []struct {
+		name string
+		a    ChatAsk
+		want PokeSettle
+	}{
+		{"nothing after it", ChatAsk{ChatMessage: ask}, PokeSettle{Open: true}},
+		{"a bound ask with words after it", ChatAsk{ChatMessage: bound, Pressed: at.Add(time.Minute)}, PokeSettle{Word: "answered", By: "anna", At: at.Add(time.Minute)}},
+		{"the human's press", ChatAsk{ChatMessage: ask, Pressed: at.Add(time.Hour)}, PokeSettle{Word: "answered", By: "anna", At: at.Add(time.Hour)}},
+		{"the next ask", ChatAsk{ChatMessage: ask, Superseded: at.Add(time.Minute)}, PokeSettle{Word: "superseded", At: at.Add(time.Minute)}},
+		{"the press before the next ask", ChatAsk{ChatMessage: ask, Pressed: at.Add(time.Minute), Superseded: at.Add(2 * time.Minute)}, PokeSettle{Word: "answered", By: "anna", At: at.Add(time.Minute)}},
+		{"the next ask before the press", ChatAsk{ChatMessage: ask, Pressed: at.Add(2 * time.Minute), Superseded: at.Add(time.Minute)}, PokeSettle{Word: "superseded", At: at.Add(time.Minute)}},
+	} {
+		if got := c.a.Settle("anna"); !reflect.DeepEqual(got, c.want) || got.Open != c.a.Open() {
+			t.Errorf("%s: Settle = %+v, Open %v, want %+v", c.name, got, c.a.Open(), c.want)
+		}
+	}
+}
+
+// An ask in its thread stands open until a later row closes it: the
+// human's press or typed words, or a later ask. A bound ask follows the
+// same rule as an unbound one. A wake's row, the agent's row, a poke and
+// an escalation close nothing.
+func TestAskOpenInItsThread(t *testing.T) {
+	ask := ChatMessage{ID: 1, Role: "assistant", Kind: MessageAsk, Proposal: "ask-1"}
+	wake := ChatMessage{ID: 2, Role: "user", BirthKind: "wake_timer"}
+	agent := ChatMessage{ID: 3, Role: "assistant", Content: "Waiting."}
+	poke := ChatMessage{ID: 4, Role: "assistant", Kind: MessagePoke, TaskID: "t-1"}
+	words := ChatMessage{ID: 5, Role: "user", Content: "close it, do it now"}
+	later := ChatMessage{ID: 6, Role: "assistant", Kind: MessageAsk}
+	for _, c := range []struct {
+		name   string
+		msgs   []ChatMessage
+		closer int64
+	}{
+		{"nothing after it", []ChatMessage{ask}, 0},
+		{"a wake, the agent and a poke after it", []ChatMessage{ask, wake, agent, poke}, 0},
+		{"the human's words after it", []ChatMessage{ask, wake, words, later}, 5},
+		{"a later ask", []ChatMessage{ask, agent, later, words}, 6},
+	} {
+		n, closed := AskCloser(c.msgs, 0)
+		if AskOpen(c.msgs, 0) == closed || n.ID != c.closer {
+			t.Errorf("%s: AskCloser = %d, %v, AskOpen %v; want row %d", c.name, n.ID, closed, AskOpen(c.msgs, 0), c.closer)
+		}
+	}
+	msgs := []ChatMessage{ask, words, later, wake}
+	if got := OpenAsks(msgs); len(got) != 1 || got[0].ID != 6 {
+		t.Fatalf("OpenAsks = %+v, want row 6", got)
+	}
+}

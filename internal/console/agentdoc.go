@@ -462,6 +462,10 @@ func (s *agentDocChat) AddChatMessage(_ context.Context, _ string, _ string, m f
 	return m.ID, nil
 }
 
+func (s *agentDocChat) AddAsk(ctx context.Context, repository, login string, m factoryd.ChatMessage, _ factoryd.PokeDelivery) (int64, error) {
+	return s.AddChatMessage(ctx, repository, login, m)
+}
+
 func (s *agentDocChat) ChatMessages(context.Context, string, string, int64, int) ([]factoryd.ChatMessage, error) {
 	rows := s.rows
 	if len(rows) > chatContextMax {
@@ -472,6 +476,14 @@ func (s *agentDocChat) ChatMessages(context.Context, string, string, int64, int)
 
 func (s *agentDocChat) ChatOpenQuestion(context.Context, string, string, int64) (string, bool, error) {
 	return "", false, nil
+}
+
+func (s *agentDocChat) ChatAsks(context.Context, string, string) ([]factoryd.ChatAsk, error) {
+	return nil, nil
+}
+
+func (s *agentDocChat) OpenChatAsks(context.Context, string, string) ([]factoryd.ChatMessage, error) {
+	return nil, nil
 }
 
 func (s *agentDocChat) LiveAskBinds(context.Context, string, string, int64, time.Time) ([]factoryd.ChatProposal, error) {

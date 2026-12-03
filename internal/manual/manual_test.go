@@ -36,8 +36,8 @@ func TestTextCarriesTheFactory(t *testing.T) {
 	if !strings.Contains(text, "message you through the card's chat") {
 		t.Fatalf("Text lacks who writes to the session:\n%s", text)
 	}
-	if !strings.Contains(text, "a bound choice's press runs the tool call the ask carries") {
-		t.Fatalf("Text lacks the ask tool's binding:\n%s", text)
+	if !strings.Contains(text, "The ask is open until the human presses a choice, a human writes in the thread, or a later ask replaces it. While it is open, a press of its bound choice runs the tool call the ask carries.") {
+		t.Fatalf("Text lacks the ask tool's rule and binding:\n%s", text)
 	}
 }
 

@@ -57,7 +57,7 @@ func (t *turn) inboxText(in toolInput) (string, error) {
 	if err != nil {
 		log.Printf("console: the chat stop of %s: %v", t.p.Repository, err)
 	}
-	t.settleRows(ctx, msgs, login, th.Number, th.SeenUpto, stop)
+	t.settleRows(ctx, msgs, login, th.SeenUpto, stop)
 	paging := in.Before > 0
 	var asks, rest []factoryd.ChatMessage
 	for _, m := range slices.Backward(msgs) {

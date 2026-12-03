@@ -433,10 +433,12 @@ resources page, a period that recurs and no instant.
   another human's). The `ask` tool questions the thread's human in
   place: an ask row with its choices offered as presses, the turn
   ending on it, and a press, or outside the inbox their next message,
-  the answer the next turn reads. An unbound ask settles on a later
-  row that answers it: the human's press or typed message, or another
-  ask; a poke, an escalation, a budget row or a wake's row settles
-  nothing. A poke settles once its thread is read past it, save a poke
+  the answer the next turn reads. An ask is open until a later row in
+  its thread closes it: the human's press, a message that a human types
+  in the thread, or a later ask, which replaces it. A poke, an
+  escalation, a budget row or a wake's row closes nothing. The same rule
+  holds for an ask that binds a call and for one that binds none. A poke
+  settles once its thread is read past it, save a poke
   with choices (a failed card's “Try the failed card again” and “Not
   now”): its buttons stand
   until the human's press or words answer it
@@ -448,18 +450,43 @@ resources page, a period that recurs and no instant.
   A `new_card`, or an `answer` that files a card, meets every check of
   the filing but the post at the ask and at a proposal: the fields, the
   project, the image, the brief, the roadmap item, the intake and the
-  ready check with its acceptance tests and queue cap. The binding is a proposal of
+  ready check with its acceptance tests and queue cap. An
+  `approve_merge`, a `deny_merge` or a `request_changes` captures the
+  pending request it offers (`request`), at the ask and at a proposal. A
+  newer request pending at the press refuses the press and names the
+  newer request with its head or revision. The binding is a proposal of
   kind `ask`, kept out of the pending Do it list, so only the ask row
-  offers it. Every press lands as the human's row with its choice. The
-  bound choice's press also runs the call in code as the human's
-  session through `POST /projects/{name}/chat/answer`, streamed, its
-  `do-<token>` row landing as a confirmed call's does; any other
-  choice's press feeds the agent a turn, which reads the row as their
-  answer. While the binding
-  lives, a typed message settles nothing and the bound tool refuses in
-  the turn, naming the press as its answer; the binding lives the
-  proposal's 30 minutes, and its expiry leaves the question an
-  ordinary ask, its presses answering it by the row and the turn.
+  offers it. The binding has no expiry: it lives as long as its ask is
+  open, and an ask that closes takes its binding with it. Every press of
+  an open ask lands as the human's row with its choice. The bound
+  choice's press then runs the offer's check again on the state of now,
+  then the call in code as the human's session through
+  `POST /projects/{name}/chat/answer`, streamed, its `do-<token>` row
+  landing as a confirmed call's does. A refusal of the check or of the
+  call lands as that row with its status, and the agent's turn reads it
+  at once. The human reads the refusal's reason in the row. A `set_pool`
+  choice runs the change the offer captured, so a project file that
+  moved since the offer refuses the press with 409 and writes nothing.
+  Any other choice's press feeds the agent a turn, which reads the row as
+  their answer. The press of a closed ask runs nothing and starts no
+  turn: it lands the factory's row that says why the ask is closed,
+  “This ask is closed: the answer “<words>” came after it.” or “This ask
+  is closed: a later ask in this thread replaced it.”, streamed as a
+  `note` event. Another human's press hears “It is another human's.”
+  (403). While the ask is open, the agent's own call of the bound tool
+  is refused with the rule above: only the human's press runs it.
+  An open ask needs its human as an escalation does. It counts in the
+  thread switcher's needs-you side and the tab title's count, and in the
+  board's “need you” cell for the thread's human, by the rule that its
+  thread shows. While an ask is open, the cell links to `#chat=<n>`,
+  the thread of the newest open ask, which the chat opens. It sends the
+  thread's human the messenger copy that an escalation sends, at the
+  needs-you level and under the project's messengers switch, with a link
+  to the project's screen with the ask's thread open. The copy's line
+  gains its settle reason once a press or the human's words answer the
+  ask, or another ask follows it. An ask that repeats the open ask it
+  replaces, the same question with the same choices, sends no second
+  copy: the first copy stands for it and settles with it.
   A reply that ends a turn no human started, one the Waker started for
   a timer, a watched card, a case, waiting asks or the queue's refill,
   and puts a choice to the human as text is refused once when the turn

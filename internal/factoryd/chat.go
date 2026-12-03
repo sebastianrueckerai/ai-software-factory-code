@@ -1108,18 +1108,20 @@ func (s *PGStore) ChatAttachmentByID(ctx context.Context, repository string, id 
 	return a, true, nil
 }
 
-// ChatAsk is an ask or poke row as the settle rule reads it outside its
-// thread: the row, and for a poke with choices Pressed, the time of the
-// human's first press or words after it in its thread, a user row no
-// event wrote; zero for none.
+// ChatAsk is an escalation, poke or ask row as the settle rule reads it
+// outside its thread: the row; for a poke with choices or an ask Pressed,
+// the time of the human's first press or words after it in its thread, a
+// user row no event wrote; for an ask Superseded, the time of the next
+// ask in its thread. Zero times for none.
 type ChatAsk struct {
 	ChatMessage
-	Pressed time.Time
+	Pressed, Superseded time.Time
 }
 
-// ChatAsks are login's ask and poke rows on repository, every thread's,
-// oldest first, with their choices: the rows about a card, whose state
-// the settle rule derives at read (the notification-settling concept).
+// ChatAsks are login's escalation and poke rows about a card on
+// repository, every thread's, oldest first, with their choices: the rows
+// whose state the settle rule derives at read (the notification-settling
+// concept). The chat's asks are OpenChatAsks'.
 func (s *PGStore) ChatAsks(ctx context.Context, repository, login string) ([]ChatAsk, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT m.id, m.at, m.conversation, m.task_id, m.birth_kind, m.kind, m.content, m.choices,
 		CASE WHEN m.kind = $4 AND m.choices IS NOT NULL THEN (SELECT u.at FROM chat_messages u
@@ -1148,6 +1150,54 @@ func (s *PGStore) ChatAsks(ctx context.Context, repository, login string) ([]Cha
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// askClosedSQL is AskCloser's rule on ask row m in SQL: a later row of its
+// thread that the human pressed or typed, or a later ask.
+const askClosedSQL = `EXISTS (SELECT 1 FROM chat_messages u
+	WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation AND u.id > m.id
+		AND (u.role = 'user' AND u.birth_kind = '' OR u.kind = 'ask'))`
+
+// OpenChatAsks are login's ask rows on repository that stand open
+// (AskOpen), every thread's, oldest first.
+func (s *PGStore) OpenChatAsks(ctx context.Context, repository, login string) ([]ChatMessage, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT m.id, m.at, m.conversation, m.content, m.proposal FROM chat_messages m
+		WHERE m.repository = $1 AND m.login = $2 AND m.kind = 'ask' AND NOT `+askClosedSQL+` ORDER BY m.id`, repository, login)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ChatMessage
+	for rows.Next() {
+		m := ChatMessage{Role: "assistant", Kind: MessageAsk}
+		if err := rows.Scan(&m.ID, &m.At, &m.Conversation, &m.Content, &m.Proposal); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// ChatAskByID is ask row id as ChatAsk.Settle reads it: the human's first
+// press or words after it (Pressed) and the next ask (Superseded), each in
+// its thread; false for no ask row id.
+func (s *PGStore) ChatAskByID(ctx context.Context, id int64) (ChatAsk, bool, error) {
+	a := ChatAsk{ChatMessage: ChatMessage{ID: id, Role: "assistant", Kind: MessageAsk}}
+	var pressed, superseded sql.NullTime
+	err := s.db.QueryRowContext(ctx, `SELECT m.at, m.conversation, m.content,
+		(SELECT u.at FROM chat_messages u WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation
+			AND u.id > m.id AND u.role = 'user' AND u.birth_kind = '' ORDER BY u.id LIMIT 1),
+		(SELECT u.at FROM chat_messages u WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation
+			AND u.id > m.id AND u.kind = 'ask' ORDER BY u.id LIMIT 1)
+		FROM chat_messages m WHERE m.id = $1 AND m.kind = 'ask'`, id).Scan(&a.At, &a.Conversation, &a.Content, &pressed, &superseded)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ChatAsk{}, false, nil
+	}
+	if err != nil {
+		return ChatAsk{}, false, err
+	}
+	a.Pressed, a.Superseded = pressed.Time, superseded.Time
+	return a, true, nil
 }
 
 // BudgetStoppedThreads are repository's threads, the archived aside,
@@ -1399,7 +1449,9 @@ type ChatProposal struct {
 	Token, Kind, Repository, Login, Tool string
 	Args                                 json.RawMessage
 	Description                          string
-	ExpiresAt                            time.Time
+	// ExpiresAt is zero for an ask's binding, which lives as long as its
+	// ask stands open: until a press takes it.
+	ExpiresAt time.Time
 	// Conversation is the thread that raised it, where its Do it's or its
 	// undo's row lands (roadmap 239); 0: the member's current one.
 	Conversation int64
@@ -1497,8 +1549,16 @@ var (
 	ErrOthersProposal = errors.New("the proposal or undo is another human's")
 )
 
-// PutProposal stores p.
+// ErrProposalExpiry refuses a row whose expiry does not fit its kind: an
+// ask's binding has none, as it lives as long as its ask stands open, and
+// a proposal or an undo has one.
+var ErrProposalExpiry = errors.New("an ask's binding has no expiry, and a proposal or an undo has one")
+
+// PutProposal stores p, its expiry NULL for an ask's binding.
 func (s *PGStore) PutProposal(ctx context.Context, p ChatProposal) error {
+	if (p.Kind == "ask") != p.ExpiresAt.IsZero() {
+		return ErrProposalExpiry
+	}
 	var pool []byte
 	if p.Pool != nil {
 		b, err := json.Marshal(p.Pool)
@@ -1507,9 +1567,10 @@ func (s *PGStore) PutProposal(ctx context.Context, p ChatProposal) error {
 		}
 		pool = b
 	}
+	expires := sql.NullTime{Time: p.ExpiresAt, Valid: !p.ExpiresAt.IsZero()}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_proposals (token, kind, repository, login, tool, args, description, expires_at, conversation, choice, pool)
 		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11::jsonb)`,
-		p.Token, p.Kind, p.Repository, p.Login, p.Tool, []byte(p.Args), p.Description, p.ExpiresAt, p.Conversation, p.Choice, pool)
+		p.Token, p.Kind, p.Repository, p.Login, p.Tool, []byte(p.Args), p.Description, expires, p.Conversation, p.Choice, pool)
 	return err
 }
 
@@ -1520,13 +1581,14 @@ func (s *PGStore) PutProposal(ctx context.Context, p ChatProposal) error {
 func (s *PGStore) TakeProposal(ctx context.Context, kind, token, repository, login string, now time.Time) (ChatProposal, error) {
 	p := ChatProposal{Token: token, Kind: kind, Repository: repository, Login: login}
 	var args, pool []byte
+	var expires sql.NullTime
 	err := s.db.QueryRowContext(ctx, `UPDATE chat_proposals SET used_at = $4
-		WHERE token = $1 AND repository = $2 AND login = $3 AND used_at IS NULL AND expires_at >= $4 AND kind = $5
+		WHERE token = $1 AND repository = $2 AND login = $3 AND used_at IS NULL AND (expires_at IS NULL OR expires_at >= $4) AND kind = $5
 		RETURNING tool, args, description, expires_at, conversation, choice, pool`, token, repository, login, now, kind).
-		Scan(&p.Tool, &args, &p.Description, &p.ExpiresAt, &p.Conversation, &p.Choice, &pool)
+		Scan(&p.Tool, &args, &p.Description, &expires, &p.Conversation, &p.Choice, &pool)
 	switch {
 	case err == nil:
-		p.Args = args
+		p.Args, p.ExpiresAt = args, expires.Time
 		p.Pool, err = poolOf(pool)
 		if err != nil {
 			return ChatProposal{}, err
@@ -1537,7 +1599,7 @@ func (s *PGStore) TakeProposal(ctx context.Context, kind, token, repository, log
 	}
 	var used, others bool
 	if err := s.db.QueryRowContext(ctx, `SELECT
-		EXISTS (SELECT 1 FROM chat_proposals WHERE token = $1 AND repository = $2 AND used_at IS NULL AND expires_at >= $3 AND kind = $4),
+		EXISTS (SELECT 1 FROM chat_proposals WHERE token = $1 AND repository = $2 AND used_at IS NULL AND (expires_at IS NULL OR expires_at >= $3) AND kind = $4),
 		EXISTS (SELECT 1 FROM chat_proposals WHERE token = $1 AND repository = $2 AND used_at IS NOT NULL AND kind = $4)`, token, repository, now, kind).Scan(&others, &used); err != nil {
 		return ChatProposal{}, err
 	}
@@ -1559,10 +1621,10 @@ func (s *PGStore) ReadProposal(ctx context.Context, kind, token, repository, log
 	p := ChatProposal{Token: token, Kind: kind, Repository: repository}
 	var args, pool []byte
 	var rowLogin string
-	var used sql.NullTime
+	var expires, used sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT tool, args, description, login, expires_at, used_at, conversation, choice, pool FROM chat_proposals
 		WHERE token = $1 AND repository = $2 AND kind = $3`, token, repository, kind).
-		Scan(&p.Tool, &args, &p.Description, &rowLogin, &p.ExpiresAt, &used, &p.Conversation, &p.Choice, &pool)
+		Scan(&p.Tool, &args, &p.Description, &rowLogin, &expires, &used, &p.Conversation, &p.Choice, &pool)
 	switch {
 	case err == nil:
 	case errors.Is(err, sql.ErrNoRows):
@@ -1575,23 +1637,27 @@ func (s *PGStore) ReadProposal(ctx context.Context, kind, token, repository, log
 		return ChatProposal{}, ErrOthersProposal
 	case used.Valid:
 		return ChatProposal{}, ErrUsedProposal
-	case p.ExpiresAt.Before(now):
+	case expires.Valid && expires.Time.Before(now):
 		return ChatProposal{}, ErrNoProposal
 	}
-	p.Login, p.Args = rowLogin, args
+	p.Login, p.Args, p.ExpiresAt = rowLogin, args, expires.Time
 	if p.Pool, err = poolOf(pool); err != nil {
 		return ChatProposal{}, err
 	}
 	return p, nil
 }
 
-// LiveAskBinds are the open ask bindings of login's conversation on
-// repository at now, in their order: the ask-kind proposals unused and
-// unexpired, each with its tool and the choice whose press runs it. The
-// settle rule and the tool park of a bound ask read here.
+// LiveAskBinds are the bindings of login's open asks (AskOpen) in
+// conversation on repository at now, oldest first: the ask-kind proposals
+// no press took yet, each with its tool and the choice whose press runs
+// it. A binding lives as long as its ask stands open. One that the rule
+// before it stored with an expiry lives no longer than that. The tool
+// park of a bound ask reads here.
 func (s *PGStore) LiveAskBinds(ctx context.Context, repository, login string, conversation int64, now time.Time) ([]ChatProposal, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT token, login, tool, description, choice, expires_at, conversation FROM chat_proposals
-		WHERE repository = $1 AND login = $2 AND conversation = $3 AND kind = 'ask' AND used_at IS NULL AND expires_at >= $4 ORDER BY expires_at`, repository, login, conversation, now)
+	rows, err := s.db.QueryContext(ctx, `SELECT p.token, p.login, p.tool, p.description, p.choice, p.conversation FROM chat_proposals p
+		JOIN chat_messages m ON m.proposal = p.token AND m.kind = 'ask' AND m.repository = p.repository AND m.login = p.login AND m.conversation = p.conversation
+		WHERE p.repository = $1 AND p.login = $2 AND p.conversation = $3 AND p.kind = 'ask' AND p.used_at IS NULL
+			AND (p.expires_at IS NULL OR p.expires_at >= $4) AND NOT `+askClosedSQL+` ORDER BY p.created_at, p.token`, repository, login, conversation, now)
 	if err != nil {
 		return nil, err
 	}
@@ -1599,7 +1665,7 @@ func (s *PGStore) LiveAskBinds(ctx context.Context, repository, login string, co
 	var out []ChatProposal
 	for rows.Next() {
 		var p ChatProposal
-		if err := rows.Scan(&p.Token, &p.Login, &p.Tool, &p.Description, &p.Choice, &p.ExpiresAt, &p.Conversation); err != nil {
+		if err := rows.Scan(&p.Token, &p.Login, &p.Tool, &p.Description, &p.Choice, &p.Conversation); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -1608,10 +1674,12 @@ func (s *PGStore) LiveAskBinds(ctx context.Context, repository, login string, co
 }
 
 // PurgeProposals deletes the rows expired before before, but a used
-// proposal, which stays so the conversation reads it used, and answers
-// how many.
+// proposal, which stays so the conversation reads it used, and the
+// bindings of closed asks (AskOpen), and answers how many. The binding of
+// an open ask stays.
 func (s *PGStore) PurgeProposals(ctx context.Context, before time.Time) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM chat_proposals WHERE expires_at < $1 AND (used_at IS NULL OR kind = 'undo')`, before)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM chat_proposals WHERE expires_at < $1 AND (used_at IS NULL OR kind = 'undo')
+		OR kind = 'ask' AND token IN (SELECT m.proposal FROM chat_messages m WHERE m.kind = 'ask' AND m.proposal <> '' AND `+askClosedSQL+`)`, before)
 	if err != nil {
 		return 0, err
 	}

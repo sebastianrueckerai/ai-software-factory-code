@@ -481,9 +481,9 @@ func TestAKeptCardMeetsTheFilingChecks(t *testing.T) {
 		agentRounds(t, r, g, chatPath, []string{"ask", ask(other)})
 		codes, results := stored(t, r)
 		equal(t, "the stored statuses", codes, []int{http.StatusBadRequest, http.StatusBadRequest, 0, 0})
-		equal(t, "the ask's stored result", results[3], "Asked the human; this turn ends. Pressing “file it” runs File a card, title Drop the debug lines, "+
+		equal(t, "the ask's stored result", results[3], "Asked the human. This turn ends. Pressing “file it” runs File a card, title Drop the debug lines, "+
 			"why The board needs it., body Remove them from the request log., track direct, track_reason one small change, summary "+summary+
-			", acceptance The log holds no debug line; another press answers it.")
+			", acceptance The log holds no debug line. If another press or a message in this thread answers the ask first, nothing runs.")
 		r.chat.mu.Lock()
 		var stored [][]any
 		for _, p := range r.chat.proposals {

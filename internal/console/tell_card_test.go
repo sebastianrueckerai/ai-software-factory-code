@@ -127,7 +127,7 @@ func TestTellCardFactoryApprovalGate(t *testing.T) {
 // proposes and asks for changes as the tell at the approval gate does.
 func TestDenyMergeDefaultsToRequestChanges(t *testing.T) {
 	r, g, before := tellRig(t)
-	stored := `{"action":"request_changes","note":"Drop the committed binary.","task_id":"t-g"}`
+	stored := `{"task_id":"t-g","request":6,"note":"Drop the committed binary.","action":"request_changes"}`
 	proposed, done, _ := proposeAndDo(t, r, g, "deny_merge", `{"task_id":"t-g","note":"Drop the committed binary."}`)
 	equal(t, "proposal", proposed, []string{`proposal {"arguments":` + stored +
 		`,"description":"Deny a merge, #15 t-g \"Cache the board.\", action request_changes, note Drop the committed binary.","expires":"EXPIRES","id":"TOKEN","tool":"deny_merge"}`,

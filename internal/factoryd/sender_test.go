@@ -330,3 +330,152 @@ func TestSender(t *testing.T) {
 		t.Fatalf("clip = %q", got)
 	}
 }
+
+// The chat's ask notifies its human as an escalation does: AddAsk queues
+// its copy in the row's own write under the needs-you level the human's
+// derived default passes, and nothing for a human below it or for a
+// project whose messengers are off. The sender carries it with a link to
+// the project's screen with the ask's thread open, and edits it once the
+// human answers it, by a press or in words, bound or not. An ask that
+// repeats the open ask it supersedes, the same question with the same
+// choices, sends nothing: the first copy stands for it and is edited when
+// the repeat closes.
+func TestSenderAsk(t *testing.T) {
+	var mu sync.Mutex
+	var calls []string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		mu.Lock()
+		defer mu.Unlock()
+		btn := payload["reply_markup"].(map[string]any)["inline_keyboard"].([]any)[0].([]any)[0].(map[string]any)
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/sendMessage"):
+			calls = append(calls, fmt.Sprintf("sendMessage %v %v %v %v", payload["chat_id"], payload["text"], btn["text"], btn["url"]))
+			fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, 40+len(calls))
+		case strings.HasSuffix(r.URL.Path, "/editMessageText"):
+			calls = append(calls, fmt.Sprintf("editMessageText %v %v %v %v %v", payload["chat_id"], payload["message_id"], payload["text"], btn["text"], btn["url"]))
+			fmt.Fprint(w, `{"ok":true,"result":true}`)
+		}
+	}))
+	defer api.Close()
+	ctx := context.Background()
+	s, err := OpenStore(ctx, schematest.DSN(t, "sender_ask"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.db.Close()
+	for _, q := range []string{`TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_proposals, projects CASCADE`,
+		`DELETE FROM policy_activations`, `DELETE FROM policy_versions`} {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tree := policy.Tree{Document: policy.Document{Approvers: []string{"anna"}},
+		Projects: map[string]policy.ProjectConfig{"demo": {Repository: "sf/code"}}}
+	if _, _, err := policy.Record(ctx, s.db, "sender-ask-test", tree); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO projects (name) VALUES ('demo')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []struct{ login, address string }{{"anna", "1"}, {"bob", "2"}} {
+		code, err := s.IssueMessengerCode(ctx, b.login)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := s.ConsumeMessengerCode(ctx, code, VenueTelegram, b.address, "u-"+b.login); err != nil || !ok {
+			t.Fatalf("bind %s: %v %v", b.login, ok, err)
+		}
+	}
+	ask := func(login, content, proposal string, n int64, plan PokeDelivery) int64 {
+		t.Helper()
+		m := ChatMessage{Role: "assistant", Kind: MessageAsk, Content: content, Choices: []string{"close it", "hold"}, Conversation: n, Proposal: proposal}
+		id, err := s.AddAsk(ctx, "sf/code", login, m, plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	queued := func(id int64) int {
+		t.Helper()
+		var n int
+		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM notify_deliveries WHERE message_id = $1`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	plan := AskPlan(tree, "sf/code", ChatMessage{Kind: MessageAsk})
+	if plan.RowLevel != LevelNeedsYou || !plan.On || !slices.Equal(plan.Derived, []string{"anna"}) {
+		t.Fatalf("the ask's plan = %+v, want needs-you to the project's approvers", plan)
+	}
+	annas := ask("anna", "Keep the cache?", "", 1, plan)
+	bobs := ask("bob", "Keep the cache?", "", 1, plan)
+	off := plan
+	off.On = false
+	quiet := ask("anna", "Keep the cache, quietly?", "", 2, off)
+	if err := s.PutProposal(ctx, ChatProposal{Token: "ask-3", Kind: "ask", Repository: "sf/code", Login: "anna", Tool: "close",
+		Args: json.RawMessage(`{"task_id":"t-m"}`), Choice: "close it", Conversation: 3}); err != nil {
+		t.Fatal(err)
+	}
+	bound := ask("anna", "Close #5 now?", "ask-3", 3, plan)
+	equalStrings(t, "the queued copies", []string{fmt.Sprint(queued(annas)), fmt.Sprint(queued(bobs)), fmt.Sprint(queued(quiet)), fmt.Sprint(queued(bound))},
+		[]string{"1", "0", "0", "1"})
+
+	sd := &Sender{Store: s, PublicURL: "https://console.example", Telegram: &Telegram{Token: "bot-key", BaseURL: api.URL},
+		Writes: func(context.Context, string, string) (bool, error) { return true, nil }}
+	if err := sd.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// the chat's rate holds the second send for a second
+	if _, err := s.db.ExecContext(ctx, `UPDATE notify_deliveries SET next_try = now() WHERE state = 'pending'`); err != nil {
+		t.Fatal(err)
+	}
+	sd.last = nil
+	if err := sd.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	equalStrings(t, "the sends", calls, []string{
+		"sendMessage 1 demo: Keep the cache? Open the project https://console.example/?project=demo#chat=1",
+		"sendMessage 1 demo: Close #5 now? Open the project https://console.example/?project=demo#chat=3"})
+
+	answered := time.Date(2026, 12, 3, 9, 30, 0, 0, time.UTC)
+	for _, n := range []int64{1, 3} {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO chat_messages (repository, login, role, content, conversation, at)
+			VALUES ('sf/code', 'anna', 'user', 'keep it', $1, $2)`, n, answered); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls = nil
+	if err := sd.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	equalStrings(t, "the settle edits", calls, []string{
+		"editMessageText 1 41 demo: Keep the cache? · answered by anna · 09:30 Open the project https://console.example/?project=demo#chat=1",
+		"editMessageText 1 42 demo: Close #5 now? · answered by anna · 09:30 Open the project https://console.example/?project=demo#chat=3"})
+
+	first := ask("anna", "Pick a name?", "", 4, plan)
+	calls, sd.last = nil, nil
+	if err := sd.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	repeat := ask("anna", "Pick a name?", "", 4, plan)
+	equalStrings(t, "the copies of the first ask and its repeat", []string{fmt.Sprint(queued(first)), fmt.Sprint(queued(repeat))}, []string{"0", "1"})
+	sd.last = nil
+	if err := sd.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	equalStrings(t, "the sends of an ask and its repeat", calls, []string{
+		"sendMessage 1 demo: Pick a name? Open the project https://console.example/?project=demo#chat=4"})
+	other := ask("anna", "Pick a colour?", "", 4, plan)
+	if _, err := s.db.ExecContext(ctx, `UPDATE chat_messages SET at = $1 WHERE id = $2`, answered, other); err != nil {
+		t.Fatal(err)
+	}
+	calls, sd.last = nil, nil
+	if err := sd.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	equalStrings(t, "the copies once another ask supersedes the repeat", calls, []string{
+		"editMessageText 1 41 demo: Pick a name? · superseded · 09:30 Open the project https://console.example/?project=demo#chat=4",
+		"sendMessage 1 demo: Pick a colour? Open the project https://console.example/?project=demo#chat=4"})
+}

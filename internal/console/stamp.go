@@ -53,6 +53,13 @@ func (c stampedChat) AddChatMessage(ctx context.Context, repository, login strin
 	return c.Chat.AddChatMessage(ctx, repository, login, m)
 }
 
+func (c stampedChat) AddAsk(ctx context.Context, repository, login string, m factoryd.ChatMessage, plan factoryd.PokeDelivery) (int64, error) {
+	if s := tokenOf(ctx); s != nil && m.Token == "" {
+		m.Token = s.tokenName
+	}
+	return c.Chat.AddAsk(ctx, repository, login, m, plan)
+}
+
 // stampedAttach stamps the analysis_attached row the store writes in its
 // own transaction.
 func stampedAttach(attach func(ctx context.Context, taskID, found, recommendation string, e factoryd.Event) error) func(ctx context.Context, taskID, found, recommendation string, e factoryd.Event) error {
