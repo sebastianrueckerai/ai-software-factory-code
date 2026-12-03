@@ -664,7 +664,7 @@ func TestAskBindingLifeMigration(t *testing.T) {
 		`INSERT INTO chat_messages (id, repository, login, role, content, conversation, kind, proposal) VALUES
 		 (1, 'sf/r', 'anna', 'assistant', 'Close #5?', 1, 'ask', 'a-live'),
 		 (2, 'sf/r', 'anna', 'assistant', 'Close #6?', 1, 'ask', 'a-gone')`,
-		`DELETE FROM schema_migrations WHERE name IN ('factoryd/20261203100000_ask_binding_life.sql', 'factoryd/20261203100100_chat_ask_index.sql')`,
+		`DELETE FROM schema_migrations WHERE name IN ('factoryd/20261203160000_ask_binding_life.sql', 'factoryd/20261203160100_chat_ask_index.sql')`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
