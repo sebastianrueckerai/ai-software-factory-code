@@ -75,18 +75,16 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 	golang := "docker.io/library/golang:" + goToolchain(t)
 	want := map[string][]string{
 		"Dockerfile": {
-			golang + "-alpine",
-			// codemap's cgo build, which needs gcc
+			golang,
 			golang,
 			"docker.io/library/debian:bookworm-slim",
 		},
 		"Dockerfile.sandbox": {
-			golang + "-alpine",
 			golang,
-			// alpine twice: the build stage and the stage that fetches
-			// the store's npm cache, the node base image having no
-			// downloader (roadmap 203, step 2)
-			golang + "-alpine",
+			golang,
+			// the stage that fetches the store's npm cache, the node base
+			// image having no downloader (roadmap 203, step 2)
+			golang,
 			"docker.io/library/node:22-bookworm-slim",
 			"docker.io/library/debian:bookworm-slim",
 		},
