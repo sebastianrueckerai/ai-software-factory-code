@@ -5777,7 +5777,7 @@ func TestWrongState(t *testing.T) {
 			"Card #1 waits on a human: an answer, an approval or a decision, not a running session: one of its choices answers it (answer). Close ends it."},
 		{factoryd.Task{Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, IssueNumber: 2}, capFacts{plan: true},
 			"Card #2 waits on a human: an answer, an approval or a decision, not a running session: " +
-				"answer its open questions (answer). Its next revision with none files the cards, and a change request sends it back to the planner (`request_changes`)."},
+				"answer its open questions (answer). Answers that take the recommended choices file its cards; any other answer, or a change request (`request_changes`), sends it back to the planner."},
 		{factoryd.Task{Status: "waiting-poster", IssueNumber: 3}, capFacts{},
 			"Card #3 waits on its poster's information, not a running session: the poster must answer on the issue."},
 		{factoryd.Task{Status: "queued", IssueNumber: 4}, capFacts{}, "Card #4 waits for a free work slot, in filing order, not a running session: nothing to do until it starts."},

@@ -441,9 +441,9 @@ func (w *signalLog) Signal(_ context.Context, taskID, name string, sig TaskSigna
 }
 
 // AnswerPlan stores a member's answer to a question of the newest revision,
-// then signals the plan's workflow; the last answer resolves the plan's
-// request as superseded, the planner revising the revision with the
-// answers. A second answer, an unknown question or a stale revision is
+// then signals the plan's workflow; the last answer, one of them not the
+// recommended choice, resolves the plan's request as superseded, the
+// planner revising the revision with the answers. A second answer, an unknown question or a stale revision is
 // refused before any signal; a failed signal after the stored answer is
 // ErrAnswerUnsignalled. RequestPlan of a revision whose questions are all
 // answered sends it back to the planner: no comment, no request, no card.
@@ -464,7 +464,7 @@ func TestAnswerPlan(t *testing.T) {
 			t.Fatalf("question %d: %v, want %v", idx, err, want)
 		}
 	}
-	if err := AnswerPlan(ctx, store, wf, "t-plan", 1, 2, "", "30 days", "bob"); err != nil {
+	if err := AnswerPlan(ctx, store, wf, "t-plan", 1, 2, "", "7 days", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if a := store.approvals[0]; a.Status != "denied" || a.DecidedBy != FactoryDecider || a.DecisionNote != "superseded: the planner revises revision 1 with the answers" {
@@ -493,7 +493,7 @@ func TestAnswerPlan(t *testing.T) {
 	r, rstore, _, fj, rwf := fileRig(t, questionPlan())
 	rstore.PutPlanQuestions(ctx, "t-plan", 1, questionPlan().Questions)
 	rstore.AnswerPlanQuestion(ctx, "t-plan", 1, 1, "", "60 seconds", "alice")
-	rstore.AnswerPlanQuestion(ctx, "t-plan", 1, 2, "", "30 days", "bob")
+	rstore.AnswerPlanQuestion(ctx, "t-plan", 1, 2, "", "7 days", "bob")
 	if ref := requestPlan(t, r); !ref.Answered || ref.Revision != 1 || ref.Filed != nil || ref.Refused != nil || ref.Comment != 0 {
 		t.Fatalf("ref %+v, want revision 1 answered", ref)
 	}
@@ -641,11 +641,11 @@ func TestAnswerPlanQuestionsBatch(t *testing.T) {
 	store.PutPlanQuestions(ctx, "t-plan", 1, questionPlan().Questions)
 	store.OpenApproval(ctx, ApprovalRequest{Kind: ApprovalPlan, TaskID: "t-plan"})
 	wf := &signalLog{}
-	if err := AnswerPlanQuestions(ctx, store, wf, "t-plan", 1, []PlanAnswer{{Idx: 1, Text: "60 seconds"}, {Idx: 2, Text: "30 days"}}, "alice"); err != nil {
+	if err := AnswerPlanQuestions(ctx, store, wf, "t-plan", 1, []PlanAnswer{{Idx: 1, Text: "60 seconds"}, {Idx: 2, Text: "7 days"}}, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	qs, _ := store.PlanQuestions(ctx, "t-plan", 1)
-	if qs[0].Answer != "60 seconds" || qs[0].AnsweredBy != "alice" || qs[1].Answer != "30 days" || qs[1].AnsweredBy != "alice" ||
+	if qs[0].Answer != "60 seconds" || qs[0].AnsweredBy != "alice" || qs[1].Answer != "7 days" || qs[1].AnsweredBy != "alice" ||
 		!slices.Equal(wf.got, []string{"t-plan plan_answered alice revision 1 index 1", "t-plan plan_answered alice revision 1 index 2"}) {
 		t.Fatalf("questions %+v, signals %q", qs, wf.got)
 	}

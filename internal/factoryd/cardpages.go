@@ -318,7 +318,7 @@ func (r Request) planFacts() PlanFacts {
 		}
 	}
 	for _, q := range r.PlanQuestions {
-		if q.Kind != QuestionConfirmation {
+		if q.Kind != QuestionConfirmation && !q.AsFiled() {
 			p.Asks++
 		}
 	}

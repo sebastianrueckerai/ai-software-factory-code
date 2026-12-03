@@ -149,7 +149,7 @@ type Question struct {
 	Text        string   `json:"text" desc:"the question, one sentence"`
 	Choices     []string `json:"choices" desc:"two or three answers"`
 	Changes     []string `json:"changes" desc:"one short line per choice, in its order: what it changes in the plan"`
-	Recommended string   `json:"recommended" desc:"one of the choices, verbatim"`
+	Recommended string   `json:"recommended" desc:"one of the choices, verbatim: the plan you file is built on it; answered so, the plan files as it is, any other answer sends it back to you"`
 	Grounds     string   `json:"grounds" desc:"why, one sentence"`
 	Origin      string   `json:"origin,omitempty" enum:"self_attack" desc:"for a question your attack on your draft found"`
 }

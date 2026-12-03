@@ -227,6 +227,17 @@ func (q PlanQuestion) Answered() bool {
 	return q.Answer != ""
 }
 
+// AsFiled is whether q's answer keeps its revision as filed: the
+// confirmation decided confirm, any other question its recommended choice,
+// which the planner built the revision on. A question with no recommended
+// choice is never answered so.
+func (q PlanQuestion) AsFiled() bool {
+	if q.Kind == QuestionConfirmation {
+		return q.Decision == DecisionConfirm
+	}
+	return q.Recommended != "" && q.Answer == q.Recommended
+}
+
 // Reply is q's answer on one line, as the issue comment, the card and the
 // planner's next round read it: the decision first, then the words a
 // confirmation carries beside it.
@@ -341,14 +352,16 @@ const maxPlanEcho = 2000
 // Filed are the issues of the cards a revision with no open question filed:
 // the plan card ends done. Refused is why such a revision filed none, the
 // next planner session's findings. Answered: every question of the
-// revision has its answer, which the planner revises it with.
+// revision has its answer, which the planner revises it with. Confirmed:
+// the answers kept the revision as filed (ConfirmedByAnswers).
 type PlanRef struct {
-	Revision int
-	SHA256   string
-	Comment  int64
-	Filed    []int64  `json:",omitempty"`
-	Refused  []string `json:",omitempty"`
-	Answered bool     `json:",omitempty"`
+	Revision  int
+	SHA256    string
+	Comment   int64
+	Filed     []int64  `json:",omitempty"`
+	Refused   []string `json:",omitempty"`
+	Answered  bool     `json:",omitempty"`
+	Confirmed bool     `json:",omitempty"`
 }
 
 // ChildrenResult is the cards a plan's revision filed, or why it filed
@@ -1610,9 +1623,8 @@ var ErrAnswerUnsignalled = errors.New("the answer is recorded, but the plan's wo
 // AnswerPlan is the console's answer by a member to question idx of plan
 // revision revision, which must be the newest (ErrStalePlan): the decision
 // and the answer are stored (ErrAnswered for a second one), then the plan
-// task's workflow signalled, which sends the planner back once none is
-// open. The last answer resolves the plan's request as superseded: the
-// planner revises the revision with the answers.
+// task's workflow signalled, which goes on once none is open. The last
+// answer resolves the plan's request as superseded (resolveAnswered).
 func AnswerPlan(ctx context.Context, store Store, wf Workflows, taskID string, revision, idx int, decision, answer, by string) error {
 	if _, err := pendingPlan(ctx, store, taskID); err != nil {
 		return err
@@ -1676,10 +1688,9 @@ func checkPlanDecision(confirming bool, decision, answer string) error {
 
 // AnswerPlanQuestions is the console's batch answer by a member to every
 // question of plan revision revision it names at once (storePlanAnswers),
-// then the plan task's workflow signalled once per answer, which sends
-// the planner back once none is open. When no question of the revision
-// stays open the plan's request resolves as superseded: the planner
-// revises the revision with the answers.
+// then the plan task's workflow signalled once per answer, which goes on
+// once none is open. When no question of the revision stays open the
+// plan's request resolves as superseded (resolveAnswered).
 func AnswerPlanQuestions(ctx context.Context, store Store, wf Workflows, taskID string, revision int, answers []PlanAnswer, by string) error {
 	if _, err := pendingPlan(ctx, store, taskID); err != nil {
 		return err
@@ -2206,8 +2217,10 @@ func (t *taskRun) replanCut(res SessionResult) (final, refused string, done bool
 // planLoop is the program of a task of session mode plan: planner sessions
 // until one answers a valid plan, which RequestPlan files when it asks no
 // question (a refusal sends the planner back) and which otherwise waits for
-// its answers; the last answer or a writer's comment sends the planner
-// back with the last plan, a closed issue ends the task closed. Every
+// its answers; the last answer files it when every answer keeps it as
+// filed (ConfirmedByAnswers), and any other answer or a writer's comment
+// sends the planner back with the last plan, a closed issue ends the task
+// closed. Every
 // session counts against the session cap, where the card waits for a
 // human; a person's answer to a revision buys the session it asks for.
 func (t *taskRun) planLoop() (string, error) {
@@ -2592,21 +2605,11 @@ func (t *taskRun) plannerTimeCard(u TaskUsage) string {
 	return PlannerOutOfTime + what + ": more room starts one more planner session, with the answer among its findings, a note alone starts none, and a close ends the card"
 }
 
-// confirmedByAnswers tells whether every question of a revision is
-// answered and each was the confirmation decided confirm: the decisions
-// fixed the spec and the criteria, and the revision files with no planner
-// session. A revise, or a real question answered, goes back to a planner
-// session.
-func confirmedByAnswers(qs []PlanQuestion) bool {
-	if len(qs) == 0 {
-		return false
-	}
-	for _, q := range qs {
-		if q.Kind != QuestionConfirmation || q.Decision != DecisionConfirm {
-			return false
-		}
-	}
-	return true
+// ConfirmedByAnswers tells whether a revision asks questions and every
+// answer keeps it as filed (AsFiled): it then files with no planner
+// session. Any other answer goes back to a planner session.
+func ConfirmedByAnswers(qs []PlanQuestion) bool {
+	return len(qs) > 0 && !slices.ContainsFunc(qs, func(q PlanQuestion) bool { return !q.AsFiled() })
 }
 
 // resolveAnswered resolves the plan's waiting approval once every answer
@@ -2618,7 +2621,11 @@ func resolveAnswered(ctx context.Context, store Store, taskID string, revision i
 	if err != nil {
 		return err
 	}
-	if confirmedByAnswers(qs) {
+	switch {
+	case !ConfirmedByAnswers(qs):
+	case slices.ContainsFunc(qs, func(q PlanQuestion) bool { return q.Kind != QuestionConfirmation }):
+		reason = fmt.Sprintf("superseded: every answer is the choice revision %d was planned on, so it is confirmed and its cards file", revision)
+	default:
 		reason = fmt.Sprintf("superseded: revision %d is confirmed, its cards file", revision)
 	}
 	return store.ResolveApprovals(ctx, taskID, ApprovalPlan, "denied", FactoryDecider, reason)
@@ -2630,6 +2637,8 @@ func resolveAnswered(ctx context.Context, store Store, taskID string, revision i
 // A revision with open questions waits.
 func planRequested(ref *PlanRef) (final, why string, findings []string, stop bool) {
 	switch {
+	case len(ref.Filed) > 0 && ref.Confirmed:
+		return "done", fmt.Sprintf("plan revision %d filed %d cards, as its answers confirmed it", ref.Revision, len(ref.Filed)), nil, true
 	case len(ref.Filed) > 0:
 		return "done", fmt.Sprintf("plan revision %d filed %d cards", ref.Revision, len(ref.Filed)), nil, true
 	case len(ref.Refused) > 0 || ref.Answered:
@@ -3540,9 +3549,10 @@ func (r *Runner) restartChildren(ctx context.Context, t Task, repo Repo, revisio
 // revision for 0; none yet answers PlanRef{}, as does the newest while a
 // replan asked at it is pending). A revision that asks none
 // files its cards (fileRevision) and the plan card ends done in the same
-// step; one whose questions all carry their answers goes back to the
-// planner; one with open questions posts the plan and waits for the
-// writers' answers in Needs you: the plan's request names the revision,
+// step, as does one whose every answer keeps it as filed
+// (ConfirmedByAnswers); one whose questions all carry other answers goes
+// back to the planner; one with open questions posts the plan and waits
+// for the writers' answers in Needs you: the plan's request names the revision,
 // and the task waits on a human, its work slot freed. pin is the version
 // the cards are filed under (0: the one in force).
 func (r *Runner) RequestPlan(ctx context.Context, taskID string, revision int, pin int64) (PlanRef, error) {
@@ -3607,13 +3617,13 @@ func (r *Runner) RequestPlan(ctx context.Context, taskID string, revision int, p
 		ref.Filed, ref.Refused = res.Issues, res.Refused
 		return ref, err
 	case open == 0:
-		if confirmedByAnswers(asked) {
+		if ConfirmedByAnswers(asked) {
 			v, err := r.pinnedVersion(ctx, pin)
 			if err != nil {
 				return PlanRef{}, err
 			}
 			res, err := r.fileRevision(ctx, t, repo, v, rev)
-			ref.Filed, ref.Refused = res.Issues, res.Refused
+			ref.Filed, ref.Refused, ref.Confirmed = res.Issues, res.Refused, true
 			return ref, err
 		}
 		ref.Answered = true

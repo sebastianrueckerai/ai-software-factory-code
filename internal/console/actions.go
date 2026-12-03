@@ -221,7 +221,7 @@ func fitting(t factoryd.Task, f capFacts) string {
 		case f.merge:
 			return "`approve_merge` or `deny_merge` decides its merge request"
 		case f.plan:
-			return "answer its open questions (answer). Its next revision with none files the cards, and a change request sends it back to the planner (`request_changes`)"
+			return "answer its open questions (answer). Answers that take the recommended choices file its cards; any other answer, or a change request (`request_changes`), sends it back to the planner"
 		}
 		return "answer it (answer)"
 	case "waiting-poster":
@@ -1000,8 +1000,8 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 		if err != nil {
 			log.Printf("console: questions of revision %d of plan %s: %v", revision, t.ID, err)
 		}
-		if slices.ContainsFunc(qs, func(q factoryd.PlanQuestion) bool { return q.Kind != factoryd.QuestionConfirmation }) {
-			return fmt.Sprintf("Confirmed plan #%d; the answers go to the next planner round.", t.IssueNumber), nil
+		if len(qs) > 0 && !factoryd.ConfirmedByAnswers(qs) {
+			return fmt.Sprintf("Confirmed plan #%d; answers other than the recommended choices go to the next planner round.", t.IssueNumber), nil
 		}
 		return fmt.Sprintf("Confirmed plan #%d; its cards file.", t.IssueNumber), nil
 	case factoryd.DecisionRevise:

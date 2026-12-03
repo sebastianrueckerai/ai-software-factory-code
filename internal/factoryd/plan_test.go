@@ -1479,8 +1479,10 @@ func TestPlanCommentMarker(t *testing.T) {
 // A revision whose every question is the confirmation, decided confirm,
 // is confirmed: the answers resolve the plan's request as the
 // confirmation it was, and RequestPlan files its cards with no planner
-// session. A revise with its words, or a real question answered, sends
-// the planner back.
+// session. So does one whose other questions took their recommended
+// choices, on which the planner filed it. A revise with its words, or a
+// question answered otherwise or with no recommendation, sends the planner
+// back.
 func TestRequestPlanFilesAConfirmedRevision(t *testing.T) {
 	ctx := context.Background()
 	// the plan card running with its spec unconfirmed, so revision 1 asks
@@ -1522,19 +1524,34 @@ func TestRequestPlanFilesAConfirmedRevision(t *testing.T) {
 		t.Fatalf("the revise with words: %+v", ref)
 	}
 
-	asking := testPlan()
-	asking.Questions = []PlanQuestion{{Text: "Which store backs the links?", Choices: []string{"postgres", "sqlite"}}}
-	r, store, _ = rig(asking)
-	requestPlan(t, r)
-	if err := store.AnswerPlanQuestion(ctx, "t-plan", 1, 1, "", "postgres", "alice"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AnswerPlanQuestion(ctx, "t-plan", 1, 2, DecisionConfirm, "", "alice"); err != nil {
-		t.Fatal(err)
-	}
-	val, err = execActivity(t, r, ActivityRequestPlan, "t-plan", 1, int64(7))
-	if ref := getInto[PlanRef](t, val, err); !ref.Answered || ref.Filed != nil {
-		t.Fatalf("the answered question: %+v", ref)
+	for _, c := range []struct {
+		recommended, answer string
+		filed               []int64
+		note, ended         string
+	}{
+		{"", "postgres", nil, "superseded: the planner revises revision 1 with the answers", ""},
+		{"postgres", "sqlite", nil, "superseded: the planner revises revision 1 with the answers", ""},
+		{"postgres", "postgres", []int64{2, 3, 4, 5}, "superseded: every answer is the choice revision 1 was planned on, so it is confirmed and its cards file",
+			"plan revision 1 filed 4 cards, as its answers confirmed it"},
+	} {
+		asking := testPlan()
+		asking.Questions = []PlanQuestion{{Text: "Which store backs the links?", Choices: []string{"postgres", "sqlite"}, Recommended: c.recommended}}
+		r, store, _ = rig(asking)
+		requestPlan(t, r)
+		if err := AnswerPlanQuestions(ctx, store, r.cfg.Workflows, "t-plan", 1, []PlanAnswer{{Idx: 1, Text: c.answer}, {Idx: 2, Decision: DecisionConfirm}}, "alice"); err != nil {
+			t.Fatal(err)
+		}
+		if a := store.approvals[0]; a.Status != "denied" || a.DecisionNote != c.note {
+			t.Fatalf("recommended %q, answer %q: the approval %+v", c.recommended, c.answer, a)
+		}
+		val, err = execActivity(t, r, ActivityRequestPlan, "t-plan", 1, int64(7))
+		ref := getInto[PlanRef](t, val, err)
+		if ref.Answered != (c.filed == nil) || !slices.Equal(ref.Filed, c.filed) {
+			t.Fatalf("recommended %q, answer %q: %+v", c.recommended, c.answer, ref)
+		}
+		if _, why, _, _ := planRequested(&ref); why != c.ended {
+			t.Fatalf("recommended %q, answer %q: the plan card ends %q", c.recommended, c.answer, why)
+		}
 	}
 }
 
