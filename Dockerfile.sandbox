@@ -43,7 +43,7 @@ COPY go.mod go.sum ./
 # undated "off" is the same mode.
 RUN mkdir -p "$HOME/.config/go/telemetry" && printf off > "$HOME/.config/go/telemetry/mode" \
       && sum=$(sha256sum go.sum | awk '{print $1}') \
-      && i=0 && until wget -t 1 -T 60 -O /tmp/go-modules.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/go-modules/$sum/go-modules.tar.gz"; do \
+      && i=0 && until wget -nv -t 1 -T 60 -O /tmp/go-modules.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/go-modules/$sum/go-modules.tar.gz"; do \
            i=$((i+1)); [ "$i" -lt 5 ] || { echo "go-modules: the store did not answer in five tries" >&2; exit 1; }; \
            echo "go-modules: retry $i after a failed fetch"; sleep $((i * 10)); \
          done \
@@ -70,7 +70,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN mkdir -p "$HOME/.config/go/telemetry" && printf off > "$HOME/.config/go/telemetry/mode" \
       && sum=$(sha256sum go.sum | awk '{print $1}') \
-      && i=0 && until wget -t 1 -T 60 -O /tmp/go-modules.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/go-modules/$sum/go-modules.tar.gz"; do \
+      && i=0 && until wget -nv -t 1 -T 60 -O /tmp/go-modules.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/go-modules/$sum/go-modules.tar.gz"; do \
            i=$((i+1)); [ "$i" -lt 5 ] || { echo "go-modules: the store did not answer in five tries" >&2; exit 1; }; \
            echo "go-modules: retry $i after a failed fetch"; sleep $((i * 10)); \
          done \
@@ -96,7 +96,7 @@ RUN CGO_ENABLED=1 go build -tags osusergo -trimpath -buildvcs=false -ldflags='-s
 FROM ${UPSTREAM}docker.io/library/golang:1.26.11@sha256:e38b9d87c900de416a12351135e18daa9e477a79faa60fcb108f9b8279b85f8c AS npm-cache
 COPY opencode-plugin/package-lock.json /tmp/package-lock.json
 RUN sum=$(sha256sum /tmp/package-lock.json | awk '{print $1}') \
-      && i=0 && until wget -t 1 -T 60 -O /tmp/npm-cache.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/npm-cache/$sum/npm-cache.tar.gz"; do \
+      && i=0 && until wget -nv -t 1 -T 60 -O /tmp/npm-cache.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/npm-cache/$sum/npm-cache.tar.gz"; do \
            i=$((i+1)); [ "$i" -lt 5 ] || { echo "npm-cache: the store did not answer in five tries" >&2; exit 1; }; \
            echo "npm-cache: retry $i after a failed fetch"; sleep $((i * 10)); \
          done \

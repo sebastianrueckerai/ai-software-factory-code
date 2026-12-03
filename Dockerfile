@@ -24,7 +24,10 @@ COPY go.mod go.sum ./
 # undated "off" is the same mode.
 RUN mkdir -p "$HOME/.config/go/telemetry" && printf off > "$HOME/.config/go/telemetry/mode" \
       && sum=$(sha256sum go.sum | awk '{print $1}') \
-      && wget -O /tmp/go-modules.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/go-modules/$sum/go-modules.tar.gz" \
+      && i=0 && until wget -nv -t 1 -T 60 -O /tmp/go-modules.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/go-modules/$sum/go-modules.tar.gz"; do \
+           i=$((i+1)); [ "$i" -lt 5 ] || { echo "go-modules: the store did not answer in five tries" >&2; exit 1; }; \
+           echo "go-modules: retry $i after a failed fetch"; sleep $((i * 10)); \
+         done \
       && mkdir -p "$(go env GOMODCACHE)/cache/download" \
       && tar -C "$(go env GOMODCACHE)/cache/download" -xzf /tmp/go-modules.tar.gz \
       && rm /tmp/go-modules.tar.gz \
@@ -49,7 +52,10 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN mkdir -p "$HOME/.config/go/telemetry" && printf off > "$HOME/.config/go/telemetry/mode" \
       && sum=$(sha256sum go.sum | awk '{print $1}') \
-      && wget -O /tmp/go-modules.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/go-modules/$sum/go-modules.tar.gz" \
+      && i=0 && until wget -nv -t 1 -T 60 -O /tmp/go-modules.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/go-modules/$sum/go-modules.tar.gz"; do \
+           i=$((i+1)); [ "$i" -lt 5 ] || { echo "go-modules: the store did not answer in five tries" >&2; exit 1; }; \
+           echo "go-modules: retry $i after a failed fetch"; sleep $((i * 10)); \
+         done \
       && mkdir -p "$(go env GOMODCACHE)/cache/download" \
       && tar -C "$(go env GOMODCACHE)/cache/download" -xzf /tmp/go-modules.tar.gz \
       && rm /tmp/go-modules.tar.gz \

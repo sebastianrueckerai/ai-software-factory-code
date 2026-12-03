@@ -700,6 +700,27 @@ func TestDockerfileDownloadsCarryAChecksum(t *testing.T) {
 	}
 }
 
+// Every wget of the Dockerfiles is GNU wget, which tries 20 times with a
+// read timeout of 900 s and prints progress dots on its own: each runs once
+// per try (-t 1) with a timeout (-T), quiet (-nv), inside the loop of five
+// bounded tries.
+func TestDockerfileWgetsAreBoundedAndQuiet(t *testing.T) {
+	for _, f := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "#") || !strings.Contains(line, "wget ") {
+				continue
+			}
+			if !strings.Contains(line, "until wget -nv -t 1 -T 60 ") {
+				t.Errorf("%s: %q, want until wget -nv -t 1 -T 60", f, strings.TrimSpace(line))
+			}
+		}
+	}
+}
+
 // The warm step dates its source copy and rewrites the cache's times with
 // SOURCE_DATE_EPOCH, and pr.yml's image check and the nightly build the
 // runner without passing it: its ARG carries a number as default, or
