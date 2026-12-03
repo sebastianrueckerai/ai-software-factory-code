@@ -4838,7 +4838,7 @@ func TestPGStoreProverRows(t *testing.T) {
 			{Round: 1, ID: "a", Origin: ProofOriginCriterion, Criterion: "a", Claim: "c", Inputs: "i", Expected: "e", State: ProofFiled,
 				Path: "proofs/a/a_test.go", Suite: "./proofs/a", Name: "TestA", Code: code},
 			{Idx: 2, Origin: ProofOriginHoldout, State: ProofFiled, Path: "proofs/key_log/key_log_test.go", Suite: "./proofs/key_log", Name: "TestKeyLog",
-				Code: "package key_log"},
+				Code: "package key_log", Result: proofMissing, Output: "no test TestKeyLog", Flag: ProofFlagUnrunnable},
 		}
 	}
 	if err := s.FilePlanProofs(ctx, "t-plan", filing("package a")); err != nil {
@@ -4846,11 +4846,13 @@ func TestPGStoreProverRows(t *testing.T) {
 	}
 	again := filing("package a // v2")
 	again[0].Round, again[0].Claim, again[0].Inputs, again[0].Expected = 2, "c2", "i2", "e2"
+	again[0].Result, again[0].Output = proofFailed, "want 400, got 404"
 	if err := s.FilePlanProofs(ctx, "t-plan", again); err != nil {
 		t.Fatal(err)
 	}
 	hold := PlanProof{Idx: 2, Round: 1, ID: "key_log", Origin: ProofOriginHoldout, Claim: "Every key turn lands in the log", Inputs: "three turns of key 7",
-		Expected: "three log rows", State: ProofFiled, Path: "proofs/key_log/key_log_test.go", Suite: "./proofs/key_log", Name: "TestKeyLog", Code: "package key_log"}
+		Expected: "three log rows", State: ProofFiled, Path: "proofs/key_log/key_log_test.go", Suite: "./proofs/key_log", Name: "TestKeyLog", Code: "package key_log",
+		Result: proofMissing, Output: "no test TestKeyLog", Flag: ProofFlagUnrunnable}
 	crit := again[0]
 	crit.Idx = 3
 	if rows, err := s.PlanProofs(ctx, "t-plan"); err != nil || !slices.Equal(rows, []PlanProof{hold, crit}) {
@@ -4860,10 +4862,10 @@ func TestPGStoreProverRows(t *testing.T) {
 		Name: "TestP", Code: "package p"}}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a filing of no such hold-out = %v, want ErrNotFound", err)
 	}
-	if err := s.StorePlanProofs(ctx, "t-plan", map[int]string{2: ProofFlagUnrunnable}); err != nil {
+	if err := s.StorePlanProofs(ctx, "t-plan"); err != nil {
 		t.Fatal(err)
 	}
-	hold.State, hold.Flag, crit.State = ProofStored, ProofFlagUnrunnable, ProofStored
+	hold.State, crit.State = ProofStored, ProofStored
 	if rows, err := s.PlanProofs(ctx, "t-plan"); err != nil || !slices.Equal(rows, []PlanProof{hold, crit}) {
 		t.Fatalf("rows after the store = %+v, %v; want\n%+v", rows, err, []PlanProof{hold, crit})
 	}
@@ -6052,8 +6054,9 @@ func (s *fakeStore) FilePlanProofs(ctx context.Context, id string, filed []PlanP
 		case pp.Origin == ProofOriginHoldout:
 			h := &rows[i]
 			h.State, h.Path, h.Suite, h.Name, h.Code, h.Artifact = ProofFiled, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact
+			h.Result, h.Output, h.Flag = pp.Result, pp.Output, pp.Flag
 		default:
-			pp.Idx, pp.Flag = rows[i].Idx, rows[i].Flag
+			pp.Idx = rows[i].Idx
 			rows[i] = pp
 		}
 	}
@@ -6064,10 +6067,10 @@ func (s *fakeStore) FilePlanProofs(ctx context.Context, id string, filed []PlanP
 	return nil
 }
 
-func (s *fakeStore) StorePlanProofs(ctx context.Context, id string, flags map[int]string) error {
+func (s *fakeStore) StorePlanProofs(ctx context.Context, id string) error {
 	for i, pp := range s.proofs[id] {
 		if pp.State == ProofFiled {
-			s.proofs[id][i].State, s.proofs[id][i].Flag = ProofStored, flags[pp.Idx]
+			s.proofs[id][i].State = ProofStored
 		}
 	}
 	return nil

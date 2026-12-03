@@ -20,8 +20,8 @@ import (
 // against the head, writes each criterion's gate verdict row on the
 // integration card and reports every one not met as a finding. A stored
 // proof's run is its one blind try: green meets its criterion and the
-// proof stays stored; any other outcome, or a flag from its dry run on
-// main, opens it, and its finding hands the builder its code and its
+// proof stays stored; any other outcome, or a flag from its run at main
+// when it was filed, opens it, and its finding hands the builder its code and its
 // output. An opened proof runs from the repository. A carried test
 // criterion (kind test naming its suite and its test's name) with no
 // proof row runs its named test from the tree as an opened proof does:
@@ -78,7 +78,7 @@ const (
 
 // The outcome words of an opening that are no proof* word.
 const (
-	proofFlagged    = "flagged"     // no run: a stored proof its dry run on main flagged
+	proofFlagged    = "flagged"     // no run: a stored proof its run at main flagged
 	proofNoArtifact = "no artifact" // a judgement or human proof's run that wrote no artifact under its name
 )
 
@@ -119,8 +119,8 @@ func (c criterionRun) label() string {
 
 func (c criterionRun) holdout() bool { return c.stored != nil && c.stored.Origin == ProofOriginHoldout }
 
-// flagged: a stored proof its dry run on main flagged, which has no blind
-// try.
+// flagged: a stored proof its run at main flagged when it was filed,
+// which has no blind try.
 func (c criterionRun) flagged() bool { return c.state() == proofBlind && c.stored.Flag != "" }
 
 // gateRuns are the runs the gate makes for p's criteria on its proof
@@ -315,7 +315,7 @@ func criteriaReport(p Plan, head string, runs []criterionRun, results map[string
 				rep.card = append(rep.card, c.held)
 			}
 		case c.flagged():
-			g.Line = c.label() + ": its proof was flagged " + c.stored.Flag + " by its dry run, so it had no blind try"
+			g.Line = c.label() + ": its proof was flagged " + c.stored.Flag + " by its run at main, so it had no blind try"
 			open(proofFlagged, "")
 		case c.checks:
 			at := res.checked[:min(8, len(res.checked))]
@@ -351,10 +351,7 @@ func criteriaReport(p Plan, head string, runs []criterionRun, results map[string
 			g.Outcome, g.Met, g.Line = o.Outcome, o.Outcome == proofPassed, criterionLine(c, res)
 			g.Message, g.Changed = textutil.Truncate(o.Message, maxProofMessage), res.changed
 			blind := c.state() == proofBlind
-			output := textutil.Tail(res.output, maxProofMessage)
-			if o.Outcome == proofFailed || o.Outcome == proofSkipped {
-				output = g.Message
-			}
+			output := proofOutput(o, res.output)
 			switch {
 			case c.kind == CriterionJudgement || c.kind == CriterionHuman:
 				name, at := c.stored.Artifact, ShortSHA(head)
@@ -439,7 +436,7 @@ func openedFinding(o openedProof, head string) string {
 		proofSkipped:    "its blind proof skipped at " + at,
 		proofNoReport:   "its blind proof wrote no report at " + at,
 		proofNoArtifact: "its blind proof wrote no artifact " + o.run.stored.Artifact + " at " + at,
-		proofFlagged:    "its proof was flagged " + o.run.stored.Flag + " by its dry run, so it had no blind try",
+		proofFlagged:    "its proof was flagged " + o.run.stored.Flag + " by its run at main, so it had no blind try",
 	}[o.outcome]
 	s := o.run.label() + ": " + why + ". It is open now. Commit the test below at " + o.run.stored.Path + " and make it pass: " +
 		"fix the implementation, or the test where it is wrong, or raise the question on the card when the criterion cannot hold.\n" +
@@ -698,7 +695,7 @@ func (r *Runner) GateCriteria(ctx context.Context, taskID string, pr int64, comm
 		if pr != 0 {
 			ref = pullRef(pr)
 		}
-		ran, outcomes, err := r.runProofs(ctx, t, repo, ref, commit, "", entries)
+		ran, outcomes, err := r.runProofs(ctx, t, repo, ref, commit, "", entries, proofsBudget)
 		// a pod that ended early leaves the criteria it did not reach
 		// unmet; a hold-out it did not reach is no verdict, so the
 		// activity fails and runs again
@@ -839,7 +836,7 @@ func (r *Runner) proofsPending(ctx context.Context, t Task, rows []PlanProof, p 
 	if err != nil || (named && Final(card.Status) && card.Status != "done") {
 		return false, err
 	}
-	return proverUnfit(r.cfg.Policy(), t.Repository) == "", nil
+	return proverUnfit(r.cfg.Policy()) == "", nil
 }
 
 // criteriaComment is the gate's comment on the pull request: the head, how

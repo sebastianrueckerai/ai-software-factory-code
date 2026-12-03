@@ -525,7 +525,7 @@ func (s *accBatchStore) FilePlanProofs(context.Context, string, []factoryd.PlanP
 	return nil
 }
 
-func (s *accBatchStore) StorePlanProofs(context.Context, string, map[int]string) error { return nil }
+func (s *accBatchStore) StorePlanProofs(context.Context, string) error { return nil }
 
 func (s *accBatchStore) OpenPlanProof(context.Context, string, int) (bool, error) { return false, nil }
 

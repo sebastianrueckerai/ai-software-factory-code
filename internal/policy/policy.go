@@ -1117,6 +1117,10 @@ const (
 	DigestPartTime = 30 * time.Second
 )
 
+// ProofsBudget is the time one file_proofs call has for its run at main,
+// inside the same 600 s.
+const ProofsBudget = 570 * time.Second
+
 // LookTypeRefusal is analyze_image's refusal of the file or image name
 // that is of type ct.
 func LookTypeRefusal(name, ct string) string {

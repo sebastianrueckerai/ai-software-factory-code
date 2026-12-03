@@ -1264,22 +1264,22 @@ func TestCardDigestShowsTheProversFilingsAndTheStore(t *testing.T) {
 	g := planRig(t, proverPlan(), proofRow(1, "size_bound", ProofStored), proofRow(2, "door", ProofStored), proofRow(3, "reads_calm", ProofStored),
 		storedKeyLog())
 	g.event(40, EventProofsFiled, FactoryDecider, jsonDetail(t, `{"prover": "t-prove", "filing": 1,
-		"proofs": [{"criterion": "size_bound", "path": "proofs/size_bound/size_bound_test.go", "suite": "./proofs/size_bound", "name": "TestSizeBound", "outcome": "red"},
-			{"criterion": "holdout-4", "outcome": "red"}],
+		"proofs": [{"criterion": "size_bound", "path": "proofs/size_bound/size_bound_test.go", "suite": "./proofs/size_bound", "name": "TestSizeBound"},
+			{"criterion": "holdout-4"}],
 		"refusals": ["file_proofs: no proof for reads_calm", "file_proofs: no proof for door"]}`))
 	g.event(45, EventProofsFiled, FactoryDecider, jsonDetail(t, `{"prover": "t-prove", "filing": 2,
-		"proofs": [{"criterion": "size_bound", "path": "proofs/size_bound/size_bound_test.go", "suite": "./proofs/size_bound", "name": "TestSizeBound", "outcome": "red"},
-			{"criterion": "door", "path": "proofs/door/door_test.go", "suite": "./proofs/door", "name": "TestDoor", "outcome": "red"},
-			{"criterion": "reads_calm", "path": "proofs/reads_calm/reads_calm_test.go", "suite": "./proofs/reads_calm", "name": "TestReadsCalm", "outcome": "green"},
-			{"criterion": "holdout-4", "outcome": "red"}],
+		"proofs": [{"criterion": "size_bound", "path": "proofs/size_bound/size_bound_test.go", "suite": "./proofs/size_bound", "name": "TestSizeBound", "outcome": "failed"},
+			{"criterion": "door", "path": "proofs/door/door_test.go", "suite": "./proofs/door", "name": "TestDoor", "outcome": "missing"},
+			{"criterion": "reads_calm", "path": "proofs/reads_calm/reads_calm_test.go", "suite": "./proofs/reads_calm", "name": "TestReadsCalm", "outcome": "passed"},
+			{"criterion": "holdout-4", "outcome": "failed"}],
 		"refusals": []}`))
 	g.event(60, EventProofsStored, FactoryDecider, jsonDetail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound", "door", "reads_calm", "holdout-4"],
-		"flagged": [{"criterion": "door", "flag": "green on main"}]}`))
+		"flagged": [{"criterion": "door", "flag": "unrunnable"}]}`))
 	d := g.digest(t)
 	want := []DigestStep{
-		{Kind: "proofs", Actor: "prover", Outcome: "filing 1: 2 red on main, 2 refused"},
-		{Kind: "proofs", Actor: "prover", Outcome: "filing 2: 3 red on main, 1 green on main"},
-		{Kind: "proofs", Actor: "factoryd", Outcome: "4 stored, 1 flagged green on main"},
+		{Kind: "proofs", Actor: "prover", Outcome: "filing 1: 2 refused"},
+		{Kind: "proofs", Actor: "prover", Outcome: "filing 2: 2 failed at main, 1 missing at main, 1 passed at main"},
+		{Kind: "proofs", Actor: "factoryd", Outcome: "4 stored, 1 flagged unrunnable"},
 	}
 	if len(d.Steps) != 4 || d.Steps[0].Kind != "filed" {
 		t.Fatalf("Steps = %+v, want filed and three proofs steps", d.Steps)
@@ -1290,8 +1290,8 @@ func TestCardDigestShowsTheProversFilingsAndTheStore(t *testing.T) {
 		}
 	}
 	render := d.Render()
-	for _, w := range []string{"#1410 · plan #1410 size-doors · proofs 4 of 4 stored · budget", "   2 +0:40   proofs by prover       → filing 1: 2 red on main, 2 refused\n",
-		"   4 +1:00   proofs by factoryd     → 4 stored, 1 flagged green on main\n"} {
+	for _, w := range []string{"#1410 · plan #1410 size-doors · proofs 4 of 4 stored · budget", "   2 +0:40   proofs by prover       → filing 1: 2 refused\n",
+		"   4 +1:00   proofs by factoryd     → 4 stored, 1 flagged unrunnable\n"} {
 		if !strings.Contains(render, w) {
 			t.Fatalf("Render =\n%s\nwant it to hold %q", render, w)
 		}
@@ -1306,10 +1306,11 @@ func TestCardDigestShowsTheProversFilingsAndTheStore(t *testing.T) {
 		surfaces = append(surfaces, got)
 	}
 	for n, wants := range map[int][]string{
-		2: {"\nprover t-prove, filing 1\n", "\nsize_bound red on main: TestSizeBound in ./proofs/size_bound at proofs/size_bound/size_bound_test.go\n",
-			"\nholdout-4 red on main\n", "\nrefused: file_proofs: no proof for reads_calm\n", "\nrefused: file_proofs: no proof for door\n"},
-		3: {"\nprover t-prove, filing 2\n", "\nreads_calm green on main: TestReadsCalm in ./proofs/reads_calm at proofs/reads_calm/reads_calm_test.go\n"},
-		4: {"\nprover t-prove at m0\n", "\nsize_bound stored\n", "\ndoor stored, flagged green on main\n", "\nholdout-4 stored\n"},
+		2: {"\nprover t-prove, filing 1\n", "\nsize_bound: TestSizeBound in ./proofs/size_bound at proofs/size_bound/size_bound_test.go\n",
+			"\nholdout-4\n", "\nrefused: file_proofs: no proof for reads_calm\n", "\nrefused: file_proofs: no proof for door\n"},
+		3: {"\nprover t-prove, filing 2\n", "\nreads_calm passed at main: TestReadsCalm in ./proofs/reads_calm at proofs/reads_calm/reads_calm_test.go\n",
+			"\nholdout-4 failed at main\n"},
+		4: {"\nprover t-prove at m0\n", "\nsize_bound stored\n", "\ndoor stored, flagged unrunnable\n", "\nholdout-4 stored\n"},
 	} {
 		for _, w := range wants {
 			if !strings.Contains(surfaces[n], w) {
@@ -1530,10 +1531,10 @@ func TestOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 	}
 }
 
-func TestCardDigestFlagsAProofTheDryRunFlagged(t *testing.T) {
+func TestCardDigestFlagsAProofTheRunAtMainFlagged(t *testing.T) {
 	g := planRig(t, proverPlan())
 	g.event(30, EventProofsStored, FactoryDecider, jsonDetail(t, `{"prover": "t-prove", "commit": "m0", "stored": ["size_bound", "door", "reads_calm", "holdout-4"],
-		"flagged": [{"criterion": "door", "flag": "green on main"}, {"criterion": "holdout-4", "flag": "unrunnable"}]}`))
+		"flagged": [{"criterion": "door", "flag": "unrunnable"}, {"criterion": "holdout-4", "flag": "unrunnable"}]}`))
 	d := g.digest(t)
 	if len(d.Steps) != 2 {
 		t.Fatalf("Steps = %+v, want filed and the store", d.Steps)
@@ -1541,7 +1542,7 @@ func TestCardDigestFlagsAProofTheDryRunFlagged(t *testing.T) {
 	if want := []DigestFlag{{"prover_refused_thrice", "door"}, {"prover_refused_thrice", "holdout-4"}}; !slices.Equal(d.Flags, want) {
 		t.Fatalf("Flags = %v, want %v", d.Flags, want)
 	}
-	if got, want := d.Steps[1].Outcome, "4 stored, 1 flagged green on main, 1 flagged unrunnable"; got != want {
+	if got, want := d.Steps[1].Outcome, "4 stored, 2 flagged unrunnable"; got != want {
 		t.Fatalf("step 2 outcome = %q, want %q", got, want)
 	}
 	clean := planRig(t, proverPlan())

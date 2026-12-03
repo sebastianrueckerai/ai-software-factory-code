@@ -207,6 +207,9 @@ type Runner struct {
 	liveMu  sync.Mutex
 	live    map[string]*liveSession // by task: its running session
 	sandbox map[string][2]string    // by task: namespace and name of its running sandbox pod
+	// proofsMu orders a prover's filing, which stores while its session
+	// runs, against the store after the session (storeProofs)
+	proofsMu sync.Mutex
 	// starting is when the task's session began its start check-in, by
 	// task, until the check-in ends
 	starting map[string]time.Time
@@ -461,14 +464,17 @@ func (r *Runner) takeFiled(taskID string) (PlanResult, bool) {
 }
 
 // trackPod names the task's running sandbox pod for the gate supervisor
-// until the returned func.
+// until the returned func; a pod named already stays named.
 func (r *Runner) trackPod(taskID, ns, name string) (untrack func()) {
 	r.liveMu.Lock()
 	defer r.liveMu.Unlock()
 	if r.sandbox == nil {
 		r.sandbox = map[string][2]string{}
 	}
-	r.sandbox[taskID] = [2]string{ns, name}
+	// a runner pod a session starts leaves the session's pod named
+	if _, ok := r.sandbox[taskID]; !ok {
+		r.sandbox[taskID] = [2]string{ns, name}
+	}
 	return func() {
 		r.liveMu.Lock()
 		defer r.liveMu.Unlock()
@@ -495,6 +501,18 @@ func (r *Runner) startCheckin(taskID string) (done func()) {
 			delete(r.starting, taskID)
 		}
 	}
+}
+
+// sessionDone is the channel that closes when task id's live session
+// ends; ok false when the task has none in this factoryd.
+func (r *Runner) sessionDone(id string) (done <-chan struct{}, ok bool) {
+	r.liveMu.Lock()
+	defer r.liveMu.Unlock()
+	ls, ok := r.live[id]
+	if !ok {
+		return nil, false
+	}
+	return ls.done, true
 }
 
 func (r *Runner) sandboxPod(taskID string) (ns, name string, ok bool) {
@@ -715,8 +733,8 @@ type sessionSpec struct {
 	// facts is factoryd's FACTS line for the brief
 	facts string
 	// agentTime is RunSession's SessionInput.AgentTime, the card's whole
-	// agent time, and reportSession's the class's time less its reserve
-	// (reportTime); checkIn is TaskConfig's. They are supervisorConfig's
+	// agent time, and reportSession's the class's time; checkIn is
+	// TaskConfig's. They are supervisorConfig's
 	// WallClockCap and CheckIn, and the session's deadline.
 	agentTime, checkIn time.Duration
 	// checkinExtra is the time the workflow added to the session's activity

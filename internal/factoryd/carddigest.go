@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -624,7 +625,7 @@ func readProofsEvent(e Event) (d proofsEvent, ok bool) {
 }
 
 // proofsEventStep is a proofs_filed or proofs_stored event's step: a
-// filing's outcomes on main and its refusals, by the prover; the store's
+// filing's results at main and its refusals, by the prover; the store's
 // count and its flags, by factoryd, the flagged ids its state; a detail
 // that does not decode says so.
 func proofsEventStep(s DigestStep, e Event) DigestStep {
@@ -645,12 +646,14 @@ func proofsEventStep(s DigestStep, e Event) DigestStep {
 		}
 	}
 	if e.Kind == EventProofsFiled {
-		on := map[string]int{}
+		at := map[string]int{}
 		for _, p := range d.Proofs {
-			on[p.Outcome]++
+			if p.Outcome != "" {
+				at[p.Outcome]++
+			}
 		}
-		for _, o := range []string{onMainRed, onMainGreen, onMainUnrunnable} {
-			counted(on[o], o+" on main")
+		for _, o := range slices.Sorted(maps.Keys(at)) {
+			counted(at[o], o+" at main")
 		}
 		counted(len(d.Refusals), "refused")
 		s.Actor, s.Outcome = "prover", fmt.Sprintf("filing %d: %s", d.Filing, cmp.Or(strings.Join(parts, ", "), "no entry"))
@@ -663,7 +666,7 @@ func proofsEventStep(s DigestStep, e Event) DigestStep {
 		ids[i] = f.Criterion
 	}
 	parts = []string{fmt.Sprintf("%d stored", len(d.Stored))}
-	for _, f := range []string{ProofFlagGreen, ProofFlagUnrunnable} {
+	for _, f := range slices.Sorted(maps.Keys(flags)) {
 		counted(flags[f], "flagged "+f)
 	}
 	s.Actor, s.Outcome, s.state = FactoryDecider, strings.Join(parts, ", "), strings.Join(ids, " ")

@@ -79,7 +79,7 @@ func proofRows() []PlanProof {
 		{Idx: 2, Origin: ProofOriginCriterion, Criterion: "group_open", ID: "group_open", Suite: "./acceptance", Name: "TestGroupOpen",
 			Path: "acceptance/group_open_test.go", Code: "package acceptance", State: ProofOpened},
 		{Idx: 3, Origin: ProofOriginCriterion, Criterion: "door", ID: "door", Suite: "proofs/door", Name: "TestDoor",
-			Path: "proofs/door/door_test.go", Code: "package door", State: ProofStored, Flag: ProofFlagGreen},
+			Path: "proofs/door/door_test.go", Code: "package door", State: ProofStored, Flag: ProofFlagUnrunnable},
 		{Idx: 4, Origin: ProofOriginHoldout, ID: "key_log", Suite: "proofs/key_log", Name: "TestKeyLog",
 			Path: "proofs/key_log/key_log_test.go", Code: "package key_log", State: ProofStored},
 		{Idx: 5, Origin: ProofOriginHoldout, ID: "kept_out", Claim: "a kept claim", State: ProofOkayed},
@@ -139,7 +139,7 @@ func blindRows() []PlanProof {
 			Path: "proofs/size_bound/size_bound_test.go", Code: sizeBoundCode},
 		{Idx: 2, Origin: ProofOriginCriterion, Criterion: "group_open", ID: "group_open", State: ProofOpened, Suite: "./acceptance", Name: "TestGroupOpen",
 			Path: "acceptance/group_open_test.go", Code: "package acceptance // group_open v1"},
-		{Idx: 3, Origin: ProofOriginCriterion, Criterion: "door", ID: "door", State: ProofStored, Flag: ProofFlagGreen, Suite: "proofs/door", Name: "TestDoor",
+		{Idx: 3, Origin: ProofOriginCriterion, Criterion: "door", ID: "door", State: ProofStored, Flag: ProofFlagUnrunnable, Suite: "proofs/door", Name: "TestDoor",
 			Path: "proofs/door/door_test.go", Code: "package door // flagged"},
 		{Idx: 4, Origin: ProofOriginHoldout, ID: "key_log", Claim: "Every key turn lands in the log", Inputs: "three turns of key 7", Expected: "three log rows",
 			State: ProofStored, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"},
@@ -282,7 +282,7 @@ func TestOpenedFindingCarriesTheCriterionTheCodeAndTheOutput(t *testing.T) {
 		}
 	}
 	door := openedProof{run: runs[2], outcome: proofFlagged, text: "The criterion: A door opens for its key. Inputs: POST /doors/1/open with key 7. Expected: 200."}
-	if got, want := openedFinding(door, "c1"), "criterion door: its proof was flagged green on main by its dry run, so it had no blind try. It is open now. "+
+	if got, want := openedFinding(door, "c1"), "criterion door: its proof was flagged unrunnable by its run at main, so it had no blind try. It is open now. "+
 		"Commit the test below at proofs/door/door_test.go and make it pass: "+
 		"fix the implementation, or the test where it is wrong, or raise the question on the card when the criterion cannot hold.\n"+
 		"The criterion: A door opens for its key. Inputs: POST /doors/1/open with key 7. Expected: 200.\n"+
@@ -1165,11 +1165,11 @@ func TestGateCriteriaRunsTheStoredProofs(t *testing.T) {
 	lines := []string{
 		"criterion size_bound: TestSizeBound in ./proofs/size_bound passed",
 		"criterion group_open: TestGroupOpen in ./acceptance failed: Failed --- FAIL: TestGroupOpen (0.00s)",
-		"criterion door: its proof was flagged green on main by its dry run, so it had no blind try",
+		"criterion door: its proof was flagged unrunnable by its run at main, so it had no blind try",
 		"Criterion no_proof has no stored proof: the prover filed before a later revision added it.",
 		"criterion all_green: the required checks passed on c1",
 		"Criterion judged has no stored proof: the prover filed before a later revision added it.",
-		"hold-out never_red: its proof was flagged unrunnable by its dry run, so it had no blind try",
+		"hold-out never_red: its proof was flagged unrunnable by its run at main, so it had no blind try",
 	}
 	if len(res.Findings) != 3 || res.Findings[0] != lines[1] || !strings.HasPrefix(res.Findings[1], lines[2]+". It is open now.") ||
 		!strings.HasPrefix(res.Findings[2], lines[6]+". It is open now.") ||
@@ -1308,7 +1308,7 @@ func TestGateCriteriaOpensTheBlindProofsThatAreNotGreen(t *testing.T) {
 	lines := []string{
 		"criterion size_bound: TestSizeBound in ./proofs/size_bound failed: Failed === RUN TestSizeBound size_bound_test.go:12: want 3.75, got 3.5 --- FAIL: TestSizeBound (0.00s)",
 		"criterion group_open: TestGroupOpen in ./acceptance passed",
-		"criterion door: its proof was flagged green on main by its dry run, so it had no blind try",
+		"criterion door: its proof was flagged unrunnable by its run at main, so it had no blind try",
 		late,
 		"criterion all_green: the required checks passed on c1",
 		lateJudged,
@@ -1340,7 +1340,7 @@ func TestGateCriteriaOpensTheBlindProofsThatAreNotGreen(t *testing.T) {
 	wantEvents := []map[string]any{
 		{"criterion": "size_bound", "head": "c1", "outcome": proofFailed, "message": sizeBoundMsg, "path": "proofs/size_bound/size_bound_test.go",
 			"suite": "./proofs/size_bound", "name": "TestSizeBound", "code": sizeBoundCode},
-		{"criterion": "door", "head": "c1", "outcome": proofFlagged, "message": ProofFlagGreen, "path": "proofs/door/door_test.go",
+		{"criterion": "door", "head": "c1", "outcome": proofFlagged, "message": ProofFlagUnrunnable, "path": "proofs/door/door_test.go",
 			"suite": "./proofs/door", "name": "TestDoor", "code": "package door // flagged"},
 		{"criterion": "key_log", "head": "c1", "outcome": proofFailed, "message": "Failed\n--- FAIL: TestKeyLog (0.00s)", "path": "proofs/key_log/key_log_test.go",
 			"suite": "./proofs/key_log", "name": "TestKeyLog", "code": "package key_log", "holdout": "Every key turn lands in the log: three turns of key 7: three log rows"},

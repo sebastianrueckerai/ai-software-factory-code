@@ -408,7 +408,10 @@ func proofsEventDetail(b *strings.Builder, e Event) {
 	}
 	fmt.Fprintf(b, "prover %s, filing %d\n", d.Prover, d.Filing)
 	for _, p := range d.Proofs {
-		line := cmp.Or(p.Criterion, "(no criterion)") + " " + p.Outcome + " on main"
+		line := cmp.Or(p.Criterion, "(no criterion)")
+		if p.Outcome != "" {
+			line += " " + p.Outcome + " at main"
+		}
 		if p.Path != "" {
 			line += fmt.Sprintf(": %s in %s at %s", p.Name, p.Suite, p.Path)
 		}

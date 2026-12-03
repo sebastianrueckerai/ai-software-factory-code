@@ -1170,7 +1170,7 @@ func TestFactorydEscalateClientRetriesThroughARestart(t *testing.T) {
 // proofIn is a valid file_proofs entry as a tool call's arguments carry it.
 func proofIn(id, code string) map[string]any {
 	return map[string]any{"criterion": id, "path": "proofs/" + id + "/" + id + "_test.go", "suite": "./proofs/" + id, "name": "TestSizeBound",
-		"code": code, "outcome": "red"}
+		"code": code}
 }
 
 // file_proofs is the prover's filing in the session it runs in: a refused
@@ -1194,14 +1194,14 @@ func TestFileProofsTool(t *testing.T) {
 	}
 	e.proofs.res = ProofsFiled{Filing: 2, Left: 1}
 	text, isErr = e.call(t, policy.ToolFileProofs, args)
-	if want := "filing 2 stands; factoryd runs every test on main after this session. Filings left: 1. You may end the session."; isErr || text != want {
+	if want := "filing 2 stands with each test's run at main. Filings left: 1. You may end the session."; isErr || text != want {
 		t.Fatalf("accepted = %q (%v), want %q", text, isErr, want)
 	}
 	if a := e.lastAudit(t); a.Decision != "proofs_filed" || a.Reason != "filing 2, 1 proofs" {
 		t.Fatalf("audit = %+v", a)
 	}
 	want := []ProofIn{{Criterion: "size_bound", Path: "proofs/size_bound/size_bound_test.go", Suite: "./proofs/size_bound", Name: "TestSizeBound",
-		Code: "package size_bound", Outcome: "red"}}
+		Code: "package size_bound"}}
 	if len(e.proofs.calls) != 3 || e.proofs.calls[0] != "42" || !slices.Equal(e.proofs.in[2], want) {
 		t.Fatalf("filer calls = %v %+v, want task 42 with the entries as given", e.proofs.calls, e.proofs.in)
 	}
@@ -1274,7 +1274,7 @@ func TestFileProofsSchemaIsAPlainArray(t *testing.T) {
 	}
 	proofs := schema.Properties["proofs"]
 	if fmt.Sprint(proofs.Type) != "array" || fmt.Sprint(proofs.Items.Type) != "object" ||
-		!slices.Equal(proofs.Items.Required, []string{"criterion", "path", "suite", "name", "code", "outcome"}) {
+		!slices.Equal(proofs.Items.Required, []string{"criterion", "path", "suite", "name", "code"}) {
 		t.Fatalf("proofs = %+v in %s", proofs, b)
 	}
 }

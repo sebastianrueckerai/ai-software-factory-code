@@ -1062,13 +1062,13 @@ func (r *Runner) proofRuns(ctx context.Context, t Task, repo Repo, ref, commit, 
 	return runs, runErr, err
 }
 
-// runProofs runs entries through proofRuns and answers the runs it read
+// runProofs runs entries through proofRuns within budget and answers the runs it read
 // beside each entry's outcome, by its id. A pod that ended before it
 // reported every entry returns them with a *proofsEnded: the entries it
 // reached keep theirs, the rest are no report. A worker that ran no entry
 // and says why, as a fetch that failed for good, is a *startFailure.
-func (r *Runner) runProofs(ctx context.Context, t Task, repo Repo, ref, commit, at string, entries []harness.Proof) (runs map[string]harness.ProofRun, outcomes map[string]proofOutcome, err error) {
-	runs, runErr, err := r.proofRuns(ctx, t, repo, ref, commit, at, entries, proofsBudget)
+func (r *Runner) runProofs(ctx context.Context, t Task, repo Repo, ref, commit, at string, entries []harness.Proof, budget time.Duration) (runs map[string]harness.ProofRun, outcomes map[string]proofOutcome, err error) {
+	runs, runErr, err := r.proofRuns(ctx, t, repo, ref, commit, at, entries, budget)
 	ended := errors.Is(err, errLogEnded)
 	if err != nil && !ended {
 		return nil, nil, err
@@ -1188,7 +1188,8 @@ const podStartWait = 10 * time.Minute
 // runnerPod creates the runner pod of spec in the task's namespace, awaits
 // its start and hands it to read. A pod whose log ended before its report
 // has its death read and stored; a platform death wraps read's error in a
-// *platformEnd.
+// *platformEnd. A pod that ctx ends is deleted, so it holds no share of
+// the namespace's quota.
 func (r *Runner) runnerPod(ctx context.Context, t Task, spec map[string]any, read func(ns, podName string) error) error {
 	ns, podName := r.agentNamespace(t.ID), "repro-"+strings.TrimPrefix(newID("s-"), "s-")
 	created := time.Now()
@@ -1196,6 +1197,14 @@ func (r *Runner) runnerPod(ctx context.Context, t Task, spec map[string]any, rea
 		return fmt.Errorf("create pod: %w", err)
 	}
 	defer r.trackPod(t.ID, ns, podName)()
+	defer func() {
+		if ctx.Err() == nil {
+			return
+		}
+		if err := r.kube.DeletePod(context.WithoutCancel(ctx), ns, podName); err != nil && !errors.Is(err, ErrNotFound) {
+			log.Printf("task %s: delete runner pod %s: %v", t.ID, podName, err)
+		}
+	}()
 	pod, err := r.awaitPodStart(ctx, ns, podName, podStartWait, nil)
 	if err != nil {
 		return err

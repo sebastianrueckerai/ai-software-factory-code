@@ -235,7 +235,7 @@ activities, each with a timeline step and a comment on the pull request:
    `OpenPlanProof` turns its row opened, the event `proof_opened` lands
    on the card and the plan once per head, and a finding hands the
    builder the criterion, the proof's code and the run's output. A proof
-   its dry run on main flagged opens without a blind try. An opened proof
+   its run at main flagged opens without a blind try. An opened proof
    that runs red, or whose file is gone or not at its path in the head,
    is a finding.
    A judgement or human criterion's proof writes an artifact, which the
@@ -900,12 +900,30 @@ The criteria sweep opens one prover for an open plan that owes proofs,
 once its foundation card is done, or at once for a plan without one: a
 report task of source `prover` and class `prover` at main's head. Its
 session writes one test per criterion of kind test, judgement and human
-and per okayed hold-out on main, runs each itself and files the set
-through `file_proofs`, three filings at most, the last that passed
-standing. After
-the session factoryd dry-runs the last filing on main and stores the
-rows in `plan_proofs`, flagged when a test was green or unrunnable
-there, and a flagged proof opens at the gate without a blind try. A
+and per okayed hold-out on main and files the set through `file_proofs`,
+three filings at most, the last that passed standing. The call checks
+the set's shape. A set of the right shape runs at main inside the same
+call: one runner pod in the session's namespace fetches main's head,
+checks out the commit the session read and runs every test, within 570
+seconds (the call's bound), its worker's budget 450 of them. Each test's
+result decides on it:
+
+- A test of kind test that fails, and a judgement's or a human's test
+  that runs to a verdict and writes its artifact, stand.
+- A test of kind test that passes proves nothing: the call refuses it in
+  every filing and names the test.
+- Any other result is unclear: the test did not build, the report names
+  no test of that name, the test was skipped, the run wrote no report, or
+  a judgement's or a human's test wrote no artifact. The call refuses it
+  with the result and the run's output, so the prover corrects the test
+  or files it again unchanged. The third filing stores it flagged
+  `unrunnable`, and a flagged proof opens at the gate without a blind
+  try.
+
+A run that does not finish (the pod does not start, the fetch fails, the
+bound passes) counts no filing. Each row keeps its result (`result`) and
+the run's output (`output`, at most 4 KiB) in `plan_proofs`. After the
+session factoryd stores the last accepted filing's rows as they are. A
 hold-out is a claim with its inputs and expected numbers and no code,
 shown as `holdout-<idx>` outside the prover's brief.
 

@@ -4,12 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http/httptest"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -76,9 +76,9 @@ func keyLog() PlanProof {
 		Inputs: "three turns of key 7", Expected: "three log rows", State: ProofOkayed}
 }
 
-// filedEntry is a valid entry for id: its own file and package, red on main.
+// filedEntry is a valid entry for id: its own file and package.
 func filedEntry(id, name string) FiledProof {
-	return FiledProof{Criterion: id, Path: "proofs/" + id + "/" + id + "_test.go", Suite: "./proofs/" + id, Name: name, Code: "package " + id, Outcome: onMainRed}
+	return FiledProof{Criterion: id, Path: "proofs/" + id + "/" + id + "_test.go", Suite: "./proofs/" + id, Name: name, Code: "package " + id}
 }
 
 // validFiling is one valid entry per proof proverPlan with keyLog owes.
@@ -119,6 +119,78 @@ func seedProver(t *testing.T, store *fakeStore, p Plan, rows ...PlanProof) {
 	}
 }
 
+// liveProver registers t-prove's session as running in r, in its
+// namespace on kube, until the test ends.
+func liveProver(t *testing.T, r *Runner, kube *fakeKube) {
+	t.Helper()
+	if err := kube.CreateNamespace(context.Background(), r.agentNamespace("t-prove"), nil); err != nil && !errors.Is(err, ErrAlreadyExists) {
+		t.Fatal(err)
+	}
+	_, end := r.liveSession("t-prove", sessionWorker{})
+	t.Cleanup(end)
+}
+
+// filingAtMain runs file, a filing whose run at main is pod number pod of
+// kube, and has that pod print body.
+func filingAtMain[T any](t *testing.T, kube *fakeKube, pod int, body string, file func() (T, error)) T {
+	t.Helper()
+	type filed struct {
+		res T
+		err error
+	}
+	ch := make(chan filed, 1)
+	go func() {
+		res, err := file()
+		ch <- filed{res, err}
+	}()
+	for {
+		select {
+		case f := <-ch:
+			t.Fatalf("the filing ended before its run at main: %+v, %v", f.res, f.err)
+		default:
+		}
+		kube.mu.Lock()
+		n := len(kube.podOrder)
+		kube.mu.Unlock()
+		if n > pod {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	kube.scriptPods(pod, body)
+	f := <-ch
+	if f.err != nil {
+		t.Fatal(f.err)
+	}
+	return f.res
+}
+
+// fileAtMain files proofs as t-prove's session; its run at main is pod
+// number pod of kube, which prints body.
+func fileAtMain(t *testing.T, r *Runner, kube *fakeKube, pod int, proofs []FiledProof, body string) ProofsFiled {
+	t.Helper()
+	return filingAtMain(t, kube, pod, body, func() (ProofsFiled, error) { return r.FileProofs(context.Background(), "t-prove", proofs) })
+}
+
+// redRun is entry id's run at main of its test name, failing as a proof
+// of kind test must.
+func redRun(t *testing.T, id, name string) harness.ProofRun {
+	return harness.ProofRun{ID: id, Exit: 1, Report: junitGz(t, wrap(`<testcase name="`+name+`"><failure message="Failed">want 400, got 404</failure></testcase>`))}
+}
+
+// redMessage is a redRun's output as a row keeps it.
+const redMessage = "Failed\nwant 400, got 404"
+
+// fitLines are the runs at main of validFiling, each as its kind must be
+// before the feature is built: the tests failing, the judgement passing
+// with its artifact.
+func fitLines(t *testing.T) string {
+	return proofLines(redRun(t, "size_bound", "TestSizeBound"), redRun(t, "door", "TestDoor"),
+		harness.ProofRun{ID: "reads_calm", Report: junitGz(t, wrap(`<testcase name="TestReadsCalm"></testcase>`)),
+			Artifacts: map[string][]byte{"reads_calm.html": []byte("<p>no page yet</p>")}},
+		redRun(t, "holdout-4", "TestKeyLog"))
+}
+
 // planEvents are t-plan's events of kind, oldest first.
 func planEvents(store *fakeStore, kind string) []Event {
 	var out []Event
@@ -138,10 +210,10 @@ func TestProofFindingsCheckTheShape(t *testing.T) {
 		calm := filedEntry("reads_calm", "TestReadsCalm")
 		calm.Artifact = "reads_calm.html"
 		pages := filedEntry("pages_ok", "TestPagesOk")
-		pages.Outcome, pages.Artifact = onMainGreen, "pages_ok.txt"
+		pages.Artifact = "pages_ok.txt"
 		return []FiledProof{filedEntry("size_bound", "TestSizeBound"), calm, pages, filedEntry("key_log", "TestKeyLog")}
 	}
-	if got := proofFindings(due, valid(), false); got != nil {
+	if got := proofFindings(due, valid()); got != nil {
 		t.Fatalf("the valid filing = %q, want no finding", got)
 	}
 	const path = `file_proofs: size_bound: path `
@@ -177,21 +249,13 @@ func TestProofFindingsCheckTheShape(t *testing.T) {
 		"no code": {func(f []FiledProof) []FiledProof { f[0].Code = ""; return f }, []string{"file_proofs: size_bound: code is empty"}},
 		"too much code": {func(f []FiledProof) []FiledProof { f[0].Code = strings.Repeat("x", 16385); return f },
 			[]string{"file_proofs: size_bound: code is 16385 bytes, at most 16384"}},
-		"no such outcome": {func(f []FiledProof) []FiledProof { f[0].Outcome = "passed"; return f },
-			[]string{`file_proofs: size_bound: outcome "passed": red, green or unrunnable`}},
-		"green on main": {func(f []FiledProof) []FiledProof { f[0].Outcome = onMainGreen; return f },
-			[]string{"file_proofs: size_bound: your run on main was green: a test of kind test must fail there, where the feature is not built yet"}},
-		"a hold-out unrunnable": {func(f []FiledProof) []FiledProof { f[3].Outcome = onMainUnrunnable; return f },
-			[]string{"file_proofs: key_log: your run on main was unrunnable: a test of kind test must run there and fail"}},
-		"a judgement unrunnable": {func(f []FiledProof) []FiledProof { f[1].Outcome = onMainUnrunnable; return f },
-			[]string{"file_proofs: reads_calm: your run on main was unrunnable: a test of kind judgement must run there and write its artifact"}},
 		"a test's artifact": {func(f []FiledProof) []FiledProof { f[0].Artifact = "x.txt"; return f },
 			[]string{"file_proofs: size_bound: a test of kind test writes no artifact"}},
 		"a human's artifact elsewhere": {func(f []FiledProof) []FiledProof { f[2].Artifact = "pages_ok/shot.png"; return f },
 			[]string{"file_proofs: pages_ok: a human criterion names the file its test writes under CHECK_ARTIFACTS: pages_ok or pages_ok.<ext>"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := proofFindings(due, tc.change(valid()), false); !slices.Equal(got, tc.want) {
+			if got := proofFindings(due, tc.change(valid())); !slices.Equal(got, tc.want) {
 				t.Fatalf("findings =\n%q\nwant\n%q", got, tc.want)
 			}
 		})
@@ -200,13 +264,13 @@ func TestProofFindingsCheckTheShape(t *testing.T) {
 		f := valid()
 		f[1].Artifact = artifact
 		want := []string{"file_proofs: reads_calm: a judgement criterion names the file its test writes under CHECK_ARTIFACTS: reads_calm or reads_calm.<ext>"}
-		if got := proofFindings(due, f, false); !slices.Equal(got, want) {
+		if got := proofFindings(due, f); !slices.Equal(got, want) {
 			t.Errorf("artifact %q: findings = %q, want %q", artifact, got, want)
 		}
 	}
 	f := valid()
 	f[1].Artifact = "reads_calm"
-	if got := proofFindings(due, f, false); got != nil {
+	if got := proofFindings(due, f); got != nil {
 		t.Errorf("the artifact named by the criterion alone = %q, want no finding", got)
 	}
 }
@@ -217,16 +281,15 @@ func TestProofFindingsLogAHoldoutByItsEntryAlone(t *testing.T) {
 	due := []proofDue{{"size_bound", CriterionTest, 0}, {"key_log", CriterionTest, 4}}
 	f := []FiledProof{filedEntry("size_bound", "TestSizeBound"), filedEntry("key_log", "TestKeyLog")}
 	f[0].Path = f[1].Path
-	f[1].Path, f[1].Suite, f[1].Name, f[1].Outcome = "proofs/key_log/key_log.go", "-key_log", "TestKeyLog?", "green-ish key_log"
+	f[1].Path, f[1].Suite, f[1].Name = "proofs/key_log/key_log.go", "-key_log", "TestKeyLog?"
 	var logged []string
-	for _, x := range checkProofs(due, append(f, f[1]), false) {
+	for _, x := range checkProofs(due, append(f, f[1])) {
 		logged = append(logged, x.logged)
 	}
 	want := []string{
 		"file_proofs: holdout-4: path: a test file the project's tools run, its name ending in _test.go, .test.ts or .spec.ts",
 		"file_proofs: holdout-4: suite: a package path inside the repository",
 		"file_proofs: holdout-4: name: a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over",
-		"file_proofs: holdout-4: outcome: red, green or unrunnable",
 		"file_proofs: holdout-4 is filed twice",
 	}
 	if !slices.Equal(logged, want) {
@@ -234,11 +297,11 @@ func TestProofFindingsLogAHoldoutByItsEntryAlone(t *testing.T) {
 	}
 	f = []FiledProof{filedEntry("size_bound", "TestSizeBound"), filedEntry("key_log", "TestKeyLog")}
 	f[1].Path = f[0].Path
-	got := checkProofs(due, f, false)
+	got := checkProofs(due, f)
 	if len(got) != 1 || got[0].logged != "file_proofs: holdout-4: path is size_bound's too" {
 		t.Fatalf("a hold-out on a criterion's path = %+v", got)
 	}
-	got = checkProofs(due, f[:1], false)
+	got = checkProofs(due, f[:1])
 	if len(got) != 1 || got[0].text != "file_proofs: no proof for key_log" || got[0].logged != "file_proofs: no proof for holdout-4" {
 		t.Fatalf("a missing hold-out = %+v", got)
 	}
@@ -251,37 +314,45 @@ func TestProofFindingsLogAHoldoutByItsEntryAlone(t *testing.T) {
 func TestFileProofsKeepsTheFilingAndCountsThree(t *testing.T) {
 	ctx := context.Background()
 	objects := &fakeObjectStore{}
-	r, _, store := newProverRunner(t, proverTask(), newFakeKube(), objects)
+	kube := newFakeKube()
+	r, _, store := newProverRunner(t, proverTask(), kube, objects)
+	proofsWorker(t, r)
+	liveProver(t, r, kube)
 	p := Plan{Summary: "s", Criteria: []PlanCriterion{proverPlan().Criteria[0], proverPlan().Criteria[3]}}
 	seedProver(t, store, p)
-	check := func(n int, proofs []FiledProof, want ProofsFiled) {
-		t.Helper()
-		got, err := r.FileProofs(ctx, "t-prove", proofs)
-		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Fatalf("call %d = %+v, %v; want %+v", n, got, err, want)
-		}
+	if got, err := r.FileProofs(ctx, "t-prove", nil); err != nil ||
+		!reflect.DeepEqual(got, ProofsFiled{Filing: 1, Left: 2, Findings: []string{"file_proofs: no proof for size_bound"}}) {
+		t.Fatalf("call 1 = %+v, %v", got, err)
 	}
-	check(1, nil, ProofsFiled{Filing: 1, Left: 2, Findings: []string{"file_proofs: no proof for size_bound"}})
-	if rows, _ := store.PlanProofs(ctx, "t-plan"); len(rows) != 0 {
-		t.Fatalf("rows after a refused filing = %+v", rows)
+	if rows, _ := store.PlanProofs(ctx, "t-plan"); len(rows) != 0 || len(kube.podOrder) != 0 {
+		t.Fatalf("rows %+v and %d pods after a filing of the wrong shape, want none", rows, len(kube.podOrder))
 	}
-	check(2, []FiledProof{filedEntry("size_bound", "TestSizeBound")}, ProofsFiled{Filing: 2, Left: 1})
+	red := proofLines(redRun(t, "size_bound", "TestSizeBound"))
+	if got := fileAtMain(t, r, kube, 0, []FiledProof{filedEntry("size_bound", "TestSizeBound")}, red); !reflect.DeepEqual(got, ProofsFiled{Filing: 2, Left: 1}) {
+		t.Fatalf("call 2 = %+v", got)
+	}
 	row := PlanProof{Idx: 1, Round: 1, ID: "size_bound", Origin: ProofOriginCriterion, Criterion: "size_bound", Claim: "A size over the bound is refused",
 		Inputs: "POST /api/sizes with 3.75 against a bound of 3.5", Expected: "400 and no row in the store", State: ProofFiled,
-		Path: "proofs/size_bound/size_bound_test.go", Suite: "./proofs/size_bound", Name: "TestSizeBound", Code: "package size_bound"}
+		Path: "proofs/size_bound/size_bound_test.go", Suite: "./proofs/size_bound", Name: "TestSizeBound", Code: "package size_bound",
+		Result: proofFailed, Output: redMessage}
 	if rows, _ := store.PlanProofs(ctx, "t-plan"); !slices.Equal(rows, []PlanProof{row}) {
 		t.Fatalf("rows = %+v, want %+v", rows, row)
 	}
 	third := filedEntry("size_bound", "TestSizeBound")
 	third.Code = "package size_bound // v3"
-	check(3, []FiledProof{third}, ProofsFiled{Filing: 3, Left: 0})
+	if got := fileAtMain(t, r, kube, 1, []FiledProof{third}, red); !reflect.DeepEqual(got, ProofsFiled{Filing: 3, Left: 0}) {
+		t.Fatalf("call 3 = %+v", got)
+	}
 	row.Code = third.Code
 	if rows, _ := store.PlanProofs(ctx, "t-plan"); !slices.Equal(rows, []PlanProof{row}) {
 		t.Fatalf("rows after the third = %+v, want %+v", rows, row)
 	}
 	r = &Runner{store: store, cfg: r.cfg, timeline: &Timeline{Objects: objects, Events: store, Store: store}}
-	check(4, []FiledProof{filedEntry("size_bound", "TestSizeBound")}, ProofsFiled{Filing: 3, Left: 0,
-		Findings: []string{"file_proofs: the third filing was the last, and filing 3, the last that passed, stands: end the session"}})
+	liveProver(t, r, kube)
+	if got, err := r.FileProofs(ctx, "t-prove", []FiledProof{filedEntry("size_bound", "TestSizeBound")}); err != nil || !reflect.DeepEqual(got, ProofsFiled{Filing: 3, Left: 0,
+		Findings: []string{"file_proofs: the third filing was the last, and filing 3, the last that passed, stands: end the session"}}) {
+		t.Fatalf("call 4 = %+v, %v", got, err)
+	}
 	if rows, _ := store.PlanProofs(ctx, "t-plan"); !slices.Equal(rows, []PlanProof{row}) {
 		t.Fatalf("rows after the cap = %+v, want them as they were", rows)
 	}
@@ -293,15 +364,15 @@ func TestFileProofsKeepsTheFilingAndCountsThree(t *testing.T) {
 		if e.Detail["filing"] != i+1 || e.Detail["prover"] != "t-prove" {
 			t.Fatalf("event %d = %+v", i, e.Detail)
 		}
-		if strings.Contains(string(mustJSON(e.Detail)), "package size_bound") {
-			t.Fatalf("event %d carries the code: %s", i, mustJSON(e.Detail))
+		if detail := string(mustJSON(e.Detail)); strings.Contains(detail, "package size_bound") || strings.Contains(detail, "want 400") {
+			t.Fatalf("event %d carries the code or the run's output: %s", i, detail)
 		}
 	}
 	if got, want := string(mustJSON(events[0].Detail)),
 		`{"filing":1,"proofs":[],"prover":"t-prove","refusals":["file_proofs: no proof for size_bound"]}`; got != want {
 		t.Fatalf("filing 1 = %s, want %s", got, want)
 	}
-	if got, want := string(mustJSON(events[1].Detail)), `{"filing":2,"proofs":[{"criterion":"size_bound","name":"TestSizeBound","outcome":"red",`+
+	if got, want := string(mustJSON(events[1].Detail)), `{"filing":2,"proofs":[{"criterion":"size_bound","name":"TestSizeBound","outcome":"failed",`+
 		`"path":"proofs/size_bound/size_bound_test.go","suite":"./proofs/size_bound"}],"prover":"t-prove","refusals":[]}`; got != want {
 		t.Fatalf("filing 2 = %s, want %s", got, want)
 	}
@@ -334,23 +405,26 @@ func TestFileProofsRefusesATaskThatIsNoRunningProver(t *testing.T) {
 }
 
 // Outside the prover's brief a hold-out is its entry id alone: the
-// filing's event names it holdout-<idx> with its outcome, and neither an
-// accepted filing's nor a refused one's detail holds its id, its test's
-// name or path, or its claim. Its row takes the test, its claim kept.
+// filing's event names it holdout-<idx> with its result at main, and
+// neither an accepted filing's nor a refused one's detail holds its id,
+// its test's name or path, or its claim. Its row takes the test and its
+// run, its claim kept.
 func TestFileProofsNamesAHoldoutByItsEntryAlone(t *testing.T) {
 	ctx := context.Background()
-	r, _, store := newProverRunner(t, proverTask(), newFakeKube(), &fakeObjectStore{})
+	kube := newFakeKube()
+	r, _, store := newProverRunner(t, proverTask(), kube, &fakeObjectStore{})
+	proofsWorker(t, r)
+	liveProver(t, r, kube)
 	seedProver(t, store, Plan{Summary: "s", Criteria: proverPlan().Criteria[:1]}, keyLog())
 	refused := []FiledProof{filedEntry("key_log", ""), filedEntry("size_bound", "TestSizeBound"), filedEntry("key_lg", "TestKeyLg")}
 	refused[1].Path, refused[1].Suite = refused[0].Path, "-proofs/key_log"
-	refused[2].Outcome = "red, key_log in proofs/key_log"
 	if got, err := r.FileProofs(ctx, "t-prove", refused); err != nil || len(got.Findings) != 4 ||
 		got.Findings[3] != "file_proofs: key_lg is no criterion or hold-out of this plan" {
 		t.Fatalf("the refused filing = %+v, %v; want four findings, the prover told the id it filed", got, err)
 	}
 	filing := []FiledProof{filedEntry("size_bound", "TestSizeBound"), filedEntry("key_log", "TestKeyLog")}
-	if got, err := r.FileProofs(ctx, "t-prove", filing); err != nil || len(got.Findings) != 0 {
-		t.Fatalf("the filing = %+v, %v", got, err)
+	if got := fileAtMain(t, r, kube, 0, filing, proofLines(redRun(t, "size_bound", "TestSizeBound"), redRun(t, "holdout-4", "TestKeyLog"))); len(got.Findings) != 0 {
+		t.Fatalf("the filing = %+v", got)
 	}
 	events := planEvents(store, EventProofsFiled)
 	if len(events) != 2 {
@@ -361,12 +435,12 @@ func TestFileProofsNamesAHoldoutByItsEntryAlone(t *testing.T) {
 			`"file_proofs: size_bound: suite: a package path inside the repository","file_proofs: an entry names no criterion or hold-out of this plan"]`; got != want {
 		t.Fatalf("the refusals = %s, want %s", got, want)
 	}
-	if got, want := string(mustJSON(events[0].Detail["proofs"])), `[{"criterion":"holdout-4","outcome":"red"},{"criterion":"size_bound","outcome":"red"},{"outcome":"invalid"}]`; got != want {
+	if got, want := string(mustJSON(events[0].Detail["proofs"])), `[{"criterion":"holdout-4"},{"criterion":"size_bound"},{}]`; got != want {
 		t.Fatalf("the refused entries = %s, want %s: the criterion on the hold-out's path by its id alone", got, want)
 	}
 	entries := events[1].Detail["proofs"].([]map[string]any)
-	if len(entries) != 2 || !reflect.DeepEqual(entries[1], map[string]any{"criterion": "holdout-4", "outcome": "red"}) {
-		t.Fatalf("entries = %v, want the hold-out as holdout-4 and its outcome", entries)
+	if len(entries) != 2 || !reflect.DeepEqual(entries[1], map[string]any{"criterion": "holdout-4", "outcome": proofFailed}) {
+		t.Fatalf("entries = %v, want the hold-out as holdout-4 and its result at main", entries)
 	}
 	for _, e := range events {
 		detail := string(mustJSON(e.Detail))
@@ -380,6 +454,7 @@ func TestFileProofsNamesAHoldoutByItsEntryAlone(t *testing.T) {
 	i := slices.IndexFunc(rows, func(pp PlanProof) bool { return pp.Idx == 4 })
 	want := keyLog()
 	want.State, want.Path, want.Suite, want.Name, want.Code = ProofFiled, "proofs/key_log/key_log_test.go", "./proofs/key_log", "TestKeyLog", "package key_log"
+	want.Result, want.Output = proofFailed, redMessage
 	if i < 0 || rows[i] != want {
 		t.Fatalf("rows = %+v, want %+v", rows, want)
 	}
@@ -388,18 +463,21 @@ func TestFileProofsNamesAHoldoutByItsEntryAlone(t *testing.T) {
 // The gateway's file_proofs call reaches the runner as filed: the
 // gateway's client and factoryd's handler speak one body.
 func TestProofsFileHandlerTakesTheGatewaysCall(t *testing.T) {
-	r, _, store := newProverRunner(t, proverTask(), newFakeKube(), &fakeObjectStore{})
+	kube := newFakeKube()
+	r, _, store := newProverRunner(t, proverTask(), kube, &fakeObjectStore{})
+	proofsWorker(t, r)
+	liveProver(t, r, kube)
 	seedProver(t, store, proverPlan(), keyLog())
 	srv := httptest.NewServer(ProofsFileHandler(r))
 	defer srv.Close()
 	var in []gateway.ProofIn
 	for _, e := range validFiling() {
-		in = append(in, gateway.ProofIn{Criterion: e.Criterion, Path: e.Path, Suite: e.Suite, Name: e.Name, Code: e.Code, Outcome: e.Outcome, Artifact: e.Artifact})
+		in = append(in, gateway.ProofIn{Criterion: e.Criterion, Path: e.Path, Suite: e.Suite, Name: e.Name, Code: e.Code, Artifact: e.Artifact})
 	}
 	f := &gateway.Factoryd{BaseURL: srv.URL, HTTP: srv.Client()}
-	got, err := f.FileProofs(context.Background(), "t-prove", in)
-	if err != nil || !reflect.DeepEqual(got, gateway.ProofsFiled{Filing: 1, Left: 2}) {
-		t.Fatalf("filed = %+v, %v", got, err)
+	got := filingAtMain(t, kube, 0, fitLines(t), func() (gateway.ProofsFiled, error) { return f.FileProofs(context.Background(), "t-prove", in) })
+	if !reflect.DeepEqual(got, gateway.ProofsFiled{Filing: 1, Left: 2}) {
+		t.Fatalf("filed = %+v", got)
 	}
 	rows, _ := store.PlanProofs(context.Background(), "t-plan")
 	if len(rows) != 4 || rows[3].Artifact != "reads_calm.html" || rows[3].Criterion != "reads_calm" || rows[0].Code != "package key_log" {
@@ -442,82 +520,250 @@ func TestProverGuideHoldsTheCriteriaAndTheFoundation(t *testing.T) {
 	}
 }
 
-// The dry run's pod ends before its activity: with 10 minutes left its
-// budget is 9, with hours left the proofs' budget.
-func TestDryRunBudgetEndsBeforeTheActivity(t *testing.T) {
-	for left, want := range map[time.Duration]time.Duration{10 * time.Minute: 9 * time.Minute, 2 * time.Hour: proofsBudget} {
-		if got := dryRunBudget(left); got != want {
-			t.Errorf("dryRunBudget(%s) = %s, want %s", left, got, want)
-		}
-	}
-}
-
-func TestReportTimeKeepsTheDryRunsShare(t *testing.T) {
-	for _, tc := range []struct{ agent, reserve, want time.Duration }{{2 * time.Hour, 0, 2 * time.Hour}, {90 * time.Minute, 50 * time.Minute, 40 * time.Minute}} {
-		if got, err := reportTime(tc.agent, tc.reserve); err != nil || got != tc.want {
-			t.Errorf("reportTime(%s, %s) = %s, %v; want %s", tc.agent, tc.reserve, got, err, tc.want)
-		}
-	}
-	_, err := reportTime(55*time.Minute, 50*time.Minute)
-	if want := "agent_time 55m0s leaves the session 5m0s once 50m0s are kept for the work after it: raise the class's agent_time to at least 1h0m0s"; err == nil ||
-		!isTerminal(err) || errMessage(err) != want {
-		t.Fatalf("err = %v, want the terminal %q", err, want)
-	}
-}
-
-func TestProofFlag(t *testing.T) {
-	html := harness.ProofRun{Artifacts: map[string][]byte{"a.html": []byte("<p>")}}
-	txt := harness.ProofRun{Artifacts: map[string][]byte{"a.txt": []byte("t")}}
-	for _, tc := range []struct {
-		kind, outcome string
-		run           harness.ProofRun
-		artifact      string
-		want          string
+// A run at main reads as its outcome, a judgement's or a human's test
+// that wrote no artifact as no artifact. It fits a proof of kind test when
+// it failed, one of kind judgement or human when it failed or passed with
+// its artifact. Its output is the failure's message, else the tail of the
+// check's output, else the message that says why the run has no report.
+func TestReadAtMain(t *testing.T) {
+	html := map[string][]byte{"a.html": []byte("<p>")}
+	for name, tc := range map[string]struct {
+		kind     string
+		o        proofOutcome
+		run      harness.ProofRun
+		artifact string
+		want     atMain
+		fits     bool
 	}{
-		{CriterionTest, proofFailed, harness.ProofRun{}, "", ""},
-		{CriterionTest, proofPassed, harness.ProofRun{}, "", ProofFlagGreen},
-		{CriterionTest, proofMissing, harness.ProofRun{}, "", ProofFlagUnrunnable},
-		{CriterionTest, proofSkipped, harness.ProofRun{}, "", ProofFlagUnrunnable},
-		{CriterionTest, proofNoReport, harness.ProofRun{}, "", ProofFlagUnrunnable},
-		{CriterionJudgement, proofFailed, html, "a.html", ""},
-		{CriterionJudgement, proofPassed, html, "a.html", ""},
-		{CriterionJudgement, proofFailed, harness.ProofRun{}, "a.html", ProofFlagUnrunnable},
-		{CriterionJudgement, proofPassed, txt, "a.html", ProofFlagUnrunnable},
-		{CriterionHuman, proofMissing, txt, "a.txt", ProofFlagUnrunnable},
+		"a test that fails": {CriterionTest, proofOutcome{proofFailed, "Failed\nwant 400"}, harness.ProofRun{Output: "--- FAIL: TestA"}, "",
+			atMain{proofFailed, "Failed\nwant 400"}, true},
+		"a test that passes": {CriterionTest, proofOutcome{proofPassed, ""}, harness.ProofRun{Output: "ok  \t./proofs/a\t0.01s"}, "",
+			atMain{proofPassed, "ok  \t./proofs/a\t0.01s"}, false},
+		"a test that does not build": {CriterionTest, proofOutcome{proofMissing, "no test TestA: [build failed]"},
+			harness.ProofRun{Output: "a_test.go:5:2: undefined: server.New\nFAIL\t./proofs/a [build failed]"}, "",
+			atMain{proofMissing, "a_test.go:5:2: undefined: server.New\nFAIL\t./proofs/a [build failed]"}, false},
+		"a test that is skipped": {CriterionTest, proofOutcome{proofSkipped, "no database"}, harness.ProofRun{Output: "--- SKIP: TestA"}, "",
+			atMain{proofSkipped, "no database"}, false},
+		"a run with no report": {CriterionTest, proofOutcome{proofNoReport, "check test wrote no report (exit 2)"}, harness.ProofRun{}, "",
+			atMain{proofNoReport, "check test wrote no report (exit 2)"}, false},
+		"a judgement with its artifact": {CriterionJudgement, proofOutcome{proofPassed, ""}, harness.ProofRun{Artifacts: html, Output: "ok"}, "a.html",
+			atMain{proofPassed, "ok"}, true},
+		"a judgement that fails with its artifact": {CriterionJudgement, proofOutcome{proofFailed, "Failed"}, harness.ProofRun{Artifacts: html}, "a.html",
+			atMain{proofFailed, "Failed"}, true},
+		"a judgement without its artifact": {CriterionJudgement, proofOutcome{proofPassed, ""}, harness.ProofRun{Output: "ok"}, "a.html",
+			atMain{proofNoArtifact, "ok"}, false},
+		"a human's test of another artifact": {CriterionHuman, proofOutcome{proofFailed, "Failed"}, harness.ProofRun{Artifacts: html}, "a.png",
+			atMain{proofNoArtifact, "Failed"}, false},
 	} {
-		if got := proofFlag(tc.kind, proofOutcome{Outcome: tc.outcome}, tc.run, tc.artifact); got != tc.want {
-			t.Errorf("proofFlag(%s, %s, %v, %q) = %q, want %q", tc.kind, tc.outcome, tc.run.Artifacts, tc.artifact, got, tc.want)
+		got := readAtMain(tc.kind, tc.o, tc.run, tc.artifact)
+		if got != tc.want || got.fits(tc.kind) != tc.fits {
+			t.Errorf("%s: readAtMain = %+v (fits %v), want %+v (fits %v)", name, got, got.fits(tc.kind), tc.want, tc.fits)
 		}
 	}
 }
 
-// The dry run's pod: the four filed proofs on main, the first failing, the
-// judgement passing with its artifact (no flag, where a test would be
-// green), door passing, the hold-out not building.
-func dryRunLines(t *testing.T) string {
-	return proofLines(
-		harness.ProofRun{ID: "size_bound", Exit: 1, Report: junitGz(t, wrap(`<testcase name="TestSizeBound"><failure message="Failed">want 400, got 404</failure></testcase>`))},
-		harness.ProofRun{ID: "reads_calm", Report: junitGz(t, wrap(`<testcase name="TestReadsCalm"></testcase>`)),
-			Artifacts: map[string][]byte{"reads_calm.html": []byte("<p>no page yet</p>")}},
-		harness.ProofRun{ID: "door", Report: junitGz(t, wrap(`<testcase name="TestDoor"></testcase>`))},
-		harness.ProofRun{ID: "holdout-4", Exit: 1, Output: "FAIL ./proofs/key_log [build failed]"},
-	)
+// The run at main decides each proof: one that fits its kind stands, a
+// test of kind test that passes is refused in every filing, and an unclear
+// result goes back to the prover with its output, except in the last
+// filing, which keeps it flagged. Every row keeps its run; the timeline's
+// refusal names a hold-out by its entry id and holds no output.
+func TestJudgeAtMain(t *testing.T) {
+	due := []proofDue{{"size_bound", CriterionTest, 0}, {"door", CriterionTest, 0}, {"reads_calm", CriterionJudgement, 0}, {"key_log", CriterionTest, 4}}
+	rows := func() []PlanProof {
+		return []PlanProof{{Name: "TestSizeBound"}, {Name: "TestDoor"}, {Name: "TestReadsCalm", Artifact: "reads_calm.html"}, {Idx: 4, Name: "TestKeyLog"}}
+	}
+	ran := []atMain{{proofFailed, redMessage}, {proofPassed, "ok"}, {proofNoArtifact, "ok"}, {proofMissing, "undefined: server.New"}}
+	passed := proofFinding{
+		text: "file_proofs: door: TestDoor passed at main m0, so it proves nothing. A proof of kind test must fail at main, where the feature is not built yet. " +
+			"Change the test so that it fails until the feature is built.",
+		logged: "file_proofs: door: passed at main m0"}
+	filed := rows()
+	got := judgeAtMain(due, filed, ran, "m0", false)
+	want := []proofFinding{passed,
+		{text: "file_proofs: reads_calm: the run of TestReadsCalm at main m0 has the result \"no artifact\": the test wrote no artifact under CHECK_ARTIFACTS. " +
+			"A proof of kind judgement must run to a verdict at main and write its artifact reads_calm.html. Its output:\n```\nok\n```\n" +
+			"If the test is wrong, correct it and file again. If the test is right, file it again unchanged. The last filing stores it with this result and its output.",
+			logged: "file_proofs: reads_calm: no artifact at main m0"},
+		{text: "file_proofs: key_log: the run of TestKeyLog at main m0 has the result \"missing\": the report holds no test of that name, " +
+			"as when the package does not build. A proof of kind test must fail at main. Its output:\n" +
+			"```\nundefined: server.New\n```\n" +
+			"If the test is wrong, correct it and file again. If the test is right, file it again unchanged. The last filing stores it with this result and its output.",
+			logged: "file_proofs: holdout-4: missing at main m0"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("findings =\n%q\nwant\n%q", got, want)
+	}
+	for i, pp := range filed {
+		if pp.Result != ran[i].result || pp.Output != ran[i].output || pp.Flag != "" {
+			t.Errorf("row %d = %+v, want its run and no flag", i, pp)
+		}
+	}
+	filed = rows()
+	if got := judgeAtMain(due, filed, ran, "m0", true); !slices.Equal(got, []proofFinding{passed}) {
+		t.Fatalf("the last filing's findings = %q, want the passing test's alone", got)
+	}
+	var flags []string
+	for _, pp := range filed {
+		flags = append(flags, pp.Flag)
+	}
+	if want := []string{"", "", ProofFlagUnrunnable, ProofFlagUnrunnable}; !slices.Equal(flags, want) {
+		t.Fatalf("the last filing's flags = %q, want %q", flags, want)
+	}
 }
 
-// withoutDryRunShare runs a test's prover sessions with no time kept for
-// the dry run: the test activity's 10 minutes hold no 50 to keep.
-func withoutDryRunShare(t *testing.T) {
-	t.Helper()
-	keep := proverDryRun
-	proverDryRun = 0
-	t.Cleanup(func() { proverDryRun = keep })
+// The filing's tests run at main in one runner pod in the session's
+// namespace, posted their list, fetched at main's head and checked out at
+// the commit the session read, its budget the call's less the pod's start.
+// A test that passes there is refused and nothing is filed; a test that
+// does not build goes back with its compiler's lines; the third filing
+// stores that one flagged, its result and output on its row.
+func TestFileProofsRunsEachTestAtMain(t *testing.T) {
+	kube := newFakeKube()
+	r, hub, store := newProverRunner(t, proverTask(), kube, &fakeObjectStore{})
+	hub.mainHead = "m1"
+	worker := proofsWorker(t, r)
+	liveProver(t, r, kube)
+	seedProver(t, store, proverPlan(), keyLog())
+	green := proofLines(redRun(t, "size_bound", "TestSizeBound"), harness.ProofRun{ID: "door", Report: junitGz(t, wrap(`<testcase name="TestDoor"></testcase>`))},
+		harness.ProofRun{ID: "reads_calm", Report: junitGz(t, wrap(`<testcase name="TestReadsCalm"></testcase>`)),
+			Artifacts: map[string][]byte{"reads_calm.html": []byte("<p>")}},
+		redRun(t, "holdout-4", "TestKeyLog"))
+	got := fileAtMain(t, r, kube, 0, validFiling(), green)
+	want := ProofsFiled{Filing: 1, Left: 2, Findings: []string{"file_proofs: door: TestDoor passed at main m0, so it proves nothing. " +
+		"A proof of kind test must fail at main, where the feature is not built yet. Change the test so that it fails until the feature is built."}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("a filing with a test that passes = %+v, want %+v", got, want)
+	}
+	pod := kube.podAt(0)
+	if pod.ns != r.agentNamespace("t-prove") || podEnv(pod)["MODE"] != "proofs" {
+		t.Fatalf("pod %s with env %v, want the proofs pod in the session's namespace", pod.ns, podEnv(pod))
+	}
+	fetch := containerEnv(initContainer(t, pod.spec["spec"].(map[string]any), "fetch"))
+	if fetch["PR_REF"] != "m1" || fetch["REPO_SHA"] != "m1" || fetch["CHECKOUT_SHA"] != "m0" {
+		t.Fatalf("fetch env = %v, want main's head m1 fetched by itself, checked out at m0", fetch)
+	}
+	if budget := podEnv(pod)["PROOFS_BUDGET"]; budget != "450" {
+		t.Fatalf("PROOFS_BUDGET = %s, want 570 s less the start's 120", budget)
+	}
+	var list []harness.Proof
+	if len(worker.lists) != 1 || json.Unmarshal([]byte(worker.lists[0]), &list) != nil || len(list) != 4 || list[1].ID != "door" || list[3].ID != "holdout-4" {
+		t.Fatalf("posted lists = %q", worker.lists)
+	}
+	if rows, _ := store.PlanProofs(context.Background(), "t-plan"); len(rows) != 1 || rows[0].State != ProofOkayed {
+		t.Fatalf("rows = %+v, want the hold-out alone, okayed", rows)
+	}
+	broken := proofLines(redRun(t, "size_bound", "TestSizeBound"), redRun(t, "door", "TestDoor"),
+		harness.ProofRun{ID: "reads_calm", Report: junitGz(t, wrap(`<testcase name="TestReadsCalm"></testcase>`)),
+			Artifacts: map[string][]byte{"reads_calm.html": []byte("<p>")}},
+		harness.ProofRun{ID: "holdout-4", Exit: 1, Report: junitGz(t, wrap(`<testcase classname="" name="TestMain"><failure message="Failed">FAIL&#x9;x/key_log [build failed]&#xA;</failure></testcase>`)),
+			Output: "# x/key_log [x/key_log.test]\nproofs/key_log/key_log_test.go:5:2: undefined: keys.Log\nFAIL\tx/key_log [build failed]\n"})
+	got = fileAtMain(t, r, kube, 1, validFiling(), broken)
+	const output = "# x/key_log [x/key_log.test]\nproofs/key_log/key_log_test.go:5:2: undefined: keys.Log\nFAIL\tx/key_log [build failed]\n"
+	want = ProofsFiled{Filing: 2, Left: 1, Findings: []string{"file_proofs: key_log: the run of TestKeyLog at main m0 has the result \"missing\": " +
+		"the report holds no test of that name, as when the package does not build. A proof of kind test must fail at main. Its output:\n```\n" + strings.TrimSuffix(output, "\n") + "\n```\n" +
+		"If the test is wrong, correct it and file again. If the test is right, file it again unchanged. The last filing stores it with this result and its output."}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("a filing with a test that does not build = %+v, want %+v", got, want)
+	}
+	if got := fileAtMain(t, r, kube, 2, validFiling(), broken); !reflect.DeepEqual(got, ProofsFiled{Filing: 3, Left: 0}) {
+		t.Fatalf("the third filing = %+v, want it to stand", got)
+	}
+	rows, _ := store.PlanProofs(context.Background(), "t-plan")
+	var at []string
+	for _, pp := range rows {
+		at = append(at, pp.ID+" "+pp.State+" "+pp.Result+" "+pp.Flag)
+	}
+	if want := []string{"key_log filed missing unrunnable", "size_bound filed failed ", "door filed failed ", "reads_calm filed passed "}; !slices.Equal(at, want) {
+		t.Fatalf("rows = %q, want %q", at, want)
+	}
+	if rows[0].Output != output {
+		t.Fatalf("the hold-out's output = %q, want %q", rows[0].Output, output)
+	}
+	refusals := planEvents(store, EventProofsFiled)[0].Detail["refusals"]
+	if got, want := string(mustJSON(refusals)), `["file_proofs: door: passed at main m0"]`; got != want {
+		t.Fatalf("the first filing's refusals = %s, want %s", got, want)
+	}
+}
+
+// A run at main that did not finish counts no filing and files nothing:
+// the refusal says why, and the prover files again.
+func TestFileProofsCountsNoFilingWhoseRunDidNotFinish(t *testing.T) {
+	kube := newFakeKube()
+	r, _, store := newProverRunner(t, proverTask(), kube, &fakeObjectStore{})
+	proofsWorker(t, r)
+	liveProver(t, r, kube)
+	seedProver(t, store, proverPlan(), keyLog())
+	closing, _ := json.Marshal(harness.WorkerEnvelope{Type: "proofs", Proofs: &harness.Proofs{Error: "fetch: FETCH_HEAD is m2, not m0"}})
+	got := fileAtMain(t, r, kube, 0, validFiling(), string(closing))
+	want := ProofsFiled{Left: 3, Findings: []string{"file_proofs: the run at main did not finish: start failed: fetch: FETCH_HEAD is m2, not m0. " +
+		"This filing does not count: file it again."}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("filed = %+v, want %+v", got, want)
+	}
+	if rows, _ := store.PlanProofs(context.Background(), "t-plan"); len(rows) != 1 || rows[0].State != ProofOkayed {
+		t.Fatalf("rows = %+v, want the hold-out alone, okayed", rows)
+	}
+	if n := len(planEvents(store, EventProofsFiled)); n != 0 {
+		t.Fatalf("proofs_filed events = %d, want none", n)
+	}
+}
+
+// A session that ends during its filing's run at main files nothing: the
+// run stops and its pod is deleted. A task with no live session runs no
+// test.
+func TestFileProofsStopsWithItsSession(t *testing.T) {
+	kube := newFakeKube()
+	r, _, store := newProverRunner(t, proverTask(), kube, &fakeObjectStore{})
+	proofsWorker(t, r)
+	seedProver(t, store, proverPlan(), keyLog())
+	if got, err := r.FileProofs(context.Background(), "t-prove", validFiling()); err != nil || !reflect.DeepEqual(got, ProofsFiled{Findings: []string{
+		"file_proofs: the task has no session running in factoryd, so no test runs at main: end the session"}}) || len(kube.podOrder) != 0 {
+		t.Fatalf("filed with no live session = %+v, %v, %d pods", got, err, len(kube.podOrder))
+	}
+	if err := kube.CreateNamespace(context.Background(), r.agentNamespace("t-prove"), nil); err != nil {
+		t.Fatal(err)
+	}
+	_, end := r.liveSession("t-prove", sessionWorker{})
+	type filed struct {
+		res ProofsFiled
+		err error
+	}
+	ch := make(chan filed, 1)
+	go func() {
+		res, err := r.FileProofs(context.Background(), "t-prove", validFiling())
+		ch <- filed{res, err}
+	}()
+	for {
+		kube.mu.Lock()
+		n := len(kube.podOrder)
+		kube.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		select {
+		case f := <-ch:
+			t.Fatalf("the filing ended before its run at main: %+v, %v", f.res, f.err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	end()
+	f := <-ch
+	if f.err != nil || len(f.res.Findings) != 1 || !strings.HasPrefix(f.res.Findings[0], "file_proofs: the run at main did not finish: ") {
+		t.Fatalf("filed = %+v, %v; want the run cut short", f.res, f.err)
+	}
+	if len(kube.deletedPods) != 1 || !strings.HasSuffix(kube.deletedPods[0], "/"+kube.podAt(0).name) {
+		t.Fatalf("deleted pods = %q, want the run's", kube.deletedPods)
+	}
+	if rows, _ := store.PlanProofs(context.Background(), "t-plan"); len(rows) != 1 || rows[0].State != ProofOkayed {
+		t.Fatalf("rows = %+v, want the hold-out alone, okayed", rows)
+	}
 }
 
 // The prover's report session gets its guide and writes its role on its
-// lines; its filing is the proofs the dry run then runs on main. Its
-// summary is factoryd's words, never the model's last message.
+// lines; its filing runs at main during the session, in a pod beside the
+// session's. Its summary is factoryd's words, never the model's last
+// message, and the store after the session starts no pod.
 func TestRunReportOfTheProverHandsTheSessionItsGuideAndRole(t *testing.T) {
-	withoutDryRunShare(t)
 	kube := newFakeKube()
 	objects := &fakeObjectStore{}
 	r, _, store := newProverRunner(t, proverTask(), kube, objects)
@@ -534,21 +780,30 @@ func TestRunReportOfTheProverHandsTheSessionItsGuideAndRole(t *testing.T) {
 		done <- err
 	}()
 	awaitPod(t, kube, done)
-	if got, err := r.FileProofs(ctx, "t-prove", validFiling()); err != nil || len(got.Findings) != 0 {
-		t.Fatalf("the filing = %+v, %v", got, err)
+	for _, live := r.sessionDone("t-prove"); !live; _, live = r.sessionDone("t-prove") {
+		select {
+		case err := <-done:
+			t.Fatalf("the activity ended before its session ran: %v", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if got := fileAtMain(t, r, kube, 1, validFiling(), fitLines(t)); len(got.Findings) != 0 {
+		t.Fatalf("the filing = %+v", got)
+	}
+	if ns, name, _ := r.sandboxPod("t-prove"); ns+"/"+name != kube.podAt(0).ns+"/"+kube.podAt(0).name {
+		t.Fatalf("the sandbox pod named = %s/%s, want the session's", ns, name)
 	}
 	const last = "filed four proofs: key_log in proofs/key_log, package key_log"
-	session := envLine(harness.Event{Kind: harness.EventFinished, Time: time.Now(), Detail: map[string]any{"success": true, "summary": last}}) +
-		"\n" + resultLine(true, last)
-	scriptReproPods(kube, session, dryRunLines(t))
+	kube.scriptPods(0, envLine(harness.Event{Kind: harness.EventFinished, Time: time.Now(), Detail: map[string]any{"success": true, "summary": last}})+
+		"\n"+resultLine(true, last))
 	if err := <-done; err != nil {
 		t.Fatalf("RunReport: %v", err)
 	}
 	if guide := podEnv(kube.podAt(0))["REPORT_GUIDE"]; !strings.Contains(guide, "- size_bound (test): ") || strings.Contains(guide, "You are the prover") {
 		t.Fatalf("REPORT_GUIDE = %q", guide)
 	}
-	if env := podEnv(kube.podAt(1)); env["MODE"] != "proofs" {
-		t.Fatalf("the second pod's env = %v, want the proofs pod", env)
+	if len(kube.podOrder) != 2 {
+		t.Fatalf("pods = %d, want the session's and its filing's run", len(kube.podOrder))
 	}
 	for _, step := range []string{"session_start", "session_end"} {
 		if role := timelineStep(t, objects, "t-prove", step)["role"]; role != "prover" {
@@ -571,106 +826,50 @@ func TestRunReportOfTheProverHandsTheSessionItsGuideAndRole(t *testing.T) {
 	}
 }
 
-// After the session the filing runs on main, fetched at main's head and
-// checked out at the commit the session read: each row is stored, a test
-// green there or a proof that did not run flagged. A retry stores nothing
-// twice and starts no pod.
-func TestRunReportOfTheProverDryRunsTheFilingOnMain(t *testing.T) {
+// After the session the last accepted filing's rows are stored as filed,
+// each with its run at main and its flag, with no pod. A retry stores
+// nothing twice.
+func TestRunReportOfTheProverStoresTheFiling(t *testing.T) {
 	kube := newFakeKube()
-	objects := &fakeObjectStore{}
 	task := proverTask()
-	task.AgentSummary = "filed 4 proofs, filing 1"
-	r, hub, store := newProverRunner(t, task, kube, objects)
-	hub.mainHead = "m1"
-	worker := proofsWorker(t, r)
+	task.AgentSummary = "filed 4 proofs, filing 3"
+	r, _, store := newProverRunner(t, task, kube, &fakeObjectStore{})
 	filed := func(idx int, e FiledProof) PlanProof {
 		return PlanProof{Idx: idx, Round: 1, ID: e.Criterion, Origin: ProofOriginCriterion, Criterion: e.Criterion, State: ProofFiled,
-			Path: e.Path, Suite: e.Suite, Name: e.Name, Code: e.Code, Artifact: e.Artifact}
+			Path: e.Path, Suite: e.Suite, Name: e.Name, Code: e.Code, Artifact: e.Artifact, Result: proofFailed, Output: redMessage}
 	}
 	f := validFiling()
 	hold := keyLog()
 	hold.State, hold.Path, hold.Suite, hold.Name, hold.Code = ProofFiled, f[3].Path, f[3].Suite, f[3].Name, f[3].Code
+	hold.Result, hold.Output, hold.Flag = proofMissing, "undefined: keys.Log", ProofFlagUnrunnable
 	seedProver(t, store, proverPlan(), filed(1, f[0]), filed(2, f[2]), filed(3, f[1]), hold)
-	done := make(chan error)
-	go func() {
-		_, err := execActivity(t, r, ActivityRunReport, "t-prove", "factory/small")
-		done <- err
-	}()
-	scriptReproPods(kube, dryRunLines(t))
-	if err := <-done; err != nil {
+	if _, err := execActivity(t, r, ActivityRunReport, "t-prove", "factory/small"); err != nil {
 		t.Fatalf("RunReport: %v", err)
 	}
-	if len(kube.podOrder) != 1 {
-		t.Fatalf("pods = %d, want the proofs pod alone", len(kube.podOrder))
-	}
-	fetch := containerEnv(initContainer(t, kube.podAt(0).spec["spec"].(map[string]any), "fetch"))
-	if fetch["PR_REF"] != "m1" || fetch["REPO_SHA"] != "m1" || fetch["CHECKOUT_SHA"] != "m0" {
-		t.Fatalf("fetch env = %v, want main's head m1 fetched by itself, checked out at m0", fetch)
-	}
-	// the test activity has 10 minutes, so the pod gets 9 less the time spent
-	if budget, _ := strconv.Atoi(podEnv(kube.podAt(0))["PROOFS_BUDGET"]); budget > 540 || budget < 500 {
-		t.Fatalf("PROOFS_BUDGET = %d, want 9 minutes less the seconds spent", budget)
-	}
-	var list []harness.Proof
-	if len(worker.lists) != 1 || json.Unmarshal([]byte(worker.lists[0]), &list) != nil {
-		t.Fatalf("posted lists = %q", worker.lists)
-	}
-	want := []harness.Proof{storedProof(filed(1, f[0])), storedProof(filed(2, f[2])), storedProof(filed(3, f[1])), storedProof(hold)}
-	if !reflect.DeepEqual(list, want) || list[3].ID != "holdout-4" || list[0].File == nil {
-		t.Fatalf("list = %+v, want %+v", list, want)
+	if len(kube.podOrder) != 0 {
+		t.Fatalf("pods = %d, want none", len(kube.podOrder))
 	}
 	rows, _ := store.PlanProofs(context.Background(), "t-plan")
 	var got []string
 	for _, pp := range rows {
-		got = append(got, pp.ID+" "+pp.State+" "+pp.Flag)
+		got = append(got, pp.ID+" "+pp.State+" "+pp.Result+" "+pp.Flag)
 	}
-	if want := []string{"size_bound stored ", "reads_calm stored ", "door stored green on main", "key_log stored unrunnable"}; !slices.Equal(got, want) {
+	if want := []string{"size_bound stored failed ", "reads_calm stored failed ", "door stored failed ", "key_log stored missing unrunnable"}; !slices.Equal(got, want) {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
 	stored := planEvents(store, EventProofsStored)
 	if len(stored) != 1 {
 		t.Fatalf("proofs_stored = %+v", stored)
 	}
-	if got, want := string(mustJSON(stored[0].Detail)), `{"commit":"m0","flagged":[{"criterion":"door","flag":"green on main"},`+
-		`{"criterion":"holdout-4","flag":"unrunnable"}],"prover":"t-prove","stored":["size_bound","reads_calm","door","holdout-4"]}`; got != want {
+	if got, want := string(mustJSON(stored[0].Detail)), `{"commit":"m0","flagged":[{"criterion":"holdout-4","flag":"unrunnable"}],`+
+		`"prover":"t-prove","stored":["size_bound","reads_calm","door","holdout-4"]}`; got != want {
 		t.Fatalf("proofs_stored = %s, want %s", got, want)
 	}
 	if _, err := execActivity(t, r, ActivityRunReport, "t-prove", "factory/small"); err != nil {
 		t.Fatalf("the retry: %v", err)
 	}
-	if len(kube.podOrder) != 1 || len(planEvents(store, EventProofsStored)) != 1 {
-		t.Fatalf("pods %d, proofs_stored %d after the retry; want one each", len(kube.podOrder), len(planEvents(store, EventProofsStored)))
-	}
-}
-
-// A dry run whose pod reports no run, only its closing error (main moved
-// before the fetch), stores nothing: the activity runs again and reads
-// main's head again.
-func TestRunReportOfTheProverStoresNothingFromADryRunWithNoRun(t *testing.T) {
-	kube := newFakeKube()
-	task := proverTask()
-	task.AgentSummary = "filed 1 proof, filing 1"
-	r, _, store := newProverRunner(t, task, kube, &fakeObjectStore{})
-	proofsWorker(t, r)
-	row := PlanProof{Idx: 1, Round: 1, ID: "size_bound", Origin: ProofOriginCriterion, Criterion: "size_bound", State: ProofFiled,
-		Path: "proofs/size_bound/size_bound_test.go", Suite: "./proofs/size_bound", Name: "TestSizeBound", Code: "package size_bound"}
-	seedProver(t, store, proverPlan(), row)
-	closing, _ := json.Marshal(harness.WorkerEnvelope{Type: "proofs", Proofs: &harness.Proofs{Error: "fetch: FETCH_HEAD is m2, not m0"}})
-	done := make(chan error)
-	go func() {
-		_, err := execActivity(t, r, ActivityRunReport, "t-prove", "factory/small")
-		done <- err
-	}()
-	scriptReproPods(kube, string(closing))
-	err := <-done
-	if err == nil || isTerminal(err) || !strings.Contains(err.Error(), "FETCH_HEAD is m2, not m0") {
-		t.Fatalf("RunReport = %v, want a plain error that names the pod's", err)
-	}
-	if rows, _ := store.PlanProofs(context.Background(), "t-plan"); !slices.Equal(rows, []PlanProof{row}) {
-		t.Fatalf("rows = %+v, want them filed as they were", rows)
-	}
-	if n := len(planEvents(store, EventProofsStored)); n != 0 {
-		t.Fatalf("proofs_stored events = %d, want none", n)
+	if len(planEvents(store, EventProofsStored)) != 1 {
+		t.Fatalf("proofs_stored %d after the retry; want one", len(planEvents(store, EventProofsStored)))
 	}
 }
 
@@ -705,33 +904,23 @@ func TestRunReportOfTheProverWithoutAFilingFails(t *testing.T) {
 	}
 }
 
-// A first attempt runs its session, whose time reportTime checked: a
-// class of 60 minutes leaves it 10 once the dry run's 50 are kept, and the
-// policy calls that enough. A retry with too little time left goes to the
-// dry run with a filing that stands, and with none fails, naming the
-// times; a retry with time enough runs its session.
+// A first attempt runs its session. A retry with under 10 minutes left
+// goes to the store with a filing that stands, and with none fails,
+// naming the times; a retry with time enough runs its session.
 func TestProverSessionDueOnAFirstAttemptAndARetry(t *testing.T) {
 	ctx := context.Background()
 	r, _, store := newProverRunner(t, proverTask(), newFakeKube(), &fakeObjectStore{})
 	seedProver(t, store, proverPlan(), keyLog())
-	hour := proverPolicy()
-	hour.Document.Classes[policy.ClassProver].Time.AgentTime = time.Hour
-	if why := proverUnfit(hour, "sf/r"); why != "" {
-		t.Fatalf("unfit at 60m = %q", why)
-	}
-	if got, err := reportTime(time.Hour, proverDryRun); err != nil || got != 10*time.Minute {
-		t.Fatalf("reportTime(1h) = %s, %v", got, err)
-	}
-	// the activity's bound is the agent time and the grace
-	bound := time.Now().Add(time.Hour + sessionGrace)
+	// 5 minutes left once the grace is kept
+	bound := time.Now().Add(5*time.Minute + sessionGrace)
 	if due, err := r.sessionDue(ctx, proverTask(), 1, bound); err != nil || !due {
-		t.Fatalf("the first attempt at 60m = %v, %v; want its session", due, err)
+		t.Fatalf("the first attempt = %v, %v; want its session", due, err)
 	}
 	_, err := r.sessionDue(ctx, proverTask(), 2, bound)
-	if err == nil || !isTerminal(err) || !strings.Contains(errMessage(err), "once the dry run's 50m0s are kept, under the 10m0s a session needs, and no filing stands") {
+	if err == nil || !isTerminal(err) || !strings.Contains(errMessage(err), "left, under the 10m0s a session needs, and no filing stands") {
 		t.Fatalf("a retry with no filing = %v", err)
 	}
-	if due, err := r.sessionDue(ctx, proverTask(), 2, time.Now().Add(92*time.Minute)); err != nil || !due {
+	if due, err := r.sessionDue(ctx, proverTask(), 2, time.Now().Add(40*time.Minute)); err != nil || !due {
 		t.Fatalf("a retry with 40 minutes left = %v, %v; want its session", due, err)
 	}
 	if err := store.FilePlanProofs(ctx, "t-plan", []PlanProof{{Round: 1, ID: "size_bound", Origin: ProofOriginCriterion, Criterion: "size_bound",
@@ -739,23 +928,7 @@ func TestProverSessionDueOnAFirstAttemptAndARetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	if due, err := r.sessionDue(ctx, proverTask(), 2, bound); err != nil || due {
-		t.Fatalf("a retry with a filing = %v, %v; want the dry run alone", due, err)
-	}
-}
-
-// A session's deadline keeps the reserve before the activity's: a retry
-// 30 minutes into the prover's 92-minute run gets 10 minutes, not 40, so
-// the dry run's 50 stand.
-func TestReportDeadlineKeepsTheReserve(t *testing.T) {
-	now := time.Now()
-	for _, tc := range []struct {
-		activity time.Time
-		want     time.Duration
-	}{{now.Add(92 * time.Minute), 40 * time.Minute}, {now.Add(62 * time.Minute), 10 * time.Minute}} {
-		got := reportDeadline(tc.activity, 40*time.Minute, 50*time.Minute)
-		if d := got.Sub(now) - tc.want; d < -time.Second || d > time.Second {
-			t.Errorf("deadline for an activity ending in %s = %s from now, want %s", tc.activity.Sub(now), got.Sub(now), tc.want)
-		}
+		t.Fatalf("a retry with a filing = %v, %v; want the store alone", due, err)
 	}
 }
 
@@ -853,29 +1026,20 @@ func TestProverPassLeavesAPlanItCannotServe(t *testing.T) {
 	log.SetOutput(&logs)
 	r.cfg.Policy = testPolicyVersion
 	r.proverPass(ctx)
-	short := proverPolicy()
-	short.Document.Classes[policy.ClassProver].Time.AgentTime = 55 * time.Minute
-	r.cfg.Policy = func() policy.Version { return short }
-	r.proverPass(ctx)
 	if _, ok, _ := store.ReportOf(ctx, "t-plan", SourceProver); ok || len(r.cfg.Workflows.(*fakeWorkflows).started) != 0 {
 		t.Fatal("a prover under a policy that cannot run one")
 	}
-	why := proverUnfit(short, "sf/r")
-	if !strings.Contains(why, "raise the class's agent_time to at least 1h0m0s") {
-		t.Fatalf("unfit = %q", why)
-	}
-	for _, want := range []string{"prover pass: plan t-plan waits for its prover: the policy has no prover class of session report\n",
-		"prover pass: plan t-plan waits for its prover: " + why + "\n"} {
-		if !strings.Contains(logs.String(), want) {
-			t.Fatalf("logs =\n%s\nwant the line %q", logs.String(), want)
-		}
+	if want := "prover pass: plan t-plan waits for its prover: the policy has no prover class of session report\n"; !strings.Contains(logs.String(), want) {
+		t.Fatalf("logs =\n%s\nwant the line %q", logs.String(), want)
 	}
 }
 
 // Three refused filings are the limit too, and the refusal says none
 // passed.
 func TestFileProofsCapNamesNoFilingThatPassed(t *testing.T) {
-	r, _, store := newProverRunner(t, proverTask(), newFakeKube(), &fakeObjectStore{})
+	kube := newFakeKube()
+	r, _, store := newProverRunner(t, proverTask(), kube, &fakeObjectStore{})
+	liveProver(t, r, kube)
 	seedProver(t, store, proverPlan(), keyLog())
 	for range 3 {
 		if got, err := r.FileProofs(context.Background(), "t-prove", nil); err != nil || len(got.Findings) == 0 {
@@ -889,70 +1053,13 @@ func TestFileProofsCapNamesNoFilingThatPassed(t *testing.T) {
 	}
 }
 
-// The third filing takes a test green or unrunnable on main as the prover
-// reports it, every other check as before: the dry run then flags it.
-func TestProofFindingsOfTheThirdFilingAdmitGreenAndUnrunnable(t *testing.T) {
-	due := []proofDue{{"size_bound", CriterionTest, 0}, {"reads_calm", CriterionJudgement, 0}, {"key_log", CriterionTest, 4}}
-	f := []FiledProof{filedEntry("size_bound", "TestSizeBound"), filedEntry("reads_calm", "TestReadsCalm"), filedEntry("key_log", "TestKeyLog")}
-	f[0].Outcome, f[1].Outcome, f[1].Artifact, f[2].Outcome = onMainGreen, onMainUnrunnable, "reads_calm.html", onMainUnrunnable
-	if got := proofFindings(due, f, true); got != nil {
-		t.Fatalf("the third filing = %q, want no finding", got)
-	}
-	if got := proofFindings(due, f, false); len(got) != 3 {
-		t.Fatalf("an earlier filing = %q, want the three outcomes refused", got)
-	}
-	f[0].Outcome, f[1].Artifact = "passed", "page.html"
-	want := []string{`file_proofs: size_bound: outcome "passed": red, green or unrunnable`,
-		"file_proofs: reads_calm: a judgement criterion names the file its test writes under CHECK_ARTIFACTS: reads_calm or reads_calm.<ext>"}
-	if got := proofFindings(due, f, true); !slices.Equal(got, want) {
-		t.Fatalf("the third filing's shape = %q, want %q", got, want)
-	}
-}
-
-// A test the prover reports green on main is refused on its first
-// filing and stands on its third, filed; the dry run stores it flagged.
-func TestFileProofsStoresAThirdFilingGreenOnMainFlagged(t *testing.T) {
-	ctx := context.Background()
-	kube := newFakeKube()
-	r, _, store := newProverRunner(t, proverTask(), kube, &fakeObjectStore{})
-	proofsWorker(t, r)
-	p := Plan{Summary: "s", Criteria: []PlanCriterion{proverPlan().Criteria[0], proverPlan().Criteria[3]}}
-	seedProver(t, store, p)
-	green := filedEntry("size_bound", "TestSizeBound")
-	green.Outcome = onMainGreen
-	refused := []string{"file_proofs: size_bound: your run on main was green: a test of kind test must fail there, where the feature is not built yet"}
-	for n := 1; n <= 2; n++ {
-		if got, err := r.FileProofs(ctx, "t-prove", []FiledProof{green}); err != nil || !slices.Equal(got.Findings, refused) {
-			t.Fatalf("filing %d = %+v, %v; want %q", n, got, err, refused)
-		}
-	}
-	if got, err := r.FileProofs(ctx, "t-prove", []FiledProof{green}); err != nil || !reflect.DeepEqual(got, ProofsFiled{Filing: 3}) {
-		t.Fatalf("filing 3 = %+v, %v; want it accepted", got, err)
-	}
-	if rows, _ := store.PlanProofs(ctx, "t-plan"); len(rows) != 1 || rows[0].State != ProofFiled {
-		t.Fatalf("rows = %+v, want size_bound filed", rows)
-	}
-	prover := store.tasks["t-prove"]
-	prover.AgentSummary = "filed 1 proof, filing 3"
-	store.tasks["t-prove"] = prover
-	done := make(chan error)
-	go func() {
-		_, err := execActivity(t, r, ActivityRunReport, "t-prove", "factory/small")
-		done <- err
-	}()
-	scriptReproPods(kube, proofLines(harness.ProofRun{ID: "size_bound", Report: junitGz(t, wrap(`<testcase name="TestSizeBound"></testcase>`))}))
-	if err := <-done; err != nil {
-		t.Fatalf("RunReport: %v", err)
-	}
-	if rows, _ := store.PlanProofs(ctx, "t-plan"); len(rows) != 1 || rows[0].State != ProofStored || rows[0].Flag != ProofFlagGreen {
-		t.Fatalf("rows = %+v, want size_bound stored, flagged green on main", rows)
-	}
-}
-
 // A hold-out whose id a later criterion holds is its entry id in the
 // prover's brief and filing: the criterion's test never stands for it.
 func TestProofsDueNamesAHoldoutACriterionShadowsByItsEntry(t *testing.T) {
-	r, _, store := newProverRunner(t, proverTask(), newFakeKube(), &fakeObjectStore{})
+	kube := newFakeKube()
+	r, _, store := newProverRunner(t, proverTask(), kube, &fakeObjectStore{})
+	proofsWorker(t, r)
+	liveProver(t, r, kube)
 	p := Plan{Summary: "s", Criteria: []PlanCriterion{{ID: "key_log", Kind: CriterionTest, Claim: "A key turn is logged", Inputs: "one turn", Expected: "one row"}}}
 	seedProver(t, store, p, keyLog())
 	rows, _ := store.PlanProofs(context.Background(), "t-plan")
@@ -967,7 +1074,8 @@ func TestProofsDueNamesAHoldoutACriterionShadowsByItsEntry(t *testing.T) {
 	}
 	hold := filedEntry("holdout-4", "TestHoldout4")
 	hold.Path, hold.Suite = "proofs/holdout4/holdout4_test.go", "./proofs/holdout4"
-	if got, _ := r.FileProofs(context.Background(), "t-prove", []FiledProof{filedEntry("key_log", "TestKeyLog"), hold}); len(got.Findings) != 0 {
+	both := proofLines(redRun(t, "key_log", "TestKeyLog"), redRun(t, "holdout-4", "TestHoldout4"))
+	if got := fileAtMain(t, r, kube, 0, []FiledProof{filedEntry("key_log", "TestKeyLog"), hold}, both); len(got.Findings) != 0 {
 		t.Fatalf("both = %+v", got)
 	}
 	rows, _ = store.PlanProofs(context.Background(), "t-plan")
