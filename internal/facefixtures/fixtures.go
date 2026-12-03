@@ -499,6 +499,11 @@ func (b *builder) oldCard() factoryd.Task {
 var weeklyBump = policy.Routine{Name: "weekly-bump", Title: "Update the fixed versions of outside software every week", Files: policy.FilesAgent,
 	Why: "Outside software held at one version misses its makers' fixes, so each week an agent updates it and the checks prove the update."}
 
+// bumpPass is the weekly bump as a routine of pass bump: a program moves
+// the pins, and no agent works on its card.
+var bumpPass = policy.Routine{Name: "weekly-bump", Title: "Update the fixed versions of outside software every week", Files: policy.FilesPullRequest, Pass: policy.PassBump,
+	Why: "A program moves the pins each week, and the checks decide which group lands."}
+
 var agentSources = []agentSource{
 	{factoryd.SourceWebhook, func(b *builder, n int64, status string) factoryd.Task {
 		return b.issue(n, status, 3*time.Hour, "Board export: keep the nightly snapshots",
@@ -533,6 +538,13 @@ var agentSources = []agentSource{
 		t.Author, t.AuthorWriter = "factory-agent", false
 		return t
 	}, factoryd.BriefFacts{Name: weeklyBump.Title, Of: weeklyBump.Name, Why: weeklyBump.Why}},
+	{factoryd.SourceBump, func(b *builder, n int64, status string) factoryd.Task {
+		brief := factoryd.SourceBriefs[factoryd.SourceBump](factoryd.BriefFacts{Name: bumpPass.Title, Of: bumpPass.Name, Why: bumpPass.Why})
+		brief.Body = "The bump moved these groups to their newest release:\n- buildkit v0.34.2 → v0.35.1\n- go 1.26.10 → 1.26.11"
+		t := b.briefed(n, status, factoryd.SourceBump, 3*time.Hour, brief)
+		t.Author, t.AuthorWriter = "factory-agent", false
+		return t
+	}, factoryd.BriefFacts{Name: bumpPass.Title, Of: bumpPass.Name, Why: bumpPass.Why}},
 	{factoryd.SourceScreening, helper(factoryd.SourceScreening), factoryd.BriefFacts{}},
 	{factoryd.SourceProver, helper(factoryd.SourceProver), factoryd.BriefFacts{}},
 	{policy.SourceToolRequest, func(b *builder, n int64, status string) factoryd.Task {

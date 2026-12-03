@@ -19,14 +19,15 @@ import (
 // bumpPass is a run of routine rt, a pull-request routine of pass bump, on
 // project p: the weekly bump's lookup over main's files (bumpLookup), its
 // commit on the bot's fork at a new card's branch, its pull request, and
-// that pull request's card. The card is a FactoryPR card (RunState.Bump):
-// its run verifies the pull request and starts no session. A red check
-// runs once more, and then the trial loop tries each group alone
-// (bumpTrials). The run's note names the groups that moved, the groups
-// that wait for a member and the versions tried again (bumpNote). A bump
-// that moves no pin files nothing: the zero Task, and the run's note,
-// which names each refused pin with why.
-func (r *Runner) bumpPass(ctx context.Context, p Project, rt policy.Routine, brief, provenance string) (Task, IssueRef, string, error) {
+// that pull request's card of source bump, a FactoryPR card
+// (RunState.Bump): its run verifies the pull request and starts no
+// session. A red check runs once more, and then the trial loop tries each
+// group alone (bumpTrials). The card's text is the lookup's report. The
+// run's note names the groups that moved, the groups that wait for a
+// member and the versions tried again (bumpNote). A bump that moves no
+// pin files nothing: the zero Task, and the run's note, which names each
+// refused pin with why.
+func (r *Runner) bumpPass(ctx context.Context, p Project, rt policy.Routine, provenance string) (Task, IssueRef, string, error) {
 	if r.Upstream == nil {
 		return Task{}, IssueRef{}, "", terminalError("routine %s: the bump runs in the upstream pod, and this factoryd has none", rt.Name)
 	}
@@ -49,11 +50,10 @@ func (r *Runner) bumpPass(ctx context.Context, p Project, rt policy.Routine, bri
 	again := retried(l.res.Report.Groups, drops)
 	text := r.untrusted(Task{Repository: p.Repository}, l.text()+triedAgain(again))
 
-	b := RoutineCard(rt, brief)
-	b.Summary = bumpSummary(l.res.Report)
-	b.Body = strings.TrimSpace(b.Body + "\n\n" + text)
+	b := SourceBriefs[SourceBump](BriefFacts{Name: oneLine(rt.Title), Of: rt.Name, Why: rt.Why})
+	b.Summary, b.Body = bumpSummary(l.res.Report), text
 	t := Task{ID: NewTaskID(), RiskClass: "standard", BudgetEUR: r.cfg.Policy().Document.Budget.ClampBudget(0),
-		Objective: IssueObjective(b.Title, b.Body), Source: SourceRoutine}
+		Objective: IssueObjective(b.Title, b.Body), Source: SourceBump}
 	b.Body += "\n\n" + provenance
 	branch, fork := taskBranch(t), r.forgejo.Fork(repo)
 	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
@@ -84,7 +84,7 @@ func (r *Runner) bumpPass(ctx context.Context, p Project, rt policy.Routine, bri
 	if err := r.forgejo.EditPullRequestBody(ctx, repo.Owner, repo.Name, pr.Number, fmt.Sprintf("%s\n\nCloses #%d\n\nOpened by the factory for card #%d.", text, ref.Number, ref.Number)); err != nil {
 		log.Printf("routine %s: pull request #%d: name its card #%d: %v", rt.Name, pr.Number, ref.Number, err)
 	}
-	return t, ref, bumpNote(l.res.Report.Groups, nil, nil, l.res.Report.Waiting, again), nil
+	return t, ref, bumpNote(l.res.Report.Groups, nil, nil, nil, l.res.Report.Waiting, again), nil
 }
 
 // bumpMain is main's head of repo and, at it, each file of a bump and the

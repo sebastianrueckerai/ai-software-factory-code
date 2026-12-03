@@ -129,7 +129,7 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 			return end(outcome, note, "")
 		}
 		if rt.Pass == policy.PassBump {
-			t, ref, note, err := r.bumpPass(ctx, p, rt, brief, provenance)
+			t, ref, note, err := r.bumpPass(ctx, p, rt, provenance)
 			if err != nil {
 				return RoutineRunResult{}, err
 			}

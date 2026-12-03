@@ -175,6 +175,12 @@ var SourceBriefs = map[string]func(BriefFacts) BriefText{
 			Summary: "The agent works the routine's brief and opens one pull request. " +
 				"The card's checks and its review judge the work before it merges."}
 	},
+	SourceBump: func(f BriefFacts) BriefText {
+		return BriefText{Title: f.Name,
+			Why: cmp.Or(f.Why, "The routine "+f.Of+" files this card on its schedule."),
+			Summary: "The factory's lookup moved pins in this card's pull request. Its checks and review judge it, and no agent works on it. " +
+				"When a check fails after one re-run, the factory tries each group alone."}
+	},
 }
 
 // checksOf names the checks names lists, "check X" or "checks X, Y".

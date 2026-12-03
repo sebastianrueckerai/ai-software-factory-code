@@ -46,12 +46,13 @@ type Routine struct {
 	// or report.
 	Files string `yaml:"files" json:"files"`
 	// Brief is the path of the card's body in the tree,
-	// routines/<name>.md.
+	// routines/<name>.md: a human or agent routine's card, or a report's
+	// text. A pull-request routine and a pass's report read none.
 	Brief string `yaml:"brief,omitempty" json:"brief,omitempty"`
 	// Pass names the pass a pull-request routine runs: template,
 	// policy.yaml's over every project, or bump, a project's own lookup of
-	// the newest releases of its pinned outside inputs, whose pull request
-	// is an agent card, or follow, a program's move of one part of the
+	// the newest releases of its pinned outside inputs, whose pull request's
+	// card no agent works on, or follow, a program's move of one part of the
 	// project's parts to the upstream lists, whose pull request no agent
 	// answers; or the work a report routine reports: long-waits, its list,
 	// or agentdoc, the regeneration of the agent context map and the card
@@ -195,6 +196,8 @@ func (r Routine) Validate(where string) error {
 		return fmt.Errorf("%s: while_open fold is the template pass's, which folds into its open pull request: the bump files a card each run, so hold or file", at)
 	case r.Brief != "" && r.Pass == PassAgentdoc:
 		return fmt.Errorf("%s: brief %q: the agentdoc pass takes none, its report names the files its commit moved", at, r.Brief)
+	case r.Brief != "" && (r.Files == FilesPullRequest || r.Pass == PassLongWaits):
+		return fmt.Errorf("%s: brief %q: the %s pass reads none, its program writes what the run files: leave brief out", at, r.Brief, cmp.Or(r.Pass, PassTemplate))
 	case r.WhileOpen != "" && r.Pass == PassAgentdoc:
 		return fmt.Errorf("%s: while_open is a card's rule, and the agentdoc pass files no card: it commits the regeneration", at)
 	case r.Missed != "" && !r.HasCron():

@@ -436,6 +436,7 @@ func (t *taskRun) turn(head string) (sync SyncResult, v verdict, stop bool) {
 			t.turnLost = false
 			break
 		}
+		t.trialWaits(ahead)
 		timerCtx, cancel := workflow.WithCancel(t.ctx)
 		sel := workflow.NewSelector(t.ctx)
 		for _, n := range []string{SignalQueueTurn, SignalPRMerged, SignalPRClosed, SignalIssueClosed, SignalChangesRequested} {

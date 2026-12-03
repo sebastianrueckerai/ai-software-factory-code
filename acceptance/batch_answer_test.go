@@ -917,6 +917,9 @@ func (s *accBatchStore) OpenToolCard(ctx context.Context, repository, target str
 func (s *accBatchStore) SetTaskMergeCommit(ctx context.Context, id, commit string) error {
 	panic("unused")
 }
+func (s *accBatchStore) SetTaskMerge(ctx context.Context, id string, pr int64, commit string) error {
+	panic("unused")
+}
 func (s *accBatchStore) PutMergeReceipt(context.Context, string, factoryd.MergeReceipt) (bool, error) {
 	panic("unused")
 }

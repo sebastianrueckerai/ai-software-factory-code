@@ -177,7 +177,7 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivityRoutineRunFailed:            r.RoutineRunFailed,
 		ActivityBumpPlan:                    r.BumpPlan,
 		ActivityBumpTrial:                   r.BumpTrial,
-		ActivityBumpLand:                    r.BumpLand,
+		ActivityBumpStep:                    r.BumpStep,
 		ActivityBumpClose:                   r.BumpClose,
 		ActivityBumpEnd:                     r.BumpEnd,
 		ActivityParkForTool:                 r.ParkForTool,
@@ -1151,6 +1151,9 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 	t, repo, err := r.task(ctx, in.TaskID)
 	if err != nil {
 		return SessionResult{}, named("task", err)
+	}
+	if factoryPRSources(t.Source) {
+		return SessionResult{}, terminalError("card %s verifies a pull request the factory opened, and no session works on it: its checks and gates decide it", t.ID)
 	}
 	info := activity.GetInfo(ctx)
 	s := sessionSpec{id: newID("s-"), owner: r.ownerID(), activity: info.WorkflowExecution.RunID + "/" + info.ActivityID, parent: in.ParentSessionID, parentStop: in.ParentStop, parentOutcome: in.ParentOutcome, parentTrip: in.ParentTrip, parentDeadEnd: in.ParentDeadEnd,
@@ -2565,11 +2568,12 @@ func (r *Runner) Reconcile(ctx context.Context, taskID string) (RunState, error)
 		return RunState{}, err
 	}
 	st := RunState{Status: t.Status, Usage: t.Usage, Size: t.Size, Standing: t.Standing(), Report: t.Report(), Stronger: t.Source == SourceScreening,
-		Roll: t.Source == SourceRoll, FactoryPR: factoryPRSources(t.Source), Source: t.Source, PlanCard: t.PlanCard()}
-	if _, st.Bump, err = r.bumpCard(ctx, t); err != nil {
-		return RunState{}, err
+		Roll: t.Source == SourceRoll, FactoryPR: factoryPRSources(t.Source), Bump: t.Source == SourceBump, Source: t.Source, PlanCard: t.PlanCard()}
+	if st.Bump {
+		if st.Trials, err = r.bumpBegun(ctx, t.ID); err != nil {
+			return RunState{}, err
+		}
 	}
-	st.FactoryPR = st.FactoryPR || st.Bump
 	if t.Status == "closing" {
 		st.ClosingFinal, st.ClosingReason = t.ClosingFinal, t.ClosingReason
 	}

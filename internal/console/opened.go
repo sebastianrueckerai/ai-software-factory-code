@@ -362,7 +362,7 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 		}
 	}
 
-	if bt.Source == factoryd.SourceRoutine && c.cfg.Routines != nil {
+	if factoryd.RoutineSource(bt.Source) && c.cfg.Routines != nil {
 		if o.Life.Routine, err = c.routineLineOf(ctx, bt.ID); err != nil {
 			problem("routine", "Reload the board.", err)
 		}

@@ -213,8 +213,8 @@ func TestTreeParsesRoutinesAndBriefs(t *testing.T) {
 	}
 	// the code project has its own routines and no template
 	rs := tr.ProjectRoutines("ai-software-factory-code")
-	if len(rs) != 2 || rs[0].Name != "weekly-bump" || rs[0].Words() != "every Monday 06:00" || rs[0].Brief != "routines/weekly-bump.md" ||
-		rs[1].Name != "audit" || rs[1].Words() != "every 20 merges" {
+	if len(rs) != 2 || rs[0].Name != "weekly-bump" || rs[0].Words() != "every Monday 06:00" || rs[0].Brief != "" ||
+		rs[1].Name != "audit" || rs[1].Words() != "every 20 merges" || rs[1].Brief != "routines/audit.md" {
 		t.Fatalf("code: got %+v", rs)
 	}
 	// linkshort has a template, so policy.yaml's template pass runs for it
@@ -251,8 +251,8 @@ func TestTreeParsesRoutinesAndBriefs(t *testing.T) {
 	if _, ok := tr.Routine("ai-software-factory-code", "template-pass"); ok {
 		t.Fatal("found a routine the project does not have")
 	}
-	brief, ok := tr.Brief("routines/weekly-bump.md")
-	if !ok || !strings.HasPrefix(brief, "The factory's lookup (`upstream-bump`) opened this card's pull request.") || strings.Contains(brief, "filed by factoryd") {
+	brief, ok := tr.Brief("routines/audit.md")
+	if !ok || !strings.HasPrefix(brief, "Read the code changed since the last audit.") {
 		t.Fatalf("the brief: %v %q", ok, brief)
 	}
 	if _, ok := tr.Brief("routines/none.md"); ok {
@@ -273,7 +273,7 @@ func TestTreeParsesRoutinesAndBriefs(t *testing.T) {
 	if err := json.Unmarshal(b, &back); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := back.Brief("routines/weekly-bump.md"); !ok || got != brief {
+	if got, ok := back.Brief("routines/audit.md"); !ok || got != brief {
 		t.Fatal("the stored tree lost the brief")
 	}
 	if err := back.Validate(); err != nil {
@@ -303,8 +303,10 @@ func TestTreeLoadsAnAgentdocPass(t *testing.T) {
 func TestTreeRefusesRoutines(t *testing.T) {
 	const code, policyFile = "projects/ai-software-factory-code.yaml", "policy.yaml"
 	for name, tc := range map[string]struct{ file, old, new, want string }{
-		"brief not in the tree": {code, "brief: routines/weekly-bump.md", "brief: routines/monthly.md",
-			`projects/ai-software-factory-code.yaml: routine "weekly-bump": brief routines/monthly.md: no such file (briefs: routines/weekly-bump.md)`},
+		"brief not in the tree": {code, "brief: routines/audit.md", "brief: routines/monthly.md",
+			`projects/ai-software-factory-code.yaml: routine "audit": brief routines/monthly.md: no such file (briefs: routines/audit.md)`},
+		"a bump with a brief": {code, "    pass: bump\n", "    pass: bump\n    brief: routines/audit.md\n",
+			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "weekly-bump": brief "routines/audit.md": the bump pass reads none, its program writes what the run files: leave brief out`},
 		"two routines of one name": {code, "routines:\n", "routines:\n  - {name: weekly-bump, title: t, schedule: [{merges: 3}], files: human}\n",
 			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "weekly-bump": given twice`},
 		"a bad routine": {code, `cron: "0 6 * * 1"`, `cron: "0 6 * * 9"`,
@@ -373,8 +375,8 @@ func TestTreeRefusesRoutines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	delete(tr.Briefs, "routines/weekly-bump.md")
-	want := `projects/ai-software-factory-code.yaml: routine "weekly-bump": brief routines/weekly-bump.md: no such file`
+	delete(tr.Briefs, "routines/audit.md")
+	want := `projects/ai-software-factory-code.yaml: routine "audit": brief routines/audit.md: no such file`
 	if err := tr.Validate(); err == nil || !slices.Contains(strings.Split(err.Error(), "\n"), want) {
 		t.Fatalf("Validate = %v, want the line %q", err, want)
 	}

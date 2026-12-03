@@ -136,16 +136,23 @@ func (c *codeIssues) handler(t *testing.T) http.HandlerFunc {
 const codeProject = "ai-software-factory-code"
 
 // humanBumpTree is the fixture tree with its weekly bump filed for a human
-// in place of its bump pass: the routine these tests run a human routine's
-// rules on.
+// in place of its bump pass, with the brief a human routine reads
+// (humanBumpBrief): the routine these tests run a human routine's rules
+// on.
 func humanBumpTree(t *testing.T) policy.Tree {
 	t.Helper()
 	tree := routineTree(t)
 	weekly, _ := tree.Routine(codeProject, "weekly-bump")
-	weekly.Files, weekly.Pass = policy.FilesHuman, ""
+	weekly.Files, weekly.Pass, weekly.Brief = policy.FilesHuman, "", "routines/weekly-bump.md"
+	tree.Briefs = maps.Clone(tree.Briefs)
+	tree.Briefs[weekly.Brief] = humanBumpBrief
 	audit, _ := tree.Routine(codeProject, "audit")
 	return withRoutines(tree, codeProject, weekly, audit)
 }
+
+// humanBumpBrief is the brief of humanBumpTree's weekly bump.
+const humanBumpBrief = "Move each line of `upstream-images.txt` and `upstream-files.txt` to the newest release of its major, and keep the Dockerfiles in step.\n\n" +
+	"The infra repository's references move to the new lines after the merge, as their own work.\n"
 
 // routineRunner is a runner over tree with an empty store, the code
 // project in the maintenance process, the code repository's issues, a
@@ -262,12 +269,11 @@ func TestRoutineRunFilesAHumanCard(t *testing.T) {
 	if title != "Update the fixed versions of outside software every week" || card.Why != "Outside software held at one version misses its makers' fixes, so each week a program moves it, and the checks decide which group lands." {
 		t.Errorf("title %q, why %q, objective %q", title, card.Why, card.Objective)
 	}
-	if !strings.Contains(body, "```\n\nInfo: The factory's lookup (`upstream-bump`) opened this card's pull request.") ||
+	if !strings.Contains(body, "```\n\nInfo: Move each line of `upstream-images.txt` and `upstream-files.txt` to the newest release of its major") ||
 		!strings.Contains(body, "as their own work.\n\nfiled by the factory · routine weekly-bump · run 1\n\nChoices:\n- I did it\n- Have the factory do it\n- Not now\n\nThe factory asks. Answer on the card in the console or in the chat's inbox, or close this issue once decided.") {
 		t.Errorf("body:\n%s", body)
 	}
-	for _, want := range []string{"upstream-images.txt", "upstream-files.txt", "No agent works on this card.", "tries each moved group alone",
-		"main keeps its old version"} {
+	for _, want := range []string{"upstream-images.txt", "upstream-files.txt", "keep the Dockerfiles in step"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the card names no %s:\n%s", want, body)
 		}
@@ -701,7 +707,7 @@ func TestRoutineRunNeedsMeToggle(t *testing.T) {
 	if card.Kind != "agent" || card.Status != "queued" || card.Track != policy.TrackDirect || card.Source != SourceRoutine || card.BudgetEUR != 2 || card.IssueNumber != 71 || card.Author != "" {
 		t.Fatalf("the flipped bump's card %+v", card)
 	}
-	if obj := card.Objective; !strings.HasPrefix(obj, "Update the fixed versions of outside software every week\n\nThe factory's lookup") ||
+	if obj := card.Objective; !strings.HasPrefix(obj, "Update the fixed versions of outside software every week\n\nMove each line") ||
 		!strings.HasSuffix(obj, "as their own work.") || strings.Contains(obj, "Run the skill") {
 		t.Errorf("objective:\n%s", obj)
 	}

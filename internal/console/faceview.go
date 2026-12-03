@@ -337,7 +337,7 @@ func (c *Console) placeOf(ctx context.Context, v *boardView, k card, asks bool) 
 			}
 		}
 		return template.HTML(out) // #nosec G203 -- name, parent and the ids are escaped; the rest is constant markup and numbers
-	case t.Source == factoryd.SourceRoutine:
+	case factoryd.RoutineSource(t.Source):
 		name := "routine"
 		if c.cfg.Routines != nil {
 			run, ok, err := c.cfg.Routines.RunOfTask(ctx, t.ID)

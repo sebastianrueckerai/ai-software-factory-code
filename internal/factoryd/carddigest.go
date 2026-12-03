@@ -505,6 +505,8 @@ func eventSteps(scrub *redact.Scrubber, t Task, events []Event, cases []Case, de
 			if removed, _ := e.Detail["removed"].(bool); removed {
 				s.Outcome = "no longer " + s.Outcome
 			}
+		case EventBumpStep:
+			s.Kind, s.Actor, s.Outcome = "trial", "", digestText(scrub, word("line"))
 		case EventApprovalRequested:
 			parts := []string{word("kind")}
 			if pr := number("pr"); pr > 0 {

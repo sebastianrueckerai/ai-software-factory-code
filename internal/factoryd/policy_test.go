@@ -1010,11 +1010,11 @@ func TestCheckChange(t *testing.T) {
 		t.Error("CheckChange changed the caller's map")
 	}
 	err = CheckChange(files, map[string][]byte{"projects/demo-app.yaml": demo}, ladder)
-	if want := `projects/demo-app.yaml: routine "deps": brief routines/demo-app-deps.md: no such file (briefs: routines/weekly-bump.md)`; err == nil || err.Error() != want {
+	if want := `projects/demo-app.yaml: routine "deps": brief routines/demo-app-deps.md: no such file (briefs: routines/audit.md)`; err == nil || err.Error() != want {
 		t.Errorf("the routine without its brief: %v, want %s", err, want)
 	}
-	err = CheckChange(files, map[string][]byte{"routines/weekly-bump.md": nil}, ladder)
-	if want := `projects/ai-software-factory-code.yaml: routine "weekly-bump": brief routines/weekly-bump.md: no such file`; err == nil || err.Error() != want {
+	err = CheckChange(files, map[string][]byte{"routines/audit.md": nil}, ladder)
+	if want := `projects/ai-software-factory-code.yaml: routine "audit": brief routines/audit.md: no such file`; err == nil || err.Error() != want {
 		t.Errorf("a named brief deleted: %v, want %s", err, want)
 	}
 }

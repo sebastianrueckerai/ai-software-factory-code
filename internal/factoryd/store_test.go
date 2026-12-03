@@ -2627,6 +2627,16 @@ func (s *fakeStore) OpenToolCard(ctx context.Context, repository, target string)
 	return newest, newest.ID != "", nil
 }
 
+func (s *fakeStore) SetTaskMerge(ctx context.Context, id string, pr int64, commit string) error {
+	t, ok := s.tasks[id]
+	if !ok {
+		return fmt.Errorf("task %s: %w", id, ErrNotFound)
+	}
+	t.PRNumber, t.MergeCommit = pr, commit
+	s.tasks[id] = t
+	return nil
+}
+
 func (s *fakeStore) SetTaskMergeCommit(ctx context.Context, id, commit string) error {
 	t, ok := s.tasks[id]
 	if !ok {

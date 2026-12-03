@@ -15,7 +15,6 @@ routines:
       - cron: "0 6 * * 1"
     files: pull-request
     pass: bump
-    brief: routines/weekly-bump.md
     while_open: hold
     missed: file-once
     tell: inbox
@@ -24,4 +23,5 @@ routines:
     schedule:
       - merges: 20
     files: agent
+    brief: routines/audit.md
     tell: inbox

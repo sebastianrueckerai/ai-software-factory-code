@@ -566,10 +566,13 @@ type RunState struct {
 	// any card's workflow (roadmap 187): its run verifies that pull request,
 	// it opens none of its own.
 	FactoryPR bool
-	// Bump: the card of a run of a routine of pass bump, a FactoryPR card:
-	// a red check of its pull request runs once more, then the trial loop
-	// takes the card (bumpTrials).
+	// Bump: the card of a run of a routine of pass bump (SourceBump), a
+	// FactoryPR card: a red check of its pull request runs once more, then
+	// the trial loop takes the card (bumpTrials).
 	Bump bool
+	// Trials is the first step of the bump card's trial loop, nil before
+	// it began: a run takes a card whose loop began back into the loop.
+	Trials *BumpStep
 	// Climbed: a session's findings went to the agent with the stronger
 	// rung (retry_stronger).
 	Climbed bool
@@ -1208,6 +1211,10 @@ type taskRun struct {
 	orphanPR          bool           // the card of a pull request factoryd opened outside a card's workflow: verify opens none
 	bump              bool           // the weekly bump's card (RunState.Bump)
 	bumpRed           []FailedCheck  // the bump's pull request's checks that failed after their one re-run
+	decision          string         // the terminal signal that decided the card, as decide counted it
+	trialing          bool           // the bump card's trial loop runs (bumpTrials)
+	trialWaited       bool           // the running trial recorded its wait for the merge queue's turn
+	decisionSig       TaskSignal     // that signal
 	redHead           string         // the last head whose checks failed
 	rerunHead         string         // the head the last RerunChecks made
 	// beside are the gates scheduled beside the checks wait, in their
@@ -1646,6 +1653,11 @@ func (t *taskRun) lifecycle() (string, error) {
 		return t.report(st.Stronger, 0)
 	case t.isReport():
 		return t.report(st.Stronger, 0)
+	case st.Trials != nil && st.Status != "closing" && !st.IssueClosed:
+		// the trial loop owns the card's pull requests: the bump's, closed
+		// or still open, and each trial's, merged, closed or still open
+		t.bumpRed = st.Trials.Checks
+		return t.bumpTrials(st.Trials.PR, true)
 	case st.Merged:
 		// a healed run of a roll whose pull request merged waits its
 		// rollout like a run that merged it: the
@@ -2859,7 +2871,7 @@ func (t *taskRun) factoryPR(head string) (string, error) {
 		return t.finish(last.final, last.reason)
 	}
 	if last.trial {
-		return t.bumpTrials()
+		return t.bumpTrials(t.pr.Number, false)
 	}
 	if last.requested && t.factoryActions() {
 		return t.finish("closed", factoryPRClosed+": "+strings.Join(last.findings, "; "))
@@ -4252,14 +4264,17 @@ func (t *taskRun) decide(name string, sig TaskSignal) (final, reason string, ok 
 	switch name {
 	case SignalPRMerged:
 		if t.counted(name, sig) {
+			t.decision, t.decisionSig = name, sig
 			return "done", "pull request merged", true
 		}
 	case SignalPRClosed:
 		if t.counted(name, sig) {
+			t.decision, t.decisionSig = name, sig
 			return "failed", "pull request closed without merge", true
 		}
 	case SignalIssueClosed:
 		t.counted(name, sig)
+		t.decision, t.decisionSig = name, sig
 		final, reason, _ := t.issueClosed()
 		return final, reason, true
 	}

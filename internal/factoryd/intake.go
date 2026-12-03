@@ -1301,7 +1301,8 @@ const (
 // itself: like a roll they run the direct track's class outside the work
 // bound.
 func factoryPRSources(source string) bool {
-	return source == SourceGitHubSync || source == SourceSchemaCopy || source == SourceTemplateUpdate || source == SourceRevert || source == SourceFollow
+	return source == SourceGitHubSync || source == SourceSchemaCopy || source == SourceTemplateUpdate || source == SourceRevert || source == SourceFollow ||
+		source == SourceBump
 }
 
 // mechanicalSource: factoryd wrote the whole change (a roll, a revert, a

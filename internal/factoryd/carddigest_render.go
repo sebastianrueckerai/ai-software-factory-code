@@ -103,6 +103,7 @@ var lifeLeads = map[string]string{
 	"retried": "Tried again", "replanned": "Sent back to the planner", "replan": "Sent back to the planner",
 	"cut": "Cut into cards", "dependency": "Made to wait", "status": "Status", "approval": "Asked to approve", "merged": "Merged",
 	"ended": "Ended", "criteria": "The promises", "revision": "The plan", "handover": "Handed over", "judgement": "Judged",
+	"trial": "The trial loop",
 }
 
 // Life is the digest as a human reads it, one line per folded step: the

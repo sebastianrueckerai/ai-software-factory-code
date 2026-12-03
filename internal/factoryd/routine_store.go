@@ -15,6 +15,14 @@ import (
 // SourceRoutine is the source of a card a routine's run files.
 const SourceRoutine = "routine"
 
+// SourceBump is the source of the card a run of a routine of pass bump
+// files with the bump's pull request (bumpPass): a factory pull request's
+// card, which no session works on.
+const SourceBump = "bump"
+
+// RoutineSource tells a card a routine's run filed, of either source.
+func RoutineSource(source string) bool { return source == SourceRoutine || source == SourceBump }
+
 // TriggerRunNow is the trigger of a member's Run now, the one run that
 // leaves a pending Skip once for the run it was set for.
 const TriggerRunNow = "run-now"
