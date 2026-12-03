@@ -740,7 +740,7 @@ func (s *Server) gate(ctx context.Context, c *toolCaller, tool string) *mcp.Call
 	if has || err != nil {
 		return nil
 	}
-	if s.auditTool(c, tool, DecisionSkillHanded, skill, &c.task.SpentEUR, nil) != nil {
+	if s.audited(c, tool, DecisionSkillHanded, skill, &c.task.SpentEUR, nil, "") != nil {
 		return nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}
@@ -1018,13 +1018,19 @@ func (s *Server) refuseBrief(c *toolCaller, tool, lines string) *mcp.CallToolRes
 	return toolError(lines)
 }
 
-func (s *Server) auditTool(c *toolCaller, tool, decision, reason string, spend, hold *float64) error {
-	return s.auditBooked(c, tool, decision, reason, spend, hold, "")
+func (s *Server) auditTool(c *toolCaller, tool, decision, reason string, spend, hold *float64) {
+	s.auditBooked(c, tool, decision, reason, spend, hold, "")
 }
 
 // auditBooked audits a tool call after its booking, with the booking's
 // over-hold flag.
-func (s *Server) auditBooked(c *toolCaller, tool, decision, reason string, spend, hold *float64, overHold string) error {
+func (s *Server) auditBooked(c *toolCaller, tool, decision, reason string, spend, hold *float64, overHold string) {
+	_ = s.audited(c, tool, decision, reason, spend, hold, overHold)
+}
+
+// audited writes a tool call's audit row and returns the store's error,
+// which it logs.
+func (s *Server) audited(c *toolCaller, tool, decision, reason string, spend, hold *float64, overHold string) error {
 	err := s.opts.Store.InsertAudit(context.Background(), AuditRow{
 		TaskID: c.task.ID, Session: c.session, Step: c.step, Decision: decision, Reason: reason, Tool: tool, SpendEUR: spend,
 		PolicyVersion: &c.pv.ID, HoldEUR: hold, OverHold: overHold,
