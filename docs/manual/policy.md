@@ -837,10 +837,10 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
     the parts.
   - `continue` lets the card finish as one card. The agent gets the
     check-in's reason as a message: "The check-in keeps this card whole:
-    <reason>. Finish it as one card."
-  - `message` lets it finish too, with the check-in's guidance.
-  - `handover` and `human` stop the session as on any trip, and so does a
-    check-in share already spent, which asks a person.
+    <reason>. Finish it as one card." With `guidance`, the agent gets the
+    guidance instead.
+  - `handover` and `hand_up` stop the session as on any trip, and so does
+    a check-in share already spent, which asks a human.
 
   A cut that arrives during a check-in on another trip does not cut that
   conversation. It waits for the answer and is judged next. A later cut

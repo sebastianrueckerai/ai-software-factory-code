@@ -566,11 +566,24 @@ clock, the cheap cap, a loop (three nudges) and the agent's own asks
 decide in code. Every other trip asks the check-in, the class's
 `checkin_model` (purpose `checkin`) with read tools on the live
 workspace. It reads the trip, the guidance already delivered, the gates
-and the transcript's tail, and answers `continue` (the detector resets),
-`message` (its guidance goes into the running session through the
+and the transcript's tail, and answers `continue` (the detector resets;
+with `guidance`, the guidance goes into the running session through the
 nudge's path), `handover` (the session stops, and its note opens the
-next brief) or `human`. An unreadable answer, a note-less handover too,
-gets one repair round, then a human. A message the worker cannot take
+next brief), `replan` on a card that can be cut, or `hand_up`. Code
+refuses an answer that lacks what its decision needs: a `handover` its
+note, a `replan` its `reason`, a `hand_up` its `reason_kind` and its
+`reason`. A refused or unreadable answer gets one repair round, then a
+human. On the card whose pull request is the plan's criteria-gate
+trigger, code puts that fact before a replan's reason, so the planner
+reads it from code: "The card's pull request #N is the plan's
+criteria-gate trigger: its merge press runs the plan's criteria gate on
+its head." At a gate's return the check-in judges each finding. A
+`dropped` verdict needs its `evidence`: `path`, `line` and `ref` (head
+or main) of a line it read, or a `command` and its `output` from the
+record. Code reads the cited line in the pod's clone at the call. A line
+the clone lacks refuses the answer, naming the finding, and the verdict
+keeps the line as the clone holds it. The check-in runs no command, so
+code checks a command's shape alone. A message the worker cannot take
 (501, network) stops the session with the guidance as a finding
 (`redirect`). A delivered message starts every progress detector afresh
 (the diff's baseline and the nudges stay). The stuck rule: after a

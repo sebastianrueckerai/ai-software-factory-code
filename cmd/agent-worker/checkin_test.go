@@ -198,6 +198,42 @@ func TestToolExecutes(t *testing.T) {
 	}
 }
 
+// evidence_line reads one line of a file at a ref of the clone, under the
+// ref's commit: main.go holds 3 lines at the head, so line 3 is its
+// declaration, and line 4, a file the ref lacks, a line below 1 and a ref
+// other than head or main are each refused by name.
+func TestEvidenceLineReadsTheLineAtTheRef(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git binary")
+	}
+	ws := seedCheckinRepo(t)
+	head, err := exec.Command("git", "-C", filepath.Join(ws, "repo"), "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := "HEAD " + string(head[:7])
+	h := checkinHandler(t, newCheckinServe(ws, nolog))
+	code, out := postTool(t, h, "Bearer session-secret", toolBody("evidence_line", `"path":"main.go","line":"3","ref":"head"`))
+	if got := decodeTool(t, out); code != http.StatusOK || got.Output != "main.go:3 at "+at+": var SessionInput struct{}" {
+		t.Fatalf("line 3: status %d, output %q", code, got.Output)
+	}
+	if code, out := postTool(t, h, "Bearer session-secret", toolBody("evidence_line", `"path":"main.go","line":"2","ref":"main"`)); code != http.StatusOK ||
+		decodeTool(t, out).Output != "main.go:2 at main "+string(head[:7])+": " {
+		t.Fatalf("line 2 at main: status %d, body %q, want the empty line under main's commit", code, out)
+	}
+	for args, want := range map[string]string{
+		`"path":"main.go","line":"4","ref":"head"`: "main.go has 3 lines at " + at + ", not 4",
+		`"path":"nope.go","line":"1","ref":"head"`: "nope.go is no file at " + at,
+		`"path":"main.go","line":"0","ref":"head"`: `line "0": want a line number from 1`,
+		`"path":"main.go","line":"1","ref":"tip"`:  `ref "tip": want head or main`,
+		`"path":"","line":"1","ref":"head"`:        "want a path",
+	} {
+		if code, out := postTool(t, h, "Bearer session-secret", toolBody("evidence_line", args)); code != http.StatusBadRequest || strings.TrimSpace(out) != want {
+			t.Errorf("%s: status %d, body %q, want 400 %q", args, code, out, want)
+		}
+	}
+}
+
 // The session's start holds for the check-in's handover: without a push
 // it ends at its deadline with an empty handover and one log line, and a
 // push inside the wait becomes the brief the conversation runs on.

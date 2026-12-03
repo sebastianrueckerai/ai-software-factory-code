@@ -100,8 +100,8 @@ func TestCheckinTextsFromErrorsAreScrubbed(t *testing.T) {
 	secret := leakyURL + " " + leakyBearer
 	t.Run("unreadable answer", func(t *testing.T) {
 		chat := &scriptedChat{answers: []CheckinResponse{
-			{Text: `{"findings":[{"id":"f1","verdict":"confirmed"},{"text":"` + secret + `","verdict":"confirmed"}],"decision":"handover"}`},
-			{Text: `{"findings":[{"id":"f1","verdict":"confirmed"},{"text":"` + secret + `","verdict":"confirmed"}],"decision":"handover"}`}}}
+			{Text: `{"findings":[{"id":"f1","verdict":"confirmed"},{"text":"` + secret + `","verdict":"confirmed"}],"decision":"handover","handover":"n"}`},
+			{Text: `{"findings":[{"id":"f1","verdict":"confirmed"},{"text":"` + secret + `","verdict":"confirmed"}],"decision":"handover","handover":"n"}`}}}
 		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 		if out.Decision != RungHandUp || !strings.HasPrefix(out.Reason, "check-in answer unreadable: ") {
 			t.Fatalf("outcome = %+v", out)

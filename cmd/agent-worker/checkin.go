@@ -273,8 +273,9 @@ const unfitName = `must be a bare name: not empty, not "." and without "/" or ".
 
 var errOutside = errors.New("outside the workspace")
 
-// tool runs one of the check-in's three workspace tools; anything else is
-// refused. Every output is cut at checkinOutputCap.
+// tool runs one of the check-in's three workspace tools, or factoryd's
+// read of a drop's evidence; anything else is refused. Every output is cut
+// at checkinOutputCap.
 func (c *checkinServe) tool(ctx context.Context, name string, arg func(string) string) (string, bool, error) {
 	switch name {
 	case "read_file":
@@ -283,6 +284,9 @@ func (c *checkinServe) tool(ctx context.Context, name string, arg func(string) s
 		return c.grep(arg("pattern"), arg("ref"), arg("path"))
 	case "git_log":
 		return c.gitLog(arg("args"))
+	case "evidence_line":
+		out, err := c.evidenceLine(arg("path"), arg("line"), arg("ref"))
+		return out, false, err
 	}
 	return "", false, fmt.Errorf("unknown tool %q", name)
 }
@@ -442,20 +446,13 @@ func (c *checkinServe) grep(pattern, ref, path string) (string, bool, error) {
 	if pattern == "" {
 		return "", false, fmt.Errorf("want a pattern")
 	}
-	switch ref {
-	case "", "head":
-		ref = "HEAD"
-	case "main":
-	default:
-		return "", false, fmt.Errorf("ref %q: want head or main", ref)
-	}
-	sha, _, err := c.git("rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	ref, sha, err := c.commitOf(ref)
 	if err != nil {
-		return "", false, fmt.Errorf("%s names no commit in the workspace's clone", ref)
+		return "", false, err
 	}
 	// the first line names the commit, so no answer passes one commit's
 	// lines off as another's
-	at := fmt.Sprintf("at %s %s:\n", ref, strings.TrimSpace(sha)[:7])
+	at := fmt.Sprintf("at %s %s:\n", ref, sha[:7])
 	args := []string{"grep", "-n", "-w", "-F", "-I", "-e", pattern, ref}
 	if path != "" {
 		args = append(args, "--", path)
@@ -473,6 +470,57 @@ func (c *checkinServe) grep(pattern, ref, path string) (string, bool, error) {
 		out, cut = out[:checkinOutputCap], true
 	}
 	return out, cut, nil
+}
+
+// commitOf is ref, head ("" too) or main, as git names it in the clone,
+// and its commit.
+func (c *checkinServe) commitOf(ref string) (name, sha string, err error) {
+	switch ref {
+	case "", "head":
+		ref = "HEAD"
+	case "main":
+	default:
+		return "", "", fmt.Errorf("ref %q: want head or main", ref)
+	}
+	out, _, err := c.git("rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	if err != nil {
+		return "", "", fmt.Errorf("%s names no commit in the workspace's clone", ref)
+	}
+	return ref, strings.TrimSpace(out), nil
+}
+
+// evidenceLine is line n of the file at path at ref, as grep prints a
+// line under the ref's commit: factoryd's check of a verdict's evidence.
+// A path the ref lacks and a line past the file's end are refused.
+func (c *checkinServe) evidenceLine(path, n, ref string) (string, error) {
+	line, err := strconv.Atoi(n)
+	if err != nil || line < 1 {
+		return "", fmt.Errorf("line %q: want a line number from 1", n)
+	}
+	if path = strings.TrimPrefix(path, "./"); path == "" {
+		return "", errors.New("want a path")
+	}
+	ref, sha, err := c.commitOf(ref)
+	if err != nil {
+		return "", err
+	}
+	at := ref + " " + sha[:7]
+	if kind, _, err := c.git("cat-file", "-t", sha+":"+path); err != nil || strings.TrimSpace(kind) != "blob" {
+		return "", fmt.Errorf("%s is no file at %s", path, at)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, gitBin, append(slices.Clone(safeGit), "cat-file", "-p", sha+":"+path)...) // #nosec G204 -- a fixed git subcommand, its object named by a resolved commit
+	cmd.Dir, cmd.Env = c.repo(), gitEnv(nil)
+	blob, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("read %s at %s: %w", path, at, err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(blob), "\n"), "\n")
+	if line > len(lines) {
+		return "", fmt.Errorf("%s has %d lines at %s, not %d", path, len(lines), at, line)
+	}
+	return fmt.Sprintf("%s:%d at %s: %s", path, line, at, lines[line-1]), nil
 }
 
 func (c *checkinServe) gitLog(args string) (string, bool, error) {
