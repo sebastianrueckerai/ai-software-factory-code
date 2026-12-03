@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -609,7 +610,7 @@ func momentAnswerSchema(ask *CheckInAsk) map[string]any {
 // decisionMeanings describes the decisions the statement does not: the
 // answer's description names only the decisions its check-in offers.
 var decisionMeanings = map[string]string{
-	ActContinue:   "the session runs on, and with `guidance` the agent takes it as its next instruction.",
+	ActContinue:   "the session runs on, and the agent takes your guidance as its next instruction.",
 	CheckHandover: "the session stops and the next one starts from your note.",
 	RungHandUp:    "only a human can act.",
 }
@@ -685,7 +686,7 @@ type checkinAnswerFinding struct {
 	ID       string          `json:"id,omitempty" desc:"the finding's id in the findings list, f1 on down"`
 	Text     string          `json:"text,omitempty"`
 	Verdict  string          `json:"verdict,omitempty" desc:"confirmed: the finding is real and must be fixed. dropped: only on checkable evidence. remark: an opinion that blocks nothing."`
-	Evidence checkinEvidence `json:"evidence,omitempty" desc:"what the verdict stands on. A dropped verdict needs it. Give path, line and ref for a line of a file, or command and output for a command's run."`
+	Evidence checkinEvidence `json:"evidence,omitempty" desc:"what the verdict stands on. A dropped verdict needs it. Give path, line and ref for a line of a file, or command for a command the session's record shows."`
 	Repeats  string          `json:"repeats,omitempty" desc:"the id of an earlier finding that this one repeats in other words"`
 	// cited is the evidence as the verdict keeps it: the line code read at
 	// the ref (citeEvidence), or the command and its output
@@ -694,63 +695,91 @@ type checkinAnswerFinding struct {
 
 // checkinEvidence is what a verdict stands on, in one of two forms: a line
 // of a file at a ref, which code reads in the pod's clone at the call, or a
-// command and its output as the session's record or the gates show them.
-// The check-in runs no command, so code checks the second form's shape
-// alone.
+// command the session ran, whose exit and output code reads in the
+// session's record. The check-in runs no command of its own.
 type checkinEvidence struct {
 	Path    string `json:"path,omitempty" desc:"the file's path in the repository"`
 	Line    int    `json:"line,omitempty" desc:"the line's number in the file, from 1"`
 	Ref     string `json:"ref,omitempty" enum:"head,main" desc:"the commit you read the line at"`
-	Command string `json:"command,omitempty" desc:"a command that the session's record or the gates show"`
-	Output  string `json:"output,omitempty" desc:"that command's output, as the record or the gates show it"`
+	Command string `json:"command,omitempty" desc:"a command as the session's record shows it. Code reads its exit and output there."`
 }
 
 // fault is the fault of e's shape, "" for none: one form, whole.
 func (e checkinEvidence) fault() string {
-	file, run := e.Path != "" || e.Line != 0 || e.Ref != "", e.Command != "" || e.Output != ""
+	file := e.Path != "" || e.Line != 0 || e.Ref != ""
 	switch {
-	case file && run:
+	case file && e.Command != "":
 		return "`evidence` holds a line of a file and a command. Give one of the two."
-	case file && strings.TrimSpace(e.Path) == "":
-		return "`evidence` names no `path`."
-	case file && e.Line < 1:
-		return fmt.Sprintf("`evidence` names `line` %d. A line number starts at 1.", e.Line)
-	case file && e.Ref != "head" && e.Ref != "main":
-		return fmt.Sprintf("`evidence` names `ref` %q. The ref is head or main.", e.Ref)
-	case run && strings.TrimSpace(e.Command) == "":
+	case !file && strings.TrimSpace(e.Command) == "":
 		return "`evidence` names no `command`."
-	case run && strings.TrimSpace(e.Output) == "":
-		return "`evidence` names no `output`."
+	case !file:
+	case strings.TrimSpace(e.Path) == "":
+		return "`evidence` names no `path`."
+	case e.Line < 1:
+		return fmt.Sprintf("`evidence` names `line` %d. A line number starts at 1.", e.Line)
+	case e.Ref != "head" && e.Ref != "main":
+		return fmt.Sprintf("`evidence` names `ref` %q. The ref is head or main.", e.Ref)
 	}
 	return ""
 }
 
-// evidenceLineTool is the worker's read of one line of a file at a ref:
-// code calls it to check a verdict's evidence, and no model can.
-const evidenceLineTool = "evidence_line"
+// The reads of a verdict's evidence that code calls, and no model can: the
+// worker's read of one line of a file at a ref, and factoryd's read of a
+// command in the session's record.
+const (
+	evidenceLineTool    = "evidence_line"
+	evidenceCommandTool = "evidence_command"
+)
 
 // citeEvidence reads the evidence of each of a's findings and keeps the
-// text its verdict carries: the line of a file as code read it at its ref
-// in the pod's clone, or the command and its output. A line the clone
-// lacks refuses the answer, naming the finding and the fault, so the
-// check-in answers again.
+// text its verdict carries, as code read it: the line of a file at its ref
+// in the pod's clone, or a command with its exit and output in the
+// session's record. Evidence code cannot read refuses the answer, naming
+// the finding and the fault, so the check-in answers again.
 func citeEvidence(ctx context.Context, tools podTools, ask *CheckInAsk, a *checkinAnswer) error {
 	for i, f := range a.Findings {
 		e := f.Evidence
+		key := findingKey(slices.IndexFunc(ask.Findings, func(af CheckFinding) bool { return af.Text == f.Text }))
 		switch {
 		case e.Command != "":
-			a.Findings[i].cited = "$ " + e.Command + "\n" + e.Output
+			out, _, err := tools.Tool(ctx, evidenceCommandTool, map[string]any{"command": e.Command})
+			if err != nil {
+				return fmt.Errorf("finding %s: `evidence` cites a command that the session's record does not hold (%v). Cite a command that `transcript_search` showed you, or answer `confirmed`.", key, err)
+			}
+			a.Findings[i].cited = out
 		case e.Path != "":
 			out, _, err := tools.Tool(ctx, evidenceLineTool, map[string]any{"path": e.Path, "line": strconv.Itoa(e.Line), "ref": e.Ref})
 			if err != nil {
-				return fmt.Errorf("finding %s: `evidence` cites no line that the clone holds (%v). Cite a line that `grep` or `read_file` showed you, or answer `confirmed`.",
-					findingKey(slices.IndexFunc(ask.Findings, func(af CheckFinding) bool { return af.Text == f.Text })), err)
+				return fmt.Errorf("finding %s: `evidence` cites no line that the clone holds (%v). Cite a line that `grep` or `read_file` showed you, or answer `confirmed`.", key, err)
 			}
 			a.Findings[i].cited = out
 		}
 	}
 	return nil
 }
+
+// recordedCommand is the newest run of command in the session record
+// record, as its verdict's evidence keeps it: the command, its exit and the
+// tail of its output. Whitespace counts as one space in the match.
+func recordedCommand(record []byte, command string) (string, error) {
+	want := strings.Join(strings.Fields(command), " ")
+	lines := bytes.Split(record, []byte("\n"))
+	for i := len(lines) - 1; i >= 0; i-- {
+		var ev harness.Event
+		if json.Unmarshal(lines[i], &ev) != nil || ev.Kind != harness.EventCommand {
+			continue
+		}
+		if got, _ := ev.Detail["command"].(string); strings.Join(strings.Fields(got), " ") != want {
+			continue
+		}
+		output, _ := ev.Detail["output"].(string)
+		return fmt.Sprintf("$ %s\n(exit %v)\n%s", want, ev.Detail["exit"], textutil.Tail(strings.TrimSpace(output), evidenceOutputCap)), nil
+	}
+	return "", errors.New("no command of the record reads so")
+}
+
+// evidenceOutputCap bounds the tail of a command's output a verdict keeps.
+const evidenceOutputCap = 600
 
 // sessionAnswer is a session or a dead session's moment's final answer.
 type sessionAnswer struct {
@@ -884,7 +913,7 @@ func parseCheckinAnswer(text string, ask *CheckInAsk) (checkinAnswer, error) {
 		key := findingKey(slices.IndexFunc(ask.Findings, func(f CheckFinding) bool { return f.Text == canonical }))
 		if answered.Evidence == (checkinEvidence{}) {
 			if answered.Verdict == CheckDropped {
-				return a, fmt.Errorf("finding %s: a dropped verdict needs its `evidence`: `path`, `line` and `ref` of a line you read, or `command` and `output` from the record. Give it, or answer `confirmed`.", key)
+				return a, fmt.Errorf("finding %s: a dropped verdict needs its `evidence`: `path`, `line` and `ref` of a line you read, or a `command` from the session's record. Give it, or answer `confirmed`.", key)
 			}
 		} else if fault := answered.Evidence.fault(); fault != "" {
 			return a, fmt.Errorf("finding %s: %s", key, fault)

@@ -23,24 +23,24 @@ import (
 )
 
 // A verdict's evidence is one form, whole: a line of a file at head or
-// main, or a command and its output. A drop needs it, a confirm may carry
-// it, and each broken shape is refused naming the finding and the field.
+// main, or a command of the session's record. A drop needs it, a confirm
+// may carry it, and each broken shape is refused naming the finding and the
+// field.
 func TestParseCheckinAnswerChecksTheEvidenceShape(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{{Text: "a", Source: "review"}, {Text: "TasksByPR is undefined", Source: "review"}}}
 	answer := func(verdict, evidence string) string {
 		return `{"findings":[{"id":"f1","verdict":"confirmed"},{"id":"f2","verdict":"` + verdict + `"` + evidence + `}],"decision":"handover","handover":"n"}`
 	}
 	for name, c := range map[string]struct{ verdict, evidence, refusal string }{
-		"a line at main":       {CheckDropped, `,"evidence":{"path":"internal/factoryd/store.go","line":672,"ref":"main"}`, ""},
-		"a command":            {CheckDropped, `,"evidence":{"command":"go test ./internal/factoryd/","output":"ok"}`, ""},
-		"a confirm without":    {CheckConfirmed, ``, ""},
-		"a drop without":       {CheckDropped, ``, "finding f2: a dropped verdict needs its `evidence`: `path`, `line` and `ref` of a line you read, or `command` and `output` from the record. Give it, or answer `confirmed`."},
-		"both forms":           {CheckDropped, `,"evidence":{"path":"x.go","line":1,"ref":"head","command":"go vet","output":"ok"}`, "finding f2: `evidence` holds a line of a file and a command. Give one of the two."},
-		"a line with no path":  {CheckDropped, `,"evidence":{"line":3,"ref":"head"}`, "finding f2: `evidence` names no `path`."},
-		"line 0":               {CheckConfirmed, `,"evidence":{"path":"x.go","ref":"head"}`, "finding f2: `evidence` names `line` 0. A line number starts at 1."},
-		"a commit as the ref":  {CheckDropped, `,"evidence":{"path":"x.go","line":3,"ref":"f92f5b6"}`, "finding f2: `evidence` names `ref` \"f92f5b6\". The ref is head or main."},
-		"a command, no output": {CheckDropped, `,"evidence":{"command":"go test ./..."}`, "finding f2: `evidence` names no `output`."},
-		"an output alone":      {CheckDropped, `,"evidence":{"output":"ok"}`, "finding f2: `evidence` names no `command`."},
+		"a line at main":      {CheckDropped, `,"evidence":{"path":"internal/factoryd/store.go","line":672,"ref":"main"}`, ""},
+		"a command":           {CheckDropped, `,"evidence":{"command":"go test ./internal/factoryd/"}`, ""},
+		"a confirm without":   {CheckConfirmed, ``, ""},
+		"a drop without":      {CheckDropped, ``, "finding f2: a dropped verdict needs its `evidence`: `path`, `line` and `ref` of a line you read, or a `command` from the session's record. Give it, or answer `confirmed`."},
+		"both forms":          {CheckDropped, `,"evidence":{"path":"x.go","line":1,"ref":"head","command":"go vet"}`, "finding f2: `evidence` holds a line of a file and a command. Give one of the two."},
+		"a line with no path": {CheckDropped, `,"evidence":{"line":3,"ref":"head"}`, "finding f2: `evidence` names no `path`."},
+		"line 0":              {CheckConfirmed, `,"evidence":{"path":"x.go","ref":"head"}`, "finding f2: `evidence` names `line` 0. A line number starts at 1."},
+		"a commit as the ref": {CheckDropped, `,"evidence":{"path":"x.go","line":3,"ref":"f92f5b6"}`, "finding f2: `evidence` names `ref` \"f92f5b6\". The ref is head or main."},
+		"a blank command":     {CheckDropped, `,"evidence":{"command":" "}`, "finding f2: `evidence` names no `command`."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := parseCheckinAnswer(answer(c.verdict, c.evidence), ask)
@@ -51,16 +51,16 @@ func TestParseCheckinAnswerChecksTheEvidenceShape(t *testing.T) {
 	}
 }
 
-// Code reads a cited line in the pod's clone at the call: the verdict
-// keeps the line as the clone holds it, and a line the clone lacks
-// refuses the answer, naming the finding and the worker's fault, so the
-// check-in answers again with a line it read.
-func TestCheckinReadsTheCitedLineAtTheCall(t *testing.T) {
+// Code reads cited evidence at the call: a line in the pod's clone, a
+// command in the session's record. The verdict keeps what code read, and
+// evidence code cannot read refuses the answer, naming the finding and the
+// fault, so the check-in answers again with evidence it read.
+func TestCheckinReadsTheCitedEvidenceAtTheCall(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-1", Findings: []CheckFinding{{Text: "TasksByPR is undefined", Source: "review"}}}
 	wrong := `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"path":"internal/factoryd/store.go","line":9999,"ref":"main"}}],"decision":"reverify"}`
 	right := `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"path":"internal/factoryd/store.go","line":672,"ref":"main"}}],"decision":"reverify"}`
 	line := "internal/factoryd/store.go:672 at main 5aea164: func (s *PGStore) TasksByPR(ctx context.Context) {"
-	tools := lineTools{"internal/factoryd/store.go:672:main": line}
+	tools := evidenceTools{"internal/factoryd/store.go:672:main": line}
 	chat := &scriptedChat{answers: []CheckinResponse{{Text: wrong}, {Text: right}}}
 	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, tools, 12, 1.5, 1, 2000, time.Hour)
 	if out.Decision != ActReverify || chat.calls != 2 {
@@ -73,25 +73,61 @@ func TestCheckinReadsTheCitedLineAtTheCall(t *testing.T) {
 	if !strings.Contains(chat.gots[1].Input, want) {
 		t.Fatalf("the repair round lacks %q:\n%s", want, chat.gots[1].Input)
 	}
-	command := `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"command":"go test ./internal/factoryd/","output":"ok"}}],"decision":"reverify"}`
-	out = new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, &scriptedChat{answers: []CheckinResponse{{Text: command}}}, tools, 12, 1.5, 1, 2000, time.Hour)
-	if got := out.Verdicts["TasksByPR is undefined"].Evidence; got != "$ go test ./internal/factoryd/\nok" {
-		t.Fatalf("the command's evidence = %q, want the command and its output", got)
+
+	ran := "$ go test ./internal/factoryd/\n(exit 0)\nok"
+	tools = evidenceTools{"go test ./internal/factoryd/": ran}
+	answer := func(command string) CheckinResponse {
+		return CheckinResponse{Text: `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"command":"` + command + `"}}],"decision":"reverify"}`}
+	}
+	chat = &scriptedChat{answers: []CheckinResponse{answer("go test ./..."), answer("go test ./internal/factoryd/")}}
+	out = new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, tools, 12, 1.5, 1, 2000, time.Hour)
+	if got := out.Verdicts["TasksByPR is undefined"]; chat.calls != 2 || got.State != CheckDropped || got.Evidence != ran {
+		t.Fatalf("verdict %+v after %d calls, want the drop on the command as the record holds it, after one repair", got, chat.calls)
+	}
+	want = "finding f1: `evidence` cites a command that the session's record does not hold (no command of the record reads so). Cite a command that `transcript_search` showed you, or answer `confirmed`."
+	if !strings.Contains(chat.gots[1].Input, want) {
+		t.Fatalf("the repair round lacks %q:\n%s", want, chat.gots[1].Input)
 	}
 }
 
-// lineTools answers the worker's evidence_line from its lines by
-// path:line:ref, and refuses any other line as a 700-line file does.
-type lineTools map[string]string
+// evidenceTools answers the reads of a verdict's evidence from its texts:
+// evidence_line by path:line:ref, refusing any other line as a 700-line
+// file does, and evidence_command by the command.
+type evidenceTools map[string]string
 
-func (l lineTools) Tool(_ context.Context, name string, args map[string]any) (string, bool, error) {
-	if name != evidenceLineTool {
-		return "", false, fmt.Errorf("unexpected tool %s", name)
+func (l evidenceTools) Tool(_ context.Context, name string, args map[string]any) (string, bool, error) {
+	switch name {
+	case evidenceLineTool:
+		if out, ok := l[fmt.Sprintf("%s:%s:%s", args["path"], args["line"], args["ref"])]; ok {
+			return out, false, nil
+		}
+		return "", false, fmt.Errorf("%s has 700 lines at %s 5aea164, not %s", args["path"], args["ref"], args["line"])
+	case evidenceCommandTool:
+		if out, ok := l[args["command"].(string)]; ok {
+			return out, false, nil
+		}
+		return "", false, errors.New("no command of the record reads so")
 	}
-	if out, ok := l[fmt.Sprintf("%s:%s:%s", args["path"], args["line"], args["ref"])]; ok {
-		return out, false, nil
+	return "", false, fmt.Errorf("unexpected tool %s", name)
+}
+
+// The record's newest run of a cited command is its evidence: the command
+// as one line, its exit and its output's tail. A command the record never
+// ran is no evidence.
+func TestRecordedCommandIsTheNewestRun(t *testing.T) {
+	record := strings.Join([]string{
+		`{"time":"2026-12-03T10:00:00Z","kind":"command","detail":{"command":"go test  ./internal/factoryd/","exit":1,"output":"FAIL"}}`,
+		`{"time":"2026-12-03T10:01:00Z","kind":"tool_call","detail":{"tool":"read","status":"completed"}}`,
+		`{"time":"2026-12-03T10:02:00Z","kind":"command","detail":{"command":"go test ./internal/factoryd/","exit":0,"output":"ok  \tfactoryd\t3.1s\n"}}`,
+		`not json`,
+	}, "\n")
+	got, err := recordedCommand([]byte(record), " go test ./internal/factoryd/ ")
+	if want := "$ go test ./internal/factoryd/\n(exit 0)\nok  \tfactoryd\t3.1s"; err != nil || got != want {
+		t.Fatalf("recordedCommand = (%q, %v), want %q", got, err, want)
 	}
-	return "", false, fmt.Errorf("%s has 700 lines at %s 5aea164, not %s", args["path"], args["ref"], args["line"])
+	if _, err := recordedCommand([]byte(record), "go vet ./..."); err == nil || err.Error() != "no command of the record reads so" {
+		t.Fatalf("a command the record lacks = %v, want it refused", err)
+	}
 }
 
 func TestVerdictGuards(t *testing.T) {

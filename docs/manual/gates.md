@@ -579,11 +579,12 @@ reads it from code: "The card's pull request #N is the plan's
 criteria-gate trigger: its merge press runs the plan's criteria gate on
 its head." At a gate's return the check-in judges each finding. A
 `dropped` verdict needs its `evidence`: `path`, `line` and `ref` (head
-or main) of a line it read, or a `command` and its `output` from the
-record. Code reads the cited line in the pod's clone at the call. A line
-the clone lacks refuses the answer, naming the finding, and the verdict
-keeps the line as the clone holds it. The check-in runs no command, so
-code checks a command's shape alone. A message the worker cannot take
+or main) of a line it read, or a `command` that the session's record
+shows. Code reads the evidence at the call: the line in the pod's clone
+(the worker's `evidence_line`), or the newest run of the command in the
+session's record, with its exit and the last 600 bytes of its output.
+Evidence that code cannot read refuses the answer, naming the finding,
+and the verdict keeps the evidence as code read it. A message the worker cannot take
 (501, network) stops the session with the guidance as a finding
 (`redirect`). A delivered message starts every progress detector afresh
 (the diff's baseline and the nudges stay). The stuck rule: after a
