@@ -2013,13 +2013,14 @@ func askedQuestion(t *testing.T, s *fakeStore, id string) HumanQuestion {
 	return HumanQuestion{}
 }
 
-// The stall ladder: a run stalled past its bound is re-run once, with no
-// card; a bound later, the head still pending, one human card is filed
+// The stall ladder: a cancelled run that holds the head past its bound is
+// re-run once, with no card; a bound later, the head still pending, one
+// human card is filed
 // with three choices, naming what is pending since when, the run's link
 // and the cards it holds, waiting for its face with no issue; a later tick
 // adds nothing. No repair card files.
 func TestAStallRerunsOnceThenAsks(t *testing.T) {
-	p, store, f, clock := stallRig(t, "running")
+	p, store, f, clock := stallRig(t, "cancelled")
 	p.Timeline = &Timeline{Objects: &fakeObjectStore{}, Store: store, Events: store}
 	// #76 rode an earlier commit whose run went red: the stall holds it too
 	store.tasks["t-old"] = Task{ID: "t-old", Repository: demoRepo, PRNumber: 2, IssueNumber: 76, Status: "merged", FinishedAt: justNow(), MergeCommit: "0b0b", Track: "direct"}
@@ -2054,7 +2055,7 @@ func TestAStallRerunsOnceThenAsks(t *testing.T) {
 	if card.SHA != demoCommit {
 		t.Fatalf("stall card on %q, want the head's commit %s", card.SHA, demoCommit)
 	}
-	for _, want := range []string{"since 2026-10-20 09:00 UTC", "CI run 16 running", "https://git.example/" + demoRepo + "/actions/runs/16", "The stall holds #76, #77:"} {
+	for _, want := range []string{"since 2026-10-20 09:00 UTC", "CI run 16 cancelled", "https://git.example/" + demoRepo + "/actions/runs/16", "The stall holds #76, #77:"} {
 		if !strings.Contains(card.Objective, want) {
 			t.Fatalf("the card misses %q:\n%s", want, card.Objective)
 		}
@@ -2083,7 +2084,7 @@ func TestAStallWithNoRerunAsksAtOnce(t *testing.T) {
 	}
 	for _, status := range []int{http.StatusNotFound, http.StatusForbidden} {
 		logs.Reset()
-		p, store, f, clock := stallRig(t, "running")
+		p, store, f, clock := stallRig(t, "cancelled")
 		f.rerun = status
 		tickAt(t, p, clock, 0)
 		tickAt(t, p, clock, 2*time.Minute)
@@ -2103,8 +2104,8 @@ func TestAStallWithNoRerunAsksAtOnce(t *testing.T) {
 // A re-run Forgejo refuses otherwise is logged, and the next bound moves
 // the ladder to the card: a failed re-run never holds it.
 func TestAFailedRerunAsksABoundLater(t *testing.T) {
-	p, store, f, clock := stallRig(t, "running")
-	f.rerun = http.StatusBadRequest // a run Forgejo will not re-run now
+	p, store, f, clock := stallRig(t, "cancelled")
+	f.rerun = http.StatusBadRequest // its workflow disabled since
 	tickAt(t, p, clock, 0)
 	tickAt(t, p, clock, 2*time.Minute)
 	tickAt(t, p, clock, 30*time.Second)
@@ -2184,7 +2185,6 @@ func TestAGreenHeadClosesTheStallCard(t *testing.T) {
 // recorded, and the red files its repair card as built.
 func TestARedHeadClosesTheStallCardAndRepairs(t *testing.T) {
 	p, store, f, clock := stallRig(t, "running")
-	f.rerun = http.StatusNotFound
 	tickAt(t, p, clock, 0)
 	tickAt(t, p, clock, 2*time.Minute)
 	cards := stallCards(store)
@@ -2239,7 +2239,7 @@ func TestACheckedStallAsksAgainABoundLater(t *testing.T) {
 // "Dismiss" holds the ladder until the head changes: no card, no alert,
 // across a restart too; the next head climbs afresh.
 func TestADismissedStallAsksNothingUntilTheHeadChanges(t *testing.T) {
-	p, store, f, clock := stallRig(t, "running")
+	p, store, f, clock := stallRig(t, "cancelled")
 	f.rerun = http.StatusNotFound
 	tickAt(t, p, clock, 0)
 	tickAt(t, p, clock, 2*time.Minute)
@@ -2263,7 +2263,7 @@ func TestADismissedStallAsksNothingUntilTheHeadChanges(t *testing.T) {
 		t.Fatalf("after the dismissal: stall cards %+v, alerts %+v, reruns %q; want nothing new", stallCards(store), store.alerts, f.reruns)
 	}
 	// a new head, pending past its bound, starts its own ladder
-	f.runs[demoRepo] = []map[string]any{chainRun(22, demoNext, "running"), chainRun(21, demoCommit, "running")}
+	f.runs[demoRepo] = []map[string]any{chainRun(22, demoNext, "cancelled"), chainRun(21, demoCommit, "cancelled")}
 	tickAt(t, restarted, clock, 0)
 	tickAt(t, restarted, clock, 2*time.Minute)
 	if len(f.reruns) != 2 || f.reruns[1] != demoRepo+" 22" || len(stallCards(store)) != 2 {
@@ -2271,12 +2271,13 @@ func TestADismissedStallAsksNothingUntilTheHeadChanges(t *testing.T) {
 	}
 }
 
-// "Re-run again" re-runs the pending runs of the repository's head and
-// stamps the head row; a head whose pending part is a required status
-// has nothing to re-run, and a Forgejo without the API says so.
+// "Re-run again" re-runs the ended runs that hold the repository's head
+// and stamps the head row; a head whose pending part is a required status
+// or a run that has not ended has nothing to re-run, and a Forgejo
+// without the API says so.
 func TestRerunStallRerunsTheHeadsPendingRun(t *testing.T) {
 	ctx := context.Background()
-	p, store, f, clock := stallRig(t, "running")
+	p, store, f, clock := stallRig(t, "cancelled")
 	tickAt(t, p, clock, 0)
 	if err := p.RerunStall(ctx, demoRepo, demoCommit); err != nil {
 		t.Fatal(err)
@@ -2307,6 +2308,74 @@ func TestRerunStallRerunsTheHeadsPendingRun(t *testing.T) {
 	tickAt(t, p, clock, 0)
 	if err := p.RerunStall(ctx, demoRepo, demoCommit); !errors.Is(err, ErrNothingToRerun) {
 		t.Fatalf("RerunStall on a pending required status = %v, want ErrNothingToRerun", err)
+	}
+	p, _, f, clock = stallRig(t, "running")
+	tickAt(t, p, clock, 0)
+	if err := p.RerunStall(ctx, demoRepo, demoCommit); !errors.Is(err, ErrNothingToRerun) || len(f.reruns) != 0 {
+		t.Fatalf("RerunStall on a running run = %v, reruns %q; want ErrNothingToRerun and no re-run asked", err, f.reruns)
+	}
+}
+
+// A run stalls only once it started and then made no progress for the
+// bound: the head is pending from 09:00, the bound one minute, the tick at
+// 09:02. A run whose jobs wait for a runner, or whose runner pod waits for
+// a node, waits for room and stalls not. A run that started at 09:01:30,
+// or whose second job did, made progress within the bound. A run whose
+// one job started at 08:50 made none: it stalls, and since Forgejo runs a
+// run again only once it ended, the card comes at once with no re-run
+// asked. A cancelled run, ended at 08:59, is re-run once.
+func TestOnlyARunThatStartedAndMadeNoProgressStalls(t *testing.T) {
+	at := func(h, m, sec int) string {
+		return time.Date(2026, 10, 20, h, m, sec, 0, time.UTC).Format(time.RFC3339)
+	}
+	for _, tt := range []struct {
+		name, status string
+		run          map[string]any
+		jobs         []map[string]any
+		stalled      bool
+		reruns       []string
+		cards        int
+	}{
+		{"waiting for a runner", "waiting", nil, []map[string]any{{"id": 1, "status": "waiting"}}, false, nil, 0},
+		{"started within the bound", "running", map[string]any{"started": at(9, 1, 30)}, nil, false, nil, 0},
+		{"a second job started within the bound", "running", map[string]any{"started": at(8, 50, 0)},
+			[]map[string]any{{"id": 1, "status": "success", "started": at(8, 50, 0), "stopped": at(8, 55, 0)}, {"id": 2, "status": "running", "started": at(9, 1, 30)}}, false, nil, 0},
+		{"no progress past the bound", "running", map[string]any{"started": at(8, 50, 0)},
+			[]map[string]any{{"id": 1, "status": "running", "started": at(8, 50, 0)}}, true, nil, 1},
+		{"cancelled", "cancelled", map[string]any{"started": at(8, 50, 0), "stopped": at(8, 59, 0)}, nil, true, []string{demoRepo + " 21"}, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p, store, f, clock := stallRig(t, tt.status)
+			maps.Copy(f.runs[demoRepo][0], tt.run)
+			f.jobs = map[int64][]map[string]any{21: tt.jobs}
+			tickAt(t, p, clock, 0)
+			tickAt(t, p, clock, 2*time.Minute)
+			if head := chainOf(store, demoRepo)[0]; (head.status == "stalled") != tt.stalled || (len(store.alerts) == 1) != tt.stalled {
+				t.Fatalf("head %+v, alerts %+v; want stalled %v", head, store.alerts, tt.stalled)
+			}
+			if !slices.Equal(f.reruns, tt.reruns) || len(stallCards(store)) != tt.cards {
+				t.Fatalf("reruns %q, stall cards %d; want %q and %d", f.reruns, len(stallCards(store)), tt.reruns, tt.cards)
+			}
+		})
+	}
+}
+
+// Forgejo refuses a re-run of a run that runs again since the poll read
+// it ended ("workflow is still running", status 400). The run's jobs then
+// show it: the refusal counts as no re-run, so the head keeps its one
+// re-run and no stall card follows a bound later.
+func TestARerunRefusedForARunThatRunsAgainCountsNot(t *testing.T) {
+	p, store, f, clock := stallRig(t, "cancelled")
+	f.rerun = http.StatusBadRequest
+	f.jobs = map[int64][]map[string]any{21: {{"id": 1, "status": "running", "attempt": 2}}}
+	tickAt(t, p, clock, 0)
+	tickAt(t, p, clock, 2*time.Minute)
+	if l, _ := store.ChainLadder(context.Background(), demoRepo, demoCommit); !l.RerunAt.IsZero() || len(f.reruns) != 1 {
+		t.Fatalf("re-run at %v after %q, want one re-run asked and none stamped", l.RerunAt, f.reruns)
+	}
+	tickAt(t, p, clock, 2*time.Minute)
+	if len(stallCards(store)) != 0 || len(f.reruns) != 2 {
+		t.Fatalf("stall cards %d, reruns %q; want none and the re-run asked again", len(stallCards(store)), f.reruns)
 	}
 }
 

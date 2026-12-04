@@ -346,7 +346,7 @@ func TestStallCardAnswers(t *testing.T) {
 	}{
 		{factoryd.AnswerDismiss, factoryd.ErrStallGone{Head: "e5e5e5e5e5e5"}, "Card #41: the head moved on to e5e5e5e; this stall no longer stands."},
 		{factoryd.AnswerRerunAgain, factoryd.ErrStallGone{Head: "c2c2c2c", Verdict: "green"}, "Card #41: the head concluded green; this stall no longer stands."},
-		{factoryd.AnswerRerunAgain, factoryd.ErrNothingToRerun, "No run of the head is pending"},
+		{factoryd.AnswerRerunAgain, factoryd.ErrNothingToRerun, "No run of the head can run again now. Forgejo runs a run again only once it has ended, and a skipped run or a pending required status never runs again. Look again, or end the card."},
 	} {
 		r, ev = newRigWithEvents(t)
 		r.tasks.tasks = []factoryd.BoardTask{stallCard()}
