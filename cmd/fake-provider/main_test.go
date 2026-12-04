@@ -15,12 +15,24 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
 // toolCall is one offered tool; tools is the list of them.
 func toolCall(name, props string) string {
 	return `{"type":"function","function":{"name":"` + name + `","parameters":{"properties":` + props + `}}}`
+}
+
+// wire is the canned answer name.json as the wire carries a tool call's
+// arguments.
+func wire(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", name+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return arguments(t, json.RawMessage(b))
 }
 
 func tools(calls ...string) string { return "[" + strings.Join(calls, ",") + "]" }
@@ -56,7 +68,9 @@ func TestDecide(t *testing.T) {
 		{"a spec session sleeps first", tools(toolCall("bash", `{"command":{}}`), toolCall("factory-tools_file_spec", `{"spec":{}}`)), `"auto"`, 0, "bash", `{"command":"sleep 30"}`, "", false},
 		{"a spec session files at its second turn", tools(toolCall("bash", `{"command":{}}`), toolCall("factory-tools_file_spec", `{"spec":{}}`)), `"auto"`, 1, "factory-tools_file_spec", `{"spec":{"outcome":"The repository gains a text file named load.txt at its root. Every session of the load test appends one timestamp line to it, in the output format of the date command. No code changes.","glossary":["load file: the file load.txt at the root of the repository, one timestamp line per session"],"deploy":false},"summary":"Three cards, one after the other: the first adds the load file with one timestamp line, the second appends a second line, and the third judges the file on the merged result with the plan's one criterion.","questions":[]}`, "", false},
 		{"the spec session's third turn ends", tools(toolCall("bash", `{"command":{}}`), toolCall("factory-tools_file_spec", `{"spec":{}}`)), `"auto"`, 2, "", "", "done", false},
-		{"a prover session has no canned proof, so it works like a coder", tools(toolCall("bash", `{"command":{}}`), toolCall("factory-tools_file_proofs", `{"proofs":{}}`)), `"auto"`, 0, "bash", `{"command":"sleep 30; date \u003e\u003e load.txt"}`, "", false},
+		{"a prover session sleeps first", tools(toolCall("bash", `{"command":{}}`), toolCall("factory-tools_file_proofs", `{"proofs":{}}`)), `"auto"`, 0, "bash", `{"command":"sleep 30"}`, "", false},
+		{"a prover session files at its second turn", tools(toolCall("bash", `{"command":{}}`), toolCall("factory-tools_file_proofs", `{"proofs":{}}`)), `"auto"`, 1, "factory-tools_file_proofs", wire(t, "file_proofs"), "", false},
+		{"the prover session's third turn ends", tools(toolCall("bash", `{"command":{}}`), toolCall("factory-tools_file_proofs", `{"proofs":{}}`)), `"auto"`, 2, "", "", "done", false},
 		{"a coding session's first turn keeps its sandbox busy", tools(toolCall("bash", `{"command":{}}`), toolCall("write", `{"filePath":{}}`)), `"auto"`, 0, "bash", `{"command":"sleep 30; date \u003e\u003e load.txt"}`, "", false},
 		{"the coding session's second turn ends", tools(toolCall("bash", `{"command":{}}`), toolCall("write", `{"filePath":{}}`)), `"auto"`, 1, "", "", "done", false},
 		{"a title request ends", `[]`, ``, 0, "", "", "done", false},
@@ -167,10 +181,11 @@ func TestCanned(t *testing.T) {
 	holds[answers.SpecAnswer](t, "file_spec")
 	holds[answers.CriteriaAnswer](t, "file_criteria")
 	holds[answers.CardsAnswer](t, "file_cards")
+	holds[[]gateway.ProofIn](t, "file_proofs")
 }
 
 // holds decodes the canned answer name.json into T, refusing a field the
-// type lacks, and checks it against T's schema.
+// type lacks, and checks a struct against T's schema.
 func holds[T any](t *testing.T, name string) {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", name+".json"))
@@ -182,6 +197,9 @@ func holds[T any](t *testing.T, name string) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&v); err != nil {
 		t.Fatalf("%s: %v", name, err)
+	}
+	if reflect.TypeFor[T]().Kind() != reflect.Struct {
+		return
 	}
 	if _, faults, _ := prompts.AnswerTool(reflect.TypeFor[T]()).Check(b, false); len(faults) > 0 {
 		t.Fatalf("%s: %v", name, faults)

@@ -1,9 +1,11 @@
 package factoryd
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,7 +15,8 @@ import (
 // TestCannedPlanPassesItsDoors runs the fake provider's canned plan parts
 // through the doors storePlan runs a first filing through: each part at its
 // step's door, the assembled plan under the spec process's shape, the bounds
-// and the cards' briefs. The fake provider takes a plan's name from the
+// and the cards' briefs, and the canned proofs through the file_proofs door
+// of that plan's criteria. The fake provider takes a plan's name from the
 // namer's first fact, so that line is pinned here too.
 func TestCannedPlanPassesItsDoors(t *testing.T) {
 	dir := filepath.Join("..", "..", "cmd", "fake-provider", "testdata")
@@ -56,4 +59,31 @@ func TestCannedPlanPassesItsDoors(t *testing.T) {
 	if facts := nameFacts("Load test plan 3", "outcome", "summary", nil); !strings.HasPrefix(facts, "Issue title: Load test plan 3\n") {
 		t.Fatalf("the namer's facts no longer open with the issue title: %q", facts)
 	}
+	proofs := canned[[]FiledProof](t, dir, "file_proofs")
+	due := proofsDue(p, nil)
+	if found := checkProofs(due, proofs); len(found) > 0 {
+		t.Fatalf("file_proofs: %s", found[0].text)
+	}
+	other := slices.Clone(proofs)
+	other[0].Artifact = "verdict.txt"
+	if found := checkProofs(due, other); len(found) != 1 || !strings.Contains(found[0].text, "load_file_lines or load_file_lines.<ext>") {
+		t.Fatalf("an artifact not named after its criterion: %v", found)
+	}
+}
+
+// canned is the fake provider's canned answer name.json, decoded into T
+// with a field T lacks refused.
+func canned[T any](t *testing.T, dir, name string) T {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, name+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v T
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&v); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return v
 }
