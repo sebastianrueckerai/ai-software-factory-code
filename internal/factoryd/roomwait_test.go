@@ -308,6 +308,30 @@ func TestASessionsAgentTimeRunsFromItsPodRunning(t *testing.T) {
 	}
 }
 
+// A retry that starts once the activity's window is over creates no pod
+// and ends the session as not started: the window ended 49.3 s before, so
+// the line says that and no wait is negative.
+func TestASessionWhoseWindowIsOverCreatesNoPod(t *testing.T) {
+	kube := newFakeKube()
+	runner, _, _ := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	task, _, err := runner.task(context.Background(), "t2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := sessionSpec{id: "s-1", step: "coding", model: "m", latest: time.Now().Add(-49300 * time.Millisecond)}
+	_, err = runner.runSession(context.Background(), task, "ns", s, time.Minute, func(int) {}, nil, nil)
+	var pending *podPending
+	if !errors.As(err, &pending) || pending.over < 49300*time.Millisecond {
+		t.Fatalf("runSession = %v (%+v), want the window's end 49.3 s before", err, pending)
+	}
+	if got := err.Error(); got != "pod worker-s-1 was not started: the session's window ended 49s before" {
+		t.Fatalf("the line = %q", got)
+	}
+	if n := len(kube.podOrder); n != 0 {
+		t.Fatalf("%d pods created for a session whose window is over", n)
+	}
+}
+
 // RunningTime sums the running time of the session_end lines from since
 // on: a session before since, a step that is no session_end and a line
 // that records none count for nothing; a session that never ran records 0.

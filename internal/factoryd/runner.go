@@ -951,6 +951,14 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 	var spentAtStart *float64
 	var row LiveSession
 	var deadline time.Time
+	// The pod must leave Pending before its log endpoint is useful; a first
+	// image pull can take minutes, but never past the session's window. A
+	// retry that starts once the window the activity's scheduling fixed is
+	// over creates no pod: the session ends as not started.
+	wait := min(r.startWait, time.Until(s.latest))
+	if wait <= 0 {
+		return out, &podPending{pod: podName, over: -wait}
+	}
 	if live != nil {
 		podName, s.messageToken, consumed = live.Pod, live.MessageToken, live.Lines
 		spentAtStart = live.SpentAtStart
@@ -1018,9 +1026,6 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		}
 	}()
 
-	// The pod must leave Pending before its log endpoint is useful; a first
-	// image pull can take minutes, but never past the session's window.
-	wait := min(r.startWait, time.Until(s.latest))
 	pod, err := r.awaitPodStart(ctx, ns, podName, wait, workerStop)
 	if s.placed != nil {
 		s.placed()
@@ -2774,16 +2779,22 @@ func (r *Runner) awaitPodStart(ctx context.Context, ns, podName string, timeout 
 	return PodDiagnosis{}, &podPending{pod: podName, after: timeout, on: waitsOn(last)}
 }
 
-// podPending is a pod still Pending when its start's wait ran out: on is
-// what it waits on (waitsOn), a node with the capacity it requests or a
-// pull that has not failed for good. No container of it ran.
+// podPending is a session whose pod never ran: still Pending when its
+// start's wait ran out (on is what it waits on, waitsOn: a node with the
+// capacity it requests or a pull that has not failed for good), or not
+// even awaited because the session's window was over by then (over). No
+// container of it ran.
 type podPending struct {
 	pod   string
 	after time.Duration
 	on    string
+	over  time.Duration
 }
 
 func (p *podPending) Error() string {
+	if p.over > 0 {
+		return fmt.Sprintf("pod %s was not started: the session's window ended %s before", p.pod, p.over.Round(time.Second))
+	}
 	why := fmt.Sprintf("pod %s still pending after %s", p.pod, p.after)
 	if p.on != "" {
 		why += ": " + p.on
