@@ -184,7 +184,7 @@ func TestAWakeRetriesAProviderThatRefuses(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Rung 2: case 7.", 7); err != nil {
+			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Rung 2: case 7.", nil, 7); err != nil {
 				t.Fatalf("StartWake: %v", err)
 			}
 			rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
