@@ -307,6 +307,10 @@ func TestTreeRefusesRoutines(t *testing.T) {
 			`projects/ai-software-factory-code.yaml: routine "audit": brief routines/monthly.md: no such file (briefs: routines/audit.md)`},
 		"a bump with a brief": {code, "    pass: bump\n", "    pass: bump\n    brief: routines/audit.md\n",
 			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "weekly-bump": brief "routines/audit.md": the bump pass reads none, its program writes what the run files: leave brief out`},
+		"a bump's budget below zero": {code, "budget_eur: 5", "budget_eur: -1",
+			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "weekly-bump": budget_eur -1: an amount in EUR, 0 or more`},
+		"a budget on a routine that is no bump": {code, "brief: routines/audit.md\n", "brief: routines/audit.md\n    budget_eur: 2\n",
+			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "audit": budget_eur is a bump routine's`},
 		"two routines of one name": {code, "routines:\n", "routines:\n  - {name: weekly-bump, title: t, schedule: [{merges: 3}], files: human}\n",
 			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "weekly-bump": given twice`},
 		"a bad routine": {code, `cron: "0 6 * * 1"`, `cron: "0 6 * * 9"`,
@@ -329,7 +333,7 @@ func TestTreeRefusesRoutines(t *testing.T) {
 			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "templates": pass template is a pass over every project, which policy.yaml holds: a project's own pull-request routine is pass bump`},
 		"a bump on a project without agents": {"projects/ai-software-factory-infra.yaml", "agents: none",
 			"agents: none\nroutines:\n  - {name: bump, title: t, schedule: [{cron: \"0 6 * * 1\"}], files: pull-request, pass: bump}",
-			`projects/ai-software-factory-infra.yaml: project ai-software-factory-infra: routine "bump": pass bump, and the project's agents are none, so no session would answer its pull request's failing checks`},
+			`projects/ai-software-factory-infra.yaml: project ai-software-factory-infra: routine "bump": pass bump, and the project's agents are none: the bump's cards run as agent cards, and this project moves every agent card to a human`},
 		"a bump in policy.yaml": {policyFile, "pass: template\n    while_open: fold", "pass: bump\n    while_open: hold",
 			`policy.yaml: policy: routine "template-pass": a routine of policy.yaml is a pass over the projects, files pull-request with pass template`},
 		"an agent routine on a project without agents": {"projects/ai-software-factory-infra.yaml", "agents: none",
@@ -379,6 +383,19 @@ func TestTreeRefusesRoutines(t *testing.T) {
 	want := `projects/ai-software-factory-code.yaml: routine "audit": brief routines/audit.md: no such file`
 	if err := tr.Validate(); err == nil || !slices.Contains(strings.Split(err.Error(), "\n"), want) {
 		t.Fatalf("Validate = %v, want the line %q", err, want)
+	}
+	// a version an older factoryd stored with a brief on its bump loads at
+	// boot: only a new head is refused for it
+	tr, err = ParseTree(fixtureTree(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := tr.Projects["ai-software-factory-code"]
+	p.Routines = slices.Clone(p.Routines)
+	p.Routines[0].Brief = "routines/audit.md"
+	tr.Projects["ai-software-factory-code"] = p
+	if err := tr.Validate(); err != nil {
+		t.Fatalf("Validate of a stored bump with a brief = %v, want nil", err)
 	}
 }
 

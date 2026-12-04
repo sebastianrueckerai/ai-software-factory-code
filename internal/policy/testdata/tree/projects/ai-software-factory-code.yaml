@@ -18,6 +18,7 @@ routines:
     while_open: hold
     missed: file-once
     tell: inbox
+    budget_eur: 5
   - name: audit
     title: "Audit: bug hunt and architecture review"
     schedule:
