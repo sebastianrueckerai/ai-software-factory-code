@@ -1,0 +1,1 @@
+{"verdict": "met", "reason": "The load file at the root holds one timestamp line per merged session, in the date command's format, and nothing else."}
