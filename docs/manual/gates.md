@@ -572,8 +572,12 @@ nudge's path), `handover` (the session stops, and its note opens the
 next brief), `replan` on a card that can be cut, or `hand_up`. Code
 refuses an answer that lacks what its decision needs: a `handover` its
 note, a `replan` its `reason`, a `hand_up` its `reason_kind` and its
-`reason`. A refused or unreadable answer gets one repair round, then a
-human. On the card whose pull request is the plan's criteria-gate
+`reason`. The kind `change_needs_human_approval` means that the change
+touches a path of a risk class the policy reserves for a human, and code
+checks it at the call: the card's change, read from the clone against
+main, must touch such a path, else the kind is refused and the other
+kinds are named. A refused or unreadable answer gets one repair round,
+then a human. On the card whose pull request is the plan's criteria-gate
 trigger, code puts that fact before a replan's reason, so the planner
 reads it from code: "The card's pull request #N is the plan's
 criteria-gate trigger: its merge press runs the plan's criteria gate on

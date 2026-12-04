@@ -1073,3 +1073,32 @@ func TestBriefPushCarriesTheIssuesImagesIntoTheSessionsText(t *testing.T) {
 		t.Fatalf("the session's text lacks\n%s\nin\n%s", want, text)
 	}
 }
+
+// evidence_paths are the paths the head changes against main, one a line,
+// and none when the head is main.
+func TestEvidencePathsListTheChangeAgainstMain(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git binary")
+	}
+	ws := seedCheckinRepo(t)
+	h := checkinHandler(t, newCheckinServe(ws, nolog))
+	if code, out := postTool(t, h, "Bearer session-secret", toolBody("evidence_paths", "")); code != http.StatusOK || decodeTool(t, out).Output != "" {
+		t.Fatalf("a head at main: status %d, body %q, want no path", code, out)
+	}
+	repo := filepath.Join(ws, "repo")
+	if err := os.WriteFile(filepath.Join(repo, "c.go"), []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", repo, "checkout", "-q", "-b", "card/7").CombinedOutput(); err != nil {
+		t.Fatalf("git checkout: %v: %s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", repo, "add", "c.go").CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v: %s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", repo, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "-m", "a change").CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v: %s", err, out)
+	}
+	if code, out := postTool(t, h, "Bearer session-secret", toolBody("evidence_paths", "")); code != http.StatusOK || decodeTool(t, out).Output != "c.go" {
+		t.Fatalf("a change on top of main: status %d, body %q, want c.go", code, out)
+	}
+}

@@ -537,7 +537,7 @@ var checkReasonKinds = []string{"", CheckGoalConflict, CheckSpend, CheckPolicyCl
 var reasonKindMeanings = map[string]string{
 	CheckGoalConflict: "the goal contradicts the plan.",
 	CheckSpend:        "the next session costs more than the card may spend.",
-	CheckPolicyClass:  "only a human may approve the change.",
+	CheckPolicyClass:  "the change touches a human-only path.",
 	CheckAccess:       "the factory lacks needed access.",
 }
 
@@ -842,6 +842,32 @@ func parseCheckinAnswer(text string, ask *CheckInAsk) (checkinAnswer, error) {
 	return a, nil
 }
 
+// policyClassFault checks at the call a hand_up whose reason kind is
+// change_needs_human_approval: the card's change touches a path of a risk
+// class the policy reserves for a human, the policy's classes being data
+// (policy.Risk.HumanClasses). A change that touches none, or paths code
+// could not read, refuses the kind and names the other reason kinds.
+func (r *Runner) policyClassFault(ctx context.Context, tools podTools, a *checkinAnswer) error {
+	if a.Decision != RungHandUp || a.ReasonKind != CheckPolicyClass {
+		return nil
+	}
+	other := textutil.AndList([]string{CheckGoalConflict, CheckSpend, CheckAccess})
+	out, _, err := tools.Tool(ctx, evidencePathsTool, nil)
+	if err != nil {
+		return fmt.Errorf("`reason_kind` %s could not be checked: %v. Name what else only a human can act on: %s, or answer another decision.", CheckPolicyClass, err, other)
+	}
+	var paths []string
+	for _, p := range strings.Split(out, "\n") {
+		if p = strings.TrimSpace(p); p != "" {
+			paths = append(paths, p)
+		}
+	}
+	if len(r.cfg.Policy().Document.Risk.HumanPaths(paths)) == 0 {
+		return fmt.Errorf("`reason_kind` %s: the card's change touches no path of a class the policy reserves for a human. Name what else only a human can act on: %s, or answer another decision.", CheckPolicyClass, other)
+	}
+	return nil
+}
+
 // priorIDs names the ids a finding may repeat, for the refusal of an id
 // that is none of them.
 func priorIDs(priors []PriorFinding) string {
@@ -897,6 +923,9 @@ func (r *Runner) runCheckin(ctx context.Context, taskID, alias string, ask *Chec
 					key := "finding " + findingKey(slices.IndexFunc(ask.Findings, func(f CheckFinding) bool { return f.Text == a.Findings[i].Text }))
 					err = citeVerdict(ctx, tools, r.scrub, key, &a.Findings[i].verdictCitation)
 				}
+			}
+			if err == nil {
+				err = r.policyClassFault(ctx, tools, &a)
 			}
 			parsed = a
 			return err

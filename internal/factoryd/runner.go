@@ -2568,7 +2568,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		}
 		out, err := p.r.checkEvidence(ctx, t, p.head, check)
 		return out, false, err
-	case evidenceLineTool, evidenceAbsentTool, evidenceTextAbsentTool:
+	case evidenceLineTool, evidenceAbsentTool, evidenceTextAbsentTool, evidencePathsTool:
 		return p.post(ctx, name, args)
 	case "cluster_facts":
 		out, err := cardClusterFacts(ctx, p.r.clusterFacts(), p.taskID, p.ask.ParentSession, args, p.r.Clock())

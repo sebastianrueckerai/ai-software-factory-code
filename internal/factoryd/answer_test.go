@@ -114,7 +114,7 @@ func TestMomentAnswerSchemaFromTheGenerator(t *testing.T) {
 		"reason_kind": map[string]any{"type": "string", "enum": []string{"", CheckGoalConflict, CheckSpend, CheckPolicyClass, CheckAccess},
 			"description": "On hand_up only. goal_conflict: the goal contradicts the plan. " +
 				"spend_above_policy: the next session costs more than the card may spend. " +
-				"change_needs_human_approval: only a human may approve the change. access_factory_lacks: the factory lacks needed access."},
+				"change_needs_human_approval: the change touches a human-only path. access_factory_lacks: the factory lacks needed access."},
 		"reason":   map[string]any{"type": "string", "description": "why you decided, in one sentence. A hand_up and a replan need it. A human reads it on a hand_up, the planner on a replan, and the agent on a continue after its cut request."},
 		"handover": map[string]any{"type": "string", "description": "the note the next session starts from. A handover needs it."},
 	}}

@@ -199,7 +199,26 @@ const (
 	evidenceRecordTool     = "evidence_record"
 	evidenceStepTool       = "evidence_step"
 	evidenceCheckTool      = "evidence_check"
+	// evidencePathsTool reads the paths the card's change touches, main
+	// against the head, for the check of a hand_up's reason kind.
+	evidencePathsTool = "evidence_paths"
 )
+
+// ChangedPathsAt are the paths that differ between the merge base of
+// base and head and head, a rename under both its names.
+func ChangedPathsAt(ctx context.Context, git GitEvidence, base, head string) ([]string, error) {
+	out, _, err := git(ctx, "diff", "--name-only", "--no-renames", base+"..."+head)
+	if err != nil {
+		return nil, fmt.Errorf("git diff %s...%s: %w", base, head, err)
+	}
+	var paths []string
+	for _, p := range strings.Split(strings.TrimSpace(out), "\n") {
+		if p = strings.TrimSpace(p); p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return paths, nil
+}
 
 // tool is the read of e's kind on the conversation's tools, with its
 // arguments as code passes them.

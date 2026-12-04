@@ -87,6 +87,13 @@ func (r Risk) HumanClasses() []string {
 	return out
 }
 
+// HumanPaths are the changed paths whose class is one HumanClasses
+// names: the paths a change may touch only for a human.
+func (r Risk) HumanPaths(changed []string) []string {
+	human := r.HumanClasses()
+	return slices.DeleteFunc(slices.Clone(changed), func(p string) bool { return !slices.Contains(human, r.classOf(p)) })
+}
+
 // ApproversOf are the approvers class names, nil for a class that names
 // none.
 func (r Risk) ApproversOf(class string) []string {

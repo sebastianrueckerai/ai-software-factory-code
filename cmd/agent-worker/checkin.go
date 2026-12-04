@@ -287,6 +287,8 @@ func (c *checkinServe) tool(ctx context.Context, name string, arg func(string) s
 		return c.gitLog(arg("args"))
 	case "evidence_line", "evidence_absent", "evidence_text_absent":
 		return c.evidence(ctx, name, arg)
+	case "evidence_paths":
+		return c.changedPaths(ctx)
 	}
 	return "", false, fmt.Errorf("unknown tool %q", name)
 }
@@ -519,6 +521,16 @@ func (c *checkinServe) evidence(ctx context.Context, name string, arg func(strin
 	}
 	out, err := factoryd.EvidenceTextAbsentAt(ctx, c.evidenceGit, path, arg("text"), at)
 	return out, false, err
+}
+
+// changedPaths are the paths the card's change touches in the clone, main
+// against the head, one a line: the check of a hand_up's reason kind.
+func (c *checkinServe) changedPaths(ctx context.Context) (string, bool, error) {
+	out, err := factoryd.ChangedPathsAt(ctx, c.evidenceGit, "main", "HEAD")
+	if err != nil {
+		return "", false, err
+	}
+	return strings.Join(out, "\n"), false, nil
 }
 
 // evidenceGit is the clone's git for the reads of a verdict's file
