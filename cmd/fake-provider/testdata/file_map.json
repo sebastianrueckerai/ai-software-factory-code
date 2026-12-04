@@ -1,0 +1,11 @@
+{
+  "directories": [
+    {"path": "cmd/server", "role": "the main package: the server's entry point and its flags"},
+    {"path": "internal/server", "role": "the HTTP server, its handlers and their tests"},
+    {"path": "web", "role": "the browser app, its scripts and its tests"},
+    {"path": "deploy", "role": "the Kubernetes manifests of the service"},
+    {"path": "docs", "role": "the spec"}
+  ],
+  "conventions": ["Go code lives under cmd and internal, a test beside the code it tests."],
+  "check": "go test ./..."
+}

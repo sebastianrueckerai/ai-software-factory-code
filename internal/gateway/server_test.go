@@ -357,8 +357,9 @@ type fakeAuth struct {
 func (f fakeAuth) Authenticate(*http.Request) (Identity, error) { return f.id, f.err }
 
 type mintCall struct {
-	taskID string
-	models string // comma-joined
+	taskID  string
+	models  string // comma-joined
+	aliases map[string]string
 }
 
 type fakeMinter struct {
@@ -382,9 +383,9 @@ func (f *fakeMinter) blockedKeys() []string {
 	return append([]string(nil), f.blocked...)
 }
 
-func (f *fakeMinter) Mint(_ context.Context, slot, taskID string, models []string) (string, error) {
+func (f *fakeMinter) Mint(_ context.Context, slot, taskID string, models []string, aliases map[string]string) (string, error) {
 	f.mu.Lock()
-	f.calls = append(f.calls, mintCall{taskID, strings.Join(models, ",")})
+	f.calls = append(f.calls, mintCall{taskID, strings.Join(models, ","), aliases})
 	hold := f.hold[taskID]
 	f.mu.Unlock()
 	if hold != nil {
@@ -1749,7 +1750,7 @@ func TestDayCapAcrossTasks(t *testing.T) {
 	if rr := call("b", "0.5"); rr.Code != http.StatusOK {
 		t.Fatalf("b's first call = %d, want 200", rr.Code)
 	}
-	if calls := minter.mintCalls(); len(calls) != 2 || calls[0] != (mintCall{"a", "big,small"}) || calls[1] != (mintCall{"b", "big,small"}) {
+	if calls := minter.mintCalls(); !reflect.DeepEqual(calls, []mintCall{{"a", "big,small", nil}, {"b", "big,small", nil}}) {
 		t.Fatalf("mint calls = %+v, want a's, then b's", calls)
 	}
 	for _, task := range []string{"a", "b"} {
@@ -1814,8 +1815,7 @@ func TestProjectCapAcrossTasks(t *testing.T) {
 	if rr := call("c", "0.1"); rr.Code != http.StatusOK {
 		t.Fatalf("c's call = %d %s, want 200: notes has no cap", rr.Code, rr.Body.String())
 	}
-	if calls := minter.mintCalls(); len(calls) != 3 || calls[0] != (mintCall{"a", "big,small"}) ||
-		calls[1] != (mintCall{"b", "big,small"}) || calls[2] != (mintCall{"c", "big,small"}) {
+	if calls := minter.mintCalls(); !reflect.DeepEqual(calls, []mintCall{{"a", "big,small", nil}, {"b", "big,small", nil}, {"c", "big,small", nil}}) {
 		t.Fatalf("mint calls = %+v, want a's, b's, then c's", calls)
 	}
 	audits := store.auditRows()
@@ -1905,8 +1905,8 @@ func TestKeyRemintedOnPolicyVersion(t *testing.T) {
 	call() // version 2: only small
 
 	want := []mintCall{
-		{"42", "big,small"},
-		{"42", "small"},
+		{"42", "big,small", nil},
+		{"42", "small", nil},
 	}
 	if calls := minter.mintCalls(); !reflect.DeepEqual(calls, want) {
 		t.Fatalf("mints = %+v, want %+v", calls, want)
@@ -2219,52 +2219,80 @@ func TestOperatorCallOnTheChatTask(t *testing.T) {
 
 // The factoryd token is no agent's: a sandbox's JWT never reaches the
 // review alias, and factoryd's key is its own, so a review or supervisor
-// call during a session neither retires nor shares the session's key.
+// call during a session neither retires nor shares the session's key. A
+// project file's model_alias_target maps every alias of both keys to the
+// target, and each call stays booked under the alias it asked for.
 func TestFactorydKeyIsNotTheSessionKey(t *testing.T) {
-	stub := newStubUpstream(t)
-	stub.setResp(stubResp{status: 200, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.01"}})
-	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
-	store.setPolicy(factoryPolicy())
-	minter := &fakeMinter{}
-	s := NewServer(ServerOptions{
-		Auth:  fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
-		Store: store, Minter: minter, LiteLLMURL: stub.URL, FactorydToken: testFactorydToken,
-		Prices: fakePrices{"small": testPrice, "big": testPrice, "supervisor": testPrice},
-	})
-	h := s.Routes("test")
-	if rr := doChat(t, h, chatBody("big")); rr.Code != http.StatusForbidden {
-		t.Fatalf("agent call of the review alias = %d, want 403", rr.Code)
+	tests := []struct {
+		name   string
+		target string
+		want   []mintCall
+	}{
+		{"a project without model_alias_target", "", []mintCall{
+			{"42", "big,small", nil},
+			{"42", "big,premium,small,supervisor", nil},
+		}},
+		{"a project with model_alias_target", policy.AliasTargetScripted, []mintCall{
+			{"42", "big,small", map[string]string{"big": "scripted", "small": "scripted"}},
+			{"42", "big,premium,small,supervisor", map[string]string{"big": "scripted", "premium": "scripted", "small": "scripted", "supervisor": "scripted"}},
+		}},
 	}
-	// the agent's credential with factoryd's headers is still the agent's call
-	if rr := doFactorydChat(t, h, "the-agents-jwt", "42", "review", chatBody("big")); rr.Code != http.StatusForbidden {
-		t.Fatalf("agent call with the factoryd headers = %d, want 403", rr.Code)
-	}
-	if rr := doChat(t, h, chatBody("small")); rr.Code != http.StatusOK {
-		t.Fatalf("agent call = %d", rr.Code)
-	}
-	if rr := doFactorydChat(t, h, testFactorydToken, "42", "supervisor", chatBody("supervisor")); rr.Code != http.StatusOK {
-		t.Fatalf("supervisor call = %d: %s", rr.Code, rr.Body)
-	}
-	if rr := doChat(t, h, chatBody("small")); rr.Code != http.StatusOK {
-		t.Fatalf("agent call = %d", rr.Code)
-	}
-	calls := minter.mintCalls()
-	if len(calls) != 2 || calls[0].models != "big,small" || calls[1].models != "big,premium,small,supervisor" {
-		t.Fatalf("mints = %+v, want the session's key and factoryd's", calls)
-	}
-	if b := minter.blockedKeys(); len(b) != 0 {
-		t.Fatalf("blocked = %v, want none", b)
-	}
-	auths, _, _ := stub.seen()
-	if !reflect.DeepEqual(auths, []string{"Bearer sk-task-key-1", "Bearer sk-task-key-2", "Bearer sk-task-key-1"}) {
-		t.Fatalf("upstream auths = %v", auths)
-	}
-	var kinds []string
-	for _, a := range store.auditRows() {
-		kinds = append(kinds, a.Kind+" "+a.Decision)
-	}
-	if !reflect.DeepEqual(kinds, []string{" refused_capability", " refused_capability", " allowed", "supervisor allowed", " allowed"}) {
-		t.Fatalf("audit kinds = %q", kinds)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stub := newStubUpstream(t)
+			stub.setResp(stubResp{status: 200, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.01"}})
+			pv := factoryPolicy()
+			pv.Projects = map[string]policy.ProjectConfig{"code": {Repository: "sf/code", ModelAliasTarget: tt.target}}
+			store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", Repository: "sf/code", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+			store.setPolicy(pv)
+			minter := &fakeMinter{}
+			s := NewServer(ServerOptions{
+				Auth:  fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
+				Store: store, Minter: minter, LiteLLMURL: stub.URL, FactorydToken: testFactorydToken,
+				Prices: fakePrices{"small": testPrice, "big": testPrice, "supervisor": testPrice},
+			})
+			h := s.Routes("test")
+			if rr := doChat(t, h, chatBody("big")); rr.Code != http.StatusForbidden {
+				t.Fatalf("agent call of the review alias = %d, want 403", rr.Code)
+			}
+			// the agent's credential with factoryd's headers is still the agent's call
+			if rr := doFactorydChat(t, h, "the-agents-jwt", "42", "review", chatBody("big")); rr.Code != http.StatusForbidden {
+				t.Fatalf("agent call with the factoryd headers = %d, want 403", rr.Code)
+			}
+			if rr := doChat(t, h, chatBody("small")); rr.Code != http.StatusOK {
+				t.Fatalf("agent call = %d", rr.Code)
+			}
+			if rr := doFactorydChat(t, h, testFactorydToken, "42", "supervisor", chatBody("supervisor")); rr.Code != http.StatusOK {
+				t.Fatalf("supervisor call = %d: %s", rr.Code, rr.Body)
+			}
+			if rr := doChat(t, h, chatBody("small")); rr.Code != http.StatusOK {
+				t.Fatalf("agent call = %d", rr.Code)
+			}
+			if calls := minter.mintCalls(); !reflect.DeepEqual(calls, tt.want) {
+				t.Fatalf("mints = %+v, want the session's key and factoryd's: %+v", calls, tt.want)
+			}
+			if b := minter.blockedKeys(); len(b) != 0 {
+				t.Fatalf("blocked = %v, want none", b)
+			}
+			auths, _, _ := stub.seen()
+			if !reflect.DeepEqual(auths, []string{"Bearer sk-task-key-1", "Bearer sk-task-key-2", "Bearer sk-task-key-1"}) {
+				t.Fatalf("upstream auths = %v", auths)
+			}
+			var kinds, aliases []string
+			for _, a := range store.auditRows() {
+				kinds = append(kinds, a.Kind+" "+a.Decision)
+				aliases = append(aliases, a.ModelAlias)
+			}
+			if !reflect.DeepEqual(kinds, []string{" refused_capability", " refused_capability", " allowed", "supervisor allowed", " allowed"}) {
+				t.Fatalf("audit kinds = %q", kinds)
+			}
+			if !reflect.DeepEqual(aliases, []string{"big", "big", "small", "supervisor", "small"}) {
+				t.Fatalf("audit model aliases = %q, want the alias each call asked for", aliases)
+			}
+			if ledger := store.ledger; !reflect.DeepEqual(ledger, []ledgerRow{{"42", "small", 0.01, "model"}, {"42", "supervisor/supervisor", 0.01, "model"}, {"42", "small", 0.01, "model"}}) {
+				t.Fatalf("ledger = %+v, want each call under the alias it asked for", ledger)
+			}
+		})
 	}
 }
 

@@ -1,0 +1,44 @@
+{
+  "cards": [
+    {
+      "key": "load-file",
+      "role": "foundation",
+      "title": "Add the load file with its first timestamp line",
+      "why": "The load test needs one small change that every session makes the same way.",
+      "summary": "Adds a text file named load.txt at the root of the repository with one timestamp line. It changes no code. The file at the root with its one line is the check.",
+      "brief": "## What to build\n\nCreate load.txt at the root of the repository with one line, the output of the date command.\n\n## How to check\n\nThe file is at the root of the repository and holds exactly one line.",
+      "directories": ["."],
+      "size": "small",
+      "acceptance": [
+        {"text": "load.txt is at the root of the repository and holds one timestamp line."}
+      ]
+    },
+    {
+      "key": "load-second-line",
+      "role": "feature",
+      "depends_on": ["load-file"],
+      "title": "Append a second timestamp line to the load file",
+      "why": "A second session must find the file in place and add to it without disturbing the first line.",
+      "summary": "Appends a second timestamp line to load.txt at the root of the repository. It changes no code. The file with two lines after this card merges is the check.",
+      "brief": "## What to build\n\nAppend one line, the output of the date command, to load.txt at the root of the repository. Keep the first line as it is.\n\n## How to check\n\nThe file is at the root of the repository and holds exactly two lines.",
+      "directories": ["."],
+      "size": "small",
+      "acceptance": [
+        {"criterion": "load_file_lines", "text": "load.txt holds two timestamp lines once this card and the first have merged."}
+      ]
+    },
+    {
+      "key": "load-check",
+      "role": "integration",
+      "title": "Judge the load file on the merged result",
+      "why": "A merged card is evidence, not the verdict: the plan's criterion needs its own reading on the assembled result.",
+      "summary": "Runs the plan's one criterion on load.txt as it is on main after the two cards merged. It builds nothing. The criterion's reading on the merged file is the check.",
+      "brief": "## What to build\n\nNothing new: read load.txt at the root of the repository on the merged main and run the criterion's prompt on it.\n\n## How to check\n\nThe criterion load_file_lines is read on the merged file and its verdict is recorded.",
+      "directories": ["."],
+      "size": "small",
+      "acceptance": [
+        {"criterion": "load_file_lines", "text": "load.txt holds one timestamp line per merged session, in the output format of the date command, and nothing else."}
+      ]
+    }
+  ]
+}

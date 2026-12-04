@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -114,31 +114,11 @@ func (f *fakeOpenAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // writeCompletion answers a chat completion with a bash tool call (tool
 // set) or text, streamed when stream; n numbers the call id.
 func writeCompletion(w http.ResponseWriter, stream bool, n int, tool, command, text string) {
-	usage := map[string]any{"prompt_tokens": 120, "completion_tokens": 45, "total_tokens": 165}
-	finish, delta := "stop", map[string]any{"role": "assistant", "content": text}
+	var args any
 	if tool != "" {
-		args, _ := json.Marshal(map[string]string{"command": command, "description": "fixture step"})
-		finish, delta = "tool_calls", map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
-			"index": 0, "id": fmt.Sprintf("call_%d", n), "type": "function",
-			"function": map[string]any{"name": tool, "arguments": string(args)}}}}
+		args = map[string]string{"command": command, "description": "fixture step"}
 	}
-	if !stream {
-		w.Header().Set("Content-Type", "application/json")
-		msg := map[string]any{"role": "assistant", "content": text}
-		json.NewEncoder(w).Encode(map[string]any{"id": "cmpl", "object": "chat.completion", "created": 1, "model": "factory-main",
-			"choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": "stop"}}, "usage": usage})
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	for _, chunk := range []map[string]any{
-		{"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": nil}}},
-		{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": finish}}, "usage": usage},
-	} {
-		chunk["id"], chunk["object"], chunk["created"], chunk["model"] = "cmpl", "chat.completion.chunk", 1, "factory-main"
-		b, _ := json.Marshal(chunk)
-		fmt.Fprintf(w, "data: %s\n\n", b)
-	}
-	fmt.Fprint(w, "data: [DONE]\n\n")
+	fakemodel.Answer(w, stream, n, tool, args, text)
 }
 
 // TestRecordOpencodeFixture records testdata/opencode-run-stepcap-deny.jsonl

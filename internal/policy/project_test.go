@@ -114,6 +114,44 @@ func TestProjectModelStronger(t *testing.T) {
 	}
 }
 
+// A project's model_alias_target is "scripted" or absent; an unknown or an
+// empty value is refused. ModelAliases maps every alias of a key to it, and
+// maps nothing for a file that leaves it out or for a repository no project
+// file names.
+func TestProjectModelAliasTarget(t *testing.T) {
+	with := func(target string) map[string][]byte {
+		files := fixtureTree(t)
+		files["projects/demo-app.yaml"] = append(files["projects/demo-app.yaml"], target...)
+		return files
+	}
+	models := []string{"small", "big", "premium", "vision"}
+	tree, err := ParseTree(with("model_alias_target: scripted\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"small": "scripted", "big": "scripted", "premium": "scripted", "vision": "scripted"}
+	if got := tree.ModelAliases("demo-app/demo-app", models); !reflect.DeepEqual(got, want) {
+		t.Fatalf("ModelAliases = %v, want %v", got, want)
+	}
+	if got := tree.ModelAliases("no-file/no-file", models); got != nil {
+		t.Fatalf("ModelAliases of a repository no project file names = %v, want none", got)
+	}
+	if tree, err = ParseTree(with("")); err != nil {
+		t.Fatal(err)
+	}
+	if got := tree.ModelAliases("demo-app/demo-app", models); got != nil {
+		t.Fatalf("absent: ModelAliases = %v, want none", got)
+	}
+	for file, wantErr := range map[string]string{
+		"model_alias_target: ''\n":    "validating /properties/model_alias_target: enum",
+		"model_alias_target: cheap\n": `project demo-app: model_alias_target "cheap": want one of [scripted]`,
+	} {
+		if _, err := ParseTree(with(file)); err == nil || !strings.Contains(err.Error(), wantErr) {
+			t.Fatalf("ParseTree(%q) error = %v, want it to contain %q", file, err, wantErr)
+		}
+	}
+}
+
 func TestProjectDefaultAbsentTakesBuiltIns(t *testing.T) {
 	d, err := Parse([]byte(valid))
 	if err != nil {

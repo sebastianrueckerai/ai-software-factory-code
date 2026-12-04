@@ -827,6 +827,29 @@ port 8090 only.
   on; a failed resume stops the roll. If factoryd is down while a hold
   stands, a manifest fix needs
   `flux resume kustomization factory -n flux-system` by hand.
+- The load test: `scripts/load-test.sh plan` prints the 24 cards it would
+  file, twelve plan cards and twelve direct cards with their script line
+  for the scripted model, and runs the preconditions; `scripts/load-test.sh`
+  files them as issues of the `loadtest` project and drives the run.
+  `FORGEJO_TOKEN` carries the token of a writer of `loadtest/loadtest`, a
+  collaborator who is also an assignee: an issue of an outside account loses
+  its `agent` and `plan` labels, and a writer's card skips the screening
+  stage. Nothing is filed when `kubectl` does not reach the cluster,
+  factoryd's `/readyz` does not answer, the project is not registered, a
+  card of the repository is open, or a session or runner pod runs. While
+  the factory works the cards, the driver samples every 10 s into
+  `load-test-out/<time>/samples.log`: the pods not scheduled
+  (`worker-s-*`, `ci-runner*`, `repro-*`), the `FailedScheduling` events,
+  the queued cards with their reason and the money spent. Past 0.05 EUR it
+  closes the cards and fails, because the calls then reach a real model.
+  When the queue drains, or after 45 minutes, nine checks each print `PASS`
+  or `FAIL` with what they saw: no pod unscheduled over a minute, no pod
+  that never started, every queued card shows a reason, each card's agent
+  time matches the script of its sessions within 30 s per session, no pod
+  killed by the platform, no flag that blames an agent for a wait, the
+  queue drains in order and every card ends `done`, no real spend, and no
+  case reaches a human. The last line is `load-test: PASS` or
+  `load-test: FAIL (<letters>)`, and the cards still open are closed.
 
 
 ## Ship

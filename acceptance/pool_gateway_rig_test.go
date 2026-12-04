@@ -417,7 +417,7 @@ type accGatewayMinter struct {
 	mints []string
 }
 
-func (m *accGatewayMinter) Mint(_ context.Context, slot, taskID string, models []string) (string, error) {
+func (m *accGatewayMinter) Mint(_ context.Context, slot, taskID string, models []string, _ map[string]string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.mints = append(m.mints, slot+" "+taskID+" "+strings.Join(models, ","))

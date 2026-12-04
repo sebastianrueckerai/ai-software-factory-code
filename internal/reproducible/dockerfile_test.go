@@ -597,6 +597,7 @@ func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^sandbox //p' image-inputs.txt))",
 		"BASE_EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^sandbox-base //p' image-inputs.txt))",
 		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^runner //p' image-inputs.txt))",
+		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^fake-provider //p' image-inputs.txt))",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("ci.yml's epochs:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

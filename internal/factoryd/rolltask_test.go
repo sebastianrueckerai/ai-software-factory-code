@@ -2598,8 +2598,8 @@ func TestMainCISignsEveryImageTheRollerRolls(t *testing.T) {
 			t.Errorf("job %s: signing config %q %v, want one of no services", s.job, config, err)
 		}
 	}
-	if n := strings.Count(raw, "secrets.COSIGN_PRIVATE_KEY"); n != 3 {
-		t.Errorf("ci.yml reads the key in %d steps, want the three image jobs' sign steps", n)
+	if n := strings.Count(raw, "secrets.COSIGN_PRIVATE_KEY"); n != 4 {
+		t.Errorf("ci.yml reads the key in %d steps, want the four image jobs' sign steps", n)
 	}
 	for _, name := range []string{"pr.yml", "nightly.yml"} {
 		if other, _ := read(name); strings.Contains(other, "COSIGN_") {

@@ -1,0 +1,9 @@
+{
+  "spec": {
+    "outcome": "The repository gains a text file named load.txt at its root. Every session of the load test appends one timestamp line to it, in the output format of the date command. No code changes.",
+    "glossary": ["load file: the file load.txt at the root of the repository, one timestamp line per session"],
+    "deploy": false
+  },
+  "summary": "Three cards, one after the other: the first adds the load file with one timestamp line, the second appends a second line, and the third judges the file on the merged result with the plan's one criterion.",
+  "questions": []
+}

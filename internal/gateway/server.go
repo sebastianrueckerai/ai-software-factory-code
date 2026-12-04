@@ -36,10 +36,11 @@ type Authenticator interface {
 }
 
 // KeyMinter mints a per-task LiteLLM virtual key for a slot (the task, or
-// the task's factoryd slot) limited to models, and blocks a superseded
-// one. Implemented by LiteLLM; tests substitute a fake.
+// the task's factoryd slot) limited to models, a non-nil aliases telling
+// LiteLLM which model serves each, and blocks a superseded one.
+// Implemented by LiteLLM; tests substitute a fake.
 type KeyMinter interface {
-	Mint(ctx context.Context, slot, taskID string, models []string) (string, error)
+	Mint(ctx context.Context, slot, taskID string, models []string, aliases map[string]string) (string, error)
 	Block(ctx context.Context, key string) error
 }
 
@@ -1128,8 +1129,9 @@ func withStreamUsage(req map[string]json.RawMessage) error {
 
 // keyFor returns the virtual key of the task's current run and policy
 // version, or mints one, limited to the aliases the task's classes allow
-// (so LiteLLM refuses any other target). The key counts the call as in
-// flight until doneWith.
+// (so LiteLLM refuses any other target), every alias served by the model
+// the task's project names in model_alias_target when it names one. The
+// key counts the call as in flight until doneWith.
 func (s *Server) keyFor(ctx context.Context, slot string, task Task, saUID string, models []string, pv *policy.Version) (*liveKey, error) {
 	want := liveKey{saUID: saUID, version: pv.ID}
 	// a key minted here and superseded before this call takes it is rare
@@ -1147,7 +1149,7 @@ func (s *Server) keyFor(ctx context.Context, slot string, task Task, saUID strin
 				return nil, nil
 			}
 			ctx := context.WithoutCancel(ctx)
-			key, err := s.opts.Minter.Mint(ctx, slot, task.ID, models)
+			key, err := s.opts.Minter.Mint(ctx, slot, task.ID, models, pv.ModelAliases(task.Repository, models))
 			if err != nil {
 				return nil, fmt.Errorf("mint virtual key: %w", err)
 			}

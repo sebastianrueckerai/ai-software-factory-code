@@ -1,0 +1,246 @@
+// Command fake-provider is the load test's model: a server without state
+// that answers OpenAI-compatible chat completions from its request alone.
+// LiteLLM's model map sends the scripted model here.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
+)
+
+// sleep is the shell command that keeps a session's sandbox busy for half a minute.
+const sleep = "sleep 30"
+
+// retryAfter is how far ahead the 429's Retry-After date lies: an absolute
+// moment, the one form the gateway reads as a reset, and near enough for
+// LiteLLM to retry at once.
+const retryAfter = 2 * time.Second
+
+// nameMax is the longest plan name the namer accepts.
+const nameMax = 24
+
+// loadtest is the script line a card's text carries: call, the seconds each
+// answer waits, and 429, the session's call that is refused.
+var loadtest = regexp.MustCompile(`loadtest: call=(\d+)s(?: 429=(\d+))?`)
+
+// issueTitle is the card's title as the namer's facts state it.
+var issueTitle = regexp.MustCompile(`Issue title: ([^\n"\\]+)`)
+
+func main() {
+	listen := flag.String("listen", "127.0.0.1:8080", "listen address")
+	dir := flag.String("answers", "testdata", "directory of the canned answers")
+	flag.Parse()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/chat/completions", (&server{dir: *dir}).answer)
+	log.Printf("fake-provider listens on %s and reads its canned answers from %s", *listen, *dir)
+	log.Fatal((&http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe())
+}
+
+// server answers every request from the request and its canned answers.
+type server struct{ dir string }
+
+type request struct {
+	Stream     bool            `json:"stream"`
+	Messages   []message       `json:"messages"`
+	Tools      []tool          `json:"tools"`
+	ToolChoice json.RawMessage `json:"tool_choice"`
+}
+
+type message struct {
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
+type tool struct {
+	Function struct {
+		Name       string `json:"name"`
+		Parameters struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		} `json:"parameters"`
+	} `json:"function"`
+}
+
+// text is the message's content, a string or its text parts.
+func (m message) text() string {
+	var s string
+	if json.Unmarshal(m.Content, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(m.Content, &parts)
+	var texts []string
+	for _, p := range parts {
+		texts = append(texts, p.Text)
+	}
+	return strings.Join(texts, "\n")
+}
+
+// has tells whether req offers the tool name.
+func (req *request) has(name string) bool {
+	return slices.ContainsFunc(req.Tools, func(t tool) bool { return t.Function.Name == name })
+}
+
+// forced is the function tool_choice names and its properties.
+func (req *request) forced() (string, map[string]json.RawMessage, bool) {
+	var choice struct {
+		Type     string `json:"type"`
+		Function struct {
+			Name string `json:"name"`
+		} `json:"function"`
+	}
+	if json.Unmarshal(req.ToolChoice, &choice) != nil || choice.Type != "function" {
+		return "", nil, false
+	}
+	for _, t := range req.Tools {
+		if t.Function.Name == choice.Function.Name {
+			return t.Function.Name, t.Function.Parameters.Properties, true
+		}
+	}
+	return choice.Function.Name, nil, true
+}
+
+// filing is the first filing tool offered, with its step: the tool's name
+// after factory-tools_file_.
+func (req *request) filing() (name, step string, ok bool) {
+	for _, t := range req.Tools {
+		if step, ok := strings.CutPrefix(t.Function.Name, "factory-tools_file_"); ok {
+			return t.Function.Name, step, true
+		}
+	}
+	return "", "", false
+}
+
+func (s *server) answer(w http.ResponseWriter, r *http.Request) {
+	var req request
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	turn, text := 0, ""
+	for _, m := range req.Messages {
+		if m.Role == "assistant" {
+			turn++
+		}
+		text += m.text() + "\n"
+	}
+	if sc := loadtest.FindStringSubmatch(text); sc != nil {
+		secs, _ := strconv.Atoi(sc[1])
+		if !pause(r.Context(), time.Duration(secs)*time.Second) {
+			return
+		}
+		if refuse, _ := strconv.Atoi(sc[2]); refuse > 0 && refuse == turn+1 {
+			s.refuse(w)
+			return
+		}
+	}
+	tool, args, done, err := s.decide(&req, turn, text)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	fakemodel.Answer(w, req.Stream, turn, tool, args, done)
+}
+
+// refuse is the scripted 429: a moment ahead, for the gateway to read.
+func (s *server) refuse(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", time.Now().Add(retryAfter).UTC().Format(http.TimeFormat))
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusTooManyRequests)
+	fmt.Fprint(w, `{"error":{"message":"load test: this call is refused","type":"rate_limit_error","code":"429"}}`)
+}
+
+// decide is the answer to req at its turn: a forced function gets its canned
+// arguments; a filing tool's session keeps its sandbox busy, files and ends;
+// a session with a shell keeps its sandbox busy and ends; any other ends.
+func (s *server) decide(req *request, turn int, text string) (tool string, args any, done string, err error) {
+	if forced, props, ok := req.forced(); ok {
+		file := forced
+		if forced == "answer" {
+			file = strings.Join(slices.Sorted(maps.Keys(props)), ",")
+			if file == "name" {
+				if title := issueTitle.FindStringSubmatch(text); title != nil {
+					return forced, map[string]string{"name": cut(title[1], nameMax)}, "", nil
+				}
+			}
+		}
+		args, err := s.canned(file)
+		return forced, args, "", err
+	}
+	if filing, step, ok := req.filing(); ok {
+		if args, err := s.canned("file_" + step); err == nil {
+			fileAt := 0
+			if req.has("bash") {
+				fileAt = 1
+				if turn == 0 {
+					return "bash", map[string]string{"command": sleep}, "", nil
+				}
+			}
+			if turn == fileAt {
+				return filing, args, "", nil
+			}
+			return "", nil, "done", nil
+		}
+	}
+	if req.has("bash") && turn == 0 {
+		return "bash", map[string]string{"command": sleep + "; date >> load.txt"}, "", nil
+	}
+	return "", nil, "done", nil
+}
+
+// canned is the canned answer name names, its JSON checked.
+func (s *server) canned(name string) (json.RawMessage, error) {
+	if name == "" || strings.ContainsFunc(name, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == ',')
+	}) {
+		return nil, fmt.Errorf("no canned answer for %q", name)
+	}
+	b, err := os.ReadFile(filepath.Join(s.dir, name+".json")) // #nosec G304 -- name holds letters, digits, underscores and commas only
+	if err != nil {
+		return nil, fmt.Errorf("no canned answer %s.json: %w", name, err)
+	}
+	if !json.Valid(b) {
+		return nil, fmt.Errorf("canned answer %s.json is not JSON", name)
+	}
+	return json.RawMessage(b), nil
+}
+
+// cut is s, at most n runes, cut at its last space before that.
+func cut(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	r := []rune(s)[:n]
+	if i := strings.LastIndex(string(r), " "); i > 0 {
+		r = r[:i]
+	}
+	return string(r)
+}
+
+// pause waits d, false when the caller hung up meanwhile.
+func pause(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}

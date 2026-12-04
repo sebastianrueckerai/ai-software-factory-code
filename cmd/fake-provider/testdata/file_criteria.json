@@ -1,0 +1,12 @@
+{
+  "criteria": [
+    {
+      "id": "load_file_lines",
+      "kind": "judgement",
+      "promise": "The load file at the root holds one timestamp line per merged session.",
+      "claim": "After the cards merge, load.txt at the root of the repository holds one timestamp line per merged session, in the output format of the date command, and nothing else.",
+      "inputs": "The file load.txt at the root of the repository as it is on main after the merge.",
+      "prompt": "Does load.txt hold one timestamp line per merged session, in the output format of the date command, and nothing else? Answer met or unmet."
+    }
+  ]
+}

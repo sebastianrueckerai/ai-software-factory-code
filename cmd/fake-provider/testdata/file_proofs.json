@@ -1,0 +1,10 @@
+[
+  {
+    "criterion": "load_file_lines",
+    "path": "proofs/load_file_lines/load_file_lines_test.go",
+    "suite": "./proofs/load_file_lines",
+    "name": "TestLoadFileLines",
+    "code": "package load_file_lines\n\nimport (\n\t\"os\"\n\t\"path/filepath\"\n\t\"testing\"\n)\n\n// TestLoadFileLines writes the judgement's artifact: load.txt as it is at\n// the repository's root, or the note that it is absent.\nfunc TestLoadFileLines(t *testing.T) {\n\tcontent, err := os.ReadFile(filepath.Join(repoRoot(t), \"load.txt\"))\n\tif err != nil {\n\t\tcontent = []byte(\"load.txt at the repository's root: \" + err.Error() + \"\\n\")\n\t}\n\tif err := os.WriteFile(filepath.Join(os.Getenv(\"CHECK_ARTIFACTS\"), \"load_file_lines.txt\"), content, 0o644); err != nil {\n\t\tt.Fatalf(\"write the artifact: %v\", err)\n\t}\n}\n\n// repoRoot walks up from the test's working directory to the module root.\nfunc repoRoot(t *testing.T) string {\n\tt.Helper()\n\tdir, err := os.Getwd()\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tfor {\n\t\tif _, err := os.Stat(filepath.Join(dir, \"go.mod\")); err == nil {\n\t\t\treturn dir\n\t\t}\n\t\tif parent := filepath.Dir(dir); parent != dir {\n\t\t\tdir = parent\n\t\t\tcontinue\n\t\t}\n\t\tt.Fatal(\"no go.mod above the test's working directory\")\n\t\treturn \"\"\n\t}\n}\n",
+    "artifact": "load_file_lines.txt"
+  }
+]

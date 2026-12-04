@@ -11,3 +11,4 @@ sandbox Dockerfile.sandbox .dockerignore go.mod go.sum cmd internal opencode-plu
 # the sandbox's base stage copies nothing from the context
 sandbox-base Dockerfile.sandbox
 runner Dockerfile.runner .dockerignore go.mod go.sum cmd internal acceptance scripts proofs pins.go upstream-files.txt upstream-images.txt
+fake-provider cmd/fake-provider/Dockerfile .dockerignore go.mod go.sum cmd/fake-provider internal/fakemodel
