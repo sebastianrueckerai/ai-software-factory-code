@@ -349,6 +349,44 @@ type ProjectConfig struct {
 	// the step's sessions get in this project. Absent: every step as its
 	// profile has it.
 	Steps map[string]StepChange `yaml:"steps,omitempty" json:"steps,omitempty"`
+	// CI sizes the runner pods of the project's CI jobs. Absent: every
+	// job requests DefaultCIJob.
+	CI *CIConfig `yaml:"ci,omitempty" json:"ci,omitempty"`
+}
+
+// CIConfig is a project's CI: what the runner pod of each job requests
+// of a node, by the job's name as Forgejo lists it. A job it does not
+// name requests DefaultCIJob.
+type CIConfig struct {
+	// Jobs are the requests of the jobs the project sizes, by job name.
+	Jobs map[string]CIJob `yaml:"jobs" json:"jobs"`
+}
+
+// CIJob is what one CI job's runner pod requests: memory and CPU as
+// Kubernetes quantities, each at most the pod's limit (CIPodLimit); one
+// left out is DefaultCIJob's.
+type CIJob struct {
+	// Memory is the job's memory request, a quantity such as 4400Mi.
+	Memory string `yaml:"memory,omitempty" json:"memory,omitempty"`
+	// CPU is the job's CPU request, a quantity such as 2 or 500m.
+	CPU string `yaml:"cpu,omitempty" json:"cpu,omitempty"`
+}
+
+// DefaultCIJob is the request of a CI job no project file sizes, and
+// CIPodLimit the limit of every CI runner pod, the hard stop.
+var (
+	DefaultCIJob = CIJob{Memory: "1Gi", CPU: "1"}
+	CIPodLimit   = CIJob{Memory: "5Gi", CPU: "4"}
+)
+
+// Job is the request of the runner pod of CI job name.
+func (c *CIConfig) Job(name string) CIJob {
+	j := DefaultCIJob
+	if c != nil {
+		j.Memory = cmp.Or(c.Jobs[name].Memory, j.Memory)
+		j.CPU = cmp.Or(c.Jobs[name].CPU, j.CPU)
+	}
+	return j
 }
 
 // StepChange is one harness step's change in a project: built-in tools
@@ -745,6 +783,19 @@ func (p ProjectConfig) Validate(name string) error {
 	}
 	if p.CacheGiB < 0 || p.CacheGiB > DefaultCacheGiB {
 		bad("cache_gib %d: set 1 to %d GiB, or leave it out for %d", p.CacheGiB, DefaultCacheGiB, DefaultCacheGiB)
+	}
+	if p.CI != nil {
+		for _, name := range slices.Sorted(maps.Keys(p.CI.Jobs)) {
+			if name == "" {
+				bad("ci jobs: a job without a name")
+			}
+			j := p.CI.Jobs[name]
+			for _, q := range []struct{ what, value, limit, def string }{{"memory", j.Memory, CIPodLimit.Memory, DefaultCIJob.Memory}, {"cpu", j.CPU, CIPodLimit.CPU, DefaultCIJob.CPU}} {
+				if q.value != "" && (!Quantity(q.value) || quantityValue(q.value) <= 0 || quantityValue(q.value) > quantityValue(q.limit)) {
+					bad("ci job %s: %s %q: a Kubernetes quantity above 0 and at most the runner pod's limit %s, or leave it out for %s", name, q.what, q.value, q.limit, q.def)
+				}
+			}
+		}
 	}
 	for _, u := range p.Notify {
 		if !forgejoLogin.MatchString(u) {

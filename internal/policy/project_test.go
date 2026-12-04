@@ -615,6 +615,48 @@ func TestProjectStepsRoundTrip(t *testing.T) {
 	}
 }
 
+// A project's ci.jobs sizes the runner pod of each job it names, a field it
+// leaves out and a job it does not name take the default 1Gi and 1 CPU, and
+// a request that is no quantity, is 0 or is above the pod's limit of 5Gi
+// and 4 CPUs is refused.
+func TestProjectCIJobRequests(t *testing.T) {
+	with := func(lines string) map[string][]byte {
+		files := fixtureTree(t)
+		files["projects/demo-app.yaml"] = append(files["projects/demo-app.yaml"], lines...)
+		return files
+	}
+	tree, err := ParseTree(with("ci:\n  jobs:\n    test: {memory: 4400Mi, cpu: \"2\"}\n    changes: {memory: 256Mi}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ci := tree.Projects["demo-app"].CI
+	for job, want := range map[string]CIJob{
+		"test":    {Memory: "4400Mi", CPU: "2"},
+		"changes": {Memory: "256Mi", CPU: "1"},
+		"lint":    {Memory: "1Gi", CPU: "1"},
+	} {
+		if got := ci.Job(job); got != want {
+			t.Errorf("Job(%s) = %+v, want %+v", job, got, want)
+		}
+	}
+	if got := (*CIConfig)(nil).Job("test"); got != (CIJob{Memory: "1Gi", CPU: "1"}) {
+		t.Errorf("a file without ci: Job(test) = %+v, want 1Gi and 1 CPU", got)
+	}
+	for field, want := range map[string]string{
+		"memory: 6Gi": `ci job test: memory "6Gi": a Kubernetes quantity above 0 and at most the runner pod's limit 5Gi, or leave it out for 1Gi`,
+		"memory: 4GB": `ci job test: memory "4GB": a Kubernetes quantity above 0 and at most the runner pod's limit 5Gi, or leave it out for 1Gi`,
+		"cpu: \"0\"":  `ci job test: cpu "0": a Kubernetes quantity above 0 and at most the runner pod's limit 4, or leave it out for 1`,
+		"cpu: 4500m":  `ci job test: cpu "4500m": a Kubernetes quantity above 0 and at most the runner pod's limit 4, or leave it out for 1`,
+		"memory: 5Gi": "",
+		"cpu: \"4\"":  "",
+	} {
+		_, err := ParseTree(with("ci:\n  jobs:\n    test: {" + field + "}\n"))
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: ParseTree error = %v, want %q", field, err, want)
+		}
+	}
+}
+
 // A project's cache_gib caps each of its caches below the default; absent,
 // the default holds, and a cap outside 1 to the default is refused.
 func TestProjectCacheCap(t *testing.T) {
