@@ -178,7 +178,8 @@ func TestClosingAMergedCard(t *testing.T) {
 // body to open with the why line and the summary, and the
 // card's objective becomes the issue's title and body as Forgejo answers
 // them, which the next session's brief reads, with the why line and the
-// summary stored on the card; one card_edited row via chat. A brief that
+// summary stored on the card; one card_edited row via chat. The proposal
+// holds the brief it was offered on (briefSeen). A brief that
 // CheckBrief refuses comes back as the tool's refusal, for the agent to
 // correct. A running card refuses an edit of its title, and an edit of
 // nothing is refused.
@@ -187,11 +188,13 @@ func TestChatEdit(t *testing.T) {
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
 	before := r.events.count()
 	args := `{"task_id":"t-m","title":"Fix the cache eviction","why":"So the board loads at once.","summary":"The cache keeps its entries. A test reads them back."}`
+	was, _, _ := r.tasks.Task(t.Context(), "t-m")
+	held := `{"task_id":"t-m","title":"Fix the cache eviction","summary":"The cache keeps its entries. A test reads them back.","why":"So the board loads at once.","seen":"` + briefSeen(was) + `"}`
 	proposed, done, _ := proposeAndDo(t, r, g, "edit", args)
 	equal(t, "proposal", proposed, []string{
-		`proposal {"arguments":` + args + `,"description":"Edit a card, #5 t-m \"Fix the cache. It drops entries.\", title Fix the cache eviction, why So the board loads at once., summary The cache keeps its entries. A test reads them back.","expires":"EXPIRES","id":"TOKEN","tool":"edit"}`,
+		`proposal {"arguments":` + held + `,"description":"Edit a card, #5 t-m \"Fix the cache. It drops entries.\", title Fix the cache eviction, why So the board loads at once., summary The cache keeps its entries. A test reads them back.","expires":"EXPIRES","id":"TOKEN","tool":"edit"}`,
 		`done {}`})
-	equal(t, "Do it", done, ran("edit", args, "Edited #5. The card's next session reads the edit."))
+	equal(t, "Do it", done, ran("edit", held, "Edited #5. The card's next session reads the edit."))
 	equal(t, "the patch", r.fg.patched, []string{`/api/v1/repos/sf/code/issues/5 {"body":"Why: So the board loads at once.\n\nSummary: ` +
 		`The cache keeps its entries. A test reads them back.\n\n---\n\nIt drops entries.","title":"Fix the cache eviction"}`})
 	k, _, _ := r.tasks.Task(t.Context(), "t-m")
@@ -625,6 +628,7 @@ func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
 func TestChatNewCardCarriesAPullRequest(t *testing.T) {
 	r, g := newWritesRig(t)
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
+	r.fg.setPull("/api/v1/repos/sf/code/pulls/9", "open", false)
 	before := r.events.count()
 	args := `{"title":"Re-land the feed fix","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Carry pull request #9 to green checks.","acceptance":["The checks are green"],"track":"direct","track_reason":"the fix is known","size":"small","carry_pr":9}`
 	proposed, done, _ := proposeAndDo(t, r, g, "new_card", args)
@@ -668,6 +672,27 @@ func TestChatNewCardCarriesAPullRequest(t *testing.T) {
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"re-land the feed fix"}})
 	equal(t, "the proposal of a carry brief without carry_pr", events, []string{
 		`tool {"arguments":` + args + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + refusal + cardKept + `"}`, `text {"text":"Refused."}`, `done {}`})
+
+	// carry_pr names an open pull request of the project: one merged, one
+	// closed, a number that is an issue and one that is not there are
+	// refused at the proposal, the first naming an action the agent has
+	r.fg.setPull("/api/v1/repos/sf/code/pulls/10", "closed", true)
+	r.fg.setPull("/api/v1/repos/sf/code/pulls/11", "closed", false)
+	for _, tc := range []struct {
+		carry int64
+		why   string
+	}{
+		{10, "Pull request #10 of sf/code is merged, so its commits are on main already. Leave `carry_pr` out."},
+		{11, "Pull request #11 of sf/code is closed. Ask the human to reopen it, or file the card without `carry_pr`."},
+		{12, "#12 of sf/code is an issue, not a pull request. Name an open pull request of sf/code in `carry_pr`, or leave `carry_pr` out."},
+		{912, "sf/code has no pull request #912. Name an open pull request of sf/code in `carry_pr`, or leave `carry_pr` out."},
+	} {
+		args := fmt.Sprintf(`{"title":"Re-land the feed fix","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Carry the pull request to green checks.","track":"direct","track_reason":"the fix is known","carry_pr":%d}`, tc.carry)
+		g.replies = [][]string{{call(1, "new_card", args)}, {say("Refused.")}}
+		_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"re-land the feed fix"}})
+		equal(t, fmt.Sprintf("the proposal carrying #%d", tc.carry), events, []string{
+			`tool {"arguments":` + args + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + tc.why + cardKept + `"}`, `text {"text":"Refused."}`, `done {}`})
+	}
 }
 
 // A card's relative link, in its title or its body, resolves against the
@@ -748,7 +773,8 @@ func TestChatNewCardRefusesALinkToNoDocument(t *testing.T) {
 
 // set_autonomy without a queue cap keeps the project's: its proposal
 // names the cap that stays, 5 from the project file, and carries none;
-// with a cap it names the new one.
+// with a cap it names the new one. Each carries the level and the cap it
+// was offered on, manual and 5.
 func TestChatSetAutonomyKeepsTheCap(t *testing.T) {
 	r, g := newWritesRig(t)
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", MergeRule: "human", QueueCap: 5}}
@@ -757,8 +783,8 @@ func TestChatSetAutonomyKeepsTheCap(t *testing.T) {
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"go assisted"}})
 	equal(t, "proposals", events, []string{
 		schemaEvent(t, r, "ai-software-factory-code", "set_autonomy"),
-		`proposal {"arguments":{"autonomy":"assisted"},"description":"Set the autonomy level, autonomy assisted, queue cap 5 stays","expires":"EXPIRES","id":"TOKEN","tool":"set_autonomy"}`,
-		`proposal {"arguments":{"autonomy":"assisted","queue_cap":3},"description":"Set the autonomy level, autonomy assisted, queue cap 3","expires":"EXPIRES","id":"TOKEN","tool":"set_autonomy"}`,
+		`proposal {"arguments":{"autonomy":"assisted","seen":"manual 5"},"description":"Set the autonomy level, autonomy assisted, queue cap 5 stays","expires":"EXPIRES","id":"TOKEN","tool":"set_autonomy"}`,
+		`proposal {"arguments":{"autonomy":"assisted","queue_cap":3,"seen":"manual 5"},"description":"Set the autonomy level, autonomy assisted, queue cap 3","expires":"EXPIRES","id":"TOKEN","tool":"set_autonomy"}`,
 		`done {}`})
 }
 

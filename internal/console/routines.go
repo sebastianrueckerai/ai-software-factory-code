@@ -73,6 +73,9 @@ func (c *Console) doRoutineSkip(ctx context.Context, a actor, project, name stri
 	if err != nil {
 		return "", err
 	}
+	if err := c.routineCheck(ctx, project, name, !undo); err != nil {
+		return "", err
+	}
 	if err := c.cfg.Routines.Skip(ctx, project, name, !undo, a.approver()); err != nil {
 		return "", routineFailed(err, project, name)
 	}
@@ -114,6 +117,9 @@ func (c *Console) doRoutineNeedsMe(ctx context.Context, a actor, project, name s
 func (c *Console) doRoutineRun(ctx context.Context, a actor, project, name string) (string, error) {
 	repository, err := c.routineRepository(ctx, project)
 	if err != nil {
+		return "", err
+	}
+	if err := c.routineCheck(ctx, project, name, false); err != nil {
 		return "", err
 	}
 	runs, err := c.cfg.Routines.Runs(ctx, project, name, 1)
@@ -199,6 +205,25 @@ func (c *Console) routineRepository(ctx context.Context, project string) (string
 // routineFailed is the refusal of a routine port's err: 404 for a
 // routine the project does not run, 409 for a skip of one that runs on
 // demand.
+// routineCheck is the check of a run or, with skip, a skip of project's
+// routine name: a routine the project runs, and for a skip one with a
+// next run.
+func (c *Console) routineCheck(ctx context.Context, project, name string, skip bool) error {
+	views, err := c.cfg.Routines.Views(ctx, project)
+	if err != nil {
+		log.Printf("console: the routines of %s: %v", project, err)
+		return refuse(http.StatusInternalServerError, "The routines of "+project+" could not be read, so nothing runs. Try again.")
+	}
+	i := slices.IndexFunc(views, func(v factoryd.RoutineView) bool { return v.Routine.Name == name })
+	switch {
+	case i < 0:
+		return routineFailed(factoryd.ErrNotFound, project, name)
+	case skip && len(views[i].Routine.Schedule) == 0:
+		return routineFailed(factoryd.ErrOnDemand, project, name)
+	}
+	return nil
+}
+
 func routineFailed(err error, project, name string) error {
 	switch {
 	case errors.Is(err, factoryd.ErrNotFound):

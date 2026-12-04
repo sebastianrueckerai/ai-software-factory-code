@@ -150,7 +150,7 @@ func TestChatCodemapWaitsBeforeTheFetch(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), ctxKey{}, s))
 	cancel()
 	tool, _ := r.c.chatTool("outline")
-	_, _, err := tool.run(&turn{c: r.c, r: httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx),
+	_, _, err := runWriteOn(tool, &turn{c: r.c, r: httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx),
 		a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat}, p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}},
 		toolInput{Ref: "main"})
 	if err != context.Canceled { // a fetch's failure would wrap it

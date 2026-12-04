@@ -178,7 +178,7 @@ func TestInvite(t *testing.T) {
 	_, events, tokens := chatPost(t, r, ck, s, "/projects/demo/chat", url.Values{"message": {"invite dave"}})
 	equal(t, "stream", events, []string{
 		schemaEvent(t, r, "demo", "invite"),
-		`proposal {"arguments":{"login":"dave"},"description":"Invite a human, login dave","expires":"EXPIRES","id":"TOKEN","tool":"invite"}`, `done {}`})
+		`proposal {"arguments":{"login":"dave"},"description":"Invite a human, login dave. Forgejo checks the account only at the press.","expires":"EXPIRES","id":"TOKEN","tool":"invite"}`, `done {}`})
 	if len(r.invited) != 0 {
 		t.Fatalf("a proposal invited %v", r.invited)
 	}

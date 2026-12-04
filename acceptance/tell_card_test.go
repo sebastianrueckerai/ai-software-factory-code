@@ -200,7 +200,7 @@ func TestTellCardAtRunningSession(t *testing.T) {
 	}
 	expires, _ := json.Marshal(r.proposals[i].ExpiresAt)
 	r.mu.Unlock()
-	equal(t, "the turn's stream", events, []string{`proposal {"arguments":{"task_id":"t-r","text":"Rebase on main first."},` +
+	equal(t, "the turn's stream", events, []string{`proposal {"arguments":{"task_id":"t-r","text":"Rebase on main first.","seen":"card_steered"},` +
 		`"description":"` + jsonQuote(tellRunDescription) + `","expires":` + string(expires) + `,"id":"` + token + `","tool":"tell_card"}`, `done {}`})
 	if len(r.Steered()) != 0 {
 		t.Fatalf("a proposed tell ran without the member: %+v", r.Steered())
@@ -212,7 +212,7 @@ func TestTellCardAtRunningSession(t *testing.T) {
 		t.Fatalf("Do it = %d:\n%s", code, body)
 	}
 	equal(t, "the Do it's stream", eventsOf(t, body), []string{
-		`tool {"arguments":{"task_id":"t-r","text":"Rebase on main first."},"duration_ms":0,"name":"tell_card",` +
+		`tool {"arguments":{"task_id":"t-r","text":"Rebase on main first.","seen":"card_steered"},"duration_ms":0,"name":"tell_card",` +
 			`"result":"Told #11 (its session reads the message): The session of #11 has your message."}`,
 		`applied {"result":"Told #11 (its session reads the message): The session of #11 has your message.","tool":"tell_card"}`,
 		`done {}`})
@@ -255,7 +255,7 @@ func TestTellCardAtApprovalGate(t *testing.T) {
 		t.Fatalf("Do it = %d:\n%s", code, body)
 	}
 	equal(t, "the Do it's stream", eventsOf(t, body), []string{
-		`tool {"arguments":{"task_id":"t-g","text":"Drop the committed binary."},"duration_ms":0,"name":"tell_card",` +
+		`tool {"arguments":{"task_id":"t-g","text":"Drop the committed binary.","seen":"merge_denied 6"},"duration_ms":0,"name":"tell_card",` +
 			`"result":"Told #15 (the text denies its merge request, changes requested): Denied pull request #12 (request changes)."}`,
 		`applied {"result":"Told #15 (the text denies its merge request, changes requested): Denied pull request #12 (request changes).","tool":"tell_card"}`,
 		`done {}`})

@@ -235,7 +235,7 @@ func TestTheChatHeaderOfAProjectWithoutAgentsOffersNoAgentControl(t *testing.T) 
 	}
 	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(context.WithValue(t.Context(), ctxKey{}, s))
 	i := slices.IndexFunc(r.projects.rows, func(p factoryd.Project) bool { return p.Name == infraProject })
-	_, _, err := tool.run(&turn{c: r.c, r: req, a: actor{s: s, repository: "sf/infra", via: factoryd.ViaChat, decider: "member"}, p: r.projects.rows[i]},
+	_, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/infra", via: factoryd.ViaChat, decider: "member"}, p: r.projects.rows[i]},
 		toolInput{Autonomy: policy.AutonomyFullAuto})
 	if no := refusedWith(err); no == nil || no.status != http.StatusConflict || no.msg != why {
 		t.Errorf("set_autonomy's run: %v, want 409 %q", err, why)

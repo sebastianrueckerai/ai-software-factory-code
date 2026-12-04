@@ -185,12 +185,14 @@ func TestChatGithubExport(t *testing.T) {
 		Username: "u", Token: ghToken, State: "synced"}
 	g.replies = [][]string{{call(1, "github_export", args)}}
 	_, events, tokens := chatPost(t, r, ck, s, demo, url.Values{"message": {"export to acme/app"}})
+	held := `{"remote":"acme/app","mode":"mirror","seen":"acme/old mirror"}`
 	equal(t, "stream", events, []string{
-		`proposal {"arguments":` + ran + `,"description":"Export to GitHub, remote acme/app, mode mirror","expires":"EXPIRES","id":"TOKEN","tool":"github_export"}`, `done {}`})
+		`proposal {"arguments":` + held + `,"description":"Export to GitHub, remote acme/app, mode mirror. GitHub checks the token and the repository only at the press.","expires":"EXPIRES","id":"TOKEN","tool":"github_export"}`, `done {}`})
 	equal(t, "Forgejo calls before Do it", r.mirrors.took(), []string(nil))
 	_, done, _ := chatPost(t, r, ck, s, demo+"/proposals/"+tokens[0], nil)
 	set := "GitHub export of demo-app to acme/app is set: Forgejo pushes every branch and tag on each commit and every 8 h."
-	equal(t, "Do it", done, []string{tool(set), `applied {"result":"` + set + `","tool":"github_export"}`, `done {}`})
+	equal(t, "Do it", done, []string{`tool {"arguments":` + held + `,"duration_ms":0,"name":"github_export","result":"` + set + `"}`,
+		`applied {"result":"` + set + `","tool":"github_export"}`, `done {}`})
 	equal(t, "Forgejo calls", r.mirrors.took(), []string{"PushMirrors demo-app/demo-app", "DeletePushMirror demo-app/demo-app remote_mirror_old",
 		"AddPushMirror demo-app/demo-app https://github.com/acme/app.git u " + ghToken, "SyncPushMirrors demo-app/demo-app"})
 	equal(t, "the row", r.mirrors.rows["demo-app export"], factoryd.Mirror{Project: "demo-app",
@@ -202,7 +204,8 @@ func TestChatGithubExport(t *testing.T) {
 	_, _, tokens = chatPost(t, r, ck, s, demo, url.Values{"message": {"export it again"}})
 	delete(r.mirrors.rows, "demo-app export")
 	_, gone, _ := chatPost(t, r, ck, s, demo+"/proposals/"+tokens[0], nil)
-	equal(t, "Do it once the token is gone", gone, []string{tool(none), `text {"text":"Set it again."}`, `done {}`})
+	equal(t, "Do it once the token is gone", gone, []string{`tool {"arguments":{"remote":"acme/app","mode":"mirror","seen":"acme/app mirror"},"duration_ms":0,"name":"github_export","result":"` + none + `"}`,
+		`text {"text":"Set it again."}`, `done {}`})
 
 	r.repoWriters["demo-app/demo-app"] = append(r.repoWriters["demo-app/demo-app"], "anna")
 	r.forgetWriters()

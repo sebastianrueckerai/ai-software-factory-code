@@ -309,9 +309,10 @@ func (c *Console) route(pattern string, handler http.Handler) http.Handler {
 	}))
 }
 
-// checkAccess fails a route or tool the access table misses, and an
-// entry nothing registered or offered has: New refuses to start without
-// the table whole (roadmap 185).
+// checkAccess fails a route or tool the access table misses, an entry
+// nothing registered or offered has, and a write tool without its check
+// (checkWrite): New refuses to start without the tables whole (roadmap
+// 185).
 func (c *Console) checkAccess() error {
 	routes := map[string]bool{}
 	gets, err := c.getRoutes()
@@ -333,6 +334,9 @@ func (c *Console) checkAccess() error {
 	for _, tool := range tools {
 		if _, ok := accessTable[tool.name]; !ok {
 			errs = append(errs, fmt.Errorf("console: tool %s is not in the access table", tool.name))
+		}
+		if tool.write && tool.check == nil {
+			errs = append(errs, fmt.Errorf("console: write tool %s has no check", tool.name))
 		}
 	}
 	for key := range accessTable {

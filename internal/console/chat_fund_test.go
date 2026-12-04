@@ -451,14 +451,14 @@ func TestChatBudgetStopFilesOneCard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "#13 asks about snapshots."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "#13 asks about snapshots.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	want := []string{"ai-software-factory-code " + task.ID + " 50.00"}
 	if !slices.Equal(filed, want) {
 		t.Fatalf("after the wake's refusal the cards = %q, want %q", filed, want)
 	}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "#14 asks too."); !errors.Is(err, factoryd.ErrChatUnfunded) {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "#14 asks too.", nil); !errors.Is(err, factoryd.ErrChatUnfunded) {
 		t.Fatalf("the second wake = %v, want ErrChatUnfunded", err)
 	}
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is open?"}})

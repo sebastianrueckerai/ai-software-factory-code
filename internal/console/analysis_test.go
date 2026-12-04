@@ -24,7 +24,7 @@ func TestAttachAnalysisTool(t *testing.T) {
 	if !ok {
 		t.Fatal("no attach_analysis tool among the chat's tools")
 	}
-	_, _, err := tool.run(trn, toolInput{TaskID: "13", Found: "The replica adds 12 ms of lag."})
+	_, _, err := trn.runWrite(tool, toolInput{TaskID: "13", Found: "The replica adds 12 ms of lag."})
 	equal(t, "without the factory's seam", err.Error(), "this factory records no analysis in its asks")
 	type filed struct {
 		task, found, recommendation string
@@ -40,7 +40,7 @@ func TestAttachAnalysisTool(t *testing.T) {
 		{TaskID: "13", Found: strings.Repeat("x", 2001)},
 		{TaskID: "13", Found: "found", Recommendation: strings.Repeat("y", 2001)},
 	} {
-		if _, _, err := tool.run(trn, in); err == nil {
+		if _, _, err := trn.runWrite(tool, in); err == nil {
 			t.Fatalf("the malformed call %+v ran", in)
 		}
 	}
@@ -49,7 +49,7 @@ func TestAttachAnalysisTool(t *testing.T) {
 		if err := trn.byTaskID(&in); err != nil {
 			t.Fatal(err)
 		}
-		return tool.run(trn, in)
+		return trn.runWrite(tool, in)
 	}()
 	equal(t, "the tool's answer", []any{note, err},
 		[]any{"Recorded the analysis on the card #13; the humans read it beside its ask there.", error(nil)})
@@ -74,7 +74,7 @@ func TestAttachAnalysisTool(t *testing.T) {
 		err := tc.err
 		r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, factoryd.Event) error { return err }
 		in := toolInput{TaskID: "t-e", Found: "found"}
-		_, _, got := tool.run(trn, in)
+		_, _, got := trn.runWrite(tool, in)
 		var no *refusal
 		if !errors.As(got, &no) || no.status != tc.status || no.msg != tc.want {
 			t.Fatalf("the refusal = %v, want %d %q", got, tc.status, tc.want)
@@ -101,8 +101,8 @@ func TestTheChatsRecommendationsNameNoMachinery(t *testing.T) {
 	}
 	const want = `recommendation: The text holds "factory-chat", a name of the factory's own machinery. Say what it means for the reader.`
 	tool, _ := r.c.chatTool("attach_analysis")
-	_, _, analysis := tool.run(trn, toolInput{TaskID: "t-e", Found: "found", Recommendation: "Keep one replica, as factory-chat found."})
-	_, escalation := trn.escalate(toolInput{Ask: "Which store?", Why: "Postgres runs out of connections at the peak.", Info: "The counts say so.",
+	_, _, analysis := trn.runWrite(tool, toolInput{TaskID: "t-e", Found: "found", Recommendation: "Keep one replica, as factory-chat found."})
+	_, escalation := trn.runEscalate(toolInput{Ask: "Which store?", Why: "Postgres runs out of connections at the peak.", Info: "The counts say so.",
 		Recommendation: "Postgres, as factory-chat found", Choice: "Postgres", Choices: []string{"Postgres", "SQLite"}})
 	const picks = " The answer you would pick goes in `recommended`, by its value or its label, and its reason here in plain words."
 	for door, err := range map[string]error{"attach_analysis": analysis, "escalate": escalation} {

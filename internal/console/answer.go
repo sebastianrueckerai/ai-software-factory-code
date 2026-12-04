@@ -95,10 +95,10 @@ func (c *Console) chatAnswer(w http.ResponseWriter, r *http.Request) {
 // press lands the human's row with its choice, which closes the ask. A
 // bound ask's binding lives as long as its ask is open, and another
 // human's press hears that it is not theirs. The press of the
-// bound choice runs the bound call's offer check again (offerCheck), then
-// the call in code as the human's session, streamed, the do- row landing
-// as a Do it's does. A refusal of either lands as that row too, which the
-// agent's next turn reads and the human sees. Any other press feeds the
+// bound choice runs the call as a Do it does (apply): the tool's check
+// again, then the call in code as the human's session, streamed, the do-
+// row landing as a Do it's does. A refusal lands as that row too, which
+// the agent's next turn reads and the human sees. Any other press feeds the
 // agent a turn, which reads the row as their answer.
 func (c *Console) chatAskPress(w http.ResponseWriter, r *http.Request, t *turn, m factoryd.ChatMessage, choice string) {
 	var p factoryd.ChatProposal
@@ -139,14 +139,6 @@ func (c *Console) chatAskPress(w http.ResponseWriter, r *http.Request, t *turn, 
 	}
 	t.line = id
 	if bound {
-		t.a.decider = "member"
-		start := time.Now()
-		if err := t.pressCheck(p); err != nil {
-			result := "Refused: " + t.sentence(err)
-			t.block(p.Tool, string(p.Args), time.Since(start), result)
-			t.pressed(p, string(p.Args), start, result, refusalCode(err))
-			return
-		}
 		t.apply(p, nil)
 		return
 	}
@@ -188,24 +180,6 @@ func (c *Console) closedPress(w http.ResponseWriter, t *turn, n factoryd.ChatMes
 	}
 	t.send("note", map[string]string{"text": why})
 	t.send("done", struct{}{})
-}
-
-// pressCheck is bound call p's offer check run again at its press, on the
-// state of now: the check askBinding ran when the ask offered it. A
-// set_pool call runs the change the offer captured, never the one this
-// check reads.
-func (t *turn) pressCheck(p factoryd.ChatProposal) error {
-	tool, ok := t.c.chatTool(p.Tool)
-	if !ok {
-		return refuse(http.StatusNotFound, "There is no tool "+p.Tool+".")
-	}
-	var in toolInput
-	if json.Unmarshal(p.Args, &in) != nil {
-		return refuse(http.StatusBadRequest, "args: no JSON object of "+p.Tool+"'s parameters")
-	}
-	_, err := t.offerCheck(tool, &in)
-	t.pool = nil
-	return err
 }
 
 // resolveChoice decides card id with choice as its state asks: a pending
@@ -368,10 +342,10 @@ func (t *turn) askBinding(name string, args json.RawMessage, choice string, choi
 	return token, desc, nil
 }
 
-// offerCheck is the check a bound call meets when the ask offers it and
-// again when its choice is pressed: the card it names resolves (byTaskID),
-// admitTool passes for the human's roles, and describe writes the line
-// the human reads, which it answers.
+// offerCheck is the check a bound call meets when the ask offers it: the
+// card it names resolves (byTaskID), admitTool passes for the human's
+// roles, and describe runs the tool's check as the human who presses and
+// writes the line the human reads, which it answers.
 func (t *turn) offerCheck(tool chatTool, in *toolInput) (string, error) {
 	if err := t.byTaskID(in); err != nil {
 		return "", err
@@ -382,80 +356,89 @@ func (t *turn) offerCheck(tool chatTool, in *toolInput) (string, error) {
 	return t.describe(tool, in)
 }
 
-// escalate is the escalate tool: the question and its five parts (the
-// question format), and the act when the call names one, filed as a
-// human-lane card in Needs you, which the inbox's poke carries to the
-// project's humans, about the card or plan its task_id names. The ask is
-// the card's title and why its why line, which the filing door checks on
-// the turn's try. Each choice sits in the "say:" value namespace, so no
-// label the agent writes equals a factory control value. A wake on a case
+// checkEscalate is the escalate tool's check: the question and its five
+// parts (the question format), each trimmed in in. A wake on a case
 // refuses it: the case reaches the human by its hand-up. A turn about a
 // card (turnCards) names the card the ask is about, and a card Needs you
-// shows asking already takes no second ask (asksAlready).
-func (t *turn) escalate(in toolInput) (string, error) {
-	ask, why, info, recommendation, choice, choices := in.Ask, in.Why, in.Info, in.Recommendation, in.Choice, in.Choices
+// shows asking already takes no second ask (asksAlready). The filing door
+// judges the ask and the why line at the filing, on the turn's try.
+func (t *turn) checkEscalate(in *toolInput) error {
 	if cases := t.c.books.cases(t.key()); t.a.caseWake() && len(cases) > 0 {
 		ids := make([]string, len(cases))
 		for i, id := range cases {
 			ids[i] = strconv.FormatInt(id, 10)
 		}
-		return "", refuse(http.StatusConflict, fmt.Sprintf("You hold case %s: hand it up with `attach_analysis`, its `case_id` and your recommendation, and it reaches the human with your analysis; a second card would ask twice.",
+		return refuse(http.StatusConflict, fmt.Sprintf("You hold case %s: hand it up with `attach_analysis`, its `case_id` and your recommendation, and it reaches the human with your analysis; a second card would ask twice.",
 			textutil.AndList(ids)))
 	}
-	ask, why, info, act := strings.TrimSpace(ask), strings.TrimSpace(why), strings.TrimSpace(info), strings.TrimSpace(in.Act)
-	recommendation, choice = strings.TrimSpace(recommendation), strings.TrimSpace(choice)
-	for i := range choices {
-		choices[i] = strings.TrimSpace(choices[i])
+	in.Ask, in.Why, in.Info, in.Act = strings.TrimSpace(in.Ask), strings.TrimSpace(in.Why), strings.TrimSpace(in.Info), strings.TrimSpace(in.Act)
+	in.Recommendation, in.Choice = strings.TrimSpace(in.Recommendation), strings.TrimSpace(in.Choice)
+	for i := range in.Choices {
+		in.Choices[i] = strings.TrimSpace(in.Choices[i])
 	}
 	switch {
 	case t.c.cfg.Escalate == nil:
-		return "", refuse(http.StatusConflict, "this factory files no escalation from the chat")
-	case ask == "" || utf8.RuneCountInString(ask) > 255:
-		return "", refuse(http.StatusBadRequest, "ask: 1 to 255 characters, as the card's title")
-	case info == "" || len(info) > 2000:
-		return "", refuse(http.StatusBadRequest, "info: what a human should know to answer well, 1 to 2000 characters")
-	case recommendation == "" || len(recommendation) > 2000:
-		return "", refuse(http.StatusBadRequest, "recommendation: the answer you would pick and where you read it, 1 to 2000 characters")
-	case len(choices) < 2 || len(choices) > factoryd.MaxChoices:
-		return "", refuse(http.StatusBadRequest, fmt.Sprintf("choices: 2 to %d answers of 1 to %d characters", factoryd.MaxChoices, writingguide.MaxChoice))
-	case repeats(choices):
-		return "", refuse(http.StatusBadRequest, "choices: each answer once")
-	case choice != "" && !slices.Contains(choices, choice):
-		return "", refuse(http.StatusBadRequest, fmt.Sprintf("`choice`: the one of `choices` you would pick, as written there. %q is none of them.", choice))
-	case len(act) > 2000:
-		return "", refuse(http.StatusBadRequest, "act: the exact command or press a human does outside the factory, at most 2000 characters")
+		return refuse(http.StatusConflict, "this factory files no escalation from the chat")
+	case in.Ask == "" || utf8.RuneCountInString(in.Ask) > 255:
+		return refuse(http.StatusBadRequest, "ask: 1 to 255 characters, as the card's title")
+	case in.Info == "" || len(in.Info) > 2000:
+		return refuse(http.StatusBadRequest, "info: what a human should know to answer well, 1 to 2000 characters")
+	case in.Recommendation == "" || len(in.Recommendation) > 2000:
+		return refuse(http.StatusBadRequest, "recommendation: the answer you would pick and where you read it, 1 to 2000 characters")
+	case len(in.Choices) < 2 || len(in.Choices) > factoryd.MaxChoices:
+		return refuse(http.StatusBadRequest, fmt.Sprintf("choices: 2 to %d answers of 1 to %d characters", factoryd.MaxChoices, writingguide.MaxChoice))
+	case repeats(in.Choices):
+		return refuse(http.StatusBadRequest, "choices: each answer once")
+	case in.Choice != "" && !slices.Contains(in.Choices, in.Choice):
+		return refuse(http.StatusBadRequest, fmt.Sprintf("`choice`: the one of `choices` you would pick, as written there. %q is none of them.", in.Choice))
+	case len(in.Act) > 2000:
+		return refuse(http.StatusBadRequest, "act: the exact command or press a human does outside the factory, at most 2000 characters")
 	}
-	for _, c := range choices {
+	for _, c := range in.Choices {
 		if faults := writingguide.ChoiceFaults(c); len(faults) > 0 {
-			return "", refuse(http.StatusBadRequest, fmt.Sprintf("choices: %q: %s", c, strings.Join(faults, " ")))
+			return refuse(http.StatusBadRequest, fmt.Sprintf("choices: %q: %s", c, strings.Join(faults, " ")))
 		}
 	}
-	if err := groundsRefusal(recommendation); err != nil {
-		return "", err
+	if err := groundsRefusal(in.Recommendation); err != nil {
+		return err
 	}
-	var about string
 	switch cards, err := t.turnCards(); {
 	case err != nil:
-		return "", err
+		return err
 	case in.TaskID != "":
+		card, err := t.card(*in)
+		if err != nil {
+			return err
+		}
+		return t.asksAlready(card)
+	case len(cards) > 0:
+		return refuse(http.StatusBadRequest, fmt.Sprintf("`task_id`: this turn is about %s. Name the card or plan the ask is about, so a later stop of that card or its plan waits on this ask and asks no second time.",
+			textutil.AndList(cards)))
+	}
+	return nil
+}
+
+// escalate is the escalate tool, once its check passed (checkEscalate):
+// the question filed as a human-lane card in Needs you, which the inbox's
+// poke carries to the project's humans, about the card or plan its task_id
+// names. The ask is the card's title and why its why line. Each choice
+// sits in the "say:" value namespace, so no label the agent writes equals
+// a factory control value.
+func (t *turn) escalate(in toolInput) (string, error) {
+	var about string
+	if in.TaskID != "" {
 		card, err := t.card(in)
 		if err != nil {
 			return "", err
 		}
-		if err := t.asksAlready(card); err != nil {
-			return "", err
-		}
 		about = card.ID
-	case len(cards) > 0:
-		return "", refuse(http.StatusBadRequest, fmt.Sprintf("`task_id`: this turn is about %s. Name the card or plan the ask is about, so a later stop of that card or its plan waits on this ask and asks no second time.",
-			textutil.AndList(cards)))
 	}
-	q := factoryd.HumanQuestion{Ask: ask, Why: why, Info: info, Recommendation: recommendation, Source: "the project agent", Act: act}
-	for _, c := range choices {
+	q := factoryd.HumanQuestion{Ask: in.Ask, Why: in.Why, Info: in.Info, Recommendation: in.Recommendation, Source: "the project agent", Act: in.Act}
+	for _, c := range in.Choices {
 		q.Choices = append(q.Choices, factoryd.QuestionChoice{Value: "say:" + c, Label: c})
 	}
-	if choice != "" {
-		q.Recommended = "say:" + choice
+	if in.Choice != "" {
+		q.Recommended = "say:" + in.Choice
 	}
 	n, err := t.c.cfg.Escalate(factoryd.WithBriefTry(t.r.Context(), t.briefTry("escalate")), t.p.Repository, q, t.a.s.user, about)
 	var no *factoryd.BriefRefusal
@@ -519,19 +502,29 @@ func (t *turn) asksAlready(k factoryd.Task) error {
 	return nil
 }
 
-// turnCards are the cards the turn is about: those its wake names, and
-// the card whose thread it answers in.
+// turnCards are the refs of the cards the turn is about: those its wakes
+// are about, and the card whose thread it answers in, each once.
 func (t *turn) turnCards() ([]string, error) {
-	cards := slices.Clone(t.wakeCards)
+	ids := slices.Clone(t.wakeCards)
 	th, ok, err := t.c.cfg.Chat.Conversation(t.r.Context(), t.p.Repository, t.owner, t.conv)
 	if err != nil {
 		log.Printf("console: thread %d of %s on %s: %v", t.conv, t.owner, t.p.Repository, err)
 		return nil, refuse(http.StatusInternalServerError, "cannot read the thread")
 	}
-	if ok && th.TaskID != "" && !slices.Contains(cards, th.TaskID) {
-		cards = append(cards, th.TaskID)
+	if ok && th.TaskID != "" {
+		ids = append(ids, th.TaskID)
 	}
-	return cards, nil
+	var refs []string
+	for _, id := range ids {
+		ref := id
+		if k, _, err := t.c.cfg.Tasks.Task(t.r.Context(), id); err == nil && k.IssueNumber != 0 {
+			ref = fmt.Sprintf("#%d", k.IssueNumber)
+		}
+		if !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	return refs, nil
 }
 
 // repeats reports whether two of choices read as one answer to the matcher.

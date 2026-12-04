@@ -245,7 +245,7 @@ func TestChatAnswersCriteriaOnlyOnTheHumansLine(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, tc.birth, "The criteria gap of #3 waits."); err != nil {
+			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, tc.birth, "The criteria gap of #3 waits.", nil); err != nil {
 				t.Fatalf("StartWake: %v", err)
 			}
 			rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
@@ -290,7 +290,7 @@ func TestChatRefusesTheWakeOverAnOlderHumanLine(t *testing.T) {
 		}
 	}
 	g.replies = [][]string{{call(1, "answer_criteria", `{"task_id":"t-plan","action":"waive","criterion":"c3","reason":"not mine to decide"}`)}, {say("I asked them.")}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "case_climbed", "The criteria gap of #3 waits."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "case_climbed", "The criteria gap of #3 waits.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
@@ -350,7 +350,7 @@ func TestChatRowPressAnswersAFailedRead(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	tool, _ := r.c.chatTool("answer_criteria")
-	_, _, err = tool.run(&turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
+	_, _, err = runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat},
 		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}, upto: line, line: line, conv: conv, owner: "sebastian"},
 		toolInput{TaskID: "t-int", Action: "waive", Criterion: "all_green", Reason: "CI covers it."})
 	refusedAs(t, err, http.StatusInternalServerError, "cannot read the approval requests")

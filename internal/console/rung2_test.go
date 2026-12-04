@@ -102,7 +102,7 @@ func TestAttachAnalysisHandsUpACaseRungTwoHolds(t *testing.T) {
 	if err := trn.byTaskID(&in); err != nil {
 		t.Fatal(err)
 	}
-	note, _, err := tool.run(trn, in)
+	note, _, err := trn.runWrite(tool, in)
 	want := handed{"t-e", 7, "The pull request merged.", factoryd.RungTwoRecommendation{Action: "close", Grounds: "nothing is left", Args: map[string]any{"why": "done"}},
 		[]factoryd.CaseRead{{Tool: "card_facts", Args: `{"task_id":"13"}`, Bytes: 42}}}
 	if err != nil || note != "Handed #13 to the human with your analysis and recommendation; the card waits at its face." || !reflect.DeepEqual(got, []handed{want}) || attached != 0 {
@@ -110,13 +110,13 @@ func TestAttachAnalysisHandsUpACaseRungTwoHolds(t *testing.T) {
 	}
 
 	handErr = factoryd.ErrActRefused(`"withdraw" is no action the human may take: recommend close`)
-	_, _, err = tool.run(trn, in)
+	_, _, err = trn.runWrite(tool, in)
 	if r := refusedWith(err); r == nil || r.status != http.StatusConflict {
 		t.Fatalf("err = %v, want a 409 refusal", err)
 	}
 
 	own, handErr = false, nil
-	note, _, err = tool.run(trn, toolInput{TaskID: "t-e", Found: "found"})
+	note, _, err = trn.runWrite(tool, toolInput{TaskID: "t-e", Found: "found"})
 	if err != nil || attached != 1 || note != "Recorded the analysis on the card #13; the humans read it beside its ask there." {
 		t.Fatalf("note %q, err %v, attached %d; want the old behaviour on a case no rung 2 holds", note, err, attached)
 	}
@@ -181,7 +181,7 @@ func TestAWakeTurnRecordsItsReadsAndBooksItsOwnCost(t *testing.T) {
 	g.replies = [][]string{{call(1, "card", `{"task_id":"t-m"}`), usage(0.15)},
 		{call(2, ToolSchemaName, `{"name":"attach_analysis"}`)},
 		{call(1, "attach_analysis", `{"task_id":"t-e","case_id":7,"found":"the replica adds lag"}`), usage(0.25)}, {say("Handed up.")}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 2 cases wait for the factory agent.", 7, 8); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 2 cases wait for the factory agent.", nil, 7, 8); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	if len(reads) != 1 || reads[0].Tool != "card" || reads[0].Args != `{"task_id":"t-m"}` || reads[0].Bytes == 0 {
@@ -231,14 +231,16 @@ func TestRungTwoAnswerCarriesTheWakeTurnsReads(t *testing.T) {
 // and case_climbed, run them as rung 2's, the room on the card's live case
 // 5; the Waker's answer with no case proposes, and so does its room on a
 // card with no live case, #14, which Act would give on no case at any
-// level; the Waker's other tools propose even with a stray case_id.
+// level; the Waker's other tools propose even with a stray case_id, a
+// retry of #15, a failed card, among them.
 func TestOnlyTheWakersAnswerOnACaseSkipsTheChatsConfirm(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	caseCard(r)
 	// #13's room facts as factoryd reads a card's, which name no ask, so
 	// its room meets Act's table at Do it alone
 	r.roomFacts = map[string]factoryd.CaseFacts{"t-e": {}}
-	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 14}})
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-run", Kind: "agent", Status: "running", Repository: "sf/code", IssueNumber: 14}},
+		factoryd.BoardTask{Task: factoryd.Task{ID: "t-fail", Kind: "agent", Status: "failed", Track: policy.TrackDirect, Source: factoryd.SourceWebhook, Repository: "sf/code", IssueNumber: 15}})
 	_, s := r.loggedIn(t)
 	var events []string
 	answer := `{"task_id":"13","case_id":5,"text":"go on"}`
@@ -255,7 +257,7 @@ func TestOnlyTheWakersAnswerOnACaseSkipsTheChatsConfirm(t *testing.T) {
 		{"the Waker's room", "case_climbed", "give_room", room, true, false},
 		{"the Waker's room on a card with no case", "case_climbed", "give_room", `{"task_id":"14","sessions":1,"money":true,"text":"go on"}`, true, true},
 		{"the Waker's answer on no case", "case_climbed", "answer", `{"task_id":"13","text":"go on"}`, true, true},
-		{"the Waker's retry with a stray case_id", "case_climbed", "retry", `{"task_id":"13","case_id":5}`, true, true},
+		{"the Waker's retry with a stray case_id", "case_climbed", "retry", `{"task_id":"15","case_id":5}`, true, true},
 		{"the Waker's set_autonomy with a stray case_id", "case_climbed", "set_autonomy", `{"autonomy":"autonomous","case_id":5}`, true, true},
 	} {
 		r.acted = nil
@@ -419,7 +421,7 @@ func TestAWakeTurnBooksItsCompactionCallToo(t *testing.T) {
 	}
 	g.compactCosts = []float64{0.2}
 	g.replies = [][]string{{refuseContext}, {say("Looked."), usage(0.1)}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", 7); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", nil, 7); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	if len(booked) != 1 || booked[0] < 0.299 || booked[0] > 0.301 {
@@ -465,7 +467,7 @@ func TestTwoWakeTurnsAtOnceBookTheirOwnCosts(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", w.login, w.conv, factoryd.EventCaseClimbed, "Wake.", w.id); err != nil {
+			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", w.login, w.conv, factoryd.EventCaseClimbed, "Wake.", nil, w.id); err != nil {
 				t.Errorf("StartWake: %v", err)
 			}
 		}()
@@ -551,7 +553,7 @@ func TestAWakesStopHandsItsCaseToTheHuman(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", ra.caseID); err != nil {
+	if err := r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", nil, ra.caseID); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 
@@ -625,7 +627,7 @@ func TestAHumansStopLeavesAQueuedWakesCase(t *testing.T) {
 	<-g.arrived
 	wakeDone := make(chan error, 1)
 	go func() {
-		wakeDone <- r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", 1, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", ra.caseID)
+		wakeDone <- r.c.StartWake(ctx, "ai-software-factory-code", "sebastian", 1, factoryd.EventCaseClimbed, "Wake: 1 case waits for the factory agent.", nil, ra.caseID)
 	}()
 	if !waitFor(t, time.Second, func() bool {
 		rows, _ := chat.ChatMessages(ctx, "sf/code", "sebastian", 1, 10)

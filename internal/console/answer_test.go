@@ -135,7 +135,7 @@ func TestChatEscalate(t *testing.T) {
 	_, s := r.loggedIn(t)
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)
-	_, err := trn.escalate(toolInput{Ask: "Which store?"})
+	_, err := trn.runEscalate(toolInput{Ask: "Which store?"})
 	equal(t, "without the factory's escalation", err.Error(), "this factory files no escalation from the chat")
 	var filed []factoryd.HumanQuestion
 	var repo, about string
@@ -144,7 +144,7 @@ func TestChatEscalate(t *testing.T) {
 		filed = append(filed, q)
 		return 42, nil
 	}
-	got, err := trn.escalate(toolInput{Ask: " Which store? ", Why: " Postgres runs out of connections at the measured peak. ", Info: " The counts and the plan section both say so. ",
+	got, err := trn.runEscalate(toolInput{Ask: " Which store? ", Why: " Postgres runs out of connections at the measured peak. ", Info: " The counts and the plan section both say so. ",
 		Recommendation: " Postgres, plan section 3 ", Choice: " Postgres ", Choices: []string{" Postgres ", "SQLite"}, Act: " psql -c 'SHOW max_connections' ", TaskID: "t-r"})
 	equal(t, "the tool's answer", []any{got, err}, []any{"Filed the escalation as #42 in Needs you; the inbox carries it to the project's humans with its choices.", error(nil)})
 	equal(t, "what it filed", []any{repo, about, filed}, []any{"sf/code", "t-r", []factoryd.HumanQuestion{{
@@ -179,7 +179,7 @@ func TestChatEscalate(t *testing.T) {
 		{"2001 characters of act", "Which?", "why", "info", "rec", "", two, "act: the exact command or press a human does outside the factory, at most 2000 characters", strings.Repeat("x", 2001), ""},
 		{"a card of no project's", "Which?", "why", "info", "rec", "", two, "There is no card t-nope in this project.", "", "t-nope"},
 	} {
-		if _, err := trn.escalate(toolInput{Ask: in.ask, Why: in.why, Info: in.info, Recommendation: in.recommendation, Choice: in.choice, Choices: in.choices,
+		if _, err := trn.runEscalate(toolInput{Ask: in.ask, Why: in.why, Info: in.info, Recommendation: in.recommendation, Choice: in.choice, Choices: in.choices,
 			Act: in.act, TaskID: in.card}); err == nil || err.Error() != in.want {
 			t.Errorf("%s: escalate = %v, want %q", in.name, err, in.want)
 		}
@@ -197,13 +197,13 @@ func TestChatEscalateRefusalNamesTheError(t *testing.T) {
 	}
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)
-	_, err := trn.escalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres", Choice: "Postgres", Choices: []string{"Postgres", "SQLite"}})
+	_, err := trn.runEscalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres", Choice: "Postgres", Choices: []string{"Postgres", "SQLite"}})
 	refusedAs(t, err, http.StatusBadGateway, "The escalation could not be filed: forgejo rejected the card: Needs you is closed for sf/code. "+
 		"Try again, or post the question on the card's issue.")
 }
 
 // A wake about a card files no escalation that names no card: the refusal
-// names the card the wake's first line names, and the ask that names it
+// names the card the Waker passed with the wake, and the ask that names it
 // files with it, so a later stop of that card or its plan waits on the ask.
 func TestChatEscalateInAWakeNamesItsCard(t *testing.T) {
 	r, chat, g := newChatRig(t)
@@ -221,7 +221,7 @@ func TestChatEscalateInAWakeNamesItsCard(t *testing.T) {
 		`"recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]`
 	g.replies = [][]string{{call(1, "escalate", "{"+ask+"}")}, {call(2, "escalate", "{"+ask+"}")}, {call(3, "escalate", `{"task_id":"t-r",`+ask+"}")}, {say("Asked.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeTimer,
-		"Timer: Re-check #11 on head bd1171a. Run the check it stood for."); err != nil {
+		"Timer: Re-check the board on head bd1171a. Run the check it stood for.", []string{"t-r"}); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
@@ -242,8 +242,8 @@ func TestChatEscalateInAWakeNamesItsCard(t *testing.T) {
 	equal(t, "the cards the filings are about", about, []string{"t-r"})
 }
 
-// A timer's note that names a pull request by its number names no card:
-// the escalation of its turn needs no task_id.
+// A timer that waits for no card names none, whatever its note says, such
+// as a pull request's number: the escalation of its turn needs no task_id.
 func TestChatEscalateInAWakeAboutAPullRequest(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.ledger.chat = &policy.ChatConfig{MonthlyEUR: 4, Confirm: []string{}}
@@ -260,7 +260,7 @@ func TestChatEscalateInAWakeAboutAPullRequest(t *testing.T) {
 		`"recommendation":"Run the copy at the pull request's head","choices":["Filled","Not now"]}`
 	g.replies = [][]string{{call(1, "escalate", ask)}, {call(2, "escalate", ask)}, {say("Asked.")}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeTimer,
-		"Timer: pull request #9 waits on sebastian. Run the check it stood for."); err != nil {
+		"Timer: pull request #9 waits on sebastian. Run the check it stood for.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	equal(t, "the cards the filing is about", about, []string{""})
@@ -281,7 +281,7 @@ func TestChatEscalateInACaseWakeNamesTheCase(t *testing.T) {
 	trn := r.chatTurnOf(t, s, &events)
 	trn.a.wake, trn.a.birth = true, factoryd.EventCaseClimbed
 	r.c.books.add(trn.key(), []int64{61})
-	_, err := trn.escalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres", Choices: []string{"Postgres", "SQLite"}})
+	_, err := trn.runEscalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres", Choices: []string{"Postgres", "SQLite"}})
 	refusedAs(t, err, http.StatusConflict, "You hold case 61: hand it up with `attach_analysis`, its `case_id` and your recommendation, and it reaches the human with your analysis; a second card would ask twice.")
 	equal(t, "filings", filed, 0)
 }
@@ -315,7 +315,7 @@ func TestChatEscalateAboutACardThatAsksFilesNone(t *testing.T) {
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)
 	escalate := func(card string) (string, error) {
-		return trn.escalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres",
+		return trn.runEscalate(toolInput{Ask: "Which store?", Why: "the ledger is short", Info: "the pool is dry", Recommendation: "Postgres",
 			Choices: []string{"Postgres", "SQLite"}, TaskID: card})
 	}
 	for _, in := range []struct{ name, card, want string }{

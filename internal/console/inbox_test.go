@@ -37,7 +37,8 @@ func TestEveryBirthKindHasAnInboxRule(t *testing.T) {
 
 // A case_climbed note of 11,000 characters and the agent's reply of 500
 // render as one line of at most 160 characters, which leads with what the
-// human must do, here nothing, and names the card by its issue and title;
+// human must do, here nothing, and names the card the wake carries (its
+// cards) by its issue and title;
 // the whole turn stays behind the line. A reply that asks the human, or
 // files a card for them, says so. A turn that failed says so and that
 // nothing was looked at, its error behind the line, as does one that ended
@@ -74,7 +75,7 @@ func TestWakeNotesFoldToOneLine(t *testing.T) {
 		ck, _ := r.loggedIn(t)
 		r.tasks.set("", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2084,
 			Objective: "Build the criteria gate"})
-		rows := append([]factoryd.ChatMessage{{Role: "user", BirthKind: factoryd.EventCaseClimbed, Content: note}}, c.reply...)
+		rows := append([]factoryd.ChatMessage{{Role: "user", BirthKind: factoryd.EventCaseClimbed, Content: note, Cards: []string{"t-g"}}}, c.reply...)
 		inboxRows(t, chat, "sebastian", rows...)
 		inbox, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 		if err != nil {
@@ -101,7 +102,7 @@ func TestAWakeOnCardsPastItsLineCountsThem(t *testing.T) {
 	long := strings.Repeat("Build the criteria gate and its ledger ", 3) // 117 characters
 	r.tasks.set("", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2084, Objective: long},
 		factoryd.Task{ID: "t-h", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 2085, Objective: long})
-	inboxRows(t, chat, "sebastian", factoryd.ChatMessage{Role: "user", BirthKind: factoryd.WakeAsk, Content: "Wake: 2 asks wait for a human: #2084, #2085."},
+	inboxRows(t, chat, "sebastian", factoryd.ChatMessage{Role: "user", BirthKind: factoryd.WakeAsk, Content: "Wake: 2 asks wait for a human: #2084, #2085.", Cards: []string{"t-g", "t-h"}},
 		factoryd.ChatMessage{Role: "assistant", Content: "Both wait for a human's call."})
 	inbox, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 	if err != nil {

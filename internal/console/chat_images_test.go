@@ -182,7 +182,7 @@ func TestChatRequestImage(t *testing.T) {
 	args := `{"image":"video","need":"cut the demo video","tool":"ffmpeg"}`
 	proposed, done, _ := proposeAndDo(t, r, g, "request_image", args)
 	equal(t, "proposal", proposed, []string{
-		`proposal {"arguments":` + args + `,"description":"Ask for a sandbox tool, tool ffmpeg, need cut the demo video, image video","expires":"EXPIRES","id":"TOKEN","tool":"request_image"}`,
+		`proposal {"arguments":` + args + `,"description":"Ask for a sandbox tool, tool ffmpeg, need cut the demo video, image video. The press reads the project's images file and its open tool card.","expires":"EXPIRES","id":"TOKEN","tool":"request_image"}`,
 		`done {}`})
 	equal(t, "Do it", done, ran("request_image", args, `Filed tool card #50 t-tool \"Add ffmpeg to image video\".`+after))
 	equal(t, "the ask", r.imageAsks, []string{"sf/code: ffmpeg | cut the demo video | video, by sebastian"})
@@ -251,7 +251,7 @@ func TestChatRequestImageAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_heartbeat", "The daily heartbeat: look for what to start."); err != nil {
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_heartbeat", "The daily heartbeat: look for what to start.", nil); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)

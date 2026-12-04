@@ -143,8 +143,8 @@ type turn struct {
 	line         int64
 	absorbedWake bool
 	wakeCases    []int64
-	// wakeCards are the cards the first line of the turn's wake names
-	// (factoryd.WakeCards): the cards the turn is about.
+	// wakeCards are the task ids of the cards the turn's wake is about, as
+	// the Waker passed them (StartWake).
 	wakeCards []string
 	// task is the chat task whose account the turn's model calls and
 	// looks bill.
@@ -199,6 +199,8 @@ type turn struct {
 	// one, and again once its proposal or ask binding is stored or the
 	// call moves on.
 	pool *factoryd.PoolCapture
+	// offering: a write's check runs at its offer (checkWrite)
+	offering bool
 	// unread: no member's stream reads the turn (quiet)
 	unread bool
 	// reads are the turn's read tool calls, which an answer or a hand-up
@@ -1262,6 +1264,13 @@ func (t *turn) run(id, notice string) {
 	sctx := cmp.Or(t.sctx, ctx)
 	t.c.turns.listen(t.key())
 	defer t.settleCost()
+	if t.line != 0 {
+		// the human's row that started this turn is the wake the thread's
+		// timers that wait for the human stood for
+		if err := t.c.cfg.Chat.DropHumanTimers(ctx, t.p.Repository, t.owner, t.conv); err != nil {
+			log.Printf("console: the timers of %s's thread %d on %s: %v", t.owner, t.conv, t.p.Repository, err)
+		}
+	}
 	defer func() {
 		if sctx.Err() != nil {
 			return // a stopped turn leaves the messages that joined it unread
@@ -1688,6 +1697,7 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 			break
 		}
 		in = kept
+		in.Seen = "" // the state an offer judged, which no call of the agent names
 		if err := t.inboxMerge(tool.name); err != nil {
 			result, status = "Refused: "+t.sentence(err), refusalCode(err)
 			break
@@ -1779,7 +1789,7 @@ func (t *turn) runTool(tool chatTool, args string, in toolInput) (string, int) {
 	}
 	var proposed bool
 	t.a.proposed = &proposed
-	out, inv, err := tool.run(t, in)
+	out, inv, err := t.runWrite(tool, in)
 	err = keptRefusal(tool.name, in, err)
 	t.a.proposed = nil
 	t.asked = t.asked || err == nil && asksHuman(tool.name, in)
@@ -1984,7 +1994,8 @@ func (t *turn) press(id string, fix *poolCorrection, open func()) error {
 		if err := t.readmit(p.Tool); err != nil {
 			return err
 		}
-		if err := t.stalePool(p.Pool.Source); err != nil {
+		t.pool = p.Pool
+		if err := t.checkPool(&toolInput{}); err != nil {
 			return err
 		}
 		if err := t.inThread(p.Conversation); err != nil {
@@ -2281,7 +2292,7 @@ func (c *Console) chatUndo(w http.ResponseWriter, r *http.Request) {
 		if e := t.admitTool(tools[i].name, in); e != nil {
 			out, err = "", e
 		} else {
-			out, _, err = tools[i].run(t, in)
+			out, _, err = t.runWrite(tools[i], in)
 		}
 	}
 	result := out
@@ -2507,6 +2518,12 @@ var assetExt = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "ima
 // named as its Forgejo asset (img1.png), a repeated name once. An unknown
 // name refuses.
 func (t *turn) assets(names []string) ([]upload, error) {
+	return t.images(names, true)
+}
+
+// images are the thread's images names, each once, by the file names
+// their assets take, with their bytes when read.
+func (t *turn) images(names []string, read bool) ([]upload, error) {
 	var out []upload
 	for i, name := range names {
 		if slices.Contains(names[:i], name) {
@@ -2516,11 +2533,13 @@ func (t *turn) assets(names []string) ([]upload, error) {
 		if err != nil {
 			return nil, err
 		}
-		b, err := t.c.cfg.Timelines.Get(t.r.Context(), fmt.Sprintf("attachments/%d/%d", found.Conversation, found.ID))
-		if err != nil {
-			return nil, err
+		up := upload{name: found.Name + assetExt[found.ContentType]}
+		if read {
+			if up.data, err = t.c.cfg.Timelines.Get(t.r.Context(), fmt.Sprintf("attachments/%d/%d", found.Conversation, found.ID)); err != nil {
+				return nil, err
+			}
 		}
-		out = append(out, upload{name: found.Name + assetExt[found.ContentType], data: b})
+		out = append(out, up)
 	}
 	return out, nil
 }

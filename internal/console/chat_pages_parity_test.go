@@ -88,7 +88,7 @@ func TestEveryConsolePageIsAChatTool(t *testing.T) {
 			tool, _ := r.c.chatTool(rt.tool)
 			err := trn.admitTool(tool.name, args[rt.tool])
 			if err == nil {
-				_, _, err = tool.run(trn, args[rt.tool])
+				_, _, err = trn.runWrite(tool, args[rt.tool])
 			}
 			var no *refusal
 			switch page := strings.TrimSpace(rec.Body.String()); {

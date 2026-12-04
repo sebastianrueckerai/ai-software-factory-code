@@ -57,7 +57,7 @@ func runTool(t *testing.T, r *rig, name, decider string, in toolInput) (string, 
 	if !ok {
 		t.Fatalf("there is no %s tool", name)
 	}
-	note, _, err := tool.run(&turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: decider},
+	note, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: decider},
 		p: factoryd.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, in)
 	return note, err
 }
@@ -1107,8 +1107,8 @@ func TestGiveRoomAtAStopAndAheadOfTime(t *testing.T) {
 	for _, n := range []int{0, 6} {
 		_, err := runTool(t, r, "give_room", "member", toolInput{TaskID: "t-run", Sessions: n, Money: true, Text: "The cache needs more."})
 		var no *refusal
-		if !errors.As(err, &no) || no.status != http.StatusConflict || !strings.Contains(no.msg, "a room counts 1 to 5 sessions' worth") {
-			t.Fatalf("give_room of %d = %v, want Act's 409 naming the count's range", n, err)
+		if !errors.As(err, &no) || no.status != http.StatusBadRequest || no.msg != "a room counts 1 to 5 sessions' worth" {
+			t.Fatalf("give_room of %d = %v, want the check's 400 naming the count's range", n, err)
 		}
 	}
 	said, err = runTool(t, r, "give_room", "member", toolInput{TaskID: "t-run", Sessions: 2, Money: true, Text: "The cache needs more."})

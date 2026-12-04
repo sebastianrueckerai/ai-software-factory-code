@@ -111,10 +111,10 @@ func TestTimerFiresOnceOnItsThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the build.", ""); err != nil {
+	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the build.", "", "time"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(30*time.Minute), "Too early.", ""); err != nil {
+	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(30*time.Minute), "Too early.", "", "time"); err != nil {
 		t.Fatal(err)
 	}
 	if err := drainPass(t, w); err != nil {
@@ -161,10 +161,10 @@ func TestWatchesDieWithTheCard(t *testing.T) {
 	if err := s.AddChatWatch(t.Context(), "sf/wake", "sebastian", conv, "t-1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(30*time.Minute), "bound", "t-1"); err != nil {
+	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(30*time.Minute), "bound", "t-1", "time"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(time.Hour), "free", ""); err != nil {
+	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(time.Hour), "free", "", "time"); err != nil {
 		t.Fatal(err)
 	}
 	idEnd, err := s.Record(t.Context(), Event{Repository: "sf/wake", TaskID: "t-1", Kind: EventTaskEnded, Via: ViaChat})
@@ -211,7 +211,7 @@ func TestTimerStatesTheOpenAsksOfItsThread(t *testing.T) {
 	fired := 0
 	fire := func() string {
 		t.Helper()
-		if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the Go pin", ""); err != nil {
+		if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the Go pin", "", "time"); err != nil {
 			t.Fatal(err)
 		}
 		if err := drainPass(t, w); err != nil {
@@ -253,6 +253,145 @@ func TestTimerStatesTheOpenAsksOfItsThread(t *testing.T) {
 	}
 }
 
+// threadReads counts a Waker's reads of a thread's rows.
+type threadReads struct {
+	WakeStore
+	n *int
+}
+
+func (r threadReads) ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]ChatMessage, error) {
+	*r.n++
+	return r.WakeStore.ChatMessages(ctx, repository, login, conversation, limit)
+}
+
+// A timer that waits for the human fires only once its thread's ask
+// closed by a row that started no turn, a press of the ask's bound
+// choice: a pass reads whether the ask stands open with the due timers,
+// and no thread's rows for a timer that does not fire. When its time
+// passed with the ask still open, the timer goes with no wake and frees
+// its slot: the ask notified the human itself, and the human's answer
+// starts the thread's next turn. A human's row that starts a turn takes
+// its thread's timers that wait for the human (DropHumanTimers), and no
+// other thread's. A timer that waits for a card carries the card's task
+// id typed.
+func TestATimerThatWaitsForTheHumanFiresOnlyOnAnAskClosedWithNoTurn(t *testing.T) {
+	w, s, starter, clock := newWakeRig(t, nil)
+	reads := 0
+	w.Store = threadReads{WakeStore: s, n: &reads}
+	ctx := t.Context()
+	at := func(id int64, when time.Time) {
+		t.Helper()
+		if _, err := s.db.ExecContext(ctx, `UPDATE chat_messages SET at = $1 WHERE id = $2`, when, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked := func(conv int64) int64 {
+		t.Helper()
+		id, err := s.AddChatMessage(ctx, "sf/wake", "sebastian", ChatMessage{Role: "assistant", Kind: MessageAsk,
+			Content: "Keep the file or move the line?", Choices: []string{"keep the file", "move the line"}, Conversation: conv})
+		if err != nil {
+			t.Fatal(err)
+		}
+		at(id, clock.Add(-3*time.Hour))
+		return id
+	}
+	timers := func(conv int64) []string {
+		t.Helper()
+		rows, err := s.db.QueryContext(ctx, `SELECT note FROM chat_timers WHERE repository = 'sf/wake' AND conversation = $1 ORDER BY id`, conv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var notes []string
+		for rows.Next() {
+			var n string
+			if err := rows.Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			notes = append(notes, n)
+		}
+		return notes
+	}
+	conv, err := s.NewConversation(ctx, "sf/wake", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := asked(conv)
+	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(-2*time.Minute), "Read the answer", "", WaitsHuman); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the build", "t-1", WaitsCard); err != nil {
+		t.Fatal(err)
+	}
+	const charge = "Timer: %s. Run the check it stood for, then set a new timer if the thing still needs watching. "
+	if err := drainPass(t, w); err != nil {
+		t.Fatalf("Pass: %v", err)
+	}
+	calls := starter.recorded()
+	if len(calls) != 1 || calls[0].text != fmt.Sprintf(charge, "Check the build")+fmt.Sprintf("Open asks of this thread: row %d asked 3 h ago.", ask) ||
+		len(calls[0].cards) != 1 || calls[0].cards[0] != "t-1" {
+		t.Fatalf("the wakes while the ask stands open = %+v, want the card's timer alone, carrying t-1", calls)
+	}
+	if got := timers(conv); len(got) != 0 || reads != 1 {
+		t.Fatalf("after the pass the thread holds the timers %q and the pass read %d threads, want none, and the card timer's thread once", got, reads)
+	}
+
+	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(30*time.Minute), "Read the press", "", WaitsHuman); err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.NewConversation(ctx, "sf/wake", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked(other)
+	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", other, clock.Add(30*time.Minute), "Read the words", "", WaitsHuman); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", other, clock.Add(30*time.Minute), "Check the roll", "", WaitsTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DropHumanTimers(ctx, "sf/wake", "sebastian", other); err != nil {
+		t.Fatal(err)
+	}
+	if got, kept := timers(other), timers(conv); len(got) != 1 || got[0] != "Check the roll" || len(kept) != 1 || kept[0] != "Read the press" {
+		t.Fatalf("after the human's words in the other thread its timers are %q and this thread's %q, want the time's alone there and this thread's untouched", got, kept)
+	}
+	press, err := s.AddChatMessage(ctx, "sf/wake", "sebastian", ChatMessage{Role: "user", Content: "keep the file", Conversation: conv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at(press, clock.Add(-20*time.Minute))
+	*clock = clock.Add(31 * time.Minute)
+	if err := drainPass(t, w); err != nil {
+		t.Fatalf("Pass: %v", err)
+	}
+	calls = starter.recorded()
+	want := fmt.Sprintf(charge, "Read the press") +
+		fmt.Sprintf("It waited for the human's answer to the ask of row %d, asked 3 h ago: row %d answered it 51 min ago with “keep the file”.", ask, press)
+	if len(calls) != 2 || calls[1].text != want || calls[1].cards != nil {
+		t.Fatalf("the wake after the press = %+v, want\n%s\nwith no card", calls, want)
+	}
+}
+
+// A timer waits for card, time or human alone: the column's check refuses
+// any other value and stores no row.
+func TestATimerWaitsForAKnownThing(t *testing.T) {
+	_, s, _, clock := newWakeRig(t, nil)
+	for _, waits := range TimerWaits {
+		if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "n", "", waits); err != nil {
+			t.Fatalf("a timer that waits for %s: %v", waits, err)
+		}
+	}
+	err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "n", "", "later")
+	if err == nil || !strings.Contains(err.Error(), "chat_timers_waits_for_check") {
+		t.Fatalf("a timer that waits for later = %v, want the column's check", err)
+	}
+	var n int
+	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM chat_timers WHERE waits_for = 'later'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d rows wait for later (%v), want none", n, err)
+	}
+}
+
 // Sixteen watches and timers are a project's cap: the seventeenth add is
 // refused naming the cap, an upsert of a watched card stays inside it,
 // and a removed watch frees its slot.
@@ -264,14 +403,14 @@ func TestTimerCapRefuses(t *testing.T) {
 		}
 	}
 	for i := range 8 {
-		if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Duration(i)*time.Minute), "n", ""); err != nil {
+		if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Duration(i)*time.Minute), "n", "", "time"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := s.AddChatWatch(t.Context(), "sf/wake", "sebastian", 1, "t-0"); err != nil {
 		t.Fatalf("the upsert of a watched card is inside the cap: %v", err)
 	}
-	err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "one too many", "")
+	err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "one too many", "", "time")
 	if !errors.Is(err, ErrChatWakeCap) {
 		t.Fatalf("the seventeenth add = %v, want the cap", err)
 	}
@@ -281,7 +420,7 @@ func TestTimerCapRefuses(t *testing.T) {
 	if ok, err := s.RemoveChatWatch(t.Context(), "sf/wake", "sebastian", "t-0"); err != nil || !ok {
 		t.Fatalf("the removal = %v, %v, want gone", ok, err)
 	}
-	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(2*time.Minute), "fits again", ""); err != nil {
+	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(2*time.Minute), "fits again", "", "time"); err != nil {
 		t.Fatalf("the freed slot refused a timer: %v", err)
 	}
 }
@@ -298,7 +437,7 @@ func TestWakerPassIsolatesProjects(t *testing.T) {
 		if _, err := s.NewConversation(t.Context(), repository, "sebastian"); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.AddChatTimer(t.Context(), repository, "sebastian", 1, clock.Add(-time.Minute), "Check.", ""); err != nil {
+		if err := s.AddChatTimer(t.Context(), repository, "sebastian", 1, clock.Add(-time.Minute), "Check.", "", "time"); err != nil {
 			t.Fatal(err)
 		}
 	}

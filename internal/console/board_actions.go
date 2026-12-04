@@ -194,6 +194,9 @@ func (c *Console) restartPlan(ctx context.Context, a actor, t factoryd.Task, not
 			return "", err
 		}
 	}
+	if err := c.planCloseCheck(ctx, a, plan, note); err != nil {
+		return "", err
+	}
 	closed, err := c.closePlan(factoryd.LeaveCaseToAct(ctx), a, plan, note)
 	if err != nil {
 		return "", err

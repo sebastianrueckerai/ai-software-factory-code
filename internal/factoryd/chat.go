@@ -60,6 +60,10 @@ type ChatMessage struct {
 	// the row's family in the settle rule (the notification-settling
 	// concept); "" for a row no event wrote.
 	BirthKind string `json:"birth_kind,omitempty"`
+	// Cards are the task ids of the cards a wake's row is about, as the
+	// Waker passed them (WakeStarter): the turn's cards and the inbox
+	// line's.
+	Cards []string `json:"-"`
 	// Cut marks an answer a member's stop cut short: the row keeps the
 	// words that had arrived when the model call ended.
 	Cut bool `json:"cut,omitempty"`
@@ -754,6 +758,7 @@ type ChatWatch struct {
 // ChatTimer is a stored one-shot timer: the Waker wakes its thread with
 // its note when it comes due and the row is gone, so a rearm is a new
 // row. TaskID binds it to a card, whose end takes it with the watch.
+// WaitsFor is what the timer waits for, one of TimerWaits.
 type ChatTimer struct {
 	ID           int64
 	Repository   string
@@ -762,7 +767,23 @@ type ChatTimer struct {
 	DueAt        time.Time
 	Note         string
 	TaskID       string
+	WaitsFor     string
+	// AskOpen says the thread holds an open ask (AskOpen) as the read of
+	// the due timers found it.
+	AskOpen bool
 }
+
+// What a timer waits for: a card it names (TaskID), its time alone, or
+// the human's answer to its thread's open ask.
+const (
+	WaitsCard  = "card"
+	WaitsTime  = "time"
+	WaitsHuman = "human"
+)
+
+// TimerWaits are the values of ChatTimer.WaitsFor: the set_timer tool's
+// schema offers them, and chat_timers.waits_for's check holds them.
+var TimerWaits = []string{WaitsCard, WaitsTime, WaitsHuman}
 
 // wakeCapped is the refusal of an add past a project's cap of watches
 // and timers: it names the count, so the tool's answer carries it.
@@ -824,8 +845,9 @@ func (s *PGStore) RemoveChatWatch(ctx context.Context, repository, login, taskID
 
 // AddChatTimer stores a one-shot timer that wakes the thread
 // conversation with its note at due, bound to taskID's card when it is
-// not empty.
-func (s *PGStore) AddChatTimer(ctx context.Context, repository, login string, conversation int64, due time.Time, note, taskID string) error {
+// not empty, waiting for waitsFor, one of TimerWaits: the column's check
+// refuses any other value.
+func (s *PGStore) AddChatTimer(ctx context.Context, repository, login string, conversation int64, due time.Time, note, taskID, waitsFor string) error {
 	var n int
 	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM chat_watches WHERE repository = $1)
 		+ (SELECT count(*) FROM chat_timers WHERE repository = $1)`, repository).Scan(&n); err != nil {
@@ -834,16 +856,20 @@ func (s *PGStore) AddChatTimer(ctx context.Context, repository, login string, co
 	if n >= WakeTimersMax {
 		return wakeCapped(n)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_timers (repository, login, conversation, due_at, note, task_id)
-		VALUES ($1, $2, $3, $4, $5, nullif($6, ''))`, repository, login, conversation, due, note, taskID)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO chat_timers (repository, login, conversation, due_at, note, task_id, waits_for)
+		VALUES ($1, $2, $3, $4, $5, nullif($6, ''), $7)`, repository, login, conversation, due, note, taskID, waitsFor)
 	return err
 }
 
 // DueChatTimers answers repository's timers due by now, the oldest
-// first.
+// first, each with whether its thread holds an open ask (ChatTimer
+// .AskOpen, askClosedSQL in SQL), which a timer that waits for the human
+// reads.
 func (s *PGStore) DueChatTimers(ctx context.Context, repository string, now time.Time) ([]ChatTimer, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, repository, login, conversation, due_at, note, coalesce(task_id, '')
-		FROM chat_timers WHERE repository = $1 AND due_at <= $2 ORDER BY due_at, id`, repository, now)
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.repository, t.login, t.conversation, t.due_at, t.note, coalesce(t.task_id, ''), t.waits_for,
+		EXISTS (SELECT 1 FROM chat_messages m WHERE m.repository = t.repository AND m.login = t.login
+			AND m.conversation = t.conversation AND m.kind = 'ask' AND NOT `+askClosedSQL+`)
+		FROM chat_timers t WHERE t.repository = $1 AND t.due_at <= $2 ORDER BY t.due_at, t.id`, repository, now)
 	if err != nil {
 		return nil, err
 	}
@@ -851,7 +877,7 @@ func (s *PGStore) DueChatTimers(ctx context.Context, repository string, now time
 	var ts []ChatTimer
 	for rows.Next() {
 		var t ChatTimer
-		if err := rows.Scan(&t.ID, &t.Repository, &t.Login, &t.Conversation, &t.DueAt, &t.Note, &t.TaskID); err != nil {
+		if err := rows.Scan(&t.ID, &t.Repository, &t.Login, &t.Conversation, &t.DueAt, &t.Note, &t.TaskID, &t.WaitsFor, &t.AskOpen); err != nil {
 			return nil, err
 		}
 		ts = append(ts, t)
@@ -952,9 +978,17 @@ func insertChatMessage(ctx context.Context, tx sqlRunner, repository, login stri
 		return 0, err
 	}
 	var id int64
-	err := tx.QueryRowContext(ctx, `INSERT INTO chat_messages (repository, login, role, content, tool_calls, conversation, kind, choices, decider, task_id, queued, birth_kind, proposal, cut, token, moments)
-		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14, $15, $16::jsonb) RETURNING id`,
-		repository, login, m.Role, m.Content, calls, conv, m.Kind, choices, m.Decider, m.TaskID, m.Queued, m.BirthKind, m.Proposal, m.Cut, m.Token, momentsJSON(m.Moments)).Scan(&id)
+	cards := any(nil)
+	if len(m.Cards) > 0 {
+		b, err := json.Marshal(m.Cards)
+		if err != nil {
+			return 0, err
+		}
+		cards = b
+	}
+	err := tx.QueryRowContext(ctx, `INSERT INTO chat_messages (repository, login, role, content, tool_calls, conversation, kind, choices, decider, task_id, queued, birth_kind, proposal, cut, token, moments, cards)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb) RETURNING id`,
+		repository, login, m.Role, m.Content, calls, conv, m.Kind, choices, m.Decider, m.TaskID, m.Queued, m.BirthKind, m.Proposal, m.Cut, m.Token, momentsJSON(m.Moments), cards).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -1025,16 +1059,21 @@ func (s *PGStore) ChatMessagesAfter(ctx context.Context, repository, login strin
 	return scanChatMessages(rows)
 }
 
-const chatMessageColumns = `id, role, content, tool_calls, at, conversation, kind, choices, decider, task_id, repeats, queued, birth_kind, proposal, cut, token, moments`
+const chatMessageColumns = `id, role, content, tool_calls, at, conversation, kind, choices, decider, task_id, repeats, queued, birth_kind, proposal, cut, token, moments, cards`
 
 func scanChatMessages(rows *sql.Rows) ([]ChatMessage, error) {
 	defer rows.Close()
 	var out []ChatMessage
 	for rows.Next() {
 		var m ChatMessage
-		var calls, choices, moments []byte
-		if err := rows.Scan(&m.ID, &m.Role, &m.Content, &calls, &m.At, &m.Conversation, &m.Kind, &choices, &m.Decider, &m.TaskID, &m.Repeats, &m.Queued, &m.BirthKind, &m.Proposal, &m.Cut, &m.Token, &moments); err != nil {
+		var calls, choices, moments, cards []byte
+		if err := rows.Scan(&m.ID, &m.Role, &m.Content, &calls, &m.At, &m.Conversation, &m.Kind, &choices, &m.Decider, &m.TaskID, &m.Repeats, &m.Queued, &m.BirthKind, &m.Proposal, &m.Cut, &m.Token, &moments, &cards); err != nil {
 			return nil, err
+		}
+		if len(cards) > 0 {
+			if err := json.Unmarshal(cards, &m.Cards); err != nil {
+				return nil, err
+			}
 		}
 		if len(moments) > 0 {
 			if err := json.Unmarshal(moments, &m.Moments); err != nil {
@@ -1684,4 +1723,13 @@ func (s *PGStore) PurgeProposals(ctx context.Context, before time.Time) (int64, 
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+// DropHumanTimers takes the timers of login's thread conversation that
+// wait for the human: a human's row that starts the thread's turn is the
+// wake they stood for, so none of them fires a second turn.
+func (s *PGStore) DropHumanTimers(ctx context.Context, repository, login string, conversation int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM chat_timers WHERE repository = $1 AND login = $2 AND conversation = $3 AND waits_for = $4`,
+		repository, login, conversation, WaitsHuman)
+	return err
 }

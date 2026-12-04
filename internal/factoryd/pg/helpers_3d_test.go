@@ -181,6 +181,7 @@ type wakeCall struct {
 	conversation   int64
 	birth, text    string
 	cases          []int64
+	cards          []string
 }
 
 type fakeWakeStarter struct {
@@ -194,9 +195,9 @@ type fakeWakeStarter struct {
 	release chan struct{}
 }
 
-func (f *fakeWakeStarter) StartWake(ctx context.Context, project, login string, conversation int64, birth, text string, cases ...int64) error {
+func (f *fakeWakeStarter) StartWake(ctx context.Context, project, login string, conversation int64, birth, text string, cards []string, cases ...int64) error {
 	f.mu.Lock()
-	f.calls = append(f.calls, wakeCall{project, login, conversation, birth, text, cases})
+	f.calls = append(f.calls, wakeCall{project, login, conversation, birth, text, cases, cards})
 	gone := f.gone[conversation]
 	wait := f.block == project && f.release != nil
 	err := f.err

@@ -749,11 +749,10 @@ func (r *Runner) Replan(ctx context.Context, taskID string, ask ReplanAsk) (stri
 		return "", err
 	}
 	ask.Comment = ReplanComment(ask.Comment)
+	if err := ReplanRefusal(t); err != nil {
+		return "", err
+	}
 	switch {
-	case t.Kind != "agent":
-		return "", ErrNoReplan(personCardRefusal(t))
-	case t.Unbound():
-		return "", ErrNoReplan(unboundRefusal(t))
 	case t.PlanCard():
 		ask.Card = t.ID
 		return r.replanPlan(ctx, t.Parent, ask)
@@ -761,6 +760,40 @@ func (r *Runner) Replan(ctx context.Context, taskID string, ask ReplanAsk) (stri
 		return r.replanPlan(ctx, t.ID, ask)
 	}
 	return r.replanDirect(ctx, t, ask)
+}
+
+// planReplanRefusal is the refusal of a replan of plan p that its row
+// alone decides: closed or closing.
+func planReplanRefusal(p Task) error {
+	switch p.Status {
+	case "closed":
+		return ErrNoReplan(fmt.Sprintf("Plan #%d is closed: a person closed it. File a new card or plan for the change.", p.IssueNumber))
+	case "closing":
+		return ErrNoReplan(fmt.Sprintf("Plan #%d is closing: replan it once it has ended.", p.IssueNumber))
+	}
+	return nil
+}
+
+// ReplanRefusal is the refusal of a replan of card t that its row alone
+// decides: a person's card, a card outside the work bound, a plan that is
+// closed or closing, and a direct card that merged or is closing. A
+// plan's card is the plan's to decide.
+func ReplanRefusal(t Task) error {
+	switch {
+	case t.Kind != "agent":
+		return ErrNoReplan(personCardRefusal(t))
+	case t.Unbound():
+		return ErrNoReplan(unboundRefusal(t))
+	case t.PlanCard():
+		return nil
+	case InPlan(t):
+		return planReplanRefusal(t)
+	case t.MergeCommit != "" || t.Status == "done" || t.Status == "merged":
+		return ErrNoReplan(mergedRefusal(t))
+	case t.Status == "closing":
+		return ErrNoReplan(fmt.Sprintf("Card #%d is closing: replan it once it has ended.", t.IssueNumber))
+	}
+	return nil
 }
 
 // replanPlan sends plan planID back to its planner: the replan step with
@@ -774,11 +807,8 @@ func (r *Runner) replanPlan(ctx context.Context, planID string, ask ReplanAsk) (
 		return "", err
 	}
 	plan := fmt.Sprintf("Plan #%d", p.IssueNumber)
-	switch p.Status {
-	case "closed":
-		return "", ErrNoReplan(plan + " is closed: a person closed it. File a new card or plan for the change.")
-	case "closing":
-		return "", ErrNoReplan(plan + " is closing: replan it once it has ended.")
+	if err := planReplanRefusal(p); err != nil {
+		return "", err
 	}
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
 	if err != nil {
@@ -1076,10 +1106,6 @@ func stopsNote(p Task, n, branchless int) string {
 func (r *Runner) replanDirect(ctx context.Context, t Task, ask ReplanAsk) (string, error) {
 	card := fmt.Sprintf("Card #%d", t.IssueNumber)
 	switch {
-	case t.MergeCommit != "" || t.Status == "done" || t.Status == "merged":
-		return "", ErrNoReplan(mergedRefusal(t))
-	case t.Status == "closing":
-		return "", ErrNoReplan(card + " is closing: replan it once it has ended.")
 	case t.Status == "waiting-human":
 		asks, err := r.store.AskAnchors(ctx, t.ID)
 		if err != nil {

@@ -486,6 +486,10 @@ func (s *agentDocChat) OpenChatAsks(context.Context, string, string) ([]factoryd
 	return nil, nil
 }
 
+func (s *agentDocChat) DropHumanTimers(context.Context, string, string, int64) error {
+	return nil
+}
+
 func (s *agentDocChat) LiveAskBinds(context.Context, string, string, int64, time.Time) ([]factoryd.ChatProposal, error) {
 	return nil, nil
 }
