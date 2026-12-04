@@ -695,6 +695,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.roomWindow = workflow.GetVersion(ctx, "room-window", workflow.DefaultVersion, versionRoomWindow)
 	run.holdStop = workflow.GetVersion(ctx, "hold-stop", workflow.DefaultVersion, versionHoldStop)
 	run.runningClock = workflow.GetVersion(ctx, "running-clock", workflow.DefaultVersion, versionRunningClock)
+	run.factoryPRUnbound = workflow.GetVersion(ctx, "factory-pr-unbound", workflow.DefaultVersion, versionFactoryPRUnbound)
 	// its value is unused; both bounds at the drained version, so only a
 	// history that carries the marker runs on
 	workflow.GetVersion(ctx, "blind-proofs", 1, 1)
@@ -1066,6 +1067,11 @@ const (
 	// the passed ones in every path. A run from before gives it what the
 	// run passed.
 	versionPlanAnswers workflow.Version = 1
+	// versionFactoryPRUnbound (change id "factory-pr-unbound"): the card of
+	// every pull request factoryd opened, a follow move's and a bump's
+	// too, takes no person's replan in its waits. A run from before takes
+	// one on a follow card.
+	versionFactoryPRUnbound workflow.Version = 1
 )
 
 // keysCard tells whether the run's card is its key's card in its plan: a
@@ -1290,6 +1296,9 @@ type taskRun struct {
 	// runningClock: a session's agent time runs from its pod running, and
 	// the card is charged what its sessions ran (versionRunningClock)
 	runningClock workflow.Version
+	// factoryPRUnbound: no factory pull request's card takes a replan
+	// (versionFactoryPRUnbound)
+	factoryPRUnbound workflow.Version
 }
 
 // verdict is how one pushed commit ended: a final state, or the findings

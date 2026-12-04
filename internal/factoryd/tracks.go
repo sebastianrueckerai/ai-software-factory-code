@@ -51,11 +51,12 @@ func IssueTrack(names []string, tracks policy.Tracks) string {
 }
 
 // unboundSources are the sources of the agent cards the work bound leaves
-// out: a roll and a factory pull request's card verify a pull request, a
-// screening reads an issue, a plan's prover writes its blind proofs and
-// files no issue, a group revert's agent card works while the merge queue
-// stands paused, and none waits for a work slot.
-var unboundSources = []string{SourceRoll, SourceGitHubSync, SourceSchemaCopy, SourceTemplateUpdate, SourceRevert, SourceScreening, SourceProver, SourceGroupRevert}
+// out: a roll and a factory pull request's card verify a pull request and
+// start no session pod, which the bound protects, while CI has its own
+// bound; a screening reads an issue, a plan's prover writes its blind
+// proofs and files no issue, a group revert's agent card works while the
+// merge queue stands paused, and none waits for a work slot.
+var unboundSources = append([]string{SourceRoll, SourceScreening, SourceProver, SourceGroupRevert}, factoryPRSourceList...)
 
 // Unbound reports whether agent card t runs outside the work bound.
 func (t Task) Unbound() bool { return slices.Contains(unboundSources, t.Source) }

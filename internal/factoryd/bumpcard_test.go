@@ -14,12 +14,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The bump's card through the real admission and the real state moves: the
-// bump pass files it with its pull request on its row, the work bound
-// admits it while it stays queued, and its run takes the pull request from
-// the queue into review. No session starts on it: green checks land it,
-// and a red check runs once more at once, which lands it when it passes.
-// Over a full bound it waits queued until a slot frees.
+// The bump's card through the real start and the real state moves: the
+// bump pass files it with its pull request on its row, it starts at once
+// outside the work bound, whose slots it takes none of, even over a full
+// bound, and its run takes the pull request from the queue into review.
+// No session starts on it: green checks land it, and a red check runs once
+// more at once, which lands it when it passes.
 func TestABumpCardEntersReviewFromTheQueue(t *testing.T) {
 	red := ChecksResult{State: ChecksFailure, Findings: []string{"image-build: the platform ended its pod"}, Failed: []FailedCheck{{Name: "image-build"}}}
 	for name, c := range map[string]struct {
@@ -29,7 +29,7 @@ func TestABumpCardEntersReviewFromTheQueue(t *testing.T) {
 	}{
 		"green checks land it alone":            {checks: []ChecksResult{{State: ChecksSuccess}}},
 		"a red check that passes on its re-run": {checks: []ChecksResult{red, {State: ChecksSuccess}}, reruns: []string{"c7"}},
-		"a full bound keeps it queued":          {full: true, checks: []ChecksResult{{State: ChecksSuccess}}},
+		"a full bound holds it not":             {full: true, checks: []ChecksResult{{State: ChecksSuccess}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBumpRun(t, bumped)
@@ -46,18 +46,9 @@ func TestABumpCardEntersReviewFromTheQueue(t *testing.T) {
 				t.Fatal(err)
 			}
 			card := bumpCard(t, b.store)
-			if c.full {
-				if card.Status != "queued" || card.AdmittedAt != nil || len(pulled.started) > 0 || !strings.HasPrefix(card.QueueReason, WorkBoundReason) {
-					t.Fatalf("card %s %v %q, started %v: want it waiting queued behind the bound", card.Status, card.AdmittedAt, card.QueueReason, pulled.started)
-				}
-				busy := b.store.tasks["t-busy0"]
-				busy.Status = "done"
-				b.store.tasks["t-busy0"] = busy
-				pullQueued(ctx, b.store, b.r.cfg.Workflows, repo)
-				card, _, _ = b.store.Task(ctx, card.ID)
-			}
-			if card.Status != "queued" || card.AdmittedAt == nil || card.PRNumber != 2400 || !slices.Equal(pulled.started, []string{card.ID}) {
-				t.Fatalf("card %s %v pr %d, started %v: want it admitted and still queued with its pull request", card.Status, card.AdmittedAt, card.PRNumber, pulled.started)
+			if card.Status != "queued" || card.AdmittedAt != nil || card.QueueReason != "" || card.PRNumber != 2400 || !slices.Equal(pulled.started, []string{card.ID}) {
+				t.Fatalf("card %s %v %q pr %d, started %v: want it started at once, still queued with its pull request and no slot taken",
+					card.Status, card.AdmittedAt, card.QueueReason, card.PRNumber, pulled.started)
 			}
 
 			h := newWorkflowHarness(t)
