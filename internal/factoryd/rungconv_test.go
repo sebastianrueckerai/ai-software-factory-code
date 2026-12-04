@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -18,6 +20,10 @@ import (
 
 const rungFinding = "3f2a1c9b0e44"
 
+// dropEvidence is a drop's evidence as the rung tests' answers cite it: a
+// line of x.go at the head.
+var dropEvidence = map[string]any{"kind": EvidenceLine, "path": "x.go", "line": 3, "ref": "head"}
+
 var rungFacts = CaseFacts{Kind: CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, AgentTimeS: 0, AgentTimeCapS: 3600,
 	BudgetEUR: 5, SpentEUR: 1, LeftEUR: 4, FloorEUR: 0.3, CeilingEUR: 7, PROpen: true, Head: "c1", Checks: "green",
 	Findings:     []string{rungFinding},
@@ -31,7 +37,7 @@ func rungAnswerText(t *testing.T, over map[string]any) string {
 	a := map[string]any{
 		"decision":       "extend",
 		"reason_kind":    "gate_stop",
-		"verdicts":       map[string]any{rungFinding: map[string]any{"verdict": "dropped", "evidence": "x.go:3 at head: the line is gone"}},
+		"verdicts":       map[string]any{rungFinding: map[string]any{"verdict": "dropped", "evidence": dropEvidence, "why": dropWhy}},
 		"note":           "one more session",
 		"recommendation": map[string]any{"action": "successor", "grounds": "the finding is dropped"},
 		"draw":           map[string]any{"sessions": 1, "money": true},
@@ -250,7 +256,7 @@ func TestRungRepairsABadAnswerOfTheForcedLastCall(t *testing.T) {
 
 func TestRungRefusesANullVerdictByItsFinding(t *testing.T) {
 	_, err := ParseRungAnswer(rungFacts, 1, rungAnswerText(t, map[string]any{"verdicts": map[string]any{rungFinding: nil}}))
-	if err == nil || !strings.Contains(err.Error(), "the verdict on "+rungFinding+" is null; give it as an object with verdict and evidence") {
+	if err == nil || !strings.Contains(err.Error(), "the verdict on "+rungFinding+" is null; give it as an object with verdict, evidence and why") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -258,29 +264,92 @@ func TestRungRefusesANullVerdictByItsFinding(t *testing.T) {
 // A verdict the rung composed as one string answers the case instead of
 // being refused twice and handed up, and a string that names no verdict
 // is refused with the shape named, not the decoder's internals, so the
-// one re-ask can repair it.
+// one re-ask can repair it. A drop's evidence is an object: a verdict
+// with its evidence in one string names no verdict.
 func TestRungAnswersAVerdictComposedAsOneString(t *testing.T) {
-	chat := &scriptedChat{answers: []CheckinResponse{answerCall(t, map[string]any{
-		"verdicts": map[string]any{rungFinding: "dropped: x.go:3 at head: the line is gone"},
-	})}}
-	out := runRungWith(chat, scriptedTools{}, 6)
-	if out.End != RungAnswered || out.HandedUp || out.Answer == nil {
-		t.Fatalf("outcome = %+v, want the rung's answer taken", out)
+	for _, c := range []struct {
+		name    string
+		verdict string
+		want    RungVerdict
+	}{
+		{"the verdict alone", "confirmed", RungVerdict{verdictCitation: verdictCitation{Verdict: "confirmed"}}},
+		{"the JSON encoding of the object itself", `{"verdict":"confirmed"}`, RungVerdict{verdictCitation: verdictCitation{Verdict: "confirmed"}}},
+	} {
+		chat := &scriptedChat{answers: []CheckinResponse{answerCall(t, map[string]any{
+			"verdicts": map[string]any{rungFinding: c.verdict},
+		})}}
+		out := runRungWith(chat, scriptedTools{}, 6)
+		if out.End != RungAnswered || out.HandedUp || out.Answer == nil {
+			t.Fatalf("%s: outcome = %+v, want the rung's answer taken", c.name, out)
+		}
+		if got := out.Answer.Verdicts[rungFinding]; got != c.want {
+			t.Fatalf("%s: the verdict is %+v, want %+v", c.name, got, c.want)
+		}
 	}
-	if want := (RungVerdict{Verdict: "dropped", Evidence: "x.go:3 at head: the line is gone"}); out.Answer.Verdicts[rungFinding] != want {
-		t.Fatalf("the verdict is %+v, want %+v", out.Answer.Verdicts[rungFinding], want)
-	}
-	chat = &scriptedChat{answers: []CheckinResponse{
-		answerCall(t, map[string]any{"verdicts": map[string]any{rungFinding: "the finding stands as written"}}),
+	chat := &scriptedChat{answers: []CheckinResponse{
+		answerCall(t, map[string]any{"verdicts": map[string]any{rungFinding: "dropped: x.go:3 at head: the line is gone"}}),
 		answerCall(t, nil),
 	}}
-	out = runRungWith(chat, scriptedTools{}, 6)
+	out := runRungWith(chat, scriptedTools{}, 6)
 	if out.End != RungAnswered || out.Answer == nil {
 		t.Fatalf("outcome = %+v, want the repaired answer taken", out)
 	}
 	if in := chat.gots[1].Input; !strings.Contains(in, "names none of") || strings.Contains(in, "cannot unmarshal") {
 		t.Fatalf("the repair input = %q, want the refusal to name the shape, not the decoder's internals", in)
 	}
+}
+
+// Rung 1 reads a drop's evidence at the call, as the check-in does: the
+// tools get the read of the cited kind with its arguments, the answer
+// keeps what code read with its why, and evidence the tools cannot read
+// refuses the answer, naming the finding, the fault and the kinds of
+// evidence, for the one re-ask.
+func TestRungReadsADropsEvidenceAtTheCall(t *testing.T) {
+	dropped := answerCall(t, map[string]any{"verdicts": map[string]any{rungFinding: map[string]any{"verdict": "dropped", "evidence": dropEvidence, "why": "the line is gone"}}})
+	tools := &citedTools{text: "x.go:3 at head 1a2b3c4: var _ = Sym"}
+	out := runRungWith(&scriptedChat{answers: []CheckinResponse{dropped}}, tools, 2)
+	if out.End != RungAnswered || out.Answer == nil {
+		t.Fatalf("outcome = %+v, want the answer taken", out)
+	}
+	if want := (RungVerdict{verdictCitation: verdictCitation{Verdict: "dropped", Evidence: CheckEvidence{Kind: EvidenceLine, Path: "x.go", Line: 3, Ref: "head"}, Why: "the line is gone", cited: "x.go:3 at head 1a2b3c4: var _ = Sym"}}); out.Answer.Verdicts[rungFinding] != want {
+		t.Fatalf("the verdict is %+v, want the drop with the evidence as code read it", out.Answer.Verdicts[rungFinding])
+	}
+	if len(tools.calls) != 1 || tools.calls[0] != `evidence_line line:3 path:x.go ref:head` {
+		t.Fatalf("the tools read %v, want the cited line once", tools.calls)
+	}
+	tools = &citedTools{err: errors.New("x.go has 2 lines at head 1a2b3c4, not 3")}
+	chat := &scriptedChat{answers: []CheckinResponse{dropped, dropped}}
+	out = runRungWith(chat, tools, 6)
+	if out.End != RungUnreadable || len(tools.calls) != 2 {
+		t.Fatalf("outcome %+v after %d reads, want the answer refused twice", out, len(tools.calls))
+	}
+	if in := chat.gots[1].Input; !strings.Contains(in, "the verdict on "+rungFinding+": `evidence` cites no line that the ref holds (x.go has 2 lines at head 1a2b3c4, not 3). Cite evidence that a tool showed you. "+evidenceKindsText) {
+		t.Fatalf("the repair input = %q, want the refusal to name the finding, the fault and the kinds", in)
+	}
+	// a confirm's evidence is not read
+	tools = &citedTools{err: errors.New("read a confirm's evidence")}
+	out = runRungWith(&scriptedChat{answers: []CheckinResponse{answerCall(t, map[string]any{"verdicts": map[string]any{rungFinding: map[string]any{"verdict": "confirmed", "evidence": dropEvidence, "why": "kept"}}})}}, tools, 2)
+	if out.End != RungAnswered || len(tools.calls) != 0 {
+		t.Fatalf("outcome %+v after %d reads, want the confirm taken without a read", out, len(tools.calls))
+	}
+}
+
+// citedTools answers every read of a verdict's evidence with one text, or
+// one error, and keeps what was asked.
+type citedTools struct {
+	text  string
+	err   error
+	calls []string
+}
+
+func (c *citedTools) Tool(_ context.Context, name string, args map[string]any) (string, bool, error) {
+	keys := slices.Sorted(maps.Keys(args))
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = k + ":" + fmt.Sprint(args[k])
+	}
+	c.calls = append(c.calls, name+" "+strings.Join(parts, " "))
+	return c.text, false, c.err
 }
 
 func TestRungRefusesAFieldTheSchemaLacks(t *testing.T) {
@@ -304,8 +373,10 @@ func TestRungRefusesAToolItDidNotPost(t *testing.T) {
 	var ran []string
 	chat := &scriptedChat{answers: []CheckinResponse{{ToolName: "run", ToolArgs: map[string]any{"command": "ls"}}, answerCall(t, nil)}}
 	out := runRungWith(chat, recordTools{&ran}, 6)
-	if len(ran) != 0 {
-		t.Fatalf("the pod ran %v, want nothing", ran)
+	// the model's unposted call runs nothing; the only read is code's, of
+	// the repaired answer's drop
+	if !slices.Equal(ran, []string{evidenceLineTool}) {
+		t.Fatalf("the pod ran %v, want only the read of the drop's evidence", ran)
 	}
 	if in := chat.gots[1].Input; !strings.Contains(in, "tool error: run is not a tool of this conversation; its tools are transcript_search, transcript_read and answer") {
 		t.Fatalf("input = %q", in)

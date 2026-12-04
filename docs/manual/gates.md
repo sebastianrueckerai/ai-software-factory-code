@@ -578,13 +578,30 @@ trigger, code puts that fact before a replan's reason, so the planner
 reads it from code: "The card's pull request #N is the plan's
 criteria-gate trigger: its merge press runs the plan's criteria gate on
 its head." At a gate's return the check-in judges each finding. A
-`dropped` verdict needs its `evidence`: `path`, `line` and `ref` (head
-or main) of a line it read, or a `command` that the session's record
-shows. Code reads the evidence at the call: the line in the pod's clone
-(the worker's `evidence_line`), or the newest run of the command in the
-session's record, with its exit and the last 600 bytes of its output.
-Evidence that code cannot read refuses the answer, naming the finding,
-and the verdict keeps the evidence as code read it. A message the worker cannot take
+`dropped` verdict needs its `evidence` and its `why`: one sentence on how
+the evidence takes the finding out of the way, and evidence of one
+`kind`, which code reads at the call and keeps as it read it. `line` is
+a line of a file at a ref (`path`, `line`, `ref`), read in the pod's
+clone and cut at the output cap, from a file of at most 1 MiB. `absent`
+is a path the ref lacks (`path`, `ref`). `text_absent` is a text that no
+line holds as a whole word (`text`, `ref`, and `path` for one file), as
+the `grep` tool searches. `record` is a line of the session's record by
+its number (`record`), as `transcript_read` numbers the lines: a
+command's line is kept with its command, its exit and the last 600 bytes
+of its output, any other line as its text. `step` is a step of the card
+by its number (`step`), as `card_step` shows it. `check` is a check's
+result at the head by its name (`check`), as a failed check's finding
+quotes it. Evidence that code cannot read refuses the answer, naming the
+finding, the fault and the kinds of evidence, without steering the
+check-in to `confirmed`. A refused answer gets one repair round, and an
+answer that still fails ends the check-in as unreadable, a
+checkin_failed case. A `remark` is a note on a finding that still
+stands: it needs its `why` and no evidence, the finding stays the next
+session's work, and it unblocks nothing. A `confirmed` verdict carries
+neither. Rung 1's verdicts take the same evidence, read in its checkout
+of the head and main, and the same record, step and check. The
+re-review's prompt and the board's model review show each drop with its
+why and its evidence. A message the worker cannot take
 (501, network) stops the session with the guidance as a finding
 (`redirect`). A delivered message starts every progress detector afresh
 (the diff's baseline and the nudges stay). The stuck rule: after a

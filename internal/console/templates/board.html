@@ -68,7 +68,7 @@
 
 {{define "filter"}}{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}{{end}}
 
-{{define "review-verdicts"}}{{range $f, $v := .}}{{if eq $v.State "dropped"}}<br>- dropped ({{$v.Evidence}}): <span class="quote">{{$f}}</span>{{else if eq $v.State "remark"}}<br>- a remark: <span class="quote">{{$f}}</span>{{end}}{{end}}{{end}}
+{{define "review-verdicts"}}{{range $f, $v := .}}{{if eq $v.State "dropped"}}<br>- dropped: <span class="quote">{{$f}}</span>{{with $v.Why}}, as {{.}}{{end}} ({{$v.Evidence}}){{else if eq $v.State "remark"}}<br>- a remark on a finding that stands: <span class="quote">{{$f}}</span>{{with $v.Why}} The note: {{.}}{{end}}{{end}}{{end}}{{end}}
 
 {{define "review-verdict"}}{{if eq . "approve"}}It approves the change. {{else if eq . "concerns"}}It has concerns. {{end}}{{end}}
 

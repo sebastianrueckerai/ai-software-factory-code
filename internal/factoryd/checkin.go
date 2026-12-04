@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -28,8 +27,8 @@ import (
 // session is bought — confirmed, dropped against checkable evidence, or
 // remarked — hands the next session a note at the top of its brief, and
 // stops the pod when only a human can act. This file is the vocabulary, the
-// evidence rule, the three deterministic guards, and the conversation
-// runner with its gateway client.
+// two deterministic guards, and the conversation runner with its gateway
+// client.
 
 // CheckInGate is the check-in's moment at a gate return: findings came back
 // from a round and the next session is not bought yet. Plan E adds the
@@ -133,10 +132,12 @@ type PriorFinding struct {
 
 // CheckVerdict is the check-in's verdict on one finding, keyed by its text
 // on the review beside the adjudications. Evidence is what a drop stands
-// on; Round is the round of the review the verdict rode.
+// on, as code read it, and Why the sentence the check-in gave with it;
+// Round is the round of the review the verdict rode.
 type CheckVerdict struct {
 	State    string `json:"state"`
 	Evidence string `json:"evidence,omitempty"`
+	Why      string `json:"why,omitempty"`
 	Round    int    `json:"round,omitempty"`
 	// Repeats is the id of the earlier finding (PriorFinding) the check-in
 	// named this one a repeat of.
@@ -681,105 +682,14 @@ func toolSchema(props map[string]any, required ...string) map[string]any {
 }
 
 // checkinAnswerFinding is one finding's verdict as the model answers it:
-// named by the finding's id when it echoes one, with the text beside it.
+// named by the finding's id when it echoes one, with the text beside it,
+// its verdict, and the id of an earlier finding it repeats.
 type checkinAnswerFinding struct {
-	ID       string          `json:"id,omitempty" desc:"the finding's id in the findings list, f1 on down"`
-	Text     string          `json:"text,omitempty"`
-	Verdict  string          `json:"verdict,omitempty" desc:"confirmed: the finding is real and must be fixed. dropped: only on checkable evidence. remark: an opinion that blocks nothing."`
-	Evidence checkinEvidence `json:"evidence,omitempty" desc:"what the verdict stands on. A dropped verdict needs it. Give path, line and ref for a line of a file, or command for a command the session's record shows."`
-	Repeats  string          `json:"repeats,omitempty" desc:"the id of an earlier finding that this one repeats in other words"`
-	// cited is the evidence as the verdict keeps it: the line code read at
-	// the ref (citeEvidence), or the command and its output
-	cited string
+	ID      string `json:"id,omitempty" desc:"the finding's id in the findings list, f1 on down"`
+	Text    string `json:"text,omitempty"`
+	Repeats string `json:"repeats,omitempty" desc:"the id of an earlier finding that this one repeats in other words"`
+	verdictCitation
 }
-
-// checkinEvidence is what a verdict stands on, in one of two forms: a line
-// of a file at a ref, which code reads in the pod's clone at the call, or a
-// command the session ran, whose exit and output code reads in the
-// session's record. The check-in runs no command of its own.
-type checkinEvidence struct {
-	Path    string `json:"path,omitempty" desc:"the file's path in the repository"`
-	Line    int    `json:"line,omitempty" desc:"the line's number in the file, from 1"`
-	Ref     string `json:"ref,omitempty" enum:"head,main" desc:"the commit you read the line at"`
-	Command string `json:"command,omitempty" desc:"a command as the session's record shows it. Code reads its exit and output there."`
-}
-
-// fault is the fault of e's shape, "" for none: one form, whole.
-func (e checkinEvidence) fault() string {
-	file := e.Path != "" || e.Line != 0 || e.Ref != ""
-	switch {
-	case file && e.Command != "":
-		return "`evidence` holds a line of a file and a command. Give one of the two."
-	case !file && strings.TrimSpace(e.Command) == "":
-		return "`evidence` names no `command`."
-	case !file:
-	case strings.TrimSpace(e.Path) == "":
-		return "`evidence` names no `path`."
-	case e.Line < 1:
-		return fmt.Sprintf("`evidence` names `line` %d. A line number starts at 1.", e.Line)
-	case e.Ref != "head" && e.Ref != "main":
-		return fmt.Sprintf("`evidence` names `ref` %q. The ref is head or main.", e.Ref)
-	}
-	return ""
-}
-
-// The reads of a verdict's evidence that code calls, and no model can: the
-// worker's read of one line of a file at a ref, and factoryd's read of a
-// command in the session's record.
-const (
-	evidenceLineTool    = "evidence_line"
-	evidenceCommandTool = "evidence_command"
-)
-
-// citeEvidence reads the evidence of each of a's findings and keeps the
-// text its verdict carries, as code read it: the line of a file at its ref
-// in the pod's clone, or a command with its exit and output in the
-// session's record. Evidence code cannot read refuses the answer, naming
-// the finding and the fault, so the check-in answers again.
-func citeEvidence(ctx context.Context, tools podTools, ask *CheckInAsk, a *checkinAnswer) error {
-	for i, f := range a.Findings {
-		e := f.Evidence
-		key := findingKey(slices.IndexFunc(ask.Findings, func(af CheckFinding) bool { return af.Text == f.Text }))
-		switch {
-		case e.Command != "":
-			out, _, err := tools.Tool(ctx, evidenceCommandTool, map[string]any{"command": e.Command})
-			if err != nil {
-				return fmt.Errorf("finding %s: `evidence` cites a command that the session's record does not hold (%v). Cite a command that `transcript_search` showed you, or answer `confirmed`.", key, err)
-			}
-			a.Findings[i].cited = out
-		case e.Path != "":
-			out, _, err := tools.Tool(ctx, evidenceLineTool, map[string]any{"path": e.Path, "line": strconv.Itoa(e.Line), "ref": e.Ref})
-			if err != nil {
-				return fmt.Errorf("finding %s: `evidence` cites no line that the clone holds (%v). Cite a line that `grep` or `read_file` showed you, or answer `confirmed`.", key, err)
-			}
-			a.Findings[i].cited = out
-		}
-	}
-	return nil
-}
-
-// recordedCommand is the newest run of command in the session record
-// record, as its verdict's evidence keeps it: the command, its exit and the
-// tail of its output. Whitespace counts as one space in the match.
-func recordedCommand(record []byte, command string) (string, error) {
-	want := strings.Join(strings.Fields(command), " ")
-	lines := bytes.Split(record, []byte("\n"))
-	for i := len(lines) - 1; i >= 0; i-- {
-		var ev harness.Event
-		if json.Unmarshal(lines[i], &ev) != nil || ev.Kind != harness.EventCommand {
-			continue
-		}
-		if got, _ := ev.Detail["command"].(string); strings.Join(strings.Fields(got), " ") != want {
-			continue
-		}
-		output, _ := ev.Detail["output"].(string)
-		return fmt.Sprintf("$ %s\n(exit %v)\n%s", want, ev.Detail["exit"], textutil.Tail(strings.TrimSpace(output), evidenceOutputCap)), nil
-	}
-	return "", errors.New("no command of the record reads so")
-}
-
-// evidenceOutputCap bounds the tail of a command's output a verdict keeps.
-const evidenceOutputCap = 600
 
 // sessionAnswer is a session or a dead session's moment's final answer.
 type sessionAnswer struct {
@@ -911,13 +821,10 @@ func parseCheckinAnswer(text string, ask *CheckInAsk) (checkinAnswer, error) {
 			return a, err
 		}
 		key := findingKey(slices.IndexFunc(ask.Findings, func(f CheckFinding) bool { return f.Text == canonical }))
-		if answered.Evidence == (checkinEvidence{}) {
-			if answered.Verdict == CheckDropped {
-				return a, fmt.Errorf("finding %s: a dropped verdict needs its `evidence`: `path`, `line` and `ref` of a line you read, or a `command` from the session's record. Give it, or answer `confirmed`.", key)
-			}
-		} else if fault := answered.Evidence.fault(); fault != "" {
+		if fault := verdictFault(&answered.verdictCitation); fault != "" {
 			return a, fmt.Errorf("finding %s: %s", key, fault)
 		}
+		a.Findings[i].verdictCitation = answered.verdictCitation
 		if repeats := strings.ToLower(strings.TrimSpace(answered.Repeats)); repeats != "" {
 			if !slices.ContainsFunc(ask.Priors, func(p PriorFinding) bool { return p.ID == repeats }) {
 				return a, fmt.Errorf("unknown repeats %q; %s", answered.Repeats, priorIDs(ask.Priors))
@@ -985,8 +892,11 @@ func (r *Runner) runCheckin(ctx context.Context, taskID, alias string, ask *Chec
 		Answer:    momentAnswerTool(ask),
 		Parse: func(text string) error {
 			a, err := parseCheckinAnswer(text, ask)
-			if err == nil {
-				err = citeEvidence(ctx, tools, ask, &a)
+			for i := range a.Findings {
+				if err == nil {
+					key := "finding " + findingKey(slices.IndexFunc(ask.Findings, func(f CheckFinding) bool { return f.Text == a.Findings[i].Text }))
+					err = citeVerdict(ctx, tools, r.scrub, key, &a.Findings[i].verdictCitation)
+				}
 			}
 			parsed = a
 			return err
@@ -1204,7 +1114,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 			return finish(convUnreadable, refusal)
 		}
 		repairs++
-		conv += "\n\nYour last answer was unreadable: " + c.Scrub(perr.Error()) + ". Answer again through the answer tool."
+		conv += "\n\nYour last answer was unreadable: " + strings.TrimSuffix(c.Scrub(perr.Error()), ".") + ". Answer again through the answer tool."
 	}
 }
 
@@ -1245,7 +1155,7 @@ func checkinOutcome(rec *CheckInRecord, ask *CheckInAsk, a checkinAnswer, handov
 	verdicts := make(map[string]CheckVerdict, len(a.Findings))
 	var remarks []string
 	for _, f := range a.Findings {
-		verdicts[f.Text] = CheckVerdict{State: f.Verdict, Evidence: f.cited, Repeats: f.Repeats}
+		verdicts[f.Text] = CheckVerdict{State: f.Verdict, Evidence: f.cited, Why: f.Why, Repeats: f.Repeats}
 		if f.Verdict == CheckRemark {
 			remarks = append(remarks, f.Text)
 		}

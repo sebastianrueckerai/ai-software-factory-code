@@ -674,7 +674,7 @@ const agentDocFinding = "3f2a1c9b0e44"
 // 1 hands the fixture case up with its recommendation, an answer the
 // case's facts parse, so the conversation ends on its first call.
 const agentDocRungAnswer = `{"decision":"hand_up","reason_kind":"gate_stop","verdicts":{"` + agentDocFinding +
-	`":{"verdict":"confirmed","evidence":"internal/foo/bar.go:4 at the head: New still returns 1"}},"note":"",` +
+	`":{"verdict":"confirmed"}},"note":"",` +
 	`"recommendation":{"action":"successor","grounds":"the counter still skips the row the finding names"}}`
 
 // agentDocCaseCheckin drives rung 1's conversation on a fixture case, a

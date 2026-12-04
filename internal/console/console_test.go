@@ -1631,8 +1631,8 @@ func newRig(t *testing.T) *rig {
 			{ID: 4, Kind: "merge", TaskID: "t-m", Project: "sf/code", PRNumber: 9, Status: "pending",
 				Spec: json.RawMessage(`{"risk_class":"high","migration":true,"migrations":["internal/factoryd/migrations/0018_x.sql"],` +
 					`"verdict_summary":"adds the column safely","review":{"verdict":"approve","summary":"adds the column safely",` +
-					`"verdicts":{"internal/api.go: the handler leaks the client":{"state":"dropped","evidence":"grep finds the client closed in handler.go:40","round":1},` +
-					`"a follow-up files the docs":{"state":"remark"}}},"head_sha":"abc123",` +
+					`"verdicts":{"internal/api.go: the handler leaks the client":{"state":"dropped","why":"handler.go:40 closes it on every path","evidence":"grep finds the client closed in handler.go:40","round":1},` +
+					`"a follow-up files the docs":{"state":"remark","why":"a style preference"}}},"head_sha":"abc123",` +
 					`"failed_tests":[{"job":"test","test":"TestA","package":"p/q","kind":"failed"}],"recommendation":"Adds the column; merge it.","why_human":["the project's merge rule is human","risk class high is requires_approval"],` +
 					`"earlier_reviews":[{"verdict":"concerns","summary":"the column lacks a default","findings":["0018_x.sql: add a default"],` +
 					`"verdicts":{"0018_x.sql: add a default":{"state":"dropped","evidence":"main already held the default","round":1}}}],` +

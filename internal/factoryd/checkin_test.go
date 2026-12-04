@@ -22,111 +22,151 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
-// A verdict's evidence is one form, whole: a line of a file at head or
-// main, or a command of the session's record. A drop needs it, a confirm
-// may carry it, and each broken shape is refused naming the finding and the
-// field.
+// dropWhy is the why of a drop as the tests' answers carry it.
+const dropWhy = `"why":"The line at main already declares the function."`
+
+// A drop's evidence is one kind, whole, and a drop and a remark carry
+// their why. Each broken shape is refused naming the finding and the
+// field, and a confirm carries neither: evidence and why on a confirm
+// are neither kept nor read.
 func TestParseCheckinAnswerChecksTheEvidenceShape(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{{Text: "a", Source: "review"}, {Text: "TasksByPR is undefined", Source: "review"}}}
-	answer := func(verdict, evidence string) string {
-		return `{"findings":[{"id":"f1","verdict":"confirmed"},{"id":"f2","verdict":"` + verdict + `"` + evidence + `}],"decision":"handover","handover":"n"}`
+	answer := func(f2 string) string {
+		return `{"findings":[{"id":"f1","verdict":"confirmed"},{"id":"f2","` + f2 + `}],"decision":"handover","handover":"n"}`
 	}
-	for name, c := range map[string]struct{ verdict, evidence, refusal string }{
-		"a line at main":      {CheckDropped, `,"evidence":{"path":"internal/factoryd/store.go","line":672,"ref":"main"}`, ""},
-		"a command":           {CheckDropped, `,"evidence":{"command":"go test ./internal/factoryd/"}`, ""},
-		"a confirm without":   {CheckConfirmed, ``, ""},
-		"a drop without":      {CheckDropped, ``, "finding f2: a dropped verdict needs its `evidence`: `path`, `line` and `ref` of a line you read, or a `command` from the session's record. Give it, or answer `confirmed`."},
-		"both forms":          {CheckDropped, `,"evidence":{"path":"x.go","line":1,"ref":"head","command":"go vet"}`, "finding f2: `evidence` holds a line of a file and a command. Give one of the two."},
-		"a line with no path": {CheckDropped, `,"evidence":{"line":3,"ref":"head"}`, "finding f2: `evidence` names no `path`."},
-		"line 0":              {CheckConfirmed, `,"evidence":{"path":"x.go","ref":"head"}`, "finding f2: `evidence` names `line` 0. A line number starts at 1."},
-		"a commit as the ref": {CheckDropped, `,"evidence":{"path":"x.go","line":3,"ref":"f92f5b6"}`, "finding f2: `evidence` names `ref` \"f92f5b6\". The ref is head or main."},
-		"a blank command":     {CheckDropped, `,"evidence":{"command":" "}`, "finding f2: `evidence` names no `command`."},
+	const lineAtMain = `"evidence":{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"}`
+	for name, c := range map[string]struct{ verdict, fields, refusal string }{
+		"a line at main":                     {CheckDropped, "," + lineAtMain + "," + dropWhy, ""},
+		"a confirm without":                  {CheckConfirmed, ``, ""},
+		"a confirm with evidence and a why":  {CheckConfirmed, `,"evidence":{"kind":"record","record":3},"why":"Kept."`, ""},
+		"a drop without its evidence":        {CheckDropped, `,` + dropWhy, "finding f2: a dropped verdict needs its `evidence`. " + evidenceKindsText},
+		"a drop without its why":             {CheckDropped, `,` + lineAtMain, "finding f2: a dropped verdict needs its `why`: one sentence that says how the evidence takes the finding out of the way."},
+		"a two-sentence why":                 {CheckDropped, `,"evidence":{"kind":"record","record":3},"why":"One. Two."`, "finding f2: a dropped verdict needs its `why`: one sentence that says how the evidence takes the finding out of the way."},
+		"no kind":                            {CheckDropped, `,"evidence":{"path":"x.go","line":1,"ref":"head"},` + dropWhy, "finding f2: `evidence` names the kind \"\". " + evidenceKindsText},
+		"an unknown kind":                    {CheckDropped, `,"evidence":{"kind":"command","command":"go test ./..."},` + dropWhy, "finding f2: `evidence` names the kind \"command\". " + evidenceKindsText},
+		"a field of another kind":            {CheckDropped, `,"evidence":{"kind":"line","path":"x.go","line":1,"ref":"head","record":3},` + dropWhy, "finding f2: `evidence` of the kind line names `record`, which the kind does not read. " + evidenceKindsText},
+		"a line with no path":                {CheckDropped, `,"evidence":{"kind":"line","line":3,"ref":"head"},` + dropWhy, "finding f2: `evidence` names no `path`. " + evidenceKindsText},
+		"line 0":                             {CheckDropped, `,"evidence":{"kind":"line","path":"x.go","ref":"head"},` + dropWhy, "finding f2: `evidence` names `line` 0. A line number starts at 1. " + evidenceKindsText},
+		"a commit as the ref":                {CheckDropped, `,"evidence":{"kind":"line","path":"x.go","line":3,"ref":"f92f5b6"},` + dropWhy, "finding f2: `evidence` names `ref` \"f92f5b6\". The ref is head or main. " + evidenceKindsText},
+		"a path outside the repository":      {CheckDropped, `,"evidence":{"kind":"absent","path":"../x.go","ref":"head"},` + dropWhy, "finding f2: `evidence` names the `path` \"../x.go\", which is no path inside the repository. " + evidenceKindsText},
+		"a text absent with no text":         {CheckDropped, `,"evidence":{"kind":"text_absent","ref":"head"},` + dropWhy, "finding f2: `evidence` names no `text`. " + evidenceKindsText},
+		"record 0":                           {CheckDropped, `,"evidence":{"kind":"record","record":0},` + dropWhy, "finding f2: `evidence` names `record` 0. A line of the record starts at 1. " + evidenceKindsText},
+		"a remark without its why":           {CheckRemark, ``, "finding f2: a remark needs its `why`: one sentence of note on the finding."},
+		"a remark with evidence":             {CheckRemark, `,"evidence":{"kind":"record","record":3},"why":"A style preference, not a defect."`, "finding f2: a remark is a note on a finding that still stands: it carries its `why` and no `evidence`."},
+		"an evidence that is not one object": {CheckDropped, `,"evidence":"x.go:3 at head",` + dropWhy, "finding f2: `evidence` is not one object with its `kind`: \"x.go:3 at head\". " + evidenceKindsText},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := parseCheckinAnswer(answer(c.verdict, c.evidence), ask)
+			a, err := parseCheckinAnswer(answer(`verdict":"`+c.verdict+`"`+c.fields), ask)
 			if got := fmt.Sprint(err); c.refusal == "" && err != nil || c.refusal != "" && got != c.refusal {
 				t.Fatalf("refusal = %v, want %q", err, c.refusal)
+			}
+			if c.refusal != "" {
+				return
+			}
+			got := a.Findings[1]
+			switch c.verdict {
+			case CheckConfirmed:
+				if !got.Evidence.zero() || got.Why != "" {
+					t.Fatalf("a confirm kept evidence %+v or why %q", got.Evidence, got.Why)
+				}
+			case CheckRemark:
+				if got.Why != "A style preference, not a defect." {
+					t.Fatalf("a remark's why = %q", got.Why)
+				}
+			default:
+				if got.Evidence.Kind != EvidenceLine && got.Evidence.Kind != EvidenceRecord || got.Why != "The line at main already declares the function." {
+					t.Fatalf("a drop kept evidence %+v and why %q", got.Evidence, got.Why)
+				}
 			}
 		})
 	}
 }
 
-// Code reads cited evidence at the call: a line in the pod's clone, a
-// command in the session's record. The verdict keeps what code read, and
-// evidence code cannot read refuses the answer, naming the finding and the
-// fault, so the check-in answers again with evidence it read.
+// Code reads a drop's evidence at the call, whatever its kind, and the
+// verdict keeps what code read with its why. Evidence code cannot read
+// refuses the answer, naming the finding, the fault and the kinds of
+// evidence there are. Only a drop's evidence is read: a confirm's is not.
 func TestCheckinReadsTheCitedEvidenceAtTheCall(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-1", Findings: []CheckFinding{{Text: "TasksByPR is undefined", Source: "review"}}}
-	wrong := `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"path":"internal/factoryd/store.go","line":9999,"ref":"main"}}],"decision":"reverify"}`
-	right := `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"path":"internal/factoryd/store.go","line":672,"ref":"main"}}],"decision":"reverify"}`
+	wrong := `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"kind":"line","path":"internal/factoryd/store.go","line":9999,"ref":"main"},` + dropWhy + `}],"decision":"reverify"}`
+	right := `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"},` + dropWhy + `}],"decision":"reverify"}`
 	line := "internal/factoryd/store.go:672 at main 5aea164: func (s *PGStore) TasksByPR(ctx context.Context) {"
-	tools := evidenceTools{"internal/factoryd/store.go:672:main": line}
+	tools := evidenceTools{"evidence_line line:672 path:internal/factoryd/store.go ref:main": line}
 	chat := &scriptedChat{answers: []CheckinResponse{{Text: wrong}, {Text: right}}}
 	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, tools, 12, 1.5, 1, 2000, time.Hour)
 	if out.Decision != ActReverify || chat.calls != 2 {
 		t.Fatalf("outcome %q after %d calls, want the reverify read after one repair", out.Decision, chat.calls)
 	}
-	if got := out.Verdicts["TasksByPR is undefined"]; got.State != CheckDropped || got.Evidence != line {
-		t.Fatalf("verdict = %+v, want the drop on the line the clone holds", got)
+	if got := out.Verdicts["TasksByPR is undefined"]; got.State != CheckDropped || got.Evidence != line || got.Why != "The line at main already declares the function." {
+		t.Fatalf("verdict = %+v, want the drop on the line the clone holds, with its why", got)
 	}
-	want := "finding f1: `evidence` cites no line that the clone holds (internal/factoryd/store.go has 700 lines at main 5aea164, not 9999). Cite a line that `grep` or `read_file` showed you, or answer `confirmed`."
+	want := "finding f1: `evidence` cites no line that the ref holds (internal/factoryd/store.go has 700 lines at main 5aea164, not 9999). Cite evidence that a tool showed you. " + evidenceKindsText
 	if !strings.Contains(chat.gots[1].Input, want) {
 		t.Fatalf("the repair round lacks %q:\n%s", want, chat.gots[1].Input)
+	}
+	if strings.Contains(chat.gots[1].Input, "answer `confirmed`") {
+		t.Fatalf("the repair round steers the model to confirm a finding whose evidence was refused:\n%s", chat.gots[1].Input)
 	}
 
-	ran := "$ go test ./internal/factoryd/\n(exit 0)\nok"
-	tools = evidenceTools{"go test ./internal/factoryd/": ran}
-	answer := func(command string) CheckinResponse {
-		return CheckinResponse{Text: `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"command":"` + command + `"}}],"decision":"reverify"}`}
+	// a record citation: code reads the line by its number and keeps its command, exit and output tail
+	record := strings.Join([]string{`{"kind":"model_call"}`, `{"kind":"command","detail":{"command":"go build ./...","exit":1,"output":"FAIL"}}`}, "\n")
+	ran := `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"kind":"record","record":2},` + dropWhy + `}],"decision":"reverify"}`
+	tools = evidenceTools{"evidence_record record:2": "record 2: $ go build ./...\n(exit 1)\nFAIL"}
+	out = new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, []byte(record), &scriptedChat{answers: []CheckinResponse{{Text: ran}}}, tools, 12, 1.5, 1, 2000, time.Hour)
+	if got := out.Verdicts["TasksByPR is undefined"]; got.Evidence != "record 2: $ go build ./...\n(exit 1)\nFAIL" {
+		t.Fatalf("verdict = %+v, want the record line code read", got)
 	}
-	chat = &scriptedChat{answers: []CheckinResponse{answer("go test ./..."), answer("go test ./internal/factoryd/")}}
-	out = new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, tools, 12, 1.5, 1, 2000, time.Hour)
-	if got := out.Verdicts["TasksByPR is undefined"]; chat.calls != 2 || got.State != CheckDropped || got.Evidence != ran {
-		t.Fatalf("verdict %+v after %d calls, want the drop on the command as the record holds it, after one repair", got, chat.calls)
-	}
-	want = "finding f1: `evidence` cites a command that the session's record does not hold (no command of the record reads so). Cite a command that `transcript_search` showed you, or answer `confirmed`."
-	if !strings.Contains(chat.gots[1].Input, want) {
-		t.Fatalf("the repair round lacks %q:\n%s", want, chat.gots[1].Input)
+
+	// a confirm's evidence is not read: the tools would refuse it
+	confirmed := `{"findings":[{"id":"f1","verdict":"confirmed","evidence":{"kind":"line","path":"gone.go","line":1,"ref":"head"}}],"decision":"handover","handover":"n"}`
+	out = new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, &scriptedChat{answers: []CheckinResponse{{Text: confirmed}}}, evidenceTools{}, 12, 1.5, 1, 2000, time.Hour)
+	if out.Decision != CheckHandover || out.Verdicts["TasksByPR is undefined"].State != CheckConfirmed {
+		t.Fatalf("outcome %+v, want the confirm read without its evidence", out)
 	}
 }
 
-// evidenceTools answers the reads of a verdict's evidence from its texts:
-// evidence_line by path:line:ref, refusing any other line as a 700-line
-// file does, and evidence_command by the command.
+// evidenceTools answers the reads of a verdict's evidence from its texts,
+// each by its tool and what it cites, and refuses the rest as a 700-line
+// file does.
 type evidenceTools map[string]string
 
 func (l evidenceTools) Tool(_ context.Context, name string, args map[string]any) (string, bool, error) {
-	switch name {
-	case evidenceLineTool:
-		if out, ok := l[fmt.Sprintf("%s:%s:%s", args["path"], args["line"], args["ref"])]; ok {
-			return out, false, nil
-		}
-		return "", false, fmt.Errorf("%s has 700 lines at %s 5aea164, not %s", args["path"], args["ref"], args["line"])
-	case evidenceCommandTool:
-		if out, ok := l[args["command"].(string)]; ok {
-			return out, false, nil
-		}
-		return "", false, errors.New("no command of the record reads so")
+	keys := slices.Sorted(maps.Keys(args))
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = k + ":" + fmt.Sprint(args[k])
 	}
-	return "", false, fmt.Errorf("unexpected tool %s", name)
+	key := name + " " + strings.Join(parts, " ")
+	if out, ok := l[key]; ok {
+		return out, false, nil
+	}
+	if name == evidenceLineTool {
+		return "", false, fmt.Errorf("%s has 700 lines at %s 5aea164, not %s", args["path"], args["ref"], args["line"])
+	}
+	return "", false, errors.New("no evidence reads so")
 }
 
-// The record's newest run of a cited command is its evidence: the command
-// as one line, its exit and its output's tail. A command the record never
-// ran is no evidence.
-func TestRecordedCommandIsTheNewestRun(t *testing.T) {
-	record := strings.Join([]string{
-		`{"time":"2026-12-03T10:00:00Z","kind":"command","detail":{"command":"go test  ./internal/factoryd/","exit":1,"output":"FAIL"}}`,
-		`{"time":"2026-12-03T10:01:00Z","kind":"tool_call","detail":{"tool":"read","status":"completed"}}`,
-		`{"time":"2026-12-03T10:02:00Z","kind":"command","detail":{"command":"go test ./internal/factoryd/","exit":0,"output":"ok  \tfactoryd\t3.1s\n"}}`,
-		`not json`,
-	}, "\n")
-	got, err := recordedCommand([]byte(record), " go test ./internal/factoryd/ ")
-	if want := "$ go test ./internal/factoryd/\n(exit 0)\nok  \tfactoryd\t3.1s"; err != nil || got != want {
-		t.Fatalf("recordedCommand = (%q, %v), want %q", got, err, want)
+// A record line a verdict cites is kept as the record shows it: a
+// command with its command, its exit and the tail of its output, its
+// exit not recorded when the record holds none, and any other line as
+// its text.
+func TestRecordEvidenceKeepsTheCommandWithItsExitAndOutput(t *testing.T) {
+	got := recordEvidence(4, `{"time":"2026-12-03T10:02:00Z","kind":"command","detail":{"command":"go test ./internal/factoryd/","exit":0,"output":"ok  \tfactoryd\t3.1s\n"}}`)
+	if want := "record 4: $ go test ./internal/factoryd/\n(exit 0)\nok  \tfactoryd\t3.1s"; got != want {
+		t.Fatalf("recordEvidence = %q, want %q", got, want)
 	}
-	if _, err := recordedCommand([]byte(record), "go vet ./..."); err == nil || err.Error() != "no command of the record reads so" {
-		t.Fatalf("a command the record lacks = %v, want it refused", err)
+	if got := recordEvidence(5, `{"kind":"command","detail":{"command":"go vet ./...","output":"..."}}`); got != "record 5: $ go vet ./...\n(exit not recorded)\n..." {
+		t.Fatalf("a command without an exit = %q, want the exit not recorded", got)
+	}
+	if got := recordEvidence(6, `{"kind":"tool_call","detail":{"tool":"read"}}`); got != `record 6: {"kind":"tool_call","detail":{"tool":"read"}}` {
+		t.Fatalf("a tool call's line = %q, want it as the record shows it", got)
+	}
+	record := []byte("one\ntwo\n")
+	if got := recordLines(record); len(got) != 2 || got[0] != "1 one" || got[1] != "2 two" {
+		t.Fatalf("recordLines = %q, want each line by its number", got)
+	}
+	if _, err := recordLine(record, 3); err == nil || err.Error() != "the session's record holds 2 lines, not 3" {
+		t.Fatalf("a line past the record = %v, want it refused", err)
 	}
 }
 
@@ -450,7 +490,7 @@ func (t scriptedTools) Tool(_ context.Context, name string, _ map[string]any) (s
 }
 
 func TestCheckinRunnerDropsWithEvidence(t *testing.T) {
-	goodDrop := `{"path":"internal/factoryd/store.go","line":672,"ref":"main"}`
+	goodDrop := `{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"},` + dropWhy
 	cited := "internal/factoryd/store.go:672 at main 5aea164: func (s *PGStore) TasksByPR {"
 	grepOut := "internal/factoryd/store.go:672:func (s *PGStore) TasksByPR {"
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-parent-9",
@@ -516,7 +556,7 @@ func TestCheckinRunnerDropsWithEvidence(t *testing.T) {
 }
 
 func TestCheckinRunnerGuardsUpgradeToHuman(t *testing.T) {
-	goodDrop := `{"path":"internal/factoryd/store.go","line":672,"ref":"main"}`
+	goodDrop := `{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"},` + dropWhy
 	for _, c := range []struct {
 		name    string
 		finding CheckFinding
@@ -566,7 +606,7 @@ func TestCheckinRunnerRefusedCallsEndTheConversation(t *testing.T) {
 }
 
 func TestCheckinRunnerFinalAnswerShape(t *testing.T) {
-	goodDrop := `{"path":"internal/factoryd/store.go","line":672,"ref":"main"}`
+	goodDrop := `{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"},` + dropWhy
 	ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{
 		{Text: "TasksByPR is undefined", Source: "review"},
 		{Text: "no test covers the handler", Source: "review"},
@@ -725,7 +765,7 @@ func TestCheckinLastCallForcesTheAnswerTool(t *testing.T) {
 // same outcome as the same JSON as text, and the answer tool itself is
 // never executed through the pod's tools.
 func TestCheckinAnswerToolCallParsesNeverRuns(t *testing.T) {
-	answerJSON := `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":{"path":"store.go","line":1,"ref":"main"}},{"text":"no test covers the handler","verdict":"confirmed"}],"decision":"handover","handover":"drop one, fix the other"}`
+	answerJSON := `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":{"kind":"line","path":"store.go","line":1,"ref":"main"},"why":"store.go declares it at main."},{"text":"no test covers the handler","verdict":"confirmed"}],"decision":"handover","handover":"drop one, fix the other"}`
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-parent-9", Findings: []CheckFinding{
 		{Text: "TasksByPR is undefined", Source: "review"},
 		{Text: "no test covers the handler", Source: "review"},
@@ -891,13 +931,13 @@ func TestRunnerTools(t *testing.T) {
 		worker.mu.Unlock()
 	}
 
-	if out, cut, err := tools.Tool(t.Context(), "transcript_search", map[string]any{"query": "beta"}); out != "beta" || cut || err != nil {
+	if out, cut, err := tools.Tool(t.Context(), "transcript_search", map[string]any{"query": "beta"}); out != "2 beta" || cut || err != nil {
 		t.Fatalf("search = (%q, %v, %v), want the matching line", out, cut, err)
 	}
 	if out, _, _ := tools.Tool(t.Context(), "transcript_search", map[string]any{"query": "zzz"}); out != `no line of the record holds "zzz" (the match is exact and case-sensitive)` {
 		t.Fatalf("search without a match = %q, want the miss said, never an empty answer", out)
 	}
-	if out, cut, err := tools.Tool(t.Context(), "transcript_read", map[string]any{"from": 2.0, "to": 3.0}); out != "beta\ngamma" || cut || err != nil {
+	if out, cut, err := tools.Tool(t.Context(), "transcript_read", map[string]any{"from": 2.0, "to": 3.0}); out != "2 beta\n3 gamma" || cut || err != nil {
 		t.Fatalf("read = (%q, %v, %v), want the span's lines", out, cut, err)
 	}
 	if _, _, err := tools.Tool(t.Context(), "transcript_read", map[string]any{"from": 9.0, "to": 12.0}); err == nil ||
@@ -1241,7 +1281,7 @@ func TestParseCheckinAnswerRefusesOutsideItsEnums(t *testing.T) {
 // the conflict.
 func TestGateCheckinOffersNoReverifyOnAMergeConflict(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{{Text: "f", Source: "review"}}}
-	dropped := `{"findings":[{"text":"f","verdict":"dropped","evidence":{"path":"internal/factoryd/store.go","line":672,"ref":"main"}}],"decision":"reverify"}`
+	dropped := `{"findings":[{"text":"f","verdict":"dropped","evidence":{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"},` + dropWhy + `}],"decision":"reverify"}`
 	if _, err := parseCheckinAnswer(dropped, ask); err != nil {
 		t.Fatalf("no conflict: the reverify = %v, want it taken", err)
 	}
@@ -1670,7 +1710,7 @@ func TestCheckinAnswerRepeatsCountTowardTheBound(t *testing.T) {
 		Findings: []CheckFinding{{Text: "the guard drops the row", Source: "review"}},
 		Priors:   []PriorFinding{{ID: earlier, Text: "notRunRow skips the audit row", Confirmed: 2}}}
 	answer := func(repeats string) string {
-		return `{"findings":[{"id":"f1","verdict":"confirmed","evidence":{"path":"workflow_stages.go","line":776,"ref":"head"},"repeats":"` + repeats + `"}],"decision":"handover","handover":"fix it"}`
+		return `{"findings":[{"id":"f1","verdict":"confirmed","evidence":{"kind":"line","path":"workflow_stages.go","line":776,"ref":"head"},"repeats":"` + repeats + `"}],"decision":"handover","handover":"fix it"}`
 	}
 	a, err := parseCheckinAnswer(answer(strings.ToUpper(earlier)), ask)
 	if err != nil {

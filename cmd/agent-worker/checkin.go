@@ -30,6 +30,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -274,8 +275,8 @@ const unfitName = `must be a bare name: not empty, not "." and without "/" or ".
 var errOutside = errors.New("outside the workspace")
 
 // tool runs one of the check-in's three workspace tools, or factoryd's
-// read of a drop's evidence; anything else is refused. Every output is cut
-// at checkinOutputCap.
+// read of a verdict's file evidence; anything else is refused. Every
+// output is cut at checkinOutputCap.
 func (c *checkinServe) tool(ctx context.Context, name string, arg func(string) string) (string, bool, error) {
 	switch name {
 	case "read_file":
@@ -284,9 +285,8 @@ func (c *checkinServe) tool(ctx context.Context, name string, arg func(string) s
 		return c.grep(arg("pattern"), arg("ref"), arg("path"))
 	case "git_log":
 		return c.gitLog(arg("args"))
-	case "evidence_line":
-		out, err := c.evidenceLine(arg("path"), arg("line"), arg("ref"))
-		return out, false, err
+	case "evidence_line", "evidence_absent", "evidence_text_absent":
+		return c.evidence(ctx, name, arg)
 	}
 	return "", false, fmt.Errorf("unknown tool %q", name)
 }
@@ -489,38 +489,57 @@ func (c *checkinServe) commitOf(ref string) (name, sha string, err error) {
 	return ref, strings.TrimSpace(out), nil
 }
 
-// evidenceLine is line n of the file at path at ref, as grep prints a
-// line under the ref's commit: factoryd's check of a verdict's evidence.
-// A path the ref lacks and a line past the file's end are refused.
-func (c *checkinServe) evidenceLine(path, n, ref string) (string, error) {
-	line, err := strconv.Atoi(n)
-	if err != nil || line < 1 {
-		return "", fmt.Errorf("line %q: want a line number from 1", n)
-	}
-	if path = strings.TrimPrefix(path, "./"); path == "" {
-		return "", errors.New("want a path")
-	}
-	ref, sha, err := c.commitOf(ref)
+// evidence is a verdict's file evidence in the pod's clone, by the rules
+// factoryd shares with rung 1's checkout: a line of a file at a ref, a
+// path absent at a ref, or a text in no file at a ref. A line comes back
+// cut at checkinOutputCap.
+func (c *checkinServe) evidence(ctx context.Context, name string, arg func(string) string) (string, bool, error) {
+	name2, sha, err := c.commitOf(arg("ref"))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	at := ref + " " + sha[:7]
-	if kind, _, err := c.git("cat-file", "-t", sha+":"+path); err != nil || strings.TrimSpace(kind) != "blob" {
-		return "", fmt.Errorf("%s is no file at %s", path, at)
+	if name2 == "HEAD" {
+		name2 = "head"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	at := factoryd.EvidenceRef{Name: name2, Sha: sha}
+	path := strings.TrimPrefix(arg("path"), "./")
+	if path == "" && name != "evidence_text_absent" {
+		return "", false, errors.New("want a path")
+	}
+	switch name {
+	case "evidence_line":
+		line, err := strconv.Atoi(arg("line"))
+		if err != nil || line < 1 {
+			return "", false, fmt.Errorf("line %q: want a line number from 1", arg("line"))
+		}
+		return factoryd.EvidenceLineAt(ctx, c.evidenceGit, path, line, at)
+	case "evidence_absent":
+		out, err := factoryd.EvidenceAbsentAt(ctx, c.evidenceGit, path, at)
+		return out, false, err
+	}
+	out, err := factoryd.EvidenceTextAbsentAt(ctx, c.evidenceGit, path, arg("text"), at)
+	return out, false, err
+}
+
+// evidenceGit is the clone's git for the reads of a verdict's file
+// evidence: the output cut at factoryd.EvidenceFileCap, the exit status
+// (1 of grep is no match), and the error of a run that failed otherwise.
+func (c *checkinServe) evidenceGit(ctx context.Context, args ...string) (string, int, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, gitBin, append(slices.Clone(safeGit), "cat-file", "-p", sha+":"+path)...) // #nosec G204 -- a fixed git subcommand, its object named by a resolved commit
+	cmd := exec.CommandContext(ctx, gitBin, append(slices.Clone(safeGit), args...)...) // #nosec G204 -- this file's fixed git subcommands, their arguments checked here
 	cmd.Dir, cmd.Env = c.repo(), gitEnv(nil)
-	blob, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("read %s at %s: %w", path, at, err)
+	out, errs := &capBuffer{max: factoryd.EvidenceFileCap}, &capBuffer{max: 4 << 10}
+	cmd.Stdout, cmd.Stderr = out, errs
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return out.String(), 0, fmt.Errorf("git %s took longer than %s", args[0], c.timeout)
 	}
-	lines := strings.Split(strings.TrimSuffix(string(blob), "\n"), "\n")
-	if line > len(lines) {
-		return "", fmt.Errorf("%s has %d lines at %s, not %d", path, len(lines), at, line)
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return out.String(), ee.ExitCode(), fmt.Errorf("git %s: %w: %s", args[0], err, textutil.Truncate(errs.String(), 300))
 	}
-	return fmt.Sprintf("%s:%d at %s: %s", path, line, at, lines[line-1]), nil
+	return out.String(), 0, err
 }
 
 func (c *checkinServe) gitLog(args string) (string, bool, error) {

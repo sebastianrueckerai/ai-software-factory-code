@@ -6355,7 +6355,7 @@ func TestRunSessionGateCheckinOffersNoReverifyOnAMergeConflict(t *testing.T) {
 // the way a human ask does. A mixed set answered dropped_all is the
 // guards' handover: the conversation runs.
 func TestRunSessionCheckinDropped(t *testing.T) {
-	good := `{"path":"internal/factoryd/store.go","line":672,"ref":"main"}`
+	good := `{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"},"why":"The line at main already declares the function."`
 	dropped := `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":` + good + `}],"decision":"reverify"}`
 	line := "internal/factoryd/store.go:672 at main 5aea164: func (s *PGStore) TasksByPR {"
 
