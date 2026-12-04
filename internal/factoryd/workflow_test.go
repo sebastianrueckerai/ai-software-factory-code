@@ -2059,9 +2059,10 @@ func shiftIDs(m protoreflect.Message, after int64) {
 // purpose, so that an input recorded before it does not decode. Such a
 // commit rolls only while no task runs the activity, and the activity's
 // decode waits for a history recorded after it. Once a task has run the
-// activity after the roll, add its history and remove the entry:
+// activity after the roll, add its history and remove the entry, read
+// with a one-off pod of the admin-tools image infra pins:
 //
-//	kubectl exec -n platform deploy/temporal-admintools -- temporal workflow show --workflow-id task-<task> --output json > internal/factoryd/testdata/history-<task>-<what>.json
+//	kubectl -n platform run temporal-cli --rm -i --quiet --restart=Never --image=<the admin-tools pin> --env TEMPORAL_ADDRESS=temporal-frontend:7233 -- temporal workflow show --workflow-id task-<task> --output json > internal/factoryd/testdata/history-<task>-<what>.json
 var retyped []retype
 
 // retype is an activity whose parameters the commit, made at, changed.
