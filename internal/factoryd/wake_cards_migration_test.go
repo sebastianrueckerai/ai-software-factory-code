@@ -34,7 +34,7 @@ func TestWakeCardsMigration(t *testing.T) {
 			}
 		}
 	}
-	const name = "factoryd/20261204153204_wake_cards.sql"
+	const name = "factoryd/20261204192530_wake_cards.sql"
 	migrate := func() {
 		t.Helper()
 		exec(`DELETE FROM schema_migrations WHERE name = '` + name + `'`)
