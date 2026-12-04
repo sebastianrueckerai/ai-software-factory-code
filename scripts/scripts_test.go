@@ -170,14 +170,18 @@ func TestPullRequestJobsKeepTheirTimeoutFormatNamesAndBuildLog(t *testing.T) {
 // store tests in that order, and each step after gofmt runs when a step
 // before it failed, so one run names every fault. Main's job of the same
 // checks has the same name: the checks gate names a head's red check as
-// also red on main by the job's name.
+// also red on main by the job's name. No job and no step of pr.yml and
+// ci.yml carries continue-on-error: a failed step fails its job, so the
+// check is red.
 func TestOnePodChecksAPullRequest(t *testing.T) {
 	type job struct {
-		RunsOn string `yaml:"runs-on"`
-		Steps  []struct {
-			Name string `yaml:"name"`
-			Uses string `yaml:"uses"`
-			If   string `yaml:"if"`
+		RunsOn          string `yaml:"runs-on"`
+		ContinueOnError any    `yaml:"continue-on-error"`
+		Steps           []struct {
+			Name            string `yaml:"name"`
+			Uses            string `yaml:"uses"`
+			If              string `yaml:"if"`
+			ContinueOnError any    `yaml:"continue-on-error"`
 		} `yaml:"steps"`
 	}
 	read := func(f string) map[string]job {
@@ -190,6 +194,16 @@ func TestOnePodChecksAPullRequest(t *testing.T) {
 		}
 		if err := yaml.Unmarshal(raw, &wf); err != nil {
 			t.Fatal(err)
+		}
+		for name, j := range wf.Jobs {
+			if j.ContinueOnError != nil {
+				t.Errorf("%s: job %s carries continue-on-error", f, name)
+			}
+			for i, st := range j.Steps {
+				if st.ContinueOnError != nil {
+					t.Errorf("%s: step %d (%q) of job %s carries continue-on-error", f, i, st.Name, name)
+				}
+			}
 		}
 		return wf.Jobs
 	}
