@@ -1264,6 +1264,13 @@ func (t *turn) run(id, notice string) {
 	sctx := cmp.Or(t.sctx, ctx)
 	t.c.turns.listen(t.key())
 	defer t.settleCost()
+	if t.line != 0 {
+		// the human's row that started this turn is the wake the thread's
+		// timers that wait for the human stood for
+		if err := t.c.cfg.Chat.DropHumanTimers(ctx, t.p.Repository, t.owner, t.conv); err != nil {
+			log.Printf("console: the timers of %s's thread %d on %s: %v", t.owner, t.conv, t.p.Repository, err)
+		}
+	}
 	defer func() {
 		if sctx.Err() != nil {
 			return // a stopped turn leaves the messages that joined it unread

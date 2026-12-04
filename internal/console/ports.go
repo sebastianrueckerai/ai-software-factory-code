@@ -217,6 +217,9 @@ type Chat interface {
 	AddChatWatch(ctx context.Context, repository, login string, conversation int64, taskID string) error
 	RemoveChatWatch(ctx context.Context, repository, login, taskID string) (bool, error)
 	AddChatTimer(ctx context.Context, repository, login string, conversation int64, due time.Time, note, taskID, waitsFor string) error
+	// DropHumanTimers takes the thread's timers that wait for the human,
+	// whose turn a human's row starts (factoryd.PGStore.DropHumanTimers)
+	DropHumanTimers(ctx context.Context, repository, login string, conversation int64) error
 	ArchiveConversation(ctx context.Context, repository, login string, n int64, archived bool) (bool, error)
 	// DeleteConversation also answers the ids of the thread's images, the
 	// objects the caller sweeps; AbandonChatMessage withdraws one stored

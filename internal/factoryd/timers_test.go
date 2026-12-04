@@ -253,30 +253,70 @@ func TestTimerStatesTheOpenAsksOfItsThread(t *testing.T) {
 	}
 }
 
-// A timer that waits for the human does not fire while its thread holds
-// an open ask: the next due timer fires in its place, and its row stays.
-// Once the human's answer closed the ask, it fires at the next pass, and
-// its wake names the ask and the answer. A timer that waits for a card
-// carries the card's task id typed.
-func TestATimerThatWaitsForTheHumanWaitsOutItsOpenAsk(t *testing.T) {
+// threadReads counts a Waker's reads of a thread's rows.
+type threadReads struct {
+	WakeStore
+	n *int
+}
+
+func (r threadReads) ChatMessages(ctx context.Context, repository, login string, conversation int64, limit int) ([]ChatMessage, error) {
+	*r.n++
+	return r.WakeStore.ChatMessages(ctx, repository, login, conversation, limit)
+}
+
+// A timer that waits for the human fires only once its thread's ask
+// closed by a row that started no turn, a press of the ask's bound
+// choice: a pass reads whether the ask stands open with the due timers,
+// and no thread's rows for a timer that does not fire. When its time
+// passed with the ask still open, the timer goes with no wake and frees
+// its slot: the ask notified the human itself, and the human's answer
+// starts the thread's next turn. A human's row that starts a turn takes
+// its thread's timers that wait for the human (DropHumanTimers), and no
+// other thread's. A timer that waits for a card carries the card's task
+// id typed.
+func TestATimerThatWaitsForTheHumanFiresOnlyOnAnAskClosedWithNoTurn(t *testing.T) {
 	w, s, starter, clock := newWakeRig(t, nil)
+	reads := 0
+	w.Store = threadReads{WakeStore: s, n: &reads}
 	ctx := t.Context()
-	conv, err := s.NewConversation(ctx, "sf/wake", "sebastian")
-	if err != nil {
-		t.Fatal(err)
-	}
 	at := func(id int64, when time.Time) {
 		t.Helper()
 		if _, err := s.db.ExecContext(ctx, `UPDATE chat_messages SET at = $1 WHERE id = $2`, when, id); err != nil {
 			t.Fatal(err)
 		}
 	}
-	ask, err := s.AddChatMessage(ctx, "sf/wake", "sebastian", ChatMessage{Role: "assistant", Kind: MessageAsk,
-		Content: "Keep the file or move the line?", Choices: []string{"keep the file", "move the line"}, Conversation: conv})
+	asked := func(conv int64) int64 {
+		t.Helper()
+		id, err := s.AddChatMessage(ctx, "sf/wake", "sebastian", ChatMessage{Role: "assistant", Kind: MessageAsk,
+			Content: "Keep the file or move the line?", Choices: []string{"keep the file", "move the line"}, Conversation: conv})
+		if err != nil {
+			t.Fatal(err)
+		}
+		at(id, clock.Add(-3*time.Hour))
+		return id
+	}
+	timers := func(conv int64) []string {
+		t.Helper()
+		rows, err := s.db.QueryContext(ctx, `SELECT note FROM chat_timers WHERE repository = 'sf/wake' AND conversation = $1 ORDER BY id`, conv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var notes []string
+		for rows.Next() {
+			var n string
+			if err := rows.Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			notes = append(notes, n)
+		}
+		return notes
+	}
+	conv, err := s.NewConversation(ctx, "sf/wake", "sebastian")
 	if err != nil {
 		t.Fatal(err)
 	}
-	at(ask, clock.Add(-3*time.Hour))
+	ask := asked(conv)
 	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(-2*time.Minute), "Read the answer", "", WaitsHuman); err != nil {
 		t.Fatal(err)
 	}
@@ -292,26 +332,44 @@ func TestATimerThatWaitsForTheHumanWaitsOutItsOpenAsk(t *testing.T) {
 		len(calls[0].cards) != 1 || calls[0].cards[0] != "t-1" {
 		t.Fatalf("the wakes while the ask stands open = %+v, want the card's timer alone, carrying t-1", calls)
 	}
-	*clock = clock.Add(30 * time.Minute)
-	if err := drainPass(t, w); err != nil {
-		t.Fatalf("Pass: %v", err)
+	if got := timers(conv); len(got) != 0 || reads != 1 {
+		t.Fatalf("after the pass the thread holds the timers %q and the pass read %d threads, want none, and the card timer's thread once", got, reads)
 	}
-	if calls = starter.recorded(); len(calls) != 1 {
-		t.Fatalf("%d wakes while the ask stands open, want 1: %+v", len(calls), calls)
+
+	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", conv, clock.Add(30*time.Minute), "Read the press", "", WaitsHuman); err != nil {
+		t.Fatal(err)
 	}
-	answer, err := s.AddChatMessage(ctx, "sf/wake", "sebastian", ChatMessage{Role: "user", Content: "move the line", Conversation: conv})
+	other, err := s.NewConversation(ctx, "sf/wake", "sebastian")
 	if err != nil {
 		t.Fatal(err)
 	}
-	at(answer, clock.Add(-20*time.Minute))
+	asked(other)
+	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", other, clock.Add(30*time.Minute), "Read the words", "", WaitsHuman); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddChatTimer(ctx, "sf/wake", "sebastian", other, clock.Add(30*time.Minute), "Check the roll", "", WaitsTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DropHumanTimers(ctx, "sf/wake", "sebastian", other); err != nil {
+		t.Fatal(err)
+	}
+	if got, kept := timers(other), timers(conv); len(got) != 1 || got[0] != "Check the roll" || len(kept) != 1 || kept[0] != "Read the press" {
+		t.Fatalf("after the human's words in the other thread its timers are %q and this thread's %q, want the time's alone there and this thread's untouched", got, kept)
+	}
+	press, err := s.AddChatMessage(ctx, "sf/wake", "sebastian", ChatMessage{Role: "user", Content: "keep the file", Conversation: conv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at(press, clock.Add(-20*time.Minute))
+	*clock = clock.Add(31 * time.Minute)
 	if err := drainPass(t, w); err != nil {
 		t.Fatalf("Pass: %v", err)
 	}
 	calls = starter.recorded()
-	want := fmt.Sprintf(charge, "Read the answer") +
-		fmt.Sprintf("It waited for the human's answer to the ask of row %d, asked 3 h ago: row %d answered it 20 min ago with “move the line”.", ask, answer)
+	want := fmt.Sprintf(charge, "Read the press") +
+		fmt.Sprintf("It waited for the human's answer to the ask of row %d, asked 3 h ago: row %d answered it 51 min ago with “keep the file”.", ask, press)
 	if len(calls) != 2 || calls[1].text != want || calls[1].cards != nil {
-		t.Fatalf("the wake after the answer = %+v, want\n%s\nwith no card", calls, want)
+		t.Fatalf("the wake after the press = %+v, want\n%s\nwith no card", calls, want)
 	}
 }
 

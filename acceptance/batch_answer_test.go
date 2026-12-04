@@ -1439,6 +1439,10 @@ func (f *accBatchChat) AddChatTimer(context.Context, string, string, int64, time
 	return nil
 }
 
+func (f *accBatchChat) DropHumanTimers(context.Context, string, string, int64) error {
+	return nil
+}
+
 func (f *accBatchChat) ChatAsks(context.Context, string, string) ([]factoryd.ChatAsk, error) {
 	return nil, nil
 }

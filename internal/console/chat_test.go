@@ -393,6 +393,15 @@ func (f *fakeChat) AddChatTimer(_ context.Context, repository, login string, con
 	return nil
 }
 
+func (f *fakeChat) DropHumanTimers(_ context.Context, repository, login string, conversation int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.timers = slices.DeleteFunc(f.timers, func(t storedTimer) bool {
+		return t.repository == repository && t.login == login && t.conversation == conversation && t.waitsFor == factoryd.WaitsHuman
+	})
+	return nil
+}
+
 func (f *fakeChat) SetChatIntake(_ context.Context, repository string, closed bool, by string, at time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

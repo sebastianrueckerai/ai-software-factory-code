@@ -768,11 +768,13 @@ type ChatTimer struct {
 	Note         string
 	TaskID       string
 	WaitsFor     string
+	// AskOpen says the thread holds an open ask (AskOpen) as the read of
+	// the due timers found it.
+	AskOpen bool
 }
 
 // What a timer waits for: a card it names (TaskID), its time alone, or
-// the human's answer to its thread's open ask, which holds its wake while
-// the thread holds an open ask.
+// the human's answer to its thread's open ask.
 const (
 	WaitsCard  = "card"
 	WaitsTime  = "time"
@@ -858,10 +860,14 @@ func (s *PGStore) AddChatTimer(ctx context.Context, repository, login string, co
 }
 
 // DueChatTimers answers repository's timers due by now, the oldest
-// first.
+// first, each with whether its thread holds an open ask (ChatTimer
+// .AskOpen, askClosedSQL in SQL), which a timer that waits for the human
+// reads.
 func (s *PGStore) DueChatTimers(ctx context.Context, repository string, now time.Time) ([]ChatTimer, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, repository, login, conversation, due_at, note, coalesce(task_id, ''), waits_for
-		FROM chat_timers WHERE repository = $1 AND due_at <= $2 ORDER BY due_at, id`, repository, now)
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.repository, t.login, t.conversation, t.due_at, t.note, coalesce(t.task_id, ''), t.waits_for,
+		EXISTS (SELECT 1 FROM chat_messages m WHERE m.repository = t.repository AND m.login = t.login
+			AND m.conversation = t.conversation AND m.kind = 'ask' AND NOT `+askClosedSQL+`)
+		FROM chat_timers t WHERE t.repository = $1 AND t.due_at <= $2 ORDER BY t.due_at, t.id`, repository, now)
 	if err != nil {
 		return nil, err
 	}
@@ -869,7 +875,7 @@ func (s *PGStore) DueChatTimers(ctx context.Context, repository string, now time
 	var ts []ChatTimer
 	for rows.Next() {
 		var t ChatTimer
-		if err := rows.Scan(&t.ID, &t.Repository, &t.Login, &t.Conversation, &t.DueAt, &t.Note, &t.TaskID, &t.WaitsFor); err != nil {
+		if err := rows.Scan(&t.ID, &t.Repository, &t.Login, &t.Conversation, &t.DueAt, &t.Note, &t.TaskID, &t.WaitsFor, &t.AskOpen); err != nil {
 			return nil, err
 		}
 		ts = append(ts, t)
@@ -1715,4 +1721,13 @@ func (s *PGStore) PurgeProposals(ctx context.Context, before time.Time) (int64, 
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+// DropHumanTimers takes the timers of login's thread conversation that
+// wait for the human: a human's row that starts the thread's turn is the
+// wake they stood for, so none of them fires a second turn.
+func (s *PGStore) DropHumanTimers(ctx context.Context, repository, login string, conversation int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM chat_timers WHERE repository = $1 AND login = $2 AND conversation = $3 AND waits_for = $4`,
+		repository, login, conversation, WaitsHuman)
+	return err
 }

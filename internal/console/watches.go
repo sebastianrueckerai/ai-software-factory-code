@@ -78,8 +78,10 @@ func (t *turn) unwatchCard(in toolInput) (string, error) {
 // line, waiting for what waits_for names. A timer that waits for a card
 // names it, one that has not ended, and ends with it. A timer that waits
 // for the human needs an open ask in this thread, this reply's or an
-// earlier one's (askStands), and does not fire while the thread holds an
-// open ask.
+// earlier one's (askStands). It fires at its time once the thread holds
+// no open ask. With the ask still open at its time it ends with no wake,
+// and a human's row that starts a turn of the thread takes it before
+// (DropHumanTimers).
 func (t *turn) setTimer(in toolInput) (string, error) {
 	if in.Minutes < 1 || in.Minutes > 1440 {
 		return "", refuse(http.StatusBadRequest, "The timer is 1 to 1440 minutes from now.")
@@ -118,7 +120,11 @@ func (t *turn) setTimer(in toolInput) (string, error) {
 		return "", refuse(http.StatusInternalServerError, "cannot set the timer")
 	}
 	if in.WaitsFor == factoryd.WaitsHuman {
-		return fmt.Sprintf("Timer set, %d minutes from now, waiting for the human: %s It wakes this thread no sooner than the ask closes.", in.Minutes, strings.TrimSuffix(in.Note, ".")+"."), nil
+		return fmt.Sprintf("Timer set, %d minutes from now, waiting for the human: %s "+
+			"It fires at its time once this thread's ask has closed, not before. "+
+			"A human's answer that starts a turn of this thread ends the timer, because that turn is its wake. "+
+			"If the ask is still open at its time, the timer ends with no wake: the ask reached the human, and the human's answer starts the next turn.",
+			in.Minutes, strings.TrimSuffix(in.Note, ".")+"."), nil
 	}
 	return fmt.Sprintf("Timer set, %d minutes from now: %s", in.Minutes, in.Note), nil
 }

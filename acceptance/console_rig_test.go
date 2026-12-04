@@ -2123,6 +2123,10 @@ func (a *AcceptanceRig) AddChatTimer(context.Context, string, string, int64, tim
 	return nil
 }
 
+func (a *AcceptanceRig) DropHumanTimers(context.Context, string, string, int64) error {
+	return nil
+}
+
 func (a *AcceptanceRig) ArchiveConversation(context.Context, string, string, int64, bool) (bool, error) {
 	return true, nil
 }

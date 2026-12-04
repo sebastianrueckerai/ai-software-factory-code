@@ -369,14 +369,18 @@ type pendingCard struct {
 
 // fireTimer wakes the thread of the oldest due timer that may fire, with
 // its note, then the row is gone: one timer at a time, never combined
-// with anything. A timer that waits for the human does not fire while its
-// thread holds an open ask, nor when the thread cannot be read: the
-// human's answer starts the thread's next turn, so a wake then would pay
-// for a turn that has nothing to read. Its row stays, and it fires at its
-// time or, when its ask was still open then, at the first pass after the
-// ask closed (timerText). The wake turn runs on its own goroutine and
-// keeps its own bookkeeping. A held turn or cooldown, and a refused wake
-// (a stopped chat's among them), each leave the row for a later pass.
+// with anything. A timer that waits for the human fires at its time only
+// once its thread holds no open ask: the human's answer starts the
+// thread's next turn, so a wake before would pay for a turn that has
+// nothing to read. With the ask still open at its time the row goes with
+// no wake: the ask reached the human with its own copy, and the answer
+// starts the next turn, so the timer holds none of the project's slots
+// for good. The due timers come with whether their thread's ask stands
+// open (DueChatTimers), so a pass reads a thread's rows for the timer
+// that fires alone, once (timerText). The wake turn runs on its own
+// goroutine and keeps its own bookkeeping. A held turn or cooldown, and a
+// refused wake (a stopped chat's among them), each leave the row for a
+// later pass.
 func (w *Waker) fireTimer(ctx context.Context, name string, p policy.ProjectConfig, now time.Time) error {
 	due, err := w.Store.DueChatTimers(ctx, p.Repository, now)
 	if err != nil || len(due) == 0 {
@@ -387,22 +391,28 @@ func (w *Waker) fireTimer(ctx context.Context, name string, p policy.ProjectConf
 	} else if held {
 		return nil
 	}
-	i, text := -1, ""
-	for j, t := range due {
-		rows, err := w.Store.ChatMessages(ctx, t.Repository, t.Login, t.Conversation, wakeAskRows)
-		if err != nil {
-			log.Printf("wake timer %d: the asks of its thread: %v", t.ID, err)
-		}
-		if t.WaitsFor == WaitsHuman && (err != nil || len(OpenAsks(rows)) > 0) {
+	var fire *ChatTimer
+	for j := range due {
+		t := &due[j]
+		if t.WaitsFor != WaitsHuman || !t.AskOpen {
+			if fire == nil {
+				fire = t
+			}
 			continue
 		}
-		i, text = j, timerText(t, rows, err, now)
-		break
+		if err := w.Store.DeleteChatTimer(ctx, p.Repository, t.ID); err != nil {
+			return err
+		}
 	}
-	if i < 0 {
+	if fire == nil {
 		return nil
 	}
-	t := due[i]
+	t := fire
+	rows, err := w.Store.ChatMessages(ctx, t.Repository, t.Login, t.Conversation, wakeAskRows)
+	if err != nil {
+		log.Printf("wake timer %d: the asks of its thread: %v", t.ID, err)
+	}
+	text := timerText(*t, rows, err, now)
 	var cards []string
 	if t.TaskID != "" {
 		cards = []string{t.TaskID}
@@ -512,9 +522,9 @@ func (w *Waker) held(ctx context.Context, repository string, now time.Time) (boo
 }
 
 // timerText is timer t's wake: its note, then what the turn does with
-// it, then what the note cannot know, read from rows, its thread's newest
+// it, then what the note cannot know, read from the thread's newest
 // wakeAskRows rows oldest first, at now. A timer that waits for the human
-// names the thread's newest ask and the human's answer that closed it
+// names the thread's newest ask and the row that closed it
 // (humanAnswered); any other names the thread's open asks (OpenAsks). A
 // read that failed (readErr) says so.
 func timerText(t ChatTimer, rows []ChatMessage, readErr error, now time.Time) string {
@@ -534,8 +544,11 @@ func timerText(t ChatTimer, rows []ChatMessage, readErr error, now time.Time) st
 
 // humanAnswered is the sentence of a timer that waited for the human: the
 // newest ask among rows, its thread's rows oldest first, and the row that
-// closed it (AskCloser), the human's press or words, as a timer that waits
-// for the human fires only once its thread holds no open ask.
+// closed it (AskCloser). A human's row that starts a turn takes the
+// thread's such timers (DropHumanTimers), so the row it names started no
+// turn: a press of the ask's bound choice that ran. An ask that stands
+// open in the rows opened since the due timers were read, behind a turn
+// of the thread that is in flight.
 func humanAnswered(rows []ChatMessage, now time.Time) string {
 	i := len(rows) - 1
 	for i >= 0 && rows[i].Kind != MessageAsk {
@@ -545,7 +558,10 @@ func humanAnswered(rows []ChatMessage, now time.Time) string {
 		return "It waited for the human, and the newest rows of this thread hold no ask."
 	}
 	ask := rows[i]
-	n, _ := AskCloser(rows, i)
+	n, closed := AskCloser(rows, i)
+	if !closed {
+		return fmt.Sprintf("It waited for the human's answer to the ask of row %d, asked %s, which stands open now.", ask.ID, ago(now.Sub(ask.At)))
+	}
 	return fmt.Sprintf("It waited for the human's answer to the ask of row %d, asked %s: row %d answered it %s with “%s”.",
 		ask.ID, ago(now.Sub(ask.At)), n.ID, ago(now.Sub(n.At)), textutil.Truncate(n.Content, 200))
 }

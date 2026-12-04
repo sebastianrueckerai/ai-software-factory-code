@@ -803,6 +803,10 @@ func (f *acceptChat) AddChatTimer(context.Context, string, string, int64, time.T
 	return nil
 }
 
+func (f *acceptChat) DropHumanTimers(context.Context, string, string, int64) error {
+	return nil
+}
+
 func (f *acceptChat) ArchiveConversation(context.Context, string, string, int64, bool) (bool, error) {
 	return true, nil
 }
