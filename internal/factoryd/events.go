@@ -305,7 +305,7 @@ func taskEnded(ctx context.Context, tl *Timeline, store Store, forgejo *Forgejo,
 	if final == "failed" || final == "closed" {
 		strandedHolds(ctx, tl, store, t, final)
 	}
-	if RoutineSource(t.Source) {
+	if t.Source == SourceRoutine {
 		endRoutineRun(ctx, store, t, final)
 	}
 	signalDependents(ctx, store, wf, t.ID)

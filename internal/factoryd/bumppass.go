@@ -2,12 +2,15 @@ package factoryd
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
@@ -16,62 +19,120 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// bumpPass is a run of routine rt, a pull-request routine of pass bump, on
-// project p: the weekly bump's lookup over main's files (bumpLookup), its
-// commit on the bot's fork at a new card's branch, its pull request, and
-// that pull request's card of source bump, a FactoryPR card
-// (RunState.Bump): its run verifies the pull request and starts no
-// session. A red check runs once more, and then the trial loop tries each
-// group alone (bumpTrials). The card's text is the lookup's report. The
+// bumpPass is run n of routine rt, a pull-request routine of pass bump,
+// on project p, which began at started: the combined card of every
+// group's move (fileBump), and what the run's loop needs (BumpRun). The
 // run's note names the groups that moved, the groups that wait for a
-// member and the versions tried again (bumpNote). A bump that moves no
-// pin files nothing: the zero Task, and the run's note, which names each
-// refused pin with why.
-func (r *Runner) bumpPass(ctx context.Context, p Project, rt policy.Routine, provenance string) (Task, IssueRef, string, error) {
-	if r.Upstream == nil {
-		return Task{}, IssueRef{}, "", terminalError("routine %s: the bump runs in the upstream pod, and this factoryd has none", rt.Name)
-	}
-	repo := p.Repo()
-	_, main, err := r.bumpMain(ctx, repo)
-	if err != nil {
-		return Task{}, IssueRef{}, "", err
-	}
-	l, err := r.bumpLookup(ctx, main, "")
-	if err != nil {
-		return Task{}, IssueRef{}, "", err
-	}
-	if len(l.want) == 0 {
-		return Task{}, IssueRef{}, noMove(l.refused, l.findings), nil
+// line and the versions tried again (bumpNote). A bump that moves no
+// pin files nothing: a nil BumpRun, and the note names each refused pin
+// with why.
+func (r *Runner) bumpPass(ctx context.Context, p Project, rt policy.Routine, n int, started time.Time, loc *time.Location) (*BumpRun, string, error) {
+	f, err := r.fileBump(ctx, p, rt, n, "", 0)
+	if err != nil || f.Skip != "" {
+		return nil, f.Skip, err
 	}
 	drops, err := r.Routines.BumpDrops(ctx, p.Name, rt.Name)
 	if err != nil {
-		return Task{}, IssueRef{}, "", err
+		return nil, "", err
 	}
-	again := retried(l.res.Report.Groups, drops)
-	text := r.untrusted(Task{Repository: p.Repository}, l.text()+triedAgain(again))
+	b := bumpBounds(rt, n, started, loc, f)
+	return &b, bumpNote(f.Moves, f.Waiting, retried(f.Moves, drops)), nil
+}
 
-	b := SourceBriefs[SourceBump](BriefFacts{Name: oneLine(rt.Title), Of: rt.Name, Why: rt.Why})
+// bumpTaskID is the task ID of run n's card of routine on project: only
+// "" for the combined card, else the group the card moves alone. A second
+// attempt of a filing finds the card the first one filed by it.
+func bumpTaskID(project, routine string, n int, only string) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("bump\x00%s\x00%s\x00%d\x00%s", project, routine, n, only)))
+	return "t-" + hex.EncodeToString(sum[:6])
+}
+
+// fileBump files a card of run n of bump routine rt on project p, with
+// its pull request from the current main: with only "" the combined card
+// of every group's move, else the trial of group only alone, whose text
+// names combined, the combined card's pull request. It runs the lookup
+// over main's files (bumpLookup), records the moves on the card's ID
+// (EventBumpFiled), commits them on the card's branch of the bot's fork,
+// opens the pull request and files its card of source bump, a FactoryPR
+// card (RunState.Bump): its run verifies the pull request and starts no
+// session. A card filed already is answered as it stands (bumpFiled), and
+// a lookup that moves nothing files nothing: Skip says why.
+func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n int, only string, combined int64) (BumpFiled, error) {
+	id := bumpTaskID(p.Name, rt.Name, n, only)
+	if f, ok, err := r.bumpFiled(ctx, id); err != nil || ok {
+		return f, err
+	}
+	if r.Upstream == nil {
+		return BumpFiled{}, terminalError("routine %s: the bump runs in the upstream pod, and this factoryd has none", rt.Name)
+	}
+	repo := p.Repo()
+	base, main, err := r.bumpMain(ctx, repo)
+	if err != nil {
+		return BumpFiled{}, err
+	}
+	l, err := r.bumpLookup(ctx, main, only)
+	if err != nil {
+		return BumpFiled{}, err
+	}
+	if len(l.want) == 0 {
+		skip := noMove(l.refused, l.findings)
+		if only != "" {
+			skip = "on main " + ShortSHA(base) + " " + skip
+		}
+		return BumpFiled{Skip: skip}, nil
+	}
+	f := BumpFiled{TaskID: id, Moves: l.res.Report.Groups, Waiting: l.res.Report.Waiting}
+	title, text := rt.Title, l.text()
+	if only == "" {
+		drops, err := r.Routines.BumpDrops(ctx, p.Name, rt.Name)
+		if err != nil {
+			return BumpFiled{}, err
+		}
+		text += triedAgain(retried(f.Moves, drops))
+	} else {
+		f.Waiting = nil
+		title = "Move " + strings.Join(bumpMovesText(f.Moves), ", ") + ", alone"
+		text = fmt.Sprintf("The checks of pull request #%d, which moved every group, failed after one re-run. This pull request moves one group alone on main %s. Its card's checks, review and approval decide it, and it merges at its turn in the merge queue. When a check still fails after one re-run, the factory closes it, and main keeps the old version.\n\n%s",
+			combined, ShortSHA(base), text)
+	}
+	text = r.untrusted(Task{Repository: p.Repository}, text)
+	if err := r.recordBumpFiled(ctx, p, f); err != nil {
+		return BumpFiled{}, err
+	}
+	b := SourceBriefs[SourceBump](BriefFacts{Name: oneLine(title), Of: rt.Name, Why: rt.Why})
 	b.Summary, b.Body = bumpSummary(l.res.Report), text
-	t := Task{ID: NewTaskID(), RiskClass: "standard", BudgetEUR: r.cfg.Policy().Document.Budget.ClampBudget(0),
+	t := Task{ID: id, RiskClass: "standard", BudgetEUR: r.cfg.Policy().Document.Budget.ClampBudget(0),
 		Objective: IssueObjective(b.Title, b.Body), Source: SourceBump}
-	b.Body += "\n\n" + provenance
+	b.Body += "\n\n" + RoutineProvenanceLine(rt.Name, n)
 	branch, fork := taskBranch(t), r.forgejo.Fork(repo)
 	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
-		return Task{}, IssueRef{}, "", err
+		return BumpFiled{}, err
+	}
+	// a pull request an earlier attempt opened without its card stands
+	// for nothing: the branch starts again from main
+	if left, err := r.forgejo.FindOpenPullRequestForBranch(ctx, repo.Owner, repo.Name, fork, branch); err != nil {
+		return BumpFiled{}, err
+	} else if left != nil {
+		if err := r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, left.Number); err != nil {
+			return BumpFiled{}, err
+		}
+	}
+	if err := r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, branch); err != nil {
+		return BumpFiled{}, err
 	}
 	if err := r.forgejo.SyncFork(ctx, fork); err != nil {
-		return Task{}, IssueRef{}, "", err
+		return BumpFiled{}, err
 	}
 	changes, err := fileChanges(ctx, r.forgejo, fork, prBase, l.want, nil)
 	if err != nil {
-		return Task{}, IssueRef{}, "", err
+		return BumpFiled{}, err
 	}
-	if _, err := r.forgejo.CommitFiles(ctx, fork.Owner, fork.Name, prBase, branch, Attribution{Role: "routine", Task: t.ID}, rt.Title, changes); err != nil {
-		return Task{}, IssueRef{}, "", err
+	if _, err := r.forgejo.CommitFiles(ctx, fork.Owner, fork.Name, prBase, branch, Attribution{Role: "routine", Task: t.ID}, title, changes); err != nil {
+		return BumpFiled{}, err
 	}
-	pr, err := r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, prBase, rt.Title, text)
+	pr, err := r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, prBase, title, text)
 	if err != nil {
-		return Task{}, IssueRef{}, "", errors.Join(err, r.forgejo.DeleteBranch(context.WithoutCancel(ctx), fork.Owner, fork.Name, branch))
+		return BumpFiled{}, errors.Join(err, r.forgejo.DeleteBranch(context.WithoutCancel(ctx), fork.Owner, fork.Name, branch))
 	}
 	t.PRNumber = pr.Number
 	t, ref, err := FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, p, b, []string{"routine"}, t)
@@ -79,12 +140,13 @@ func (r *Runner) bumpPass(ctx context.Context, p Project, rt policy.Routine, pro
 		// a pull request without its card would stand open with no one to
 		// answer its checks
 		c := context.WithoutCancel(ctx)
-		return Task{}, IssueRef{}, "", errors.Join(err, r.forgejo.ClosePullRequest(c, repo.Owner, repo.Name, pr.Number), r.forgejo.DeleteBranch(c, fork.Owner, fork.Name, branch))
+		return BumpFiled{}, errors.Join(err, r.forgejo.ClosePullRequest(c, repo.Owner, repo.Name, pr.Number), r.forgejo.DeleteBranch(c, fork.Owner, fork.Name, branch))
 	}
 	if err := r.forgejo.EditPullRequestBody(ctx, repo.Owner, repo.Name, pr.Number, fmt.Sprintf("%s\n\nCloses #%d\n\nOpened by the factory for card #%d.", text, ref.Number, ref.Number)); err != nil {
 		log.Printf("routine %s: pull request #%d: name its card #%d: %v", rt.Name, pr.Number, ref.Number, err)
 	}
-	return t, ref, bumpNote(l.res.Report.Groups, nil, nil, nil, l.res.Report.Waiting, again), nil
+	f.Issue, f.PR = ref.Number, pr.Number
+	return f, nil
 }
 
 // bumpMain is main's head of repo and, at it, each file of a bump and the
@@ -183,7 +245,7 @@ func bumpSummary(r bump.Report) string {
 	if len(r.Moved) == 1 {
 		pins = "1 pin"
 	}
-	s := "The factory's lookup moved " + pins + " in this card's pull request. Its checks and review judge it, and no agent works on it. When a check fails after one re-run, the factory tries each group alone."
+	s := "The factory's lookup moved " + pins + " in this card's pull request. Its checks and review judge it, and no agent works on it. When a check still fails after one re-run, the factory closes the pull request."
 	if len(r.Failed) > 0 {
 		names := make([]string, len(r.Failed))
 		for i, f := range r.Failed {

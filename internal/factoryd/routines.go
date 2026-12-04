@@ -446,7 +446,7 @@ func (r *Routines) Views(ctx context.Context, project string) ([]RoutineView, er
 		if len(runs) > 0 {
 			view.Last = runs[0]
 		}
-		open, ok, err := r.Store.OpenRoutineTask(ctx, key, rt.Name)
+		_, open, ok, err := r.Store.OpenRoutineRun(ctx, key, rt.Name, view.Last.Run+1)
 		if err != nil {
 			return nil, err
 		}

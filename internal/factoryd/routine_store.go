@@ -87,21 +87,22 @@ type RoutineStore interface {
 	RoutineRuns(ctx context.Context, project, routine string, limit int) ([]RoutineRun, error)
 	// RoutineRunOfTask is the run that filed the task.
 	RoutineRunOfTask(ctx context.Context, taskID string) (RoutineRun, bool, error)
-	// OpenRoutineTask is the newest task of the routine whose status is
-	// not final.
-	OpenRoutineTask(ctx context.Context, project, routine string) (Task, bool, error)
+	// OpenRoutineRun is the newest run of the routine numbered below
+	// before that is in flight, with its card.
+	OpenRoutineRun(ctx context.Context, project, routine string, before int) (RoutineRun, Task, bool, error)
 	RoutineMergeCursor(ctx context.Context) (int64, error)
 	// CountRoutineMerges adds merged[project] to the merges of every state
 	// row of each project and moves the merge pass's cursor to through, in
 	// one transaction.
 	CountRoutineMerges(ctx context.Context, through int64, merged map[string]int) error
-	// BumpDrops are the groups the trial loop of the routine dropped, one
+	// BumpDrops are the groups the bump runs of the routine dropped, one
 	// for each group and version, oldest first.
 	BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error)
-	// EndBumpTrials records the end of run's trial loop in one transaction:
-	// note as the run's note, and each of drops over an earlier drop of its
-	// group and version.
-	EndBumpTrials(ctx context.Context, project, routine string, run int, note string, drops []BumpDrop) error
+	// EndBumpRun ends bump run run in one transaction: each of drops over
+	// an earlier drop of its group and version, and the run's end as
+	// EndRoutineRun writes it. ended false says the run had ended already
+	// and nothing changed.
+	EndBumpRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64, drops []BumpDrop) (ended bool, err error)
 }
 
 const routineStateColumns = `project, routine, merges, skip_next, skip_by, runs, needs_me, needs_me_by`
@@ -328,12 +329,27 @@ func (s *PGStore) RoutineRunOfTask(ctx context.Context, taskID string) (RoutineR
 	return r, err == nil, err
 }
 
-// OpenRoutineTask is the newest task a run of the routine filed whose
-// status is not final, ok false for none: a run holds while one is
-// open and the schedule listing shows the open card.
-func (s *PGStore) OpenRoutineTask(ctx context.Context, project, routine string) (Task, bool, error) {
-	return s.oneTask(ctx, `id = (SELECT r.task_id FROM routine_runs r JOIN tasks t ON t.id = r.task_id
-		WHERE r.project = $1 AND r.routine = $2 AND t.status <> ALL($3) ORDER BY r.run DESC LIMIT 1)`, project, routine, FinalStatuses)
+// OpenRoutineRun is the newest run of the routine numbered below before
+// that is in flight, with its card, ok false for none: a run that filed a
+// card and has not ended, unless its card is a routine card that ended,
+// whose run ends with it. A bump's run stays in flight while its loop
+// runs, whatever its combined card did. A later run holds while one is in
+// flight, and the schedule listing shows its card.
+func (s *PGStore) OpenRoutineRun(ctx context.Context, project, routine string, before int) (RoutineRun, Task, bool, error) {
+	run, err := scanRoutineRun(s.db.QueryRowContext(ctx, `SELECT `+routineRunColumns+` FROM routine_runs r WHERE project = $1 AND routine = $2 AND run < $3
+		AND ended IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND (t.source = $4 OR t.status <> ALL($5)))
+		ORDER BY run DESC LIMIT 1`, project, routine, before, SourceBump, FinalStatuses).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RoutineRun{}, Task{}, false, nil
+	}
+	if err != nil {
+		return RoutineRun{}, Task{}, false, err
+	}
+	t, ok, err := s.Task(ctx, run.TaskID)
+	if err != nil || !ok {
+		return RoutineRun{}, Task{}, false, cmp.Or(err, fmt.Errorf("routine run %s/%s #%d: task %s: %w", project, routine, run.Run, run.TaskID, ErrNotFound))
+	}
+	return run, t, true, nil
 }
 
 // RoutineMergeCursor is the merge pass's cursor, the id of the last
@@ -403,28 +419,36 @@ func (s *PGStore) BumpDrops(ctx context.Context, project, routine string) ([]Bum
 	return out, rows.Err()
 }
 
-func (s *PGStore) EndBumpTrials(ctx context.Context, project, routine string, run int, note string, drops []BumpDrop) error {
+func (s *PGStore) EndBumpRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64, drops []BumpDrop) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
+	res, err := tx.ExecContext(ctx, `UPDATE routine_runs SET ended = now(), outcome = $4, note = $5, task_id = $6, issue_number = $7, cost_eur = $8
+		WHERE project = $1 AND routine = $2 AND run = $3 AND ended IS NULL`, project, routine, run, outcome, note, taskID, issue, costEUR)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		var one int
+		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM routine_runs WHERE project = $1 AND routine = $2 AND run = $3`, project, routine, run).Scan(&one); errors.Is(err, sql.ErrNoRows) {
+			return false, fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, ErrNotFound)
+		}
+		return false, err
+	}
 	for _, d := range drops {
 		checks, err := json.Marshal(d.Checks)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, dropped_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			ON CONFLICT (project, routine, grp, version) DO UPDATE SET from_version = EXCLUDED.from_version, run = EXCLUDED.run,
 				pr = EXCLUDED.pr, checks = EXCLUDED.checks, dropped_at = EXCLUDED.dropped_at`,
 			project, routine, d.Group, d.To, d.From, run, d.PR, checks, d.At); err != nil {
-			return err
+			return false, err
 		}
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE routine_runs SET note = $4 WHERE project = $1 AND routine = $2 AND run = $3`, project, routine, run, note)
-	if err := routineRunChanged(res, err, project, routine, run); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return true, tx.Commit()
 }

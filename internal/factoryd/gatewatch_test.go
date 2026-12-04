@@ -352,7 +352,6 @@ func TestLongActivitiesAreBoundUnderTheirOwnTimeout(t *testing.T) {
 		ActivityFollowReturn:       followReturnTimeout(),
 		ActivityFollowChecks:       followWaitTimeout(),
 		ActivityFollowLand:         followWaitTimeout(),
-		ActivityBumpPlan:           bumpPlanTimeout(),
 		ActivityBumpTrial:          routineRunBound(),
 	} {
 		if got, want := d.Bound(name), timeout-underDeadline; got != want {

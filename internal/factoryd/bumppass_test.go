@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -98,10 +99,16 @@ func (f *bumpForge) pull(w http.ResponseWriter, r *http.Request, p string, in ma
 	case kind == "pulls" && sub == "" && r.Method == http.MethodGet:
 		answer(http.StatusOK, wire(n, pr))
 	case kind == "pulls" && sub == "" && r.Method == http.MethodPatch:
-		pr.state, pr.closer = "closed", "factory-agent"
+		if in["state"] == "closed" {
+			pr.state, pr.closer = "closed", "factory-agent"
+		}
+		f.patches = append(f.patches, in)
 		answer(http.StatusCreated, wire(n, pr))
 	case kind == "issues" && sub == "" && r.Method == http.MethodGet:
 		answer(http.StatusOK, map[string]any{"number": n, "state": pr.state})
+	case kind == "issues" && sub == "" && r.Method == http.MethodPatch:
+		pr.state, pr.closer = "closed", "factory-agent"
+		answer(http.StatusCreated, map[string]any{"number": n, "state": pr.state})
 	case kind == "issues" && sub == "timeline":
 		events := []map[string]any{}
 		if pr.closer != "" && r.URL.Query().Get("page") == "1" {
@@ -161,6 +168,8 @@ func (f *bumpForge) handler(t *testing.T, issues http.HandlerFunc) http.HandlerF
 		case p == codeForkAPI+"/contents" && r.Method == http.MethodPost:
 			f.commits = append(f.commits, in)
 			answer(http.StatusCreated, map[string]any{"commit": map[string]string{"sha": "b1"}})
+		case p == codeRepoAPI+"/pulls" && r.Method == http.MethodGet:
+			answer(http.StatusOK, []any{})
 		case p == codeRepoAPI+"/pulls" && r.Method == http.MethodPost:
 			f.pulls = append(f.pulls, in)
 			answer(http.StatusCreated, map[string]any{"number": 2400, "html_url": "https://git.example/sf/ai-software-factory-code/pulls/2400"})
@@ -211,6 +220,7 @@ type bumpRun struct {
 	copied  map[string]string
 	copyLog []string
 	refused []string
+	only    []string
 	log     []string
 }
 
@@ -242,6 +252,7 @@ func newBumpRun(t *testing.T, res bump.Result, more ...bump.Result) *bumpRun {
 		}
 		b.log = append(b.log, "bump pod")
 		b.refused = append(b.refused, secret["refused.json"])
+		b.only = append(b.only, secret["only"])
 		res := results[0]
 		if len(results) > 1 {
 			results = results[1:]
@@ -279,11 +290,12 @@ func TestRoutineRunBumpFilesTheCardOfItsPullRequest(t *testing.T) {
 		card.Objective != "Update the fixed versions of outside software every week\n\n"+text {
 		t.Fatalf("card %+v", card)
 	}
-	if want := (RoutineRunResult{Outcome: "filed", Note: "moved node v24.22.2 → v24.22.3", TaskID: card.ID, Issue: 71}); res != want {
-		t.Errorf("result %+v, want %+v", res, want)
+	if want := (RoutineRunResult{Outcome: "filed", Note: "moved node v24.22.2 → v24.22.3", TaskID: card.ID, Issue: 71}); res.Bump == nil ||
+		!reflect.DeepEqual(res.Bump.Card, BumpFiled{TaskID: card.ID, Issue: 71, PR: 2400, Moves: bumped.Report.Groups}) || res.Outcome != want.Outcome || res.Note != want.Note || res.TaskID != want.TaskID || res.Issue != want.Issue {
+		t.Errorf("result %+v, want %+v with the combined card for the loop", res, want)
 	}
 	// the card's summary names the pin the lookup could not resolve
-	if summary := "Summary: The factory's lookup moved 1 pin in this card's pull request. Its checks and review judge it, and no agent works on it. When a check fails after one re-run, the factory tries each group alone. " +
+	if summary := "Summary: The factory's lookup moved 1 pin in this card's pull request. Its checks and review judge it, and no agent works on it. When a check still fails after one re-run, the factory closes the pull request. " +
 		"Not resolved, kept as they were: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie.\n"; len(b.issues.issues) != 1 || !strings.Contains(b.issues.issues[0], summary) {
 		t.Errorf("issues %q, want the summary %q", b.issues.issues, summary)
 	}
@@ -356,8 +368,11 @@ func TestRoutineRunBumpClosesThePullRequestOfACardItCouldNotFile(t *testing.T) {
 	if len(b.forge.patches) != 1 || b.forge.patches[0]["state"] != "closed" {
 		t.Errorf("patches %v, want the pull request closed", b.forge.patches)
 	}
-	if len(b.forge.deleted) != 1 || !strings.HasPrefix(b.forge.deleted[0], "factory%2Ft-") && !strings.HasPrefix(b.forge.deleted[0], "factory/t-") {
-		t.Errorf("deleted %v, want the card's branch", b.forge.deleted)
+	// the branch is deleted before the commit, so a retry starts from main,
+	// and again with the pull request
+	branch := "factory/" + bumpTaskID(codeProject, "weekly-bump", 1, "")
+	if !slices.Equal(b.forge.deleted, []string{branch, branch}) {
+		t.Errorf("deleted %v, want the card's branch %s twice", b.forge.deleted, branch)
 	}
 }
 

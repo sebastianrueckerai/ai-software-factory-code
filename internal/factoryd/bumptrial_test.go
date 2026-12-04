@@ -9,370 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/testsuite"
+	"go.temporal.io/sdk/workflow"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
-
-// trialWorld is a trial loop's world as a script: the plan, how each
-// group's trial ends on the card's path (merged when the script names
-// none), the groups the lookup skips, the pull requests found merged at
-// their close or whose close fails, a decision on the card after the
-// first group, and the clock each trial moves on. log is what each step
-// did, steps the card's steps.
-type trialWorld struct {
-	groups    BumpPlan
-	ends      map[string]trialEnd
-	skips     map[string]string
-	landed    map[int64]bool
-	closeFail map[int64]bool
-	stop      string
-	clock     time.Time
-	perTrial  time.Duration
-	pr        int64
-	log       []string
-	steps     []string
-	asked     int
-}
-
-func (w *trialWorld) step(s BumpStep) error {
-	group := ""
-	if s.Move.Group != "" {
-		group = s.Move.Group + " "
-	}
-	w.steps = append(w.steps, fmt.Sprintf("%s %s#%d", s.Step, group, s.PR))
-	return nil
-}
-
-func (w *trialWorld) close(pr int64, why string) (bool, error) {
-	w.log = append(w.log, fmt.Sprintf("close #%d", pr))
-	if w.closeFail[pr] {
-		return false, fmt.Errorf("forgejo answered 500")
-	}
-	return w.landed[pr], nil
-}
-
-func (w *trialWorld) plan() (BumpPlan, error) {
-	w.log = append(w.log, "plan")
-	return w.groups, nil
-}
-
-func (w *trialWorld) open(group string) (BumpTrial, error) {
-	m := bump.Move{Group: group, From: "1", To: "2"}
-	if why, ok := w.skips[group]; ok {
-		w.log = append(w.log, "open "+group+": skip")
-		return BumpTrial{Move: m, Skip: why}, nil
-	}
-	w.pr++
-	w.log = append(w.log, fmt.Sprintf("open %s as #%d", group, w.pr))
-	return BumpTrial{Move: m, PR: w.pr, Head: fmt.Sprintf("h%d", w.pr)}, nil
-}
-
-func (w *trialWorld) try(tr BumpTrial) trialEnd {
-	w.log = append(w.log, fmt.Sprintf("try #%d", tr.PR))
-	w.clock = w.clock.Add(w.perTrial)
-	if e, ok := w.ends[tr.Move.Group]; ok {
-		return e
-	}
-	return trialEnd{merged: true}
-}
-
-func (w *trialWorld) now() time.Time { return w.clock }
-
-func (w *trialWorld) stopped() (string, string, bool) {
-	w.asked++
-	if w.stop != "" && w.asked > 1 {
-		return "closed", w.stop, true
-	}
-	return "", "", false
-}
-
-func groups(names ...string) BumpPlan {
-	p := BumpPlan{Until: time.Date(2026, 12, 7, 6, 0, 0, 0, time.UTC)}
-	for _, n := range names {
-		p.Groups = append(p.Groups, bump.Move{Group: n, From: "1", To: "2"})
-	}
-	return p
-}
-
-func trial(group string, pr int64) BumpTrial {
-	return BumpTrial{Move: bump.Move{Group: group, From: "1", To: "2"}, PR: pr, Head: fmt.Sprintf("h%d", pr)}
-}
-
-var (
-	testRed   = []FailedCheck{{Name: "test", Tail: "FAIL"}}
-	mainRed   = []FailedCheck{{Name: "test", OnMain: true}}
-	loopStart = time.Date(2026, 12, 6, 6, 30, 0, 0, time.UTC)
-)
-
-// The trial loop over a scripted world: it records its start, closes the
-// bump's pull request #2400, reads the plan, and tries each group alone on
-// the card's path, its pull requests #2401 on. Each case's log, steps and
-// end are derived by hand from its script.
-func TestTheTrialLoopTriesEachGroupAlone(t *testing.T) {
-	for name, c := range map[string]struct {
-		world         trialWorld
-		log, steps    []string
-		merged        []BumpTrial
-		dropped       []string
-		skipped       []string
-		untried       []string
-		final, reason string
-	}{
-		"each group merges alone": {
-			world:  trialWorld{groups: groups("a", "b")},
-			log:    []string{"close #2400", "plan", "open a as #2401", "try #2401", "open b as #2402", "try #2402"},
-			steps:  []string{"begun #2400", "merged a #2401", "merged b #2402"},
-			merged: []BumpTrial{trial("a", 2401), trial("b", 2402)},
-			final:  "done", reason: "the trial loop merged a, b",
-		},
-		"a group red after its re-run is dropped and closed, and the loop goes on": {
-			world: trialWorld{groups: groups("a", "b", "c"), ends: map[string]trialEnd{"b": {red: testRed}}},
-			log: []string{"close #2400", "plan", "open a as #2401", "try #2401", "open b as #2402", "try #2402", "close #2402",
-				"open c as #2403", "try #2403"},
-			steps:   []string{"begun #2400", "merged a #2401", "dropped b #2402", "merged c #2403"},
-			merged:  []BumpTrial{trial("a", 2401), trial("c", 2403)},
-			dropped: []string{"b"},
-			final:   "done", reason: "the trial loop merged a, c and dropped b",
-		},
-		"a trial whose only red checks fail on main too stops the loop, and its group is neither dropped nor remembered": {
-			world:   trialWorld{groups: groups("a", "b", "c"), ends: map[string]trialEnd{"b": {red: mainRed}}},
-			log:     []string{"close #2400", "plan", "open a as #2401", "try #2401", "open b as #2402", "try #2402", "close #2402"},
-			steps:   []string{"begun #2400", "merged a #2401", "skipped b #2402"},
-			merged:  []BumpTrial{trial("a", 2401)},
-			skipped: []string{"b 1 → 2: main turned red: its red checks fail on main too, so the next bump tries it again"},
-			untried: []string{"c 1 → 2: the loop stopped before it"},
-			final:   "done", reason: `the trial loop merged a; then main turned red: the checks "test" of pull request #2402 fail on main too`,
-		},
-		"a trial that did not merge for another reason is closed and named": {
-			world:   trialWorld{groups: groups("a", "b"), ends: map[string]trialEnd{"a": {why: "sebastian closed it"}}},
-			log:     []string{"close #2400", "plan", "open a as #2401", "try #2401", "close #2401", "open b as #2402", "try #2402"},
-			steps:   []string{"begun #2400", "skipped a #2401", "merged b #2402"},
-			merged:  []BumpTrial{trial("b", 2402)},
-			skipped: []string{"a 1 → 2: sebastian closed it"},
-			final:   "done", reason: "the trial loop merged b",
-		},
-		"a group the lookup no longer moves is skipped with no pull request": {
-			world:   trialWorld{groups: groups("a", "b"), skips: map[string]string{"a": "on main m2 no pin of it moved"}},
-			log:     []string{"close #2400", "plan", "open a: skip", "open b as #2401", "try #2401"},
-			steps:   []string{"begun #2400", "skipped a #0", "merged b #2401"},
-			merged:  []BumpTrial{trial("b", 2401)},
-			skipped: []string{"a 1 → 2: on main m2 no pin of it moved"},
-			final:   "done", reason: "the trial loop merged b",
-		},
-		"a trial found merged when the loop closes it counts as merged": {
-			world:  trialWorld{groups: groups("a"), ends: map[string]trialEnd{"a": {why: "the merge failed"}}, landed: map[int64]bool{2401: true}},
-			log:    []string{"close #2400", "plan", "open a as #2401", "try #2401", "close #2401"},
-			steps:  []string{"begun #2400", "merged a #2401"},
-			merged: []BumpTrial{trial("a", 2401)},
-			final:  "done", reason: "the trial loop merged a",
-		},
-		"a decision on the card ends the loop before the next group": {
-			world:   trialWorld{groups: groups("a", "b"), stop: "issue closed without merge"},
-			log:     []string{"close #2400", "plan", "open a as #2401", "try #2401"},
-			steps:   []string{"begun #2400", "merged a #2401"},
-			merged:  []BumpTrial{trial("a", 2401)},
-			untried: []string{"b 1 → 2: the loop stopped before it"},
-			final:   "done", reason: "the trial loop merged a; then the trial loop stopped: issue closed without merge",
-		},
-		"a decision during a trial ends the loop with its words": {
-			world:   trialWorld{groups: groups("a", "b"), ends: map[string]trialEnd{"a": {final: "closed", why: "sebastian closed the card's issue"}}},
-			log:     []string{"close #2400", "plan", "open a as #2401", "try #2401", "close #2401"},
-			steps:   []string{"begun #2400"},
-			untried: []string{"b 1 → 2: the loop stopped before it"},
-			final:   "closed", reason: "sebastian closed the card's issue",
-		},
-		"the loop starts no trial a day after its run started": {
-			world:   trialWorld{groups: groups("a", "b", "c"), clock: loopStart, perTrial: 12 * time.Hour},
-			log:     []string{"close #2400", "plan", "open a as #2401", "try #2401", "open b as #2402", "try #2402"},
-			steps:   []string{"begun #2400", "merged a #2401", "merged b #2402"},
-			merged:  []BumpTrial{trial("a", 2401), trial("b", 2402)},
-			untried: []string{"c 1 → 2: the loop starts no trial a day after its run started"},
-			final:   "done", reason: "the trial loop merged a, b",
-		},
-		"each group dropped closes the card": {
-			world:   trialWorld{groups: groups("a", "b"), ends: map[string]trialEnd{"a": {red: testRed}, "b": {red: testRed}}},
-			log:     []string{"close #2400", "plan", "open a as #2401", "try #2401", "close #2401", "open b as #2402", "try #2402", "close #2402"},
-			steps:   []string{"begun #2400", "dropped a #2401", "dropped b #2402"},
-			dropped: []string{"a", "b"},
-			final:   "closed", reason: "the trial loop merged no group and dropped a, b",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := c.world
-			w.pr = 2400
-			if w.clock.IsZero() {
-				w.clock = time.Date(2026, 12, 6, 7, 0, 0, 0, time.UTC)
-			}
-			o := bumpLoop(&w, BumpOutcome{PR: 2400, Red: testRed}, false)
-			if !slices.Equal(w.log, c.log) {
-				t.Errorf("log\n%q\nwant\n%q", w.log, c.log)
-			}
-			if !slices.Equal(w.steps, c.steps) {
-				t.Errorf("steps %q, want %q", w.steps, c.steps)
-			}
-			if !reflect.DeepEqual(o.Merged, c.merged) {
-				t.Errorf("merged %+v, want %+v", o.Merged, c.merged)
-			}
-			var dropped []string
-			for _, d := range o.Dropped {
-				dropped = append(dropped, d.Group)
-				if !reflect.DeepEqual(d.Checks, testRed) {
-					t.Errorf("drop %+v: want its failed check %v", d, testRed)
-				}
-			}
-			if !slices.Equal(dropped, c.dropped) || !slices.Equal(o.Skipped, c.skipped) || !slices.Equal(o.Untried, c.untried) {
-				t.Errorf("dropped %v, skipped %q, untried %q; want %v, %q, %q", dropped, o.Skipped, o.Untried, c.dropped, c.skipped, c.untried)
-			}
-			if final, reason := o.end(); final != c.final || reason != c.reason {
-				t.Errorf("end %q %q, want %q %q", final, reason, c.final, c.reason)
-			}
-			if o.PR != 2400 || !reflect.DeepEqual(o.Red, testRed) {
-				t.Errorf("outcome %d %v: want the bump's pull request and its red checks", o.PR, o.Red)
-			}
-		})
-	}
-}
-
-// When each check of the bump's pull request that failed after its re-run
-// fails on main too, main is red, which no group caused: the loop records
-// its start, closes the pull request, reads no plan and tries no group,
-// and the card ends closed with main named. Nothing is remembered as
-// dropped.
-func TestARedMainStartsNoTrial(t *testing.T) {
-	w := trialWorld{groups: groups("a"), pr: 2400}
-	o := bumpLoop(&w, BumpOutcome{PR: 2400, Red: mainRed}, false)
-	if want := []string{"close #2400"}; !slices.Equal(w.log, want) {
-		t.Errorf("log %q, want %q", w.log, want)
-	}
-	if want := []string{"begun #2400"}; !slices.Equal(w.steps, want) {
-		t.Errorf("steps %q, want %q", w.steps, want)
-	}
-	if len(o.Merged)+len(o.Dropped)+len(o.Skipped) != 0 {
-		t.Errorf("outcome %+v: want no group tried", o)
-	}
-	want := `main is red: the checks "test" of pull request #2400 fail on main too, so no group was tried alone`
-	if final, reason := o.end(); final != "closed" || reason != want {
-		t.Errorf("end %q %q, want closed %q", final, reason, want)
-	}
-	note := `the checks "test" of #2400 failed after one re-run and fail on main too: main is red, so no group was tried alone, and the next bump tries every group again`
-	if got := o.note(); got != note {
-		t.Errorf("note %q, want %q", got, note)
-	}
-}
-
-// A restarted run of the card goes back into the loop: it records no new
-// start, closes the bump's pull request again (a closed one is no error),
-// takes what the loop did before from the plan's Earlier, and tries the
-// groups the plan names, which leaves out the groups the loop ended.
-func TestARestartedRunResumesTheLoop(t *testing.T) {
-	p := groups("b")
-	p.Earlier = BumpOutcome{Merged: []BumpTrial{trial("a", 2401)}}
-	w := trialWorld{groups: p, pr: 2401}
-	o := bumpLoop(&w, BumpOutcome{PR: 2400, Red: testRed}, true)
-	if want := []string{"close #2400", "plan", "open b as #2402", "try #2402"}; !slices.Equal(w.log, want) {
-		t.Errorf("log %q, want %q", w.log, want)
-	}
-	if want := []string{"merged b #2402"}; !slices.Equal(w.steps, want) {
-		t.Errorf("steps %q, want %q", w.steps, want)
-	}
-	if final, reason := o.end(); final != "done" || reason != "the trial loop merged a, b" || o.PR != 2400 {
-		t.Errorf("end %q %q, pr %d: want a and b merged", final, reason, o.PR)
-	}
-}
-
-// A group that waits for a member and did not move is no group of the
-// plan (bump.Bump leaves it out of Report.Groups): the loop opens no trial
-// for it and names it in the report as waiting.
-func TestAGroupThatWaitsForAMemberIsNotTried(t *testing.T) {
-	waiting := []string{"group go: 1.26.12 is missing from docker.io/library/golang"}
-	p := groups("buildkit")
-	p.Waiting = waiting
-	w := trialWorld{groups: p, pr: 2400}
-	o := bumpLoop(&w, BumpOutcome{PR: 2400, Red: testRed}, false)
-	want := []string{"close #2400", "plan", "open buildkit as #2401", "try #2401"}
-	if !slices.Equal(w.log, want) || !slices.Equal(o.Waiting, waiting) {
-		t.Errorf("log %q, waiting %q: want buildkit alone tried and go named as waiting", w.log, o.Waiting)
-	}
-}
-
-// A pull request the factory cannot close stops the loop: the bump's own
-// before any plan, a trial's before the next group. The stop names the
-// pull request, not Forgejo's answer.
-func TestAPullRequestThatDoesNotCloseStopsTheLoop(t *testing.T) {
-	w := trialWorld{groups: groups("a"), pr: 2400, closeFail: map[int64]bool{2400: true}}
-	o := bumpLoop(&w, BumpOutcome{PR: 2400, Red: testRed}, false)
-	if want := []string{"close #2400"}; !slices.Equal(w.log, want) || o.Stop != "the factory could not close pull request #2400" {
-		t.Errorf("log %q, stop %q", w.log, o.Stop)
-	}
-	if final, reason := o.end(); final != "failed" || reason != "the trial loop stopped: the factory could not close pull request #2400" {
-		t.Errorf("end %q %q", final, reason)
-	}
-	w = trialWorld{groups: groups("a", "b"), pr: 2400, ends: map[string]trialEnd{"a": {red: testRed}}, closeFail: map[int64]bool{2401: true}}
-	o = bumpLoop(&w, BumpOutcome{PR: 2400, Red: testRed}, false)
-	if want := []string{"close #2400", "plan", "open a as #2401", "try #2401", "close #2401"}; !slices.Equal(w.log, want) ||
-		!slices.Equal(o.Untried, []string{"b 1 → 2: the loop stopped before it"}) {
-		t.Errorf("log %q, untried %q", w.log, o.Untried)
-	}
-	if final, reason := o.end(); final != "failed" || reason != "the trial loop stopped: the factory could not close pull request #2401" {
-		t.Errorf("end %q %q", final, reason)
-	}
-}
-
-// The report names what merged, each dropped group with its failed check
-// and, with tails, the log's last lines in a fence no line of the log
-// closes, each group not tried to the end, each group not tried, each
-// group that waits for a member, and each version tried again after an
-// earlier drop.
-func TestTheTrialLoopsReport(t *testing.T) {
-	o := BumpOutcome{
-		PR:     2400,
-		Red:    []FailedCheck{{Name: "pr / test (pull_request)"}},
-		Merged: []BumpTrial{{Move: bump.Move{Group: "buildkit", From: "v0.34.2", To: "v0.35.1"}, PR: 2401}},
-		Dropped: []BumpDrop{{Move: bump.Move{Group: "go", From: "1.26.10", To: "1.26.11"}, PR: 2402,
-			Checks: []FailedCheck{{Name: "pr / test (pull_request)", Tail: "--- FAIL: TestX\n```\nFAIL\n"}}}},
-		Skipped: []string{"docker.io/library/debian:bookworm-slim: on main abc1234 no pin moved"},
-		Untried: []string{"node v24.22.2 → v24.22.3: the loop starts no trial a day after its run started"},
-		Waiting: []string{"group cilium: v1.20.6 is missing from quay.io/cilium/operator-generic"},
-		Again: []BumpDrop{{Move: bump.Move{Group: "go", From: "1.26.10", To: "1.26.11"}, PR: 2302, At: time.Date(2026, 11, 29, 6, 40, 0, 0, time.UTC),
-			Checks: []FailedCheck{{Name: "pr / test (pull_request)", OnMain: true}}}},
-	}
-	head := `The checks "pr / test (pull_request)" of pull request #2400, which moved every group, failed after one re-run. The factory closed it and deleted its branch. Then it tried each group alone on the current main, one after the other.
-
-Merged, each alone:
-- buildkit v0.34.2 → v0.35.1, pull request #2401
-
-Dropped, so main keeps the old version:
-- go 1.26.10 → 1.26.11, pull request #2402: the checks "pr / test (pull_request)" failed after one re-run
-
-Not tried to the end, so main keeps the old version:
-- docker.io/library/debian:bookworm-slim: on main abc1234 no pin moved
-
-Not tried, so the next bump tries them:
-- node v24.22.2 → v24.22.3: the loop starts no trial a day after its run started
-
-A group moves only to a version that each of its lines has. These groups wait for a line:
-- group cilium: v1.20.6 is missing from quay.io/cilium/operator-generic
-
-Tried again: an earlier trial loop dropped these versions. The factory tries the same version again only by its checks, with no session, and that costs one run of the checks:
-- go 1.26.10 → 1.26.11: dropped on 2026-11-29, after the checks "pr / test (pull_request)" (it fails on main too) failed on pull request #2302`
-	if got := o.Text(false); got != head {
-		t.Errorf("text\n%s\nwant\n%s", got, head)
-	}
-	tails := head + "\n\nThe last lines of the log of check \"pr / test (pull_request)\" of go:\n\n````\n--- FAIL: TestX\n```\nFAIL\n````"
-	if got := o.Text(true); got != tails {
-		t.Errorf("text with tails\n%s\nwant\n%s", got, tails)
-	}
-	note := `the checks "pr / test (pull_request)" of #2400 failed after one re-run, so each group was tried alone: moved buildkit v0.34.2 → v0.35.1; ` +
-		`dropped go 1.26.10 → 1.26.11 (the checks "pr / test (pull_request)" failed on #2402); ` +
-		`not tried to the end: docker.io/library/debian:bookworm-slim: on main abc1234 no pin moved; ` +
-		`not tried, so the next bump tries them: node v24.22.2 → v24.22.3: the loop starts no trial a day after its run started; ` +
-		`waiting for a member: group cilium: v1.20.6 is missing from quay.io/cilium/operator-generic; ` +
-		`tried again by one run of the checks, with no session: go 1.26.10 → 1.26.11`
-	if got := o.note(); got != note {
-		t.Errorf("note\n%s\nwant\n%s", got, note)
-	}
-}
 
 // A move reads as its group and versions; a line of no group, whose key is
 // its pin, reads without the version twice.
@@ -402,286 +45,539 @@ func TestRetriedAreTheDropsOfTheSameVersion(t *testing.T) {
 	}
 }
 
-// The bump's card is a card of source bump from its filing on: the
-// factory's pull request card, which Reconcile tells from its row alone,
-// with no routine run read, and whose run starts no session.
-func TestTheBumpsCardHasSourceBump(t *testing.T) {
-	b := newBumpRun(t, bumped)
-	if _, err := b.r.RoutineRun(context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: time.Now()}); err != nil {
-		t.Fatal(err)
+// The moves of the report tests.
+var (
+	kitMove    = bump.Move{Group: "buildkit", From: "v0.34.2", To: "v0.35.1"}
+	goMove     = bump.Move{Group: "go", From: "1.26.10", To: "1.26.11"}
+	nodeMove   = bump.Move{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.3"}
+	pgMove     = bump.Move{Group: "postgresql", From: "18.1", To: "18.2"}
+	pyMove     = bump.Move{Group: "python", From: "3.14.0", To: "3.14.1"}
+	rustMove   = bump.Move{Group: "rust", From: "1.92.0", To: "1.93.0"}
+	lintMove   = bump.Move{Group: "golangci-lint", From: "v2.6.0", To: "v2.7.0"}
+	testRed    = []FailedCheck{{Name: "pr / test (pull_request)", Tail: "--- FAIL: TestX"}}
+	combinedOf = BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []bump.Move{kitMove, goMove, nodeMove, pgMove, pyMove, rustMove, lintMove},
+		Waiting: []string{"group redis: 8.4.1 is missing from docker.io/library/redis"}}
+)
+
+// The report of a run whose combined pull request stayed red names each
+// group by how its own card ended, with its pull request: merged, dropped
+// with the check that failed, main red, no decision within the run's day,
+// a card that ended another way, a group the current main no longer moves,
+// a group not tried with why, and the groups that wait for a line, then
+// the spend against the budget. Its note says the same on one line.
+func TestTheBumpReportNamesEveryEnd(t *testing.T) {
+	rep := BumpReport{Run: 12, Card: combinedOf, End: BumpCard{Status: "closed", Red: true, Checks: testRed}, SpentEUR: 1.25, BudgetEUR: 5,
+		Tried: []BumpTried{
+			{Move: kitMove, Issue: 72, PR: 2401, End: trialMerged, Card: BumpCard{Status: "done"}},
+			{Move: goMove, Issue: 73, PR: 2402, End: trialDropped, Card: BumpCard{Status: "closed", Red: true, Checks: testRed}},
+			{Move: nodeMove, Issue: 74, PR: 2403, End: trialNoDecision, Card: BumpCard{Status: "closed", Closed: true}},
+			{Move: pgMove, Issue: 75, PR: 2404, End: trialEnded, Card: BumpCard{Status: "closed"}},
+			{Move: pyMove, End: trialNothing, Why: "on main m2 no pin moved"},
+			{Move: lintMove, Issue: 76, PR: 2405, End: trialMainRed, Card: BumpCard{Status: "closed", Red: true, Checks: []FailedCheck{{Name: "lint", OnMain: true}}}},
+			{Move: rustMove, End: trialUntried, Why: "main is red, so the run tried no further group"},
+		}}
+	want := `Nothing for you. Update the fixed versions, run 12.
+
+The checks "pr / test (pull_request)" of pull request #2400, which moved every group, failed after one re-run. The factory closed it and tried each group alone on the current main, each on its own card, one after the other.
+
+Merged, each alone:
+- buildkit v0.34.2 → v0.35.1, pull request #2401
+
+Dropped, so main keeps the old version:
+- go 1.26.10 → 1.26.11, pull request #2402: the checks "pr / test (pull_request)" failed after one re-run
+
+Main turned red, so the run stopped:
+- golangci-lint v2.6.0 → v2.7.0, pull request #2405: the checks "lint" fail on main too
+
+No decision within the run's day, so main keeps the old version:
+- node v24.22.2 → v24.22.3, pull request #2403
+
+Ended with no merge, so main keeps the old version:
+- postgresql 18.1 → 18.2, pull request #2404: card #75 ended closed
+
+Nothing to move on the current main:
+- python 3.14.0 → 3.14.1: on main m2 no pin moved
+
+Not tried, so the next bump tries them:
+- rust 1.92.0 → 1.93.0: main is red, so the run tried no further group
+
+A group moves only to a version that each of its lines has. These groups wait for a line:
+- group redis: 8.4.1 is missing from docker.io/library/redis
+
+The run's cards spent 1.25 EUR of its budget of 5.00 EUR.`
+	if got := rep.Text("Update the fixed versions"); got != want {
+		t.Errorf("text\n%s\nwant\n%s", got, want)
 	}
-	card := bumpCard(t, b.store)
-	if card.Source != SourceBump || !factoryPRSources(card.Source) || !RoutineSource(card.Source) {
-		t.Fatalf("card source %q: want bump, a factory pull request's and a routine's card", card.Source)
+	note := "the checks of #2400 failed after one re-run, so each group was tried alone: merged: buildkit v0.34.2 → v0.35.1; dropped: go 1.26.10 → 1.26.11; " +
+		"main turned red: golangci-lint v2.6.0 → v2.7.0; no decision: node v24.22.2 → v24.22.3; ended with no merge: postgresql 18.1 → 18.2; " +
+		"nothing to move: python 3.14.0 → 3.14.1; not tried: rust 1.92.0 → 1.93.0"
+	if got := rep.note(); got != note {
+		t.Errorf("note\n%s\nwant\n%s", got, note)
 	}
-	rt, _ := b.r.cfg.Policy().Routine(codeProject, "weekly-bump")
-	if rt.Pass != policy.PassBump {
-		t.Fatalf("the fixture's weekly bump is pass %q", rt.Pass)
+	at := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	if got := rep.drops(at); !reflect.DeepEqual(got, []BumpDrop{{Move: goMove, PR: 2402, Checks: testRed, At: at}}) {
+		t.Errorf("drops %+v: want go alone, which failed a check; a group with no decision is no drop", got)
+	}
+	if !rep.merged() {
+		t.Error("a run that merged a trial merged")
 	}
 }
 
-// trialRun is a bump run whose card was filed on pull request #2400, which
-// the forge holds open on the card's branch, with the card's events in the
-// store: the world of the trial loop's activities.
-func trialRun(t *testing.T, more ...bump.Result) (*bumpRun, Task) {
-	t.Helper()
-	b := newBumpRun(t, bumped, more...)
-	if _, err := b.r.RoutineRun(context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	card := bumpCard(t, b.store)
-	b.forge.prs = map[int64]*forgePR{2400: {state: "open", ref: taskBranch(card)}}
-	b.r.timeline = &Timeline{Objects: &fakeObjectStore{}, Events: b.store, Store: b.store}
-	return b, card
-}
-
-// trialSteps are the trial loop's steps on card id, oldest first.
-func trialSteps(t *testing.T, s *fakeStore, id string) []BumpStep {
-	t.Helper()
-	var out []BumpStep
-	for _, e := range s.events {
-		if e.TaskID == id && e.Kind == EventBumpStep {
-			st, err := stepOf(e)
-			if err != nil {
-				t.Fatal(err)
+// The report of a run whose combined pull request ended without a red
+// check of its own says how, and tries no group alone.
+func TestTheBumpReportOfACombinedCardThatEnded(t *testing.T) {
+	for name, c := range map[string]struct {
+		end        BumpCard
+		head, note string
+		merged     bool
+	}{
+		"merged": {BumpCard{Status: "done"}, "Pull request #2400 moved every group, and it merged.\n\nMoved:\n- buildkit v0.34.2 → v0.35.1\n- go 1.26.10 → 1.26.11",
+			"pull request #2400 merged: buildkit v0.34.2 → v0.35.1, go 1.26.10 → 1.26.11", true},
+		"main red": {BumpCard{Status: "closed", Red: true, Checks: []FailedCheck{{Name: "lint", OnMain: true}}},
+			`The checks "lint" of pull request #2400, which moved every group, failed after one re-run, and they fail on main too. Main is red, which no group caused, so the factory closed the pull request and tried no group alone. The next bump tries every group again.`,
+			"the checks of #2400 failed after one re-run and fail on main too: main is red, so no group was tried alone", false},
+		"no decision": {BumpCard{Status: "closed", Closed: true},
+			"Pull request #2400, which moved every group, got no decision before the bump's next run. The factory closed it and tried no group alone. The next bump tries every group again.",
+			"#2400 got no decision before the next run, so the factory closed it", false},
+		"closed by a human": {BumpCard{Status: "closed"},
+			"Card #71 of pull request #2400, which moved every group, ended closed with no merge, and no check failed. The factory tried no group alone.",
+			"card #71 ended closed with no merge, so no group was tried alone", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rep := BumpReport{Run: 3, Card: BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []bump.Move{kitMove, goMove}}, End: c.end}
+			if want := "Nothing for you. Bump, run 3.\n\n" + c.head; rep.Text("Bump") != want {
+				t.Errorf("text\n%s\nwant\n%s", rep.Text("Bump"), want)
 			}
-			out = append(out, st)
+			if rep.note() != c.note || rep.merged() != c.merged {
+				t.Errorf("note %q merged %v, want %q %v", rep.note(), rep.merged(), c.note, c.merged)
+			}
+		})
+	}
+}
+
+// loopRig runs a bump run's loop in a test workflow over a script of its
+// cards: each card's statuses in turn as BumpCard reads them, the last
+// one standing, with the spend of each. A close of a card ends it closed
+// at the next read. It records the trials filed, the cards closed and the
+// report.
+type loopRig struct {
+	env      *testsuite.TestWorkflowEnvironment
+	cards    map[string][]BumpCard
+	reads    map[string]int
+	trials   []string
+	closed   []string
+	closedAt []time.Time
+	skip     map[string]string
+	reports  []BumpReport
+}
+
+func newLoopRig(t *testing.T) *loopRig {
+	var ts testsuite.WorkflowTestSuite
+	l := &loopRig{env: ts.NewTestWorkflowEnvironment(), cards: map[string][]BumpCard{}, reads: map[string]int{}, skip: map[string]string{}}
+	l.env.RegisterWorkflowWithOptions(func(ctx workflow.Context, in RoutineRunInput, b BumpRun) error { return bumpLoop(ctx, in, b) },
+		workflow.RegisterOptions{Name: "loop"})
+	l.env.RegisterActivityWithOptions(func(ctx context.Context, in RoutineRunInput, n int, group string, combined int64) (BumpFiled, error) {
+		l.trials = append(l.trials, group)
+		if why := l.skip[group]; why != "" {
+			return BumpFiled{Skip: why}, nil
+		}
+		i := int64(len(l.trials))
+		m := map[string]bump.Move{"buildkit": kitMove, "go": goMove, "node v24.22.2": nodeMove}[group]
+		return BumpFiled{TaskID: "t-" + group, Issue: 71 + i, PR: 2400 + i, Moves: []bump.Move{m}}, nil
+	}, activity.RegisterOptions{Name: ActivityBumpTrial})
+	l.env.RegisterActivityWithOptions(func(ctx context.Context, taskID string) (BumpCard, error) {
+		script := l.cards[taskID]
+		c := script[min(l.reads[taskID], len(script)-1)]
+		l.reads[taskID]++
+		if slices.Contains(l.closed, taskID) && !Final(c.Status) {
+			c.Status = "closed"
+		}
+		return c, nil
+	}, activity.RegisterOptions{Name: ActivityBumpCard})
+	l.env.RegisterActivityWithOptions(func(ctx context.Context, taskID, why string) error {
+		l.closed, l.closedAt = append(l.closed, taskID), append(l.closedAt, l.env.Now())
+		return nil
+	}, activity.RegisterOptions{Name: ActivityBumpClose})
+	l.env.RegisterActivityWithOptions(func(ctx context.Context, in RoutineRunInput, rep BumpReport) error {
+		l.reports = append(l.reports, rep)
+		return nil
+	}, activity.RegisterOptions{Name: ActivityBumpReport})
+	return l
+}
+
+// run runs the loop of a run that began now, with its combined card t-c
+// of buildkit, go and node, its day a day long and its budget budget.
+func (l *loopRig) run(t *testing.T, budget float64) BumpReport {
+	t.Helper()
+	start := l.env.Now()
+	l.env.ExecuteWorkflow("loop", RoutineRunInput{Project: codeProject, Routine: "weekly-bump"},
+		BumpRun{Run: 4, Card: BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []bump.Move{kitMove, goMove, nodeMove}},
+			Until: start.Add(bumpDay), CardUntil: start.Add(6 * 24 * time.Hour), BudgetEUR: budget})
+	if err := l.env.GetWorkflowError(); err != nil || len(l.reports) != 1 {
+		t.Fatalf("loop error %v, reports %+v", err, l.reports)
+	}
+	return l.reports[0]
+}
+
+// ends are the groups of rep with how each ended.
+func ends(rep BumpReport) []string {
+	var out []string
+	for _, tr := range rep.Tried {
+		out = append(out, tr.Move.Group+": "+tr.End)
+	}
+	return out
+}
+
+var redCombined = BumpCard{Status: "closed", Red: true, Checks: testRed, SpentEUR: 0.4}
+
+// A combined card that closed on a red check, which main passes, makes the
+// run try each group on its own card, one after the other: the next card is
+// filed only when the one before ended. The green trial merges, the red one
+// is dropped, and the run reports both with the spend of every card.
+func TestTheRunTriesEachGroupOnItsOwnCard(t *testing.T) {
+	l := newLoopRig(t)
+	l.cards["t-c"] = []BumpCard{{Status: "running"}, redCombined}
+	l.cards["t-buildkit"] = []BumpCard{{Status: "in-review"}, {Status: "in-review"}, {Status: "done", SpentEUR: 0.3}}
+	l.cards["t-go"] = []BumpCard{{Status: "running"}, {Status: "closed", Red: true, Checks: testRed, SpentEUR: 0.1}}
+	l.cards["t-node v24.22.2"] = []BumpCard{{Status: "done", SpentEUR: 0.2}}
+	rep := l.run(t, 0)
+	if want := []string{"buildkit: merged", "go: dropped", "node v24.22.2: merged"}; !slices.Equal(ends(rep), want) {
+		t.Errorf("ends %v, want %v", ends(rep), want)
+	}
+	if !slices.Equal(l.trials, []string{"buildkit", "go", "node v24.22.2"}) || len(l.closed) != 0 {
+		t.Errorf("trials %v, closed %v: want the three in order and none closed", l.trials, l.closed)
+	}
+	// each trial was filed after the card before it ended
+	if l.reads["t-buildkit"] != 3 || l.reads["t-go"] != 2 {
+		t.Errorf("reads %v: want buildkit read to its end before go was filed", l.reads)
+	}
+	if rep.Tried[0].PR != 2401 || rep.Tried[1].PR != 2402 || rep.SpentEUR < 0.999 || rep.SpentEUR > 1.001 {
+		t.Errorf("report %+v: want each trial's pull request and 1.00 EUR spent", rep)
+	}
+}
+
+// A trial that waits past the run's day for its approval, its turn or a
+// human is closed by the run: its card ends closed, which closes its pull
+// request, withdraws its approval and deletes its branch. The report names
+// it as no decision, and the next group is not tried, as the day is over.
+func TestTheRunClosesATrialThatGotNoDecisionWithinItsDay(t *testing.T) {
+	l := newLoopRig(t)
+	l.cards["t-c"] = []BumpCard{redCombined}
+	l.cards["t-buildkit"] = []BumpCard{{Status: "in-review"}}
+	start := l.env.Now()
+	rep := l.run(t, 0)
+	if want := []string{"buildkit: no decision", "go: not tried", "node v24.22.2: not tried"}; !slices.Equal(ends(rep), want) {
+		t.Errorf("ends %v, want %v", ends(rep), want)
+	}
+	if !slices.Equal(l.closed, []string{"t-buildkit"}) || l.closedAt[0].Before(start.Add(bumpDay)) || l.closedAt[0].After(start.Add(bumpDay+bumpPoll)) {
+		t.Errorf("closed %v at %v: want buildkit's card closed at the end of the day", l.closed, l.closedAt)
+	}
+	if rep.Tried[1].Why != "the run files no card a day after it began" || len(rep.drops(start)) != 0 {
+		t.Errorf("report %+v: want go not tried for the day, and no drop", rep)
+	}
+}
+
+// A run stops filing trials once its cards spent its budget, and the
+// report says so; a group the current main no longer moves files nothing.
+func TestTheRunFilesNoTrialPastItsBudget(t *testing.T) {
+	l := newLoopRig(t)
+	l.skip["buildkit"] = "on main m2 no pin moved"
+	l.cards["t-c"] = []BumpCard{redCombined}
+	l.cards["t-go"] = []BumpCard{{Status: "done", SpentEUR: 0.7}}
+	rep := l.run(t, 1)
+	if want := []string{"buildkit: nothing", "go: merged", "node v24.22.2: not tried"}; !slices.Equal(ends(rep), want) {
+		t.Errorf("ends %v, want %v", ends(rep), want)
+	}
+	if !slices.Equal(l.trials, []string{"buildkit", "go"}) || rep.Tried[2].Why != "the run's cards spent 1.10 EUR, which reached its budget of 1.00 EUR" {
+		t.Errorf("trials %v, report %+v", l.trials, rep)
+	}
+}
+
+// A trial whose red checks fail on main too stops the run: main is red,
+// which no group caused, so no later group is tried, and nothing is
+// dropped.
+func TestARedMainStopsTheRun(t *testing.T) {
+	l := newLoopRig(t)
+	l.cards["t-c"] = []BumpCard{redCombined}
+	l.cards["t-buildkit"] = []BumpCard{{Status: "closed", Red: true, Checks: []FailedCheck{{Name: "lint", OnMain: true}}}}
+	rep := l.run(t, 0)
+	if want := []string{"buildkit: main red", "go: not tried", "node v24.22.2: not tried"}; !slices.Equal(ends(rep), want) || len(rep.drops(time.Now())) != 0 {
+		t.Errorf("ends %v, drops %v, want %v and none", ends(rep), rep.drops(time.Now()), want)
+	}
+}
+
+// A combined card that merged, that closed on checks main fails too, or
+// that ended another way files no trial. One that waits past its bound is
+// closed there and files none either.
+func TestACombinedCardThatDidNotStayRedFilesNoTrial(t *testing.T) {
+	for name, c := range map[string]struct {
+		script []BumpCard
+		closed bool
+	}{
+		"merged":         {script: []BumpCard{{Status: "in-review"}, {Status: "done"}}},
+		"main red":       {script: []BumpCard{{Status: "closed", Red: true, Checks: []FailedCheck{{Name: "lint", OnMain: true}}}}},
+		"closed by hand": {script: []BumpCard{{Status: "closed"}}},
+		"no decision":    {script: []BumpCard{{Status: "in-review"}}, closed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newLoopRig(t)
+			l.cards["t-c"] = c.script
+			start := l.env.Now()
+			rep := l.run(t, 0)
+			if len(l.trials) != 0 || len(rep.Tried) != 0 {
+				t.Errorf("trials %v, tried %+v: want none", l.trials, rep.Tried)
+			}
+			if c.closed != (len(l.closed) == 1) || c.closed && l.closedAt[0].Before(start.Add(6*24*time.Hour)) || c.closed && !rep.End.Closed {
+				t.Errorf("closed %v at %v, end %+v: want closed only at the card's own bound", l.closed, l.closedAt, rep.End)
+			}
+		})
+	}
+}
+
+// The combined card's bound is two hours before the routine's next run,
+// and the trials' bound the run's day, or that same instant when it comes
+// first: the run ends before the next run is due, so its hold never holds
+// a later week.
+func TestABumpRunEndsBeforeTheNextRunIsDue(t *testing.T) {
+	loc := time.UTC
+	weekly := policy.Routine{Name: "weekly-bump", Schedule: []policy.Trigger{{Cron: "0 6 * * 0"}}, BudgetEUR: 5}
+	started := time.Date(2026, 12, 6, 6, 0, 0, 0, loc)
+	b := bumpBounds(weekly, 3, started, loc, BumpFiled{TaskID: "t-c"})
+	if want := time.Date(2026, 12, 13, 4, 0, 0, 0, loc); !b.CardUntil.Equal(want) || !b.Until.Equal(started.Add(bumpDay)) || b.BudgetEUR != 5 {
+		t.Errorf("bounds %+v: want the card's at %v, the trials' a day after the start", b, want)
+	}
+	daily := policy.Routine{Name: "daily", Schedule: []policy.Trigger{{Cron: "0 6 * * *"}}}
+	if b := bumpBounds(daily, 3, started, loc, BumpFiled{}); !b.Until.Equal(started.Add(22*time.Hour)) || !b.CardUntil.Equal(b.Until) {
+		t.Errorf("a daily bump's bounds %+v: want both 22 hours after its start", b)
+	}
+	merges := policy.Routine{Name: "on-merges", Schedule: []policy.Trigger{{Merges: 20}}}
+	if b := bumpBounds(merges, 3, started, loc, BumpFiled{}); !b.Until.Equal(started.Add(bumpDay)) || !b.CardUntil.Equal(b.Until) {
+		t.Errorf("a bump with no cron's bounds %+v: want both a day after its start", b)
+	}
+}
+
+// trialRun is the code project's runner with the weekly bump over bumped,
+// whose timeline writes its events into the store, as factoryd's does.
+func trialRun(t *testing.T) *bumpRun {
+	b := newBumpRun(t, bumped)
+	b.r.timeline.Events = b.store
+	return b
+}
+
+// storeEvents are the store's events of kind.
+func storeEvents(s *fakeStore, kind string) []Event {
+	var out []Event
+	for _, e := range s.events {
+		if e.Kind == kind {
+			out = append(out, e)
 		}
 	}
 	return out
 }
 
-// BumpTrial opens the group's trial from the current main: the lookup of
-// the group alone, its commit on the card's branch, its pull request,
-// which the card's row then names with no merge commit, and the step that
-// names it on the card. A second run, as after a worker that died, closes
-// the pull request the first left open on the branch with a comment and
-// opens the trial anew: one trial stays open.
-func TestBumpTrialOpensTheGroupAloneOnTheCard(t *testing.T) {
-	b, card := trialRun(t)
-	ctx := context.Background()
-	// the loop closed the bump's pull request, and an earlier trial merged
-	b.forge.prs[2400].state, b.forge.prs[2400].closer = "closed", "factory-agent"
-	b.store.tasks[card.ID] = func() Task { c := b.store.tasks[card.ID]; c.MergeCommit = "old"; return c }()
-	tr, err := b.r.BumpTrial(ctx, card.ID, "node v24.22.2")
+// A trial's card moves its group alone from the current main: the lookup
+// runs with the group named, and its card of source bump carries a pull
+// request that names the combined one. A second filing, a retried
+// activity, finds the card filed and runs no lookup.
+func TestATrialCardMovesItsGroupAloneOnce(t *testing.T) {
+	b := trialRun(t)
+	ctx, in := context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump"}
+	f, err := b.r.BumpTrial(ctx, in, 4, "node v24.22.2", 2390)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := BumpTrial{Move: bump.Move{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.3"}, PR: 2401, URL: "https://git.example/pulls/2401", Head: "b1", Base: "m1"}
-	if !reflect.DeepEqual(tr, want) {
-		t.Fatalf("trial %+v, want %+v", tr, want)
+	id := bumpTaskID(codeProject, "weekly-bump", 4, "node v24.22.2")
+	want := BumpFiled{TaskID: id, Issue: 71, PR: 2400, Moves: []bump.Move{nodeMove}}
+	if !reflect.DeepEqual(f, want) || !slices.Equal(b.only, []string{"node v24.22.2"}) {
+		t.Fatalf("filed %+v, lookups %q: want %+v from a lookup of node alone", f, b.only, want)
 	}
-	if row := b.store.tasks[card.ID]; row.PRNumber != 2401 || row.MergeCommit != "" {
-		t.Errorf("row pr %d commit %q: want the trial's pull request and no merge commit", row.PRNumber, row.MergeCommit)
+	card := onlyTask(t, b.store)
+	if card.ID != id || card.Source != SourceBump || card.PRNumber != 2400 || len(b.wf.started) != 1 {
+		t.Errorf("card %+v, started %v: want the trial's bump card with its pull request, started", card, b.wf.started)
 	}
-	if got := b.refused[len(b.refused)-1]; got != "{}" && got != "" {
-		t.Errorf("the lookup refused %q: want nothing refused", got)
+	if len(b.forge.pulls) != 1 || b.forge.pulls[0]["title"] != "Move node v24.22.2 → v24.22.3, alone" ||
+		!strings.HasPrefix(b.forge.pulls[0]["body"].(string), "The checks of pull request #2390, which moved every group, failed after one re-run. This pull request moves one group alone on main m1.") {
+		t.Errorf("pulls %v: want the trial's title and the combined pull request named", b.forge.pulls)
 	}
-	steps := trialSteps(t, b.store, card.ID)
-	if len(steps) != 1 || steps[0].Step != bumpStarted || steps[0].PR != 2401 ||
-		steps[0].Line != "Trial started: node v24.22.2 → v24.22.3 alone, pull request #2401 from main m1." {
-		t.Errorf("steps %+v: want the trial's start", steps)
+	again, err := b.r.BumpTrial(ctx, in, 4, "node v24.22.2", 2390)
+	if err != nil || !reflect.DeepEqual(again, want) || len(b.only) != 1 || len(b.forge.pulls) != 1 || len(b.store.tasks) != 1 {
+		t.Errorf("a second filing %+v %v, lookups %q, pulls %d, tasks %d: want the same card, no second lookup", again, err, b.only, len(b.forge.pulls), len(b.store.tasks))
 	}
-	if _, err := b.r.BumpTrial(ctx, card.ID, "node v24.22.2"); err != nil {
-		t.Fatal(err)
-	}
-	var open []int64
-	for n, pr := range b.forge.prs {
-		if pr.state == "open" {
-			open = append(open, n)
-		}
-	}
-	slices.Sort(open)
-	if !slices.Equal(open, []int64{2402}) || b.forge.prs[2401].closer != "factory-agent" ||
-		!slices.Equal(b.forge.prs[2401].comments, []string{"The card's trial loop opens this trial anew from the current main. The factory closes this pull request."}) {
-		t.Errorf("open %v, #2401 %+v: want #2401 closed with its comment and #2402 open", open, b.forge.prs[2401])
-	}
-	if row := b.store.tasks[card.ID]; row.PRNumber != 2402 {
-		t.Errorf("row pr %d, want 2402", row.PRNumber)
+	// the other run's trial of the same group is another card
+	if other := bumpTaskID(codeProject, "weekly-bump", 5, "node v24.22.2"); other == id || bumpTaskID(codeProject, "weekly-bump", 4, "") == id {
+		t.Errorf("ids %s and %s: want one per run and group", other, id)
 	}
 }
 
-// A group the lookup on the current main no longer moves is skipped, with
-// no pull request and no step.
-func TestBumpTrialSkipsAGroupTheLookupNoLongerMoves(t *testing.T) {
-	b, card := trialRun(t, bump.Result{Files: map[string]string{}})
-	tr, err := b.r.BumpTrial(context.Background(), card.ID, "node v24.22.2")
-	if err != nil || tr.Skip == "" || tr.PR != 0 {
-		t.Fatalf("trial %+v, %v: want it skipped", tr, err)
-	}
-	if len(b.forge.prs) != 1 || len(trialSteps(t, b.store, card.ID)) != 0 {
-		t.Errorf("prs %v, steps %v: want no pull request and no step", b.forge.prs, trialSteps(t, b.store, card.ID))
+// A group the current main no longer moves files no trial card.
+func TestATrialOfAGroupMainNoLongerMovesFilesNothing(t *testing.T) {
+	b := newBumpRun(t, bump.Result{Files: map[string]string{}})
+	b.r.timeline.Events = b.store
+	f, err := b.r.BumpTrial(context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump"}, 4, "go", 2390)
+	if err != nil || f.Skip != "on main m1 no pin moved" || len(b.store.tasks) != 0 || len(b.forge.pulls) != 0 {
+		t.Errorf("filed %+v %v, tasks %d, pulls %d: want a skip on main m1 and nothing filed", f, err, len(b.store.tasks), len(b.forge.pulls))
 	}
 }
 
-// BumpClose closes a pull request with its comment, denies the card's
-// pending approval and deletes the card's branch; a second run comments
-// and closes nothing again. A pull request that merged closes nothing and
-// answers true, and a branch another open pull request of the card holds
-// is kept.
-func TestBumpCloseIsSafeToRunTwice(t *testing.T) {
-	b, card := trialRun(t)
+// A bump card records its red checks once, and its run reads them from a
+// closed card alone; the factory's close of a card closes its issue as a
+// recorded close of the factory, and a card that ended closes nothing.
+func TestABumpCardsRedChecksAndItsClose(t *testing.T) {
+	b := trialRun(t)
 	ctx := context.Background()
-	b.store.approvals = append(b.store.approvals, ApprovalRequest{ID: 1, Kind: ApprovalMerge, TaskID: card.ID, Status: "pending"})
+	b.forge.prs = map[int64]*forgePR{71: {state: "open"}}
+	b.store.tasks["t-b"] = Task{ID: "t-b", Repository: "sf/ai-software-factory-code", Kind: "agent", Source: SourceBump, Status: "in-review", IssueNumber: 71, PRNumber: 2400}
+	if c, err := b.r.BumpCard(ctx, "t-b"); err != nil || c.Status != "in-review" || c.Red {
+		t.Fatalf("an open card reads %+v %v", c, err)
+	}
 	for range 2 {
-		merged, err := b.r.BumpClose(ctx, card.ID, 2400, "The checks failed.")
-		if err != nil || merged {
-			t.Fatalf("BumpClose = %v, %v", merged, err)
-		}
-	}
-	if pr := b.forge.prs[2400]; pr.state != "closed" || !slices.Equal(pr.comments, []string{"The checks failed."}) {
-		t.Errorf("#2400 %+v: want it closed with one comment", pr)
-	}
-	if !slices.Equal(b.forge.deleted, []string{taskBranch(card), taskBranch(card)}) {
-		t.Errorf("deleted %v: want the card's branch", b.forge.deleted)
-	}
-	if b.store.approvals[0].Status != "denied" {
-		t.Errorf("approval %+v: want it denied", b.store.approvals[0])
-	}
-	b.forge.prs[2401] = &forgePR{state: "closed", merged: true, commit: "mc1", ref: taskBranch(card)}
-	b.forge.prs[2402] = &forgePR{state: "open", ref: taskBranch(card)}
-	b.forge.deleted = nil
-	if merged, err := b.r.BumpClose(ctx, card.ID, 2401, "The checks failed."); err != nil || !merged || len(b.forge.prs[2401].comments) != 0 {
-		t.Errorf("BumpClose of a merged one = %v, %v, comments %v: want true and nothing written", merged, err, b.forge.prs[2401].comments)
-	}
-	b.forge.prs[2403] = &forgePR{state: "open", ref: "factory/other"}
-	b.forge.prs[2402].state = "closed"
-	b.forge.prs[2404] = &forgePR{state: "open", ref: taskBranch(card)}
-	if _, err := b.r.BumpClose(ctx, card.ID, 2402, "x"); err != nil || len(b.forge.deleted) != 0 {
-		t.Errorf("BumpClose = %v, deleted %v: want the branch of open #2404 kept", err, b.forge.deleted)
-	}
-}
-
-// BumpStep records a step on the card once: a second run of the same step
-// records nothing more.
-func TestBumpStepRecordsEachStepOnce(t *testing.T) {
-	b, card := trialRun(t)
-	s := BumpStep{Step: bumpBegun, PR: 2400, Checks: []FailedCheck{{Name: "test"}}, Line: "The checks failed."}
-	for range 2 {
-		if err := b.r.BumpStep(context.Background(), card.ID, s); err != nil {
+		if err := b.r.BumpRed(ctx, "t-b", testRed); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := trialSteps(t, b.store, card.ID); !reflect.DeepEqual(got, []BumpStep{s}) {
-		t.Errorf("steps %+v, want the one step", got)
+	if n := len(storeEvents(b.store, EventBumpRed)); n != 1 {
+		t.Errorf("%d bump_red events, want one", n)
+	}
+	if err := b.r.BumpClose(ctx, "t-b", bumpTrialClosed); err != nil {
+		t.Fatal(err)
+	}
+	if issue := b.forge.prs[71]; issue.state != "closed" || !slices.Equal(issue.comments, []string{bumpTrialClosed}) ||
+		!slices.ContainsFunc(b.store.intakeEvents, func(e IntakeEvent) bool { return e.TaskID == "t-b" && e.Kind == IntakeFactoryClosed }) {
+		t.Errorf("issue %+v, intake %+v: want #71 closed with the comment as the factory's recorded close", issue, b.store.intakeEvents)
+	}
+	card := b.store.tasks["t-b"]
+	card.Status, card.SpentEUR = "closed", 0.25
+	b.store.tasks["t-b"] = card
+	if c, err := b.r.BumpCard(ctx, "t-b"); err != nil || !reflect.DeepEqual(c, BumpCard{Status: "closed", SpentEUR: 0.25, Red: true, Checks: testRed}) {
+		t.Errorf("the closed card reads %+v %v", c, err)
+	}
+	intake := len(b.store.intakeEvents)
+	if err := b.r.BumpClose(ctx, "t-b", bumpTrialClosed); err != nil || len(b.store.intakeEvents) != intake || len(b.forge.prs[71].comments) != 1 {
+		t.Errorf("a close of an ended card: %v, intake %+v", err, b.store.intakeEvents)
 	}
 }
 
-// BumpPlan reads the lookup on the current main and leaves out each group
-// the loop ended before: one merged, one dropped, one a human closed. A
-// trial left open counts for nothing, and so does one the factory closed;
-// one found merged counts as merged, and its step is recorded. Its bound
-// is a day after the run started, and Earlier is what the loop did.
-func TestBumpPlanResumesFromTheCardsSteps(t *testing.T) {
-	two := bumped
-	two.Report.Groups = []bump.Move{{Group: "a", From: "1", To: "2"}, {Group: "b", From: "1", To: "2"}, {Group: "c", From: "1", To: "2"},
-		{Group: "d", From: "1", To: "2"}, {Group: "e", From: "1", To: "2"}}
-	b := newBumpRun(t, bumped, two)
+// The report ends the run once: the run's outcome and note, the drop in
+// the routine's memory, and one routine_ran event whose poke is the report.
+// A second run of the activity writes nothing and pokes nobody again.
+func TestTheBumpReportEndsTheRunOnce(t *testing.T) {
+	b := trialRun(t)
 	ctx := context.Background()
-	if _, err := b.r.RoutineRun(ctx, RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: time.Now()}); err != nil {
+	run, _, _ := b.store.BeginRoutineRun(ctx, RoutineRun{Project: codeProject, Routine: "weekly-bump", Due: time.Now(), Trigger: "cron"}, true)
+	if err := b.store.RoutineRunFiled(ctx, codeProject, "weekly-bump", run.Run, "t-c", 71, "moved go 1.26.10 → 1.26.11"); err != nil {
 		t.Fatal(err)
 	}
-	card := bumpCard(t, b.store)
-	b.r.timeline = &Timeline{Objects: &fakeObjectStore{}, Events: b.store, Store: b.store}
-	mv := func(g string) bump.Move { return bump.Move{Group: g, From: "1", To: "2"} }
-	b.forge.prs = map[int64]*forgePR{2400: {state: "closed", closer: "factory-agent"},
-		2401: {state: "closed", merged: true}, 2402: {state: "closed", closer: "factory-agent"}, 2403: {state: "closed", closer: "sebastian"},
-		2404: {state: "closed", closer: "factory-agent"}, 2405: {state: "closed", merged: true, commit: "mc5"}}
-	for _, s := range []BumpStep{
-		{Step: bumpBegun, PR: 2400, Checks: testRed},
-		{Step: bumpStarted, Move: mv("a"), PR: 2401}, {Step: bumpMerged, Move: mv("a"), PR: 2401},
-		{Step: bumpStarted, Move: mv("b"), PR: 2402}, {Step: bumpDropped, Move: mv("b"), PR: 2402, Checks: testRed},
-		{Step: bumpStarted, Move: mv("c"), PR: 2403},
-	} {
-		if err := b.r.BumpStep(ctx, card.ID, s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	p, err := b.r.BumpPlan(ctx, card.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []bump.Move{mv("d"), mv("e")}; !reflect.DeepEqual(p.Groups, want) {
-		t.Errorf("groups %v, want d and e: a merged, b dropped, c closed by a human", p.Groups)
-	}
-	if !reflect.DeepEqual(p.Earlier.Merged, []BumpTrial{{Move: mv("a"), PR: 2401}}) || len(p.Earlier.Dropped) != 1 || p.Earlier.Dropped[0].PR != 2402 ||
-		!slices.Equal(p.Earlier.Skipped, []string{"c 1 → 2: sebastian closed pull request #2403"}) {
-		t.Errorf("earlier %+v", p.Earlier)
-	}
-	run, _, _ := b.store.RoutineRunOfTask(ctx, card.ID)
-	if !p.Until.Equal(run.Started.Add(24 * time.Hour)) {
-		t.Errorf("until %v, want a day after the run started at %v", p.Until, run.Started)
-	}
-	// a trial the factory closed before a new trial of its group counts
-	// for nothing, and so does one it closed with no step of its end; one
-	// found merged with no step of its end counts as merged
-	b.forge.prs[2406] = &forgePR{state: "closed", closer: "factory-agent"}
-	for _, s := range []BumpStep{{Step: bumpStarted, Move: mv("d"), PR: 2404}, {Step: bumpStarted, Move: mv("d"), PR: 2405},
-		{Step: bumpStarted, Move: mv("e"), PR: 2406}} {
-		if err := b.r.BumpStep(ctx, card.ID, s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	b.forge.prs[2403].closer = "sebastian"
-	p, err = b.r.BumpPlan(ctx, card.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []bump.Move{mv("e")}; !reflect.DeepEqual(p.Groups, want) || len(p.Earlier.Merged) != 2 || p.Earlier.Merged[1].PR != 2405 ||
-		len(p.Earlier.Skipped) != 1 {
-		t.Errorf("groups %v, merged %+v, skipped %q: want d merged by #2405, e tried again and c alone skipped", p.Groups, p.Earlier.Merged, p.Earlier.Skipped)
-	}
-	if steps := trialSteps(t, b.store, card.ID); steps[len(steps)-1].Step != bumpMerged || steps[len(steps)-1].PR != 2405 {
-		t.Errorf("last step %+v: want #2405 recorded merged", steps[len(steps)-1])
-	}
-}
-
-// BumpEnd records the loop's note on the run and each dropped group in the
-// routine's memory, names the last merged trial's pull request and merge
-// commit on the card's row, which Finish and the chain read, and comments
-// the report once on the card's issue; a second run changes nothing more.
-func TestBumpEndNamesTheLastMergeOnTheCard(t *testing.T) {
-	b, card := trialRun(t)
-	b.forge.prs[2401] = &forgePR{state: "closed", merged: true, commit: "mc1"}
-	b.forge.prs[2402] = &forgePR{state: "closed", merged: true, commit: "mc2"}
-	b.forge.prs[71] = &forgePR{state: "open"}
-	o := BumpOutcome{PR: 2400, Red: testRed, Merged: []BumpTrial{trial("a", 2401), trial("b", 2402)},
-		Dropped: []BumpDrop{{Move: bump.Move{Group: "c", From: "1", To: "2"}, PR: 2403, Checks: testRed}}}
+	rep := BumpReport{Run: run.Run, Card: BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []bump.Move{goMove}}, End: redCombined, SpentEUR: 0.5,
+		Tried: []BumpTried{{Move: goMove, Issue: 72, PR: 2401, End: trialDropped, Card: BumpCard{Status: "closed", Red: true, Checks: testRed}}}}
+	in := RoutineRunInput{Project: codeProject, Routine: "weekly-bump"}
 	for range 2 {
-		if err := b.r.BumpEnd(context.Background(), card.ID, o); err != nil {
+		if err := b.r.BumpReport(ctx, in, rep); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if row := b.store.tasks[card.ID]; row.PRNumber != 2402 || row.MergeCommit != "mc2" {
-		t.Errorf("row pr %d commit %q: want the last merged trial #2402 at mc2", row.PRNumber, row.MergeCommit)
+	got := b.store.routineRuns[codeProject+"/weekly-bump"][0]
+	if got.Ended.IsZero() || got.Outcome != "closed" || got.Note != rep.note() || got.TaskID != "t-c" || got.CostEUR != 0.5 {
+		t.Errorf("run %+v: want it ended closed with the report's note and spend", got)
 	}
-	run, _, _ := b.store.RoutineRunOfTask(context.Background(), card.ID)
-	drops, _ := b.store.BumpDrops(context.Background(), codeProject, "weekly-bump")
-	if run.Note != o.note() || len(drops) != 1 || drops[0].PR != 2403 || drops[0].At.IsZero() {
-		t.Errorf("note %q, drops %+v", run.Note, drops)
+	if drops := b.store.bumpDrops[codeProject+"/weekly-bump"]; len(drops) != 1 || drops[0].Move != goMove || drops[0].PR != 2401 {
+		t.Errorf("drops %+v: want go's", drops)
 	}
-	if c := b.forge.prs[71].comments; len(c) != 1 || !strings.HasPrefix(c[0], `The checks "test" of pull request #2400`) {
-		t.Errorf("comments on the card's issue %q: want the report once", c)
+	ran := storeEvents(b.store, EventRoutineRan)
+	if title := b.r.cfg.Policy().Tree.Projects[codeProject].Routines[0].Title; len(ran) != 1 || ran[0].Detail["poke"] != rep.Text(title) || ran[0].Detail["outcome"] != "closed" {
+		t.Errorf("routine_ran %+v: want one, its poke the report", ran)
 	}
 }
 
-// The card's drawer shows each step of the trial loop as a line of the
-// card's life, in the step's own words.
-func TestTheDrawerShowsEachTrialStep(t *testing.T) {
-	var events []Event
-	for i, line := range []string{"Trial started: go 1.26.10 → 1.26.11 alone, pull request #2402.",
-		`Dropped: go 1.26.10 → 1.26.11, pull request #2402: the checks "test" failed after one re-run.`} {
-		events = append(events, Event{ID: int64(i + 1), Kind: EventBumpStep, Actor: FactoryDecider, At: time.Date(2026, 12, 6, 7, i, 0, 0, time.UTC),
-			Detail: map[string]any{"step": bumpStarted, "line": line}})
+// The routine's run of a bump files the combined card, of source bump, and
+// hands its loop the card and its bounds; a retried activity hands the same.
+// While the run is in flight, its card closed or not, a later run holds,
+// and once the run ended a later run files again.
+func TestABumpRunInFlightHoldsTheNextRun(t *testing.T) {
+	b := trialRun(t)
+	ctx := context.Background()
+	due := time.Now()
+	in := RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: due}
+	res, err := b.r.RoutineRun(ctx, in)
+	if err != nil || res.Bump == nil || res.Outcome != "filed" {
+		t.Fatalf("run %+v %v: want the combined card filed with its loop", res, err)
 	}
-	d := CardDigest{Steps: eventSteps(redact.New(), Task{ID: "t1"}, events, nil, nil)}
-	var got []string
-	for _, l := range d.Life() {
-		got = append(got, l.Text)
+	card := onlyTask(t, b.store)
+	if res.Bump.Card.TaskID != card.ID || card.Source != SourceBump || !res.Bump.Until.After(due) || res.Bump.BudgetEUR != 5 {
+		t.Errorf("loop %+v, card %+v", res.Bump, card)
 	}
-	want := []string{"The trial loop: Trial started: go 1.26.10 → 1.26.11 alone, pull request #2402.",
-		`The trial loop: Dropped: go 1.26.10 → 1.26.11, pull request #2402: the checks "test" failed after one re-run.`}
-	if !slices.Equal(got, want) {
-		t.Errorf("life\n%q\nwant\n%q", got, want)
+	if again, err := b.r.RoutineRun(ctx, in); err != nil || !reflect.DeepEqual(again.Bump, res.Bump) {
+		t.Errorf("a retried run %+v %v: want the same loop", again.Bump, err)
+	}
+	if ran := storeEvents(b.store, EventRoutineRan); len(ran) != 1 || ran[0].Detail["poke"] != nil {
+		t.Errorf("routine_ran %+v: the filing pokes nobody, the report does", ran)
+	}
+	card.Status = "closed"
+	b.store.tasks[card.ID] = card
+	held, err := b.r.RoutineRun(ctx, RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: due.Add(time.Hour)})
+	if want := fmt.Sprintf("held: run 1 still tries the groups of #%d alone", card.IssueNumber); err != nil || held.Outcome != "held" || held.Note != want {
+		t.Errorf("the next run %+v %v: want held, %q", held, err, want)
+	}
+	if _, err := b.store.EndBumpRun(ctx, codeProject, "weekly-bump", 1, "closed", "", card.ID, card.IssueNumber, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := b.r.RoutineRun(ctx, RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: due.Add(2 * time.Hour)}); err != nil || next.Outcome != "filed" {
+		t.Errorf("the run after the end %+v %v: want it filed", next, err)
+	}
+}
+
+// A bump run whose loop failed ends failed: no card ends it. A run of a
+// routine card stays filed: its card ends it.
+func TestAFailedBumpLoopEndsItsRun(t *testing.T) {
+	b := trialRun(t)
+	ctx := context.Background()
+	in := RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: time.Now()}
+	if _, err := b.r.RoutineRun(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.RoutineRunFailed(ctx, in, "the bump card's read: forgejo 502"); err != nil {
+		t.Fatal(err)
+	}
+	if run := b.store.routineRuns[codeProject+"/weekly-bump"][0]; run.Ended.IsZero() || run.Outcome != "failed" || run.Note != "the bump card's read: forgejo 502" {
+		t.Errorf("run %+v: want it failed with the words", run)
+	}
+}
+
+// The routine's run of a bump goes on in its loop after its activity, which
+// ends the run with the report; a loop that fails records the run failed.
+func TestRoutineRunWorkflowRunsTheBumpsLoop(t *testing.T) {
+	for name, fail := range map[string]bool{"the loop reports": false, "the loop fails": true} {
+		t.Run(name, func(t *testing.T) {
+			var ts testsuite.WorkflowTestSuite
+			env := ts.NewTestWorkflowEnvironment()
+			env.RegisterWorkflowWithOptions(RoutineRunWorkflow, workflow.RegisterOptions{Name: "RoutineRunWorkflow"})
+			start := env.Now()
+			env.RegisterActivityWithOptions(func(ctx context.Context, in RoutineRunInput) (RoutineRunResult, error) {
+				return RoutineRunResult{Outcome: "filed", TaskID: "t-c", Issue: 71, Bump: &BumpRun{Run: 2, Card: BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400},
+					Until: start.Add(bumpDay), CardUntil: start.Add(bumpDay)}}, nil
+			}, activity.RegisterOptions{Name: ActivityRoutineRun})
+			env.RegisterActivityWithOptions(func(ctx context.Context, taskID string) (BumpCard, error) {
+				if fail {
+					return BumpCard{}, terminalError("no bump card %s", taskID)
+				}
+				return BumpCard{Status: "done"}, nil
+			}, activity.RegisterOptions{Name: ActivityBumpCard})
+			var reports []BumpReport
+			env.RegisterActivityWithOptions(func(ctx context.Context, in RoutineRunInput, rep BumpReport) error {
+				reports = append(reports, rep)
+				return nil
+			}, activity.RegisterOptions{Name: ActivityBumpReport})
+			var failed []string
+			env.RegisterActivityWithOptions(func(ctx context.Context, in RoutineRunInput, note string) error {
+				failed = append(failed, note)
+				return nil
+			}, activity.RegisterOptions{Name: ActivityRoutineRunFailed})
+			env.ExecuteWorkflow("RoutineRunWorkflow", RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: start})
+			switch {
+			case fail && (env.GetWorkflowError() == nil || len(reports) != 0 || !slices.Equal(failed, []string{"no bump card t-c"})):
+				t.Errorf("err %v, reports %+v, failed %q: want the run recorded failed", env.GetWorkflowError(), reports, failed)
+			case !fail && (env.GetWorkflowError() != nil || len(reports) != 1 || reports[0].End.Status != "done" || len(failed) != 0):
+				t.Errorf("err %v, reports %+v, failed %q: want one report of the merged card", env.GetWorkflowError(), reports, failed)
+			}
+		})
 	}
 }

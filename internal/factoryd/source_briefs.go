@@ -179,7 +179,7 @@ var SourceBriefs = map[string]func(BriefFacts) BriefText{
 		return BriefText{Title: f.Name,
 			Why: cmp.Or(f.Why, "The routine "+f.Of+" files this card on its schedule."),
 			Summary: "The factory's lookup moved pins in this card's pull request. Its checks and review judge it, and no agent works on it. " +
-				"When a check fails after one re-run, the factory tries each group alone."}
+				"When a check still fails after one re-run, the factory closes the pull request."}
 	},
 }
 

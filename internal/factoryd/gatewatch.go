@@ -90,7 +90,7 @@ var defaultBoundActivities = []string{ActivityDependencies, ActivityRunPlan, Act
 	ActivityEnterQueue, ActivityAdmitResume, ActivitySyncWithMain, ActivityLeaveQueue, ActivityWithdrawApproval, ActivityBranchHead, ActivityChangeSet, ActivityScreenAnswer,
 	ActivityAwaitRollout, ActivityProviderWait, ActivityOpenPlanQuestions,
 	ActivityAlertPreCheck, ActivitySessionFunded, ActivitySessionAnswered, ActivityCapResume, ActivityLimitResume, ActivityHeadChecks, ActivitySetGate, ActivityDropTrip,
-	ActivityWithdrawQuestion, ActivityRoutineRun, ActivityRoutineRunFailed, ActivityBumpPlan, ActivityBumpTrial, ActivityBumpStep, ActivityBumpClose, ActivityBumpEnd, ActivityHoldoutSettlement, ActivityParkForTool, ActivityImageArrived, ActivityLeaveImagePark,
+	ActivityWithdrawQuestion, ActivityRoutineRun, ActivityRoutineRunFailed, ActivityBumpRed, ActivityBumpTrial, ActivityBumpCard, ActivityBumpClose, ActivityBumpReport, ActivityHoldoutSettlement, ActivityParkForTool, ActivityImageArrived, ActivityLeaveImagePark,
 	ActivityBecomePlan, ActivitySizeCard, ActivityThinIssue, ActivityReplanChild, ActivityReplanStopped, ActivitySupersedeApproval, ActivityReadUsage,
 	ActivitySuccessor, ActivityUnjudged, ActivityHoldMerge, ActivityEndCase, ActivityCaseState, ActivityOpenTrip, ActivityRecordGrant, ActivityAuditDraw,
 	ActivityAgentDraw, ActivityRecordNotRun, ActivityCopyUpstreamImages, ActivityRunningTime,

@@ -175,11 +175,11 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivityOpenTrip:                    r.openTrip,
 		ActivityRoutineRun:                  r.RoutineRun,
 		ActivityRoutineRunFailed:            r.RoutineRunFailed,
-		ActivityBumpPlan:                    r.BumpPlan,
+		ActivityBumpRed:                     r.BumpRed,
 		ActivityBumpTrial:                   r.BumpTrial,
-		ActivityBumpStep:                    r.BumpStep,
+		ActivityBumpCard:                    r.BumpCard,
 		ActivityBumpClose:                   r.BumpClose,
-		ActivityBumpEnd:                     r.BumpEnd,
+		ActivityBumpReport:                  r.BumpReport,
 		ActivityParkForTool:                 r.ParkForTool,
 		ActivityImageArrived:                r.ImageArrived,
 		ActivityLeaveImagePark:              r.LeaveImagePark,
@@ -2569,11 +2569,6 @@ func (r *Runner) Reconcile(ctx context.Context, taskID string) (RunState, error)
 	}
 	st := RunState{Status: t.Status, Usage: t.Usage, Size: t.Size, Standing: t.Standing(), Report: t.Report(), Stronger: t.Source == SourceScreening,
 		Roll: t.Source == SourceRoll, FactoryPR: factoryPRSources(t.Source), Bump: t.Source == SourceBump, Source: t.Source, PlanCard: t.PlanCard()}
-	if st.Bump {
-		if st.Trials, err = r.bumpBegun(ctx, t.ID); err != nil {
-			return RunState{}, err
-		}
-	}
 	if t.Status == "closing" {
 		st.ClosingFinal, st.ClosingReason = t.ClosingFinal, t.ClosingReason
 	}
@@ -3611,8 +3606,8 @@ func (r *Runner) AlertPreCheck(ctx context.Context, taskID string) (bool, error)
 // still open too (a factory-PR card's pull request carries no "Closes
 // #N"), but a plan card's, done each time a
 // revision files its cards, and not again when the chain covers a merged
-// card (an issue a person reopened since stays open); a done or closed
-// task's branch on the fork is deleted. Both return a transient error, so a Forgejo blip retries them before the task
+// card (an issue a person reopened since stays open); a merged task's
+// branch on the fork is deleted, and a bump card's at any end. Both return a transient error, so a Forgejo blip retries them before the task
 // turns final, while one Forgejo refuses is logged and passed: no retry
 // fixes it, and failing here would have the heal pass restart the
 // workflow every minute. Then completion (credentials revoked, keys blocked, final status,
@@ -3701,7 +3696,9 @@ func (r *Runner) finish(ctx context.Context, taskID, final, reason string, after
 				return err
 			}
 		}
-		if merged {
+		// a bump card's branch holds the program's move alone, which no
+		// later card takes up
+		if merged || t.Source == SourceBump {
 			fork := r.forgejo.Fork(repo)
 			if err := cleanup(taskID, "delete its branch", r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, taskBranch(t))); err != nil {
 				return err

@@ -149,9 +149,10 @@ packages come from snapshot.debian.org at one `DEBIAN_SNAPSHOT` and
 PostgreSQL's from apt-archive.postgresql.org at exact versions. Nothing
 moves on its own: the code project's routine `weekly-bump` runs the bump
 pass every Sunday 06:00 (`files: pull-request`, `pass: bump` in its
-project file; `internal/factoryd/bumppass.go`) and holds while its card
-is open. A program looks up the new versions, the checks decide which
-group lands, and no model works on the bump:
+project file; `internal/factoryd/bumppass.go`). A run that is still in
+flight holds the next one: the run, not a card (`OpenRoutineRun`). A
+program looks up the new versions, the checks decide which group lands,
+and no model works on the bump:
 
 - **The lookup.** factoryd hands main's lists, Dockerfiles, `go.mod`,
   `go.sum` and plugin package files to a one-shot
@@ -207,7 +208,9 @@ group lands, and no model works on the bump:
   pod, commits them on the bot's fork at a new card's branch, opens the
   pull request and files the card with the pull request on its row. The
   card's source is `bump`, a pull request the factory opened, and its text
-  is the lookup's report: the routine takes no brief. A group moves only
+  is the lookup's report: the routine takes no brief. The card's ID comes
+  from the run and the group (`bumpTaskID`), so a filing that runs again
+  finds its card. A group moves only
   when the store holds the copy of each of its new lines. After the copy
   factoryd asks the store for each new line, as the follow routine asks
   it. When the store lacks a new line, factoryd
@@ -219,63 +222,79 @@ group lands, and no model works on the bump:
   routine's history names each refused line with why. The run's note of a
   bump that files its card names each group that moved, each group that
   waits for a line, and each version tried again.
-- **The card.** No session starts on it: its row's source `bump` says so
-  from its filing on, and `RunSession` refuses a card of a pull request
-  the factory opened. Its run takes the pull request's head through the
-  checks and gates as a pull request the factory opened itself
-  (`RunState.Bump`, `internal/factoryd/bumptrial.go`). A red check runs
-  once more at once (the empty commit of `RerunChecks`), so a CI pod that
-  its node killed does not count. A check that fails again starts the
-  trial loop. Green checks take the card's merge path: the gates, the
-  approval and the merge at the card's turn in the merge queue. The bump's
-  pull request never merges on the merge rule alone, since no reproduction
+- **A bump card.** No session starts on it: its row's source `bump` says
+  so from its filing on, and `RunSession` refuses a card of a pull request
+  the factory opened. Like every card of a pull request the factory
+  opened, it runs outside the work bound, which counts session pods, and it
+  takes no replan and no hold. CI has its own bound. Its run takes the pull
+  request's head through the checks and gates as a pull request the
+  factory opened itself (`RunState.Bump`). A red check runs once more at
+  once (the empty commit of `RerunChecks`), so a CI pod that its node
+  killed does not count. Each head gets this one re-run, also a head that
+  the merge queue's sync made. A check still red after it closes the card:
+  factoryd records the red checks on the card (`bump_red`), and the card's
+  end closes the pull request, deletes its branch, leaves the merge queue
+  and withdraws an open approval, whose case retires. The factory's own
+  close of a pull request is no human's close on any path: the webhook and
+  the heal pass skip it. Green checks take the
+  card's merge path: the policy gate, the review, the audit, the approval
+  and the merge at the card's turn in the merge queue. The bump's pull
+  request never merges on the merge rule alone, since no reproduction
   proves it, so its approval is asked; on the code project, at full auto,
   the project agent decides it (rung 2), and a human only when rung 2
   hands the case on.
-- **The trial loop.** factoryd records the loop's start on the card,
-  closes the bump's pull request and deletes its branch. When each red
-  check fails on main too, main is red, which no group caused: the card
-  ends closed, no group is tried, and main's fix is the main-fix card's.
-  Else factoryd runs the lookup on the current main (`BumpPlan`) and tries
-  each group that moves there alone, one after the other: the lookup with
-  `-only <group>` moves that group and holds every other, the copy into
-  the store follows, and a pull request opens from the card's branch,
-  which the card's row then names (`BumpTrial`). Each trial takes the
-  card's own path, the one the bump's pull request takes: the checks with
-  their one re-run, the policy gate, the review, the audit, the approval
-  and the merge at the card's turn in the merge queue, which merges main
-  into a trial behind it. A trial asks its approval as the bump's pull
-  request does, so a red week asks one approval for each group that turns
-  green. A group still red after its re-run is dropped: its pull request
-  closes and main never holds it. A trial whose only red checks fail on
-  main too stops the loop, and its group is neither dropped nor
-  remembered. A group that waits for a line does not move, so it is not
-  tried. A decision on the card, such as its issue closed, stops the loop.
-  The loop starts no trial a day after its run started; the groups left
-  are named as not tried, and the next bump tries them. Each step is a
-  line on the card (`bump_step`): the loop's start, each trial started,
-  waiting for its turn, merged, dropped with its failed checks, or not
-  tried to the end with why. The factory's own close of a pull request is
-  no human's close on any path: the webhook and the heal pass skip it, and
-  a run that starts again goes back into the loop from the card's steps,
-  closes a trial left open on its branch and opens it anew. Each activity
-  runs twice without harm. A usual week costs one run of the checks. A
-  red week costs one run for each moved group more, about 20 minutes
-  each, and a red group its re-run: the eleven groups of the week of 24
+- **The run's loop.** The routine's run (`RoutineRunWorkflow`,
+  `internal/factoryd/bumptrial.go`) waits for the combined card to end
+  (`BumpCard`). When it closed on red checks and one of them does not fail
+  on main too, the run tries each group of the combined card alone, one
+  after the other, each on its own card of source `bump`: the lookup with
+  `-only <group>` moves that group from the current main and holds every
+  other, the copy into the store follows, and the trial's card and pull
+  request open (`BumpTrial`). The run files the next trial only when the
+  one before ended, so one trial runs the checks at a time and each is
+  checked on the main it merges into. Each trial card is an ordinary card
+  of a pull request the factory opened, as above: its own checks with
+  their re-run, gates, review, audit, approval, turn in the merge queue,
+  merge receipt and merge commit, and its own case when one opens. A
+  trial whose checks stay red is dropped, and main keeps the old version.
+  A trial whose only red checks fail on main too stops the run: main is
+  red, which no group caused, and that group is not remembered. When each
+  red check of the combined card fails on main too, the run tries no
+  group. A group that waits for a line does not move, so it is not tried.
+- **The bounds.** The run files no trial a day after it began, and none
+  once the spend of its cards reached the routine's `budget_eur`; the
+  groups left are named as not tried, and the next bump tries them. A
+  trial card's waits end at the same instant: then factoryd closes the
+  card as the factory (`BumpClose`), and its end closes the pull request,
+  deletes the branch and withdraws the approval. The report names that
+  group as one with no decision within the run's day, and it is not
+  remembered as dropped, since it failed no check. The combined card's
+  waits end two hours before the routine's next scheduled run, the same
+  way, and a trial's never later. So every run ends before the next is
+  due, and `while_open: hold` holds no later week.
+- **The report.** When the loop ends, factoryd writes the run's end once
+  (`BumpReport`): its outcome (done when a move merged, else closed), its
+  note, the spend of its cards, and each dropped group in `bump_drops`
+  (the group, the version it did not take and the version main keeps, the
+  trial's pull request, the failed checks with their logs' last lines, and
+  the time), and then one inbox row for the routine's `tell`. The report
+  names what merged with each trial's pull request, what was dropped with
+  the failed check, what got no decision, what was not tried and why, the
+  groups that wait for a line, and the spend against the budget. A trial
+  card tells nothing itself, unless its own case climbs to a human. The
+  next bump that moves a dropped group to the same version tries it again
+  only by its checks, with no session, and its text says so. A run whose
+  loop failed ends failed with the error's words (`RoutineRunFailed`).
+- **The cost.** A green week costs one run of the checks and one review,
+  audit and approval. A red week adds one card for each moved group:
+  one run of the checks of about 20 minutes, and its re-run when it is
+  red, and for a green trial one review and one audit by `big`, about
+  0.15 EUR from the card's budget (the combined cards of 25 and 26
+  November spent 0.14 and 0.18 EUR on them), and one decision of the
+  project agent at rung 2, about 0.07 EUR from the chat's month budget.
+  The run's `budget_eur` counts what the run's cards spent: 5 EUR on the
+  code project, about 25 trials. The eleven groups of the week of 24
   November take four to eight hours.
-- **What the run remembers.** Each dropped group is a row of
-  `bump_drops`: the group, the version it did not take and the version
-  main keeps, the trial's pull request, the failed checks with their
-  logs' last lines, and the time (`EndBumpTrials`). The next bump that
-  moves the group to the same version tries it again only by this loop,
-  which costs one run of the checks, and its text says so. The run's note
-  names what merged, each dropped group with its failed checks, each
-  group not tried to the end, and each group that waits for a line. The
-  card's comment holds the same report with the logs' last lines. The
-  card ends done when a group merged, else closed: it always ends, so a
-  dropped group does not hold the next week's bump. A card done through
-  its trials names the last merged trial's pull request and merge commit
-  on its row, so its chain wait and the chain poller read that merge.
 - **The store.** A trial copies only its own group's new lines. The copy
   before the bump's pull request copied them already, and the store keeps
   a version's first upload, so the trial's copy finds them in place and

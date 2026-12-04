@@ -3,6 +3,7 @@ package factoryd
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -29,7 +29,7 @@ func TestABumpCardEntersReviewFromTheQueue(t *testing.T) {
 	}{
 		"green checks land it alone":            {checks: []ChecksResult{{State: ChecksSuccess}}},
 		"a red check that passes on its re-run": {checks: []ChecksResult{red, {State: ChecksSuccess}}, reruns: []string{"c7"}},
-		"a full bound holds it not":             {full: true, checks: []ChecksResult{{State: ChecksSuccess}}},
+		"a full bound keeps it queued":          {full: true, checks: []ChecksResult{{State: ChecksSuccess}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBumpRun(t, bumped)
@@ -110,170 +110,118 @@ func bumpCard(t *testing.T, s *fakeStore) Task {
 	return Task{}
 }
 
-// bumpLoopRig is a red bump card's run whose trial loop tries buildkit,
-// which passes, and go, whose check fails again after its re-run. Each
-// trial takes the card's own path: its checks, the review, the approval
-// request and the merge at the card's turn in the project's merge queue,
-// whose first turn waits behind one card. It records the trials opened,
-// the pull requests closed, the approvals asked, the merges, the queue's
-// entries and the steps on the card.
-type bumpLoopRig struct {
-	h                     *workflowHarness
-	trials                []string
-	closed, asked, merged []int64
-	entered               int
-	steps                 []string
-	ended                 []BumpOutcome
+// bumpCardRig is a bump card's run on pull request st.PR through the
+// card's own path, with no session: checks answers each head's checks, a
+// re-run of head h makes head h+"r", the approval is asked of the ladder,
+// the merge queue's turn comes at once and its sync moves the head to
+// synced (none when ""), touching a file of the pull request. A sync keeps
+// the pull request's change set, as a merge of main does. It records
+// the re-runs, the checks the card recorded red, the approvals asked, and
+// the merges with their time.
+type bumpCardRig struct {
+	h        *workflowHarness
+	reruns   []string
+	red      [][]FailedCheck
+	asked    []int64
+	merged   []int64
+	mergedAt []time.Time
 }
 
-func newBumpLoopRig(t *testing.T, st RunState) *bumpLoopRig {
-	b := &bumpLoopRig{h: newWorkflowHarness(t)}
+func newBumpCardRig(t *testing.T, st RunState, synced string, checks func(head string) ChecksResult) *bumpCardRig {
+	b := &bumpCardRig{h: newWorkflowHarness(t)}
 	h := b.h
 	h.state = st
 	h.taskConfig = &TaskConfig{Process: "spec", Track: policy.TrackDirect, Class: policy.ClassCoder, Session: policy.SessionCode,
 		Stages: testWorkflowConfig.Stages, Queue: policy.QueueProject}
-	red := ChecksResult{State: ChecksFailure, Failed: []FailedCheck{{Name: "pr / test (pull_request)", Tail: "FAIL"}}}
+	h.changeSet = func(string) (string, error) { return "the moves of the pull request", nil }
 	h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
-		if sha == "g1" {
-			return ChecksResult{State: ChecksSuccess}, nil
-		}
-		return red, nil
+		return checks(sha), nil
 	})
-	h.env.OnActivity(ActivityRerunChecks, mock.Anything, "t1", mock.Anything).Return(func(ctx context.Context, taskID, sha string) (string, error) { return sha + "r", nil })
-	h.env.OnActivity(ActivityBumpClose, mock.Anything, "t1", mock.Anything, mock.Anything).Return(func(ctx context.Context, taskID string, pr int64, why string) (bool, error) {
-		b.closed = append(b.closed, pr)
-		return false, nil
+	h.env.OnActivity(ActivityRerunChecks, mock.Anything, "t1", mock.Anything).Return(func(ctx context.Context, taskID, sha string) (string, error) {
+		b.reruns = append(b.reruns, sha)
+		return sha + "r", nil
 	})
-	h.env.OnActivity(ActivityBumpPlan, mock.Anything, "t1").Return(func(ctx context.Context, taskID string) (BumpPlan, error) {
-		return BumpPlan{Groups: []bump.Move{{Group: "buildkit", From: "v0.34.2", To: "v0.35.1"}, {Group: "go", From: "1.26.10", To: "1.26.11"}},
-			Until: time.Now().Add(1000 * time.Hour)}, nil
-	})
-	trials := map[string]BumpTrial{
-		"buildkit": {Move: bump.Move{Group: "buildkit", From: "v0.34.2", To: "v0.35.1"}, PR: 2401, Head: "g1"},
-		"go":       {Move: bump.Move{Group: "go", From: "1.26.10", To: "1.26.11"}, PR: 2402, Head: "g2"},
-	}
-	h.env.OnActivity(ActivityBumpTrial, mock.Anything, "t1", mock.Anything).Return(func(ctx context.Context, taskID, group string) (BumpTrial, error) {
-		b.trials = append(b.trials, group)
-		return trials[group], nil
+	h.env.OnActivity(ActivityBumpRed, mock.Anything, "t1", mock.Anything).Return(func(ctx context.Context, taskID string, failed []FailedCheck) error {
+		b.red = append(b.red, failed)
+		return nil
 	})
 	h.env.OnActivity(ActivityRequestApproval, mock.Anything, "t1", mock.Anything).Return(func(ctx context.Context, taskID string, in ApprovalInput) error {
 		b.asked = append(b.asked, in.PR.Number)
 		return nil
 	})
-	h.env.OnActivity(ActivityEnterQueue, mock.Anything, "t1").Return(func(ctx context.Context, taskID string) (int, error) {
-		b.entered++
-		if b.entered == 1 {
-			return 1, nil
-		}
-		return 0, nil
-	})
+	h.env.OnActivity(ActivityEnterQueue, mock.Anything, "t1").Return(0, nil)
 	h.env.OnActivity(ActivitySyncWithMain, mock.Anything, "t1", mock.Anything, mock.Anything).Return(func(ctx context.Context, taskID string, pr int64, from string) (SyncResult, error) {
-		return SyncResult{To: from}, nil
+		if synced == "" || from == synced || strings.HasPrefix(from, synced) {
+			return SyncResult{To: from}, nil
+		}
+		return SyncResult{To: synced, Overlap: []string{"go.mod"}}, nil
 	})
 	h.env.OnActivity(ActivityMerge, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 		func(ctx context.Context, taskID string, pr int64, commit, approver, checkedHead string, met []string) (MergeResult, error) {
-			b.merged = append(b.merged, pr)
+			b.merged, b.mergedAt = append(b.merged, pr), append(b.mergedAt, h.env.Now())
 			return MergeResult{Merged: true}, nil
 		})
-	h.env.OnActivity(ActivityBumpStep, mock.Anything, "t1", mock.Anything).Return(func(ctx context.Context, taskID string, s BumpStep) error {
-		b.steps = append(b.steps, s.Line)
-		return nil
-	})
-	h.env.OnActivity(ActivityBumpEnd, mock.Anything, "t1", mock.Anything).Return(func(ctx context.Context, taskID string, o BumpOutcome) error {
-		b.ended = append(b.ended, o)
-		return nil
-	})
-	// the approval of buildkit's trial; go's never asks
-	h.signalAfter(2*time.Hour, SignalApproved, TaskSignal{Author: ChatUser, PR: 2401})
 	return b
 }
 
-// A bump card whose pull request stays red after its one re-run takes the
-// trial loop, with no session: it records the loop's start, closes the
-// pull request, and tries each group alone on the card's own path. The
-// first trial's checks pass, its approval is asked as the bump's own pull
-// request's is, and it merges at the card's turn in the merge queue, which
-// it waits for once, with that wait a step on the card. The second
-// trial's check fails again after its re-run: it is closed and dropped,
-// and no approval is asked for it. The card ends done with both named.
-func TestARedBumpCardTakesTheTrialLoop(t *testing.T) {
-	b := newBumpLoopRig(t, RunState{Status: "queued", Source: SourceBump, FactoryPR: true, Bump: true, PR: PullRequest{Number: 2400}, Head: "c7"})
-	if final := b.h.run(t); final != "done" || b.h.finals[0][1] != "the trial loop merged buildkit and dropped go" {
-		t.Fatalf("finals %v: want done, the trial loop merged buildkit and dropped go", b.h.finals)
-	}
-	if len(b.h.sessions) != 0 {
-		t.Errorf("sessions %v: no session starts on a bump card", b.h.sessions)
-	}
-	if !slices.Equal(b.trials, []string{"buildkit", "go"}) || !slices.Equal(b.closed, []int64{2400, 2402}) ||
-		!slices.Equal(b.asked, []int64{2401}) || !slices.Equal(b.merged, []int64{2401}) {
-		t.Errorf("trials %v, closed %v, asked %v, merged %v: want both groups tried, #2400 and #2402 closed, #2401 asked and merged",
-			b.trials, b.closed, b.asked, b.merged)
-	}
-	if b.entered < 2 {
-		t.Errorf("the merge queue was entered %d times: want the trial's turn taken again after its wait", b.entered)
-	}
-	want := []string{
-		`The checks "pr / test (pull_request)" of pull request #2400 failed after one re-run. The factory closes it and tries each group alone.`,
-		"Waiting for its turn in the merge queue: pull request #2401, 1 ahead of it.",
-		"Merged alone: buildkit v0.34.2 → v0.35.1, pull request #2401.",
-		`Dropped: go 1.26.10 → 1.26.11, pull request #2402: the checks "pr / test (pull_request)" failed after one re-run.`,
-	}
-	if !slices.Equal(b.steps, want) {
-		t.Errorf("steps\n%q\nwant\n%q", b.steps, want)
-	}
-	if len(b.ended) != 1 || len(b.ended[0].Merged) != 1 || b.ended[0].Merged[0].PR != 2401 || len(b.ended[0].Dropped) != 1 || b.ended[0].Dropped[0].PR != 2402 {
-		t.Errorf("ended %+v: want #2401 merged and #2402 dropped", b.ended)
-	}
-}
-
-// A run of a bump card whose loop began goes back into the loop, whatever
-// its pull request shows: the bump's own closed by the factory, which no
-// longer reads as a human's close, or a trial's still open, which the
-// group's new trial replaces. It records no new start, closes the bump's
-// pull request again, which is no error, and tries the plan's groups.
-func TestARestartedBumpCardGoesBackIntoItsLoop(t *testing.T) {
-	begun := &BumpStep{Step: bumpBegun, PR: 2400, Checks: []FailedCheck{{Name: "pr / test (pull_request)"}}}
-	for name, st := range map[string]RunState{
-		"the bump's pull request closed by the factory": {Status: "in-review", Source: SourceBump, FactoryPR: true, Bump: true,
-			PR: PullRequest{Number: 2400}, Head: "c7", PRClosed: true, Trials: begun},
-		"a trial's pull request open": {Status: "in-review", Source: SourceBump, FactoryPR: true, Bump: true,
-			PR: PullRequest{Number: 2401}, Head: "g0", Trials: begun},
-	} {
-		t.Run(name, func(t *testing.T) {
-			b := newBumpLoopRig(t, st)
-			if final := b.h.run(t); final != "done" || b.h.finals[0][1] != "the trial loop merged buildkit and dropped go" {
-				t.Fatalf("finals %v: want the loop run to its end", b.h.finals)
-			}
-			if !slices.Equal(b.closed, []int64{2400, 2402}) || !slices.Equal(b.trials, []string{"buildkit", "go"}) {
-				t.Errorf("closed %v, trials %v", b.closed, b.trials)
-			}
-			if len(b.steps) == 0 || strings.Contains(b.steps[0], "failed after one re-run. The factory closes it") {
-				t.Errorf("steps %q: want no second start", b.steps)
-			}
-			if len(b.h.sessions) != 0 {
-				t.Errorf("sessions %v", b.h.sessions)
-			}
+// A bump card whose checks stay red after their one re-run records them
+// and closes, with no session and no approval asked: its run's Finish
+// closes the pull request and deletes the branch, and the bump's run
+// reads the record.
+func TestARedBumpCardClosesAfterItsOneReRun(t *testing.T) {
+	failed := []FailedCheck{{Name: "image-build", Tail: "FAIL"}}
+	b := newBumpCardRig(t, RunState{Status: "queued", Source: SourceBump, FactoryPR: true, Bump: true, PR: PullRequest{Number: 2400}, Head: "c7"}, "",
+		func(string) ChecksResult {
+			return ChecksResult{State: ChecksFailure, Findings: []string{"image-build: FAIL"}, Failed: failed}
 		})
+	want := `the checks "image-build" failed after one re-run, so the factory closes the pull request, and the bump's run reports what comes next`
+	if final := b.h.run(t); final != "closed" || b.h.finals[0][1] != want {
+		t.Fatalf("finals %v: want closed, %q", b.h.finals, want)
+	}
+	if !slices.Equal(b.reruns, []string{"c7"}) || len(b.red) != 1 || !reflect.DeepEqual(b.red[0], failed) {
+		t.Errorf("re-runs %v, red %v: want one re-run of c7, then its checks recorded", b.reruns, b.red)
+	}
+	if len(b.h.sessions) != 0 || len(b.asked) != 0 {
+		t.Errorf("sessions %v, asked %v: want none", b.h.sessions, b.asked)
 	}
 }
 
-// The heal pass's signal that reaches the run while a trial waits for its
-// approval is the trial's: a human's close of the trial's pull request
-// ends that trial, which the loop names and closes, and the loop goes on
-// with the next group. A close of the bump's own pull request, which the
-// loop closed, counts for no trial.
-func TestAClosedTrialEndsThatTrialAlone(t *testing.T) {
-	b := newBumpLoopRig(t, RunState{Status: "queued", Source: SourceBump, FactoryPR: true, Bump: true, PR: PullRequest{Number: 2400}, Head: "c7"})
-	b.h.signalAfter(time.Hour, SignalPRClosed, TaskSignal{Author: healAuthor, PR: 2400})
-	b.h.signalAfter(90*time.Minute, SignalPRClosed, TaskSignal{Author: "sebastian", PR: 2401})
-	if final := b.h.run(t); final != "closed" || b.h.finals[0][1] != "the trial loop merged no group and dropped go" {
-		t.Fatalf("finals %v: want closed, go dropped and buildkit not merged", b.h.finals)
+// A bump card's head that the merge queue's sync moved is a new head: its
+// red checks run once more there, though the card counts the synced head
+// as checked anew, and stay red after that one re-run, which closes the
+// card.
+func TestARedHeadAfterTheQueuesSyncGetsItsOneReRun(t *testing.T) {
+	b := newBumpCardRig(t, RunState{Status: "queued", Source: SourceBump, FactoryPR: true, Bump: true, PR: PullRequest{Number: 2400}, Head: "c7"}, "s1",
+		func(head string) ChecksResult {
+			if head == "c7" {
+				return ChecksResult{State: ChecksSuccess}
+			}
+			return ChecksResult{State: ChecksFailure, Failed: []FailedCheck{{Name: "test"}}}
+		})
+	b.h.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: ChatUser, PR: 2400})
+	if final := b.h.run(t); final != "closed" {
+		t.Fatalf("finals %v: want closed", b.h.finals)
 	}
-	if len(b.merged) != 0 || !slices.Equal(b.closed, []int64{2400, 2401, 2402}) {
-		t.Errorf("merged %v, closed %v: want #2401 closed by the loop too", b.merged, b.closed)
+	if !slices.Equal(b.reruns, []string{"s1"}) || len(b.red) != 1 || len(b.merged) != 0 {
+		t.Errorf("re-runs %v, red %v, merged %v: want one re-run of the synced head s1, its checks recorded red, no merge", b.reruns, b.red, b.merged)
 	}
-	if len(b.ended) != 1 || !slices.Equal(b.ended[0].Skipped, []string{"buildkit v0.34.2 → v0.35.1: sebastian closed it"}) {
-		t.Errorf("ended %+v: want buildkit not tried to the end, closed by sebastian", b.ended)
+}
+
+// A trial's card holds its own pull request alone: the merge and the
+// approval of the trial before it, which reach it late, count for nothing,
+// and its own approval merges its own pull request.
+func TestATrialCardIgnoresTheSignalsOfAnotherPullRequest(t *testing.T) {
+	b := newBumpCardRig(t, RunState{Status: "queued", Source: SourceBump, FactoryPR: true, Bump: true, PR: PullRequest{Number: 2402}, Head: "g2"}, "",
+		func(string) ChecksResult { return ChecksResult{State: ChecksSuccess} })
+	b.h.signalAfter(10*time.Minute, SignalPRMerged, TaskSignal{Author: "factory-agent", PR: 2401})
+	b.h.signalAfter(20*time.Minute, SignalApproved, TaskSignal{Author: ChatUser, PR: 2401})
+	b.h.signalAfter(2*time.Hour, SignalApproved, TaskSignal{Author: ChatUser, PR: 2402})
+	start := b.h.env.Now()
+	if final := b.h.run(t); final != "done" {
+		t.Fatalf("finals %v: want done", b.h.finals)
+	}
+	if !slices.Equal(b.asked, []int64{2402}) || !slices.Equal(b.merged, []int64{2402}) || b.mergedAt[0].Before(start.Add(2*time.Hour)) {
+		t.Errorf("asked %v, merged %v at %v: want #2402 asked, and merged on its own approval two hours in", b.asked, b.merged, b.mergedAt)
 	}
 }
 

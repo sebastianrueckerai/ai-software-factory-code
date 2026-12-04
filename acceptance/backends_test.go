@@ -963,15 +963,6 @@ func (s *acceptanceStore) SetTaskMergeCommit(_ context.Context, id, commit strin
 	return nil
 }
 
-func (s *acceptanceStore) SetTaskMerge(_ context.Context, id string, pr int64, commit string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t := s.tasks[id]
-	t.PRNumber, t.MergeCommit = pr, commit
-	s.tasks[id] = t
-	return nil
-}
-
 func (s *acceptanceStore) PutMergeReceipt(_ context.Context, taskID string, receipt factoryd.MergeReceipt) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -2627,16 +2627,6 @@ func (s *fakeStore) OpenToolCard(ctx context.Context, repository, target string)
 	return newest, newest.ID != "", nil
 }
 
-func (s *fakeStore) SetTaskMerge(ctx context.Context, id string, pr int64, commit string) error {
-	t, ok := s.tasks[id]
-	if !ok {
-		return fmt.Errorf("task %s: %w", id, ErrNotFound)
-	}
-	t.PRNumber, t.MergeCommit = pr, commit
-	s.tasks[id] = t
-	return nil
-}
-
 func (s *fakeStore) SetTaskMergeCommit(ctx context.Context, id, commit string) error {
 	t, ok := s.tasks[id]
 	if !ok {
@@ -3111,19 +3101,22 @@ func (s *fakeStore) BumpDrops(ctx context.Context, project, routine string) ([]B
 	return slices.Clone(s.bumpDrops[project+"/"+routine]), nil
 }
 
-func (s *fakeStore) EndBumpTrials(ctx context.Context, project, routine string, run int, note string, drops []BumpDrop) error {
+func (s *fakeStore) EndBumpRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64, drops []BumpDrop) (bool, error) {
 	key := project + "/" + routine
 	runs := s.routineRuns[key]
 	i := slices.IndexFunc(runs, func(r RoutineRun) bool { return r.Run == run })
 	if i < 0 {
-		return fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, ErrNotFound)
+		return false, fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, ErrNotFound)
 	}
-	runs[i].Note = note
+	if !runs[i].Ended.IsZero() {
+		return false, nil
+	}
+	runs[i].Ended, runs[i].Outcome, runs[i].Note, runs[i].TaskID, runs[i].Issue, runs[i].CostEUR = time.Now(), outcome, note, taskID, issue, costEUR
 	for _, d := range drops {
 		s.bumpDrops[key] = slices.DeleteFunc(s.bumpDrops[key], func(o BumpDrop) bool { return o.Group == d.Group && o.To == d.To })
 		s.bumpDrops[key] = append(s.bumpDrops[key], d)
 	}
-	return nil
+	return true, nil
 }
 
 func (s *fakeStore) RoutineRunOfTask(ctx context.Context, taskID string) (RoutineRun, bool, error) {
@@ -3137,14 +3130,14 @@ func (s *fakeStore) RoutineRunOfTask(ctx context.Context, taskID string) (Routin
 	return RoutineRun{}, false, nil
 }
 
-func (s *fakeStore) OpenRoutineTask(ctx context.Context, project, routine string) (Task, bool, error) {
+func (s *fakeStore) OpenRoutineRun(ctx context.Context, project, routine string, before int) (RoutineRun, Task, bool, error) {
 	runs := s.routineRuns[project+"/"+routine]
 	for i := len(runs) - 1; i >= 0; i-- {
-		if t, ok := s.tasks[runs[i].TaskID]; ok && !Final(t.Status) {
-			return t, true, nil
+		if t, ok := s.tasks[runs[i].TaskID]; ok && runs[i].Run < before && runs[i].Ended.IsZero() && (t.Source == SourceBump || !Final(t.Status)) {
+			return runs[i], t, true, nil
 		}
 	}
-	return Task{}, false, nil
+	return RoutineRun{}, Task{}, false, nil
 }
 
 func (s *fakeStore) RoutineMergeCursor(ctx context.Context) (int64, error) {

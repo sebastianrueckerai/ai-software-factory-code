@@ -681,9 +681,6 @@ type Store interface {
 	// SetTaskMergeCommit records the commit the merge made on the base;
 	// the first write stands.
 	SetTaskMergeCommit(ctx context.Context, id, commit string) error
-	// SetTaskMerge names the merged pull request pr and its merge commit
-	// on the card: a bump card's last merged trial (BumpEnd).
-	SetTaskMerge(ctx context.Context, id string, pr int64, commit string) error
 	// PutMergeReceipt stores the task's merge receipt (roadmap 66); the
 	// first write stands, so a merge path that runs again changes
 	// nothing. It reports true only when this call stored the receipt.
@@ -3179,20 +3176,6 @@ func (s *PGStore) SetTaskRisk(ctx context.Context, id, class string) error {
 func (s *PGStore) SetTaskAlertFingerprint(ctx context.Context, id, fingerprint string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET alert_fingerprint = $2 WHERE id = $1`, id, fingerprint)
 	return oneRow(res, err, "task "+id)
-}
-
-// SetTaskMerge names merged pull request pr and its merge commit on task id,
-// whatever the row named before: a bump card's trials merge one pull
-// request each, and its row names the last.
-func (s *PGStore) SetTaskMerge(ctx context.Context, id string, pr int64, commit string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET pr_number = $2, merge_commit = $3 WHERE id = $1`, id, pr, commit)
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return cmp.Or(err, fmt.Errorf("task %s: %w", id, ErrNotFound))
-	}
-	return nil
 }
 
 // SetTaskMergeCommit records the commit the merge made on the base; the first write
