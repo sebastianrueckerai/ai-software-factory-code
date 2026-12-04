@@ -25,18 +25,22 @@ type RoutineRunInput struct {
 	Due              time.Time // the scheduled time, or now for the others
 }
 
-// RoutineRunResult is what a run did: its outcome, a note, and the card
-// it filed.
+// RoutineRunResult is what a run did: its outcome, a note, the card it
+// filed, and for a bump's run what its loop works from (bumpLoop).
 type RoutineRunResult struct {
 	Outcome, Note, TaskID string
 	Issue                 int64
+	Bump                  *BumpRun `json:",omitempty"`
 }
 
 // RoutineRunWorkflow is one run of a routine (roadmap 267): the schedule,
 // the merge pass or Run now starts it, its activity files the card and
 // writes the run, and the ID keyed on the due time makes a second start a
-// no-op. An activity that fails after its retries, or for good, leaves the
-// run's row failed with the error's words, and the workflow fails.
+// no-op. A bump's run goes on in its loop (bumpLoop), which ends the run.
+// An activity that fails after its retries, or for good, leaves the run's
+// row failed with the error's words, and the workflow fails. A history
+// from before the loop holds no Bump in its result, so it replays as it
+// ran.
 func RoutineRunWorkflow(ctx workflow.Context, in RoutineRunInput) error {
 	// a schedule sets the time the run was due on the workflow it starts,
 	// read untyped: the typed read drops a payload without type metadata
@@ -55,7 +59,11 @@ func RoutineRunWorkflow(ctx workflow.Context, in RoutineRunInput) error {
 		ScheduleToCloseTimeout: 24 * time.Hour,
 		RetryPolicy:            &temporal.RetryPolicy{InitialInterval: 10 * time.Second, BackoffCoefficient: 2, MaximumInterval: 10 * time.Minute, NonRetryableErrorTypes: []string{errTerminal}},
 	})
-	err := workflow.ExecuteActivity(ctx, ActivityRoutineRun, in).Get(ctx, nil)
+	var res RoutineRunResult
+	err := workflow.ExecuteActivity(ctx, ActivityRoutineRun, in).Get(ctx, &res)
+	if err == nil && res.Bump != nil {
+		err = bumpLoop(ctx, in, *res.Bump)
+	}
 	if err == nil {
 		return nil
 	}

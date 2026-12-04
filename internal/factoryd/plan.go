@@ -2088,8 +2088,12 @@ type programEnd struct {
 // a direct agent card's coding run, not a roll's, a factory pull request
 // card's or a plan child's, once its screening passed.
 func (t *taskRun) replans() bool {
+	unbound := slices.Contains(unboundSources, t.source)
+	if t.factoryPRUnbound < versionFactoryPRUnbound {
+		unbound = unbound && t.source != SourceFollow
+	}
 	return t.cfg.Task.Session == policy.SessionCode && t.cfg.Task.Track == policy.TrackDirect &&
-		t.source != SourcePlan && !slices.Contains(unboundSources, t.source) && !t.screening
+		t.source != SourcePlan && !unbound && !t.screening
 }
 
 // takeToPlan takes a pending to_plan, a person's replan of the card: the

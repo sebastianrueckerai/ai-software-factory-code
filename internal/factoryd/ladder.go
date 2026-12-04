@@ -2392,7 +2392,7 @@ func (r *Runner) fileFace(ctx context.Context, t Task, repo Repo, held, face map
 		return t, err
 	}
 	t.IssueNumber = filed.IssueNumber
-	if t.Source == SourceRoutine && r.Routines != nil {
+	if RoutineSource(t.Source) && r.Routines != nil {
 		if err := r.Routines.RepointRoutineRun(ctx, t.ID, t.ID, t.IssueNumber); err != nil {
 			log.Printf("task %s: the routine run's issue #%d: %v", t.ID, t.IssueNumber, err)
 		}

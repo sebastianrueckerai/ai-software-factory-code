@@ -48,7 +48,13 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		return RoutineRunResult{}, err
 	}
 	if !began && (!run.Ended.IsZero() || run.TaskID != "") {
-		return RoutineRunResult{Outcome: run.Outcome, Note: run.Note, TaskID: run.TaskID, Issue: run.Issue}, nil
+		res := RoutineRunResult{Outcome: run.Outcome, Note: run.Note, TaskID: run.TaskID, Issue: run.Issue}
+		if run.Ended.IsZero() && rt.Pass == policy.PassBump {
+			if res.Bump, err = r.bumpRunOf(ctx, rt, run, loc); err == nil && res.Bump != nil {
+				err = r.loopHandover(ctx, in.Project, in.Routine, run.Run)
+			}
+		}
+		return res, err
 	}
 	tell := rt.TellRule() == policy.TellInbox
 	// end and filed record the outcome; poke is the inbox's words, "" for
@@ -60,12 +66,12 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		r.routineRan(ctx, p.Repository, in, rt.Words(), run.Run, outcome, note, "", 0, poke)
 		return RoutineRunResult{Outcome: outcome, Note: note}, nil
 	}
-	filed := func(taskID string, issue int64, poke string) (RoutineRunResult, error) {
-		if err := r.Routines.RoutineRunFiled(ctx, in.Project, in.Routine, run.Run, taskID, issue); err != nil {
+	filed := func(taskID string, issue int64, note, poke string) (RoutineRunResult, error) {
+		if err := r.Routines.RoutineRunFiled(ctx, in.Project, in.Routine, run.Run, taskID, issue, note); err != nil {
 			return RoutineRunResult{}, err
 		}
-		r.routineRan(ctx, p.Repository, in, rt.Words(), run.Run, "filed", "", taskID, issue, poke)
-		return RoutineRunResult{Outcome: "filed", TaskID: taskID, Issue: issue}, nil
+		r.routineRan(ctx, p.Repository, in, rt.Words(), run.Run, "filed", note, taskID, issue, poke)
+		return RoutineRunResult{Outcome: "filed", Note: note, TaskID: taskID, Issue: issue}, nil
 	}
 
 	if run.Outcome == "skipped" {
@@ -75,11 +81,15 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		return end("skipped", "missed: the factory was down at "+in.Due.In(loc).Format("Mon 15:04"), "")
 	}
 	// fold is a pull-request routine's, whose pass folds into its own open
-	// pull request: a routine's card holds only a human or agent routine
-	if open, ok, err := r.Routines.OpenRoutineTask(ctx, in.Project, in.Routine); err != nil {
+	// pull request: a run in flight holds a later one
+	if open, card, ok, err := r.Routines.OpenRoutineRun(ctx, in.Project, in.Routine, run.Run); err != nil {
 		return RoutineRunResult{}, err
 	} else if ok && rt.WhileOpenRule() == policy.WhileOpenHold {
-		return end("held", fmt.Sprintf("held: %s is still open", ShownName(open)), "")
+		note := fmt.Sprintf("held: %s is still open", ShownName(card))
+		if Final(card.Status) {
+			note = fmt.Sprintf("held: run %d still tries the groups of %s alone", open.Run, ShownName(card))
+		}
+		return end("held", note, "")
 	}
 
 	brief, _ := v.Brief(rt.Brief)
@@ -109,7 +119,7 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		}
 		// the card's question_asked row pokes the inbox under the routine's
 		// decider line, tell quiet or not
-		return filed(t.ID, issue, "")
+		return filed(t.ID, issue, "", "")
 	case policy.FilesAgent:
 		b := RoutineCard(rt, brief)
 		objective := IssueObjective(b.Title, b.Body)
@@ -119,7 +129,7 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		if err != nil {
 			return RoutineRunResult{}, err
 		}
-		return filed(t.ID, ref.Number, told(fmt.Sprintf("%s Filed #%d %q.", NothingForYou, ref.Number, rt.Title)))
+		return filed(t.ID, ref.Number, "", told(fmt.Sprintf("%s Filed #%d %q.", NothingForYou, ref.Number, rt.Title)))
 	case policy.FilesPullRequest:
 		if rt.Pass == policy.PassFollow {
 			outcome, note, err := r.followPass(ctx, p, rt, run.Run)
@@ -129,14 +139,20 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 			return end(outcome, note, "")
 		}
 		if rt.Pass == policy.PassBump {
-			t, ref, note, err := r.bumpPass(ctx, p, rt, brief, provenance)
+			// the run's one inbox row is its report (BumpReport)
+			b, note, err := r.bumpPass(ctx, p, rt, run.Run, run.Started, loc)
+			if err != nil || b == nil {
+				if err != nil {
+					return RoutineRunResult{}, err
+				}
+				return end("no change", note, "")
+			}
+			res, err := filed(b.Card.TaskID, b.Card.Issue, note, "")
 			if err != nil {
 				return RoutineRunResult{}, err
 			}
-			if t.ID == "" {
-				return end("no change", note, "")
-			}
-			return filed(t.ID, ref.Number, told(fmt.Sprintf("%s Filed #%d %q.", NothingForYou, ref.Number, rt.Title)))
+			res.Bump = b
+			return res, r.loopHandover(ctx, in.Project, in.Routine, run.Run)
 		}
 		cards, err := r.TemplatePass(ctx)
 		if err != nil {
@@ -327,24 +343,31 @@ func filesInForce(rt policy.Routine, st RoutineState) string {
 	}
 }
 
-// RoutineRunFailed records run in, whose activity failed for good, as
-// failed with note, the error's words: the run begins first when the
-// failure came before it did, leaving a pending Skip once to the next
-// run. A run that ended or filed its card stays as it is; one that took
-// its outcome when it began, a skip, ends with it.
+// RoutineRunFailed records run in, whose activity or bump loop failed for
+// good, as failed with note, the error's words: the run begins first when
+// the failure came before it did, leaving a pending Skip once to the next
+// run. A run that ended, or filed a routine card, which ends it, stays as
+// it is; one that took its outcome when it began, a skip, ends with it.
 func (r *Runner) RoutineRunFailed(ctx context.Context, in RoutineRunInput, note string) error {
 	run, _, err := r.Routines.BeginRoutineRun(ctx, RoutineRun{Project: in.Project, Routine: in.Routine, Due: in.Due, Trigger: in.Trigger}, false)
 	if err != nil {
 		return err
 	}
-	if !run.Ended.IsZero() || run.TaskID != "" {
+	if !run.Ended.IsZero() {
 		return nil
 	}
+	// a routine card ends its run; a bump's loop ends its run, and this
+	// failure ended the loop
+	if run.TaskID != "" {
+		if t, ok, err := r.store.Task(ctx, run.TaskID); err != nil || !ok || t.Source != SourceBump {
+			return err
+		}
+	}
 	outcome := "failed"
-	if run.Outcome != "" {
+	if run.Outcome != "" && run.TaskID == "" {
 		outcome, note = run.Outcome, run.Note
 	}
-	if err := r.Routines.EndRoutineRun(ctx, in.Project, in.Routine, run.Run, outcome, note, "", 0, 0); err != nil {
+	if err := r.Routines.EndRoutineRun(ctx, in.Project, in.Routine, run.Run, outcome, note, run.TaskID, run.Issue, 0); err != nil {
 		return err
 	}
 	var repository, words string
@@ -354,7 +377,7 @@ func (r *Runner) RoutineRunFailed(ctx context.Context, in RoutineRunInput, note 
 	if rt, ok := r.cfg.Policy().Routine(in.Project, in.Routine); ok {
 		words = rt.Words()
 	}
-	r.routineRan(ctx, repository, in, words, run.Run, outcome, note, "", 0, "")
+	r.routineRan(ctx, repository, in, words, run.Run, outcome, note, run.TaskID, run.Issue, "")
 	return nil
 }
 

@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -38,6 +41,94 @@ type bumpForge struct {
 	// answers every store read
 	lacks     map[string]bool
 	storeCode int
+	// prs, when set, are the repository's pull requests by number, which
+	// the forge reads, lists, closes and opens (the next numbered after
+	// the highest), with each one's comments: the trial loop's world
+	prs map[int64]*forgePR
+}
+
+// forgePR is a pull request of the bump forge: open or closed, merged
+// with its merge commit, who closed it, its head branch and its comments.
+type forgePR struct {
+	state, closer, commit, ref string
+	merged                     bool
+	comments                   []string
+}
+
+// pull answers a call on the forge's pull requests p, true when it did.
+func (f *bumpForge) pull(w http.ResponseWriter, r *http.Request, p string, in map[string]any) bool {
+	rest, ok := strings.CutPrefix(p, codeRepoAPI+"/")
+	if f.prs == nil || !ok {
+		return false
+	}
+	answer := func(status int, v any) {
+		w.WriteHeader(status)
+		json.NewEncoder(w).Encode(v) // #nosec G104 -- test stub
+	}
+	wire := func(n int64, pr *forgePR) map[string]any {
+		return map[string]any{"number": n, "state": pr.state, "merged": pr.merged, "merge_commit_sha": pr.commit, "html_url": fmt.Sprintf("https://git.example/pulls/%d", n),
+			"base": map[string]string{"ref": "main"}, "head": map[string]any{"ref": pr.ref, "sha": fmt.Sprintf("h%d", n), "repo": map[string]string{"full_name": "factory-agent/ai-software-factory-code"}}}
+	}
+	if rest == "pulls" && r.Method == http.MethodGet {
+		open := []map[string]any{}
+		for _, n := range slices.Sorted(maps.Keys(f.prs)) {
+			if pr := f.prs[n]; pr.state == "open" && r.URL.Query().Get("page") == "1" {
+				open = append(open, wire(n, pr))
+			}
+		}
+		answer(http.StatusOK, open)
+		return true
+	}
+	if rest == "pulls" && r.Method == http.MethodPost {
+		n := slices.Max(slices.Collect(maps.Keys(f.prs))) + 1
+		head, _ := in["head"].(string)
+		_, ref, _ := strings.Cut(head, ":")
+		f.prs[n] = &forgePR{state: "open", ref: ref}
+		f.pulls = append(f.pulls, in)
+		answer(http.StatusCreated, wire(n, f.prs[n]))
+		return true
+	}
+	kind, num, _ := strings.Cut(rest, "/")
+	num, sub, _ := strings.Cut(num, "/")
+	n, err := strconv.ParseInt(num, 10, 64)
+	pr, known := f.prs[n]
+	if err != nil || !known || kind != "pulls" && kind != "issues" {
+		return false
+	}
+	switch {
+	case kind == "pulls" && sub == "" && r.Method == http.MethodGet:
+		answer(http.StatusOK, wire(n, pr))
+	case kind == "pulls" && sub == "" && r.Method == http.MethodPatch:
+		if in["state"] == "closed" {
+			pr.state, pr.closer = "closed", "factory-agent"
+		}
+		f.patches = append(f.patches, in)
+		answer(http.StatusCreated, wire(n, pr))
+	case kind == "issues" && sub == "" && r.Method == http.MethodGet:
+		answer(http.StatusOK, map[string]any{"number": n, "state": pr.state})
+	case kind == "issues" && sub == "" && r.Method == http.MethodPatch:
+		pr.state, pr.closer = "closed", "factory-agent"
+		answer(http.StatusCreated, map[string]any{"number": n, "state": pr.state})
+	case kind == "issues" && sub == "timeline":
+		events := []map[string]any{}
+		if pr.closer != "" && r.URL.Query().Get("page") == "1" {
+			events = append(events, map[string]any{"type": "close", "user": map[string]string{"login": pr.closer}, "created_at": "2026-12-06T08:00:00Z"})
+		}
+		answer(http.StatusOK, events)
+	case kind == "issues" && sub == "comments" && r.Method == http.MethodGet:
+		list := []map[string]any{}
+		for i, c := range pr.comments {
+			list = append(list, map[string]any{"id": i + 1, "body": c, "user": map[string]string{"login": "factory-agent"}, "created_at": "2026-12-06T08:00:00Z"})
+		}
+		answer(http.StatusOK, list)
+	case kind == "issues" && sub == "comments" && r.Method == http.MethodPost:
+		body, _ := in["body"].(string)
+		pr.comments = append(pr.comments, body)
+		answer(http.StatusCreated, map[string]any{"id": len(pr.comments)})
+	default:
+		return false
+	}
+	return true
 }
 
 func (f *bumpForge) handler(t *testing.T, issues http.HandlerFunc) http.HandlerFunc {
@@ -53,6 +144,9 @@ func (f *bumpForge) handler(t *testing.T, issues http.HandlerFunc) http.HandlerF
 		answer := func(status int, v any) {
 			w.WriteHeader(status)
 			json.NewEncoder(w).Encode(v) // #nosec G104 -- test stub
+		}
+		if f.pull(w, r, r.URL.Path, in) {
+			return
 		}
 		switch p := r.URL.Path; {
 		case p == codeRepoAPI+"/branches/main":
@@ -74,9 +168,17 @@ func (f *bumpForge) handler(t *testing.T, issues http.HandlerFunc) http.HandlerF
 		case p == codeForkAPI+"/contents" && r.Method == http.MethodPost:
 			f.commits = append(f.commits, in)
 			answer(http.StatusCreated, map[string]any{"commit": map[string]string{"sha": "b1"}})
+		case p == codeRepoAPI+"/pulls" && r.Method == http.MethodGet:
+			answer(http.StatusOK, []any{})
 		case p == codeRepoAPI+"/pulls" && r.Method == http.MethodPost:
 			f.pulls = append(f.pulls, in)
 			answer(http.StatusCreated, map[string]any{"number": 2400, "html_url": "https://git.example/sf/ai-software-factory-code/pulls/2400"})
+		case p == codeRepoAPI+"/pulls/2400" && r.Method == http.MethodGet:
+			answer(http.StatusOK, map[string]any{"number": 2400, "state": "open", "head": map[string]any{"sha": "c7", "ref": "factory/x"}})
+		case p == codeRepoAPI+"/issues/71" && r.Method == http.MethodGet:
+			answer(http.StatusOK, map[string]any{"number": 71, "state": "open"})
+		case strings.HasPrefix(p, codeForkAPI+"/git/commits/"):
+			answer(http.StatusOK, map[string]any{"sha": strings.TrimPrefix(p, codeForkAPI+"/git/commits/"), "commit": map[string]any{"message": "Update the fixed versions of outside software every week"}})
 		case p == codeRepoAPI+"/pulls/2400" && r.Method == http.MethodPatch:
 			f.patches = append(f.patches, in)
 			answer(http.StatusCreated, map[string]any{"number": 2400})
@@ -118,6 +220,7 @@ type bumpRun struct {
 	copied  map[string]string
 	copyLog []string
 	refused []string
+	only    []string
 	log     []string
 }
 
@@ -149,6 +252,7 @@ func newBumpRun(t *testing.T, res bump.Result, more ...bump.Result) *bumpRun {
 		}
 		b.log = append(b.log, "bump pod")
 		b.refused = append(b.refused, secret["refused.json"])
+		b.only = append(b.only, secret["only"])
 		res := results[0]
 		if len(results) > 1 {
 			results = results[1:]
@@ -164,7 +268,7 @@ var bumped = bump.Result{
 		"upstream-files.txt": "node v24.22.3 node-v24.22.3-linux-x64.tar.xz https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz " + strings.Repeat("4", 64) + "\n",
 		"go.mod":             "module m\n\ntoolchain go1.26.11\n",
 	},
-	Report: bump.Report{Moved: []string{"node v24.22.2 → v24.22.3"},
+	Report: bump.Report{Moved: []string{"node v24.22.2 → v24.22.3"}, Groups: []bump.Move{{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.3"}},
 		Failed: []string{"ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:6ebb: GET https://ghcr.io/v2/cloudnative-pg/postgresql/tags/list?n=1000: 429 Too Many Requests"}},
 }
 
@@ -179,18 +283,19 @@ func TestRoutineRunBumpFilesTheCardOfItsPullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	card := onlyTask(t, b.store)
-	brief, _ := routineTree(t).Brief("routines/weekly-bump.md")
-	// a link to a host the repository's text may not name is defanged
+	// a link to a host the repository's text may not name is defanged; the
+	// card's text is the lookup's report alone, with no routine brief
 	text := strings.Replace(strings.TrimSpace(bumped.Report.Text()), "https://ghcr.io/", "hxxps://ghcr[.]io/", 1)
-	if card.Kind != "agent" || card.Source != SourceRoutine || card.PRNumber != 2400 || card.IssueNumber != 71 || card.Track != policy.TrackDirect ||
-		card.Objective != "Update the fixed versions of outside software every week\n\n"+strings.TrimSpace(brief)+"\n\n"+text {
+	if card.Kind != "agent" || card.Source != SourceBump || card.PRNumber != 2400 || card.IssueNumber != 71 || card.Track != policy.TrackDirect ||
+		card.Objective != "Update the fixed versions of outside software every week\n\n"+text {
 		t.Fatalf("card %+v", card)
 	}
-	if want := (RoutineRunResult{Outcome: "filed", TaskID: card.ID, Issue: 71}); res != want {
-		t.Errorf("result %+v, want %+v", res, want)
+	if want := (RoutineRunResult{Outcome: "filed", Note: "moved node v24.22.2 → v24.22.3", TaskID: card.ID, Issue: 71}); res.Bump == nil ||
+		!reflect.DeepEqual(res.Bump.Card, BumpFiled{TaskID: card.ID, Issue: 71, PR: 2400, Moves: bumped.Report.Groups}) || res.Outcome != want.Outcome || res.Note != want.Note || res.TaskID != want.TaskID || res.Issue != want.Issue {
+		t.Errorf("result %+v, want %+v with the combined card for the loop", res, want)
 	}
 	// the card's summary names the pin the lookup could not resolve
-	if summary := "Summary: The factory's lookup moved 1 pin in this card's pull request. Its checks and review judge it, and an agent works on it only when a check fails. " +
+	if summary := "Summary: The factory's lookup moved 1 pin in this card's pull request. Its checks and review judge it, and no agent works on it. When a check still fails after one re-run, the factory closes the pull request. " +
 		"Not resolved, kept as they were: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie.\n"; len(b.issues.issues) != 1 || !strings.Contains(b.issues.issues[0], summary) {
 		t.Errorf("issues %q, want the summary %q", b.issues.issues, summary)
 	}
@@ -231,8 +336,8 @@ func TestRoutineRunBumpFilesTheCardOfItsPullRequest(t *testing.T) {
 	if !(at("bump pod") >= 0 && at("bump pod") < at("copy pod") && at("copy pod") < at(read) && at(read) < at("POST "+codeRepoAPI+"/pulls")) {
 		t.Errorf("log %q: want the bump, the copy, the store's answer for the new pin, then the pull request", b.log)
 	}
-	if run := b.store.routineRuns[codeProject+"/weekly-bump"][0]; run.Outcome != "filed" || run.TaskID != card.ID {
-		t.Errorf("run %+v: want it filed with the card, so hold holds the next", run)
+	if run := b.store.routineRuns[codeProject+"/weekly-bump"][0]; run.Outcome != "filed" || run.TaskID != card.ID || run.Note != "moved node v24.22.2 → v24.22.3" {
+		t.Errorf("run %+v: want it filed with the card and the group it moved in its note", run)
 	}
 }
 
@@ -263,8 +368,11 @@ func TestRoutineRunBumpClosesThePullRequestOfACardItCouldNotFile(t *testing.T) {
 	if len(b.forge.patches) != 1 || b.forge.patches[0]["state"] != "closed" {
 		t.Errorf("patches %v, want the pull request closed", b.forge.patches)
 	}
-	if len(b.forge.deleted) != 1 || !strings.HasPrefix(b.forge.deleted[0], "factory%2Ft-") && !strings.HasPrefix(b.forge.deleted[0], "factory/t-") {
-		t.Errorf("deleted %v, want the card's branch", b.forge.deleted)
+	// the branch is deleted before the commit, so a retry starts from main,
+	// and again with the pull request
+	branch := "factory/" + bumpTaskID(codeProject, "weekly-bump", 1, "")
+	if !slices.Equal(b.forge.deleted, []string{branch, branch}) {
+		t.Errorf("deleted %v, want the card's branch %s twice", b.forge.deleted, branch)
 	}
 }
 
@@ -304,7 +412,7 @@ func TestRoutineRunBumpHoldsTheGroupsWhoseCopiesTheStoreLacks(t *testing.T) {
 	first := bump.Result{Files: map[string]string{"upstream-files.txt": vulndbLine + craneLine + node},
 		Report: bump.Report{Moved: []string{"govulndb 20261124T155600Z → 20261203T101500Z", "crane v0.22.1 → v0.22.2", "node v24.22.2 → v24.22.3"}}}
 	second := bump.Result{Files: map[string]string{"upstream-files.txt": node},
-		Report: bump.Report{Moved: []string{"node v24.22.2 → v24.22.3"},
+		Report: bump.Report{Moved: []string{"node v24.22.2 → v24.22.3"}, Groups: []bump.Move{{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.3"}},
 			Failed: []string{
 				"govulndb 20261124T155600Z: the store holds no copy of govulndb/20261203T101500Z/vulndb.zip: the copy before the pull request did not make it",
 				"crane v0.22.1: the store holds no copy of crane/v0.22.2/go-containerregistry_Linux_x86_64.tar.gz: the copy before the pull request did not make it"}}}

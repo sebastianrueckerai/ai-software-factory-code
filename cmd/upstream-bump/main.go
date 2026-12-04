@@ -8,9 +8,10 @@ package main
 // ends with the changed files and the text between two marker lines, as
 // the bump pod hands them to factoryd. -refused names a JSON object of the
 // pins the store did not take, each key's why (bump.Bump): their groups
-// stay.
+// stay. -only names the one group that may move (bump.Move's Group), and
+// govulncheck's module moves only with -only govulncheck or with no -only.
 //
-//	upstream-bump [-C dir] [-result] [-refused file]
+//	upstream-bump [-C dir] [-result] [-refused file] [-only group]
 
 import (
 	"bytes"
@@ -36,6 +37,7 @@ func main() {
 	dir := flag.String("C", ".", "the repository's directory")
 	result := flag.Bool("result", false, "end with the changed files and the text between marker lines")
 	refusedFile := flag.String("refused", "", "a JSON object of the pins the store did not take, each key's why")
+	only := flag.String("only", "", "the one group that may move, all when empty")
 	flag.Parse()
 	var refused map[string]string
 	if *refusedFile != "" {
@@ -51,7 +53,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	w := &bump.Web{Client: &http.Client{Timeout: 10 * time.Minute}}
-	os.Exit(run(ctx, *dir, *result, refused, w, command, os.Stdout, os.Stderr))
+	os.Exit(run(ctx, *dir, *result, refused, *only, w, command, os.Stdout, os.Stderr))
 }
 
 // command runs name with args in dir, its output on stderr, and returns
@@ -68,7 +70,7 @@ func command(ctx context.Context, dir, name string, args ...string) error {
 
 var vulnRequire = regexp.MustCompile(`golang\.org/x/vuln (v\S+)`)
 
-func run(ctx context.Context, dir string, result bool, refused map[string]string, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
+func run(ctx context.Context, dir string, result bool, refused map[string]string, only string, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
 	files := map[string]string{}
 	for _, p := range bump.Files {
 		b, err := os.ReadFile(filepath.Join(dir, p)) // #nosec G304 -- the repository's own files
@@ -78,15 +80,17 @@ func run(ctx context.Context, dir string, result bool, refused map[string]string
 		}
 		files[p] = string(b)
 	}
-	changed, report := bump.Bump(ctx, w, files, refused)
+	changed, report := bump.Bump(ctx, w, files, refused, only)
 	for p, s := range changed {
 		if err := os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644); err != nil { // #nosec G306 -- a repository file
 			fmt.Fprintf(stderr, "upstream-bump: %v\n", err)
 			return 1
 		}
 	}
-	if err := cmd(ctx, dir, "go", "get", "-tool", "golang.org/x/vuln/cmd/govulncheck@latest"); err != nil {
-		report.Failed = append(report.Failed, err.Error())
+	if only == "" || only == bump.Govulncheck {
+		if err := cmd(ctx, dir, "go", "get", "-tool", "golang.org/x/vuln/cmd/govulncheck@latest"); err != nil {
+			report.Failed = append(report.Failed, err.Error())
+		}
 	}
 	if _, ok := changed["opencode-plugin/package.json"]; ok {
 		if err := cmd(ctx, filepath.Join(dir, "opencode-plugin"), "npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
@@ -107,6 +111,7 @@ func run(ctx context.Context, dir string, result bool, refused map[string]string
 	was, now := vulnRequire.FindStringSubmatch(files["go.mod"]), vulnRequire.FindStringSubmatch(out.Files["go.mod"])
 	if was != nil && now != nil && was[1] != now[1] {
 		report.Moved = append(report.Moved, fmt.Sprintf("golang.org/x/vuln %s → %s, govulncheck's module", was[1], now[1]))
+		report.Groups = append(report.Groups, bump.Move{Group: bump.Govulncheck, From: was[1], To: now[1]})
 	}
 	out.Report = report
 	fmt.Fprint(stdout, report.Text())

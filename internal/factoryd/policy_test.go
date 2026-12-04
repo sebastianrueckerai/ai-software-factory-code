@@ -585,6 +585,29 @@ func TestPolicyLoaderBootRefusesAStoredStepChangeTheProfilesLack(t *testing.T) {
 	}
 }
 
+// A version an older factoryd stored with a brief on a routine whose pass
+// reads none still loads at boot, whatever the head: a new head is refused
+// for such a brief, the stored version is not, so the boot never fails on
+// it.
+func TestPolicyLoaderBootLoadsAStoredVersionWithAnUnreadBrief(t *testing.T) {
+	ctx := context.Background()
+	old := testTree(testPolicyYAML)
+	old.Document.Routines = append(old.Document.Routines, policy.Routine{Name: "template-pass", Title: "Templates", Brief: "routines/template-pass.md",
+		Schedule: []policy.Trigger{{On: "configuration-version"}}, Files: policy.FilesPullRequest, Pass: policy.PassTemplate, WhileOpen: policy.WhileOpenFold})
+	old.Briefs = map[string]string{"routines/template-pass.md": "The template pass's old brief."}
+	store := &memPolicy{}
+	store.RecordPolicy(ctx, "older-factoryd", old) // #nosec G104 -- the fake never fails
+	src := &memSource{}
+	src.push("bad", testFiles("version: 2\n"))
+	l := &PolicyLoader{Source: src, Store: store}
+	if err := l.Boot(ctx); err != nil {
+		t.Fatalf("boot on the stored version = %v, want it loaded", err)
+	}
+	if cur := l.Current(); cur.Commit != "older-factoryd" || len(cur.Document.Routines) != 1 || cur.Document.Routines[0].Brief == "" {
+		t.Fatalf("current = %s with routines %+v, want the stored version", cur.Commit, cur.Document.Routines)
+	}
+}
+
 func TestPolicyLoaderBootNeedsAValidVersion(t *testing.T) {
 	ctx := context.Background()
 	if err := (&PolicyLoader{Source: &memSource{}, Store: &memPolicy{}}).Boot(ctx); err == nil {
@@ -1010,11 +1033,11 @@ func TestCheckChange(t *testing.T) {
 		t.Error("CheckChange changed the caller's map")
 	}
 	err = CheckChange(files, map[string][]byte{"projects/demo-app.yaml": demo}, ladder)
-	if want := `projects/demo-app.yaml: routine "deps": brief routines/demo-app-deps.md: no such file (briefs: routines/weekly-bump.md)`; err == nil || err.Error() != want {
+	if want := `projects/demo-app.yaml: routine "deps": brief routines/demo-app-deps.md: no such file (briefs: routines/audit.md)`; err == nil || err.Error() != want {
 		t.Errorf("the routine without its brief: %v, want %s", err, want)
 	}
-	err = CheckChange(files, map[string][]byte{"routines/weekly-bump.md": nil}, ladder)
-	if want := `projects/ai-software-factory-code.yaml: routine "weekly-bump": brief routines/weekly-bump.md: no such file`; err == nil || err.Error() != want {
+	err = CheckChange(files, map[string][]byte{"routines/audit.md": nil}, ladder)
+	if want := `projects/ai-software-factory-code.yaml: routine "audit": brief routines/audit.md: no such file`; err == nil || err.Error() != want {
 		t.Errorf("a named brief deleted: %v, want %s", err, want)
 	}
 }

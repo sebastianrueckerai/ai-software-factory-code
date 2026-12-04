@@ -1297,12 +1297,13 @@ const (
 	SourceFollowFailed = "follow-failed"
 )
 
-// factoryPRSources are the sources of a pull request factoryd opened
-// itself: like a roll they run the direct track's class outside the work
-// bound.
-func factoryPRSources(source string) bool {
-	return source == SourceGitHubSync || source == SourceSchemaCopy || source == SourceTemplateUpdate || source == SourceRevert || source == SourceFollow
-}
+// factoryPRSourceList are the sources of the card of a pull request
+// factoryd opened itself: no session works on it, so like a roll it runs
+// the direct track's class outside the work bound (unboundSources).
+var factoryPRSourceList = []string{SourceGitHubSync, SourceSchemaCopy, SourceTemplateUpdate, SourceRevert, SourceFollow, SourceBump}
+
+// factoryPRSources reports whether source is one of factoryPRSourceList.
+func factoryPRSources(source string) bool { return slices.Contains(factoryPRSourceList, source) }
 
 // mechanicalSource: factoryd wrote the whole change (a roll, a revert, a
 // template update, a schema copy), so the merge gate ignores class and
@@ -2334,7 +2335,7 @@ func (in *Intake) Resync(ctx context.Context, t Task) error {
 				in.humanMerged(ctx, t.ID, pr.MergedBy, t.PRNumber, pr.HeadSHA)
 			}
 		case pr.State == "closed":
-			_, err = in.decide(ctx, t.ID, "pull_request_closed", healAuthor, t.PRNumber)
+			err = in.healPRClosed(ctx, t, repo)
 		}
 		if err != nil {
 			return err
@@ -2368,6 +2369,23 @@ func (in *Intake) Resync(ctx context.Context, t Task) error {
 		}
 	}
 	return closeErr
+}
+
+// healPRClosed records and signals agent card t's pull request closed
+// without a merge, unless the bot closed it: the factory's own close, as
+// the webhook skips its sender (handlePullRequest), lands on a workflow
+// that already knows. A closed pull request whose timeline names no closer
+// counts as a human's close.
+func (in *Intake) healPRClosed(ctx context.Context, t Task, repo Repo) error {
+	closer, _, err := in.Forgejo.IssueClosedBy(ctx, repo.Owner, repo.Name, t.PRNumber)
+	switch {
+	case err != nil && !errors.Is(err, errNoCloser):
+		return fmt.Errorf("pull request closer: %w", err)
+	case err == nil && closer == in.BotUser:
+		return nil
+	}
+	_, err = in.decide(ctx, t.ID, "pull_request_closed", healAuthor, t.PRNumber)
+	return err
 }
 
 // resyncComments records and signals the comments on issue or pull request

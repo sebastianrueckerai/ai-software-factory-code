@@ -550,7 +550,7 @@ type card struct {
 }
 
 // Routine: a routine's run filed the card, which wears the chip (C16).
-func (k card) Routine() bool { return k.Source == factoryd.SourceRoutine }
+func (k card) Routine() bool { return factoryd.RoutineSource(k.Source) }
 
 // fine is a card's fine state as a chip in the pill's hues.
 type fine struct {

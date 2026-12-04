@@ -134,6 +134,10 @@ func (w *fakeWorkflows) Alive(ctx context.Context, taskID string) (bool, error) 
 	return !w.gone[taskID], nil
 }
 
+func (w *fakeWorkflows) ExecutionStatus(context.Context, string, string) (string, error) {
+	return factoryd.ExecutionRunning, nil
+}
+
 // reopenCall is a Workflows.Reopen a fake took.
 type reopenCall struct {
 	taskID, signal string

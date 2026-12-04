@@ -30,7 +30,10 @@ func (w *caseSignals) Signal(_ context.Context, taskID, name string, sig TaskSig
 
 func (w *caseSignals) Terminate(context.Context, string, string, string) error { return nil }
 
-func (w *caseSignals) Alive(context.Context, string) (bool, error)       { return true, nil }
+func (w *caseSignals) Alive(context.Context, string) (bool, error) { return true, nil }
+func (w *caseSignals) ExecutionStatus(context.Context, string, string) (string, error) {
+	return ExecutionRunning, nil
+}
 func (w *caseSignals) RunningRuns(context.Context) ([]RunningRun, error) { return nil, nil }
 
 // actRig holds the store whose rows the ladder and monitor rigs read.

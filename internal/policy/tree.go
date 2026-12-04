@@ -151,7 +151,7 @@ func ParseTree(files map[string][]byte) (Tree, error) {
 	// what one file names in another is judged only between valid files:
 	// a broken file's refusal says it all
 	if !broken {
-		errs = append(errs, t.checkLinks())
+		errs = append(errs, t.checkLinks(), t.checkUnreadBriefs())
 	}
 	if err := errors.Join(errs...); err != nil {
 		return Tree{}, err

@@ -1859,10 +1859,16 @@ func TestModelReviewOfTheSameHeadReusesTheNewestVerdict(t *testing.T) {
 
 func (h heldSignals) Terminate(context.Context, string, string, string) error { return nil }
 
-func (h heldSignals) Alive(context.Context, string) (bool, error)       { return true, nil }
+func (h heldSignals) Alive(context.Context, string) (bool, error) { return true, nil }
+func (h heldSignals) ExecutionStatus(context.Context, string, string) (string, error) {
+	return factoryd.ExecutionRunning, nil
+}
 func (h heldSignals) RunningRuns(context.Context) ([]RunningRun, error) { return nil, nil }
 
 func (d downSignals) Terminate(context.Context, string, string, string) error { return nil }
 
-func (d downSignals) Alive(context.Context, string) (bool, error)       { return true, nil }
+func (d downSignals) Alive(context.Context, string) (bool, error) { return true, nil }
+func (d downSignals) ExecutionStatus(context.Context, string, string) (string, error) {
+	return factoryd.ExecutionRunning, nil
+}
 func (d downSignals) RunningRuns(context.Context) ([]RunningRun, error) { return nil, nil }

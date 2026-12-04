@@ -73,6 +73,7 @@ var (
 const (
 	bumpPodName    = "upstream-bump"
 	bumpRefused    = "refused.json"
+	bumpOnly       = "only"
 	resultLogBytes = 16 << 20
 )
 
@@ -131,15 +132,16 @@ var bumpFQDNs = append(slices.Clone(upstreamFQDNs),
 )
 
 // bumpProgram is the bump pod's program: main's files at their repository
-// paths in a directory of its own, then upstream-bump over them and the
-// pins the store lacks after the copy, which prints its result last.
+// paths in a directory of its own, then upstream-bump over them, the pins
+// the store lacks after the copy and the one group that may move, which
+// prints its result last.
 var bumpProgram = func() string {
 	var b strings.Builder
 	b.WriteString("set -euo pipefail\nin=" + upstreamSecretDir + "\ncd \"$(mktemp -d)\"\nmkdir -p opencode-plugin\n")
 	for _, p := range bump.Files {
 		fmt.Fprintf(&b, "cp \"$in/%s\" %s\n", path.Base(p), p)
 	}
-	b.WriteString("exec upstream-bump -result -refused \"$in/" + bumpRefused + "\"\n")
+	b.WriteString("exec upstream-bump -result -refused \"$in/" + bumpRefused + "\" -only \"$(cat \"$in/" + bumpOnly + "\")\"\n")
 	return b.String()
 }()
 
@@ -311,12 +313,13 @@ func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]stri
 }
 
 // Bump runs the weekly bump's lookup, upstream-bump in the runner image,
-// over files, each path of bump.Files with main's bytes, and refused, the
-// pins the store lacks after the copy with why, and returns what it hands back:
+// over files, each path of bump.Files with main's bytes, refused, the
+// pins the store lacks after the copy with why, and only, the one group
+// that may move ("" for all), and returns what it hands back:
 // the files it changed and the pull request's text. The pod holds no
 // login, since the lookup writes nothing to the store, and reaches the
 // makers' hosts of bumpFQDNs alone.
-func (u *UpstreamPod) Bump(ctx context.Context, files map[string][]byte, refused map[string]string) (bump.Result, error) {
+func (u *UpstreamPod) Bump(ctx context.Context, files map[string][]byte, refused map[string]string, only string) (bump.Result, error) {
 	var res bump.Result
 	if refused == nil {
 		refused = map[string]string{}
@@ -326,6 +329,7 @@ func (u *UpstreamPod) Bump(ctx context.Context, files map[string][]byte, refused
 	if in[bumpRefused], err = json.Marshal(refused); err != nil {
 		return res, err
 	}
+	in[bumpOnly] = []byte(only)
 	job := podRun{pod: bumpPodName, container: "bump", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: bumpProgram, files: in, egress: bumpEgressSpec(),
 		env: []any{
 			map[string]any{"name": "GOTOOLCHAIN", "value": "local"},

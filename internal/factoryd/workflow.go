@@ -566,6 +566,10 @@ type RunState struct {
 	// any card's workflow (roadmap 187): its run verifies that pull request,
 	// it opens none of its own.
 	FactoryPR bool
+	// Bump: a card of a run of a routine of pass bump (SourceBump), a
+	// FactoryPR card: a red check of its pull request runs once more on
+	// each head, and still red there it closes the card (bumpRed).
+	Bump bool
 	// Climbed: a session's findings went to the agent with the stronger
 	// rung (retry_stronger).
 	Climbed bool
@@ -629,9 +633,18 @@ const (
 type ChecksResult struct {
 	State    ChecksState
 	Findings []string
+	// Failed is each failed check of a failure, as its finding names it.
+	Failed []FailedCheck `json:",omitempty"`
 	// NoRunner says the checks are pending because no runner took any of
 	// their jobs.
 	NoRunner bool `json:",omitempty"`
+}
+
+// FailedCheck is one failed check of a head: the status's name, the last
+// lines of its job's log, and OnMain when main's head fails the same check.
+type FailedCheck struct {
+	Name, Tail string
+	OnMain     bool `json:",omitempty"`
 }
 
 // sessionGrace is how long past its own supervisor deadline a session may
@@ -679,6 +692,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.roomWindow = workflow.GetVersion(ctx, "room-window", workflow.DefaultVersion, versionRoomWindow)
 	run.holdStop = workflow.GetVersion(ctx, "hold-stop", workflow.DefaultVersion, versionHoldStop)
 	run.runningClock = workflow.GetVersion(ctx, "running-clock", workflow.DefaultVersion, versionRunningClock)
+	run.factoryPRUnbound = workflow.GetVersion(ctx, "factory-pr-unbound", workflow.DefaultVersion, versionFactoryPRUnbound)
 	// its value is unused; both bounds at the drained version, so only a
 	// history that carries the marker runs on
 	workflow.GetVersion(ctx, "blind-proofs", 1, 1)
@@ -1050,6 +1064,11 @@ const (
 	// the passed ones in every path. A run from before gives it what the
 	// run passed.
 	versionPlanAnswers workflow.Version = 1
+	// versionFactoryPRUnbound (change id "factory-pr-unbound"): the card of
+	// every pull request factoryd opened, a follow move's and a bump's
+	// too, takes no person's replan in its waits. A run from before takes
+	// one on a follow card.
+	versionFactoryPRUnbound workflow.Version = 1
 )
 
 // keysCard tells whether the run's card is its key's card in its plan: a
@@ -1193,6 +1212,8 @@ type taskRun struct {
 	planCard          bool           // the task is its key's card in its parent plan (RunState.PlanCard)
 	rolling           bool           // a roll task's run: a fold wakes the approval wait
 	orphanPR          bool           // the card of a pull request factoryd opened outside a card's workflow: verify opens none
+	bump              bool           // a bump card (RunState.Bump)
+	bumpRerun         string         // the head the bump card's last re-run of its red checks made
 	redHead           string         // the last head whose checks failed
 	rerunHead         string         // the head the last RerunChecks made
 	// beside are the gates scheduled beside the checks wait, in their
@@ -1268,6 +1289,9 @@ type taskRun struct {
 	// runningClock: a session's agent time runs from its pod running, and
 	// the card is charged what its sessions ran (versionRunningClock)
 	runningClock workflow.Version
+	// factoryPRUnbound: no factory pull request's card takes a replan
+	// (versionFactoryPRUnbound)
+	factoryPRUnbound workflow.Version
 }
 
 // verdict is how one pushed commit ended: a final state, or the findings
@@ -1554,6 +1578,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	t.infoRequest = st.InfoRequest
 	t.standing, t.source, t.planCard = st.Standing, st.Source, st.PlanCard
 	t.orphanPR = st.FactoryPR && st.PR.Number != 0
+	t.bump = st.Bump
 	if st.PR.Number != 0 && (t.wipStart < versionWipStart || !st.Unfinished) {
 		t.judged = append(t.judged, st.Head)
 	}

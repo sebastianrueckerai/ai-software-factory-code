@@ -1326,5 +1326,8 @@ func TestReplayCoverageRefusesAMissingTest(t *testing.T) {
 
 func (w replayWorkflows) Terminate(context.Context, string, string, string) error { return nil }
 
-func (w replayWorkflows) Alive(context.Context, string) (bool, error)       { return true, nil }
+func (w replayWorkflows) Alive(context.Context, string) (bool, error) { return true, nil }
+func (w replayWorkflows) ExecutionStatus(context.Context, string, string) (string, error) {
+	return ExecutionRunning, nil
+}
 func (w replayWorkflows) RunningRuns(context.Context) ([]RunningRun, error) { return nil, nil }

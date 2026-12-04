@@ -777,5 +777,8 @@ func (g *accGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (accWorkflows) Terminate(context.Context, string, string, string) error { return nil }
 
-func (accWorkflows) Alive(context.Context, string) (bool, error)                { return true, nil }
+func (accWorkflows) Alive(context.Context, string) (bool, error) { return true, nil }
+func (accWorkflows) ExecutionStatus(context.Context, string, string) (string, error) {
+	return factoryd.ExecutionRunning, nil
+}
 func (accWorkflows) RunningRuns(context.Context) ([]factoryd.RunningRun, error) { return nil, nil }

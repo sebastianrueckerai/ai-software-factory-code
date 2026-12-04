@@ -10,18 +10,19 @@ tokens: {read: forgejo-ci-registrar, actions: forgejo-ci-registrar, merge: forge
 routines:
   - name: weekly-bump
     title: Update the fixed versions of outside software every week
-    why: Outside software held at one version misses its makers' fixes, so each week an agent updates it and the checks prove the update.
+    why: Outside software held at one version misses its makers' fixes, so each week a program moves it, and the checks decide which group lands.
     schedule:
       - cron: "0 6 * * 1"
     files: pull-request
     pass: bump
-    brief: routines/weekly-bump.md
     while_open: hold
     missed: file-once
     tell: inbox
+    budget_eur: 5
   - name: audit
     title: "Audit: bug hunt and architecture review"
     schedule:
       - merges: 20
     files: agent
+    brief: routines/audit.md
     tell: inbox

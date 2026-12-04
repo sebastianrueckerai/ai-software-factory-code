@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"math"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
@@ -221,20 +224,76 @@ func checkRoutineStore(t *testing.T, s routineCardStore) {
 		t.Fatalf("the toggle undone: %+v", st)
 	}
 
-	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 1, "t-1", 790); err != nil {
+	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 1, "t-1", 790, "moved go 1.26.10 → 1.26.11"); err != nil {
 		t.Fatal(err)
 	}
 	runs, err := s.RoutineRuns(ctx, "linkshort", "weekly-bump", 10)
 	if err != nil || len(runs) != 2 || runs[0].Run != 2 || !runs[0].Ended.IsZero() {
 		t.Fatalf("runs %+v %v", runs, err)
 	}
-	if r := runs[1]; r.Run != 1 || r.TaskID != "t-1" || r.Issue != 790 || r.Outcome != "filed" || !r.Ended.IsZero() || r.Started.IsZero() {
+	if r := runs[1]; r.Run != 1 || r.TaskID != "t-1" || r.Issue != 790 || r.Outcome != "filed" || r.Note != "moved go 1.26.10 → 1.26.11" || !r.Ended.IsZero() || r.Started.IsZero() {
 		t.Fatalf("the filed run %+v", r)
+	}
+
+	// a bump run stays in flight while its loop runs, whatever its card
+	// did; its end writes the run and each drop once
+	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 2, "t-2", 792, "moved go 1.26.10 → 1.26.11"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateTask(ctx, Task{ID: "t-2", Kind: "agent", Track: policy.TrackDirect, Status: "closed", BudgetEUR: 1, Repository: "sf/linkshort", Source: SourceBump}); err != nil {
+		t.Fatal(err)
+	}
+	if open, card, ok, err := s.OpenRoutineRun(ctx, "linkshort", "weekly-bump", 9); err != nil || !ok || open.Run != 2 || card.ID != "t-2" {
+		t.Fatalf("the run in flight: %+v %+v %v %v, want run 2 with its closed bump card", open, card, ok, err)
+	}
+	if _, _, ok, err := s.OpenRoutineRun(ctx, "linkshort", "weekly-bump", 2); err != nil || ok {
+		t.Fatalf("a run in flight before run 2: %v %v", ok, err)
+	}
+	// the execution that runs the loop, named by the run's activity, and
+	// the list the heal pass reads: the bump run alone, not run 1 with its
+	// routine card
+	if err := s.SetBumpLoopRun(ctx, "linkshort", "weekly-bump", 2, "routine//weekly-bump-2026-12-06T06:00:00Z", "e1"); err != nil {
+		t.Fatal(err)
+	}
+	if live, err := s.BumpRunsInFlight(ctx); err != nil || len(live) != 1 || live[0].Run != 2 || live[0].LoopWorkflowID != "routine//weekly-bump-2026-12-06T06:00:00Z" || live[0].LoopRunID != "e1" {
+		t.Fatalf("the bump runs in flight %+v %v: want run 2 with its loop's execution", live, err)
+	}
+	if err := s.SetBumpLoopRun(ctx, "linkshort", "weekly-bump", 9, "w", "r"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the loop's execution of a run that never began: %v", err)
+	}
+	at := time.Date(2026, 12, 6, 7, 30, 0, 0, time.UTC)
+	goDrop := BumpDrop{Move: bump.Move{Group: "go", From: "1.26.10", To: "1.26.11"}, PR: 2402, At: at,
+		Checks: []FailedCheck{{Name: "pr / test (pull_request)", Tail: "FAIL", OnMain: true}}}
+	kit := BumpDrop{Move: bump.Move{Group: "buildkit", From: "v0.34.2", To: "v0.35.1"}, PR: 2503, At: at.Add(week), Checks: []FailedCheck{}}
+	if ended, err := s.EndBumpRun(ctx, "linkshort", "weekly-bump", 2, "closed", "dropped go 1.26.10 → 1.26.11", "t-2", 792, 0.5, []BumpDrop{goDrop}); err != nil || !ended {
+		t.Fatalf("the bump run's end: %v %v", ended, err)
+	}
+	if ended, err := s.EndBumpRun(ctx, "linkshort", "weekly-bump", 2, "done", "again", "t-2", 792, 9, []BumpDrop{kit}); err != nil || ended {
+		t.Fatalf("a second end of the run: %v %v, want nothing written", ended, err)
+	}
+	same := func(d, want BumpDrop) bool {
+		return d.Move == want.Move && d.PR == want.PR && d.At.Equal(want.At) && reflect.DeepEqual(d.Checks, want.Checks)
+	}
+	if drops, err := s.BumpDrops(ctx, "linkshort", "weekly-bump"); err != nil || len(drops) != 1 || !same(drops[0], goDrop) {
+		t.Fatalf("drops %+v %v: want go's alone", drops, err)
+	}
+	if runs, err := s.RoutineRuns(ctx, "linkshort", "weekly-bump", 1); err != nil || runs[0].Outcome != "closed" || runs[0].Note != "dropped go 1.26.10 → 1.26.11" ||
+		runs[0].CostEUR != 0.5 || runs[0].TaskID != "t-2" || runs[0].Ended.IsZero() {
+		t.Fatalf("the ended bump run %+v %v", runs, err)
+	}
+	if _, _, ok, err := s.OpenRoutineRun(ctx, "linkshort", "weekly-bump", 9); err != nil || ok {
+		t.Fatalf("a run in flight after the bump run ended: %v %v", ok, err)
+	}
+	if live, err := s.BumpRunsInFlight(ctx); err != nil || len(live) != 0 {
+		t.Fatalf("the bump runs in flight after the end %+v %v: want none", live, err)
+	}
+	if _, err := s.EndBumpRun(ctx, "linkshort", "weekly-bump", 9, "closed", "", "", 0, 0, nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the end of a bump run that never began: %v", err)
 	}
 	if last, err := s.RoutineRuns(ctx, "linkshort", "weekly-bump", 1); err != nil || len(last) != 1 || last[0].Run != 2 {
 		t.Fatalf("the last run %+v %v", last, err)
 	}
-	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 9, "t-9", 799); !errors.Is(err, ErrNotFound) {
+	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 9, "t-9", 799, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a run that never began filed: %v", err)
 	}
 	if err := s.EndRoutineRun(ctx, "linkshort", "weekly-bump", 9, "done", "", "", 0, 0); !errors.Is(err, ErrNotFound) {
@@ -248,7 +307,7 @@ func checkRoutineStore(t *testing.T, s routineCardStore) {
 	if err := s.EndRoutineRun(ctx, "linkshort", "weekly-bump", 3, "held", "held: #790 is still open", "t-1", 790, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 3, "t-3", 791); !errors.Is(err, ErrNotFound) {
+	if err := s.RoutineRunFiled(ctx, "linkshort", "weekly-bump", 3, "t-3", 791, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("an ended run filed: %v", err)
 	}
 	if got, ok, err := s.RoutineRunOfTask(ctx, "t-1"); err != nil || !ok || got.Run != 1 || got.Routine != "weekly-bump" || got.Project != "linkshort" || !got.Ended.IsZero() {
@@ -258,29 +317,45 @@ func checkRoutineStore(t *testing.T, s routineCardStore) {
 		t.Fatalf("the run of a card no routine filed: %v %v", ok, err)
 	}
 
-	if _, ok, err := s.OpenRoutineTask(ctx, "linkshort", "weekly-bump"); err != nil || ok {
-		t.Fatalf("an open task before its row exists: %v %v", ok, err)
+	if _, _, ok, err := s.OpenRoutineRun(ctx, "linkshort", "weekly-bump", 9); err != nil || ok {
+		t.Fatalf("a run in flight before its card's row exists: %v %v", ok, err)
 	}
 	if err := s.CreateTask(ctx, Task{ID: "t-1", Kind: "human", Status: "waiting-human", BudgetEUR: 1, Repository: "sf/linkshort", Source: SourceRoutine}); err != nil {
 		t.Fatal(err)
 	}
-	if open, ok, err := s.OpenRoutineTask(ctx, "linkshort", "weekly-bump"); err != nil || !ok || open.ID != "t-1" {
-		t.Fatalf("the open task: %+v %v %v", open, ok, err)
+	if open, card, ok, err := s.OpenRoutineRun(ctx, "linkshort", "weekly-bump", 9); err != nil || !ok || open.Run != 1 || card.ID != "t-1" {
+		t.Fatalf("the run in flight: %+v %+v %v %v", open, card, ok, err)
 	}
-	if _, ok, err := s.OpenRoutineTask(ctx, "linkshort", "audit"); err != nil || ok {
-		t.Fatalf("another routine's open task: %v %v", ok, err)
+	if _, _, ok, err := s.OpenRoutineRun(ctx, "linkshort", "audit", 9); err != nil || ok {
+		t.Fatalf("another routine's run in flight: %v %v", ok, err)
 	}
 	if err := s.TransitionTask(ctx, "t-1", []string{"waiting-human"}, "done"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := s.OpenRoutineTask(ctx, "linkshort", "weekly-bump"); err != nil || ok {
-		t.Fatalf("a done task is open: %v %v", ok, err)
+	if _, _, ok, err := s.OpenRoutineRun(ctx, "linkshort", "weekly-bump", 9); err != nil || ok {
+		t.Fatalf("a routine card that is done holds its run in flight: %v %v", ok, err)
 	}
 	if err := s.EndRoutineRun(ctx, "linkshort", "weekly-bump", 1, "merged", "", "t-1", 790, 1.25); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok, err := s.RoutineRunOfTask(ctx, "t-1"); err != nil || !ok || got.Run != 1 || got.Outcome != "merged" || got.Ended.IsZero() || got.CostEUR != 1.25 || got.TaskID != "t-1" || got.Issue != 790 {
 		t.Fatalf("the ended run of t-1: %+v %v %v", got, ok, err)
+	}
+	// a later bump run's drop of a version dropped before replaces it
+	if r4, ok := begin(due.Add(3 * week)); !ok || r4.Run != 4 {
+		t.Fatalf("fourth: %+v %v", r4, ok)
+	}
+	again := goDrop
+	again.PR, again.At, again.Checks = 2502, at.Add(week), []FailedCheck{{Name: "image-build"}}
+	if ended, err := s.EndBumpRun(ctx, "linkshort", "weekly-bump", 4, "closed", "", "", 0, 0, []BumpDrop{again, kit}); err != nil || !ended {
+		t.Fatalf("the fourth run's end: %v %v", ended, err)
+	}
+	drops, err := s.BumpDrops(ctx, "linkshort", "weekly-bump")
+	if err != nil || len(drops) != 2 || !(same(drops[0], again) && same(drops[1], kit) || same(drops[0], kit) && same(drops[1], again)) {
+		t.Fatalf("drops %+v %v: want go's second drop over its first, and buildkit's", drops, err)
+	}
+	if other, err := s.BumpDrops(ctx, "linkshort", "audit"); err != nil || len(other) != 0 {
+		t.Fatalf("another routine's drops %+v %v", other, err)
 	}
 
 	if st := state("linkshort", "audit"); st != (RoutineState{Project: "linkshort", Routine: "audit"}) {
@@ -307,7 +382,7 @@ func checkRoutineStore(t *testing.T, s routineCardStore) {
 	if err := s.SetRoutineMerges(ctx, "linkshort", "weekly-bump", 0); err != nil {
 		t.Fatal(err)
 	}
-	if all, err := s.RoutineStates(ctx, "linkshort"); err != nil || len(all) != 2 || all[0].Merges != 3 || all[1].Merges != 0 || all[1].Runs != 3 {
+	if all, err := s.RoutineStates(ctx, "linkshort"); err != nil || len(all) != 2 || all[0].Merges != 3 || all[1].Merges != 0 || all[1].Runs != 4 {
 		t.Fatalf("states %+v %v", all, err)
 	}
 	if none, err := s.RoutineStates(ctx, "sf-none"); err != nil || len(none) != 0 {

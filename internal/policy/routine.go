@@ -2,7 +2,9 @@ package policy
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -46,12 +48,13 @@ type Routine struct {
 	// or report.
 	Files string `yaml:"files" json:"files"`
 	// Brief is the path of the card's body in the tree,
-	// routines/<name>.md.
+	// routines/<name>.md: a human or agent routine's card, or a report's
+	// text. A pull-request routine and a pass's report read none.
 	Brief string `yaml:"brief,omitempty" json:"brief,omitempty"`
 	// Pass names the pass a pull-request routine runs: template,
 	// policy.yaml's over every project, or bump, a project's own lookup of
-	// the newest releases of its pinned outside inputs, whose pull request
-	// is an agent card, or follow, a program's move of one part of the
+	// the newest releases of its pinned outside inputs, whose pull request's
+	// card no agent works on, or follow, a program's move of one part of the
 	// project's parts to the upstream lists, whose pull request no agent
 	// answers; or the work a report routine reports: long-waits, its list,
 	// or agentdoc, the regeneration of the agent context map and the card
@@ -70,6 +73,11 @@ type Routine struct {
 	// quiet. A human card pokes in any case, and a report must use inbox:
 	// its report is the poke.
 	Tell string `yaml:"tell,omitempty" json:"tell,omitempty"`
+	// BudgetEUR bounds the spend of one run of a bump routine, in EUR: the
+	// sum of what the run's cards spent. Once it is passed, the run files
+	// no further card that tries a group alone. 0, the default, sets no
+	// bound beyond each card's own budget and the run's day.
+	BudgetEUR float64 `yaml:"budget_eur,omitempty" json:"budget_eur,omitempty"`
 }
 
 // WhyMax bounds a routine's why line, in runes, as every card's.
@@ -195,6 +203,10 @@ func (r Routine) Validate(where string) error {
 		return fmt.Errorf("%s: while_open fold is the template pass's, which folds into its open pull request: the bump files a card each run, so hold or file", at)
 	case r.Brief != "" && r.Pass == PassAgentdoc:
 		return fmt.Errorf("%s: brief %q: the agentdoc pass takes none, its report names the files its commit moved", at, r.Brief)
+	case r.BudgetEUR < 0:
+		return fmt.Errorf("%s: budget_eur %v: an amount in EUR, 0 or more", at, r.BudgetEUR)
+	case r.BudgetEUR > 0 && r.Pass != PassBump:
+		return fmt.Errorf("%s: budget_eur is a bump routine's: its run files a card for each group it tries alone, and this routine's run files one card at most", at)
 	case r.WhileOpen != "" && r.Pass == PassAgentdoc:
 		return fmt.Errorf("%s: while_open is a card's rule, and the agentdoc pass files no card: it commits the regeneration", at)
 	case r.Missed != "" && !r.HasCron():
@@ -208,6 +220,27 @@ func (r Routine) Validate(where string) error {
 		return fmt.Errorf("%s: brief %q: a file %s/<name>.md", at, r.Brief, DirRoutines)
 	}
 	return nil
+}
+
+// checkUnreadBriefs refuses a brief on a routine whose pass reads none: a
+// pull-request routine's, or a report of pass long-waits. ParseTree judges
+// a new head by it, and Tree.Validate leaves it out, so a stored version
+// that an older factoryd took with such a brief still loads at boot, where
+// the pass reads no brief.
+func (t Tree) checkUnreadBriefs() error {
+	unread := func(where string, rs []Routine) error {
+		for _, r := range rs {
+			if r.Brief != "" && (r.Files == FilesPullRequest || r.Pass == PassLongWaits) {
+				return fmt.Errorf("%s: routine %q: brief %q: the %s pass reads none, its program writes what the run files: leave brief out", where, r.Name, r.Brief, cmp.Or(r.Pass, PassTemplate))
+			}
+		}
+		return nil
+	}
+	errs := []error{InFile(FilePolicy, unread("policy", t.Document.Routines))}
+	for _, name := range slices.Sorted(maps.Keys(t.Projects)) {
+		errs = append(errs, InFile(ProjectFile(name), unread("project "+name, t.Projects[name].Routines)))
+	}
+	return errors.Join(errs...)
 }
 
 // Words states the schedule for the card, its triggers joined by " · ",

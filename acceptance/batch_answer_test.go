@@ -1167,6 +1167,12 @@ func (s *accBatchStore) RoutineRunOfTask(ctx context.Context, taskID string) (fa
 func (s *accBatchStore) EndRoutineRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64) error {
 	panic("unused")
 }
+func (s *accBatchStore) SetBumpLoopRun(context.Context, string, string, int, string, string) error {
+	panic("unused")
+}
+func (s *accBatchStore) BumpRunsInFlight(context.Context) ([]factoryd.RoutineRun, error) {
+	panic("unused")
+}
 func (*accBatchStore) MonthSpend(context.Context, time.Time) (factoryd.MonthSpend, error) {
 	return factoryd.MonthSpend{}, nil
 }
@@ -1992,5 +1998,8 @@ func (s *accBatchTasks) PlanMerged(context.Context, string) (bool, error) { retu
 
 func (w batchWorkflows) Terminate(context.Context, string, string, string) error { return nil }
 
-func (w batchWorkflows) Alive(context.Context, string) (bool, error)                { return true, nil }
+func (w batchWorkflows) Alive(context.Context, string) (bool, error) { return true, nil }
+func (w batchWorkflows) ExecutionStatus(context.Context, string, string) (string, error) {
+	return factoryd.ExecutionRunning, nil
+}
 func (w batchWorkflows) RunningRuns(context.Context) ([]factoryd.RunningRun, error) { return nil, nil }

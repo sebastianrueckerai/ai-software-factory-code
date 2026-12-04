@@ -168,6 +168,7 @@ type fakeStore struct {
 	// project + "/" + routine
 	routineStates map[string]RoutineState
 	routineRuns   map[string][]RoutineRun
+	bumpDrops     map[string][]BumpDrop
 	routineCursor int64
 	// monitorCursor is the monitor's cursor, nil until its first read
 	monitorCursor *int64
@@ -459,7 +460,7 @@ func (s *fakeStore) UnnamedOpenPlans(ctx context.Context) ([]Task, error) {
 func newFakeStore() *fakeStore {
 	return &fakeStore{tasks: map[string]Task{}, sessions: map[string]Session{},
 		started: map[string]bool{}, finished: map[string]time.Time{}, settled: map[string]bool{},
-		routineStates: map[string]RoutineState{}, routineRuns: map[string][]RoutineRun{}, closed: map[string]time.Time{},
+		routineStates: map[string]RoutineState{}, routineRuns: map[string][]RoutineRun{}, bumpDrops: map[string][]BumpDrop{}, closed: map[string]time.Time{},
 		callTotals: map[string]TaskCallTotals{}}
 }
 
@@ -3056,11 +3057,11 @@ func (s *fakeStore) BeginRoutineRun(ctx context.Context, r RoutineRun, skip bool
 	return run, true, nil
 }
 
-func (s *fakeStore) RoutineRunFiled(ctx context.Context, project, routine string, run int, taskID string, issue int64) error {
+func (s *fakeStore) RoutineRunFiled(ctx context.Context, project, routine string, run int, taskID string, issue int64, note string) error {
 	runs := s.routineRuns[project+"/"+routine]
 	for i := range runs {
 		if runs[i].Run == run && runs[i].Ended.IsZero() {
-			runs[i].Outcome, runs[i].TaskID, runs[i].Issue = "filed", taskID, issue
+			runs[i].Outcome, runs[i].TaskID, runs[i].Issue, runs[i].Note = "filed", taskID, issue, note
 			return nil
 		}
 	}
@@ -3096,6 +3097,49 @@ func (s *fakeStore) RoutineRuns(ctx context.Context, project, routine string, li
 	return runs[:min(limit, len(runs))], nil
 }
 
+func (s *fakeStore) BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error) {
+	return slices.Clone(s.bumpDrops[project+"/"+routine]), nil
+}
+
+func (s *fakeStore) EndBumpRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64, drops []BumpDrop) (bool, error) {
+	key := project + "/" + routine
+	runs := s.routineRuns[key]
+	i := slices.IndexFunc(runs, func(r RoutineRun) bool { return r.Run == run })
+	if i < 0 {
+		return false, fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, ErrNotFound)
+	}
+	if !runs[i].Ended.IsZero() {
+		return false, nil
+	}
+	runs[i].Ended, runs[i].Outcome, runs[i].Note, runs[i].TaskID, runs[i].Issue, runs[i].CostEUR = time.Now(), outcome, note, taskID, issue, costEUR
+	for _, d := range drops {
+		s.bumpDrops[key] = slices.DeleteFunc(s.bumpDrops[key], func(o BumpDrop) bool { return o.Group == d.Group && o.To == d.To })
+		s.bumpDrops[key] = append(s.bumpDrops[key], d)
+	}
+	return true, nil
+}
+
+func (s *fakeStore) SetBumpLoopRun(ctx context.Context, project, routine string, run int, workflowID, runID string) error {
+	runs := s.routineRuns[project+"/"+routine]
+	if i := slices.IndexFunc(runs, func(r RoutineRun) bool { return r.Run == run }); i >= 0 {
+		runs[i].LoopWorkflowID, runs[i].LoopRunID = workflowID, runID
+		return nil
+	}
+	return fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, ErrNotFound)
+}
+
+func (s *fakeStore) BumpRunsInFlight(ctx context.Context) ([]RoutineRun, error) {
+	var out []RoutineRun
+	for _, key := range slices.Sorted(maps.Keys(s.routineRuns)) {
+		for _, r := range s.routineRuns[key] {
+			if t, ok := s.tasks[r.TaskID]; ok && r.Ended.IsZero() && r.TaskID != "" && t.Source == SourceBump {
+				out = append(out, r)
+			}
+		}
+	}
+	return out, nil
+}
+
 func (s *fakeStore) RoutineRunOfTask(ctx context.Context, taskID string) (RoutineRun, bool, error) {
 	for _, runs := range s.routineRuns {
 		for _, r := range runs {
@@ -3107,14 +3151,14 @@ func (s *fakeStore) RoutineRunOfTask(ctx context.Context, taskID string) (Routin
 	return RoutineRun{}, false, nil
 }
 
-func (s *fakeStore) OpenRoutineTask(ctx context.Context, project, routine string) (Task, bool, error) {
+func (s *fakeStore) OpenRoutineRun(ctx context.Context, project, routine string, before int) (RoutineRun, Task, bool, error) {
 	runs := s.routineRuns[project+"/"+routine]
 	for i := len(runs) - 1; i >= 0; i-- {
-		if t, ok := s.tasks[runs[i].TaskID]; ok && !Final(t.Status) {
-			return t, true, nil
+		if t, ok := s.tasks[runs[i].TaskID]; ok && runs[i].Run < before && runs[i].Ended.IsZero() && (t.Source == SourceBump || !Final(t.Status)) {
+			return runs[i], t, true, nil
 		}
 	}
-	return Task{}, false, nil
+	return RoutineRun{}, Task{}, false, nil
 }
 
 func (s *fakeStore) RoutineMergeCursor(ctx context.Context) (int64, error) {

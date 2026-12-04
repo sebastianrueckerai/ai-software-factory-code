@@ -41,7 +41,20 @@ type Workflows interface {
 	RunningRuns(ctx context.Context) ([]RunningRun, error)
 	// Alive reports whether the task's workflow runs now.
 	Alive(ctx context.Context, taskID string) (bool, error)
+	// ExecutionStatus is the status of the workflow execution workflowID,
+	// runID: one of ExecutionRunning, ExecutionDone, ExecutionDead and
+	// ExecutionGone.
+	ExecutionStatus(ctx context.Context, workflowID, runID string) (string, error)
 }
+
+// The statuses of a workflow execution, as Workflows.ExecutionStatus names
+// them.
+const (
+	ExecutionRunning = "running" // it runs now
+	ExecutionDone    = "done"    // it completed
+	ExecutionDead    = "dead"    // it failed, timed out, was cancelled, terminated or went on in a new run
+	ExecutionGone    = "gone"    // Temporal holds no execution of that ID
+)
 
 // TemporalWorkflows is Workflows against a Temporal frontend.
 type TemporalWorkflows struct {
@@ -280,6 +293,24 @@ func (w TemporalWorkflows) Alive(ctx context.Context, taskID string) (bool, erro
 	return status == enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING, err
 }
 
+func (w TemporalWorkflows) ExecutionStatus(ctx context.Context, workflowID, runID string) (string, error) {
+	res, err := w.Client.DescribeWorkflowExecution(ctx, workflowID, runID)
+	var missing *serviceerror.NotFound
+	if errors.As(err, &missing) {
+		return ExecutionGone, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	switch res.GetWorkflowExecutionInfo().GetStatus() {
+	case enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING:
+		return ExecutionRunning, nil
+	case enumspb.WORKFLOW_EXECUTION_STATUS_COMPLETED:
+		return ExecutionDone, nil
+	}
+	return ExecutionDead, nil
+}
+
 // Completed: the task's last workflow run completed. One that is missing,
 // running, failed or terminated did not; a Temporal error is an error.
 func (w TemporalWorkflows) Completed(ctx context.Context, taskID string) (bool, error) {
@@ -433,8 +464,51 @@ func HealPass(ctx context.Context, store Store, wf Workflows, in *Intake, comple
 		pullQueued(ctx, store, wf, repository)
 	}
 	signalQueueHeads(ctx, store, wf)
+	healBumpRuns(ctx, store, wf)
 	endStrayRuns(ctx, store, wf, in.Policy, time.Now())
 	reconcileCases(ctx, store, in.Projects)
+}
+
+// healBumpRuns keeps the loop of each bump run in flight alive: its
+// execution, which the run's activity named, is started again when it
+// ended without ending the run, a failure or a termination of the
+// workflow. The loop's activities are safe to run twice, so the new
+// execution walks the cards the old one filed, by their IDs, and goes on.
+// A loop that completed left no run in flight; one it left is ended
+// failed, as no start reaches a completed ID.
+func healBumpRuns(ctx context.Context, store Store, wf Workflows) {
+	runs, err := store.BumpRunsInFlight(ctx)
+	if err != nil {
+		log.Printf("heal pass: the bump runs in flight: %s", maskedErr(err))
+		return
+	}
+	for _, run := range runs {
+		if run.LoopWorkflowID == "" {
+			continue
+		}
+		status, err := wf.ExecutionStatus(ctx, run.LoopWorkflowID, run.LoopRunID)
+		if err != nil {
+			log.Printf("heal pass: routine %s/%s run %d: the status of its loop: %s", run.Project, run.Routine, run.Run, maskedErr(err))
+			continue
+		}
+		if status == ExecutionRunning {
+			continue
+		}
+		in := RoutineRunInput{Project: run.Project, Routine: run.Routine, Trigger: run.Trigger, Due: run.Due}
+		if status == ExecutionDone {
+			// the workflow completed and ended its run: a row still in
+			// flight is one it wrote nothing to
+			if err := store.EndRoutineRun(ctx, run.Project, run.Routine, run.Run, "failed", "the loop's workflow completed without ending the run", run.TaskID, run.Issue, 0); err != nil {
+				log.Printf("heal pass: routine %s/%s run %d: end the run its loop left: %s", run.Project, run.Routine, run.Run, maskedErr(err))
+			}
+			continue
+		}
+		if err := wf.StartRoutineRun(ctx, in); err != nil {
+			log.Printf("heal pass: routine %s/%s run %d: start the loop again: %s", run.Project, run.Routine, run.Run, maskedErr(err))
+			continue
+		}
+		log.Printf("heal pass: routine %s/%s run %d: its loop's workflow %s, started again", run.Project, run.Routine, run.Run, status)
+	}
 }
 
 // healParkedAsk gives card t its ask back when it waits on a human with

@@ -158,6 +158,9 @@ type fakeWorkflows struct {
 	running      []RunningRun      // runs RunningRuns lists
 	current      map[string]string // the run id each task runs now, when it is set
 	lists        int               // RunningRuns calls
+	// executionStatus is the status of a workflow execution, by
+	// "<workflow id> <run id>"; one it does not name runs
+	executionStatus map[string]string
 }
 
 func (w *fakeWorkflows) RunningRuns(ctx context.Context) ([]RunningRun, error) {
@@ -181,6 +184,10 @@ func (w *fakeWorkflows) Alive(ctx context.Context, taskID string) (bool, error) 
 		return false, w.aliveErr
 	}
 	return !w.gone[taskID], nil
+}
+
+func (w *fakeWorkflows) ExecutionStatus(ctx context.Context, workflowID, runID string) (string, error) {
+	return cmp.Or(w.executionStatus[workflowID+" "+runID], ExecutionRunning), nil
 }
 
 // reopenCall is a Workflows.Reopen a fake took.
@@ -2992,5 +2999,64 @@ func TestIntakeDropsTheRetryLabelCommentOnTheFailedRollCard(t *testing.T) {
 	postWebhook(in, "issue_comment", body, sign(webhookSecret, body))
 	if len(store.intakeEvents) != 0 || len(workflowsOf(in).signals) != 0 {
 		t.Fatalf("intake events %+v, signals %q; want the comment dropped", store.intakeEvents, workflowsOf(in).signals)
+	}
+}
+
+// The heal pass reads a card's closed pull request as a human's close only
+// when a human closed it: the factory's own close, which the webhook skips
+// by its sender, is no decision on any path. So a bump card whose loop
+// closed the bump's pull request stays in its loop, and a human's close
+// of it still ends the card. A closed pull request whose timeline names no
+// closer counts as a human's.
+func TestIntakeResyncSkipsTheFactorysOwnCloseOfAPullRequest(t *testing.T) {
+	for closer, want := range map[string][]string{
+		"factory-agent": nil,
+		"sebastian":     {"pull_request_closed"},
+		"":              {"pull_request_closed"},
+	} {
+		t.Run(cmp.Or(closer, "no closer"), func(t *testing.T) {
+			srv := httptest.NewServer(firstPage(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v1/repos/sf/ai-software-factory-code/pulls/2400":
+					io.WriteString(w, `{"number":2400,"state":"closed","merged":false,"head":{"ref":"factory/t1","sha":"c7","repo":{"full_name":"factory-agent/ai-software-factory-code"}}}`)
+				case "/api/v1/repos/sf/ai-software-factory-code/issues/2400":
+					io.WriteString(w, `{"state":"closed"}`)
+				case "/api/v1/repos/sf/ai-software-factory-code/issues/2400/timeline":
+					if closer == "" {
+						io.WriteString(w, `[]`)
+						return
+					}
+					io.WriteString(w, `[{"type":"close","user":{"login":"`+closer+`"},"created_at":"2026-12-03T18:00:00Z"}]`)
+				case "/api/v1/repos/sf/ai-software-factory-code/issues/2400/comments", "/api/v1/repos/sf/ai-software-factory-code/issues/30/comments":
+					io.WriteString(w, `[]`)
+				case "/api/v1/repos/sf/ai-software-factory-code/issues/30":
+					io.WriteString(w, `{"state":"open"}`)
+				default:
+					t.Fatalf("unexpected forgejo call %s %s", r.Method, r.URL.Path)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			store := newFakeStore()
+			in := &Intake{Store: store, Workflows: &fakeWorkflows{}, BotUser: "factory-agent", Secret: webhookSecret,
+				Forgejo:  &Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw", Seeded: testSeeded},
+				Timeline: &Timeline{Objects: &fakeObjectStore{}, Events: store, Store: store}}
+			task := Task{ID: "t1", Repository: "sf/ai-software-factory-code", Status: "in-review", Kind: "agent", IssueNumber: 30, PRNumber: 2400}
+			store.tasks["t1"] = task
+			for range 2 {
+				if err := in.Resync(context.Background(), task); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var kinds []string
+			for _, e := range store.intakeEvents {
+				kinds = append(kinds, e.Kind)
+			}
+			if !slices.Equal(kinds, want) {
+				t.Errorf("intake events %q, want %q", kinds, want)
+			}
+			if got := workflowsOf(in).signals; len(got) != len(want) {
+				t.Errorf("signals %q, want %d", got, len(want))
+			}
+		})
 	}
 }

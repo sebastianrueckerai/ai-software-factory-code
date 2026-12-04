@@ -695,7 +695,14 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 			return nil, verdict{final: final, reason: why}, true
 		}
 		if checks.State == ChecksFailure {
-			if commit != t.redHead || commit == t.rerunHead {
+			// a red head runs again when it comes back red; a bump card's
+			// runs again at once, each head but its re-run's, so a head
+			// the merge queue's sync made gets its own re-run too
+			again := commit == t.redHead && commit != t.rerunHead
+			if t.bump {
+				again = commit != t.bumpRerun
+			}
+			if !again {
 				t.redHead = commit
 			} else {
 				if err := workflow.ExecuteActivity(t.short, ActivityRerunChecks, t.taskID, commit).Get(t.ctx, head); err != nil {
@@ -703,6 +710,9 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 					return nil, v, stop
 				}
 				t.rerunHead = *head
+				if t.bump {
+					t.bumpRerun = *head
+				}
 				// the re-run made a new head: the gates beside the old
 				// one are cancelled, the new head runs them sequentially
 				t.cancelBeside(checksFailed)
@@ -727,6 +737,9 @@ func (t *taskRun) runStage(name string, head *string, g *GateResults, review *Re
 		case ChecksTimeout:
 			return nil, verdict{final: "failed", reason: fmt.Sprintf("checks did not finish within %s", t.checksBound())}, true
 		case ChecksFailure:
+			if t.bump {
+				return nil, t.bumpRed(checks.Failed), true
+			}
 			findings := checks.Findings
 			if len(findings) == 0 {
 				findings = []string{"the checks failed on " + commit}

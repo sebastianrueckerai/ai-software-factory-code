@@ -4887,7 +4887,10 @@ func TestApproveMergeLeavesOutAStageTheProcessDoesNotList(t *testing.T) {
 
 func (w *recordedSignals) Terminate(context.Context, string, string, string) error { return nil }
 
-func (w *recordedSignals) Alive(context.Context, string) (bool, error)       { return true, nil }
+func (w *recordedSignals) Alive(context.Context, string) (bool, error) { return true, nil }
+func (w *recordedSignals) ExecutionStatus(context.Context, string, string) (string, error) {
+	return ExecutionRunning, nil
+}
 func (w *recordedSignals) RunningRuns(context.Context) ([]RunningRun, error) { return nil, nil }
 
 // gitForgejo serves the reads of ChangeSet from a small commit graph: the
