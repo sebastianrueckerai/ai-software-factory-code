@@ -109,9 +109,11 @@ type planRun struct {
 // The step is a report session of the plan task on the small alias that starts
 // from head, reads the repository's root through the worker's map and
 // files its map with file_map, which keeps it in the draft; planMap then
-// stamps head on it. A session that did not run, its pod never started or
-// its start failed, returns the run's result as stop, as a planner step's
-// does; one that ran and filed none is an error.
+// stamps head on it. A session that ends as a planner step's does without
+// its filing, its pod never started, its start failed, the supervisor
+// escalated, or the provider or a cap refused it, returns the run's result
+// as stop, as that step does; one that filed no map for another reason is
+// an error.
 func (r *Runner) planMap(ctx context.Context, t Task, repo Repo, head string, run planRun) (m string, stop *PlanResult, err error) {
 	held, err := r.heldMap(ctx, t.ID)
 	if err != nil {
@@ -126,6 +128,7 @@ func (r *Runner) planMap(ctx context.Context, t Task, repo Repo, head string, ru
 		}
 	}
 	t.SHA = head
+	began := time.Now()
 	end, err := r.reportSession(ctx, t, repo, run.model, t.Standing(), "repo-map", run.pin, "", nil, nil,
 		reportExtra{role: "repo-map", alias: policy.Small, directories: []string{"."}, room: run.room, added: run.added, remaining: run.remaining})
 	if err != nil {
@@ -136,10 +139,21 @@ func (r *Runner) planMap(ctx context.Context, t Task, repo Repo, head string, ru
 		return "", &PlanResult{Escalate: r.startEscalated(ctx, t.ID, end.start), StartFailed: true}, nil
 	case end.pending != nil:
 		return "", &PlanResult{NotStarted: end.why}, nil
+	case end.escalate != "":
+		r.record(ctx, t.ID, "plan_escalated", map[string]any{"reason": end.escalate})
+		return "", &PlanResult{Escalate: end.escalate}, nil
 	}
 	filed, err := r.heldMap(ctx, t.ID)
 	if err != nil {
 		return "", nil, err
+	}
+	if filed == nil && end.report == "" {
+		if refused, err := r.providerRefusal(ctx, t.ID, began, end.why); err != nil || refused.Status != 0 {
+			return "", &PlanResult{Refused: refused}, err
+		}
+	}
+	if filed == nil && end.capped != nil {
+		return "", &PlanResult{Capped: end.capped}, nil
 	}
 	if filed == nil {
 		return "", nil, fmt.Errorf("the map session of %s ended without filing a map: %s", t.ID, textutil.Truncate(strings.TrimSpace(cmp.Or(end.report, end.why)), 300))
