@@ -781,7 +781,8 @@ const (
 	WaitsHuman = "human"
 )
 
-// TimerWaits are the values of ChatTimer.WaitsFor.
+// TimerWaits are the values of ChatTimer.WaitsFor: the set_timer tool's
+// schema offers them, and chat_timers.waits_for's check holds them.
 var TimerWaits = []string{WaitsCard, WaitsTime, WaitsHuman}
 
 // wakeCapped is the refusal of an add past a project's cap of watches
@@ -844,7 +845,8 @@ func (s *PGStore) RemoveChatWatch(ctx context.Context, repository, login, taskID
 
 // AddChatTimer stores a one-shot timer that wakes the thread
 // conversation with its note at due, bound to taskID's card when it is
-// not empty, waiting for waitsFor (TimerWaits).
+// not empty, waiting for waitsFor, one of TimerWaits: the column's check
+// refuses any other value.
 func (s *PGStore) AddChatTimer(ctx context.Context, repository, login string, conversation int64, due time.Time, note, taskID, waitsFor string) error {
 	var n int
 	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM chat_watches WHERE repository = $1)

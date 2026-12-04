@@ -373,6 +373,25 @@ func TestATimerThatWaitsForTheHumanFiresOnlyOnAnAskClosedWithNoTurn(t *testing.T
 	}
 }
 
+// A timer waits for card, time or human alone: the column's check refuses
+// any other value and stores no row.
+func TestATimerWaitsForAKnownThing(t *testing.T) {
+	_, s, _, clock := newWakeRig(t, nil)
+	for _, waits := range TimerWaits {
+		if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "n", "", waits); err != nil {
+			t.Fatalf("a timer that waits for %s: %v", waits, err)
+		}
+	}
+	err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", 1, clock.Add(time.Minute), "n", "", "later")
+	if err == nil || !strings.Contains(err.Error(), "chat_timers_waits_for_check") {
+		t.Fatalf("a timer that waits for later = %v, want the column's check", err)
+	}
+	var n int
+	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM chat_timers WHERE waits_for = 'later'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d rows wait for later (%v), want none", n, err)
+	}
+}
+
 // Sixteen watches and timers are a project's cap: the seventeenth add is
 // refused naming the cap, an upsert of a watched card stays inside it,
 // and a removed watch frees its slot.
