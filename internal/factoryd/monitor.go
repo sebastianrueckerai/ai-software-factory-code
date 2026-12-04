@@ -415,6 +415,9 @@ func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
 		w, ok := d.ownedWait()
 		since := w.Since.UTC().Format(time.RFC3339)
 		facts := map[string]any{"wait": w.Kind, "owner_rung": w.Rung, "since": since, "bound": DurationText(d.Waits.Bound(w.Kind))}
+		if f.Name == "queued_over_bound" && d.Head.QueueReason == QueueNoIssue {
+			facts["no_issue"] = true
+		}
 		return w.Kind + "|" + since, facts, ok && !(f.Name == "wait_over_bound" && w.Kind == "queued")
 	case slices.Contains(eventFlags, f.Name):
 		return f.Detail, map[string]any{}, true

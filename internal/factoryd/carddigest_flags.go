@@ -177,6 +177,21 @@ func (d CardDigest) noneRan(from, to time.Time) bool {
 	return tried && !ran
 }
 
+// passedOver names how the queue passed over a card queued since since:
+// a card with no issue, which admission always passes over, or a card the
+// queue puts after it that started while it waited for a work slot. It is
+// "" for a card that waits its turn, and for one that waits for its
+// dependency or the project's month cap.
+func (d CardDigest) passedOver(since time.Time) string {
+	switch {
+	case d.Head.QueueReason == QueueNoIssue:
+		return QueueNoIssue + " for " + DurationText(d.at.Sub(since).Truncate(time.Minute))
+	case d.passedBy > 0:
+		return fmt.Sprintf("#%d started ahead of it", d.passedBy)
+	}
+	return ""
+}
+
 // digestFlags are the patterns the card's life d shows, by name: one pass
 // over its steps, then t's cases, its row, its dependencies, its owned
 // wait, its events oldest first, and a plan's proofs, all read from
@@ -334,12 +349,8 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 	if w, ok := d.ownedWait(); ok && w.Kind != "provider_limit" && (w.Kind == "rung_answer" || d.at.Sub(w.Since) > d.Waits.Bound(w.Kind)) {
 		since := " since " + OffsetText(w.Since.Sub(steps[0].At))
 		add("wait_over_bound", w.Kind+since)
-		// the queue's wait starts at the row's queue_since, often the
-		// filing itself, so its offset from the first step reads +0:00:
-		// the detail names the wait's length instead, as the board's
-		// queue does
-		if w.Kind == "queued" {
-			add("queued_over_bound", d.Head.QueueReason+" for "+DurationText(d.at.Sub(w.Since).Truncate(time.Minute)))
+		if detail := d.passedOver(w.Since); w.Kind == "queued" && detail != "" {
+			add("queued_over_bound", detail)
 		}
 	}
 	// the newest review and audit rows on the head, the head a session's

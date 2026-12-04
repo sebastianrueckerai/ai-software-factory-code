@@ -1171,6 +1171,10 @@ func (*accBatchStore) ProjectMonthSpend(context.Context, string, time.Time) (fac
 
 func (*accBatchStore) CountQueue(context.Context, string) (int, error) { return 0, nil }
 
+func (*accBatchStore) PassedOver(context.Context, factoryd.Task, time.Time) (int64, error) {
+	return 0, nil
+}
+
 // accBatchPolicies serves the fixture tree as the version in force.
 type accBatchPolicies struct{ tree policy.Tree }
 

@@ -802,19 +802,22 @@ func TestCardDigestReadsEveryShapeOfTheGatesLine(t *testing.T) {
 }
 
 // A card queued 3 h on its reason, the first refusal at +1:00 against the
-// 2 h bound, flags its wait since the refusal's offset and its queue with
-// the wait's length. A project that shortens the bound to 1 h flags a card
-// queued 1 h 30 m.
+// 2 h bound, while card 1411, filed after it, started at +2:00: the queue
+// passed it over, so the card flags its wait since the refusal's offset and
+// the queue with the card that went ahead. A project that shortens the bound
+// to 1 h flags a card queued 1 h 30 m.
 func TestWaitOverBoundOnAQueuedCard(t *testing.T) {
 	since := digestAt(60)
 	g := newDigestRig(func(c *Task) { c.Status, c.QueueReason, c.QueueSince = "queued", "work bound 3 of 3", &since })
+	ahead := digestAt(120)
+	g.store.tasks["t1411"] = Task{ID: "t1411", Kind: "agent", Repository: "sf/app", IssueNumber: 1411, Status: "running", CreatedAt: digestAt(10), AdmittedAt: &ahead}
 	g.at(240)
 	d := g.digest(t)
-	want := []DigestFlag{{"queued_over_bound", "work bound 3 of 3 for 3h"}, {"wait_over_bound", "queued since +1:00"}}
+	want := []DigestFlag{{"queued_over_bound", "#1411 started ahead of it"}, {"wait_over_bound", "queued since +1:00"}}
 	if !slices.Equal(d.Flags, want) {
 		t.Fatalf("Flags = %v, want %v", d.Flags, want)
 	}
-	if !strings.HasSuffix(d.Render(), "\nflags: queued_over_bound(work bound 3 of 3 for 3h), wait_over_bound(queued since +1:00)\n") {
+	if !strings.HasSuffix(d.Render(), "\nflags: queued_over_bound(#1411 started ahead of it), wait_over_bound(queued since +1:00)\n") {
 		t.Fatalf("Render =\n%s\nwant both flags on the flags line", d.Render())
 	}
 	if h := d.Head; h.QueueReason != "work bound 3 of 3" || h.QueueSince == nil || !h.QueueSince.Equal(since) || !h.StatusSince.Equal(digestStart) {
@@ -827,26 +830,59 @@ func TestWaitOverBoundOnAQueuedCard(t *testing.T) {
 	v := testPolicyVersion()
 	v.Projects["app"] = policy.ProjectConfig{Repository: "sf/app", Waits: &policy.Waits{Queued: time.Hour}}
 	g.r.cfg.Policy = func() policy.Version { return v }
-	d = g.digest(t)
-	want = []DigestFlag{{"queued_over_bound", "work bound 3 of 3 for 1h30m"}, {"wait_over_bound", "queued since +1:00"}}
-	if d.Waits.Queued != time.Hour || !slices.Equal(d.Flags, want) {
+	if d := g.digest(t); d.Waits.Queued != time.Hour || !slices.Equal(d.Flags, want) {
 		t.Fatalf("Waits.Queued = %s, Flags = %v; want 1h0m0s and %v", d.Waits.Queued, d.Flags, want)
 	}
 }
 
-// A card queued on a dependency from its filing waits ninety minutes: the
-// queue's flag names the dependency and the wait's length, for the filing's
-// offset is +0:00 and says nothing of how long the wait is.
-func TestQueuedOverBoundNamesTheWaitsLength(t *testing.T) {
-	since := digestAt(0)
-	g := newDigestRig(func(c *Task) { c.Status, c.QueueReason, c.QueueSince = "queued", "waits on #7", &since })
-	v := testPolicyVersion()
-	v.Projects["app"] = policy.ProjectConfig{Repository: "sf/app", Waits: &policy.Waits{Queued: time.Hour}}
-	g.r.cfg.Policy = func() policy.Version { return v }
-	g.at(90)
-	want := []DigestFlag{{"queued_over_bound", "waits on #7 for 1h30m"}, {"wait_over_bound", "queued since +0:00"}}
-	if d := g.digest(t); !slices.Equal(d.Flags, want) {
-		t.Fatalf("Flags = %v, want %v", d.Flags, want)
+// Card 1410, filed at +0:00, waits from +1:00 to +4:00 for a work slot.
+// The queue's flag holds only when the queue passed it over: a card the
+// queue puts after it started after +1:00, or it has no issue, which
+// admission always passes over. A card that waits its turn behind older
+// cards, or waits for its dependency, raises the wait's flag alone.
+func TestQueuedOverBoundOnlyForACardPassedOver(t *testing.T) {
+	waited := DigestFlag{"wait_over_bound", "queued since +1:00"}
+	card := func(id string, issue int64, filed, admitted int) Task {
+		at := digestAt(admitted)
+		return Task{ID: id, Kind: "agent", Repository: "sf/app", IssueNumber: issue, Status: "running", CreatedAt: digestAt(filed), AdmittedAt: &at}
+	}
+	for _, tt := range []struct {
+		name   string
+		change func(c *Task)
+		others []Task
+		want   []DigestFlag
+	}{
+		{"older cards take the slots", nil,
+			[]Task{card("a", 1401, -30, 70), card("b", 1402, -20, 130), card("c", 1403, -10, 190)}, []DigestFlag{waited}},
+		{"a card filed after it starts ahead of it", nil,
+			[]Task{card("a", 1411, 10, 120)}, []DigestFlag{{"queued_over_bound", "#1411 started ahead of it"}, waited}},
+		{"a card filed after it started before its wait began", nil,
+			[]Task{card("c", 1411, 10, 30)}, []DigestFlag{waited}},
+		{"an older card starts ahead of a resumed one", func(c *Task) {
+			resumed := digestAt(60)
+			c.ResumedAt, c.QueueReason = &resumed, ResumedWaitReason+"3 of 3, 0 ahead"
+		}, []Task{card("a", 1401, -30, 120)}, []DigestFlag{{"queued_over_bound", "#1401 started ahead of it"}, waited}},
+		{"a card that waits on its dependency", func(c *Task) { c.QueueReason = "waits on #7" },
+			[]Task{card("a", 1411, 10, 120)}, []DigestFlag{waited}},
+		{"a card with no issue, which admission always passes over", func(c *Task) { c.QueueReason = QueueNoIssue },
+			nil, []DigestFlag{{"queued_over_bound", "no issue for 3h"}, waited}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			since := digestAt(60)
+			g := newDigestRig(func(c *Task) {
+				c.Status, c.QueueReason, c.QueueSince = "queued", "work bound 3 of 3", &since
+				if tt.change != nil {
+					tt.change(c)
+				}
+			})
+			for _, o := range tt.others {
+				g.store.tasks[o.ID] = o
+			}
+			g.at(240)
+			if got := g.digest(t).Flags; !slices.Equal(got, tt.want) {
+				t.Fatalf("Flags = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -1754,20 +1790,6 @@ func TestSkippedStageWritesItsEventRow(t *testing.T) {
 	}
 	if len(g.store.events) != 1 || g.store.events[0].Kind != EventStageSkipped || g.store.events[0].Detail["stage"] != "audit" {
 		t.Fatalf("events = %+v, want one stage_skipped row for audit", g.store.events)
-	}
-}
-
-// A resumed card the bound holds back flags its wait by its own
-// reason, which names it as resumed.
-func TestQueuedOverBoundNamesAResumedWait(t *testing.T) {
-	since := digestAt(60)
-	g := newDigestRig(func(c *Task) {
-		c.Status, c.QueueReason, c.QueueSince, c.ResumedAt = "queued", ResumedWaitReason+"5 of 5 live, 1 ahead", &since, &since
-	})
-	g.at(240)
-	want := []DigestFlag{{"queued_over_bound", "resumed: work bound 5 of 5 live, 1 ahead for 3h"}, {"wait_over_bound", "queued since +1:00"}}
-	if got := g.digest(t).Flags; !slices.Equal(got, want) {
-		t.Fatalf("Flags = %v, want %v", got, want)
 	}
 }
 

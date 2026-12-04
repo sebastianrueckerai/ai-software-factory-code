@@ -37,7 +37,7 @@ func TestEveryFlagAsksInWords(t *testing.T) {
 		"opened_proof_red_twice":  {"A test of the plan failed on two versions of this card's work. Send the plan back to the planner?", replan},
 		"proofs_missing":          {"The plan's promises have no tests yet. Send the plan back to the planner?", replan},
 		"prover_refused_thrice":   {"No test could be written for one of the plan's promises. Send the plan back to the planner?", replan},
-		"queued_over_bound":       {"This card has waited more than 2 hours for a free place to run. Is that fine?", fine},
+		"queued_over_bound":       {"Another card started ahead of this card while it waited for a free place to run. Is that fine?", fine},
 		"review_refused_not_run":  {"This card cannot merge yet because the review did not run on its newest work.", noticed},
 		"session_no_push":         {"This card's last sessions changed no code.", noticed},
 		"wait_over_bound":         {"This card's run has not moved or answered for more than 30 minutes. Rescue the work into a new card?", rescue},
@@ -66,6 +66,15 @@ func TestEveryFlagAsksInWords(t *testing.T) {
 		}
 		if got := labels(face.Answers); !slices.Equal(got, w.answers) {
 			t.Errorf("%s: answers %v, want %v", flag, got, w.answers)
+		}
+	}
+	// a card with no issue the queue never starts
+	for _, x := range facedFixtures(t) {
+		if x.fx.Group == facefixtures.GroupFlag && x.fx.Kind == "queued_over_bound" {
+			x.c.Facts["no_issue"] = true
+			if got, want := factoryd.FaceOf(x.c, x.facts).Ask, "This card has no issue, so the queue never starts it. Is that fine?"; got != want {
+				t.Errorf("queued_over_bound with no issue: ask %q, want %q", got, want)
+			}
 		}
 	}
 }

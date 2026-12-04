@@ -2532,7 +2532,7 @@ func flagFaces() map[string]FaceSpec {
 			fitting: ActReplan, question: replanQuestion},
 		"prover_refused_thrice": {fact: fixed("No test could be written for one of the plan's promises."),
 			why: "The agent that writes the plan's tests refused this promise three times.", fitting: ActReplan, question: replanQuestion},
-		"queued_over_bound": {fact: waitedFact, why: "A card that waits this long in the queue may never get its turn."},
+		"queued_over_bound": {fact: passedOverFact, why: "The queue takes resumed cards first, then the oldest, and starts one whenever a place is free."},
 		"review_refused_not_run": {notice: true, fact: fixed("This card cannot merge yet because the review did not run on its newest work."),
 			why: "The review must run on a card's newest work before the card merges."},
 		"session_no_push": {notice: true, fact: fixed("This card's last sessions changed no code."),
@@ -2591,6 +2591,15 @@ func waitedFact(f Facts) string {
 		what = "its turn"
 	}
 	return "This card has waited " + over + " for " + what + "."
+}
+
+// passedOverFact says how the queue passed over the card: it has no
+// issue, or another card started ahead of it.
+func passedOverFact(f Facts) string {
+	if f.Case.Facts["no_issue"] == true {
+		return "This card has no issue, so the queue never starts it."
+	}
+	return "Another card started ahead of this card while it waited for a free place to run."
 }
 
 // waitWords say what a card waits for in each kind of wait.

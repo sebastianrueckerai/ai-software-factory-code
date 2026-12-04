@@ -1408,6 +1408,21 @@ func (s *fakeStore) CountAdmitted(ctx context.Context, repository string) (int, 
 	return n, nil
 }
 
+func (s *fakeStore) PassedOver(ctx context.Context, t Task, since time.Time) (int64, error) {
+	var issue int64
+	var first time.Time
+	for _, u := range s.tasks {
+		if u.Repository != t.Repository || u.ID == t.ID || u.Kind != "agent" || u.TakesNoSlot() || u.AdmittedAt == nil {
+			continue
+		}
+		later := u.CreatedAt.After(t.CreatedAt) || u.CreatedAt.Equal(t.CreatedAt) && (u.IssueNumber > t.IssueNumber || u.IssueNumber == t.IssueNumber && u.ID > t.ID)
+		if u.AdmittedAt.After(since) && (t.ResumedAt != nil || later) && (first.IsZero() || u.AdmittedAt.Before(first)) {
+			issue, first = u.IssueNumber, *u.AdmittedAt
+		}
+	}
+	return issue, nil
+}
+
 func (s *fakeStore) CountQueue(ctx context.Context, repository string) (int, error) {
 	n := 0
 	for _, t := range s.tasks {
@@ -5324,6 +5339,58 @@ func TestPGStoreSettlesSpendFromTheLedger(t *testing.T) {
 	}
 	if got := spent("same"); math.Abs(got-0.25) > 1e-9 {
 		t.Fatalf("same spent = %v, want 0.25", got)
+	}
+}
+
+// Card 10 of sf/app, filed at 10:00, waits for a slot from 11:00. Card 13,
+// filed after it, was admitted at 11:50 and card 12 at 12:00: 13 went
+// ahead first. Card 11, filed after it, was admitted at 10:45, before the
+// wait. Card 5, filed before it, was admitted at 11:30, which passes over
+// card 10 only when it is a resumed card. The main-fix card takes no slot
+// and another project's card is not its queue's.
+func TestPGStorePassedOverReadsTheCardAhead(t *testing.T) {
+	ctx := context.Background()
+	s, err := OpenStore(ctx, schematest.DSN(t, "passed_over"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer s.Close()
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 3, h, m, 0, 0, time.UTC) }
+	for _, c := range []struct {
+		id, repository, source string
+		issue                  int64
+		filed, admitted        time.Time
+	}{
+		{"w", "sf/app", "webhook", 10, at(10, 0), time.Time{}},
+		{"a", "sf/app", "webhook", 5, at(9, 0), at(11, 30)},
+		{"b", "sf/app", "webhook", 11, at(10, 30), at(10, 45)},
+		{"c", "sf/app", "webhook", 12, at(10, 40), at(12, 0)},
+		{"d", "sf/app", "webhook", 13, at(10, 50), at(11, 50)},
+		{"e", "sf/app", SourceMainFix, 14, at(10, 55), at(11, 10)},
+		{"f", "sf/other", "webhook", 15, at(10, 56), at(11, 5)},
+	} {
+		if err := s.CreateTask(ctx, Task{ID: c.id, Kind: "agent", Track: policy.TrackDirect, Repository: c.repository, Source: c.source, IssueNumber: c.issue, Status: "running", Objective: "o"}); err != nil {
+			t.Fatal(err)
+		}
+		var admitted any
+		if !c.admitted.IsZero() {
+			admitted = c.admitted
+		}
+		if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET created_at = $2, admitted_at = $3 WHERE id = $1`, c.id, c.filed, admitted); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, _, err := s.Task(ctx, "w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issue, err := s.PassedOver(ctx, w, at(11, 0)); err != nil || issue != 13 {
+		t.Fatalf("PassedOver = %d, %v; want card 13 ahead", issue, err)
+	}
+	resumed := at(11, 0)
+	w.ResumedAt = &resumed
+	if issue, err := s.PassedOver(ctx, w, at(11, 0)); err != nil || issue != 5 {
+		t.Fatalf("PassedOver of the resumed card = %d, %v; want card 5 ahead", issue, err)
 	}
 }
 

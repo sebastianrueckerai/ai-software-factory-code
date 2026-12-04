@@ -411,6 +411,9 @@ type Store interface {
 	// image that resumes it starts a session only under the bounds
 	// (AdmitResume). A card waiting queued to resume holds none.
 	CountAdmitted(ctx context.Context, repository string) (int, error)
+	// PassedOver is the issue of a card of t's project that the queue
+	// started ahead of t while t waited for a slot since since, 0 for none.
+	PassedOver(ctx context.Context, t Task, since time.Time) (int64, error)
 	// CountQueue counts repository's queued cards not yet admitted
 	// (roadmap 239's queue cap).
 	CountQueue(ctx context.Context, repository string) (int, error)
@@ -2759,6 +2762,18 @@ func (s *PGStore) SetQueueReason(ctx context.Context, id, reason string, now tim
 		WHEN starts_with(queue_reason, $4) AND starts_with($2, $4) THEN queue_since ELSE $3::timestamptz END
 		WHERE id = $1 AND queue_reason <> $2 AND admitted_at IS NULL`, id, reason, now, WorkBoundReason)
 	return err
+}
+
+// PassedOver is the issue of the first slot card of card t's project
+// admitted after since, when its wait for a slot began, that the queue
+// puts after t: one filed later, or any when t is a resumed card, which
+// the queue serves first; 0 for none.
+func (s *PGStore) PassedOver(ctx context.Context, t Task, since time.Time) (int64, error) {
+	var issue int64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT issue_number FROM tasks WHERE repository = $1 AND id <> $2 AND `+slotCards+` AND admitted_at > $3
+		AND ($4 OR (created_at, issue_number, id) > ($5, $6, $2)) ORDER BY admitted_at LIMIT 1), 0)`,
+		t.Repository, t.ID, since, t.ResumedAt != nil, t.CreatedAt, t.IssueNumber).Scan(&issue) // #nosec G202 -- slotCards is built from constants
+	return issue, err
 }
 
 // CountAdmitted counts repository's bound cards (repository "": every
