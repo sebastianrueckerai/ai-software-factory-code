@@ -1023,6 +1023,40 @@ func pairRig(t *testing.T, head, main []stepLog) (*Runner, *prForgejo) {
 // stepLog is a failed step's name and its log.
 type stepLog struct{ name, log string }
 
+// When a head check fails and main fails the same check, the finding says
+// main fails it too only when main fails it the same way: every test the
+// head's failed steps name failing fails on main too, in whichever step,
+// and every failed step that names no test failed on main under its name.
+// The check pairs main's push run ci / check with the pull request's
+// pr / check. A gofmt failure beside main's flaky test, a test failure
+// beside a gofmt failure, and a main whose steps cannot be read get no
+// note: the session and the supervisor then treat the failure as the
+// card's own.
+func TestWaitChecksNamesMainFailureOnWhatFailed(t *testing.T) {
+	gofmt := stepLog{"gofmt", "not gofmt-formatted:\ninternal/a.go\n"}
+	flaky := "--- FAIL: TestFlaky (1.00s)\nFAIL\tgithub.com/x/internal/factoryd\t9.1s\n"
+	headTests := stepLog{"tests", flaky}
+	mainAll := stepLog{"test and vet with the warm caches", "ok  \tgithub.com/x/internal/console\t3.0s\n" + flaky}
+	for name, tc := range map[string]struct {
+		head, main []stepLog
+		note       bool
+	}{
+		"the same test fails on both":             {[]stepLog{headTests}, []stepLog{mainAll}, true},
+		"gofmt on the head, a flaky test on main": {[]stepLog{gofmt}, []stepLog{mainAll}, false},
+		"gofmt and the test on the head":          {[]stepLog{gofmt, headTests}, []stepLog{mainAll}, false},
+		"main's steps cannot be read":             {[]stepLog{headTests}, nil, false},
+	} {
+		r, _ := pairRig(t, tc.head, tc.main)
+		res := waitChecksOf(t, r)
+		if len(res.Findings) != 1 || !strings.HasPrefix(res.Findings[0], `check "pr / check (pull_request)": failure`) {
+			t.Fatalf("%s: findings = %q, want the head's one", name, res.Findings)
+		}
+		if got := strings.HasSuffix(res.Findings[0], mainFailureSuffix+"ci / check (push))"); got != tc.note {
+			t.Errorf("%s: finding %q carries main's note: %v, want %v", name, res.Findings[0], got, tc.note)
+		}
+	}
+}
+
 // The checks gate's excerpt of a red job is Forgejo's failed steps, each
 // under its heading, never lines of the log that read like the runner's
 // own. One job's excerpt has 40 lines and 4096 bytes: two blocks have 20
@@ -1045,36 +1079,6 @@ func TestWaitChecksExcerptIsForgejosFailedSteps(t *testing.T) {
 		"Step \"tests\" failed. Its last lines:\n" + strings.Join(tests[282:], "\n")
 	if res := waitChecksOf(t, r); res.State != ChecksFailure || len(res.Findings) != 1 || res.Findings[0] != want {
 		t.Fatalf("result %+v, want the one finding %q", res, want)
-	}
-}
-
-// When a head check fails, the gate reads main's state for the same check:
-// a check also failing on main is named as such in the finding, closed
-// with main's failing context — the check, not the context, for main runs
-// the push workflow — so the agent's session and the supervisor's guidance
-// point at the pre-existing defect instead of the card (Stage 19, finding
-// 195).
-func TestWaitChecksNamesMainFailure(t *testing.T) {
-	headFail := [4]string{"failure", "pr / test (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"}
-	mainFail := [4]string{"failure", "ci / test (push)", "/sf/repo/actions/runs/8/jobs/0", "Failure after 3m"}
-	fj := &prForgejo{
-		statusesBySHA: map[string][]string{
-			"c1": {statusBody("failure", headFail)},
-			"m1": {statusBody("failure", mainFail)},
-		},
-		mainHead: "m1",
-	}
-	r, _, _ := newActivityRunner(t, prTask, fj)
-	r.forgejo.PublicURL = "https://git.example.org"
-	want := `check "pr / test (pull_request)": failure — Failure after 2m (https://git.example.org/sf/repo/actions/runs/7/jobs/0)` +
-		` (also failing on main: ci / test (push))`
-	var res ChecksResult
-	val, err := execActivity(t, r, ActivityWaitChecks, "t1", "c1")
-	if err != nil || val.Get(&res) != nil {
-		t.Fatal(err)
-	}
-	if len(res.Findings) != 1 || res.Findings[0] != want {
-		t.Fatalf("findings = %q, want %q", res.Findings, want)
 	}
 }
 

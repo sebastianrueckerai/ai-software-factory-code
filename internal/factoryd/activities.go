@@ -2963,7 +2963,7 @@ func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string) (ChecksResu
 			if res.State == ChecksFailure {
 				res = checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo))
 				res.Findings = append(res.Findings, notes...)
-				r.annotateMainFailures(ctx, repo, &res)
+				r.annotateMainFailures(ctx, t, repo, cs, &res)
 			}
 			detail := map[string]any{"commit": sha, "state": res.State, "findings": res.Findings}
 			if len(reran) > 0 {
@@ -3006,7 +3006,7 @@ func (r *Runner) HeadChecks(ctx context.Context, taskID, sha string) (ChecksResu
 	res := checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo))
 	switch res.State {
 	case ChecksFailure:
-		r.annotateMainFailures(ctx, repo, &res)
+		r.annotateMainFailures(ctx, t, repo, cs, &res)
 	case ChecksSuccess:
 	default:
 		res = ChecksResult{State: ChecksPending, Findings: pendingCheckFindings(sha, cs), NoRunner: noRunner(cs)}
@@ -3260,22 +3260,24 @@ func checksResult(cs CombinedStatus, baseURL string, excerptOf func(targetURL st
 	return ChecksResult{}
 }
 
-// mainFailureSuffix opens the note a head finding carries when the same
-// check fails on main too, closed with main's failing context and a
+// mainFailureSuffix opens the note a head finding carries when its check
+// fails on main the same way, closed with main's failing context and a
 // parenthesis: the defect is pre-existing there, not this card's (Stage
 // 19, finding 195).
 const mainFailureSuffix = " (also failing on main: "
 
 // annotateMainFailures reads main's state when a head run failed and marks
-// each finding whose check also fails on main — the check, not the context
-// name, for main does not run the pull request's workflow: a head reports
-// pr / test (pull_request) where main reports ci / test (push) — so the
-// agent's session and the supervisor's guidance point at the real defect
-// instead of the card. A main run that has not reported the check counts
-// as passing. Any error (no main branch, an unreadable status) logs and
-// leaves the findings as they are: a pre-existing red must never sink the
-// gate's verdict.
-func (r *Runner) annotateMainFailures(ctx context.Context, repo Repo, res *ChecksResult) {
+// each finding whose check fails on main the same way: main fails the same
+// check (the check, not the context name, for main does not run the pull
+// request's workflow: a head reports pr / check (pull_request) where main
+// reports ci / check (push)), and each of the head job's failures is one
+// of main's job's (sameFailures). So the agent's session and the
+// supervisor's guidance point at the real defect instead of the card. A
+// main run that has not reported the check counts as passing. Any error
+// (no main branch, an unreadable status or log) logs and leaves the
+// findings as they are: a pre-existing red must never sink the gate's
+// verdict.
+func (r *Runner) annotateMainFailures(ctx context.Context, t Task, repo Repo, head CombinedStatus, res *ChecksResult) {
 	mainSHA, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
 	if err != nil {
 		log.Printf("checks gate: main head of %s/%s: %v", repo.Owner, repo.Name, err)
@@ -3296,23 +3298,50 @@ func (r *Runner) annotateMainFailures(ctx context.Context, repo Repo, res *Check
 		return
 	}
 	for i, finding := range res.Findings {
-		if ctxName, _, ok := strings.Cut(strings.TrimPrefix(finding, `check "`), `"`); ok {
-			if mainCtx, onMain := failing[checkOf(ctxName)]; onMain {
-				res.Findings[i] += mainFailureSuffix + mainCtx + ")"
-			}
+		ctxName, _, ok := strings.Cut(strings.TrimPrefix(finding, `check "`), `"`)
+		if !ok {
+			continue
+		}
+		onMain, mainFails := failing[checkOf(ctxName)]
+		h := slices.IndexFunc(head.Statuses, func(s CommitStatus) bool { return s.Context == ctxName })
+		if mainFails && h >= 0 && r.sameFailures(ctx, t, repo, head.Statuses[h].TargetURL, onMain.TargetURL) {
+			res.Findings[i] += mainFailureSuffix + onMain.Context + ")"
 		}
 	}
 }
 
+// sameFailures says each failure of the head's job at headTarget is one of
+// the failures of main's job at mainTarget (failuresOf): false when either
+// is unknown.
+func (r *Runner) sameFailures(ctx context.Context, t Task, repo Repo, headTarget, mainTarget string) bool {
+	var sets [2]map[string]bool
+	for k, target := range []string{headTarget, mainTarget} {
+		token, j, err := r.statusJob(ctx, t, repo, target)
+		if err == nil {
+			sets[k], err = failuresOf(ctx, r.forgejo, token, repo, j)
+		}
+		if err != nil {
+			log.Printf("checks gate: failures of %s: %v", target, err)
+			return false
+		}
+	}
+	for f := range sets[0] {
+		if !sets[1][f] {
+			return false
+		}
+	}
+	return true
+}
+
 // failingChecks maps the check of each context a combined status reports
-// as failure or error to that context: main's failing context, which
-// closes the note a head finding carries, for main's context names the
-// push run, not the pull request's.
-func failingChecks(cs CombinedStatus) map[string]string {
-	by := map[string]string{}
+// as failure or error to that status: main's failing context closes the
+// note a head finding carries, for main's context names the push run, not
+// the pull request's, and its target is main's job.
+func failingChecks(cs CombinedStatus) map[string]CommitStatus {
+	by := map[string]CommitStatus{}
 	for _, s := range cs.Statuses {
 		if s.State == "failure" || s.State == "error" {
-			by[checkOf(s.Context)] = s.Context
+			by[checkOf(s.Context)] = s
 		}
 	}
 	return by
