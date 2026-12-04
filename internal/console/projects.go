@@ -821,7 +821,9 @@ func (c *Console) pullHead(ctx context.Context, s *session, repo factoryd.Repo, 
 
 // carryCheck refuses a card that carries pull request number of repo, read
 // as s, unless the pull request is open: its head is what the card's clone
-// starts from.
+// starts from. Forgejo answers a number that is an issue with the 404 of a
+// number that is nothing, as it finds no pull request row for either, so
+// the refusal reads the issue's path to tell the two apart.
 func (c *Console) carryCheck(ctx context.Context, s *session, repo factoryd.Repo, number int64) error {
 	var pr struct {
 		State  string `json:"state"`
@@ -832,13 +834,17 @@ func (c *Console) carryCheck(ctx context.Context, s *session, repo factoryd.Repo
 	var no *apiError
 	switch {
 	case errors.As(err, &no) && no.status == http.StatusNotFound:
+		issue := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), number)
+		if c.as(ctx, s, http.MethodGet, issue, nil, http.StatusOK, &struct{}{}) == nil {
+			return refuseAgent(http.StatusConflict, fmt.Sprintf("#%d of %s is an issue, not a pull request. Name an open pull request of %s in `carry_pr`, or leave `carry_pr` out.", number, repo, repo))
+		}
 		return refuseAgent(http.StatusConflict, fmt.Sprintf("%s has no pull request #%d. Name an open pull request of %s in `carry_pr`, or leave `carry_pr` out.", repo, number, repo))
 	case err != nil:
 		return &forgejoRefusal{what: fmt.Sprintf("read pull request #%d", number), err: err}
 	case pr.Merged:
 		return refuseAgent(http.StatusConflict, fmt.Sprintf("Pull request #%d of %s is merged, so its commits are on main already. Leave `carry_pr` out.", number, repo))
 	case pr.State != "open":
-		return refuseAgent(http.StatusConflict, fmt.Sprintf("Pull request #%d of %s is %s. Reopen it first, or leave `carry_pr` out.", number, repo, pr.State))
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("Pull request #%d of %s is %s. Ask the human to reopen it, or file the card without `carry_pr`.", number, repo, pr.State))
 	}
 	return nil
 }

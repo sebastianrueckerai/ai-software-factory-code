@@ -674,7 +674,8 @@ func TestChatNewCardCarriesAPullRequest(t *testing.T) {
 		`tool {"arguments":` + args + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + refusal + cardKept + `"}`, `text {"text":"Refused."}`, `done {}`})
 
 	// carry_pr names an open pull request of the project: one merged, one
-	// closed and one that is not there are refused at the proposal
+	// closed, a number that is an issue and one that is not there are
+	// refused at the proposal, the first naming an action the agent has
 	r.fg.setPull("/api/v1/repos/sf/code/pulls/10", "closed", true)
 	r.fg.setPull("/api/v1/repos/sf/code/pulls/11", "closed", false)
 	for _, tc := range []struct {
@@ -682,8 +683,9 @@ func TestChatNewCardCarriesAPullRequest(t *testing.T) {
 		why   string
 	}{
 		{10, "Pull request #10 of sf/code is merged, so its commits are on main already. Leave `carry_pr` out."},
-		{11, "Pull request #11 of sf/code is closed. Reopen it first, or leave `carry_pr` out."},
-		{12, "sf/code has no pull request #12. Name an open pull request of sf/code in `carry_pr`, or leave `carry_pr` out."},
+		{11, "Pull request #11 of sf/code is closed. Ask the human to reopen it, or file the card without `carry_pr`."},
+		{12, "#12 of sf/code is an issue, not a pull request. Name an open pull request of sf/code in `carry_pr`, or leave `carry_pr` out."},
+		{912, "sf/code has no pull request #912. Name an open pull request of sf/code in `carry_pr`, or leave `carry_pr` out."},
 	} {
 		args := fmt.Sprintf(`{"title":"Re-land the feed fix","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Carry the pull request to green checks.","track":"direct","track_reason":"the fix is known","carry_pr":%d}`, tc.carry)
 		g.replies = [][]string{{call(1, "new_card", args)}, {say("Refused.")}}
