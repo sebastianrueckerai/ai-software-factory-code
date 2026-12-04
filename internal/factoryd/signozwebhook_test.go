@@ -1318,7 +1318,7 @@ func TestRolloutNotSettledAtTheCapReleasesItsAlertsAndRaisesItsOwn(t *testing.T)
 	ctx := context.Background()
 	seedProjects(r)
 	stuck := `{"metadata":{"namespace":"platform","name":"signoz","generation":4},
-		"status":{"conditions":[{"type":"Ready","status":"Unknown","observedGeneration":4,"lastTransitionTime":"2026-10-15T12:00:02Z",
+		"status":{"conditions":[{"type":"Ready","status":"Unknown","observedGeneration":4,"lastTransitionTime":"2026-10-15T12:00:00Z",
 		"message":"Running 'upgrade' action with timeout of 5m0s"}],
 		"history":[{"lastDeployed":"2026-10-15T12:00:00Z"},{"lastDeployed":"2026-10-15T10:49:31Z"}]}}`
 	api := &fluxAPI{releases: []string{stuck}}
@@ -1388,6 +1388,26 @@ func TestRolloutNotSettledAtTheCapReleasesItsAlertsAndRaisesItsOwn(t *testing.T)
 	row, _, _ := r.store.AlertByFingerprint(ctx, AlertSigNoz, raised[0].AlertFingerprint)
 	if row.Detail["resolved_at"] != "2026-10-15T12:36:00Z" || len(r.fj.comments) != 0 || len(r.fj.issues) != 1 {
 		t.Fatalf("settled: row %+v, comments %q, %d issues; want the row resolved at 12:36, no comment, 1 issue", row, r.fj.comments, len(r.fj.issues))
+	}
+}
+
+// An upgrade in flight raises no rollout alert: Helm's new history entry
+// appears only when the action ends, so the release in flight is dated by
+// Ready turning Unknown, 44 seconds before the pass, not by the previous
+// release's deploy days earlier.
+func TestRolloutPassLeavesAnUpgradeInFlightAlone(t *testing.T) {
+	r := newAlertRig(t)
+	seedProjects(r)
+	api := &fluxAPI{releases: []string{`{"metadata":{"namespace":"platform","name":"signoz","generation":9},
+		"status":{"conditions":[{"type":"Ready","status":"Unknown","observedGeneration":9,"lastTransitionTime":"2026-12-03T16:58:58Z",
+		"message":"Running 'upgrade' action with timeout of 5m0s"}],
+		"history":[{"lastDeployed":"2026-11-24T01:32:37Z"}]}}`}}
+	r.in.Flux = api.kube(t)
+	if err := r.in.RolloutPass(context.Background(), at("2026-12-03T16:59:42Z")); err != nil {
+		t.Fatal(err)
+	}
+	if rows := r.store.alertRows(); len(rows) != 0 {
+		t.Fatalf("rows %+v, want none: the upgrade started 44s ago, inside the %s bound", rows, rolloutCap)
 	}
 }
 

@@ -82,3 +82,53 @@ func TestSetQueueReasonKeepsTheFirstRefusalTime(t *testing.T) {
 		})
 	}
 }
+
+// A node wait line shows on a running card and clears; a card that is not
+// running takes none, and a clear leaves another kind of reason alone.
+func TestSetNodeWaitShowsOnARunningCardOnly(t *testing.T) {
+	for name, open := range pgStores {
+		t.Run(name, func(t *testing.T) {
+			ctx, s := context.Background(), open(t)
+			for id, status := range map[string]string{"t-run": "running", "t-q": "queued"} {
+				if err := s.CreateTask(ctx, Task{ID: id, Repository: "sf/r", Kind: "agent", Track: "direct", Status: status, Objective: "b", IssueNumber: int64(len(id))}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reason := func(id string) string {
+				t.Helper()
+				task, _, err := s.Task(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return task.QueueReason
+			}
+			line := NodeWaitReason + "no node has 4Gi of memory free"
+			for _, id := range []string{"t-run", "t-q"} {
+				if err := s.SetNodeWait(ctx, id, line); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := reason("t-run"); got != line {
+				t.Fatalf("running card's reason = %q, want %q", got, line)
+			}
+			if got := reason("t-q"); got != "" {
+				t.Fatalf("queued card's reason = %q, want none", got)
+			}
+			if err := s.SetNodeWait(ctx, "t-run", ""); err != nil {
+				t.Fatal(err)
+			}
+			if got := reason("t-run"); got != "" {
+				t.Fatalf("running card's reason after the clear = %q, want none", got)
+			}
+			if err := s.SetQueueReason(ctx, "t-q", "work bound 3 of 3", time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.SetNodeWait(ctx, "t-q", ""); err != nil {
+				t.Fatal(err)
+			}
+			if got := reason("t-q"); got != "work bound 3 of 3" {
+				t.Fatalf("the clear took another kind's reason: %q", got)
+			}
+		})
+	}
+}

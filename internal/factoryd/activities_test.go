@@ -3218,18 +3218,15 @@ func TestProjectModelStronger(t *testing.T) {
 	}
 }
 
-// A session's deadline is now plus its resolved agent time (SessionInput's,
-// over the pinned policy's limits), never later than the activity's own
-// deadline less sessionGrace.
-func TestSessionDeadlineFromInput(t *testing.T) {
-	agentTime := cmp.Or(2*time.Hour, 20*time.Minute) // in.AgentTime, s.policy.Limits.AgentTime
-	before := time.Now()
-	got := sessionDeadline(before.Add(365*24*time.Hour), agentTime)
-	if want := before.Add(2 * time.Hour); got.Before(want) || got.After(want.Add(time.Second)) {
-		t.Fatalf("deadline = %s, want ~%s (now plus the input's 2h agent time, not the policy limits' 20m)", got, want)
+// A session's deadline is its agent time from its pod running, never later
+// than the end of its own time in the activity's window.
+func TestSessionDeadlineRunsFromThePodRunning(t *testing.T) {
+	running := time.Date(2026, 12, 3, 10, 8, 0, 0, time.UTC)
+	if got, want := sessionDeadline(running, 18*time.Minute, running.Add(time.Hour)), running.Add(18*time.Minute); !got.Equal(want) {
+		t.Fatalf("deadline = %s, want %s (18 minutes from the pod running)", got, want)
 	}
-	if got := sessionDeadline(before.Add(time.Minute), agentTime); !got.Equal(before.Add(time.Minute - sessionGrace)) {
-		t.Fatalf("deadline = %s, want %s (the activity's own deadline, earlier than now plus agent time)", got, before.Add(time.Minute-sessionGrace))
+	if got, want := sessionDeadline(running, 18*time.Minute, running.Add(5*time.Minute)), running.Add(5*time.Minute); !got.Equal(want) {
+		t.Fatalf("deadline = %s, want %s (the end of its own time, earlier than 18 minutes on)", got, want)
 	}
 }
 

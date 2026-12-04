@@ -63,7 +63,7 @@ type fakeKube struct {
 	initFinished map[string]time.Time         // ns/name → the first init container's successful finish
 	onDeletePod  func()                       // runs on every DeletePod
 	nodes        []NodeStorage                // the cluster's nodes; nil is one node nothing fills
-	unplaced     []int64                      // requests of pods no node holds
+	unplaced     []UnplacedPod                // pods no node holds
 	nodesErr     error                        // injected NodeStorage failure
 	nodeReads    int                          // NodeStorage calls
 	ops          []string                     // namespace deletions and pod creations, in order
@@ -181,14 +181,41 @@ func (k *fakeKube) NamespacesByLabel(ctx context.Context, key, value string) ([]
 	return names, nil
 }
 
-func (k *fakeKube) NodeStorage(context.Context) ([]NodeStorage, []int64, error) {
+func (k *fakeKube) NodeStorage(context.Context) ([]NodeStorage, []UnplacedPod, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.nodeReads++
 	if k.nodes == nil && k.nodesErr == nil {
-		return []NodeStorage{{Name: "n1", Allocatable: 1 << 50}}, nil, nil
+		return []NodeStorage{{Name: "n1", Allocatable: 1 << 50, AllocatableCPU: 1 << 40, AllocatableMemory: 1 << 50}}, nil, nil
 	}
-	return slices.Clone(k.nodes), slices.Clone(k.unplaced), k.nodesErr
+	nodes, unplaced := slices.Clone(k.nodes), slices.Clone(k.unplaced)
+	// the pods it created count as the cluster counts them: on the node a
+	// pod is pinned to, else no node holds it yet
+	for _, p := range k.podOrder {
+		if p.deleted || p.spec == nil || p.phase == "Succeeded" || p.phase == "Failed" {
+			continue
+		}
+		need := podNeedOf(p.spec)
+		i := slices.IndexFunc(nodes, func(n NodeStorage) bool { return n.Name == pinnedTo(p.spec) })
+		if i < 0 {
+			unplaced = append(unplaced, UnplacedPod{Pod: p.ns + "/" + p.name, Need: need})
+			continue
+		}
+		nodes[i].Requested += need.Storage
+		nodes[i].RequestedCPU += need.CPU
+		nodes[i].RequestedMemory += need.Memory
+		nodes[i].Pods = append(nodes[i].Pods, p.ns+"/"+p.name)
+	}
+	return nodes, unplaced, k.nodesErr
+}
+
+// pinnedTo is the node pod's required node affinity pins it to, "" for none.
+func pinnedTo(pod map[string]any) string {
+	terms, _ := pod["spec"].(map[string]any)["affinity"].(map[string]any)["nodeAffinity"].(map[string]any)["requiredDuringSchedulingIgnoredDuringExecution"].(map[string]any)["nodeSelectorTerms"].([]any)
+	if len(terms) != 1 {
+		return ""
+	}
+	return terms[0].(map[string]any)["matchFields"].([]any)[0].(map[string]any)["values"].([]any)[0].(string)
 }
 
 // ListNamespacesByLabel reports the deletion state fakeKube's namespaces
@@ -1212,8 +1239,8 @@ func TestRunSessionHappyPathPushesInOwnSandbox(t *testing.T) {
 	if sc["readOnlyRootFilesystem"] != true || sc["runAsNonRoot"] != true || sc["allowPrivilegeEscalation"] != false {
 		t.Fatalf("container securityContext = %v", sc)
 	}
-	// ephemeral-storage: workspace 4, home 1, tmp 8, the harness 1 and the module cache 8
-	if res := fmt.Sprint(container["resources"]); res != "map[limits:map[cpu:2 memory:8Gi] requests:map[cpu:250m ephemeral-storage:22Gi memory:4Gi]]" {
+	// the default size: 500m, 4Gi and 7Gi of ephemeral storage; the limits are the hard stop
+	if res := fmt.Sprint(container["resources"]); res != "map[limits:map[cpu:2 memory:8Gi] requests:map[cpu:500m ephemeral-storage:7Gi memory:4Gi]]" {
 		t.Fatalf("container resources = %s", res)
 	}
 	if dns := fmt.Sprint(spec["dnsConfig"]); dns != "map[options:[map[name:ndots value:1]]]" {
@@ -1322,7 +1349,7 @@ func TestSandboxPodsTakeTheHarnessFromAnInitContainer(t *testing.T) {
 		image string
 		inits []string
 	}{
-		"sandbox":                    {r.sandboxPodSpec(task, "reg/project@sha256:def", "", nil, false), "reg/project@sha256:def", []string{"harness"}},
+		"sandbox":                    {r.sandboxPodSpec(task, "", "reg/project@sha256:def", "", nil, false), "reg/project@sha256:def", []string{"harness"}},
 		"session":                    {r.workerPodSpec(task, sessionSpec{id: "s-1", cache: "cache-agent-linkshort"}), "reg/worker@sha256:abc", []string{"harness", "clone"}},
 		"session on a project image": {r.workerPodSpec(project, sessionSpec{id: "s-1", cache: "cache-agent-linkshort"}), "reg/project@sha256:def", []string{"harness", "clone"}},
 		"repro": {r.reproPodSpec(task, Repo{Owner: "linkshort", Name: "linkshort"}, pullRef(1), "c1", ""),
@@ -2658,7 +2685,7 @@ func TestAwaitPodStartEndsOnlyAtAWaitNoWaitPasses(t *testing.T) {
 			containers: []ContainerState{{Name: "clone", State: "terminated", Reason: "Completed"}, {Name: "worker", State: "waiting", Reason: "ContainerCreating"}}},
 		{name: "unschedulable",
 			conditions: []PodCondition{{Type: "PodScheduled", Status: "False", Reason: "Unschedulable", Message: "0/3 nodes are available: 3 Insufficient memory."}}},
-		// the ephemeral-storage its emptyDirs request (requestEmptyDirs)
+		// the ephemeral-storage the pod requests
 		{name: "unschedulable for disk",
 			conditions: []PodCondition{{Type: "PodScheduled", Status: "False", Reason: "Unschedulable", Message: "0/3 nodes are available: 1 Insufficient cpu, 3 Insufficient ephemeral-storage."}}},
 	} {
@@ -2762,9 +2789,9 @@ func TestAwaitPodStartTimeoutSaysWhatThePodWaitsOn(t *testing.T) {
 }
 
 // A session whose pod no node takes ends not_started when its start's
-// wait runs out, here the 300 ms of agent time the pinned version leaves
-// it, naming the scheduler's refusal; so does a report session, whose
-// report task then reads NotStarted instead of failing.
+// wait runs out, here 300 ms, naming the scheduler's refusal; so does a
+// report session, whose report task then reads NotStarted instead of
+// failing.
 func TestSessionsWhosePodNoNodeTakesEndNotStarted(t *testing.T) {
 	const refusal = "Unschedulable: 0/3 nodes are available: 3 Insufficient ephemeral-storage."
 	unschedulable := func(kube *fakeKube) {
@@ -2774,10 +2801,7 @@ func TestSessionsWhosePodNoNodeTakesEndNotStarted(t *testing.T) {
 		}
 	}
 	short := func(r *Runner) {
-		v := testPolicyVersion()
-		v.Document.Limits.AgentTime = 300 * time.Millisecond
-		r.cfg.Policy = func() policy.Version { return v }
-		r.startPoll = 20 * time.Millisecond
+		r.startPoll, r.startWait = 20*time.Millisecond, 300*time.Millisecond
 	}
 
 	kube := newFakeKube()
@@ -4537,8 +4561,8 @@ func TestARaiseWithNoWindowGivesTheMoneyAlone(t *testing.T) {
 // session's own time, its grace of 2 and, where the workflow gave it, the
 // raise headroom past them. With 5 minutes of headroom a coding session's
 // own time ends at the card's 3 minutes left, a planner's at 10 - 5 - 2 =
-// 3; with none, both at the window less the grace, 8. The live row holds
-// it.
+// 3; with none and no time left passed, a run from before the room window,
+// both at the window less the grace, 8. The live row holds it.
 func TestASessionsOwnTimeEndsWhereItsRoomBegins(t *testing.T) {
 	ownTime := func(t *testing.T, spy *liveSpy) time.Duration {
 		t.Helper()
@@ -4550,11 +4574,11 @@ func TestASessionsOwnTimeEndsWhereItsRoomBegins(t *testing.T) {
 		return spy.puts[0].Deadline.Sub(spy.puts[0].StartedAt)
 	}
 	for name, tc := range map[string]struct {
-		room     time.Duration
-		min, max time.Duration
+		room, remaining time.Duration
+		min, max        time.Duration
 	}{
-		"with headroom": {5 * time.Minute, 2 * time.Minute, 3 * time.Minute},
-		"without":       {0, 7 * time.Minute, 8 * time.Minute},
+		"with headroom": {5 * time.Minute, 3 * time.Minute, 2 * time.Minute, 3 * time.Minute},
+		"without":       {0, 0, 7 * time.Minute, 8 * time.Minute},
 	} {
 		t.Run("coding, "+name, func(t *testing.T) {
 			task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", BudgetEUR: 5, Track: "direct"}
@@ -4562,7 +4586,7 @@ func TestASessionsOwnTimeEndsWhereItsRoomBegins(t *testing.T) {
 			spy := &liveSpy{Store: store}
 			runner.store = spy
 			if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Sessions: 3, Model: "factory/small", AgentTime: time.Hour,
-				RoomExtra: tc.room, Remaining: 3 * time.Minute}, nil, pushedLine("c0ffee")+"\n"+resultLine(true, "done")); err != nil {
+				RoomExtra: tc.room, Remaining: tc.remaining}, nil, pushedLine("c0ffee")+"\n"+resultLine(true, "done")); err != nil {
 				t.Fatal(err)
 			}
 			if got := ownTime(t, spy); got <= tc.min || got > tc.max {
@@ -4725,19 +4749,22 @@ func TestRunSessionRepeatsAWarningTheWorkerRefused(t *testing.T) {
 	}
 }
 
-// deadlineSpy records the live row's deadlines: the one the session's start
-// writes and each one a raise moves it to.
+// deadlineSpy records the live row's deadlines: the one the session's
+// pod running sets and each one a raise moves it to. A reattach that
+// writes the row's deadline again moves nothing.
 type deadlineSpy struct {
 	Store
 	mu        sync.Mutex
 	deadlines []time.Time
 }
 
-func (s *deadlineSpy) PutLiveSession(ctx context.Context, l LiveSession) error {
+func (s *deadlineSpy) SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string, running, deadline time.Time) error {
 	s.mu.Lock()
-	s.deadlines = append(s.deadlines, l.Deadline)
+	if len(s.deadlines) == 0 || !deadline.Equal(s.deadlines[len(s.deadlines)-1]) {
+		s.deadlines = append(s.deadlines, deadline)
+	}
 	s.mu.Unlock()
-	return s.Store.PutLiveSession(ctx, l)
+	return s.Store.SetLiveSessionPod(ctx, taskID, owner, uid, node, boot, running, deadline)
 }
 
 func (s *deadlineSpy) SetLiveSessionDeadline(ctx context.Context, taskID, owner string, deadline time.Time, added time.Duration, budget float64) error {
@@ -7492,4 +7519,83 @@ func offersReplan(tool CheckinTool) bool {
 	decision, _ := props["decision"].(map[string]any)
 	enum, _ := decision["enum"].([]string)
 	return tool.Name == CheckinAnswerTool && slices.Contains(enum, CheckReplan)
+}
+
+// A session pod carries its step and requests its step's size: a small
+// step (the planner steps, the repo map, screening) 250m, 1Gi and 2Gi of
+// ephemeral storage, every other step 500m, 4Gi and 7Gi, on its container
+// and its init containers alike. The limits stay 2 CPUs and 8Gi, and the
+// emptyDirs' sizeLimits 4, 1, 8, 1 and the module cache's 8 GiB are the
+// hard stop.
+func TestSessionPodRequestsItsStepsSize(t *testing.T) {
+	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
+	task := Task{ID: "t1", Repository: "linkshort/linkshort"}
+	small := map[string]any{"cpu": "250m", "memory": "1Gi", "ephemeral-storage": "2Gi"}
+	coding := map[string]any{"cpu": "500m", "memory": "4Gi", "ephemeral-storage": "7Gi"}
+	for name, c := range map[string]struct {
+		pod  map[string]any
+		step string
+		want map[string]any
+	}{
+		"planner-cards": {r.workerPodSpec(task, sessionSpec{id: "s-1", step: "planner-cards", cache: "cache-agent-linkshort"}), "planner-cards", small},
+		"repo-map":      {r.workerPodSpec(task, sessionSpec{id: "s-1", step: "repo-map", cache: "cache-agent-linkshort"}), "repo-map", small},
+		"screening":     {r.workerPodSpec(task, sessionSpec{id: "s-1", step: "screening"}), "screening", small},
+		"coding-card":   {r.workerPodSpec(task, sessionSpec{id: "s-1", step: "coding-card", cache: "cache-agent-linkshort"}), "coding-card", coding},
+		"prover":        {r.workerPodSpec(task, sessionSpec{id: "s-1", step: "prover"}), "prover", coding},
+		"no step":       {r.workerPodSpec(task, sessionSpec{id: "s-1", cache: "cache-agent-linkshort"}), "", coding},
+		"reproduction":  {r.reproPodSpec(task, Repo{Owner: "linkshort", Name: "linkshort"}, pullRef(1), "c1", ""), "", coding},
+	} {
+		labels := c.pod["metadata"].(map[string]any)["labels"].(map[string]string)
+		if labels["factory.ai/step"] != c.step || labels["factory.ai/task"] != "t1" {
+			t.Errorf("%s: labels %v", name, labels)
+		}
+		spec := c.pod["spec"].(map[string]any)
+		for _, list := range []string{"initContainers", "containers"} {
+			for _, ct := range spec[list].([]any) {
+				res := ct.(map[string]any)["resources"].(map[string]any)
+				if got := res["requests"]; !reflect.DeepEqual(got, c.want) {
+					t.Errorf("%s: %s requests %v, want %v", name, ct.(map[string]any)["name"], got, c.want)
+				}
+				if got := res["limits"]; !reflect.DeepEqual(got, map[string]any{"cpu": "2", "memory": "8Gi"}) {
+					t.Errorf("%s: %s limits %v, want 2 CPUs and 8Gi", name, ct.(map[string]any)["name"], got)
+				}
+			}
+		}
+		if _, ok := spec["priorityClassName"]; ok {
+			t.Errorf("%s: a priority class with none configured", name)
+		}
+	}
+	limits := map[string]string{}
+	for _, v := range r.workerPodSpec(task, sessionSpec{id: "s-1", cache: "cache-agent-linkshort"})["spec"].(map[string]any)["volumes"].([]any) {
+		if dir, ok := v.(map[string]any)["emptyDir"].(map[string]any); ok {
+			limits[v.(map[string]any)["name"].(string)] = dir["sizeLimit"].(string)
+		}
+	}
+	if want := map[string]string{"workspace": "4Gi", "home": "1Gi", "tmp": "8Gi", "harness": "1Gi", "modcache": "8Gi"}; !reflect.DeepEqual(limits, want) {
+		t.Errorf("emptyDir sizeLimits %v, want %v", limits, want)
+	}
+	r.cfg.PriorityClass = "factory-session"
+	if got := r.workerPodSpec(task, sessionSpec{id: "s-1", step: "coding"})["spec"].(map[string]any)["priorityClassName"]; got != "factory-session" {
+		t.Errorf("priorityClassName %v, want factory-session", got)
+	}
+}
+
+// A card's need is the largest request of its track's steps: every step
+// of the plan track is small, so a plan card needs 1Gi, 2Gi and 250m; the
+// direct track runs coding and coding-card, 4Gi, 7Gi and 500m; a card on no
+// track needs what an unmeasured step does.
+func TestTrackNeedIsTheLargestRequestOfItsSteps(t *testing.T) {
+	r := &Runner{cfg: testRunnerConfig()}
+	small, coding := PodNeed{Storage: 2 << 30, CPU: 250, Memory: 1 << 30}, PodNeed{Storage: 7 << 30, CPU: 500, Memory: 4 << 30}
+	for track, want := range map[string]PodNeed{"direct": coding, "plan": small, "": coding} {
+		if got := r.TrackNeed(track); got != want {
+			t.Errorf("track %q needs %+v, want %+v", track, got, want)
+		}
+	}
+	steps := trackSteps("plan")
+	for _, s := range []string{"repo-map", "planner-spec", "planner-criteria", "planner-cards", "planner-replan", "planner-revert"} {
+		if !slices.Contains(steps, s) {
+			t.Errorf("plan track steps %v lack %s", steps, s)
+		}
+	}
 }

@@ -765,7 +765,7 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 	if u.PullSecret != "" {
 		pullSecrets = append(pullSecrets, map[string]any{"name": u.PullSecret})
 	}
-	return requestEmptyDirs(map[string]any{
+	return map[string]any{
 		"metadata": map[string]any{"labels": map[string]string{"app.kubernetes.io/name": job.pod}},
 		"spec": map[string]any{
 			"restartPolicy":                "Never",
@@ -784,7 +784,8 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 				"command": []any{"bash", "-c", job.program},
 				"env":     job.env,
 				"resources": map[string]any{
-					"requests": map[string]any{"cpu": "250m", "memory": "512Mi"},
+					// storage: what its two emptyDirs may fill
+					"requests": map[string]any{"cpu": "250m", "memory": "512Mi", "ephemeral-storage": "3Gi"},
 					"limits":   map[string]any{"cpu": "2", "memory": "2Gi"},
 				},
 				"volumeMounts": []any{
@@ -804,7 +805,7 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 				map[string]any{"name": "home", "emptyDir": map[string]any{"sizeLimit": "1Gi"}},
 			},
 		},
-	})
+	}
 }
 
 // upstreamEgressSpec admits the copy pod to the upstreams by name on 443, to

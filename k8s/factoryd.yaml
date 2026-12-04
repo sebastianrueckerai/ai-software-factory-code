@@ -575,6 +575,7 @@ spec:
       labels: {app: factoryd}
     spec:
       serviceAccountName: factoryd
+      priorityClassName: factory-platform
       # the pause container is PID 1 and reaps the git helpers a killed git
       # call of the GitHub exports leaves; factoryd as PID 1 would keep them
       # as zombies
@@ -759,7 +760,8 @@ spec:
           capabilities: {drop: [ALL]}
           seccompProfile: {type: RuntimeDefault}
         resources:
-          requests: {cpu: 50m, memory: 64Mi}
+          # 128Mi: p95 78 MiB, peak 176 MiB over the 10 days to 2026-12-03
+          requests: {cpu: 50m, memory: 128Mi}
           # 512Mi: the GitHub exports' git runs in the container, one
           # operation at a time on a repository of at most 200 MiB
           limits: {cpu: 500m, memory: 512Mi}

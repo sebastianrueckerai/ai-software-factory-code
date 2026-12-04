@@ -73,6 +73,8 @@ func TestProfileRules(t *testing.T) {
 		"a tool in two tiers":       {"chat: []", "chat: [card]\n  rare: [card]", `step x: chat tool "card" is in tools.chat and tools.rare`},
 		"rare with no core":         {"chat: []", "chat: []\n  rare: [board]", "step x: tools.rare and tools.attached need tools.chat and no tools.builtin: they are the console chat's tiers"},
 		"chat with no tool budget":  {"chat: []", "chat: [card]", "step x: budget_tool_words is 0 with 1 chat tools, want the most words its chat tools hold, and 0 without chat tools"},
+		"size not a size":           {"budget_words: 10", "budget_words: 10\nsize: large", `step x: size "large", want small or none (the default size)`},
+		"size with no harness":      {"budget_words: 10", "budget_words: 10\nsize: small", "step x: size needs tools.builtin: only a harness session has a pod"},
 		"a tool budget, no chat":    {"budget_words: 10", "budget_words: 10\nbudget_tool_words: 5", "step x: budget_tool_words is 5 with 0 chat tools, want the most words its chat tools hold, and 0 without chat tools"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -94,5 +96,16 @@ func TestStepNameIsTheFileName(t *testing.T) {
 	_, err := load(fsys, testWriting)
 	if want := "profiles/a.yaml: step b, want a"; err == nil || err.Error() != want {
 		t.Errorf("load = %v, want %s", err, want)
+	}
+}
+
+func TestSmallSessionsAreThePlannerStepsTheMapAndScreening(t *testing.T) {
+	for step, want := range map[string]bool{
+		"planner-spec": true, "planner-criteria": true, "planner-cards": true, "planner-replan": true, "planner-revert": true,
+		"repo-map": true, "screening": true, "coding": false, "coding-card": false, "prover": false, "no-such-step": false,
+	} {
+		if got := SmallSession(step); got != want {
+			t.Errorf("SmallSession(%s) = %v, want %v", step, got, want)
+		}
 	}
 }

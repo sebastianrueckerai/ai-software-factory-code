@@ -13,7 +13,8 @@ quota, secrets, `budget: {month_eur}`, `model: stronger`, `commands`: the
 classes the session-time metric sorts a session's commands into, each a
 name and RE2 patterns over the command text, the first match wins,
 `check` and `check_changed` the check share's; absent, the repository's
-`check` script is `check` and its changed mode `check_changed`). The Go types in `internal/policy` are the
+`check` script is `check` and its changed mode `check_changed`; `ci`: what
+the runner pod of each CI job requests). The Go types in `internal/policy` are the
 schema: `factoryd schema --out <dir> --commit <sha>` writes one JSON Schema per file
 kind (draft-07; every enumerated field lists its values, every key its
 doc comment, a key is required unless its yaml tag says `omitempty`)
@@ -225,6 +226,7 @@ A project file (`projects/<project>.yaml`) bounds the live sandboxes with two ke
 | key | what it stops | 0 and absent read as | what it says when it trips |
 | --- | --- | --- | --- |
 | work_in_progress | in a project's file: how many of the project's cards hold a work slot at once (running, closing, in review in any gate but the approval's, queued and admitted). A never-started card starts only under it, and only while the nodes hold a session place for it (see the work bound in tasks.md) | 0 and absent read DefaultWorkInProgress 5. A negative one is refused: "project %s: work_in_progress %d: a count of cards" | the card waits queued and its face reads "waits for a slot, %d ahead (%d live)"; the reason is "work bound %d of %d", with ", %d resumed first" while a resumed card is ahead of it |
+| ci | in a project's file: `ci: {jobs: {<job name>: {memory: <quantity>, cpu: <quantity>}}}`, what the CI runner pod of each named job requests, by the job's name as Forgejo lists it in `actions/runners/jobs`, the name the `factory.ci.job.queue` metric carries. Each runner is bound to its job, so its pod requests that job's size, and its pod carries the label `factory.ai/job` | absent, or a job or field it leaves out, reads 1Gi and 1 CPU. A value that is no Kubernetes quantity, is 0, or is above the runner pod's limit of 5Gi and 4 CPUs is refused: "project %s: ci job %s: memory %q: a Kubernetes quantity above 0 and at most the runner pod's limit 5Gi, or leave it out for 1Gi" | a job sized too small is killed at its node's pressure; one sized too large waits for room it does not use |
 | cache_gib | in a project's file: the cap of each of its two caches, its CI cache and its agents' cache, in GiB. The cache's claim requests it, infra's local-path setup prunes the directory to it, and every node keeps that much room for each cache before it places a CI pod | absent reads DefaultCacheGiB 10. Outside 1 to 10 it is refused: "project %s: cache_gib %d: set 1 to 10 GiB, or leave it out for 10" | a cache above its cap loses its oldest files at the next claim or sweep |
 
 The gateway checks a model call in this order: the caller (a sandbox's
@@ -477,6 +479,28 @@ Both endpoints take the intake bearer token:
   `by_kind` and `total`) and `tasks` (per task total, largest first, with
   its `lines` per ledger `kind` and `ref`, so a review is its own line,
   `model review/<alias>`).
+
+## Step profiles
+
+Each harness step has a profile under `internal/prompts/profiles/`. A
+profile with built-in tools may set `size: small`, the size of a step
+measured to use little: its session pod requests 1Gi of memory, 2Gi of
+ephemeral storage and 250m. The planner steps, the repo map and screening
+are small: over the 30 days to 2026-12-03 they peaked at 0.83 GiB of
+memory and 0.44 GiB of disk and used 0.2 to 0.3 core on average. Every
+other step has the default size, 4Gi, 7Gi and 500m: a coding session
+peaked at about 4 GiB of memory and at most 6.84 GiB of disk over 846
+pods, and used 0.4 to 0.8 core. Another value is refused. Every session
+pod keeps its limits of 8Gi and 2 CPUs and the size limits of its scratch
+folders. The pod carries the step as the label `factory.ai/step`, which
+the telemetry agent copies onto the pod's metrics as `factory.step`, so a
+step's use is read per step and a step moves to `small` once measured.
+
+Two env vars of factoryd name the priority class of its work pods:
+`SESSION_PRIORITY_CLASS` for session pods and `CI_PRIORITY_CLASS` for CI
+runner pods. Empty, a pod names none. Kubernetes refuses a pod that names a
+class it does not have, so infra sets each only once it created the class;
+infra's classes put the platform above sessions and sessions above CI.
 
 ## Tools
 

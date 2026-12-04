@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -163,6 +164,83 @@ func TestPlanMapSessionReadsTheRootAtTheHead(t *testing.T) {
 	err := <-done
 	if err == nil || !strings.Contains(err.Error(), "ended without filing a map: I read it all") {
 		t.Fatalf("RunPlan = %v, want the map session's missing filing named with its last message", err)
+	}
+}
+
+// A map step that ends without its map ends the run as a planner step
+// that ends so: its pod no node takes is the run's NotStarted, which costs
+// no attempt and no agent time; its image that no registry holds the
+// run's start failure and the agent's escalate an escalation, both of
+// which ask a human; the provider's refusal the run's Refused and a cap's
+// the run's Capped, which wait. None is an error Temporal retries, and no
+// planner session follows.
+func TestPlanMapThatEndsWithoutItsMapEndsTheRunAsAPlannerStep(t *testing.T) {
+	const said = "DashscopeException: budget exhausted (status 429)"
+	const unschedulable = "Unschedulable: 0/3 nodes are available: 3 Insufficient memory."
+	pull := "start failed: image pull: container clone waits with ErrImagePull: reading manifest abc in reg/worker: manifest unknown"
+	pending := func(conditions []PodCondition, containers []ContainerState) func(*Runner, *fakeStore, *fakeKube) {
+		return func(r *Runner, _ *fakeStore, kube *fakeKube) {
+			r.startPoll, r.startWait = 10*time.Millisecond, 50*time.Millisecond
+			kube.onCreatePod = func() {
+				p := kube.podOrder[len(kube.podOrder)-1]
+				p.phase, p.conditions, p.containers = "Pending", conditions, containers
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		setup func(*Runner, *fakeStore, *fakeKube)
+		want  func(PlanResult) bool
+	}{
+		{name: "pod never started", setup: pending([]PodCondition{{Type: "PodScheduled", Status: "False", Reason: "Unschedulable", Message: "0/3 nodes are available: 3 Insufficient memory."}}, nil),
+			want: func(res PlanResult) bool {
+				return strings.HasSuffix(res.NotStarted, ": "+unschedulable) && !res.StartFailed
+			}},
+		{name: "start failed", setup: pending(nil, []ContainerState{{Name: "clone", State: "waiting", Reason: "ErrImagePull", Message: "reading manifest abc in reg/worker: manifest unknown"}}),
+			want: func(res PlanResult) bool {
+				return res.StartFailed && strings.Contains(res.Escalate, pull) && res.NotStarted == ""
+			}},
+		{name: "provider refused", setup: func(_ *Runner, store *fakeStore, kube *fakeKube) {
+			store.providerRefusals = map[string]string{"t-plan": "upstream 503"}
+			kube.nextLogs = []string{resultLine(false, said)}
+		}, want: func(res PlanResult) bool {
+			return res.Refused == (ProviderWait{Status: 503, Reason: said}) && res.Escalate == ""
+		}},
+		{name: "cap refused", setup: func(_ *Runner, store *fakeStore, kube *fakeKube) {
+			store.capRefusals = map[string]CapRefusal{"t-plan": {Refusal: policy.Refusal{Decision: policy.RefusedMonthCap, Reason: "spent"}}}
+			kube.nextLogs = []string{resultLine(false, "refused at the month cap")}
+		}, want: func(res PlanResult) bool {
+			return res.Capped != nil && res.Capped.Decision == policy.RefusedMonthCap && res.Refused.Status == 0
+		}},
+		{name: "agent escalated", setup: func(r *Runner, _ *fakeStore, kube *fakeKube) {
+			r.stopWait = 200 * time.Millisecond
+			kube.nextLogs = []string{hangLogs}
+			go func() {
+				for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+					if err := r.EscalateSession(context.Background(), "t-plan", licenseAsk); !errors.Is(err, ErrNoLiveSession) {
+						return
+					}
+				}
+			}()
+		}, want: func(res PlanResult) bool {
+			return strings.HasPrefix(res.Escalate, "The session stopped (agent_escalation, escalate)") && !res.StartFailed
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, store, kube := filePlanRig(t)
+			if err := r.setMap(context.Background(), "t-plan", nil); err != nil {
+				t.Fatal(err)
+			}
+			tc.setup(r, store, kube)
+			val, err := execActivity(t, r, ActivityRunPlan, "t-plan", "factory/big", int64(7), []string(nil))
+			var res PlanResult
+			if err == nil {
+				err = val.Get(&res)
+			}
+			if err != nil || !tc.want(res) || len(kube.podOrder) != 1 {
+				t.Fatalf("RunPlan = %+v, %v with %d pods; want the map step's own result and no planner pod", res, err, len(kube.podOrder))
+			}
+		})
 	}
 }
 

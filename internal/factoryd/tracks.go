@@ -105,3 +105,19 @@ func fileEntry(p Project, t Task) (Task, error) {
 	}
 	return t, nil
 }
+
+// trackSteps are the harness steps whose session pods a card on track can
+// run: a direct card's coding (RunSession) and every path
+// PlanStepsFor gives a plan's run. An unknown track names none, which
+// TrackNeed takes for an unmeasured step.
+func trackSteps(track string) []string {
+	switch track {
+	case policy.TrackDirect:
+		return []string{"coding", "coding-card"}
+	case policy.TrackPlan:
+		round, offMain := ReplanStep{Origin: ReplanRound}, ReplanStep{OffMain: true}
+		return slices.Concat(PlanStepsFor(nil, ReplanStep{}, false), PlanStepsFor(&Plan{}, round, true),
+			PlanStepsFor(&Plan{}, offMain, true), PlanStepsFor(&Plan{}, ReplanStep{}, false))
+	}
+	return nil
+}

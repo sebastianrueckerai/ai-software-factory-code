@@ -107,6 +107,7 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivitySetState:                    r.SetState,
 		ActivitySetGate:                     r.SetGate,
 		ActivityRunSession:                  r.RunSession,
+		ActivityRunningTime:                 r.RunningTime,
 		ActivityOpenPullRequest:             r.OpenPullRequest,
 		ActivityCopyUpstreamImages:          r.CopyUpstreamImages,
 		ActivityWaitChecks:                  r.WaitChecks,
@@ -1342,7 +1343,8 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 			log.Printf("task %s: revoke session %s credentials: %v", t.ID, s.id, err)
 		}
 	}()
-	var deadline, startedAt time.Time
+	var left time.Duration
+	var startedAt time.Time
 	if live == nil {
 		if f, err := r.openingRefused(ctx, t.ID, s.model); err != nil {
 			return SessionResult{}, named("budget floor", err)
@@ -1366,20 +1368,27 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 		if s.cache, s.image, err = r.setupNamespace(ctx, &t, base); err != nil {
 			return SessionResult{}, named("namespace", err)
 		}
-		deadline, startedAt = sessionDeadline(activity.GetInfo(ctx).Deadline, s.agentTime), time.Now()
-		if s.checkinExtra > 0 || in.RoomExtra > 0 {
-			deadline = earliest(deadline, activity.GetInfo(ctx).StartedTime.Add(s.remaining))
+		release, err := r.awaitRoom(ctx, t, s, activity.GetWorkerStopChannel(ctx))
+		if err != nil {
+			return SessionResult{}, err
 		}
+		defer release()
+		s.placed = release
+		if left, err = r.agentTimeLeft(ctx, t.ID, s.agentTime, s.remaining); err != nil {
+			return SessionResult{}, named("agent time", err)
+		}
+		startedAt = time.Now()
 		r.record(ctx, t.ID, "session_start", map[string]any{
 			"session": s.id, "parent": s.parent, "model": s.model, "attempt": in.Attempt, "start_ref": s.startRef, "findings": s.findings, "answers": s.answers,
 			"poster_info": s.posterInfo, "session_step": s.step})
 	} else {
-		deadline, startedAt = sessionDeadline(activity.GetInfo(ctx).Deadline, time.Until(live.Deadline)), live.StartedAt
+		left, startedAt = live.Deadline.Sub(live.StartedAt), live.StartedAt
 		r.record(ctx, t.ID, "session_reattached", map[string]any{"session": s.id, "pod": live.Pod, "lines": live.Lines, "attempt": in.Attempt})
 	}
 	if s.checkinExtra > 0 || in.RoomExtra > 0 {
 		s.ceiling = activity.GetInfo(ctx).Deadline.Add(-sessionGrace)
 	}
+	s.latest = activity.GetInfo(ctx).Deadline.Add(-sessionGrace)
 	s.added, s.budget = t.Usage.TimeAdded(), t.BudgetEUR
 	switch {
 	case live == nil && in.RoomExtra > 0:
@@ -1393,7 +1402,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 		s.budget = *live.BudgetEUR
 	}
 	began := rfc3339(startedAt)
-	out, err := r.runSession(ctx, t, r.agentNamespace(t.ID), s, deadline, hb.update, activity.GetWorkerStopChannel(ctx), live)
+	out, err := r.runSession(ctx, t, r.agentNamespace(t.ID), s, left, hb.update, activity.GetWorkerStopChannel(ctx), live)
 	superseded = out.superseded
 	if out.superseded {
 		// the newer attempt records the session's end: this one writes
@@ -1409,7 +1418,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 			return SessionResult{}, err
 		}
 		r.record(cleanup, t.ID, "session_end", map[string]any{"session": s.id, "parent": s.parent, "model": s.model, "attempt": in.Attempt,
-			"outcome": "aborted", "summary": err.Error(), "commit": out.commit, "started": began})
+			"outcome": "aborted", "summary": err.Error(), "commit": out.commit, "started": began, ranKey: out.ran.Milliseconds()})
 		return SessionResult{}, err
 	}
 	if out.model != "" {
@@ -1469,7 +1478,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 	}
 	events := r.sessionTranscript(ctx, t.ID, s.id)
 	end := map[string]any{"session": s.id, "parent": s.parent, "model": s.model, "attempt": in.Attempt,
-		"outcome": res.Outcome, "summary": res.Summary, "started": began}
+		"outcome": res.Outcome, "summary": res.Summary, "started": began, ranKey: out.ran.Milliseconds()}
 	cause := ""
 	if res.Death != nil {
 		res.Death.Lines = GateLines(*res.Death, lastPushOf(s, out), res.Outcome == OutcomePlatformKilled)
@@ -2198,12 +2207,52 @@ func earliest(a, b time.Time) time.Time {
 	return b
 }
 
-// sessionDeadline is a session's overall deadline: the earlier of
-// activityDeadline (with sessionGrace to record the outcome after) and now
-// plus agentTime, the card's agent time (SessionInput.AgentTime, or the
-// pinned policy's limits when the input carries none).
-func sessionDeadline(activityDeadline time.Time, agentTime time.Duration) time.Time {
-	return earliest(activityDeadline.Add(-sessionGrace), time.Now().Add(agentTime))
+// sessionDeadline is the deadline of a session whose pod runs at running:
+// left, the agent time it has (agentTimeLeft), from there, never past
+// latest, the end of its own time in its activity's window.
+func sessionDeadline(running time.Time, left time.Duration, latest time.Time) time.Time {
+	return earliest(running.Add(left), latest)
+}
+
+// ranKey is the session_end line's running time in milliseconds
+// (sessionOutcome.ran): the agent time the session spent.
+const ranKey = "ran_ms"
+
+// RunningTime is the agent time the sessions of taskID whose session_end
+// line is from since on ran: what a session's activity scheduled at since
+// costs the card, whether it succeeded or failed.
+func (r *Runner) RunningTime(ctx context.Context, taskID string, since time.Time) (time.Duration, error) {
+	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
+	if err != nil {
+		return 0, fmt.Errorf("the timeline of %s: %w", taskID, err)
+	}
+	var ran time.Duration
+	for line := range bytes.Lines(tl) {
+		var end struct {
+			Step string    `json:"step"`
+			Time time.Time `json:"time"`
+			Ran  int64     `json:"ran_ms"`
+		}
+		if json.Unmarshal(line, &end) == nil && end.Step == EventSessionEnd && !end.Time.Before(since) {
+			ran += time.Duration(end.Ran) * time.Millisecond
+		}
+	}
+	return ran, nil
+}
+
+// agentTimeLeft is a session's agent time: own, cut to what is left of
+// remaining, the card's agent time when the activity was scheduled, once
+// the sessions this activity ran before it are taken off; own alone when
+// no remaining was passed.
+func (r *Runner) agentTimeLeft(ctx context.Context, taskID string, own, remaining time.Duration) (time.Duration, error) {
+	if remaining == 0 {
+		return own, nil
+	}
+	ran, err := r.RunningTime(ctx, taskID, activity.GetInfo(ctx).ScheduledTime)
+	if err != nil {
+		return 0, err
+	}
+	return min(own, remaining-ran), nil
 }
 
 // OpenPullRequest opens the task's pull request from its branch on the

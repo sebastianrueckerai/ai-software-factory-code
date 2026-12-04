@@ -1367,6 +1367,16 @@ func (s *fakeStore) SetQueueReason(ctx context.Context, id, reason string, now t
 	return nil
 }
 
+func (s *fakeStore) SetNodeWait(_ context.Context, id, reason string) error {
+	t, ok := s.tasks[id]
+	if !ok || t.QueueReason == reason || (reason != "" && t.Status != "running") || (reason == "" && !strings.HasPrefix(t.QueueReason, NodeWaitReason)) {
+		return nil
+	}
+	t.QueueReason = reason
+	s.tasks[id] = t
+	return nil
+}
+
 // SetResumeWait mirrors Postgres: a parked card goes queued with its
 // resumption's first time kept.
 func (s *fakeStore) SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error) {
@@ -1421,6 +1431,16 @@ func (s *fakeStore) PassedOver(ctx context.Context, t Task, since time.Time) (in
 		}
 	}
 	return issue, nil
+}
+
+func (s *fakeStore) SlotHolders(ctx context.Context) ([]Task, error) {
+	var out []Task
+	for _, t := range s.tasks {
+		if HoldsSlot(t) {
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }
 
 func (s *fakeStore) CountQueue(ctx context.Context, repository string) (int, error) {
@@ -3149,11 +3169,11 @@ func (s *fakeStore) SetLiveSessionDeadline(ctx context.Context, taskID, owner st
 	return nil
 }
 
-func (s *fakeStore) SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string) error {
+func (s *fakeStore) SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string, running, deadline time.Time) error {
 	s.liveMu.Lock()
 	defer s.liveMu.Unlock()
 	if l, ok := s.liveSessions[taskID]; ok && l.Owner == owner {
-		l.PodUID, l.Node, l.BootID = uid, node, boot
+		l.PodUID, l.Node, l.BootID, l.RunningAt, l.Deadline = uid, node, boot, &running, deadline
 		s.liveSessions[taskID] = l
 	}
 	return nil

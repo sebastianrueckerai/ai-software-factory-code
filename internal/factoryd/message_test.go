@@ -491,6 +491,12 @@ func TestStuckTripHandoverClimbs(t *testing.T) {
 	if !slices.Equal(texts, want) {
 		t.Fatalf("worker got %q, want %q", texts, want)
 	}
+	worker.mu.Lock()
+	steps := slices.Clone(worker.steps)
+	worker.mu.Unlock()
+	if len(steps) != 2 || steps[1] != "coding" {
+		t.Fatalf("message steps = %q, want the climb to name the session's step like the guidance before it", steps)
+	}
 	if store.tasks["t2"].ModelAlias != "big" {
 		t.Fatalf("model_alias = %q, want the stronger alias for the gateway", store.tasks["t2"].ModelAlias)
 	}

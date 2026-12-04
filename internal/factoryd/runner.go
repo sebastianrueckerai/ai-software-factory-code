@@ -51,6 +51,7 @@ type RunnerConfig struct {
 	SandboxBaseImage     string // pinned digest of sf/sandbox-base, what project images build FROM
 	RegistryHost         string // the store's host, where project images live (REGISTRY_HOST)
 	PullSecret           string // registry pull secret copied into task namespaces
+	PriorityClass        string // the priority class of the sandbox pods; "" for none
 	FactoryNamespace     string // where the pull secret lives
 	GatewayURL           string // http://factory-gateway.factory.svc.cluster.local:8081
 	GitBaseURL           string // http://forgejo-http.forgejo.svc.cluster.local:3000 — sandbox clones; the public host's in-cluster DNS answer is the gateway ClusterIP, which FQDN policy cannot authorize
@@ -195,10 +196,15 @@ type Runner struct {
 	ciDeathWait  time.Duration // ciRecordWait; a test shortens it
 	ciDeathPoll  time.Duration // ciRecordPoll; a test shortens it
 	tick         time.Duration // the supervision tick; a test sets it
-	// startPoll is how often a pod's start is read, configGrace how long a
+	// startPoll is how often a pod's start is read, startWait how long a
+	// pod may stay Pending (sessionStartWait), configGrace how long a
 	// container may wait with a configuration error (configErrorGrace);
-	// a test shortens both
-	startPoll, configGrace time.Duration
+	// a test shortens them
+	startPoll, startWait, configGrace time.Duration
+	// roomPoll is how often a session waiting for a node reads them again
+	roomPoll time.Duration
+	// rooms orders the sessions waiting for a node
+	rooms roomQueue
 	// workerPort replaces harness.MessagePort in tests
 	workerPort int
 	// newOwner names a RunSession attempt (LiveSession.Owner); nil: random
@@ -275,9 +281,12 @@ type Runner struct {
 	// value; factoryd sets the one built from its boot secrets before the
 	// worker starts.
 	Scrub *redact.Scrubber
-	// Places is how many session pods the nodes hold (SessionPlaces.Count),
-	// set after NewRunner; nil bounds no resumed card but by its project.
-	Places func(ctx context.Context) (int, error)
+	// Places reads the room the nodes have left (Placer.Read), set after
+	// NewRunner; nil bounds no resumed card but by its project.
+	Places func(ctx context.Context) (*nodeRoom, error)
+	// Placer places each session's pod before it is created; nil waits for
+	// no node.
+	Placer *Placer
 	// Writes reports whether login writes repository's code
 	// (Intake.Writes), the trust rule of a person's close of a plan's
 	// issue; factoryd sets it before the minute pass starts.
@@ -615,7 +624,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube Kube, forgejo *Forgejo, compl
 	runner := &Runner{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
 		Checkin: &checkinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token}, endpointWait: checkinBriefWait,
 		objects: objects, timeline: cfg.Timeline, grace: workerTerminationGrace, askMargin: 5 * time.Second, stopWait: workerTerminationGrace + 5*time.Second, cheapCap: cheapAttemptCap, deathWait: deathWait, ciDeathWait: ciRecordWait, ciDeathPoll: ciRecordPoll,
-		startPoll: 2 * time.Second, configGrace: configErrorGrace, Scrub: redact.New(), checksMargin: checksPollMargin,
+		startPoll: 2 * time.Second, startWait: sessionStartWait, roomPoll: roomPoll, configGrace: configErrorGrace, Scrub: redact.New(), checksMargin: checksPollMargin,
 		proofsWait: policy.ProofsCallWait, runnerStart: podStartWait}
 	return runner, nil
 }
@@ -684,6 +693,9 @@ func (s sessionSpec) readable(extra ...Repo) []Repo {
 // continues, and where it starts.
 type sessionSpec struct {
 	id string
+	// placed ends the promise of room for the session's pod once the pod
+	// is scheduled; nil for a session that took none
+	placed func()
 	// owner is the RunSession attempt that runs the session
 	// (LiveSession.Owner), activity the activity it is an attempt of
 	// (LiveSession.Activity)
@@ -752,11 +764,14 @@ type sessionSpec struct {
 	// check-in took, so it costs the session none of its own time
 	checkinExtra time.Duration
 	// remaining is the card's agent time at the session's scheduling, which
-	// bounds the session's own time when the workflow added time to its
-	// window; ceiling is the end of the activity's window, past which no
-	// deadline moves, zero for none: no raise lengthens such a session
+	// bounds the session's own time, 0 for none passed; ceiling is the end
+	// of the activity's window, past which no deadline moves, zero for
+	// none: no raise lengthens such a session; latest is the latest the
+	// session's own time may end, the window's end less the grace and what
+	// the activity keeps after the session
 	remaining time.Duration
 	ceiling   time.Time
+	latest    time.Time
 	// added is the agent time added to the card's cap that the session's
 	// deadline counts: the workflow's at the scheduling when it gave the
 	// window raise headroom, a reattached session's live row's, else the
@@ -840,6 +855,7 @@ type sessionOutcome struct {
 	pending  *podPending     // its pod never left Pending: no session ran
 	model    string          // the model the session ended on
 	overHold *OverHoldCall   // the session's newest call booked beyond its hold
+	ran      time.Duration   // the session's agent time: from its pod running, past a start check-in, to its end
 	reads    []string        // the paths a report session read
 	checkIn  *CheckInOutcome // the check-in that ran at the session's start
 	death    *DeathRecord    // how the pod ended: read when it ended without a result or on a stop factoryd did not send
@@ -905,7 +921,11 @@ const workerTerminationGrace = 60 * time.Second
 // to the pod a stopped factoryd left running: the loop reads the pod's
 // log on from the lines that factoryd consumed, with the same session
 // record (roadmap 222, item 2).
-func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpec, deadline time.Time, progress func(events int), workerStop <-chan struct{}, live *LiveSession) (out sessionOutcome, err error) {
+// left is the session's agent time, which runs from its pod running, up
+// to s.latest (sessionDeadline): the waits for a node and for the pod
+// spend none of it. A reattached session whose pod ran keeps its row's
+// deadline. out.ran is the agent time the session spent.
+func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpec, left time.Duration, progress func(events int), workerStop <-chan struct{}, live *LiveSession) (out sessionOutcome, err error) {
 	if s.landed == nil {
 		s.landed = &wipTip{}
 	}
@@ -930,9 +950,19 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 	// start, nil where it could not be read
 	var spentAtStart *float64
 	var row LiveSession
+	var deadline time.Time
+	// The pod must leave Pending before its log endpoint is useful; a first
+	// image pull can take minutes, but never past the session's window. A
+	// retry that starts once the window the activity's scheduling fixed is
+	// over creates no pod: the session ends as not started.
+	wait := min(r.startWait, time.Until(s.latest))
+	if wait <= 0 {
+		return out, &podPending{pod: podName, over: -wait}
+	}
 	if live != nil {
 		podName, s.messageToken, consumed = live.Pod, live.MessageToken, live.Lines
 		spentAtStart = live.SpentAtStart
+		deadline = earliest(live.Deadline, activity.GetInfo(ctx).Deadline.Add(-sessionGrace))
 	} else {
 		if cur, ok, err := r.store.Task(ctx, t.ID); err != nil {
 			log.Printf("task %s: session %s: read the card's spend at the session's start: %s", t.ID, s.id, r.Scrub.String(err.Error()))
@@ -941,14 +971,15 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			spentAtStart = &spent
 		}
 		s.messageToken = rand.Text()
-		s.facts = SessionFacts{BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), ReserveEUR: s.policy.Limits.GateReserve(), TimeLeft: time.Until(deadline),
+		s.facts = SessionFacts{BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), ReserveEUR: s.policy.Limits.GateReserve(), TimeLeft: time.Until(sessionDeadline(time.Now(), left, s.latest)),
 			Attempt: s.attempt, Sessions: s.sessions, Size: t.Size, LargeLines: s.policy.Risk.LargeLines, Usage: t.Usage, Carries: s.pull}.Line()
 		if err := r.kube.CreatePod(ctx, ns, podName, r.workerPodSpec(t, s)); err != nil {
 			return out, fmt.Errorf("create pod: %w", err)
 		}
-		added, budget := s.added, s.budget
+		added, budget, now := s.added, s.budget, time.Now()
+		deadline = sessionDeadline(now, left, s.latest)
 		row = LiveSession{TaskID: t.ID, SessionID: s.id, Namespace: ns, Pod: podName,
-			MessageToken: s.messageToken, StartedAt: time.Now(), Deadline: deadline, SpentAtStart: spentAtStart, Owner: s.owner, Activity: s.activity,
+			MessageToken: s.messageToken, StartedAt: now, Deadline: deadline, SpentAtStart: spentAtStart, Owner: s.owner, Activity: s.activity,
 			TimeAdded: &added, BudgetEUR: &budget}
 		if err := r.store.PutLiveSession(ctx, row); err != nil {
 			return out, err
@@ -995,10 +1026,10 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		}
 	}()
 
-	// The pod must leave Pending before its log endpoint is useful; a first
-	// image pull can take minutes, but never past the session deadline.
-	wait := min(10*time.Minute, time.Until(deadline))
 	pod, err := r.awaitPodStart(ctx, ns, podName, wait, workerStop)
+	if s.placed != nil {
+		s.placed()
+	}
 	if err != nil {
 		if errors.Is(err, errWorkerStop) {
 			detached = true
@@ -1010,6 +1041,15 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		}
 		return out, nil
 	}
+	// the agent time runs from here: the waits for a node and for the pod
+	// spent none of it
+	running := time.Now()
+	if live != nil && live.RunningAt != nil {
+		running = *live.RunningAt
+	} else {
+		deadline = sessionDeadline(running, left, s.latest)
+	}
+	defer func() { out.ran = max(0, time.Since(running)) }()
 	// the pod's UID and node are known once it is scheduled: a row a
 	// factoryd that detached from a Pending pod left names neither
 	if uid == "" {
@@ -1021,10 +1061,10 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 				boot = n.BootID
 			}
 		}
-		if err := r.store.SetLiveSessionPod(ctx, t.ID, s.owner, uid, node, boot); err != nil {
+		if err := r.store.SetLiveSessionPod(ctx, t.ID, s.owner, uid, node, boot, running, deadline); err != nil {
 			log.Printf("task %s: session %s: record the pod's place: %s", t.ID, s.id, r.scrub(err.Error()))
 		}
-		row.PodUID, row.Node, row.BootID = uid, node, boot
+		row.PodUID, row.Node, row.BootID, row.RunningAt, row.Deadline = uid, node, boot, &running, deadline
 	}
 	progress(0)
 
@@ -1047,12 +1087,14 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			done := r.startCheckin(t.ID)
 			out.checkIn, stop = r.checkinBlock(ctx, t, s, ns, podName, workerStop, deadline, parentRecord)
 			done()
+			took := checkinTook(out.checkIn, s.checkinExtra)
+			running = running.Add(took)
 			if stop {
 				return out, nil
 			}
-			if took := checkinTook(out.checkIn, s.checkinExtra); took > 0 {
+			if took > 0 {
 				deadline = s.pastCheckin(deadline.Add(took))
-				row.Deadline = deadline
+				row.Deadline, row.RunningAt = deadline, &running
 				if err := r.store.PutLiveSession(ctx, row); err != nil {
 					log.Printf("task %s: session %s: record the deadline past the check-in: %s", t.ID, s.id, r.scrub(err.Error()))
 				}
@@ -2553,7 +2595,7 @@ func (r *Runner) switchModel(ctx context.Context, t Task, s *sessionSpec, ns, po
 		return err
 	}
 	text := fmt.Sprintf("factoryd: this session continues on the stronger model, %s: %s. Carry on from where you are.", aliasOf(to), d.Reason)
-	if err := r.postWorker(ctx, ns, pod, s.messageToken, "/message", map[string]string{"text": text, "model": to}); err != nil {
+	if err := r.postWorker(ctx, ns, pod, s.messageToken, "/message", map[string]string{"step": s.step, "text": text, "model": to}); err != nil {
 		if undo := r.store.SetTaskModelAlias(ctx, t.ID, aliasOf(from)); undo != nil {
 			log.Printf("task %s: restore the session's alias: %v", t.ID, undo)
 		}
@@ -2737,16 +2779,22 @@ func (r *Runner) awaitPodStart(ctx context.Context, ns, podName string, timeout 
 	return PodDiagnosis{}, &podPending{pod: podName, after: timeout, on: waitsOn(last)}
 }
 
-// podPending is a pod still Pending when its start's wait ran out: on is
-// what it waits on (waitsOn), a node with the capacity it requests or a
-// pull that has not failed for good. No container of it ran.
+// podPending is a session whose pod never ran: still Pending when its
+// start's wait ran out (on is what it waits on, waitsOn: a node with the
+// capacity it requests or a pull that has not failed for good), or not
+// even awaited because the session's window was over by then (over). No
+// container of it ran.
 type podPending struct {
 	pod   string
 	after time.Duration
 	on    string
+	over  time.Duration
 }
 
 func (p *podPending) Error() string {
+	if p.over > 0 {
+		return fmt.Sprintf("pod %s was not started: the session's window ended %s before", p.pod, p.over.Round(time.Second))
+	}
 	why := fmt.Sprintf("pod %s still pending after %s", p.pod, p.after)
 	if p.on != "" {
 		why += ": " + p.on
@@ -2757,6 +2805,10 @@ func (p *podPending) Error() string {
 // configErrorGrace is how long a container may wait with a configuration
 // error before the start fails.
 const configErrorGrace = 30 * time.Second
+
+// sessionStartWait is how long a session's pod may stay Pending: a first
+// image pull can take minutes.
+const sessionStartWait = 10 * time.Minute
 
 // waitsOn says what a pending pod waits on: the scheduler's refusal, or
 // its first container not done, init containers first.
@@ -3087,10 +3139,17 @@ func retryForbidden(ctx context.Context, do func() error) error {
 // internal/factoryd peaks at 3.7 GB in one process even under a 1500MiB
 // GOMEMLIMIT (5.9 GB without one), the harness runs beside it, and a
 // cgroup OOM kills the whole container with the session's unpushed work.
-// 4Gi requested: the p99 of the session pods' peak working set over 28
-// days (15 Oct to 12 Nov 2026, 611 pods) is 4088 MiB (p50 1653, p95
-// 3845), and the scheduler must see what a session uses.
+// A sandbox pod requests what its step's size (prompts.SmallSession) was
+// measured to use, so the scheduler sees it: over the 30 days to
+// 2026-12-03 (846 session pods) the planner steps and the repo map peaked
+// at 0.83 GiB of memory and 0.44 GiB of disk and used 0.2 to 0.3 core on
+// average; a coding session peaked at about 4 GiB of memory (p99 4088
+// MiB), at most 6.84 GiB of disk, and used 0.4 to 0.8 core. The limits and
+// the emptyDirs' sizeLimits stay the hard stop. sandboxRequests is the
+// LimitRange's default for a container that names none.
 var (
+	sessionSmall    = map[string]any{"cpu": "250m", "memory": "1Gi", "ephemeral-storage": "2Gi"}
+	sessionDefault  = map[string]any{"cpu": "500m", "memory": "4Gi", "ephemeral-storage": "7Gi"}
 	sandboxRequests = map[string]any{"cpu": "250m", "memory": "4Gi"}
 	sandboxLimits   = map[string]any{"cpu": "2", "memory": "8Gi"}
 
@@ -3356,7 +3415,7 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 		manifest, _ := json.Marshal(s.image)
 		env = append(env, map[string]any{"name": "IMAGE_MANIFEST", "value": string(manifest)})
 	}
-	pod := r.sandboxPodSpec(t, r.sandboxImage(t), s.cache, env, true)
+	pod := r.sandboxPodSpec(t, s.step, r.sandboxImage(t), s.cache, env, true)
 	// the clone init container alone holds the read token: the agent's
 	// container gets the clone in the workspace and no token (the push
 	// token reaches the worker on POST /push once the agent is dead). It
@@ -3368,13 +3427,30 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 	clone["env"] = cloneEnv
 	clone["volumeMounts"] = []any{map[string]any{"name": "workspace", "mountPath": "/workspace"}, harnessMount()}
 	spec["initContainers"] = append(spec["initContainers"].([]any), clone)
-	return requestEmptyDirs(pod)
+	return pod
 }
 
-// SessionNeed is what a session pod requests of a node.
-func (r *Runner) SessionNeed() podNeed {
-	return podNeedOf(requestEmptyDirs(r.sandboxPodSpec(Task{}, "", "cache", nil, true)))
+// TrackNeed is what the session pods of a card on track request of a node:
+// the largest request of any step the track can run, field by field. A
+// track that names no steps needs what an unmeasured step does.
+func (r *Runner) TrackNeed(track string) PodNeed {
+	need := r.sessionNeed("")
+	if steps := trackSteps(track); len(steps) > 0 {
+		need = PodNeed{}
+		for _, step := range steps {
+			n := r.sessionNeed(step)
+			need = PodNeed{max(need.Storage, n.Storage), max(need.CPU, n.CPU), max(need.Memory, n.Memory)}
+		}
+	}
+	return need
 }
+
+func (r *Runner) sessionNeed(step string) PodNeed {
+	return podNeedOf(r.sandboxPodSpec(Task{}, step, "", "cache", nil, true))
+}
+
+// SessionNamespace is the namespace of the pods of task id's sessions.
+func (r *Runner) SessionNamespace(taskID string) string { return r.agentNamespace(taskID) }
 
 // sandboxImage is the image t's sandbox pods run: the one its latest
 // sandbox resolved, the factory's before any did.
@@ -3416,7 +3492,7 @@ func sandboxSecurityContext() map[string]any {
 // shared cache claim ("" none). Every sandbox pod carries the
 // worker label the egress policy selects: without it no policy would
 // confine its egress.
-func (r *Runner) sandboxPodSpec(t Task, image, cache string, env []map[string]any, gatewayToken bool) map[string]any {
+func (r *Runner) sandboxPodSpec(t Task, step, image, cache string, env []map[string]any, gatewayToken bool) map[string]any {
 	pullSecrets := []any{}
 	if r.cfg.PullSecret != "" {
 		pullSecrets = append(pullSecrets, map[string]any{"name": r.cfg.PullSecret})
@@ -3465,13 +3541,16 @@ func (r *Runner) sandboxPodSpec(t Task, image, cache string, env []map[string]an
 		// pod env would otherwise override.
 		map[string]any{"name": "GOFLAGS", "value": "-mod=mod -p=2"},
 		map[string]any{"name": "GOMEMLIMIT", "value": sandboxGoMemLimit})
-	return map[string]any{
-		"metadata": map[string]any{
-			"labels": map[string]string{
-				"app.kubernetes.io/name": "opencode-worker",
-				"factory.ai/task":        t.ID,
-			},
-		},
+	labels := map[string]string{"app.kubernetes.io/name": "opencode-worker", "factory.ai/task": t.ID}
+	requests := sessionDefault
+	if step != "" {
+		labels["factory.ai/step"] = step
+	}
+	if prompts.SmallSession(step) {
+		requests = sessionSmall
+	}
+	pod := map[string]any{
+		"metadata": map[string]any{"labels": labels},
 		"spec": map[string]any{
 			"restartPolicy":                "Never",
 			"runtimeClassName":             "gvisor",
@@ -3490,7 +3569,7 @@ func (r *Runner) sandboxPodSpec(t Task, image, cache string, env []map[string]an
 				"image":   r.cfg.WorkerImage,
 				"command": []any{"/bin/sh", "-c", harnessCopy},
 				"resources": map[string]any{
-					"requests": sandboxRequests,
+					"requests": requests,
 					"limits":   sandboxLimits,
 				},
 				"volumeMounts":             []any{map[string]any{"name": "harness", "mountPath": "/factory"}},
@@ -3503,7 +3582,7 @@ func (r *Runner) sandboxPodSpec(t Task, image, cache string, env []map[string]an
 				"command": []any{"/bin/sh", "-c", cacheUmaskSh, "/factory/bin/agent-worker"},
 				"env":     env,
 				"resources": map[string]any{
-					"requests": sandboxRequests,
+					"requests": requests,
 					"limits":   sandboxLimits,
 				},
 				"volumeMounts":    mounts,
@@ -3512,32 +3591,8 @@ func (r *Runner) sandboxPodSpec(t Task, image, cache string, env []map[string]an
 			"volumes": volumes,
 		},
 	}
-}
-
-// requestEmptyDirs has pod request, as ephemeral-storage, the sum of its
-// emptyDir sizeLimits (each in whole Gi), so the scheduler counts what
-// they may fill against a node's allocatable. Its one container and its
-// init containers each request it, as they share every other request: a
-// pod's request is the larger of its init containers' and its containers'
-// sum, so the pod's is the sum.
-func requestEmptyDirs(pod map[string]any) map[string]any {
-	spec := pod["spec"].(map[string]any)
-	gi := 0
-	for _, v := range spec["volumes"].([]any) {
-		if dir, ok := v.(map[string]any)["emptyDir"].(map[string]any); ok {
-			limit, _ := dir["sizeLimit"].(string)
-			n, _ := strconv.Atoi(strings.TrimSuffix(limit, "Gi"))
-			gi += n
-		}
-	}
-	for _, key := range []string{"initContainers", "containers"} {
-		list, _ := spec[key].([]any)
-		for _, c := range list {
-			res := c.(map[string]any)["resources"].(map[string]any)
-			requests := maps.Clone(res["requests"].(map[string]any))
-			requests["ephemeral-storage"] = fmt.Sprintf("%dGi", gi)
-			res["requests"] = requests
-		}
+	if r.cfg.PriorityClass != "" {
+		pod["spec"].(map[string]any)["priorityClassName"] = r.cfg.PriorityClass
 	}
 	return pod
 }

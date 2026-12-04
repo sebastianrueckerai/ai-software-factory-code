@@ -453,6 +453,10 @@ func (s *accBatchStore) SetAdmitted(ctx context.Context, id string) error {
 	return s.tasks.SetAdmitted(ctx, id)
 }
 
+func (s *accBatchStore) SetNodeWait(context.Context, string, string) error {
+	panic("unused")
+}
+
 func (s *accBatchStore) SetQueueReason(context.Context, string, string, time.Time) error {
 	panic("unused")
 }
@@ -463,6 +467,8 @@ func (s *accBatchStore) SetCardHold(context.Context, string, factoryd.CardHold) 
 
 func (s *accBatchStore) EndCardHold(context.Context, string, string) (bool, error) { panic("unused") }
 func (s *accBatchStore) HeldOn(context.Context, string) ([]factoryd.Task, error)   { panic("unused") }
+
+func (s *accBatchStore) SlotHolders(context.Context) ([]factoryd.Task, error) { return nil, nil }
 
 func (s *accBatchStore) CountAdmitted(ctx context.Context, repository string) (int, error) {
 	return s.tasks.CountAdmitted(ctx, repository)
@@ -726,7 +732,7 @@ func (s *accBatchStore) SetLiveSessionLines(ctx context.Context, taskID string, 
 func (s *accBatchStore) SetLiveSessionDeadline(ctx context.Context, taskID, owner string, deadline time.Time, added time.Duration, budget float64) error {
 	panic("unused")
 }
-func (s *accBatchStore) SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string) error {
+func (s *accBatchStore) SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string, running, deadline time.Time) error {
 	panic("unused")
 }
 func (s *accBatchStore) SetLiveSessionStopping(ctx context.Context, taskID, owner string, at time.Time) error {

@@ -42,7 +42,17 @@ type Profile struct {
 	// BudgetToolWords is the most words the step's chat tools offered on a
 	// fresh thread hold, by ToolWords; 0 for a step with no chat tools.
 	BudgetToolWords int `yaml:"budget_tool_words"`
+	// Size is what the step's session pod reserves of a node: SizeSmall
+	// for a step measured to use little, "" for the default size.
+	Size string `yaml:"size"`
 }
+
+// SizeSmall is the size of a step measured to use little memory, disk
+// and CPU; factoryd turns a size into the pod's requests.
+const SizeSmall = "small"
+
+// SmallSession reports whether step's session pod is of SizeSmall.
+func SmallSession(step string) bool { return texts.profiles[step].Size == SizeSmall }
 
 // Tools are the tools a step may use. Every list is complete: a tool not
 // named is not offered.
@@ -269,6 +279,12 @@ func readTexts(fsys fs.FS, dir string) (map[string]string, error) {
 func (c *catalog) check(p Profile) error {
 	bad := func(format string, args ...any) error {
 		return fmt.Errorf("step %s: "+format, append([]any{p.Step}, args...)...)
+	}
+	if p.Size != "" && p.Size != SizeSmall {
+		return bad("size %q, want %s or none (the default size)", p.Size, SizeSmall)
+	}
+	if p.Size != "" && len(p.Tools.Builtin) == 0 {
+		return bad("size needs tools.builtin: only a harness session has a pod")
 	}
 	if p.Purpose != PurposeSession && !slices.Contains(policy.Purposes, p.Purpose) {
 		return bad("purpose %q is neither a policy purpose nor %s", p.Purpose, PurposeSession)

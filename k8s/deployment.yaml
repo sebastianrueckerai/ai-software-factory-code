@@ -12,6 +12,7 @@ spec:
       labels: {app: factory-gateway}
     spec:
       serviceAccountName: factory-gateway
+      priorityClassName: factory-platform
       # a roll lets the model calls in flight finish (callDrain, 270 s, in
       # cmd/factory-gateway) and settle their holds before the pod goes
       terminationGracePeriodSeconds: 300

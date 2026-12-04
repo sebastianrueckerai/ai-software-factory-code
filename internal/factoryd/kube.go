@@ -23,8 +23,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 )
 
 // Sentinel errors so callers can treat already-exists and gone as normal
@@ -91,10 +89,10 @@ type Kube interface {
 	Create(ctx context.Context, path string, obj map[string]any) error
 	CreatePod(ctx context.Context, namespace, name string, pod map[string]any) error
 	// NodeStorage lists every schedulable node with its allocatable
-	// ephemeral storage, CPU and memory and what the pods placed on it
-	// request, every namespace's; the storage requests of pods no node
-	// holds yet come back as unplaced.
-	NodeStorage(ctx context.Context) (nodes []NodeStorage, unplaced []int64, err error)
+	// ephemeral storage, CPU and memory and what the pods on it request,
+	// every namespace's; the pods no node holds yet come back as unplaced
+	// with their requests.
+	NodeStorage(ctx context.Context) (nodes []NodeStorage, unplaced []UnplacedPod, err error)
 	DeletePod(ctx context.Context, namespace, name string) error
 	// PodStatus reports the pod phase, the container exit code of an ended
 	// pod and what a container waits in.
@@ -1475,8 +1473,9 @@ type fluxHelmRelease struct {
 }
 
 // rollout is the HelmRelease's newest release's — FluxRollouts builds
-// each listed one: from its deploy (an install, upgrade or rollback)
-// until Ready reads True or False for its generation, one failed for
+// each listed one: from its deploy (an install, upgrade or rollback), or
+// from Ready turning Unknown when that is later (the release of an
+// upgrade in flight enters the history only when it ends), until Ready reads True or False for its generation, one failed for
 // good settled as much as a ready one; Unknown or unobserved still runs.
 func (hr fluxHelmRelease) rollout() Rollout {
 	r := Rollout{Kind: "HelmRelease", Namespace: hr.Metadata.Namespace, Name: hr.Metadata.Name}
@@ -1487,6 +1486,9 @@ func (hr fluxHelmRelease) rollout() Rollout {
 	for _, c := range hr.Status.Conditions {
 		if c.Type == "Ready" {
 			r.Message = c.Message
+		}
+		if c.Type == "Ready" && c.Status == "Unknown" && c.LastTransitionTime.After(r.Applied) {
+			r.Applied = c.LastTransitionTime
 		}
 		if c.Type == "Ready" && c.Status != "Unknown" && c.ObservedGeneration == hr.Metadata.Generation {
 			r.Settled, r.Ready = c.LastTransitionTime, c.Status == "True"
@@ -1715,9 +1717,9 @@ type NodeStorage struct {
 	// what its live pods request
 	AllocatableCPU, RequestedCPU       int64
 	AllocatableMemory, RequestedMemory int64
-	// what the node's live session pods (worker pods) request, included in
-	// the Requested fields
-	Sessions podRequests
+	// Pods are the live pods the Requested fields count, each as
+	// namespace/name
+	Pods []string
 	// Taints that keep a pod without a toleration off the node
 	Taints []NodeTaint
 }
@@ -1726,20 +1728,28 @@ type NodeStorage struct {
 // refuse a pod.
 type NodeTaint struct{ Key, Value, Effect string }
 
-// podRequests are what a pod requests: ephemeral storage and memory in
-// bytes, CPU in millicores.
-type podRequests struct{ Storage, CPU, Memory int64 }
+// PodNeed is what a pod requests of a node, or what a node has left:
+// ephemeral storage and memory in bytes, CPU in millicores.
+type PodNeed struct{ Storage, CPU, Memory int64 }
+
+// UnplacedPod is a live pod no node holds yet, as namespace/name, and what
+// it requests.
+type UnplacedPod struct {
+	Pod  string
+	Need PodNeed
+}
 
 // podListPage is how many pods one list call asks for, so no response
 // outgrows the client's read bound.
 const podListPage = 200
 
 // NodeStorage reads the schedulable nodes (not cordoned, Ready) and every
-// pod not yet ended, in every namespace, summed by the node it runs on as
-// the scheduler sums them. A pod's request is the larger of its
-// containers' sum and its largest init container's, plus its overhead; a
-// pod whose request cannot be read counts as filling its node.
-func (k *InClusterKube) NodeStorage(ctx context.Context) ([]NodeStorage, []int64, error) {
+// pod not yet ended, in every namespace, summed by the node it runs on, or
+// is pinned to before the scheduler binds it, as the scheduler sums them.
+// A pod's request is the larger of its containers' sum and its largest
+// init container's, plus its overhead; a pod whose request cannot be read
+// counts as filling its node.
+func (k *InClusterKube) NodeStorage(ctx context.Context) ([]NodeStorage, []UnplacedPod, error) {
 	var nodeList struct {
 		Items []struct {
 			Metadata struct {
@@ -1796,20 +1806,19 @@ func (k *InClusterKube) NodeStorage(ctx context.Context) ([]NodeStorage, []int64
 		at[n.Metadata.Name] = len(nodes)
 		nodes = append(nodes, node)
 	}
-	var unplaced []int64
-	err := k.eachPod(ctx, func(name, nodeName string, req podRequests, readable bool) {
+	var unplaced []UnplacedPod
+	err := k.eachPod(ctx, func(namespace, name, nodeName string, req PodNeed, readable bool) {
 		switch i, placed := at[nodeName]; {
 		case placed && !readable:
 			nodes[i].Requested, nodes[i].RequestedCPU, nodes[i].RequestedMemory = nodes[i].Allocatable, nodes[i].AllocatableCPU, nodes[i].AllocatableMemory
+			nodes[i].Pods = append(nodes[i].Pods, namespace+"/"+name)
 		case placed:
 			nodes[i].Requested += req.Storage
 			nodes[i].RequestedCPU += req.CPU
 			nodes[i].RequestedMemory += req.Memory
-			if strings.HasPrefix(name, gateway.SessionPod) {
-				nodes[i].Sessions = podRequests{nodes[i].Sessions.Storage + req.Storage, nodes[i].Sessions.CPU + req.CPU, nodes[i].Sessions.Memory + req.Memory}
-			}
-		case nodeName == "" && readable && req.Storage > 0:
-			unplaced = append(unplaced, req.Storage)
+			nodes[i].Pods = append(nodes[i].Pods, namespace+"/"+name)
+		case nodeName == "" && readable:
+			unplaced = append(unplaced, UnplacedPod{Pod: namespace + "/" + name, Need: req})
 		}
 	})
 	if err != nil {
@@ -1819,10 +1828,11 @@ func (k *InClusterKube) NodeStorage(ctx context.Context) ([]NodeStorage, []int64
 }
 
 // eachPod pages through the cluster's pods not yet ended and calls fn with
-// each one's name, its node ("" before it has one) and its requests of ephemeral
+// each one's namespace, name, its node (before it has one, the node a
+// required node affinity on the node's name pins it to, else "") and its requests of ephemeral
 // storage, CPU and memory; readable is false when a quantity of the pod
 // does not parse, which is logged.
-func (k *InClusterKube) eachPod(ctx context.Context, fn func(name, nodeName string, req podRequests, readable bool)) error {
+func (k *InClusterKube) eachPod(ctx context.Context, fn func(namespace, name, nodeName string, req PodNeed, readable bool)) error {
 	type container struct {
 		Resources struct {
 			Requests map[string]string `json:"requests"`
@@ -1848,6 +1858,19 @@ func (k *InClusterKube) eachPod(ctx context.Context, fn func(name, nodeName stri
 					Containers     []container       `json:"containers"`
 					InitContainers []container       `json:"initContainers"`
 					Overhead       map[string]string `json:"overhead"`
+					Affinity       struct {
+						NodeAffinity struct {
+							Required struct {
+								Terms []struct {
+									MatchFields []struct {
+										Key      string   `json:"key"`
+										Operator string   `json:"operator"`
+										Values   []string `json:"values"`
+									} `json:"matchFields"`
+								} `json:"nodeSelectorTerms"`
+							} `json:"requiredDuringSchedulingIgnoredDuringExecution"`
+						} `json:"nodeAffinity"`
+					} `json:"affinity"`
 				} `json:"spec"`
 			} `json:"items"`
 		}
@@ -1855,28 +1878,34 @@ func (k *InClusterKube) eachPod(ctx context.Context, fn func(name, nodeName stri
 			return err
 		}
 		for _, p := range list.Items {
-			var sum, most podRequests
+			var sum, most PodNeed
 			var bad error
-			read := func(requests map[string]string) podRequests {
+			read := func(requests map[string]string) PodNeed {
 				s, err1 := parseBytes(requests["ephemeral-storage"])
 				cpu, err2 := parseMilli(requests["cpu"])
 				mem, err3 := parseBytes(requests["memory"])
 				bad = cmp.Or(bad, err1, err2, err3)
-				return podRequests{s, cpu, mem}
+				return PodNeed{s, cpu, mem}
 			}
 			for _, c := range p.Spec.Containers {
 				r := read(c.Resources.Requests)
-				sum = podRequests{sum.Storage + r.Storage, sum.CPU + r.CPU, sum.Memory + r.Memory}
+				sum = PodNeed{sum.Storage + r.Storage, sum.CPU + r.CPU, sum.Memory + r.Memory}
 			}
 			for _, c := range p.Spec.InitContainers {
 				r := read(c.Resources.Requests)
-				most = podRequests{max(most.Storage, r.Storage), max(most.CPU, r.CPU), max(most.Memory, r.Memory)}
+				most = PodNeed{max(most.Storage, r.Storage), max(most.CPU, r.CPU), max(most.Memory, r.Memory)}
 			}
 			over := read(p.Spec.Overhead)
 			if bad != nil {
 				log.Printf("kube: pod %s/%s: %v: counted as filling its node", p.Metadata.Namespace, p.Metadata.Name, bad)
 			}
-			fn(p.Metadata.Name, p.Spec.NodeName, podRequests{max(sum.Storage, most.Storage) + over.Storage, max(sum.CPU, most.CPU) + over.CPU,
+			node := p.Spec.NodeName
+			if terms := p.Spec.Affinity.NodeAffinity.Required.Terms; node == "" && len(terms) == 1 && len(terms[0].MatchFields) == 1 {
+				if f := terms[0].MatchFields[0]; f.Key == "metadata.name" && f.Operator == "In" && len(f.Values) == 1 {
+					node = f.Values[0]
+				}
+			}
+			fn(p.Metadata.Namespace, p.Metadata.Name, node, PodNeed{max(sum.Storage, most.Storage) + over.Storage, max(sum.CPU, most.CPU) + over.CPU,
 				max(sum.Memory, most.Memory) + over.Memory}, bad == nil)
 		}
 		if cont = list.Metadata.Continue; cont == "" {

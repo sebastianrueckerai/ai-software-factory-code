@@ -301,6 +301,8 @@ func (s *acceptanceStore) SetAdmitted(_ context.Context, id string) error {
 	return nil
 }
 
+func (s *acceptanceStore) SetNodeWait(context.Context, string, string) error { return nil }
+
 func (s *acceptanceStore) SetQueueReason(_ context.Context, id, reason string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -314,6 +316,18 @@ func (s *acceptanceStore) SetQueueReason(_ context.Context, id, reason string, n
 	t.QueueReason = reason
 	s.tasks[id] = t
 	return nil
+}
+
+func (s *acceptanceStore) SlotHolders(context.Context) ([]factoryd.Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []factoryd.Task
+	for _, t := range s.tasks {
+		if factoryd.HoldsSlot(t) {
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }
 
 func (s *acceptanceStore) CountAdmitted(_ context.Context, repository string) (int, error) {
@@ -750,7 +764,7 @@ func (s *acceptanceStore) SetLiveSessionDeadline(context.Context, string, string
 	return nil
 }
 
-func (s *acceptanceStore) SetLiveSessionPod(context.Context, string, string, string, string, string) error {
+func (s *acceptanceStore) SetLiveSessionPod(context.Context, string, string, string, string, string, time.Time, time.Time) error {
 	return nil
 }
 

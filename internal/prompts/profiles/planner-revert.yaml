@@ -12,3 +12,4 @@ tools:
   chat: []
 agents_md: false
 budget_words: 309
+size: small

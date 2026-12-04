@@ -550,7 +550,7 @@ func (k *fakeKube) Create(context.Context, string, map[string]any) error { retur
 
 func (k *fakeKube) CreatePod(context.Context, string, string, map[string]any) error { return nil }
 
-func (k *fakeKube) NodeStorage(context.Context) ([]factoryd.NodeStorage, []int64, error) {
+func (k *fakeKube) NodeStorage(context.Context) ([]factoryd.NodeStorage, []factoryd.UnplacedPod, error) {
 	return []factoryd.NodeStorage{{Name: "n1", Allocatable: 1 << 50}}, nil, nil
 }
 

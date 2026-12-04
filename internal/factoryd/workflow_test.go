@@ -288,8 +288,13 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 			return nil
 		},
 		ActivityWithdrawApproval: func(ctx context.Context, taskID string) error { return nil },
-		ActivityRunPlan: func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64) (PlanResult, error) {
+		ActivityRunPlan: func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration) (PlanResult, error) {
 			return PlanResult{}, nil
+		},
+		// a session ran from its activity's schedule to its end; a test of
+		// the running clock sets the time its sessions recorded
+		ActivityRunningTime: func(ctx context.Context, taskID string, since time.Time) (time.Duration, error) {
+			return h.env.Now().Sub(since), nil
 		},
 		ActivityRequestPlan: func(ctx context.Context, taskID string, revision int, pin int64) (PlanRef, error) {
 			return PlanRef{}, nil
@@ -628,7 +633,7 @@ func TestWorkflowSessionsAndReviewCarryThePin(t *testing.T) {
 // WallClockCap override, or the lifecycle's SessionInput literal) turns
 // this red. The window holds 5 sessions' worth of raise headroom past
 // it: before the first session a session's worth is a quarter of the
-// class's 2h, 30m, so 2h30m.
+// class's 2h, 30m, so 2h30m; and the hour of sessionWaitBound.
 func TestWorkflowSessionCarriesTheTasksOwnAgentTimeAndCheckIn(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.taskConfig = &TaskConfig{Process: "maintenance", Track: policy.TrackDirect, Class: policy.ClassCoder, Session: policy.SessionCode,
@@ -649,8 +654,8 @@ func TestWorkflowSessionCarriesTheTasksOwnAgentTimeAndCheckIn(t *testing.T) {
 	if len(h.sessions) != 1 || h.sessions[0].AgentTime != 2*time.Hour || h.sessions[0].CheckIn != 45*time.Minute {
 		t.Fatalf("sessions = %+v, want the class's AgentTime 2h, CheckIn 45m", h.sessions)
 	}
-	if want := 2*time.Hour + 150*time.Minute + sessionGrace; len(deadlines) != 1 || deadlines[0] != want || h.sessions[0].RoomExtra != 150*time.Minute {
-		t.Fatalf("activity StartToCloseTimeout = %v, room extra %v; want %v (the class's own agent_time, its headroom of 2h30m and the grace, not the workflow's 20m cap)",
+	if want := 2*time.Hour + time.Hour + 150*time.Minute + sessionGrace; len(deadlines) != 1 || deadlines[0] != want || h.sessions[0].RoomExtra != 150*time.Minute {
+		t.Fatalf("activity StartToCloseTimeout = %v, room extra %v; want %v (the class's own agent_time, the wait bound, its headroom of 2h30m and the grace, not the workflow's 20m cap)",
 			deadlines, h.sessions[0].RoomExtra, want)
 	}
 }
@@ -661,7 +666,8 @@ func TestWorkflowSessionCarriesTheTasksOwnAgentTimeAndCheckIn(t *testing.T) {
 // session's clock does not stop it before the card's cap. Time added to
 // the card rides it too. The headroom is 5 sessions' worth, before the
 // first session each a quarter of the sized time, which no time added
-// moves: 5 x 45m, 5 x 30m, 5 x 15m, and 5 x 30m for the added card.
+// moves: 5 x 45m, 5 x 30m, 5 x 15m, and 5 x 30m for the added card; the
+// window holds the hour of sessionWaitBound past both.
 func TestWorkflowSessionRunsOnTheCardsSizedTime(t *testing.T) {
 	for _, c := range []struct {
 		size       string
@@ -690,8 +696,8 @@ func TestWorkflowSessionRunsOnTheCardsSizedTime(t *testing.T) {
 		if final := h.run(t); final != "done" {
 			t.Fatalf("size %q: final = %q, want done", c.size, final)
 		}
-		if len(h.sessions) != 1 || h.sessions[0].AgentTime != c.want || h.sessions[0].RoomExtra != c.room || len(windows) != 1 || windows[0] != c.want+c.room+sessionGrace {
-			t.Errorf("size %q, %v added: sessions %+v in windows %v; want one of agent time %v in a window of it, %v of headroom and the grace", c.size, c.added, h.sessions, windows, c.want, c.room)
+		if len(h.sessions) != 1 || h.sessions[0].AgentTime != c.want || h.sessions[0].RoomExtra != c.room || len(windows) != 1 || windows[0] != c.want+time.Hour+c.room+sessionGrace {
+			t.Errorf("size %q, %v added: sessions %+v in windows %v; want one of agent time %v in a window of it, the hour's wait bound, %v of headroom and the grace", c.size, c.added, h.sessions, windows, c.want, c.room)
 		}
 	}
 }
@@ -1141,6 +1147,49 @@ func TestWorkflowSessionCapCardListsEachFindingOnce(t *testing.T) {
 	}
 }
 
+// A session activity that ran out of its window waited past the wait
+// bound: it is a failed session, not the card's cap, and costs the card
+// what its session ran, not the hour since its schedule. The first
+// activity's ten tries timed out after 6 minutes each, its sessions ran
+// 0 s; the second's session ran 7 minutes and pushed. The card is charged
+// 0, then 7 minutes, each read from its activity's schedule, and the
+// pushed head is the one the gates take.
+func TestWorkflowChargesTheRunningTimeOfAFailedSession(t *testing.T) {
+	h := newWorkflowHarness(t)
+	h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).After(6 * time.Minute).Return(
+		func(ctx context.Context, in SessionInput) (SessionResult, error) {
+			if h.sessions = append(h.sessions, in); len(h.sessions) <= 10 {
+				return SessionResult{}, temporal.NewTimeoutError(enumspb.TIMEOUT_TYPE_START_TO_CLOSE, nil)
+			}
+			return pushed("s2", "c1"), nil
+		})
+	ran := []time.Duration{0, 7 * time.Minute}
+	var since []time.Duration
+	start := h.env.Now()
+	h.env.OnActivity(ActivityRunningTime, mock.Anything, "t1", mock.Anything).Return(
+		func(ctx context.Context, taskID string, from time.Time) (time.Duration, error) {
+			since = append(since, from.Sub(start))
+			return ran[min(len(since), len(ran))-1], nil
+		})
+	var steps []string
+	h.onVerify(&steps, nil)
+	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
+	h.env.ExecuteWorkflow("TaskWorkflow", "t1")
+	var charged []time.Duration
+	for _, u := range h.usage {
+		if len(charged) == 0 || u.AgentTime != charged[len(charged)-1] {
+			charged = append(charged, u.AgentTime)
+		}
+	}
+	if !slices.Equal(charged, []time.Duration{0, 7 * time.Minute}) || len(since) != 2 || since[0] != 0 || since[1] < time.Hour {
+		t.Fatalf("agent time charged %v, read from %v; want 0 after the failed hour, then 7m, each from its schedule", charged, since)
+	}
+	var final string
+	if err := h.env.GetWorkflowResult(&final); err != nil || final != "done" || !slices.Equal(steps, []string{"pr c1 after 0 cards", "approval c1"}) || len(h.sessions) != 11 {
+		t.Fatalf("final %q, %v, steps %v, %d session tries; want done on the second activity's c1 after 11 tries", final, err, steps, len(h.sessions))
+	}
+}
+
 // The granted session after a cap card runs a check-in when the round
 // left gate findings: the ask carries both the checks' finding (from the
 // verification) and the change request, each named by where it came from,
@@ -1407,10 +1456,12 @@ func TestCapWithCommitsGoesToVerification(t *testing.T) {
 	}
 }
 
-// A session activity timed out at the cap: the same, the head c1 goes
-// through verification.
+// A session activity timed out at the cap, in a run from before the
+// running clock, whose window was the card's agent time: the same, the
+// head c1 goes through verification.
 func TestCapTimeoutWithCommitsGoesToVerification(t *testing.T) {
 	h := newWorkflowHarness(t)
+	h.env.OnGetVersion("running-clock", workflow.DefaultVersion, versionRunningClock).Return(workflow.DefaultVersion)
 	h.branchHead = "c1"
 	var steps []string
 	h.onVerify(&steps, nil)
@@ -2008,9 +2059,10 @@ func shiftIDs(m protoreflect.Message, after int64) {
 // purpose, so that an input recorded before it does not decode. Such a
 // commit rolls only while no task runs the activity, and the activity's
 // decode waits for a history recorded after it. Once a task has run the
-// activity after the roll, add its history and remove the entry:
+// activity after the roll, add its history and remove the entry, read
+// with a one-off pod of the admin-tools image infra pins:
 //
-//	kubectl exec -n platform deploy/temporal-admintools -- temporal workflow show --workflow-id task-<task> --output json > internal/factoryd/testdata/history-<task>-<what>.json
+//	kubectl -n platform run temporal-cli --rm -i --quiet --restart=Never --image=<the admin-tools pin> --env TEMPORAL_ADDRESS=temporal-frontend:7233 -- temporal workflow show --workflow-id task-<task> --output json > internal/factoryd/testdata/history-<task>-<what>.json
 var retyped []retype
 
 // retype is an activity whose parameters the commit, made at, changed.
@@ -2213,9 +2265,11 @@ func TestWorkflowSixProviderRefusalsAskAHuman(t *testing.T) {
 }
 
 // A session that ran into the wall clock made calls: the provider
-// answered, so the next refusal waits 2 minutes again.
+// answered, so the next refusal waits 2 minutes again. The wall clock is a
+// timeout in a run from before the running clock.
 func TestWorkflowWallClockSessionResetsTheProviderBackoff(t *testing.T) {
 	h := newWorkflowHarness(t)
+	h.env.OnGetVersion("running-clock", workflow.DefaultVersion, versionRunningClock).Return(workflow.DefaultVersion)
 	h.branchHead = "c1"
 	var steps []string
 	h.onVerify(&steps, nil, gosecRed)
@@ -3158,7 +3212,7 @@ func providerBackoffs(h *workflowHarness) *[]int {
 }
 
 // podPendingWhy is why a session's pod never started: the scheduler found
-// no node with the ephemeral-storage its emptyDirs request.
+// no node with the ephemeral-storage the pod requests.
 func podPendingWhy(session string) string {
 	return "pod worker-" + session + " still pending after 10m0s: Unschedulable: 0/3 nodes are available: 3 Insufficient ephemeral-storage."
 }
@@ -5442,6 +5496,7 @@ func roomWindowRun(t *testing.T, pinned bool) *workflowHarness {
 	h := newWorkflowHarness(t, TaskWorkflow{Config: func() WorkflowConfig { return cfg }})
 	if pinned {
 		h.env.OnGetVersion("room-window", workflow.DefaultVersion, versionRoomWindow).Return(workflow.DefaultVersion)
+		h.env.OnGetVersion("running-clock", workflow.DefaultVersion, versionRunningClock).Return(workflow.DefaultVersion)
 	}
 	h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 42 * time.Minute, Attempts: 3, ExtraTime: 10 * time.Minute}}
 	h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).Return(
@@ -5460,13 +5515,14 @@ func roomWindowRun(t *testing.T, pinned bool) *workflowHarness {
 
 // By hand: the card has 50 + 10 - 42 = 18 minutes left, and a session's
 // worth is its 42 minutes over its 3 sessions, 14. The fourth session's
-// window holds the 18 minutes, 5 sessions' worth of headroom (70 minutes)
-// and the 2 minutes of grace: 90 minutes. The session's own time ends at
-// the 18, and a raise past the 10 minutes added lengthens it.
+// window holds the 18 minutes, the hour of the wait bound, 5 sessions'
+// worth of headroom (70 minutes) and the 2 minutes of grace: 150 minutes.
+// The session's own time ends at the 18, and a raise past the 10 minutes
+// added lengthens it.
 func TestTheRoomWindowHoldsFiveSessionsWorth(t *testing.T) {
 	h := roomWindowRun(t, false)
-	if in := h.sessions[0]; h.windows[0] != 90*time.Minute || in.RoomExtra != 70*time.Minute || in.Remaining != 18*time.Minute || in.TimeAdded != 10*time.Minute || in.CheckinExtra != 0 {
-		t.Fatalf("window %v, room extra %v, remaining %v, time added %v, check-in extra %v; want 90m, 70m, 18m, 10m, 0", h.windows[0], in.RoomExtra, in.Remaining, in.TimeAdded, in.CheckinExtra)
+	if in := h.sessions[0]; h.windows[0] != 150*time.Minute || in.RoomExtra != 70*time.Minute || in.Remaining != 18*time.Minute || in.TimeAdded != 10*time.Minute || in.CheckinExtra != 0 {
+		t.Fatalf("window %v, room extra %v, remaining %v, time added %v, check-in extra %v; want 150m, 70m, 18m, 10m, 0", h.windows[0], in.RoomExtra, in.Remaining, in.TimeAdded, in.CheckinExtra)
 	}
 }
 
@@ -5482,6 +5538,7 @@ func roomGrantRun(t *testing.T, sessions int, cap time.Duration, pinned bool) []
 	h := newWorkflowHarness(t, TaskWorkflow{Config: func() WorkflowConfig { return cfg }})
 	if pinned {
 		h.env.OnGetVersion("room-window", workflow.DefaultVersion, versionRoomWindow).Return(workflow.DefaultVersion)
+		h.env.OnGetVersion("running-clock", workflow.DefaultVersion, versionRunningClock).Return(workflow.DefaultVersion)
 	}
 	h.branchHead = "c2"
 	var grants []policy.Draw

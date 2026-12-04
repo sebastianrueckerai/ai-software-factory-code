@@ -1161,6 +1161,7 @@ func TestAnswerSliceIsAQuarterOfTheAgentTime(t *testing.T) {
 			h := newWorkflowHarness(t, TaskWorkflow{Config: func() WorkflowConfig { return cfg }})
 			if tc.pinned {
 				h.env.OnGetVersion("room-window", workflow.DefaultVersion, versionRoomWindow).Return(workflow.DefaultVersion)
+				h.env.OnGetVersion("running-clock", workflow.DefaultVersion, versionRunningClock).Return(workflow.DefaultVersion)
 			}
 			h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).After(tc.cap - time.Minute).Return(
 				func(ctx context.Context, in SessionInput) (SessionResult, error) {

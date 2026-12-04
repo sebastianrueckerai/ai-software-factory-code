@@ -135,6 +135,7 @@ const (
 	ActivitySetState                    = "SetState"
 	ActivitySetGate                     = "SetGate"
 	ActivityRunSession                  = "RunSession"
+	ActivityRunningTime                 = "RunningTime"
 	ActivityOpenPullRequest             = "OpenPullRequest"
 	ActivityCopyUpstreamImages          = "CopyUpstreamImages"
 	ActivityWaitChecks                  = "WaitChecks"
@@ -433,8 +434,10 @@ type SessionInput struct {
 	RoomExtra time.Duration `json:",omitempty"`
 	TimeAdded time.Duration `json:",omitempty"`
 	// Remaining is the agent time the card had left when the session was
-	// scheduled, set with CheckinExtra or RoomExtra: the session's own time
-	// ends there, and the check-in's time and the raises come after it.
+	// scheduled, set with CheckinExtra or RoomExtra, and always under
+	// versionRunningClock: the session's own time ends there, less what an
+	// earlier attempt's session ran, and the check-in's time and the raises
+	// come after it.
 	Remaining time.Duration `json:",omitempty"`
 	// HoldStop: the run handles OutcomeHeld, so a human's hold stops the
 	// session (versionHoldStop); a run from before it leaves the session
@@ -675,6 +678,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.humanWaitQueue = workflow.GetVersion(ctx, "human-wait-queue", workflow.DefaultVersion, versionHumanWaitQueue)
 	run.roomWindow = workflow.GetVersion(ctx, "room-window", workflow.DefaultVersion, versionRoomWindow)
 	run.holdStop = workflow.GetVersion(ctx, "hold-stop", workflow.DefaultVersion, versionHoldStop)
+	run.runningClock = workflow.GetVersion(ctx, "running-clock", workflow.DefaultVersion, versionRunningClock)
 	// its value is unused; both bounds at the drained version, so only a
 	// history that carries the marker runs on
 	workflow.GetVersion(ctx, "blind-proofs", 1, 1)
@@ -1024,6 +1028,16 @@ const (
 	// no wait read. A held stop counts toward no ask of sessions with no
 	// model answer. A run from before runs each session to its end.
 	versionHoldStop workflow.Version = 1
+	// versionRunningClock (change id "running-clock"): a session's activity,
+	// the planner's too, passes the card's agent time left (Remaining,
+	// RunPlan's remaining), which its sessions share by the time each ran
+	// from its pod running; its window holds sessionWaitBound past it for
+	// the waits for a node, for the pods' start and between retries, which
+	// spend none of it; and the card is charged the running time the
+	// activity's sessions recorded (sessionCharge), the same after a failed
+	// activity. A run from before charges the wall time since the
+	// activity's schedule.
+	versionRunningClock workflow.Version = 1
 	// versionThinIssue (change id "thin-issue"): a fresh card a person or
 	// the chat filed takes the thin-issue check before its sizing, a thin
 	// issue's author is asked what a reproduction needs before any session
@@ -1251,6 +1265,9 @@ type taskRun struct {
 	// holdStop: a human's hold stops the session and ends the waits a
 	// running card holds its slot in (versionHoldStop)
 	holdStop workflow.Version
+	// runningClock: a session's agent time runs from its pod running, and
+	// the card is charged what its sessions ran (versionRunningClock)
+	runningClock workflow.Version
 }
 
 // verdict is how one pushed commit ended: a final state, or the findings
@@ -1967,6 +1984,10 @@ func (t *taskRun) lifecycle() (string, error) {
 		}
 		in.LastGates = gates
 		window := remaining
+		if t.runningClock >= versionRunningClock {
+			in.Remaining = remaining
+			window += sessionWaitBound
+		}
 		if t.roomWindow >= versionRoomWindow {
 			in.RoomExtra, in.TimeAdded, in.Remaining = t.roomExtra(u), u.TimeAdded(), remaining
 			window += in.RoomExtra
@@ -2067,7 +2088,7 @@ func (t *taskRun) lifecycle() (string, error) {
 		}
 		if !res.StartFailed {
 			t.providerAnswered(&refusals, err)
-			u.AgentTime += workflow.Now(t.ctx).Sub(began) - t.checkinTime(res)
+			u.AgentTime += t.sessionCharge(began, t.checkinTime(res))
 		}
 		u.LastUncounted = !t.sessionAnswered(res, began, attempt, model)
 		switch {
@@ -2089,7 +2110,9 @@ func (t *taskRun) lifecycle() (string, error) {
 		if decided {
 			return t.finish(v.final, v.reason)
 		}
-		if isWallClockTimeout(err) {
+		// under the running clock the card's agent time decides the cap at
+		// the loop's top: an activity out of its window waited, and fails
+		if isWallClockTimeout(err) && t.runningClock < versionRunningClock {
 			reason = "wall-clock cap reached"
 			if final, why := timeCap(); final != "" {
 				return t.finish(final, why)
@@ -4062,6 +4085,29 @@ func (t *taskRun) actOnGate(trip GateTrip, d GateDecision, run *gateRun) (verdic
 		return verdict{escalate: GateStopReason(trip, d)}, true
 	}
 	return verdict{}, false
+}
+
+// sessionWaitBound is the time a session's activity holds past the card's
+// agent time for what spends none of it (versionRunningClock): the waits
+// for a node, for its pods to start and between its retries. A longer wait
+// shortens the session's own time, and one past the window ends the
+// activity, a failed session that costs what its sessions ran.
+const sessionWaitBound = time.Hour
+
+// sessionCharge is the agent time the session activity scheduled at began
+// costs the card: under versionRunningClock the time its sessions ran from
+// their pods running (ActivityRunningTime), the same after a failed
+// activity, none when it cannot be read; before it the wall time since
+// began, less checkin, a start check-in's time.
+func (t *taskRun) sessionCharge(began time.Time, checkin time.Duration) time.Duration {
+	if t.runningClock < versionRunningClock {
+		return workflow.Now(t.ctx).Sub(began) - checkin
+	}
+	var ran time.Duration
+	if err := workflow.ExecuteActivity(t.short, ActivityRunningTime, t.taskID, began).Get(t.ctx, &ran); err != nil {
+		workflow.GetLogger(t.ctx).Warn("running time", "task", t.taskID, "error", err)
+	}
+	return ran
 }
 
 // sessionOptions: the RunSession activity heartbeats; a factoryd that dies

@@ -97,49 +97,72 @@ func (r *Runner) settleDraft(ctx context.Context, taskID string, held *draftMap)
 
 // planRun is what a plan session shares with the map session before it:
 // the planner's model, whose provider the map session keeps, the policy
-// version the task pinned and the headroom the activity holds for raises.
+// version the task pinned, the headroom the activity holds for raises and
+// the card's agent time the run's sessions share.
 type planRun struct {
-	model       string
-	pin         int64
-	room, added time.Duration
+	model                  string
+	pin                    int64
+	room, added, remaining time.Duration
 }
 
 // planMap returns the map for head, running the step when the draft holds none for it.
 // The step is a report session of the plan task on the small alias that starts
 // from head, reads the repository's root through the worker's map and
 // files its map with file_map, which keeps it in the draft; planMap then
-// stamps head on it. A session that files none is an error.
-func (r *Runner) planMap(ctx context.Context, t Task, repo Repo, head string, run planRun) (string, error) {
+// stamps head on it. A session that ends as a planner step's does without
+// its filing, its pod never started, its start failed, the supervisor
+// escalated, or the provider or a cap refused it, returns the run's result
+// as stop, as that step does; one that filed no map for another reason is
+// an error.
+func (r *Runner) planMap(ctx context.Context, t Task, repo Repo, head string, run planRun) (m string, stop *PlanResult, err error) {
 	held, err := r.heldMap(ctx, t.ID)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if held != nil && held.Head == head {
-		return renderMap(held.Answer), nil
+		return renderMap(held.Answer), nil, nil
 	}
 	if held != nil {
 		if err := r.setMap(ctx, t.ID, nil); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	t.SHA = head
+	began := time.Now()
 	end, err := r.reportSession(ctx, t, repo, run.model, t.Standing(), "repo-map", run.pin, "", nil, nil,
-		reportExtra{role: "repo-map", alias: policy.Small, directories: []string{"."}, room: run.room, added: run.added})
+		reportExtra{role: "repo-map", alias: policy.Small, directories: []string{"."}, room: run.room, added: run.added, remaining: run.remaining})
 	if err != nil {
-		return "", err
+		return "", nil, err
+	}
+	switch {
+	case end.start != nil:
+		return "", &PlanResult{Escalate: r.startEscalated(ctx, t.ID, end.start), StartFailed: true}, nil
+	case end.pending != nil:
+		return "", &PlanResult{NotStarted: end.why}, nil
+	case end.escalate != "":
+		r.record(ctx, t.ID, "plan_escalated", map[string]any{"reason": end.escalate})
+		return "", &PlanResult{Escalate: end.escalate}, nil
 	}
 	filed, err := r.heldMap(ctx, t.ID)
 	if err != nil {
-		return "", err
+		return "", nil, err
+	}
+	if filed == nil && end.report == "" {
+		if refused, err := r.providerRefusal(ctx, t.ID, began, end.why); err != nil || refused.Status != 0 {
+			return "", &PlanResult{Refused: refused}, err
+		}
+	}
+	if filed == nil && end.capped != nil {
+		return "", &PlanResult{Capped: end.capped}, nil
 	}
 	if filed == nil {
-		return "", fmt.Errorf("the map session of %s ended without filing a map: %s", t.ID, textutil.Truncate(strings.TrimSpace(cmp.Or(end.report, end.why)), 300))
+		return "", nil, fmt.Errorf("the map session of %s ended without filing a map: %s", t.ID, textutil.Truncate(strings.TrimSpace(cmp.Or(end.report, end.why)), 300))
 	}
 	filed.Head = head
 	if err := r.setMap(ctx, t.ID, filed); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return renderMap(filed.Answer), nil
+	return renderMap(filed.Answer), nil, nil
 }
 
 // mapCheck is the check command of the map card t's plan filed, at

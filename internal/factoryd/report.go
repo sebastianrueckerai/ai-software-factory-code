@@ -192,13 +192,14 @@ type reportEnd struct {
 // directories its worker maps and, for the planner, the finished map its
 // brief carries.
 type reportExtra struct {
-	branches []string
-	record   *carryState
-	role     string        // the session's role on its timeline lines; "" for none
-	room     time.Duration // the raise headroom the activity's window holds past the session's own time
-	added    time.Duration // with room, the agent time added to the card's cap when the session was scheduled
-	summary  func() string // the session_end summary in factoryd's words; nil keeps the agent's
-	alias    string        // the model alias the session runs on, over its class's session model; "" keeps that
+	branches  []string
+	record    *carryState
+	role      string        // the session's role on its timeline lines; "" for none
+	room      time.Duration // the raise headroom the activity's window holds past the session's own time
+	added     time.Duration // with room, the agent time added to the card's cap when the session was scheduled
+	remaining time.Duration // the card's agent time when the activity was scheduled, which its sessions share; 0 for none passed
+	summary   func() string // the session_end summary in factoryd's words; nil keeps the agent's
+	alias     string        // the model alias the session runs on, over its class's session model; "" keeps that
 	// directories are what the worker maps from its clone, repoMap a
 	// finished map its brief carries instead
 	directories []string
@@ -212,6 +213,13 @@ type reportExtra struct {
 
 // minReportTime is the least time a prover's retry needs for a session.
 const minReportTime = 10 * time.Minute
+
+// reportLatest is the end of a report session's own time in its
+// activity's window: the activity's deadline less room, the raise
+// headroom, and sessionGrace.
+func reportLatest(activityDeadline time.Time, room time.Duration) time.Time {
+	return activityDeadline.Add(-room - sessionGrace)
+}
 
 // reportSession runs one worker in report mode as step, with guide,
 // findings, a human's answers and extra, in the task's own sandbox: the read token on
@@ -270,7 +278,18 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 	if s.cache, s.image, err = r.setupNamespace(ctx, &t, base); err != nil {
 		return reportEnd{}, err
 	}
-	deadline, startedAt := sessionDeadline(activity.GetInfo(ctx).Deadline.Add(-extra.room), s.agentTime), time.Now()
+	release, err := r.awaitRoom(ctx, t, s, activity.GetWorkerStopChannel(ctx))
+	if err != nil {
+		return reportEnd{}, err
+	}
+	defer release()
+	s.placed = release
+	left, err := r.agentTimeLeft(ctx, t.ID, s.agentTime, extra.remaining)
+	if err != nil {
+		return reportEnd{}, err
+	}
+	startedAt := time.Now()
+	s.latest = reportLatest(activity.GetInfo(ctx).Deadline, extra.room)
 	s.added, s.budget = t.Usage.TimeAdded(), t.BudgetEUR
 	if extra.room > 0 {
 		s.ceiling, s.added = activity.GetInfo(ctx).Deadline.Add(-sessionGrace), extra.added
@@ -283,10 +302,10 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 		return detail
 	}
 	r.record(ctx, t.ID, "session_start", line(map[string]any{"session": s.id, "model": s.model, "mode": "report", "start_ref": s.startRef, "findings": s.findings, "session_step": s.step}))
-	out, err := r.runSession(ctx, t, r.agentNamespace(t.ID), s, deadline, hb.update, activity.GetWorkerStopChannel(ctx), nil)
+	out, err := r.runSession(ctx, t, r.agentNamespace(t.ID), s, left, hb.update, activity.GetWorkerStopChannel(ctx), nil)
 	if err != nil {
 		r.record(cleanup, t.ID, "session_end", line(map[string]any{"session": s.id, "model": s.model, "mode": "report", "outcome": "aborted",
-			"summary": err.Error(), "started": began}))
+			"summary": err.Error(), "started": began, ranKey: out.ran.Milliseconds()}))
 		return reportEnd{}, err
 	}
 	end.reads = out.reads
@@ -332,7 +351,7 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 		summary = extra.summary()
 	}
 	r.record(ctx, t.ID, "session_end", line(map[string]any{"session": s.id, "model": s.model, "mode": "report",
-		"outcome": outcome, "summary": summary, "started": began}))
+		"outcome": outcome, "summary": summary, "started": began, ranKey: out.ran.Milliseconds()}))
 	return end, nil
 }
 

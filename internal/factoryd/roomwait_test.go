@@ -1,0 +1,354 @@
+package factoryd
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"sync"
+	"testing"
+	"time"
+)
+
+// A coding session pod's own need: 4Gi of memory, 500m, 7 GiB; a node of M
+// Gi has M free.
+func roomKube(memGi int64) *fakeKube {
+	kube := newFakeKube()
+	kube.nodes = []NodeStorage{{Name: "a", Allocatable: 250 * gib, AllocatableCPU: 4000, AllocatableMemory: memGi * gib}}
+	return kube
+}
+
+func setNodeMem(kube *fakeKube, memGi int64) {
+	kube.mu.Lock()
+	defer kube.mu.Unlock()
+	kube.nodes[0].AllocatableMemory = memGi * gib
+}
+
+// nodeWaits records the lines the runner shows on its card.
+type nodeWaits struct {
+	*fakeStore
+	mu    sync.Mutex
+	lines []string
+}
+
+func (n *nodeWaits) SetNodeWait(ctx context.Context, id, reason string) error {
+	n.mu.Lock()
+	n.lines = append(n.lines, reason)
+	n.mu.Unlock()
+	return n.fakeStore.SetNodeWait(ctx, id, reason)
+}
+
+func (n *nodeWaits) last() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.lines) == 0 {
+		return "<none>"
+	}
+	return n.lines[len(n.lines)-1]
+}
+
+func roomRunner(t *testing.T, kube *fakeKube) (*Runner, *nodeWaits) {
+	t.Helper()
+	runner, _, store := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	waits := &nodeWaits{fakeStore: store}
+	runner.store = waits
+	runner.Placer = testPlacer(kube)
+	runner.roomPoll = 5 * time.Millisecond
+	return runner, waits
+}
+
+// 3Gi of memory on the only node: the session's 4Gi pod waits and no pod
+// exists; the card shows the scarcest resource. At 5Gi the pod is created,
+// the line is cleared, and
+// the session starts after the wait: the wait is neither agent time nor a
+// session that did not start.
+func TestRunSessionWaitsForRoomBeforeItsPod(t *testing.T) {
+	kube := roomKube(3)
+	runner, store := roomRunner(t, kube)
+	(&fakeWorkerEndpoint{status: http.StatusNoContent}).start(t, runner)
+	type done struct {
+		res SessionResult
+		err error
+	}
+	out := make(chan done, 1)
+	begun := time.Now()
+	go func() {
+		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
+			pushedLine("c1")+"\n"+resultLine(true, "pushed"))
+		out <- done{res, err}
+	}()
+	want := NodeWaitReason + "no node has 4Gi of memory free"
+	for deadline := time.Now().Add(5 * time.Second); store.last() != want; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("queue reason = %q, want %q", store.last(), want)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	kube.mu.Lock()
+	pods := len(kube.podOrder)
+	kube.mu.Unlock()
+	if pods != 0 {
+		t.Fatalf("%d pods created while no node had room", pods)
+	}
+	freed := time.Now()
+	setNodeMem(kube, 5)
+	d := <-out
+	if d.err != nil || d.res.Outcome != OutcomePushed {
+		t.Fatalf("result = (%+v, %v), want the pushed session", d.res, d.err)
+	}
+	if d.res.Started.Before(freed) || !d.res.Started.After(begun) {
+		t.Fatalf("session started %v, want after the room was found at %v", d.res.Started, freed)
+	}
+	if got := store.last(); got != "" {
+		t.Fatalf("last node wait line after the pod = %q, want cleared", got)
+	}
+}
+
+func TestAwaitRoomEndsOnCancelAndOnWorkerStop(t *testing.T) {
+	kube := roomKube(3)
+	runner, _ := roomRunner(t, kube)
+	task := supervisedTask("t2")
+	s := sessionSpec{id: "s-1", step: "coding"}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { time.Sleep(30 * time.Millisecond); cancel() }()
+	if _, err := runner.awaitRoom(ctx, task, s, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("awaitRoom after cancel = %v, want context.Canceled", err)
+	}
+	stop := make(chan struct{})
+	go func() { time.Sleep(30 * time.Millisecond); close(stop) }()
+	if _, err := runner.awaitRoom(context.Background(), task, s, stop); !errors.Is(err, errWorkerStop) {
+		t.Fatalf("awaitRoom after workerStop = %v, want errWorkerStop", err)
+	}
+	if n := len(runner.rooms.waiters); n != 0 {
+		t.Fatalf("%d waiters left after both ended", n)
+	}
+}
+
+func TestAwaitRoomWaitsWhileTheNodesCannotBeRead(t *testing.T) {
+	kube := roomKube(6)
+	kube.nodesErr = errors.New("apiserver says no")
+	runner, store := roomRunner(t, kube)
+	s := sessionSpec{id: "s-1", step: "coding"}
+	got := make(chan error, 1)
+	go func() {
+		release, err := runner.awaitRoom(context.Background(), supervisedTask("t2"), s, nil)
+		if release != nil {
+			release()
+		}
+		got <- err
+	}()
+	select {
+	case err := <-got:
+		t.Fatalf("awaitRoom returned %v with the nodes unreadable", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if r := store.last(); r != NodeWaitReason+"the nodes cannot be read" {
+		t.Fatalf("queue reason = %q, want a node wait", r)
+	}
+	kube.mu.Lock()
+	kube.nodesErr = nil
+	kube.mu.Unlock()
+	if err := <-got; err != nil {
+		t.Fatalf("awaitRoom after the nodes were readable = %v", err)
+	}
+}
+
+// One node with 5Gi of memory fits one 4Gi pod. A waits first; B, a
+// resumed card's, enters later and goes first: A is told one session is
+// ahead. While B's promise stands A waits though the node shows the room
+// free; once B's pod is created and counts on the node, A still waits;
+// when B's pod is gone A gets the room.
+func TestRoomQueueServesAResumedCardFirst(t *testing.T) {
+	var q roomQueue
+	kube := newFakeKube()
+	kube.nodes = []NodeStorage{{Name: "a", Allocatable: 100 * gib, AllocatableCPU: 1000, AllocatableMemory: 5 * gib}}
+	p := testPlacer(kube)
+	ctx := context.Background()
+	a := q.enter("a", "ns-a/worker-s-a", codingNeed)
+	time.Sleep(time.Millisecond)
+	q.markResumed("b")
+	b := q.enter("b", "ns-b/worker-s-b", codingNeed)
+	if release, why := q.try(ctx, a, p); release != nil || why != "1 sessions ahead in line for a node" {
+		t.Fatalf("A = (%v, %q), want to wait behind the resumed B", release != nil, why)
+	}
+	releaseB, why := q.try(ctx, b, p)
+	if releaseB == nil {
+		t.Fatalf("B did not get the room: %q", why)
+	}
+	if release, why := q.try(ctx, a, p); release != nil || why != "no node has 4Gi of memory free" {
+		t.Fatalf("A = (%v, %q), want to wait: B's promise leaves 1Gi", release != nil, why)
+	}
+	kube.nodes[0].RequestedMemory = 4 * gib
+	kube.nodes[0].Pods = append(kube.nodes[0].Pods, "ns-b/worker-s-b")
+	if release, why := q.try(ctx, a, p); release != nil || why != "no node has 4Gi of memory free" {
+		t.Fatalf("A = (%v, %q), want to wait: B's pod takes 4Gi", release != nil, why)
+	}
+	kube.nodes[0].RequestedMemory = 0
+	kube.nodes[0].Pods = nil
+	if release, why := q.try(ctx, a, p); release == nil {
+		t.Fatalf("A did not get the room once B's pod was gone: %q", why)
+	}
+}
+
+func TestRoomQueueServesTheOldestWaitFirst(t *testing.T) {
+	var q roomQueue
+	kube := newFakeKube()
+	kube.nodes = []NodeStorage{{Name: "a", Allocatable: 100 * gib, AllocatableCPU: 1000, AllocatableMemory: 8 * gib}}
+	p := testPlacer(kube)
+	ctx := context.Background()
+	a := q.enter("a", "ns-a/worker-s-a", codingNeed)
+	time.Sleep(time.Millisecond)
+	b := q.enter("b", "ns-b/worker-s-b", codingNeed)
+	if release, _ := q.try(ctx, b, p); release != nil {
+		t.Fatal("B went before the older A")
+	}
+	if release, _ := q.try(ctx, a, p); release == nil {
+		t.Fatal("A, first in line with room for one pod, waited")
+	}
+	if release, _ := q.try(ctx, b, p); release == nil {
+		t.Fatal("B waited though 8Gi hold A's 4Gi and its own")
+	}
+}
+
+// ranBefore puts a session_end line on taskID's timeline at at, of a
+// session that ran ran: an earlier step or attempt of the activity when at
+// is past its schedule.
+func ranBefore(t *testing.T, r *Runner, taskID string, ran time.Duration, at time.Time) {
+	t.Helper()
+	line, err := json.Marshal(map[string]any{"step": EventSessionEnd, "time": at, ranKey: ran.Milliseconds()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "sessions/" + taskID + "/timeline.jsonl"
+	prev, err := r.timeline.Objects.Get(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.timeline.Objects.Put(context.Background(), key, append(append(prev, line...), '\n')); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pendingFor holds every pod the cluster creates Pending for d after its
+// creation, then lets it run.
+func pendingFor(kube *fakeKube, d time.Duration) {
+	created := map[*fakePod]time.Time{}
+	kube.onCreatePod = func() {
+		p := kube.podOrder[len(kube.podOrder)-1]
+		p.phase, created[p] = "Pending", time.Now()
+	}
+	kube.onDiagnosis = func() {
+		for p, at := range created {
+			if p.phase == "Pending" && time.Since(at) >= d {
+				p.phase = "Running"
+			}
+		}
+	}
+}
+
+// ranFromThePod is the live row's run once the pod ran: it ran at least
+// the 300 ms Pending after the row's creation, and its deadline is the
+// session's agent time from there.
+func ranFromThePod(t *testing.T, spy *placeSpy, left time.Duration) {
+	t.Helper()
+	spy.mu.Lock()
+	defer spy.mu.Unlock()
+	if len(spy.puts) != 1 || len(spy.rows) != 1 || spy.rows[0].RunningAt == nil {
+		t.Fatalf("rows put %+v, rows at the pod's start %+v; want one of each, the second with its run", spy.puts, spy.rows)
+	}
+	created, running, deadline := spy.puts[0].StartedAt, *spy.rows[0].RunningAt, spy.rows[0].Deadline
+	if running.Sub(created) < 300*time.Millisecond || !deadline.Equal(running.Add(left)) {
+		t.Fatalf("pod created %v, running %v, deadline %v; want running 300ms or more after the creation and the deadline %v after the run",
+			created, running, deadline, left)
+	}
+}
+
+// A plan run's steps share the card's agent time by what they ran: the
+// run was scheduled with 5 minutes, an earlier step of it ran 2, and the
+// planner step's pod waited 300 ms Pending. The step's deadline is its pod
+// running plus the 3 minutes left, not the schedule plus 5: the wait spent
+// none of them.
+func TestAPlanStepGetsTheRunsTimeLeftFromItsPodRunning(t *testing.T) {
+	r, store, kube := filePlanRig(t)
+	spy := &placeSpy{Store: store}
+	r.store = spy
+	pendingFor(kube, 300*time.Millisecond)
+	kube.nextLogs = []string{resultLine(true, "no plan")}
+	ranBefore(t, r, "t-plan", 2*time.Minute, time.Now().Add(time.Minute))
+	if _, err := execRunPlan(t, r, "t-plan", "factory/big", int64(7), []string(nil), time.Duration(0), time.Duration(0), []string(nil), []int64(nil), 5*time.Minute); err != nil {
+		t.Fatalf("RunPlan: %v", err)
+	}
+	ranFromThePod(t, spy, 3*time.Minute)
+}
+
+// A coding session's agent time runs from its pod running, less what an
+// earlier attempt of its activity ran: scheduled with 5 minutes of the
+// card's, an earlier attempt ran 2, and its pod waited 300 ms Pending. Its
+// deadline is the pod running plus 3 minutes, and its session_end line
+// records the time it ran, not the wait.
+func TestASessionsAgentTimeRunsFromItsPodRunning(t *testing.T) {
+	kube := newFakeKube()
+	runner, _, store := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	spy := &placeSpy{Store: store}
+	runner.store = spy
+	(&fakeWorkerEndpoint{status: http.StatusNoContent}).start(t, runner)
+	pendingFor(kube, 300*time.Millisecond)
+	ranBefore(t, runner, "t2", 2*time.Minute, time.Now().Add(time.Minute))
+	begun := time.Now()
+	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m", Remaining: 5 * time.Minute}, nil,
+		pushedLine("c1")+"\n"+resultLine(true, "pushed"))
+	took := time.Since(begun)
+	if err != nil || res.Outcome != OutcomePushed {
+		t.Fatalf("result = (%+v, %v), want the pushed session", res, err)
+	}
+	ranFromThePod(t, spy, 3*time.Minute)
+	ran, err := runner.RunningTime(context.Background(), "t2", begun)
+	if ran -= 2 * time.Minute; err != nil || ran > took-300*time.Millisecond {
+		t.Fatalf("the session ran %v, %v; want at most the %v the activity took less the 300 ms Pending", ran, err, took)
+	}
+}
+
+// A retry that starts once the activity's window is over creates no pod
+// and ends the session as not started: the window ended 49.3 s before, so
+// the line says that and no wait is negative.
+func TestASessionWhoseWindowIsOverCreatesNoPod(t *testing.T) {
+	kube := newFakeKube()
+	runner, _, _ := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	task, _, err := runner.task(context.Background(), "t2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := sessionSpec{id: "s-1", step: "coding", model: "m", latest: time.Now().Add(-49300 * time.Millisecond)}
+	_, err = runner.runSession(context.Background(), task, "ns", s, time.Minute, func(int) {}, nil, nil)
+	var pending *podPending
+	if !errors.As(err, &pending) || pending.over < 49300*time.Millisecond {
+		t.Fatalf("runSession = %v (%+v), want the window's end 49.3 s before", err, pending)
+	}
+	if got := err.Error(); got != "pod worker-s-1 was not started: the session's window ended 49s before" {
+		t.Fatalf("the line = %q", got)
+	}
+	if n := len(kube.podOrder); n != 0 {
+		t.Fatalf("%d pods created for a session whose window is over", n)
+	}
+}
+
+// RunningTime sums the running time of the session_end lines from since
+// on: a session before since, a step that is no session_end and a line
+// that records none count for nothing; a session that never ran records 0.
+func TestRunningTimeSumsTheSessionsSince(t *testing.T) {
+	runner, _, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+	since := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	ranBefore(t, runner, "t2", 10*time.Minute, since.Add(-time.Second))
+	ranBefore(t, runner, "t2", 0, since)
+	ranBefore(t, runner, "t2", 4*time.Minute, since.Add(30*time.Minute))
+	ranBefore(t, runner, "t2", 90*time.Second, since.Add(time.Hour))
+	if err := runner.timeline.Append(context.Background(), "t2", "session_start", map[string]any{ranKey: 60000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.timeline.Append(context.Background(), "t2", EventSessionEnd, map[string]any{"outcome": "aborted"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := runner.RunningTime(context.Background(), "t2", since); err != nil || got != 5*time.Minute+30*time.Second {
+		t.Fatalf("running time %v, %v; want 0 + 4m + 1m30s", got, err)
+	}
+}
