@@ -20,6 +20,7 @@ changes.
 - review-behaviours: Drafts the behaviours text the model reviews watch for.
 - delta-planner: Plans the delta work between one review and the next.
 - holdout-proposer: Proposes the hold-out criteria the finished work is judged by. The session that writes the work does not see them.
+- proof-judgment: Judges, once the prover's tests are stored, whether the plan's cards can make each test pass. A criterion they cannot meet goes back to the planner, a hold-out to the project agent.
 - answer-screener: Screens a late answer from the issue's author before it changes the card.
 - brief-writer: Writes the brief of a resource request or a plan approval, the requests no case carries.
 - case-brief-writer: Reads a Needs-you case from its record and writes the background and the grounds of the recommendation for a human who opens it cold.

@@ -1266,6 +1266,7 @@ func (b *builder) flag(group, name, flag string) Fixture {
 		state = fc.wait + "|" + since
 		extra = map[string]any{"wait": fc.wait, "owner_rung": 0, "since": since, "bound": factoryd.DurationText(policy.DefaultWaits.Bound(fc.wait))}
 	}
+	maps.Copy(extra, fc.facts)
 	extra["flag"], extra["detail"], extra["state"] = flag, fc.detail, state
 	in := factoryd.TripInput{Reason: factoryd.MonitorFlagReason(factoryd.DigestFlag{Name: flag, Detail: fc.detail}), Kind: factoryd.CaseMonitorFlag,
 		StateKey: flag + "|" + state, Extra: extra}
@@ -1276,9 +1277,11 @@ func (b *builder) flag(group, name, flag string) Fixture {
 // detail the digest raises the flag with; a wait's flag names the wait and
 // how long ago it started. A flag of a plan's tests stands on the plan
 // (planTask) or on plan #1947's card of key, as the digest raises it.
+// facts are what the monitor adds to the case beside the flag.
 type flagCard struct {
 	title, body, status, detail, wait, plan, key string
 	since                                        time.Duration
+	facts                                        map[string]any
 }
 
 // planTask puts a flag on a plan.
@@ -1287,6 +1290,10 @@ const planTask = "plan"
 // flagCards hold each flag's detail as the digest writes it.
 var flagCards = map[string]flagCard{
 	"prover_refused_thrice": {title: "The board's layered confirm view", body: "Show a plan's confirmation in layers on the board.", detail: "confirm_view_layered", plan: planTask},
+	"proof_cannot_pass": {title: "Pin the Go version in one place", body: "Read the Go version from go.mod alone.", detail: "holdout-4", plan: planTask, status: "done",
+		facts: factoryd.JudgedFacts(factoryd.PlanProof{Idx: 4, Origin: factoryd.ProofOriginHoldout, Claim: "No Go file holds a Go version", Result: "failed",
+			Output: "8 files match: Dockerfile, ci/go.Dockerfile, ...", Judgment: factoryd.JudgmentCannotPass, Blocker: factoryd.BlockerOutside,
+			JudgmentReason: "At main 8 files hold a Go version, and no card of the plan changes them.", Recommendation: "Add a card that moves the 8 files to the pin."})},
 	"grant_bought_nothing": {title: "Make the budget floor ask for the price the next session needs", body: "Make the budget floor's ask name the price the next opening needs.",
 		detail: "session 3"},
 	"session_no_push": {title: "Move the second group of pg tests into internal/factoryd/pg", body: "Move the Postgres-backed tests of the second group into their own package.",

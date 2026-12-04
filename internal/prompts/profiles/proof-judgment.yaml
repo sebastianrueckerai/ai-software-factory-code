@@ -1,0 +1,14 @@
+step: proof-judgment
+purpose: review
+reader: human
+forms: []
+chunks: [factory]
+paragraph: proof-judgment
+facts: text
+answer: proof-judgment
+tools:
+  builtin: []
+  gateway: []
+  chat: []
+agents_md: false
+budget_words: 339

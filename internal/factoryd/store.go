@@ -954,7 +954,8 @@ type Store interface {
 	// The plan's blind proofs (the spec-intake concept, piece 6): a round's
 	// hold-out proposals, every row, the undecided count of one round, the
 	// human's okay or drop, the sweep of a closing round, the prover's
-	// filing with each test's run at main and its store after the session, the gate's opening
+	// filing with each test's run at main and its store after the session, the review
+	// model's judgment of the stored filing, the gate's opening
 	// of a stored proof, the open plans with filed cards and no prover,
 	// and the project's past reverts.
 	PutPlanProofs(ctx context.Context, id string, round int, proposals []PlanProof) (bool, error)
@@ -964,6 +965,7 @@ type Store interface {
 	SweepPlanProofs(ctx context.Context, id string) error
 	FilePlanProofs(ctx context.Context, id string, filed []PlanProof) error
 	StorePlanProofs(ctx context.Context, id string) error
+	JudgePlanProofs(ctx context.Context, id string, judged []PlanProof) error
 	OpenPlanProof(ctx context.Context, id string, idx int) (bool, error)
 	PlansWithoutProver(ctx context.Context) ([]string, error)
 	PastReverts(ctx context.Context, repository string) ([]string, error)

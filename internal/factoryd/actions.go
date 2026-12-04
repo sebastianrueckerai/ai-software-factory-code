@@ -836,7 +836,7 @@ func (a Action) refusal(f CaseFacts, rung int, r Resolution) string {
 	}
 	// Act's rule for an ended card's case (endedRefusal), read before a cap
 	// stands in for the case's kind; a press with no case is the card's own
-	onCase, planWait := f.Kind != "", f.Kind == CaseDependencyFailed && f.Planner
+	onCase := f.Kind != ""
 	if rung == 1 && a.Name == ActWithdraw && f.Kind != CaseMonitorFlag {
 		return "A withdrawal (`withdraw`) ends a monitor flag's ask alone: the card's run waits on this ask, so the check-in answers it or hands it up"
 	}
@@ -884,7 +884,7 @@ func (a Action) refusal(f CaseFacts, rung int, r Resolution) string {
 	if why := checksRunRefusal(f, rung, a.Name, r.Args); why != "" {
 		return why
 	}
-	if why := endedRefusal(f.Final, planWait, a.Name); onCase && why != "" {
+	if why := endedRefusal(f.Final, endedAlso(f.Kind, f.Planner, f.Flag), a.Name); onCase && why != "" {
 		return "the card " + why
 	}
 	if a.Name == ActRetry && rung < 2 && endsFreeze(f, r) {

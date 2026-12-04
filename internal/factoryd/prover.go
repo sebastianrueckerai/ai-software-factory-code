@@ -631,8 +631,11 @@ func (r *Runner) podsGone(ctx context.Context, t Task, own string) (why string, 
 	}
 }
 
-// resultMeans says what each unclear result of a run at main means.
+// resultMeans says what each result of a run at main means.
 var resultMeans = map[string]string{
+	proofFailed:     "the test failed",
+	proofPassed:     "the test passed",
+	proofNotRun:     "the factory could not start the run, so no test ran",
 	proofMissing:    "the report holds no test of that name, as when the package does not build",
 	proofSkipped:    "the test skipped itself",
 	proofNoReport:   "the run wrote no report",
@@ -1093,10 +1096,11 @@ func planProofCounts(p Plan, rows []PlanProof) (stored, wanted int) {
 	return stored, len(due)
 }
 
-// proofState is a plan's newest revision and the plan's proofs by it
-// (planProofCounts).
+// proofState is a plan's newest revision, its proof rows and the plan's
+// proofs by it (planProofCounts).
 type proofState struct {
 	plan           Plan
+	rows           []PlanProof
 	stored, wanted int
 }
 
@@ -1115,11 +1119,10 @@ func (r *Runner) planProofState(ctx context.Context, id string) (proofState, err
 	if err := json.Unmarshal(rev.Plan, &s.plan); err != nil {
 		return proofState{}, fmt.Errorf("plan %s revision %d is %w: %w", id, rev.Revision, errUnreadableRevision, err)
 	}
-	rows, err := r.store.PlanProofs(ctx, id)
-	if err != nil {
+	if s.rows, err = r.store.PlanProofs(ctx, id); err != nil {
 		return proofState{}, err
 	}
-	s.stored, s.wanted = planProofCounts(s.plan, rows)
+	s.stored, s.wanted = planProofCounts(s.plan, s.rows)
 	return s, nil
 }
 

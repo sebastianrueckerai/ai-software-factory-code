@@ -2541,8 +2541,9 @@ func (d DepFact) waitSentence(f Facts) string {
 // flagFace is one monitor flag's face: the fact it found on the card, why
 // that matters, and the answer that fits it with the question it answers.
 // A notice states its fact and asks nothing: it is noted, or kept for later.
-// settle is the variant of the answer that leaves things as they are, and
-// story the flag's story, flagStory where it names none.
+// settle is the variant of the answer that leaves things as they are,
+// story the flag's story, flagStory where it names none, and suggest the
+// face's Suggest.
 type flagFace struct {
 	fact         func(Facts) string
 	why, fitting string
@@ -2550,6 +2551,7 @@ type flagFace struct {
 	notice       bool
 	settle       string
 	story        func(Facts) Story
+	suggest      func(Facts) (action, by, grounds string)
 }
 
 func flagFaces() map[string]FaceSpec {
@@ -2581,6 +2583,9 @@ func flagFaces() map[string]FaceSpec {
 			why: "A test that fails twice may test the wrong thing.", fitting: ActReplan, question: replanQuestion},
 		"proofs_missing": {fact: fixed("The plan's promises have no tests yet."), why: "A plan's promises need tests before its cards finish.",
 			fitting: ActReplan, question: replanQuestion},
+		"proof_cannot_pass": {fact: fixed("The plan's cards cannot make one of its tests pass."),
+			why: "A test that the plan's cards cannot make pass fails the plan's last card after its sessions are paid.", fitting: ActReplan, question: replanQuestion,
+			story: judgedStory, suggest: judgedView},
 		"prover_refused_thrice": {fact: fixed("No test could be written for one of the plan's promises."),
 			why: "The agent that writes the plan's tests refused this promise three times.", fitting: ActReplan, question: replanQuestion},
 		"queued_over_bound": {fact: passedOverFact, why: "The queue takes resumed cards first, then the oldest, and starts one whenever a place is free."},
@@ -2607,8 +2612,9 @@ func flagFaces() map[string]FaceSpec {
 				}
 				return ff.fact(f) + " Is that fine?"
 			},
-			Why:   fixed(ff.why),
-			Story: ff.story,
+			Why:     fixed(ff.why),
+			Story:   ff.story,
+			Suggest: ff.suggest,
 			Answers: func(f Facts) []string {
 				if ff.notice {
 					return []string{ActSettle + "/" + variantNoted, ActNote}
@@ -2618,6 +2624,19 @@ func flagFaces() map[string]FaceSpec {
 		}
 	}
 	return out
+}
+
+// judgedStory is the story of a proof its plan's cards cannot make pass:
+// its promise, its run at main with the review model's judgment, and the
+// fact the review model found (judgedFacts).
+func judgedStory(f Facts) Story {
+	return Story{Planned: line(factString(f.Case, "promise")), Happened: line(factString(f.Case, "happened")), Left: line(factString(f.Case, "found"))}
+}
+
+// judgedView is the review model's recommendation on a proof its plan's
+// cards cannot make pass, a view that leads no answer.
+func judgedView(f Facts) (string, string, string) {
+	return "", "the review model", factString(f.Case, "recommendation")
 }
 
 // budgetMoved is the budget flag's fact: what the card's budget reads and

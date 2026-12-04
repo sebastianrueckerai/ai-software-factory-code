@@ -845,14 +845,15 @@ func (r *Runner) signalFaced(ctx context.Context, taskID string, c Case, comment
 // its question's choices: the kind table's choice column.
 func ChoiceKind(k CaseKind) bool { return kindRow(k).Choices }
 
-// boardFlags are the monitor flags about the board, not one card's work:
-// they skip rung 1 and go to rung 2.
-var boardFlags = []string{"queued_over_bound"}
+// rungTwoFlags are the monitor flags that skip rung 1 and go to rung 2:
+// one about the board, not one card's work, and one a model judged
+// already, the review model's judgment of a plan's proof.
+var rungTwoFlags = []string{"queued_over_bound", "proof_cannot_pass"}
 
-// boardFlag says case c is a monitor flag about the board.
-func boardFlag(c Case) bool {
+// rungTwoFlag says case c is a monitor flag of rungTwoFlags.
+func rungTwoFlag(c Case) bool {
 	flag, _ := c.Facts["flag"].(string)
-	return c.Kind == CaseMonitorFlag && slices.Contains(boardFlags, flag)
+	return c.Kind == CaseMonitorFlag && slices.Contains(rungTwoFlags, flag)
 }
 
 // rungTwoTakes reports whether rung 2 takes case c: at every autonomy
@@ -985,7 +986,7 @@ func asksAgain(c Case) int64 {
 
 // rungOneJudges reports whether rung 1 takes the case c, on facts f.
 func (r *Runner) rungOneJudges(t Task, c Case, f CaseFacts) bool {
-	if human, _ := humanOnly(c, f); human || kindRow(c.Kind).NoRung1 != "" || boardFlag(c) {
+	if human, _ := humanOnly(c, f); human || kindRow(c.Kind).NoRung1 != "" || rungTwoFlag(c) {
 		return false
 	}
 	return r.cfg.Policy().EscalationOf(t.Repository).Judges(f.Autonomy) && r.Checkin != nil && r.callModel(t, policy.PurposeCheckin) != ""
@@ -1953,8 +1954,11 @@ func orJoin(names []string) string {
 // it, or has ended, and offers, the answers on its face, by label.
 func flagNext(c Case, offers []AskOffer) string {
 	lead := "The card goes on meanwhile."
-	if c.Facts["flag"] == "issue_open_after_end" {
+	switch c.Facts["flag"] {
+	case "issue_open_after_end":
 		lead = "This card has ended."
+	case "proof_cannot_pass":
+		lead = "The plan's cards go on meanwhile."
 	}
 	names := make([]string, len(offers))
 	for i, o := range offers {
@@ -2113,11 +2117,18 @@ func PlanWaitCase(c Case, t Task) bool {
 	return c.Kind == CaseDependencyFailed && t.Track == policy.TrackPlan
 }
 
-// EndedCardCase says case c is the open-issue flag of ended card t
-// (issue_open_after_end): it asks about the issue the card left open, so
-// it stands beside the card at rest.
+// EndedCardCase says case c is a flag on ended card t about what the card
+// left: the issue it left open (issue_open_after_end), or a proof of a
+// done plan that its cards cannot make pass (proof_cannot_pass). It stands
+// beside the card at rest.
 func EndedCardCase(c Case, t Task) bool {
-	return Final(t.Status) && c.Kind == CaseMonitorFlag && c.Facts["flag"] == "issue_open_after_end"
+	return Final(t.Status) && c.Kind == CaseMonitorFlag && (c.Facts["flag"] == "issue_open_after_end" || c.Facts["flag"] == "proof_cannot_pass")
+}
+
+// endedAlsoOf is endedAlso of case c on card t.
+func endedAlsoOf(c Case, t Task) string {
+	flag, _ := c.Facts["flag"].(string)
+	return endedAlso(c.Kind, t.Track == policy.TrackPlan, flag)
 }
 
 // caseBesideRun says no run of card t waits on case c's face: a monitor

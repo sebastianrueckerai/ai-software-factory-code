@@ -533,6 +533,10 @@ func (s *accBatchStore) FilePlanProofs(context.Context, string, []factoryd.PlanP
 
 func (s *accBatchStore) StorePlanProofs(context.Context, string) error { return nil }
 
+func (s *accBatchStore) JudgePlanProofs(context.Context, string, []factoryd.PlanProof) error {
+	return nil
+}
+
 func (s *accBatchStore) OpenPlanProof(context.Context, string, int) (bool, error) { return false, nil }
 
 func (s *accBatchStore) PlansWithoutProver(context.Context) ([]string, error) { return nil, nil }

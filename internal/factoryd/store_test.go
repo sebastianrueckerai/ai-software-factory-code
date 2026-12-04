@@ -4850,6 +4850,21 @@ func TestPGStoreProofs(t *testing.T) {
 		t.Fatalf("rows after the open of a filed row = %+v, %v; want them as they were", after, err)
 	}
 
+	// The review model's judgment lands on its row with its flag, found by
+	// idx; a row the plan does not hold stores no judgment of the call.
+	judged := before[0]
+	judged.Judgment, judged.Blocker, judged.JudgmentReason, judged.Recommendation, judged.Flag = JudgmentCannotPass, BlockerOutside,
+		"No card changes the door.", "Add a card for the door.", ProofFlagUnrunnable
+	if err := s.JudgePlanProofs(ctx, "t-ho", []PlanProof{judged}); err != nil {
+		t.Fatalf("judge: %v", err)
+	}
+	if after, err := s.PlanProofs(ctx, "t-ho"); err != nil || after[0] != judged || !slices.Equal(after[1:], before[1:]) {
+		t.Fatalf("rows after the judgment = %+v, %v; want row 1 judged and the rest as they were", after, err)
+	}
+	if err := s.JudgePlanProofs(ctx, "t-ho", []PlanProof{judged, {Idx: 99, Judgment: JudgmentCanPass}}); err == nil {
+		t.Fatal("a judgment of no row of the plan stored")
+	}
+
 	// A stored proof holds its test; a criterion's proof names its criterion.
 	for constraint, insert := range map[string]string{
 		"plan_proofs_file_check": `INSERT INTO plan_proofs (task_id, idx, round, id, origin, claim, state, suite, name, code)
@@ -6215,6 +6230,18 @@ func (s *fakeStore) FilePlanProofs(ctx context.Context, id string, filed []PlanP
 		s.proofs = map[string][]PlanProof{}
 	}
 	s.proofs[id] = rows
+	return nil
+}
+
+func (s *fakeStore) JudgePlanProofs(ctx context.Context, id string, judged []PlanProof) error {
+	for _, pp := range judged {
+		i := slices.IndexFunc(s.proofs[id], func(h PlanProof) bool { return h.Idx == pp.Idx })
+		if i < 0 {
+			return fmt.Errorf("proof %d of %s: %w", pp.Idx, id, ErrNotFound)
+		}
+		h := &s.proofs[id][i]
+		h.Judgment, h.Blocker, h.JudgmentReason, h.Recommendation, h.Flag = pp.Judgment, pp.Blocker, pp.JudgmentReason, pp.Recommendation, pp.Flag
+	}
 	return nil
 }
 

@@ -86,6 +86,8 @@ func (pp PlanProof) AtMain() string {
 // at main when the prover filed it, a proof* outcome, proofNoArtifact,
 // proofTimedOut or proofNotRun, Output what that run showed (proofOutput),
 // Flag ProofFlagUnrunnable when the result does not fit the proof's kind.
+// Judgment, Blocker, JudgmentReason and Recommendation are the review
+// model's judgment of the filing (ProofJudgment), "" for none.
 type PlanProof struct {
 	Idx       int    `json:"idx"`
 	Round     int    `json:"round"`
@@ -104,6 +106,11 @@ type PlanProof struct {
 	Result    string `json:"result"`
 	Output    string `json:"output"`
 	Flag      string `json:"flag"`
+
+	Judgment       string `json:"judgment"`
+	Blocker        string `json:"blocker"`
+	JudgmentReason string `json:"judgment_reason"`
+	Recommendation string `json:"recommendation"`
 }
 
 // The answer tool's decisions on one extra promise.
@@ -353,7 +360,7 @@ func (s *PGStore) PutPlanProofs(ctx context.Context, id string, round int, propo
 // PlanProofs are task id's proof rows in idx order, every round's.
 func (s *PGStore) PlanProofs(ctx context.Context, id string) ([]PlanProof, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT idx, round, id, origin, criterion, claim, inputs, expected,
-		state, path, suite, name, code, artifact, result, output, flag FROM plan_proofs
+		state, path, suite, name, code, artifact, result, output, flag, judgment, blocker, judgment_reason, recommendation FROM plan_proofs
 		WHERE task_id = $1 ORDER BY idx`, id)
 	if err != nil {
 		return nil, err
@@ -363,7 +370,8 @@ func (s *PGStore) PlanProofs(ctx context.Context, id string) ([]PlanProof, error
 	for rows.Next() {
 		var h PlanProof
 		if err := rows.Scan(&h.Idx, &h.Round, &h.ID, &h.Origin, &h.Criterion, &h.Claim, &h.Inputs, &h.Expected,
-			&h.State, &h.Path, &h.Suite, &h.Name, &h.Code, &h.Artifact, &h.Result, &h.Output, &h.Flag); err != nil {
+			&h.State, &h.Path, &h.Suite, &h.Name, &h.Code, &h.Artifact, &h.Result, &h.Output, &h.Flag,
+			&h.Judgment, &h.Blocker, &h.JudgmentReason, &h.Recommendation); err != nil {
 			return nil, err
 		}
 		out = append(out, h)
@@ -445,6 +453,25 @@ func (s *PGStore) FilePlanProofs(ctx context.Context, id string, filed []PlanPro
 				result = EXCLUDED.result, output = EXCLUDED.output, flag = EXCLUDED.flag`,
 			id, pp.Round, pp.Criterion, pp.Claim, pp.Inputs, pp.Expected, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact,
 			pp.Result, pp.Output, pp.Flag); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// JudgePlanProofs stores the review model's judgment on each row of
+// judged of plan id, found by its idx, with the row's flag as judged sets
+// it.
+func (s *PGStore) JudgePlanProofs(ctx context.Context, id string, judged []PlanProof) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
+	for _, pp := range judged {
+		res, err := tx.ExecContext(ctx, `UPDATE plan_proofs SET judgment = $3, blocker = $4, judgment_reason = $5, recommendation = $6, flag = $7
+			WHERE task_id = $1 AND idx = $2`, id, pp.Idx, pp.Judgment, pp.Blocker, pp.JudgmentReason, pp.Recommendation, pp.Flag)
+		if err := oneRow(res, err, fmt.Sprintf("proof %d of %s", pp.Idx, id)); err != nil {
 			return err
 		}
 	}

@@ -36,6 +36,7 @@ func TestEveryFlagAsksInWords(t *testing.T) {
 		"opened_proof_changed":    {"A test of the plan changed after the plan was confirmed. Send the plan back to the planner?", replan},
 		"opened_proof_red_twice":  {"A test of the plan failed on two versions of this card's work. Send the plan back to the planner?", replan},
 		"proofs_missing":          {"The plan's promises have no tests yet. Send the plan back to the planner?", replan},
+		"proof_cannot_pass":       {"The plan's cards cannot make one of its tests pass. Send the plan back to the planner?", replan},
 		"prover_refused_thrice":   {"No test could be written for one of the plan's promises. Send the plan back to the planner?", replan},
 		"queued_over_bound":       {"Another card started ahead of this card while it waited for a free place to run. Is that fine?", fine},
 		"review_refused_not_run":  {"This card cannot merge yet because the review did not run on its newest work.", noticed},

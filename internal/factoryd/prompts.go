@@ -64,6 +64,7 @@ func init() {
 	prompts.RegisterStep("gate-supervisor", []string{"factoryd.(*Runner).SuperviseGate"}, gateSupervisorPrompt)
 	prompts.RegisterStep("delta-planner", []string{"factoryd.(*Runner).draftDelta"}, deltaFacts{})
 	prompts.RegisterStep("holdout-proposer", []string{"factoryd.(*Runner).proposeHoldouts"}, holdoutSystem)
+	prompts.RegisterStep("proof-judgment", []string{"factoryd.(*Runner).askJudgment"}, "")
 	prompts.RegisterStep("judgement", []string{"factoryd.(*Runner).judgeArtifacts"}, judgementFacts{"Does the page read calm?"})
 	prompts.RegisterStep("answer-screener", []string{"factoryd.(*Runner).ScreenAnswer"}, screenMarkers{"===ANSWER-T", "ANSWER-T==="})
 	prompts.RegisterStep("sizing", []string{"factoryd.(*Runner).sizing"}, sizeLines(600))

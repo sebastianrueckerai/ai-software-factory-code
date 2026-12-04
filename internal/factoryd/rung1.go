@@ -82,6 +82,9 @@ func (r *Runner) statementOf(c Case, f CaseFacts, digest string, steps []CaseSte
 	if why, _ := c.Facts["closed_why"].(string); why != "" {
 		line("The dependency was closed: %s", cut(why))
 	}
+	if judged, _ := c.Facts["judgment"].(string); judged != "" {
+		line("%s", r.Scrub.String(judged))
+	}
 	if c.Kind == CaseRollHeld {
 		rollHeldLines(c, line)
 	}

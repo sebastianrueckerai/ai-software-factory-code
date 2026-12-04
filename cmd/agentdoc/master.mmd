@@ -27,6 +27,7 @@ graph LR
     model-review["model-review"]
     security-audit["security-audit"]
     holdout-proposer["holdout-proposer"]
+    proof-judgment["proof-judgment"]
     gate-supervisor["gate-supervisor"]
   end
   subgraph the-human["the human's page"]
@@ -53,6 +54,8 @@ graph LR
   planner --> prover
   planner -.-> plan-namer
   holdout-proposer -.-> prover
+  prover --> proof-judgment
+  proof-judgment -.-> planner
   coding -.-> opencode-title
   coding -.-> digest
   coding -.-> image-look

@@ -114,6 +114,12 @@ const (
 	// "stored": [ids], "flagged": [{"criterion", "flag"}]}, a hold-out by
 	// holdoutEntry.
 	EventProofsStored = "proofs_stored"
+	// EventProofsJudged records the review model's judgment of a plan's
+	// stored proofs (judgeProofs): detail "judged", each proof by its id
+	// with its judgment and blocker, "climbs", the ids that raise the
+	// monitor flag proof_cannot_pass, and "replanned" or "replan_refused"
+	// when the criteria the cards cannot meet went back to the planner.
+	EventProofsJudged = "proofs_judged"
 	// EventProofOpened records a stored proof the gate opened, on the gated
 	// card and on the plan task: its blind try did not pass, or wrote no
 	// artifact even where its test passed, or its run at main flagged it
