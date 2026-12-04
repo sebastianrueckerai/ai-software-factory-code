@@ -249,6 +249,18 @@ func checkRoutineStore(t *testing.T, s routineCardStore) {
 	if _, _, ok, err := s.OpenRoutineRun(ctx, "linkshort", "weekly-bump", 2); err != nil || ok {
 		t.Fatalf("a run in flight before run 2: %v %v", ok, err)
 	}
+	// the execution that runs the loop, named by the run's activity, and
+	// the list the heal pass reads: the bump run alone, not run 1 with its
+	// routine card
+	if err := s.SetBumpLoopRun(ctx, "linkshort", "weekly-bump", 2, "routine//weekly-bump-2026-12-06T06:00:00Z", "e1"); err != nil {
+		t.Fatal(err)
+	}
+	if live, err := s.BumpRunsInFlight(ctx); err != nil || len(live) != 1 || live[0].Run != 2 || live[0].LoopWorkflowID != "routine//weekly-bump-2026-12-06T06:00:00Z" || live[0].LoopRunID != "e1" {
+		t.Fatalf("the bump runs in flight %+v %v: want run 2 with its loop's execution", live, err)
+	}
+	if err := s.SetBumpLoopRun(ctx, "linkshort", "weekly-bump", 9, "w", "r"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the loop's execution of a run that never began: %v", err)
+	}
 	at := time.Date(2026, 12, 6, 7, 30, 0, 0, time.UTC)
 	goDrop := BumpDrop{Move: bump.Move{Group: "go", From: "1.26.10", To: "1.26.11"}, PR: 2402, At: at,
 		Checks: []FailedCheck{{Name: "pr / test (pull_request)", Tail: "FAIL", OnMain: true}}}
@@ -271,6 +283,9 @@ func checkRoutineStore(t *testing.T, s routineCardStore) {
 	}
 	if _, _, ok, err := s.OpenRoutineRun(ctx, "linkshort", "weekly-bump", 9); err != nil || ok {
 		t.Fatalf("a run in flight after the bump run ended: %v %v", ok, err)
+	}
+	if live, err := s.BumpRunsInFlight(ctx); err != nil || len(live) != 0 {
+		t.Fatalf("the bump runs in flight after the end %+v %v: want none", live, err)
 	}
 	if _, err := s.EndBumpRun(ctx, "linkshort", "weekly-bump", 9, "closed", "", "", 0, 0, nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the end of a bump run that never began: %v", err)

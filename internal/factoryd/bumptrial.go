@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
@@ -358,6 +359,18 @@ func (r *Runner) bumpRunOf(ctx context.Context, rt policy.Routine, run RoutineRu
 	}
 	b := bumpBounds(rt, run.Run, run.Started, loc, f)
 	return &b, nil
+}
+
+// loopHandover names on run the workflow execution that runs its loop: the
+// one this activity runs in, so the heal pass finds it when it ended
+// without ending the run (healBumpRuns). Outside an activity it records
+// nothing.
+func (r *Runner) loopHandover(ctx context.Context, project, routine string, run int) error {
+	if !activity.IsActivity(ctx) {
+		return nil
+	}
+	info := activity.GetInfo(ctx)
+	return r.Routines.SetBumpLoopRun(ctx, project, routine, run, info.WorkflowExecution.ID, info.WorkflowExecution.RunID)
 }
 
 // BumpTrial files the trial card of group of run n of in's bump routine,

@@ -271,7 +271,11 @@ and no model works on the bump:
   remembered as dropped, since it failed no check. The combined card's
   waits end two hours before the routine's next scheduled run, the same
   way, and a trial's never later. So every run ends before the next is
-  due, and `while_open: hold` holds no later week.
+  due, and `while_open: hold` holds no later week. The heal pass reads the execution that
+  runs each loop, which the run's activity names on the run, and starts it
+  again when it failed or was terminated without ending the run
+  (`healBumpRuns`): the loop's activities are safe to run twice, so the new
+  execution walks the cards the old one filed and goes on.
 - **The report.** When the loop ends, factoryd writes the run's end once
   (`BumpReport`): its outcome (done when a move merged, else closed), its
   note, the spend of its cards, and each dropped group in `bump_drops`

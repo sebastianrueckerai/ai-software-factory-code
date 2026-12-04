@@ -2062,7 +2062,10 @@ func TestPGStoreImagePins(t *testing.T) {
 
 func (w *imageSignals) Terminate(context.Context, string, string, string) error { return nil }
 
-func (w *imageSignals) Alive(context.Context, string) (bool, error)       { return true, nil }
+func (w *imageSignals) Alive(context.Context, string) (bool, error) { return true, nil }
+func (w *imageSignals) ExecutionStatus(context.Context, string, string) (string, error) {
+	return ExecutionRunning, nil
+}
 func (w *imageSignals) RunningRuns(context.Context) ([]RunningRun, error) { return nil, nil }
 
 func (b *imageBook) CreateHumanCard(context.Context, Task, HumanAsk) (Task, bool, error) {

@@ -50,7 +50,9 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 	if !began && (!run.Ended.IsZero() || run.TaskID != "") {
 		res := RoutineRunResult{Outcome: run.Outcome, Note: run.Note, TaskID: run.TaskID, Issue: run.Issue}
 		if run.Ended.IsZero() && rt.Pass == policy.PassBump {
-			res.Bump, err = r.bumpRunOf(ctx, rt, run, loc)
+			if res.Bump, err = r.bumpRunOf(ctx, rt, run, loc); err == nil && res.Bump != nil {
+				err = r.loopHandover(ctx, in.Project, in.Routine, run.Run)
+			}
 		}
 		return res, err
 	}
@@ -146,8 +148,11 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 				return end("no change", note, "")
 			}
 			res, err := filed(b.Card.TaskID, b.Card.Issue, note, "")
+			if err != nil {
+				return RoutineRunResult{}, err
+			}
 			res.Bump = b
-			return res, err
+			return res, r.loopHandover(ctx, in.Project, in.Routine, run.Run)
 		}
 		cards, err := r.TemplatePass(ctx)
 		if err != nil {

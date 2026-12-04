@@ -1830,6 +1830,14 @@ func (s *acceptanceStore) EndRoutineRun(context.Context, string, string, int, st
 	return nil
 }
 
+func (s *acceptanceStore) SetBumpLoopRun(context.Context, string, string, int, string, string) error {
+	return nil
+}
+
+func (s *acceptanceStore) BumpRunsInFlight(context.Context) ([]factoryd.RoutineRun, error) {
+	return nil, nil
+}
+
 func (s *acceptanceStore) OverHoldCall(context.Context, string, time.Time) (*factoryd.OverHoldCall, error) {
 	return nil, nil
 }

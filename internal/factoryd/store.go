@@ -994,9 +994,12 @@ type Store interface {
 	MergeQueuePlaces(ctx context.Context) (map[string]QueuePlace, error)
 	WaitingQueueHeads(ctx context.Context) ([]string, error)
 	// RoutineRunOfTask and EndRoutineRun end the run of a routine's card
-	// when the card ends (taskEnded, RoutineStore).
+	// when the card ends (taskEnded, RoutineStore). SetBumpLoopRun and
+	// BumpRunsInFlight name and find the loops of bump runs (healBumpRuns).
 	RoutineRunOfTask(ctx context.Context, taskID string) (RoutineRun, bool, error)
 	EndRoutineRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64) error
+	SetBumpLoopRun(ctx context.Context, project, routine string, run int, workflowID, runID string) error
+	BumpRunsInFlight(ctx context.Context) ([]RoutineRun, error)
 	// Record writes an event row: the runner's Timeline records factoryd's
 	// own events beside their timeline lines through it.
 	Record(ctx context.Context, e Event) (int64, error)

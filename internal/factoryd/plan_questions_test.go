@@ -858,7 +858,10 @@ func TestRequestPlanDraftsTheHoldoutsBeforeItAsks(t *testing.T) {
 
 func (w *signalLog) Terminate(context.Context, string, string, string) error { return nil }
 
-func (w *signalLog) Alive(context.Context, string) (bool, error)       { return true, nil }
+func (w *signalLog) Alive(context.Context, string) (bool, error) { return true, nil }
+func (w *signalLog) ExecutionStatus(context.Context, string, string) (string, error) {
+	return ExecutionRunning, nil
+}
 func (w *signalLog) RunningRuns(context.Context) ([]RunningRun, error) { return nil, nil }
 
 // A question's grounds name none of the factory's machinery where the

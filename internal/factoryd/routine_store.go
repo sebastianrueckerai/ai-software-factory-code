@@ -56,6 +56,9 @@ type RoutineRun struct {
 	Outcome          string // filed, held, skipped, no change, reported, gone, merged, closed, failed, done
 	Note             string
 	CostEUR          float64
+	// LoopWorkflowID and LoopRunID name the workflow execution that runs
+	// the loop of a bump run (bumpLoop), "" for a run that files none.
+	LoopWorkflowID, LoopRunID string
 }
 
 // RoutineStore keeps the routines' state rows, their runs and the merge
@@ -90,6 +93,12 @@ type RoutineStore interface {
 	// OpenRoutineRun is the newest run of the routine numbered below
 	// before that is in flight, with its card.
 	OpenRoutineRun(ctx context.Context, project, routine string, before int) (RoutineRun, Task, bool, error)
+	// SetBumpLoopRun names the workflow execution that runs the loop of
+	// run, workflowID and runID.
+	SetBumpLoopRun(ctx context.Context, project, routine string, run int, workflowID, runID string) error
+	// BumpRunsInFlight are the runs of bump routines that are in flight,
+	// oldest first, each with the execution that runs its loop.
+	BumpRunsInFlight(ctx context.Context) ([]RoutineRun, error)
 	RoutineMergeCursor(ctx context.Context) (int64, error)
 	// CountRoutineMerges adds merged[project] to the merges of every state
 	// row of each project and moves the merge pass's cursor to through, in
@@ -202,14 +211,14 @@ func (s *PGStore) SetRoutineNeedsMe(ctx context.Context, project, routine string
 	return err
 }
 
-const routineRunColumns = `project, routine, run, due, started, ended, trigger, task_id, issue_number, outcome, note, cost_eur::float8`
+const routineRunColumns = `project, routine, run, due, started, ended, trigger, task_id, issue_number, outcome, note, cost_eur::float8, loop_workflow_id, loop_run_id`
 
 // scanRoutineRun scans one row of routineRunColumns into a RoutineRun,
 // Ended from its null time; every read of a run row goes through it.
 func scanRoutineRun(scan func(dest ...any) error) (RoutineRun, error) {
 	var r RoutineRun
 	var ended sql.NullTime
-	err := scan(&r.Project, &r.Routine, &r.Run, &r.Due, &r.Started, &ended, &r.Trigger, &r.TaskID, &r.Issue, &r.Outcome, &r.Note, &r.CostEUR)
+	err := scan(&r.Project, &r.Routine, &r.Run, &r.Due, &r.Started, &ended, &r.Trigger, &r.TaskID, &r.Issue, &r.Outcome, &r.Note, &r.CostEUR, &r.LoopWorkflowID, &r.LoopRunID)
 	r.Ended = ended.Time
 	return r, err
 }
@@ -327,6 +336,34 @@ func (s *PGStore) RoutineRunOfTask(ctx context.Context, taskID string) (RoutineR
 		return RoutineRun{}, false, nil
 	}
 	return r, err == nil, err
+}
+
+// SetBumpLoopRun names the workflow execution that runs the loop of run.
+func (s *PGStore) SetBumpLoopRun(ctx context.Context, project, routine string, run int, workflowID, runID string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE routine_runs SET loop_workflow_id = $4, loop_run_id = $5 WHERE project = $1 AND routine = $2 AND run = $3`,
+		project, routine, run, workflowID, runID)
+	return routineRunChanged(res, err, project, routine, run)
+}
+
+// BumpRunsInFlight are the runs of bump routines that are in flight, oldest
+// first: a run that filed a card of source bump and has not ended, whatever
+// its card did.
+func (s *PGStore) BumpRunsInFlight(ctx context.Context) ([]RoutineRun, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+routineRunColumns+` FROM routine_runs r WHERE ended IS NULL AND task_id <> ''
+		AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND t.source = $1) ORDER BY project, routine, run`, SourceBump)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RoutineRun
+	for rows.Next() {
+		r, err := scanRoutineRun(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // OpenRoutineRun is the newest run of the routine numbered below before

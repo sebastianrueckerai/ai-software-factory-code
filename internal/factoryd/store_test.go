@@ -3119,6 +3119,27 @@ func (s *fakeStore) EndBumpRun(ctx context.Context, project, routine string, run
 	return true, nil
 }
 
+func (s *fakeStore) SetBumpLoopRun(ctx context.Context, project, routine string, run int, workflowID, runID string) error {
+	runs := s.routineRuns[project+"/"+routine]
+	if i := slices.IndexFunc(runs, func(r RoutineRun) bool { return r.Run == run }); i >= 0 {
+		runs[i].LoopWorkflowID, runs[i].LoopRunID = workflowID, runID
+		return nil
+	}
+	return fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, ErrNotFound)
+}
+
+func (s *fakeStore) BumpRunsInFlight(ctx context.Context) ([]RoutineRun, error) {
+	var out []RoutineRun
+	for _, key := range slices.Sorted(maps.Keys(s.routineRuns)) {
+		for _, r := range s.routineRuns[key] {
+			if t, ok := s.tasks[r.TaskID]; ok && r.Ended.IsZero() && r.TaskID != "" && t.Source == SourceBump {
+				out = append(out, r)
+			}
+		}
+	}
+	return out, nil
+}
+
 func (s *fakeStore) RoutineRunOfTask(ctx context.Context, taskID string) (RoutineRun, bool, error) {
 	for _, runs := range s.routineRuns {
 		for _, r := range runs {

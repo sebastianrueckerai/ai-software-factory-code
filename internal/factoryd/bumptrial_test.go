@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
 
@@ -505,6 +506,11 @@ func TestABumpRunInFlightHoldsTheNextRun(t *testing.T) {
 	if res.Bump.Card.TaskID != card.ID || card.Source != SourceBump || !res.Bump.Until.After(due) || res.Bump.BudgetEUR != 5 {
 		t.Errorf("loop %+v, card %+v", res.Bump, card)
 	}
+	// outside an activity, as here, the handover names no execution: the
+	// workflow's own activity does
+	if run := b.store.routineRuns[codeProject+"/weekly-bump"][0]; run.LoopWorkflowID != "" || run.LoopRunID != "" {
+		t.Errorf("run %+v: want no execution named outside an activity", run)
+	}
 	if again, err := b.r.RoutineRun(ctx, in); err != nil || !reflect.DeepEqual(again.Bump, res.Bump) {
 		t.Errorf("a retried run %+v %v: want the same loop", again.Bump, err)
 	}
@@ -579,5 +585,104 @@ func TestRoutineRunWorkflowRunsTheBumpsLoop(t *testing.T) {
 				t.Errorf("err %v, reports %+v, failed %q: want one report of the merged card", env.GetWorkflowError(), reports, failed)
 			}
 		})
+	}
+}
+
+// The heal pass keeps the loop of each bump run in flight alive: an
+// execution that failed or is gone is started again with the run's input,
+// one that runs is left alone, and one that completed without ending the
+// run has its run ended failed. A run whose loop no execution was named
+// for yet is left alone.
+func TestHealBumpRunsKeepsTheLoopAlive(t *testing.T) {
+	for name, c := range map[string]struct {
+		status  string
+		started int
+		ended   string
+	}{
+		"running":             {status: ExecutionRunning},
+		"failed or ended":     {status: ExecutionDead, started: 1},
+		"gone":                {status: ExecutionGone, started: 1},
+		"done, run left open": {status: ExecutionDone, ended: "failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := trialRun(t)
+			ctx := context.Background()
+			due := time.Now()
+			in := RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: due}
+			if _, err := b.r.RoutineRun(ctx, in); err != nil {
+				t.Fatal(err)
+			}
+			healBumpRuns(ctx, b.store, b.wf)
+			if len(b.wf.routineRuns) != 0 {
+				t.Fatalf("started %v: a run whose loop names no execution is left alone", b.wf.routineRuns)
+			}
+			if err := b.store.SetBumpLoopRun(ctx, codeProject, "weekly-bump", 1, "routine/w", "run-1"); err != nil {
+				t.Fatal(err)
+			}
+			b.wf.executionStatus = map[string]string{"routine/w run-1": c.status}
+			// each pass of a dead execution asks for one start, which Temporal
+			// refuses while the execution it started runs; two passes of a
+			// live or an ended run start nothing
+			healBumpRuns(ctx, b.store, b.wf)
+			if c.started == 0 {
+				healBumpRuns(ctx, b.store, b.wf)
+			}
+			run := b.store.routineRuns[codeProject+"/weekly-bump"][0]
+			switch {
+			case len(b.wf.routineRuns) != c.started:
+				t.Errorf("started %v, want %d starts", b.wf.routineRuns, c.started)
+			case c.started == 1 && (b.wf.routineRuns[0].Project != codeProject || b.wf.routineRuns[0].Routine != "weekly-bump" || !b.wf.routineRuns[0].Due.Equal(due)):
+				t.Errorf("started %+v: want the run's own input", b.wf.routineRuns[0])
+			}
+			if (run.Ended.IsZero() && c.ended != "") || (!run.Ended.IsZero() && (run.Outcome != c.ended || run.Note != "the loop's workflow completed without ending the run")) {
+				t.Errorf("run %+v: want outcome %q", run, c.ended)
+			}
+		})
+	}
+}
+
+// A run's activity that hands a loop over, at the run's first filing and at
+// each later start of its workflow, names the execution it runs in as the
+// one that runs the loop, so the heal pass finds that execution again.
+func TestTheRunsActivityNamesItsExecution(t *testing.T) {
+	b := trialRun(t)
+	in := RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: time.Now()}
+	// once runs the run's activity in its own workflow, as each start of
+	// the routine's run's workflow does, with that start's workflow id
+	start := 0
+	once := func() RoutineRunResult {
+		start++
+		var ts testsuite.WorkflowTestSuite
+		env := ts.NewTestWorkflowEnvironment()
+		env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: fmt.Sprintf("routine/start-%d", start)})
+		env.RegisterWorkflowWithOptions(func(ctx workflow.Context) error {
+			return workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, finishOptions()), "run").Get(ctx, nil)
+		}, workflow.RegisterOptions{Name: "run"})
+		var res RoutineRunResult
+		env.RegisterActivityWithOptions(func(ctx context.Context) error {
+			var err error
+			res, err = b.r.RoutineRun(ctx, in)
+			return err
+		}, activity.RegisterOptions{Name: "run"})
+		env.ExecuteWorkflow("run")
+		if err := env.GetWorkflowError(); err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	named := func() string { return b.store.routineRuns[codeProject+"/weekly-bump"][0].LoopWorkflowID }
+	// the first start files the card and names its execution; each later
+	// start finds the run in flight, hands its loop over and names that
+	// start's execution in its place
+	if res := once(); res.Bump == nil || res.Outcome != "filed" || named() != "routine/start-1" {
+		t.Fatalf("the first start %+v, named %q: want the card filed and the execution named", res, named())
+	}
+	for n := 2; n <= 3; n++ {
+		if res := once(); res.Outcome != "filed" || res.Bump == nil || named() != fmt.Sprintf("routine/start-%d", n) {
+			t.Fatalf("the start %d %+v, named %q: want the run in flight handed to its loop and named anew", n, res, named())
+		}
+	}
+	if run := b.store.routineRuns[codeProject+"/weekly-bump"][0]; run.LoopRunID != "default-test-run-id" || len(b.store.tasks) != 1 || len(b.forge.pulls) != 1 {
+		t.Errorf("run %+v, tasks %d, pulls %d: want the execution's run id and nothing filed twice", run, len(b.store.tasks), len(b.forge.pulls))
 	}
 }
