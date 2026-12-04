@@ -20,6 +20,7 @@ import (
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -347,39 +348,6 @@ func loopText(m agentdoc.Message) string {
 	return sb.String()
 }
 
-// agentDocLoopAnswer writes one completion the way the gateway's model
-// route answers a provider: streamed as SSE when the caller asked for a
-// stream, one JSON body otherwise. A tool set answers a tool call; plain
-// text ends the session.
-func agentDocLoopAnswer(w http.ResponseWriter, stream bool, n int, tool, command, text string) {
-	usage := map[string]any{"prompt_tokens": 120, "completion_tokens": 45, "total_tokens": 165}
-	finish, delta := "stop", map[string]any{"role": "assistant", "content": text}
-	if tool != "" {
-		args, _ := json.Marshal(map[string]string{"command": command, "description": "fixture step"})
-		finish, delta = "tool_calls", map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
-			"index": 0, "id": fmt.Sprintf("call_%d", n), "type": "function",
-			"function": map[string]any{"name": tool, "arguments": string(args)}}}}
-	}
-	if !stream {
-		w.Header().Set("Content-Type", "application/json")
-		msg := map[string]any{"role": "assistant", "content": text}
-		// #nosec G104 -- the recorder hung up; the truncated capture fails the run it belongs to
-		json.NewEncoder(w).Encode(map[string]any{"id": "cmpl", "object": "chat.completion", "created": 1, "model": "factory-main",
-			"choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": "stop"}}, "usage": usage})
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	for _, chunk := range []map[string]any{
-		{"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": nil}}},
-		{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": finish}}, "usage": usage},
-	} {
-		chunk["id"], chunk["object"], chunk["created"], chunk["model"] = "cmpl", "chat.completion.chunk", 1, "factory-main"
-		b, _ := json.Marshal(chunk)
-		fmt.Fprintf(w, "data: %s\n\n", b)
-	}
-	fmt.Fprint(w, "data: [DONE]\n\n")
-}
-
 // agentDocLoopModel is the capture's scripted model: it answers the
 // session's calls — the responder's first with a bash step, so its page
 // holds the turn after a writer's message; every call's last answer a
@@ -423,9 +391,9 @@ func (f *agentDocLoopModel) serve(w http.ResponseWriter, r *http.Request) {
 			f.pushErr = err
 			f.mu.Unlock()
 		}
-		agentDocLoopAnswer(w, req.Stream, n, "bash", "echo fixture-answer", "")
+		fakemodel.Answer(w, req.Stream, n, "bash", map[string]string{"command": "echo fixture-answer", "description": "fixture step"}, "")
 	default:
-		agentDocLoopAnswer(w, req.Stream, n, "", "", "The note names the skipped rows; the session ends here.")
+		fakemodel.Answer(w, req.Stream, n, "", nil, "The note names the skipped rows; the session ends here.")
 	}
 }
 
