@@ -238,7 +238,8 @@ activities, each with a timeline step and a comment on the pull request:
    its run at main flagged opens without a blind try. The event also
    carries the proof's result and output at main when the prover filed
    it (`at_main`, `at_main_output`), and the card's drawer shows them
-   beside the opened proof's code. An opened proof
+   beside the opened proof's code, with the review model's judgment of
+   it in one sentence. An opened proof
    that runs red, or whose file is gone or not at its path in the head,
    is a finding.
    A judgement or human criterion's proof writes an artifact, which the

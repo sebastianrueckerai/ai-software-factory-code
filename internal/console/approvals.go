@@ -107,10 +107,10 @@ type approvalCard struct {
 // code, and the pull request's version at the request's head when it
 // differs. Missing: the pull request holds no file at the path. AtMain
 // (PlanProof.AtMain) and AtMainOutput are its run at main when the prover
-// filed it.
+// filed it, Judged the review model's judgment of it (PlanProof.JudgedLine).
 type proofView struct {
 	Criterion, Path, Original, Repository string
-	AtMain, AtMainOutput                  string
+	AtMain, AtMainOutput, Judged          string
 	Missing, Changed                      bool
 }
 
@@ -281,7 +281,7 @@ func (c *Console) openedProofsOf(ctx context.Context, a actor, t factoryd.Task, 
 		if err != nil {
 			return nil, err
 		}
-		v := proofView{Criterion: cmp.Or(pp.Criterion, pp.ID), Path: pp.Path, Original: pp.Code, AtMain: pp.AtMain(), AtMainOutput: pp.Output}
+		v := proofView{Criterion: cmp.Or(pp.Criterion, pp.ID), Path: pp.Path, Original: pp.Code, AtMain: pp.AtMain(), AtMainOutput: pp.Output, Judged: pp.JudgedLine()}
 		var raw []byte
 		err = c.as(ctx, a.s, http.MethodGet, route, nil, http.StatusOK, &raw)
 		switch ae := (*apiError)(nil); {
