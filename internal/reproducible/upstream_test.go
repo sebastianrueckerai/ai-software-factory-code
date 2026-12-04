@@ -144,8 +144,8 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 	// the weekly bump moves it there and touches nothing under .forgejo/:
 	// one read per image job, no literal in env, one moby/buildkit line to read
 	buildkitRead := "BUILDKIT=" + store + "$(awk '$1 ~ /^docker\\.io\\/moby\\/buildkit:/ {print $1; exit}' upstream-images.txt)"
-	if n := strings.Count(string(ci), buildkitRead); n != 3 {
-		t.Errorf("ci.yml: %d image jobs read BUILDKIT from upstream-images.txt, want 3", n)
+	if n := strings.Count(string(ci), buildkitRead); n != 4 {
+		t.Errorf("ci.yml: %d image jobs read BUILDKIT from upstream-images.txt, want 4", n)
 	}
 	if v, ok := workflow.Env["BUILDKIT"]; ok {
 		t.Errorf("ci.yml: BUILDKIT=%s in env, want each image job to read it from upstream-images.txt", v)
