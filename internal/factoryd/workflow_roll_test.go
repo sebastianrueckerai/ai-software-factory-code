@@ -181,7 +181,7 @@ func TestWorkflowRollReviewsAfterChecks(t *testing.T) {
 // a roll, and the next green commit opens the next.
 func TestWorkflowRollFailsOnFindingsItCannotAnswer(t *testing.T) {
 	g, commits := newRollHarness(t, "r1")
-	red := "check \"pr / test (pull_request)\": failure"
+	red := "check \"pr / check (pull_request)\": failure"
 	g.onChecks(ChecksResult{State: ChecksFailure, Findings: []string{red}})
 	if final := g.run(t); final != "failed" {
 		t.Fatalf("final = %q", final)

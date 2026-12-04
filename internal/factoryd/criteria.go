@@ -126,7 +126,7 @@ func (c criterionRun) flagged() bool { return c.state() == proofBlind && c.store
 // gateRuns are the runs the gate makes for p's criteria on its proof
 // rows, in plan order, then the stored and opened hold-outs in idx order:
 // an invariant makes no pod run: its verdict is the head's required
-// checks, whose test job runs the packages the diff reaches; any other criterion and
+// checks, whose check job tests the packages the diff reaches; any other criterion and
 // a hold-out run their stored proof blind with its file (a flagged one
 // makes no run and opens), or their opened one by suite and name from the
 // tree. A carried test criterion (kind test naming its suite and its

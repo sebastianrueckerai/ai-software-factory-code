@@ -456,8 +456,8 @@ type rollForgejo struct {
 	deleted       []string         // the fork branches deleted
 }
 
-// testContext is main CI's test job's commit-status context.
-const testContext = "ci / test (push)"
+// testContext is main CI's check job's commit-status context.
+const testContext = "ci / check (push)"
 
 // job tells a job page the fake serves: one with a log, though empty, or
 // one whose log is unreadable.

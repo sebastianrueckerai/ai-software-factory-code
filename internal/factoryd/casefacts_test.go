@@ -60,7 +60,7 @@ func newFactsRig(t *testing.T) factsRig {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		fmt.Fprint(w, `{"state":"success","statuses":[{"status":"success","context":"ci / test"}]}`)
+		fmt.Fprint(w, `{"state":"success","statuses":[{"status":"success","context":"ci / check"}]}`)
 	}))
 	t.Cleanup(forge.Close)
 	v := policy.Version{ID: 7, Tree: projectTree(t)}

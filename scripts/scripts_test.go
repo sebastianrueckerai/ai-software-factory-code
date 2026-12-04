@@ -9,10 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // A module of four packages: b imports a, c imports a only in its tests,
@@ -159,6 +162,99 @@ func TestPullRequestJobsKeepTheirTimeoutFormatNamesAndBuildLog(t *testing.T) {
 		if !strings.Contains(pr, line) {
 			t.Errorf("pr.yml lacks %q", line)
 		}
+	}
+}
+
+// A pull request starts one pod that checks it: pr.yml's job check runs
+// gofmt, go vet, gosec, govulncheck, the tests and the rolled release's
+// store tests in that order, and each step after gofmt runs when a step
+// before it failed, so one run names every fault. Main's job of the same
+// checks has the same name: the checks gate names a head's red check as
+// also red on main by the job's name. No job and no step of pr.yml and
+// ci.yml carries continue-on-error: a failed step fails its job, so the
+// check is red.
+func TestOnePodChecksAPullRequest(t *testing.T) {
+	type job struct {
+		RunsOn          string `yaml:"runs-on"`
+		ContinueOnError any    `yaml:"continue-on-error"`
+		Steps           []struct {
+			Name            string `yaml:"name"`
+			Uses            string `yaml:"uses"`
+			If              string `yaml:"if"`
+			ContinueOnError any    `yaml:"continue-on-error"`
+		} `yaml:"steps"`
+	}
+	read := func(f string) map[string]job {
+		raw, err := os.ReadFile("../.forgejo/workflows/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wf struct {
+			Jobs map[string]job `yaml:"jobs"`
+		}
+		if err := yaml.Unmarshal(raw, &wf); err != nil {
+			t.Fatal(err)
+		}
+		for name, j := range wf.Jobs {
+			if j.ContinueOnError != nil {
+				t.Errorf("%s: job %s carries continue-on-error", f, name)
+			}
+			for i, st := range j.Steps {
+				if st.ContinueOnError != nil {
+					t.Errorf("%s: step %d (%q) of job %s carries continue-on-error", f, i, st.Name, name)
+				}
+			}
+		}
+		return wf.Jobs
+	}
+	pr := read("pr.yml")
+	var names []string
+	for name := range pr {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	if want := []string{"changes", "check", "image-build", "job-env-audit"}; !slices.Equal(names, want) {
+		t.Errorf("pr.yml jobs = %v, want %v", names, want)
+	}
+	check := pr["check"]
+	if check.RunsOn != "pr-untrusted" {
+		t.Errorf("check runs on %q, want pr-untrusted", check.RunsOn)
+	}
+	want := []string{
+		"gofmt names the files it would change",
+		"go vet",
+		"gosec",
+		"govulncheck",
+		"select the packages the diff reaches",
+		"test the affected packages",
+		"the store tests of the rolled release on this schema",
+	}
+	var got []string
+	for i, st := range check.Steps {
+		switch {
+		case i == 0:
+			if st.Uses != "actions/checkout@v4" {
+				t.Errorf("check's first step uses %q, want the checkout", st.Uses)
+			}
+		case i == 1:
+			got = append(got, st.Name)
+			if st.If != "" {
+				t.Errorf("step %q runs if %q, want always as the first check", st.Name, st.If)
+			}
+		default:
+			if st.Name != "" {
+				got = append(got, st.Name)
+			}
+			if st.If != "always()" {
+				t.Errorf("step %d (%q) runs if %q, want always()", i, st.Name, st.If)
+			}
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("check's steps = %q, want %q", got, want)
+	}
+	if _, ok := read("ci.yml")["check"]; !ok {
+		t.Error("ci.yml has no job check: a head's red check names main's red check by its job name")
 	}
 }
 
@@ -364,7 +460,7 @@ func TestGosecRefusesAPackagePastTheLimit(t *testing.T) {
 }
 
 // Every gosec run goes through .forgejo/gosec.sh, which no agent branch may
-// change, from the checkout: bash check, pr.yml's security job and main's
+// change, from the checkout: bash check, pr.yml's check job and main's
 // CI.
 func TestEveryGosecRunGoesThroughTheScript(t *testing.T) {
 	for _, f := range []string{"../check", "../.forgejo/workflows/pr.yml", "../.forgejo/workflows/ci.yml"} {

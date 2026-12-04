@@ -428,7 +428,7 @@ func TestFactoryPRCardWithoutItsPullRequestFails(t *testing.T) {
 // go to a human's approval, whose card names each once; no session runs
 // and the card never fails for want of an agent. The approval merges it.
 func TestFactoryPRCardTakesItsFindingsToAHuman(t *testing.T) {
-	red := "check \"pr / test (pull_request)\": failure"
+	red := "check \"pr / check (pull_request)\": failure"
 	concern := "ci.yml: the smoke job has no trigger"
 	factoryCard := func(g *gateHarness) {
 		g.review = Review{Verdict: "concerns", Summary: "the smoke job never runs", Findings: []string{concern}}
@@ -456,7 +456,7 @@ func TestFactoryPRCardTakesItsFindingsToAHuman(t *testing.T) {
 // commit, waits for them and asks again, and on green the approval merges
 // the new head.
 func TestFactoryPRCardRerunsItsRedChecks(t *testing.T) {
-	red := "check \"pr / test (pull_request)\": failure"
+	red := "check \"pr / check (pull_request)\": failure"
 	g := newGateHarness(t, func(g *gateHarness) {
 		g.state = RunState{Status: "queued", FactoryPR: true, Source: SourceTemplateUpdate, PR: PullRequest{Number: 9}, Head: "c7"}
 	})
@@ -511,7 +511,7 @@ func TestFactoryPRCardWaitsOutItsPendingHead(t *testing.T) {
 // the console answers with the re-run and the close in place of a merge,
 // and a re-run asks again on the green head it makes.
 func TestFactoryPRCardWaitsOutItsPendingHeadToRed(t *testing.T) {
-	red := `check "pr / test": failure — 1 test failed (https://git.example/sf/r/actions/runs/95)`
+	red := `check "pr / check": failure — 1 test failed (https://git.example/sf/r/actions/runs/95)`
 	pending := `no check has reported on c7 yet`
 	g := newGateHarness(t, func(g *gateHarness) {
 		g.state = RunState{Status: "queued", FactoryPR: true, Source: SourceTemplateUpdate, PR: PullRequest{Number: 9}, Head: "c7"}

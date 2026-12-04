@@ -842,21 +842,21 @@ func statusBody(state string, statuses ...[4]string) string {
 }
 
 func TestWaitChecksMapsCombinedStatus(t *testing.T) {
-	test := [4]string{"failure", "pr / test (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"}
+	test := [4]string{"failure", "pr / check (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"}
 	skipped := [4]string{"skipped", "pr / image-build", "", "Has been skipped"}
 	for name, tc := range map[string]struct {
 		statuses []string
 		want     ChecksState
 		findings int
 	}{
-		"no status yet, then pending, then green": {[]string{statusBody(""), statusBody("pending", [4]string{"pending", "pr / test", "", ""}),
-			statusBody("success", [4]string{"success", "pr / test", "", ""})}, ChecksSuccess, 0},
+		"no status yet, then pending, then green": {[]string{statusBody(""), statusBody("pending", [4]string{"pending", "pr / check", "", ""}),
+			statusBody("success", [4]string{"success", "pr / check", "", ""})}, ChecksSuccess, 0},
 		"a failed job settles it while others run": {[]string{statusBody("failure", test, [4]string{"pending", "pr / image-build", "", ""})}, ChecksFailure, 1},
-		"error counts as failure":                  {[]string{statusBody("error", [4]string{"error", "pr / vet", "", "boom"})}, ChecksFailure, 1},
-		"warning passes":                           {[]string{statusBody("warning", [4]string{"warning", "pr / vet", "", ""})}, ChecksSuccess, 0},
+		"error counts as failure":                  {[]string{statusBody("error", [4]string{"error", "pr / changes", "", "boom"})}, ChecksFailure, 1},
+		"warning passes":                           {[]string{statusBody("warning", [4]string{"warning", "pr / changes", "", ""})}, ChecksSuccess, 0},
 		// Forgejo 16 on: a skipped job reports skipped, which ranks above success
-		"a skipped job beside a green one passes": {[]string{statusBody("success", [4]string{"success", "pr / test", "", ""}, skipped)}, ChecksSuccess, 0},
-		"all skipped passes":                      {[]string{statusBody("skipped", skipped, [4]string{"skipped", "pr / vet", "", ""})}, ChecksSuccess, 0},
+		"a skipped job beside a green one passes": {[]string{statusBody("success", [4]string{"success", "pr / check", "", ""}, skipped)}, ChecksSuccess, 0},
+		"all skipped passes":                      {[]string{statusBody("skipped", skipped, [4]string{"skipped", "pr / changes", "", ""})}, ChecksSuccess, 0},
 		"a skipped job beside a failed one fails": {[]string{statusBody("failure", test, skipped)}, ChecksFailure, 1},
 	} {
 		fj := &prForgejo{statuses: tc.statuses}
@@ -877,14 +877,14 @@ func TestWaitChecksMapsCombinedStatus(t *testing.T) {
 	var res ChecksResult
 	val, _ := execActivity(t, r, ActivityWaitChecks, "t1", "c1")
 	val.Get(&res)
-	want := `check "pr / test (pull_request)": failure — Failure after 2m (https://git.example.org/sf/repo/actions/runs/7/jobs/0)`
+	want := `check "pr / check (pull_request)": failure — Failure after 2m (https://git.example.org/sf/repo/actions/runs/7/jobs/0)`
 	if len(res.Findings) != 1 || res.Findings[0] != want {
 		t.Fatalf("findings = %q, want %q", res.Findings, want)
 	}
 	// and with main green on its own head, the finding stays as it is
 	fjGreen := &prForgejo{statusesBySHA: map[string][]string{
 		"c1": {statusBody("failure", test)},
-		"m1": {statusBody("success", [4]string{"success", "pr / test (pull_request)", "", ""})},
+		"m1": {statusBody("success", [4]string{"success", "pr / check (pull_request)", "", ""})},
 	}, mainHead: "m1"}
 	r2, _, _ := newActivityRunner(t, prTask, fjGreen)
 	r2.forgejo.PublicURL = "https://git.example.org"
@@ -903,11 +903,11 @@ func TestWaitChecksMapsCombinedStatus(t *testing.T) {
 func TestHeadChecksReadsTheHeadOnce(t *testing.T) {
 	fj := &prForgejo{
 		statusesBySHA: map[string][]string{
-			"c1": {statusBody("success", [4]string{"success", "pr / test", "", ""})},
-			"m1": {statusBody("failure", [4]string{"failure", "pr / vet-and-format", "/sf/repo/actions/runs/7/jobs/0", "go vet failed"})},
+			"c1": {statusBody("success", [4]string{"success", "pr / check", "", ""})},
+			"m1": {statusBody("failure", [4]string{"failure", "pr / check", "/sf/repo/actions/runs/7/jobs/0", "go vet failed"})},
 			"p1": {statusBody("pending",
-				[4]string{"success", "pr / vet", "", ""},
-				[4]string{"pending", "pr / test", "", "running"})},
+				[4]string{"success", "pr / changes", "", ""},
+				[4]string{"pending", "pr / check", "", "running"})},
 		},
 		statuses: []string{statusBody("")},
 	}
@@ -926,11 +926,11 @@ func TestHeadChecksReadsTheHeadOnce(t *testing.T) {
 		t.Fatalf("c1 = %+v, want green with no findings", res)
 	}
 	if res := head(t, "m1"); res.State != ChecksFailure || len(res.Findings) != 1 ||
-		res.Findings[0] != `check "pr / vet-and-format": failure — go vet failed (https://git.example.org/sf/repo/actions/runs/7/jobs/0)` {
+		res.Findings[0] != `check "pr / check": failure — go vet failed (https://git.example.org/sf/repo/actions/runs/7/jobs/0)` {
 		t.Fatalf("m1 = %+v, want the failing check as the checks wait reports it", res)
 	}
 	if res := head(t, "p1"); res.State != ChecksPending || len(res.Findings) != 1 ||
-		res.Findings[0] != `check "pr / test" is still pending on p1 (running)` {
+		res.Findings[0] != `check "pr / check" is still pending on p1 (running)` {
 		t.Fatalf("p1 = %+v, want pending with the pending check named", res)
 	}
 	if res := head(t, "n0"); res.State != ChecksPending || len(res.Findings) != 1 ||
@@ -946,7 +946,7 @@ func TestHeadChecksReadsTheHeadOnce(t *testing.T) {
 // runner or for a job before it. One job that started, one that ended, or
 // no status at all says nothing of the runners.
 func TestNoRunnerTookAJob(t *testing.T) {
-	waits := CommitStatus{State: "pending", Context: "pr / test", Description: "Waiting to run"}
+	waits := CommitStatus{State: "pending", Context: "pr / check", Description: "Waiting to run"}
 	blocked := CommitStatus{State: "pending", Context: "pr / image-build", Description: "Blocked by required conditions"}
 	for name, tc := range map[string]struct {
 		statuses []CommitStatus
@@ -955,8 +955,8 @@ func TestNoRunnerTookAJob(t *testing.T) {
 		"every job waits for a runner":   {[]CommitStatus{waits, waits}, true},
 		"one waits for a job before it":  {[]CommitStatus{waits, blocked}, true},
 		"only a blocked job":             {[]CommitStatus{blocked}, false},
-		"one started":                    {[]CommitStatus{waits, {State: "pending", Context: "pr / vet", Description: "Has started running"}}, false},
-		"one ended":                      {[]CommitStatus{waits, {State: "success", Context: "pr / vet", Description: "Successful in 4s"}}, false},
+		"one started":                    {[]CommitStatus{waits, {State: "pending", Context: "pr / changes", Description: "Has started running"}}, false},
+		"one ended":                      {[]CommitStatus{waits, {State: "success", Context: "pr / changes", Description: "Successful in 4s"}}, false},
 		"no status":                      {nil, false},
 		"a pending status of another CI": {[]CommitStatus{{State: "pending", Context: "flux"}}, false},
 	} {
@@ -971,12 +971,12 @@ func TestNoRunnerTookAJob(t *testing.T) {
 func TestASkippedCheckBesideAPendingOnePends(t *testing.T) {
 	cs := CombinedStatus{State: "pending", Statuses: []CommitStatus{
 		{State: "skipped", Context: "pr / image-build", Description: "Has been skipped"},
-		{State: "pending", Context: "pr / test", Description: "Has started running"},
+		{State: "pending", Context: "pr / check", Description: "Has started running"},
 	}}
 	if res := checksResult(cs, "", nil); res.State != "" {
 		t.Fatalf("checksResult = %+v, want still pending", res)
 	}
-	want := []string{`check "pr / test" is still pending on p1 (Has started running)`}
+	want := []string{`check "pr / check" is still pending on p1 (Has started running)`}
 	if got := pendingCheckFindings("p1", cs); !slices.Equal(got, want) {
 		t.Fatalf("findings = %q, want %q", got, want)
 	}
@@ -1085,17 +1085,17 @@ func TestWaitChecksExcerptIsForgejosFailedSteps(t *testing.T) {
 // A head failure main does not share keeps today's finding, with no note:
 // main runs the check green, under its own push context.
 func TestWaitChecksKeepsFindingWhenMainGreen(t *testing.T) {
-	headFail := [4]string{"failure", "pr / test (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"}
+	headFail := [4]string{"failure", "pr / check (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"}
 	fj := &prForgejo{
 		statusesBySHA: map[string][]string{
 			"c1": {statusBody("failure", headFail)},
-			"m1": {statusBody("success", [4]string{"success", "ci / test (push)", "", ""})},
+			"m1": {statusBody("success", [4]string{"success", "ci / check (push)", "", ""})},
 		},
 		mainHead: "m1",
 	}
 	r, _, _ := newActivityRunner(t, prTask, fj)
 	r.forgejo.PublicURL = "https://git.example.org"
-	want := `check "pr / test (pull_request)": failure — Failure after 2m (https://git.example.org/sf/repo/actions/runs/7/jobs/0)`
+	want := `check "pr / check (pull_request)": failure — Failure after 2m (https://git.example.org/sf/repo/actions/runs/7/jobs/0)`
 	var res ChecksResult
 	val, err := execActivity(t, r, ActivityWaitChecks, "t1", "c1")
 	if err != nil || val.Get(&res) != nil {
@@ -1110,7 +1110,7 @@ func TestWaitChecksKeepsFindingWhenMainGreen(t *testing.T) {
 // reported on, and a main head that reads empty, leave the head's finding
 // as today's refusal — never a false "also failing on main".
 func TestWaitChecksMissingMainRunIsPassing(t *testing.T) {
-	headFail := [4]string{"failure", "pr / test (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"}
+	headFail := [4]string{"failure", "pr / check (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"}
 	for name, fj := range map[string]*prForgejo{
 		"no check has reported on main's head": {
 			statusesBySHA: map[string][]string{
@@ -1125,7 +1125,7 @@ func TestWaitChecksMissingMainRunIsPassing(t *testing.T) {
 	} {
 		r, _, _ := newActivityRunner(t, prTask, fj)
 		r.forgejo.PublicURL = "https://git.example.org"
-		want := `check "pr / test (pull_request)": failure — Failure after 2m (https://git.example.org/sf/repo/actions/runs/7/jobs/0)`
+		want := `check "pr / check (pull_request)": failure — Failure after 2m (https://git.example.org/sf/repo/actions/runs/7/jobs/0)`
 		var res ChecksResult
 		val, err := execActivity(t, r, ActivityWaitChecks, "t1", "c1")
 		if err != nil || val.Get(&res) != nil {
@@ -1142,8 +1142,8 @@ func TestWaitChecksMissingMainRunIsPassing(t *testing.T) {
 func TestWaitChecksGreenHeadUntouched(t *testing.T) {
 	fj := &prForgejo{
 		statusesBySHA: map[string][]string{
-			"c1": {statusBody("success", [4]string{"success", "pr / test (pull_request)", "", ""})},
-			"m1": {statusBody("failure", [4]string{"failure", "ci / test (push)", "", ""})},
+			"c1": {statusBody("success", [4]string{"success", "pr / check (pull_request)", "", ""})},
+			"m1": {statusBody("failure", [4]string{"failure", "ci / check (push)", "", ""})},
 		},
 		mainHead: "m1",
 	}
@@ -1183,9 +1183,9 @@ func TestChecksFindingCarriesExcerpt(t *testing.T) {
 // findings, so it passes none).
 func TestChecksFindingSkipsUnreadableLog(t *testing.T) {
 	cs := CombinedStatus{State: "failure", Statuses: []CommitStatus{
-		{State: "failure", Context: "pr / test", TargetURL: "/sf/repo/actions/runs/7/jobs/0", Description: "Failure after 2m"},
+		{State: "failure", Context: "pr / check", TargetURL: "/sf/repo/actions/runs/7/jobs/0", Description: "Failure after 2m"},
 	}}
-	want := `check "pr / test": failure — Failure after 2m (https://git.example.org/sf/repo/actions/runs/7/jobs/0)`
+	want := `check "pr / check": failure — Failure after 2m (https://git.example.org/sf/repo/actions/runs/7/jobs/0)`
 	failing := checksResult(cs, "https://git.example.org", func(string) (string, error) { return "", errForgejoNotFound })
 	if len(failing.Findings) != 1 || failing.Findings[0] != want {
 		t.Fatalf("findings (failing fetch) = %q, want %q", failing.Findings, want)
@@ -1271,7 +1271,7 @@ func TestLogTailRuneSafeCut(t *testing.T) {
 // target_url could otherwise send the bot's broadly-collaborating session
 // fetching another project's log (M1, review-task115.md).
 func TestWaitChecksRejectsForeignLogTarget(t *testing.T) {
-	foreign := [4]string{"failure", "pr / test", "https://evil.example/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"}
+	foreign := [4]string{"failure", "pr / check", "https://evil.example/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"}
 	fj := &prForgejo{statuses: []string{statusBody("failure", foreign)}}
 	r, _, _ := newActivityRunner(t, prTask, fj)
 	var res ChecksResult
@@ -1301,7 +1301,7 @@ func TestWaitChecksRecordsTheHeadsJobs(t *testing.T) {
 
 func testWaitChecksRecordsTheHeadsJobs(t *testing.T, factory bool) {
 	head := "c62cd2d1ad2dd06b8e73354a0ff07fde47321184"
-	fj := &prForgejo{statuses: []string{statusBody("success", [4]string{"success", "pr / test", "", ""})}, tasks: "actions-tasks-3.json"}
+	fj := &prForgejo{statuses: []string{statusBody("success", [4]string{"success", "pr / check", "", ""})}, tasks: "actions-tasks-3.json"}
 	r, store, objects := newActivityRunner(t, prTask, fj)
 	if factory {
 		fj.tasksAuth, r.forgejo.ProjectsToken = "projects-tok", "projects-tok"
@@ -1321,8 +1321,8 @@ func testWaitChecksRecordsTheHeadsJobs(t *testing.T, factory bool) {
 		t.Fatalf("timeline %s: %v", timeline, err)
 	}
 	want := []map[string]any{
-		{"name": "test", "status": "success", "run_s": 258.0},
-		{"name": "vet-and-format", "status": "success", "run_s": 146.0},
+		{"name": "check", "status": "success", "run_s": 258.0},
+		{"name": "job-env-audit", "status": "success", "run_s": 146.0},
 		{"name": "image-build", "status": "success", "queue_s": 40.0, "run_s": 53.0},
 	}
 	if !reflect.DeepEqual(step.Jobs, want) {
@@ -4620,7 +4620,7 @@ func TestTheFloorIsRoundedUpWhereItIsRead(t *testing.T) {
 	}
 }
 
-// killedRig is a head whose check "pr / test" fails in run 7, a job of the
+// killedRig is a head whose check "pr / check" fails in run 7, a job of the
 // project's own repository: statuses are what each poll reads, jobs what
 // each read of the run's jobs lists.
 func killedRig(t *testing.T, statuses []string, jobs ...[]ActionJob) (*Runner, *prForgejo, *fakeObjectStore) {
@@ -4643,8 +4643,8 @@ func killedRig(t *testing.T, statuses []string, jobs ...[]ActionJob) (*Runner, *
 }
 
 var (
-	killedFail = statusBody("failure", [4]string{"failure", "pr / test (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"})
-	killedOK   = statusBody("success", [4]string{"success", "pr / test (pull_request)", "", ""})
+	killedFail = statusBody("failure", [4]string{"failure", "pr / check (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"})
+	killedOK   = statusBody("success", [4]string{"success", "pr / check (pull_request)", "", ""})
 )
 
 func waitChecksOf(t *testing.T, r *Runner) ChecksResult {
@@ -4674,8 +4674,8 @@ func checksDetail(t *testing.T, objects *fakeObjectStore) map[string]any {
 // success when it passes, the re-run in its detail.
 func TestWaitChecksRerunsAKilledJobOnceAndPasses(t *testing.T) {
 	r, fj, objects := killedRig(t, []string{killedFail, killedFail, killedOK},
-		[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}},
-		[]ActionJob{{ID: 11, Name: "test", Status: "running", Attempt: 2}})
+		[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}},
+		[]ActionJob{{ID: 11, Name: "check", Status: "running", Attempt: 2}})
 	res := waitChecksOf(t, r)
 	if res.State != ChecksSuccess || len(res.Findings) != 0 {
 		t.Fatalf("result = %+v, want success", res)
@@ -4683,7 +4683,7 @@ func TestWaitChecksRerunsAKilledJobOnceAndPasses(t *testing.T) {
 	if !reflect.DeepEqual(fj.reruns, []int64{11}) {
 		t.Fatalf("rerun POSTs = %v, want [11]", fj.reruns)
 	}
-	want := []any{map[string]any{"job": "test", "run": 7.0, "attempt": 2.0}}
+	want := []any{map[string]any{"job": "check", "run": 7.0, "attempt": 2.0}}
 	if got := checksDetail(t, objects)["reran"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("detail reran = %v, want %v", got, want)
 	}
@@ -4697,15 +4697,15 @@ func TestWaitChecksRedAfterTheOneRerun(t *testing.T) {
 		log  string
 		want string
 	}{
-		"killed again": {"go vet ./...\nsignal: killed\n", `job "test" of CI run 7 was killed again (signal: killed) at attempt 2, its one re-run: no second re-run follows`},
-		"oom":          {"OOMKilled\n", `job "test" of CI run 7 was killed again (OOMKilled) at attempt 2, its one re-run: no second re-run follows`},
-		"exit 137":     {"exit code 137\n", `job "test" of CI run 7 was killed again (exit code 137) at attempt 2, its one re-run: no second re-run follows`},
-		"real failure": {"--- FAIL: TestX\nFAIL\n", `job "test" of CI run 7 failed again at attempt 2, its re-run: a test failure, not a kill`},
+		"killed again": {"go vet ./...\nsignal: killed\n", `job "check" of CI run 7 was killed again (signal: killed) at attempt 2, its one re-run: no second re-run follows`},
+		"oom":          {"OOMKilled\n", `job "check" of CI run 7 was killed again (OOMKilled) at attempt 2, its one re-run: no second re-run follows`},
+		"exit 137":     {"exit code 137\n", `job "check" of CI run 7 was killed again (exit code 137) at attempt 2, its one re-run: no second re-run follows`},
+		"real failure": {"--- FAIL: TestX\nFAIL\n", `job "check" of CI run 7 failed again at attempt 2, its re-run: a test failure, not a kill`},
 	} {
 		r, fj, _ := killedRig(t, []string{killedFail},
-			[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}},
-			[]ActionJob{{ID: 11, Name: "test", Status: "waiting", Attempt: 1}},
-			[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 2}})
+			[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}},
+			[]ActionJob{{ID: 11, Name: "check", Status: "waiting", Attempt: 1}},
+			[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 2}})
 		fj.jobLogs["11/2"] = tc.log
 		res := waitChecksOf(t, r)
 		if res.State != ChecksFailure || len(res.Findings) != 2 || res.Findings[1] != tc.want {
@@ -4724,24 +4724,24 @@ func TestWaitChecksRedAfterTheOneRerun(t *testing.T) {
 func TestWaitChecksRerunsAJobWhoseRunnerDied(t *testing.T) {
 	cut := "2026-11-11T09:00:00.0000000Z ok  \tpkg/a\t1.2s\n2026-11-11T09:00:01.0000000Z ok  \tpkg/b\t3.4s\n"
 	r, fj, objects := killedRig(t, []string{killedFail, killedFail, killedOK},
-		[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}},
-		[]ActionJob{{ID: 11, Name: "test", Status: "running", Attempt: 2}})
+		[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}},
+		[]ActionJob{{ID: 11, Name: "check", Status: "running", Attempt: 2}})
 	fj.jobLogs["11/1"] = cut
 	if res := waitChecksOf(t, r); res.State != ChecksSuccess || !reflect.DeepEqual(fj.reruns, []int64{11}) {
 		t.Fatalf("result = %+v, reruns = %v, want success after one re-run", res, fj.reruns)
 	}
-	want := []any{map[string]any{"job": "test", "run": 7.0, "attempt": 2.0}}
+	want := []any{map[string]any{"job": "check", "run": 7.0, "attempt": 2.0}}
 	if got := checksDetail(t, objects)["reran"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("detail reran = %v, want %v", got, want)
 	}
 
 	r, fj, _ = killedRig(t, []string{killedFail},
-		[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}},
-		[]ActionJob{{ID: 11, Name: "test", Status: "waiting", Attempt: 1}},
-		[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 2}})
+		[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}},
+		[]ActionJob{{ID: 11, Name: "check", Status: "waiting", Attempt: 1}},
+		[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 2}})
 	fj.jobLogs["11/1"], fj.jobLogs["11/2"] = cut, cut
 	res := waitChecksOf(t, r)
-	again := `job "test" of CI run 7 was killed again (` + runnerDiedMarker + `) at attempt 2, its one re-run: no second re-run follows`
+	again := `job "check" of CI run 7 was killed again (` + runnerDiedMarker + `) at attempt 2, its one re-run: no second re-run follows`
 	if res.State != ChecksFailure || len(res.Findings) != 2 || res.Findings[1] != again || !reflect.DeepEqual(fj.reruns, []int64{11}) {
 		t.Fatalf("result = %+v, reruns = %v, want failure ending in %q after exactly one re-run", res, fj.reruns, again)
 	}
@@ -4753,7 +4753,7 @@ func TestWaitChecksDoesNotRerunAJobThatEndedItself(t *testing.T) {
 		"a lint failure": "x.go:3: unused\n2026-11-11T09:00:02.0000000Z \U0001F3C1  Job failed\n",
 		"a bare FAIL":    "ok  \tpkg/a\t1s\nFAIL\tpkg/b\t2s\n",
 	} {
-		r, fj, _ := killedRig(t, []string{killedFail}, []ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}})
+		r, fj, _ := killedRig(t, []string{killedFail}, []ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}})
 		fj.jobLogs["11/1"] = log
 		if res := waitChecksOf(t, r); res.State != ChecksFailure || len(fj.reruns) != 0 || len(res.Findings) != 1 {
 			t.Fatalf("%s: result = %+v, reruns = %v, want failure with the plain finding and no rerun", name, res, fj.reruns)
@@ -4764,7 +4764,7 @@ func TestWaitChecksDoesNotRerunAJobThatEndedItself(t *testing.T) {
 // A job already at attempt 2 (a human's re-run, or a restarted wait) is
 // never re-run again.
 func TestWaitChecksNeverRerunsAnAttemptTwoJob(t *testing.T) {
-	r, fj, _ := killedRig(t, []string{killedFail}, []ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 2}})
+	r, fj, _ := killedRig(t, []string{killedFail}, []ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 2}})
 	res := waitChecksOf(t, r)
 	if res.State != ChecksFailure || len(fj.reruns) != 0 || len(res.Findings) != 1 {
 		t.Fatalf("result = %+v, reruns = %v, want failure with the plain finding and no rerun", res, fj.reruns)
@@ -4777,9 +4777,9 @@ func TestWaitChecksNeverRerunsAnAttemptTwoJob(t *testing.T) {
 // the excerpt, whose steps Forgejo does not list here.
 func TestWaitChecksNeverRerunsAFailingTest(t *testing.T) {
 	r, fj, _ := killedRig(t, []string{killedFail},
-		[]ActionJob{{ID: 12, Name: "test", Status: "failure", Attempt: 1}, {ID: 14, Name: "image-build", Status: "running", Attempt: 1}})
+		[]ActionJob{{ID: 12, Name: "check", Status: "failure", Attempt: 1}, {ID: 14, Name: "image-build", Status: "running", Attempt: 1}})
 	res := waitChecksOf(t, r)
-	want := `check "pr / test (pull_request)": failure — Failure after 2m (/sf/repo/actions/runs/7/jobs/0)` +
+	want := `check "pr / check (pull_request)": failure — Failure after 2m (/sf/repo/actions/runs/7/jobs/0)` +
 		"\n--- FAIL: TestX\n    x_test.go:9: got 1, want 2\nFAIL"
 	if res.State != ChecksFailure || len(fj.reruns) != 0 || len(res.Findings) != 1 || res.Findings[0] != want {
 		t.Fatalf("result = %+v, reruns = %v, want failure with the finding %q and no rerun", res, fj.reruns, want)
@@ -4798,7 +4798,7 @@ func TestWaitChecksOnlyRerunsAKillThatEndsTheTool(t *testing.T) {
 		"cancelled":           {"cancelled", "go vet ./...\nsignal: killed\n"},
 		"a test printing one": {"failure", "--- FAIL: TestExec\n    exec_test.go:9: signal: killed\n    exec_test.go:10: exit status 137\nFAIL\n"},
 	} {
-		r, fj, _ := killedRig(t, []string{killedFail}, []ActionJob{{ID: 11, Name: "test", Status: tc.status, Attempt: 1}})
+		r, fj, _ := killedRig(t, []string{killedFail}, []ActionJob{{ID: 11, Name: "check", Status: tc.status, Attempt: 1}})
 		fj.jobLogs["11/1"] = tc.log
 		if res := waitChecksOf(t, r); res.State != ChecksFailure || len(fj.reruns) != 0 || len(res.Findings) != 1 {
 			t.Fatalf("%s: result = %+v, reruns = %v, want failure with the plain finding and no rerun", name, res, fj.reruns)
@@ -4815,15 +4815,15 @@ func TestWaitChecksKilledWithoutARerunOffer(t *testing.T) {
 		want  string
 	}{
 		"rerun 404": {func(f *prForgejo) { f.rerunCode = http.StatusNotFound },
-			`job "test" of CI run 7 was killed (signal: killed) and no re-run was offered: forgejo has no rerun API, or the project's Actions token lacks the right`},
+			`job "check" of CI run 7 was killed (signal: killed) and no re-run was offered: forgejo has no rerun API, or the project's Actions token lacks the right`},
 		"rerun 403": {func(f *prForgejo) { f.rerunCode = http.StatusForbidden },
-			`job "test" of CI run 7 was killed (signal: killed) and no re-run was offered: forgejo has no rerun API, or the project's Actions token lacks the right`},
+			`job "check" of CI run 7 was killed (signal: killed) and no re-run was offered: forgejo has no rerun API, or the project's Actions token lacks the right`},
 		"run unlisted": {func(f *prForgejo) {
 			f.runs = nil
 			f.sessionLog = "go vet ./...\nsignal: killed\n"
-		}, `check "pr / test (pull_request)" was killed (signal: killed) and no re-run was offered: CI run 7 is not readable (forgejo lists no run 7)`},
+		}, `check "pr / check (pull_request)" was killed (signal: killed) and no re-run was offered: CI run 7 is not readable (forgejo lists no run 7)`},
 	} {
-		r, fj, _ := killedRig(t, []string{killedFail}, []ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}})
+		r, fj, _ := killedRig(t, []string{killedFail}, []ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}})
 		tc.setup(fj)
 		res := waitChecksOf(t, r)
 		if res.State != ChecksFailure || len(res.Findings) != 2 || res.Findings[1] != tc.want {
@@ -4842,7 +4842,7 @@ func TestWaitChecksScrubsForgejoErrorsInItsFindings(t *testing.T) {
 			f.sessionLog = "signal: killed\n"
 		},
 	} {
-		r, fj, _ := killedRig(t, []string{killedFail}, []ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}})
+		r, fj, _ := killedRig(t, []string{killedFail}, []ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}})
 		setup(fj)
 		res := waitChecksOf(t, r)
 		text := strings.Join(res.Findings, "\n")
@@ -4873,11 +4873,11 @@ func TestRunnerUUIDOfLog(t *testing.T) {
 	}{
 		"the recorded log":                {string(live), recorded},
 		"another runner's line below":     {string(live) + other, recorded},
-		"the runner's prefix":             {"\u2699\ufe0f [runner]: Runner " + recorded + " (version:v13.2.1) received task 7 of job test, triggered by event: push\n", recorded},
+		"the runner's prefix":             {"\u2699\ufe0f [runner]: Runner " + recorded + " (version:v13.2.1) received task 7 of job check, triggered by event: push\n", recorded},
 		"runner 12's line":                {string(v12), ""},
 		"an opening line below the first": {"2026-11-23T10:00:00.0000000Z workflow prepared\n" + other, ""},
 		"an indented opening line":        {"    " + other, ""},
-		"a runner named by no UUID":       {"Runner ci-job-42 (version:v13.2.1) received task 7 of job test, triggered by event: push\n", ""},
+		"a runner named by no UUID":       {"Runner ci-job-42 (version:v13.2.1) received task 7 of job check, triggered by event: push\n", ""},
 		"no log":                          {"", ""},
 	} {
 		if got := runnerUUIDOfLog([]byte(tc.log)); got != tc.want {
@@ -4892,7 +4892,7 @@ func runnerUUID(n int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012
 // openedBy is a job log whose opening line, as forgejo-runner 13 writes
 // it, names the runner of UUID runner, before body.
 func openedBy(runner, body string) string {
-	return "2026-11-23T10:00:00.0000000Z Runner " + runner + " (version:v13.2.1) received task 7 of job test, triggered by event: pull_request\n" + body
+	return "2026-11-23T10:00:00.0000000Z Runner " + runner + " (version:v13.2.1) received task 7 of job check, triggered by event: pull_request\n" + body
 }
 
 // killedDeaths gives r a cluster store holding the death of each runner,
@@ -4914,34 +4914,34 @@ var guardDeath = DeathRecord{Class: DeathPlatform, Rule: RuleGuardKill, At: time
 // though the platform ended its pod.
 func TestWaitChecksRerunsAPlatformKillTwice(t *testing.T) {
 	r, fj, objects := killedRig(t, []string{killedFail},
-		[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}},
-		[]ActionJob{{ID: 11, Name: "test", Status: "waiting", Attempt: 1}},
-		[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 2}},
-		[]ActionJob{{ID: 11, Name: "test", Status: "running", Attempt: 3}},
-		[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 3}})
+		[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}},
+		[]ActionJob{{ID: 11, Name: "check", Status: "waiting", Attempt: 1}},
+		[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 2}},
+		[]ActionJob{{ID: 11, Name: "check", Status: "running", Attempt: 3}},
+		[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 3}})
 	for attempt := 1; attempt <= 3; attempt++ {
 		fj.jobLogs[fmt.Sprintf("11/%d", attempt)] = openedBy(runnerUUID(20+attempt), "go vet ./...\nsignal: killed\n")
 	}
 	killedDeaths(r, map[string]DeathRecord{runnerUUID(21): guardDeath, runnerUUID(22): guardDeath, runnerUUID(23): guardDeath})
 	logs := captureLog(t)
 	res := waitChecksOf(t, r)
-	again := `job "test" of CI run 7: the platform ended its pod again (the node's memory guard killed the pod) at attempt 3: no further re-run follows`
+	again := `job "check" of CI run 7: the platform ended its pod again (the node's memory guard killed the pod) at attempt 3: no further re-run follows`
 	if res.State != ChecksFailure || len(res.Findings) != 2 || res.Findings[1] != again {
 		t.Fatalf("result = %+v, want failure ending in %q", res, again)
 	}
 	if !reflect.DeepEqual(fj.reruns, []int64{11, 11}) {
 		t.Fatalf("rerun POSTs = %v, want [11 11]: attempts 1 and 2", fj.reruns)
 	}
-	note := `job "test" of CI run 7: the platform ended its pod (the node's memory guard killed the pod), so a re-run follows`
+	note := `job "check" of CI run 7: the platform ended its pod (the node's memory guard killed the pod), so a re-run follows`
 	if n := strings.Count(logs.String(), note); n != 2 {
 		t.Fatalf("the platform's note logged %d times, want 2:\n%s", n, logs)
 	}
-	want := []any{map[string]any{"job": "test", "run": 7.0, "attempt": 2.0}, map[string]any{"job": "test", "run": 7.0, "attempt": 3.0}}
+	want := []any{map[string]any{"job": "check", "run": 7.0, "attempt": 2.0}, map[string]any{"job": "check", "run": 7.0, "attempt": 3.0}}
 	if got := checksDetail(t, objects)["reran"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("detail reran = %v, want %v", got, want)
 	}
 
-	r, fj, _ = killedRig(t, []string{killedFail}, []ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}})
+	r, fj, _ = killedRig(t, []string{killedFail}, []ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}})
 	fj.jobLogs["11/1"] = openedBy(runnerUUID(21), "--- FAIL: TestX\nFAIL\n")
 	killedDeaths(r, map[string]DeathRecord{runnerUUID(21): guardDeath})
 	if res := waitChecksOf(t, r); res.State != ChecksFailure || len(fj.reruns) != 0 || len(res.Findings) != 1 {
@@ -4950,23 +4950,32 @@ func TestWaitChecksRerunsAPlatformKillTwice(t *testing.T) {
 }
 
 // A job killed by its own pod's limit is not re-run, and its note names
-// the limit with its value when the record holds one.
+// the limit with its value when the record holds one. A pod that reached
+// its deadline was killed by its own time limit: its runner died, and the
+// job's note says so.
 func TestWaitChecksNeverRerunsAnOwnLimitKill(t *testing.T) {
+	// the record of a pod the kubelet ended at its deadline, as Classify
+	// writes it from the pod's reason
+	deadline := deathFacts()
+	deadline.Pod.Reason = "DeadlineExceeded"
+	logs := map[string]string{"deadline": "=== RUN   TestSlow\n"}
 	for name, tc := range map[string]struct {
 		rec  DeathRecord
 		want string
 	}{
+		"deadline": {Classify(deadline),
+			`job "check" of CI run 7 was killed (` + runnerDiedMarker + `): the pod reached its time limit, which is the job's own use, so no re-run follows`},
 		"memory": {DeathRecord{Class: DeathOwnLimit, Rule: RuleMemoryLimit, Limit: "5Gi"},
-			`job "test" of CI run 7 was killed (signal: killed): the pod reached its 5 GiB memory limit, which is the job's own use, so no re-run follows`},
+			`job "check" of CI run 7 was killed (signal: killed): the pod reached its 5 GiB memory limit, which is the job's own use, so no re-run follows`},
 		"storage": {DeathRecord{Class: DeathOwnLimit, Rule: RuleStorageLimit, Resource: "tmp", Limit: "4Gi"},
-			`job "test" of CI run 7 was killed (signal: killed): the pod passed its 4 GiB storage limit, which is the job's own use, so no re-run follows`},
+			`job "check" of CI run 7 was killed (signal: killed): the pod passed its 4 GiB storage limit, which is the job's own use, so no re-run follows`},
 		"memory, no value": {DeathRecord{Class: DeathOwnLimit, Rule: RuleMemoryLimit},
-			`job "test" of CI run 7 was killed (signal: killed): the pod reached its memory limit, which is the job's own use, so no re-run follows`},
+			`job "check" of CI run 7 was killed (signal: killed): the pod reached its memory limit, which is the job's own use, so no re-run follows`},
 	} {
 		r, fj, _ := killedRig(t, []string{killedFail},
-			[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}},
-			[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 2}})
-		fj.jobLogs["11/1"] = openedBy(runnerUUID(21), "go vet ./...\nsignal: killed\n")
+			[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}},
+			[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 2}})
+		fj.jobLogs["11/1"] = openedBy(runnerUUID(21), cmp.Or(logs[name], "go vet ./...\nsignal: killed\n"))
 		fj.jobLogs["11/2"] = "--- FAIL: TestX\nFAIL\n"
 		killedDeaths(r, map[string]DeathRecord{runnerUUID(21): tc.rec})
 		res := waitChecksOf(t, r)
@@ -4986,14 +4995,14 @@ func TestWaitChecksWithoutARecordKeepsTheOneRerun(t *testing.T) {
 		"a record of class unknown": {runnerUUID(21): unknown, runnerUUID(22): unknown},
 	} {
 		r, fj, _ := killedRig(t, []string{killedFail},
-			[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}},
-			[]ActionJob{{ID: 11, Name: "test", Status: "waiting", Attempt: 1}},
-			[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 2}})
+			[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}},
+			[]ActionJob{{ID: 11, Name: "check", Status: "waiting", Attempt: 1}},
+			[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 2}})
 		fj.jobLogs["11/1"] = openedBy(runnerUUID(21), "go vet ./...\nsignal: killed\n")
 		fj.jobLogs["11/2"] = openedBy(runnerUUID(22), "go vet ./...\nsignal: killed\n")
 		killedDeaths(r, records)
 		res := waitChecksOf(t, r)
-		again := `job "test" of CI run 7 was killed again (signal: killed) at attempt 2, its one re-run: no second re-run follows`
+		again := `job "check" of CI run 7 was killed again (signal: killed) at attempt 2, its one re-run: no second re-run follows`
 		if res.State != ChecksFailure || len(res.Findings) != 2 || res.Findings[1] != again || !reflect.DeepEqual(fj.reruns, []int64{11}) {
 			t.Fatalf("%s: result = %+v, reruns = %v, want failure ending in %q after exactly one re-run", name, res, fj.reruns, again)
 		}
@@ -5025,21 +5034,21 @@ func (l *lateDeaths) CIDeath(ctx context.Context, runner string) (DeathRecord, b
 // re-run once the wait is over.
 func TestWaitChecksWaitsForARecordBeingWritten(t *testing.T) {
 	r, fj, _ := killedRig(t, []string{killedFail},
-		[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}},
-		[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 2}})
+		[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}},
+		[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 2}})
 	fj.jobLogs["11/1"] = openedBy(runnerUUID(21), "go vet ./...\nsignal: killed\n")
 	fj.jobLogs["11/2"] = "--- FAIL: TestX\nFAIL\n"
 	late := &lateDeaths{fakeClusterStore: killedDeaths(r, map[string]DeathRecord{runnerUUID(21): {Class: DeathOwnLimit, Rule: RuleMemoryLimit, Limit: "5Gi"}}), misses: 3}
 	r.cfg.Cluster, r.ciDeathWait = late, time.Minute
 	res := waitChecksOf(t, r)
-	want := `job "test" of CI run 7 was killed (signal: killed): the pod reached its 5 GiB memory limit, which is the job's own use, so no re-run follows`
+	want := `job "check" of CI run 7 was killed (signal: killed): the pod reached its 5 GiB memory limit, which is the job's own use, so no re-run follows`
 	if res.State != ChecksFailure || len(fj.reruns) != 0 || len(res.Findings) != 2 || res.Findings[1] != want || late.reads != 4 {
 		t.Fatalf("written late: result = %+v, reruns = %v, reads %d; want %q, no re-run, the record read at the fourth try", res, fj.reruns, late.reads, want)
 	}
 
 	r, fj, _ = killedRig(t, []string{killedFail, killedFail, killedOK},
-		[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}},
-		[]ActionJob{{ID: 11, Name: "test", Status: "running", Attempt: 2}})
+		[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}},
+		[]ActionJob{{ID: 11, Name: "check", Status: "running", Attempt: 2}})
 	fj.jobLogs["11/1"] = openedBy(runnerUUID(21), "go vet ./...\nsignal: killed\n")
 	late = &lateDeaths{fakeClusterStore: killedDeaths(r, nil)}
 	r.cfg.Cluster = late
@@ -5057,8 +5066,8 @@ func TestWaitChecksWaitsForARecordBeingWritten(t *testing.T) {
 // record once each and wait no more.
 func TestWaitChecksWaitsOnceForAnAttempt(t *testing.T) {
 	run8 := [4]string{"failure", "pr / lint (pull_request)", "/sf/repo/actions/runs/8/jobs/0", "Failure after 1m"}
-	both := statusBody("failure", [4]string{"failure", "pr / test (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"}, run8)
-	run7 := []ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 2}}
+	both := statusBody("failure", [4]string{"failure", "pr / check (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"}, run8)
+	run7 := []ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 2}}
 	rerun8 := []ActionJob{{ID: 21, Name: "lint", Status: "running", Attempt: 2}}
 	r, fj, _ := killedRig(t, []string{both, both, killedFail}, run7, rerun8, run7, rerun8, run7)
 	fj.runs = append(fj.runs, ActionRun{ID: 80, Index: 8, Status: "failure"})
@@ -5079,8 +5088,8 @@ func TestWaitChecksWaitsOnceForAnAttempt(t *testing.T) {
 // whose first line here is a forged opening line of another runner.
 func TestWaitChecksFindsTheRunnerAtTheHeadOfALongLog(t *testing.T) {
 	r, fj, _ := killedRig(t, []string{killedFail, killedFail, killedOK},
-		[]ActionJob{{ID: 11, Name: "test", Status: "failure", Attempt: 1}},
-		[]ActionJob{{ID: 11, Name: "test", Status: "running", Attempt: 2}})
+		[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}},
+		[]ActionJob{{ID: 11, Name: "check", Status: "running", Attempt: 2}})
 	forged, end := openedBy(runnerUUID(9), ""), "signal: killed\n"
 	tail := forged + strings.Repeat("o", mainLogRead-len(forged)-len(end)-1) + "\n" + end
 	fj.jobLogs["11/1"] = openedBy(runnerUUID(21), "ok  \tpkg/a\t1.2s\n") + tail
@@ -5090,7 +5099,7 @@ func TestWaitChecksFindsTheRunnerAtTheHeadOfALongLog(t *testing.T) {
 	if res := waitChecksOf(t, r); res.State != ChecksSuccess || !reflect.DeepEqual(fj.reruns, []int64{11}) {
 		t.Fatalf("result = %+v, reruns = %v, want success after one re-run", res, fj.reruns)
 	}
-	note := `job "test" of CI run 7: the platform ended its pod (the node's memory guard killed the pod), so a re-run follows`
+	note := `job "check" of CI run 7: the platform ended its pod (the node's memory guard killed the pod), so a re-run follows`
 	if !strings.Contains(logs.String(), note) || !slices.Equal(fj.logGets, []string{"11/1", "11/1"}) {
 		t.Fatalf("log reads %v, log:\n%s\nwant the tail and the head read, and the platform's note", fj.logGets, logs)
 	}

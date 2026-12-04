@@ -137,6 +137,31 @@ func TestCIConfigDefaultJobTimeoutIsAnHour(t *testing.T) {
 	}
 }
 
+// pr.yml's job check ends itself before its pod's deadline, so the runner
+// fails it with a log that says so, rather than the kubelet killing the
+// pod: its timeout-minutes leaves the pod 5 minutes of its deadline to
+// start, to check out and to report.
+func TestPullRequestCheckEndsBeforeItsPod(t *testing.T) {
+	data, err := os.ReadFile("../../.forgejo/workflows/pr.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			TimeoutMinutes int `yaml:"timeout-minutes"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatal(err)
+	}
+	var c CIConfig
+	c.setDefaults()
+	got := time.Duration(wf.Jobs["check"].TimeoutMinutes) * time.Minute
+	if got <= 0 || got+5*time.Minute > c.JobTimeout {
+		t.Fatalf("job check's timeout-minutes = %v, want set and at most the pod's %v deadline less 5 minutes", got, c.JobTimeout)
+	}
+}
+
 // newTestCISpawner wires a spawner against a scripted registrar and a fake
 // cluster carrying the same source pull secret the agent-sandbox tests seed.
 func newTestCISpawner(t *testing.T, kube *fakeKube, hub *ciHub) *CISpawner {
@@ -1294,7 +1319,7 @@ func TestCISpawnerDoesNotReclaimATornDownBuildJob(t *testing.T) {
 // Main CI's jobs on the trusted runner are timed, never served.
 func TestCISpawnerTimesTrustedJobsWithoutServingThem(t *testing.T) {
 	kube := newFakeKube()
-	hub := &ciHub{jobs: []CIJob{{ID: 60, Name: "test", RunsOn: []string{"ubuntu-latest"}, Status: "waiting"}}}
+	hub := &ciHub{jobs: []CIJob{{ID: 60, Name: "check", RunsOn: []string{"ubuntu-latest"}, Status: "waiting"}}}
 	spawner := newTestCISpawner(t, kube, hub)
 	m, reader := testMetrics(t)
 	spawner.cfg.Queue = NewCIQueue(m)
@@ -1310,7 +1335,7 @@ func TestCISpawnerTimesTrustedJobsWithoutServingThem(t *testing.T) {
 		t.Fatalf("registered %v for a trusted job", hub.registered)
 	}
 	got := histograms(t, reader, "factory.ci.job.queue")
-	if !reflect.DeepEqual(got, map[string]histPoint{"job=test,label=ubuntu-latest": {1, 30}}) {
+	if !reflect.DeepEqual(got, map[string]histPoint{"job=check,label=ubuntu-latest": {1, 30}}) {
 		t.Fatalf("queue %v", got)
 	}
 	if s, ok := spawner.cfg.Queue.Seconds(300); !ok || s != 30 {

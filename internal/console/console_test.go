@@ -3425,7 +3425,7 @@ func TestHeadChecksGreenCountsSkippedAsGreen(t *testing.T) {
 		{"failure", "failure", false},
 		{"pending", "pending", false},
 	} {
-		r.fg.statuses = map[string]string{"abc123": fmt.Sprintf(`{"state":%q,"statuses":[{"context":"ci / test","status":%q},{"context":"ci / image-build","status":"skipped"}]}`, tc.combined, tc.test)}
+		r.fg.statuses = map[string]string{"abc123": fmt.Sprintf(`{"state":%q,"statuses":[{"context":"ci / check","status":%q},{"context":"ci / image-build","status":"skipped"}]}`, tc.combined, tc.test)}
 		green, err := r.c.headChecksGreen(context.Background(), actor{s: s}, "sf/code", "abc123")
 		if err != nil || green != tc.green {
 			t.Fatalf("test %s beside a skipped job: green %t, %v; want %t", tc.test, green, err, tc.green)
@@ -3448,12 +3448,12 @@ func TestHealedRedChecksCardOffersApprove(t *testing.T) {
 		return requestOf(t, r, ck, "t-m", 4)
 	}
 
-	r.fg.statuses = map[string]string{"abc123": `{"state":"failure","statuses":[{"context":"ci / test","status":"failure"}]}`}
+	r.fg.statuses = map[string]string{"abc123": `{"state":"failure","statuses":[{"context":"ci / check","status":"failure"}]}`}
 	if got := item(); strings.Contains(got, `name="action" value="approve_merge"`) || strings.Contains(got, "healed") {
 		t.Errorf("the still-red card offers an approve or says the checks healed:\n%s", got)
 	}
 
-	r.fg.statuses = map[string]string{"abc123": `{"state":"success","statuses":[{"context":"ci / test","status":"success"}]}`}
+	r.fg.statuses = map[string]string{"abc123": `{"state":"success","statuses":[{"context":"ci / check","status":"success"}]}`}
 	r.fg.calls = nil
 	got := item()
 	for _, want := range []string{`<input type="hidden" name="action" value="approve_merge">`, "<li>The checks healed after a re-run.</li>"} {
@@ -3486,8 +3486,8 @@ func TestRedChecksDoNotHealOnAMovedBranchHead(t *testing.T) {
 	r.approvals.mu.Unlock()
 	r.fg.pullHead = "def456"
 	r.fg.statuses = map[string]string{
-		"abc123": `{"state":"failure","statuses":[{"context":"ci / test","status":"failure"}]}`,
-		"def456": `{"state":"success","statuses":[{"context":"ci / test","status":"success"}]}`}
+		"abc123": `{"state":"failure","statuses":[{"context":"ci / check","status":"failure"}]}`,
+		"def456": `{"state":"success","statuses":[{"context":"ci / check","status":"success"}]}`}
 	body := drawer(t, r, ck, "t-m", "overview")
 	if strings.Contains(body, `name="action" value="approve_merge"`) || strings.Contains(body, "healed") {
 		t.Error("a moved green branch head offers an approve on the red recorded head")
@@ -3502,8 +3502,8 @@ func TestRedChecksDoNotHealOnAMovedBranchHead(t *testing.T) {
 	r2.approvals.mu.Unlock()
 	r2.fg.pullHead = "def456"
 	r2.fg.statuses = map[string]string{
-		"abc123": `{"state":"failure","statuses":[{"context":"ci / test","status":"failure"}]}`,
-		"def456": `{"state":"failure","statuses":[{"context":"ci / test","status":"failure"}]}`}
+		"abc123": `{"state":"failure","statuses":[{"context":"ci / check","status":"failure"}]}`,
+		"def456": `{"state":"failure","statuses":[{"context":"ci / check","status":"failure"}]}`}
 	body = drawer(t, r2, ck2, "t-m", "overview")
 	if strings.Contains(body, `name="action" value="approve_merge"`) || strings.Contains(body, "healed") {
 		t.Errorf("the still-red moved head offers an approve or a healed line")
@@ -3543,7 +3543,7 @@ func TestNilActorRedChecksBoard(t *testing.T) {
 	r.approvals.mu.Lock()
 	r.approvals.rows[1].Spec = json.RawMessage(`{"risk_class":"standard","head_sha":"abc123","red_checks":true,"why_human":["session cap reached"]}`)
 	r.approvals.mu.Unlock()
-	r.fg.statuses = map[string]string{"abc123": `{"state":"success","statuses":[{"context":"ci / test","status":"success"}]}`}
+	r.fg.statuses = map[string]string{"abc123": `{"state":"success","statuses":[{"context":"ci / check","status":"success"}]}`}
 	r.fg.calls = nil
 	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(context.WithValue(t.Context(), ctxKey{}, &session{}))
 	d, err := r.c.boardOf(req, boardFilter{Project: "ai-software-factory-code"}, actor{})

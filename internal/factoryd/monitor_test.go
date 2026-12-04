@@ -546,8 +546,8 @@ func TestRetakeResumesAChecksWaitOnceARunnerTakesItsJobs(t *testing.T) {
 		statuses string
 		took     bool
 	}{
-		"a job started": {`{"status":"pending","context":"pr / test","description":"Has started running"},{"status":"pending","context":"pr / vet","description":"Waiting to run"}`, true},
-		"none started":  {`{"status":"pending","context":"pr / test","description":"Waiting to run"},{"status":"pending","context":"pr / image-build","description":"Blocked by required conditions"}`, false},
+		"a job started": {`{"status":"pending","context":"pr / check","description":"Has started running"},{"status":"pending","context":"pr / changes","description":"Waiting to run"}`, true},
+		"none started":  {`{"status":"pending","context":"pr / check","description":"Waiting to run"},{"status":"pending","context":"pr / image-build","description":"Blocked by required conditions"}`, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newFactsRig(t)

@@ -3348,8 +3348,8 @@ func failingChecks(cs CombinedStatus) map[string]CommitStatus {
 }
 
 // checkOf names the check a context runs, without the workflow before
-// the separator or the event after it: pr / test (pull_request) and
-// ci / test (push) both run test, which plain test already names.
+// the separator or the event after it: pr / check (pull_request) and
+// ci / check (push) both run check, which plain check already names.
 func checkOf(context string) string {
 	check := context
 	if _, after, ok := strings.Cut(check, " / "); ok {

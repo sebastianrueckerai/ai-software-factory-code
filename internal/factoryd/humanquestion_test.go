@@ -72,9 +72,9 @@ func TestHumanCardQuestions(t *testing.T) {
 		"roll refused": {RollRefusedQuestion("abc1234", []string{"gateway", "worker"}, []string{"gateway: x", "worker: y"}, "https://git/run/1"),
 			"Fix the signing of the images gateway, worker, then close this card", []QuestionChoice{did, notNow},
 			"Main's run is green at commit abc1234, and 2 images of it carry no signature by the factory's key."},
-		"rerun": {RerunQuestion(1208, "abc1234def5678", "ci / test", []string{"ci / test: lost"}, nil, "The factory re-ran it once."),
-			"Re-run the check ci / test on main after a lost runner", []QuestionChoice{did, notNow},
-			"CI run 1208 on main failed in ci / test, and each failed job lost its runner while it ran."},
+		"rerun": {RerunQuestion(1208, "abc1234def5678", "ci / check", []string{"ci / check: lost"}, nil, "The factory re-ran it once."),
+			"Re-run the check ci / check on main after a lost runner", []QuestionChoice{did, notNow},
+			"CI run 1208 on main failed in ci / check, and each failed job lost its runner while it ran."},
 		"config": {ConfigRejectedQuestion("factory", "c9c9c9c9c9", "https://git/tree", "Version 1 stays current.", "bad key"),
 			"Fix the rejected configuration in factory/ and push", []QuestionChoice{did, notNow}, "The factory refused commit c9c9c9c9c9 of factory/. Version 1 stays current."},
 		"month cap": {MonthCapCardQuestion(50, MonthSpend{Month: "2026-09", EUR: 49.98, Refusal: "refused"}, "https://git/policy#L7", time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)),
@@ -91,7 +91,7 @@ func TestHumanCardQuestions(t *testing.T) {
 		"failed roll": {RollFailedQuestion([]RollFailure{{Title: "Roll the images", Issue: 41}}), "",
 			[]QuestionChoice{{AnswerRetryRoll, "Try the roll again"}, notNow, {AnswerClose, "End the card"}},
 			"The failed roll cards: #41."},
-		"chain stall": {StallQuestion("sf/code", "abc1234def", time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC), []string{"ci / test"}, nil), "",
+		"chain stall": {StallQuestion("sf/code", "abc1234def", time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC), []string{"ci / check"}, nil), "",
 			[]QuestionChoice{{AnswerRerunAgain, "Run the chain again"}, {AnswerCheckAgain, "Look again"}, {AnswerDismiss, "End the card"}},
 			"The chain at commit abc1234 has been pending since 1 November at 08:00 UTC, waiting on 1 check."},
 		"chain repair": {RepairQuestion("sf/code", "abc1234def", []string{"CI run 16 failure", "required context deploy/staging: failure"}, "", nil), "",
@@ -130,7 +130,7 @@ func TestHumanCardQuestions(t *testing.T) {
 		q    HumanQuestion
 		info string
 	}{
-		{StallQuestion("sf/code", "abc1234def", winter, []string{"ci / test"}, nil), "The chain of sf/code has been pending at commit abc1234 since 2026-11-01 08:00 UTC, past the stall bound."},
+		{StallQuestion("sf/code", "abc1234def", winter, []string{"ci / check"}, nil), "The chain of sf/code has been pending at commit abc1234 since 2026-11-01 08:00 UTC, past the stall bound."},
 		{HoldQuestion("code", winter, winter.Add(2*time.Hour), []Group{{Plan: "t-plan", Issue: 12, Repository: "sf/code"}}, nil, nil), "Production has waited since 2026-11-01 08:00 UTC."},
 		{MonthCapCardQuestion(50, MonthSpend{Month: "2026-11", EUR: 50.01, AllEUR: 98.5, Reset: reset}, "l", time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)),
 			"is 98.50 EUR; counted since 2 Nov 14:05 UTC, when sebastian reset the month's count: 50.01 EUR of the cap"},
@@ -141,7 +141,7 @@ func TestHumanCardQuestions(t *testing.T) {
 	}
 	const lostWhy = "CI run 1208 on main, at commit abc1234, failed, but none of its steps did: each failed job lost its runner while it ran " +
 		"(the runner killed or shut down, or its docker daemon restarted). No change to the code fixes that, so no agent works on this card. The factory re-ran it once."
-	if info := RerunQuestion(1208, "abc1234def5678", "ci / test", nil, nil, "The factory re-ran it once.").Info; !strings.HasPrefix(info, lostWhy+"\n\n") {
+	if info := RerunQuestion(1208, "abc1234def5678", "ci / check", nil, nil, "The factory re-ran it once.").Info; !strings.HasPrefix(info, lostWhy+"\n\n") {
 		t.Errorf("rerun info = %q, want it to open with %q", info, lostWhy)
 	}
 }

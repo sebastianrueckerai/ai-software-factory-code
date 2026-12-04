@@ -422,8 +422,8 @@ hold it:
   a finding. The worker's push and factoryd's interim push run it.
 - The test `TestEveryMigrationOnlyAdds` (`internal/schema`) scans every
   migration and the policy schema in CI.
-- The job `rolled-on-head` of `pr.yml` runs the store tests of the
-  release that rolled last on the pull request's schema (see
+- The last step of the job `check` of `pr.yml` runs the store tests of
+  the release that rolled last on the pull request's schema (see
   operations.md, "Build and test").
 
 The push rule and the test share one scan, `schema.Contractions`. It
@@ -440,7 +440,7 @@ The scan refuses what it cannot read: an `EXECUTE` in a body, a `COPY`
 with a `PROGRAM`, and a set `search_path`, also one an `ALTER DATABASE`
 or `ALTER ROLE` keeps for later sessions. It cannot judge what a
 statement does to rows, such as an `UPDATE` or a `DELETE`, nor a
-constraint made again with fewer values. The job `rolled-on-head` sees
+constraint made again with fewer values. The job `check` sees
 these only where a store test of the rolled release meets them.
 
 Every file in a migration directory is a migration, and the scan reads
@@ -455,7 +455,7 @@ file name ends in `_removal.sql`:
 changes no code: the push rule refuses a push that adds a removal beside
 a change to a file that is no migration and no test. A removal belongs
 after the release that stopped using what it removes has rolled. Only
-the job `rolled-on-head` holds that: it runs the store tests of the
+the job `check` holds that: its last step runs the store tests of the
 release that rolled last, and a test of that release that touches what
 the removal takes fails. `GateMigration` shows each removal to the human
 in a paragraph of its own. The factory takes no backup before a removal,
@@ -466,7 +466,7 @@ migrations from before the rule stay as they are: `beforeTheRule` and
 Tests in `internal/policy` check the policy schema's blocks that convert
 an older database. Such a block goes in two releases: the first deletes
 its test, and the second, once the first has rolled, deletes the block.
-Before that, the job `rolled-on-head` runs the old test on a schema
+Before that, the job `check` runs the old test on a schema
 without the block, and the test fails.
 
 Both endpoints take the intake bearer token:

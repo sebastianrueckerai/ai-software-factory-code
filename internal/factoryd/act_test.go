@@ -247,7 +247,7 @@ func TestTheCheckinsReplanWaitsForTheHeadsChecks(t *testing.T) {
 		k := store.tasks["t1"]
 		k.PRNumber = 9
 		store.tasks["t1"] = k
-		fj.statusesBySHA = map[string][]string{"c7": {statusBody(state, [4]string{state, "pr / test", "", ""})}}
+		fj.statusesBySHA = map[string][]string{"c7": {statusBody(state, [4]string{state, "pr / check", "", ""})}}
 		store.cases = []Case{{ID: 4, TaskID: "t1", Repository: "sf/repo", Kind: CaseMonitorFlag, StateKey: "grant_bought_nothing|session 4", Status: CaseOpen,
 			Facts: map[string]any{"head": "c7", "flag": "grant_bought_nothing"}}}
 		if _, err := store.AppendCaseStep(ctx, CaseStep{CaseID: 4, Rung: 1, Actor: CheckinDecider}); err != nil {
@@ -1401,7 +1401,7 @@ func TestTheMinutePassWithdrawsAReplacedAskAndTheCardStillWaits(t *testing.T) {
 		calls = append(calls, r.Method+" "+r.URL.Path)
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/demo-app/demo-app/commits/h2/status":
-			fmt.Fprint(w, `{"state":"success","statuses":[{"status":"success","context":"ci / test"}]}`)
+			fmt.Fprint(w, `{"state":"success","statuses":[{"status":"success","context":"ci / check"}]}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/repos/demo-app/demo-app/issues/12/comments":
 			w.WriteHeader(http.StatusCreated)
 			fmt.Fprint(w, `{"id":501}`)

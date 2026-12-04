@@ -74,7 +74,7 @@ func TestRunCriteriaRunsTheGate(t *testing.T) {
 	g := newProofsAtMainRig(t, "integ", p, slices.Concat(proofsAtMainRows(), artifactRows()))
 	ll := &fakeLiteLLM{content: `{"verdict":"met","reason":"the page names every size"}`}
 	g.r.supervisor = testSupervisorModel(ll.srv(t).URL)
-	g.hub.statuses = map[string]string{"29b0d33aa": statusBody("success", [4]string{"success", "ci / test", "", ""})}
+	g.hub.statuses = map[string]string{"29b0d33aa": statusBody("success", [4]string{"success", "ci / check", "", ""})}
 	home := g.store.tasks["t1"]
 	home.Status, home.PRNumber = "closed", 0
 	g.store.tasks["t1"] = home

@@ -135,10 +135,10 @@ func TestFailedTestString(t *testing.T) {
 		f    FailedTest
 		want string
 	}{
-		{FailedTest{Job: "test", Test: "TestA", Package: "p/q", Kind: "failed"}, "TestA (p/q): failed (job test)"},
+		{FailedTest{Job: "check", Test: "TestA", Package: "p/q", Kind: "failed"}, "TestA (p/q): failed (job check)"},
 		{FailedTest{Test: "TestA", Kind: "failed"}, "TestA: failed"},
-		{FailedTest{Job: "test", Package: "p/b", Kind: "no test ran"}, "package p/b: no test ran (job test)"},
-		{FailedTest{Job: "vet", Kind: "no test failure in its log"}, "job vet: no test failure in its log"},
+		{FailedTest{Job: "check", Package: "p/b", Kind: "no test ran"}, "package p/b: no test ran (job check)"},
+		{FailedTest{Job: "job-env-audit", Kind: "no test failure in its log"}, "job job-env-audit: no test failure in its log"},
 	} {
 		if got := c.f.String(); got != c.want {
 			t.Errorf("%+v reads %q, want %q", c.f, got, c.want)
@@ -211,29 +211,29 @@ func requestRed(t *testing.T, r *Runner, red bool) MergeSpec {
 	return spec
 }
 
-// Every red job of the head is named: the test job by its failing tests
+// Every red job of the head is named: the check job by its failing tests
 // from its whole log, a job with no go test output as such, a job whose
 // log cannot be read as such; a job name goes through the scrubber, and a
 // green job is not named.
 func TestRequestApprovalNamesEveryRedJob(t *testing.T) {
 	const deploy = "deploy Authorization: Bearer abcdef0123456789abcdef0123456789"
 	r, fj := redJobsRig(t, []ActionJob{
-		{ID: 12, Name: "test", Status: "failure", Attempt: 1},
-		{ID: 21, Name: "vet-and-format", Status: "failure", Attempt: 1},
-		{ID: 22, Name: "security", Status: "failure", Attempt: 1},
+		{ID: 12, Name: "check", Status: "failure", Attempt: 1},
+		{ID: 21, Name: "job-env-audit", Status: "failure", Attempt: 1},
+		{ID: 22, Name: "changes", Status: "failure", Attempt: 1},
 		{ID: 23, Name: deploy, Status: "failure", Attempt: 1},
 		{ID: 24, Name: "lint", Status: "success", Attempt: 1},
 	}, map[string]string{
 		"12/1": fixture(t, "joblog-run3840-test.log"),
-		"21/1": logLines("# example.com/p", "vet: p.go:3:1: unreachable code"),
+		"21/1": logLines("credential-shaped variables: X_TOKEN"),
 		"23/1": logLines("--- FAIL: TestDeploy (0.00s)", "FAIL\texample.com/deploy\t1s"),
 	})
 	fj.logStatus = map[string]int{"22/1": http.StatusInternalServerError}
 	spec := requestRed(t, r, true)
 	want := []FailedTest{
-		{Job: "test", Test: "TestInterimPushRefusesTooLargeWorkBeforeReadingIt", Package: factorydPkg, Kind: "failed"},
-		{Job: "vet-and-format", Kind: "no test failure in its log"},
-		{Job: "security", Kind: "log not readable"},
+		{Job: "check", Test: "TestInterimPushRefusesTooLargeWorkBeforeReadingIt", Package: factorydPkg, Kind: "failed"},
+		{Job: "job-env-audit", Kind: "no test failure in its log"},
+		{Job: "changes", Kind: "log not readable"},
 		{Job: "deploy Authorization: Bearer [redacted]", Test: "TestDeploy", Package: "example.com/deploy", Kind: "failed"},
 	}
 	if !reflect.DeepEqual(spec.FailedTests, want) || spec.FailedTestsMore != 0 {
@@ -250,18 +250,18 @@ func TestRequestApprovalCountsTheEntriesPastTheCap(t *testing.T) {
 	}
 	lines = append(lines, "FAIL\texample.com/p\t1s")
 	r, _ := redJobsRig(t, []ActionJob{
-		{ID: 12, Name: "test", Status: "failure", Attempt: 1},
-		{ID: 21, Name: "vet", Status: "failure", Attempt: 1},
-	}, map[string]string{"12/1": logLines(lines...), "21/1": logLines("vet: x")})
+		{ID: 12, Name: "check", Status: "failure", Attempt: 1},
+		{ID: 21, Name: "job-env-audit", Status: "failure", Attempt: 1},
+	}, map[string]string{"12/1": logLines(lines...), "21/1": logLines("credential-shaped variables: X_TOKEN")})
 	spec := requestRed(t, r, true)
 	if len(spec.FailedTests) != maxFailedTests || spec.FailedTestsMore != 3 {
-		t.Fatalf("%d entries, more %d; want %d and 3 (two tests and the vet job)", len(spec.FailedTests), spec.FailedTestsMore, maxFailedTests)
+		t.Fatalf("%d entries, more %d; want %d and 3 (two tests and the job job-env-audit)", len(spec.FailedTests), spec.FailedTestsMore, maxFailedTests)
 	}
 }
 
 // A green head's request names none: the jobs' logs are not read.
 func TestRequestApprovalWithoutRedChecksNamesNoTests(t *testing.T) {
-	r, fj := redJobsRig(t, []ActionJob{{ID: 12, Name: "test", Status: "failure", Attempt: 1}}, nil)
+	r, fj := redJobsRig(t, []ActionJob{{ID: 12, Name: "check", Status: "failure", Attempt: 1}}, nil)
 	spec := requestRed(t, r, false)
 	if len(spec.FailedTests) != 0 || len(fj.logGets) != 0 {
 		t.Fatalf("entries %+v, logs read %v; want none", spec.FailedTests, fj.logGets)
@@ -304,8 +304,8 @@ func TestRequestApprovalOpensWhenLogsStall(t *testing.T) {
 	failedTestsBudget = 300 * time.Millisecond
 	t.Cleanup(func() { failedTestsBudget = saved })
 	r, fj := redJobsRig(t, []ActionJob{
-		{ID: 41, Name: "test", Status: "failure", Attempt: 1},
-		{ID: 42, Name: "security", Status: "failure", Attempt: 1},
+		{ID: 41, Name: "check", Status: "failure", Attempt: 1},
+		{ID: 42, Name: "changes", Status: "failure", Attempt: 1},
 	}, nil)
 	fj.logStall = map[string]string{"41/1": logLines("--- FAIL: TestEarly (0.00s)", "FAIL\texample.com/p\t1s"), "42/1": ""}
 	start := time.Now()
@@ -314,9 +314,9 @@ func TestRequestApprovalOpensWhenLogsStall(t *testing.T) {
 		t.Fatalf("the request took %v with two stalled logs; the shared budget is %v", took, failedTestsBudget)
 	}
 	want := []FailedTest{
-		{Job: "test", Test: "TestEarly", Package: "example.com/p", Kind: "failed"},
-		{Job: "test", Kind: "its log could not be read in time"},
-		{Job: "security", Kind: "its log could not be read in time"},
+		{Job: "check", Test: "TestEarly", Package: "example.com/p", Kind: "failed"},
+		{Job: "check", Kind: "its log could not be read in time"},
+		{Job: "changes", Kind: "its log could not be read in time"},
 	}
 	if !reflect.DeepEqual(spec.FailedTests, want) {
 		t.Fatalf("entries %+v, want %+v", spec.FailedTests, want)
@@ -328,10 +328,10 @@ func TestRequestApprovalOpensWhenLogsStall(t *testing.T) {
 func twoRunsRig(t *testing.T, unlisted bool) (*Runner, *prForgejo) {
 	t.Helper()
 	two := statusBody("failure",
-		[4]string{"failure", "pr / test (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "x"},
+		[4]string{"failure", "pr / check (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "x"},
 		[4]string{"failure", "pr / smoke (pull_request)", "/sf/repo/actions/runs/8/jobs/0", "x"})
 	r, fj, _ := killedRig(t, []string{two},
-		[]ActionJob{{ID: 12, Name: "test", Status: "failure", Attempt: 1}},
+		[]ActionJob{{ID: 12, Name: "check", Status: "failure", Attempt: 1}},
 		[]ActionJob{{ID: 13, Name: "smoke", Status: "failure", Attempt: 1}})
 	fj.wholeLogs = true
 	fj.jobLogs["12/1"] = logLines("--- FAIL: TestEarly (0.00s)", "FAIL\texample.com/p\t1s")
@@ -349,7 +349,7 @@ func TestRequestApprovalNamesARunItCannotList(t *testing.T) {
 	r, _ := twoRunsRig(t, true)
 	spec := requestRed(t, r, true)
 	want := []FailedTest{
-		{Job: "test", Test: "TestEarly", Package: "example.com/p", Kind: "failed"},
+		{Job: "check", Test: "TestEarly", Package: "example.com/p", Kind: "failed"},
 		{Job: "pr / smoke (pull_request)", Kind: "log not readable"},
 	}
 	if !reflect.DeepEqual(spec.FailedTests, want) {
@@ -363,8 +363,8 @@ func TestRequestApprovalNamesARunItCannotList(t *testing.T) {
 	fj.logStall = map[string]string{"12/1": logLines("--- FAIL: TestEarly (0.00s)", "FAIL\texample.com/p\t1s")}
 	spec = requestRed(t, r, true)
 	want = []FailedTest{
-		{Job: "test", Test: "TestEarly", Package: "example.com/p", Kind: "failed"},
-		{Job: "test", Kind: "its log could not be read in time"},
+		{Job: "check", Test: "TestEarly", Package: "example.com/p", Kind: "failed"},
+		{Job: "check", Kind: "its log could not be read in time"},
 		{Job: "pr / smoke (pull_request)", Kind: "its log could not be read in time"},
 	}
 	if !reflect.DeepEqual(spec.FailedTests, want) {

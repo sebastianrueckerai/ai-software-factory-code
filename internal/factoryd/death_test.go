@@ -87,6 +87,10 @@ func TestClassifyFollowsTheRules(t *testing.T) {
 			f.Pod.Reason = "Evicted"
 			f.Pod.Message = `Container agent exceeded its local ephemeral storage limit "1Gi". `
 		}, DeathOwnLimit, RuleStorageLimit, "ephemeral-storage", "1Gi"},
+		{"deadline", func(f *DeathFacts) {
+			f.Pod.Phase, f.Pod.Reason = "Failed", "DeadlineExceeded"
+			f.Pod.Message = "Pod was active on the node longer than the specified deadline"
+		}, DeathOwnLimit, RuleDeadline, "", ""},
 		{"nothing", func(f *DeathFacts) {}, DeathUnknown, RuleNone, "", ""},
 	} {
 		f := deathFacts()

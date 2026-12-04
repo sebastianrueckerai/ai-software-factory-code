@@ -601,7 +601,7 @@ func TestChatTurnReadsAHealedHeadAsItsOwnActor(t *testing.T) {
 	r.approvals.mu.Lock()
 	r.approvals.rows[1].Spec = json.RawMessage(`{"risk_class":"standard","head_sha":"abc123","red_checks":true,"why_human":["session cap reached"]}`)
 	r.approvals.mu.Unlock()
-	r.fg.statuses = map[string]string{"abc123": `{"state":"success","statuses":[{"context":"ci / test","status":"success"}]}`}
+	r.fg.statuses = map[string]string{"abc123": `{"state":"success","statuses":[{"context":"ci / check","status":"success"}]}`}
 	r.fg.calls = nil
 	g.replies = [][]string{{say("Its checks are green again.")}}
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"is #5 still red?"}})
