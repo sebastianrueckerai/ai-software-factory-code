@@ -63,7 +63,7 @@ type fakeKube struct {
 	initFinished map[string]time.Time         // ns/name → the first init container's successful finish
 	onDeletePod  func()                       // runs on every DeletePod
 	nodes        []NodeStorage                // the cluster's nodes; nil is one node nothing fills
-	unplaced     []int64                      // requests of pods no node holds
+	unplaced     []UnplacedPod                // pods no node holds
 	nodesErr     error                        // injected NodeStorage failure
 	nodeReads    int                          // NodeStorage calls
 	ops          []string                     // namespace deletions and pod creations, in order
@@ -181,14 +181,41 @@ func (k *fakeKube) NamespacesByLabel(ctx context.Context, key, value string) ([]
 	return names, nil
 }
 
-func (k *fakeKube) NodeStorage(context.Context) ([]NodeStorage, []int64, error) {
+func (k *fakeKube) NodeStorage(context.Context) ([]NodeStorage, []UnplacedPod, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.nodeReads++
 	if k.nodes == nil && k.nodesErr == nil {
-		return []NodeStorage{{Name: "n1", Allocatable: 1 << 50}}, nil, nil
+		return []NodeStorage{{Name: "n1", Allocatable: 1 << 50, AllocatableCPU: 1 << 40, AllocatableMemory: 1 << 50}}, nil, nil
 	}
-	return slices.Clone(k.nodes), slices.Clone(k.unplaced), k.nodesErr
+	nodes, unplaced := slices.Clone(k.nodes), slices.Clone(k.unplaced)
+	// the pods it created count as the cluster counts them: on the node a
+	// pod is pinned to, else no node holds it yet
+	for _, p := range k.podOrder {
+		if p.deleted || p.spec == nil || p.phase == "Succeeded" || p.phase == "Failed" {
+			continue
+		}
+		need := podNeedOf(p.spec)
+		i := slices.IndexFunc(nodes, func(n NodeStorage) bool { return n.Name == pinnedTo(p.spec) })
+		if i < 0 {
+			unplaced = append(unplaced, UnplacedPod{Pod: p.ns + "/" + p.name, Need: need})
+			continue
+		}
+		nodes[i].Requested += need.Storage
+		nodes[i].RequestedCPU += need.CPU
+		nodes[i].RequestedMemory += need.Memory
+		nodes[i].Pods = append(nodes[i].Pods, p.ns+"/"+p.name)
+	}
+	return nodes, unplaced, k.nodesErr
+}
+
+// pinnedTo is the node pod's required node affinity pins it to, "" for none.
+func pinnedTo(pod map[string]any) string {
+	terms, _ := pod["spec"].(map[string]any)["affinity"].(map[string]any)["nodeAffinity"].(map[string]any)["requiredDuringSchedulingIgnoredDuringExecution"].(map[string]any)["nodeSelectorTerms"].([]any)
+	if len(terms) != 1 {
+		return ""
+	}
+	return terms[0].(map[string]any)["matchFields"].([]any)[0].(map[string]any)["values"].([]any)[0].(string)
 }
 
 // ListNamespacesByLabel reports the deletion state fakeKube's namespaces
@@ -7534,6 +7561,9 @@ func TestSessionPodRequestsItsStepsSize(t *testing.T) {
 				}
 			}
 		}
+		if _, ok := spec["priorityClassName"]; ok {
+			t.Errorf("%s: a priority class with none configured", name)
+		}
 	}
 	limits := map[string]string{}
 	for _, v := range r.workerPodSpec(task, sessionSpec{id: "s-1", cache: "cache-agent-linkshort"})["spec"].(map[string]any)["volumes"].([]any) {
@@ -7544,22 +7574,22 @@ func TestSessionPodRequestsItsStepsSize(t *testing.T) {
 	if want := map[string]string{"workspace": "4Gi", "home": "1Gi", "tmp": "8Gi", "harness": "1Gi", "modcache": "8Gi"}; !reflect.DeepEqual(limits, want) {
 		t.Errorf("emptyDir sizeLimits %v, want %v", limits, want)
 	}
-
+	r.cfg.PriorityClass = "factory-session"
+	if got := r.workerPodSpec(task, sessionSpec{id: "s-1", step: "coding"})["spec"].(map[string]any)["priorityClassName"]; got != "factory-session" {
+		t.Errorf("priorityClassName %v, want factory-session", got)
+	}
 }
 
-// Every step of the plan track requests 1Gi, so a plan card needs 1Gi; the
-// direct track runs coding and coding-card, 4Gi; a card on no track needs
-// what an unmeasured step does.
+// A card's need is the largest request of its track's steps: every step
+// of the plan track is small, so a plan card needs 1Gi, 2Gi and 250m; the
+// direct track runs coding and coding-card, 4Gi, 7Gi and 500m; a card on no
+// track needs what an unmeasured step does.
 func TestTrackNeedIsTheLargestRequestOfItsSteps(t *testing.T) {
 	r := &Runner{cfg: testRunnerConfig()}
-	for track, want := range map[string]int64{"direct": 4 << 30, "plan": 1 << 30, "": 4 << 30} {
-		if got := r.TrackNeed(track).mem; got != want {
-			t.Errorf("track %q needs %d, want %d", track, got, want)
-		}
-	}
-	for step, want := range map[string]int64{"planner-spec": 1 << 30, "repo-map": 1 << 30, "coding": 4 << 30} {
-		if got := r.sessionNeed(step).mem; got != want {
-			t.Errorf("step %s needs %d, want %d", step, got, want)
+	small, coding := PodNeed{Storage: 2 << 30, CPU: 250, Memory: 1 << 30}, PodNeed{Storage: 7 << 30, CPU: 500, Memory: 4 << 30}
+	for track, want := range map[string]PodNeed{"direct": coding, "plan": small, "": coding} {
+		if got := r.TrackNeed(track); got != want {
+			t.Errorf("track %q needs %+v, want %+v", track, got, want)
 		}
 	}
 	steps := trackSteps("plan")

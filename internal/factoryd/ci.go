@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -53,6 +55,10 @@ type CIConfig struct {
 	Kernel  KernelSource
 	// Scrub scrubs the errors the death records' reads and writes log.
 	Scrub *redact.Scrubber
+	// Placer places each runner pod on a node before it is created.
+	Placer *Placer
+	// PriorityClass is the runner pods' priority class; "" for none.
+	PriorityClass string
 }
 
 func (c *CIConfig) setDefaults() {
@@ -107,6 +113,8 @@ type CIRepo struct {
 	// Staging is the namespace of the project's staging environment, which
 	// its main workflow's smokeLabel job smoke-tests; "" none.
 	Staging string
+	// CI sizes the runner pod of each of the project's jobs.
+	CI *policy.CIConfig
 }
 
 // CIReposOf serves every project agents work on.
@@ -123,7 +131,7 @@ func CIReposOf(f *Forgejo, projects interface {
 			if !p.Coder() {
 				continue
 			}
-			r := CIRepo{Repo: p.Repo(), Token: f.Access(p).Actions, Cache: ciCacheName(p.Name), AgentCache: agentCacheName(p.Name), CacheGiB: p.CacheGiB}
+			r := CIRepo{Repo: p.Repo(), Token: f.Access(p).Actions, Cache: ciCacheName(p.Name), AgentCache: agentCacheName(p.Name), CacheGiB: p.CacheGiB, CI: p.CI}
 			if p.Objects == policy.ObjectsFactory {
 				r.Project = p.Name
 				if e, ok := p.Staging(); ok {
@@ -140,10 +148,10 @@ func CIReposOf(f *Forgejo, projects interface {
 // cfg.BuildLabel or a staging project's smokeLabel and, for each one not yet
 // served, registers an ephemeral runner and spawns a namespace holding one
 // gVisor pod running `forgejo-runner one-job --wait` (plus, for a
-// build-label job, a build VM the pod reaches over mTLS). Only a smoke
-// runner is bound to its job (serveSmoke): for the other labels Forgejo's
-// own scheduler decides which waiting job a connected runner ends up
-// serving. The namespace name and its factory.ai/task label
+// build-label job, a build VM the pod reaches over mTLS). Each runner is
+// bound to the job attempt it was spawned for (--handle, also the
+// namespace's CIHandleLabel), so its pod requests what that job needs
+// (policy.CIConfig). The namespace name and its factory.ai/task label
 // carry the job id, so a restart or a second poll tick never spawns a second
 // runner for the same job.
 type CISpawner struct {
@@ -172,7 +180,9 @@ type CISpawner struct {
 	pullSeen map[string]time.Time
 	// smokeDone maps each smoke job decided (staging opened, the runner
 	// torn down, or never served) to the handle of the attempt decided,
-	// while Forgejo still lists the job: a re-run is a new attempt.
+	// while Forgejo still lists the job: a re-run is a new attempt. A job
+	// of any label listed waiting with no handle is in it with "", logged
+	// once: no runner can be bound to it.
 	// smokeMissed maps a job to the attempt whose task was not yet listed,
 	// logged once.
 	smokeDone, smokeMissed map[int64]string
@@ -277,7 +287,7 @@ func (s *CISpawner) hold(ctx context.Context, ns string, st *runnerStarts) {
 
 // noRoom adds to st the cause of a waiting job that no node has had room
 // for since ciStartWait: it gets no pod, so no pod shows what it waits on.
-func (s *CISpawner) noRoom(job int64, label string, st *runnerStarts) {
+func (s *CISpawner) noRoom(job int64, label, why string, st *runnerStarts) {
 	if s.roomless == nil {
 		s.roomless = map[int64]time.Time{}
 	}
@@ -287,13 +297,12 @@ func (s *CISpawner) noRoom(job int64, label string, st *runnerStarts) {
 		s.roomless[job] = since
 	}
 	if s.now().Sub(since) >= ciStartWait {
-		st.add("no-room", "no node has room for them", since.Add(ciStartWait), fmt.Sprintf("job %d (%s) gets no runner pod: no node has room for it", job, label))
+		st.add("no-room", "no node has room for them", since.Add(ciStartWait), fmt.Sprintf("job %d (%s) gets no runner pod: %s", job, label, why))
 	}
 }
 
-// ciReclaimWindow: a job whose runner served another waiting job is still
-// served by the next build runner that registers; after the window it is
-// claimed for itself again.
+// ciReclaimWindow: a build job whose runner ran may still be listed waiting
+// for a moment; within the window it gets no second VM.
 const ciReclaimWindow = 3 * time.Minute
 
 const (
@@ -309,8 +318,8 @@ func NewCISpawner(cfg CIConfig, forgejo *Forgejo, kube Kube, builds *BuildVMs) (
 	if u, err := url.Parse(cfg.GitBaseURL); err != nil || u.Hostname() == "" {
 		return nil, fmt.Errorf("ci spawner: GitBaseURL %q is not an absolute URL", cfg.GitBaseURL)
 	}
-	if builds == nil {
-		return nil, fmt.Errorf("ci spawner: build VMs are required")
+	if builds == nil || cfg.Placer == nil {
+		return nil, fmt.Errorf("ci spawner: build VMs and the placer are required")
 	}
 	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: deathReader{kube: kube, cluster: cfg.Cluster, kernel: cfg.Kernel, margin: ciDeathMargin, scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, pullSeen: map[string]time.Time{}, smokeDone: map[int64]string{}, smokeMissed: map[int64]string{}}, nil
 }
@@ -330,16 +339,18 @@ func (s *CISpawner) Run(ctx context.Context) {
 	}
 }
 
-// ciJobKind distinguishes the ordinary runner (build: false) from a
-// pr-untrusted-build job, which additionally gets a build VM, and from a
-// smoke runner, which takes only the job attempt named by handle.
+// ciJobKind is the runner one job gets: the ordinary runner (build:
+// false), a pr-untrusted-build job's, which additionally gets a build VM,
+// or a smoke runner. Every runner takes only the job attempt named by
+// handle; job is the job's name, which sizes its pod.
 type ciJobKind struct {
 	label  string
 	build  bool
 	smoke  bool
 	handle string
-	// node is the node the fit check chose for the pod: the pod is pinned
-	// to it, so admission and placement agree
+	job    string
+	// node is the node the placer chose for the pod: the pod is pinned to
+	// it, so the room and the scheduler agree
 	node string
 }
 
@@ -358,42 +369,37 @@ func (s *CISpawner) poll(ctx context.Context) {
 	}
 	var starts runnerStarts
 	slots := s.cfg.MaxConcurrent - s.reconcile(ctx, repos, &starts)
-	fit := &fitReader{read: func() (*storageFit, error) { return s.storageFit(ctx, repos) }}
-
-	unread, waiting := map[string]bool{}, map[int64]bool{}
-	s.serveSmoke(ctx, repos, &slots, fit, waiting, unread)
-	s.jobs(ctx, repos, s.cfg.TrustedLabel, unread)
+	unread, waiting, listed := map[string]bool{}, map[int64]bool{}, map[int64]bool{}
+	// the room the pods this poll creates takes is promised until the poll
+	// ends: the next poll's read holds them
+	var promised []func()
+	defer func() {
+		for _, release := range promised {
+			release()
+		}
+	}()
+	s.serveSmoke(ctx, repos, &slots, &starts, waiting, listed, unread, &promised)
+	for _, rj := range s.jobs(ctx, repos, s.cfg.TrustedLabel, unread) {
+		listed[rj.job.ID] = true
+	}
 	defer s.raiseStarts(ctx, &starts, waiting, unread)
 	for _, kind := range s.jobKinds() {
 		for _, rj := range s.jobs(ctx, repos, kind.label, unread) {
 			job := rj.job
+			listed[job.ID] = true
 			if job.Status != "waiting" {
 				continue
 			}
 			waiting[job.ID] = true
-			if s.pullHeld(job.ID, kind.label, rj.repo) {
-				continue
-			}
-			served, err := s.served(ctx, job.ID)
-			if err != nil {
-				log.Printf("ci spawner: check job %d served: %v", job.ID, err)
-				continue
-			}
-			if served {
+			if s.pullHeld(job.ID, kind.label, rj.repo) || !s.unserved(ctx, job, kind.label, repos) {
 				continue
 			}
 			if slots <= 0 {
 				log.Printf("ci spawner: job %d (%s) stays queued: %d runners live, the cap", job.ID, kind.label, s.cfg.MaxConcurrent)
 				continue
 			}
-			node, fits := s.fitsStorage(fit, job.ID, rj.repo, kind)
-			if !fits {
-				s.noRoom(job.ID, kind.label, &starts)
-				continue
-			}
-			delete(s.roomless, job.ID)
 			kind := kind
-			kind.node = node
+			kind.handle, kind.job = job.Handle, job.Name
 			if kind.build {
 				if at, ok := s.tornDown[job.ID]; ok && s.now().Sub(at) < ciReclaimWindow {
 					continue
@@ -408,14 +414,89 @@ func (s *CISpawner) poll(ctx context.Context) {
 					continue
 				}
 			}
-			if err := s.spawn(ctx, rj.repo, job.ID, kind); err != nil {
-				log.Printf("ci spawner: spawn for job %d of %s: %v", job.ID, rj.repo.Repo, err)
-				continue
+			if s.spawnPlaced(ctx, rj.repo, job.ID, kind, &starts, &promised) {
+				slots--
 			}
-			fit.take(kind.node, s.podNeed(kind, rj.repo.Cache))
-			slots--
 		}
 	}
+	if len(unread) == 0 {
+		for _, m := range []map[int64]string{s.smokeDone, s.smokeMissed} {
+			maps.DeleteFunc(m, func(id int64, _ string) bool { return !listed[id] })
+		}
+		s.sweepUnlisted(ctx, repos, listed)
+	}
+}
+
+// sweepUnlisted tears down each live CI namespace whose job no list of
+// this poll holds, waiting or running: its bound runner would wait until
+// its deadline for a job that was cancelled.
+func (s *CISpawner) sweepUnlisted(ctx context.Context, repos []CIRepo, listed map[int64]bool) {
+	names, err := s.kube.ListNamespacesByLabel(ctx, "pod-security.kubernetes.io/enforce", "restricted")
+	if err != nil {
+		log.Printf("ci spawner: sweep list: %v", err)
+		return
+	}
+	for _, ns := range names {
+		id, err := strconv.ParseInt(strings.TrimPrefix(ns.Name, s.cfg.NamespacePrefix), 10, 64)
+		if !isCINamespace(s.cfg.NamespacePrefix, ns.Name) || err != nil || ns.Terminating || listed[id] {
+			continue
+		}
+		log.Printf("ci spawner: %s: its job is neither waiting nor running: torn down", ns.Name)
+		s.teardown(ctx, ns.Name, repos)
+	}
+}
+
+// unserved reports whether job, listed waiting under label, still needs a
+// runner: it has a handle to bind one to, and no live namespace serves its
+// attempt. A namespace bound to another attempt of it (the job was
+// cancelled and re-run) waits on a dead attempt and is torn down.
+func (s *CISpawner) unserved(ctx context.Context, job CIJob, label string, repos []CIRepo) bool {
+	if job.Handle == "" {
+		if _, ok := s.smokeDone[job.ID]; !ok {
+			log.Printf("ci spawner: job %d (%s) names no handle to bind a runner to: not served", job.ID, label)
+			s.smokeDone[job.ID] = ""
+		}
+		return false
+	}
+	nss, err := s.kube.ListNamespacesByLabel(ctx, "factory.ai/task", jobLabel(job.ID))
+	switch {
+	case err != nil:
+		log.Printf("ci spawner: check job %d served: %v", job.ID, err)
+		return false
+	case len(nss) > 0 && (nss[0].Terminating || nss[0].Labels[CIHandleLabel] == job.Handle):
+		return false
+	case len(nss) > 0:
+		log.Printf("ci spawner: %s: bound to attempt %s, its job now waits as %s: torn down", nss[0].Name, nss[0].Labels[CIHandleLabel], job.Handle)
+		s.teardown(ctx, nss[0].Name, repos)
+		return false
+	}
+	return true
+}
+
+// spawnPlaced takes the room the runner pod of job needs and spawns it,
+// pinned to the node the room chose, and reports whether it did; the
+// promise lasts until the poll ends (promised). A job no node has room for
+// stays queued in Forgejo, and the log names the shortfall.
+func (s *CISpawner) spawnPlaced(ctx context.Context, repo CIRepo, jobID int64, kind ciJobKind, starts *runnerStarts, promised *[]func()) bool {
+	node, release, why, err := s.cfg.Placer.Take(ctx, s.namespaceFor(jobID)+"/"+ciPodName, podNeedOf(s.runnerPodSpec(kind, repo, nil, false)))
+	switch {
+	case err != nil:
+		log.Printf("ci spawner: job %d (%s) stays queued: the nodes cannot be read: %v", jobID, kind.label, err)
+		return false
+	case release == nil:
+		log.Printf("ci spawner: job %d (%s, %s) stays queued: %s", jobID, kind.label, kind.job, why)
+		s.noRoom(jobID, kind.label, why, starts)
+		return false
+	}
+	kind.node = node
+	if err := s.spawn(ctx, repo, jobID, kind); err != nil {
+		release()
+		log.Printf("ci spawner: spawn for job %d of %s: %v", jobID, repo.Repo, err)
+		return false
+	}
+	delete(s.roomless, jobID)
+	*promised = append(*promised, release)
+	return true
 }
 
 // raiseStarts ends a poll: a job Forgejo no longer lists as waiting is
@@ -473,181 +554,31 @@ func cacheReserve(repos []CIRepo) int64 {
 	return sum
 }
 
-// storageFit is the room each node has for runner pods, as one poll reads
-// it and then spends it on the pods it spawns: ephemeral storage in bytes
-// (a node's allocatable less what its pods request and less the caches'
-// caps), and CPU in millicores and memory in bytes (allocatable less what
-// its pods request; a node that reports none counts none). A node with a
-// NoSchedule or NoExecute taint is out: a runner pod tolerates none. The
-// pods no node holds yet place on the roomiest nodes by storage. names are
-// the nodes', for pinning a pod to the one chosen.
-type storageFit struct {
-	free    []int64
-	cpu     []int64
-	mem     []int64
-	limited []bool // the node reports CPU or memory allocatable
-	tainted []bool
-	names   []string
-}
-
-// podNeed is what a runner pod takes of a node.
-type podNeed struct{ storage, cpu, mem int64 }
-
-func (s *CISpawner) storageFit(ctx context.Context, repos []CIRepo) (*storageFit, error) {
-	nodes, unplaced, err := s.kube.NodeStorage(ctx)
-	if err != nil {
-		return nil, err
-	}
-	reserve := cacheReserve(repos)
-	f := &storageFit{}
-	var most int64 // the most a node has free of requests alone
-	for _, n := range nodes {
-		f.free = append(f.free, n.Allocatable-n.Requested-reserve)
-		f.cpu = append(f.cpu, n.AllocatableCPU-n.RequestedCPU)
-		f.mem = append(f.mem, n.AllocatableMemory-n.RequestedMemory)
-		f.limited = append(f.limited, n.AllocatableCPU > 0 || n.AllocatableMemory > 0)
-		f.tainted = append(f.tainted, slices.ContainsFunc(n.Taints, func(t NodeTaint) bool { return t.Effect == "NoSchedule" || t.Effect == "NoExecute" }))
-		f.names = append(f.names, n.Name)
-		most = max(most, n.Allocatable-n.Requested)
-	}
-	if pod := s.podStorage(ciJobKind{label: s.cfg.Label}, ""); reserve > 0 && most >= pod && f.roomiest() >= 0 && f.free[f.roomiest()] < pod {
-		s.starved(repos, reserve, most, pod)
-	}
-	for _, req := range unplaced {
-		f.take(req)
-	}
-	return f, nil
-}
-
-// starved says, once per poll, that the caches' caps leave no node room for
-// a runner pod that the nodes' requests alone leave room for.
-func (s *CISpawner) starved(repos []CIRepo, reserve, most, pod int64) {
-	var caches []string
-	for _, r := range repos {
-		for _, c := range []string{r.Cache, r.AgentCache} {
-			if c != "" && !slices.Contains(caches, c) {
-				caches = append(caches, c)
-			}
-		}
-	}
-	log.Printf("ci spawner: the caches' caps leave no node room for a pull request runner pod: %d GiB reserved on every node for %d caches (%s), the roomiest node has %d GiB free of requests and the pod requests %d GiB; pull request jobs stay queued",
-		reserve>>30, len(caches), strings.Join(caches, ", "), most>>30, pod>>30)
-	s.cfg.Queue.StorageStarved(context.Background(), reserve)
-}
-
-// fitReader reads the nodes' storage once per poll, at the first job that
-// waits for a pod.
-type fitReader struct {
-	read func() (*storageFit, error)
-	fit  *storageFit
-	err  error
-	done bool
-}
-
-func (r *fitReader) get() (*storageFit, error) {
-	if !r.done {
-		r.fit, r.err = r.read()
-		r.done = true
-	}
-	return r.fit, r.err
-}
-
-// take spends a spawned pod's room on the node name; a poll that read none
-// spends none.
-func (r *fitReader) take(node string, need podNeed) {
-	if r.fit == nil {
-		return
-	}
-	if i := slices.Index(r.fit.names, node); i >= 0 {
-		r.fit.free[i] -= need.storage
-		r.fit.cpu[i] -= need.cpu
-		r.fit.mem[i] -= need.mem
-	}
-}
-
-// roomiest is the index of the node with the most free storage, -1 for none.
-func (f *storageFit) roomiest() int {
-	best := -1
-	for i, n := range f.free {
-		if best < 0 || n > f.free[best] {
-			best = i
-		}
-	}
-	return best
-}
-
-// take places a pod of req bytes of storage no node holds yet on the
-// roomiest node, free or not.
-func (f *storageFit) take(req int64) {
-	if i := f.roomiest(); i >= 0 {
-		f.free[i] -= req
-	}
-}
-
-// pick is the index of the untainted node with the most free storage that
-// has room for need in storage, CPU and memory, -1 for none.
-func (f *storageFit) pick(need podNeed) int {
-	best := -1
-	for i := range f.free {
-		if f.tainted[i] || f.free[i] < need.storage || f.limited[i] && (f.cpu[i] < need.cpu || f.mem[i] < need.mem) {
-			continue
-		}
-		if best < 0 || f.free[i] > f.free[best] {
-			best = i
-		}
-	}
-	return best
-}
-
-// podStorage is the ephemeral storage a runner pod of kind for a project
-// cache requests, in bytes.
-func (s *CISpawner) podStorage(kind ciJobKind, cache string) int64 {
-	return s.podNeed(kind, cache).storage
-}
-
-// podNeed is what the runner pod of kind for a project cache requests.
-func (s *CISpawner) podNeed(kind ciJobKind, cache string) podNeed {
-	return podNeedOf(s.runnerPodSpec(kind, cache, nil, false))
-}
-
 // podNeedOf is what the first container of pod requests.
-func podNeedOf(pod map[string]any) podNeed {
+func podNeedOf(pod map[string]any) PodNeed {
 	c := pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
 	requests := c["resources"].(map[string]any)["requests"].(map[string]any)
 	storage, _ := requests["ephemeral-storage"].(string)
 	cpu, _ := requests["cpu"].(string)
 	mem, _ := requests["memory"].(string)
-	var need podNeed
-	need.storage, _ = parseBytes(storage)
-	need.cpu, _ = parseMilli(cpu)
-	need.mem, _ = parseBytes(mem)
+	var need PodNeed
+	need.Storage, _ = parseBytes(storage)
+	need.CPU, _ = parseMilli(cpu)
+	need.Memory, _ = parseBytes(mem)
 	return need
 }
 
-// RunnerNeed is what a pull request runner pod requests of a node.
-func (s *CISpawner) RunnerNeed() podNeed { return s.podNeed(ciJobKind{label: s.cfg.Label}, "") }
-
-// fitsStorage reports whether the runner pod of job fits on a node's free
-// ephemeral storage, CPU and memory, and the node it takes; when it does
-// not (or the nodes cannot be read) the job stays queued in Forgejo and the
-// log names the shortfall.
-func (s *CISpawner) fitsStorage(reader *fitReader, jobID int64, repo CIRepo, kind ciJobKind) (node string, fits bool) {
-	fit, fitErr := reader.get()
-	if fitErr != nil {
-		log.Printf("ci spawner: job %d (%s) stays queued: node storage: %v", jobID, kind.label, fitErr)
-		return "", false
-	}
-	need := s.podNeed(kind, repo.Cache)
-	if i := fit.pick(need); i >= 0 {
-		return fit.names[i], true
-	}
-	var most int64
-	if i := fit.roomiest(); i >= 0 {
-		most = fit.free[i]
-	}
-	log.Printf("ci spawner: job %d (%s) stays queued: the pod requests %d GiB of ephemeral storage, %d m CPU and %d MiB of memory and no untainted node has them free after the caches' caps, the roomiest has %d GiB of storage free",
-		jobID, kind.label, need.storage>>30, need.cpu, need.mem>>20, most>>30)
-	return "", false
+// labelValue is name as a Kubernetes label value: each character but an
+// ASCII letter, a digit, '.', '_' and '-' becomes '-', and the value is cut
+// to 63 characters and trimmed to start and end with a letter or digit.
+func labelValue(name string) string {
+	v := strings.Map(func(r rune) rune {
+		if r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r)) || r == '.' || r == '_' || r == '-' {
+			return r
+		}
+		return '-'
+	}, name)
+	return strings.Trim(v[:min(len(v), 63)], "._-")
 }
 
 // smokeLabel is the runner label of a project's smoke job, the one job
@@ -655,17 +586,11 @@ func (s *CISpawner) fitsStorage(reader *fitReader, jobID int64, repo CIRepo, kin
 func smokeLabel(project string) string { return project + "-smoke" }
 
 // serveSmoke serves each staging project's smokeLabel jobs (roadmap 162),
-// and marks its waiting jobs in waiting and a repository whose list failed
-// in unread, for the pull counts.
-// Forgejo 15 lists a waiting job without its run, so a smoke runner takes
-// only the job attempt it was spawned for (--handle, also the namespace's
-// CIHandleLabel) and starts without staging; once it took the job,
-// admitSmoke reads the job's run. A smoke namespace whose job Forgejo no
-// longer lists waiting or running, or lists waiting as another attempt, is
-// torn down: a bound runner never serves another job.
-func (s *CISpawner) serveSmoke(ctx context.Context, repos []CIRepo, slots *int, fit *fitReader, waiting map[int64]bool, unread map[string]bool) {
-	listed := map[int64]bool{}
-	complete := true
+// and marks its jobs in listed, its waiting ones in waiting and a
+// repository whose list failed in unread. Forgejo 15 lists a waiting job
+// without its run, so a smoke runner starts without staging; once it took
+// the job, admitSmoke reads the job's run.
+func (s *CISpawner) serveSmoke(ctx context.Context, repos []CIRepo, slots *int, starts *runnerStarts, waiting, listed map[int64]bool, unread map[string]bool, promised *[]func()) {
 	for _, r := range repos {
 		if r.Staging == "" {
 			continue
@@ -674,7 +599,6 @@ func (s *CISpawner) serveSmoke(ctx context.Context, repos []CIRepo, slots *int, 
 		jobs, err := s.forgejo.RunJobs(ctx, r, label)
 		if err != nil {
 			log.Printf("ci spawner: jobs of %s (%s): %v", r.Repo, label, err)
-			complete = false
 			unread[r.Repo.String()] = true
 			continue
 		}
@@ -686,63 +610,18 @@ func (s *CISpawner) serveSmoke(ctx context.Context, repos []CIRepo, slots *int, 
 				continue
 			}
 			switch {
-			case job.Status == "waiting" && job.Handle == "":
-				log.Printf("ci spawner: job %d (%s) names no handle to bind a runner to: not served", job.ID, label)
-				s.smokeDone[job.ID] = ""
 			case job.Status == "waiting":
-				nss, err := s.kube.ListNamespacesByLabel(ctx, "factory.ai/task", jobLabel(job.ID))
 				switch {
-				case err != nil:
-					log.Printf("ci spawner: check job %d served: %v", job.ID, err)
-				case len(nss) > 0 && (nss[0].Terminating || nss[0].Labels[CIHandleLabel] == job.Handle):
-				case len(nss) > 0:
-					// cancelled and re-run: the runner waits on a dead attempt
-					log.Printf("ci spawner: %s: bound to attempt %s, its job now waits as %s: torn down", nss[0].Name, nss[0].Labels[CIHandleLabel], job.Handle)
-					s.teardown(ctx, nss[0].Name, repos)
-				case s.pullHeld(job.ID, label, r):
+				case s.pullHeld(job.ID, label, r) || !s.unserved(ctx, job, label, repos):
 				case *slots <= 0:
 					log.Printf("ci spawner: job %d (%s) stays queued: %d runners live, the cap", job.ID, label, s.cfg.MaxConcurrent)
-				default:
-					kind := ciJobKind{label: label, smoke: true, handle: job.Handle}
-					node, fits := s.fitsStorage(fit, job.ID, r, kind)
-					if !fits {
-						continue
-					}
-					kind.node = node
-					if err := s.spawn(ctx, r, job.ID, kind); err != nil {
-						log.Printf("ci spawner: spawn for job %d of %s: %v", job.ID, r.Repo, err)
-						continue
-					}
-					fit.take(kind.node, s.podNeed(kind, r.Cache))
+				case s.spawnPlaced(ctx, r, job.ID, ciJobKind{label: label, smoke: true, handle: job.Handle, job: job.Name}, starts, promised):
 					*slots--
 				}
 			case job.TaskID != 0:
 				s.admitSmoke(ctx, r, job, repos)
 			}
 		}
-	}
-	if !complete {
-		return
-	}
-	for _, m := range []map[int64]string{s.smokeDone, s.smokeMissed} {
-		for id := range m {
-			if !listed[id] {
-				delete(m, id)
-			}
-		}
-	}
-	names, err := s.kube.ListNamespacesByLabel(ctx, CIRoleLabel, ciRoleSmoke)
-	if err != nil {
-		log.Printf("ci spawner: smoke namespaces: %v", err)
-		return
-	}
-	for _, ns := range names {
-		id, err := strconv.ParseInt(strings.TrimPrefix(ns.Name, s.cfg.NamespacePrefix), 10, 64)
-		if ns.Terminating || err != nil || listed[id] {
-			continue
-		}
-		log.Printf("ci spawner: %s: its smoke job is neither waiting nor running: torn down", ns.Name)
-		s.teardown(ctx, ns.Name, repos)
 	}
 }
 
@@ -828,14 +707,6 @@ func (s *CISpawner) jobs(ctx context.Context, repos []CIRepo, label string, unre
 	return out
 }
 
-func (s *CISpawner) served(ctx context.Context, jobID int64) (bool, error) {
-	names, err := s.kube.NamespacesByLabel(ctx, "factory.ai/task", jobLabel(jobID))
-	if err != nil {
-		return false, err
-	}
-	return len(names) > 0, nil
-}
-
 func jobLabel(jobID int64) string { return "ci-" + strconv.FormatInt(jobID, 10) }
 
 // namespaceFor names the namespace after the Forgejo job id,
@@ -872,6 +743,7 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 		"factory.ai/task":                    jobLabel(jobID),
 		"factory.ai/ci":                      "true", // the build cache admits reads from these namespaces
 		"pod-security.kubernetes.io/enforce": "restricted",
+		CIHandleLabel:                        kind.handle,
 	}
 	if repo.Project != "" {
 		// factoryd's ingress admits a project run's runner to its alerts endpoint
@@ -879,7 +751,6 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 	}
 	if kind.smoke {
 		labels[CIRoleLabel] = ciRoleSmoke
-		labels[CIHandleLabel] = kind.handle
 	}
 	if err := createFactorydNamespace(ctx, s.kube, s.cfg.FactoryNamespace, ns, labels); err != nil {
 		return err
@@ -954,7 +825,7 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 	if err := runSetupSteps(ctx, steps); err != nil {
 		return err
 	}
-	return s.kube.CreatePod(ctx, ns, ciPodName, s.runnerPodSpec(kind, repo.Cache, vm, s.vmTries[jobID] > 1))
+	return s.kube.CreatePod(ctx, ns, ciPodName, s.runnerPodSpec(kind, repo, vm, s.vmTries[jobID] > 1))
 }
 
 // reconcile tears down CI namespaces whose pod has finished — successfully,
@@ -1291,20 +1162,24 @@ func jobIDFromRunnerName(name string) (int64, bool) {
 	return id, err == nil
 }
 
-// CI namespace resources: the test packages run in parallel (roadmap 222,
-// item 3) and gosec needs headroom; a namespace holds exactly one pod.
-// The nodes have 8 CPUs each.
+// CI namespace resources: a namespace holds exactly one pod, which requests
+// what its job's project sizes it to (policy.CIConfig) up to the limit, the
+// hard stop. ciStorage is every runner pod's ephemeral-storage request: the
+// most a runner pod used over the 30 days to 2026-12-03 (2,258 pods) is
+// 5.71 GiB; its emptyDirs' sizeLimits stay the hard stop.
 var (
-	ciRequests = map[string]any{"cpu": "1", "memory": "1Gi"}
-	ciLimits   = map[string]any{"cpu": "4", "memory": "5Gi"}
+	ciRequests = map[string]any{"cpu": policy.DefaultCIJob.CPU, "memory": policy.DefaultCIJob.Memory}
+	ciLimits   = map[string]any{"cpu": policy.CIPodLimit.CPU, "memory": policy.CIPodLimit.Memory}
 	ciQuota    = map[string]any{
 		"pods":            "1",
-		"requests.cpu":    "1",
-		"requests.memory": "1Gi",
-		"limits.cpu":      "4",
-		"limits.memory":   "5Gi",
+		"requests.cpu":    policy.CIPodLimit.CPU,
+		"requests.memory": policy.CIPodLimit.Memory,
+		"limits.cpu":      policy.CIPodLimit.CPU,
+		"limits.memory":   policy.CIPodLimit.Memory,
 	}
 )
+
+const ciStorage = "6Gi"
 
 // createFactorydNamespace creates ns with labels and binds factoryd's
 // account to factoryd-task in it: factoryd reads nothing in the namespace
@@ -1435,7 +1310,8 @@ func matchNames(names ...string) []any {
 	return out
 }
 
-func (s *CISpawner) runnerPodSpec(kind ciJobKind, cache string, vm *BuildVM, lastTry bool) map[string]any {
+func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo CIRepo, vm *BuildVM, lastTry bool) map[string]any {
+	cache := repo.Cache
 	pullSecrets := []any{}
 	if s.cfg.PullSecret != "" {
 		pullSecrets = append(pullSecrets, map[string]any{"name": s.cfg.PullSecret})
@@ -1480,7 +1356,8 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, cache string, vm *BuildVM, las
 		volumes = append(volumes, cacheVolumes(cache)...)
 	}
 	securityContext := ciSecurityContext()
-	resources := map[string]any{"requests": ciRequests, "limits": ciLimits}
+	size := repo.CI.Job(kind.job)
+	resources := map[string]any{"requests": map[string]any{"cpu": size.CPU, "memory": size.Memory, "ephemeral-storage": ciStorage}, "limits": ciLimits}
 	initContainers := []any{}
 	if vm != nil {
 		env = append(env, buildVMEnv(vm.IPv4)...)
@@ -1511,18 +1388,21 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, cache string, vm *BuildVM, las
 		})
 	}
 	labels := map[string]string{"app.kubernetes.io/name": "ci-runner"}
+	if kind.job != "" {
+		labels[CIJobLabel] = labelValue(kind.job)
+	}
+	if kind.smoke {
+		labels[CIRoleLabel] = ciRoleSmoke
+	}
 	args := []any{
 		"one-job",
 		"--url", s.cfg.GitBaseURL,
 		"--uuid", "$(RUNNER_UUID)",
 		"--token-url", "file:/var/run/secrets/ci/token",
 		"--label", kind.label + ":host",
+		"--handle", kind.handle,
+		"--wait",
 	}
-	if kind.smoke {
-		labels[CIRoleLabel] = ciRoleSmoke
-		args = append(args, "--handle", kind.handle)
-	}
-	args = append(args, "--wait")
 	spec := map[string]any{
 		"restartPolicy":                "Never",
 		"activeDeadlineSeconds":        int64(s.cfg.JobTimeout / time.Second),
@@ -1549,15 +1429,18 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, cache string, vm *BuildVM, las
 		"initContainers": initContainers,
 		"volumes":        volumes,
 	}
+	if s.cfg.PriorityClass != "" {
+		spec["priorityClassName"] = s.cfg.PriorityClass
+	}
 	if kind.node != "" {
 		spec["affinity"] = map[string]any{"nodeAffinity": map[string]any{
 			"requiredDuringSchedulingIgnoredDuringExecution": map[string]any{"nodeSelectorTerms": []any{map[string]any{
 				"matchFields": []any{map[string]any{"key": "metadata.name", "operator": "In", "values": []any{kind.node}}}}}}}}
 	}
-	return requestEmptyDirs(map[string]any{
+	return map[string]any{
 		"metadata": map[string]any{"labels": labels},
 		"spec":     spec,
-	})
+	}
 }
 
 const (
@@ -1586,9 +1469,12 @@ const (
 	// on 8080 only such pods of its own project.
 	CIRoleLabel = "factory.ai/ci-role"
 	ciRoleSmoke = "smoke"
-	// CIHandleLabel names the job attempt a smoke namespace's runner is
-	// bound to.
+	// CIHandleLabel names the job attempt a namespace's runner is bound
+	// to.
 	CIHandleLabel = "factory.ai/ci-handle"
+	// CIJobLabel names a runner pod's job (labelValue of its name), which
+	// the telemetry agent copies onto the pod's metrics.
+	CIJobLabel = "factory.ai/job"
 )
 
 // ciEgressSpec allows exactly what a host-mode Actions job needs:

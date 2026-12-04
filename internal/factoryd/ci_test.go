@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -62,6 +63,8 @@ func (h *ciHub) srv(t *testing.T) *httptest.Server {
 			matched := make([]CIJob, 0, len(h.jobs))
 			for _, j := range h.jobs {
 				if label == "" || slices.Contains(j.RunsOn, label) {
+					// Forgejo names each job's attempt
+					j.Handle = cmp.Or(j.Handle, fmt.Sprintf("attempt-%d", j.ID))
 					matched = append(matched, j)
 				}
 			}
@@ -149,7 +152,9 @@ func newTestCISpawner(t *testing.T, kube *fakeKube, hub *ciHub) *CISpawner {
 	builds.collector.OwnerDone = CIOwnerDone(kube)
 	builds.collector.ReleaseAttempts = 1 // as cmd/factoryd wires it
 	builds.collector.RetryWait = time.Hour
-	spawner, err := NewCISpawner(testCIConfig(), forgejo, kube, builds)
+	cfg := testCIConfig()
+	cfg.Placer = &Placer{Kube: kube, Repos: cfg.Repos}
+	spawner, err := NewCISpawner(cfg, forgejo, kube, builds)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,8 +170,13 @@ func TestNewCISpawnerRequiresConfig(t *testing.T) {
 	if _, err := NewCISpawner(cfg, forgejo, kube, builds); err == nil {
 		t.Fatal("want an error for missing Repos")
 	}
-	if _, err := NewCISpawner(testCIConfig(), forgejo, kube, nil); err == nil {
+	cfg = testCIConfig()
+	cfg.Placer = &Placer{Kube: kube, Repos: cfg.Repos}
+	if _, err := NewCISpawner(cfg, forgejo, kube, nil); err == nil {
 		t.Fatal("want an error for missing build VMs")
+	}
+	if _, err := NewCISpawner(testCIConfig(), forgejo, kube, builds); err == nil {
+		t.Fatal("want an error for a missing placer")
 	}
 }
 
@@ -268,6 +278,7 @@ func TestCISpawnerIdempotentAcrossRestart(t *testing.T) {
 	forgejo := &Forgejo{BaseURL: srv.URL, Seeded: testSeeded}
 	kube.sourceData["factory/forgejo-registry"] = map[string]string{".dockerconfigjson": "{}"}
 	cfg := testCIConfig()
+	cfg.Placer = &Placer{Kube: kube, Repos: cfg.Repos}
 	builds, _, _ := newTestBuildVMs(t, 2)
 
 	first, err := NewCISpawner(cfg, forgejo, kube, builds)
@@ -1424,7 +1435,7 @@ func TestCISpawnerServesEveryProjectRepository(t *testing.T) {
 	tokens := map[string]string{"sf/ai-software-factory-code": "registrar-tok", "demo-app/demo-app": "projects-tok"}
 	jobs := map[string][]CIJob{
 		"sf/ai-software-factory-code": {{ID: 7, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}},
-		"demo-app/demo-app":           {{ID: 9, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}},
+		"demo-app/demo-app":           {{ID: 9, Name: "checks", RunsOn: []string{"pr-untrusted"}, Status: "waiting"}},
 	}
 	next := int64(100)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1441,6 +1452,7 @@ func TestCISpawnerServesEveryProjectRepository(t *testing.T) {
 			var out []CIJob
 			for _, j := range jobs[repo] {
 				if slices.Contains(j.RunsOn, r.URL.Query().Get("labels")) {
+					j.Handle = cmp.Or(j.Handle, fmt.Sprintf("attempt-%d", j.ID))
 					out = append(out, j)
 				}
 			}
@@ -1473,6 +1485,7 @@ func TestCISpawnerServesEveryProjectRepository(t *testing.T) {
 	cfg := testCIConfig()
 	f := &Forgejo{BaseURL: srv.URL, HTTP: srv.Client(), ProjectsToken: "projects-tok", Seeded: testSeeded}
 	cfg.Repos = CIReposOf(f, store)
+	cfg.Placer = &Placer{Kube: kube, Repos: cfg.Repos}
 	spawner, err := NewCISpawner(cfg, f, kube, builds)
 	if err != nil {
 		t.Fatal(err)
@@ -1495,8 +1508,8 @@ func TestCISpawnerServesEveryProjectRepository(t *testing.T) {
 		t.Errorf("staging in the project's egress %v, prod %v, staging in the code's %v", strings.Contains(project, "demo-app-staging"),
 			strings.Contains(project, "demo-app-prod"), strings.Contains(code, "demo-app-staging"))
 	}
-	if got := kube.pods["factory-agents-ci-9/"+ciPodName].spec["metadata"].(map[string]any)["labels"]; !reflect.DeepEqual(got, map[string]string{"app.kubernetes.io/name": "ci-runner"}) {
-		t.Errorf("pr-untrusted pod labels = %v, want only the ci-runner name", got)
+	if got := kube.pods["factory-agents-ci-9/"+ciPodName].spec["metadata"].(map[string]any)["labels"]; !reflect.DeepEqual(got, map[string]string{"app.kubernetes.io/name": "ci-runner", CIJobLabel: "checks"}) {
+		t.Errorf("pr-untrusted pod labels = %v, want the ci-runner name and its job", got)
 	}
 	if !strings.Contains(project, "matchName:registry.npmjs.org") || !strings.Contains(code, "matchName:registry.npmjs.org") {
 		t.Errorf("the npm registry: in the project's egress %v, in the code's %v", strings.Contains(project, "registry.npmjs.org"), strings.Contains(code, "registry.npmjs.org"))
@@ -1587,6 +1600,7 @@ func (h *smokeHub) spawner(t *testing.T, kube *fakeKube) (*CISpawner, CIRepo) {
 	repo := CIRepo{Repo: Repo{Owner: "demo", Name: "demo"}, Token: "projects-tok", Project: "demo", Cache: "cache-ci-demo", CacheGiB: 10, Staging: "demo-staging"}
 	cfg := testCIConfig()
 	cfg.Repos = func(context.Context) ([]CIRepo, error) { return []CIRepo{repo}, nil }
+	cfg.Placer = &Placer{Kube: kube, Repos: cfg.Repos}
 	spawner, err := NewCISpawner(cfg, &Forgejo{BaseURL: srv.URL, HTTP: srv.Client()}, kube, builds)
 	if err != nil {
 		t.Fatal(err)
@@ -1595,7 +1609,7 @@ func (h *smokeHub) spawner(t *testing.T, kube *fakeKube) (*CISpawner, CIRepo) {
 }
 
 func smokeJob(id int64, status, handle string, task int64) CIJob {
-	return CIJob{ID: id, RunsOn: []string{"demo-smoke"}, Status: status, Handle: handle, TaskID: task}
+	return CIJob{ID: id, Name: "smoke", RunsOn: []string{"demo-smoke"}, Status: status, Handle: handle, TaskID: task}
 }
 
 // demoRuns are the newest runs of demo/demo: run 7 a push to main, run 8 a
@@ -1642,7 +1656,7 @@ func TestCISpawnerServesTheSmokeJobOnlyForAPushToMain(t *testing.T) {
 		t.Fatal("job 14 names no handle, but got a runner")
 	}
 	pod := kube.pods["factory-agents-ci-11/"+ciPodName].spec
-	if got, want := pod["metadata"].(map[string]any)["labels"], map[string]string{"app.kubernetes.io/name": "ci-runner", CIRoleLabel: "smoke"}; !reflect.DeepEqual(got, want) {
+	if got, want := pod["metadata"].(map[string]any)["labels"], map[string]string{"app.kubernetes.io/name": "ci-runner", CIRoleLabel: "smoke", CIJobLabel: "smoke"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("smoke pod labels = %v, want %v", got, want)
 	}
 	spec := pod["spec"].(map[string]any)
@@ -1707,7 +1721,7 @@ func TestCISpawnerServesTheSmokeJobOnlyForAPushToMain(t *testing.T) {
 		"ci spawner: job 17 (demo-smoke) is in run 10, no push to main: no staging, its runner torn down",
 		"ci spawner: job 18 (demo-smoke) is in run 11, no push to main: no staging, its runner torn down",
 		"ci spawner: job 14 (demo-smoke) names no handle to bind a runner to: not served",
-		"ci spawner: factory-agents-ci-13: its smoke job is neither waiting nor running: torn down",
+		"ci spawner: factory-agents-ci-13: its job is neither waiting nor running: torn down",
 		"ci spawner: factory-agents-ci-15: bound to attempt h-15, its job now waits as h-15b: torn down",
 	} {
 		if n := strings.Count(logs.String(), line); n != 1 {
@@ -1810,7 +1824,7 @@ func TestCISpawnerTeardownOfAnOldNamespace(t *testing.T) {
 // test, linkshort3 runs 1 to 22). The limit holds a cold checks run.
 func TestCIRunnerTmpHoldsAColdMainChecksRun(t *testing.T) {
 	spawner := newTestCISpawner(t, newFakeKube(), &ciHub{})
-	pod, _ := spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted"}, "cache-ci-linkshort3", nil, false)["spec"].(map[string]any)
+	pod, _ := spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted"}, CIRepo{Cache: "cache-ci-linkshort3"}, nil, false)["spec"].(map[string]any)
 	vols, _ := pod["volumes"].([]any)
 	for _, v := range vols {
 		m, _ := v.(map[string]any)
@@ -1828,7 +1842,8 @@ func TestCIRunnerTmpHoldsAColdMainChecksRun(t *testing.T) {
 
 // The runner pod's memory limit, the namespace quota's limits.memory and
 // the LimitRange's max are one value, above the 4Gi that vet of the
-// largest package outgrew; the request stays 1Gi.
+// largest package outgrew; a job no project file sizes requests 1Gi, and
+// the quota lets a sized job request up to the limit.
 func TestCIMemoryLimitFitsTheSuitesPeak(t *testing.T) {
 	kube := newFakeKube()
 	hub := &ciHub{jobs: []CIJob{{ID: 51, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
@@ -1849,8 +1864,8 @@ func TestCIMemoryLimitFitsTheSuitesPeak(t *testing.T) {
 	if req := resources["requests"].(map[string]any)["memory"]; req != "1Gi" {
 		t.Fatalf("requests.memory = %v, want 1Gi", req)
 	}
-	if req := kube.objects["/api/v1/namespaces/"+ns+"/resourcequotas"]["spec"].(map[string]any)["hard"].(map[string]any)["requests.memory"]; req != "1Gi" {
-		t.Fatalf("quota requests.memory = %v, want 1Gi", req)
+	if req := kube.objects["/api/v1/namespaces/"+ns+"/resourcequotas"]["spec"].(map[string]any)["hard"].(map[string]any)["requests.memory"]; req != limit {
+		t.Fatalf("quota requests.memory = %v, want the limit %v", req, limit)
 	}
 	var procs any
 	for _, e := range container["env"].([]any) {

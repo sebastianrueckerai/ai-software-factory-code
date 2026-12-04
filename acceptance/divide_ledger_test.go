@@ -437,7 +437,7 @@ func (accKube) PodIP(context.Context, string, string) (string, error) {
 func (accKube) PodEnv(context.Context, string, string, string) (map[string]string, error) {
 	return nil, factoryd.ErrNotFound
 }
-func (accKube) NodeStorage(context.Context) ([]factoryd.NodeStorage, []int64, error) {
+func (accKube) NodeStorage(context.Context) ([]factoryd.NodeStorage, []factoryd.UnplacedPod, error) {
 	return nil, nil, nil
 }
 func (accKube) PodInitFinished(context.Context, string, string) (time.Time, bool, error) {

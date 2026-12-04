@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // checkCache asserts the pod mounts claim as volume cache at /cache and
@@ -168,12 +170,13 @@ func TestPodCommandsNameAbsolutePaths(t *testing.T) {
 	spawner := newTestCISpawner(t, newFakeKube(), &ciHub{})
 	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
 	task := Task{ID: "t1", Repository: "linkshort/linkshort"}
+	ciRepo := CIRepo{Cache: "cache-ci-linkshort"}
 	for name, c := range map[string]struct {
 		pod  map[string]any
 		want [][]any
 	}{
-		"ci runner": {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted"}, "cache-ci-linkshort", nil, false), [][]any{runner}},
-		"ci build runner": {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted-build", build: true}, "cache-ci-linkshort", &BuildVM{IPv4: "10.0.0.5"}, false),
+		"ci runner": {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted"}, ciRepo, nil, false), [][]any{runner}},
+		"ci build runner": {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted-build", build: true}, ciRepo, &BuildVM{IPv4: "10.0.0.5"}, false),
 			[][]any{{"/bin/sh", "-c", buildReadyScript}, runner}},
 		// the clone and the fetch init containers are copies of the worker's
 		"worker": {r.workerPodSpec(task, sessionSpec{id: "s-1", cache: "cache-agent-linkshort"}), [][]any{harness, worker, worker}},
@@ -185,45 +188,59 @@ func TestPodCommandsNameAbsolutePaths(t *testing.T) {
 	}
 }
 
-// A CI runner pod requests the ephemeral-storage its emptyDirs may fill,
-// so the scheduler counts them against a node's allocatable: a pull
-// request's CI pod workspace 1, home 2, tmp 4 and the module cache 8; a
-// build job's the same with workspace 8; a smoke run's the same as a pull
-// request's without the cache. An init container requests the same as the
-// container it copies, so the pod's request stays the sum; cpu and memory
-// stay the LimitRange's defaults. A session pod requests its size instead
-// (TestSessionPodRequestsItsStepsSize).
-func TestPodsRequestTheirEmptyDirs(t *testing.T) {
+// A CI runner pod requests what its project's file sizes its job to, by
+// the job's name, and 6Gi of ephemeral storage; a job the file does not
+// name, or a project with no file sizes, requests 1Gi and 1 CPU. Its init
+// container (a build job's) requests the same. Every runner is bound to
+// its job's attempt and its pod carries the job's name. The limits stay 4
+// CPUs and 5Gi.
+func TestCIPodRequestsItsJobsSize(t *testing.T) {
 	spawner := newTestCISpawner(t, newFakeKube(), &ciHub{})
+	repo := CIRepo{Cache: "cache-ci-linkshort", CI: &policy.CIConfig{Jobs: map[string]policy.CIJob{
+		"test": {Memory: "4400Mi", CPU: "2"}, "image-build": {Memory: "256Mi"}}}}
 	for name, c := range map[string]struct {
 		pod       map[string]any
-		want, cpu string
-		inits     bool
+		job, cpu  string
+		mem       string
+		inits     int
+		smokeRole bool
 	}{
-		"ci runner":       {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted"}, "cache-ci-linkshort", nil, false), "15Gi", "1", false},
-		"ci build runner": {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted-build", build: true}, "cache-ci-linkshort", &BuildVM{IPv4: "10.0.0.5"}, false), "22Gi", "1", true},
-		"ci smoke runner": {spawner.runnerPodSpec(ciJobKind{label: "demo-smoke", smoke: true, handle: "h-1"}, "", nil, false), "7Gi", "1", false},
+		"test":        {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted", handle: "h-1", job: "test"}, repo, nil, false), "test", "2", "4400Mi", 0, false},
+		"changes":     {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted", handle: "h-1", job: "changes"}, repo, nil, false), "changes", "1", "1Gi", 0, false},
+		"image-build": {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted-build", build: true, handle: "h-1", job: "image-build"}, repo, &BuildVM{IPv4: "10.0.0.5"}, false), "image-build", "1", "256Mi", 1, false},
+		"no sizes":    {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted", handle: "h-1", job: "test"}, CIRepo{Cache: "cache-ci-linkshort"}, nil, false), "test", "1", "1Gi", 0, false},
+		"smoke":       {spawner.runnerPodSpec(ciJobKind{label: "demo-smoke", smoke: true, handle: "h-1", job: "Smoke (staging)"}, CIRepo{}, nil, false), "Smoke--staging", "1", "1Gi", 0, true},
 	} {
 		spec := c.pod["spec"].(map[string]any)
-		requests := spec["containers"].([]any)[0].(map[string]any)["resources"].(map[string]any)["requests"].(map[string]any)
-		if requests["ephemeral-storage"] != c.want || requests["cpu"] != c.cpu {
-			t.Errorf("%s requests %v, want ephemeral-storage %s and cpu %s", name, requests, c.want, c.cpu)
-		}
+		want := map[string]any{"cpu": c.cpu, "memory": c.mem, "ephemeral-storage": "6Gi"}
 		inits, _ := spec["initContainers"].([]any)
-		if (len(inits) > 0) != c.inits {
-			t.Fatalf("%s has %d init containers", name, len(inits))
+		if len(inits) != c.inits {
+			t.Fatalf("%s has %d init containers, want %d", name, len(inits), c.inits)
 		}
-		for _, ic := range inits {
-			if eph := ic.(map[string]any)["resources"].(map[string]any)["requests"].(map[string]any)["ephemeral-storage"]; eph != c.want {
-				t.Errorf("%s init container %s requests ephemeral-storage %v, want %s", name, ic.(map[string]any)["name"], eph, c.want)
+		for _, ct := range append(slices.Clone(inits), spec["containers"].([]any)...) {
+			res := ct.(map[string]any)["resources"].(map[string]any)
+			if !reflect.DeepEqual(res["requests"], want) {
+				t.Errorf("%s: %s requests %v, want %v", name, ct.(map[string]any)["name"], res["requests"], want)
+			}
+			if !reflect.DeepEqual(res["limits"], map[string]any{"cpu": "4", "memory": "5Gi"}) {
+				t.Errorf("%s: %s limits %v, want 4 CPUs and 5Gi", name, ct.(map[string]any)["name"], res["limits"])
 			}
 		}
+		labels := c.pod["metadata"].(map[string]any)["labels"].(map[string]string)
+		if labels[CIJobLabel] != c.job || (labels[CIRoleLabel] == ciRoleSmoke) != c.smokeRole {
+			t.Errorf("%s: labels %v, want job %q", name, labels, c.job)
+		}
+		args := spec["containers"].([]any)[0].(map[string]any)["args"].([]any)
+		if i := slices.Index(args, any("--handle")); i < 0 || args[i+1] != "h-1" {
+			t.Errorf("%s: args %v, want the runner bound to attempt h-1", name, args)
+		}
+		if _, ok := spec["priorityClassName"]; ok {
+			t.Errorf("%s: a priority class with none configured", name)
+		}
 	}
-	if _, ok := sandboxRequests["ephemeral-storage"]; ok {
-		t.Error("sandboxRequests, the LimitRange's default, gained ephemeral-storage")
-	}
-	if _, ok := ciRequests["ephemeral-storage"]; ok {
-		t.Error("ciRequests, the LimitRange's default, gained ephemeral-storage")
+	spawner.cfg.PriorityClass = "factory-ci"
+	if got := spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted", handle: "h-1", job: "test"}, repo, nil, false)["spec"].(map[string]any)["priorityClassName"]; got != "factory-ci" {
+		t.Errorf("priorityClassName %v, want factory-ci", got)
 	}
 }
 

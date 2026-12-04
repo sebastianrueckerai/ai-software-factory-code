@@ -49,7 +49,7 @@ type BoundedWorkflows struct {
 	Policy func() policy.Tree
 	// Now is the clock of the month the budget counts; nil is time.Now.
 	Now func() time.Time
-	// Places reads the room the nodes have left (SessionPlaces.Room): the
+	// Places reads the room the nodes have left (Placer.Read): the
 	// cards holding a slot, over every project, keep the session pods their
 	// tracks need on the nodes. Nil bounds nothing but the projects (tests).
 	Places func(ctx context.Context) (*nodeRoom, error)

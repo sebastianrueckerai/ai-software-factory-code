@@ -6,134 +6,238 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 )
 
-// SessionPlaces reads what the nodes can still hold for the factory's
-// bound on cards holding a work slot, beside each project's
-// work_in_progress. A node's room is its allocatable less the requests of
-// every pod on it, the caches' reserve (storage) and one pull request
-// runner pod, so the gates find room, in memory, CPU and ephemeral
-// storage. A node with a NoSchedule or NoExecute taint holds no session.
-type SessionPlaces struct {
+// Placer answers, for every pod factoryd starts (a session's pod, a CI
+// runner's pod) and for a card's admission, whether a pod fits some
+// untainted node now. A node's room is its allocatable less the requests
+// of every pod on it, of every kind, and less, for ephemeral storage, the
+// caches' reserve (cacheReserve). The pods no node holds yet, and what
+// this factoryd promised to a pod it has not created yet, then take their
+// room as a new pod would. One lock orders the reads and the promises, and
+// a promise counts until a read holds its pod, so a read counts every pod
+// exactly once, as a promise or as a pod. A node with a NoSchedule or
+// NoExecute taint holds no work pod.
+type Placer struct {
 	Kube interface {
-		NodeStorage(ctx context.Context) (nodes []NodeStorage, unplaced []int64, err error)
+		NodeStorage(ctx context.Context) (nodes []NodeStorage, unplaced []UnplacedPod, err error)
 	}
 	Repos func(ctx context.Context) ([]CIRepo, error)
-	// Need is what the session pod of a card on a track requests; Namespace
-	// is the namespace of a card's session pods.
-	Need      func(track string) podNeed
+	// Need is what the session pods of a card on a track request, and
+	// Namespace the namespace of a card's session pods: admission reads
+	// both.
+	Need      func(track string) PodNeed
 	Namespace func(taskID string) string
-	// Runner is what a runner pod requests.
-	Runner podNeed
+
+	mu       sync.Mutex
+	promised map[*promise]bool
 }
 
-// nodeRoom is what readPlaces read: the room each untainted node has left
-// beside the session pods running now, or that the nodes could not be
-// read, which leaves no room.
+// promise is the room taken for a pod not created yet, or not yet read.
+type promise struct {
+	pod  string // namespace/name
+	need PodNeed
+}
+
+// nodeRoom is one read of the room: what each untainted node has left, or
+// that the nodes could not be read, which leaves no room.
 type nodeRoom struct {
-	read bool
-	free []podNeed
-	// running holds the namespaces of the session pods on a node now
+	read    bool
+	names   []string
+	free    []PodNeed
+	reserve int64 // the caches' reserve of storage on every node
+	// running holds the namespaces of the session pods on a node and of
+	// the promises
 	running   map[string]bool
-	need      func(track string) podNeed
+	need      func(track string) PodNeed
 	namespace func(taskID string) string
 }
 
-func (p *SessionPlaces) Room(ctx context.Context) (*nodeRoom, error) {
-	repos, err := p.Repos(ctx)
+var placesFailing atomic.Bool
+
+// look reads the room; the caller holds r.mu. A failed read logs once
+// until a read succeeds.
+func (r *Placer) look(ctx context.Context) (*nodeRoom, error) {
+	room, err := r.lookOnce(ctx)
+	if err != nil {
+		if !placesFailing.Swap(true) {
+			log.Printf("room: the nodes cannot be read, nothing new starts until they can: %s", maskedErr(err))
+		}
+		return nil, err
+	}
+	placesFailing.Store(false)
+	return room, nil
+}
+
+func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
+	repos, err := r.Repos(ctx)
 	if err != nil {
 		return nil, err
 	}
-	nodes, _, err := p.Kube.NodeStorage(ctx)
+	nodes, unplaced, err := r.Kube.NodeStorage(ctx)
 	if err != nil {
 		return nil, err
 	}
 	reserve := cacheReserve(repos)
-	room := &nodeRoom{read: true, running: map[string]bool{}, need: p.Need, namespace: p.Namespace}
+	room := &nodeRoom{read: true, reserve: reserve, running: map[string]bool{}, need: r.Need, namespace: r.Namespace}
+	// held are the pods this read counts: on a node, or on none yet
+	held := map[string]bool{}
 	for _, n := range nodes {
-		for _, ns := range n.SessionPods {
-			room.running[ns] = true
+		for _, pod := range n.Pods {
+			held[pod] = true
+			if ns, name, _ := strings.Cut(pod, "/"); strings.HasPrefix(name, gateway.SessionPod) {
+				room.running[ns] = true
+			}
 		}
 		if slices.ContainsFunc(n.Taints, func(t NodeTaint) bool { return t.Effect == "NoSchedule" || t.Effect == "NoExecute" }) {
 			continue
 		}
-		room.free = append(room.free, podNeed{
-			storage: n.Allocatable - n.Requested - reserve - p.Runner.storage,
-			cpu:     n.AllocatableCPU - n.RequestedCPU - p.Runner.cpu,
-			mem:     n.AllocatableMemory - n.RequestedMemory - p.Runner.mem})
+		room.names = append(room.names, n.Name)
+		room.free = append(room.free, PodNeed{
+			Storage: n.Allocatable - n.Requested - reserve,
+			CPU:     n.AllocatableCPU - n.RequestedCPU,
+			Memory:  n.AllocatableMemory - n.RequestedMemory})
+	}
+	waiting := unplaced
+	for _, u := range unplaced {
+		held[u.Pod] = true
+	}
+	for p := range r.promised {
+		if held[p.pod] {
+			delete(r.promised, p)
+			continue
+		}
+		waiting = append(waiting, UnplacedPod{Need: p.need})
+		if ns, _, _ := strings.Cut(p.pod, "/"); strings.HasPrefix(p.pod, ns+"/"+gateway.SessionPod) {
+			room.running[ns] = true
+		}
+	}
+	// a pod that fits no node takes no room: it is Pending
+	needs := make([]PodNeed, len(waiting))
+	for i, w := range waiting {
+		needs[i] = w.Need
+	}
+	for _, need := range largestFirst(needs) {
+		room.take(need)
 	}
 	return room, nil
 }
 
-func (n podNeed) fitsIn(room podNeed) bool {
-	return n.storage <= room.storage && n.cpu <= room.cpu && n.mem <= room.mem
+// Read reads the room for an admission.
+func (r *Placer) Read(ctx context.Context) (*nodeRoom, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.look(ctx)
+}
+
+// Take reads the room and, when need fits a node, promises it there for
+// the pod factoryd is about to create (pod, namespace/name): the node, and
+// the release that ends the promise when the pod will not be created. A
+// promise ends by itself once a read holds its pod. When no node has the
+// room, why says what none has.
+func (r *Placer) Take(ctx context.Context, pod string, need PodNeed) (node string, release func(), why string, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	room, err := r.look(ctx)
+	if err != nil {
+		return "", nil, "", err
+	}
+	i := room.fit(need)
+	if i < 0 {
+		return "", nil, room.shortfall(need), nil
+	}
+	if r.promised == nil {
+		r.promised = map[*promise]bool{}
+	}
+	p := &promise{pod, need}
+	r.promised[p] = true
+	return room.names[i], func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		delete(r.promised, p)
+	}, "", nil
+}
+
+func (n PodNeed) fitsIn(room PodNeed) bool {
+	return n.Storage <= room.Storage && n.CPU <= room.CPU && n.Memory <= room.Memory
+}
+
+// fit is the node with room for need that has the most memory free, -1
+// for none: pods spread as the scheduler spreads them.
+func (r *nodeRoom) fit(need PodNeed) int {
+	best := -1
+	for i, f := range r.free {
+		if need.fitsIn(f) && (best < 0 || f.Memory > r.free[best].Memory) {
+			best = i
+		}
+	}
+	return best
+}
+
+// take spends need on the node fit chooses and reports whether one had
+// the room.
+func (r *nodeRoom) take(need PodNeed) bool {
+	i := r.fit(need)
+	if i >= 0 {
+		r.free[i] = PodNeed{r.free[i].Storage - need.Storage, r.free[i].CPU - need.CPU, r.free[i].Memory - need.Memory}
+	}
+	return i >= 0
+}
+
+func largestFirst(needs []PodNeed) []PodNeed {
+	slices.SortStableFunc(needs, func(a, b PodNeed) int {
+		return cmp.Or(cmp.Compare(b.Memory, a.Memory), cmp.Compare(b.Storage, a.Storage), cmp.Compare(b.CPU, a.CPU))
+	})
+	return needs
 }
 
 // admits reports whether card t may take a slot beside holders, the cards
-// holding one now. Every holder without a session pod running keeps the
-// need of its track's session pod, placed on the first node that has the
-// room, the largest first; t fits when a node has room left for its own
-// need. A holder no node can take refuses every card: the nodes are
-// already short of what the admitted cards need.
+// holding one now. Every holder without a session pod on a node or a
+// promise keeps the need of its track's session pods, the largest first;
+// t fits when a node has room left for its own need. A holder no node can
+// take refuses every card: the nodes are already short of what the
+// admitted cards need.
 func (r *nodeRoom) admits(holders []Task, t Task) bool {
 	if !r.read {
 		return false
 	}
-	var needs []podNeed
+	var needs []PodNeed
 	for _, h := range holders {
 		if h.ID != t.ID && !r.running[r.namespace(h.ID)] {
 			needs = append(needs, r.need(h.Track))
 		}
 	}
-	slices.SortFunc(needs, func(a, b podNeed) int {
-		return cmp.Or(cmp.Compare(b.mem, a.mem), cmp.Compare(b.storage, a.storage), cmp.Compare(b.cpu, a.cpu))
-	})
-	return placeAll(r.free, append(needs, r.need(t.Track)))
-}
-
-// placeAll places each of needs, in order, on the first node of free with
-// room for it, and reports whether all fit.
-func placeAll(free []podNeed, needs []podNeed) bool {
-	free = slices.Clone(free)
-	for _, need := range needs {
-		i := slices.IndexFunc(free, need.fitsIn)
-		if i < 0 {
+	room := &nodeRoom{free: slices.Clone(r.free)}
+	for _, need := range append(largestFirst(needs), r.need(t.Track)) {
+		if !room.take(need) {
 			return false
 		}
-		free[i] = podNeed{free[i].storage - need.storage, free[i].cpu - need.cpu, free[i].mem - need.mem}
 	}
 	return true
 }
 
-// fits reports whether need finds a node beside reserved, the pods placed
-// but not yet counted on a node.
-func (r *nodeRoom) fits(reserved []podNeed, need podNeed) bool {
-	return r.read && placeAll(r.free, append(slices.Clone(reserved), need))
-}
-
 // shortfall says in words which resource of need no untainted node has
-// free beside reserved: the first of memory, CPU and storage that none
-// holds, else that no node holds all three.
-func (r *nodeRoom) shortfall(reserved []podNeed, need podNeed) string {
-	if !r.read {
-		return "the nodes cannot be read"
-	}
-	free := slices.Clone(r.free)
-	for _, n := range reserved {
-		if i := slices.IndexFunc(free, n.fitsIn); i >= 0 {
-			free[i] = podNeed{free[i].storage - n.storage, free[i].cpu - n.cpu, free[i].mem - n.mem}
-		}
+// free: the first of memory, CPU and storage that none holds, else that no
+// node holds all three.
+func (r *nodeRoom) shortfall(need PodNeed) string {
+	storage := byteText(need.Storage) + " of ephemeral storage free"
+	if r.reserve > 0 {
+		storage += " beside the caches' " + byteText(r.reserve)
 	}
 	switch {
-	case !slices.ContainsFunc(free, func(f podNeed) bool { return f.mem >= need.mem }):
-		return "no node has " + byteText(need.mem) + " of memory free"
-	case !slices.ContainsFunc(free, func(f podNeed) bool { return f.cpu >= need.cpu }):
-		return fmt.Sprintf("no node has %dm of CPU free", need.cpu)
-	case !slices.ContainsFunc(free, func(f podNeed) bool { return f.storage >= need.storage }):
-		return "no node has " + byteText(need.storage) + " of ephemeral storage free"
+	case !slices.ContainsFunc(r.free, func(f PodNeed) bool { return f.Memory >= need.Memory }):
+		return "no node has " + byteText(need.Memory) + " of memory free"
+	case !slices.ContainsFunc(r.free, func(f PodNeed) bool { return f.CPU >= need.CPU }):
+		return fmt.Sprintf("no node has %dm of CPU free", need.CPU)
+	case !slices.ContainsFunc(r.free, func(f PodNeed) bool { return f.Storage >= need.Storage }):
+		return "no node has " + storage
 	}
-	return fmt.Sprintf("no node has %s of memory, %dm of CPU and %s of ephemeral storage free together", byteText(need.mem), need.cpu, byteText(need.storage))
+	return fmt.Sprintf("no node has %s of memory, %dm of CPU and %s together", byteText(need.Memory), need.CPU, storage)
 }
 
 func byteText(b int64) string {
@@ -143,22 +247,16 @@ func byteText(b int64) string {
 	return fmt.Sprintf("%dMi", b>>20)
 }
 
-var placesFailing atomic.Bool
-
 // readPlaces reads the nodes' room for an admission; nil when places is
-// nil (no node bound). A failed read logs once until a read succeeds and
-// leaves read false: nothing new starts until the nodes can be read.
+// nil (no node bound). A failed read leaves read false: nothing new starts
+// until the nodes can be read.
 func readPlaces(ctx context.Context, places func(context.Context) (*nodeRoom, error)) *nodeRoom {
 	if places == nil {
 		return nil
 	}
 	room, err := places(ctx)
 	if err != nil {
-		if !placesFailing.Swap(true) {
-			log.Printf("admission: the nodes cannot be read, nothing new starts until they can: %s", maskedErr(err))
-		}
 		return &nodeRoom{}
 	}
-	placesFailing.Store(false)
 	return room
 }

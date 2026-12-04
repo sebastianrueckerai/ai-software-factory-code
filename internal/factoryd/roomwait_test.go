@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// A session pod's own need: 4Gi of memory, 250m, 22 GiB. The runner pod
-// takes 1Gi of every node's memory, so a node of M Gi has M-1 free.
+// A coding session pod's own need: 4Gi of memory, 500m, 7 GiB; a node of M
+// Gi has M free.
 func roomKube(memGi int64) *fakeKube {
 	kube := newFakeKube()
 	kube.nodes = []NodeStorage{{Name: "a", Allocatable: 250 * gib, AllocatableCPU: 4000, AllocatableMemory: memGi * gib}}
@@ -52,18 +52,18 @@ func roomRunner(t *testing.T, kube *fakeKube) (*Runner, *nodeWaits) {
 	runner, _, store := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
 	waits := &nodeWaits{fakeStore: store}
 	runner.store = waits
-	runner.Places = testPlaces(kube).Room
+	runner.Placer = testPlacer(kube)
 	runner.roomPoll = 5 * time.Millisecond
 	return runner, waits
 }
 
-// 3Gi of memory left on the only node (4Gi less the runner pod's 1Gi): the
-// session's 4Gi pod waits and no pod exists; the card shows the scarcest
-// resource. At 6Gi (5Gi left) the pod is created, the line is cleared, and
+// 3Gi of memory on the only node: the session's 4Gi pod waits and no pod
+// exists; the card shows the scarcest resource. At 5Gi the pod is created,
+// the line is cleared, and
 // the session starts after the wait: the wait is neither agent time nor a
 // session that did not start.
 func TestRunSessionWaitsForRoomBeforeItsPod(t *testing.T) {
-	kube := roomKube(4)
+	kube := roomKube(3)
 	runner, store := roomRunner(t, kube)
 	(&fakeWorkerEndpoint{status: http.StatusNoContent}).start(t, runner)
 	type done struct {
@@ -91,7 +91,7 @@ func TestRunSessionWaitsForRoomBeforeItsPod(t *testing.T) {
 		t.Fatalf("%d pods created while no node had room", pods)
 	}
 	freed := time.Now()
-	setNodeMem(kube, 6)
+	setNodeMem(kube, 5)
 	d := <-out
 	if d.err != nil || d.res.Outcome != OutcomePushed {
 		t.Fatalf("result = (%+v, %v), want the pushed session", d.res, d.err)
@@ -105,7 +105,7 @@ func TestRunSessionWaitsForRoomBeforeItsPod(t *testing.T) {
 }
 
 func TestAwaitRoomEndsOnCancelAndOnWorkerStop(t *testing.T) {
-	kube := roomKube(4)
+	kube := roomKube(3)
 	runner, _ := roomRunner(t, kube)
 	task := supervisedTask("t2")
 	s := sessionSpec{id: "s-1", step: "coding"}
@@ -153,48 +153,59 @@ func TestAwaitRoomWaitsWhileTheNodesCannotBeRead(t *testing.T) {
 	}
 }
 
-// One node with 5Gi of memory left fits one 4Gi pod. A waits first; B, a
+// One node with 5Gi of memory fits one 4Gi pod. A waits first; B, a
 // resumed card's, enters later and goes first: A is told one session is
-// ahead. While B holds its claim A waits though the nodes show the room
-// free, and once B's pod counts on the node (here: it is released and the
-// node is shorter by 4Gi) A waits on the node.
+// ahead. While B's promise stands A waits though the node shows the room
+// free; once B's pod is created and counts on the node, A still waits;
+// when B's pod is gone A gets the room.
 func TestRoomQueueServesAResumedCardFirst(t *testing.T) {
 	var q roomQueue
-	room := &nodeRoom{read: true, free: []podNeed{{storage: 100 * gib, cpu: 1000, mem: 5 * gib}}}
-	need := podNeed{storage: 22 * gib, cpu: 250, mem: 4 * gib}
-	a := q.enter("a", need)
+	kube := newFakeKube()
+	kube.nodes = []NodeStorage{{Name: "a", Allocatable: 100 * gib, AllocatableCPU: 1000, AllocatableMemory: 5 * gib}}
+	p := testPlacer(kube)
+	ctx := context.Background()
+	a := q.enter("a", "ns-a/worker-s-a", codingNeed)
 	time.Sleep(time.Millisecond)
 	q.markResumed("b")
-	b := q.enter("b", need)
-	if ok, why := q.try(a, room); ok || why != "1 sessions ahead in line for a node" {
-		t.Fatalf("A = (%v, %q), want to wait behind the resumed B", ok, why)
+	b := q.enter("b", "ns-b/worker-s-b", codingNeed)
+	if release, why := q.try(ctx, a, p); release != nil || why != "1 sessions ahead in line for a node" {
+		t.Fatalf("A = (%v, %q), want to wait behind the resumed B", release != nil, why)
 	}
-	if ok, why := q.try(b, room); !ok {
+	releaseB, why := q.try(ctx, b, p)
+	if releaseB == nil {
 		t.Fatalf("B did not get the room: %q", why)
 	}
-	if ok, why := q.try(a, room); ok || why != "no node has 4Gi of memory free" {
-		t.Fatalf("A = (%v, %q), want to wait: B's claim leaves 1Gi", ok, why)
+	if release, why := q.try(ctx, a, p); release != nil || why != "no node has 4Gi of memory free" {
+		t.Fatalf("A = (%v, %q), want to wait: B's promise leaves 1Gi", release != nil, why)
 	}
-	q.release(b)
-	if ok, why := q.try(a, room); !ok {
-		t.Fatalf("A did not get the room once B's claim ended: %q", why)
+	kube.nodes[0].RequestedMemory = 4 * gib
+	kube.nodes[0].Pods = append(kube.nodes[0].Pods, "ns-b/worker-s-b")
+	if release, why := q.try(ctx, a, p); release != nil || why != "no node has 4Gi of memory free" {
+		t.Fatalf("A = (%v, %q), want to wait: B's pod takes 4Gi", release != nil, why)
+	}
+	kube.nodes[0].RequestedMemory = 0
+	kube.nodes[0].Pods = nil
+	if release, why := q.try(ctx, a, p); release == nil {
+		t.Fatalf("A did not get the room once B's pod was gone: %q", why)
 	}
 }
 
 func TestRoomQueueServesTheOldestWaitFirst(t *testing.T) {
 	var q roomQueue
-	room := &nodeRoom{read: true, free: []podNeed{{storage: 100 * gib, cpu: 1000, mem: 8 * gib}}}
-	need := podNeed{storage: 22 * gib, cpu: 250, mem: 4 * gib}
-	a := q.enter("a", need)
+	kube := newFakeKube()
+	kube.nodes = []NodeStorage{{Name: "a", Allocatable: 100 * gib, AllocatableCPU: 1000, AllocatableMemory: 8 * gib}}
+	p := testPlacer(kube)
+	ctx := context.Background()
+	a := q.enter("a", "ns-a/worker-s-a", codingNeed)
 	time.Sleep(time.Millisecond)
-	b := q.enter("b", need)
-	if ok, _ := q.try(b, room); ok {
+	b := q.enter("b", "ns-b/worker-s-b", codingNeed)
+	if release, _ := q.try(ctx, b, p); release != nil {
 		t.Fatal("B went before the older A")
 	}
-	if ok, _ := q.try(a, room); !ok {
+	if release, _ := q.try(ctx, a, p); release == nil {
 		t.Fatal("A, first in line with room for one pod, waited")
 	}
-	if ok, _ := q.try(b, room); !ok {
+	if release, _ := q.try(ctx, b, p); release == nil {
 		t.Fatal("B waited though 8Gi hold A's 4Gi and its own")
 	}
 }

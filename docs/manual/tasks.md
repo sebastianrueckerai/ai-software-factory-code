@@ -150,36 +150,61 @@ waits queued, holding no slot. The queue admits the resumed cards, oldest
 resumption first (by when the wait ended) across all projects, before any
 never-started card. The planner's sessions pass the same step.
 
-The room on the nodes is read at each admission. Per node that has no
-NoSchedule or NoExecute taint it is the allocatable memory, CPU and
-ephemeral storage, less the requests of every pod on it, the caches'
-reserve (storage) and one pull request runner pod, so the gates find room.
-A session pod requests 250m, 22 GiB and the memory its step's profile
-names (1Gi or 4Gi). A card's need is the largest such request over the
-steps its track can run: a direct card runs coding and coding-card, a plan
-card runs repo-map and the planner steps, and a track with a step no
-profile measures needs 4Gi. A card may start only if, after the need of
-every card holding a slot that has no session pod running (each placed on
-the first node with room, the largest first), some node still has room for
-its own need. Cards whose session pod runs are already in the nodes'
-requests. A card the room leaves out waits queued with the reason "work
-bound N of N on the nodes", N the cards holding a slot; when the nodes
-cannot be read nothing new starts, the reason is "work bound nodes
-unreadable", and the next heal pass tries again.
+One check answers, for every pod factoryd starts and for a card's
+admission, whether a pod fits some node now (`Placer`). A node's room is
+its allocatable memory, CPU and ephemeral storage, less the requests of
+every pod on it, of every kind, as the scheduler counts them, and less the
+cap of each cache the factory runs (each project's CI cache and agent
+cache) in storage, since a cache's directory stays on a node up to 14 days
+after its last pod. A pod pinned to a node counts there before the
+scheduler binds it. The pods no node holds yet, and the room this
+factoryd has promised to a pod it has not created yet, then take their
+room as a new pod would, on the node with the most memory free. A node
+with a NoSchedule or NoExecute taint holds no work pod. A promise lasts
+until a read holds its pod, so every pod counts exactly once.
 
-CI pods are bound apart from the work bound. The CI spawner starts a
-runner pod only on a node with room for its ephemeral storage, CPU and
-memory, and pins the pod there: the node's allocatable less what every pod
-placed on it requests, in every namespace, as the scheduler counts it, and
-less the storage of the pods still unplaced and the cap of each cache the
-factory runs (each project's CI cache and agent cache) on every node, since
-a cache's directory stays on a node up to 14 days after its last pod. A
-project file's `cache_gib` sets the cap of its two caches, 1 to 10 GiB,
-10 when absent; the cache's claim requests it, and infra's local-path
-setup prunes the directory to it. A
-node with a NoSchedule or NoExecute taint takes none. A job that does not
-fit stays queued in Forgejo, and the log names the shortfall.
-`CI_MAX_CONCURRENT` stays the outer cap.
+Every work pod requests what its kind was measured to use, and its limits
+and the size limits of its scratch folders stay the hard stop. A session
+pod requests its step's size (the step profile's `size`): a small step
+(the planner steps, the repo map, screening) 1Gi of memory, 2Gi of
+ephemeral storage and 250m; every other step 4Gi, 7Gi and 500m. A CI
+runner pod requests what its project's file sizes its job to (`ci.jobs`,
+by the job's name), 1Gi and 1 CPU for a job it does not name, and 6Gi of
+ephemeral storage.
+
+A session waits for room before its pod is created: the sessions of one
+factoryd queue, a resumed card's first, then the oldest, and only the first
+in line takes room. The card shows "waits for a node:" and the resource no
+node has free. The wait spends no agent time.
+
+A card's admission keeps its need, the largest size of the steps its track
+can run: a direct card runs coding and coding-card, a plan card runs the
+repo map and the planner steps, and a card on no track needs the default
+size. A card may start only if, after the need of every card holding a
+slot that has no session pod running (each placed the same way, the
+largest first), some node still has room for its own need. Cards whose
+session pod runs are already in the nodes' requests. A card the room
+leaves out waits queued with the reason "work bound N of N on the nodes",
+N the cards holding a slot; when the nodes cannot be read nothing new
+starts, the reason is "work bound nodes unreadable", and the next heal
+pass tries again.
+
+CI pods are bound apart from the work bound but by the same room. The CI
+spawner binds each runner to the attempt of the job it was spawned for
+(`--handle`), so the pod's size is that job's; it starts the pod only when
+a node has the room, pins the pod to that node, and labels it
+`factory.ai/job` with the job's name. A job that does not fit stays queued
+in Forgejo, and the log names the shortfall. A runner whose job was
+cancelled, or re-run as a new attempt, is torn down. A project file's
+`cache_gib` sets the cap of its two caches, 1 to 10 GiB, 10 when absent;
+the cache's claim requests it, and infra's local-path setup prunes the
+directory to it. `CI_MAX_CONCURRENT` stays the outer cap.
+
+Under node pressure the kubelet evicts the pods of the lowest priority
+first. A session pod runs at the priority class `SESSION_PRIORITY_CLASS`
+names and a CI pod at the one `CI_PRIORITY_CLASS` names, both factoryd's
+env; empty sets none. The platform runs above sessions, and sessions above
+CI: a CI job can run again, a session holds unpushed work.
 
 Priority is the higher of two label scales, default 0 if neither is present:
 

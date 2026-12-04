@@ -46,6 +46,8 @@ type Project struct {
 	Budget *policy.ProjectBudget
 	// CacheGiB is the cap of each of its two caches.
 	CacheGiB int
+	// CI sizes the runner pods of its CI jobs; nil for the default size.
+	CI *policy.CIConfig
 	// Tokens name a seed project's seeded secrets.
 	Tokens policy.SeedTokens
 	// Process names the process the project's cards follow and Tracks are
@@ -151,7 +153,7 @@ func projectsOf(rows []Project, v policy.Version) []Project {
 			p.Tokens = *c.Tokens
 		}
 		p.Template, p.TemplateFiles, p.Images = c.Template, v.Templates[c.Template], c.Images
-		p.Companions, p.CacheGiB = c.Companions, c.CacheCap()
+		p.Companions, p.CacheGiB, p.CI = c.Companions, c.CacheCap(), c.CI
 		byName[name] = p
 	}
 	out := slices.Collect(maps.Values(byName))

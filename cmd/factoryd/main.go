@@ -184,6 +184,7 @@ func main() {
 		SandboxBaseImage:     sandboxBase,
 		RegistryHost:         registryHost,
 		PullSecret:           env("PULL_SECRET", "forgejo-registry"),
+		PriorityClass:        os.Getenv("SESSION_PRIORITY_CLASS"),
 		FactoryNamespace:     kube.Namespace(),
 		GatewayURL:           gatewayURL,
 		GitBaseURL:           gitBase,
@@ -296,6 +297,9 @@ func main() {
 	docsToken := secrets["FORGEJO_DOCS_TOKEN"]
 	scrub := redact.New(bootSecrets...)
 	runner.Scrub = scrub
+	placer := &factoryd.Placer{Kube: kube, Repos: factoryd.CIReposOf(forgejo, store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace}
+	runner.Placer = placer
+	workflows.Places, runner.Places = placer.Read, placer.Read
 	ciSpawner, err := factoryd.NewCISpawner(factoryd.CIConfig{
 		FactoryNamespace: kube.Namespace(),
 		Repos:            factoryd.CIReposOf(forgejo, store),
@@ -309,12 +313,12 @@ func main() {
 		Cluster:          store,
 		Kernel:           signoz,
 		Scrub:            scrub,
+		Placer:           placer,
+		PriorityClass:    os.Getenv("CI_PRIORITY_CLASS"),
 	}, forgejo, kube, buildVMs)
 	if err != nil {
 		log.Fatalf("ci spawner: %v", err)
 	}
-	places := &factoryd.SessionPlaces{Kube: kube, Repos: factoryd.CIReposOf(forgejo, store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace, Runner: ciSpawner.RunnerNeed()}
-	workflows.Places, runner.Places = places.Room, places.Room
 	taskWorker := worker.New(temporal, factoryd.TaskQueue, workerOptions(scrub, gates, openActivities,
 		&factoryd.ActivitySpans{Tracer: otelProviders.Tracer.Tracer("factoryd")}))
 	taskWorker.RegisterWorkflowWithOptions(factoryd.TaskWorkflow{Config: runner.WorkflowConfig}.Run,

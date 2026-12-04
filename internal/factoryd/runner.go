@@ -51,6 +51,7 @@ type RunnerConfig struct {
 	SandboxBaseImage     string // pinned digest of sf/sandbox-base, what project images build FROM
 	RegistryHost         string // the store's host, where project images live (REGISTRY_HOST)
 	PullSecret           string // registry pull secret copied into task namespaces
+	PriorityClass        string // the priority class of the sandbox pods; "" for none
 	FactoryNamespace     string // where the pull secret lives
 	GatewayURL           string // http://factory-gateway.factory.svc.cluster.local:8081
 	GitBaseURL           string // http://forgejo-http.forgejo.svc.cluster.local:3000 — sandbox clones; the public host's in-cluster DNS answer is the gateway ClusterIP, which FQDN policy cannot authorize
@@ -280,9 +281,12 @@ type Runner struct {
 	// value; factoryd sets the one built from its boot secrets before the
 	// worker starts.
 	Scrub *redact.Scrubber
-	// Places reads the room the nodes have left (SessionPlaces.Room), set
-	// after NewRunner; nil bounds no resumed card but by its project.
+	// Places reads the room the nodes have left (Placer.Read), set after
+	// NewRunner; nil bounds no resumed card but by its project.
 	Places func(ctx context.Context) (*nodeRoom, error)
+	// Placer places each session's pod before it is created; nil waits for
+	// no node.
+	Placer *Placer
 	// Writes reports whether login writes repository's code
 	// (Intake.Writes), the trust rule of a person's close of a plan's
 	// issue; factoryd sets it before the minute pass starts.
@@ -689,8 +693,8 @@ func (s sessionSpec) readable(extra ...Repo) []Repo {
 // continues, and where it starts.
 type sessionSpec struct {
 	id string
-	// placed ends the session's claim on the room its pod takes, once the
-	// nodes count the pod; nil for a session that claimed none
+	// placed ends the promise of room for the session's pod once the pod
+	// is scheduled; nil for a session that took none
 	placed func()
 	// owner is the RunSession attempt that runs the session
 	// (LiveSession.Owner), activity the activity it is an attempt of
@@ -3418,19 +3422,19 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 // TrackNeed is what the session pods of a card on track request of a node:
 // the largest request of any step the track can run, field by field. A
 // track that names no steps needs what an unmeasured step does.
-func (r *Runner) TrackNeed(track string) podNeed {
+func (r *Runner) TrackNeed(track string) PodNeed {
 	need := r.sessionNeed("")
 	if steps := trackSteps(track); len(steps) > 0 {
-		need = podNeed{}
+		need = PodNeed{}
 		for _, step := range steps {
 			n := r.sessionNeed(step)
-			need = podNeed{max(need.storage, n.storage), max(need.cpu, n.cpu), max(need.mem, n.mem)}
+			need = PodNeed{max(need.Storage, n.Storage), max(need.CPU, n.CPU), max(need.Memory, n.Memory)}
 		}
 	}
 	return need
 }
 
-func (r *Runner) sessionNeed(step string) podNeed {
+func (r *Runner) sessionNeed(step string) PodNeed {
 	return podNeedOf(r.sandboxPodSpec(Task{}, step, "", "cache", nil, true))
 }
 
@@ -3534,7 +3538,7 @@ func (r *Runner) sandboxPodSpec(t Task, step, image, cache string, env []map[str
 	if prompts.SmallSession(step) {
 		requests = sessionSmall
 	}
-	return map[string]any{
+	pod := map[string]any{
 		"metadata": map[string]any{"labels": labels},
 		"spec": map[string]any{
 			"restartPolicy":                "Never",
@@ -3576,33 +3580,8 @@ func (r *Runner) sandboxPodSpec(t Task, step, image, cache string, env []map[str
 			"volumes": volumes,
 		},
 	}
-}
-
-// requestEmptyDirs has a CI or upstream copy pod request, as
-// ephemeral-storage, the sum of its emptyDir sizeLimits (each in whole
-// Gi), so the scheduler counts what they may fill against a node's
-// allocatable. Its one container and its
-// init containers each request it, as they share every other request: a
-// pod's request is the larger of its init containers' and its containers'
-// sum, so the pod's is the sum.
-func requestEmptyDirs(pod map[string]any) map[string]any {
-	spec := pod["spec"].(map[string]any)
-	gi := 0
-	for _, v := range spec["volumes"].([]any) {
-		if dir, ok := v.(map[string]any)["emptyDir"].(map[string]any); ok {
-			limit, _ := dir["sizeLimit"].(string)
-			n, _ := strconv.Atoi(strings.TrimSuffix(limit, "Gi"))
-			gi += n
-		}
-	}
-	for _, key := range []string{"initContainers", "containers"} {
-		list, _ := spec[key].([]any)
-		for _, c := range list {
-			res := c.(map[string]any)["resources"].(map[string]any)
-			requests := maps.Clone(res["requests"].(map[string]any))
-			requests["ephemeral-storage"] = fmt.Sprintf("%dGi", gi)
-			res["requests"] = requests
-		}
+	if r.cfg.PriorityClass != "" {
+		pod["spec"].(map[string]any)["priorityClassName"] = r.cfg.PriorityClass
 	}
 	return pod
 }
