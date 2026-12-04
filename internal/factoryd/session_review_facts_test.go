@@ -62,7 +62,7 @@ func TestDivideConquerSessionFacts(t *testing.T) {
 	}
 
 	// a fourth attempt no node takes: no session ever ran, no fact
-	runner.startPoll = 20 * time.Millisecond
+	runner.startPoll, runner.startWait = 20*time.Millisecond, 300*time.Millisecond
 	kube.onCreatePod = func() {
 		p := kube.podOrder[len(kube.podOrder)-1]
 		p.phase, p.conditions = "Pending", []PodCondition{{Type: "PodScheduled", Status: "False", Reason: "Unschedulable",
