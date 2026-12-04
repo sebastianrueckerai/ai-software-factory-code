@@ -760,11 +760,14 @@ type sessionSpec struct {
 	// check-in took, so it costs the session none of its own time
 	checkinExtra time.Duration
 	// remaining is the card's agent time at the session's scheduling, which
-	// bounds the session's own time when the workflow added time to its
-	// window; ceiling is the end of the activity's window, past which no
-	// deadline moves, zero for none: no raise lengthens such a session
+	// bounds the session's own time, 0 for none passed; ceiling is the end
+	// of the activity's window, past which no deadline moves, zero for
+	// none: no raise lengthens such a session; latest is the latest the
+	// session's own time may end, the window's end less the grace and what
+	// the activity keeps after the session
 	remaining time.Duration
 	ceiling   time.Time
+	latest    time.Time
 	// added is the agent time added to the card's cap that the session's
 	// deadline counts: the workflow's at the scheduling when it gave the
 	// window raise headroom, a reattached session's live row's, else the
@@ -848,6 +851,7 @@ type sessionOutcome struct {
 	pending  *podPending     // its pod never left Pending: no session ran
 	model    string          // the model the session ended on
 	overHold *OverHoldCall   // the session's newest call booked beyond its hold
+	ran      time.Duration   // the session's agent time: from its pod running, past a start check-in, to its end
 	reads    []string        // the paths a report session read
 	checkIn  *CheckInOutcome // the check-in that ran at the session's start
 	death    *DeathRecord    // how the pod ended: read when it ended without a result or on a stop factoryd did not send
@@ -913,7 +917,11 @@ const workerTerminationGrace = 60 * time.Second
 // to the pod a stopped factoryd left running: the loop reads the pod's
 // log on from the lines that factoryd consumed, with the same session
 // record (roadmap 222, item 2).
-func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpec, deadline time.Time, progress func(events int), workerStop <-chan struct{}, live *LiveSession) (out sessionOutcome, err error) {
+// left is the session's agent time, which runs from its pod running, up
+// to s.latest (sessionDeadline): the waits for a node and for the pod
+// spend none of it. A reattached session whose pod ran keeps its row's
+// deadline. out.ran is the agent time the session spent.
+func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpec, left time.Duration, progress func(events int), workerStop <-chan struct{}, live *LiveSession) (out sessionOutcome, err error) {
 	if s.landed == nil {
 		s.landed = &wipTip{}
 	}
@@ -938,9 +946,11 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 	// start, nil where it could not be read
 	var spentAtStart *float64
 	var row LiveSession
+	var deadline time.Time
 	if live != nil {
 		podName, s.messageToken, consumed = live.Pod, live.MessageToken, live.Lines
 		spentAtStart = live.SpentAtStart
+		deadline = earliest(live.Deadline, activity.GetInfo(ctx).Deadline.Add(-sessionGrace))
 	} else {
 		if cur, ok, err := r.store.Task(ctx, t.ID); err != nil {
 			log.Printf("task %s: session %s: read the card's spend at the session's start: %s", t.ID, s.id, r.Scrub.String(err.Error()))
@@ -949,14 +959,15 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			spentAtStart = &spent
 		}
 		s.messageToken = rand.Text()
-		s.facts = SessionFacts{BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), ReserveEUR: s.policy.Limits.GateReserve(), TimeLeft: time.Until(deadline),
+		s.facts = SessionFacts{BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), ReserveEUR: s.policy.Limits.GateReserve(), TimeLeft: time.Until(sessionDeadline(time.Now(), left, s.latest)),
 			Attempt: s.attempt, Sessions: s.sessions, Size: t.Size, LargeLines: s.policy.Risk.LargeLines, Usage: t.Usage, Carries: s.pull}.Line()
 		if err := r.kube.CreatePod(ctx, ns, podName, r.workerPodSpec(t, s)); err != nil {
 			return out, fmt.Errorf("create pod: %w", err)
 		}
-		added, budget := s.added, s.budget
+		added, budget, now := s.added, s.budget, time.Now()
+		deadline = sessionDeadline(now, left, s.latest)
 		row = LiveSession{TaskID: t.ID, SessionID: s.id, Namespace: ns, Pod: podName,
-			MessageToken: s.messageToken, StartedAt: time.Now(), Deadline: deadline, SpentAtStart: spentAtStart, Owner: s.owner, Activity: s.activity,
+			MessageToken: s.messageToken, StartedAt: now, Deadline: deadline, SpentAtStart: spentAtStart, Owner: s.owner, Activity: s.activity,
 			TimeAdded: &added, BudgetEUR: &budget}
 		if err := r.store.PutLiveSession(ctx, row); err != nil {
 			return out, err
@@ -1004,8 +1015,8 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 	}()
 
 	// The pod must leave Pending before its log endpoint is useful; a first
-	// image pull can take minutes, but never past the session deadline.
-	wait := min(r.startWait, time.Until(deadline))
+	// image pull can take minutes, but never past the session's window.
+	wait := min(r.startWait, time.Until(s.latest))
 	pod, err := r.awaitPodStart(ctx, ns, podName, wait, workerStop)
 	if s.placed != nil {
 		s.placed()
@@ -1021,6 +1032,15 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		}
 		return out, nil
 	}
+	// the agent time runs from here: the waits for a node and for the pod
+	// spent none of it
+	running := time.Now()
+	if live != nil && live.RunningAt != nil {
+		running = *live.RunningAt
+	} else {
+		deadline = sessionDeadline(running, left, s.latest)
+	}
+	defer func() { out.ran = max(0, time.Since(running)) }()
 	// the pod's UID and node are known once it is scheduled: a row a
 	// factoryd that detached from a Pending pod left names neither
 	if uid == "" {
@@ -1032,10 +1052,10 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 				boot = n.BootID
 			}
 		}
-		if err := r.store.SetLiveSessionPod(ctx, t.ID, s.owner, uid, node, boot); err != nil {
+		if err := r.store.SetLiveSessionPod(ctx, t.ID, s.owner, uid, node, boot, running, deadline); err != nil {
 			log.Printf("task %s: session %s: record the pod's place: %s", t.ID, s.id, r.scrub(err.Error()))
 		}
-		row.PodUID, row.Node, row.BootID = uid, node, boot
+		row.PodUID, row.Node, row.BootID, row.RunningAt, row.Deadline = uid, node, boot, &running, deadline
 	}
 	progress(0)
 
@@ -1058,12 +1078,14 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			done := r.startCheckin(t.ID)
 			out.checkIn, stop = r.checkinBlock(ctx, t, s, ns, podName, workerStop, deadline, parentRecord)
 			done()
+			took := checkinTook(out.checkIn, s.checkinExtra)
+			running = running.Add(took)
 			if stop {
 				return out, nil
 			}
-			if took := checkinTook(out.checkIn, s.checkinExtra); took > 0 {
+			if took > 0 {
 				deadline = s.pastCheckin(deadline.Add(took))
-				row.Deadline = deadline
+				row.Deadline, row.RunningAt = deadline, &running
 				if err := r.store.PutLiveSession(ctx, row); err != nil {
 					log.Printf("task %s: session %s: record the deadline past the check-in: %s", t.ID, s.id, r.scrub(err.Error()))
 				}

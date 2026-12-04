@@ -2407,8 +2407,12 @@ func (t *taskRun) planLoop() (string, error) {
 			room, added = t.roomExtra(u), u.TimeAdded()
 			window += room
 		}
-		// a run with no answers schedules the inputs it always did
+		// a run from before the running clock with no answers schedules the
+		// inputs it always did
 		switch info, comments := t.passedAnswers(); {
+		case t.runningClock >= versionRunningClock:
+			args = append(args, room, added, info, comments, remaining)
+			window += sessionWaitBound
 		case len(info) > 0:
 			args = append(args, room, added, info, comments)
 		case t.roomWindow >= versionRoomWindow:
@@ -2439,7 +2443,7 @@ func (t *taskRun) planLoop() (string, error) {
 		// a session a cap refused at its first call is no attempt
 		if !res.StartFailed && !(capped && !res.Capped.Allowed) {
 			t.providerAnswered(&refusals, err)
-			u.AgentTime += workflow.Now(t.ctx).Sub(began)
+			u.AgentTime += t.sessionCharge(began, 0)
 			u.Attempts++
 		}
 		t.recordUsage(u)
@@ -2890,8 +2894,10 @@ func planShape(v policy.Version, t Task) (policy.PlanShape, string, error) {
 // added to the card's cap when the run was scheduled. info are the
 // author's answers the workflow's screening passed and comments the
 // comments they came in, which the planner steps' briefs quote and whose
-// images they carry.
-func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64) (PlanResult, error) {
+// images they carry. remaining is the card's agent time when the run was
+// scheduled (versionRunningClock), which the run's steps share by the time
+// they ran, 0 for none passed.
+func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration) (PlanResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return PlanResult{}, err
@@ -2957,7 +2963,7 @@ func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, f
 	if err != nil {
 		return PlanResult{}, err
 	}
-	extra.room, extra.added, extra.posterInfo, extra.answerComments = room, added, info, comments
+	extra.room, extra.added, extra.remaining, extra.posterInfo, extra.answerComments = room, added, remaining, info, comments
 	head := t.SHA
 	if head == "" {
 		if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase); err != nil {
@@ -2965,7 +2971,7 @@ func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, f
 		}
 	}
 	r.takeFiled(taskID) // a filing an earlier run left is stale here
-	run := planRun{model, pin, room, added}
+	run := planRun{model, pin, room, added, remaining}
 	// a first path's findings belong to the step that failed: the first that runs
 	told := false
 	for i, name := range path {

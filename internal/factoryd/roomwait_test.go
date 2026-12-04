@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"sync"
@@ -195,5 +196,124 @@ func TestRoomQueueServesTheOldestWaitFirst(t *testing.T) {
 	}
 	if ok, _ := q.try(b, room); !ok {
 		t.Fatal("B waited though 8Gi hold A's 4Gi and its own")
+	}
+}
+
+// ranBefore puts a session_end line on taskID's timeline at at, of a
+// session that ran ran: an earlier step or attempt of the activity when at
+// is past its schedule.
+func ranBefore(t *testing.T, r *Runner, taskID string, ran time.Duration, at time.Time) {
+	t.Helper()
+	line, err := json.Marshal(map[string]any{"step": EventSessionEnd, "time": at, ranKey: ran.Milliseconds()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "sessions/" + taskID + "/timeline.jsonl"
+	prev, err := r.timeline.Objects.Get(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.timeline.Objects.Put(context.Background(), key, append(append(prev, line...), '\n')); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pendingFor holds every pod the cluster creates Pending for d after its
+// creation, then lets it run.
+func pendingFor(kube *fakeKube, d time.Duration) {
+	created := map[*fakePod]time.Time{}
+	kube.onCreatePod = func() {
+		p := kube.podOrder[len(kube.podOrder)-1]
+		p.phase, created[p] = "Pending", time.Now()
+	}
+	kube.onDiagnosis = func() {
+		for p, at := range created {
+			if p.phase == "Pending" && time.Since(at) >= d {
+				p.phase = "Running"
+			}
+		}
+	}
+}
+
+// ranFromThePod is the live row's run once the pod ran: it ran at least
+// the 300 ms Pending after the row's creation, and its deadline is the
+// session's agent time from there.
+func ranFromThePod(t *testing.T, spy *placeSpy, left time.Duration) {
+	t.Helper()
+	spy.mu.Lock()
+	defer spy.mu.Unlock()
+	if len(spy.puts) != 1 || len(spy.rows) != 1 || spy.rows[0].RunningAt == nil {
+		t.Fatalf("rows put %+v, rows at the pod's start %+v; want one of each, the second with its run", spy.puts, spy.rows)
+	}
+	created, running, deadline := spy.puts[0].StartedAt, *spy.rows[0].RunningAt, spy.rows[0].Deadline
+	if running.Sub(created) < 300*time.Millisecond || !deadline.Equal(running.Add(left)) {
+		t.Fatalf("pod created %v, running %v, deadline %v; want running 300ms or more after the creation and the deadline %v after the run",
+			created, running, deadline, left)
+	}
+}
+
+// A plan run's steps share the card's agent time by what they ran: the
+// run was scheduled with 5 minutes, an earlier step of it ran 2, and the
+// planner step's pod waited 300 ms Pending. The step's deadline is its pod
+// running plus the 3 minutes left, not the schedule plus 5: the wait spent
+// none of them.
+func TestAPlanStepGetsTheRunsTimeLeftFromItsPodRunning(t *testing.T) {
+	r, store, kube := filePlanRig(t)
+	spy := &placeSpy{Store: store}
+	r.store = spy
+	pendingFor(kube, 300*time.Millisecond)
+	kube.nextLogs = []string{resultLine(true, "no plan")}
+	ranBefore(t, r, "t-plan", 2*time.Minute, time.Now().Add(time.Minute))
+	if _, err := execRunPlan(t, r, "t-plan", "factory/big", int64(7), []string(nil), time.Duration(0), time.Duration(0), []string(nil), []int64(nil), 5*time.Minute); err != nil {
+		t.Fatalf("RunPlan: %v", err)
+	}
+	ranFromThePod(t, spy, 3*time.Minute)
+}
+
+// A coding session's agent time runs from its pod running, less what an
+// earlier attempt of its activity ran: scheduled with 5 minutes of the
+// card's, an earlier attempt ran 2, and its pod waited 300 ms Pending. Its
+// deadline is the pod running plus 3 minutes, and its session_end line
+// records the time it ran, not the wait.
+func TestASessionsAgentTimeRunsFromItsPodRunning(t *testing.T) {
+	kube := newFakeKube()
+	runner, _, store := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	spy := &placeSpy{Store: store}
+	runner.store = spy
+	(&fakeWorkerEndpoint{status: http.StatusNoContent}).start(t, runner)
+	pendingFor(kube, 300*time.Millisecond)
+	ranBefore(t, runner, "t2", 2*time.Minute, time.Now().Add(time.Minute))
+	begun := time.Now()
+	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m", Remaining: 5 * time.Minute}, nil,
+		pushedLine("c1")+"\n"+resultLine(true, "pushed"))
+	took := time.Since(begun)
+	if err != nil || res.Outcome != OutcomePushed {
+		t.Fatalf("result = (%+v, %v), want the pushed session", res, err)
+	}
+	ranFromThePod(t, spy, 3*time.Minute)
+	ran, err := runner.RunningTime(context.Background(), "t2", begun)
+	if ran -= 2 * time.Minute; err != nil || ran > took-300*time.Millisecond {
+		t.Fatalf("the session ran %v, %v; want at most the %v the activity took less the 300 ms Pending", ran, err, took)
+	}
+}
+
+// RunningTime sums the running time of the session_end lines from since
+// on: a session before since, a step that is no session_end and a line
+// that records none count for nothing; a session that never ran records 0.
+func TestRunningTimeSumsTheSessionsSince(t *testing.T) {
+	runner, _, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+	since := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	ranBefore(t, runner, "t2", 10*time.Minute, since.Add(-time.Second))
+	ranBefore(t, runner, "t2", 0, since)
+	ranBefore(t, runner, "t2", 4*time.Minute, since.Add(30*time.Minute))
+	ranBefore(t, runner, "t2", 90*time.Second, since.Add(time.Hour))
+	if err := runner.timeline.Append(context.Background(), "t2", "session_start", map[string]any{ranKey: 60000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.timeline.Append(context.Background(), "t2", EventSessionEnd, map[string]any{"outcome": "aborted"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := runner.RunningTime(context.Background(), "t2", since); err != nil || got != 5*time.Minute+30*time.Second {
+		t.Fatalf("running time %v, %v; want 0 + 4m + 1m30s", got, err)
 	}
 }

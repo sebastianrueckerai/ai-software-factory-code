@@ -209,8 +209,9 @@ func TestLiveSessionKeepsItsPod(t *testing.T) {
 	}
 }
 
-// The pod's place is written for the owner holding the row alone, and
-// leaves the rest of the row, a raised deadline among it, as it was.
+// The pod's place, the moment it ran and the deadline that moment set are
+// written for the owner holding the row alone; a raise after moves the
+// deadline and leaves the rest as it was.
 func TestLiveSessionPodForItsOwner(t *testing.T) {
 	s, ctx := clusterStore(t), t.Context()
 	task, err := s.EnsureChatTask(ctx, "linkshort", "linkshort/linkshort", 5, clk(9, 0))
@@ -221,21 +222,25 @@ func TestLiveSessionPodForItsOwner(t *testing.T) {
 	if err := s.PutLiveSession(ctx, l); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetLiveSessionDeadline(ctx, task.ID, "a", clk(11, 30), 30*time.Minute, 7); err != nil {
+	if got, _, _ := s.LiveSession(ctx, task.ID); got.RunningAt != nil {
+		t.Fatalf("the row at the pod's creation runs at %v, want nil", got.RunningAt)
+	}
+	if err := s.SetLiveSessionPod(ctx, task.ID, "b", "uid-b", "n-b", "boot-b", clk(10, 4), clk(10, 34)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetLiveSessionPod(ctx, task.ID, "b", "uid-b", "n-b", "boot-b"); err != nil {
+	if got, _, _ := s.LiveSession(ctx, task.ID); got.PodUID != "" || got.Node != "" || got.BootID != "" || got.RunningAt != nil || !got.Deadline.Equal(clk(11, 0)) {
+		t.Fatalf("after another owner's write: %+v, want no place, no run, the creation's deadline", got)
+	}
+	if err := s.SetLiveSessionPod(ctx, task.ID, "a", "uid-1", "n1", "boot-1", clk(10, 8), clk(10, 38)); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ := s.LiveSession(ctx, task.ID); got.PodUID != "" || got.Node != "" || got.BootID != "" {
-		t.Fatalf("after another owner's write: %+v, want no place", got)
-	}
-	if err := s.SetLiveSessionPod(ctx, task.ID, "a", "uid-1", "n1", "boot-1"); err != nil {
+	if err := s.SetLiveSessionDeadline(ctx, task.ID, "a", clk(11, 8), 30*time.Minute, 7); err != nil {
 		t.Fatal(err)
 	}
 	got, ok, err := s.LiveSession(ctx, task.ID)
-	if err != nil || !ok || got.PodUID != "uid-1" || got.Node != "n1" || got.BootID != "boot-1" || !got.Deadline.Equal(clk(11, 30)) || got.Owner != "a" {
-		t.Fatalf("live session %+v, %v, %v; want the place beside the raised deadline", got, ok, err)
+	if err != nil || !ok || got.PodUID != "uid-1" || got.Node != "n1" || got.BootID != "boot-1" || got.RunningAt == nil || !got.RunningAt.Equal(clk(10, 8)) ||
+		!got.Deadline.Equal(clk(11, 8)) || got.Owner != "a" {
+		t.Fatalf("live session %+v, %v, %v; want the place and the run at 10:08 beside the raised deadline", got, ok, err)
 	}
 }
 

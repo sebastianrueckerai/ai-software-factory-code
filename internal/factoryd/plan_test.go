@@ -1606,7 +1606,8 @@ func TestConfirmsAgainOnAChangedSpec(t *testing.T) {
 const planSession = 5 * time.Minute
 
 // planHarness is the workflow harness on a plan card: its RunPlan answers
-// results in order; RequestPlan answers what requestPlan returns when set,
+// results in order, the calls in fail, from 1, failing with their error;
+// RequestPlan answers what requestPlan returns when set,
 // else revision n (1 for 0) refused with refuse[n] where set, filed as
 // issues 2 to 4 where file[n], else waiting on its answers as comment
 // 699+n; OpenPlanQuestions answers open in order.
@@ -1625,19 +1626,23 @@ type planHarness struct {
 	open        []int            // OpenPlanQuestions' answers, in order
 	asked       []int            // the revisions OpenPlanQuestions was asked about
 	requestPlan func(taskID string, revision int) (PlanRef, error)
+	fail        map[int]error
 }
 
 func newPlanHarness(t *testing.T, results ...PlanResult) *planHarness {
 	h := &planHarness{workflowHarness: newWorkflowHarness(t)}
 	h.taskConfig = &TaskConfig{Process: "spec", Track: policy.TrackPlan, Class: "planner", Session: policy.SessionPlan, PlanShape: &testShape, Stages: testStages()}
-	fn := func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64) (PlanResult, error) {
+	fn := func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration) (PlanResult, error) {
 		h.plans, h.models, h.rooms, h.added = append(h.plans, findings), append(h.models, model), append(h.rooms, room), append(h.added, added)
 		if len(info) > 0 {
 			h.answers = append(h.answers, fmt.Sprintf("%s|%v", strings.Join(info, "|"), comments))
 		}
+		if err := h.fail[len(h.plans)]; err != nil {
+			return PlanResult{}, err
+		}
 		return results[min(len(h.plans), len(results))-1], nil
 	}
-	h.env.OnActivity(ActivityRunPlan, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(fn).After(planSession)
+	h.env.OnActivity(ActivityRunPlan, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(fn).After(planSession)
 	h.env.OnActivity(ActivityRequestPlan, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
 		func(ctx context.Context, taskID string, revision int, pin int64) (PlanRef, error) {
 			h.requests, h.pins = append(h.requests, revision), append(h.pins, pin)
@@ -4756,6 +4761,37 @@ func TestPlanLoopRunsAgainWhenItsPodNeverStarted(t *testing.T) {
 	}
 }
 
+// A failed planner activity costs the card what its sessions ran, not the
+// time since its schedule: the first activity's sessions waited Pending,
+// ran 0 s and failed for good after planSession, the second's ran 4
+// minutes and filed. The card is charged 0, then 4 minutes, one attempt
+// each, each read from its activity's schedule.
+func TestPlanLoopChargesTheRunningTimeOfAFailedRun(t *testing.T) {
+	h := newPlanHarness(t, PlanResult{}, PlanResult{Revision: 1, SHA256: "sha-1"})
+	h.file = map[int]bool{1: true}
+	h.fail = map[int]error{1: temporal.NewNonRetryableApplicationError("pod lost", "lost", nil)}
+	ran := []time.Duration{0, 4 * time.Minute}
+	var since []time.Duration
+	start := h.env.Now()
+	h.env.OnActivity(ActivityRunningTime, mock.Anything, "t1", mock.Anything).Return(
+		func(ctx context.Context, taskID string, from time.Time) (time.Duration, error) {
+			since = append(since, from.Sub(start))
+			return ran[len(since)-1], nil
+		})
+	if final := h.run(t); final != "done" {
+		t.Fatalf("final %q, finals %v", final, h.finals)
+	}
+	var charged []TaskUsage
+	for _, u := range h.usage {
+		if u.Attempts > 0 {
+			charged = append(charged, TaskUsage{AgentTime: u.AgentTime, Attempts: u.Attempts})
+		}
+	}
+	if want := []TaskUsage{{Attempts: 1}, {AgentTime: 4 * time.Minute, Attempts: 2}}; !slices.Equal(charged, want) || len(since) != 2 || since[0] != 0 || since[1] < planSession {
+		t.Fatalf("usage %+v read from %v; want %+v, each read from its activity's schedule", h.usage, since, want)
+	}
+}
+
 var planRefused = PlanResult{Refused: ProviderWait{Status: 429, Reason: refusedSession.Reason}}
 
 // A planner session the provider refused is no attempt (roadmap 155): the
@@ -4971,15 +5007,15 @@ func TestPlanLoopTimeLimitStartsAFreshPlanner(t *testing.T) {
 
 // By hand: a planner of 50 minutes, 10 more added, that used 42 over 3
 // sessions has 18 left and a session's worth of 14. Its session's window
-// holds the 18, 5 sessions' worth of headroom (70) and the 2 of grace, 90
-// minutes, and RunPlan learns the 70 and the 10 added; a run from before
-// the room window gets 20 and neither.
+// holds the 18, the hour of the wait bound, 5 sessions' worth of headroom
+// (70) and the 2 of grace, 150 minutes, and RunPlan learns the 70 and the
+// 10 added; a run from before the room window gets 20 and neither.
 func TestThePlannersWindowHoldsFiveSessionsWorth(t *testing.T) {
 	for name, tc := range map[string]struct {
 		pinned              bool
 		window, room, added time.Duration
 	}{
-		"gated":  {false, 90 * time.Minute, 70 * time.Minute, 10 * time.Minute},
+		"gated":  {false, 150 * time.Minute, 70 * time.Minute, 10 * time.Minute},
 		"pinned": {true, 20 * time.Minute, 0, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -4987,6 +5023,7 @@ func TestThePlannersWindowHoldsFiveSessionsWorth(t *testing.T) {
 			h.taskConfig.AgentTime, h.taskConfig.Sessions = 50*time.Minute, 4
 			if tc.pinned {
 				h.env.OnGetVersion("room-window", workflow.DefaultVersion, versionRoomWindow).Return(workflow.DefaultVersion)
+				h.env.OnGetVersion("running-clock", workflow.DefaultVersion, versionRunningClock).Return(workflow.DefaultVersion)
 			}
 			h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 42 * time.Minute, Attempts: 3, ExtraTime: 10 * time.Minute}}
 			var windows []time.Duration
@@ -5070,7 +5107,8 @@ func TestPlanLoopOutOfTimeUnderCasesTakesTheRowsTime(t *testing.T) {
 }
 
 // planBudgets records the agent time each planner session was given, with
-// its grace: its activity's window less the raise headroom RunPlan learns.
+// its grace: its activity's window less the raise headroom RunPlan learns
+// and the wait bound.
 func planBudgets(h *planHarness) *[]time.Duration {
 	budgets := &[]time.Duration{}
 	h.env.SetOnActivityStartedListener(func(info *activity.Info, _ context.Context, args converter.EncodedValues) {
@@ -5082,7 +5120,7 @@ func planBudgets(h *planHarness) *[]time.Duration {
 			if err := args.Get(&taskID, &model, &pin, &findings, &room); err != nil {
 				panic(err)
 			}
-			*budgets = append(*budgets, info.StartToCloseTimeout-room)
+			*budgets = append(*budgets, info.StartToCloseTimeout-room-sessionWaitBound)
 		}
 	})
 	return budgets

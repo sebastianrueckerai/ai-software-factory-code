@@ -614,13 +614,14 @@ type Store interface {
 	// SetLiveSessionDeadline, for the owner holding the row, the deadline a
 	// raise moved, the agent time added it counts and the budget the
 	// session took, SetLiveSessionPod, for the owner too, the pod's UID,
-	// its node and the node's boot once it runs, SetLiveSessionStopping,
+	// its node and the node's boot once it runs, with the moment it ran
+	// and the deadline that moment set, SetLiveSessionStopping,
 	// for the owner, when factoryd sent its stop, and the session's end
 	// deletes it.
 	PutLiveSession(ctx context.Context, l LiveSession) error
 	SetLiveSessionLines(ctx context.Context, taskID string, lines int) error
 	SetLiveSessionDeadline(ctx context.Context, taskID, owner string, deadline time.Time, added time.Duration, budget float64) error
-	SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string) error
+	SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string, running, deadline time.Time) error
 	SetLiveSessionStopping(ctx context.Context, taskID, owner string, at time.Time) error
 	LiveSession(ctx context.Context, taskID string) (LiveSession, bool, error)
 	DeleteLiveSession(ctx context.Context, taskID string) error

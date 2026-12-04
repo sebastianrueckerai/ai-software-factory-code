@@ -97,11 +97,12 @@ func (r *Runner) settleDraft(ctx context.Context, taskID string, held *draftMap)
 
 // planRun is what a plan session shares with the map session before it:
 // the planner's model, whose provider the map session keeps, the policy
-// version the task pinned and the headroom the activity holds for raises.
+// version the task pinned, the headroom the activity holds for raises and
+// the card's agent time the run's sessions share.
 type planRun struct {
-	model       string
-	pin         int64
-	room, added time.Duration
+	model                  string
+	pin                    int64
+	room, added, remaining time.Duration
 }
 
 // planMap returns the map for head, running the step when the draft holds none for it.
@@ -126,7 +127,7 @@ func (r *Runner) planMap(ctx context.Context, t Task, repo Repo, head string, ru
 	}
 	t.SHA = head
 	end, err := r.reportSession(ctx, t, repo, run.model, t.Standing(), "repo-map", run.pin, "", nil, nil,
-		reportExtra{role: "repo-map", alias: policy.Small, directories: []string{"."}, room: run.room, added: run.added})
+		reportExtra{role: "repo-map", alias: policy.Small, directories: []string{"."}, room: run.room, added: run.added, remaining: run.remaining})
 	if err != nil {
 		return "", nil, err
 	}

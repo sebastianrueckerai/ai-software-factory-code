@@ -3169,11 +3169,11 @@ func (s *fakeStore) SetLiveSessionDeadline(ctx context.Context, taskID, owner st
 	return nil
 }
 
-func (s *fakeStore) SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string) error {
+func (s *fakeStore) SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string, running, deadline time.Time) error {
 	s.liveMu.Lock()
 	defer s.liveMu.Unlock()
 	if l, ok := s.liveSessions[taskID]; ok && l.Owner == owner {
-		l.PodUID, l.Node, l.BootID = uid, node, boot
+		l.PodUID, l.Node, l.BootID, l.RunningAt, l.Deadline = uid, node, boot, &running, deadline
 		s.liveSessions[taskID] = l
 	}
 	return nil

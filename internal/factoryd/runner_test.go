@@ -2762,9 +2762,9 @@ func TestAwaitPodStartTimeoutSaysWhatThePodWaitsOn(t *testing.T) {
 }
 
 // A session whose pod no node takes ends not_started when its start's
-// wait runs out, here the 300 ms of agent time the pinned version leaves
-// it, naming the scheduler's refusal; so does a report session, whose
-// report task then reads NotStarted instead of failing.
+// wait runs out, here 300 ms, naming the scheduler's refusal; so does a
+// report session, whose report task then reads NotStarted instead of
+// failing.
 func TestSessionsWhosePodNoNodeTakesEndNotStarted(t *testing.T) {
 	const refusal = "Unschedulable: 0/3 nodes are available: 3 Insufficient ephemeral-storage."
 	unschedulable := func(kube *fakeKube) {
@@ -2774,10 +2774,7 @@ func TestSessionsWhosePodNoNodeTakesEndNotStarted(t *testing.T) {
 		}
 	}
 	short := func(r *Runner) {
-		v := testPolicyVersion()
-		v.Document.Limits.AgentTime = 300 * time.Millisecond
-		r.cfg.Policy = func() policy.Version { return v }
-		r.startPoll = 20 * time.Millisecond
+		r.startPoll, r.startWait = 20*time.Millisecond, 300*time.Millisecond
 	}
 
 	kube := newFakeKube()
@@ -4537,8 +4534,8 @@ func TestARaiseWithNoWindowGivesTheMoneyAlone(t *testing.T) {
 // session's own time, its grace of 2 and, where the workflow gave it, the
 // raise headroom past them. With 5 minutes of headroom a coding session's
 // own time ends at the card's 3 minutes left, a planner's at 10 - 5 - 2 =
-// 3; with none, both at the window less the grace, 8. The live row holds
-// it.
+// 3; with none and no time left passed, a run from before the room window,
+// both at the window less the grace, 8. The live row holds it.
 func TestASessionsOwnTimeEndsWhereItsRoomBegins(t *testing.T) {
 	ownTime := func(t *testing.T, spy *liveSpy) time.Duration {
 		t.Helper()
@@ -4550,11 +4547,11 @@ func TestASessionsOwnTimeEndsWhereItsRoomBegins(t *testing.T) {
 		return spy.puts[0].Deadline.Sub(spy.puts[0].StartedAt)
 	}
 	for name, tc := range map[string]struct {
-		room     time.Duration
-		min, max time.Duration
+		room, remaining time.Duration
+		min, max        time.Duration
 	}{
-		"with headroom": {5 * time.Minute, 2 * time.Minute, 3 * time.Minute},
-		"without":       {0, 7 * time.Minute, 8 * time.Minute},
+		"with headroom": {5 * time.Minute, 3 * time.Minute, 2 * time.Minute, 3 * time.Minute},
+		"without":       {0, 0, 7 * time.Minute, 8 * time.Minute},
 	} {
 		t.Run("coding, "+name, func(t *testing.T) {
 			task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", BudgetEUR: 5, Track: "direct"}
@@ -4562,7 +4559,7 @@ func TestASessionsOwnTimeEndsWhereItsRoomBegins(t *testing.T) {
 			spy := &liveSpy{Store: store}
 			runner.store = spy
 			if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Sessions: 3, Model: "factory/small", AgentTime: time.Hour,
-				RoomExtra: tc.room, Remaining: 3 * time.Minute}, nil, pushedLine("c0ffee")+"\n"+resultLine(true, "done")); err != nil {
+				RoomExtra: tc.room, Remaining: tc.remaining}, nil, pushedLine("c0ffee")+"\n"+resultLine(true, "done")); err != nil {
 				t.Fatal(err)
 			}
 			if got := ownTime(t, spy); got <= tc.min || got > tc.max {
@@ -4725,19 +4722,22 @@ func TestRunSessionRepeatsAWarningTheWorkerRefused(t *testing.T) {
 	}
 }
 
-// deadlineSpy records the live row's deadlines: the one the session's start
-// writes and each one a raise moves it to.
+// deadlineSpy records the live row's deadlines: the one the session's
+// pod running sets and each one a raise moves it to. A reattach that
+// writes the row's deadline again moves nothing.
 type deadlineSpy struct {
 	Store
 	mu        sync.Mutex
 	deadlines []time.Time
 }
 
-func (s *deadlineSpy) PutLiveSession(ctx context.Context, l LiveSession) error {
+func (s *deadlineSpy) SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string, running, deadline time.Time) error {
 	s.mu.Lock()
-	s.deadlines = append(s.deadlines, l.Deadline)
+	if len(s.deadlines) == 0 || !deadline.Equal(s.deadlines[len(s.deadlines)-1]) {
+		s.deadlines = append(s.deadlines, deadline)
+	}
 	s.mu.Unlock()
-	return s.Store.PutLiveSession(ctx, l)
+	return s.Store.SetLiveSessionPod(ctx, taskID, owner, uid, node, boot, running, deadline)
 }
 
 func (s *deadlineSpy) SetLiveSessionDeadline(ctx context.Context, taskID, owner string, deadline time.Time, added time.Duration, budget float64) error {

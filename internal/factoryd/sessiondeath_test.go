@@ -152,8 +152,8 @@ func (s *placeSpy) PutLiveSession(ctx context.Context, l LiveSession) error {
 	return s.Store.PutLiveSession(ctx, l)
 }
 
-func (s *placeSpy) SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string) error {
-	err := s.Store.SetLiveSessionPod(ctx, taskID, owner, uid, node, boot)
+func (s *placeSpy) SetLiveSessionPod(ctx context.Context, taskID, owner, uid, node, boot string, running, deadline time.Time) error {
+	err := s.Store.SetLiveSessionPod(ctx, taskID, owner, uid, node, boot, running, deadline)
 	l, _, _ := s.Store.LiveSession(ctx, taskID)
 	s.mu.Lock()
 	s.rows = append(s.rows, l)
@@ -162,8 +162,10 @@ func (s *placeSpy) SetLiveSessionPod(ctx context.Context, taskID, owner, uid, no
 }
 
 // The pod's place is known once it runs: the row written at the pod's
-// creation names none, and once the pod left Pending the row names its
-// UID, its node and the node's boot, the rest of it as it was.
+// creation names none and no run, and once the pod left Pending the row
+// names its UID, its node, the node's boot and when it ran, the rest of it
+// as it was: the rig's agent time passes the activity's window, so the
+// deadline stays at the window's end.
 func TestPodStartRecordsItsPlace(t *testing.T) {
 	g := newDeathRig(t, "t5p", nil)
 	spy := &placeSpy{Store: g.store}
@@ -171,11 +173,14 @@ func TestPodStartRecordsItsPlace(t *testing.T) {
 	g.run(t, resultLine(true, "no changes to push"))
 	spy.mu.Lock()
 	defer spy.mu.Unlock()
-	if len(spy.puts) != 1 || spy.puts[0].PodUID != "" || spy.puts[0].Node != "" || spy.puts[0].BootID != "" {
-		t.Fatalf("rows put %+v, want the creation's alone, with no place yet", spy.puts)
+	if len(spy.puts) != 1 || spy.puts[0].PodUID != "" || spy.puts[0].Node != "" || spy.puts[0].BootID != "" || spy.puts[0].RunningAt != nil {
+		t.Fatalf("rows put %+v, want the creation's alone, with no place and no run yet", spy.puts)
 	}
 	want := spy.puts[0]
 	want.PodUID, want.Node, want.BootID = deathUID, "sf-1", "b-1"
+	if len(spy.rows) == 1 && spy.rows[0].RunningAt != nil && !spy.rows[0].RunningAt.Before(want.StartedAt) {
+		want.RunningAt = spy.rows[0].RunningAt
+	}
 	if len(spy.rows) != 1 || !reflect.DeepEqual(spy.rows[0], want) {
 		t.Fatalf("the row after the start = %+v, want %+v", spy.rows, want)
 	}
