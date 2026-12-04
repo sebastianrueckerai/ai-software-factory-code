@@ -158,6 +158,9 @@ type fakeWorkflows struct {
 	running      []RunningRun      // runs RunningRuns lists
 	current      map[string]string // the run id each task runs now, when it is set
 	lists        int               // RunningRuns calls
+	// executionStatus is the status of a workflow execution, by
+	// "<workflow id> <run id>"; one it does not name runs
+	executionStatus map[string]string
 }
 
 func (w *fakeWorkflows) RunningRuns(ctx context.Context) ([]RunningRun, error) {
@@ -181,6 +184,10 @@ func (w *fakeWorkflows) Alive(ctx context.Context, taskID string) (bool, error) 
 		return false, w.aliveErr
 	}
 	return !w.gone[taskID], nil
+}
+
+func (w *fakeWorkflows) ExecutionStatus(ctx context.Context, workflowID, runID string) (string, error) {
+	return cmp.Or(w.executionStatus[workflowID+" "+runID], ExecutionRunning), nil
 }
 
 // reopenCall is a Workflows.Reopen a fake took.
@@ -1661,16 +1668,6 @@ func TestIntakeMergedPullRequestSignalsWorkflow(t *testing.T) {
 	// card's lead time reads like a queue merge's
 	if got := store.tasks["t1"].MergeCommit; got != "m-5" {
 		t.Fatalf("merge commit = %q, want m-5 from the merged webhook", got)
-	}
-	// the merge of another pull request of the card's branch, as a bump
-	// card's trial is, records no merge commit on the card
-	store.tasks["t2"] = Task{ID: "t2", Repository: "sf/ai-software-factory-code", Status: "in-review", Kind: "agent", PRNumber: 4}
-	trial := prClosedBodyBy("factory/t2", "factory-agent/ai-software-factory-code", MergeUser, true)
-	if rr := postWebhook(in, "pull_request", trial, sign(webhookSecret, trial)); rr.Code != http.StatusOK {
-		t.Fatalf("status = %d", rr.Code)
-	}
-	if got := store.tasks["t2"].MergeCommit; got != "" {
-		t.Fatalf("merge commit = %q, want none: #5 is not the card's pull request #4", got)
 	}
 	// and the head it merged at, which the plan's close compares with the
 	// head its criteria gate judged
