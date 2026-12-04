@@ -46,6 +46,13 @@ import (
 
 // prForgejo plays the pull request, status and issue endpoints the
 // workflow activities use.
+// jobStepsReply is Forgejo's answer to GET /actions/jobs/{id}: the job's
+// latest attempt and its steps.
+type jobStepsReply struct {
+	Attempt int64        `json:"attempt"`
+	Steps   []ActionStep `json:"steps,omitempty"`
+}
+
 type prForgejo struct {
 	mu            sync.Mutex
 	forgejo       map[string]string   // commit → its top-level .forgejo tree id ("" = none); unlisted commits share "f0"
@@ -90,20 +97,23 @@ type prForgejo struct {
 	contentAuths  []string           // POST /contents' Authorization, in order
 	calls         []string
 
-	runs       []ActionRun       // GET /actions/runs?run_number=n lists the one whose index is n
-	runsBody   string            // GET /actions/runs answers 500 with this body when set
-	jobLists   [][]ActionJob     // GET /actions/runs/{id}/jobs, served in order, the last repeating
-	jobGets    int               // the jobs cursor
-	jobLogs    map[string]string // "job/attempt" -> GET /actions/jobs/{id}/logs, its suffix when a Range asks one
-	rerunCode  int               // POST /actions/jobs/{id}/rerun answers this status; 200 when zero
-	rerunBody  string            // the rerun's answer body
-	wholeLogs  bool              // the log is read whole, with no Range
-	logStall   map[string]string // "job/attempt" -> the lines its log answers before it stalls
-	logStatus  map[string]int    // "job/attempt" -> the status its log answers instead of the log
-	logGets    []string          // "job/attempt" of every job log read
-	reruns     []int64           // POST /actions/jobs/{id}/rerun, by job id
-	sessionLog string            // the session-cookie job log (login, job page, /logs) JobLog reads
-	raw        map[string]string // "owner/repo@ref:path" → the file there; others answer 404
+	runs       []ActionRun             // GET /actions/runs?run_number=n lists the one whose index is n
+	runsBody   string                  // GET /actions/runs answers 500 with this body when set
+	jobLists   [][]ActionJob           // GET /actions/runs/{id}/jobs, served in order, the last repeating
+	jobGets    int                     // the jobs cursor
+	runJobs    map[int64][]ActionJob   // run id -> GET /actions/runs/{id}/jobs, over jobLists
+	jobSteps   map[int64]jobStepsReply // job id -> GET /actions/jobs/{id}; unlisted: 404
+	jobLogs    map[string]string       // "job/attempt" -> GET /actions/jobs/{id}/logs, its suffix when a Range asks one
+	stepLogs   map[string]string       // "job/attempt/step" -> GET /actions/jobs/{id}/logs?step=, like jobLogs
+	rerunCode  int                     // POST /actions/jobs/{id}/rerun answers this status; 200 when zero
+	rerunBody  string                  // the rerun's answer body
+	wholeLogs  bool                    // the log is read whole, with no Range
+	logStall   map[string]string       // "job/attempt" -> the lines its log answers before it stalls
+	logStatus  map[string]int          // "job/attempt" -> the status its log answers instead of the log
+	logGets    []string                // "job/attempt" of every job log read
+	reruns     []int64                 // POST /actions/jobs/{id}/rerun, by job id
+	sessionLog string                  // the session-cookie job log (login, job page, /logs) JobLog reads
+	raw        map[string]string       // "owner/repo@ref:path" → the file there; others answer 404
 }
 
 func (f *prForgejo) srv(t *testing.T) *httptest.Server {
@@ -337,8 +347,29 @@ func (f *prForgejo) srv(t *testing.T) *httptest.Server {
 			}
 			json.NewEncoder(w).Encode(map[string]any{"workflow_runs": list})
 		case r.Method == "GET" && strings.HasPrefix(p, "/actions/runs/") && strings.HasSuffix(p, "/jobs"):
+			id, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(p, "/actions/runs/"), "/jobs"), 10, 64)
+			if jobs, ok := f.runJobs[id]; ok {
+				json.NewEncoder(w).Encode(jobs)
+				return
+			}
 			json.NewEncoder(w).Encode(f.jobLists[min(f.jobGets, len(f.jobLists)-1)])
 			f.jobGets++
+		case r.Method == "GET" && strings.HasPrefix(p, "/actions/jobs/") && !strings.Contains(strings.TrimPrefix(p, "/actions/jobs/"), "/"):
+			id, _ := strconv.ParseInt(strings.TrimPrefix(p, "/actions/jobs/"), 10, 64)
+			steps, ok := f.jobSteps[id]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			json.NewEncoder(w).Encode(steps)
+		case r.Method == "GET" && strings.HasPrefix(p, "/actions/jobs/") && strings.HasSuffix(p, "/logs") && r.URL.Query().Has("step"):
+			key := strings.TrimSuffix(strings.TrimPrefix(p, "/actions/jobs/"), "/logs") + "/" + r.URL.Query().Get("attempt") + "/" + r.URL.Query().Get("step")
+			f.logGets = append(f.logGets, key)
+			body := f.stepLogs[key]
+			if n, err := strconv.Atoi(strings.TrimPrefix(r.Header.Get("Range"), "bytes=-")); err == nil && n < len(body) {
+				body = body[len(body)-n:]
+			}
+			io.WriteString(w, body)
 		case r.Method == "GET" && strings.HasPrefix(p, "/actions/jobs/") && strings.HasSuffix(p, "/logs"):
 			if r.Header.Get("Range") == "" && !f.wholeLogs {
 				t.Error("job log read without a Range")
@@ -951,6 +982,72 @@ func TestASkippedCheckBesideAPendingOnePends(t *testing.T) {
 	}
 }
 
+// pairRig is a head c1 whose check "pr / check" fails in job 11 of run 7
+// and a main m1 whose check "ci / check" fails in job 21 of run 8, each
+// job's failed steps and their logs as given.
+func pairRig(t *testing.T, head, main []stepLog) (*Runner, *prForgejo) {
+	t.Helper()
+	fj := &prForgejo{
+		statusesBySHA: map[string][]string{
+			"c1": {statusBody("failure", [4]string{"failure", "pr / check (pull_request)", "/sf/repo/actions/runs/7/jobs/0", "Failure after 2m"})},
+			"m1": {statusBody("failure", [4]string{"failure", "ci / check (push)", "/sf/repo/actions/runs/8/jobs/0", "Failure after 3m"})},
+		},
+		mainHead: "m1",
+		runs:     []ActionRun{{ID: 70, Index: 7, Status: "failure"}, {ID: 80, Index: 8, Status: "failure"}},
+		runJobs: map[int64][]ActionJob{
+			70: {{ID: 11, Name: "check", Status: "failure", Attempt: 1}},
+			80: {{ID: 21, Name: "check", Status: "failure", Attempt: 1}},
+		},
+		jobSteps: map[int64]jobStepsReply{},
+		jobLogs:  map[string]string{"11/1": "Job failed\n", "21/1": "Job failed\n"},
+		stepLogs: map[string]string{},
+	}
+	for id, steps := range map[int64][]stepLog{11: head, 21: main} {
+		if steps == nil {
+			continue
+		}
+		var named [][2]string
+		for i, s := range steps {
+			named = append(named, [2]string{s.name, "failure"})
+			fj.stepLogs[fmt.Sprintf("%d/1/%d", id, i+1)] = s.log
+		}
+		fj.jobSteps[id] = jobStepsOf(1, named...)
+	}
+	r, store, _ := newActivityRunner(t, prTask, fj)
+	r.forgejo.PublicURL = "https://git.example.org"
+	r.forgejo.ProjectsToken, fj.tasksAuth = "projects-tok", "projects-tok"
+	store.projects = []Project{{Name: "repo", Repository: prTask.Repository, Objects: "factory", Agents: "coder", File: true, MergeRule: "auto", GitToken: "g", MergeToken: "m"}}
+	return r, fj
+}
+
+// stepLog is a failed step's name and its log.
+type stepLog struct{ name, log string }
+
+// The checks gate's excerpt of a red job is Forgejo's failed steps, each
+// under its heading, never lines of the log that read like the runner's
+// own. One job's excerpt has 40 lines and 4096 bytes: two blocks have 20
+// lines and 2047 bytes each, the 36-byte heading and its newline among
+// them. The tests step keeps its last 19 lines: 18 lines of 26 bytes and
+// the runner's 34-byte line, 502 bytes.
+func TestWaitChecksExcerptIsForgejosFailedSteps(t *testing.T) {
+	exit := runnerLogPrefix + " RUN exit status 1"
+	gofmt := []string{"not gofmt-formatted:", "internal/a.go", exit}
+	var fake []string
+	for i := 1; i <= 300; i++ {
+		fake = append(fake, fmt.Sprintf("%s fake %03d", runnerLogPrefix, i))
+	}
+	tests := append(fake, exit)
+	whole := stamped(append(append(append([]string{}, gofmt...), tests...), "Job failed")...)
+	r, fj := pairRig(t, []stepLog{{"gofmt", stamped(gofmt...)}, {"tests", stamped(tests...)}}, nil)
+	fj.mainHead, fj.jobLogs["11/1"], fj.sessionLog = "", whole, whole
+	want := `check "pr / check (pull_request)": failure — Failure after 2m (https://git.example.org/sf/repo/actions/runs/7/jobs/0)` + "\n" +
+		"Step \"gofmt\" failed. Its last lines:\n" + strings.Join(gofmt, "\n") + "\n" +
+		"Step \"tests\" failed. Its last lines:\n" + strings.Join(tests[282:], "\n")
+	if res := waitChecksOf(t, r); res.State != ChecksFailure || len(res.Findings) != 1 || res.Findings[0] != want {
+		t.Fatalf("result %+v, want the one finding %q", res, want)
+	}
+}
+
 // When a head check fails, the gate reads main's state for the same check:
 // a check also failing on main is named as such in the finding, closed
 // with main's failing context — the check, not the context, for main runs
@@ -1057,28 +1154,20 @@ func TestWaitChecksGreenHeadUntouched(t *testing.T) {
 	}
 }
 
-// checksResult appends a failed status's log tail to its finding: the last
-// 40 of 50 lines, none dropped for length (design 4.4).
-func TestChecksFindingCarriesLogTail(t *testing.T) {
-	var log strings.Builder
-	for i := 1; i <= 50; i++ {
-		fmt.Fprintf(&log, "line %d\n", i)
-	}
+// checksResult appends a failed status's excerpt to its finding, read for
+// the status's target.
+func TestChecksFindingCarriesExcerpt(t *testing.T) {
 	cs := CombinedStatus{State: "failure", Statuses: []CommitStatus{
-		{State: "failure", Context: "pr / test", TargetURL: "/sf/repo/actions/runs/7/jobs/0", Description: "Failure after 2m"},
+		{State: "failure", Context: "pr / check", TargetURL: "/sf/repo/actions/runs/7/jobs/0", Description: "Failure after 2m"},
 	}}
-	got := checksResult(cs, "https://git.example.org", func(target string) ([]byte, error) {
+	got := checksResult(cs, "https://git.example.org", func(target string) (string, error) {
 		if target != "/sf/repo/actions/runs/7/jobs/0" {
-			t.Fatalf("logOf target = %q", target)
+			t.Fatalf("excerptOf target = %q", target)
 		}
-		return []byte(log.String()), nil
+		return "Step \"tests\" failed. Its last lines:\nFAIL", nil
 	})
-	var tail strings.Builder
-	for i := 11; i <= 50; i++ {
-		fmt.Fprintf(&tail, "line %d\n", i)
-	}
-	want := `check "pr / test": failure — Failure after 2m (https://git.example.org/sf/repo/actions/runs/7/jobs/0)` +
-		"\n" + strings.TrimRight(tail.String(), "\n")
+	want := `check "pr / check": failure — Failure after 2m (https://git.example.org/sf/repo/actions/runs/7/jobs/0)` +
+		"\nStep \"tests\" failed. Its last lines:\nFAIL"
 	if len(got.Findings) != 1 || got.Findings[0] != want {
 		t.Fatalf("finding = %q, want %q", got.Findings, want)
 	}
@@ -1093,7 +1182,7 @@ func TestChecksFindingSkipsUnreadableLog(t *testing.T) {
 		{State: "failure", Context: "pr / test", TargetURL: "/sf/repo/actions/runs/7/jobs/0", Description: "Failure after 2m"},
 	}}
 	want := `check "pr / test": failure — Failure after 2m (https://git.example.org/sf/repo/actions/runs/7/jobs/0)`
-	failing := checksResult(cs, "https://git.example.org", func(string) ([]byte, error) { return nil, errForgejoNotFound })
+	failing := checksResult(cs, "https://git.example.org", func(string) (string, error) { return "", errForgejoNotFound })
 	if len(failing.Findings) != 1 || failing.Findings[0] != want {
 		t.Fatalf("findings (failing fetch) = %q, want %q", failing.Findings, want)
 	}
@@ -1114,7 +1203,7 @@ func TestLogTailLineCap(t *testing.T) {
 	for i := 11; i <= 50; i++ {
 		fmt.Fprintf(&want, "line %d\n", i)
 	}
-	if got, want := logTail([]byte(log.String()), jobLogMaxLines, jobLogMaxBytes), strings.TrimRight(want.String(), "\n"); got != want {
+	if got, want := logTail(log.String(), jobLogMaxLines, jobLogMaxBytes), strings.TrimRight(want.String(), "\n"); got != want {
 		t.Fatalf("logTail = %q, want %q", got, want)
 	}
 }
@@ -1133,43 +1222,8 @@ func TestLogTailCapped(t *testing.T) {
 	if len(want) != 4095 {
 		t.Fatalf("test setup: want is %d bytes, want 4095", len(want))
 	}
-	if got := logTail([]byte(log), jobLogMaxLines, jobLogMaxBytes); got != want {
+	if got := logTail(log, jobLogMaxLines, jobLogMaxBytes); got != want {
 		t.Fatalf("logTail = %q (%d bytes), want %q (%d bytes)", got, len(got), want, len(want))
-	}
-}
-
-// logTail keeps what each failed step of a job said last: a run step that
-// fails ends on the runner's line "RUN exit status", and the steps after it
-// (if: always()) write on below that line. Here gosec fails, the tests
-// after it pass and the store tests of the last step fail: the excerpt is
-// each failed step's last 20 lines of the 40, through its runner line, and
-// never the passing tests between them or the runner's post-amble.
-func TestLogTailKeepsEachFailedStep(t *testing.T) {
-	ts := "2026-12-03T22:00:00.0000000Z "
-	marker := "\u2699\ufe0f [runner]: RUN exit status 1"
-	var log strings.Builder
-	for i := 1; i <= 30; i++ {
-		fmt.Fprintf(&log, "%sgosec line %d\n", ts, i)
-	}
-	log.WriteString(ts + marker + "\n")
-	for i := 1; i <= 30; i++ {
-		fmt.Fprintf(&log, "%sok  \tpkg/p%d\t1.0s\n", ts, i)
-	}
-	for i := 1; i <= 25; i++ {
-		fmt.Fprintf(&log, "%sstore line %d\n", ts, i)
-	}
-	log.WriteString(ts + marker + "\n" + ts + "\u2b50 Run Post actions/checkout@v4\n" + ts + "\U0001F3C1  Job failed\n")
-	var want []string
-	for i := 12; i <= 30; i++ {
-		want = append(want, fmt.Sprintf("gosec line %d", i))
-	}
-	want = append(want, marker)
-	for i := 7; i <= 25; i++ {
-		want = append(want, fmt.Sprintf("store line %d", i))
-	}
-	want = append(want, marker)
-	if got := logTail([]byte(log.String()), jobLogMaxLines, jobLogMaxBytes); got != strings.Join(want, "\n") {
-		t.Fatalf("logTail = %q, want %q", got, strings.Join(want, "\n"))
 	}
 }
 
@@ -1179,7 +1233,7 @@ func TestLogTailKeepsEachFailedStep(t *testing.T) {
 func TestLogTailStripsTimestamp(t *testing.T) {
 	log := "2026-09-30T22:50:22.9434409Z go test ./...\n2026-09-30T22:50:23.1234567Z ok\n"
 	want := "go test ./...\nok"
-	if got := logTail([]byte(log), jobLogMaxLines, jobLogMaxBytes); got != want {
+	if got := logTail(log, jobLogMaxLines, jobLogMaxBytes); got != want {
 		t.Fatalf("logTail = %q, want %q", got, want)
 	}
 }
@@ -1199,7 +1253,7 @@ func TestLogTailRuneSafeCut(t *testing.T) {
 	if len(want) != 4094 {
 		t.Fatalf("test setup: want is %d bytes, want 4094", len(want))
 	}
-	got := logTail([]byte(line), jobLogMaxLines, jobLogMaxBytes)
+	got := logTail(line, jobLogMaxLines, jobLogMaxBytes)
 	if got != want {
 		t.Fatalf("logTail = %q (%d bytes), want %q (%d bytes)", got, len(got), want, len(want))
 	}
@@ -4714,18 +4768,20 @@ func TestWaitChecksNeverRerunsAnAttemptTwoJob(t *testing.T) {
 }
 
 // A real test failure is red as before at the first poll, its finding
-// unchanged, no re-run, though a sibling job of the run still runs; the
-// failed job's log was read and judged.
+// with its log's tail, no re-run, though a sibling job of the run still
+// runs; the failed job's log was read and judged, then read once more for
+// the excerpt, whose steps Forgejo does not list here.
 func TestWaitChecksNeverRerunsAFailingTest(t *testing.T) {
 	r, fj, _ := killedRig(t, []string{killedFail},
 		[]ActionJob{{ID: 12, Name: "test", Status: "failure", Attempt: 1}, {ID: 14, Name: "image-build", Status: "running", Attempt: 1}})
 	res := waitChecksOf(t, r)
-	want := `check "pr / test (pull_request)": failure — Failure after 2m (/sf/repo/actions/runs/7/jobs/0)`
+	want := `check "pr / test (pull_request)": failure — Failure after 2m (/sf/repo/actions/runs/7/jobs/0)` +
+		"\n--- FAIL: TestX\n    x_test.go:9: got 1, want 2\nFAIL"
 	if res.State != ChecksFailure || len(fj.reruns) != 0 || len(res.Findings) != 1 || res.Findings[0] != want {
-		t.Fatalf("result = %+v, reruns = %v, want failure with the plain finding %q and no rerun", res, fj.reruns, want)
+		t.Fatalf("result = %+v, reruns = %v, want failure with the finding %q and no rerun", res, fj.reruns, want)
 	}
-	if !reflect.DeepEqual(fj.logGets, []string{"12/1"}) || fj.jobGets != 1 {
-		t.Fatalf("job logs read = %v, job lists read = %d, want [12/1] and 1: the verdict came at the first poll", fj.logGets, fj.jobGets)
+	if !reflect.DeepEqual(fj.logGets, []string{"12/1", "12/1"}) || fj.jobGets != 2 {
+		t.Fatalf("job logs read = %v, job lists read = %d, want [12/1 12/1] and 2: the verdict came at the first poll", fj.logGets, fj.jobGets)
 	}
 }
 
@@ -5006,8 +5062,8 @@ func TestWaitChecksWaitsOnceForAnAttempt(t *testing.T) {
 	late := &lateDeaths{fakeClusterStore: killedDeaths(r, nil)}
 	r.cfg.Cluster, r.ciDeathWait, r.ciDeathPoll = late, 300*time.Millisecond, time.Minute
 	res := waitChecksOf(t, r)
-	if res.State != ChecksFailure || len(res.Findings) != 1 || len(fj.reruns) != 0 || fj.jobGets != 5 {
-		t.Fatalf("result = %+v, reruns %v, job lists read %d; want run 7's plain finding after three passes, no re-run", res, fj.reruns, fj.jobGets)
+	if res.State != ChecksFailure || len(res.Findings) != 1 || len(fj.reruns) != 0 || fj.jobGets != 6 {
+		t.Fatalf("result = %+v, reruns %v, job lists read %d; want run 7's finding after three passes and its excerpt's read, no re-run", res, fj.reruns, fj.jobGets)
 	}
 	if late.reads != 4 {
 		t.Fatalf("the record was read %d times, want 4: twice across the one wait, once in each later pass", late.reads)

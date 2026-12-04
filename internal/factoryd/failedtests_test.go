@@ -159,19 +159,19 @@ func TestScanActionJobLogStreamsBoundedLines(t *testing.T) {
 	defer srv.Close()
 	f := &Forgejo{BaseURL: srv.URL}
 	var got []string
-	if err := f.ScanActionJobLog(context.Background(), "tok", "o", "r", 1, 1, 1<<20, func(l string) { got = append(got, l) }); err != nil {
+	if err := f.ScanActionJobLog(context.Background(), "tok", "o", "r", 1, 1, wholeLog, 1<<20, func(l string) { got = append(got, l) }); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 4 || got[0] != "a\n" || got[1] != "b\n" || got[2] != long[:jobLogLine] || got[3] != "last" {
 		t.Fatalf("lines %d, first %q", len(got), got[0])
 	}
 	got = nil
-	err := f.ScanActionJobLog(context.Background(), "tok", "o", "r", 1, 1, 3, func(l string) { got = append(got, l) })
+	err := f.ScanActionJobLog(context.Background(), "tok", "o", "r", 1, 1, wholeLog, 3, func(l string) { got = append(got, l) })
 	if !errors.Is(err, ErrLogCut) || !reflect.DeepEqual(got, []string{"a\n"}) {
 		t.Fatalf("read past the limit = %q, %v; want the whole line before it and ErrLogCut", got, err)
 	}
 	got = nil
-	if err := f.ScanActionJobLog(context.Background(), "tok", "o", "r", 1, 1, int64(4+len(long)+1+4), func(l string) { got = append(got, l) }); err != nil || len(got) != 4 {
+	if err := f.ScanActionJobLog(context.Background(), "tok", "o", "r", 1, 1, wholeLog, int64(4+len(long)+1+4), func(l string) { got = append(got, l) }); err != nil || len(got) != 4 {
 		t.Fatalf("a log of exactly the limit = %d lines, %v; want all 4 and no cut", len(got), err)
 	}
 }

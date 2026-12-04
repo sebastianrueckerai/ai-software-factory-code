@@ -221,7 +221,7 @@ func (r *Runner) failedTests(ctx context.Context, t Task, repo Repo, sha string)
 			}
 			name := r.Scrub.String(j.Name)
 			scan := newFailScan()
-			err := r.forgejo.ScanActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, maxJobLog, scan.line)
+			err := r.forgejo.ScanActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, wholeLog, maxJobLog, scan.line)
 			scan.end()
 			for _, f := range scan.out {
 				f.Job, f.Package = name, r.Scrub.String(f.Package)

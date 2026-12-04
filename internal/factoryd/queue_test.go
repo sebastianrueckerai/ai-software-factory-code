@@ -1758,7 +1758,7 @@ func TestQueueLeftEscalationLinksTheJob(t *testing.T) {
 	runner.forgejo.PublicURL = "https://git.example"
 	red := checksResult(CombinedStatus{State: "failure", Statuses: []CommitStatus{
 		{Context: "pr / test", State: "failure", Description: "1 test failed", TargetURL: "/sf/r/actions/runs/96/jobs/0"}}},
-		runner.forgejo.PublicURL, func(string) ([]byte, error) { return []byte("--- FAIL: TestRace, see https://evil.test/x\n"), nil })
+		runner.forgejo.PublicURL, func(string) (string, error) { return "--- FAIL: TestRace, see https://evil.test/x", nil })
 	if _, err := runner.PgFaceStop(context.Background(), "t1", leftQueue+"\n\n"+red.Findings[0], nil); err != nil {
 		t.Fatal(err)
 	}
