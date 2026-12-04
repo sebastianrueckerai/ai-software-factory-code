@@ -421,7 +421,7 @@ func TestATrialOfAGroupMainNoLongerMovesFilesNothing(t *testing.T) {
 }
 
 // A bump card records its red checks once, and its run reads them from a
-// closed card alone; the factory's close of a card closes its issue as a
+// card that ended; the factory's close of a card closes its issue as a
 // recorded close of the factory, and a card that ended closes nothing.
 func TestABumpCardsRedChecksAndItsClose(t *testing.T) {
 	b := trialRun(t)
@@ -451,6 +451,12 @@ func TestABumpCardsRedChecksAndItsClose(t *testing.T) {
 	b.store.tasks["t-b"] = card
 	if c, err := b.r.BumpCard(ctx, "t-b"); err != nil || !reflect.DeepEqual(c, BumpCard{Status: "closed", SpentEUR: 0.25, Red: true, Checks: testRed}) {
 		t.Errorf("the closed card reads %+v %v", c, err)
+	}
+	// a card that failed after its red keeps its checks: its run goes on
+	card.Status = "failed"
+	b.store.tasks["t-b"] = card
+	if c, err := b.r.BumpCard(ctx, "t-b"); err != nil || !c.Red || !reflect.DeepEqual(c.Checks, testRed) || c.Status != "failed" {
+		t.Errorf("the failed card reads %+v %v", c, err)
 	}
 	intake := len(b.store.intakeEvents)
 	if err := b.r.BumpClose(ctx, "t-b", bumpTrialClosed); err != nil || len(b.store.intakeEvents) != intake || len(b.forge.prs[71].comments) != 1 {

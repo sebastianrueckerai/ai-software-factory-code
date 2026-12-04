@@ -395,7 +395,7 @@ func (r *Runner) BumpCard(ctx context.Context, taskID string) (BumpCard, error) 
 		return BumpCard{}, cmp.Or(err, terminalError("no bump card %s", taskID))
 	}
 	c := BumpCard{Status: t.Status, SpentEUR: t.SpentEUR}
-	if t.Status == "closed" {
+	if Final(t.Status) {
 		c.Checks, c.Red, err = r.bumpRedChecks(ctx, taskID)
 	}
 	return c, err
