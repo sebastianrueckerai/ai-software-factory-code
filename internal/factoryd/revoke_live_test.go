@@ -42,7 +42,7 @@ func TestLiveRevocationRefusesTaskCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	minter := &gateway.LiteLLM{BaseURL: env["FACTORYD_LIVE_LITELLM_URL"], MasterKey: env["FACTORYD_LIVE_LITELLM_MASTER_KEY"]}
-	key, err := minter.Mint(ctx, taskID, taskID, []string{"small"})
+	key, err := minter.Mint(ctx, taskID, taskID, []string{"small"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

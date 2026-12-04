@@ -119,6 +119,21 @@ func (t Tree) ProjectOf(repository string) (string, ProjectConfig, bool) {
 	return "", ProjectConfig{}, false
 }
 
+// ModelAliases is the aliases map of a key minted for a task of repository:
+// every model of models to the project file's model_alias_target. None when
+// the file leaves it out or no file names repository.
+func (t Tree) ModelAliases(repository string, models []string) map[string]string {
+	_, p, _ := t.ProjectOf(repository)
+	if p.ModelAliasTarget == "" {
+		return nil
+	}
+	aliases := make(map[string]string, len(models))
+	for _, m := range models {
+		aliases[m] = p.ModelAliasTarget
+	}
+	return aliases
+}
+
 // StepChangeOf is the change the project file naming repository makes to
 // step; none when no file names repository or the file leaves step alone.
 func (t Tree) StepChangeOf(repository, step string) StepChange {
@@ -300,6 +315,12 @@ type ProjectConfig struct {
 	// Absent: a coding card starts on the first rung. The planner and
 	// report sessions keep their own rung.
 	Model string `yaml:"model,omitempty" json:"model,omitempty"`
+	// ModelAliasTarget is the one model that serves every model call the
+	// project's tasks make, whatever alias the call asks for: the gateway
+	// maps every alias of their keys to it, and the call stays booked under
+	// its alias at the alias's price. The only accepted value is "scripted",
+	// the load test's provider. Absent: LiteLLM's model map serves each alias.
+	ModelAliasTarget string `yaml:"model_alias_target,omitempty" json:"model_alias_target,omitempty"`
 	// Chat is the project agent's block for this project; its keys
 	// replace the policy's.
 	Chat *ChatConfig `yaml:"chat,omitempty" json:"chat,omitempty"`
@@ -672,6 +693,13 @@ const ModelStronger = "stronger"
 // ModelValues are the model values.
 var ModelValues = []string{ModelStronger}
 
+// AliasTargetScripted is ProjectConfig.ModelAliasTarget's only accepted
+// value: the load test's scripted provider.
+const AliasTargetScripted = "scripted"
+
+// AliasTargets are the model_alias_target values.
+var AliasTargets = []string{AliasTargetScripted}
+
 var (
 	projectFileName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,35}[a-z0-9])?$`)
 	repositoryName  = regexp.MustCompile(`^[a-z0-9_.-]+/[a-z0-9_.-]+$`)
@@ -875,6 +903,9 @@ func (p ProjectConfig) Validate(name string) error {
 	}
 	if p.Model != "" && !slices.Contains(ModelValues, p.Model) {
 		bad("model %q: want one of %v", p.Model, ModelValues)
+	}
+	if p.ModelAliasTarget != "" && !slices.Contains(AliasTargets, p.ModelAliasTarget) {
+		bad("model_alias_target %q: want one of %v", p.ModelAliasTarget, AliasTargets)
 	}
 	if p.Autonomy != "" && !slices.Contains(AutonomyValues, p.Autonomy) {
 		bad("autonomy %q: want one of %v", p.Autonomy, AutonomyValues)

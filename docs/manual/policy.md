@@ -9,7 +9,8 @@ its class, the plan track with the plan's bounds), `dependencies`,
 file that still carries the removed `lanes` block is refused by name) and `projects/<name>.yaml` (one per
 project: repository, merge rule, `objects: factory|seed`,
 `agents: coder|none`, `process`, notify, namespaces, environments,
-quota, secrets, `budget: {month_eur}`, `model: stronger`, `commands`: the
+quota, secrets, `budget: {month_eur}`, `model: stronger`, `model_alias_target` (the
+load test's, below), `commands`: the
 classes the session-time metric sorts a session's commands into, each a
 name and RE2 patterns over the command text, the first match wins,
 `check` and `check_changed` the check share's; absent, the repository's
@@ -228,6 +229,15 @@ A project file (`projects/<project>.yaml`) bounds the live sandboxes with two ke
 | work_in_progress | in a project's file: how many of the project's cards hold a work slot at once (running, closing, in review in any gate but the approval's, queued and admitted). A never-started card starts only under it, and only while the nodes hold a session place for it (see the work bound in tasks.md) | 0 and absent read DefaultWorkInProgress 5. A negative one is refused: "project %s: work_in_progress %d: a count of cards" | the card waits queued and its face reads "waits for a slot, %d ahead (%d live)"; the reason is "work bound %d of %d", with ", %d resumed first" while a resumed card is ahead of it |
 | ci | in a project's file: `ci: {jobs: {<job name>: {memory: <quantity>, cpu: <quantity>}}}`, what the CI runner pod of each named job requests, by the job's name as Forgejo lists it in `actions/runners/jobs`, the name the `factory.ci.job.queue` metric carries. Each runner is bound to its job, so its pod requests that job's size, and its pod carries the label `factory.ai/job` | absent, or a job or field it leaves out, reads 1Gi and 1 CPU. A value that is no Kubernetes quantity, is 0, or is above the runner pod's limit of 5Gi and 4 CPUs is refused: "project %s: ci job %s: memory %q: a Kubernetes quantity above 0 and at most the runner pod's limit 5Gi, or leave it out for 1Gi" | a job sized too small is killed at its node's pressure; one sized too large waits for room it does not use |
 | cache_gib | in a project's file: the cap of each of its two caches, its CI cache and its agents' cache, in GiB. The cache's claim requests it, infra's local-path setup prunes the directory to it, and every node keeps that much room for each cache before it places a CI pod | absent reads DefaultCacheGiB 10. Outside 1 to 10 it is refused: "project %s: cache_gib %d: set 1 to 10 GiB, or leave it out for 10" | a cache above its cap loses its oldest files at the next claim or sweep |
+
+A project file's `model_alias_target` (`scripted` is its only value) names
+the one model that serves every model call of the project's tasks,
+whatever alias the call asks for: the gateway gives each key it mints for
+a task of the project, a session's and the project agent's alike,
+LiteLLM's `aliases` map from every alias the key allows to that model. The
+call stays booked under its alias, at the alias's price, so the spend rails
+read as before. The value exists for the load test's project, whose cards
+the scripted provider answers; a file without it sends nothing on the wire.
 
 The gateway checks a model call in this order: the caller (a sandbox's
 JWT, or factoryd's `gateway-factoryd` token with its `X-Factory-*`

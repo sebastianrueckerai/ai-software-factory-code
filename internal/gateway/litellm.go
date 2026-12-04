@@ -28,7 +28,9 @@ type LiteLLM struct {
 // <task>/factoryd) limited to models, with no budget of its own. Its
 // metadata names the task and the slot kind, so factoryd's reconcile can
 // tell the agent's keys from its own (internal/factoryd BlockTaskKeys).
-func (l *LiteLLM) Mint(ctx context.Context, slot string, taskID string, models []string) (string, error) {
+// aliases maps each model to the model that serves it instead (the
+// project file's model_alias_target); nil sends none.
+func (l *LiteLLM) Mint(ctx context.Context, slot string, taskID string, models []string, aliases map[string]string) (string, error) {
 	if len(models) == 0 {
 		return "", fmt.Errorf("key generate: no models (an empty list would allow every alias)")
 	}
@@ -36,10 +38,11 @@ func (l *LiteLLM) Mint(ctx context.Context, slot string, taskID string, models [
 	if strings.HasSuffix(slot, "/"+factorydSA) {
 		metadata["slot"] = factorydSA
 	}
-	payload, err := json.Marshal(map[string]any{
-		"models":   models,
-		"metadata": metadata,
-	})
+	keyReq := map[string]any{"models": models, "metadata": metadata}
+	if len(aliases) > 0 {
+		keyReq["aliases"] = aliases
+	}
+	payload, err := json.Marshal(keyReq)
 	if err != nil {
 		return "", err
 	}

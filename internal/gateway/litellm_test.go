@@ -15,17 +15,27 @@ import (
 
 func TestLiteLLMMint(t *testing.T) {
 	tests := []struct {
-		name       string
-		respStatus int
-		respBody   string
-		wantKey    string
-		wantErr    string
+		name        string
+		aliases     map[string]string
+		respStatus  int
+		respBody    string
+		wantKey     string
+		wantErr     string
+		wantAliases string // the request's aliases as JSON; "" for none on the wire
 	}{
 		{
-			name:       "key field",
+			name:       "no alias target sends no aliases",
 			respStatus: http.StatusOK,
 			respBody:   `{"key":"sk-new-virtual-key","expires":"none"}`,
 			wantKey:    "sk-new-virtual-key",
+		},
+		{
+			name:        "an alias target maps every alias",
+			aliases:     map[string]string{"small": "scripted", "big": "scripted"},
+			respStatus:  http.StatusOK,
+			respBody:    `{"key":"sk-new-virtual-key","expires":"none"}`,
+			wantKey:     "sk-new-virtual-key",
+			wantAliases: `{"big":"scripted","small":"scripted"}`,
 		},
 		{
 			name:       "token field fallback",
@@ -55,7 +65,7 @@ func TestLiteLLMMint(t *testing.T) {
 			defer srv.Close()
 
 			l := &LiteLLM{BaseURL: srv.URL, MasterKey: "sk-master", HTTP: srv.Client()}
-			key, err := l.Mint(context.Background(), "42", "42", []string{"small", "big"})
+			key, err := l.Mint(context.Background(), "42", "42", []string{"small", "big"}, tt.aliases)
 
 			if tt.wantErr != "" {
 				if err == nil {
@@ -84,6 +94,13 @@ func TestLiteLLMMint(t *testing.T) {
 			if models, _ := json.Marshal(gotPayload["models"]); string(models) != `["small","big"]` {
 				t.Fatalf("models = %s, want the task's aliases", models)
 			}
+			var aliases []byte
+			if v, ok := gotPayload["aliases"]; ok {
+				aliases, _ = json.Marshal(v)
+			}
+			if string(aliases) != tt.wantAliases {
+				t.Fatalf("aliases = %s, want %q", aliases, tt.wantAliases)
+			}
 			meta, _ := gotPayload["metadata"].(map[string]any)
 			if meta["task_id"] != "42" {
 				t.Fatalf("metadata.task_id = %v, want 42", meta["task_id"])
@@ -106,7 +123,7 @@ func TestLiteLLMMintNamesTheFactorydSlot(t *testing.T) {
 	}))
 	defer srv.Close()
 	l := &LiteLLM{BaseURL: srv.URL, MasterKey: "sk-master", HTTP: srv.Client()}
-	if _, err := l.Mint(context.Background(), "42/factoryd", "42", []string{"big"}); err != nil {
+	if _, err := l.Mint(context.Background(), "42/factoryd", "42", []string{"big"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	meta, _ := gotPayload["metadata"].(map[string]any)
@@ -117,7 +134,7 @@ func TestLiteLLMMintNamesTheFactorydSlot(t *testing.T) {
 
 func TestLiteLLMMintRefusesNoModels(t *testing.T) {
 	l := &LiteLLM{BaseURL: "http://127.0.0.1:1", MasterKey: "sk-master"}
-	if _, err := l.Mint(context.Background(), "42", "42", nil); err == nil || !strings.Contains(err.Error(), "no models") {
+	if _, err := l.Mint(context.Background(), "42", "42", nil, nil); err == nil || !strings.Contains(err.Error(), "no models") {
 		t.Fatalf("Mint without models = %v, want a refusal", err)
 	}
 }

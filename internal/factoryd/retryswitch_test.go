@@ -113,7 +113,7 @@ func (g *switchGateway) ReleaseHold(context.Context, policy.Hold, *float64, poli
 	return policy.Booking{}, nil
 }
 
-func (g *switchGateway) Mint(_ context.Context, _, taskID string, _ []string) (string, error) {
+func (g *switchGateway) Mint(_ context.Context, _, taskID string, _ []string, _ map[string]string) (string, error) {
 	return "sk-" + taskID, nil
 }
 
