@@ -572,7 +572,7 @@ func wakeScene(now time.Time) labScene {
 	s.autonomy, s.inbox, s.open = policy.AutonomyAutonomous, 5, 4
 	s.chat = append(s.chat,
 		factoryd.ChatMessage{Conversation: 5, Role: "user", BirthKind: "wake_ask", At: ago(15 * time.Minute),
-			Content: "Wake: 1 ask waits for a human: #603.\n#603: Which store keeps the nightly board snapshots?"},
+			Content: "Wake: 1 ask waits for a human: #603.\n#603: Which store keeps the nightly board snapshots?", Cards: []string{labID(603)}},
 		factoryd.ChatMessage{Conversation: 5, Role: "assistant", At: ago(15*time.Minute - 30*time.Second), ToolCalls: []factoryd.ChatToolCall{{
 			ID: "call_w", Name: "card", Arguments: `{"task_id":"#603"}`,
 			Result: "#603 asks which store keeps the nightly board snapshots; the plan names Postgres."}}},
