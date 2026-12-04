@@ -1885,15 +1885,16 @@ func TestChatQueuedMessageAnotherTurnLandedEndsJoined(t *testing.T) {
 	equal(t, "the thread", order, []string{"user:seed", "assistant:seed", "user:first", "user:second", "assistant:both read"})
 }
 
-// A turn the model fails mid-loop puts the messages it had landed back
-// to queued, and one quiet retry turn of the server answers them; a
-// retry that fails itself starts no further one.
+// A turn the model refuses for good mid-loop puts the messages it had
+// landed back to queued, and one quiet retry turn of the server answers
+// them; a retry that fails itself starts no further one. A turn whose call
+// the provider fails retries in place instead (TestAWakeRetries...).
 func TestChatFailedTurnRequeuesWhatItReadForOneRetry(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
 	g.hold, g.arrived = make(chan struct{}), make(chan struct{}, 4)
 	g.lenient = true
-	g.replies = [][]string{{call(1, "board", `{}`)}, nil, {say("retry: both read")}}
+	g.replies = [][]string{{call(1, "board", `{}`)}, {"STATUS 400 bad request"}, {say("retry: both read")}}
 	first := make(chan []string, 1)
 	go func() {
 		_, events, _, err := postStream(r, ck, s, chatPath, url.Values{"message": {"first"}})
@@ -5348,14 +5349,18 @@ func TestChatAnswersWithAChoice(t *testing.T) {
 			Detail: map[string]any{"action": factoryd.ActContinue, "case_id": int64(1), "answer": "a shard", "comment": int64(1)}})
 }
 
-// A gateway that fails ends the turn in an error event and no done, and
-// the conversation keeps the message alone.
+// A gateway that fails is the provider's failure: the stream says before
+// each retry why the turn waits, the turn gives up after providerTries
+// calls with the provider's words, an error event and no done, and the
+// conversation keeps the message alone.
 func TestChatGatewayFailure(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
-	g.replies = [][]string{nil}
+	g.replies = [][]string{nil, nil, nil, nil}
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"hello again"}})
-	equal(t, "gateway down", events, []string{`error {"message":"The model could not be reached; try again."}`})
+	const wait = `wait {"message":"The model provider did not answer (status 502: upstream down). The turn tries again in 0s."}`
+	equal(t, "gateway down", events, []string{wait, wait, wait,
+		`error {"message":"The model provider did not answer for 0s (status 502: upstream down). Try again later; the asks this turn was to judge wait on the provider until it answers again."}`})
 	rec := r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck)
 	var answer chatGetAnswer
 	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {

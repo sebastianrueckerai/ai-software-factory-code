@@ -1039,6 +1039,18 @@ type Store interface {
 	// ExpireSteps ends every in-progress step past its due_at as handed
 	// up, Found naming the bound its rung did not answer within.
 	ExpireSteps(ctx context.Context, now time.Time) ([]CaseStep, error)
+	// WaitCaseStep puts in-progress step id on the model provider's wait: no
+	// due ends it and its case gets no wake, until RearmCaseSteps.
+	WaitCaseStep(ctx context.Context, id int64, found string) error
+	// ProviderWaits lists the rung-2 steps in progress of every repository
+	// that waits on its model provider, the oldest wait first.
+	ProviderWaits(ctx context.Context) ([]WaitingStep, error)
+	// RearmCaseSteps ends the wait of steps ids at a new due, an open case's
+	// wake with it, and answers the ids it re-armed.
+	RearmCaseSteps(ctx context.Context, ids []int64, due time.Time) ([]int64, error)
+	// ProviderOutageCards lists the provider outage cards, every
+	// repository's in any status, newest first.
+	ProviderOutageCards(ctx context.Context) ([]Task, error)
 	// MonitorEvents are the events of kinds past the monitor's cursor and
 	// past after, oldest first, at most limit. The first read plants the
 	// cursor at the newest event, so no history raises a flag.

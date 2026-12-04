@@ -225,6 +225,8 @@ func (r *Runner) rungTwoRecommends(ctx context.Context, t Task, c Case, rec stri
 // judged: the model provider refused: <detail>", and the case climbs at
 // once, as HandUpRung2 climbs it. A case rung 2 no longer holds is left as
 // it is.
+// A refusal a later call may pass, such as a rate limit or an unreachable
+// provider, is no verdict: WaitOnProvider keeps the case on its rung.
 func (r *Runner) RefusedRung2(ctx context.Context, cases []int64, detail string) error {
 	var errs []error
 	for _, id := range cases {
@@ -265,4 +267,32 @@ func (r *Runner) scrubValue(v any) any {
 		return out
 	}
 	return v
+}
+
+// providerWaitMark opens what a step says that waits on the model provider.
+const providerWaitMark = "waits on the model provider: "
+
+// WaitOnProvider puts each of cases whose rung 2 turn the model provider
+// refused or did not answer with detail on the provider's wait
+// (WaitCaseStep): the step rung 2 holds stays in progress with no due, so
+// neither the monitor's expiry nor its wake ends it, and the outage card's
+// pass gives it back once a call on big answers again. A case rung 2 no
+// longer holds is left as it is.
+func (r *Runner) WaitOnProvider(ctx context.Context, cases []int64, detail string) error {
+	var errs []error
+	for _, id := range cases {
+		steps, err := r.store.CaseSteps(ctx, id)
+		if err == nil {
+			if step, ok := inProgress(steps, 2); ok {
+				err = r.store.WaitCaseStep(ctx, step.ID, textutil.Truncate(r.scrub(providerWaitMark+detail), 1200))
+				if errors.Is(err, ErrNotFound) {
+					err = nil
+				}
+			}
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("case %d: %w", id, err))
+		}
+	}
+	return errors.Join(errs...)
 }

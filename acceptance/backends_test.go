@@ -1708,6 +1708,21 @@ func (s *acceptanceStore) HeldOn(context.Context, string) ([]factoryd.Task, erro
 	return nil, nil
 }
 
+// The provider's outage waits no step and files no card in the acceptance flows.
+func (s *acceptanceStore) WaitCaseStep(context.Context, int64, string) error { return nil }
+
+func (s *acceptanceStore) ProviderWaits(context.Context) ([]factoryd.WaitingStep, error) {
+	return nil, nil
+}
+
+func (s *acceptanceStore) RearmCaseSteps(context.Context, []int64, time.Time) ([]int64, error) {
+	return nil, nil
+}
+
+func (s *acceptanceStore) ProviderOutageCards(context.Context) ([]factoryd.Task, error) {
+	return nil, nil
+}
+
 var _ factoryd.Store = (*acceptanceStore)(nil)
 
 func (s *acceptanceStore) CardBrief(ctx context.Context, taskID string) (factoryd.CardBrief, error) {

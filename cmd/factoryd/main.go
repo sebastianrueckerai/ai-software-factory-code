@@ -488,6 +488,8 @@ func main() {
 	passes.Run(ctx, "platform_incidents", time.Minute, 2*time.Minute, sweep.Run)
 	platformCard := &factoryd.PlatformCard{Store: store, Forgejo: forgejo, Repo: configRepo, Timeline: runner.Timeline(), Kube: kube, Now: time.Now}
 	passes.Run(ctx, "platform_card", time.Minute, 2*time.Minute, platformCard.Check)
+	outageCards := &factoryd.ProviderOutageCards{Runner: runner, Metrics: metrics, Now: time.Now}
+	passes.Run(ctx, "provider_outage", time.Minute, 2*time.Minute, outageCards.Check)
 	passes.Run(ctx, "cleared_alerts", time.Minute, 2*time.Minute, alertIntake.CloseCleared)
 	passes.Run(ctx, "event_alerts", time.Minute, 2*time.Minute, alertIntake.CloseGoneEvents)
 	// a rollout not settled at its window's cap raises its own alert
@@ -793,6 +795,7 @@ func main() {
 		AttachAnalysis: store.AttachAnalysis,
 		HandUpRung2:    runner.HandUpRung2,
 		RefusedRung2:   runner.RefusedRung2,
+		ProviderWait:   runner.WaitOnProvider,
 		AddStepCost:    store.AddRungCost,
 		Operator:       operator,
 		Web:            &factoryd.WebTools{GatewayURL: gatewayURL, Token: gatewayToken},

@@ -69,6 +69,9 @@ const (
 	// CasePlatformDeaths is the ask of the human card filed when the
 	// platform ends work on any card again and again
 	CasePlatformDeaths CaseKind = "platform_deaths"
+	// CaseProviderOutage is the ask of the human card filed when the model
+	// provider keeps refusing the project agent's calls
+	CaseProviderOutage CaseKind = "provider_outage"
 )
 
 // caseKindRow is what the ladder does with a case of one kind.
@@ -114,6 +117,7 @@ const (
 	limitHoldsRungs  = "the provider's limit holds a model class, the rungs' own calls among its waiters, so no rung is sure to run"
 	platformNoRung1  = "the check-in cannot judge the platform"
 	nodesNeedAdmin   = "a fix of the nodes needs their admin key, which no agent holds"
+	outageHoldsRungs = "the model provider refuses the factory agent's own calls, so no rung can run"
 	dayCapLift       = "only a human lifts the day cap: a reset of its count in the status panel or a raise by a commit"
 	monthCapLift     = "only a human lifts the month cap: a reset of its count in the status panel or a raise by a commit"
 	projectCapLift   = "only a human lifts the project's month cap: a reset of its count in the status panel or a raise by a commit"
@@ -206,6 +210,8 @@ var caseKinds = []caseKindRow{
 	{Kind: CasePlatformFault, Words: "sessions the platform ended", Rung0: []string{"sessions_run"}, NoRung1: platformNoRung1, Rung2: rung2Decides, Retires: sessionsRetire},
 	{Kind: CasePlatformDeaths, Words: "platform deaths", NoRung1: nodesNeedAdmin, Rung2: rung2Nothing, Rung2Why: nodesNeedAdmin,
 		Choices: true, Exception: nodesNeedAdmin, Retires: "no death in a day and sessions started since: the platform card's pass closes the card"},
+	{Kind: CaseProviderOutage, Words: "provider outage", NoRung1: outageHoldsRungs, Rung2: rung2Nothing, Rung2Why: outageHoldsRungs,
+		Choices: true, Exception: outageHoldsRungs, Retires: "a call on big answers again: the outage card's pass closes the card and gives the waiting asks to the factory agent"},
 }
 
 // kindRow is kind k's row of the kind table, the zero row for a kind it

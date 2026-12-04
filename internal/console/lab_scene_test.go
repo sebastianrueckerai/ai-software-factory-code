@@ -251,7 +251,10 @@ func TestLabSceneChatReplies(t *testing.T) {
 
 	before := len(g.calls())
 	code, events, _ = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"and now?"}})
-	equal(t, "unscripted stream", []any{code, events, len(g.calls()) - before}, []any{200, []string{`error {"message":"The model could not be reached; try again."}`}, 1})
+	const wait = `wait {"message":"The model provider did not answer (status 500: unscripted chat turn). The turn tries again in 0s."}`
+	equal(t, "unscripted stream", []any{code, events, len(g.calls()) - before}, []any{200, []string{wait, wait, wait,
+		`error {"message":"The model provider did not answer for 0s (status 500: unscripted chat turn). Try again later; the asks this turn was to judge wait on the provider until it answers again."}`},
+		providerTries})
 	rows, _ = r.chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 20)
 	if last := rows[len(rows)-1]; last.Role == "assistant" && last.Content != "" {
 		t.Fatalf("the unscripted turn left an assistant row %+v", last)

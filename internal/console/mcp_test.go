@@ -621,8 +621,10 @@ func TestMCPChatSendOutlastsWait(t *testing.T) {
 
 func TestMCPChatSendFailureLandsAsRow(t *testing.T) {
 	r, chat, g := newChatRig(t)
-	g.replies = [][]string{{`STATUS 500 {"error":{"message":"upstream exploded"}}`}}
-	const failed = "The model could not be reached; try again."
+	g.replies = [][]string{{`STATUS 500 {"error":{"message":"upstream exploded"}}`}, {`STATUS 500 {"error":{"message":"upstream exploded"}}`},
+		{`STATUS 500 {"error":{"message":"upstream exploded"}}`}, {`STATUS 500 {"error":{"message":"upstream exploded"}}`}}
+	const failed = "The model provider did not answer for 0s (status 500: upstream exploded). " +
+		"Try again later; the asks this turn was to judge wait on the provider until it answers again."
 	if got := answerOf(t, tokenSession(t, r), "chat_send", map[string]any{"message": "hi"}); got != sent(2, "", failed, true) {
 		t.Fatalf("chat_send = %s\nwant %s", got, sent(2, "", failed, true))
 	}
@@ -1320,7 +1322,7 @@ const annasRefusal = "Only the approvers of project ai-software-factory-code may
 func TestMCPChatConfirmRefusalOutranksTheFollowUpError(t *testing.T) {
 	r, _, g := newChatRig(t)
 	annasRefusedProposal(t, r)
-	g.replies = [][]string{nil}
+	g.replies = [][]string{nil, nil, nil, nil}
 	a := confirmed(t, tokenSessionOf(t, r, "anna", "sf/code"), "p-anna-proposal")
 	if a.Error != annasRefusal || len(a.Applied) != 0 {
 		t.Fatalf("chat_confirm = %+v, want the pressed tool's refusal %q as the error", a, annasRefusal)

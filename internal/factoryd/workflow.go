@@ -1106,9 +1106,10 @@ const (
 	providerRefused  = "the model provider refused the first call of "
 )
 
-// providerBackoff is the wait after the nth refusal in a row: 2 minutes,
-// doubling, at most 30.
-func providerBackoff(n int) time.Duration {
+// ProviderBackoff is the wait after the nth refusal of the model provider in
+// a row: 2 minutes, doubling, at most 30. A card waits it between its
+// sessions, the project agent between the calls of its turn.
+func ProviderBackoff(n int) time.Duration {
 	return min(2*time.Minute<<min(n-1, 4), 30*time.Minute)
 }
 
@@ -2374,7 +2375,7 @@ func (t *taskRun) providerRefused(refusals *int, w ProviderWait, model string) (
 		workflow.GetLogger(t.ctx).Info("the model provider refused a session's first call; the task waits on it", "task", t.taskID, "status", w.Status, "reason", w.Reason)
 	}
 	if *refusals < providerRefusals {
-		w.Backoff = providerBackoff(*refusals)
+		w.Backoff = ProviderBackoff(*refusals)
 		t.waitOnProvider(w)
 		return ""
 	}

@@ -831,6 +831,22 @@ func (s *accBatchStore) DueCases(ctx context.Context, now time.Time, limit int) 
 func (s *accBatchStore) ExpireSteps(ctx context.Context, now time.Time) ([]factoryd.CaseStep, error) {
 	panic("unused")
 }
+
+func (s *accBatchStore) WaitCaseStep(ctx context.Context, id int64, found string) error {
+	panic("unused")
+}
+
+func (s *accBatchStore) ProviderWaits(ctx context.Context) ([]factoryd.WaitingStep, error) {
+	panic("unused")
+}
+
+func (s *accBatchStore) RearmCaseSteps(ctx context.Context, ids []int64, due time.Time) ([]int64, error) {
+	panic("unused")
+}
+
+func (s *accBatchStore) ProviderOutageCards(ctx context.Context) ([]factoryd.Task, error) {
+	panic("unused")
+}
 func (s *accBatchStore) MonitorEvents(ctx context.Context, after int64, kinds []string, limit int) ([]factoryd.Event, error) {
 	panic("unused")
 }

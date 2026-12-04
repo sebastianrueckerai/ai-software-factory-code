@@ -121,6 +121,8 @@ type fakeStore struct {
 	// cases are CasesOf's rows, oldest first; caseSteps CaseSteps' by case
 	cases     []Case
 	caseSteps map[int64][]CaseStep
+	// waitingSince is when a step's wait on its model provider began, by step
+	waitingSince map[int64]time.Time
 	// resolved are ResolveCase's calls, by case id
 	resolved []int64
 	// enforced is Enforced's answer
@@ -7093,4 +7095,104 @@ func openAtHuman(ctx context.Context, s Store, c Case) (Case, bool, error) {
 		err = fmt.Errorf("openAtHuman: no seat for a %T", s)
 	}
 	return got, opened, err
+}
+
+// WaitCaseStep puts in-progress step id on the provider's wait as
+// PGStore.WaitCaseStep does; a step not in progress is ErrNotFound.
+func (s *fakeStore) WaitCaseStep(_ context.Context, id int64, found string) error {
+	for caseID, steps := range s.caseSteps {
+		for i, st := range steps {
+			if st.ID != id || st.Outcome != StepInProgress {
+				continue
+			}
+			st.DueAt, st.Found = nil, found
+			if s.waitingSince == nil {
+				s.waitingSince = map[int64]time.Time{}
+			}
+			if s.waitingSince[id].IsZero() {
+				s.waitingSince[id] = time.Now()
+			}
+			s.caseSteps[caseID][i] = st
+			if i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == caseID }); i >= 0 {
+				s.cases[i].NextWakeAt = nil
+			}
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+// ProviderWaits lists the rung-2 steps in progress of the repositories
+// that wait on their provider as PGStore.ProviderWaits does.
+func (s *fakeStore) ProviderWaits(_ context.Context) ([]WaitingStep, error) {
+	caseOf := func(id int64) (Case, bool) {
+		i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == id })
+		if i < 0 {
+			return Case{}, false
+		}
+		return s.cases[i], true
+	}
+	outage := map[string]bool{}
+	for _, steps := range s.caseSteps {
+		for _, st := range steps {
+			if c, ok := caseOf(st.CaseID); ok && !s.waitingSince[st.ID].IsZero() {
+				outage[s.tasks[c.TaskID].Repository] = true
+			}
+		}
+	}
+	var out []WaitingStep
+	for _, steps := range s.caseSteps {
+		for _, st := range steps {
+			c, ok := caseOf(st.CaseID)
+			if st.Rung != 2 || st.Outcome != StepInProgress || !ok || !outage[s.tasks[c.TaskID].Repository] {
+				continue
+			}
+			t := s.tasks[c.TaskID]
+			out = append(out, WaitingStep{StepID: st.ID, CaseID: c.ID, TaskID: c.TaskID, Repository: t.Repository, Issue: t.IssueNumber,
+				Kind: c.Kind, Problem: c.Problem, Since: s.waitingSince[st.ID], Found: st.Found})
+		}
+	}
+	slices.SortFunc(out, func(a, b WaitingStep) int {
+		switch {
+		case a.Since.IsZero() && !b.Since.IsZero():
+			return 1
+		case !a.Since.IsZero() && b.Since.IsZero():
+			return -1
+		}
+		return cmp.Or(a.Since.Compare(b.Since), cmp.Compare(a.StepID, b.StepID))
+	})
+	return out, nil
+}
+
+// RearmCaseSteps ends the wait of steps ids at due as PGStore.RearmCaseSteps
+// does, and answers the ids it re-armed.
+func (s *fakeStore) RearmCaseSteps(_ context.Context, ids []int64, due time.Time) ([]int64, error) {
+	var out []int64
+	for caseID, steps := range s.caseSteps {
+		for i, st := range steps {
+			if !slices.Contains(ids, st.ID) || st.Outcome != StepInProgress || s.waitingSince[st.ID].IsZero() {
+				continue
+			}
+			st.DueAt = &due
+			s.caseSteps[caseID][i] = st
+			delete(s.waitingSince, st.ID)
+			if i := slices.IndexFunc(s.cases, func(c Case) bool { return c.ID == caseID }); i >= 0 && s.cases[i].Status == CaseOpen {
+				s.cases[i].NextWakeAt = &due
+			}
+			out = append(out, st.ID)
+		}
+	}
+	return out, nil
+}
+
+// ProviderOutageCards lists the provider outage cards, newest first.
+func (s *fakeStore) ProviderOutageCards(_ context.Context) ([]Task, error) {
+	var out []Task
+	for _, t := range s.tasks {
+		if t.Source == SourceProviderOutage {
+			out = append(out, t)
+		}
+	}
+	slices.SortFunc(out, func(a, b Task) int { return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(b.ID, a.ID)) })
+	return out, nil
 }

@@ -71,12 +71,16 @@ func TestEachTurnRunsOnItsOriginsModel(t *testing.T) {
 	equal(t, "the windows asked for", g.windows, []string{policy.Premium, policy.Small, policy.Big})
 }
 
-// A wake whose model cannot be reached ends in a row that says so, under
-// the wake's own: no member reads its stream, so the thread keeps the
-// failure.
+// A turn does not wait the provider's minutes between its retries: a test
+// scripts them away.
+func init() { providerWait = func(int) time.Duration { return 0 } }
+
+// A wake whose model cannot be reached tries the call providerTries times,
+// then ends in a row that says so, under the wake's own: no member reads
+// its stream, so the thread keeps the failure.
 func TestAWakesFailureStaysInItsThread(t *testing.T) {
 	r, chat, g := newChatRig(t)
-	g.replies = [][]string{nil}
+	g.replies = [][]string{nil, nil, nil, nil}
 	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 	if err != nil {
 		t.Fatal(err)
@@ -88,37 +92,46 @@ func TestAWakesFailureStaysInItsThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 2 || rows[0].BirthKind != "wake_ask" ||
-		rows[1].Role != "assistant" || rows[1].Content != "This turn failed: The model could not be reached; try again." {
+	const failed = "This turn failed: The model provider did not answer for 0s (status 502: upstream down). " +
+		"Try again later; the asks this turn was to judge wait on the provider until it answers again."
+	if len(rows) != 2 || rows[0].BirthKind != "wake_ask" || rows[1].Role != "assistant" || rows[1].Content != failed {
 		t.Fatalf("the wake's rows = %+v", rows)
+	}
+	if calls := len(g.calls()); calls != providerTries {
+		t.Fatalf("%d model calls, want %d: the turn retried in place and no retry turn follows", calls, providerTries)
 	}
 }
 
-// A wake turn whose call the model refuses hands up at once the cases its
-// thread's wakes named, so no rung 2 step waits out its bound for an answer
-// that cannot come: a 400 calls the hook with case 7 and the refusal's
-// words, and so does a 429 the router's retries did not clear, such as the
-// provider's spent weekly limit. A model that cannot be reached (503)
-// refuses nothing: the hook is not called, and the step keeps its bound.
+// A wake turn whose call the model refuses for good hands up at once the
+// cases its thread's wakes named, so no rung 2 step waits out its bound
+// for an answer that cannot come: a 400 calls the hand-up with case 7 and
+// the refusal's words. A failure a later call may pass is no verdict: a
+// 429 and a model that cannot be reached (503) put case 7 on the
+// provider's wait with the failure's words, once, and hand nothing up.
 func TestARefusedWakeHandsItsCasesUp(t *testing.T) {
 	for _, tc := range []struct {
 		status string
-		want   [][]int64
+		hands  [][]int64
+		waits  [][]int64
 		detail string
 	}{
-		{"STATUS 400 bad request", [][]int64{{7}}, "the model refused the call (400): bad request"},
-		{"STATUS 429 Weekly/Monthly Limit Exhausted", [][]int64{{7}}, "the model refused the call (429): Weekly/Monthly Limit Exhausted"},
-		{"STATUS 503 upstream down", nil, ""},
+		{"STATUS 400 bad request", [][]int64{{7}}, nil, "the model refused the call (400): bad request"},
+		{"STATUS 429 Weekly/Monthly Limit Exhausted", nil, [][]int64{{7}, {7}, {7}}, "status 429: Weekly/Monthly Limit Exhausted"},
+		{"STATUS 503 upstream down", nil, [][]int64{{7}, {7}, {7}}, "status 503: upstream down"},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
 			r, chat, g := newChatRig(t)
-			var got [][]int64
-			var detail string
+			var handed, waited [][]int64
+			var handDetail, waitDetail string
 			r.c.cfg.RefusedRung2 = func(_ context.Context, cases []int64, d string) error {
-				got, detail = append(got, cases), d
+				handed, handDetail = append(handed, cases), d
 				return nil
 			}
-			g.replies = [][]string{{tc.status}}
+			r.c.cfg.ProviderWait = func(_ context.Context, cases []int64, d string) error {
+				waited, waitDetail = append(waited, cases), d
+				return nil
+			}
+			g.replies = [][]string{{tc.status}, {tc.status}, {tc.status}, {tc.status}}
 			conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
 			if err != nil {
 				t.Fatal(err)
@@ -126,8 +139,72 @@ func TestARefusedWakeHandsItsCasesUp(t *testing.T) {
 			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Rung 2: case 7.", 7); err != nil {
 				t.Fatalf("StartWake: %v", err)
 			}
-			if !slices.EqualFunc(got, tc.want, slices.Equal) || detail != tc.detail {
-				t.Fatalf("the hook got %v with %q, want %v with %q", got, detail, tc.want, tc.detail)
+			if !slices.EqualFunc(handed, tc.hands, slices.Equal) || handDetail != tc.detail && len(tc.hands) > 0 ||
+				!slices.EqualFunc(waited, tc.waits, slices.Equal) || waitDetail != tc.detail && len(tc.waits) > 0 {
+				t.Fatalf("the hand-up got %v with %q, the wait %v with %q; want %v with %q and %v with %q",
+					handed, handDetail, waited, waitDetail, tc.hands, tc.detail, tc.waits, tc.detail)
+			}
+		})
+	}
+}
+
+// A provider that refuses a wake's call is not a verdict: the turn waits
+// the factory's provider backoff, 2 then 4 minutes, and makes the same
+// call again; when the provider answers, the turn answers. One that stays
+// down through the third wait, 8 minutes, ends the turn with the provider's
+// last words, and no retry turn follows: each failure put the cases on the
+// provider's wait with its words, and the failure text reads the ladder
+// again.
+func TestAWakeRetriesAProviderThatRefuses(t *testing.T) {
+	for name, replies := range map[string][][]string{
+		"answers on the third call": {{"STATUS 429 rate limited"}, {"STATUS 503 upstream down"}, {say("I looked.")}},
+		"stays down":                {{"STATUS 429 rate limited"}, {"STATUS 429 rate limited"}, {"STATUS 503 upstream down"}, {"STATUS 429 rate limited"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, chat, g := newChatRig(t)
+			var waits []time.Duration
+			providerWait = func(tries int) time.Duration {
+				waits = append(waits, factoryd.ProviderBackoff(tries))
+				return 0
+			}
+			t.Cleanup(func() { providerWait = func(int) time.Duration { return 0 } })
+			var handed [][]int64
+			r.c.cfg.RefusedRung2 = func(_ context.Context, cases []int64, _ string) error {
+				handed = append(handed, cases)
+				return nil
+			}
+			var waited [][]int64
+			var detail string
+			r.c.cfg.ProviderWait = func(_ context.Context, cases []int64, d string) error {
+				waited, detail = append(waited, cases), d
+				return nil
+			}
+			g.replies = replies
+			conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.EventCaseClimbed, "Rung 2: case 7.", 7); err != nil {
+				t.Fatalf("StartWake: %v", err)
+			}
+			rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ladder := []time.Duration{2 * time.Minute, 4 * time.Minute}
+			wantWaits, answer := ladder, "I looked."
+			waitedCase := [][]int64{{7}, {7}}
+			if len(replies) == providerTries {
+				ladder = append(ladder, 8*time.Minute)
+				wantWaits = append(slices.Clone(ladder), ladder...)
+				waitedCase = append(waitedCase, []int64{7})
+				answer = "This turn failed: The model provider did not answer for 0s (status 429: rate limited). " +
+					"Try again later; the asks this turn was to judge wait on the provider until it answers again."
+			}
+			// the last failure put on the wait was the third call's
+			if !slices.Equal(waits, wantWaits) || len(handed) != 0 || !slices.EqualFunc(waited, waitedCase, slices.Equal) || detail != "status 503: upstream down" ||
+				len(rows) != 2 || rows[1].Role != "assistant" || rows[1].Content != answer || len(g.calls()) != len(replies) {
+				t.Fatalf("waits %v, handed %v, waited %v with %q, calls %d, rows %+v", waits, handed, waited, detail, len(g.calls()), rows)
 			}
 		})
 	}

@@ -48,6 +48,7 @@ var humanKinds = []struct {
 		"Closes the card. The factory checks each new commit of factory/, and a valid one takes effect within 30 seconds.", stays + " The configuration before it stays in force."},
 	{"month cap", []string{"Noted", "Not now"}, true, "", stays + " Every model call waits until a human resets the month's count in the console's status panel, the limit is raised by a commit, or the month ends."},
 	{"platform deaths", []string{"Noted", "Not now"}, true, "", stays},
+	{"provider outage", []string{"Noted", "Not now"}, true, "", stays + " The asks that wait on the provider come to you through this card alone, and are judged when it answers again."},
 	{"judgment budget", []string{"Add money to the chat", "Not now", "Noted"}, true, "", stays + " Every stopped card comes to you until the budget is raised or the month ends."},
 	{"production held", []string{"Not now", "Deploy now", "Send back to the planner", "Take the plan off main"}, true, "",
 		stays + " Production of code stays held while plan “empty commit fires gate” (#1947) is open on main."},

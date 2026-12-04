@@ -258,7 +258,9 @@ var (
 	CasePodNeverStarted       = factoryd.CasePodNeverStarted
 	CasePlatformFault         = factoryd.CasePlatformFault
 	CasePlatformDeaths        = factoryd.CasePlatformDeaths
+	CaseProviderOutage        = factoryd.CaseProviderOutage
 	SourcePlatformDeaths      = factoryd.SourcePlatformDeaths
+	SourceProviderOutage      = factoryd.SourceProviderOutage
 	PlatformEndedReason       = factoryd.PlatformEndedReason
 	CaseProjectCap            = factoryd.CaseProjectCap
 	CaseProviderRefused       = factoryd.CaseProviderRefused

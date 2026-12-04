@@ -755,6 +755,17 @@ var humanSources = []humanSource{
 		fx.Task.Objective = factoryd.IssueObjective(q.Ask, q.Info)
 		return fx
 	}, factoryd.BriefFacts{}},
+	{factoryd.SourceProviderOutage, func(b *builder, group, name string, n int64) Fixture {
+		since := b.now.Add(-43 * time.Minute)
+		q := factoryd.ProviderOutageQuestion([]factoryd.WaitingStep{
+			{CaseID: 31, TaskID: TaskID(2100), Repository: Repository, Issue: 2100, Kind: factoryd.CaseSessionCap, Problem: "This card reached its session cap.", Since: since,
+				Found: "waits on the model provider: the model refused the call (429): rate limit reached"},
+			{CaseID: 32, TaskID: TaskID(2101), Repository: Repository, Issue: 2101, Kind: factoryd.CasePlanQuestion, Problem: "Which repository do you mean?", Since: b.now.Add(-17 * time.Minute)},
+		}, since, b.now)
+		fx := b.filedHuman(group, name, n, factoryd.SourceProviderOutage, "", q, 35*time.Minute)
+		fx.Task.Objective = factoryd.IssueObjective(q.Ask, q.Info)
+		return fx
+	}, factoryd.BriefFacts{}},
 }
 
 // platformDeathsQuestion is the platform card's ask over four deaths of the
@@ -998,6 +1009,8 @@ func (b *builder) caseKinds() {
 			b.out = append(b.out, humanSourceOf(factoryd.SourceFreezeCard).file(b, GroupCase, name, b.next()))
 		case factoryd.CasePlatformDeaths:
 			b.out = append(b.out, humanSourceOf(factoryd.SourcePlatformDeaths).file(b, GroupCase, name, b.next()))
+		case factoryd.CaseProviderOutage:
+			b.out = append(b.out, humanSourceOf(factoryd.SourceProviderOutage).file(b, GroupCase, name, b.next()))
 		case factoryd.CaseRedMain:
 			b.out = append(b.out, humanSourceOf(factoryd.SourceStillRed).file(b, GroupCase, name, b.next()))
 		case factoryd.CaseRollHeld:
@@ -1724,6 +1737,7 @@ func (b *builder) cards() {
 		{"provider freeze", factoryd.SourceFreezeCard},
 		{"judgment budget", factoryd.SourceChatBudget}, {"production held", factoryd.SourceProductionHeld},
 		{"platform deaths", factoryd.SourcePlatformDeaths},
+		{"provider outage", factoryd.SourceProviderOutage},
 	} {
 		b.out = append(b.out, humanSourceOf(s.source).file(b, GroupCard, s.name, b.next()))
 	}

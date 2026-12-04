@@ -254,13 +254,14 @@ condition gone, and never park it out of sight. A card rung 2 decides
 ends with no issue. Otherwise its face files the issue (a card that has
 one gets a comment), moves the card to `waiting-human` and pokes. The
 chat's escalation, the month cap's card, the judgment budget's card, the
-provider freeze's card and the platform deaths' card ask a human at once:
-the escalation's filing is rung 2's step, and the cases of the two caps,
-of the freeze and of the platform deaths (`factory_month_cap`,
-`judgment_budget`, `provider_freeze`, `platform_deaths`) are the kind
+provider freeze's card, the platform deaths' card and the provider
+outage's card ask a human at once: the escalation's filing is rung 2's
+step, and the cases of the two caps, of the freeze, of the platform deaths
+and of the outage (`factory_month_cap`, `judgment_budget`,
+`provider_freeze`, `platform_deaths`, `provider_outage`) are the kind
 table's exceptions, since no rung can run while a cap stands, a
-provider's limit can hold the rungs' own model calls, and a fix of the
-nodes needs their admin key, which no agent holds. The table names two
+provider's limit or outage can hold the rungs' own model calls, and a fix
+of the nodes needs their admin key, which no agent holds. The table names two
 more exceptions: an agent's request to its issue's author
 (`agent_request_info`), whose answer alone the card's wait takes, and the
 ask of a plan whose card a human closed with promises open (`plan_held`),

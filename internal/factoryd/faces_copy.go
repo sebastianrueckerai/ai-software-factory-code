@@ -544,6 +544,7 @@ func init() {
 		CaseFactoryMonthCap:  humanFace,
 		CaseProviderFreeze:   humanFace,
 		CasePlatformDeaths:   humanFace,
+		CaseProviderOutage:   humanFace,
 		CaseJudgmentBudget:   humanFace,
 		CaseRedMain:          humanFace,
 		CaseRollHeld:         humanFace,

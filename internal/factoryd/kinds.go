@@ -17,6 +17,7 @@ func CaseKinds() []CaseKind {
 		CaseAgentRequestInfo, CasePlanQuestion, CasePlanConfirmation, CaseMergeApproval, CaseHumanCard,
 		CaseOther, CaseMonitorFlag, CaseJudgmentBudget, CasePolicyClass, CaseRedMain, CaseRollHeld,
 		CaseConfigRefused, CasePlanCriteria, CasePlanHeld, CaseProviderFreeze, CasePlatformFault, CasePlatformDeaths,
+		CaseProviderOutage,
 	}
 }
 
@@ -29,7 +30,7 @@ func CardSources() []string {
 		SourceRoll, SourceRollRefused, SourceRollFailed, SourceMainFix, SourceRerun, SourceRevert, SourceStillRed,
 		SourceGroupRevert, SourceChainRepair, SourceChainStall, SourceAlert,
 		SourceGitHubSync, SourceSchemaCopy, SourceTemplateUpdate, SourceFollow, SourceFollowFailed, SourceImageRemoval,
-		SourceChat, SourceChatBudget, SourceMonthCap, SourceFreezeCard, SourceConfig, SourceProductionHeld, SourcePlatformDeaths,
+		SourceChat, SourceChatBudget, SourceMonthCap, SourceFreezeCard, SourceConfig, SourceProductionHeld, SourcePlatformDeaths, SourceProviderOutage,
 		SourceAnswerRepair,
 	}
 }

@@ -2,16 +2,19 @@ package console
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"log"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // StartWake runs one turn the factory's Waker starts (the concept's
@@ -192,7 +195,7 @@ func (t *turn) handUpStopped() {
 }
 
 // refused hands up the cases the thread's wakes named, whose turn the model
-// provider refused with detail: no rung 2 answer can come of it.
+// refused for good with detail: no rung 2 answer can come of a later call.
 func (t *turn) refused(detail string) {
 	cases := t.c.books.cases(t.key())
 	if t.c.cfg.RefusedRung2 == nil || len(cases) == 0 {
@@ -200,6 +203,93 @@ func (t *turn) refused(detail string) {
 	}
 	if err := t.c.cfg.RefusedRung2(context.WithoutCancel(t.r.Context()), cases, detail); err != nil {
 		log.Printf("console: hand up the cases %v of thread %d on %s: %v", cases, t.conv, t.p.Repository, err)
+	}
+}
+
+// providerTries is how many calls a turn makes on a model provider that
+// refuses or does not answer: three waits between them.
+const providerTries = 4
+
+// providerWait is the wait before a turn's next call on such a provider,
+// after the refusal before it; a test shortens it.
+var providerWait = factoryd.ProviderBackoff
+
+// providerWaited is how long a turn waited on the provider before it gave
+// up.
+func providerWaited() string {
+	var total time.Duration
+	for tries := 1; tries < providerTries; tries++ {
+		total += providerWait(tries)
+	}
+	return factoryd.DurationText(total)
+}
+
+// providerDown says a model call failed on the provider's side, which a
+// later call may pass: a rate limit, a timeout, a 5xx, an unreachable
+// provider or a stream that broke off. The context window, a refusal of
+// the gateway's and the model's for good are none.
+func providerDown(err error) bool {
+	var status *factoryd.StatusError
+	if errors.As(err, &status) {
+		return status.Code == http.StatusTooManyRequests || status.Code == http.StatusRequestTimeout || status.Code >= 500
+	}
+	var refusal *policy.Refusal
+	return !errors.As(err, &refusal)
+}
+
+// providerDetail is such a failure in words, scrubbed: the status and the
+// message the call answered, its body when it is no error object, else why
+// the model could not be reached.
+func providerDetail(err error) string {
+	var status *factoryd.StatusError
+	if !errors.As(err, &status) {
+		return scrubText("unreachable: " + err.Error())
+	}
+	body := strings.TrimSpace(status.Body)
+	var e struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal([]byte(body), &e) == nil && e.Error.Message != "" {
+		body = e.Error.Message
+	}
+	return scrubText(fmt.Sprintf("status %d: %s", status.Code, body))
+}
+
+// providerRefused puts the cases the thread's wakes named on the model
+// provider's wait with detail, and answers the detail.
+func (t *turn) providerRefused(err error) string {
+	detail := providerDetail(err)
+	cases := t.c.books.cases(t.key())
+	if t.c.cfg.ProviderWait == nil || len(cases) == 0 {
+		return detail
+	}
+	if waitErr := t.c.cfg.ProviderWait(context.WithoutCancel(t.r.Context()), cases, detail); waitErr != nil {
+		log.Printf("console: the cases %v of thread %d on %s wait on the model provider: %v", cases, t.conv, t.p.Repository, waitErr)
+	}
+	return detail
+}
+
+// waitProvider tells the stream why the turn waits and for how long, keeps
+// the stream alive while it does, and ends false when the turn was stopped.
+func (t *turn) waitProvider(sctx context.Context, tries int, detail string) bool {
+	wait := providerWait(tries)
+	t.send("wait", map[string]string{"message": "The model provider did not answer (" + detail +
+		"). The turn tries again in " + factoryd.DurationText(wait) + "."})
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	ticker := time.NewTicker(researchKeep)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-sctx.Done():
+			return false
+		case <-timer.C:
+			return true
+		case <-ticker.C:
+			t.send("ping", nil)
+		}
 	}
 }
 
