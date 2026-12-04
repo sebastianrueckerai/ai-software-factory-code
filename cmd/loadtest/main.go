@@ -12,6 +12,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -158,6 +159,9 @@ func drive(ctx context.Context, plan bool, f forge) error {
 		fmt.Println("plan mode: nothing is filed")
 		return nil
 	}
+	if err := f.unionMerge(); err != nil {
+		return err
+	}
 	r := &runState{t0: time.Now().UTC(), seen: map[string]bool{}, delays: map[int64]time.Duration{}}
 	if err := r.open(r.t0); err != nil {
 		return err
@@ -235,6 +239,31 @@ func (f forge) file(c card, label int64) (int64, error) {
 	}
 	err := f.call(http.MethodPost, "/repos/"+repository+"/issues", map[string]any{"title": c.title, "body": c.body, "labels": []int64{label}}, &issue)
 	return issue.Number, err
+}
+
+// unionMerge puts the rule into the project's main that lets two cards
+// add load.txt from one base: a union merge keeps every line, a plain
+// merge conflicts on the second. One commit, when the file is not there.
+func (f forge) unionMerge() error {
+	path := "/repos/" + repository + "/contents/.gitattributes"
+	var there struct {
+		SHA string `json:"sha"`
+	}
+	err := f.call(http.MethodGet, path+"?ref=main", nil, &there)
+	if err == nil {
+		return nil
+	} else if !strings.Contains(err.Error(), "the forge answered 404") {
+		return fmt.Errorf("the merge rule of %s is not read: %v", repository, err)
+	}
+	err = f.call(http.MethodPost, path, map[string]any{
+		"branch": "main", "message": "load.txt merges as a union, so two cards may add it from one base",
+		"content": base64.StdEncoding.EncodeToString([]byte("load.txt merge=union\n")),
+	}, nil)
+	if err != nil {
+		return fmt.Errorf("the merge rule is not committed to %s: %v", repository, err)
+	}
+	fmt.Println("load-test: the merge rule is committed")
+	return nil
 }
 
 // closeIssue ends the card its issue filed: intake closes a card whose
