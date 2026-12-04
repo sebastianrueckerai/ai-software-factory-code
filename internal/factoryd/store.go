@@ -411,6 +411,9 @@ type Store interface {
 	// image that resumes it starts a session only under the bounds
 	// (AdmitResume). A card waiting queued to resume holds none.
 	CountAdmitted(ctx context.Context, repository string) (int, error)
+	// PassedOver is the issue of a card of t's project that the queue
+	// started ahead of t while t waited for a slot since since, 0 for none.
+	PassedOver(ctx context.Context, t Task, since time.Time) (int64, error)
 	// CountQueue counts repository's queued cards not yet admitted
 	// (roadmap 239's queue cap).
 	CountQueue(ctx context.Context, repository string) (int, error)
@@ -546,10 +549,10 @@ type Store interface {
 	// PlatformDeaths are the sessions, CI jobs and gate pods the platform
 	// ended since since, newest first.
 	PlatformDeaths(ctx context.Context, since time.Time) ([]PodDeath, error)
-	// SpendAndCallsBetween is the call costs and the count of the task's
-	// audit rows in [from, to), whatever their kind: a session's cost and
-	// calls in the card digest.
-	SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (float64, int, error)
+	// SpendAndCallsBetween is what the task's audit rows in [from, to)
+	// hold: a session's cost and calls in the card digest, and whether
+	// its agent ran.
+	SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (CallWindow, error)
 	// TaskCallTotals is the count of the task's model calls (audit rows
 	// with tool = '') and the sums of their token columns: the figures the
 	// cost and state block carries.
@@ -2064,16 +2067,28 @@ func (s *PGStore) ModelAnsweredSince(ctx context.Context, alias string, since ti
 	return at.Time, err
 }
 
-// SpendAndCallsBetween is the call costs and the count of the task's
-// audit rows in [from, to), whatever their kind, in one scan; a row
-// without a cost adds to the count alone.
-func (s *PGStore) SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (float64, int, error) {
-	var eur float64
-	var n int
+// CallWindow is what a task's audit rows in a window hold: the calls'
+// costs and their count, whatever their kind, the agent's model calls
+// the gateway allowed, and its decision on the first agent model call it
+// refused, "" for none. A call its caller left is no refusal.
+type CallWindow struct {
+	EUR      float64
+	Calls    int
+	Answered int
+	Refused  string
+}
+
+// SpendAndCallsBetween is the task's CallWindow over [from, to), in one
+// scan; a row without a cost adds to the counts alone.
+func (s *PGStore) SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (CallWindow, error) {
+	var w CallWindow
 	err := s.db.QueryRowContext(ctx,
-		`SELECT COALESCE(SUM(call_cost_eur), 0)::float8, count(*) FROM audit WHERE task_id = $1 AND ts >= $2 AND ts < $3`,
-		taskID, from, to).Scan(&eur, &n)
-	return eur, n, err
+		`SELECT COALESCE(SUM(call_cost_eur), 0)::float8, count(*),
+			count(*) FILTER (WHERE kind = $4 AND tool = '' AND decision = 'allowed'),
+			COALESCE((array_agg(decision ORDER BY ts) FILTER (WHERE kind = $4 AND tool = '' AND decision NOT IN ('allowed', 'client_canceled')))[1], '')
+		 FROM audit WHERE task_id = $1 AND ts >= $2 AND ts < $3`,
+		taskID, from, to, gateway.AuditKindAgent).Scan(&w.EUR, &w.Calls, &w.Answered, &w.Refused)
+	return w, err
 }
 
 // TaskCallTotals is the count of the task's model calls (audit rows with
@@ -2747,6 +2762,18 @@ func (s *PGStore) SetQueueReason(ctx context.Context, id, reason string, now tim
 		WHEN starts_with(queue_reason, $4) AND starts_with($2, $4) THEN queue_since ELSE $3::timestamptz END
 		WHERE id = $1 AND queue_reason <> $2 AND admitted_at IS NULL`, id, reason, now, WorkBoundReason)
 	return err
+}
+
+// PassedOver is the issue of the first slot card of card t's project
+// admitted after since, when its wait for a slot began, that the queue
+// puts after t: one filed later, or any when t is a resumed card, which
+// the queue serves first; 0 for none.
+func (s *PGStore) PassedOver(ctx context.Context, t Task, since time.Time) (int64, error) {
+	var issue int64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT issue_number FROM tasks WHERE repository = $1 AND id <> $2 AND `+slotCards+` AND admitted_at > $3
+		AND ($4 OR (created_at, issue_number, id) > ($5, $6, $2)) ORDER BY admitted_at LIMIT 1), 0)`,
+		t.Repository, t.ID, since, t.ResumedAt != nil, t.CreatedAt, t.IssueNumber).Scan(&issue) // #nosec G202 -- slotCards is built from constants
+	return issue, err
 }
 
 // CountAdmitted counts repository's bound cards (repository "": every

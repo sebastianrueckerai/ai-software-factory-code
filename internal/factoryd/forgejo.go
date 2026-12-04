@@ -552,8 +552,10 @@ func (f *Forgejo) ActionTasks(ctx context.Context, token, owner, repo string, pa
 const actionTasksPage = 50
 
 // ActionRun is one entry of actions/runs. Status aggregates every job of
-// the run, those still blocked or waiting included; Created is when the
-// event (the push) created the run, Stopped when its last job finished.
+// the run, those still blocked or waiting included: waiting while no job
+// runs and one waits for a runner. Created is when the event (the push)
+// created the run, Started when a runner took its first job, Stopped when
+// its last job finished.
 type ActionRun struct {
 	ID        int64  `json:"id"`
 	Index     int64  `json:"index_in_repo"` // the run number
@@ -706,11 +708,14 @@ func (f *Forgejo) RerunActionRun(ctx context.Context, token, owner, repo string,
 // actions/runs/{run_id}/jobs lists it. Status is its latest attempt's, the
 // outcome once done: the API has no conclusion of its own. Attempt is 1
 // for the job's first run; a re-run raises it as it queues the job.
+// Started is when a runner took it and Stopped when it ended, zero before.
 type ActionJob struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Status  string `json:"status"`
-	Attempt int64  `json:"attempt"`
+	ID      int64     `json:"id"`
+	Name    string    `json:"name"`
+	Status  string    `json:"status"`
+	Attempt int64     `json:"attempt"`
+	Started time.Time `json:"started"`
+	Stopped time.Time `json:"stopped"`
 }
 
 // ActionRunJobs lists the jobs of owner/repo's action run runID, the id

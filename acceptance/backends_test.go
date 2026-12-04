@@ -668,8 +668,8 @@ func (s *acceptanceStore) CheckinSpent(context.Context, string) (float64, error)
 	return 0, nil
 }
 
-func (s *acceptanceStore) SpendAndCallsBetween(context.Context, string, time.Time, time.Time) (float64, int, error) {
-	return 0, 0, nil
+func (s *acceptanceStore) SpendAndCallsBetween(context.Context, string, time.Time, time.Time) (factoryd.CallWindow, error) {
+	return factoryd.CallWindow{}, nil
 }
 
 func (s *acceptanceStore) NewestCallAt(context.Context, string) (time.Time, error) {
@@ -1676,6 +1676,10 @@ func (s *acceptanceStore) PlatformDeaths(context.Context, time.Time) ([]factoryd
 }
 
 func (s *acceptanceStore) CountQueue(context.Context, string) (int, error) { return 0, nil }
+
+func (*acceptanceStore) PassedOver(context.Context, factoryd.Task, time.Time) (int64, error) {
+	return 0, nil
+}
 
 // The holds: no acceptance run holds a card.
 func (s *acceptanceStore) SetCardHold(context.Context, string, factoryd.CardHold) (bool, error) {

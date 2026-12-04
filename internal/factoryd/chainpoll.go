@@ -1416,8 +1416,9 @@ func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string)
 	return verdict, findings, nil
 }
 
-// watch follows proj's head row's verdict: pending past the project's
-// stall bound records the stall once (stalled) and climbs the stall
+// watch follows proj's head row's verdict: pending with no progress past
+// the project's stall bound (headClock) records the stall once (stalled)
+// and climbs the stall
 // ladder every tick (climb) until a member dismisses it; concluded
 // failure calls repair; a green head ends the episode and resolves the
 // alerts. An open stall or repair card whose head no longer needs it
@@ -1447,7 +1448,7 @@ func (p *ChainPoller) watch(ctx context.Context, proj Project, verdict string, s
 				e.since = since
 			}
 		}
-		if p.now().Sub(e.since) > stall {
+		if since, ok := p.headClock(ctx, proj, stuck, e.since, stall); ok && p.now().Sub(since) > stall {
 			switch l, err := p.Store.ChainLadder(ctx, repository, sha); {
 			case err != nil:
 				log.Printf("chain poller: %s: read the stall ladder of %s: %v", repository, sha, err)
@@ -1469,6 +1470,51 @@ func (p *ChainPoller) watch(ctx context.Context, proj Project, verdict string, s
 			log.Printf("chain poller: %s: resolve the chain alerts: %v", repository, err)
 		}
 	}
+}
+
+// headClock is the time the stall clock of a head pending since since
+// runs from: the newest progress of stuck, its pending runs, when later,
+// a run's start, a job's start or end, an ended run's end. ok is false
+// while each of stuck waits for a runner (Forgejo's status waiting: no
+// runner took its next job, whose runner pod may wait for a node), which
+// is no stall. A run's jobs are read only once its own start lies past
+// bound; a failed read leaves its start.
+func (p *ChainPoller) headClock(ctx context.Context, proj Project, stuck []ActionRun, since time.Time, bound time.Duration) (time.Time, bool) {
+	if len(stuck) > 0 && !slices.ContainsFunc(stuck, func(r ActionRun) bool { return r.Status != "waiting" }) {
+		return since, false
+	}
+	later := func(t time.Time) {
+		if t.After(since) {
+			since = t
+		}
+	}
+	repo := proj.Repo()
+	for _, r := range stuck {
+		switch {
+		case r.Status == "waiting":
+		case r.Finished():
+			later(r.Stopped)
+		default:
+			if later(r.Started); p.now().Sub(since) <= bound {
+				continue
+			}
+			jobs, err := p.Forgejo.ActionRunJobs(ctx, p.Forgejo.Access(proj).Actions, repo.Owner, repo.Name, r.ID)
+			if err != nil {
+				log.Printf("chain poller: %s: read the jobs of run %d: %v", proj.Repository, r.Index, err)
+			}
+			for _, j := range jobs {
+				later(j.Started)
+				later(j.Stopped)
+			}
+		}
+	}
+	return since, true
+}
+
+// endedRuns are the runs of runs that ended, the ones Forgejo runs again: it
+// refuses a run that still runs or waits ("workflow is still running").
+func endedRuns(runs []ActionRun) []ActionRun {
+	return slices.DeleteFunc(slices.Clone(runs), func(r ActionRun) bool { return !r.Finished() })
 }
 
 func (p *ChainPoller) now() time.Time {
@@ -1497,21 +1543,27 @@ func (p *ChainPoller) stalled(ctx context.Context, repository, sha string) {
 
 // climb is the stall ladder's next step on proj's head at sha, pending
 // since since past bound. First move, no human: the one re-run of its
-// stuck runs, stamped on the head row before Forgejo is asked, so a head
-// gets it once whatever Forgejo answers. Then the stall card: a bound
-// after the re-run with the head still pending, at once when Forgejo
-// offers no re-run or nothing stuck holds the head (a skipped run, a
-// required status: never re-run). One stall card stands per repository; a closed one of
+// stuck runs that ended, stamped on the head row once Forgejo answered, so
+// a head gets it once whatever Forgejo answers, unless a run runs again
+// (errRunsAgain), which is no re-run of the factory's. Then the stall card: a
+// bound after the re-run with the head still pending, at once when Forgejo
+// offers no re-run or no ended run holds the head (a run that still runs,
+// which Forgejo does not run again, a skipped run, a required status:
+// never re-run). One stall card stands per repository; a closed one of
 // this commit ("check again") holds the next a bound after its close.
 func (p *ChainPoller) climb(ctx context.Context, proj Project, sha string, bound time.Duration, since time.Time, l ChainLadder, pending []string, stuck []ActionRun) {
 	repository := proj.Repository
 	atOnce := false
-	if l.RerunAt.IsZero() && len(stuck) > 0 {
+	if stuck = endedRuns(stuck); l.RerunAt.IsZero() && len(stuck) > 0 {
+		err := p.rerun(ctx, proj, stuck)
+		if errors.Is(err, errRunsAgain) {
+			log.Printf("chain poller: %s: re-run at %s: %v: no re-run counted", repository, sha, err)
+			return
+		}
 		if err := p.Store.MarkChainRerun(ctx, repository, sha); err != nil {
 			log.Printf("chain poller: %s: stamp the re-run of %s: %v", repository, sha, err)
 			return
 		}
-		err := p.rerun(ctx, proj, stuck)
 		if !errors.Is(err, ErrNoRerun) {
 			if err != nil {
 				log.Printf("chain poller: %s: re-run at %s: %v: the stall card follows a bound later", repository, sha, err)
@@ -1601,16 +1653,27 @@ func (p *ChainPoller) closeChainCard(ctx context.Context, repository string, car
 	}
 }
 
+// errRunsAgain is Forgejo's refusal of a re-run of a run whose jobs run
+// again since the poll read it ended.
+var errRunsAgain = errors.New("the run runs again")
+
 // rerun re-runs proj's runs through Forgejo's rerun API: ErrNoRerun when
 // Forgejo re-runs none (no rerun API, or an actions token without the
-// right), the other failures joined.
+// right), the other failures joined, a refusal of a run whose jobs then
+// show it runs again among them as errRunsAgain.
 func (p *ChainPoller) rerun(ctx context.Context, proj Project, runs []ActionRun) error {
 	repo := proj.Repo()
+	token := p.Forgejo.Access(proj).Actions
 	var errs []error
 	for _, run := range runs {
-		err := p.Forgejo.RerunActionRun(ctx, p.Forgejo.Access(proj).Actions, repo.Owner, repo.Name, run.ID)
+		err := p.Forgejo.RerunActionRun(ctx, token, repo.Owner, repo.Name, run.ID)
 		if errors.Is(err, ErrNoRerun) {
 			return err
+		}
+		if err != nil {
+			if jobs, jerr := p.Forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, run.ID); jerr == nil && slices.ContainsFunc(jobs, func(j ActionJob) bool { return !doneStatus(j.Status) }) {
+				err = fmt.Errorf("run %d: %w: %v", run.Index, errRunsAgain, err)
+			}
 		}
 		errs = append(errs, err)
 	}
@@ -1618,13 +1681,14 @@ func (p *ChainPoller) rerun(ctx context.Context, proj Project, runs []ActionRun)
 }
 
 // ErrNothingToRerun refuses a re-run of a head whose pending part is a
-// skipped run or a required status alone.
-var ErrNothingToRerun = errors.New("no run of the head is pending: a skipped run concluded, and a pending required status is its deployer's; neither is re-run")
+// run that has not ended, a skipped run or a required status alone.
+var ErrNothingToRerun = errors.New("no run of the head can run again: Forgejo runs a run again only once it ended, and a skipped run or a pending required status never runs again")
 
 // RerunStall is the stall card's "re-run again" on the stall of
 // repository's head at sha: its stuck runs re-run now, the head row's
 // re-run stamped anew. ErrStallGone when the head moved on from sha or
-// concluded, ErrNothingToRerun when no run of it is stuck, ErrNoRerun
+// concluded, ErrNothingToRerun when no run of it that ended is stuck, or
+// one runs again, ErrNoRerun
 // when Forgejo re-runs none: no rerun API, or the project's actions token
 // without the right.
 func (p *ChainPoller) RerunStall(ctx context.Context, repository, sha string) error {
@@ -1648,6 +1712,7 @@ func (p *ChainPoller) RerunStall(ctx context.Context, repository, sha string) er
 	}
 	_, cfg, _ := p.Policy().ProjectOf(repository)
 	verdict, _, stuck, err := p.headVerdict(ctx, proj.Repo(), cfg.Chain.Resolved(), seen, sha)
+	stuck = endedRuns(stuck)
 	switch {
 	case err != nil:
 		return err
@@ -1656,7 +1721,9 @@ func (p *ChainPoller) RerunStall(ctx context.Context, repository, sha string) er
 	case len(stuck) == 0:
 		return ErrNothingToRerun
 	}
-	if err := p.rerun(ctx, proj, stuck); err != nil {
+	if err := p.rerun(ctx, proj, stuck); errors.Is(err, errRunsAgain) {
+		return ErrNothingToRerun
+	} else if err != nil {
 		return err
 	}
 	return p.Store.MarkChainRerun(ctx, repository, sha)

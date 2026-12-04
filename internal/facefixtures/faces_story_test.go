@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // Every ask on a work card tells its story from the facts of its case:
@@ -90,6 +91,20 @@ func TestWorkAsksTellTheirStory(t *testing.T) {
 		if got != want {
 			t.Errorf("%s:\n planned  %q\n happened %q\n left     %q\nwant\n planned  %q\n happened %q\n left     %q", kind,
 				got.Planned, got.Happened, got.Left, want.Planned, want.Happened, want.Left)
+		}
+	}
+	// a last session whose agent never ran names its real end, not the work
+	for kind, tt := range map[factoryd.CaseKind]struct{ notRun, happened string }{
+		factoryd.CaseAgentTimeCap: {string(factoryd.OutcomeNotStarted),
+			"It spent 1.12 of 2.00 EUR in 2 sessions. The card reached its agent time of 2 hours, and its last session never ran: its sandbox never started."},
+		factoryd.CaseSessionCap: {policy.RefusedProjectCap,
+			"It spent 1.12 of 2.00 EUR in all 3 sessions it was given. The last session never ran: this project's spending had reached its limit for the month."},
+	} {
+		x := fixture(t, facefixtures.GroupCase, string(kind))
+		f := x.facts
+		f.LastSession = &factoryd.LastSessionFacts{NotRun: tt.notRun}
+		if got := factoryd.FaceOf(x.c, f).Story.Happened; got != tt.happened {
+			t.Errorf("%s with a last session that never ran: %q, want %q", kind, got, tt.happened)
 		}
 	}
 }

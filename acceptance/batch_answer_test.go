@@ -662,7 +662,7 @@ func (s *accBatchStore) ModelAnswered(ctx context.Context, taskID string, since 
 func (s *accBatchStore) CheckinSpent(context.Context, string) (float64, error) {
 	panic("unused")
 }
-func (s *accBatchStore) SpendAndCallsBetween(context.Context, string, time.Time, time.Time) (float64, int, error) {
+func (s *accBatchStore) SpendAndCallsBetween(context.Context, string, time.Time, time.Time) (factoryd.CallWindow, error) {
 	panic("unused")
 }
 func (s *accBatchStore) NewestCallAt(context.Context, string) (time.Time, error) {
@@ -1170,6 +1170,10 @@ func (*accBatchStore) ProjectMonthSpend(context.Context, string, time.Time) (fac
 }
 
 func (*accBatchStore) CountQueue(context.Context, string) (int, error) { return 0, nil }
+
+func (*accBatchStore) PassedOver(context.Context, factoryd.Task, time.Time) (int64, error) {
+	return 0, nil
+}
 
 // accBatchPolicies serves the fixture tree as the version in force.
 type accBatchPolicies struct{ tree policy.Tree }

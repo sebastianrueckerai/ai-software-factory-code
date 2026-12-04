@@ -213,10 +213,11 @@ func (b *BriefWriter) Pass(ctx context.Context) error {
 
 // failed marks the row whose writer failed with err, once per mark, and
 // records the failure for telemetry; prev is the mark the row holds. A
-// terminal failure's mark carries its class, which the pass then skips: a
-// failure no retry can fix. An answer that is no brief, one no rung of the
-// answer ladder fixed among them, marks the row once and is retried on the
-// next pass; a second one is terminal.
+// gateway refusal marks the row once per decision: its reason's figures
+// move with every call. A terminal failure's mark carries its class, which
+// the pass then skips: a failure no retry can fix. An answer that is no
+// brief, one no rung of the answer ladder fixed among them, marks the row
+// once and is retried on the next pass; a second one is terminal.
 func (b *BriefWriter) failed(ctx context.Context, t Task, err error, prev string, mark func(context.Context, string) error, detail map[string]any) error {
 	text := b.scrub(err.Error())
 	var refusal *policy.Refusal
@@ -231,6 +232,9 @@ func (b *BriefWriter) failed(ctx context.Context, t Task, err error, prev string
 	case errors.As(err, &refusal) && refusal.Decision == policy.RefusedBudget:
 		text = errJudgmentSpent.Error()
 	case errors.As(err, &refusal):
+		if strings.HasPrefix(prev, refusal.Decision+": ") {
+			return nil
+		}
 		text = b.scrub(refusal.Decision + ": " + refusal.Reason)
 	case noBrief && strings.HasPrefix(prev, noBriefMark):
 		text = BriefTerminal + text

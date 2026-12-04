@@ -741,7 +741,7 @@ func TestCheckinCardFactsLeadsWithTheDigest(t *testing.T) {
 		"   4 +1:02   checkin gate           → confirmed " + idA + " " + idB + ", handover\n" +
 		"   5 +2:10   ask                    → session_cap: Card 1410 asks: grant one more session?\n" +
 		"   6 +9:40   answer by sebastian    → Grant one session\n" +
-		"   7 +9:41   session 4 small        → no push ×2\n" +
+		"   7 +9:41   session 4 small        → no push ×2, 0.30 EUR, 2 calls\n" +
 		"flags: grant_bought_nothing(session 4), session_no_push(session 4)\n" +
 		"\n" + facts
 	if out != want || cut || err != nil {

@@ -135,8 +135,8 @@ const (
 // pullRef is a pull request's head ref: what a repro pod fetches.
 func pullRef(pr int64) string { return fmt.Sprintf("refs/pull/%d/head", pr) }
 
-// holdoutEntry is a hold-out's id in the runner's list: criterionID
-// admits no hyphen, so it never meets a criterion's.
+// holdoutEntry is a hold-out's id in the runner's list: a criterion id
+// (answers.Criterion's pattern) admits no hyphen, so it never meets one.
 func holdoutEntry(idx int) string { return fmt.Sprintf("holdout-%d", idx) }
 
 // holdoutDryVerdict judges one hold-out's outcome: red is a hold-out's

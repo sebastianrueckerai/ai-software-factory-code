@@ -1408,6 +1408,21 @@ func (s *fakeStore) CountAdmitted(ctx context.Context, repository string) (int, 
 	return n, nil
 }
 
+func (s *fakeStore) PassedOver(ctx context.Context, t Task, since time.Time) (int64, error) {
+	var issue int64
+	var first time.Time
+	for _, u := range s.tasks {
+		if u.Repository != t.Repository || u.ID == t.ID || u.Kind != "agent" || u.TakesNoSlot() || u.AdmittedAt == nil {
+			continue
+		}
+		later := u.CreatedAt.After(t.CreatedAt) || u.CreatedAt.Equal(t.CreatedAt) && (u.IssueNumber > t.IssueNumber || u.IssueNumber == t.IssueNumber && u.ID > t.ID)
+		if u.AdmittedAt.After(since) && (t.ResumedAt != nil || later) && (first.IsZero() || u.AdmittedAt.Before(first)) {
+			issue, first = u.IssueNumber, *u.AdmittedAt
+		}
+	}
+	return issue, nil
+}
+
 func (s *fakeStore) CountQueue(ctx context.Context, repository string) (int, error) {
 	n := 0
 	for _, t := range s.tasks {
@@ -2787,24 +2802,29 @@ func (s *fakeStore) PlatformDeaths(_ context.Context, since time.Time) ([]PodDea
 	return out, nil
 }
 
-// fakeSpend is one gateway audit row of a task: its time and its call's
-// cost.
+// fakeSpend is one gateway audit row of a task, an agent's model call:
+// its time, its cost, and the gateway's decision when it refused it.
 type fakeSpend struct {
-	task string
-	at   time.Time
-	eur  float64
+	task    string
+	at      time.Time
+	eur     float64
+	refused string
 }
 
-func (s *fakeStore) SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (float64, int, error) {
-	var eur float64
-	n := 0
+func (s *fakeStore) SpendAndCallsBetween(ctx context.Context, taskID string, from, to time.Time) (CallWindow, error) {
+	var w CallWindow
 	for _, sp := range s.spends {
 		if sp.task == taskID && !sp.at.Before(from) && sp.at.Before(to) {
-			eur += sp.eur
-			n++
+			w.EUR += sp.eur
+			w.Calls++
+			if sp.refused == "" {
+				w.Answered++
+			} else if w.Refused == "" {
+				w.Refused = sp.refused
+			}
 		}
 	}
-	return eur, n, nil
+	return w, nil
 }
 
 func (s *fakeStore) NewestCallAt(ctx context.Context, taskID string) (time.Time, error) {
@@ -5322,9 +5342,64 @@ func TestPGStoreSettlesSpendFromTheLedger(t *testing.T) {
 	}
 }
 
+// Card 10 of sf/app, filed at 10:00, waits for a slot from 11:00. Card 13,
+// filed after it, was admitted at 11:50 and card 12 at 12:00: 13 went
+// ahead first. Card 11, filed after it, was admitted at 10:45, before the
+// wait. Card 5, filed before it, was admitted at 11:30, which passes over
+// card 10 only when it is a resumed card. The main-fix card takes no slot
+// and another project's card is not its queue's.
+func TestPGStorePassedOverReadsTheCardAhead(t *testing.T) {
+	ctx := context.Background()
+	s, err := OpenStore(ctx, schematest.DSN(t, "passed_over"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer s.Close()
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 3, h, m, 0, 0, time.UTC) }
+	for _, c := range []struct {
+		id, repository, source string
+		issue                  int64
+		filed, admitted        time.Time
+	}{
+		{"w", "sf/app", "webhook", 10, at(10, 0), time.Time{}},
+		{"a", "sf/app", "webhook", 5, at(9, 0), at(11, 30)},
+		{"b", "sf/app", "webhook", 11, at(10, 30), at(10, 45)},
+		{"c", "sf/app", "webhook", 12, at(10, 40), at(12, 0)},
+		{"d", "sf/app", "webhook", 13, at(10, 50), at(11, 50)},
+		{"e", "sf/app", SourceMainFix, 14, at(10, 55), at(11, 10)},
+		{"f", "sf/other", "webhook", 15, at(10, 56), at(11, 5)},
+	} {
+		if err := s.CreateTask(ctx, Task{ID: c.id, Kind: "agent", Track: policy.TrackDirect, Repository: c.repository, Source: c.source, IssueNumber: c.issue, Status: "running", Objective: "o"}); err != nil {
+			t.Fatal(err)
+		}
+		var admitted any
+		if !c.admitted.IsZero() {
+			admitted = c.admitted
+		}
+		if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET created_at = $2, admitted_at = $3 WHERE id = $1`, c.id, c.filed, admitted); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, _, err := s.Task(ctx, "w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issue, err := s.PassedOver(ctx, w, at(11, 0)); err != nil || issue != 13 {
+		t.Fatalf("PassedOver = %d, %v; want card 13 ahead", issue, err)
+	}
+	resumed := at(11, 0)
+	w.ResumedAt = &resumed
+	if issue, err := s.PassedOver(ctx, w, at(11, 0)); err != nil || issue != 5 {
+		t.Fatalf("PassedOver of the resumed card = %d, %v; want card 5 ahead", issue, err)
+	}
+}
+
 // SpendAndCallsBetween sums the call costs of a task's audit rows in
 // [from, to), whatever their kind, and counts the rows, one without a
-// cost too: 0.25 + 0.10 over three rows of t1. The rows at 00:40:59 and
+// cost too: 0.25 + 0.10 over five rows of t1. The agent's call at 00:41
+// alone was allowed: the check-in's and the tool's are not the agent's
+// model calls, the one its caller left is no refusal, and the gateway
+// refused the one at 00:42 at the project cap. The rows at 00:40:59 and
 // at the window's end, 00:55, and t2's lie outside.
 func TestPGStoreSpendAndCallsBetweenReadsTheWindow(t *testing.T) {
 	ctx := context.Background()
@@ -5337,6 +5412,8 @@ func TestPGStoreSpendAndCallsBetweenReadsTheWindow(t *testing.T) {
 		INSERT INTO audit (task_id, decision, reason, kind, tool, call_cost_eur, ts) VALUES
 		('t1', 'allowed', '', 'agent', '', 0.40, '2026-11-01 00:40:59Z'),
 		('t1', 'allowed', '', 'agent', '', 0.25, '2026-11-01 00:41:00Z'),
+		('t1', 'client_canceled', 'caller left', 'agent', '', NULL, '2026-11-01 00:41:30Z'),
+		('t1', 'refused_project_cap', 'no headroom', 'agent', '', NULL, '2026-11-01 00:42:00Z'),
 		('t1', 'allowed', '', 'checkin', '', 0.10, '2026-11-01 00:50:00Z'),
 		('t1', 'allowed', '', 'agent', 'web_fetch', NULL, '2026-11-01 00:54:59Z'),
 		('t1', 'allowed', '', 'agent', '', 0.07, '2026-11-01 00:55:00Z'),
@@ -5344,11 +5421,11 @@ func TestPGStoreSpendAndCallsBetweenReadsTheWindow(t *testing.T) {
 		t.Fatalf("seed the audit rows: %v", err)
 	}
 	from, to := time.Date(2026, 11, 1, 0, 41, 0, 0, time.UTC), time.Date(2026, 11, 1, 0, 55, 0, 0, time.UTC)
-	if eur, n, err := s.SpendAndCallsBetween(ctx, "t1", from, to); err != nil || math.Abs(eur-0.35) > 1e-9 || n != 3 {
-		t.Fatalf("SpendAndCallsBetween t1 = %v, %d, %v; want 0.35 over 3 rows", eur, n, err)
+	if w, err := s.SpendAndCallsBetween(ctx, "t1", from, to); err != nil || math.Abs(w.EUR-0.35) > 1e-9 || w.Calls != 5 || w.Answered != 1 || w.Refused != policy.RefusedProjectCap {
+		t.Fatalf("SpendAndCallsBetween t1 = %+v, %v; want 0.35 over 5 rows, 1 answered, refused at the project cap", w, err)
 	}
-	if eur, n, err := s.SpendAndCallsBetween(ctx, "t3", from, to); err != nil || eur != 0 || n != 0 {
-		t.Fatalf("SpendAndCallsBetween of a task with no row = %v, %d, %v; want 0 over 0 rows", eur, n, err)
+	if w, err := s.SpendAndCallsBetween(ctx, "t3", from, to); err != nil || w != (CallWindow{}) {
+		t.Fatalf("SpendAndCallsBetween of a task with no row = %+v, %v; want 0 over 0 rows", w, err)
 	}
 }
 

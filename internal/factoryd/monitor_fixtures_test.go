@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -184,48 +183,6 @@ func (g monitorRig) flagCases(t *testing.T, id string) map[string]Case {
 		out[c.StateKey] = c
 	}
 	return out
-}
-
-// A queued card held three hours by the count since 09:00, the filing at
-// 08:00, against the 2h bound: queued_over_bound's case, which
-// wait_over_bound on the same wait leaves alone.
-const (
-	queuedSince    = "2026-11-04T09:00:00Z"
-	queuedKey      = "queued_over_bound|queued|" + queuedSince
-	queuedLine     = "Monitor flag: queued_over_bound(work bound 3 of 3 for 3h)"
-	monitorHandsUp = "no resolver fits"
-)
-
-// assertQueueCase checks that card id carries the queue's flag case alone,
-// at the human with rung 0's hand-up, rung 2's and the human's step, its
-// facts naming the flag, its state and the wait, beside the digest, and that the card
-// stays queued on its reason with no ask of its own.
-func (g monitorRig) assertQueueCase(t *testing.T, id string) {
-	t.Helper()
-	ctx := context.Background()
-	cases := g.flagCases(t, id)
-	c, ok := cases[queuedKey]
-	if len(cases) != 1 || !ok || c.Status != CaseAtHuman || c.Problem != queuedLine {
-		t.Fatalf("%s's flag cases = %v, want %s alone at the human on %q", id, slices.Sorted(maps.Keys(cases)), queuedKey, queuedLine)
-	}
-	digest, _ := c.Facts["digest"].(string)
-	if c.Facts["flag"] != "queued_over_bound" || c.Facts["detail"] != "work bound 3 of 3 for 3h" || c.Facts["state"] != "queued|"+queuedSince ||
-		c.Facts["wait"] != "queued" || c.Facts["since"] != queuedSince || c.Facts["bound"] != "2h" ||
-		!strings.Contains(digest, "flags: queued_over_bound(work bound 3 of 3 for 3h), wait_over_bound(queued since +1:00)") {
-		t.Fatalf("%s's case facts = %v, want the flag, its detail, state queued|%s, the queued wait since then against 2h and the digest", id, c.Facts, queuedSince)
-	}
-	steps := caseStepsOf(t, g.s, c.ID)
-	if len(steps) != 3 || steps[0].Rung != 0 || steps[0].Found != monitorHandsUp || steps[0].Outcome != StepHandedUp ||
-		steps[1].Rung != 2 || steps[1].Outcome != StepHandedUp || steps[2].Rung != 3 || steps[2].Outcome != StepInProgress {
-		t.Fatalf("%s's case steps = %+v, want rung 0's hand-up, rung 2's and the human's step", id, steps)
-	}
-	task, _, err := g.s.Task(ctx, id)
-	if err != nil || task.Status != "queued" || task.QueueReason != "work bound 3 of 3" {
-		t.Fatalf("%s = %s on %q, %v; want it queued on its reason", id, task.Status, task.QueueReason, err)
-	}
-	if intake, err := g.s.IntakeEvents(ctx, id); err != nil || len(intake) != 0 {
-		t.Fatalf("%s's intake rows = %+v, %v; want none: the card asked nothing", id, intake, err)
-	}
 }
 
 // logs captures the log lines a test writes.

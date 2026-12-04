@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -78,6 +79,7 @@ func answerOf(name string) (answerType, bool) {
 //	enum:"a,b"             a closed string set
 //	max:"limit"            string: maxLength, slice: maxItems, the registered limit's value
 //	item:"limit"           slice of string: maxLength of each element
+//	pattern:"re"           string: the regular expression it matches
 func AnswerTool(t reflect.Type) Tool {
 	if t.Kind() != reflect.Struct {
 		panic(fmt.Sprintf("prompts: answer type %s is no struct", t))
@@ -159,6 +161,12 @@ func fieldSchema(f reflect.StructField, where string) map[string]any {
 			panic(fmt.Sprintf("prompts: answer type %s: item on a %s, not a slice of string", where, f.Type))
 		}
 		target["maxLength"] = limit(m, where)
+	}
+	if p := f.Tag.Get("pattern"); p != "" {
+		if f.Type.Kind() != reflect.String {
+			panic(fmt.Sprintf("prompts: answer type %s: pattern on a %s", where, f.Type))
+		}
+		s["pattern"] = regexp.MustCompile(p).String()
 	}
 	return s
 }
@@ -357,6 +365,8 @@ func (c *checker) value(path string, s map[string]any, v any) any {
 			c.fault("%s: empty", path)
 		case s["enum"] != nil && !slices.Contains(s["enum"].([]string), str):
 			c.fault("%s: %s is not one of %s", path, str, strings.Join(s["enum"].([]string), ", "))
+		case s["pattern"] != nil && !regexp.MustCompile(s["pattern"].(string)).MatchString(str):
+			c.fault("%s: %q does not match %s", path, str, s["pattern"])
 		case s["maxLength"] != nil:
 			limit := s["maxLength"].(int)
 			if n := utf8.RuneCountInString(str); n > Slack(limit) {

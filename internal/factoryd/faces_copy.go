@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -705,6 +706,8 @@ func timeCapLine(f Facts) string {
 	switch limit, used := seconds(f.AgentTimeCapS), seconds(f.AgentTimeS); {
 	case limit <= 0:
 		return ""
+	case f.LastSession != nil && f.LastSession.NotRun != "":
+		return fmt.Sprintf("The card reached its agent time of %s, and its last session never ran: %s.", minutesWord(limit), notRanWords(f.LastSession.NotRun))
 	case used >= limit:
 		return "Its sessions used all " + minutesWord(limit) + " of agent time it was given."
 	default:
@@ -748,6 +751,8 @@ func progressLine(f Facts) string {
 	switch {
 	case s == nil || f.Planner:
 		return ""
+	case s.NotRun != "":
+		return "The last session never ran: " + notRanWords(s.NotRun) + "."
 	case !s.Pushed:
 		return "The last session pushed no change."
 	}
@@ -756,6 +761,27 @@ func progressLine(f Facts) string {
 		return ""
 	}
 	return fmt.Sprintf("Before the last session, %s %s open.", plural(len(before), word), wasWere(len(before)))
+}
+
+// notRanWords says why a session's agent never ran, by notRunOf's word.
+func notRanWords(why string) string {
+	switch why {
+	case string(OutcomeNotStarted):
+		return "its sandbox never started"
+	case notRunCut:
+		return "the factory ended it before the model answered its agent"
+	case policy.RefusedDayCap:
+		return "the factory's spending had reached its limit for the day"
+	case policy.RefusedMonthCap:
+		return "the factory's spending had reached its limit for the month"
+	case policy.RefusedProjectCap:
+		return "this project's spending had reached its limit for the month"
+	case policy.RefusedBudget:
+		return "the card's budget had no room for its first call"
+	case gateway.RefusedProviderLimit, "error_upstream":
+		return "the model provider refused its first call"
+	}
+	return "the factory refused its first call to the model"
 }
 
 // findingsBefore are the findings on the head the card's last session
@@ -2506,7 +2532,7 @@ func flagFaces() map[string]FaceSpec {
 			fitting: ActReplan, question: replanQuestion},
 		"prover_refused_thrice": {fact: fixed("No test could be written for one of the plan's promises."),
 			why: "The agent that writes the plan's tests refused this promise three times.", fitting: ActReplan, question: replanQuestion},
-		"queued_over_bound": {fact: waitedFact, why: "A card that waits this long in the queue may never get its turn."},
+		"queued_over_bound": {fact: passedOverFact, why: "The queue takes resumed cards first, then the oldest, and starts one whenever a place is free."},
 		"review_refused_not_run": {notice: true, fact: fixed("This card cannot merge yet because the review did not run on its newest work."),
 			why: "The review must run on a card's newest work before the card merges."},
 		"session_no_push": {notice: true, fact: fixed("This card's last sessions changed no code."),
@@ -2565,6 +2591,15 @@ func waitedFact(f Facts) string {
 		what = "its turn"
 	}
 	return "This card has waited " + over + " for " + what + "."
+}
+
+// passedOverFact says how the queue passed over the card: it has no
+// issue, or another card started ahead of it.
+func passedOverFact(f Facts) string {
+	if f.Case.Facts["no_issue"] == true {
+		return "This card has no issue, so the queue never starts it."
+	}
+	return "Another card started ahead of this card while it waited for a free place to run."
 }
 
 // waitWords say what a card waits for in each kind of wait.

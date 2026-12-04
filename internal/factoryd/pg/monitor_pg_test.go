@@ -164,11 +164,25 @@ func (g monitorRig) card(t *testing.T, id string, issue int64, status string) {
 }
 
 // queued files queued card id on issue, held by the count since 09:00:
-// three hours against the queue's bound of 2h.
+// three hours against the queue's bound of 2h, passed over by the card of
+// issue+100 (aheadOf).
 func (g monitorRig) queued(t *testing.T, id string, issue int64) {
 	t.Helper()
 	g.card(t, id, issue, "queued")
 	if err := g.s.SetQueueReason(context.Background(), id, "work bound 3 of 3", monitorAt.Add(-3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	g.aheadOf(t, id, issue)
+}
+
+// aheadOf files the card of issue+100, merged now, filed at 10:00 after
+// the card of id and admitted at 11:00 while that card waited: the queue
+// passed the card of id over.
+func (g monitorRig) aheadOf(t *testing.T, id string, issue int64) {
+	t.Helper()
+	g.card(t, id+"-ahead", issue+100, "merged")
+	if _, err := g.s.PgDB().ExecContext(context.Background(), `UPDATE tasks SET created_at = $2, admitted_at = $3 WHERE id = $1`,
+		id+"-ahead", monitorAt.Add(-2*time.Hour), monitorAt.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -258,8 +272,8 @@ func (g monitorRig) flagCases(t *testing.T, id string) map[string]Case {
 const (
 	queuedSince    = "2026-11-04T09:00:00Z"
 	queuedKey      = "queued_over_bound|queued|" + queuedSince
-	queuedLine     = "Monitor flag: queued_over_bound(work bound 3 of 3 for 3h)"
-	queuedAsk      = "This card has waited more than 2 hours for a free place to run. Is that fine?"
+	queuedLine     = "Monitor flag: queued_over_bound(#112 started ahead of it)"
+	queuedAsk      = "Another card started ahead of this card while it waited for a free place to run. Is that fine?"
 	queuedPress    = "“It is fine, go on” or “Not now”"
 	monitorHandsUp = "no resolver fits"
 )
@@ -272,25 +286,26 @@ func face(ask, why, press string) string {
 }
 
 const (
-	queuedWhy = "A card that waits this long in the queue may never get its turn."
+	queuedWhy = "The queue takes resumed cards first, then the oldest, and starts one whenever a place is free."
 )
 
 // assertQueueCase checks that card id carries the queue's flag case alone,
 // at the human with rung 0's hand-up, rung 2's and the human's step, its
 // facts naming the flag, its state and the wait, beside the digest, and that the card
 // stays queued on its reason with no ask of its own.
-func (g monitorRig) assertQueueCase(t *testing.T, id string) {
+func (g monitorRig) assertQueueCase(t *testing.T, id string, issue int64) {
 	t.Helper()
 	ctx := context.Background()
 	cases := g.flagCases(t, id)
 	c, ok := cases[queuedKey]
-	if len(cases) != 1 || !ok || c.Status != CaseAtHuman || c.Problem != queuedAsk || c.Facts["reason"] != queuedLine {
-		t.Fatalf("%s's flag cases = %v, want %s alone at the human asking %q on %q", id, slices.Sorted(maps.Keys(cases)), queuedKey, queuedAsk, queuedLine)
+	detail := fmt.Sprintf("#%d started ahead of it", issue+100)
+	if len(cases) != 1 || !ok || c.Status != CaseAtHuman || c.Problem != queuedAsk || c.Facts["reason"] != "Monitor flag: queued_over_bound("+detail+")" {
+		t.Fatalf("%s's flag cases = %v, want %s alone at the human asking %q on %q", id, slices.Sorted(maps.Keys(cases)), queuedKey, queuedAsk, detail)
 	}
 	digest, _ := c.Facts["digest"].(string)
-	if c.Facts["flag"] != "queued_over_bound" || c.Facts["detail"] != "work bound 3 of 3 for 3h" || c.Facts["state"] != "queued|"+queuedSince ||
+	if c.Facts["flag"] != "queued_over_bound" || c.Facts["detail"] != detail || c.Facts["state"] != "queued|"+queuedSince ||
 		c.Facts["wait"] != "queued" || c.Facts["since"] != queuedSince || c.Facts["bound"] != "2h" ||
-		!strings.Contains(digest, "flags: queued_over_bound(work bound 3 of 3 for 3h), wait_over_bound(queued since +1:00)") {
+		!strings.Contains(digest, "flags: queued_over_bound("+detail+"), wait_over_bound(queued since +1:00)") {
 		t.Fatalf("%s's case facts = %v, want the flag, its detail, state queued|%s, the queued wait since then against 2h and the digest", id, c.Facts, queuedSince)
 	}
 	steps := caseStepsOf(t, g.s, c.ID)
@@ -335,7 +350,7 @@ func TestMonitorPassOpensOneCasePerNewFlag(t *testing.T) {
 	filed := g.filed(t, "t1", 12)
 	g.pass(t)
 	g.rung2Faces(t, "t1")
-	g.assertQueueCase(t, "t1")
+	g.assertQueueCase(t, "t1", 12)
 	n := g.flagCases(t, "t1")[queuedKey].ID
 	if want := []string{face(queuedAsk, queuedWhy, queuedPress)}; !slices.Equal(g.forge.comments[12], want) {
 		t.Fatalf("comments = %q, want %q", g.forge.comments[12], want)
@@ -351,11 +366,11 @@ func TestMonitorPassOpensOneCasePerNewFlag(t *testing.T) {
 	if _, err := g.s.ReconcileCases(ctx, "demo-app/demo-app"); err != nil {
 		t.Fatal(err)
 	}
-	g.assertQueueCase(t, "t1")
+	g.assertQueueCase(t, "t1", 12)
 
 	again := g.event(t, "t1", 12, EventTaskStatus, map[string]any{"status": "queued"}, monitorAt.Add(-time.Minute))
 	g.pass(t)
-	g.assertQueueCase(t, "t1")
+	g.assertQueueCase(t, "t1", 12)
 	if len(g.forge.comments[12]) != 1 {
 		t.Fatalf("comments = %q, want the first pass's face alone", g.forge.comments[12])
 	}
@@ -416,7 +431,7 @@ func TestMonitorPassGoesOnPastACardItCannotRead(t *testing.T) {
 		t.Fatalf("t1's flag cases = %v, want none", cases)
 	}
 	g.rung2Faces(t, "t2")
-	g.assertQueueCase(t, "t2")
+	g.assertQueueCase(t, "t2", 13)
 	if got := g.cursor(t); got != last {
 		t.Fatalf("cursor = %d, want %d past both cards' events", got, last)
 	}
@@ -468,7 +483,7 @@ func TestMonitorPassReadsEveryBatch(t *testing.T) {
 			counted.afters, counted.cursors, hundredth, hundredth, filed)
 	}
 	g.rung2Faces(t, "t1")
-	g.assertQueueCase(t, "t1")
+	g.assertQueueCase(t, "t1", 12)
 }
 
 // The sweep needs no event. It opens the flags of every live card of a
@@ -528,7 +543,7 @@ func TestMonitorSweepOpensFlagsAndTheWakePassWakesDueCases(t *testing.T) {
 	}
 	g.wakeCases(t)
 	g.rung2Faces(t, "t1")
-	g.assertQueueCase(t, "t1")
+	g.assertQueueCase(t, "t1", 12)
 	woken := caseByID(t, g.s, due.ID)
 	steps := caseStepsOf(t, g.s, due.ID)
 	rung2Due := monitorAt.Add(35 * time.Minute)
@@ -1265,8 +1280,10 @@ func TestMonitorPlantsTheCursorAtTheNewestEvent(t *testing.T) {
 }
 
 // A plan's child row whose issue never linked reads the queue reason "no
-// issue" and holds no slot. The flag fires on a wait longer than its bound,
-// so at 2h01m the monitor opens one queued_over_bound case, keyed by the
+// issue" and holds no slot, so admission always passes it over. The flag
+// fires on a wait longer than its bound, here also on the queued card with
+// an issue that the card of issue 113 started ahead of, so at 2h01m the
+// monitor opens one queued_over_bound case on each, keyed by the
 // wait's start, also after a second pass. Rung 2 is offered close on it, and
 // the human's close of it tells the card's run to end (TestACloseOfACardWithNoIssueEndsItClosed runs the run to the closed card). A queued card
 // with an issue keeps close refused on its flag case.
@@ -1282,17 +1299,18 @@ func TestAPlanRowWithNoIssueAgesIntoOneQueuedOverBoundCaseThatRung2Closes(t *tes
 			t.Fatal(err)
 		}
 	}
+	g.aheadOf(t, "t2", 13)
 	g.pass(t)
 	g.filed(t, "t1", 0)
 	g.filed(t, "t2", 13)
 	g.pass(t)
 	g.pass(t)
 	key := "queued_over_bound|queued|" + since.Format(time.RFC3339)
-	offered := func(id, line string) ([]string, Case) {
+	offered := func(id, ask, line string) ([]string, Case) {
 		cases := g.flagCases(t, id)
 		c, ok := cases[key]
-		if len(cases) != 1 || !ok || c.Problem != queuedAsk || c.Facts["reason"] != "Monitor flag: queued_over_bound("+line+" for 2h1m)" {
-			t.Fatalf("%s's flag cases = %v (%+v), want %s alone with the problem %q", id, slices.Sorted(maps.Keys(cases)), c, key, line)
+		if len(cases) != 1 || !ok || c.Problem != ask || c.Facts["reason"] != "Monitor flag: queued_over_bound("+line+")" {
+			t.Fatalf("%s's flag cases = %v (%+v), want %s alone asking %q on %q", id, slices.Sorted(maps.Keys(cases)), c, key, ask, line)
 		}
 		task, _, err := g.s.Task(ctx, id)
 		if err != nil {
@@ -1308,11 +1326,11 @@ func TestAPlanRowWithNoIssueAgesIntoOneQueuedOverBoundCaseThatRung2Closes(t *tes
 		}
 		return names, c
 	}
-	names, c := offered("t1", "no issue")
+	names, c := offered("t1", "This card has no issue, so the queue never starts it. Is that fine?", "no issue for 2h1m")
 	if !slices.Contains(names, ActClose) {
 		t.Fatalf("rung 2 on the row with no issue is offered %v, want close", names)
 	}
-	if names, _ := offered("t2", "work bound 3 of 3"); slices.Contains(names, ActClose) {
+	if names, _ := offered("t2", queuedAsk, "#113 started ahead of it"); slices.Contains(names, ActClose) {
 		t.Errorf("rung 2 on a queued card with an issue is offered %v, want no close", names)
 	}
 	res, err := g.m.Runner.Act(ctx, ActInput{TaskID: "t1", CaseID: c.ID, By: "sebastian", Rung: 3, Res: Resolution{Action: ActClose}})

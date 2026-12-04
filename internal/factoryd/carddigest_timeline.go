@@ -249,7 +249,7 @@ func (r *Runner) sessionStep(ctx context.Context, taskID string, s, next *digest
 	default:
 		end, outcome = r.Clock(), "running"
 	}
-	cost, calls, err := r.store.SpendAndCallsBetween(ctx, taskID, s.start, end)
+	w, err := r.store.SpendAndCallsBetween(ctx, taskID, s.start, end)
 	if err != nil {
 		return DigestStep{}, err
 	}
@@ -264,7 +264,28 @@ func (r *Runner) sessionStep(ctx context.Context, taskID string, s, next *digest
 		actor = s.role + " " + aliasOf(s.model)
 	}
 	return DigestStep{At: s.start, Kind: "session", Actor: strings.TrimSpace(actor),
-		Outcome: outcome, CostEUR: cost, Ref: DigestRef{Session: s.id, Step: strconv.Itoa(s.line)}, state: s.outcome, calls: calls}, nil
+		Outcome: outcome, CostEUR: w.EUR, Ref: DigestRef{Session: s.id, Step: strconv.Itoa(s.line)}, state: s.outcome, calls: w.Calls, notRun: notRunOf(s, w)}, nil
+}
+
+// notRunCut is notRunOf's word for a session that ended before the
+// model answered any call of its agent, with no call refused.
+const notRunCut = "cut"
+
+// notRunOf is why session s, ended, whose calls w holds, never ran: the
+// gateway's decision on the first call it refused, OutcomeNotStarted when
+// its pod never started, else notRunCut. It is "" when the model answered
+// one of the agent's calls or the session pushed, and for a session with
+// no end line.
+func notRunOf(s *digestSession, w CallWindow) string {
+	switch {
+	case s.end.IsZero() || w.Answered > 0 || s.outcome == string(OutcomePushed):
+		return ""
+	case w.Refused != "":
+		return w.Refused
+	case s.outcome == string(OutcomeNotStarted):
+		return s.outcome
+	}
+	return notRunCut
 }
 
 // messageCut is the most runes of a supervisor's message a digest line

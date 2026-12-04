@@ -519,12 +519,12 @@ func (r *fixtureRun) fromTimeline(ctx context.Context, tl []byte, events []Event
 		default:
 			end = r.Now()
 		}
-		cost, calls, err := r.Store.SpendAndCallsBetween(ctx, r.t.ID, s.start, end)
+		w, err := r.Store.SpendAndCallsBetween(ctx, r.t.ID, s.start, end)
 		if err != nil {
 			return err
 		}
 		fs := FixtureSession{Attempt: s.attempt, Model: aliasOf(s.model), Outcome: s.outcome, Commit: s.commit,
-			Pushed: s.outcome == string(OutcomePushed), CostEUR: cost, Calls: calls,
+			Pushed: s.outcome == string(OutcomePushed), CostEUR: w.EUR, Calls: w.Calls,
 			Summary: textutil.Truncate(r.text(ended[s.id].Summary), maxFixtureSummary), CheckIn: checkins[s.id], Refusals: refusals[s.id]}
 		if fs.Refusals == nil {
 			fs.Refusals = []FixtureRefusal{}

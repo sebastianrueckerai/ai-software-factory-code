@@ -1802,7 +1802,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t factoryd.Task, t
 				return 0, refuse(http.StatusConflict, "Forgejo re-runs no action run of "+t.Repository+
 					": it has no rerun API (that came with Forgejo 17), or the project's actions token lacks the right. Check again or dismiss.")
 			case errors.Is(err, factoryd.ErrNothingToRerun):
-				return 0, refuse(http.StatusConflict, "No run of the head is pending: a skipped run concluded, and a pending required status is its deployer's. Neither runs again. Look again, or end the card.")
+				return 0, refuse(http.StatusConflict, "No run of the head can run again now. Forgejo runs a run again only once it has ended, and a skipped run or a pending required status never runs again. Look again, or end the card.")
 			case err != nil:
 				log.Printf("console: %s re-runs the stall of %s: %v", a.s.user, t.Repository, err)
 				return 0, refuse(http.StatusInternalServerError, "The re-run failed: "+errText(err)+". Try again in a moment.")

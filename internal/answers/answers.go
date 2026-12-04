@@ -2,7 +2,11 @@
 // tools and factoryd read: one type, its limits and its schema for each.
 package answers
 
-import "github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+import (
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
+)
 
 // The bounds of the screening's, the map's and the reproduction's answers.
 const (
@@ -18,6 +22,16 @@ const (
 	MaxNotReproduced    = 1000
 )
 
+// The bounds of the planner's answers: a criterion's promise, the line a
+// human reads on the board, a plan question's text, the line that says
+// what a question's choice changes, and a card's summary.
+const (
+	MaxPromise     = 80
+	MaxQuestion    = 300
+	MaxChange      = 100
+	MaxCardSummary = 600
+)
+
 func init() {
 	prompts.RegisterLimit("maxScreeningReasons", MaxScreeningReasons)
 	prompts.RegisterLimit("maxScreeningReason", MaxScreeningReason)
@@ -29,6 +43,13 @@ func init() {
 	prompts.RegisterLimit("maxMapCheck", MaxMapCheck)
 	prompts.RegisterLimit("maxReproCommand", MaxReproCommand)
 	prompts.RegisterLimit("maxNotReproduced", MaxNotReproduced)
+	prompts.RegisterLimit("maxPromise", MaxPromise)
+	prompts.RegisterLimit("maxQuestion", MaxQuestion)
+	prompts.RegisterLimit("maxChange", MaxChange)
+	prompts.RegisterLimit("maxChoice", writingguide.MaxChoice)
+	prompts.RegisterLimit("maxCardSummary", MaxCardSummary)
+	prompts.RegisterLimit("maxWhy", policy.WhyMax)
+	prompts.RegisterLimit("maxCriteria", policy.MaxCardAcceptance)
 	prompts.RegisterAnswer[ScreeningAnswer]("screening")
 	prompts.RegisterAnswer[SizeAnswer]("size")
 	prompts.RegisterAnswer[MapAnswer]("map")
@@ -94,15 +115,15 @@ type SpecBody struct {
 // CriteriaAnswer is the planner's second step: a session files it with
 // file_criteria.
 type CriteriaAnswer struct {
-	Criteria []Criterion `json:"criteria" desc:"the spec's proof, one object per criterion"`
+	Criteria []Criterion `json:"criteria" max:"maxCriteria" desc:"the spec's proof, one object per criterion"`
 }
 
 // Criterion is one criterion of the spec. The kind names the fields it uses,
 // and the rest stay empty.
 type Criterion struct {
-	ID       string `json:"id" desc:"snake_case, unique in the plan"`
+	ID       string `json:"id" pattern:"^[a-z][a-z0-9_]{1,31}$" desc:"snake_case, unique in the plan"`
 	Kind     string `json:"kind" enum:"test,invariant,judgement,human" desc:"test: names claim, inputs, expected, suite and name; a card whose directories hold the suite writes it. invariant: names suite alone, a package path whose tests stay green. judgement: names claim, inputs (what the artifact a test writes must show) and prompt. human: names claim and evidence"`
-	Promise  string `json:"promise,omitempty" desc:"the claim in plain words, for a human who reads the board, not the plan"`
+	Promise  string `json:"promise" max:"maxPromise" desc:"the claim in plain words, for a human who reads the board, not the plan"`
 	Claim    string `json:"claim,omitempty"`
 	Inputs   string `json:"inputs,omitempty"`
 	Expected string `json:"expected,omitempty" desc:"the numbers the test expects"`
@@ -127,7 +148,7 @@ type ReplanAnswer struct {
 	Spec      SpecBody    `json:"spec"`
 	Summary   string      `json:"summary" desc:"a paragraph: what gets built, in which order"`
 	Outline   []string    `json:"outline,omitempty" desc:"the parts of the work a later round plans, one short line each, in order"`
-	Criteria  []Criterion `json:"criteria" desc:"the spec's proof, one object per criterion"`
+	Criteria  []Criterion `json:"criteria" max:"maxCriteria" desc:"the spec's proof, one object per criterion"`
 	Cards     []Card      `json:"cards" desc:"the revision's cards: a kept card by its key, a changed card as a new card naming the old one in from"`
 	Questions []Question  `json:"questions,omitempty" desc:"open points the plan leaves to the human: only a choice with no clearly correct answer"`
 }
@@ -146,9 +167,9 @@ type Revert struct {
 
 // Question is an open point for a human with the choices offered.
 type Question struct {
-	Text        string   `json:"text" desc:"the question, one sentence"`
-	Choices     []string `json:"choices" desc:"two or three answers"`
-	Changes     []string `json:"changes" desc:"one short line per choice, in its order: what it changes in the plan"`
+	Text        string   `json:"text" max:"maxQuestion" desc:"the question, one sentence"`
+	Choices     []string `json:"choices" item:"maxChoice" desc:"two or three answers"`
+	Changes     []string `json:"changes" item:"maxChange" desc:"one short line per choice, in its order: what it changes in the plan"`
 	Recommended string   `json:"recommended" desc:"one of the choices, verbatim: the plan you file is built on it; answered so, the plan files as it is, any other answer sends it back to you"`
 	Grounds     string   `json:"grounds" desc:"why, one sentence"`
 	Origin      string   `json:"origin,omitempty" enum:"self_attack" desc:"for a question your attack on your draft found"`
@@ -160,8 +181,8 @@ type Card struct {
 	Key         string     `json:"key" desc:"lowercase letters, digits and dashes, 2 to 32"`
 	Role        string     `json:"role" enum:"foundation,feature,integration"`
 	Title       string     `json:"title" line:"title"`
-	Why         string     `json:"why" line:"why"`
-	Summary     string     `json:"summary" line:"summary"`
+	Why         string     `json:"why" max:"maxWhy" line:"why"`
+	Summary     string     `json:"summary" max:"maxCardSummary" line:"summary"`
 	Section     string     `json:"section,omitempty" desc:"the part of a document the card builds: its path in the document repository and #heading"`
 	Brief       string     `json:"brief" line:"brief"`
 	Directories []string   `json:"directories,omitempty" desc:"paths relative to the repository's root, guidance for the card's agent"`

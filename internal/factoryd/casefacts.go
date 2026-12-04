@@ -226,13 +226,15 @@ type CaseFacts struct {
 // LastSessionFacts is what the card's newest session cost, whether it
 // pushed, the gates ("review", "audit") that judged the card's head, and,
 // when the session pushed that head, the review and the audit findings on
-// the head it started from.
+// the head it started from. NotRun is why its agent never ran (notRunOf),
+// "" when it ran.
 type LastSessionFacts struct {
 	CostEUR float64  `json:"cost_eur"`
 	Pushed  bool     `json:"pushed,omitempty"`
 	Judged  []string `json:"judged,omitempty"`
 	Review  []string `json:"review,omitempty"`
 	Audit   []string `json:"audit,omitempty"`
+	NotRun  string   `json:"not_run,omitempty"`
 }
 
 // lastSession is the newest of sessions at head, as the timeline's steps
@@ -502,8 +504,8 @@ func (r *Runner) tripFacts(ctx context.Context, t Task, head, model string) (Cas
 			if newest == nil {
 				return nil
 			}
-			cost, _, err := r.store.SpendAndCallsBetween(ctx, t.ID, newest.start, cmp.Or(newest.end, r.Clock()))
-			f.LastSession.CostEUR = cost
+			w, err := r.store.SpendAndCallsBetween(ctx, t.ID, newest.start, cmp.Or(newest.end, r.Clock()))
+			f.LastSession.CostEUR, f.LastSession.NotRun = w.EUR, notRunOf(newest, w)
 			return err
 		}},
 		{partialFreeze, func() error {

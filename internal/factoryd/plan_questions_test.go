@@ -56,7 +56,6 @@ func TestPlanQuestionsFormat(t *testing.T) {
 		"one choice":        {change(func(p *Plan) { p.Questions[0].Choices = []string{"60 seconds"} }), []string{"plan: question 1: 1 choices, want 2 to 5"}},
 		"six choices":       {change(func(p *Plan) { p.Questions[1].Choices = []string{"a", "b", "c", "d", "e", "f"} }), []string{"plan: question 2: 6 choices, want 2 to 5"}},
 		"choice at the cap": {change(func(p *Plan) { p.Questions[1].Choices[1] = strings.Repeat("c", 60) }), nil},
-		"long choice":       {change(func(p *Plan) { p.Questions[1].Choices[1] = strings.Repeat("c", 61) }), []string{"plan: question 2: choice 2 is over 60 characters"}},
 		"empty choice":      {change(func(p *Plan) { p.Questions[0].Choices[0] = "" }), []string{"plan: question 1: choice 1 is empty"}},
 		"duplicate choices": {change(func(p *Plan) { p.Questions[0].Choices[2] = "30 seconds" }), []string{`plan: question 1: choice "30 seconds" is offered twice`}},
 		"no text":           {change(func(p *Plan) { p.Questions[0].Text = "" }), []string{"plan: question 1: text empty"}},
@@ -72,15 +71,10 @@ func TestPlanQuestionsFormat(t *testing.T) {
 	// findings, pinned by the table above, not the prose (roadmap 186).
 }
 
-// A question's text is bounded in runes, not bytes, so the planner reads
-// the bound and files again before the card fills the column.
-func TestQuestionBoundsRefuseATextOverTheBound(t *testing.T) {
-	q := func(text string) []PlanQuestion {
-		return []PlanQuestion{{Text: text, Choices: []string{"7 days", "30 days"}, Recommended: "7 days", Grounds: "g", Changes: []string{"A week.", "A month."}}}
-	}
-	if got, want := questionBounds(q(strings.Repeat("q", 301))), []string{"plan: question 1: text is over 300 characters"}; !slices.Equal(got, want) {
-		t.Errorf("301 runes: findings %q, want %q", got, want)
-	}
+// A question's recommended answer is one of its choices and its grounds
+// are bounded in runes, not bytes, so the planner reads the bound and files
+// again before the card fills the column.
+func TestQuestionBoundsRefuseGroundsOverTheBound(t *testing.T) {
 	for name, tc := range map[string]struct {
 		edit func(q *PlanQuestion)
 		want []string
@@ -103,9 +97,6 @@ func TestQuestionBoundsRefuseATextOverTheBound(t *testing.T) {
 	if got := questionBounds(long); len(got) != 0 {
 		t.Errorf("300 runes of ü grounds: findings %q, want none", got)
 	}
-	if got := questionBounds(q(strings.Repeat("ü", 300))); len(got) != 0 {
-		t.Errorf("300 runes of ü (600 bytes): findings %q, want none", got)
-	}
 }
 
 // A plan question's choice is a button a human presses: the last step's filing refuses
@@ -119,8 +110,9 @@ func TestQuestionBoundsRefuseAChoiceInTheFirstPerson(t *testing.T) {
 }
 
 // The last step's filing, where the planner writes, holds the question bound: a
-// question of 301 characters is refused with the finding and nothing is
-// stored, and the same plan at 300 (of ü, 600 bytes) files as revision 1.
+// question whose grounds run 301 characters is refused with the finding and
+// nothing is stored, and the same plan at 300 (of ü, 600 bytes) files as
+// revision 1.
 func TestFilePlanBoundsAQuestion(t *testing.T) {
 	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
 		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
@@ -130,15 +122,15 @@ func TestFilePlanBoundsAQuestion(t *testing.T) {
 	runner.cfg.Policy = func() policy.Version { return v }
 	ctx := context.Background()
 	p := questionPlan()
-	p.Questions[0].Text = strings.Repeat("q", 301)
+	p.Questions[0].Grounds = strings.Repeat("g", 301)
 	res, err := fileWholePlan(runner, ctx, "t-plan", planJSON(t, p))
-	if want := []string{"plan: question 1: text is over 300 characters"}; err != nil || !slices.Equal(res.Findings, want) || res.Revision != 0 {
+	if want := []string{"plan: question 1: grounds is over 300 characters"}; err != nil || !slices.Equal(res.Findings, want) || res.Revision != 0 {
 		t.Fatalf("301 characters: (%+v, %v), want the findings %q", res, err, want)
 	}
 	if _, ok, _ := store.PlanRevision(ctx, "t-plan", 0); ok {
 		t.Fatal("a refused plan was stored")
 	}
-	p.Questions[0].Text = strings.Repeat("ü", 300)
+	p.Questions[0].Grounds = strings.Repeat("ü", 300)
 	if res, err := fileWholePlan(runner, ctx, "t-plan", planJSON(t, p)); err != nil || res.Revision != 1 || len(res.Findings) != 0 {
 		t.Fatalf("300 characters: (%+v, %v), want revision 1", res, err)
 	}

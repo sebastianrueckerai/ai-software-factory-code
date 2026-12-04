@@ -83,7 +83,6 @@ const (
 	maxCardDirs       = 10
 	MaxCardAcceptance = policy.MaxCardAcceptance
 	maxQuestions      = 5
-	MaxQuestion       = 300
 	maxOutline        = 10
 	maxOutlinePart    = 100
 )
@@ -374,9 +373,6 @@ type ChildrenResult struct {
 var (
 	planBlock = regexp.MustCompile("(?s)```json[ \t]*\r?\n(.*?)\r?\n[ \t]*```")
 	cardKey   = regexp.MustCompile(`^[a-z][a-z0-9-]{1,31}$`)
-	// criterionID is a criterion id's shape: the concept's examples are
-	// snake_case (schedule_test), where card keys use dashes.
-	criterionID = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
 	// suitePath admits a suite bash check test runs: a package path, never
 	// a flag, whose first segment holds a dot only as the whole segment, so
 	// go test reads no ... or import path beyond the repository.
@@ -571,8 +567,8 @@ func outlineFindings(outline []string) []string {
 }
 
 // questionFindings are the findings on a plan's questions: 0 to 5, each
-// with a text, 2 to 5 distinct choices of 1 to 60 and an origin of
-// self_attack or none.
+// with a text, 2 to 5 distinct choices, none empty, and an origin of
+// self_attack or none. The filing tools' schema bounds a choice's length.
 func questionFindings(qs []PlanQuestion) []string {
 	var out []string
 	if len(qs) > maxQuestions {
@@ -594,11 +590,9 @@ func questionFindings(qs []PlanQuestion) []string {
 		seen := map[string]int{}
 		for j, c := range q.Choices {
 			seen[c]++
-			switch n := utf8.RuneCountInString(c); {
-			case n == 0:
+			switch {
+			case c == "":
 				add("choice %d is empty", j+1)
-			case n > writingguide.MaxChoice:
-				add("choice %d is over %d characters", j+1, writingguide.MaxChoice)
 			case seen[c] == 2:
 				add("choice %q is offered twice", c)
 			}
@@ -608,8 +602,8 @@ func questionFindings(qs []PlanQuestion) []string {
 }
 
 // questionBounds are the findings on a plan's questions that only the
-// planner's filing judges: the length of the text and the grounds, at most
-// MaxQuestion runes each, each choice as the guide checks a button, and a
+// planner's filing judges: the length of the grounds, at most
+// answers.MaxQuestion runes, each choice as the guide checks a button, and a
 // recommended answer that is one of the choices with its grounds. The last
 // step's filing alone judges them, where the planner writes, so a revision stored before the bound or the recommendation
 // still files its round and its delta cards.
@@ -619,11 +613,8 @@ func questionBounds(qs []PlanQuestion) []string {
 		add := func(format string, args ...any) {
 			out = append(out, fmt.Sprintf("plan: question %d: "+format, append([]any{i + 1}, args...)...))
 		}
-		if utf8.RuneCountInString(q.Text) > MaxQuestion {
-			add("text is over %d characters", MaxQuestion)
-		}
 		for _, c := range q.Choices {
-			if n := utf8.RuneCountInString(c); n == 0 || n > writingguide.MaxChoice {
+			if c == "" {
 				continue // questionFindings names it
 			}
 			if faults := writingguide.ChoiceFaults(c); len(faults) > 0 {
@@ -643,11 +634,9 @@ func questionBounds(qs []PlanQuestion) []string {
 			change := func(format string, args ...any) {
 				add("changes of %q: "+format, append([]any{q.Choices[j]}, args...)...)
 			}
-			switch n := utf8.RuneCountInString(line); {
+			switch {
 			case strings.TrimSpace(line) == "":
 				change("empty: say in one short line what it changes in the plan")
-			case n > maxChange:
-				change("%d characters, at most %d", n, maxChange)
 			case strings.ContainsAny(line, "\r\n"):
 				change("one line")
 			}
@@ -661,8 +650,8 @@ func questionBounds(qs []PlanQuestion) []string {
 		switch {
 		case q.Grounds == "":
 			add("grounds empty")
-		case utf8.RuneCountInString(q.Grounds) > MaxQuestion:
-			add("grounds is over %d characters", MaxQuestion)
+		case utf8.RuneCountInString(q.Grounds) > answers.MaxQuestion:
+			add("grounds is over %d characters", answers.MaxQuestion)
 		default:
 			if faults := GroundsFaults(q.Grounds); len(faults) > 0 {
 				add("grounds: %s", strings.Join(faults, " "))
@@ -672,32 +661,23 @@ func questionBounds(qs []PlanQuestion) []string {
 	return out
 }
 
-// maxChange bounds the line that says what a plan question's choice
-// changes: the choice's effect line on its face.
-const maxChange = 100
-
 // maxPlanChoices bounds a plan question's choices: its face offers them
 // and the human's own words.
 const maxPlanChoices = 3
 
-// MaxPromise bounds a criterion's promise, in runes.
-const MaxPromise = 80
-
 // PromiseBounds are the findings on the criteria's promises, which only
 // the planner's filing judges, so a revision stored before them still
-// reads: each criterion states its promise, one line of at most MaxPromise
-// runes.
+// reads: each criterion states its promise in one line. The filing tools'
+// schema bounds its length.
 func PromiseBounds(cs []PlanCriterion) []string {
 	var out []string
 	for _, c := range cs {
 		add := func(format string, args ...any) {
 			out = append(out, fmt.Sprintf("plan: criterion %s: "+format, append([]any{c.ID}, args...)...))
 		}
-		switch n := utf8.RuneCountInString(c.Promise); {
+		switch {
 		case strings.TrimSpace(c.Promise) == "":
-			add("promise empty: write the claim in plain words for a human who did not read the plan, at most %d characters", MaxPromise)
-		case n > MaxPromise:
-			add("promise has %d characters, at most %d", n, MaxPromise)
+			add("promise empty: write the claim in plain words for a human who did not read the plan, at most %d characters", answers.MaxPromise)
 		case strings.ContainsAny(c.Promise, "\r\n"):
 			add("promise: one line")
 		}
@@ -850,21 +830,15 @@ func criteriaFindings(p Plan, shape policy.PlanShape) []string {
 // each criterion well formed for its kind.
 func criterionFindings(criteria []PlanCriterion, shape policy.PlanShape) []string {
 	var out []string
-	if n := len(criteria); n > MaxCardAcceptance || (shape.Integration && n < 1) {
-		want := "at most " + strconv.Itoa(MaxCardAcceptance)
-		if shape.Integration {
-			want = "1 to " + strconv.Itoa(MaxCardAcceptance)
-		}
-		out = append(out, fmt.Sprintf("plan: %d criteria, want %s", n, want))
+	if shape.Integration && len(criteria) == 0 {
+		out = append(out, "plan: no criteria: the plan's integration card runs them, so file at least one")
 	}
 	if !shape.Integration && len(criteria) > 0 {
 		out = append(out, "plan: criteria want an integration card: no card of this plan runs the criteria gate")
 	}
 	ids := map[string]int{}
-	for i, c := range criteria {
-		if !criterionID.MatchString(c.ID) {
-			out = append(out, fmt.Sprintf("plan: criterion %d: id %q: lowercase letters, digits and underscores, 2 to 32", i+1, c.ID))
-		} else if ids[c.ID]++; ids[c.ID] == 2 {
+	for _, c := range criteria {
+		if ids[c.ID]++; ids[c.ID] == 2 {
 			out = append(out, fmt.Sprintf("plan: criterion id %s is used twice", c.ID))
 		}
 		if !slices.Contains(criterionKinds, c.Kind) {
@@ -873,6 +847,20 @@ func criterionFindings(criteria []PlanCriterion, shape policy.PlanShape) []strin
 		}
 		add := func(format string, args ...any) {
 			out = append(out, fmt.Sprintf("plan: criterion "+c.ID+": "+format, args...))
+		}
+		// unused names the fields kind c.Kind does not use that c sets, and
+		// what to do about them
+		unused := func(fields ...string) {
+			values := map[string]string{"claim": c.Claim, "inputs": c.Inputs, "expected": c.Expected, "suite": c.Suite, "prompt": c.Prompt, "evidence": c.Evidence}
+			set := slices.DeleteFunc(fields, func(f string) bool { return values[f] == "" })
+			if len(set) == 0 {
+				return
+			}
+			them := "it"
+			if len(set) > 1 {
+				them = "them"
+			}
+			add("kind %s does not use %s, which this criterion sets: empty %s, or give the criterion the kind that uses %s", c.Kind, orJoin(set), them, them)
 		}
 		switch c.Kind {
 		case CriterionTest:
@@ -886,9 +874,7 @@ func criterionFindings(criteria []PlanCriterion, shape policy.PlanShape) []strin
 				const name = "a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over"
 				add("name %q: %s", c.Name, name)
 			}
-			if c.Prompt != "" || c.Evidence != "" {
-				add("kind test carries no prompt or evidence")
-			}
+			unused("prompt", "evidence")
 		case CriterionInvariant:
 			if c.Suite == "" {
 				add("kind invariant names its suite")
@@ -896,23 +882,17 @@ func criterionFindings(criteria []PlanCriterion, shape policy.PlanShape) []strin
 			for _, f := range suiteFindings(c.Suite) {
 				add("%s", f)
 			}
-			if c.Inputs != "" || c.Expected != "" || c.Claim != "" || c.Prompt != "" || c.Evidence != "" {
-				add("kind invariant carries no inputs, expected numbers, claim, prompt or evidence")
-			}
+			unused("claim", "inputs", "expected", "prompt", "evidence")
 		case CriterionJudgement:
 			if c.Claim == "" || c.Inputs == "" || c.Prompt == "" {
 				add("kind judgement names its claim, the inputs its artifact shows and its pinned prompt")
 			}
-			if c.Suite != "" || c.Expected != "" || c.Evidence != "" {
-				add("kind judgement carries no suite, expected numbers or evidence")
-			}
+			unused("expected", "suite", "evidence")
 		case CriterionHuman:
 			if c.Claim == "" || c.Evidence == "" {
 				add("kind human names its claim and the evidence the approver sees")
 			}
-			if c.Suite != "" || c.Inputs != "" || c.Expected != "" || c.Prompt != "" {
-				add("kind human carries no suite, inputs, expected numbers or prompt")
-			}
+			unused("inputs", "expected", "suite", "prompt")
 		}
 	}
 	return out

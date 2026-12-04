@@ -42,7 +42,8 @@ type CardDigest struct {
 	// card's provider-limit freezes (freezeSpans). cases are the card's
 	// cases, issueCloses whether Finish closes the issue of the card's end
 	// (finishClosesIssue), and issueClosed whether its events hold its
-	// issue's close, which the webhook records on an ended card.
+	// issue's close, which the webhook records on an ended card. passedBy
+	// is the card the queue started ahead of it (cardRows.passedBy).
 	lastStep       string
 	caseSteps      []CaseStep
 	at             time.Time
@@ -54,6 +55,7 @@ type CardDigest struct {
 	cases          []Case
 	issueCloses    bool
 	issueClosed    bool
+	passedBy       int64
 }
 
 // DigestHead is where the card stands: its issue, its plan's issue and
@@ -106,6 +108,9 @@ type DigestStep struct {
 	state string
 	// calls are a session's model calls, by the audit rows
 	calls int
+	// notRun is why an ended session's agent never ran (notRunOf), ""
+	// when it ran or still runs
+	notRun string
 	// commit is the head a checks, proofs, review or audit line judged
 	commit string
 	// gate is a gate run's entries
@@ -167,6 +172,17 @@ type cardRows struct {
 	// runnable are the promises of the plan of an integration card at its
 	// merge approval no verdict judged that a run of the factory checks
 	runnable []string
+	// passedBy is the card the queue started ahead of a card that waits
+	// for a work slot (PassedOver)
+	passedBy int64
+}
+
+// slotWaiter reports whether queued card t waits for a work slot, a
+// resumed card among them, not for a dependency, a hold, an issue or the
+// project's month cap.
+func slotWaiter(t Task) bool {
+	return t.Status == "queued" && t.QueueSince != nil && t.Hold == nil &&
+		(strings.HasPrefix(t.QueueReason, WorkBoundReason) || strings.HasPrefix(t.QueueReason, ResumedWaitReason))
 }
 
 // readCard reads task taskID's rows; ErrNotFound when there is no such
@@ -182,6 +198,11 @@ func (r *Runner) readCard(ctx context.Context, taskID string) (cardRows, error) 
 	rows := cardRows{task: t}
 	if rows.events, err = r.store.TaskEvents(ctx, taskID, cardDigestEvents); err != nil {
 		return cardRows{}, err
+	}
+	if slotWaiter(t) {
+		if rows.passedBy, err = r.store.PassedOver(ctx, t, *t.QueueSince); err != nil {
+			return cardRows{}, err
+		}
 	}
 	slices.Reverse(rows.events)
 	if rows.deps, err = r.store.Dependencies(ctx, taskID); err != nil {
@@ -291,7 +312,7 @@ func (r *Runner) cardDigest(ctx context.Context, rows cardRows) (CardDigest, err
 	for i := range steps {
 		steps[i].N, steps[i].Offset, steps[i].Count = i+1, steps[i].At.Sub(steps[0].At), 1
 	}
-	d := CardDigest{Head: head, Steps: steps, Waits: r.cfg.Policy().WaitsOf(t.Repository), caseSteps: rows.caseSteps, at: r.Clock(), cases: rows.cases,
+	d := CardDigest{Head: head, Steps: steps, Waits: r.cfg.Policy().WaitsOf(t.Repository), caseSteps: rows.caseSteps, at: r.Clock(), cases: rows.cases, passedBy: rows.passedBy,
 		issueCloses: finishClosesIssue(t, t.Status, mergedBefore(rows.events)),
 		issueClosed: slices.ContainsFunc(rows.events, func(e Event) bool { return e.Kind == EventIssueClosed })}
 	newest := newestLine(rows.timeline, "")

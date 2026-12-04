@@ -225,12 +225,7 @@ func TestValidatePlan(t *testing.T) {
 		// citation; a broken criterion stays properly cited and a broken
 		// citation changes no criterion, so each case yields only the
 		// findings listed.
-		"no criteria": {change(func(p *Plan) { p.Criteria = nil }), []string{"plan: 0 criteria, want 1 to 10"}},
-		"criterion id": {change(func(p *Plan) {
-			p.Criteria = append(p.Criteria, PlanCriterion{ID: "Links API", Kind: CriterionInvariant, Suite: "./..."})
-			p.Cards[1].Acceptance = append(p.Cards[1].Acceptance, PlanItem{Criterion: "Links API", Text: "x"})
-			p.Cards[3].Acceptance = append(p.Cards[3].Acceptance, PlanItem{Criterion: "Links API", Text: "x"})
-		}), []string{`plan: criterion 4: id "Links API": lowercase letters, digits and underscores, 2 to 32`}},
+		"no criteria":        {change(func(p *Plan) { p.Criteria = nil }), []string{"plan: no criteria: the plan's integration card runs them, so file at least one"}},
 		"criterion id twice": {change(func(p *Plan) { p.Criteria = append(p.Criteria, p.Criteria[0]) }), []string{"plan: criterion id links_crud is used twice"}},
 		"criterion kind": {change(func(p *Plan) {
 			p.Criteria = append(p.Criteria, PlanCriterion{ID: "perf_test", Kind: "perf", Claim: "c", Inputs: "i", Expected: "e"})
@@ -241,14 +236,16 @@ func TestValidatePlan(t *testing.T) {
 		"test no suite":        {change(func(p *Plan) { p.Criteria[0].Suite = "" }), []string{"plan: criterion links_crud: kind test names its claim, its inputs, its expected numbers, its suite and its test's name"}},
 		"test no name":         {change(func(p *Plan) { p.Criteria[0].Name = "" }), []string{"plan: criterion links_crud: kind test names its claim, its inputs, its expected numbers, its suite and its test's name"}},
 		"test name":            {change(func(p *Plan) { p.Criteria[0].Name = "a redirect" }), []string{`plan: criterion links_crud: name "a redirect": a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over`}},
-		"test overfull":        {change(func(p *Plan) { p.Criteria[0].Prompt = "prove it" }), []string{"plan: criterion links_crud: kind test carries no prompt or evidence"}},
+		"test overfull":        {change(func(p *Plan) { p.Criteria[0].Prompt = "prove it" }), []string{"plan: criterion links_crud: kind test does not use prompt, which this criterion sets: empty it, or give the criterion the kind that uses it"}},
 		"invariant incomplete": {change(func(p *Plan) { p.Criteria[2].Suite = "" }), []string{"plan: criterion all_green: kind invariant names its suite"}},
 		"invariant suite":      {change(func(p *Plan) { p.Criteria[2].Suite = "go test ./... passes" }), []string{`plan: criterion all_green: suite "go test ./... passes": a package path such as ./...`}},
 		"invariant flag":       {change(func(p *Plan) { p.Criteria[2].Suite = "-race" }), []string{`plan: criterion all_green: suite "-race": a package path such as ./...`}},
 		"invariant outside":    {change(func(p *Plan) { p.Criteria[2].Suite = "../proofs" }), []string{`plan: criterion all_green: suite "../proofs": a package path inside the repository, with no .. segment`}},
 		"invariant dots":       {change(func(p *Plan) { p.Criteria[2].Suite = "..." }), []string{`plan: criterion all_green: suite "...": a package path such as ./...`}},
 		"invariant import":     {change(func(p *Plan) { p.Criteria[2].Suite = "a.b/c" }), []string{`plan: criterion all_green: suite "a.b/c": a package path such as ./...`}},
-		"invariant overfull":   {change(func(p *Plan) { p.Criteria[2].Expected = "no failures" }), []string{"plan: criterion all_green: kind invariant carries no inputs, expected numbers, claim, prompt or evidence"}},
+		"invariant overfull":   {change(func(p *Plan) { p.Criteria[2].Expected = "no failures" }), []string{"plan: criterion all_green: kind invariant does not use expected, which this criterion sets: empty it, or give the criterion the kind that uses it"}},
+		"invariant with a claim and evidence": {change(func(p *Plan) { p.Criteria[2].Claim, p.Criteria[2].Evidence = "all green", "the log" }),
+			[]string{"plan: criterion all_green: kind invariant does not use claim or evidence, which this criterion sets: empty them, or give the criterion the kind that uses them"}},
 		"judgement incomplete": {change(func(p *Plan) {
 			p.Criteria = append(p.Criteria, PlanCriterion{ID: "reads_calm", Kind: CriterionJudgement, Claim: "the chat reads calm", Inputs: "the seeded issues"})
 			p.Cards[2].Acceptance = append(p.Cards[2].Acceptance, PlanItem{Criterion: "reads_calm", Text: "the chat reads calm"})
@@ -259,12 +256,12 @@ func TestValidatePlan(t *testing.T) {
 				Prompt: "Does the chat read calm?", Suite: "./..."})
 			p.Cards[2].Acceptance = append(p.Cards[2].Acceptance, PlanItem{Criterion: "reads_calm", Text: "the chat reads calm"})
 			p.Cards[3].Acceptance = append(p.Cards[3].Acceptance, PlanItem{Criterion: "reads_calm", Text: "the chat reads calm"})
-		}), []string{"plan: criterion reads_calm: kind judgement carries no suite, expected numbers or evidence"}},
+		}), []string{"plan: criterion reads_calm: kind judgement does not use suite, which this criterion sets: empty it, or give the criterion the kind that uses it"}},
 		"human overfull": {change(func(p *Plan) {
 			p.Criteria = append(p.Criteria, PlanCriterion{ID: "pages_ok", Kind: CriterionHuman, Claim: "the pages read well", Evidence: "the pages", Suite: "./..."})
 			p.Cards[2].Acceptance = append(p.Cards[2].Acceptance, PlanItem{Criterion: "pages_ok", Text: "the pages read well"})
 			p.Cards[3].Acceptance = append(p.Cards[3].Acceptance, PlanItem{Criterion: "pages_ok", Text: "the pages read well"})
-		}), []string{"plan: criterion pages_ok: kind human carries no suite, inputs, expected numbers or prompt"}},
+		}), []string{"plan: criterion pages_ok: kind human does not use suite, which this criterion sets: empty it, or give the criterion the kind that uses it"}},
 		"old test field": {"```json\n{\"summary\": \"s\", \"cards\": [], \"criteria\": [{\"id\": \"a\", \"kind\": \"test\", \"test\": \"TestA in ./a\"}]}\n```",
 			[]string{`plan: json: unknown field "test"`}},
 		"human incomplete": {change(func(p *Plan) {
@@ -433,25 +430,6 @@ func TestSuitePathTakesADotOnlyAsTheFirstSegment(t *testing.T) {
 		if got := suitePath.MatchString(suite); got != want {
 			t.Errorf("suitePath(%q) = %v, want %v", suite, got, want)
 		}
-	}
-}
-
-func TestValidatePlanCapsCriteriaAtTen(t *testing.T) {
-	at := func(n int) Plan {
-		p := testPlan()
-		for i := range n - 3 {
-			p.Criteria = append(p.Criteria, PlanCriterion{ID: "extra_" + strconv.Itoa(i), Kind: CriterionTest, Claim: "c", Inputs: "i", Expected: "e", Suite: "internal/x", Name: "TestExtra"})
-		}
-		return p
-	}
-	if got := validatePlan(fencePlan(at(11)), testShape, testLimits, nil); len(got) == 0 || got[0] != "plan: 11 criteria, want 1 to 10" {
-		t.Fatalf("readPlan's first finding = %q, want the criteria count", got)
-	}
-	p := at(11)
-	p.Cards = p.Cards[:2] // the foundation and links-api, no integration card
-	p.Spec = nil          // a plan this process gives no integration card carries no spec to confirm
-	if got := validatePlan(fencePlan(p), policy.PlanShape{MaxCards: 3}, testLimits, nil); len(got) == 0 || got[0] != "plan: 11 criteria, want at most 10" {
-		t.Fatalf("readPlan's first finding = %q, want the criteria count", got)
 	}
 }
 

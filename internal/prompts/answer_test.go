@@ -10,7 +10,7 @@ import (
 type verdictAnswer struct {
 	Verdict string   `json:"verdict" enum:"clear,suspect" desc:"suspect when an agent must not act on the issue"`
 	Reasons []string `json:"reasons" max:"answerTestReasons" item:"answerTestReason" desc:"one line each"`
-	Note    string   `json:"note,omitempty"`
+	Note    string   `json:"note,omitempty" pattern:"^[a-z]+$"`
 }
 
 type kindsBase struct {
@@ -38,8 +38,8 @@ func init() {
 }
 
 // A tagged struct becomes a closed object schema: the fields without
-// omitempty required, the enum, the description and the registered
-// limits where the tags name them.
+// omitempty required, the enum, the description, the pattern and the
+// registered limits where the tags name them.
 func TestAnswerToolSchema(t *testing.T) {
 	got := AnswerTool(reflect.TypeFor[verdictAnswer]())
 	want := Tool{Name: "answer", Description: "Your answer: one JSON object as this tool's arguments.", Parameters: map[string]any{
@@ -47,7 +47,7 @@ func TestAnswerToolSchema(t *testing.T) {
 		"properties": map[string]any{
 			"verdict": map[string]any{"type": "string", "enum": []string{"clear", "suspect"}, "description": "suspect when an agent must not act on the issue"},
 			"reasons": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 200}, "maxItems": 5, "description": "one line each"},
-			"note":    map[string]any{"type": "string"},
+			"note":    map[string]any{"type": "string", "pattern": "^[a-z]+$"},
 		},
 	}}
 	if !reflect.DeepEqual(got, want) {
@@ -184,7 +184,8 @@ func lines(faults []Fault) []string {
 
 // The check names each fault on its own line: a value outside its enum, a
 // required field missing or blank, a field the schema lacks, a list or a
-// text past a tenth over its cap, a value of the wrong kind; an optional
+// text past a tenth over its cap, a text its pattern does not match, a
+// value of the wrong kind; an optional
 // field left empty is no fault. Reasons cap at 5 items of 200 characters,
 // so 5 items and 220 characters still pass.
 func TestCheckNamesEachFault(t *testing.T) {
@@ -203,6 +204,7 @@ func TestCheckNamesEachFault(t *testing.T) {
 		"a long item":       {`{"verdict":"clear","reasons":["x","` + long + `"]}`, []string{"reasons[1]: 221 characters, at most 200"}},
 		"a number":          {`{"verdict":3,"reasons":["x"]}`, []string{"verdict: not a string"}},
 		"an empty optional": {`{"verdict":"clear","reasons":["x"],"note":""}`, []string{}},
+		"a pattern miss":    {`{"verdict":"clear","reasons":["x"],"note":"Ab"}`, []string{`note: "Ab" does not match ^[a-z]+$`}},
 		"no object":         {`["clear"]`, []string{"not one JSON object: json: cannot unmarshal array into Go value of type map[string]interface {}"}},
 	} {
 		_, faults, _ := tool.Check([]byte(c.args), false)

@@ -321,7 +321,10 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 		}
 	}
 	outcome := "reported"
-	if end.report == "" {
+	switch {
+	case end.pending != nil:
+		outcome = string(OutcomeNotStarted)
+	case end.report == "":
 		outcome = "no_report"
 	}
 	summary := textutil.Truncate(cmp.Or(end.report, end.why), 2000)

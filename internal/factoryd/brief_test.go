@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -363,7 +364,8 @@ func TestBriefPromptNamesNoButton(t *testing.T) {
 // The brief rides its own purpose, so the gateway takes it on the judgment
 // budget, and names the card's class, which the provider-limit hold holds
 // it under; a refusal marks the row with the gateway's decision and
-// reason.
+// reason. The next pass's refusal of the same kind, whose reason names
+// other figures, keeps the mark and records no second brief_failed.
 func TestBriefWriterMarksARefusal(t *testing.T) {
 	for _, tt := range []struct {
 		decision, message, mark string
@@ -373,25 +375,32 @@ func TestBriefWriterMarksARefusal(t *testing.T) {
 		{"refused_task_status", "task t1 is done", "refused_task_status: task t1 is done"},
 	} {
 		var purpose, card string
+		var calls atomic.Int32
 		gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			purpose, card = r.Header.Get(gateway.HeaderFactoryPurpose), r.Header.Get(gateway.HeaderFactoryCard)
+			message := tt.message
+			if n := calls.Add(1); n > 1 {
+				message += fmt.Sprintf(" (day %d.00 EUR)", n)
+			}
 			w.Header().Set(gateway.HeaderDecision, tt.decision)
 			w.WriteHeader(http.StatusPaymentRequired)
-			_, _ = w.Write([]byte(`{"error":{"message":"` + tt.message + `"}}`))
+			_, _ = w.Write([]byte(`{"error":{"message":"` + message + `"}}`))
 		}))
 		store := &fakeBriefStore{tasks: map[string]Task{"t1": briefTask()},
 			rows:  []ApprovalRequest{{ID: 9, Kind: ApprovalPlan, TaskID: "t1", Project: "o/r", Status: "pending", Spec: json.RawMessage(`{"revision":2}`)}},
 			brief: map[int64][2]string{}, failed: map[int64]string{}}
 		w := &BriefWriter{Store: store, CardDigest: briefLife, Model: &SupervisorModel{GatewayURL: gw.URL, Budget: briefTestBudget}, Current: func() policy.Version { return briefVersion(gw.URL) }}
-		if err := w.Pass(context.Background()); err != nil {
-			t.Fatal(err)
+		for range 2 {
+			if err := w.Pass(context.Background()); err != nil {
+				t.Fatal(err)
+			}
 		}
 		gw.Close()
 		if purpose != policy.PurposeBrief || card != policy.ClassCoder {
 			t.Errorf("%s: the call's purpose is %q, its card %q; want %q and the card's class coder", tt.decision, purpose, card, policy.PurposeBrief)
 		}
-		if store.failed[9] != tt.mark {
-			t.Errorf("%s: mark %q, want %q", tt.decision, store.failed[9], tt.mark)
+		if store.failed[9] != tt.mark || len(store.events) != 1 {
+			t.Errorf("%s: mark %q after %d events, want %q after one", tt.decision, store.failed[9], len(store.events), tt.mark)
 		}
 	}
 }

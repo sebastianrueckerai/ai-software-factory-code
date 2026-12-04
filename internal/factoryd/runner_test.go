@@ -2804,6 +2804,10 @@ func TestSessionsWhosePodNoNodeTakesEndNotStarted(t *testing.T) {
 	if err != nil || !strings.HasSuffix(rep.NotStarted, ": "+refusal) || len(hub.comments) != 0 {
 		t.Fatalf("RunReport = %+v, %v; want NotStarted naming %q, no comment", rep, err, refusal)
 	}
+	var end struct{ Outcome string }
+	if ends := stepsNamed(t, runner, "t1", "session_end"); len(ends) != 1 || json.Unmarshal(ends[0], &end) != nil || end.Outcome != string(OutcomeNotStarted) {
+		t.Fatalf("the report session's end lines = %s, want one not_started", ends)
+	}
 }
 
 // A session whose pod never left Pending ends not_started,
