@@ -151,11 +151,11 @@ func (t *turn) checkAnswer(in *toolInput) error {
 		return err
 	}
 	if in.CaseID == 0 && in.Revision == 0 && in.Holdout == 0 && len(in.Answers) == 0 {
-		seen, err := t.askSeen(k)
+		c, err := t.askCase(k)
 		if err != nil {
 			return err
 		}
-		if err := pinSeen(in, seen, askMoved(k)); err != nil {
+		if err := pinSeen(in, strconv.FormatInt(c.ID, 10), askMoved(k, c)); err != nil {
 			return err
 		}
 	}
@@ -184,10 +184,16 @@ func (t *turn) checkAnswer(in *toolInput) error {
 	return nil
 }
 
-// askSeen is card k's open ask as a check holds it: its newest case
-// (newestCase), or none.
+// askCase is card k's open ask: its newest case (newestCase), the zero
+// Case for none.
+func (t *turn) askCase(k factoryd.Task) (factoryd.Case, error) {
+	return t.c.newestCase(t.r.Context(), k)
+}
+
+// askSeen is card k's open ask as a check holds it: its newest case's
+// id (askCase).
 func (t *turn) askSeen(k factoryd.Task) (string, error) {
-	c, err := t.c.newestCase(t.r.Context(), k)
+	c, err := t.askCase(k)
 	if err != nil {
 		return "", err
 	}
@@ -195,9 +201,14 @@ func (t *turn) askSeen(k factoryd.Task) (string, error) {
 }
 
 // askMoved is the refusal of an answer's press after card k's open ask
-// changed.
-func askMoved(k factoryd.Task) string {
-	return fmt.Sprintf("Card #%d asks another question since the offer, or none. Read the card, then offer the answer again.", k.IssueNumber)
+// changed. It names the ask the card holds now, the newest case c's face,
+// so the agent offers the answer that fits it.
+func askMoved(k factoryd.Task, c factoryd.Case) string {
+	if c.ID == 0 {
+		return fmt.Sprintf("Card #%d asks nothing since the offer. Read the card, then offer the action its state needs.", k.IssueNumber)
+	}
+	ask := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: k, Case: c}).Ask
+	return fmt.Sprintf("Card #%d asks another question since the offer: “%s”. Read the card, then offer the answer again.", k.IssueNumber, ask)
 }
 
 // checkComment is comment's check (commentCheck) on its card.
