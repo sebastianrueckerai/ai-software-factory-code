@@ -512,7 +512,19 @@ resources page, a period that recurs and no instant.
   that fails, as a fund's resume or a card answer in words that fails,
   leaves `This turn failed: <why>` in its thread, since no human reads
   its stream; the wake's line in the inbox then says the turn failed and
-  that nothing was looked at, the error behind its fold. A wake whose
+  that nothing was looked at, the error behind its fold. A model call the
+  provider refuses or does not answer, a rate limit, a timeout, a 5xx or
+  an unreachable provider, is no verdict of any turn, a human's or a
+  wake's: the stream says why the turn waits, the turn waits 2, 4 and 8
+  minutes and makes the same call again, and a stop ends the wait. From
+  the first failed call the cases the thread's wakes named wait on the
+  provider, their rung 2 step with no due, so no bound ends them. Does the
+  provider answer, the turn goes on; does it stay down through the fourth
+  call, the turn fails with the provider's last words and no retry turn
+  follows: the asks are judged when the provider answers again, and the
+  provider outage's card (`docs/manual/tasks.md`) tells a human if it
+  stays down. A refusal a later call would not pass, the model's 4xx but
+  a rate limit or a timeout, hands the wake's cases up at once. A wake whose
   turn runs or waits its place says the agent is looking, and one whose
   turn ended without a word says nothing was looked at. Its chat rows
   and events stay the woken human's, decided by the agent, and so do the

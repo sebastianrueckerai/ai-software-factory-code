@@ -80,13 +80,14 @@ func contentFiltered(summary string) bool {
 }
 
 // providerStatus is the status an error_upstream audit reason names when
-// the provider is out: 429, 402 or 5xx as "upstream <code>",
+// the provider is out: 429, 402 or 5xx as "upstream <code>: <words>",
 // and 502 for a call the gateway could not make at all; 0 for any other.
 func providerStatus(reason string) int {
-	code, ok := strings.CutPrefix(reason, "upstream ")
+	rest, ok := strings.CutPrefix(reason, "upstream ")
 	if !ok {
 		return http.StatusBadGateway
 	}
+	code, _, _ := strings.Cut(rest, ":")
 	switch n, _ := strconv.Atoi(code); {
 	case n == http.StatusTooManyRequests, n == http.StatusPaymentRequired, n >= 500 && n < 600:
 		return n

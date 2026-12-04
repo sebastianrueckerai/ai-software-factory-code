@@ -298,6 +298,7 @@ var caseSourceKinds = map[string]CaseKind{
 	"stale": CaseWaitExpired, depFailedSource: CaseDependencyFailed,
 	SourceChatBudget: CaseJudgmentBudget, SourceProductionHeld: CaseRollHeld, SourceConfig: CaseConfigRefused, SourceStillRed: CaseRedMain,
 	SourceFreezeCard: CaseProviderFreeze, "platform": CasePlatformFault, SourcePlatformDeaths: CasePlatformDeaths,
+	SourceProviderOutage: CaseProviderOutage,
 }
 
 // CaseKindOf maps the ask's source and reason prefixes to a CaseKind,

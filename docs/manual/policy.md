@@ -310,7 +310,39 @@ A deployment with any other cost field set (per query, second, image,
 character) or without an input and output rate makes its alias unpriced,
 and an alias the policy allows but LiteLLM cannot price, or without an
 output limit, is refused (503 `error_price`, logged as `PRICE MISSING`). While refreshes fail the last
-table is used for up to three TTLs, then every call is refused. A call's input is bounded by its body's byte length (a
+table is used for up to three TTLs, then every call is refused.
+
+The same read carries each provider account's bound on calls in flight.
+A provider refuses by the calls it runs at once, not by calls per
+minute, and LiteLLM's own `max_parallel_requests` answers a call over it
+with a 429 and counts per deployment, so the gateway holds the bound.
+Two keys of a deployment's `model_info` in LiteLLM's configuration,
+which LiteLLM passes through untouched, name it:
+
+```yaml
+model_info:
+  provider_account: zai-coding   # deployments that call with one provider key name the same account
+  calls_in_flight: 4             # the account's bound; absent or 0: no bound
+```
+
+An account's bound is the smallest any deployment names for it (the
+gateway logs a disagreement), whichever alias the deployment serves, so
+`big` and `small` on one key share it. The router may serve any of an
+alias's deployments, so a call takes a slot of every bounded account
+they name. A `calls_in_flight` that is no whole number, or names no
+`provider_account`, makes its alias unpriced. The slot is taken after
+the call's hold, so a call refused for money never waits, and before its
+first request to LiteLLM; it is held until the answer ends, a streamed
+one included, and freed on every path. A call over the bound waits
+within its own deadline; one whose caller leaves while it waits never
+reaches LiteLLM, books 0 EUR and is audited `client_canceled` with a
+reason naming the account and its bound. A wait is far shorter than the
+hold's hour: the longest caller deadline is a check-in's 30 minutes. The
+audit row's `duration_ms` counts from the call's admission, so it
+includes the wait. A changed bound takes effect for new calls at the
+next read; calls in flight end into the same count.
+
+A call's input is bounded by its body's byte length (a
 token covers at least one byte). Under one Postgres advisory lock, in one
 transaction, the headroom left after spend and every outstanding hold is
 computed (task: budget minus spent; day: `day_eur` minus today's ledger

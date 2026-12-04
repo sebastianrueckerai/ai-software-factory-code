@@ -2308,7 +2308,7 @@ func TestWorkflowProviderWaitEndsOnTheIssuesClose(t *testing.T) {
 	h, began, _ := providerHarness(t, refusedSession)
 	h.signalAfter(time.Minute, SignalIssueClosed, TaskSignal{Author: "sebastian"})
 
-	if final := h.run(t); final != "closed" || len(h.sessions) != 1 || h.finishAt.Sub((*began)[0]) >= providerBackoff(1) {
+	if final := h.run(t); final != "closed" || len(h.sessions) != 1 || h.finishAt.Sub((*began)[0]) >= ProviderBackoff(1) {
 		t.Fatalf("final = %q after %d sessions at %v, want closed after one, within the first wait", final, len(h.sessions), h.finishAt.Sub((*began)[0]))
 	}
 }

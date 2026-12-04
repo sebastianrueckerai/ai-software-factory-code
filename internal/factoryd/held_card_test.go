@@ -89,7 +89,7 @@ func TestFactorydsHumanCardWaitsForItsFace(t *testing.T) {
 // their filing; every other source's card waits for its face.
 func TestOnlyTheChatAndTheCapsAskAtOnce(t *testing.T) {
 	for source, want := range map[string]string{SourceChat: "waiting-human", SourceMonthCap: "waiting-human", SourceChatBudget: "waiting-human", SourceFreezeCard: "waiting-human",
-		SourcePlatformDeaths: "waiting-human", SourceChainStall: "waiting-agent", SourceStillRed: "waiting-agent", SourceRoutine: "waiting-agent", SourcePlan: "waiting-agent", "": "waiting-agent"} {
+		SourceProviderOutage: "waiting-human", SourcePlatformDeaths: "waiting-human", SourceChainStall: "waiting-agent", SourceStillRed: "waiting-agent", SourceRoutine: "waiting-agent", SourcePlan: "waiting-agent", "": "waiting-agent"} {
 		if got := HumanCardStatus(source); got != want {
 			t.Errorf("HumanCardStatus(%q) = %s, want %s", source, got, want)
 		}

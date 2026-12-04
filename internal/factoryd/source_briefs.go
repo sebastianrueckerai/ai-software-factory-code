@@ -157,6 +157,10 @@ var SourceBriefs = map[string]func(BriefFacts) BriefText{
 		return BriefText{Title: "The platform keeps ending the factory's work. Check the nodes.",
 			Why: "A fix of the nodes needs their admin key, which no agent holds, so only a human can make it."}
 	},
+	SourceProviderOutage: func(BriefFacts) BriefText {
+		return BriefText{Title: "The model provider refuses the project agent's calls. Check the provider.",
+			Why: "While the provider refuses its calls, no stopped card of the project is judged, so the asks that wait on it come to you through this card alone."}
+	},
 	SourceAnswerRepair: func(f BriefFacts) BriefText {
 		return BriefText{Title: "Fix the " + f.Name + " step's answers, then close this card",
 			Why: "No rung of the step's answer ladder gave an answer of its shape, so the step goes on without one."}

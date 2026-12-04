@@ -207,6 +207,9 @@ type turn struct {
 	reads  []factoryd.CaseRead
 	// retryPending: a failed turn's retry turn follows, which settles its cost
 	retryPending bool
+	// providerOut: the model provider stayed down through the turn's own
+	// retries, so no retry turn follows it
+	providerOut bool
 	// sink adds up the usage.cost of every model call the turn makes (a wake's)
 	sink *factoryd.CostSink
 	// briefs counts, by tool, the model rounds whose filing the door
@@ -1280,7 +1283,7 @@ func (t *turn) run(id, notice string) {
 				log.Printf("console: requeue the message %d of %s on %s: %v", id, t.owner, t.p.Repository, err)
 			}
 		}
-		if !t.retry && (len(stranded) > 0 || len(t.landed) > 0) {
+		if !t.retry && !t.providerOut && (len(stranded) > 0 || len(t.landed) > 0) {
 			t.retryPending = true
 			go t.c.retryTurn(ctx, t.p, t.owner, t.conv)
 		}
@@ -1319,11 +1322,25 @@ func (t *turn) run(id, notice string) {
 		}
 		// the thread's rows and this turn's fetches decide the tool list
 		defs := t.offered()
-		out := &unstamper{send: func(s string) { t.send("text", map[string]string{"text": s}) }}
 		// the reasoning rides the bus only (the session_said rule): the
 		// fold reads it live, no row keeps it
 		think := func(d string) { t.send("think", map[string]string{"text": d}) }
-		answer, err := t.c.cfg.Operator.Stream(sctx, id, t.model(), t.threadRef(), msgs, defs, out.write, think)
+		var out *unstamper
+		var answer factoryd.OperatorMessage
+		var err error
+		for tries := 1; ; tries++ {
+			out = &unstamper{send: func(s string) { t.send("text", map[string]string{"text": s}) }}
+			answer, err = t.c.cfg.Operator.Stream(sctx, id, t.model(), t.threadRef(), msgs, defs, out.write, think)
+			if err == nil || sctx.Err() != nil || !providerDown(err) || tries == providerTries {
+				break
+			}
+			// the provider refused or could not be reached: no verdict, the
+			// turn waits and makes the same call again
+			if !t.waitProvider(sctx, tries, t.providerRefused(err)) {
+				t.stopEnd(unstamp(answer.Content))
+				return
+			}
+		}
 		if err != nil {
 			log.Printf("console: the chat of %s on %s: %v", t.a.s.user, t.p.Name, err)
 			if sctx.Err() != nil {
@@ -1358,8 +1375,8 @@ func (t *turn) run(id, notice string) {
 				return
 			}
 			var status *factoryd.StatusError
-			// a 4xx answer refused the call (a rate limit or a timeout
-			// aside: those pass, the router already retried them)
+			// a 4xx answer refused the call for good (a rate limit and a
+			// timeout aside: the turn retried those on the provider)
 			if errors.As(err, &status) && status.Code >= 400 && status.Code < 500 &&
 				status.Code != http.StatusTooManyRequests && status.Code != http.StatusRequestTimeout {
 				t.refused("the model refused the call (" + strconv.Itoa(status.Code) + "): " + status.Body)
@@ -1367,12 +1384,9 @@ func (t *turn) run(id, notice string) {
 					" Retrying will not change it; the refusal needs a fix.")
 				return
 			}
-			if errors.As(err, &status) && status.Code == http.StatusTooManyRequests {
-				// the router's retries did not clear the provider's limit: a
-				// wake's cases get no rung 2 answer from this turn
-				t.refused("the model refused the call (429): " + status.Body)
-			}
-			t.fail("The model could not be reached; try again.")
+			t.providerOut = true
+			t.fail("The model provider did not answer for " + providerWaited() + " (" + providerDetail(err) +
+				"). Try again later; the asks this turn was to judge wait on the provider until it answers again.")
 			return
 		}
 		out.flush()

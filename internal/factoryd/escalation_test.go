@@ -640,10 +640,13 @@ func TestRunSessionNamesAProviderRefusal(t *testing.T) {
 		status  int
 	}{
 		"refused at the first call": {"upstream 429", OutcomeProviderRefused, 429},
+		"refused in words":          {"upstream 429: rate limited", OutcomeProviderRefused, 429},
 		"payment required":          {"upstream 402", OutcomeProviderRefused, 402},
 		"provider down":             {"upstream 503", OutcomeProviderRefused, 503},
+		"provider down in words":    {"upstream 503: Service Unavailable: the model is overloaded", OutcomeProviderRefused, 503},
 		"litellm unreachable":       {"dial tcp 10.0.0.9:4000: connect: connection refused", OutcomeProviderRefused, 502},
 		"a bad request":             {"upstream 400", OutcomeNoPush, 0},
+		"a bad request in words":    {"upstream 400: max_tokens: must be at least 1", OutcomeNoPush, 0},
 		"after work or no call":     {"", OutcomeNoPush, 0},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -123,6 +123,7 @@ func TestScrubDropsUpstreamBodies(t *testing.T) {
 		`provider answered 500: {"error":"stub failure"}`:                                                                          "provider answered 500: [body dropped]",
 		`key generate: status 500: {"error":{"message":"db down"}}`:                                                                "key generate: status 500: [body dropped]",
 		`key block: status 404: {"detail":"key sk-x not found"}`:                                                                   "key block: status 404: [body dropped]",
+		"upstream 429: Usage limit reached for 5 hour. Your limit will reset at 2026-11-15 01:04:50":                               "upstream 429: [body dropped]",
 		"replicate: unreadable prediction: <html><body>Bad gateway</body></html>; cost not reported, booked the hold 0.009000 EUR": "replicate: unreadable prediction: [body dropped]; cost not reported, booked the hold 0.009000 EUR",
 		"the master key hunter2-master is in use":                                                                                  "the master key [redacted] is in use",
 	} {

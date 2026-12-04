@@ -830,7 +830,7 @@ var chatView = (function () {
     }
     function event(ev) {
       var d = JSON.parse(ev.data);
-      if (wait && ev.event !== "queued") {
+      if (wait && ev.event !== "queued" && ev.event !== "ping") {
         wait.remove();
         wait = null;
       }
@@ -870,6 +870,14 @@ var chatView = (function () {
         wait = cursor.previousElementSibling;
         return;
       }
+      // the provider's wait: the line stays while the turn waits, pings
+      // aside, and goes at the turn's next event
+      if (ev.event === "wait") {
+        add(into, "<p class=\"meta chat-queued\">" + chatView.esc(d.message) + "</p>");
+        wait = cursor.previousElementSibling;
+        return;
+      }
+      if (ev.event === "ping") return;
       if (ev.event === "think") {
         // the reasoning rides the bus only: it shows in the fold, no row
         // keeps it

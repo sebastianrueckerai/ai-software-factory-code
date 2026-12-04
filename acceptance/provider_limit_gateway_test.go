@@ -197,14 +197,14 @@ func TestGatewayUndatedKeepsLadder(t *testing.T) {
 		wantStatus int
 		wantReason string
 	}{
-		{"a bare 429", http.StatusTooManyRequests, `{"error":{"message":"rate limited"}}`, nil, http.StatusTooManyRequests, "upstream 429"},
-		{"a relative hint in words", http.StatusTooManyRequests, `{"error":{"message":"rate limited, try again in 1 second"}}`, nil, http.StatusTooManyRequests, "upstream 429"},
-		{"a 402 with no readable datetime", http.StatusPaymentRequired, `{"error":{"message":"payment required"}}`, nil, http.StatusPaymentRequired, "upstream 402"},
+		{"a bare 429", http.StatusTooManyRequests, `{"error":{"message":"rate limited"}}`, nil, http.StatusTooManyRequests, "upstream 429: rate limited"},
+		{"a relative hint in words", http.StatusTooManyRequests, `{"error":{"message":"rate limited, try again in 1 second"}}`, nil, http.StatusTooManyRequests, "upstream 429: rate limited, try again in 1 second"},
+		{"a 402 with no readable datetime", http.StatusPaymentRequired, `{"error":{"message":"payment required"}}`, nil, http.StatusPaymentRequired, "upstream 402: payment required"},
 		{"a seconds-form Retry-After", http.StatusTooManyRequests, `{"error":{"message":"rate limited"}}`,
-			map[string]string{"Retry-After": "30"}, http.StatusTooManyRequests, "upstream 429"},
+			map[string]string{"Retry-After": "30"}, http.StatusTooManyRequests, "upstream 429: rate limited"},
 		{"an x-ratelimit-reset-requests relative hint", http.StatusTooManyRequests, `{"error":{"message":"rate limited"}}`,
-			map[string]string{"x-ratelimit-reset-requests": "1s", "x-ratelimit-reset-tokens": "6m0s"}, http.StatusTooManyRequests, "upstream 429"},
-		{"a retryDelay relative hint", http.StatusTooManyRequests, `{"error":{"message":"Resource has been exhausted, retryDelay: 32s"}}`, nil, http.StatusTooManyRequests, "upstream 429"},
+			map[string]string{"x-ratelimit-reset-requests": "1s", "x-ratelimit-reset-tokens": "6m0s"}, http.StatusTooManyRequests, "upstream 429: rate limited"},
+		{"a retryDelay relative hint", http.StatusTooManyRequests, `{"error":{"message":"Resource has been exhausted, retryDelay: 32s"}}`, nil, http.StatusTooManyRequests, "upstream 429: Resource has been exhausted, retryDelay: 32s"},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -260,8 +260,8 @@ func TestProviderLimitPatternSets(t *testing.T) {
 		t.Fatalf("the default wording under the custom set = %d %q, want the plain passthrough",
 			rec.StatusCode, rec.Header.Get(factorygateway.HeaderDecision))
 	}
-	if rows := store.auditRows(); len(rows) == 0 || rows[len(rows)-1].Reason != "upstream 429" {
-		t.Fatalf("audit rows %+v, want upstream 429", rows)
+	if rows := store.auditRows(); len(rows) == 0 || rows[len(rows)-1].Reason != "upstream 429: Usage limit reached for 5 hour. Your limit will reset at 2026-11-15 01:04:50" {
+		t.Fatalf("audit rows %+v, want upstream 429 with the provider's words", rows)
 	}
 
 	// an entry with no patterns freezes on the default set's shapes
