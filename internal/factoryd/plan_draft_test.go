@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
@@ -407,9 +408,9 @@ func TestEveryRefusalKeepsADraft(t *testing.T) {
 		"a question over its bound": {func(t *testing.T) (*Runner, *fakeStore, string) {
 			r, store, _ := draftRig(t)
 			long := testPlan()
-			long.Questions = []PlanQuestion{{Text: strings.Repeat("x", MaxQuestion+1), Choices: []string{"a", "b"}}}
+			long.Questions = []PlanQuestion{{Text: "x", Choices: []string{"a", "b"}, Grounds: strings.Repeat("x", answers.MaxQuestion+1)}}
 			return r, store, planJSON(t, long)
-		}, "question 1: text is over"},
+		}, "question 1: grounds is over"},
 		"a criterion changed under its id": {func(t *testing.T) (*Runner, *fakeStore, string) {
 			r, store, _ := draftRig(t)
 			if res, err := fileWholePlan(r, context.Background(), "t-plan", planJSON(t, testPlan())); err != nil || res.Revision != 1 {

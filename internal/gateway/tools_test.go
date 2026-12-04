@@ -2381,16 +2381,18 @@ func TestFileMapRefusesMoreDirectoriesThanTheBound(t *testing.T) {
 
 // The planner's five filing tools hand their answer over as filed, each with
 // the schema of its answer type: a stored part is the session's answer, a
-// refusal of the field's own enum never reaches factoryd, and factoryd's
+// refusal of a field's own rule in the schema (an enum, a required field, a
+// length, a count, a pattern) never reaches factoryd, and factoryd's
 // findings come back into the session.
 func TestPlannerFilingTools(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	card := map[string]any{"key": "links-api", "role": "feature", "title": "t", "why": "w", "summary": "s", "brief": "b", "acceptance": []any{map[string]any{"text": "x"}}, "size": "small"}
+	green := map[string]any{"id": "all_green", "kind": "invariant", "suite": "./...", "promise": "the tests stay green"}
 	for tool, args := range map[string]map[string]any{
 		policy.ToolFileSpec:     {"spec": map[string]any{"outcome": "o", "deploy": false}, "summary": "s"},
-		policy.ToolFileCriteria: {"criteria": []any{map[string]any{"id": "all_green", "kind": "invariant", "suite": "./..."}}},
+		policy.ToolFileCriteria: {"criteria": []any{green}},
 		policy.ToolFileCards:    {"cards": []any{card}},
-		policy.ToolFileReplan:   {"spec": map[string]any{"outcome": "o", "deploy": true}, "summary": "s", "cards": []any{card}, "criteria": []any{map[string]any{"id": "all_green", "kind": "invariant", "suite": "./..."}}},
+		policy.ToolFileReplan:   {"spec": map[string]any{"outcome": "o", "deploy": true}, "summary": "s", "cards": []any{card}, "criteria": []any{green}},
 		policy.ToolFileRevert:   {"cards": []any{map[string]any{"key": "links-api", "reason": "the redirects break"}}},
 	} {
 		before := len(e.answers.in)
@@ -2419,6 +2421,41 @@ func TestPlannerFilingTools(t *testing.T) {
 	}
 	if len(e.answers.in) != before {
 		t.Fatalf("a spec without deploy was handed over: %v", e.answers.in[before:])
+	}
+	with := func(m map[string]any, k string, v any) map[string]any {
+		out := maps.Clone(m)
+		out[k] = v
+		return out
+	}
+	question := map[string]any{"text": "Which order?", "choices": []any{"Oldest first", "Newest first"}, "changes": []any{"weeks[0] is the oldest", "weeks[0] is this week"},
+		"recommended": "Oldest first", "grounds": "A series reads in calendar order."}
+	spec := func(q map[string]any) map[string]any {
+		return map[string]any{"spec": map[string]any{"outcome": "o", "deploy": false}, "summary": "s", "questions": []any{q}}
+	}
+	for _, tt := range []struct {
+		name, tool string
+		args       map[string]any
+		names      string
+	}{
+		{"a promise over 80 characters", policy.ToolFileCriteria, map[string]any{"criteria": []any{with(green, "promise", strings.Repeat("p", 81))}}, "/properties/promise: maxLength"},
+		{"a criterion with no promise", policy.ToolFileCriteria, map[string]any{"criteria": []any{map[string]any{"id": "all_green", "kind": "invariant", "suite": "./..."}}}, `required: missing properties: ["promise"]`},
+		{"an id of 33 characters", policy.ToolFileCriteria, map[string]any{"criteria": []any{with(green, "id", "a"+strings.Repeat("b", 32))}}, "/properties/id: pattern"},
+		{"an id with a capital", policy.ToolFileCriteria, map[string]any{"criteria": []any{with(green, "id", "Links_api")}}, "/properties/id: pattern"},
+		{"11 criteria", policy.ToolFileCriteria, map[string]any{"criteria": slices.Repeat([]any{green}, 11)}, "/properties/criteria: maxItems"},
+		{"11 criteria in a replan", policy.ToolFileReplan, map[string]any{"spec": map[string]any{"outcome": "o", "deploy": true}, "summary": "s", "cards": []any{card},
+			"criteria": slices.Repeat([]any{green}, 11)}, "/properties/criteria: maxItems"},
+		{"a change line over 100 characters", policy.ToolFileSpec, spec(with(question, "changes", []any{strings.Repeat("c", 101), "weeks[0] is this week"})), "/properties/changes/items: maxLength"},
+		{"a choice over 60 characters", policy.ToolFileSpec, spec(with(question, "choices", []any{strings.Repeat("o", 61), "Newest first"})), "/properties/choices/items: maxLength"},
+		{"a question over 300 characters", policy.ToolFileSpec, spec(with(question, "text", strings.Repeat("q", 301))), "/properties/text: maxLength"},
+		{"a card summary over 600 characters", policy.ToolFileCards, map[string]any{"cards": []any{with(card, "summary", strings.Repeat("s", 601))}}, "/properties/summary: maxLength"},
+		{"a why line over 160 characters", policy.ToolFileCards, map[string]any{"cards": []any{with(card, "why", strings.Repeat("w", 161))}}, "/properties/why: maxLength"},
+	} {
+		if text, isErr := e.call(t, tt.tool, tt.args); !isErr || !strings.Contains(text, tt.names) {
+			t.Errorf("%s: %q (%v), want a refusal naming %q", tt.name, text, isErr, tt.names)
+		}
+		if len(e.answers.in) != before {
+			t.Fatalf("%s was handed over: %v", tt.name, e.answers.in[before:])
+		}
 	}
 	e.answers.res = AnswerFiled{Findings: []string{"plan: card links-api: brief empty"}}
 	text, isErr := e.call(t, policy.ToolFileCards, map[string]any{"cards": []any{card}})

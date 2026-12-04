@@ -11,6 +11,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/doclinks"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -91,7 +92,7 @@ const (
 	titleMax   = 70
 	askMax     = 110
 	whyMax     = policy.WhyMax
-	summaryMax = 600
+	summaryMax = answers.MaxCardSummary
 )
 
 // The patterns a card's text is read by, at its door and where the

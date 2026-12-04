@@ -36,22 +36,17 @@ func TestPromiseIsChecked(t *testing.T) {
 	if got := file(func(*Plan) {}); len(got) != 0 {
 		t.Fatalf("a plan whose every criterion holds its promise is refused: %q", got)
 	}
-	long := strings.Repeat("a", 81)
 	for _, tc := range []struct {
 		name    string
 		promise string
 		want    string
 	}{
 		{"none", "", "plan: criterion redirect_302: promise empty: write the claim in plain words for a human who did not read the plan, at most 80 characters"},
-		{"81 runes", long, "plan: criterion redirect_302: promise has 81 characters, at most 80"},
 	} {
 		got := file(func(p *Plan) { p.Criteria[1].Promise = tc.promise })
 		if !slices.Equal(got, []string{tc.want}) {
 			t.Errorf("%s: findings %q, want %q", tc.name, got, tc.want)
 		}
-	}
-	if got := file(func(p *Plan) { p.Criteria[1].Promise = strings.Repeat("ü", 80) }); len(got) != 0 {
-		t.Errorf("an 80-rune promise is refused: %q", got)
 	}
 	four := file(func(p *Plan) {
 		p.Questions = []PlanQuestion{{Text: "Which rows does the feed read?", Choices: []string{"One day", "One week", "One month", "Every row"},
