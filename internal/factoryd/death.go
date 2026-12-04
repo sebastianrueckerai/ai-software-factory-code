@@ -31,6 +31,7 @@ const (
 	RuleDeleted          DeathRule = "deleted"
 	RuleMemoryLimit      DeathRule = "memory_limit"
 	RuleStorageLimit     DeathRule = "storage_limit"
+	RuleDeadline         DeathRule = "deadline"
 	RuleNone             DeathRule = "none"
 )
 
@@ -194,6 +195,10 @@ func Classify(f DeathFacts) DeathRecord {
 			return set(DeathOwnLimit, RuleStorageLimit)
 		}
 	}
+	if f.Pod.Reason == "DeadlineExceeded" {
+		// the kubelet ends a pod at its activeDeadlineSeconds
+		return set(DeathOwnLimit, RuleDeadline)
+	}
 	return r
 }
 
@@ -254,6 +259,8 @@ func (r DeathRecord) Short() string {
 		return "the pod reached its memory limit"
 	case RuleStorageLimit:
 		return "the pod passed its storage limit"
+	case RuleDeadline:
+		return "the pod reached its time limit"
 	}
 	return "no cluster cause found"
 }

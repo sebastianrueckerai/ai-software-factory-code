@@ -4950,12 +4950,21 @@ func TestWaitChecksRerunsAPlatformKillTwice(t *testing.T) {
 }
 
 // A job killed by its own pod's limit is not re-run, and its note names
-// the limit with its value when the record holds one.
+// the limit with its value when the record holds one. A pod that reached
+// its deadline was killed by its own time limit: its runner died, and the
+// job's note says so.
 func TestWaitChecksNeverRerunsAnOwnLimitKill(t *testing.T) {
+	// the record of a pod the kubelet ended at its deadline, as Classify
+	// writes it from the pod's reason
+	deadline := deathFacts()
+	deadline.Pod.Reason = "DeadlineExceeded"
+	logs := map[string]string{"deadline": "=== RUN   TestSlow\n"}
 	for name, tc := range map[string]struct {
 		rec  DeathRecord
 		want string
 	}{
+		"deadline": {Classify(deadline),
+			`job "check" of CI run 7 was killed (` + runnerDiedMarker + `): the pod reached its time limit, which is the job's own use, so no re-run follows`},
 		"memory": {DeathRecord{Class: DeathOwnLimit, Rule: RuleMemoryLimit, Limit: "5Gi"},
 			`job "check" of CI run 7 was killed (signal: killed): the pod reached its 5 GiB memory limit, which is the job's own use, so no re-run follows`},
 		"storage": {DeathRecord{Class: DeathOwnLimit, Rule: RuleStorageLimit, Resource: "tmp", Limit: "4Gi"},
@@ -4966,7 +4975,7 @@ func TestWaitChecksNeverRerunsAnOwnLimitKill(t *testing.T) {
 		r, fj, _ := killedRig(t, []string{killedFail},
 			[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 1}},
 			[]ActionJob{{ID: 11, Name: "check", Status: "failure", Attempt: 2}})
-		fj.jobLogs["11/1"] = openedBy(runnerUUID(21), "go vet ./...\nsignal: killed\n")
+		fj.jobLogs["11/1"] = openedBy(runnerUUID(21), cmp.Or(logs[name], "go vet ./...\nsignal: killed\n"))
 		fj.jobLogs["11/2"] = "--- FAIL: TestX\nFAIL\n"
 		killedDeaths(r, map[string]DeathRecord{runnerUUID(21): tc.rec})
 		res := waitChecksOf(t, r)

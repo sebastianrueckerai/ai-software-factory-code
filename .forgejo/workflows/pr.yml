@@ -44,6 +44,9 @@ jobs:
   # reports every fault.
   check:
     runs-on: pr-untrusted
+    # The runner ends the job before the kubelet ends its pod at its
+    # 60-minute deadline, so the log says the job ran out of time.
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - name: gofmt names the files it would change

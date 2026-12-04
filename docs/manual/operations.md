@@ -50,13 +50,17 @@ Its steps run in this order: gofmt, `go vet`, gosec, govulncheck, the
 tests of the selected packages, and the store tests of the rolled
 release. Each step after gofmt runs when a step before it failed, so one
 run names every fault. The steps share one checkout, one module download
-and the packages that `go vet` compiled. Main's `ci.yml` runs the same
-checks in its own job `check`. The checks gate compares a red `check` of
-a pull request with main's red `check`. It says the failure is on main
-too only when main's job failed the same way: each test that fails on
-the pull request fails on main, and each failed step that names no test
-failed on main under its own name. When main fails another way, or its
-job cannot be read, the finding stays the pull request's own.
+and the packages that `go vet` compiled. The job ends itself after 55
+minutes (`timeout-minutes`), before its pod's deadline of 60 minutes, so
+the runner writes the end into the log.
+
+Main's `ci.yml` runs the same checks in its own job `check`. The checks
+gate compares a red `check` of a pull request with main's red `check`.
+It says the failure is on main too only when main's job failed the same
+way: each test that fails on the pull request fails on main, and each
+failed step that names no test failed on main under its own name. When
+main fails another way, or its job cannot be read, the finding stays the
+pull request's own.
 
 The last step of the job `check` holds the rule that a migration only
 adds (policy.md). It tests only when a pull request changes a migration
@@ -254,7 +258,9 @@ the `buildctl` session) and the build cache on tcp 5000; nothing else, `169.254.
 the covert channel named above, accepted as the price of a usable Go
 toolchain). The namespace and the
 ephemeral runner registration are torn down when the pod finishes or its
-60-minute deadline passes. A pod that cannot pull its image
+60-minute deadline passes. A job whose pod reaches that deadline gets no
+re-run: the deadline is the job's own limit, and the red check's finding
+says so. A pod that cannot pull its image
 (`ErrImagePull` or `ImagePullBackOff` for more than 3 minutes since the
 spawner first saw it) is torn down too, so its storage frees, and its job
 gets a new pod with a new copy of the pull secret; after 3 such pods the
