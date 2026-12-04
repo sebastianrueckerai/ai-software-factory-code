@@ -3124,10 +3124,17 @@ func retryForbidden(ctx context.Context, do func() error) error {
 // internal/factoryd peaks at 3.7 GB in one process even under a 1500MiB
 // GOMEMLIMIT (5.9 GB without one), the harness runs beside it, and a
 // cgroup OOM kills the whole container with the session's unpushed work.
-// 4Gi requested: the p99 of the session pods' peak working set over 28
-// days (15 Oct to 12 Nov 2026, 611 pods) is 4088 MiB (p50 1653, p95
-// 3845), and the scheduler must see what a session uses.
+// A sandbox pod requests what its step's size (prompts.SmallSession) was
+// measured to use, so the scheduler sees it: over the 30 days to
+// 2026-12-03 (846 session pods) the planner steps and the repo map peaked
+// at 0.83 GiB of memory and 0.44 GiB of disk and used 0.2 to 0.3 core on
+// average; a coding session peaked at about 4 GiB of memory (p99 4088
+// MiB), at most 6.84 GiB of disk, and used 0.4 to 0.8 core. The limits and
+// the emptyDirs' sizeLimits stay the hard stop. sandboxRequests is the
+// LimitRange's default for a container that names none.
 var (
+	sessionSmall    = map[string]any{"cpu": "250m", "memory": "1Gi", "ephemeral-storage": "2Gi"}
+	sessionDefault  = map[string]any{"cpu": "500m", "memory": "4Gi", "ephemeral-storage": "7Gi"}
 	sandboxRequests = map[string]any{"cpu": "250m", "memory": "4Gi"}
 	sandboxLimits   = map[string]any{"cpu": "2", "memory": "8Gi"}
 
@@ -3405,7 +3412,7 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 	clone["env"] = cloneEnv
 	clone["volumeMounts"] = []any{map[string]any{"name": "workspace", "mountPath": "/workspace"}, harnessMount()}
 	spec["initContainers"] = append(spec["initContainers"].([]any), clone)
-	return requestEmptyDirs(pod)
+	return pod
 }
 
 // TrackNeed is what the session pods of a card on track request of a node:
@@ -3424,7 +3431,7 @@ func (r *Runner) TrackNeed(track string) podNeed {
 }
 
 func (r *Runner) sessionNeed(step string) podNeed {
-	return podNeedOf(requestEmptyDirs(r.sandboxPodSpec(Task{}, step, "", "cache", nil, true)))
+	return podNeedOf(r.sandboxPodSpec(Task{}, step, "", "cache", nil, true))
 }
 
 // SessionNamespace is the namespace of the pods of task id's sessions.
@@ -3520,11 +3527,12 @@ func (r *Runner) sandboxPodSpec(t Task, step, image, cache string, env []map[str
 		map[string]any{"name": "GOFLAGS", "value": "-mod=mod -p=2"},
 		map[string]any{"name": "GOMEMLIMIT", "value": sandboxGoMemLimit})
 	labels := map[string]string{"app.kubernetes.io/name": "opencode-worker", "factory.ai/task": t.ID}
-	requests := sandboxRequests
+	requests := sessionDefault
 	if step != "" {
 		labels["factory.ai/step"] = step
-		requests = maps.Clone(sandboxRequests)
-		requests["memory"] = prompts.SessionMemory(step)
+	}
+	if prompts.SmallSession(step) {
+		requests = sessionSmall
 	}
 	return map[string]any{
 		"metadata": map[string]any{"labels": labels},
@@ -3570,9 +3578,10 @@ func (r *Runner) sandboxPodSpec(t Task, step, image, cache string, env []map[str
 	}
 }
 
-// requestEmptyDirs has pod request, as ephemeral-storage, the sum of its
-// emptyDir sizeLimits (each in whole Gi), so the scheduler counts what
-// they may fill against a node's allocatable. Its one container and its
+// requestEmptyDirs has a CI or upstream copy pod request, as
+// ephemeral-storage, the sum of its emptyDir sizeLimits (each in whole
+// Gi), so the scheduler counts what they may fill against a node's
+// allocatable. Its one container and its
 // init containers each request it, as they share every other request: a
 // pod's request is the larger of its init containers' and its containers'
 // sum, so the pod's is the sum.

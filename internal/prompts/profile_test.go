@@ -73,8 +73,8 @@ func TestProfileRules(t *testing.T) {
 		"a tool in two tiers":       {"chat: []", "chat: [card]\n  rare: [card]", `step x: chat tool "card" is in tools.chat and tools.rare`},
 		"rare with no core":         {"chat: []", "chat: []\n  rare: [board]", "step x: tools.rare and tools.attached need tools.chat and no tools.builtin: they are the console chat's tiers"},
 		"chat with no tool budget":  {"chat: []", "chat: [card]", "step x: budget_tool_words is 0 with 1 chat tools, want the most words its chat tools hold, and 0 without chat tools"},
-		"memory not a request":      {"budget_words: 10", "budget_words: 10\nmemory: 2Gi", `step x: memory "2Gi", want 1Gi, 4Gi or none (4Gi)`},
-		"memory with no harness":    {"budget_words: 10", "budget_words: 10\nmemory: 1Gi", "step x: memory needs tools.builtin: only a harness session has a pod"},
+		"size not a size":           {"budget_words: 10", "budget_words: 10\nsize: large", `step x: size "large", want small or none (the default size)`},
+		"size with no harness":      {"budget_words: 10", "budget_words: 10\nsize: small", "step x: size needs tools.builtin: only a harness session has a pod"},
 		"a tool budget, no chat":    {"budget_words: 10", "budget_words: 10\nbudget_tool_words: 5", "step x: budget_tool_words is 5 with 0 chat tools, want the most words its chat tools hold, and 0 without chat tools"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -99,13 +99,13 @@ func TestStepNameIsTheFileName(t *testing.T) {
 	}
 }
 
-func TestSessionMemoryIsTheProfilesOrHeavy(t *testing.T) {
-	for step, want := range map[string]string{
-		"planner-spec": "1Gi", "planner-criteria": "1Gi", "planner-cards": "1Gi", "repo-map": "1Gi",
-		"coding": "4Gi", "coding-card": "4Gi", "planner-replan": "1Gi", "planner-revert": "1Gi", "no-such-step": "4Gi",
+func TestSmallSessionsAreThePlannerStepsTheMapAndScreening(t *testing.T) {
+	for step, want := range map[string]bool{
+		"planner-spec": true, "planner-criteria": true, "planner-cards": true, "planner-replan": true, "planner-revert": true,
+		"repo-map": true, "screening": true, "coding": false, "coding-card": false, "prover": false, "no-such-step": false,
 	} {
-		if got := SessionMemory(step); got != want {
-			t.Errorf("SessionMemory(%s) = %s, want %s", step, got, want)
+		if got := SmallSession(step); got != want {
+			t.Errorf("SmallSession(%s) = %v, want %v", step, got, want)
 		}
 	}
 }

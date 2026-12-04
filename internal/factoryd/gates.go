@@ -1491,7 +1491,7 @@ func (r *Runner) runnerPodSpec(t Task, repo Repo, ref, commit, at string, mode [
 		fetch["env"] = append(fetch["env"].([]map[string]any), map[string]any{"name": "CHECKOUT_SHA", "value": at})
 	}
 	spec["initContainers"] = append(spec["initContainers"].([]any), fetch)
-	return requestEmptyDirs(pod)
+	return pod
 }
 
 // The model review reads a diff in as many parts of limits.review_diff_kib

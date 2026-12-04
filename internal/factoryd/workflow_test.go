@@ -3212,7 +3212,7 @@ func providerBackoffs(h *workflowHarness) *[]int {
 }
 
 // podPendingWhy is why a session's pod never started: the scheduler found
-// no node with the ephemeral-storage its emptyDirs request.
+// no node with the ephemeral-storage the pod requests.
 func podPendingWhy(session string) string {
 	return "pod worker-" + session + " still pending after 10m0s: Unschedulable: 0/3 nodes are available: 3 Insufficient ephemeral-storage."
 }

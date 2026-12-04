@@ -61,9 +61,9 @@ func capacity(room *nodeRoom, holders []Task, track string) int {
 // Three nodes of production memory (13240272Ki, 12.627Gi), 250 GiB of
 // storage and 4 CPU; the runner pod takes 1Gi, 15 GiB and 1000m of each.
 // Memory left per node is 11.627Gi = 12191696Ki, storage 235 GiB, CPU 3000m.
-// A heavy session (4Gi = 4194304Ki, 22 GiB, 250m): memory gives 2, storage
-// 10, CPU 12, so 2 per node and 6 in all. A light one (1Gi): memory 11,
-// storage 10, CPU 12, so 10 per node and 30 in all.
+// A heavy session (4Gi = 4194304Ki, 7 GiB, 500m): memory gives 2, storage
+// 33, CPU 6, so 2 per node and 6 in all. A light one (1Gi, 2 GiB, 250m):
+// memory 11, storage 117, CPU 12, so 11 per node and 33 in all.
 func threeNodes() *fakeKube {
 	kube := newFakeKube()
 	for _, n := range []string{"a", "b", "c"} {
@@ -77,20 +77,20 @@ func TestAdmissionHoldsMoreLightCardsThanHeavyOnes(t *testing.T) {
 	if got := capacity(room, nil, "heavy"); got != 6 {
 		t.Errorf("heavy cards admitted = %d, want 6 (2 per node)", got)
 	}
-	if got := capacity(room, nil, "light"); got != 30 {
-		t.Errorf("light cards admitted = %d, want 30 (10 per node)", got)
+	if got := capacity(room, nil, "light"); got != 33 {
+		t.Errorf("light cards admitted = %d, want 33 (11 per node)", got)
 	}
 }
 
 // Four heavy cards hold slots, placed two on a and two on b. a and b have
-// 12191696Ki - 8388608Ki = 3803088Ki (3.63Gi) of memory and 235 - 44 = 191
-// GiB of storage left, so 3 light cards each; c holds 10: 16 in all. Heavy
+// 12191696Ki - 8388608Ki = 3803088Ki (3.63Gi) of memory and 2000m of CPU
+// left, so 3 light cards each by memory; c holds 11: 17 in all. Heavy
 // cards: only c's 2 are left.
 func TestAdmissionPlacesEachHolderOnANodeBeforeTheNewCard(t *testing.T) {
 	room := roomOf(t, threeNodes())
 	holders := []Task{holder("h1", "heavy"), holder("h2", "heavy"), holder("h3", "heavy"), holder("h4", "heavy")}
-	if got := capacity(room, holders, "light"); got != 16 {
-		t.Errorf("light cards beside 4 heavy = %d, want 16 (3 + 3 + 10)", got)
+	if got := capacity(room, holders, "light"); got != 17 {
+		t.Errorf("light cards beside 4 heavy = %d, want 17 (3 + 3 + 11)", got)
 	}
 	if got := capacity(room, holders, "heavy"); got != 2 {
 		t.Errorf("heavy cards beside 4 heavy = %d, want 2", got)
@@ -148,12 +148,12 @@ func TestAdmissionIsBoundByTheScarcestResource(t *testing.T) {
 		repos []CIRepo
 		want  int
 	}{
-		// (50-15)/22 = 1 against 7 by memory
-		{"storage", NodeStorage{Allocatable: 50 * gib, AllocatableCPU: 8000, AllocatableMemory: big}, nil, 1},
-		// (1500-1000)/250 = 2 against 6 by memory and 20 by storage
-		{"cpu", NodeStorage{Allocatable: 500 * gib, AllocatableCPU: 1500, AllocatableMemory: big}, nil, 2},
-		// 85 - 20 reserve (two caches of 10 GiB) - 15 = 50 -> 2; without the reserve 70/22 = 3
-		{"reserve", NodeStorage{Allocatable: 85 * gib, AllocatableCPU: 8000, AllocatableMemory: big}, []CIRepo{{Cache: "c", AgentCache: "a", CacheGiB: 10}}, 2},
+		// (50-15)/7 = 5 against 12 by memory
+		{"storage", NodeStorage{Allocatable: 50 * gib, AllocatableCPU: 8000, AllocatableMemory: big}, nil, 5},
+		// (1500-1000)/500 = 1 against 6 by memory and 68 by storage
+		{"cpu", NodeStorage{Allocatable: 500 * gib, AllocatableCPU: 1500, AllocatableMemory: big}, nil, 1},
+		// 85 - 20 reserve (two caches of 10 GiB) - 15 = 50 -> 7; without the reserve 70/7 = 10
+		{"reserve", NodeStorage{Allocatable: 85 * gib, AllocatableCPU: 8000, AllocatableMemory: big}, []CIRepo{{Cache: "c", AgentCache: "a", CacheGiB: 10}}, 7},
 		// less than the runner pod's room: none, never negative
 		{"no room", NodeStorage{Allocatable: 10 * gib, AllocatableCPU: 8000, AllocatableMemory: big}, nil, 0},
 	} {

@@ -1212,8 +1212,8 @@ func TestRunSessionHappyPathPushesInOwnSandbox(t *testing.T) {
 	if sc["readOnlyRootFilesystem"] != true || sc["runAsNonRoot"] != true || sc["allowPrivilegeEscalation"] != false {
 		t.Fatalf("container securityContext = %v", sc)
 	}
-	// ephemeral-storage: workspace 4, home 1, tmp 8, the harness 1 and the module cache 8
-	if res := fmt.Sprint(container["resources"]); res != "map[limits:map[cpu:2 memory:8Gi] requests:map[cpu:250m ephemeral-storage:22Gi memory:4Gi]]" {
+	// the default size: 500m, 4Gi and 7Gi of ephemeral storage; the limits are the hard stop
+	if res := fmt.Sprint(container["resources"]); res != "map[limits:map[cpu:2 memory:8Gi] requests:map[cpu:500m ephemeral-storage:7Gi memory:4Gi]]" {
 		t.Fatalf("container resources = %s", res)
 	}
 	if dns := fmt.Sprint(spec["dnsConfig"]); dns != "map[options:[map[name:ndots value:1]]]" {
@@ -2658,7 +2658,7 @@ func TestAwaitPodStartEndsOnlyAtAWaitNoWaitPasses(t *testing.T) {
 			containers: []ContainerState{{Name: "clone", State: "terminated", Reason: "Completed"}, {Name: "worker", State: "waiting", Reason: "ContainerCreating"}}},
 		{name: "unschedulable",
 			conditions: []PodCondition{{Type: "PodScheduled", Status: "False", Reason: "Unschedulable", Message: "0/3 nodes are available: 3 Insufficient memory."}}},
-		// the ephemeral-storage its emptyDirs request (requestEmptyDirs)
+		// the ephemeral-storage the pod requests
 		{name: "unschedulable for disk",
 			conditions: []PodCondition{{Type: "PodScheduled", Status: "False", Reason: "Unschedulable", Message: "0/3 nodes are available: 1 Insufficient cpu, 3 Insufficient ephemeral-storage."}}},
 	} {
@@ -7494,28 +7494,57 @@ func offersReplan(tool CheckinTool) bool {
 	return tool.Name == CheckinAnswerTool && slices.Contains(enum, CheckReplan)
 }
 
-// A session pod carries its step as a label and requests its step's memory:
-// 1Gi for planner-cards, 4Gi for coding-card, 8Gi limit for both.
-func TestSessionPodCarriesItsStepAndItsStepsMemory(t *testing.T) {
+// A session pod carries its step and requests its step's size: a small
+// step (the planner steps, the repo map, screening) 250m, 1Gi and 2Gi of
+// ephemeral storage, every other step 500m, 4Gi and 7Gi, on its container
+// and its init containers alike. The limits stay 2 CPUs and 8Gi, and the
+// emptyDirs' sizeLimits 4, 1, 8, 1 and the module cache's 8 GiB are the
+// hard stop.
+func TestSessionPodRequestsItsStepsSize(t *testing.T) {
 	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
 	task := Task{ID: "t1", Repository: "linkshort/linkshort"}
-	for step, want := range map[string]string{"planner-cards": "1Gi", "coding-card": "4Gi", "planner-replan": "1Gi"} {
-		pod := r.workerPodSpec(task, sessionSpec{id: "s-1", step: step})
-		labels := pod["metadata"].(map[string]any)["labels"].(map[string]string)
-		res := pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["resources"].(map[string]any)
-		if labels["factory.ai/step"] != step || labels["factory.ai/task"] != "t1" {
-			t.Errorf("%s: labels %v", step, labels)
+	small := map[string]any{"cpu": "250m", "memory": "1Gi", "ephemeral-storage": "2Gi"}
+	coding := map[string]any{"cpu": "500m", "memory": "4Gi", "ephemeral-storage": "7Gi"}
+	for name, c := range map[string]struct {
+		pod  map[string]any
+		step string
+		want map[string]any
+	}{
+		"planner-cards": {r.workerPodSpec(task, sessionSpec{id: "s-1", step: "planner-cards", cache: "cache-agent-linkshort"}), "planner-cards", small},
+		"repo-map":      {r.workerPodSpec(task, sessionSpec{id: "s-1", step: "repo-map", cache: "cache-agent-linkshort"}), "repo-map", small},
+		"screening":     {r.workerPodSpec(task, sessionSpec{id: "s-1", step: "screening"}), "screening", small},
+		"coding-card":   {r.workerPodSpec(task, sessionSpec{id: "s-1", step: "coding-card", cache: "cache-agent-linkshort"}), "coding-card", coding},
+		"prover":        {r.workerPodSpec(task, sessionSpec{id: "s-1", step: "prover"}), "prover", coding},
+		"no step":       {r.workerPodSpec(task, sessionSpec{id: "s-1", cache: "cache-agent-linkshort"}), "", coding},
+		"reproduction":  {r.reproPodSpec(task, Repo{Owner: "linkshort", Name: "linkshort"}, pullRef(1), "c1", ""), "", coding},
+	} {
+		labels := c.pod["metadata"].(map[string]any)["labels"].(map[string]string)
+		if labels["factory.ai/step"] != c.step || labels["factory.ai/task"] != "t1" {
+			t.Errorf("%s: labels %v", name, labels)
 		}
-		if got := res["requests"].(map[string]any)["memory"]; got != want {
-			t.Errorf("%s: memory request %v, want %s", step, got, want)
-		}
-		if got := res["limits"].(map[string]any)["memory"]; got != "8Gi" {
-			t.Errorf("%s: memory limit %v, want 8Gi", step, got)
-		}
-		if sandboxRequests["memory"] != "4Gi" {
-			t.Fatalf("a pod's request changed the shared default: %v", sandboxRequests)
+		spec := c.pod["spec"].(map[string]any)
+		for _, list := range []string{"initContainers", "containers"} {
+			for _, ct := range spec[list].([]any) {
+				res := ct.(map[string]any)["resources"].(map[string]any)
+				if got := res["requests"]; !reflect.DeepEqual(got, c.want) {
+					t.Errorf("%s: %s requests %v, want %v", name, ct.(map[string]any)["name"], got, c.want)
+				}
+				if got := res["limits"]; !reflect.DeepEqual(got, map[string]any{"cpu": "2", "memory": "8Gi"}) {
+					t.Errorf("%s: %s limits %v, want 2 CPUs and 8Gi", name, ct.(map[string]any)["name"], got)
+				}
+			}
 		}
 	}
+	limits := map[string]string{}
+	for _, v := range r.workerPodSpec(task, sessionSpec{id: "s-1", cache: "cache-agent-linkshort"})["spec"].(map[string]any)["volumes"].([]any) {
+		if dir, ok := v.(map[string]any)["emptyDir"].(map[string]any); ok {
+			limits[v.(map[string]any)["name"].(string)] = dir["sizeLimit"].(string)
+		}
+	}
+	if want := map[string]string{"workspace": "4Gi", "home": "1Gi", "tmp": "8Gi", "harness": "1Gi", "modcache": "8Gi"}; !reflect.DeepEqual(limits, want) {
+		t.Errorf("emptyDir sizeLimits %v, want %v", limits, want)
+	}
+
 }
 
 // Every step of the plan track requests 1Gi, so a plan card needs 1Gi; the
