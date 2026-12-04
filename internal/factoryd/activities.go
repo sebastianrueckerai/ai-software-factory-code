@@ -2948,13 +2948,12 @@ func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string) (ChecksResu
 			return ChecksResult{}, err
 		}
 		activity.RecordHeartbeat(ctx, cs.State)
-		logOf := r.jobLogOf(ctx, t, repo)
-		res := checksResult(cs, r.forgejo.PublicURL, logOf)
+		res := checksResult(cs, r.forgejo.PublicURL, nil)
+		var notes []string
 		if res.State == ChecksFailure {
-			if unsettled, notes := r.killedChecks(ctx, t, repo, cs, logOf, &reran, waited); unsettled {
+			unsettled := false
+			if unsettled, notes = r.killedChecks(ctx, t, repo, cs, r.jobLogOf(ctx, t, repo), &reran, waited); unsettled {
 				res.State = ""
-			} else {
-				res.Findings = append(res.Findings, notes...)
 			}
 		}
 		if res.State == "" && !time.Now().Before(deadline) {
@@ -2962,7 +2961,9 @@ func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string) (ChecksResu
 		}
 		if res.State != "" {
 			if res.State == ChecksFailure {
-				r.annotateMainFailures(ctx, repo, &res)
+				res = checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo))
+				res.Findings = append(res.Findings, notes...)
+				r.annotateMainFailures(ctx, t, repo, cs, &res)
 			}
 			detail := map[string]any{"commit": sha, "state": res.State, "findings": res.Findings}
 			if len(reran) > 0 {
@@ -3002,10 +3003,10 @@ func (r *Runner) HeadChecks(ctx context.Context, taskID, sha string) (ChecksResu
 	if err != nil {
 		return ChecksResult{}, err
 	}
-	res := checksResult(cs, r.forgejo.PublicURL, r.jobLogOf(ctx, t, repo))
+	res := checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo))
 	switch res.State {
 	case ChecksFailure:
-		r.annotateMainFailures(ctx, repo, &res)
+		r.annotateMainFailures(ctx, t, repo, cs, &res)
 	case ChecksSuccess:
 	default:
 		res = ChecksResult{State: ChecksPending, Findings: pendingCheckFindings(sha, cs), NoRunner: noRunner(cs)}
@@ -3026,6 +3027,53 @@ func noRunner(cs CombinedStatus) bool {
 	return len(cs.Statuses) > 0 && !slices.ContainsFunc(cs.Statuses, func(s CommitStatus) bool {
 		return s.State != "pending" || s.Description != statusWaitsForRunner && s.Description != statusWaitsForJob
 	}) && slices.ContainsFunc(cs.Statuses, func(s CommitStatus) bool { return s.Description == statusWaitsForRunner })
+}
+
+// jobExcerptOf is excerptOf for a head's failed checks: the excerpt of a
+// check's job (jobLogBlocks), when its target is a job of an actions run of
+// the task's own repository (statusJob).
+func (r *Runner) jobExcerptOf(ctx context.Context, t Task, repo Repo) func(target string) (string, error) {
+	return func(target string) (string, error) {
+		token, j, err := r.statusJob(ctx, t, repo, target)
+		if err != nil {
+			log.Printf("task %s: job log %s: %v", t.ID, target, err)
+			return "", err
+		}
+		blocks, err := jobLogBlocks(ctx, r.forgejo, token, repo, j, r.Scrub.String)
+		if err != nil {
+			log.Printf("task %s: job log %s: %v", t.ID, target, err)
+			return "", err
+		}
+		return excerpt(blocks, jobLogMaxLines, jobLogMaxBytes), nil
+	}
+}
+
+// statusJob is the job a commit status's target names, which must be a job
+// of an actions run of the task's own repository
+// ("/owner/repo/actions/runs/{number}/jobs/{index}"), and the project's
+// Actions token that reads it. The index counts the run's jobs in the order
+// Forgejo lists them.
+func (r *Runner) statusJob(ctx context.Context, t Task, repo Repo, target string) (string, ActionJob, error) {
+	prefix := "/" + repo.Owner + "/" + repo.Name + "/actions/runs/"
+	run, index, ok := strings.Cut(strings.TrimPrefix(target, prefix), "/jobs/")
+	n, errRun := strconv.ParseInt(run, 10, 64)
+	i, errIndex := strconv.Atoi(index)
+	if !strings.HasPrefix(target, prefix) || !ok || errRun != nil || errIndex != nil {
+		return "", ActionJob{}, fmt.Errorf("target %q is no job of a run under %s", target, prefix)
+	}
+	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
+	if err != nil || !ok {
+		return "", ActionJob{}, fmt.Errorf("no project for %s (%v)", t.Repository, err)
+	}
+	token := r.forgejo.Access(p).Actions
+	jobs, err := r.runJobs(ctx, token, repo, n)
+	if err != nil {
+		return "", ActionJob{}, err
+	}
+	if i < 0 || i >= len(jobs) {
+		return "", ActionJob{}, fmt.Errorf("run %d lists %d jobs, no job %d", n, len(jobs), i)
+	}
+	return token, jobs[i], nil
 }
 
 // jobLogOf is logOf for a head's failed checks: the tail of a check's job
@@ -3177,11 +3225,11 @@ func ChecksGreen(cs CombinedStatus) bool { return checksResult(cs, "", nil).Stat
 
 // checksResult maps a combined status onto a verdict; empty means still
 // pending (no status reported yet counts as pending, not as success). For
-// each failed status, logOf's answer (nil skips fetching entirely, an
-// error just leaves the finding without a tail: a log factoryd cannot read
-// must not sink the whole check) has its last 40 lines, at most 4 KiB,
-// appended to the finding (backlog 85, design 4.4).
-func checksResult(cs CombinedStatus, baseURL string, logOf func(targetURL string) ([]byte, error)) ChecksResult {
+// each failed status, excerptOf's answer is appended to the finding (nil
+// skips fetching entirely, an error just leaves the finding without it: a
+// log factoryd cannot read must not sink the whole check; backlog 85,
+// design 4.4).
+func checksResult(cs CombinedStatus, baseURL string, excerptOf func(targetURL string) (string, error)) ChecksResult {
 	if len(cs.Statuses) == 0 {
 		return ChecksResult{}
 	}
@@ -3200,11 +3248,9 @@ func checksResult(cs CombinedStatus, baseURL string, logOf func(targetURL string
 				display = strings.TrimSuffix(baseURL, "/") + display
 			}
 			finding := fmt.Sprintf("check %q: %s — %s (%s)", s.Context, s.State, s.Description, display)
-			if logOf != nil && target != "" {
-				if log, err := logOf(target); err == nil {
-					if tail := logTail(log, jobLogMaxLines, jobLogMaxBytes); tail != "" {
-						finding += "\n" + tail
-					}
+			if excerptOf != nil && target != "" {
+				if tail, err := excerptOf(target); err == nil && tail != "" {
+					finding += "\n" + tail
 				}
 			}
 			res.Findings = append(res.Findings, finding)
@@ -3214,22 +3260,24 @@ func checksResult(cs CombinedStatus, baseURL string, logOf func(targetURL string
 	return ChecksResult{}
 }
 
-// mainFailureSuffix opens the note a head finding carries when the same
-// check fails on main too, closed with main's failing context and a
+// mainFailureSuffix opens the note a head finding carries when its check
+// fails on main the same way, closed with main's failing context and a
 // parenthesis: the defect is pre-existing there, not this card's (Stage
 // 19, finding 195).
 const mainFailureSuffix = " (also failing on main: "
 
 // annotateMainFailures reads main's state when a head run failed and marks
-// each finding whose check also fails on main — the check, not the context
-// name, for main does not run the pull request's workflow: a head reports
-// pr / test (pull_request) where main reports ci / test (push) — so the
-// agent's session and the supervisor's guidance point at the real defect
-// instead of the card. A main run that has not reported the check counts
-// as passing. Any error (no main branch, an unreadable status) logs and
-// leaves the findings as they are: a pre-existing red must never sink the
-// gate's verdict.
-func (r *Runner) annotateMainFailures(ctx context.Context, repo Repo, res *ChecksResult) {
+// each finding whose check fails on main the same way: main fails the same
+// check (the check, not the context name, for main does not run the pull
+// request's workflow: a head reports pr / check (pull_request) where main
+// reports ci / check (push)), and each of the head job's failures is one
+// of main's job's (sameFailures). So the agent's session and the
+// supervisor's guidance point at the real defect instead of the card. A
+// main run that has not reported the check counts as passing. Any error
+// (no main branch, an unreadable status or log) logs and leaves the
+// findings as they are: a pre-existing red must never sink the gate's
+// verdict.
+func (r *Runner) annotateMainFailures(ctx context.Context, t Task, repo Repo, head CombinedStatus, res *ChecksResult) {
 	mainSHA, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
 	if err != nil {
 		log.Printf("checks gate: main head of %s/%s: %v", repo.Owner, repo.Name, err)
@@ -3250,23 +3298,50 @@ func (r *Runner) annotateMainFailures(ctx context.Context, repo Repo, res *Check
 		return
 	}
 	for i, finding := range res.Findings {
-		if ctxName, _, ok := strings.Cut(strings.TrimPrefix(finding, `check "`), `"`); ok {
-			if mainCtx, onMain := failing[checkOf(ctxName)]; onMain {
-				res.Findings[i] += mainFailureSuffix + mainCtx + ")"
-			}
+		ctxName, _, ok := strings.Cut(strings.TrimPrefix(finding, `check "`), `"`)
+		if !ok {
+			continue
+		}
+		onMain, mainFails := failing[checkOf(ctxName)]
+		h := slices.IndexFunc(head.Statuses, func(s CommitStatus) bool { return s.Context == ctxName })
+		if mainFails && h >= 0 && r.sameFailures(ctx, t, repo, head.Statuses[h].TargetURL, onMain.TargetURL) {
+			res.Findings[i] += mainFailureSuffix + onMain.Context + ")"
 		}
 	}
 }
 
+// sameFailures says each failure of the head's job at headTarget is one of
+// the failures of main's job at mainTarget (failuresOf): false when either
+// is unknown.
+func (r *Runner) sameFailures(ctx context.Context, t Task, repo Repo, headTarget, mainTarget string) bool {
+	var sets [2]map[string]bool
+	for k, target := range []string{headTarget, mainTarget} {
+		token, j, err := r.statusJob(ctx, t, repo, target)
+		if err == nil {
+			sets[k], err = failuresOf(ctx, r.forgejo, token, repo, j)
+		}
+		if err != nil {
+			log.Printf("checks gate: failures of %s: %v", target, err)
+			return false
+		}
+	}
+	for f := range sets[0] {
+		if !sets[1][f] {
+			return false
+		}
+	}
+	return true
+}
+
 // failingChecks maps the check of each context a combined status reports
-// as failure or error to that context: main's failing context, which
-// closes the note a head finding carries, for main's context names the
-// push run, not the pull request's.
-func failingChecks(cs CombinedStatus) map[string]string {
-	by := map[string]string{}
+// as failure or error to that status: main's failing context closes the
+// note a head finding carries, for main's context names the push run, not
+// the pull request's, and its target is main's job.
+func failingChecks(cs CombinedStatus) map[string]CommitStatus {
+	by := map[string]CommitStatus{}
 	for _, s := range cs.Statuses {
 		if s.State == "failure" || s.State == "error" {
-			by[checkOf(s.Context)] = s.Context
+			by[checkOf(s.Context)] = s
 		}
 	}
 	return by
@@ -3286,7 +3361,7 @@ func checkOf(context string) string {
 	return check
 }
 
-// jobLogMaxLines and jobLogMaxBytes bound the log tail a finding carries
+// jobLogMaxLines and jobLogMaxBytes bound the excerpt a finding carries
 // (design 4.4): enough to show the failure, never enough to flood a
 // message.
 const (
@@ -3294,18 +3369,101 @@ const (
 	jobLogMaxBytes = 4096
 )
 
+// maxExcerptBlocks bounds the blocks of one job's excerpt. A pull request
+// writes its own workflow, so it decides how many steps fail.
+const maxExcerptBlocks = 4
+
+// logBlock is one part of a red job's excerpt: an opening line, empty for
+// none, and the log whose last lines it shows.
+type logBlock struct {
+	head string
+	log  string
+}
+
+// jobLogBlocks are the parts of the excerpt of job j's log at its attempt,
+// each scrubbed. Forgejo's own steps of the attempt say which failed: the
+// log of each failed step that wrote a line is a block, and the tail of the
+// whole log follows them when the runner died (runnerDied), for the kill
+// lies past the lines Forgejo gave its step. "Complete job", the last
+// step, carries the job's status and the runner's closing lines, so it is
+// never a failed step. A job with no failed step that wrote a line, or
+// whose steps Forgejo lists for another attempt or not at all, has the
+// tail of its whole log alone. The log itself never divides the excerpt:
+// a pull request writes it.
+func jobLogBlocks(ctx context.Context, f *Forgejo, token string, repo Repo, j ActionJob, scrub func(string) string) ([]logBlock, error) {
+	whole, err := f.ActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, wholeLog, mainLogRead)
+	if err != nil {
+		return nil, err
+	}
+	attempt, steps, err := f.ActionJobSteps(ctx, token, repo.Owner, repo.Name, j.ID)
+	if err != nil {
+		log.Printf("steps of job %s (%d) of %s/%s: %v", j.Name, j.ID, repo.Owner, repo.Name, err)
+	}
+	if attempt != j.Attempt {
+		steps = nil
+	}
+	var blocks []logBlock
+	for _, s := range steps[:max(0, len(steps)-1)] {
+		if s.Status != "failure" {
+			continue
+		}
+		body, err := f.ActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, s.Number, mainLogRead)
+		if err != nil {
+			log.Printf("log of step %d of job %s (%d) of %s/%s: %v", s.Number, j.Name, j.ID, repo.Owner, repo.Name, err)
+			continue
+		}
+		if strings.TrimSpace(string(body)) != "" {
+			blocks = append(blocks, logBlock{head: fmt.Sprintf("Step %q failed. Its last lines:", textutil.Truncate(oneLine(scrub(s.Name)), stepNameMax)), log: scrub(string(body))})
+		}
+	}
+	tail := logBlock{log: scrub(string(whole))}
+	switch {
+	case len(blocks) == 0:
+		return []logBlock{tail}, nil
+	case runnerDied(whole):
+		tail.head = "The runner died. The last lines of the job's log:"
+		blocks = append(blocks, tail)
+	}
+	return blocks, nil
+}
+
+// stepNameMax bounds a step's name in its block's opening line.
+const stepNameMax = 80
+
+// excerpt joins blocks, each its opening line over the last lines of its
+// log (logTail), at most maxLines lines and maxBytes bytes in all. Past
+// maxExcerptBlocks it keeps the first blocks and the last. Each block has
+// an even share of the lines and of the bytes and is cut from its own
+// front, so the long lines of one block never push out another. An
+// opening line that does not fit its block's share is left out.
+func excerpt(blocks []logBlock, maxLines, maxBytes int) string {
+	if len(blocks) > maxExcerptBlocks {
+		blocks = append(blocks[:maxExcerptBlocks-1:maxExcerptBlocks-1], blocks[len(blocks)-1])
+	}
+	n := len(blocks)
+	if n == 0 {
+		return ""
+	}
+	lines, size := maxLines/n, (maxBytes-(n-1))/n
+	parts := make([]string, 0, n)
+	for _, b := range blocks {
+		if b.head == "" || lines < 2 || len(b.head)+1 >= size {
+			parts = append(parts, logTail(b.log, lines, size))
+			continue
+		}
+		parts = append(parts, b.head+"\n"+logTail(b.log, lines-1, size-len(b.head)-1))
+	}
+	return strings.Join(parts, "\n")
+}
+
 // logTail is log's last maxLines lines, each with its leading Forgejo
 // Actions timestamp stripped, cut down to at most maxBytes by dropping
 // whole lines from the front: the kept text always starts at a line, never
 // mid-line. A single line past the byte cap on its own is cut hard at the
 // nearest UTF-8 rune boundary, since no line boundary can satisfy it.
-func logTail(log []byte, maxLines, maxBytes int) string {
-	lines := strings.Split(strings.TrimRight(string(log), "\n"), "\n")
-	if section := resultsSection(lines); len(section) > 0 {
-		lines = section
-	} else if len(lines) > maxLines {
-		lines = lines[len(lines)-maxLines:]
-	}
+func logTail(log string, maxLines, maxBytes int) string {
+	lines := strings.Split(strings.TrimRight(log, "\n"), "\n")
+	lines = lines[max(0, len(lines)-maxLines):]
 	for i, line := range lines {
 		lines[i] = stripLogTimestamp(line)
 	}
@@ -3322,26 +3480,6 @@ func logTail(log []byte, maxLines, maxBytes int) string {
 		tail = rest
 	}
 	return tail
-}
-
-// resultsSection is what a failed job's log says of its failure when it
-// has a scanner's shape: the bare "Results:" line through the "Summary:"
-// block its indented counts close. The per-file checking chatter before
-// the section and the runner's post-amble after it never reach a finding.
-// nil for a log without the shape, where the tail still speaks.
-func resultsSection(lines []string) []string {
-	start := slices.IndexFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "Results:" })
-	if start < 0 {
-		return nil
-	}
-	end := len(lines) - 1
-	if off := slices.IndexFunc(lines[start+1:], func(l string) bool { return strings.TrimSpace(l) == "Summary:" }); off >= 0 {
-		end = start + 1 + off
-		for j := end + 1; j < len(lines) && strings.HasPrefix(lines[j], "  "); j++ {
-			end = j
-		}
-	}
-	return lines[start : end+1]
 }
 
 // stripLogTimestamp removes line's leading RFC3339Nano timestamp and

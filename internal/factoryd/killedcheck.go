@@ -205,7 +205,7 @@ func (r *Runner) killedJob(ctx context.Context, token string, repo Repo, run int
 	if slices.ContainsFunc(*reran, func(n rerunNote) bool { return n.id == j.ID && n.Attempt > j.Attempt }) {
 		return true, "" // asked; Forgejo still lists the attempt
 	}
-	body, err := r.forgejo.ActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, mainLogRead)
+	body, err := r.forgejo.ActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, wholeLog, mainLogRead)
 	if err != nil {
 		log.Printf("checks gate: log of job %s of run %d: %v", j.Name, run, err)
 		return false, ""
@@ -286,7 +286,7 @@ func (r *Runner) jobDeath(ctx context.Context, token string, repo Repo, j Action
 	head := body
 	if len(body) >= mainLogRead {
 		var b bytes.Buffer
-		err := r.forgejo.ScanActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, logHeadRead, func(l string) { b.WriteString(l) })
+		err := r.forgejo.ScanActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, wholeLog, logHeadRead, func(l string) { b.WriteString(l) })
 		if err != nil && !errors.Is(err, ErrLogCut) {
 			log.Printf("checks gate: head of the log of job %s: %v", j.Name, err)
 		}

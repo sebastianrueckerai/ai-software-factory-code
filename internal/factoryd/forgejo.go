@@ -743,12 +743,52 @@ func (f *Forgejo) RerunActionJob(ctx context.Context, token, owner, repo string,
 	return err
 }
 
+// ActionStep is one step of a job's latest attempt as Forgejo 17's
+// actions/jobs/{job_id} lists it. Number 0 is "Set up job", the last
+// number is "Complete job", and the workflow's steps lie between. Number
+// is what jobLogPath's step takes.
+type ActionStep struct {
+	Number int64  `json:"number"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+// ActionJobSteps reads the steps of owner/repo's job jobID and the attempt
+// they belong to, the job's latest. A job no runner took lists none.
+func (f *Forgejo) ActionJobSteps(ctx context.Context, token, owner, repo string, jobID int64) (attempt int64, steps []ActionStep, err error) {
+	body, err := f.tokenCall(token)(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d", owner, repo, jobID), nil, http.StatusOK)
+	if err != nil {
+		return 0, nil, err
+	}
+	var job struct {
+		Attempt int64        `json:"attempt"`
+		Steps   []ActionStep `json:"steps"`
+	}
+	if err := json.Unmarshal(body, &job); err != nil {
+		return 0, nil, fmt.Errorf("forgejo job %d of %s/%s: %w", jobID, owner, repo, err)
+	}
+	return job.Attempt, job.Steps, nil
+}
+
+// wholeLog is jobLogPath's step for the job's whole log.
+const wholeLog = -1
+
+// jobLogPath is the API path of the log of owner/repo's job jobID at
+// attempt: the whole log, or only the lines of step number step.
+func jobLogPath(owner, repo string, jobID, attempt, step int64) string {
+	path := fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d/logs?attempt=%d", owner, repo, jobID, attempt)
+	if step != wholeLog {
+		path += fmt.Sprintf("&step=%d", step)
+	}
+	return path
+}
+
 // ActionJobLog reads the last tail bytes of the log of owner/repo's job
-// jobID at attempt through Forgejo's job log API: a suffix Range, which
-// the API serves, so a long log's head never crosses. A log cut there
-// starts mid-line.
-func (f *Forgejo) ActionJobLog(ctx context.Context, token, owner, repo string, jobID, attempt int64, tail int) ([]byte, error) {
-	return f.do(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d/logs?attempt=%d", owner, repo, jobID, attempt), nil, anySuccess, func(r *http.Request) {
+// jobID at attempt, or of its step (jobLogPath), through Forgejo's job log
+// API: a suffix Range, which the API serves, so a long log's head never
+// crosses. A log cut there starts mid-line.
+func (f *Forgejo) ActionJobLog(ctx context.Context, token, owner, repo string, jobID, attempt, step int64, tail int) ([]byte, error) {
+	return f.do(ctx, http.MethodGet, jobLogPath(owner, repo, jobID, attempt, step), nil, anySuccess, func(r *http.Request) {
 		r.Header.Set("Authorization", "token "+token)
 		r.Header.Set("Range", fmt.Sprintf("bytes=-%d", tail))
 	})
@@ -759,13 +799,14 @@ func (f *Forgejo) ActionJobLog(ctx context.Context, token, owner, repo string, j
 // falls in was not.
 var ErrLogCut = errors.New("the log is longer than the limit")
 
-// ScanActionJobLog reads the whole log of owner/repo's job jobID at attempt
-// through Forgejo's job log API, line by line into line, never holding it:
-// a line keeps its first jobLogLine bytes, and a log past limit bytes ends
-// the read with ErrLogCut. Only whole lines pass, except one cut at
-// jobLogLine bytes: a read that fails mid-line drops that line.
-func (f *Forgejo) ScanActionJobLog(ctx context.Context, token, owner, repo string, jobID, attempt, limit int64, line func(string)) error {
-	path := fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d/logs?attempt=%d", owner, repo, jobID, attempt)
+// ScanActionJobLog reads the whole log of owner/repo's job jobID at attempt,
+// or of its step (jobLogPath), through Forgejo's job log API, line by line
+// into line, never holding it: a line keeps its first jobLogLine bytes, and
+// a log past limit bytes ends the read with ErrLogCut. Only whole lines
+// pass, except one cut at jobLogLine bytes: a read that fails mid-line
+// drops that line.
+func (f *Forgejo) ScanActionJobLog(ctx context.Context, token, owner, repo string, jobID, attempt, step, limit int64, line func(string)) error {
+	path := jobLogPath(owner, repo, jobID, attempt, step)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.BaseURL+path, nil)
 	if err != nil {
 		return err

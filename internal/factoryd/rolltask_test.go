@@ -435,6 +435,8 @@ type rollForgejo struct {
 	contentsDown bool                           // the contents API answers 500
 	runsDown     bool                           // actions/runs answers 500
 	jobLogs      map[string]string              // "job id/attempt" -> that attempt's log, as actions/jobs/{id}/logs serves it; unlisted: 404
+	jobSteps     map[string]jobStepsReply       // job id -> actions/jobs/{id}; unlisted: 404
+	stepLogs     map[string]string              // "job id/attempt/step" -> that step's log, as actions/jobs/{id}/logs?step= serves it; unlisted: 404
 	rerun        int                            // the status a job's re-run answers; 0 is 204
 	rerunOf      map[int64]int                  // job id -> the status its re-run answers, over rerun
 	reruns       []string                       // "token job" of every job re-run asked
@@ -553,6 +555,20 @@ func (f *rollForgejo) srv(t *testing.T) (*Forgejo, *Registry) {
 				return
 			}
 			reply(jobs)
+		case repo == codeRepo && r.Method == "GET" && strings.HasPrefix(p, "/actions/jobs/") && !strings.Contains(strings.TrimPrefix(p, "/actions/jobs/"), "/"):
+			steps, ok := f.jobSteps[strings.TrimPrefix(p, "/actions/jobs/")]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			reply(steps)
+		case repo == codeRepo && r.Method == "GET" && strings.HasPrefix(p, "/actions/jobs/") && strings.HasSuffix(p, "/logs") && q.Has("step"):
+			log, ok := f.stepLogs[strings.TrimSuffix(strings.TrimPrefix(p, "/actions/jobs/"), "/logs")+"/"+q.Get("attempt")+"/"+q.Get("step")]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			http.ServeContent(w, r, "", time.Time{}, strings.NewReader(log))
 		case repo == codeRepo && r.Method == "GET" && strings.HasPrefix(p, "/actions/jobs/") && strings.HasSuffix(p, "/logs"):
 			id, attempt := strings.TrimSuffix(strings.TrimPrefix(p, "/actions/jobs/"), "/logs"), q.Get("attempt")
 			if attempt == "" {

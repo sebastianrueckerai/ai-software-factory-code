@@ -3,6 +3,7 @@ package factoryd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"regexp"
@@ -221,7 +222,7 @@ func (r *Runner) failedTests(ctx context.Context, t Task, repo Repo, sha string)
 			}
 			name := r.Scrub.String(j.Name)
 			scan := newFailScan()
-			err := r.forgejo.ScanActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, maxJobLog, scan.line)
+			err := r.forgejo.ScanActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, wholeLog, maxJobLog, scan.line)
 			scan.end()
 			for _, f := range scan.out {
 				f.Job, f.Package = name, r.Scrub.String(f.Package)
@@ -250,6 +251,53 @@ func (r *Runner) failedTests(ctx context.Context, t Task, repo Repo, sha string)
 		}
 	}
 	return out, more
+}
+
+// failuresOf names what job j's attempt failed on, by Forgejo's steps of
+// it: each test or package that the log of a failed step names failing
+// (failScan), whichever step ran it, and by its name each failed step whose
+// log names none. A failed step that wrote no line never ran. An error
+// when Forgejo lists the steps of another attempt, when no failed step
+// wrote a line, or when a log is not read whole: no failure is known then.
+func failuresOf(ctx context.Context, f *Forgejo, token string, repo Repo, j ActionJob) (map[string]bool, error) {
+	attempt, steps, err := f.ActionJobSteps(ctx, token, repo.Owner, repo.Name, j.ID)
+	if err != nil {
+		return nil, err
+	}
+	if attempt != j.Attempt {
+		return nil, fmt.Errorf("forgejo lists the steps of attempt %d of job %d, not of attempt %d", attempt, j.ID, j.Attempt)
+	}
+	out := map[string]bool{}
+	for _, s := range steps[:max(0, len(steps)-1)] {
+		if s.Status != "failure" {
+			continue
+		}
+		scan, wrote := newFailScan(), false
+		if err := f.ScanActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, s.Number, maxJobLog, func(l string) {
+			wrote = true
+			scan.line(l)
+		}); err != nil {
+			return nil, err
+		}
+		scan.end()
+		if scan.more > 0 {
+			return nil, fmt.Errorf("step %d of job %d names more failures than %d", s.Number, j.ID, maxFailedTests)
+		}
+		for _, t := range scan.out {
+			if t.Test != "" {
+				out["test "+t.Test+" of package "+t.Package] = true
+			} else {
+				out["package "+t.Package] = true
+			}
+		}
+		if wrote && len(scan.out) == 0 {
+			out["step "+s.Name] = true
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no failed step of job %d wrote a line", j.ID)
+	}
+	return out, nil
 }
 
 func timedOut(err error) bool {
