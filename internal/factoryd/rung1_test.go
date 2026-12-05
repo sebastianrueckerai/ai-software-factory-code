@@ -298,11 +298,11 @@ func TestTheRungsWeighTheBoardsAmount(t *testing.T) {
 		return Case{Kind: CaseBudgetFloor, Facts: facts, Money: tripMoney(CaseBudgetFloor, f)}
 	}
 	const press = "Press “Give more room”, “End the card” or “Not now” on the board"
-	if next := tripNext(opened(f), BudgetRefused+": the card spent its budget"); !strings.HasPrefix(next, press) {
+	if next := tripNext(opened(f)); !strings.HasPrefix(next, press) {
 		t.Errorf("the issue's last line = %q, want it to start %q", next, press)
 	}
 	f.CeilingEUR = f.BudgetEUR
-	if next := tripNext(opened(f), BudgetRefused+": the card spent its budget"); !strings.HasPrefix(next, press) || Cents(RoomFor(f, 1, true).Limit) != 274 {
+	if next := tripNext(opened(f)); !strings.HasPrefix(next, press) || Cents(RoomFor(f, 1, true).Limit) != 274 {
 		t.Errorf("at the spend limit the issue's last line = %q and the limit rises by %v, want it to start %q and 2.74", next, RoomFor(f, 1, true).Limit, press)
 	}
 }
@@ -444,7 +444,7 @@ func TestCardStepScrubsTheGateStartFailure(t *testing.T) {
 func TestTripCaseScrubsTheStoredReason(t *testing.T) {
 	g := newDigestRig(nil)
 	g.r.Scrub = redact.New("hunter2-configured-secret")
-	c, _, err := g.r.tripCase(context.Background(), g.store.tasks["t1410"], CaseFacts{}, TripInput{TaskID: "t1410", Reason: "stopped: hunter2-configured-secret"})
+	c, _, err := g.r.tripCase(context.Background(), g.store.tasks["t1410"], CaseFacts{}, TripInput{TaskID: "t1410", Reason: "stopped: hunter2-configured-secret", Kind: CaseOther})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +461,7 @@ func askedReason(t *testing.T) (asked string) {
 	g.r.Scrub = redact.New("hunter2-configured-secret")
 	g.r.forgejo = &Forgejo{}
 	reason := AgentAsks + "Which file?\nWhy: " + strings.Repeat("x", 250) + " hunter2-configured-secret"
-	if _, err := g.r.AskHuman(context.Background(), g.store.tasks["t1410"], Case{}, reason, "next", nil, nil); err != nil {
+	if _, err := g.r.AskHuman(context.Background(), g.store.tasks["t1410"], Case{}, reason, "", "next", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range g.store.events {
@@ -507,17 +507,6 @@ func TestFlagCaseOpensForARefusedCheckin(t *testing.T) {
 	state, facts, ok := flagCase(d, DigestFlag{Name: "checkin_refused", Detail: "+0:12"})
 	if !ok || state != "+0:12" || len(facts) != 0 {
 		t.Fatalf("flagCase = %q, %v, %v, want the flag's detail as its state", state, facts, ok)
-	}
-}
-
-// A planner session whose calls are refused already opens a case: the plan
-// loop waits on the provider as the coding loop does and, after the sixth
-// refusal, asks with the provider's words (TestPlanLoopSixProviderRefusalsAskAHuman),
-// which the trip reads as a provider_refused case. No flag is needed.
-func TestAPlannersRefusedSessionsOpenAProviderRefusedCase(t *testing.T) {
-	ask := "the model provider refused the first call of 6 sessions in a row (status 429): " + refusedSession.Reason
-	if kind, _ := CaseKindOf(EscalationSource(ask), ask); kind != CaseProviderRefused {
-		t.Fatalf("the plan loop's ask opens a %s case, want provider_refused", kind)
 	}
 }
 

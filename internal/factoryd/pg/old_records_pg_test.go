@@ -15,7 +15,7 @@ import (
 func TestATripWritesNoEscalationRowAndNoAlert(t *testing.T) {
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
-	out := g.faced(t, tripCap)
+	out := g.faced(t, tripCapStop)
 	if c := caseByID(t, g.s, out.CaseID); c.Status != CaseAtHuman {
 		t.Fatalf("case %+v, want it at the human", c)
 	}
@@ -40,7 +40,7 @@ func TestReconcileReadsTheAnswersByTheAnchorsOfTheAskCases(t *testing.T) {
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
 	ctx := context.Background()
-	out := g.faced(t, tripCap)
+	out := g.faced(t, tripCapStop)
 	if out.Comment != 501 {
 		t.Fatalf("the face's comment = %d, want 501", out.Comment)
 	}

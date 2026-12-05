@@ -1366,6 +1366,9 @@ type rig struct {
 	openCases    map[string][]factoryd.Case
 	endedCases   []factoryd.Case
 	caseSteps    map[int64][]factoryd.CaseStep
+	// stopKinds are the kinds of the stops the code that words them names,
+	// by task id: a waiting card's case is of its stop's kind, else other
+	stopKinds map[string]factoryd.CaseKind
 	// caseAsks are the newest ask of each case by id
 	caseAsks map[int64]factoryd.CaseAsk
 	// roomFacts are the room facts RoomFacts answers by card, in place of
@@ -1537,11 +1540,11 @@ func (r *rig) ownCasesOf(ctx context.Context, taskID string) ([]factoryd.Case, e
 		kind, facts = factoryd.CaseAgentEscalate, roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts = 1 })
 		facts["reason"], facts["choices"], facts[factoryd.FactAsked] = bt.Escalation, bt.Choices, factoryd.AskFacts{Question: problem}
 	default:
-		// any other stop opens the kind its reason names, on the card's
+		// any other stop opens the kind its code names, on the card's
 		// facts, as the trip opens it
 		v, _ := r.c.inForce(ctx)
-		trip, err := factoryd.TripCase(k, factoryd.CardFacts(k, v, ""), factoryd.TripInput{TaskID: k.ID, Reason: bt.Escalation, Choices: bt.Choices},
-			func(s string) string { return s })
+		trip, err := factoryd.TripCase(k, factoryd.CardFacts(k, v, ""), factoryd.TripInput{TaskID: k.ID, Reason: bt.Escalation, Choices: bt.Choices,
+			Kind: cmp.Or(r.stopKinds[taskID], factoryd.CaseOther)}, func(s string) string { return s })
 		if err != nil {
 			return nil, err
 		}
@@ -1622,7 +1625,7 @@ func newRig(t *testing.T) *rig {
 	}
 	repoWriters := map[string][]string{"sf/code": {"sebastian"}, "demo-app/demo-app": {"sebastian"}, "linkshort/linkshort": {"sebastian"}}
 	reviewed := factoryd.BoardTask{Task: factoryd.Task{ID: "t-m", Kind: "agent", Status: "in-review", Repository: "sf/code", IssueNumber: 9}}
-	r := &rig{fg: fg, tasks: &fakeTasks{offBoard: []factoryd.BoardTask{reviewed}}, writers: &fakeWriters{by: repoWriters}, objects: fakeObjects{}, ledger: &fakeLedger{files: map[string]policy.ProjectConfig{}, processes: testProcesses()},
+	r := &rig{fg: fg, tasks: &fakeTasks{offBoard: []factoryd.BoardTask{reviewed}}, stopKinds: map[string]factoryd.CaseKind{}, writers: &fakeWriters{by: repoWriters}, objects: fakeObjects{}, ledger: &fakeLedger{files: map[string]policy.ProjectConfig{}, processes: testProcesses()},
 		approvals: &fakeApprovals{rows: []factoryd.ApprovalRequest{
 			{ID: 3, Kind: "resource", TaskID: "t-res", Project: "sf/code", Status: "pending", MonthlyEUR: &monthly,
 				Reason: "load test (beyond the envelope: a lease of 300 minutes exceeds the envelope's 4 h)",
@@ -4357,37 +4360,39 @@ func (s *fakeTasks) PlanMerged(_ context.Context, plan string) (bool, error) {
 	return false, nil
 }
 
-// A card waiting on a human is capped by the cap its escalation's words
-// name: the ladder's wording and the old one a session cap, the time cap's
-// an agent time cap, a plain ask none.
-func TestCapFactsTakeTheCapFromTheEscalation(t *testing.T) {
+// A card waiting on a human is capped by the cap its ask's case names by
+// its kind: a session cap's case a session cap, an agent time cap's an
+// agent time cap, a plain ask none.
+func TestCapFactsTakeTheCapFromTheAskKind(t *testing.T) {
 	card := factoryd.Task{ID: "t1", Status: "waiting-human"}
-	if f := capFactsFrom(card, 3, factoryd.CapReachedLadder+"\nlast: x", nil); !f.capped || f.timeCap {
-		t.Errorf("the ladder's wording: capped %v, timeCap %v; want capped, not time", f.capped, f.timeCap)
+	if f := capFactsFrom(card, 3, factoryd.CaseSessionCap, nil); !f.capped || f.timeCap {
+		t.Errorf("a session cap's case: capped %v, timeCap %v; want capped, not time", f.capped, f.timeCap)
 	}
-	if f := capFactsFrom(card, 3, factoryd.TimeCapReached+"\nlast: x", nil); !f.capped || !f.timeCap {
-		t.Errorf("the time cap: capped %v, timeCap %v; want both", f.capped, f.timeCap)
+	if f := capFactsFrom(card, 3, factoryd.CaseAgentTimeCap, nil); !f.capped || !f.timeCap {
+		t.Errorf("an agent time cap's case: capped %v, timeCap %v; want both", f.capped, f.timeCap)
 	}
-	if f := capFactsFrom(card, 3, "the session cap is reached: every finding sent to the agent so far goes to a human", nil); !f.capped {
-		t.Error("the old wording is no longer read as a cap")
-	}
-	if f := capFactsFrom(card, 3, "a plain ask", nil); f.capped {
-		t.Error("a plain ask is capped")
+	for name, kind := range map[string]factoryd.CaseKind{"a plain ask": factoryd.CaseOther, "an agent's ask": factoryd.CaseAgentEscalate, "no ask": ""} {
+		if f := capFactsFrom(card, 3, kind, nil); f.capped {
+			t.Errorf("%s is capped", name)
+		}
 	}
 }
 
 // A card face reads its cap through the console's own read of the board
-// task: an escalation naming a cap caps it, one naming none does not.
-func TestCapFactsOfReadsTheEscalationOfTheBoardTask(t *testing.T) {
+// task: a board task whose ask's case is a session cap's caps it, one with
+// no cap kind does not.
+func TestCapFactsOfReadsTheAskKindOfTheBoardTask(t *testing.T) {
 	r := newRig(t)
 	card := factoryd.Task{ID: "t-n", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13}
-	r.tasks.set("words that name no cap", card)
+	r.tasks.set("a plain ask", card)
 	if f := r.c.capFactsOf(context.Background(), card); f.capped {
-		t.Error("an escalation naming no cap is capped")
+		t.Error("an ask whose case is no cap's is capped")
 	}
-	r.tasks.set(factoryd.CapReachedLadder+"\nlast: x", card)
+	r.tasks.mu.Lock()
+	r.tasks.tasks[0].AskKind = factoryd.CaseSessionCap
+	r.tasks.mu.Unlock()
 	if f := r.c.capFactsOf(context.Background(), card); !f.capped || f.timeCap {
-		t.Errorf("the ladder's cap: capped %v, timeCap %v; want a session cap", f.capped, f.timeCap)
+		t.Errorf("the session cap's case: capped %v, timeCap %v; want a session cap", f.capped, f.timeCap)
 	}
 }
 

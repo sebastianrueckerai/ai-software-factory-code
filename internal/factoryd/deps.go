@@ -340,12 +340,14 @@ func (r *Runner) Dependencies(ctx context.Context, taskID string) (DepState, err
 }
 
 // DepEndedReason is the card's question when dependency d ended closed.
-func DepEndedReason(d Dependency) string {
-	return fmt.Sprintf("dependency #%d (%s) ended %s: close this card, or answer to start it anyway", d.Issue, d.Key, d.Status)
+func DepEndedReason(d Dependency) Stop {
+	return Stop{Reason: fmt.Sprintf("dependency #%d (%s) ended %s: close this card, or answer to start it anyway", d.Issue, d.Key, d.Status),
+		Kind: CaseDependencyClosed}
 }
 
 // depFailed opens the question of a card whose dependency failed with no
-// replacement (versionCases), an ask of source depFailedSource.
+// replacement (versionCases); depFailedSource the source of its ask rows
+// written before every ask named its kind.
 const (
 	depFailed       = "A dependency failed: "
 	depFailedSource = "dependency_failed"
@@ -353,8 +355,9 @@ const (
 
 // DepFailedReason is the card's question when dependency d failed and no
 // retry replaced it.
-func DepFailedReason(d Dependency) string {
-	return fmt.Sprintf(depFailed+"%s, card %s, ended %s with no replacement. Retry it, close this card, or answer to start it anyway.", depName(d), d.TaskID, d.Status)
+func DepFailedReason(d Dependency) Stop {
+	return Stop{Reason: fmt.Sprintf(depFailed+"%s, card %s, ended %s with no replacement. Retry it, close this card, or answer to start it anyway.", depName(d), d.TaskID, d.Status),
+		Kind: CaseDependencyFailed}
 }
 
 // planCardFailedReason is a plan's question when its card k failed and the
@@ -453,18 +456,18 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 		}
 		failed := d.Ended == nil && d.Failed != nil
 		if d.Ended != nil || failed {
-			var reason string
+			var stop Stop
 			if failed {
-				reason = DepFailedReason(*d.Failed)
+				stop = DepFailedReason(*d.Failed)
 			} else {
-				reason = DepEndedReason(*d.Ended)
+				stop = DepEndedReason(*d.Ended)
 			}
 			var final, why string
 			var answer []string
 			if healed {
-				final, why, answer = t.awaitHumanAgain(EscalationQuestion(reason), nil)
+				final, why, answer = t.awaitHumanAgain(EscalationQuestion(stop.Reason), nil)
 			} else {
-				final, why, answer = t.awaitHuman(reason, nil)
+				final, why, answer = t.awaitHuman(stop, nil)
 			}
 			if final != "" {
 				return closedBeforeStart(final, why)
@@ -476,10 +479,10 @@ func (t *taskRun) awaitDependencies(st RunState) (final, why string, findings []
 				healed = false
 				continue
 			}
-			if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, stepDepsStarted, map[string]any{"reason": reason}).Get(t.ctx, nil); err != nil {
+			if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, stepDepsStarted, map[string]any{"reason": stop.Reason}).Get(t.ctx, nil); err != nil {
 				workflow.GetLogger(t.ctx).Warn("record dependencies_started", "task", t.taskID, "error", err)
 			}
-			return "", "", append([]string{reason}, answer...)
+			return "", "", append([]string{stop.Reason}, answer...)
 		}
 		held := d.Hold != "" && workflow.GetVersion(t.ctx, "card-hold", workflow.DefaultVersion, versionCardHold) >= versionCardHold
 		if len(d.Waiting) == 0 && !held {

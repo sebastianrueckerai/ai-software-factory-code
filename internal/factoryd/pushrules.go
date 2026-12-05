@@ -45,6 +45,20 @@ var ErrPushRefused = errors.New("refusing to push")
 // pusher can give the push changes that.
 var ErrPushOverBound = errors.New("push refused: over the card's line bound")
 
+// OverBound is FitBound's refusal over the card's line bound: the branch's
+// changed lines over the bound and the bound itself, as the worker reports
+// them in its result (harness.OverBound).
+type OverBound struct {
+	Over, Bound int
+}
+
+func (o OverBound) Error() string {
+	return fmt.Sprintf("%s: the branch's diff against its merge base is %d lines over the card's %d-line bound. Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor",
+		ErrPushOverBound, o.Over, o.Bound)
+}
+
+func (o OverBound) Unwrap() error { return ErrPushOverBound }
+
 // FitBound is the card's line-bound rule on one push, and the shape the
 // sync lands in. A tree that already holds main's content — the sync the
 // session performed without main's ancestry — is recorded as the merge it
@@ -81,13 +95,8 @@ func FitBound(g PushGit, send, head, tree, base, guard, mainHead string, bound i
 	if mErr == nil && fits(g, send, mainHead, merged, bound) {
 		return merge(merged)
 	}
-	return "", "", fmt.Errorf("%w: the branch's diff against its merge base is %d lines over the card's %d-line bound. Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor",
-		ErrPushOverBound, billed-bound, bound)
+	return "", "", OverBound{Over: billed - bound, Bound: bound}
 }
-
-// overBoundMeasure reads FitBound's refusal: the branch's changed lines
-// over the bound, and the bound.
-var overBoundMeasure = regexp.MustCompile(`is (\d+) lines over the card's (\d+)-line bound`)
 
 // ChangedLines is the insertions plus deletions between two commits,
 // trees or both; a diff git cannot run is an error, never zero lines.

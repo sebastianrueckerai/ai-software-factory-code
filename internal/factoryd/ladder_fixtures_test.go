@@ -113,9 +113,11 @@ func newTripRig(t *testing.T, checks string) tripRig {
 	return tripRig{r: r, s: s, forge: forge, signals: signals}
 }
 
-func (g tripRig) trip(t *testing.T, reason string) TripOutcome {
+func (g tripRig) trip(t *testing.T, s Stop) TripOutcome {
 	t.Helper()
-	out, err := g.r.OpenTrip(context.Background(), TripInput{TaskID: "t1", Reason: reason}, tripAttempt{N: 1})
+	in := s.Input()
+	in.TaskID = "t1"
+	out, err := g.r.OpenTrip(context.Background(), in, tripAttempt{N: 1})
 	if err != nil {
 		t.Fatalf("OpenTrip: %v", err)
 	}
@@ -125,7 +127,7 @@ func (g tripRig) trip(t *testing.T, reason string) TripOutcome {
 // askFaced is faced of the agent's ask a, its facts typed on the case.
 func (g tripRig) askFaced(t *testing.T, a AgentAsk) TripOutcome {
 	t.Helper()
-	out, err := g.r.OpenTrip(context.Background(), TripInput{TaskID: "t1", Reason: a.reason(), Choices: a.Choices, Asked: a.facts()}, tripAttempt{N: 1})
+	out, err := g.r.OpenTrip(context.Background(), a.PgTrip("t1"), tripAttempt{N: 1})
 	if err != nil {
 		t.Fatalf("OpenTrip: %v", err)
 	}
@@ -133,9 +135,9 @@ func (g tripRig) askFaced(t *testing.T, a AgentAsk) TripOutcome {
 }
 
 // faced is trip with rung 2's turn after it (rung2Faces).
-func (g tripRig) faced(t *testing.T, reason string) TripOutcome {
+func (g tripRig) faced(t *testing.T, s Stop) TripOutcome {
 	t.Helper()
-	return rung2Faces(t, g.r, "t1", g.trip(t, reason))
+	return rung2Faces(t, g.r, "t1", g.trip(t, s))
 }
 
 // rungRig is tripRig's card t1 with a check-in model: a medium card of the

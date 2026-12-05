@@ -52,7 +52,7 @@ func TestPokeOf(t *testing.T) {
 		{"a question with its why", Event{Kind: EventQuestionAsked, TaskID: "t-1", Detail: map[string]any{"question": "Which store?", "why": "Both stores pass the load test", "source": "agent"}}, card,
 			ChatMessage{Kind: MessageEscalation, Content: named + " needs you. Both stores pass the load test."}, true},
 		{"a session cap names its why, not the budget", Event{Kind: EventQuestionAsked, TaskID: "t-1", Detail: map[string]any{"question": "The card used all 3 sessions. How should it go on?",
-			"why": "A card runs only the sessions it was given, and this one has used all 3.", "source": "cap",
+			"why": "A card runs only the sessions it was given, and this one has used all 3.", "case_kind": string(CaseSessionCap),
 			"offers":      []any{map[string]any{"value": "extend", "label": "Give more room", "effect": "Gives the card more sessions or agent time, and it goes on."}},
 			"preselected": map[string]any{"action": "extend"}, "recommended_by": "the factory agent"}}, card,
 			ChatMessage{Kind: MessageEscalation, Content: named + " needs you. A card runs only the sessions it was given, and this one has used all 3. The factory agent suggests “Give more room”."}, true},

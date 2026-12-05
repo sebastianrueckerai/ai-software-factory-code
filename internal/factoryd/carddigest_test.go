@@ -139,7 +139,7 @@ func skeletonRig(t *testing.T) digestRig {
 		"verdicts": map[string]CheckVerdict{findingA: {State: CheckConfirmed}, findingB: {State: CheckConfirmed}},
 		"record":   CheckInRecord{Moment: CheckInGate, Decision: CheckHandover, ToolCalls: 4}})
 	g.event(130, EventQuestionAsked, FactoryDecider, map[string]any{"question": "Card 1410 asks: grant one more session?",
-		"comment": 27001, "source": "cap", "reason": "the card used its sessions"})
+		"comment": 27001, "case_kind": string(CaseSessionCap), "reason": "the card used its sessions"})
 	g.event(580, EventQuestionAnswered, "sebastian", map[string]any{"answer": "Grant one session", "comment": 27002})
 	g.session(t, 581, 590, 4, "no_push")
 	g.session(t, 600, 610, 5, "no_push")

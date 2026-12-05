@@ -16,7 +16,7 @@ func TestOpenTripCarriesTheDeath(t *testing.T) {
 	g := newTripRig(t, "success")
 	death := &DeathRecord{Class: DeathOwnLimit, Rule: RuleMemoryLimit, Reason: "OOMKilled", ExitCode: 137, Container: "worker",
 		Limit: "4Gi", LastCommand: "go test -race ./...", Lines: []string{"the line"}}
-	out, err := g.r.OpenTrip(context.Background(), TripInput{TaskID: "t1", Reason: tripCap, Death: death}, tripAttempt{N: 1})
+	out, err := g.r.OpenTrip(context.Background(), TripInput{TaskID: "t1", Reason: tripCap, Kind: CaseSessionCap, Death: death}, tripAttempt{N: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestOpenTripCarriesTheDeath(t *testing.T) {
 		t.Fatalf("case facts death lines = %v, want the line", d["lines"])
 	}
 	g2 := newTripRig(t, "success")
-	plain := g2.trip(t, tripCap)
+	plain := g2.trip(t, tripCapStop)
 	if _, ok := caseByID(t, g2.s, plain.CaseID).Facts["death"]; ok {
 		t.Fatal("a stop with no death carries a death fact")
 	}
@@ -93,7 +93,7 @@ func TestOpenTripRetryAcrossAKindChangeKeepsOneCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := g.r.OpenTrip(ctx, TripInput{TaskID: "t1", Reason: reason}, tripAttempt{ID: "run/a", N: 2})
+	again, err := g.r.OpenTrip(ctx, TripInput{TaskID: "t1", Reason: reason, Kind: CaseCheckinFailed, Extra: map[string]any{"reason_kind": CheckTimeCap}}, tripAttempt{ID: "run/a", N: 2})
 	if err != nil || again != first {
 		t.Fatalf("retry = %+v, %v; want the first attempt's %+v", again, err, first)
 	}

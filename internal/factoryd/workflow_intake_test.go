@@ -166,7 +166,7 @@ func TestWorkflowRefusedAutoMergeGoesToTheCard(t *testing.T) {
 
 func needsInfo(session string) SessionResult {
 	return SessionResult{Outcome: OutcomeNeedsInfo, SessionID: session, Summary: "supervisor: escalate after agent_info_request",
-		Reason: "The agent asks the issue's author: Which browser?\nTried: the steps\nNeeds: the version"}
+		Reason: "The agent asks the issue's author: Which browser?\nTried: the steps\nNeeds: the version", Kind: CaseAgentRequestInfo}
 }
 
 // needs_info asks the author; a comment older than the request and a
@@ -264,7 +264,7 @@ func TestWorkflowHealedWaitingPosterWaitsTheRest(t *testing.T) {
 // does not resume it, the writer's comment does.
 func TestWorkflowEscalationIgnoresThePoster(t *testing.T) {
 	h := newWorkflowHarness(t)
-	h.onSessions(SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "The agent asks: Which license?", Asked: &AskFacts{Question: "Which license?", Why: "none", Recommendation: "MIT"}}, pushed("s2", "c2"))
+	h.onSessions(SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "The agent asks: Which license?", Asked: &AskFacts{Question: "Which license?", Why: "none", Recommendation: "MIT"}, Kind: CaseAgentEscalate}, pushed("s2", "c2"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(time.Hour, SignalPosterComment, TaskSignal{Author: "visitor", Body: "GPL!", Comment: 700})
 	h.signalAfter(2*time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "MIT", Comment: 701})
@@ -277,7 +277,7 @@ func TestWorkflowEscalationIgnoresThePoster(t *testing.T) {
 	}
 }
 
-var licenseQuestion = SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "The agent asks: Which license?", Asked: &AskFacts{Question: "Which license?", Why: "none", Recommendation: "MIT"}}
+var licenseQuestion = SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "The agent asks: Which license?", Asked: &AskFacts{Question: "Which license?", Why: "none", Recommendation: "MIT"}, Kind: CaseAgentEscalate}
 
 // Roadmap 237: an answer in parts lands whole (card #756 got part 1 of
 // 12). Three comments 10 s apart, then quiet: the wait resumes once, 30 s
@@ -327,7 +327,7 @@ func TestWorkflowAnswerInPartsLandsWhole(t *testing.T) {
 // The human's answers read newest first, an escalation's own burst in
 // the order it was written: two questions, each answered in two parts.
 func TestWorkflowAnswersReadNewestFirstEachBurstInOrder(t *testing.T) {
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
+	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
 	h := newWorkflowHarness(t)
 	h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
@@ -567,8 +567,8 @@ func TestTheThinRequestsCaseAsksWhatReproducesTheFault(t *testing.T) {
 	same := func(s string) string { return s }
 	room := CaseFacts{SessionCap: 3, AgentTimeCapS: 3600, SessionLeastS: 600, BudgetEUR: 5}
 	row := InfoRequestRow(card, room, thinIssueAsk, nil, 901, time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), same, same)
-	if row["source"] != "author" {
-		t.Fatalf("row source %v, want author", row["source"])
+	if row["case_kind"] != string(CaseAgentRequestInfo) || row["source"] != nil {
+		t.Fatalf("row kind %v, source %v; want %s and no source", row["case_kind"], row["source"], CaseAgentRequestInfo)
 	}
 	c, err := CaseFromAsk(card, Event{Detail: row}, "")
 	if err != nil || c.Kind != CaseAgentRequestInfo {

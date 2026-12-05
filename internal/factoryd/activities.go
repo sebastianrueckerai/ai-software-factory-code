@@ -164,7 +164,8 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivityAwaitRollout:                r.AwaitRollout,
 		ActivityProviderWait:                r.ProviderWait,
 		ActivityAlertPreCheck:               r.AlertPreCheck,
-		ActivitySessionFunded:               r.SessionFunded,
+		ActivitySessionFunded:               r.sessionFundedWords,
+		ActivityFunding:                     r.Funding,
 		ActivitySessionAnswered:             r.SessionAnswered,
 		ActivityCapResume:                   r.CapResume,
 		ActivityLimitResume:                 r.LimitResume,
@@ -545,10 +546,8 @@ func continuesOverBoundWork(t Task) bool {
 // the work is (overBound, the result's note), and the cut a human makes.
 func overBoundAgain(t Task, res SessionResult, overBound string) string {
 	measure := "over the card's line bound"
-	if m := overBoundMeasure.FindStringSubmatch(res.Summary); m != nil {
-		over, _ := strconv.Atoi(m[1])
-		bound, _ := strconv.Atoi(m[2])
-		measure = fmt.Sprintf("%d changed lines against the card's %d-line bound", over+bound, bound)
+	if ob := res.OverBound; ob != nil {
+		measure = fmt.Sprintf("%d changed lines against the card's %d-line bound", ob.Over+ob.Bound, ob.Bound)
 	}
 	where := "on " + taskBranch(t)
 	if why, ok := strings.CutPrefix(overBound, overBoundUnpushed); ok {
@@ -721,43 +720,44 @@ var capRefusals = map[string]string{
 	policy.RefusedProjectCap: "the project's month cap cannot fund a call",
 }
 
-// CapDecision is the decision of the cap whose attempt floor refusal why
-// is: every cap resets on its own, so the console takes an answer, and the
-// workflow waits on the cap (capWait).
-func CapDecision(why string) (decision string, ok bool) {
-	for decision, opening := range capRefusals {
-		if strings.HasPrefix(why, opening) {
-			return decision, true
-		}
-	}
-	return "", false
-}
-
 // floorUnread opens the floor's refusal of a model it cannot price.
 const floorUnread = "the attempt's floor on "
 
-// floorRefused reports whether reason is an attempt floor's refusal for
-// money: the budget's or a cap's.
-func floorRefused(reason string) bool {
-	for _, opening := range capRefusals {
-		if strings.HasPrefix(reason, opening) {
-			return true
-		}
+// Funding is the floor of a session's start (Runner.Funding): Why names the
+// refusal, "" when a session is funded; Decision is the cap that refuses
+// the attempt (policy.Refused*), "" when the card's own budget does or a
+// price could not be read (Unread).
+type Funding struct {
+	Why      string `json:"why"`
+	Decision string `json:"decision,omitempty"`
+	Unread   bool   `json:"unread,omitempty"`
+}
+
+// Budget says the card's own budget refuses the attempt: a raise of it
+// answers, where no raise answers a cap or an unread price.
+func (f Funding) Budget() bool { return f.Why != "" && f.Decision == "" && !f.Unread }
+
+// Stop is the stop the refusal asks a human, at no cap: the budget's floor,
+// else a model the floor cannot price, a stop no kind names that keeps the
+// unread floor as its fact (floor_unread).
+func (f Funding) Stop() Stop {
+	if f.Budget() {
+		return Stop{Reason: f.Why, Kind: CaseBudgetFloor}
 	}
-	return BudgetRefusal(reason)
+	return Stop{Reason: f.Why, Kind: CaseOther, Facts: map[string]any{FactFloorUnread: true}}
 }
 
 // openingRefused is the start failure of a fresh session the task's own
-// money cannot open (SessionFunded), nil when it can or another refusal
+// money cannot open (Runner.Funding), nil when it can or another refusal
 // binds: at a cap the gateway refuses the session's first call, and the
-// loop waits on the cap; a model the floor cannot price (floorUnread) is
-// not about the task's money, and opens too.
+// loop waits on the cap; a model the floor cannot price is not about the
+// task's money, and opens too.
 func (r *Runner) openingRefused(ctx context.Context, taskID, model string) (*startFailure, error) {
-	why, err := r.SessionFunded(ctx, taskID, model)
-	if err != nil || !BudgetRefusal(why) {
+	f, err := r.Funding(ctx, taskID, model)
+	if err != nil || !f.Budget() {
 		return nil, err
 	}
-	return &startFailure{step: stepBudget, text: why}, nil
+	return &startFailure{step: stepBudget, text: f.Why}, nil
 }
 
 // SessionAnswered reports whether the session of a task that began at in.Since
@@ -812,11 +812,12 @@ func (r *Runner) price(ctx context.Context, alias string) (policy.Price, error) 
 	return r.cfg.Policy().Document.Limited(alias, p)
 }
 
-// SessionFunded is the floor of every session's start and of the console's
-// answer (roadmap 243, plan A): "" when the free headroom can fund a
-// session's opening calls on model and the policy's floor of its rung,
-// else the refusal naming the amount; the console offers Fund on the
-// budget's. The gateway's hold math itself decides — what the holds take
+// Funding is the floor of every session's start and of the console's
+// answer (roadmap 243, plan A): no refusal (Why "") when the free headroom
+// can fund a session's opening calls on model and the policy's floor of
+// its rung, else the refusal naming the amount, with the cap that refuses
+// it (Decision), "" for the card's own budget; the console offers Fund on
+// the budget's. The gateway's hold math itself decides — what the holds take
 // (policy.Fit, policy.Opening.Hold) against the free task, day, month and
 // project headroom the gateway grants against (policy.FitResource;
 // outstanding holds netted, roadmap 243) under the caps of the version in
@@ -824,16 +825,16 @@ func (r *Runner) price(ctx context.Context, alias string) (policy.Price, error) 
 // be priced refuses the attempt: nothing could bound its calls. No model
 // at all, a card with no alias whose class names no session_model, is not
 // judged.
-func (r *Runner) SessionFunded(ctx context.Context, taskID, model string) (string, error) {
+func (r *Runner) Funding(ctx context.Context, taskID, model string) (Funding, error) {
 	t, ok, err := r.store.Task(ctx, taskID)
 	if err != nil {
-		return "", err
+		return Funding{}, err
 	}
 	if !ok {
-		return "", terminalError("no task row for %s", taskID)
+		return Funding{}, terminalError("no task row for %s", taskID)
 	}
 	if r.cfg.Prices == nil {
-		return "", nil
+		return Funding{}, nil
 	}
 	// the version in force, as the floors below read it; the session reads
 	// its task's pinned one (reportSession), which differs only when a
@@ -841,24 +842,24 @@ func (r *Runner) SessionFunded(ctx context.Context, taskID, model string) (strin
 	v := r.cfg.Policy()
 	model = sessionModel(v.Document, t, model)
 	if model == "" {
-		return "", nil
+		return Funding{}, nil
 	}
 	n, err := r.needOf(ctx, v, t, model, true)
 	if err != nil || n.unread != "" {
-		return n.unread, err
+		return Funding{Why: n.unread, Unread: n.unread != ""}, err
 	}
 	req, need := n.req, n.eur
 	own, free, err := r.store.Free(ctx, req)
 	if err != nil {
-		return "", err
+		return Funding{}, err
 	}
 	_, err = policy.FitResource(free, policy.HoldRequest{TaskID: taskID, Kind: policy.KindModel, Ref: req.Ref, Project: req.Project, EUR: need})
 	if err == nil {
-		return "", nil
+		return Funding{}, nil
 	}
 	var refused *policy.Refusal
 	if !errors.As(err, &refused) {
-		return "", err
+		return Funding{}, err
 	}
 
 	// A session's figure is its ceiling, the reserve held out: it is
@@ -899,12 +900,13 @@ func (r *Runner) SessionFunded(ctx context.Context, taskID, model string) (strin
 			state += fmt.Sprintf(", %s EUR is held for the review and the audit, which need %s EUR", textutil.EUR(free.Kept()), textutil.EUR(free.Reserve))
 		}
 	}
+	decision := ""
 	if o, ok := capRefusals[refused.Decision]; ok {
-		opens = o
+		opens, decision = o, refused.Decision
 	}
 	// the first line is the card's question row (escalationQuestion), cut
 	// at 300 characters: it carries the actions, the state follows
-	return fmt.Sprintf("%s: %s\n%s, and %s needs %s EUR (%s). %s.", opens, act, state, n.call, textutil.EUR(need), n.measure, capitalize(n.then)), nil
+	return Funding{Why: fmt.Sprintf("%s: %s\n%s, and %s needs %s EUR (%s). %s.", opens, act, state, n.call, textutil.EUR(need), n.measure, capitalize(n.then)), Decision: decision}, nil
 }
 
 // attemptNeed is what an attempt of card t on model needs free to start,
@@ -1034,7 +1036,7 @@ func (r *Runner) CapResume(ctx context.Context, in CapCheck) (CapResumed, error)
 // refusal that came after it did, unless a human reset the cap's count
 // since: the cap as enforced refused it, and a floor that funds meanwhile
 // would loop sessions with no wait. Past that,
-// the session's start must be funded as SessionFunded reads it, every
+// the session's start must be funded as Funding reads it, every
 // outstanding hold netted as the gateway nets it; the cap still refusing,
 // or a model that cannot be priced, waits for the turn, and any other
 // refusal ends the wait, the attempt's own floor asking its question. An
@@ -1066,14 +1068,14 @@ func (r *Runner) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 				return CapResumed{}, nil
 			}
 		}
-		refusal, err := r.SessionFunded(ctx, in.TaskID, in.Model)
+		f, err := r.Funding(ctx, in.TaskID, in.Model)
 		if err != nil {
 			return CapResumed{}, err
 		}
-		if strings.HasPrefix(refusal, floorUnread) {
+		if f.Unread {
 			return CapResumed{}, nil
 		}
-		if d, _ := CapDecision(refusal); refusal != "" && d == in.Decision {
+		if f.Why != "" && f.Decision == in.Decision {
 			return CapResumed{}, nil
 		}
 		eur, err := r.capEUR(ctx, v, in)
@@ -1081,8 +1083,8 @@ func (r *Runner) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 			return CapResumed{}, err
 		}
 		why = fmt.Sprintf("the %s of %s EUR in policy version %d leaves room for a session", o.name, textutil.EUR(eur), v.ID)
-		if refusal != "" {
-			why = "the attempt's floor refuses otherwise: " + strings.SplitN(refusal, "\n", 2)[0]
+		if f.Why != "" {
+			why = "the attempt's floor refuses otherwise: " + strings.SplitN(f.Why, "\n", 2)[0]
 		} else if reset == nil {
 			// a wait's own check: the period's newest reset is the likelier
 			// lift when it is newer than the version in force; it only
@@ -1094,7 +1096,7 @@ func (r *Runner) capLift(ctx context.Context, in CapCheck) (CapResumed, error) {
 				reset = found
 			}
 		}
-		if reset != nil && refusal == "" {
+		if reset != nil && f.Why == "" {
 			why = fmt.Sprintf("the %s's count was reset at %s by %s", o.name, said.Say(reset.At, resetLayout(reset.At, r.Clock())), reset.Login)
 		}
 	}
@@ -1467,7 +1469,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 		case refused.Decision == policy.RefusedDayCap:
 			res.Outcome, res.Capped = OutcomeDayCap, refused
 		default:
-			res.Outcome, res.Reason, res.Capped = OutcomeEscalate, capRefused(refused.Refusal), refused
+			res.Outcome, res.Reason, res.Kind, res.Capped = OutcomeEscalate, capRefused(refused.Refusal), capKind(refused.Decision), refused
 		}
 	}
 	if res.Outcome == OutcomeNoPush {
@@ -1480,10 +1482,10 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 			res.Until, res.Words = refused.Until, refused.Words
 		}
 	}
-	if res.Outcome == OutcomeNoPush && strings.Contains(res.Summary, pushOverBoundMark) && continuesOverBoundWork(t) {
+	if res.Outcome == OutcomeNoPush && res.OverBound != nil && continuesOverBoundWork(t) {
 		// the workflow closes an over-bound end into a successor: a line
 		// that already passed such work on goes to a human instead
-		res.Outcome, res.Reason = OutcomeEscalate, overBoundAgain(t, res, out.overBound)
+		res.Outcome, res.Reason, res.Kind = OutcomeEscalate, overBoundAgain(t, res, out.overBound), CaseOther
 	}
 	events := r.sessionTranscript(ctx, t.ID, s.id)
 	end := map[string]any{"session": s.id, "parent": s.parent, "model": s.model, "attempt": in.Attempt,
@@ -1751,6 +1753,15 @@ func lastPushOf(s sessionSpec, out sessionOutcome) string {
 	return last
 }
 
+// overBoundOf is the card's line bound's refusal the worker's result
+// reports (harness.Result.OverBound), nil for none.
+func overBoundOf(r *harness.Result) *OverBound {
+	if r == nil || r.OverBound == nil {
+		return nil
+	}
+	return &OverBound{Over: r.OverBound.Over, Bound: r.OverBound.Bound}
+}
+
 // sessionResult maps a session's end onto the outcome the workflow acts on.
 // Where the over-bound work went leads the findings on every path.
 func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
@@ -1764,11 +1775,11 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 			res.Outcome = OutcomePlatformKilled
 		}
 	}()
-	res = SessionResult{SessionID: s.id, Outcome: OutcomeNoPush, CheckIn: out.checkIn, Death: out.death}
+	res = SessionResult{SessionID: s.id, Outcome: OutcomeNoPush, CheckIn: out.checkIn, Death: out.death, OverBound: overBoundOf(out.result)}
 	if out.start != nil {
 		// every next session would fail the same way: a human fixes the
 		// cause, and the answer starts the next session
-		res.Outcome, res.Summary, res.Reason, res.StartFailed = OutcomeEscalate, out.start.Error(), out.start.escalation(ThenAnswer), true
+		res.Outcome, res.Summary, res.Reason, res.Kind, res.StartFailed = OutcomeEscalate, out.start.Error(), out.start.escalation(ThenAnswer), out.start.caseKind(), true
 		return res
 	}
 	// a session that finished and pushed goes to verification, even when a
@@ -1828,7 +1839,7 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		}
 		switch {
 		case out.trip.Kind == TripAgentInfoRequest:
-			res.Outcome, res.Reason, res.Asked = OutcomeNeedsInfo, d.Reason, d.Asked
+			res.Outcome, res.Reason, res.Asked, res.Kind = OutcomeNeedsInfo, d.Reason, d.Asked, CaseAgentRequestInfo
 		case out.trip.Kind == TripAgentToolRequest:
 			res.Outcome, res.Reason, res.Tool, res.Need, res.Commit = OutcomeMissingTool, d.Reason, d.Tool, d.Need, cmp.Or(out.commit, out.wip)
 		case d.Action == ActionRedirect:
@@ -1840,7 +1851,10 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		case d.Action == ActionHold:
 			res.Outcome, res.Reason, res.Commit = OutcomeHeld, d.Reason, cmp.Or(out.commit, out.wip)
 		default:
-			res.Outcome, res.Choices, res.Asked = OutcomeEscalate, d.Choices, d.Asked
+			res.Outcome, res.Choices, res.Asked, res.Kind = OutcomeEscalate, d.Choices, d.Asked, CaseOther
+			if out.trip.Kind == TripAgentEscalation {
+				res.Kind = CaseAgentEscalate
+			}
 			res.Reason = fmt.Sprintf("%s\n\nDetector: %s (%s)\nProgress: %s", d.Reason, out.trip.Kind, out.trip.Detail, out.digest)
 		}
 		return res
@@ -1848,7 +1862,7 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 		res.Summary = out.result.Summary
 		if !out.result.Success && contentFiltered(res.Summary) {
 			// the same brief is refused the same way: only a human helps
-			res.Outcome = OutcomeEscalate
+			res.Outcome, res.Kind = OutcomeEscalate, CaseContentFilter
 			res.Reason = ContentFilterReason(res.Summary)
 			return res
 		}
@@ -2590,10 +2604,10 @@ func (r *Runner) Reconcile(ctx context.Context, taskID string) (RunState, error)
 		}
 		if open.ID != 0 {
 			reason, choices := faceOf(open)
-			st.Question, st.Choices = caseQuestion(open), choices
-			if d := capWaitDecision(reason); d != "" {
+			st.Question, st.Choices, st.Ask = caseQuestion(open), choices, StopOfCase(open)
+			if d := factString(open, FactCapResumes); d != "" {
 				// a cap's stop also ends at the turn of the cap's period
-				st.Cap, st.CapUntil = reason, CapTurn(d, open.OpenedAt)
+				st.Cap, st.CapUntil, st.CapDecision = reason, CapTurn(d, open.OpenedAt), d
 			}
 		}
 		return st, nil
@@ -2673,7 +2687,10 @@ func (r *Runner) Reconcile(ctx context.Context, taskID string) (RunState, error)
 		return RunState{}, err
 	}
 	st.Answers, st.Question, st.Choices = AnswersFrom(events, asks, cases)
-	st.Cap, st.CapUntil = capWaitOf(asks)
+	if len(asks) > 0 {
+		st.Ask = asks[len(asks)-1].Stop
+	}
+	st.Cap, st.CapUntil, st.CapDecision = capWaitOf(asks, cases)
 	st.Screening = waitsOnScreening(asks)
 	st.ScreeningAnswered = st.Screening && screeningAnswered(events, asks)
 	tl, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
@@ -2798,7 +2815,7 @@ func stageMemoryOf(tl []byte, st *RunState) {
 
 // waitsOnScreening: the task's last ask is its screening's suspect verdict.
 func waitsOnScreening(asks []AskAnchor) bool {
-	return len(asks) > 0 && strings.HasPrefix(asks[len(asks)-1].Body, screeningAsks)
+	return len(asks) > 0 && asks[len(asks)-1].Stop.Kind == CaseScreeningSuspect
 }
 
 // screeningAnswered: a person answered the task's last ask: a trusted

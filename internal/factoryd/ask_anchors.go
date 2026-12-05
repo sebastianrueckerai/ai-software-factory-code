@@ -26,6 +26,7 @@ type AskAnchor struct {
 	// Facts are the typed facts of the case's question, nil for a case
 	// stored without them.
 	Facts *AskFacts
+	Stop  Stop // the stop the case's face asked, as the case names it (StopOfCase)
 }
 
 // askAnchorsOf is the one function that builds the anchors of a card from
@@ -50,6 +51,7 @@ func askAnchorsOf(cases []Case, faces []CaseStep, asks map[int64]CaseAsk, withdr
 			if facts, ok := askedOf(c); ok {
 				a.Facts = &facts
 			}
+			a.Stop = StopOfCase(c)
 			out = append(out, a)
 		}
 	}

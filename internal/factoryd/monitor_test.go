@@ -96,7 +96,7 @@ func TestMonitorLeavesAFailedDependencyToItsRun(t *testing.T) {
 func TestAFlagsIssueLineNamesItsAnswers(t *testing.T) {
 	quiet := Case{Kind: CaseMonitorFlag, Facts: map[string]any{"flag": "wait_over_bound", "wait": "run_quiet", "bound": "30m"}}
 	want := "The card goes on meanwhile. Press “Rescue the work into a new card”, “It is fine, go on” or “Not now” on the board."
-	if got := tripNext(quiet, MonitorFlagReason(DigestFlag{Name: "wait_over_bound", Detail: "run_quiet since +5:19"})); got != want {
+	if got := tripNext(quiet); got != want {
 		t.Errorf("the issue line %q, want %q", got, want)
 	}
 }

@@ -56,7 +56,7 @@ func TestWorkAsksTellTheirStory(t *testing.T) {
 		factoryd.CaseDependencyFailed: {Planned: "This card builds “Board export: document the snapshot format”.",
 			Happened: one + " #2189, which it waits for, failed.", Left: green},
 		factoryd.CaseWaitExpired: {Planned: "This card builds “Chat: link a card's number to its drawer”.",
-			Happened: one + " Its question waited 7 days for the author.", Left: green},
+			Happened: one, Left: green},
 		factoryd.CasePodNeverStarted: {Planned: "This card builds “Load test: the event stream under 200 followers”.",
 			Happened: one + " 3 starts in a row failed.", Left: noPrice},
 		factoryd.CaseProviderRefused: {Planned: "This card builds “Gateway: log the provider's request id”.",
@@ -420,8 +420,7 @@ func TestTheIssueNamesOnlyTheBoardsAnswers(t *testing.T) {
 		xs = append(xs, x)
 	}
 	for _, x := range xs {
-		reason, _ := x.c.Facts["reason"].(string)
-		line := factoryd.TripNext(x.c, reason)
+		line := factoryd.TripNext(x.c)
 		var labels []string
 		for _, a := range x.face.Answers {
 			labels = append(labels, a.Label)

@@ -11,6 +11,8 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/workflow"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // A report run whose gate supervisor escalates asks the human at a case and
@@ -143,7 +145,7 @@ func TestWorkflowReportRestartedAtAnOpenStopWaits(t *testing.T) {
 		{name: "a gate stop, from before", start: oct(14, 9, 0), state: atGate, before: true, answer: time.Hour, final: "done",
 			reports: []time.Time{oct(14, 9, 0)}, answers: [][]string{nil}},
 		{name: "the day cap", start: oct(14, 20, 43), answer: 30 * time.Hour, final: "done",
-			state: RunState{Report: true, Status: "waiting-human", Question: dayQuestion, Cap: dayReason, CapUntil: oct(15, 0, 0)},
+			state: RunState{Report: true, Status: "waiting-human", Question: dayQuestion, Cap: dayReason, CapUntil: oct(15, 0, 0), CapDecision: policy.RefusedDayCap},
 			asked: []string{dayReason}, reports: []time.Time{oct(15, 0, 0)}, answers: [][]string{nil},
 			checks: slices.Concat([]time.Time{oct(14, 20, 43)}, every(oct(14, 20, 48), oct(14, 23, 58), dayCheck), []time.Time{oct(15, 0, 0)}),
 			check:  CapCheck{TaskID: "t1", Model: "factory/small", Decision: "refused_day_cap"}},

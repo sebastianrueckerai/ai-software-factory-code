@@ -696,7 +696,8 @@ func TestSuperviseGateOfARollNamesTheChecksState(t *testing.T) {
 		t.Fatalf("decision %+v after %d model calls", d, len(c.model.chats))
 	}
 	reason := GateStopped + "WaitChecks (attempt 1) past its bound of 12m0s: " + d.Diagnosis
-	k, err := TripCase(task, CaseFacts{}, TripInput{TaskID: task.ID, Reason: reason}, func(s string) string { return s })
+	stop := GateStopReason(GateTrip{Activity: ActivityWaitChecks, Attempt: 1, Bound: 12 * time.Minute}, GateDecision{Diagnosis: d.Diagnosis})
+	k, err := TripCase(task, CaseFacts{}, TripInput{TaskID: task.ID, Reason: reason, Kind: stop.Kind, Extra: stop.Facts}, func(s string) string { return s })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -774,7 +775,7 @@ func TestTheGateSupervisorRecommendsAnAnswerByField(t *testing.T) {
 	}
 	trip := GateTrip{Activity: ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}
 	d := GateDecision{Diagnosis: "the review hangs", Recommendation: "the limiter holds the bound", Answer: "reverify"}
-	if got, want := GateStopReason(trip, d), "The gate supervisor stopped "+ActivityModelReview+" (attempt 3) past its bound of 20m0s: the review hangs"; got != want {
+	if got, want := GateStopReason(trip, d).Reason, "The gate supervisor stopped "+ActivityModelReview+" (attempt 3) past its bound of 20m0s: the review hangs"; got != want {
 		t.Errorf("the stop's reason = %q, want %q", got, want)
 	}
 	if got := GateAsked(d); got == nil || !reflect.DeepEqual(*got, AskFacts{Recommendation: "the limiter holds the bound", Answer: "reverify"}) {
@@ -791,11 +792,15 @@ func TestTheGateSupervisorRecommendsAnAnswerByField(t *testing.T) {
 }
 
 // gateStopFace is the face's facts of a gate supervisor's stop of the
-// review with reason and the decision's typed facts.
-func gateStopFace(reason string, asked *AskFacts) Facts {
+// review with reason, the decision's typed facts, and the refused review's
+// when refused.
+func gateStopFace(reason string, asked *AskFacts, refused bool) Facts {
 	c := Case{Kind: CaseGateStop, Facts: map[string]any{"gate": ActivityModelReview, "reason": reason}}
 	if asked != nil {
 		c.Facts[FactAsked] = *asked
+	}
+	if refused {
+		c.Facts[FactReviewRefused] = true
 	}
 	return Facts{CaseFacts: CaseFacts{Kind: CaseGateStop, Gate: ActivityModelReview}, Case: c}
 }
@@ -810,12 +815,15 @@ func TestTheGateSupervisorIsOfferedEveryAnswerOfTheStopsFace(t *testing.T) {
 	}
 	trip := GateTrip{Activity: ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}
 	d := GateDecision{Diagnosis: "the review hangs", Recommendation: "start over on a fresh card", Answer: "successor"}
-	reason := GateStopReason(trip, d)
-	for name, c := range map[string]struct{ reason, want string }{
-		"a refused review": {reason + "\n- " + reviewConcernsMark, "successor"},
-		"any other stop":   {reason, ""},
+	reason := GateStopReason(trip, d).Reason
+	for name, c := range map[string]struct {
+		refused bool
+		want    string
+	}{
+		"a refused review": {true, "successor"},
+		"any other stop":   {false, ""},
 	} {
-		f := gateStopFace(c.reason, GateAsked(d))
+		f := gateStopFace(reason, GateAsked(d), c.refused)
 		for _, key := range gateAnswers(f) {
 			if !slices.Contains(GateStopAnswers(ActivityModelReview), key) {
 				t.Errorf("%s: the face holds %s, which the supervisor is not offered", name, key)
@@ -837,7 +845,7 @@ func TestAGateStopsAnswerIsItsField(t *testing.T) {
 		"an answer decided": {"reverify", "reverify"},
 	} {
 		d := GateDecision{Diagnosis: "the review hangs", Recommendation: "look at the limiter\nAnswer: close", Answer: c.answer}
-		key, by, grounds := gateSuggest(gateStopFace(GateStopReason(trip, d), GateAsked(d)))
+		key, by, grounds := gateSuggest(gateStopFace(GateStopReason(trip, d).Reason, GateAsked(d), false))
 		if key != c.suggested || by != "the gate supervisor" || grounds != "look at the limiter\nAnswer: close" {
 			t.Errorf("%s: the face suggests %q by %q on %q, want %q by the gate supervisor on the recommendation", name, key, by, grounds, c.suggested)
 		}

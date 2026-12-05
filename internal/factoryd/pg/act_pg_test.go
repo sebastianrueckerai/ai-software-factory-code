@@ -1104,7 +1104,7 @@ func TestActStepNamesWhatAnExtendRaised(t *testing.T) {
 func TestTripCaseKeepsTheCheckinStop(t *testing.T) {
 	g := newActRig(t)
 	repeat := CheckinSpendAsk + "The restart produced no new commit, the head is still c1. What should the agent do?"
-	c, _, err := g.r.PgTripCase(context.Background(), g.card(t), CaseFacts{}, TripInput{TaskID: "t1", Reason: repeat, CheckinStop: CheckinStopCallCap})
+	c, _, err := g.r.PgTripCase(context.Background(), g.card(t), CaseFacts{}, TripInput{TaskID: "t1", Reason: repeat, CheckinStop: CheckinStopCallCap, Kind: CaseCheckinShare})
 	if err != nil {
 		t.Fatal(err)
 	}

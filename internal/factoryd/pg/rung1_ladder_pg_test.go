@@ -77,7 +77,7 @@ func TestRung1ResolvesWithinBound(t *testing.T) {
 	g.atSessionCap(t)
 	g.chat.answers = []CheckinResponse{{ToolName: "card_facts", UsageEUR: 0.02}, g.answer(t, map[string]any{"decision": "extend", "draw": map[string]any{"sessions": 1, "money": true}})}
 	g.chat.answers[1].UsageEUR = 0.01
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	if out.Rung != 1 || out.Resolution != nil || out.Comment != 0 || out.CaseID == 0 {
 		t.Fatalf("outcome = %+v, want the case held by rung 1 with no comment and no resolution", out)
 	}
@@ -140,7 +140,7 @@ func TestRung1RefusedDrawGoesToTheHuman(t *testing.T) {
 		g.drawn(t, 0, policy.Draw{Sessions: 1}, "k0")
 		g.drawn(t, 1, policy.Draw{Sessions: 1}, "k1")
 	}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	g.afterRung2(t, out.CaseID)
 
@@ -172,7 +172,7 @@ func TestRung1RoomOnAnAgentsQuestionHandsItUp(t *testing.T) {
 	g.chat.answers = []CheckinResponse{g.answer(t, room), g.answer(t, map[string]any{"decision": "hand_up", "draw": nil,
 		"recommendation": map[string]any{"action": "close", "grounds": "the card cannot answer it"}})}
 	budget := g.budget(t)
-	out := g.trip(t, AgentAsks+"Which store keeps the snapshots?\nWhy: two fit\nRecommendation: SQLite")
+	out := g.trip(t, Stop{Reason: AgentAsks + "Which store keeps the snapshots?\nWhy: two fit\nRecommendation: SQLite", Kind: CaseAgentEscalate})
 	g.settle()
 	refusal := "- extend: not offered: this ask is the agent's question, which a draw does not answer: answer it, or hand it up"
 	if len(g.chat.gots) == 0 || !strings.Contains(g.chat.gots[0].Input, refusal) {
@@ -197,7 +197,7 @@ func TestRung1RoomOnAnAgentsQuestionHandsItUp(t *testing.T) {
 func TestRung1HandsUpRecommendation(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	g.afterRung2(t, out.CaseID)
 
@@ -229,7 +229,7 @@ func TestRung1HandsUpRecommendation(t *testing.T) {
 func TestRung1ForcedToolCall(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.chat.answers = []CheckinResponse{g.answer(t, map[string]any{"decision": "teleport"}), g.answer(t, map[string]any{"decision": "extend", "draw": map[string]any{"sessions": 1, "money": true}})}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	if g.chat.calls != 2 || !strings.Contains(g.chat.gots[1].Input, `Your last answer was unreadable: `) || !strings.Contains(g.chat.gots[1].Input, "teleport") {
 		t.Fatalf("%d calls, the second asked %q; want one repair that names the refusal", g.chat.calls, g.chat.gots[1].Input)
@@ -245,7 +245,7 @@ func TestRung1ForcedToolCall(t *testing.T) {
 
 	bad := newRungRig(t, "success")
 	bad.chat.answers = []CheckinResponse{bad.answer(t, map[string]any{"decision": "teleport"}), bad.answer(t, map[string]any{"decision": "teleport"})}
-	out = bad.trip(t, tripCap)
+	out = bad.trip(t, tripCapStop)
 	bad.settle()
 	bad.afterRung2(t, out.CaseID)
 	steps := bad.steps(t, out.CaseID)
@@ -268,9 +268,9 @@ func TestRung1RepeatTripStartsNoSecondConversation(t *testing.T) {
 	release := make(chan struct{})
 	g.chat.onCall = func() { <-release }
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	first := g.trip(t, tripCap)
-	again := g.trip(t, tripCap)
-	retry, err := g.r.OpenTrip(context.Background(), TripInput{TaskID: "t1", Reason: tripCap}, tripAttempt{ID: "run/1", N: 2})
+	first := g.trip(t, tripCapStop)
+	again := g.trip(t, tripCapStop)
+	retry, err := g.r.OpenTrip(context.Background(), TripInput{TaskID: "t1", Reason: tripCap, Kind: CaseSessionCap}, tripAttempt{ID: "run/1", N: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestRung1ExpiryClimbsOnce(t *testing.T) {
 	release := make(chan struct{})
 	g.chat.onCall = func() { <-release }
 	g.chat.answers = []CheckinResponse{g.answer(t, map[string]any{"decision": "extend", "draw": map[string]any{"sessions": 1, "money": true}})}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	ctx := context.Background()
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE case_steps SET started_at = due_at - interval '35 minutes' WHERE case_id = $1 AND rung = 1`, out.CaseID); err != nil {
 		t.Fatal(err)
@@ -386,12 +386,15 @@ func TestRung1SkipsHumanCardsAndMergeApprovals(t *testing.T) {
 // no conversation runs and rung 1 records no step, while the same rig's
 // rung 1 takes pods that never started.
 func TestPlatformFaultSkipsTheCheckin(t *testing.T) {
-	for reason, kind := range map[string]CaseKind{
-		PlatformEndedReason(slices.Repeat([]DeathRecord{{Class: DeathPlatform, Rule: RuleGuardKill}}, 3)): CasePlatformFault,
-		podNeverStarted + "3 sessions in a row waited for it":                                             CasePodNeverStarted,
+	for _, stop := range []Stop{
+		PlatformEndedReason(slices.Repeat([]DeathRecord{{Class: DeathPlatform, Rule: RuleGuardKill}}, 3)),
+		{Reason: podNeverStarted + "3 sessions in a row waited for it", Kind: CasePodNeverStarted},
 	} {
+		kind := stop.Kind
 		g := newRungRig(t, "success")
-		out, err := g.r.OpenTrip(context.Background(), TripInput{TaskID: "t1", Reason: reason}, tripAttempt{N: 1})
+		in := stop.Input()
+		in.TaskID = "t1"
+		out, err := g.r.OpenTrip(context.Background(), in, tripAttempt{N: 1})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -418,7 +421,7 @@ func TestRung1DoesNotJudgeAtManualWithAutonomousJudgment(t *testing.T) {
 	p.Escalation = &policy.Escalation{Judgment: policy.JudgmentAutonomousAndAbove}
 	v.Projects = map[string]policy.ProjectConfig{"demo-app": p}
 	g.r.PgSetPolicy(func() policy.Version { return v })
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	if out.Rung != 2 || g.chat.calls != 0 || slices.ContainsFunc(g.steps(t, out.CaseID), func(s CaseStep) bool { return s.Rung == 1 }) || len(g.forge.comments) != 0 {
 		t.Fatalf("outcome %+v, %d conversations, %d comments; want rung 2 holding the case, no rung 1 and no face", out, g.chat.calls, len(g.forge.comments))
@@ -432,7 +435,7 @@ func TestRung1NoAliasGoesToRung2(t *testing.T) {
 	if _, err := g.s.PgDB().ExecContext(context.Background(), `UPDATE tasks SET required_capabilities = '[]'::jsonb WHERE id = 't1'`); err != nil {
 		t.Fatal(err)
 	}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	if out.Rung != 2 || len(g.forge.comments) != 0 || g.chat.calls != 0 || slices.ContainsFunc(g.steps(t, out.CaseID), func(s CaseStep) bool { return s.Rung == 1 }) {
 		t.Fatalf("outcome %+v, %d comments; want rung 2 at work, no face and no rung 1", out, len(g.forge.comments))
@@ -533,7 +536,7 @@ func TestRung1StatementListsTheHeadCommits(t *testing.T) {
 	 {"sha":"c1","commit":{"message":"run the checks again","author":{"name":"Factory"}},"author":{"login":"factory-agent"}},
 	 {"sha":"p1","commit":{"message":"the session's work","author":{"name":"agent"}},"author":{"login":"agent"}}]`
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	g.trip(t, tripCap)
+	g.trip(t, tripCapStop)
 	g.settle()
 	in := g.chat.gots[0].Input
 	if !strings.Contains(in, "Commits on the head after the newest session's push, oldest first:\n- c1 factory-agent run the checks again\n- h2 factory-agent Merge branch 'main' into factory/t1\n") ||
@@ -552,12 +555,12 @@ func TestRung1RedChecksReachTheStatementAndTheNote(t *testing.T) {
 	if _, err := g.s.PgDB().ExecContext(context.Background(), `UPDATE tasks SET size = 'medium' WHERE id = 't1'`); err != nil {
 		t.Fatal(err)
 	}
-	first := g.trip(t, tripCap)
+	first := g.trip(t, tripCapStop)
 	if first.Resolution == nil || first.Resolution.Action != ActRerunChecks {
 		t.Fatalf("first outcome = %+v, want rung 0's rerun", first)
 	}
 	g.chat.answers = []CheckinResponse{g.answer(t, map[string]any{"decision": "handover", "model": "same", "draw": nil, "note": "fix the slug test"})}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	if out.Rung != 1 {
 		t.Fatalf("second outcome = %+v, want rung 1", out)
@@ -626,7 +629,7 @@ func TestRung1KilledSessionHandsOverTheScopedCommand(t *testing.T) {
 	killed := &DeathRecord{Class: DeathOwnLimit, Rule: RuleMemoryLimit, Reason: "OOMKilled", ExitCode: 137, Container: "agent", LastCommand: "go test -race ./..."}
 	g.chat.answers = []CheckinResponse{g.answer(t, map[string]any{"decision": "handover", "model": "same", "draw": nil,
 		"note": "run go test -race ./internal/slug/ only"})}
-	out, err := g.r.OpenTrip(context.Background(), TripInput{TaskID: "t1", Reason: tripCap, Head: "h2", Death: killed}, tripAttempt{N: 1})
+	out, err := g.r.OpenTrip(context.Background(), TripInput{TaskID: "t1", Reason: tripCap, Kind: CaseSessionCap, Head: "h2", Death: killed}, tripAttempt{N: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -651,7 +654,7 @@ func TestRung1HandoverLeadsWithTheFindings(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.chat.answers = []CheckinResponse{g.answer(t, map[string]any{"decision": "handover", "model": "same", "draw": nil, "note": "write first, survey later",
 		"verdicts": map[string]any{g.id: map[string]any{"verdict": "confirmed", "evidence": "tasks.go:1 at head: no TasksByPR"}}})}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	c := caseByID(t, g.s, out.CaseID)
 	if want := "Your one job: " + rungFindingText + "\n\nwrite first, survey later"; c.Status != CaseResolved || c.Resolution.Reason != want {
@@ -670,7 +673,7 @@ func TestRung1MasksWhatItRecords(t *testing.T) {
 		g.answer(t, map[string]any{"decision": "hand_up", "draw": nil,
 			"recommendation": map[string]any{"action": "close", "grounds": "see " + url + " with " + bearer}}),
 	}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	g.afterRung2(t, out.CaseID)
 	steps := g.steps(t, out.CaseID)
@@ -689,7 +692,7 @@ func TestRung1MasksWhatItRecords(t *testing.T) {
 	g2 := newRungRig(t, "success")
 	g2.chat.onCall = func() {}
 	g2.chat.answers = []CheckinResponse{g2.handUp(t)}
-	out2 := g2.trip(t, tripCap)
+	out2 := g2.trip(t, tripCapStop)
 	g2.settle()
 	c := caseByID(t, g2.s, out2.CaseID)
 	step, err := g2.s.AppendCaseStep(context.Background(), CaseStep{CaseID: c.ID, Rung: 1, Actor: CheckinDecider})
@@ -714,7 +717,7 @@ func TestRung1MasksWhatItRecords(t *testing.T) {
 func TestRung1ResolutionCarriesTheVerdictsByText(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.chat.answers = []CheckinResponse{g.answer(t, map[string]any{"decision": "extend", "draw": map[string]any{"sessions": 1, "money": true}})}
-	g.trip(t, tripCap)
+	g.trip(t, tripCapStop)
 	g.settle()
 	sig := g.signalsOf(SignalCaseResolved)
 	want := map[string]CheckVerdict{rungFindingText: {State: CheckDropped, Evidence: `check "ci / check" at h2: success`, Why: "the check's result at the head settles it"}}
@@ -730,7 +733,7 @@ func TestRung1ToolOutputIsMaskedForTheModel(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.forge.files = map[string]string{"h2:cfg.go": `const url = "https://user:pass@host/x" // Authorization: Bearer abc123def456ghi789`}
 	g.chat.answers = []CheckinResponse{{ToolName: "read_file", ToolArgs: map[string]any{"path": "cfg.go"}}, g.handUp(t)}
-	g.trip(t, tripCap)
+	g.trip(t, tripCapStop)
 	g.settle()
 	if len(g.chat.gots) != 2 {
 		t.Fatalf("%d calls, want 2", len(g.chat.gots))
@@ -746,7 +749,7 @@ func TestRung1ToolOutputIsMaskedForTheModel(t *testing.T) {
 func TestAHumansAnswerAfterAFaceIsRecordedUnderTheHuman(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	if _, err := g.r.Act(context.Background(), ActInput{TaskID: "t1", CaseID: out.CaseID, By: "sebastian", Via: ViaConsole, Rung: 3, Res: oneSession}); err != nil {
 		t.Fatal(err)
@@ -798,7 +801,7 @@ func TestRung1MasksAnActFailureEndToEnd(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.r.PgSetStore(failingResolve{g.s})
 	g.chat.answers = []CheckinResponse{g.answer(t, map[string]any{"decision": "extend", "draw": map[string]any{"sessions": 1, "money": true}})}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	g.afterRung2(t, out.CaseID)
 	steps := g.steps(t, out.CaseID)
@@ -850,7 +853,7 @@ func TestRung1PanicHandsTheCaseUp(t *testing.T) {
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	g.chat.onCall = func() { panic("boom: https://user:pass@host/x") }
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	g.afterRung2(t, out.CaseID)
 	if got := logged.String(); !strings.Contains(got, "rung 1 panicked: boom: https://[redacted]@host/x") || strings.Contains(got, "user:pass") {
@@ -919,7 +922,7 @@ func TestTheWakePassExpiresRungOneBeforeItWakesItsCase(t *testing.T) {
 	release := make(chan struct{})
 	g.chat.onCall = func() { <-release }
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	ctx := context.Background()
 	steps := g.steps(t, out.CaseID)
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE case_steps SET started_at = due_at - interval '35 minutes' WHERE case_id = $1 AND rung = 1`, out.CaseID); err != nil {
@@ -963,7 +966,7 @@ func TestAHeldCaseIsFacedAtItsDueWhicheverPassRunsFirst(t *testing.T) {
 		g := newRungRig(t, "success")
 		g.chat.answers = []CheckinResponse{g.handUp(t)}
 		entered, release := g.holdFirstCall()
-		out := g.trip(t, tripCap)
+		out := g.trip(t, tripCapStop)
 		<-entered
 		for _, q := range []string{
 			`UPDATE cases SET opened_at = now() - interval '36 minutes', next_wake_at = now() - interval '20 seconds' WHERE id = $1`,
@@ -1026,7 +1029,7 @@ func TestAFailedFaceAtTheDueKeepsTheWake(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
 	entered, release := g.holdFirstCall()
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	<-entered
 	for _, q := range []string{
 		`UPDATE cases SET opened_at = now() - interval '36 minutes', next_wake_at = now() - interval '20 seconds' WHERE id = $1`,
@@ -1116,7 +1119,7 @@ func TestAFaceTheMonitorRecoversCarriesRungOnesFindingAndSignalsTheRun(t *testin
 	now := func() time.Time { return time.Unix(0, clock.Load()) }
 	g.r.PgSetNow(now)
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	g.forge.failComment = true
 	v := g.r.PgCfg().Policy()
@@ -1259,7 +1262,7 @@ func TestAFaceDoesNotWaitForItsSignal(t *testing.T) {
 	release := make(chan struct{})
 	g.chat.onCall = func() { <-release }
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	steps := g.steps(t, out.CaseID)
 	clock.Store(steps[1].DueAt.Add(time.Minute).UnixNano())
 	v := g.r.PgCfg().Policy()
@@ -1326,8 +1329,8 @@ func TestAHumansNoteIsCutAtTheCapAndFactorydsAdditionsAreItsOwn(t *testing.T) {
 	g := newRungRig(t, "failure")
 	g.r.PgSetStore(projectStore{g.s})
 	g.forge.redLog = logLines("--- FAIL: TestSlugTrims (0.00s)", "FAIL\texample.com/slug\t1s")
-	g.trip(t, tripCap)
-	second := g.trip(t, tripCap)
+	g.trip(t, tripCapStop)
+	second := g.trip(t, tripCapStop)
 	if second.CaseID == 0 {
 		t.Fatal("no case")
 	}
@@ -1364,7 +1367,7 @@ func TestEndCaseWithdrawsAPostedFaceWithOneNote(t *testing.T) {
 	ctx := context.Background()
 	g := newRungRig(t, "success")
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	g.afterRung2(t, out.CaseID)
 	faced := caseByID(t, g.s, out.CaseID)
@@ -1410,7 +1413,7 @@ func TestEndCaseWithdrawsAPostedFaceWithOneNote(t *testing.T) {
 	release := make(chan struct{})
 	g2.chat.onCall = func() { <-release }
 	g2.chat.answers = []CheckinResponse{g2.handUp(t)}
-	held := g2.trip(t, tripCap)
+	held := g2.trip(t, tripCapStop)
 	if err := g2.r.EndCase(ctx, held.CaseID, "the card went back to the planner", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -1436,7 +1439,7 @@ func TestFactorydsAdditionsToANoteAreMasked(t *testing.T) {
 	ctx := context.Background()
 	g := newRungRig(t, "success")
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out, err := g.r.OpenTrip(ctx, TripInput{TaskID: "t1", Reason: tripCap, Death: &DeathRecord{Class: DeathOwnLimit, Rule: RuleMemoryLimit, Reason: "OOMKilled", ExitCode: 137,
+	out, err := g.r.OpenTrip(ctx, TripInput{TaskID: "t1", Reason: tripCap, Kind: CaseSessionCap, Death: &DeathRecord{Class: DeathOwnLimit, Rule: RuleMemoryLimit, Reason: "OOMKilled", ExitCode: 137,
 		LastCommand: "curl " + url + " -H '" + bearer + "'"}}, tripAttempt{N: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -1479,7 +1482,7 @@ func TestCaseStateReadsTheStore(t *testing.T) {
 	release := make(chan struct{})
 	g.chat.onCall = func() { <-release }
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	held, err := g.r.CaseState(ctx, out.CaseID)
 	close(release)
 	g.settle()
@@ -1522,20 +1525,20 @@ func TestCaseSignalsWaitInTheStoreUntilASendDelivers(t *testing.T) {
 	}{
 		{"rung 1's answer delivered", 0, func(t *testing.T, g rungRig) int64 {
 			g.chat.answers = []CheckinResponse{g.answer(t, map[string]any{"decision": "extend", "draw": map[string]any{"sessions": 1, "money": true}})}
-			out := g.trip(t, tripCap)
+			out := g.trip(t, tripCapStop)
 			g.settle()
 			return out.CaseID
 		}, SignalCaseResolved},
 		{"a face delivered", 0, func(t *testing.T, g rungRig) int64 {
 			g.chat.answers = []CheckinResponse{g.handUp(t)}
-			out := g.trip(t, tripCap)
+			out := g.trip(t, tripCapStop)
 			g.settle()
 			g.afterRung2(t, out.CaseID)
 			return out.CaseID
 		}, SignalCaseFaced},
 		{"rung 1's answer", 1, func(t *testing.T, g rungRig) int64 {
 			g.chat.answers = []CheckinResponse{g.answer(t, map[string]any{"decision": "extend", "draw": map[string]any{"sessions": 1, "money": true}})}
-			out := g.trip(t, tripCap)
+			out := g.trip(t, tripCapStop)
 			g.settle()
 			return out.CaseID
 		}, SignalCaseResolved},
@@ -1543,7 +1546,7 @@ func TestCaseSignalsWaitInTheStoreUntilASendDelivers(t *testing.T) {
 			release := make(chan struct{})
 			g.chat.onCall = func() { <-release }
 			g.chat.answers = []CheckinResponse{g.handUp(t)}
-			out := g.trip(t, tripCap)
+			out := g.trip(t, tripCapStop)
 			if _, err := g.r.Act(ctx, ActInput{TaskID: "t1", CaseID: out.CaseID, By: "sebastian", Via: ViaConsole, Rung: 3,
 				Res: Resolution{Action: ActContinue, Note: "go on"}}); err != nil {
 				t.Fatal(err)
@@ -1554,7 +1557,7 @@ func TestCaseSignalsWaitInTheStoreUntilASendDelivers(t *testing.T) {
 		}, SignalCaseResolved},
 		{"a face", FacedTries, func(t *testing.T, g rungRig) int64 {
 			g.chat.answers = []CheckinResponse{g.handUp(t)}
-			out := g.trip(t, tripCap)
+			out := g.trip(t, tripCapStop)
 			g.settle()
 			g.afterRung2(t, out.CaseID)
 			return out.CaseID
@@ -1603,7 +1606,7 @@ func TestTheHealPassBoundsItsSendsOfACaseSignal(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.r.PgSetWorkflows(&flakySignals{caseSignals: g.signals, fails: 1000})
 	g.chat.answers = []CheckinResponse{g.answer(t, map[string]any{"decision": "extend", "draw": map[string]any{"sessions": 1, "money": true}})}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	later := time.Now().Add(2 * CaseSignalWait)
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE case_signals SET tries = $2 WHERE case_id = $1`, out.CaseID, CaseSignalTries-2); err != nil {
@@ -1625,7 +1628,7 @@ func TestTheHealPassBoundsItsSendsOfACaseSignal(t *testing.T) {
 	g2 := newRungRig(t, "success")
 	g2.r.PgSetWorkflows(&flakySignals{caseSignals: g2.signals, fails: 1})
 	g2.chat.answers = []CheckinResponse{g2.answer(t, map[string]any{"decision": "extend", "draw": map[string]any{"sessions": 1, "money": true}})}
-	g2.trip(t, tripCap)
+	g2.trip(t, tripCapStop)
 	g2.settle()
 	if _, err := g2.s.PgDB().ExecContext(ctx, `UPDATE tasks SET status = 'done', finished_at = now() WHERE id = 't1'`); err != nil {
 		t.Fatal(err)
@@ -1661,8 +1664,8 @@ func TestRungOnesStepNeverHoldsACaseWithoutAWake(t *testing.T) {
 	g.chat.onCall = func() { <-release }
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
 	g.r.PgSetStore(&failingWake{Store: g.s, fails: 1})
-	_, err1 := g.r.OpenTrip(ctx, TripInput{TaskID: "t1", Reason: tripCap}, tripAttempt{N: 1})
-	out, err2 := g.r.OpenTrip(ctx, TripInput{TaskID: "t1", Reason: tripCap}, tripAttempt{N: 2})
+	_, err1 := g.r.OpenTrip(ctx, TripInput{TaskID: "t1", Reason: tripCap, Kind: CaseSessionCap}, tripAttempt{N: 1})
+	out, err2 := g.r.OpenTrip(ctx, TripInput{TaskID: "t1", Reason: tripCap, Kind: CaseSessionCap}, tripAttempt{N: 2})
 	if err2 != nil {
 		t.Fatalf("trips: %v, %v", err1, err2)
 	}
@@ -1689,7 +1692,7 @@ func TestNoFaceOnACardThatCannotWaitForAHuman(t *testing.T) {
 	release := make(chan struct{})
 	g.chat.onCall = func() { <-release }
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	for _, q := range []string{
 		`UPDATE cases SET opened_at = now() - interval '36 minutes', next_wake_at = now() - interval '20 seconds' WHERE id = $1`,
 		`UPDATE case_steps SET started_at = now() - interval '35 minutes 20 seconds', due_at = now() - interval '20 seconds' WHERE case_id = $1 AND rung = 1`,
@@ -1730,7 +1733,7 @@ func TestNoFaceOnACardThatCannotWaitForAHuman(t *testing.T) {
 		t.Fatal(err)
 	}
 	card, _, _ := g2.s.Task(ctx, "t1")
-	if _, err := g2.r.Face(ctx, card, c, tripCap, "next", nil, nil); err != nil {
+	if _, err := g2.r.Face(ctx, card, c, tripCapStop, "next", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := caseByID(t, g2.s, c.ID); got.Status != CaseWithdrawn || len(g2.forge.comments) != 0 {
@@ -1764,7 +1767,7 @@ func TestTheHealPassNeverDropsASignalForAFrontendThatIsDown(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.r.PgSetWorkflows(downSignals{Workflows: g.signals, retryable: true})
 	g.chat.answers = []CheckinResponse{g.answer(t, map[string]any{"decision": "extend", "draw": map[string]any{"sessions": 1, "money": true}})}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	later := time.Now().Add(2 * CaseSignalWait)
 	tries := func() int {
@@ -1804,13 +1807,13 @@ func TestAFacedAgainCaseSendsItsNewestFace(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.r.PgSetWorkflows(&flakySignals{caseSignals: g.signals, fails: FacedTries})
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	g.afterRung2(t, out.CaseID)
 	c := caseByID(t, g.s, out.CaseID)
 	first := c.CommentID
 	card, _, _ := g.s.Task(ctx, "t1")
-	again, err := g.r.Face(ctx, card, c, HealedReason, "next", nil, nil)
+	again, err := g.r.Face(ctx, card, c, restartStop, "next", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -497,8 +497,8 @@ func TestWorkflowHoldsCountEveryRestartOfTheGates(t *testing.T) {
 	t.Run("a resumed run on a gate stop", func(t *testing.T) {
 		h := newWorkflowHarness(t)
 		h.state = RunState{Status: "waiting-human",
-			Question: "The gate supervisor stopped ModelReview (attempt 1) past its bound of 10m0s: hangs",
-			PR:       PullRequest{Number: 9}, Head: "c1", Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
+			Question: "The gate supervisor stopped ModelReview (attempt 1) past its bound of 10m0s: hangs", Ask: Stop{Kind: CaseGateStop, Facts: map[string]any{"gate": ActivityModelReview}},
+			PR: PullRequest{Number: 9}, Head: "c1", Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
 		// each refused head's own read by the policy stage, then the
 		// resumed run's read of the moved head
 		h.branchHeads = []string{"c1", "c2", "c2", "c3", "c3", "c4", "c4", "c5", "c5"}
@@ -1041,6 +1041,9 @@ func TestWorkflowReproductionThatCannotStartAsksTheHuman(t *testing.T) {
 	}
 	if len(g.sessions) != 1 || !slices.Equal(g.escalated, []string{reason}) {
 		t.Fatalf("sessions %d, escalations %q; want one session and the start escalation", len(g.sessions), g.escalated)
+	}
+	if in := g.trips[0]; in.Kind != CaseOther || !reflect.DeepEqual(in.Extra, map[string]any{"gate": ActivityGateReproduction}) {
+		t.Fatalf("the trip names %s %v, want an other case of the reproduction gate", in.Kind, in.Extra)
 	}
 	// the criteria gate rides the approval stage
 	want := []string{"policy", "repro c1", "repro c1", "review c1", "criteria c1", "approval c1", "merge"}

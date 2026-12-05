@@ -319,7 +319,7 @@ const notRollHeld = "`deploy_now` releases a held production, and this ask is no
 // where the refusal comes before any proposal.
 func TestDeployNowIsRefusedOnOtherCases(t *testing.T) {
 	h := newHeldRig(t, policy.AutonomyFullAuto)
-	out := h.trip(t, tripCap)
+	out := h.trip(t, tripCapStop)
 	h.settle()
 	_, err := h.r.Act(context.Background(), ActInput{TaskID: "t1", CaseID: out.CaseID, By: ChatUser, Via: ViaChat, Rung: 2, Res: Resolution{Action: ActDeployNow}})
 	if err == nil || !strings.HasPrefix(err.Error(), notRollHeld) {
@@ -393,7 +393,7 @@ func TestNoAnswerRunsOnAnEndedCard(t *testing.T) {
 func TestEndedCardTakesNoReplanButStillCloses(t *testing.T) {
 	h := newHeldRig(t, policy.AutonomyFullAuto)
 	ctx := context.Background()
-	out := h.trip(t, tripCap)
+	out := h.trip(t, tripCapStop)
 	h.settle()
 	if _, err := h.s.PgDB().ExecContext(ctx, `UPDATE tasks SET status = 'closed', finished_at = now() WHERE id = 't1'`); err != nil {
 		t.Fatal(err)

@@ -451,7 +451,7 @@ func TestEndTheCardEndsAHumanCardClosed(t *testing.T) {
 		switch {
 		case err != nil:
 			t.Fatal(err)
-		case tc.final == "closed" && (st.Ended == nil || DepEndedReason(*st.Ended) != "dependency #14 (manifests) ended closed: close this card, or answer to start it anyway"):
+		case tc.final == "closed" && (st.Ended == nil || DepEndedReason(*st.Ended).Reason != "dependency #14 (manifests) ended closed: close this card, or answer to start it anyway"):
 			t.Fatalf("after End the card the next card's dependencies = %+v, want #14 ended closed, which asks", st)
 		case tc.final == "done" && (st.Ended != nil || len(st.Waiting) != 0):
 			t.Fatalf("after I did it the next card's dependencies = %+v, want none left, so it starts", st)

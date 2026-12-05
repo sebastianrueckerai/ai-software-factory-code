@@ -65,10 +65,13 @@ type CaseFacts struct {
 	// price source (funded).
 	FloorFree bool `json:"floor_free,omitempty"`
 	// CapWait is the cap wait the run's floor would ask before the next
-	// session (SessionFunded): the day's, the month's or the project's cap
+	// session (Funding): the day's, the month's or the project's cap
 	// binding before the card's own budget, as its question line
 	// (capWaitReason) says when it lifts and what raises it; "" for none.
 	CapWait string `json:"cap_wait,omitempty"`
+	// CapDecision is the decision of the cap CapWait waits on
+	// (policy.Refused*), "" for none.
+	CapDecision string `json:"cap_decision,omitempty"`
 	// CapTurn is when the cap CapWait names turns, the instant its words
 	// name.
 	CapTurn    time.Time `json:"cap_turn,omitzero"`
@@ -311,8 +314,8 @@ func (f CaseFacts) noSession(refund, waiting bool) (asked CaseKind, read bool) {
 	switch {
 	case !f.Planner && slices.Contains(f.Partial, "floor"):
 		return "", false
-	case !f.Planner && !waiting && capWaitDecision(f.CapWait) != "":
-		return capWaitKinds[capWaitDecision(f.CapWait)], true
+	case !f.Planner && !waiting && f.CapDecision != "":
+		return capWaitKinds[f.CapDecision], true
 	case !f.Planner && f.unfunded():
 		return CaseBudgetFloor, true
 	case refund:
@@ -767,11 +770,12 @@ func (r *Runner) floorFacts(ctx context.Context, v policy.Version, t Task, model
 		return err
 	}
 	// the run's own floor, whose caps bind before the card's budget
-	why, err := r.SessionFunded(ctx, t.ID, m)
-	if d, ok := CapDecision(why); ok && err == nil {
-		_, state, _ := strings.Cut(why, "\n")
+	floor, err := r.Funding(ctx, t.ID, m)
+	if d := floor.Decision; d != "" && err == nil {
+		_, state, _ := strings.Cut(floor.Why, "\n")
 		f.CapTurn = CapTurn(d, r.Clock())
 		f.CapWait, _, _ = strings.Cut(CapWaitReason(d, capFloor(d), state, f.CapTurn), "\n")
+		f.CapDecision = d
 	}
 	return err
 }

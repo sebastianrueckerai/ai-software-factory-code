@@ -27,6 +27,7 @@ func cappedCard(r *rig, t *testing.T) {
 	t.Helper()
 	r.tasks.set(budgetRefusal, factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human",
 		Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?", BudgetEUR: 2, ModelAlias: "factory/small"})
+	r.stopKinds["t-e"] = factoryd.CaseBudgetFloor
 }
 
 // Card #704 (roadmap 243): its remaining budget cannot fund a session's

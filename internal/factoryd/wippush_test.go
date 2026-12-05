@@ -282,6 +282,10 @@ func TestPushRuleFitsOrRefusesTheCardBound(t *testing.T) {
 	if !errors.Is(err, ErrPushOverBound) {
 		t.Fatalf("FitBound = %v, want the over-bound refusal by name", err)
 	}
+	var refused OverBound
+	if !errors.As(err, &refused) || refused.Over != 50 || refused.Bound != 100 {
+		t.Fatalf("the refusal = %#v, want a typed one of 150 lines against the card's 100-line bound", err)
+	}
 	if !strings.Contains(err.Error(), "Merge main") {
 		t.Fatalf("refusal %q does not say to merge main", err)
 	}
@@ -2510,9 +2514,10 @@ func TestEndPushRefusedOverTheBoundTakesTheWorkThroughTheInterimPush(t *testing.
 		os.WriteFile(filepath.Join(dir, "b.txt"), []byte(strings.Repeat("b\n", 350)), 0o644)
 	})
 	refused := harness.Event{Kind: harness.EventPushFailed, Time: time.Now(), Detail: map[string]any{"branch": "factory/t2",
-		"error": ErrPushOverBound.Error() + ": the branch's diff against its merge base is 50 lines over the card's 300-line bound"}}
+		"error":      ErrPushOverBound.Error() + ": the branch's diff against its merge base is 50 lines over the card's 300-line bound",
+		"over_bound": &harness.OverBound{Over: 50, Bound: 300}}}
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		envLine(refused)+"\n"+resultLine(false, "push failed: "+ErrPushOverBound.Error()))
+		envLine(refused)+"\n"+overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2533,7 +2538,8 @@ func TestEndPushRefusedOverTheBoundTakesTheWorkThroughTheInterimPush(t *testing.
 
 func pushRefusedOverTheBound() string {
 	return envLine(harness.Event{Kind: harness.EventPushFailed, Time: time.Now(), Detail: map[string]any{"branch": "factory/t2",
-		"error": ErrPushOverBound.Error() + ": the branch's diff against its merge base is 50 lines over the card's 300-line bound"}}) + "\n"
+		"error":      ErrPushOverBound.Error() + ": the branch's diff against its merge base is 50 lines over the card's 300-line bound",
+		"over_bound": &harness.OverBound{Over: 50, Bound: 300}}}) + "\n"
 }
 
 // The refusal reaches the interim push whatever the session is doing: when
@@ -2548,7 +2554,7 @@ func TestEndPushRefusedOverTheBoundAfterAStopTakesTheWork(t *testing.T) {
 	setLimits(runner, func(l *policy.Limits) { l.AgentTime = 300 * time.Millisecond })
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
 		envLine(harness.Event{Kind: harness.EventModelCall, Time: time.Now()})+"\n"+sigtermLogs+pushRefusedOverTheBound()+
-			resultLine(false, "push failed: "+ErrPushOverBound.Error()))
+			overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300))
 	if err != nil || res.Outcome != OutcomeWallClock {
 		t.Fatalf("result = (%+v, %v), want a wall-clock stop", res, err)
 	}
@@ -2590,7 +2596,7 @@ func TestEndPushRefusedOverTheBoundDuringACheckinTakesTheWork(t *testing.T) {
 	chat := &waitChat{serve: serve}
 	runner.Checkin = chat
 	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		commands(0, 24)+pushRefusedOverTheBound()+resultLine(false, "push failed: "+ErrPushOverBound.Error())); err != nil {
+		commands(0, 24)+pushRefusedOverTheBound()+overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300)); err != nil {
 		t.Fatal(err)
 	}
 	if !chat.ready.Load() {
@@ -2610,7 +2616,7 @@ func TestOverBoundWorkThatCannotBePushedIsSaidOnTheResult(t *testing.T) {
 	interimSlot <- struct{}{}
 	t.Cleanup(func() { wipSlotWait = old })
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		pushRefusedOverTheBound()+resultLine(false, "push failed: "+ErrPushOverBound.Error()))
+		pushRefusedOverTheBound()+overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300))
 	<-interimSlot
 	if err != nil {
 		t.Fatal(err)
@@ -2645,7 +2651,7 @@ func TestOverBoundStartWithNothingNewKeepsThePointerToTheWork(t *testing.T) {
 	runner, _, serve := wipRig(t, nil)
 	head := startAtInterimWork(t, serve)
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		pushRefusedOverTheBound()+resultLine(false, "push failed: "+ErrPushOverBound.Error()))
+		pushRefusedOverTheBound()+overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2674,7 +2680,7 @@ func TestOverBoundAskEndsWhenTheStoppedPodsGraceRunsOut(t *testing.T) {
 	summary := "push failed: " + ErrPushOverBound.Error()
 	start := time.Now()
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		envLine(harness.Event{Kind: harness.EventModelCall, Time: time.Now()})+"\n"+sigtermLogs+pushRefusedOverTheBound()+resultLine(false, summary))
+		envLine(harness.Event{Kind: harness.EventModelCall, Time: time.Now()})+"\n"+sigtermLogs+pushRefusedOverTheBound()+overBoundLine(false, summary, 50, 300))
 	if err != nil || res.Outcome != OutcomeWallClock {
 		t.Fatalf("result = (%+v, %v), want a wall-clock stop", res, err)
 	}
@@ -2722,7 +2728,7 @@ func TestSecondOverBoundEndOpensACase(t *testing.T) {
 	t.Run("first", func(t *testing.T) {
 		runner, _, serve := wipRig(t, nil)
 		startAtInterimWork(t, serve)
-		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, pushRefusedOverTheBound()+resultLine(false, refusal))
+		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, pushRefusedOverTheBound()+overBoundLine(false, refusal, 50, 300))
 		if err != nil || res.Outcome != OutcomeNoPush || res.Reason != "" {
 			t.Fatalf("result = (%+v, %v), want the no_push the workflow closes into a successor", res, err)
 		}
@@ -2731,7 +2737,7 @@ func TestSecondOverBoundEndOpensACase(t *testing.T) {
 		runner, _, serve := wipRig(t, nil)
 		head := startAtInterimWork(t, serve)
 		asSuccessor(runner, successorObjective(t, first))
-		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, pushRefusedOverTheBound()+resultLine(false, refusal))
+		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, pushRefusedOverTheBound()+overBoundLine(false, refusal, 50, 300))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2748,7 +2754,7 @@ func TestSecondOverBoundEndOpensACase(t *testing.T) {
 		serve.wipStatus = http.StatusInternalServerError
 		serve.wipBody = "fetch https://user:pass@host/x failed; Authorization: Bearer abcdefghijklmnopqrstuvwx"
 		asSuccessor(runner, successorObjective(t, first))
-		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, pushRefusedOverTheBound()+resultLine(false, refusal))
+		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, pushRefusedOverTheBound()+overBoundLine(false, refusal, 50, 300))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2783,7 +2789,7 @@ func TestNothingNewOnAnOverBoundStartEndsInTheLineageCase(t *testing.T) {
 		if objective != "" {
 			asSuccessor(runner, objective)
 		}
-		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, resultLine(true, summary))
+		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, overBoundLine(true, summary, 50, 300))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2829,7 +2835,7 @@ func TestOverBoundBundleInHandOutlivesThePodsGrace(t *testing.T) {
 	}
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
 		envLine(harness.Event{Kind: harness.EventModelCall, Time: time.Now()})+"\n"+sigtermLogs+pushRefusedOverTheBound()+
-			resultLine(false, "push failed: "+ErrPushOverBound.Error()))
+			overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300))
 	if err != nil || res.Outcome != OutcomeWallClock {
 		t.Fatalf("result = (%+v, %v), want a wall-clock stop", res, err)
 	}
@@ -3366,7 +3372,7 @@ func TestAnOverBoundEndWithACommitsAskInFlightLandsTheFinishedWork(t *testing.T)
 	awaitThen(t, runner, "the commit's ask", func() bool { return wipAsks(serve) == 1 }, nil)
 
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		checkpointLine(agentHead(1))+gateLogs+pushRefusedOverTheBound()+resultLine(false, "push failed: "+ErrPushOverBound.Error()))
+		checkpointLine(agentHead(1))+gateLogs+pushRefusedOverTheBound()+overBoundLine(false, "push failed: "+ErrPushOverBound.Error(), 50, 300))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3925,7 +3931,7 @@ func TestAnOverBoundEndWithNothingNewNamesTheLandedPush(t *testing.T) {
 	awaitThen(t, runner, "the commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 1 }, nil)
 
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		checkpointLine(agentHead(1))+gateLogs+resultLine(true, "no changes to push; "+ErrPushOverBound.Error()+": the branch's diff against its merge base is 1 line over the card's 0-line bound"))
+		checkpointLine(agentHead(1))+gateLogs+overBoundLine(true, "no changes to push; "+ErrPushOverBound.Error()+": the branch's diff against its merge base is 1 line over the card's 0-line bound", 1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}

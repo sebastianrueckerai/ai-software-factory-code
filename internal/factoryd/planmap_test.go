@@ -318,7 +318,7 @@ func TestPlanDraftHoldsTheMapBesideARefusedFiling(t *testing.T) {
 	if !ok || len(d.Findings) != 0 {
 		t.Fatalf("draft %+v, %v, want the map with no findings", d, ok)
 	}
-	if note, err := r.planDraftNote(ctx, "t-plan", PlannerOutOfTime); err != nil || note != "" {
+	if note, err := r.planDraftNote(ctx, "t-plan", CaseAgentTimeCap); err != nil || note != "" {
 		t.Fatalf("a map alone is a refused filing: %q, %v", note, err)
 	}
 	over := testPlan()

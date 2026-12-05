@@ -1241,7 +1241,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			out.overBound = fmt.Sprintf("%s %s at %s", overBoundNote, taskBranch(t), refused.head)
 		case refused.unpushed != "":
 			out.overBound = overBoundUnpushed + refused.unpushed
-		case out.result != nil && out.result.Success && out.commit == "" && strings.Contains(out.result.Summary, pushOverBoundMark) && cmp.Or(s.landed.get(), s.startRef) != s.base:
+		case out.result != nil && out.result.Success && out.result.OverBound != nil && cmp.Or(s.landed.get(), s.startRef) != s.base:
 			// the worker added nothing to a start the line bound refuses:
 			// the work is that start, or the session's interim push, on the
 			// branch
@@ -1302,7 +1302,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			if err := r.answerPush(sessCtx, t, s, ns, podName, minted, *env.Push); err != nil {
 				log.Printf("task %s: push token for %s: %v", t.ID, env.Push.Commit, err)
 			}
-		case env.Event != nil && env.Event.Kind == harness.EventPushFailed && strings.Contains(detailString(*env.Event, "error"), ErrPushOverBound.Error()):
+		case env.Event != nil && env.Event.Kind == harness.EventPushFailed && env.Event.Detail["over_bound"] != nil:
 			// the worker holds its endpoint after an end push the line bound
 			// refused, until the finished work is shipped: it is the card's
 			// work, though over the bound, and no pod keeps it. Every path
@@ -2971,6 +2971,15 @@ func (f *startFailure) escalation(then string) string {
 		return f.text
 	}
 	return StartRefusedReason(f.step, then, f.text)
+}
+
+// caseKind is the kind of the case the failure's escalation opens: the
+// budget's floor, else other.
+func (f *startFailure) caseKind() CaseKind {
+	if f.step == stepBudget {
+		return CaseBudgetFloor
+	}
+	return CaseOther
 }
 
 // StartRefusedReason is the escalation of a session that cannot start at

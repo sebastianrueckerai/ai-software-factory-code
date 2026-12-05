@@ -185,6 +185,17 @@ func (a AgentAsk) validate() error {
 // (its facts ride beside it, facts), the information request's text for
 // the issue's author, a tool request as a run from before the tool park
 // asks a human, or a person's replan's or a human's hold's own reason.
+// Stop is the stop an agent's ask a is: its reason, the kind of its case
+// (the agent's escalation, or its request for information) and the typed
+// facts of its question.
+func (a AgentAsk) Stop() Stop {
+	kind := CaseAgentEscalate
+	if a.Kind == AskInfo {
+		kind = CaseAgentRequestInfo
+	}
+	return Stop{Reason: a.reason(), Kind: kind, Asked: a.facts()}
+}
+
 func (a AgentAsk) reason() string {
 	switch a.Kind {
 	case AskReplan, AskHold:

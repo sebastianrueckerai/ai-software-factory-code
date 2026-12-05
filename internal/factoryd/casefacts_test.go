@@ -503,7 +503,7 @@ func TestTripFactsWeighTheFloorOfTheNextSessionsModel(t *testing.T) {
 		if err := json.Unmarshal(b, &facts); err != nil {
 			t.Fatal(err)
 		}
-		if face := tripNext(Case{Kind: CaseContentFilter, Facts: facts}, ContentFilterRefusal); strings.Contains(face, "the budget floor next") != want.short {
+		if face := tripNext(Case{Kind: CaseContentFilter, Facts: facts}); strings.Contains(face, "the budget floor next") != want.short {
 			t.Errorf("next on %q: face %q", model, face)
 		}
 	}
@@ -575,15 +575,15 @@ func TestFloorCaseAsksTheOpeningPrice(t *testing.T) {
 	if kind, read := f.noSession(false, false); kind != CaseBudgetFloor || !read {
 		t.Fatalf("noSession = %v, %v; want the budget floor", kind, read)
 	}
-	why, err := g.r.SessionFunded(ctx, "t1", "factory/small")
-	if err != nil || !BudgetRefusal(why) {
-		t.Fatalf("SessionFunded = (%q, %v), want the money ask", why, err)
+	floor, err := g.r.Funding(ctx, "t1", "factory/small")
+	if err != nil || !floor.Budget() {
+		t.Fatalf("SessionFunded = (%q, %v), want the money ask", floor.Why, err)
 	}
 	raise := fundFor(f.FloorEUR, f.SessionLeft())
 	if raise != 0.41 {
 		t.Fatalf("raise %v, want the case's need at 0.41", raise)
 	}
-	c, _, err := g.r.tripCase(ctx, card, f, TripInput{TaskID: "t1", Reason: why})
+	c, _, err := g.r.tripCase(ctx, card, f, TripInput{TaskID: "t1", Reason: floor.Why, Kind: CaseBudgetFloor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -596,13 +596,13 @@ func TestFloorCaseAsksTheOpeningPrice(t *testing.T) {
 	budget := card.BudgetEUR
 	card.BudgetEUR = budget + raise - 0.01
 	g.store.tasks["t1"] = card
-	if why, err := g.r.SessionFunded(ctx, "t1", "factory/small"); err != nil || !BudgetRefusal(why) {
-		t.Fatalf("a cent short of the need: SessionFunded = (%q, %v), want the money ask", why, err)
+	if floor, err := g.r.Funding(ctx, "t1", "factory/small"); err != nil || !floor.Budget() {
+		t.Fatalf("a cent short of the need: SessionFunded = (%q, %v), want the money ask", floor.Why, err)
 	}
 	card.BudgetEUR = budget + raise
 	g.store.tasks["t1"] = card
-	if why, err := g.r.SessionFunded(ctx, "t1", "factory/small"); err != nil || why != "" {
-		t.Fatalf("after the case's %.2f: SessionFunded = (%q, %v), want the session funded", raise, why, err)
+	if floor, err := g.r.Funding(ctx, "t1", "factory/small"); err != nil || floor.Why != "" {
+		t.Fatalf("after the case's %.2f: SessionFunded = (%q, %v), want the session funded", raise, floor.Why, err)
 	}
 }
 
@@ -655,7 +655,7 @@ func TestTripFactsWeighTheCapThatBindsFirst(t *testing.T) {
 			if err := json.Unmarshal(b, &facts); err != nil {
 				t.Fatal(err)
 			}
-			face := tripNext(Case{Kind: CaseContentFilter, Facts: facts}, ContentFilterRefusal)
+			face := tripNext(Case{Kind: CaseContentFilter, Facts: facts})
 			if day == 100 {
 				if f.CapWait != "" || !strings.Contains(face, "the task asks the budget floor next") {
 					t.Fatalf("cap wait %q, face %q; want no cap and the budget floor", f.CapWait, face)

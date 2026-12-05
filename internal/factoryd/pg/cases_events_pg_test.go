@@ -37,8 +37,8 @@ func TestAQuestionAskedOpensACaseThatClimbs(t *testing.T) {
 		c.Problem != capAsk || c.CommentID != 0 || c.Follows != 0 || c.Repository != "sf/r" || c.StateKey != "c49c754a725936fd@c0ffee1" {
 		t.Fatalf("case = %+v; want it open on rung 0, due at its ask's row %s, with no face", c, asked[0].At)
 	}
-	if choices, _ := c.Facts["choices"].([]any); c.Facts["source"] != "cap" || len(choices) != 2 {
-		t.Fatalf("facts = %v; want source cap and two choices", c.Facts)
+	if choices, _ := c.Facts["choices"].([]any); len(choices) != 2 {
+		t.Fatalf("facts = %v; want two choices", c.Facts)
 	}
 	if c.Money == nil || *c.Money != (CaseMoney{Kind: "session_cap", BudgetEUR: 5}) {
 		t.Fatalf("money = %+v; want the session cap on the card's 5 EUR budget", c.Money)
@@ -63,9 +63,9 @@ func TestAHealedReAskAppendsAStepAndOpensNoSecondCase(t *testing.T) {
 	s := caseEventStore(t)
 	askCap(t, s, 27001)
 	// a restart asks again as Escalate does: the earlier reason's first
-	// line, with no five parts and the source of its own reason
+	// line, with no five parts, marked as asked again
 	recordCaseEvent(t, s, EventQuestionAsked, FactoryDecider, ViaFactoryd, map[string]any{
-		"question": CapReached, "comment": int64(27002), "source": "supervisor", "reason": HealedReason})
+		"question": CapReached, "comment": int64(27002), "case_kind": string(CaseOther), "reason": HealedReason, "asked_again": AgainRestart})
 	askCap(t, s, 27003)
 
 	c := onlyOpenCase(t, s)
@@ -87,7 +87,7 @@ func TestAHealedReAskAppendsAStepAndOpensNoSecondCase(t *testing.T) {
 func TestAHealedAskWithNoLiveAskOpensAnOtherCase(t *testing.T) {
 	s := caseEventStore(t)
 	recordCaseEvent(t, s, EventQuestionAsked, FactoryDecider, ViaFactoryd, map[string]any{
-		"question": CapReached, "comment": int64(27002), "source": "supervisor", "reason": HealedReason})
+		"question": CapReached, "comment": int64(27002), "case_kind": string(CaseOther), "reason": HealedReason, "asked_again": AgainRestart})
 
 	c := onlyOpenCase(t, s)
 	if c.Kind != CaseOther || c.Status != CaseOpen || c.NextWakeAt == nil || c.Problem != CapReached || c.CommentID != 0 {
@@ -264,22 +264,22 @@ func seededAsk(t *testing.T, s *PGStore, taskID string, issue int64, kind CaseKi
 		IssueNumber: issue, Track: "direct", BudgetEUR: 5}); err != nil {
 		t.Fatalf("CreateTask %s: %v", taskID, err)
 	}
-	source, reason := "cap", CapReached
+	reason := CapReached
 	switch kind {
 	case CaseAgentTimeCap:
 		reason = TimeCapReached
 	case CaseDayCap:
-		source, reason = "day_cap", DayCapReached+" for 2026-11-02"
+		reason = DayCapReached + " for 2026-11-02"
 	case CaseMonthCap:
-		source, reason = SourceMonthCap, monthCapReached+" for 2026-11"
+		reason = monthCapReached + " for 2026-11"
 	case CaseProjectCap:
-		source, reason = "project_cap", projectCapReached+" for sf/r"
+		reason = projectCapReached + " for sf/r"
 	case CaseBudgetFloor:
-		source, reason = "budget", BudgetRefused+": 0.02 EUR left"
+		reason = BudgetRefused + ": 0.02 EUR left"
 	}
 	if _, err := s.Record(ctx, Event{Repository: "sf/r", TaskID: taskID, IssueNumber: issue, Kind: EventQuestionAsked,
 		Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"question": reason, "ask": reason,
-			"comment": comment, "source": source, "reason": reason}}); err != nil {
+			"comment": comment, "case_kind": string(kind), "reason": reason}}); err != nil {
 		t.Fatalf("Record %s's ask: %v", taskID, err)
 	}
 	open, err := s.OpenCasesOf(ctx, taskID)
@@ -681,57 +681,29 @@ func TestIdenticalPlanRefileResolvesItsCase(t *testing.T) {
 	}
 }
 
-func TestCaseKindOfReadsTheSourceAndThePrefixes(t *testing.T) {
-	run := &taskRun{}
+// An ask row's case is of the kind the row names, else of its source's
+// kind: the factory's own human cards and the chat name a source alone,
+// and a row of no kind and no known source opens other.
+func TestCaseFromAskTakesTheRowsKindElseItsSources(t *testing.T) {
+	card := Task{ID: "t1", Kind: "agent", Repository: "sf/r"}
 	for _, tc := range []struct {
-		source, reason string
-		want           CaseKind
-		facts          map[string]any
+		detail map[string]any
+		want   CaseKind
 	}{
-		{"cap", run.PgSessionCapCard(CapReached, "the review asked for changes", []string{"the test is red"}), CaseSessionCap, nil},
-		{"cap", run.PgSessionCapCard(TimeCapReached, "the session ran out of time", nil), CaseAgentTimeCap, nil},
-		{"cap", run.PgPlannerTimeCard(TaskUsage{}), CaseAgentTimeCap, nil},
-		{"supervisor", "check-in: " + CheckPolicyClass + ": the change touches a migration", CasePolicyClass, map[string]any{"reason_kind": CheckPolicyClass}},
-		{"supervisor", "check-in: " + CheckAccess + ": the card needs a key the factory lacks", CaseCheckinHuman, map[string]any{"reason_kind": CheckAccess}},
-		{"supervisor", "check-in: " + CheckSpend + ": " + spentStop + " (0.40 of 0.40 EUR)", CaseCheckinShare, nil},
-		{"supervisor", CheckinSpendAsk + DeadlockAskMark + ": the head c1 and the card's limits are unchanged since the last stop. Give the card more room, overrule the review, end the card, or leave it waiting.",
-			CaseFindingsRepeated, nil},
-		{"supervisor", GateStopped + ActivityModelReview + " after 3 tries: the review timed out", CaseGateStop, map[string]any{"gate": ActivityModelReview}},
-		{"supervisor", screeningAsks + "the report asks for a token", CaseScreeningSuspect, nil},
-		{"supervisor", DepEndedReason(Dependency{Issue: 1400, Key: "api", Status: "closed"}), CaseDependencyClosed, nil},
-		{"supervisor", HealedReason, CaseOther, nil},
-		{"budget", BudgetRefused + ": 0.02 EUR left", CaseBudgetFloor, nil},
-		{SourceMonthCap, monthCapReached + " for 2026-11", CaseMonthCap, nil},
-		{"project_cap", projectCapReached + " for sf/r", CaseProjectCap, nil},
-		{"day_cap", DayCapReached + " for 2026-11-02", CaseDayCap, nil},
-		{"provider", providerRefused + "glm-5", CaseProviderRefused, nil},
-		{"queue", leftQueue, CaseGateStop, nil},
-		{"capacity", podNeverStarted + "3 tries", CasePodNeverStarted, nil},
-		{"platform", PlatformEndedReason(slices.Repeat([]DeathRecord{{Rule: RuleGuardKill}}, 3)), CasePlatformFault, nil},
-		{"no_answer", noModelAnswer + "3 sessions", CaseNoAnswer, nil},
-		{"content_filter", ContentFilterRefusal + "the prompt", CaseContentFilter, nil},
-		{"image", ImageWaited + "sf/img:1", CaseImageWait, nil},
-		{"agent", AgentAsks + "Which file should change?", CaseAgentEscalate, nil},
-		{"stale", staleQuiet + "2 h 0 min while running: is its run gone?", CaseWaitExpired, nil},
-		{SourceChat, "Should the API keep v1?", CaseAgentEscalate, nil},
-		{"start", startRefused + "c1: the image pull failed", CaseOther, nil},
-		{"", "anything", CaseOther, nil},
+		{map[string]any{"case_kind": string(CaseGateStop), "source": SourceChat}, CaseGateStop},
+		{map[string]any{"source": SourceChat}, CaseAgentEscalate},
+		{map[string]any{"source": SourceProductionHeld}, CaseRollHeld},
+		{map[string]any{"source": SourceConfig}, CaseConfigRefused},
+		{map[string]any{"source": SourceStillRed}, CaseRedMain},
+		{map[string]any{"source": SourcePlatformDeaths}, CasePlatformDeaths},
+		{map[string]any{"source": SourceProviderOutage}, CaseProviderOutage},
+		{map[string]any{"source": "supervisor"}, CaseOther},
+		{map[string]any{}, CaseOther},
 	} {
-		if escalated := tc.source != SourceChat && tc.source != ""; escalated && EscalationSource(tc.reason) != tc.source {
-			t.Errorf("escalationSource(%q) = %q, want %q", tc.reason, EscalationSource(tc.reason), tc.source)
-		}
-		kind, facts := CaseKindOf(tc.source, tc.reason)
-		if kind != tc.want || !reflect.DeepEqual(facts, tc.facts) {
-			t.Errorf("caseKindOf(%q, %q) = %s, %v; want %s, %v", tc.source, tc.reason, kind, facts, tc.want, tc.facts)
-		}
-	}
-}
-
-func TestCaseKindOfNamesTheBoardCardsBySource(t *testing.T) {
-	for source, want := range map[string]CaseKind{SourceProductionHeld: CaseRollHeld, SourceConfig: CaseConfigRefused, SourceStillRed: CaseRedMain,
-		SourcePlatformDeaths: CasePlatformDeaths, SourceProviderOutage: CaseProviderOutage} {
-		if kind, facts := CaseKindOf(source, "the ask"); kind != want || facts != nil {
-			t.Errorf("caseKindOf(%q) = %s, %v; want %s", source, kind, facts, want)
+		tc.detail["question"] = "the ask"
+		c, err := CaseFromAsk(card, Event{Kind: EventQuestionAsked, Detail: tc.detail}, "")
+		if err != nil || c.Kind != tc.want {
+			t.Errorf("CaseFromAsk(%v) = %s, %v; want %s", tc.detail, c.Kind, err, tc.want)
 		}
 	}
 }
@@ -847,12 +819,12 @@ func TestTheDeskFindsEveryAskByItsCaseAndAProposalLandsOnItsOwn(t *testing.T) {
 	}
 }
 
-// An ask that names a case that has ended goes to a new case by its words
-// and is stamped with the new case's id, so the face finds it.
+// An ask that names a case that has ended goes to a new case of the ended
+// case's kind and is stamped with the new case's id, so the face finds it.
 func TestAnAskNamingAnEndedCaseNamesTheNewOne(t *testing.T) {
 	ctx := context.Background()
 	s := caseEventStore(t)
-	old, _, err := openAtHuman(ctx, s, Case{TaskID: caseTask, Repository: "sf/r", Kind: CaseOther, StateKey: "old", Problem: "Which store?"})
+	old, _, err := openAtHuman(ctx, s, Case{TaskID: caseTask, Repository: "sf/r", Kind: CaseAgentEscalate, StateKey: "old", Problem: "Which store?"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -862,8 +834,8 @@ func TestAnAskNamingAnEndedCaseNamesTheNewOne(t *testing.T) {
 	recordCaseEvent(t, s, EventQuestionAsked, FactoryDecider, ViaFactoryd, withRoom(map[string]any{"case_id": old.ID, "comment": int64(77), "question": "Which store?", "ask": "Which store?",
 		"info": "Postgres is shared.", "source": "agent", "choices": []string{"Postgres", "SQLite"}}))
 	d, err := s.CaseDesk(ctx, "sf/r")
-	if err != nil || len(d.Cases) != 1 || d.Cases[0].ID == old.ID {
-		t.Fatalf("desk = %+v, %v; want one new case", d, err)
+	if err != nil || len(d.Cases) != 1 || d.Cases[0].ID == old.ID || d.Cases[0].Kind != CaseAgentEscalate {
+		t.Fatalf("desk = %+v, %v; want one new agent_escalate case", d, err)
 	}
 	face := CaseFace(d.Cases[0], caseCard, d.Asks[d.Cases[0].ID])
 	if face.Info != "Postgres is shared." || len(face.Offers) == 0 || face.Offers[0].Value != "say:Postgres" {
@@ -1035,7 +1007,7 @@ func TestEveryAskingCardHoldsALiveCase(t *testing.T) {
 
 	card("t-healed", 65)
 	atRung("t-healed", "healed")
-	if err := ask("t-healed", map[string]any{"ask": "Which store?", "question": "Which store?", "source": "agent", "reason": HealedReason}); err != nil {
+	if err := ask("t-healed", map[string]any{"ask": "Which store?", "question": "Which store?", "case_kind": string(CaseOther), "reason": HealedReason, "asked_again": AgainRestart}); err != nil {
 		t.Fatal(err)
 	}
 	holds("a restart's ask again", "t-healed", CaseOpen)

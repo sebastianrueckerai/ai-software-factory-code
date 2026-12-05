@@ -910,6 +910,15 @@ func resultLine(success bool, summary string) string {
 	return string(b)
 }
 
+// overBoundLine is resultLine of a session whose push the card's line bound
+// refused: over lines over the bound, which the result names beside its
+// summary's words.
+func overBoundLine(success bool, summary string, over, bound int) string {
+	b, _ := json.Marshal(harness.WorkerEnvelope{Type: "result", Result: &harness.Result{Success: success, Summary: summary,
+		OverBound: &harness.OverBound{Over: over, Bound: bound}}})
+	return string(b)
+}
+
 func testRunnerConfig() RunnerConfig {
 	return RunnerConfig{
 		AgentNamespacePrefix: "factory-agents-",
@@ -2550,8 +2559,8 @@ func TestRunSessionThatCannotStartEscalatesAtOnce(t *testing.T) {
 			if len(res.Findings) != 0 || res.Model != "factory/small" || res.Trip != "" {
 				t.Fatalf("findings %q, trip %q on %s, want none of its own on its model", res.Findings, res.Trip, res.Model)
 			}
-			if got := EscalationSource(res.Reason); got != "start" {
-				t.Fatalf("escalation source = %q, want start", got)
+			if got := res.Kind; got != CaseOther {
+				t.Fatalf("case kind = %q, want CaseOther", got)
 			}
 			if end := timelineStep(t, objects, "t4i", "session_end"); end["outcome"] != string(OutcomeEscalate) || end["summary"] != tc.summary {
 				t.Fatalf("session_end = %v, want outcome escalate with the summary", end)
@@ -2586,8 +2595,8 @@ func TestRunSessionRefusesAnOpeningTheBudgetCannotPay(t *testing.T) {
 	if !strings.Contains(res.Reason, "Raise the budget and answer") {
 		t.Fatalf("reason = %q, want the raise of the budget", res.Reason)
 	}
-	if got := EscalationSource(res.Reason); got != "budget" {
-		t.Fatalf("escalation source = %q, want budget", got)
+	if got := res.Kind; got != CaseBudgetFloor {
+		t.Fatalf("case kind = %q, want CaseBudgetFloor", got)
 	}
 	if len(store.sessions) != 0 || len(kube.podOrder) != 0 || slices.ContainsFunc(hub.calls, func(c string) bool { return strings.HasPrefix(c, "mint ") }) {
 		t.Fatalf("sessions %v, pods %d, forgejo calls %v; want nothing opened", store.sessions, len(kube.podOrder), hub.calls)
@@ -3365,8 +3374,8 @@ func TestRunSessionDoesNotFloorAReattachedSession(t *testing.T) {
 	runner.cfg.Policy = func() policy.Version { return v }
 	asked := &askedPrices{price: policy.Price{In: 4e-6, CacheRead: 4e-7, Out: 4e-6, MaxOutput: 32768}}
 	runner.cfg.Prices = asked
-	if why, err := runner.SessionFunded(context.Background(), "t2", "m"); err != nil || !BudgetRefusal(why) {
-		t.Fatalf("a new opening's floor = (%q, %v), want the budget's refusal", why, err)
+	if floor, err := runner.Funding(context.Background(), "t2", "m"); err != nil || !floor.Budget() {
+		t.Fatalf("a new opening's floor = (%q, %v), want the budget's refusal", floor.Why, err)
 	}
 	asked.aliases = nil
 
@@ -3654,8 +3663,8 @@ func TestContentFilterRefusalGoesToAHuman(t *testing.T) {
 	if res.Outcome != OutcomeEscalate || res.Reason != prefix+zaiFilterSummary+suffix {
 		t.Fatalf("content-filter refusal: %+v", res)
 	}
-	if got := EscalationSource(res.Reason); got != "content_filter" {
-		t.Fatalf("escalation source = %q, want content_filter", got)
+	if got := res.Kind; got != CaseContentFilter {
+		t.Fatalf("case kind = %q, want CaseContentFilter", got)
 	}
 	for name, summary := range map[string]string{
 		"Alibaba's old wording": "AI_APICallError: InternalError.Algo.DataInspectionFailed: input check failed (status 400)",

@@ -23,7 +23,7 @@ import (
 func TestOpenTripRoutesAGreenApprovedHeadToApproval(t *testing.T) {
 	g := newTripRig(t, "success")
 	g.atHead(t, true)
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 
 	if out.Resolution == nil || out.Resolution.Action != ActRouteApproval || out.Comment != 0 || out.Rung != 0 || out.CaseID == 0 {
 		t.Fatalf("outcome = %+v, want route_approval on rung 0 with no comment", out)
@@ -56,11 +56,11 @@ func TestTheWakePassLeavesATripsOwnCase(t *testing.T) {
 	ctx := context.Background()
 	g := newTripRig(t, "success")
 	g.atHead(t, true)
-	routed := g.trip(t, tripCap)
+	routed := g.trip(t, tripCapStop)
 	if c := caseByID(t, g.s, routed.CaseID); c.Status != CaseResolved || c.OwnerRung != 0 || c.NextWakeAt != nil {
 		t.Fatalf("the routed case = %+v, want it resolved, rung 0's, with no wake", c)
 	}
-	climbed := g.trip(t, "the run stopped on something no rule names")
+	climbed := g.trip(t, Stop{Reason: "the run stopped on something no rule names", Kind: CaseOther})
 	before := map[int64][]CaseStep{routed.CaseID: caseStepsOf(t, g.s, routed.CaseID), climbed.CaseID: caseStepsOf(t, g.s, climbed.CaseID)}
 	if steps := before[climbed.CaseID]; climbed.Rung != 2 || len(steps) != 2 || steps[0].Rung != 0 || steps[1].Rung != 2 || steps[1].Outcome != StepInProgress {
 		t.Fatalf("the trip = %+v, steps %+v; want rung 0's hand-up and rung 2 in progress", climbed, steps)
@@ -89,8 +89,7 @@ func TestATripOfNoProjectFacesMarkedUnreadable(t *testing.T) {
 	v.Projects = maps.Clone(v.Projects)
 	delete(v.Projects, "demo-app")
 	g.r.PgSetPolicy(func() policy.Version { return v })
-	reason := DepFailedReason(Dependency{Issue: 7, TaskID: "t-a", Status: "failed"})
-	out := g.trip(t, reason)
+	out := g.trip(t, DepFailedReason(Dependency{Issue: 7, TaskID: "t-a", Status: "failed"}))
 	const seen = "The factory agent did not judge it: demo-app/demo-app names no project, so the factory cannot read its judgment budget."
 	c := caseByID(t, g.s, out.CaseID)
 	if out.Rung != 3 || c.Kind != CaseDependencyFailed || c.Status != CaseAtHuman || strings.Contains(c.Problem, "not judged") {
@@ -122,7 +121,7 @@ func TestOpenTripRerunsRedChecksOnceThenAsks(t *testing.T) {
 	g := newTripRig(t, "failure")
 	rung1Off(g.r)
 	g.atHead(t, false)
-	first := g.trip(t, tripCap)
+	first := g.trip(t, tripCapStop)
 	if first.Resolution == nil || first.Resolution.Action != ActRerunChecks || first.Comment != 0 {
 		t.Fatalf("first outcome = %+v, want rerun_checks with no comment", first)
 	}
@@ -131,7 +130,7 @@ func TestOpenTripRerunsRedChecksOnceThenAsks(t *testing.T) {
 		t.Fatalf("facts after = %+v, %v; want the checks of red h2 run again", f, err)
 	}
 
-	second := g.faced(t, tripCap)
+	second := g.faced(t, tripCapStop)
 	if second.Resolution != nil || second.CaseID == first.CaseID || second.Comment != 501 || second.Rung != 3 {
 		t.Fatalf("second outcome = %+v, want a new case at the human on comment 501", second)
 	}
@@ -156,8 +155,8 @@ func TestOpenTripRepeatsAppendAndAskNothingNew(t *testing.T) {
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
 	g.atHead(t, false)
-	first := g.faced(t, tripCap)
-	again := g.trip(t, tripCap)
+	first := g.faced(t, tripCapStop)
+	again := g.trip(t, tripCapStop)
 
 	if again != first || first.Comment != 501 || first.Rung != 3 {
 		t.Fatalf("outcomes %+v and %+v, want the same case on comment 501 at the human", first, again)
@@ -195,7 +194,7 @@ func TestACapAskCountsTheFindingsStandingOnTheHead(t *testing.T) {
 	if err := g.r.PgObjects().Put(ctx, "sessions/t1/timeline.jsonl", []byte(tl)); err != nil {
 		t.Fatal(err)
 	}
-	out := g.faced(t, tripCap)
+	out := g.faced(t, tripCapStop)
 	if out.Resolution != nil || out.Comment != 501 || out.Rung != 3 {
 		t.Fatalf("outcome = %+v, want the case at the human on comment 501", out)
 	}
@@ -224,7 +223,7 @@ func TestACapAskCountsTheFindingsStandingOnTheHead(t *testing.T) {
 	if err := g2.r.PgObjects().Put(ctx, "sessions/t1/timeline.jsonl", []byte(resolved)); err != nil {
 		t.Fatal(err)
 	}
-	out2 := g2.faced(t, tripCap)
+	out2 := g2.faced(t, tripCapStop)
 	if out2.Resolution != nil || out2.Comment != 501 || out2.Rung != 3 {
 		t.Fatalf("outcome = %+v, want the case at the human on comment 501", out2)
 	}
@@ -253,7 +252,7 @@ func TestOpenTripAtAMergeConflictRoutesNothingToTheApproval(t *testing.T) {
 	if err := g.r.PgTimeline().Append(ctx, "t1", "merge_conflict", map[string]any{"pr": 9, "commit": "h2", "refusal": refusal}); err != nil {
 		t.Fatal(err)
 	}
-	out := g.faced(t, TimeCapReachedLadder+"\nlast: the pull request no longer merges into main")
+	out := g.faced(t, Stop{Reason: TimeCapReachedLadder + "\nlast: the pull request no longer merges into main", Kind: CaseAgentTimeCap})
 	if out.Resolution != nil || out.Comment != 501 || out.Rung != 3 {
 		t.Fatalf("outcome = %+v, want the case at the human on comment 501", out)
 	}
@@ -293,9 +292,11 @@ func TestOpenTripKeepsTheCheckinStopsMark(t *testing.T) {
 	rung1Off(g.r)
 	mark := CheckinStopMark{Kind: CheckGoalConflict, Tip: "h2", RaisedSessions: 1}
 	for _, in := range []TripInput{
-		{TaskID: "t1", Reason: "check-in: goal_conflict: the objective contradicts the review", Extra: map[string]any{FactCheckinMark: CheckinStopMark{Kind: CheckSpend, Tip: "h0"}}},
-		{TaskID: "t1", Reason: "check-in: goal_conflict: the review asks for what the spec forbids", Head: "h2", Extra: map[string]any{FactCheckinMark: mark}},
-		{TaskID: "t1", Reason: tripCap},
+		{TaskID: "t1", Reason: "check-in: goal_conflict: the objective contradicts the review", Kind: CaseCheckinHuman,
+			Extra: map[string]any{"reason_kind": CheckGoalConflict, FactCheckinMark: CheckinStopMark{Kind: CheckSpend, Tip: "h0"}}},
+		{TaskID: "t1", Reason: "check-in: goal_conflict: the review asks for what the spec forbids", Head: "h2", Kind: CaseCheckinHuman,
+			Extra: map[string]any{"reason_kind": CheckGoalConflict, FactCheckinMark: mark}},
+		{TaskID: "t1", Reason: tripCap, Kind: CaseSessionCap},
 	} {
 		if _, err := g.r.OpenTrip(ctx, in, tripAttempt{N: 1}); err != nil {
 			t.Fatalf("OpenTrip(%q): %v", in.Reason, err)
@@ -318,7 +319,7 @@ func TestOpenTripHealedFindsTheLiveAsk(t *testing.T) {
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
 	asked := g.askFaced(t, whichFile)
-	healed := g.trip(t, HealedReason)
+	healed := g.trip(t, restartStop)
 	if healed != asked || len(g.forge.comments) != 1 {
 		t.Fatalf("healed %+v after %+v with %d comments; want the same case and comment, no new face", healed, asked, len(g.forge.comments))
 	}
@@ -330,7 +331,7 @@ func TestOpenTripHealedFindsTheLiveAsk(t *testing.T) {
 	if err := g.s.WithdrawCase(ctx, asked.CaseID, "moved on"); err != nil {
 		t.Fatal(err)
 	}
-	again := g.rung2Faces(t, g.trip(t, HealedReason))
+	again := g.rung2Faces(t, g.trip(t, restartStop))
 	c := caseByID(t, g.s, again.CaseID)
 	if again.Comment != 502 || c.Kind != CaseAgentEscalate || c.Status != CaseAtHuman || c.Problem != "Which file?" || c.CommentID != 502 {
 		t.Fatalf("outcome %+v, case %+v; want the question asked again on comment 502 as the agent's ask", again, c)
@@ -348,11 +349,11 @@ func TestOpenTripHealedOnAReportCardFindsItsStop(t *testing.T) {
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET source = $1, issue_number = 0 WHERE id = 't1'`, SourceScreening); err != nil {
 		t.Fatal(err)
 	}
-	asked := g.faced(t, GateStopped+"RunReport (attempt 1) past its bound of 10m0s: the session made no call\nRecommendation: run it again")
+	asked := g.faced(t, Stop{Reason: GateStopped + "RunReport (attempt 1) past its bound of 10m0s: the session made no call\nRecommendation: run it again", Kind: CaseGateStop, Facts: map[string]any{"gate": "RunReport"}})
 	if c := caseByID(t, g.s, asked.CaseID); asked.Comment != 0 || asked.Rung != 3 || c.Kind != CaseGateStop || c.Status != CaseAtHuman || len(g.forge.comments) != 0 {
 		t.Fatalf("asked %+v, case %+v, %d comments; want the gate stop at the human with no comment", asked, c, len(g.forge.comments))
 	}
-	healed := g.trip(t, HealedReason)
+	healed := g.trip(t, restartStop)
 	cases, err := g.s.CasesOf(ctx, "t1")
 	if err != nil {
 		t.Fatal(err)
@@ -385,7 +386,7 @@ func TestOpenTripWritesTheFaceWithTheCaseID(t *testing.T) {
 		t.Fatalf("cases = %+v, %v; want the trip's alone", cases, err)
 	}
 	c := cases[0]
-	if c.Kind != CaseAgentEscalate || c.Status != CaseAtHuman || c.CommentID != 501 || c.Problem != "Which file?" || c.Facts["source"] != "agent" {
+	if c.Kind != CaseAgentEscalate || c.Status != CaseAtHuman || c.CommentID != 501 || c.Problem != "Which file?" || c.Facts["source"] != nil {
 		t.Fatalf("case = %+v, want the agent's ask at the human on comment 501", c)
 	}
 	if steps := caseStepsOf(t, g.s, c.ID); len(steps) != 3 || steps[1].Rung != 2 || steps[2].Rung != 3 || steps[2].Actor != FactoryDecider || steps[2].Outcome != StepInProgress {
@@ -398,7 +399,7 @@ func TestOpenTripWritesTheFaceWithTheCaseID(t *testing.T) {
 func TestEscalateOpensTheCaseByTheTripsKey(t *testing.T) {
 	g := newTripRig(t, "success")
 	g.atHead(t, true)
-	id, err := g.r.PgFaceStop(context.Background(), "t1", tripCap, nil)
+	id, err := g.r.PgFaceStop(context.Background(), "t1", tripCapStop, nil)
 	if err != nil || id != 501 {
 		t.Fatalf("Escalate = %d, %v; want comment 501", id, err)
 	}
@@ -417,7 +418,7 @@ func TestEscalateOpensTheCaseByTheTripsKey(t *testing.T) {
 func TestEscalateOpensItsCaseBeforeItsFace(t *testing.T) {
 	g := newTripRig(t, "success")
 	g.forge.failComment = true
-	if _, err := g.r.PgFaceStop(context.Background(), "t1", tripCap, nil); err == nil {
+	if _, err := g.r.PgFaceStop(context.Background(), "t1", tripCapStop, nil); err == nil {
 		t.Fatal("Escalate = nil; want the comment's failure")
 	}
 	cases, err := g.s.CasesOf(context.Background(), "t1")
@@ -438,7 +439,7 @@ func TestOpenTripCarriesTheMoneyFact(t *testing.T) {
 	if _, err := g.s.PgDB().ExecContext(context.Background(), `UPDATE tasks SET spent_eur = 2.85, model_alias = 'factory/small' WHERE id = 't1'`); err != nil {
 		t.Fatal(err)
 	}
-	out := g.faced(t, BudgetRefused+": 0.150 EUR of the 3.000 EUR budget remains, and a session on factory/small needs 0.300000 EUR")
+	out := g.faced(t, Stop{Reason: BudgetRefused + ": 0.150 EUR of the 3.000 EUR budget remains, and a session on factory/small needs 0.300000 EUR", Kind: CaseBudgetFloor})
 
 	c := caseByID(t, g.s, out.CaseID)
 	want := CaseMoney{Kind: "budget", BudgetEUR: 3, SpentEUR: 2.85, Buys: "one session on factory/small"}
@@ -463,7 +464,7 @@ func TestAnAskNamingItsCaseTakesThatCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ask := map[string]any{"question": capAsk, "ask": capAsk, "comment": int64(27001), "source": "cap", "reason": CapReached, "case_id": c.ID}
+	ask := map[string]any{"question": capAsk, "ask": capAsk, "comment": int64(27001), "case_kind": string(CaseSessionCap), "reason": CapReached, "case_id": c.ID}
 	refusal := fmt.Sprintf("case %d (session_cap) has no rung 1 or rung 2 step and no exception: the case climbs first", c.ID)
 	if _, err := s.Record(ctx, Event{Repository: "sf/r", TaskID: caseTask, IssueNumber: 1410, Kind: EventQuestionAsked, Actor: FactoryDecider,
 		Via: ViaFactoryd, Detail: ask}); err == nil || !strings.Contains(err.Error(), refusal) {
@@ -514,7 +515,7 @@ func TestOpenTripDecidesOnTheTripsHead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	out, err := g.r.OpenTrip(ctx, TripInput{TaskID: "t1", Reason: tripCap, Head: "h2"}, tripAttempt{N: 1})
+	out, err := g.r.OpenTrip(ctx, TripInput{TaskID: "t1", Reason: tripCap, Kind: CaseSessionCap, Head: "h2"}, tripAttempt{N: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +546,7 @@ func TestTripFactsCountAHeadARerunMade(t *testing.T) {
 			t.Errorf("facts on %s: head %q, RerunOnHead %v, %v; want %v", head, f.Head, f.RerunOnHead, err, want)
 		}
 	}
-	out, err := g.r.OpenTrip(ctx, TripInput{TaskID: "t1", Reason: tripCap, Head: "h3"}, tripAttempt{N: 1})
+	out, err := g.r.OpenTrip(ctx, TripInput{TaskID: "t1", Reason: tripCap, Kind: CaseSessionCap, Head: "h3"}, tripAttempt{N: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,7 +572,7 @@ func TestOpenTripRetriedWritesItsStepsOnce(t *testing.T) {
 	t.Run("after the climb", func(t *testing.T) {
 		g := newTripRig(t, "success")
 		rung1Off(g.r)
-		in := TripInput{TaskID: "t1", Reason: tripCap}
+		in := TripInput{TaskID: "t1", Reason: tripCap, Kind: CaseSessionCap}
 		first, err := g.r.OpenTrip(ctx, in, tripAttempt{ID: "run/a", N: 1})
 		if err != nil || first.Rung != 2 {
 			t.Fatalf("first attempt = %+v, %v; want rung 2 holding the case", first, err)
@@ -587,7 +588,7 @@ func TestOpenTripRetriedWritesItsStepsOnce(t *testing.T) {
 	t.Run("after the face", func(t *testing.T) {
 		g := newTripRig(t, "success")
 		rung1Off(g.r)
-		in := TripInput{TaskID: "t1", Reason: tripCap}
+		in := TripInput{TaskID: "t1", Reason: tripCap, Kind: CaseSessionCap}
 		first, err := g.r.OpenTrip(ctx, in, tripAttempt{ID: "run/a", N: 1})
 		if err != nil {
 			t.Fatal(err)
@@ -618,7 +619,7 @@ func TestAnAskNamingAnotherCardsCaseGoesByItsWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	recordCaseEvent(t, s, EventQuestionAsked, FactoryDecider, ViaFactoryd, map[string]any{
-		"question": capAsk, "ask": capAsk, "comment": int64(27001), "source": "cap", "reason": CapReached, "case_id": other.ID})
+		"question": capAsk, "ask": capAsk, "comment": int64(27001), "case_kind": string(CaseSessionCap), "reason": CapReached, "case_id": other.ID})
 	mine := onlyOpenCase(t, s)
 	if mine.ID == other.ID || mine.Problem != capAsk || mine.Status != CaseOpen || mine.CommentID != 0 {
 		t.Fatalf("the asking card's case = %+v, want one of its own words, open to climb to its face", mine)
@@ -660,7 +661,7 @@ func TestActLeavesTheGrantToARunFromBeforeTheGate(t *testing.T) {
 	}
 	t.Run("a run from before the gate", func(t *testing.T) {
 		g := newTripRig(t, "success")
-		if _, err := g.r.PgFaceStop(context.Background(), "t1", tripCap, nil); err != nil {
+		if _, err := g.r.PgFaceStop(context.Background(), "t1", tripCapStop, nil); err != nil {
 			t.Fatal(err)
 		}
 		c := onlyLiveCase(t, g.s, "t1")
@@ -671,12 +672,12 @@ func TestActLeavesTheGrantToARunFromBeforeTheGate(t *testing.T) {
 		}
 	})
 	for name, open := range map[string]func(t *testing.T, g tripRig) int64{
-		"a trip's case": func(t *testing.T, g tripRig) int64 { return g.trip(t, tripCap).CaseID },
+		"a trip's case": func(t *testing.T, g tripRig) int64 { return g.trip(t, tripCapStop).CaseID },
 		"the old run's case after a restart": func(t *testing.T, g tripRig) int64 {
-			if _, err := g.r.PgFaceStop(context.Background(), "t1", tripCap, nil); err != nil {
+			if _, err := g.r.PgFaceStop(context.Background(), "t1", tripCapStop, nil); err != nil {
 				t.Fatal(err)
 			}
-			return g.trip(t, HealedReason).CaseID
+			return g.trip(t, restartStop).CaseID
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -716,24 +717,26 @@ func TestOpenTripsFaceNamesWhatMovesTheCard(t *testing.T) {
 	// room is the answer, its money unticked
 	extend := "Press “Give more room”, “End the card” or “Not now”" + chat
 	for _, tc := range []struct {
-		name, reason, want string
-		escalate           bool
+		name     string
+		stop     Stop
+		want     string
+		escalate bool
 	}{
-		{"the session cap", tripCap, extend, false},
-		{"the agent time cap", TimeCapReached + "\nlast: no session produced a result", extend, false},
-		{"the budget floor", BudgetRefused + ": 0.150 EUR of the 3.000 EUR budget remains, and a session on factory/small needs 0.300000 EUR", extend, false},
-		{"an agent's question", AgentAsks + "Which file?\nWhy: two match\nRecommendation: a.txt", reply, false},
-		{"a run from before the gate at the session cap", tripCap, reply, true},
+		{"the session cap", tripCapStop, extend, false},
+		{"the agent time cap", Stop{Reason: TimeCapReached + "\nlast: no session produced a result", Kind: CaseAgentTimeCap}, extend, false},
+		{"the budget floor", Stop{Reason: BudgetRefused + ": 0.150 EUR of the 3.000 EUR budget remains, and a session on factory/small needs 0.300000 EUR", Kind: CaseBudgetFloor}, extend, false},
+		{"an agent's question", Stop{Reason: AgentAsks + "Which file?\nWhy: two match\nRecommendation: a.txt", Kind: CaseAgentEscalate}, reply, false},
+		{"a run from before the gate at the session cap", tripCapStop, reply, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newTripRig(t, "success")
 			rung1Off(g.r)
 			if tc.escalate {
-				if _, err := g.r.PgFaceStop(context.Background(), "t1", tc.reason, nil); err != nil {
+				if _, err := g.r.PgFaceStop(context.Background(), "t1", tc.stop, nil); err != nil {
 					t.Fatal(err)
 				}
 			} else {
-				g.faced(t, tc.reason)
+				g.faced(t, tc.stop)
 			}
 			if len(g.forge.comments) != 1 || !strings.Contains(g.forge.comments[0], tc.want) {
 				t.Fatalf("faces = %q, want one ending %q", g.forge.comments, tc.want)
@@ -750,12 +753,12 @@ func TestOpenTripsFaceNamesWhatMovesTheCard(t *testing.T) {
 func TestOpenTripRestartWithNoLiveCaseAsksItsStopAgain(t *testing.T) {
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
-	first := g.faced(t, tripCap)
+	first := g.faced(t, tripCapStop)
 	if err := g.s.WithdrawCase(context.Background(), first.CaseID, "the run that asked it is gone"); err != nil {
 		t.Fatal(err)
 	}
 	g.forge.comments = nil
-	out := g.rung2Faces(t, g.trip(t, HealedReason))
+	out := g.rung2Faces(t, g.trip(t, restartStop))
 	c := caseByID(t, g.s, out.CaseID)
 	if c.Kind != CaseSessionCap || c.Status != CaseAtHuman || out.Comment != 501 || c.CommentID != 501 {
 		t.Fatalf("outcome %+v, case %+v; want the session cap's case at the human on comment 501", out, c)
@@ -791,7 +794,7 @@ func TestARestartsCaseClimbsBeforeItsFace(t *testing.T) {
 	g.forge.comments = nil
 	entered, release := g.holdFirstCall()
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, HealedReason)
+	out := g.trip(t, restartStop)
 	select {
 	case <-entered:
 	case <-time.After(10 * time.Second):
@@ -822,7 +825,7 @@ func TestARestartsCaseClimbsBeforeItsFace(t *testing.T) {
 // what rung 2 found and its recommendation.
 func TestARestartWithNoAskFacesRung2sAnalysis(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAutonomousAndAbove)
-	out := g.trip(t, HealedReason)
+	out := g.trip(t, restartStop)
 	if out.Rung != 2 || len(g.forge.comments) != 0 {
 		t.Fatalf("outcome %+v, comments %q; want rung 2 on the case and no comment", out, g.forge.comments)
 	}
@@ -862,7 +865,7 @@ func TestARestartLeavesACaseAtTheHumanWithItsFace(t *testing.T) {
 		return len(slices.DeleteFunc(slices.Clone(steps), func(s CaseStep) bool { return s.Rung != 1 && s.Rung != 2 }))
 	}
 	before := rungSteps(g.steps(t, c.ID))
-	out := g.trip(t, HealedReason)
+	out := g.trip(t, restartStop)
 	steps := g.steps(t, c.ID)
 	if out.CaseID != c.ID || out.Comment != 501 || len(g.forge.comments) != 1 || rungSteps(steps) != before || steps[len(steps)-1].Found != "asked again after a restart" {
 		t.Fatalf("outcome %+v, steps %+v, comments %d; want case %d on comment 501, no rung step past the %d of its face and the restart's step last",
@@ -876,9 +879,9 @@ func TestARestartLeavesACaseAtTheHumanWithItsFace(t *testing.T) {
 func TestOpenTripRestartFacesALiveAskWithNone(t *testing.T) {
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
-	g.failedHandUp(t, tripCap)
+	g.failedHandUp(t, tripCapStop)
 	open := onlyLiveCase(t, g.s, "t1")
-	out := g.trip(t, HealedReason)
+	out := g.trip(t, restartStop)
 	if c := caseByID(t, g.s, open.ID); out.CaseID != open.ID || out.Comment != 501 || c.Status != CaseAtHuman || len(g.forge.comments) != 1 {
 		t.Fatalf("outcome %+v, case %+v, faces %d; want case %d at the human on comment 501", out, c, len(g.forge.comments), open.ID)
 	}
@@ -891,7 +894,7 @@ func TestOpenTripRestartFacesALiveAskByItsOwnReason(t *testing.T) {
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
 	ctx := context.Background()
-	g.failedHandUp(t, AgentAsks+"Which file?\nWhy: two match\nRecommendation: a.txt")
+	g.failedHandUp(t, Stop{Reason: AgentAsks + "Which file?\nWhy: two match\nRecommendation: a.txt", Kind: CaseAgentEscalate})
 	// the merge queue's ask, faced at comment 400 and withdrawn since, is the card's newest
 	if _, err := g.s.Record(ctx, Event{Repository: "sf/r", TaskID: "t1", Kind: EventQuestionAsked, Actor: FactoryDecider, Via: ViaFactoryd,
 		Detail: map[string]any{"question": "Put it back in the queue?", "ask": "Put it back in the queue?", "comment": 400, "reason": leftQueue + ": the job is red"}}); err != nil {
@@ -904,7 +907,7 @@ func TestOpenTripRestartFacesALiveAskByItsOwnReason(t *testing.T) {
 	if err := g.s.WithdrawCase(ctx, queue.ID, "the queue was left"); err != nil {
 		t.Fatal(err)
 	}
-	g.trip(t, HealedReason)
+	g.trip(t, restartStop)
 	const reply = "Reply on this issue to start a new attempt with your comment as guidance"
 	if len(g.forge.comments) != 1 || !strings.Contains(g.forge.comments[0], reply) {
 		t.Fatalf("faces = %q, want one ending %q", g.forge.comments, reply)
@@ -914,9 +917,9 @@ func TestOpenTripRestartFacesALiveAskByItsOwnReason(t *testing.T) {
 // failedHandUp is the trip of reason, which rung 2 takes, and rung 2's
 // hand-up of its case, whose face's comment fails: the case stays open with
 // no face.
-func (g tripRig) failedHandUp(t *testing.T, reason string) {
+func (g tripRig) failedHandUp(t *testing.T, s Stop) {
 	t.Helper()
-	out := g.trip(t, reason)
+	out := g.trip(t, s)
 	g.forge.failComment = true
 	if _, err := g.r.HandUpRung2(context.Background(), "t1", out.CaseID, "", RungTwoRecommendation{}, nil); err == nil {
 		t.Fatal("HandUpRung2 = nil; want the comment's failure")
@@ -924,6 +927,9 @@ func (g tripRig) failedHandUp(t *testing.T, reason string) {
 }
 
 const tripChecksWait = GateStopped + "WaitChecks (attempt 1) past its bound of 50m: no check reported in the bound."
+
+// checksWaitStop is the stop of tripChecksWait, a gate stop of WaitChecks.
+var checksWaitStop = Stop{Reason: tripChecksWait, Kind: CaseGateStop, Facts: map[string]any{"gate": ActivityWaitChecks}}
 
 // A checks-wait stop whose checks are all green, #1652's shape, with the
 // head's review approving it too: rung 0 resolves it with wait_checks (not
@@ -933,7 +939,7 @@ func TestOpenTripWaitsOnGreenChecksOnceThenAsks(t *testing.T) {
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
 	g.atHead(t, true)
-	first := g.trip(t, tripChecksWait)
+	first := g.trip(t, checksWaitStop)
 	if first.Resolution == nil || first.Resolution.Action != ActWaitChecks || first.Comment != 0 || first.Rung != 0 || first.CaseID == 0 {
 		t.Fatalf("first outcome = %+v, want wait_checks on rung 0 with no comment", first)
 	}
@@ -949,7 +955,7 @@ func TestOpenTripWaitsOnGreenChecksOnceThenAsks(t *testing.T) {
 	if f, err := g.r.PgTripFacts(context.Background(), card, "", ""); err != nil || !f.WaitedOnHead {
 		t.Fatalf("facts after = %+v, %v; want h2 waited on", f, err)
 	}
-	second := g.faced(t, tripChecksWait)
+	second := g.faced(t, checksWaitStop)
 	if second.Resolution != nil || second.CaseID == first.CaseID || second.Rung != 3 || second.Comment == 0 {
 		t.Fatalf("second outcome = %+v, want a new case at the human", second)
 	}
@@ -996,7 +1002,7 @@ func TestRetakeResumesAChecksWaitAtTheHumanOnceItsChecksAreGreen(t *testing.T) {
 	if err := p.Pass(ctx); err != nil { // the first pass plants the cursor past the history
 		t.Fatal(err)
 	}
-	asked := g.faced(t, tripChecksWait)
+	asked := g.faced(t, checksWaitStop)
 	if c := caseByID(t, g.s, asked.CaseID); c.Kind != CaseGateStop || c.Status != CaseAtHuman || asked.Comment != 501 {
 		t.Fatalf("outcome %+v, case %+v; want the checks wait's stop at the human on comment 501", asked, c)
 	}
@@ -1091,7 +1097,7 @@ func TestARepeatedAskCarriesTheFaceItRepeats(t *testing.T) {
 	g := newTripRig(t, "success")
 	ctx := context.Background()
 	reason := CapReached + "\nlast: no session produced a result\nRecommendation: a.txt, it is first"
-	if _, err := g.r.PgFaceStop(ctx, "t1", reason, []string{"a.txt", "b.txt"}); err != nil {
+	if _, err := g.r.PgFaceStop(ctx, "t1", Stop{Reason: reason, Kind: CaseSessionCap}, []string{"a.txt", "b.txt"}); err != nil {
 		t.Fatal(err)
 	}
 	// a proposal lands on the ask before the restart asks again
@@ -1101,7 +1107,7 @@ func TestARepeatedAskCarriesTheFaceItRepeats(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := g.r.PgFaceStop(ctx, "t1", HealedReason, nil); err != nil {
+	if _, err := g.r.PgFaceStop(ctx, "t1", restartStop, nil); err != nil {
 		t.Fatal(err)
 	}
 	asks := g.asks(t)
@@ -1322,7 +1328,7 @@ func TestTripCaseMakesAChatEscalatedHumanCardAHumanCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	h, _, _ := g.r.PgTask(ctx, "h1")
-	c, _, err := g.r.PgTripCase(ctx, h, CaseFacts{}, TripInput{TaskID: "h1", Reason: AgentAsks + "Which store?"})
+	c, _, err := g.r.PgTripCase(ctx, h, CaseFacts{}, TripInput{TaskID: "h1", Reason: AgentAsks + "Which store?", Kind: CaseAgentEscalate})
 	if err != nil || c.Kind != CaseHumanCard {
 		t.Fatalf("trip case = %+v, %v; want a human card case", c, err)
 	}
@@ -1560,7 +1566,7 @@ func TestAFaceOnAnUnreadTimelineIsWeighedAgain(t *testing.T) {
 	objects := &downTimeline{ObjectStore: g.r.PgObjects(), down: true}
 	g.r.PgSetObjects(objects)
 	// a gate stop's face offers Reverify, which the table refuses on an unread timeline
-	if _, err := g.r.PgFaceStop(ctx, "t1", GateStopped+ActivityModelReview+" after 3 tries: the review timed out", nil); err != nil {
+	if _, err := g.r.PgFaceStop(ctx, "t1", Stop{Reason: GateStopped + ActivityModelReview + " after 3 tries: the review timed out", Kind: CaseGateStop, Facts: map[string]any{"gate": ActivityModelReview}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	offered := func() ([]string, bool) {

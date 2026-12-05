@@ -307,6 +307,7 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 		ActivityProviderWait:    func(ctx context.Context, taskID string, w ProviderWait) error { return nil },
 		ActivityAlertPreCheck:   func(ctx context.Context, taskID string) (bool, error) { return true, nil },
 		ActivitySessionFunded:   func(ctx context.Context, taskID, model string) (string, error) { return "", nil },
+		ActivityFunding:         func(ctx context.Context, taskID, model string) (Funding, error) { return Funding{}, nil },
 		ActivitySessionAnswered: func(ctx context.Context, in SessionAnswerInput) (bool, error) { return true, nil },
 		ActivityCapResume:       func(ctx context.Context, in CapCheck) (CapResumed, error) { return CapResumed{Resume: in.Turned}, nil },
 		ActivityLimitResume:     func(ctx context.Context, taskID, model string) (bool, error) { return false, nil },
@@ -377,6 +378,9 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 		})
 	h.env.OnActivity(ActivityOpenTrip, mock.Anything, mock.Anything).Return(
 		func(ctx context.Context, in TripInput) (TripOutcome, error) {
+			if in.Kind == "" && in.Again == "" {
+				return TripOutcome{}, temporal.NewNonRetryableApplicationError("the stop "+in.Reason+" names no case kind", "", nil)
+			}
 			h.trips, h.tripUsage = append(h.trips, in), append(h.tripUsage, h.rowUsage)
 			n := len(h.trips)
 			if h.rungZero != nil {
@@ -820,7 +824,7 @@ func TestThirdSessionContinuesTheLastSessionThatRan(t *testing.T) {
 			Reason: "the session died with its work unpushed twice",
 			Record: &CheckInRecord{Moment: CheckInDead, Session: "s2", ParentSession: "s1"}}),
 		"start failed": {Outcome: OutcomeEscalate, SessionID: "s2", StartFailed: true,
-			Summary: "the image cannot be pulled", Reason: "the image cannot be pulled; fix it, then answer"},
+			Summary: "the image cannot be pulled", Reason: "the image cannot be pulled; fix it, then answer", Kind: CaseOther},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newWorkflowHarness(t)
@@ -924,18 +928,16 @@ func TestTaskConfigCarriesTheChecksBound(t *testing.T) {
 // euro, the others funded; the reads it returns count the calls.
 func (h *workflowHarness) refusedThenFunded(refusing ...int) map[string]int {
 	reads, calls := map[string]int{}, 0
-	floor := func(activity string) func(ctx context.Context, taskID, model string) (string, error) {
-		return func(ctx context.Context, taskID, model string) (string, error) {
+	h.env.OnActivity(ActivityFunding, mock.Anything, "t1", mock.Anything).Return(
+		func(ctx context.Context, taskID, model string) (Funding, error) {
 			calls++
-			reads[activity]++
+			reads[ActivityFunding]++
 			if slices.Contains(refusing, calls) {
-				return fmt.Sprintf("%s: Raise the budget and answer, or close the card.\n%.3f EUR of the 2.000 EUR budget remains, and a session on %s needs 0.300000 EUR",
-					BudgetRefused, float64(calls)/10, model), nil
+				return Funding{Why: fmt.Sprintf("%s: Raise the budget and answer, or close the card.\n%.3f EUR of the 2.000 EUR budget remains, and a session on %s needs 0.300000 EUR",
+					BudgetRefused, float64(calls)/10, model)}, nil
 			}
-			return "", nil
-		}
-	}
-	h.env.OnActivity(ActivitySessionFunded, mock.Anything, "t1", mock.Anything).Return(floor(ActivitySessionFunded))
+			return Funding{}, nil
+		})
 	return reads
 }
 
@@ -1003,7 +1005,7 @@ func TestWorkflowThreeUnansweredSessionsInARowAskAHuman(t *testing.T) {
 	}
 	want := "No session got a model answer: 3 sessions in a row ended without one and took no number of the session cap. " +
 		"Find what kept the model from answering (the gateway, the provider or the session's pod), then answer to start the next session. The last stop: stop 6"
-	if !slices.Equal(h.escalated, []string{want}) || EscalationSource(want) != "no_answer" {
+	if !slices.Equal(h.escalated, []string{want}) || h.trips[0].Kind != CaseNoAnswer {
 		t.Fatalf("escalations = %q, want %q from source no_answer", h.escalated, want)
 	}
 	if in := h.sessions[6]; in.Model != "factory/big" || len(in.Answers) != 1 || !strings.HasSuffix(in.Answers[0], ": the gateway is back") {
@@ -1087,8 +1089,8 @@ func TestWorkflowFundRefusalKeepsTheAnswerAndTheNumber(t *testing.T) {
 	if len(h.sessions) != 2 || h.sessions[1].Attempt != 2 || !slices.Equal(h.sessions[1].Findings, []string{"red", change}) {
 		t.Fatalf("sessions = %+v, want the second as attempt 2 with the red check and the change request", h.sessions)
 	}
-	if reads[ActivitySessionFunded] != 3 {
-		t.Fatalf("floor reads = %v, want three of SessionFunded", reads)
+	if reads[ActivityFunding] != 3 {
+		t.Fatalf("floor reads = %v, want three of Funding", reads)
 	}
 }
 
@@ -1107,7 +1109,7 @@ func TestWorkflowFundThatMissesTheFloorAsksAgain(t *testing.T) {
 		t.Fatalf("final = %q", final)
 	}
 	if len(h.escalated) != 2 || !strings.Contains(h.escalated[0], "0.100 EUR of the 2.000 EUR budget remains, and a session on factory/small needs 0.300000 EUR") ||
-		!strings.Contains(h.escalated[1], "0.200 EUR of the 2.000 EUR budget remains, and a session on factory/small needs 0.300000 EUR") || reads[ActivitySessionFunded] != 3 {
+		!strings.Contains(h.escalated[1], "0.200 EUR of the 2.000 EUR budget remains, and a session on factory/small needs 0.300000 EUR") || reads[ActivityFunding] != 3 {
 		t.Fatalf("escalations %q after floor reads %v; want two questions, each naming its read's remainder and the amount, then the session", h.escalated, reads)
 	}
 	if len(h.sessions) != 1 || h.sessions[0].Attempt != 1 || len(h.sessions[0].Answers) != 2 {
@@ -1306,7 +1308,7 @@ func TestSessionCapCardIsBounded(t *testing.T) {
 	for i := range 20 {
 		run.history = append(run.history, fmt.Sprintf("%02d", i)+strings.Repeat("x", 1498))
 	}
-	card := run.sessionCapCard(CapReachedLadder, strings.Repeat("y", 1500), []string{"new"})
+	card := run.sessionCapCard(CapReachedLadder, strings.Repeat("y", 1500), []string{"new"}).Reason
 	lines := strings.Split(card, "\n")
 	// each history line is "- " + 1000 bytes + "…": 1006 bytes with its
 	// newline, "- new" 6; 7 history lines and "new" fit 8000, 8 do not
@@ -1612,7 +1614,7 @@ func TestWorkflowChangeRequestAtTheTimeCapBuysTheTimeAlone(t *testing.T) {
 func TestCheckinSpendResumeReVerifiesOpenPR(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.state = RunState{Status: "waiting-human", Question: "check-in: spend_above_policy: the card's spend is above the policy's bound",
-		PR: PullRequest{Number: 9}, Head: "c2", Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
+		Ask: Stop{Kind: CaseCheckinShare}, PR: PullRequest{Number: 9}, Head: "c2", Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
 	var steps []string
 	h.onVerify(&steps, []SessionResult{pushed("s2", "c3")})
 	reviewed := []string{}
@@ -1640,7 +1642,7 @@ func TestCheckinSpendResumeReVerifiesOpenPR(t *testing.T) {
 func TestCheckinCallCapAnswerBuysTheSession(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.onSessions(checkinStopped("s1", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp,
-		ReasonKind: CheckSpend, Reason: "check-in call cap reached",
+		ReasonKind: CheckCallCap, Reason: "check-in call cap reached",
 		Record: &CheckInRecord{Moment: CheckInGate, Session: "s1"}}), pushed("s2", "c2"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "one more check-in round", Comment: 602})
@@ -1658,7 +1660,8 @@ func TestCheckinCallCapAnswerBuysTheSession(t *testing.T) {
 // request does the same: the answer buys the session, and it runs.
 func TestCheckinCallCapResumeBuysTheSession(t *testing.T) {
 	h := newWorkflowHarness(t)
-	h.state = RunState{Status: "waiting-human", Question: "check-in: spend_above_policy: check-in call cap reached",
+	h.state = RunState{Status: "waiting-human", Question: "check-in: checkin_call_cap: check-in call cap reached",
+		Ask:   Stop{Kind: CaseCheckinFailed, Facts: map[string]any{"reason_kind": CheckCallCap, FactAtCap: true}},
 		Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
 	var steps []string
 	h.onVerify(&steps, []SessionResult{pushed("s2", "c3")})
@@ -1678,8 +1681,9 @@ func TestCheckinCallCapResumeBuysTheSession(t *testing.T) {
 // open head, and that session runs.
 func TestCheckinCallCapResumeWithOpenPRBuysTheSession(t *testing.T) {
 	h := newWorkflowHarness(t)
-	h.state = RunState{Status: "waiting-human", Question: "check-in: spend_above_policy: check-in call cap reached",
-		PR: PullRequest{Number: 9}, Head: "c2", Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
+	h.state = RunState{Status: "waiting-human", Question: "check-in: checkin_call_cap: check-in call cap reached",
+		Ask: Stop{Kind: CaseCheckinFailed, Facts: map[string]any{"reason_kind": CheckCallCap, FactAtCap: true}},
+		PR:  PullRequest{Number: 9}, Head: "c2", Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
 	var steps []string
 	h.onVerify(&steps, []SessionResult{pushed("s2", "c3")})
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "one more check-in round", Comment: 602})
@@ -1702,7 +1706,7 @@ func TestCheckinCallCapLiveWithOpenPRBuysTheSession(t *testing.T) {
 	var steps []string
 	h.onVerify(&steps, []SessionResult{
 		pushed("s1", "c1"),
-		checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckSpend,
+		checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckCallCap,
 			Reason: "check-in call cap reached",
 			Record: &CheckInRecord{Moment: CheckInGate, Session: "s2", ParentSession: "s1"}}),
 		pushed("s3", "c2")})
@@ -1735,7 +1739,8 @@ func TestCheckinCallCapLiveWithOpenPRBuysTheSession(t *testing.T) {
 func TestWorkflowRestartedGateEscalationTakesAChangeRequestToTheAgent(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.state = RunState{Status: "waiting-human", Question: "The gate supervisor stopped ModelReview (attempt 1) past its bound of 10m0s: hangs",
-		PR: PullRequest{Number: 9}, Head: "c2", Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
+		Ask: Stop{Kind: CaseGateStop, Facts: map[string]any{"gate": ActivityModelReview}},
+		PR:  PullRequest{Number: 9}, Head: "c2", Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
 	var steps []string
 	h.onVerify(&steps, []SessionResult{pushed("s2", "c3")})
 	h.signalAfter(time.Hour, SignalChangesRequested, TaskSignal{Author: "sebastian", Body: "rename it", PR: 9})
@@ -2257,8 +2262,8 @@ func TestWorkflowSixProviderRefusalsAskAHuman(t *testing.T) {
 	if want := "the model provider refused the first call of 6 sessions in a row (status 429): " + refusedSession.Reason; !slices.Equal(h.escalated, []string{want}) {
 		t.Fatalf("escalations = %q, want %q", h.escalated, want)
 	}
-	if got := EscalationSource(h.escalated[0]); got != "provider" {
-		t.Fatalf("escalation source = %q, want provider", got)
+	if got := h.trips[0].Kind; got != CaseProviderRefused {
+		t.Fatalf("case kind = %q, want CaseProviderRefused", got)
 	}
 	if len(h.usage) != 0 {
 		t.Fatalf("usage = %+v, want no attempt recorded", h.usage)
@@ -2414,7 +2419,7 @@ var (
 		At: oct31(23, 22, 52)}
 	// monthCapped is the session as RunSession returns it: an escalation
 	// with the cap's reason and the refusal
-	monthCapped = SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: capRefused(monthRefusal.Refusal), Capped: &monthRefusal,
+	monthCapped = SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: capRefused(monthRefusal.Refusal), Kind: CaseMonthCap, Capped: &monthRefusal,
 		Findings: []string{"previous session ended without a pushed commit: the model call failed: refused_month_cap"}}
 	monthQuestion = "the month cap is reached: the card resumes on its own once a session fits under the cap" +
 		", at the latest when the UTC month turns at 2026-11-01T00:00:00Z. Reset the month's count in the console's status panel, or raise the month cap in policy.yaml, to resume it sooner, or close the card."
@@ -2444,7 +2449,7 @@ func TestWorkflowDayCapWaitsForTheDayToTurn(t *testing.T) {
 	if final := h.run(t); final != "done" {
 		t.Fatalf("final = %q, want done", final)
 	}
-	if !slices.Equal(h.escalated, []string{dayReason}) || EscalationSource(h.escalated[0]) != "day_cap" {
+	if !slices.Equal(h.escalated, []string{dayReason}) || h.trips[0].Kind != CaseDayCap {
 		t.Fatalf("escalations = %q, want the day cap's refusal once", h.escalated)
 	}
 	if !sameTimes(run.asks, []time.Time{oct(14, 20, 43)}) || !isCheck(run.inputs[0], "factory/small", policy.RefusedDayCap, oct(14, 20, 43)) {
@@ -2475,12 +2480,12 @@ func TestWorkflowDayCapAtTheGateWaitsForTheDay(t *testing.T) {
 	h, run := capHarness(t, 0, pushed("s1", "c1"))
 	const state = "0.010000 EUR of the day's 20.00 EUR (budget.day_eur) is free, and the cheapest call on factory/small needs 0.015360 EUR " +
 		"(1024 output tokens at the hold machinery's minimum). An answer would start an attempt whose first call cannot run."
-	h.env.OnActivity(ActivitySessionFunded, mock.Anything, "t1", mock.Anything).Return(
-		func(ctx context.Context, taskID, model string) (string, error) {
+	h.env.OnActivity(ActivityFunding, mock.Anything, "t1", mock.Anything).Return(
+		func(ctx context.Context, taskID, model string) (Funding, error) {
 			if h.env.Now().Before(oct(15, 0, 0)) {
-				return "the day cap cannot fund a call: Answer, and the attempt waits on its own for the UTC day's headroom, or reset the day's count in the console's status panel, or raise the day cap in policy.yaml by a commit.\n" + state, nil
+				return Funding{Why: "the day cap cannot fund a call: Answer, and the attempt waits on its own for the UTC day's headroom, or reset the day's count in the console's status panel, or raise the day cap in policy.yaml by a commit.\n" + state, Decision: policy.RefusedDayCap}, nil
 			}
-			return "", nil
+			return Funding{}, nil
 		})
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
@@ -2488,7 +2493,7 @@ func TestWorkflowDayCapAtTheGateWaitsForTheDay(t *testing.T) {
 	if final := h.run(t); final != "done" {
 		t.Fatalf("final = %q, want done", final)
 	}
-	if want := dayQuestion + "\nthe attempt's floor refused the attempt before it started (refused_day_cap): " + state; !slices.Equal(h.escalated, []string{want}) || EscalationSource(h.escalated[0]) != "day_cap" {
+	if want := dayQuestion + "\nthe attempt's floor refused the attempt before it started (refused_day_cap): " + state; !slices.Equal(h.escalated, []string{want}) || h.trips[0].Kind != CaseDayCap {
 		t.Fatalf("escalations = %q, want the day cap's wait once: %q", h.escalated, want)
 	}
 	if len(run.began) != 1 || !run.began[0].Equal(oct(15, 0, 0)) || h.sessions[0].Attempt != 1 || !sameTimes(run.turns, []time.Time{oct(15, 0, 0)}) || len(run.asks) != 0 {
@@ -2624,7 +2629,7 @@ func TestWorkflowMonthCapResumesOnAPolicyLoad(t *testing.T) {
 	if final := h.run(t); final != "done" {
 		t.Fatalf("final = %q, want done", final)
 	}
-	if !slices.Equal(h.escalated, []string{monthReason}) || EscalationSource(h.escalated[0]) != SourceMonthCap {
+	if !slices.Equal(h.escalated, []string{monthReason}) || h.trips[0].Kind != CaseMonthCap {
 		t.Fatalf("escalations = %q, want the month cap's wait once, source month_cap: %q", h.escalated, monthReason)
 	}
 	if !sameTimes(run.asks, []time.Time{oct31(23, 22, 52)}) || !isCheck(run.inputs[0], "factory/small", policy.RefusedMonthCap, oct31(23, 22, 52)) {
@@ -2709,12 +2714,12 @@ func TestWorkflowMonthCapAtTheGateWaitsOnItsOwn(t *testing.T) {
 	run.funded = oct31(22, 30, 0)
 	const state = "0.000001 EUR of the month's 544.00 EUR (budget.month_eur) is free, and the cheapest call on factory/small needs 0.015360 EUR " +
 		"(1024 output tokens at the hold machinery's minimum). An answer would start an attempt whose first call cannot run."
-	h.env.OnActivity(ActivitySessionFunded, mock.Anything, "t1", mock.Anything).Return(
-		func(ctx context.Context, taskID, model string) (string, error) {
+	h.env.OnActivity(ActivityFunding, mock.Anything, "t1", mock.Anything).Return(
+		func(ctx context.Context, taskID, model string) (Funding, error) {
 			if h.env.Now().Before(run.funded) {
-				return "the month cap cannot fund a call: Reset the month's count in the console's status panel, or raise the month cap in policy.yaml by a commit, and answer, or wait for the next UTC month and answer.\n" + state, nil
+				return Funding{Why: "the month cap cannot fund a call: Reset the month's count in the console's status panel, or raise the month cap in policy.yaml by a commit, and answer, or wait for the next UTC month and answer.\n" + state, Decision: policy.RefusedMonthCap}, nil
 			}
-			return "", nil
+			return Funding{}, nil
 		})
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
@@ -2725,7 +2730,7 @@ func TestWorkflowMonthCapAtTheGateWaitsOnItsOwn(t *testing.T) {
 	want := "the month cap is reached: the card resumes on its own once a session fits under the cap, at the latest when the UTC month turns at " +
 		"2026-11-01T00:00:00Z. Reset the month's count in the console's status panel, or raise the month cap in policy.yaml, to resume it sooner, or close the card.\n" +
 		"the attempt's floor refused the attempt before it started (refused_month_cap): " + state
-	if !slices.Equal(h.escalated, []string{want}) || EscalationSource(h.escalated[0]) != SourceMonthCap {
+	if !slices.Equal(h.escalated, []string{want}) || h.trips[0].Kind != CaseMonthCap {
 		t.Fatalf("escalations = %q, want the month cap's wait once: %q", h.escalated, want)
 	}
 	if len(run.asks) != 0 || !sameTimes(run.checks, []time.Time{oct31(22, 10, 0), oct31(23, 10, 0)}) || len(run.turns) != 0 ||
@@ -2750,7 +2755,7 @@ func TestWorkflowMonthCapWaitSurvivesAHeal(t *testing.T) {
 	h.reconcileAfter = 2 * time.Minute
 	h.signalAfter(time.Minute, SignalPolicyLoaded, TaskSignal{Author: "factoryd"})
 	run.funded = oct31(22, 0, 0)
-	h.state = RunState{Status: "waiting-human", Question: monthQuestion, Cap: monthReason, CapUntil: novFirst}
+	h.state = RunState{Status: "waiting-human", Question: monthQuestion, Cap: monthReason, CapUntil: novFirst, CapDecision: policy.RefusedMonthCap}
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
 
@@ -2886,7 +2891,7 @@ func TestWorkflowProjectCapWaitsOnItsOwn(t *testing.T) {
 	const refusal = "free headroom 0.000001 EUR (task 2.000000, day 12.000000, month 40.000000, project 0.000001); " +
 		"the project cap budget.month_eur in projects/linkshort.yaml is spent, and only a human resets its count in the console's status panel or raises it by a commit"
 	refused := CapRefusal{Refusal: policy.Refusal{Decision: policy.RefusedProjectCap, Reason: refusal}, At: oct31(21, 10, 0)}
-	capped := SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: capRefused(refused.Refusal), Capped: &refused}
+	capped := SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: capRefused(refused.Refusal), Kind: capKind(refused.Decision), Capped: &refused}
 	h, run := capHarness(t, 0, capped, pushed("s2", "c1"))
 	h.env.SetStartTime(oct31(21, 10, 0))
 	run.funded = oct31(22, 30, 0)
@@ -2899,7 +2904,7 @@ func TestWorkflowProjectCapWaitsOnItsOwn(t *testing.T) {
 	want := "the project's month cap is reached: the card resumes on its own once a session fits under the cap, " +
 		"at the latest when the UTC month turns at 2026-11-01T00:00:00Z. Reset its count in the console's status panel, or raise it in projects/linkshort.yaml, to resume it sooner, or close the card.\n" +
 		"the gateway refused this task's spend (refused_project_cap): " + refusal
-	if !slices.Equal(h.escalated, []string{want}) || EscalationSource(h.escalated[0]) != "project_cap" {
+	if !slices.Equal(h.escalated, []string{want}) || h.trips[0].Kind != CaseProjectCap {
 		t.Fatalf("escalations = %q, want the project cap's wait once: %q", h.escalated, want)
 	}
 	if !sameTimes(run.asks, []time.Time{oct31(21, 10, 0)}) || !isCheck(run.inputs[0], "factory/small", policy.RefusedProjectCap, oct31(21, 10, 0)) ||
@@ -3063,7 +3068,7 @@ func TestWorkflowCapResetEndsAWaitARungHolds(t *testing.T) {
 	if final := h.run(t); final != "done" {
 		t.Fatalf("final = %q, want done", final)
 	}
-	if !slices.Equal(sent, []string{"t1"}) || len(h.escalated) != 1 || EscalationSource(h.escalated[0]) != "month_cap" {
+	if !slices.Equal(sent, []string{"t1"}) || len(h.escalated) != 1 || h.trips[0].Kind != CaseMonthCap {
 		t.Fatalf("signalled %v, escalations %q; want t1 woken on its one month cap wait", sent, h.escalated)
 	}
 	resumed := reset.Add(gateway.PolicyTTL)
@@ -3281,7 +3286,7 @@ func TestWorkflowPodsThatNeverStartAskAHumanAtTheBound(t *testing.T) {
 	}
 	want := "No node started the session's pod: 3 sessions in a row waited for it, and no agent ran. Free what it waits on (a node's cpu, " +
 		"memory or ephemeral storage, or the registry of its image), then answer to start the next session. The last wait: " + podPendingWhy("s3")
-	if !slices.Equal(h.escalated, []string{want}) || EscalationSource(want) != "capacity" {
+	if !slices.Equal(h.escalated, []string{want}) || h.trips[0].Kind != CasePodNeverStarted {
 		t.Fatalf("escalations = %q, want %q from source capacity", h.escalated, want)
 	}
 	if in := h.sessions[3]; in.Attempt != 1 || len(in.Answers) != 1 || !strings.HasSuffix(in.Answers[0], ": a node is free") {
@@ -3368,11 +3373,11 @@ func TestWorkflowThreePlatformDeathsOpenACase(t *testing.T) {
 	}
 	want := "The platform ended the card's last sessions: 3 in a row. At 14:02 UTC on sf-2, the node's memory guard killed the pod. " +
 		"At 14:31 UTC on sf-2, the node stopped answering. At 15:05 UTC, Kubernetes stopped the pod."
-	if !slices.Equal(h.escalated, []string{want}) || EscalationSource(want) != "platform" {
-		t.Fatalf("escalations = %q, want %q from source platform", h.escalated, want)
+	if !slices.Equal(h.escalated, []string{want}) || h.trips[0].Kind != CasePlatformFault {
+		t.Fatalf("escalations = %q, want %q of a platform fault", h.escalated, want)
 	}
-	if kind, _ := CaseKindOf(EscalationSource(want), want); kind != CasePlatformFault || !reflect.DeepEqual(h.trips[0].Death, last.Death) {
-		t.Fatalf("kind %s, trip's death %+v; want platform_fault carrying %+v", kind, h.trips[0].Death, last.Death)
+	if !reflect.DeepEqual(h.trips[0].Death, last.Death) {
+		t.Fatalf("trip's death %+v; want %+v", h.trips[0].Death, last.Death)
 	}
 	if in := h.sessions[3]; in.Attempt != 1 || len(in.Answers) != 1 || !strings.HasSuffix(in.Answers[0], ": the node is back") {
 		t.Fatalf("fourth session = %+v, want attempt 1 with the answer", in)
@@ -3581,7 +3586,7 @@ func TestWorkflowReportSixProviderRefusalsAskAHuman(t *testing.T) {
 		t.Fatalf("finals %v after %d sessions, backoffs %v; want closed after 6", h.finals, len(*began), *backoffs)
 	}
 	want := "the model provider refused the first call of 6 sessions in a row (status 429): " + refusedSession.Reason
-	if !slices.Equal(h.escalated, []string{want}) || EscalationSource(h.escalated[0]) != "provider" {
+	if !slices.Equal(h.escalated, []string{want}) || h.trips[0].Kind != CaseProviderRefused {
 		t.Fatalf("escalations = %q, want %q from source provider", h.escalated, want)
 	}
 }
@@ -3800,7 +3805,7 @@ func TestWorkflowUnpushedSessionHandsOnItsFindings(t *testing.T) {
 	h.onSessions(pushed("s1", "c1"),
 		SessionResult{Outcome: OutcomeNoPush, SessionID: "s2", Summary: "pod exited without a result", Findings: []string{died}},
 		SessionResult{Outcome: OutcomeRetryStronger, SessionID: "s3", Findings: []string{"supervisor: looped on go test"}},
-		SessionResult{Outcome: OutcomeEscalate, SessionID: "s4", Reason: "which parser?"},
+		SessionResult{Outcome: OutcomeEscalate, SessionID: "s4", Reason: "which parser?", Kind: CaseOther},
 		pushed("s5", "c5"))
 	h.onChecks(ChecksResult{State: ChecksFailure, Findings: red}, ChecksResult{State: ChecksSuccess})
 	h.signalAfter(5*time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "the strict one", Comment: 602})
@@ -3876,7 +3881,7 @@ func TestWorkflowReviewFindingsOutlastUnpushedSessions(t *testing.T) {
 func TestWorkflowSessionThatCannotStartKeepsTheLastLines(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.onSessions(SessionResult{Outcome: OutcomeNoPush, SessionID: "s1", Findings: []string{"ran x"}},
-		SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: startEscalation("image pull", "push the worker image", "not found"), StartFailed: true},
+		SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: startEscalation("image pull", "push the worker image", "not found"), StartFailed: true, Kind: CaseOther},
 		pushed("s3", "c3"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "the image is pushed", Comment: 602})
@@ -3916,7 +3921,7 @@ func TestWorkflowNewRunResumesAttemptsFromTheRow(t *testing.T) {
 
 func TestWorkflowEscalationIssueClosedEndsClosed(t *testing.T) {
 	h := newWorkflowHarness(t)
-	h.onSessions(SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "impossible"})
+	h.onSessions(SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "impossible", Kind: CaseOther})
 	h.signalAfter(time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
 
 	if final := h.run(t); final != "closed" || len(h.sessions) != 1 {
@@ -3956,8 +3961,8 @@ func TestWorkflowHealedRunWaitingForAHumanWaitsAgain(t *testing.T) {
 func TestWorkflowKeepsEveryHumanAnswer(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.onSessions(
-		SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "which file?", Findings: []string{"ran x"}},
-		SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "which text?", Findings: []string{"ran y"}},
+		SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "which file?", Findings: []string{"ran x"}, Kind: CaseOther},
+		SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "which text?", Findings: []string{"ran y"}, Kind: CaseOther},
 		pushed("s3", "c3"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "docs/a.txt", Comment: 602})
@@ -3979,7 +3984,7 @@ func TestWorkflowKeepsEveryHumanAnswer(t *testing.T) {
 // gets (Linux caps one env string at 128 KiB); the issue keeps it whole.
 func TestWorkflowCutsLongAnswers(t *testing.T) {
 	h := newWorkflowHarness(t)
-	h.onSessions(SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "q?"}, pushed("s2", "c2"))
+	h.onSessions(SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "q?", Kind: CaseOther}, pushed("s2", "c2"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: strings.Repeat("x", 200<<10), Comment: 602})
 	h.signalAfter(2*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
@@ -4334,9 +4339,9 @@ func TestCheckinRestartThatPushedNothingNamesTheCommit(t *testing.T) {
 	var steps []string
 	h.onVerify(&steps, []SessionResult{
 		pushed("s1", "c1"),
-		checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckSpend,
+		checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckCallCap,
 			Reason: checkinCallCapStop, Record: &CheckInRecord{Moment: CheckInGate, Session: "s2", ParentSession: "s1"}}),
-		checkinStopped("s3", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckSpend,
+		checkinStopped("s3", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckCallCap,
 			Reason: checkinCallCapStop, Record: &CheckInRecord{Moment: CheckInGate, Session: "s3", ParentSession: "s2"}})})
 	h.env.OnActivity(ActivityModelReview, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 		func(ctx context.Context, taskID string, pr PullRequest, commit string, g GateResults, earlier []Review, round int) (Review, error) {
@@ -4904,7 +4909,8 @@ func TestReplanWaitsForTheScreening(t *testing.T) {
 	// a healed fresh card waiting on the screening gate's escalation: the
 	// replan waits through it, and the answer runs the screening first
 	h, calls = toPlanHarness(t, becomeSwitched, timedSession{res: pushed("s1", "c1")})
-	h.state = RunState{Status: "waiting-human", Source: "webhook", Standing: harness.StandingOutside, Question: screenGateQuestion}
+	h.state = RunState{Status: "waiting-human", Source: "webhook", Standing: harness.StandingOutside, Question: screenGateQuestion,
+		Ask: Stop{Kind: CaseGateStop, Facts: map[string]any{"gate": ActivityScreen}}}
 	h.env.OnActivity(ActivityScreen, mock.Anything, "t1").Return(ScreenResult{Verdict: ScreenClear}, nil)
 	order = h.activityOrder()
 	h.toPlanAfter(30*time.Minute, toPlanTooBig)
@@ -4935,7 +4941,8 @@ func occurrences(s []string, v string) int {
 // its screening after the answer, before its first session, as a live one.
 func TestHealedScreeningEscalationScreensBeforeTheSession(t *testing.T) {
 	h, _ := toPlanHarness(t, becomeSwitched, timedSession{res: pushed("s1", "c1")})
-	h.state = RunState{Status: "waiting-human", Source: "webhook", Standing: harness.StandingOutside, Question: screenGateQuestion}
+	h.state = RunState{Status: "waiting-human", Source: "webhook", Standing: harness.StandingOutside, Question: screenGateQuestion,
+		Ask: Stop{Kind: CaseGateStop, Facts: map[string]any{"gate": ActivityScreen}}}
 	h.env.OnActivity(ActivityScreen, mock.Anything, "t1").Return(ScreenResult{Verdict: ScreenClear}, nil)
 	order := h.activityOrder()
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "go on", Comment: 602})
@@ -5049,7 +5056,7 @@ func TestReplanFromAGateWaitCancelsTheGateBesideTheChecks(t *testing.T) {
 
 // A replan wakes the wait for the issue author's answer.
 func TestReplanWakesThePosterWait(t *testing.T) {
-	h, calls := toPlanHarness(t, becomeSwitched, timedSession{res: SessionResult{Outcome: OutcomeNeedsInfo, SessionID: "s1", Reason: "which browser?"}})
+	h, calls := toPlanHarness(t, becomeSwitched, timedSession{res: SessionResult{Outcome: OutcomeNeedsInfo, SessionID: "s1", Reason: "which browser?", Kind: CaseAgentRequestInfo}})
 	h.toPlanAfter(time.Hour, toPlanTooBig)
 	if final := h.run(t); final != "done" || h.finals[0][1] != "plan revision 1 filed 3 cards" {
 		t.Fatalf("finals %v", h.finals)
@@ -5819,7 +5826,7 @@ func TestAFrozenCardTakesTheHold(t *testing.T) {
 	}
 	after := (*order)[slices.Index(*order, ActivityProviderWait)+1:]
 	ask := slices.Index(after, ActivityAdmitResume)
-	if ask < 0 || slices.ContainsFunc(after[:ask], func(a string) bool { return a != ActivityReadUsage && a != ActivitySessionFunded }) {
+	if ask < 0 || slices.ContainsFunc(after[:ask], func(a string) bool { return a != ActivityReadUsage && a != ActivityFunding }) {
 		t.Fatalf("after the freeze %v, want only the reads of the raises and the funding before the slot's ask", after)
 	}
 }

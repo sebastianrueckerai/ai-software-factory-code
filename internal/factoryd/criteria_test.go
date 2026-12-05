@@ -1598,7 +1598,7 @@ func TestGateCriteriaEscalatesAWorkerThatRanNoEntry(t *testing.T) {
 	results, errs := runCriteriaWithPods(t, r, kube, string(closing))
 	want := "the sandbox cannot start at proofs mode, and no session can fix it: fix the cause below, " +
 		"then answer to run the criteria gate again, or close the card.\nstart failed: proofs mode: the fetch failed"
-	if errs[0] != nil || results[0].Escalate != want || len(results[0].Findings) != 0 || EscalationSource(results[0].Escalate) != "start" {
+	if errs[0] != nil || results[0].Escalate != want || len(results[0].Findings) != 0 {
 		t.Fatalf("result = (%+v, %v), want the start escalation:\n%s", results[0], errs[0], want)
 	}
 	if rows, _ := store.CriteriaVerdicts(context.Background(), "t1"); len(rows) != 0 {
@@ -1871,7 +1871,7 @@ func TestGateCriteriaThatCannotStartEscalates(t *testing.T) {
 	res, err := runCriteria(t, r)
 	want := "the sandbox cannot start at image pull, and no session can fix it: push the worker image or correct its reference, " +
 		"then answer to run the criteria gate again, or close the card.\nstart failed: image pull: container fetch waits with ErrImagePull: " + imageNotFound
-	if err != nil || res.Escalate != want || len(res.Findings) != 0 || res.Skipped != "" || EscalationSource(res.Escalate) != "start" {
+	if err != nil || res.Escalate != want || len(res.Findings) != 0 || res.Skipped != "" {
 		t.Fatalf("result = (%+v, %v), want the start escalation:\n%s", res, err, want)
 	}
 	if tl := timeline(t, objects); !strings.Contains(tl, `"start_failed":"`) {

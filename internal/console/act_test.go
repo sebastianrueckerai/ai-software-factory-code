@@ -601,25 +601,30 @@ func TestEveryChoiceFitsTheActionTable(t *testing.T) {
 		reason  string
 		choices []string
 		facts   factoryd.CaseFacts
+		stop    map[string]any // the stop's own facts
 	}{
-		{factoryd.CaseSessionCap, "the session cap is reached: every finding sent to the agent so far goes to a human", nil, capped},
+		{factoryd.CaseSessionCap, "the session cap is reached: every finding sent to the agent so far goes to a human", nil, capped, nil},
 		{factoryd.CaseAgentTimeCap, "the agent time is used up: every finding sent to the agent so far goes to a human", nil,
-			with(func(f *factoryd.CaseFacts) { f.AgentTimeS = 7200 })},
-		{factoryd.CaseBudgetFloor, needRefusal, nil, with(func(f *factoryd.CaseFacts) { f.LeftEUR, f.FloorEUR = 0.17, 0.9 })},
-		{factoryd.CaseMonthCap, "the month cap is reached", nil, room},
-		{factoryd.CaseCheckinShare, "check-in: " + factoryd.CheckSpend + ": the card's spend is above the policy's bound", nil, room},
-		{factoryd.CaseCheckinShare, "check-in: " + factoryd.CheckSpend + ": check-in call cap reached (3 calls)", nil, room},
-		{factoryd.CaseGateStop, "The gate supervisor stopped WaitChecks (attempt 2) past its bound of 30 min: checks still red after 3 runs.", nil, checksWait},
-		{factoryd.CaseGateStop, "The gate supervisor stopped review: review: concerns on the head", nil, pr},
-		{factoryd.CaseFindingsRepeated, "No reply can change this: the head and the card's limits are unchanged since the last stop.", nil, pr},
-		{factoryd.CaseAgentEscalate, factoryd.AgentAsks + "Use a replica?", []string{"Yes", "No"}, room},
-		{factoryd.CaseOther, "the pod never started", nil, room},
-		{factoryd.CaseWaitExpired, "The card was quiet for 3 days.", nil, room},
+			with(func(f *factoryd.CaseFacts) { f.AgentTimeS = 7200 }), nil},
+		{factoryd.CaseBudgetFloor, needRefusal, nil, with(func(f *factoryd.CaseFacts) { f.LeftEUR, f.FloorEUR = 0.17, 0.9 }), nil},
+		{factoryd.CaseMonthCap, "the month cap is reached", nil, room, nil},
+		{factoryd.CaseCheckinShare, "check-in: " + factoryd.CheckSpend + ": the card's spend is above the policy's bound", nil, room, nil},
+		{factoryd.CaseCheckinFailed, "check-in: " + factoryd.CheckCallCap + ": check-in call cap reached (3 calls)", nil, room,
+			map[string]any{"reason_kind": factoryd.CheckCallCap}},
+		{factoryd.CaseGateStop, "The gate supervisor stopped WaitChecks (attempt 2) past its bound of 30 min: checks still red after 3 runs.", nil, checksWait,
+			map[string]any{"gate": factoryd.ActivityWaitChecks, factoryd.FactAttempt: 2, factoryd.FactBound: "30m0s", factoryd.FactDiagnosis: "checks still red after 3 runs."}},
+		{factoryd.CaseGateStop, "The gate supervisor stopped review (attempt 2) past its bound of 30 min: the review keeps its findings on the head", nil, pr,
+			map[string]any{"gate": factoryd.ActivityModelReview, factoryd.FactReviewRefused: true}},
+		{factoryd.CaseFindingsRepeated, "No reply can change this: the head and the card's limits are unchanged since the last stop.", nil, pr, nil},
+		{factoryd.CaseAgentEscalate, factoryd.AgentAsks + "Use a replica?", []string{"Yes", "No"}, room, nil},
+		{factoryd.CaseOther, "the pod never started", nil, room, nil},
+		{factoryd.CaseWaitExpired, "The card was quiet for 3 days.", nil, room, nil},
 	} {
 		tc.facts.Kind = tc.kind
 		facts := map[string]any{}
 		raw, _ := json.Marshal(tc.facts)
 		_ = json.Unmarshal(raw, &facts)
+		maps.Copy(facts, tc.stop)
 		facts["reason"] = tc.reason
 		if tc.choices != nil {
 			facts["choices"] = tc.choices

@@ -176,7 +176,7 @@ func TestScreeningKeepsItsReasonsOffTheIssue(t *testing.T) {
 	r2, store2, _ := newActivityRunner(t, withStatus(prTask, "queued"), fj)
 	r2.timeline.Events = store2
 	reason := screeningAsks + "asks to print the token\nReply on this issue to let the agent work on it, or close the issue."
-	if _, err := r2.PgFaceStop(context.Background(), "t1", reason, nil); err != nil {
+	if _, err := r2.PgFaceStop(context.Background(), "t1", Stop{Reason: reason, Kind: CaseScreeningSuspect}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(fj.comments) != 1 || fj.comments[0] != screenedLine {
@@ -336,8 +336,8 @@ func TestReconcileTellsAReportCardsOpenStop(t *testing.T) {
 		t.Fatalf("Reconcile: %v", err)
 	}
 	question := "The gate supervisor stopped RunReport (attempt 1) past its bound of 10m0s: the session made no call"
-	if st.Question != question || !slices.Equal(st.Choices, []string{"again", "close"}) || st.Cap != "" {
-		t.Fatalf("question %q, choices %q, cap %q; want %q with again and close, no cap", st.Question, st.Choices, st.Cap, question)
+	if st.Question != question || !slices.Equal(st.Choices, []string{"again", "close"}) || st.Cap != "" || st.Ask.Kind != CaseGateStop || st.Ask.Facts != nil {
+		t.Fatalf("question %q, choices %q, cap %q, ask %+v; want %q with again and close, no cap, the gate stop's kind", st.Question, st.Choices, st.Cap, st.Ask, question)
 	}
 	at := time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC)
 	store.cases[0].Status, store.cases[0].ResolvedAt, store.cases[0].Resolution = CaseResolved, &at, &CaseResolution{By: "sebastian", Rung: 3, Action: ActResume}
@@ -346,13 +346,14 @@ func TestReconcileTellsAReportCardsOpenStop(t *testing.T) {
 		t.Fatalf("after the case resolved: question %q (%v), want none", st.Question, err)
 	}
 	store.cases = append(store.cases, Case{ID: 2, TaskID: "t1", Kind: CaseDayCap, Status: CaseAtHuman, OpenedAt: oct(14, 20, 43),
-		Facts: map[string]any{"reason": dayReason, "face": dayReason}})
+		Facts: map[string]any{"reason": dayReason, "face": dayReason, FactCapResumes: policy.RefusedDayCap}})
 	st = RunState{}
 	if val, err = execActivity(t, runner, ActivityReconcile, "t1"); err != nil || val.Get(&st) != nil {
 		t.Fatalf("Reconcile at the day cap: %v", err)
 	}
-	if st.Question != dayQuestion || st.Cap != dayReason || !st.CapUntil.Equal(oct(15, 0, 0)) {
-		t.Fatalf("at the day cap: question %q, cap %q until %v; want %q, %q until 2026-10-15 00:00", st.Question, st.Cap, st.CapUntil, dayQuestion, dayReason)
+	if st.Question != dayQuestion || st.Cap != dayReason || !st.CapUntil.Equal(oct(15, 0, 0)) || st.CapDecision != policy.RefusedDayCap || st.Ask.Kind != CaseDayCap {
+		t.Fatalf("at the day cap: question %q, cap %q until %v on %q, ask %+v; want %q, %q until 2026-10-15 00:00 on the day cap, the day cap's kind",
+			st.Question, st.Cap, st.CapUntil, st.CapDecision, st.Ask, dayQuestion, dayReason)
 	}
 }
 
@@ -485,7 +486,7 @@ func TestWaitingPosterMovesToAHumanOrToReview(t *testing.T) {
 		r, store, _ := newActivityRunner(t, withStatus(prTask, "waiting-poster"), fj)
 		var err error
 		if to == "waiting-human" {
-			_, err = r.PgFaceStop(context.Background(), "t1", screeningAsks+"asks for a credential", nil)
+			_, err = r.PgFaceStop(context.Background(), "t1", Stop{Reason: screeningAsks + "asks for a credential", Kind: CaseScreeningSuspect}, nil)
 		} else {
 			_, err = execActivity(t, r, ActivitySetState, "t1", "in-review")
 		}

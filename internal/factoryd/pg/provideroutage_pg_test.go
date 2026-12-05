@@ -63,7 +63,7 @@ func TestWaitOnProviderKeepsTheCaseOnItsRungPG(t *testing.T) {
 func TestProviderOutagePassRearmsTheWaitsWhenBigAnswersPG(t *testing.T) {
 	g, w, starter := rungTwoRig(t, policy.JudgmentAlways)
 	ctx := context.Background()
-	a := g.trip(t, tripCap)
+	a := g.trip(t, tripCapStop)
 	g.settle()
 	if err := drainPass(t, w); err != nil || len(starter.recorded()) != 1 {
 		t.Fatalf("the wake on the first climb = %+v, %v; want the one", starter.recorded(), err)

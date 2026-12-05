@@ -102,7 +102,7 @@ func TestAMonthCapHumanCardIsAnsweredByItsChoices(t *testing.T) {
 func TestAnAskStoresTheFaceOfTheLiveFacts(t *testing.T) {
 	g := newTripRig(t, "success")
 	ctx := context.Background()
-	if _, err := g.r.PgFaceStop(ctx, "t1", CapReached+"\nlast: no session produced a result", nil); err != nil {
+	if _, err := g.r.PgFaceStop(ctx, "t1", Stop{Reason: CapReached + "\nlast: no session produced a result", Kind: CaseSessionCap}, nil); err != nil {
 		t.Fatal(err)
 	}
 	cases, _ := g.s.OpenCasesOf(ctx, "t1")
@@ -120,7 +120,7 @@ func TestAnAskStoresTheFaceOfTheLiveFacts(t *testing.T) {
 	if liveFace.Ask == staleFace.Ask {
 		t.Fatalf("the live facts and the case's own ask the same %q: the test cannot tell them apart", liveFace.Ask)
 	}
-	if _, err := g.r.AskHuman(ctx, task, stale, CapReached, "next", nil, nil); err != nil {
+	if _, err := g.r.AskHuman(ctx, task, stale, CapReached, "", "next", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	asks := g.asks(t)
@@ -136,7 +136,7 @@ func TestAnAskStoresTheFaceOfTheLiveFacts(t *testing.T) {
 func TestAFailedWorkRefreshesTheStoredOffers(t *testing.T) {
 	g := newTripRig(t, "success")
 	ctx := context.Background()
-	if _, err := g.r.PgFaceStop(ctx, "t1", CapReached+"\nlast: no session produced a result", nil); err != nil {
+	if _, err := g.r.PgFaceStop(ctx, "t1", Stop{Reason: CapReached + "\nlast: no session produced a result", Kind: CaseSessionCap}, nil); err != nil {
 		t.Fatal(err)
 	}
 	cases, _ := g.s.OpenCasesOf(ctx, "t1")

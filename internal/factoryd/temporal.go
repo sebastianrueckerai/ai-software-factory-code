@@ -557,7 +557,7 @@ func healParkedAsk(ctx context.Context, store Store, r *Runner, tree func() poli
 	if time.Since(since) <= tree().WaitsOf(t.Repository).AtHuman {
 		return
 	}
-	if _, err := r.healedTrip(ctx, t, TripInput{TaskID: t.ID, Reason: AsklessReason}, ""); err != nil {
+	if _, err := r.healedTrip(ctx, t, TripInput{TaskID: t.ID, Reason: AsklessReason, Again: AgainAskless}, ""); err != nil {
 		log.Printf("heal pass: re-ask task %s: %s", t.ID, maskedErr(err))
 		return
 	}

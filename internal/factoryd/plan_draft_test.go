@@ -171,17 +171,17 @@ func TestTimeCapAskNamesTheDraft(t *testing.T) {
 	rung1Off(r)
 	r.timeline.Events = store
 	ctx := context.Background()
-	if got, err := r.planDraftNote(ctx, "t-b", timeCapAsk); err != nil || got != "" {
+	if got, err := r.planDraftNote(ctx, "t-b", CaseAgentTimeCap); err != nil || got != "" {
 		t.Fatalf("no draft: %q, %v", got, err)
 	}
 	if err := store.SetPlanDraft(ctx, "t-b", json.RawMessage(`{}`), []string{"a", "b"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := r.planDraftNote(ctx, "t-b", "something else"); got != "" {
-		t.Fatalf("another ask: %q", got)
+	if got, _ := r.planDraftNote(ctx, "t-b", CaseSessionCap); got != "" {
+		t.Fatalf("another ask's kind: %q", got)
 	}
 	want := "The planner's last refused filing is kept as a draft, refused for 2 findings."
-	first, err := r.OpenTrip(ctx, TripInput{TaskID: "t-b", Reason: timeCapAsk}, tripAttempt{N: 1})
+	first, err := r.OpenTrip(ctx, TripInput{TaskID: "t-b", Reason: timeCapAsk, Kind: CaseAgentTimeCap}, tripAttempt{N: 1})
 	if err == nil {
 		first = rung2Faces(t, r, "t-b", first)
 	}
@@ -207,7 +207,7 @@ func TestTimeCapAskNamesTheDraft(t *testing.T) {
 	if err := store.SetPlanDraft(ctx, "t-b", json.RawMessage(`{}`), []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}); err != nil {
 		t.Fatal(err)
 	}
-	second, err := r.OpenTrip(ctx, TripInput{TaskID: "t-b", Reason: timeCapAsk}, tripAttempt{N: 1})
+	second, err := r.OpenTrip(ctx, TripInput{TaskID: "t-b", Reason: timeCapAsk, Kind: CaseAgentTimeCap}, tripAttempt{N: 1})
 	if err != nil || second.CaseID != first.CaseID {
 		t.Fatalf("second trip %+v, %v; want the same case %d", second, err, first.CaseID)
 	}
@@ -221,7 +221,7 @@ func TestTimeCapAskNamesTheDraft(t *testing.T) {
 	if err := store.DeletePlanDraft(ctx, "t-b"); err != nil {
 		t.Fatal(err)
 	}
-	if third, err := r.OpenTrip(ctx, TripInput{TaskID: "t-b", Reason: timeCapAsk}, tripAttempt{N: 1}); err != nil || third.CaseID != first.CaseID {
+	if third, err := r.OpenTrip(ctx, TripInput{TaskID: "t-b", Reason: timeCapAsk, Kind: CaseAgentTimeCap}, tripAttempt{N: 1}); err != nil || third.CaseID != first.CaseID {
 		t.Fatalf("third trip %+v, %v", third, err)
 	}
 	if c, _ = store.CaseByID(ctx, first.CaseID); c.Facts["plan_draft"] != nil {
@@ -251,7 +251,7 @@ func TestHealedReAskNamesTheDraft(t *testing.T) {
 	if err := store.SetPlanDraft(ctx, "t-b", json.RawMessage(`{}`), []string{"a", "b", "c"}); err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.OpenTrip(ctx, TripInput{TaskID: "t-b", Reason: HealedReason}, tripAttempt{N: 1})
+	out, err := r.OpenTrip(ctx, TripInput{TaskID: "t-b", Reason: HealedReason, Again: AgainRestart}, tripAttempt{N: 1})
 	if err == nil {
 		out = rung2Faces(t, r, "t-b", out)
 	}
@@ -278,7 +278,7 @@ func TestEscalateNamesTheDraft(t *testing.T) {
 	if err := store.SetPlanDraft(ctx, "t-plan", json.RawMessage(`{}`), []string{"a", "b"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runner.PgFaceStop(context.Background(), "t-plan", timeCapAsk, nil); err != nil {
+	if _, err := runner.PgFaceStop(context.Background(), "t-plan", Stop{Reason: timeCapAsk, Kind: CaseAgentTimeCap}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if e := store.askedRows("t-plan"); len(e) != 1 || e[0].Body != timeCapAsk {

@@ -246,15 +246,18 @@ func TestCaseFaceAndAskAgreeOnLostWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	why, err := g.r.SessionFunded(ctx, "t1", "factory/small")
-	if err != nil || !BudgetRefusal(why) {
-		t.Fatalf("SessionFunded = (%q, %v), want the money ask", why, err)
+	floor, err := g.r.Funding(ctx, "t1", "factory/small")
+	if err != nil || !floor.Budget() {
+		t.Fatalf("SessionFunded = (%q, %v), want the money ask", floor.Why, err)
 	}
-	c, _, err := g.r.tripCase(ctx, card, f, TripInput{TaskID: "t1", Reason: why})
+	stop := floor.Stop()
+	in := stop.Input()
+	in.TaskID = "t1"
+	c, _, err := g.r.tripCase(ctx, card, f, in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.r.AskHuman(ctx, card, c, why, "next", nil, nil); err != nil {
+	if _, err := g.r.AskHuman(ctx, card, c, stop.Reason, "", "next", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	var asked Story

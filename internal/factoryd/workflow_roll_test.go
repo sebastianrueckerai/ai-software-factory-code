@@ -332,7 +332,7 @@ func TestWorkflowRollConcernsWithoutFindingsIsARemark(t *testing.T) {
 // after the merge of main, so the card cannot fit its patch.
 func overBound(session string) SessionResult {
 	refusal := "push failed: push refused: over the card's line bound: the branch's diff against its merge base is 340 lines over the card's 300-line bound. Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor"
-	return SessionResult{Outcome: OutcomeNoPush, SessionID: session, Summary: refusal,
+	return SessionResult{Outcome: OutcomeNoPush, SessionID: session, Summary: refusal, OverBound: &OverBound{Over: 340, Bound: 300},
 		Findings: []string{"previous session ended without a pushed commit: " + refusal}}
 }
 
@@ -376,7 +376,7 @@ func TestSecondOverBoundEndFilesNoSuccessor(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.taskConfig = askTaskConfig()
 	again := overBound("s1")
-	again.Outcome = OutcomeEscalate
+	again.Outcome, again.Kind = OutcomeEscalate, CaseOther
 	again.Reason = "This card continues work an earlier card left over its line bound, and its session ended over the bound again: " +
 		"640 changed lines against the card's 300-line bound, on factory/t1 at c7. Cut the work into cards that each fit the bound. No further successor is filed."
 	var steps []string

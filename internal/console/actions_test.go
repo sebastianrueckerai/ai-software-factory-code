@@ -739,7 +739,8 @@ func TestExtendFormShowsWhereTheAskOffersIt(t *testing.T) {
 	facts := roomyFacts(func(f *factoryd.CaseFacts) {
 		f.Head, f.PR, f.PROpen, f.Checks, f.Findings = "a1b2c3d", 9, true, "green", []string{"f1"}
 	})
-	facts["reason"] = factoryd.GateStopped + "review (attempt 2) past its bound of 30 min: review: concerns on the head a1b2c3d"
+	facts["gate"], facts[factoryd.FactReviewRefused] = "review", true
+	facts["reason"] = factoryd.GateStopped + "review (attempt 2) past its bound of 30 min: the review keeps its findings on the head a1b2c3d"
 	seatAsk(r, "t-e", factoryd.CaseGateStop, facts)
 	ck, _ := r.loggedIn(t)
 	body := escalationOf(t, r, ck, "t-e")

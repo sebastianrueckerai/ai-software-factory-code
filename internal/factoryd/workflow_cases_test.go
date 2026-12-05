@@ -169,7 +169,7 @@ func TestWorkflowDedupesTheWebhookCopyOfTheAnswer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newWorkflowHarness(t)
 			h.escalationIDs = []int64{5, 9}
-			year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
+			year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
 			h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
 			h.onChecks(ChecksResult{State: ChecksSuccess})
 			tc.first(h)
@@ -196,12 +196,12 @@ func TestWorkflowDedupesTheWebhookCopyOfTheAnswer(t *testing.T) {
 // with the reason, and the next session runs.
 func TestWorkflowWithdrawsTheCaseWhenTheCapTurns(t *testing.T) {
 	h, run := capHarness(t, 0, pushed("s1", "c1"))
-	h.env.OnActivity(ActivitySessionFunded, mock.Anything, "t1", mock.Anything).Return(
-		func(ctx context.Context, taskID, model string) (string, error) {
+	h.env.OnActivity(ActivityFunding, mock.Anything, "t1", mock.Anything).Return(
+		func(ctx context.Context, taskID, model string) (Funding, error) {
 			if h.env.Now().Before(oct(15, 0, 0)) {
-				return "the day cap cannot fund a call: Answer, and the attempt waits on its own for the UTC day's headroom.\nspent", nil
+				return Funding{Why: "the day cap cannot fund a call: Answer, and the attempt waits on its own for the UTC day's headroom.\nspent", Decision: policy.RefusedDayCap}, nil
 			}
-			return "", nil
+			return Funding{}, nil
 		})
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
@@ -222,12 +222,10 @@ func TestWorkflowWithdrawsTheCaseWhenTheCapTurns(t *testing.T) {
 // and a human's plain answer starts it at once with the reason as a finding.
 func TestWorkflowTripsOnAFailedDependency(t *testing.T) {
 	failed := Dependency{TaskID: "t-a", Issue: 5, Key: "links", Status: "failed"}
-	reason := DepFailedReason(failed)
-	if want := "A dependency failed: #5 (links), card t-a, ended failed with no replacement. Retry it, close this card, or answer to start it anyway."; reason != want || EscalationSource(reason) != depFailedSource {
-		t.Fatalf("reason %q of source %q, want %q of %q", reason, EscalationSource(reason), want, depFailedSource)
-	}
-	if kind, _ := CaseKindOf(EscalationSource(reason), reason); kind != CaseDependencyFailed {
-		t.Fatalf("kind = %s, want %s", kind, CaseDependencyFailed)
+	stop := DepFailedReason(failed)
+	reason := stop.Reason
+	if want := "A dependency failed: #5 (links), card t-a, ended failed with no replacement. Retry it, close this card, or answer to start it anyway."; reason != want || stop.Kind != CaseDependencyFailed {
+		t.Fatalf("stop %+v, want %q of kind %s", stop, want, CaseDependencyFailed)
 	}
 	deps := func(h *workflowHarness, states ...DepState) *[]time.Duration {
 		start, asked := h.env.Now(), &[]time.Duration{}
@@ -621,7 +619,8 @@ func TestWorkflowKeepsAnotherCasesResolutionForItsOwnWait(t *testing.T) {
 func TestWorkflowTakesTheResolutionOfTheCaseThatAsksItsQuestionAgain(t *testing.T) {
 	run := func(t *testing.T, again int64) []string {
 		h := newWorkflowHarness(t)
-		h.state = RunState{Status: "waiting-human", PR: PullRequest{Number: 9}, Head: "c3", Question: CapReachedLadder + "\nlast: the review asked for changes"}
+		h.state = RunState{Status: "waiting-human", PR: PullRequest{Number: 9}, Head: "c3", Question: CapReachedLadder + "\nlast: the review asked for changes",
+			Ask: Stop{Kind: CaseSessionCap}}
 		h.onSessions(pushed("s1", "c4"))
 		var checked []string
 		h.onWaitChecks(&checked)
@@ -683,7 +682,8 @@ func TestWorkflowBeforeCaseQueueWaitsForTheAnswerAgain(t *testing.T) {
 func TestWorkflowHealedWaitsTakeTheResolution(t *testing.T) {
 	t.Run("the human's wait", func(t *testing.T) {
 		h := newWorkflowHarness(t)
-		h.state = RunState{Status: "waiting-human", PR: PullRequest{Number: 9}, Head: "c3", Question: CapReachedLadder + "\nlast: the review asked for changes"}
+		h.state = RunState{Status: "waiting-human", PR: PullRequest{Number: 9}, Head: "c3", Question: CapReachedLadder + "\nlast: the review asked for changes",
+			Ask: Stop{Kind: CaseSessionCap}}
 		h.onSessions(pushed("s1", "c4"))
 		var checked []string
 		h.onWaitChecks(&checked)
@@ -699,7 +699,7 @@ func TestWorkflowHealedWaitsTakeTheResolution(t *testing.T) {
 	})
 	t.Run("the cap's wait", func(t *testing.T) {
 		h, run := capHarness(t, 0, pushed("s1", "c1"))
-		h.state = RunState{Status: "waiting-human", Question: dayQuestion, Cap: dayReason, CapUntil: oct(15, 0, 0)}
+		h.state = RunState{Status: "waiting-human", Question: dayQuestion, Cap: dayReason, CapUntil: oct(15, 0, 0), CapDecision: policy.RefusedDayCap}
 		h.onChecks(ChecksResult{State: ChecksSuccess})
 		h.signalAfter(time.Hour, SignalCaseResolved, caseResolved(701, Resolution{Action: ActHandover, Args: map[string]any{"model": "stronger"}}, 605))
 		h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
@@ -1049,13 +1049,13 @@ func TestWorkflowBudgetFloorWaitsForAFund(t *testing.T) {
 	h := newWorkflowHarness(t)
 	unfunded := BudgetRefused + ": 0.080 EUR of the 2.000 EUR budget remains, and the cheapest call needs more. Raise the budget (Fund on the board) and answer, or close the card."
 	funded := false
-	floor := func(ctx context.Context, taskID, model string) (string, error) {
+	floor := func(ctx context.Context, taskID, model string) (Funding, error) {
 		if funded {
-			return "", nil
+			return Funding{}, nil
 		}
-		return unfunded, nil
+		return Funding{Why: unfunded}, nil
 	}
-	h.env.OnActivity(ActivitySessionFunded, mock.Anything, "t1", mock.Anything).Return(floor)
+	h.env.OnActivity(ActivityFunding, mock.Anything, "t1", mock.Anything).Return(floor)
 	h.onSessions(pushed("s1", "c1"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "go on", Comment: 650})
@@ -1085,7 +1085,7 @@ func TestWorkflowAnswerToAnUncountedSessionKeepsItsSlice(t *testing.T) {
 	h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).After(19 * time.Minute).Return(
 		func(ctx context.Context, in SessionInput) (SessionResult, error) {
 			h.sessions = append(h.sessions, in)
-			return SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "stuck"}, nil
+			return SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "stuck", Kind: CaseOther}, nil
 		}).Once()
 	h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).After(5 * time.Minute).Return(
 		func(ctx context.Context, in SessionInput) (SessionResult, error) {
@@ -1114,7 +1114,7 @@ func TestWorkflowEscalationWaitsForAHumanAnswer(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.onSessions(
 		SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "the check cannot pass\n\nProgress: 9 commands", Findings: []string{"ran x"},
-			Choices: []string{"edit the script", "skip the check"}},
+			Choices: []string{"edit the script", "skip the check"}, Kind: CaseOther},
 		pushed("s2", "c2"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(2*time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "you may edit the script", Comment: 602})
@@ -1166,7 +1166,7 @@ func TestAnswerSliceIsAQuarterOfTheAgentTime(t *testing.T) {
 			h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).After(tc.cap - time.Minute).Return(
 				func(ctx context.Context, in SessionInput) (SessionResult, error) {
 					h.sessions = append(h.sessions, in)
-					return SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "stuck"}, nil
+					return SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "stuck", Kind: CaseOther}, nil
 				}).Once()
 			h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).After(time.Minute).Return(
 				func(ctx context.Context, in SessionInput) (SessionResult, error) {
@@ -1259,9 +1259,9 @@ func TestWorkflowHandoverToTheCheaperModel(t *testing.T) {
 	}
 }
 
-// A check-in's spend stop tells its trip which stop it is, whatever its
-// ask says: the share stop and its repeat on the same head, whose ask
-// names the exits instead, both trip as the call cap's.
+// A check-in's cap stop tells its trip which stop it is, whatever its ask
+// says: the cap stop and its repeat on the same head, whose ask names the
+// exits instead, both trip as the call cap's.
 func TestCheckinSpendStopTellsItsTripTheStop(t *testing.T) {
 	const callCapStop = checkinCallCapStop + " after 20 calls"
 	h := newWorkflowHarness(t)
@@ -1269,9 +1269,9 @@ func TestCheckinSpendStopTellsItsTripTheStop(t *testing.T) {
 	var steps []string
 	h.onVerify(&steps, []SessionResult{
 		pushed("s1", "c1"),
-		checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckSpend,
+		checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckCallCap,
 			Reason: callCapStop, Record: &CheckInRecord{Moment: CheckInGate, Session: "s2", ParentSession: "s1"}}),
-		checkinStopped("s3", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckSpend,
+		checkinStopped("s3", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckCallCap,
 			Reason: callCapStop, Record: &CheckInRecord{Moment: CheckInGate, Session: "s3", ParentSession: "s2"}})})
 	h.env.OnActivity(ActivityModelReview, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 		func(ctx context.Context, taskID string, pr PullRequest, commit string, g GateResults, earlier []Review, round int) (Review, error) {
@@ -1734,7 +1734,7 @@ func TestWorkflowSessionThatCannotStartTakesNoAgentTime(t *testing.T) {
 	h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).After(time.Minute).Return(
 		func(ctx context.Context, in SessionInput) (SessionResult, error) {
 			h.sessions = append(h.sessions, in)
-			return SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Model: in.Model, Reason: reason, StartFailed: true}, nil
+			return SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Model: in.Model, Reason: reason, StartFailed: true, Kind: CaseOther}, nil
 		}).Once()
 	h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).After(5 * time.Minute).Return(
 		func(ctx context.Context, in SessionInput) (SessionResult, error) {
@@ -1859,7 +1859,7 @@ func TestWorkflowKeepsARepliesBeforeTheFaceOfASecondQuestion(t *testing.T) {
 	run := func(faceAt, replyAt time.Duration) int {
 		h := newWorkflowHarness(t)
 		h.escalationIDs = []int64{5, 9}
-		year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
+		year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
 		h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
 		h.onChecks(ChecksResult{State: ChecksSuccess})
 		h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
@@ -1908,7 +1908,7 @@ func TestWorkflowFilesAKeptReplyUnderTheOlderQuestionItAnswers(t *testing.T) {
 	} {
 		h := newWorkflowHarness(t)
 		h.escalationIDs = []int64{5, 9}
-		year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
+		year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
 		h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
 		h.onChecks(ChecksResult{State: ChecksSuccess})
 		h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
@@ -1939,7 +1939,7 @@ func TestWorkflowFilesAKeptReplyUnderTheOlderQuestionItAnswers(t *testing.T) {
 func twoHeldStops(t *testing.T, sigs func(h *workflowHarness)) (answers []string, summary string) {
 	h := newWorkflowHarness(t)
 	h.rungOne = true
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
+	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
 	h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	sigs(h)
@@ -2007,7 +2007,7 @@ func TestWorkflowTakesCopiesOfACaseResolvedInsideItsWaits(t *testing.T) {
 func TestWorkflowTakesNoFaceOlderThanItsEscalation(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.escalationIDs = []int64{5, 9}
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
+	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
 	h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
@@ -2129,8 +2129,8 @@ func TestWorkflowRecordsACommentKeptForAFaceThatNeverCame(t *testing.T) {
 func TestWorkflowFilesAReplyOlderThanTheNewestQuestionAtOnce(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.escalationIDs = []int64{5, 9}
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}}
-	month := SessionResult{Outcome: OutcomeEscalate, SessionID: "s3", Reason: "The agent asks: Which month?", Asked: &AskFacts{Question: "Which month?", Why: "none", Recommendation: "May"}}
+	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
+	month := SessionResult{Outcome: OutcomeEscalate, SessionID: "s3", Reason: "The agent asks: Which month?", Asked: &AskFacts{Question: "Which month?", Why: "none", Recommendation: "May"}, Kind: CaseAgentEscalate}
 	h.onSessions(licenseQuestion, year, month)
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
 	h.signalAfter(2*time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "2026", Comment: 10})
@@ -2319,7 +2319,7 @@ func TestStopBesideWithdrawsOnlyAnAskWithItsFaceComment(t *testing.T) {
 			t := &taskRun{ctx: ctx, short: short, taskID: "t1", caseID: 7}
 			f, settle := workflow.NewFuture(ctx)
 			settle.SetValue(nil)
-			t.beside = []*besideRun{{asked: "the stop", caseID: 7, gateRun: &gateRun{future: f, cancel: func() {}}}}
+			t.beside = []*besideRun{{asked: Stop{Reason: "the stop", Kind: CaseOther}, caseID: 7, gateRun: &gateRun{future: f, cancel: func() {}}}}
 			_ = workflow.Sleep(ctx, time.Minute)
 			runs := t.beside
 			t.beside = nil

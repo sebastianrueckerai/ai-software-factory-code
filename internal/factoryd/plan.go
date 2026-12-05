@@ -328,6 +328,8 @@ type PlanResult struct {
 	// confirmation of the spec and the criteria; storing files none.
 	Gate     bool `json:",omitempty"`
 	Escalate string
+	// EscalateKind is the kind of the case Escalate opens.
+	EscalateKind CaseKind `json:",omitempty"`
 	// Refused: the provider refused the session's first call (Status 0:
 	// it did not).
 	Refused ProviderWait
@@ -2260,7 +2262,7 @@ func (t *taskRun) planLoop() (string, error) {
 		t.escalation = ref.Comment
 	}
 	wait := ref.Revision != 0
-	var ask string // a question for a human: the cap card, or a stop's
+	var ask Stop // a question for a human: the cap card, or a stop's
 	// carried are the findings of a session that could not start: the
 	// next one starts with them and what the wait brings
 	var carried []string
@@ -2273,11 +2275,12 @@ func (t *taskRun) planLoop() (string, error) {
 	// wait's branch below takes the time the answer bought
 	if healed && !wait {
 		if short, retry := t.plannerTime(u); short && !retry {
-			ask = HealedReason
+			ask = restartStop
 		}
 	}
 	if healed && st.Cap != "" && workflow.Now(t.ctx).Before(st.CapUntil) {
-		ask, onCap = st.Cap, &capWait{until: st.CapUntil, model: t.cfg.Models.Stronger, decision: capWaitDecision(st.Cap), restored: true}
+		d := cmp.Or(st.CapDecision, capResumesOfWords(st.Cap))
+		ask, onCap = capWaitStop(d, st.Cap), &capWait{until: st.CapUntil, model: t.cfg.Models.Stronger, decision: d, restored: true}
 	}
 	// the comment the running or next session answers: writers' comments
 	// newer than it ask for changes
@@ -2304,17 +2307,17 @@ func (t *taskRun) planLoop() (string, error) {
 			carried, findings = findings, named
 		}
 		waited = false
-		if !wait && ask == "" && u.Attempts >= t.cfg.MaxSessions+u.SessionsAdded() {
+		if !wait && ask.Reason == "" && u.Attempts >= t.cfg.MaxSessions+u.SessionsAdded() {
 			ask = t.sessionCapCard(t.capHead(), reason, findings)
 			if healed {
-				ask = HealedReason
+				ask = restartStop
 			}
 		}
-		if ask != "" {
-			if err := t.ask(ask, EscalationQuestion(ask), nil); err != nil {
+		if ask.Reason != "" {
+			if err := t.ask(ask, EscalationQuestion(ask.Reason), nil); err != nil {
 				return t.finish("failed", escalateFailed+errMessage(err))
 			}
-			ask, wait, asked = "", true, true
+			ask, wait, asked = Stop{}, true, true
 		}
 		healed = false
 		if wait {
@@ -2433,7 +2436,7 @@ func (t *taskRun) planLoop() (string, error) {
 		}
 		if err == nil && !decided && res.NotStarted != "" {
 			// no planner ran: no attempt, no agent time, the same findings
-			if ask = t.notStarted(res.NotStarted); ask != "" {
+			if ask = t.notStarted(res.NotStarted); ask.Reason != "" {
 				reason, carried = "no node started the planner session's pod", findings
 			}
 			if final, why, ok := t.decided(); ok {
@@ -2457,7 +2460,7 @@ func (t *taskRun) planLoop() (string, error) {
 			return t.finish(final, why)
 		case decided:
 			reason, findings, ask = "the gate supervisor stopped the planner session", nil, v.escalate
-			t.askFacts = v.asked
+			t.askFacts = v.escalate.Asked
 			continue
 		case isTerminal(err):
 			return t.finish("failed", "planner session: "+errMessage(err))
@@ -2470,19 +2473,19 @@ func (t *taskRun) planLoop() (string, error) {
 			findings = append([]string{"the last planner session failed: " + errMessage(err)}, comments...)
 			continue
 		case res.StartFailed:
-			reason, ask, carried = "the planner session could not start", res.Escalate, findings
+			reason, ask, carried = "the planner session could not start", Stop{Reason: res.Escalate, Kind: res.EscalateKind}, findings
 			continue
 		case capped:
 			// the next session starts with the same findings, at once when
 			// capAsk asks nothing, else once a human answers or the cap's
 			// wait ends on its own
 			reason = "the gateway refused the planner session at a cap"
-			if ask, onCap = t.capAsk(*res.Capped, t.cfg.Models.Stronger); ask != "" {
+			if ask, onCap = t.capAsk(*res.Capped, t.cfg.Models.Stronger); ask.Reason != "" {
 				carried = findings
 			}
 			continue
 		case res.Escalate != "":
-			reason, findings, ask = "the planner asked a human", nil, res.Escalate
+			reason, findings, ask = "the planner asked a human", nil, Stop{Reason: res.Escalate, Kind: res.EscalateKind}
 			continue
 		case len(res.Findings) > 0:
 			final, why, comments := t.planCommentsWhole(floor)
@@ -2586,12 +2589,13 @@ const PlannerOutOfTime = "the planner used its agent time"
 // plannerTimeCard is that question: the automatic session used, or the cap
 // too short for one, and the answers the stop holds: more room, which
 // buys the next session (versionCases), a note and a close.
-func (t *taskRun) plannerTimeCard(u TaskUsage) string {
+func (t *taskRun) plannerTimeCard(u TaskUsage) Stop {
 	what := " and its automatic second session without filing a plan"
 	if u.RetryTime == 0 {
 		what = fmt.Sprintf(" without filing a plan, and its %g-minute cap is too short for an automatic second session", t.cfg.WallClockCap.Minutes())
 	}
-	return PlannerOutOfTime + what + ": more room starts one more planner session, with the answer among its findings, a note alone starts none, and a close ends the card"
+	return Stop{Reason: PlannerOutOfTime + what + ": more room starts one more planner session, with the answer among its findings, a note alone starts none, and a close ends the card",
+		Kind: CaseAgentTimeCap}
 }
 
 // ConfirmedByAnswers tells whether a revision asks questions and every
@@ -3029,7 +3033,8 @@ func (r *Runner) planStep(ctx context.Context, t Task, repo Repo, v policy.Versi
 	}
 	text, why := end.report, end.why
 	if end.start != nil {
-		return PlanResult{Escalate: r.startEscalated(ctx, t.ID, end.start), StartFailed: true}, false, nil
+		reason := r.startEscalated(ctx, t.ID, end.start)
+		return PlanResult{Escalate: reason, EscalateKind: end.start.caseKind(), StartFailed: true}, false, nil
 	}
 	if text == "" {
 		if refused, err := r.providerRefusal(ctx, t.ID, began, why); err != nil || refused.Status != 0 {
@@ -3038,7 +3043,7 @@ func (r *Runner) planStep(ctx context.Context, t Task, repo Repo, v policy.Versi
 	}
 	if end.escalate != "" {
 		r.record(ctx, t.ID, "plan_escalated", map[string]any{"reason": end.escalate})
-		return PlanResult{Escalate: end.escalate}, false, nil
+		return PlanResult{Escalate: end.escalate, EscalateKind: CaseOther}, false, nil
 	}
 	if final {
 		if res, ok := r.takeFiled(t.ID); ok {
@@ -3128,11 +3133,11 @@ func draftFindingKey(f string) string {
 }
 
 // planDraftNote is the sentence that names the draft a planner's refused
-// filing left, for a time-cap ask: empty for any other reason or with no
-// draft. It is a fact of the ask's case and a line of its face, never part
-// of the reason that keys the case.
-func (r *Runner) planDraftNote(ctx context.Context, taskID, reason string) (string, error) {
-	if !strings.HasPrefix(reason, PlannerOutOfTime) {
+// filing left, for a stop of the agent time cap's kind on a plan card:
+// empty for any other kind or with no draft. It is a fact of the ask's case
+// and a line of its face, never part of the reason that keys the case.
+func (r *Runner) planDraftNote(ctx context.Context, taskID string, kind CaseKind) (string, error) {
+	if kind != CaseAgentTimeCap {
 		return "", nil
 	}
 	d, ok, err := r.store.PlanDraft(ctx, taskID)
