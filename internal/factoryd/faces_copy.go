@@ -483,10 +483,12 @@ func init() {
 		CaseMonthCap:     capFace("The factory's spending limit for this month is reached. Wait for it to reset, or end the card?"),
 		CaseProjectCap:   capFace("This project's spending limit for the month is reached. Wait for it to reset, or end the card?"),
 		CaseCheckinHuman: work(FaceSpec{Ask: fixed("The session's check found a question only you can settle. How should the card go on?"),
-			Why:     reasonWhy("A check during the session found a question that only a human can settle."),
+			Why:     fixed("A check during the session found a question that only a human can settle."),
+			Story:   reasonStory("The check"),
 			Answers: keys(ActContinue, ActReplan, ActClose, ActNote)}),
 		CasePolicyClass: work(FaceSpec{Ask: fixed("The change touches files only a human may approve. How should the card go on?"),
-			Why:     reasonWhy("The factory's rules let only a human approve a change to these files."),
+			Why:     fixed("The factory's rules let only a human approve a change to these files."),
+			Story:   reasonStory("The check"),
 			Answers: keys(ActContinue, ActReplan, ActClose, ActNote)}),
 		CaseCheckinShare: work(FaceSpec{Ask: fixed("The last session spent more than its share of the card's money. Give the card more room, or end it?"),
 			Why: fixed("A session may spend only a share of the card's money before a human looks."), Answers: keys(ActExtend, ActClose, ActNote)}),
@@ -514,21 +516,12 @@ func init() {
 		CaseImageWait: work(FaceSpec{Ask: fixed("The card waits for another card to add a tool it needs. Let it wait, or end it?"),
 			Why: fixed("The card needs a tool that another card is still installing for it."), Answers: keys(ActNote, ActClose)}),
 		CaseScreeningSuspect: work(FaceSpec{Ask: fixed("The screening found this issue unsafe for an agent. Let the agent work on it?"),
-			Why:     reasonWhy("A check of new issues found something an agent should not do without a human."),
+			Why:     fixed("A check of new issues found something an agent should not do without a human."),
+			Story:   reasonStory("The screening"),
 			Answers: keys(ActContinue, ActClose)}),
-		CaseAgentEscalate: work(FaceSpec{Ask: agentAsk("The agent asked a question it cannot answer alone. How should it go on?"),
-			Why: func(f Facts) string {
-				a, _ := askedOf(f.Case)
-				switch why := endSentence(capitalize(strings.Join(strings.Fields(a.Why), " "))); {
-				case why == "":
-					return "The agent stopped because it needs a decision only a human can make."
-				case a.Unchecked:
-					return uncheckedLead + why
-				default:
-					return why
-				}
-			},
-			Story: agentStory,
+		CaseAgentEscalate: work(FaceSpec{Ask: uncheckedAsk(agentAsk("The agent asked a question it cannot answer alone. How should it go on?")),
+			Why:   fixed("The agent stopped because it needs a decision only a human can make."),
+			Story: escalationStory,
 			Answers: func(f Facts) []string {
 				say := sayKeys(f)
 				if len(say) == 0 {
@@ -541,13 +534,8 @@ func init() {
 				a, _ := askedOf(f.Case)
 				return agentPick(f, a.Choice), "the agent", a.Recommendation
 			}}),
-		CaseAgentRequestInfo: work(FaceSpec{Ask: thinOr(thinFaceAsk, agentAsk("The agent needs an answer to go on. What should it know?")),
-			Why: thinOr(thinFaceWhy, func(f Facts) string {
-				if a, _ := askedOf(f.Case); a.Unchecked {
-					return "The agent cannot go on without this answer, and its words are unchecked."
-				}
-				return "The agent cannot go on without this answer."
-			}), Story: infoStory,
+		CaseAgentRequestInfo: work(FaceSpec{Ask: thinOr(thinFaceAsk, uncheckedAsk(agentAsk("The agent needs an answer to go on. What should it know?"))),
+			Why: thinOr(thinFaceWhy, fixed("The agent cannot go on without this answer.")), Story: infoStory,
 			Answers: keys(ActContinue+"/"+variantOwnWords, ActNote, ActClose)}),
 		CasePlanQuestion:     planQuestionFace,
 		CasePlanConfirmation: planConfirmFace,
@@ -565,7 +553,8 @@ func init() {
 		CaseConfigRefused:    humanFace,
 		CaseOther: work(FaceSpec{Ask: unasked("This card waits for a human, but none of its questions is open. How should it go on?",
 			fixed("The card stopped on a problem it cannot fix by itself. How should it go on?")),
-			Why:     unasked("The factory found the card waiting with nothing asked.", reasonWhy("The card stopped for a reason the factory has no rule for.")),
+			Why:     unasked("The factory found the card waiting with nothing asked.", stopWhy("The card stopped for a reason the factory has no rule for.")),
+			Story:   otherStory,
 			Answers: keys(ActResume, ActReplan, ActClose, ActNote)}),
 		CaseMonitorFlag: {Ask: fixed("The factory flagged something odd on this card. Is that fine?"),
 			Why: fixed("The factory watches every card for signs that its work is stuck."), Answers: keys(ActSettle, ActNote)},
@@ -710,10 +699,7 @@ var stopSentences = map[CaseKind]func(Facts) string{
 	CaseContentFilter:    fixed("The provider's content filter refused the request of the last session."),
 	CaseImageWait:        imageWaitLine,
 	CaseScreeningSuspect: fixed("The screening stopped the new issue before an agent read it."),
-	CaseAgentRequestInfo: func(f Facts) string {
-		a, _ := askedOf(f.Case)
-		return agentWords("The agent asked the issue's author after trying this: ", a.Tried)
-	},
+	CaseAgentRequestInfo: fixed("The agent asked the issue's author for an answer."),
 }
 
 // timeCapLine names the agent time the card's sessions used of what it was
@@ -1256,9 +1242,59 @@ func unasked(words string, other func(Facts) string) func(Facts) string {
 	}
 }
 
-// reasonWhy is a why line from the stop's own words, else fallback.
-func reasonWhy(fallback string) func(Facts) string {
+// stopWhy is the why line of a stop the factory worded itself: the stop's
+// own sentence when it fits a why line, else fallback. The sentence is
+// the factory's, never a model's.
+func stopWhy(fallback string) func(Facts) string {
 	return func(f Facts) string { return cmp.Or(whyOf(reasonText(f)), fallback) }
+}
+
+// otherStory is the story of a stop the factory worded itself: its
+// sentence, quoted whole, when the why line could not take it.
+func otherStory(f Facts) Story {
+	s := workStory(f)
+	if !askedAgain(factString(f.Case, "reason")) && whyOf(reasonText(f)) == "" {
+		s.Reason = reasonLine("The factory", reasonText(f), false)
+	}
+	return s
+}
+
+// reasonStory is the story of a work card with the reason a model wrote
+// for the stop, quoted whole under its writer: the why line stays the
+// kind's own, and no format of the model's words decides whether a human
+// reads them.
+func reasonStory(writer string) func(Facts) Story {
+	return func(f Facts) Story {
+		s := workStory(f)
+		s.Reason = reasonLine(writer, reasonText(f), false)
+		return s
+	}
+}
+
+// reasonLine is a model's reason as a story quotes it: the writer's lead
+// and the words whole. A field the door passed unchecked is named so in
+// the lead.
+func reasonLine(writer, words string, unchecked bool) string {
+	if writerWords(words) == "" {
+		return ""
+	}
+	lead := writer + "'s reason"
+	if unchecked {
+		lead += ", unchecked"
+	}
+	return lead + ": " + endSentence(capitalize(writerWords(words)))
+}
+
+// writerWords are a model's words as the face quotes them: each line
+// trimmed, blank lines dropped, and the line breaks kept.
+func writerWords(s string) string {
+	var lines []string
+	for _, l := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
+		if l = strings.Join(strings.Fields(l), " "); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // gateDiagnosis reads what a gate stop found past its bound.
@@ -1290,27 +1326,26 @@ var gateWords = map[string]string{ActivityRunSession: "The session", ActivityMod
 	ActivityGateReproduction: "The reproduction check", ActivityGateCriteria: "The test of the plan's promises", ActivityMerge: "The merge"}
 
 func gateWhy(f Facts) string {
-	if f.Gate == ActivityWaitChecks && f.NoRunner {
+	switch {
+	case f.Gate == ActivityWaitChecks && f.NoRunner:
 		return "No CI runner took the checks' jobs in the time they were given, so no check ran and the card stopped. Look at the runners. The card goes on by itself once a runner takes a job."
-	}
-	if f.Gate == ActivityWaitChecks {
+	case f.Gate == ActivityWaitChecks:
 		return "The checks did not finish in the time they were given, so the card stopped."
 	}
-	return reasonWhy("A step of the work did not finish in the time it was given.")(f)
+	return "A step of the work did not finish in the time it was given."
 }
 
-// gateStory is a gate stop's story, and at a checks wait the checks'
-// state the stop found as what is left.
+// gateStory is a gate stop's story, with the reason of its stop quoted
+// whole in it under its writer.
 func gateStory(f Facts) Story {
 	s := workStory(f)
-	if f.Gate != ActivityWaitChecks {
-		return s
+	// the supervisor's diagnosis of the trip is the supervisor's reason; a
+	// stop in the factory's own words is the stop's
+	writer := "The stop"
+	if gateDiagnosis.MatchString(cmp.Or(factString(f.Case, "face"), factString(f.Case, "reason"))) {
+		writer = "The gate supervisor"
 	}
-	if m := gateDiagnosis.FindStringSubmatch(cmp.Or(factString(f.Case, "face"), factString(f.Case, "reason"))); m != nil {
-		if l := line(endSentence(capitalize(m[1]))); l != "" {
-			s.Left = l
-		}
-	}
+	s.Reason = reasonLine(writer, reasonText(f), false)
 	return s
 }
 
@@ -1463,6 +1498,29 @@ func agentParts(f Facts) (before, ask string) {
 	return q, ""
 }
 
+// uncheckedAsk is the agent's question as the face asks it, its lead
+// naming a question the door passed unchecked.
+func uncheckedAsk(ask func(Facts) string) func(Facts) string {
+	return func(f Facts) string {
+		q := ask(f)
+		if a, _ := askedOf(f.Case); q != "" && a.unchecked("question") {
+			if _, own := agentParts(f); own != "" {
+				return "The agent's question, unchecked: " + q
+			}
+		}
+		return q
+	}
+}
+
+// asksLead is lead for the agent's question, marked when the door passed
+// the question unchecked.
+func asksLead(f Facts, lead string) string {
+	if a, _ := askedOf(f.Case); a.unchecked("question") {
+		return strings.TrimSuffix(lead, ": ") + ", unchecked: "
+	}
+	return lead
+}
+
 // agentStory tells what the agent said before its question, or the
 // question itself, whole, where the ask could not show it: the words are
 // the agent's, and the face wraps them.
@@ -1474,27 +1532,35 @@ func agentStory(f Facts) Story {
 	case ask != "":
 		s.Happened = both(spentLine(f), endSentence(firstSentence(before)))
 	default:
-		s.Happened = agentWhole(f, AgentAsks)
+		s.Happened = agentWhole(f, asksLead(f, AgentAsks))
 	}
 	return s
 }
 
-// uncheckedLead leads an agent's why that still broke the door's rules on
-// its last try and shows as the agent wrote it.
-const uncheckedLead = "Unchecked, in the agent's words: "
+// escalationStory is an escalation's story: the agent's question, and the
+// reason it gave, the story of the escalation, quoted whole.
+func escalationStory(f Facts) Story {
+	s := agentStory(f)
+	a, _ := askedOf(f.Case)
+	s.Reason = reasonLine("The agent", a.Why, a.unchecked("why"))
+	return s
+}
 
-// infoStory is a request for information's story: what the agent tried,
-// and what it still needs, in its own words.
+// infoStory is a request for information's story: what the agent tried is
+// its view, and what it still needs is its reason, both in its own words
+// and quoted whole.
 func infoStory(f Facts) Story {
 	s := workStory(f)
 	a, typed := askedOf(f.Case)
 	if !typed && !thinCase(f.Case) {
 		// a request stored before the typed facts shows its stop whole
 		s.Happened = agentWhole(f, "")
+		return s
 	}
-	if l := line(agentWords("What it still needs: ", a.Needs)); l != "" {
-		s.Left = l
+	if words := writerWords(a.Tried); words != "" {
+		s.View = "The agent's view: " + words
 	}
+	s.Reason = reasonLine("The agent", a.Needs, a.unchecked("needs"))
 	return s
 }
 
@@ -2304,11 +2370,9 @@ var resourceFace = FaceSpec{
 		}
 		return fmt.Sprintf("Rent a %s server for %s at about %s EUR?", r.ServerType, spanWords(time.Duration(r.LeaseMinutes)*time.Minute), textutil.EUR(r.ReservationEUR))
 	},
-	Why: func(f Facts) string {
-		if p := resourceOf(f).Purpose; p != "" {
-			return cmp.Or(whyOf("The card says what the server is for: "+p), "The card needs a server it may not rent without a human.")
-		}
-		return "The card needs a server it may not rent without a human."
+	Why: fixed("The card needs a server it may not rent without a human."),
+	Story: func(f Facts) Story {
+		return Story{Reason: reasonLine("The agent", resourceOf(f).Purpose, false)}
 	},
 	Answers: keys(AnswerApprove, AnswerDeny),
 }

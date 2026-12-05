@@ -32,9 +32,9 @@ type SessionEscalator interface {
 	EscalateSession(ctx context.Context, taskID string, ask AgentAsk) error
 	// AdmitAsk passes an escalation's or an information request's
 	// question and reason on card t through the filing door as an ask: a
-	// *BriefRefusal goes back to the agent. unchecked: the last try passed
-	// words that still break the door's rules.
-	AdmitAsk(ctx context.Context, t Task, ask AgentAsk) (unchecked bool, err error)
+	// *BriefRefusal goes back to the agent. unchecked names the fields
+	// whose rules the last try still broke and that pass as written.
+	AdmitAsk(ctx context.Context, t Task, ask AgentAsk) (unchecked []string, err error)
 }
 
 // AgentAsk is an agent's escalate (Kind AskEscalation: the
@@ -58,9 +58,10 @@ type AgentAsk struct {
 	Tool   string   `json:"tool,omitempty"`
 	Need   string   `json:"need,omitempty"`
 	Parts  []string `json:"parts,omitempty"`
-	// Unchecked: the question or the why still broke the door's rules on
-	// the last try and passes as written (AdmitAsk). No agent sets it.
-	Unchecked bool `json:"-"`
+	// Unchecked names the fields that still broke the door's rules on the
+	// last try and pass as written (AdmitAsk): question, why or needs. No
+	// agent sets it.
+	Unchecked []string `json:"-"`
 }
 
 // AskFacts are the typed facts of a question to a human, kept on its case
@@ -80,10 +81,15 @@ type AskFacts struct {
 	Needs  string `json:"needs,omitempty"`
 	// Answer is the answer key the gate supervisor's decision names.
 	Answer string `json:"answer,omitempty"`
-	// Unchecked: the agent's words passed the door unchecked on its last
-	// try, and the face says so.
-	Unchecked bool `json:"unchecked,omitempty"`
+	// Unchecked names the fields that passed the door unchecked on the
+	// agent's last try, and the face marks each of them: question, why or
+	// needs.
+	Unchecked []string `json:"unchecked,omitempty"`
 }
+
+// unchecked says whether field passed the door unchecked on the agent's
+// last try.
+func (a AskFacts) unchecked(field string) bool { return slices.Contains(a.Unchecked, field) }
 
 // FactAsked is the case fact that holds its AskFacts.
 const FactAsked = "asked"

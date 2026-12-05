@@ -1986,7 +1986,7 @@ func IssueAsk(face map[string]any) string {
 	why, _ := face["why"].(string)
 	story, _ := face["story"].(Story)
 	var paras []string
-	for _, l := range []string{ask, why, story.Planned, story.Happened, story.Left} {
+	for _, l := range []string{ask, why, story.Planned, story.Happened, story.Left, story.Reason} {
 		switch lead, words, ok := QuotedLine(l); {
 		case ok:
 			paras = append(paras, strings.TrimSpace(lead), Quoted(words))
@@ -1998,7 +1998,7 @@ func IssueAsk(face map[string]any) string {
 }
 
 // quotedLead are the leads of a story line that quotes a writer's words.
-var quotedLead = regexp.MustCompile(`^(The agent asks: |(?:The |)[A-Z][\w -]*'s view: )`)
+var quotedLead = regexp.MustCompile(`^(The agent asks(, unchecked)?: |(?:The |)[A-Z][\w -]*'s (?:view|reason)(, unchecked)?: )`)
 
 // QuotedLine splits a story line that quotes a writer into its lead and
 // the words.
@@ -2008,6 +2008,16 @@ func QuotedLine(line string) (lead, words string, ok bool) {
 		return "", "", false
 	}
 	return m, line[len(m):], true
+}
+
+// QuotedWriter names, from a quoted lead, the writer it quotes and what
+// it quotes: the agent's question, or a writer's view or reason.
+func QuotedWriter(lead string) (writer, what string) {
+	writer, rest, ok := strings.Cut(lead, "'s ")
+	if !ok {
+		return "The agent", "question"
+	}
+	return writer, strings.TrimSuffix(strings.TrimSuffix(rest, ": "), ", unchecked")
 }
 
 // PlanWaitCase says case c is the case of plan t's wait on its failed card

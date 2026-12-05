@@ -2723,7 +2723,7 @@ func TestEscalateRecordsTheChoices(t *testing.T) {
 	// words, and the choice it picked preselected, by the agent, on its
 	// recommendation's words
 	agent := rows.rows[0].Detail
-	if agent["question"] != "Which file?" || agent["ask"] != "Which file?" || agent["why"] != "Open." || agent["source"] != "agent" ||
+	if agent["question"] != "Which file?" || agent["ask"] != "Which file?" || agent["why"] != "The agent stopped because it needs a decision only a human can make." || agent["source"] != "agent" ||
 		agent["case_id"] != int64(1) || agent["comment"] != int64(701) || !reflect.DeepEqual(agent["choices"], sane) {
 		t.Errorf("the agent's ask row = %+v", agent)
 	}
@@ -2731,8 +2731,8 @@ func TestEscalateRecordsTheChoices(t *testing.T) {
 		t.Errorf("the agent's ask offers %v, want %v", got, want)
 	}
 	if story, _ := agent["story"].(Story); agent["recommended_by"] != "the agent" || agent["recommendation"] != "a.txt, it is first" ||
-		!reflect.DeepEqual(agent["preselected"], map[string]any{"action": "say:a.txt"}) || story.View != "" {
-		t.Errorf("the agent's suggestion: by %v, %v, %v, view %q", agent["recommended_by"], agent["recommendation"], agent["preselected"], story.View)
+		!reflect.DeepEqual(agent["preselected"], map[string]any{"action": "say:a.txt"}) || story.View != "" || story.Reason != "The agent's reason: Open." {
+		t.Errorf("the agent's suggestion: by %v, %v, %v, view %q, reason %q", agent["recommended_by"], agent["recommendation"], agent["preselected"], story.View, story.Reason)
 	}
 	// the healed re-ask names the question it asks again and carries the face
 	healed := rows.rows[1].Detail

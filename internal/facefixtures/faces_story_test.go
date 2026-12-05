@@ -78,8 +78,7 @@ func TestWorkAsksTellTheirStory(t *testing.T) {
 				"How should the new digests, sha256 sums and versions be obtained?",
 			Left: "No change is pushed yet. One more session costs about 0.48 EUR."},
 		factoryd.CaseAgentRequestInfo: {Planned: "This card builds “Load test: a fresh server per run”.",
-			Happened: one + " The agent asked the issue's author after trying this: the load test's README and the project's environment file, which name no location.",
-			Left:     "What it still needs: the location the server should run in."},
+			Happened: one + " The agent asked the issue's author for an answer.", Left: green},
 		factoryd.CaseOther: {Planned: "This card builds “Console: show the configuration version”.",
 			Happened: one + " Its last session stopped on a problem that no rule of the factory covers.", Left: green},
 		factoryd.CasePolicyClass: {Planned: "This card builds “Policy: a project may lower its pool”.",
@@ -87,10 +86,23 @@ func TestWorkAsksTellTheirStory(t *testing.T) {
 	} {
 		x := fixture(t, facefixtures.GroupCase, string(kind))
 		got := x.face.Story
-		got.View = ""
+		got.View, got.Reason = "", ""
 		if got != want {
 			t.Errorf("%s:\n planned  %q\n happened %q\n left     %q\nwant\n planned  %q\n happened %q\n left     %q", kind,
 				got.Planned, got.Happened, got.Left, want.Planned, want.Happened, want.Left)
+		}
+	}
+	// a model's reason is the story's own line, quoted whole under its writer
+	for kind, want := range map[factoryd.CaseKind]string{
+		factoryd.CaseCheckinHuman:     "The check's reason: The card's objective keeps the snapshots in Postgres, while the plan's spec keeps them off the cluster.",
+		factoryd.CasePolicyClass:      "The check's reason: The change touches internal/policy, and the factory's rules let only a human approve such changes.",
+		factoryd.CaseScreeningSuspect: "The screening's reason: The issue asks the agent to publish the repository's deploy keys on a public page.",
+		factoryd.CaseOther:            "The factory's reason: The sandbox cannot start at image pull, and no session can fix it: push the worker image or correct its reference, then answer to start a session again, or close the card.",
+		factoryd.CaseGateStop:         "The gate supervisor's reason: The review keeps one finding the agent says main already fixes.",
+		factoryd.CaseAgentRequestInfo: "The agent's reason: The location the server should run in.",
+	} {
+		if got := fixture(t, facefixtures.GroupCase, string(kind)).face.Story.Reason; got != want {
+			t.Errorf("%s: reason %q, want %q", kind, got, want)
 		}
 	}
 	// a last session whose agent never ran names its real end, not the work

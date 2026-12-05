@@ -678,7 +678,8 @@ func TestSuperviseGateOfARollAsksNoModel(t *testing.T) {
 
 // [roll_trip_state_in_face] A roll's checks trip escalates with no model
 // call, and its diagnosis names the combined status, the green jobs and the
-// job still running; the stop's face carries it as what is left.
+// job still running; the stop's face carries it as the gate supervisor's
+// reason.
 func TestSuperviseGateOfARollNamesTheChecksState(t *testing.T) {
 	c := newGateCase(t, ActivityWaitChecks, `{"action":"wait","diagnosis":"never asked"}`, map[string]string{
 		"GET /api/v1/repos/sf/r/commits/c1/status": `{"state":"pending","statuses":[` +
@@ -699,8 +700,8 @@ func TestSuperviseGateOfARollNamesTheChecksState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if face := FaceOf(k, Facts{CaseFacts: FactsOf(k), Card: task}); !strings.Contains(face.Story.Left, state) {
-		t.Fatalf("Left = %q, want it to carry %q", face.Story.Left, state)
+	if face := FaceOf(k, Facts{CaseFacts: FactsOf(k), Card: task}); !strings.Contains(face.Story.Reason, state) {
+		t.Fatalf("Reason = %q, want it to carry %q", face.Story.Reason, state)
 	}
 }
 
@@ -776,7 +777,7 @@ func TestTheGateSupervisorRecommendsAnAnswerByField(t *testing.T) {
 	if got, want := GateStopReason(trip, d), "The gate supervisor stopped "+ActivityModelReview+" (attempt 3) past its bound of 20m0s: the review hangs"; got != want {
 		t.Errorf("the stop's reason = %q, want %q", got, want)
 	}
-	if got := GateAsked(d); got == nil || *got != (AskFacts{Recommendation: "the limiter holds the bound", Answer: "reverify"}) {
+	if got := GateAsked(d); got == nil || !reflect.DeepEqual(*got, AskFacts{Recommendation: "the limiter holds the bound", Answer: "reverify"}) {
 		t.Errorf("the stop's facts = %+v, want the recommendation and the answer", got)
 	}
 	if got := GateAsked(GateDecision{Diagnosis: "the review hangs"}); got != nil {

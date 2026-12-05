@@ -857,18 +857,20 @@ func TestAFaceShowsOnlyGroundsThatNameNoMachinery(t *testing.T) {
 	}
 }
 
-// A resource request's why reads as a sentence whatever words its purpose
-// holds: a verb's or a thing's.
-func TestAResourceRequestsWhyReadsWhateverItsPurpose(t *testing.T) {
-	for purpose, want := range map[string]string{
-		"load-test the feed cache":      "The card says what the server is for: load-test the feed cache.",
-		"load test of the event stream": "The card says what the server is for: load test of the event stream.",
-		"":                              "The card needs a server it may not rent without a human.",
+// A resource request's why line is the kind's own, and the purpose the
+// agent wrote stands whole as the story's reason, whatever its words: a
+// verb's, a thing's, or a sentence that no why line could hold.
+func TestAResourceRequestsWhyIsTheKindsOwnAndItsPurposeWhole(t *testing.T) {
+	for purpose, reason := range map[string]string{
+		"load-test the feed cache": "The agent's reason: Load-test the feed cache.",
+		"a load test of the event stream, for an hour, at 200 followers; the plan's envelope names 200, and the fixed versions were bumped last night": "The agent's reason: A load test of the event stream, for an hour, at 200 followers; the plan's envelope names 200, and the fixed versions were bumped last night.",
+		"": "",
 	} {
 		c := factoryd.Case{TaskID: "t1", Facts: map[string]any{"approval": 3, "approval_kind": factoryd.ApprovalResource, "server_type": "cx33",
 			"lease_minutes": 300, "reservation_eur": 0.072, "purpose": purpose}}
-		if got := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: factoryd.Task{ID: "t1", Kind: "agent"}}).Why; got != want {
-			t.Errorf("purpose %q: why %q, want %q", purpose, got, want)
+		face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: factoryd.Task{ID: "t1", Kind: "agent"}})
+		if face.Why != "The card needs a server it may not rent without a human." || face.Story.Reason != reason {
+			t.Errorf("purpose %q: why %q, reason %q; want the kind's why line and the purpose whole", purpose, face.Why, face.Story.Reason)
 		}
 	}
 }

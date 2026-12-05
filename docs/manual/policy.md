@@ -593,14 +593,18 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   issue comment and the console's escalation card show all three. The
   case keeps the question, the reason, the recommendation, the choices
   and the picked `choice` as typed facts, and the face reads them as
-  fields: the reason is the why line as the agent wrote it, and the
-  picked choice is the suggested answer, with the recommendation as its
-  grounds. factoryd checks the question and the reason at the call, by
-  the rules of an ask on a card: the reason is one sentence of at most
-  160 characters, does not ask, and has no semicolon and no dash. A
-  refusal names the fault, and the agent asks again. On the third try
-  the words go to the human as written, and the face leads the why with
-  "Unchecked, in the agent's words:". A case stored before the typed
+  fields: the why line is the kind's own, the reason stands in the story
+  as the agent wrote it, quoted whole and in a fold when it runs past 240
+  characters, and the picked choice is the suggested answer, with the
+  recommendation as its grounds. Every face keeps to that rule: its why
+  line is its kind's own fixed line, and a reason a model wrote, the
+  check's, the screening's, the gate supervisor's or the agent's, stands
+  whole in the story under its writer. factoryd checks the question and
+  the reason at the call, by the rules of an ask on a card: the reason
+  is one sentence of at most 160 characters. A refusal names the fault,
+  and the agent asks again. On the third try the words go to the human as
+  written, and the face marks each field that still broke a rule, the
+  question or the reason, as unchecked, and no other. A case stored before the typed
   facts shows its stored text whole as its story line, with the kind's
   own ask and why and no suggested answer. The gateway posts it to factoryd's `POST /internal/escalations`
   (bearer from secret `gateway-factoryd`, key `token`); factoryd hands

@@ -44,10 +44,10 @@ const rungFinding = "3f2a1c9b0e44"
 // hand the case up recommending close.
 
 // dropCitation is the dropped verdict the rig's answers carry: the check
-// "ci / test" at the case's head h2, which the trip stub serves, with its
+// "ci / check" at the case's head h2, which the trip stub serves, with its
 // why. Code reads it when the answer parses.
 func dropCitation() map[string]any {
-	return map[string]any{"verdict": "dropped", "evidence": map[string]any{"kind": factoryd.EvidenceCheck, "check": "ci / test"}, "why": "the check's result at the head settles it"}
+	return map[string]any{"verdict": "dropped", "evidence": map[string]any{"kind": factoryd.EvidenceCheck, "check": "ci / check"}, "why": "the check's result at the head settles it"}
 }
 
 func rungAnswerText(t *testing.T, over map[string]any) string {

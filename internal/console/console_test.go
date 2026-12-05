@@ -2415,7 +2415,7 @@ func TestBoardRendersColumnsFromTheStore(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"cannot reach the database", `name="csrf" value="` + s.csrf + `"`, "load test",
+		"cannot reach the database", `name="csrf" value="` + s.csrf + `"`, `<span class="why">The card needs a server it may not rent without a human.</span>`,
 		`data-project="ai-software-factory-code"`, `<script src="/static/htmx.min.js"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -3107,7 +3107,7 @@ func TestBoardShowsApprovalCardsOfBothKinds(t *testing.T) {
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	lane := col(t, body, "Needs you")
 	for id, ask := range map[string]string{
-		"t-res": `<strong class="title">Rent a cx33 server for 5 hours at about 0.07 EUR?</strong> <span class="why">The card says what the server is for: load test.</span>`,
+		"t-res": `<strong class="title">Rent a cx33 server for 5 hours at about 0.07 EUR?</strong> <span class="why">The card needs a server it may not rent without a human.</span>`,
 		"t-m": `<strong class="title">Merge this card&#39;s pull request?</strong> ` +
 			`<span class="why">The change is high risk, and the factory&#39;s rules let only a human merge it.</span>`,
 	} {
@@ -3132,7 +3132,8 @@ func TestBoardShowsApprovalCardsOfBothKinds(t *testing.T) {
 		// card needs it, each answer's effect one line; its facts in the
 		// full brief
 		`<p class="o-question">Rent a cx33 server for 5 hours at about 0.07 EUR?</p>`,
-		`<p class="o-askwhy">The card says what the server is for: load test.</p>`,
+		`<p class="o-askwhy">The card needs a server it may not rent without a human.</p>`,
+		`<li>The agent&#39;s reason: <span class="quote">Load test.</span></li>`,
 		`<span class="effect">Rents a cx33 server for 5 hours at about 0.07 EUR.</span>`,
 		`<span class="effect">The card goes on without the resource.</span>`,
 		`action="/approvals/3/approve"`,

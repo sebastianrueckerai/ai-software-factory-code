@@ -349,19 +349,6 @@ func whyLine(why string) bool {
 	return n > 0 && n <= whyMax && !strings.Contains(why, "\n") && len(sentenceBreaks(why)) == 0
 }
 
-// faceWhyFault is the fault of an agent's why as a face shows it, past
-// the door's one sentence of at most whyMax runes (whyLine): "" for none.
-func faceWhyFault(why string) string {
-	why = strings.TrimSpace(why)
-	switch {
-	case strings.HasSuffix(why, "?"):
-		return "Your `reason` asks a question. Say as a statement why the question comes up now."
-	case strings.ContainsAny(why, ";\u2014"):
-		return "Your `reason` joins two clauses with a semicolon or a dash. Say it in one clause."
-	}
-	return ""
-}
-
 func resolves(refs RefResolver, n int) bool {
 	_, _, ok := refs.Issue(n)
 	return ok
@@ -542,6 +529,61 @@ func pass(b BriefText, job BriefJob, refs RefResolver, try int) (bool, error) {
 		return false, &BriefRefusal{Lines: []string{unreadRefs(err)}}
 	case refused != nil:
 		return false, &BriefRefusal{Lines: refused}
+	}
+	return unchecked, nil
+}
+
+// AdmitAskText is the filing door of an agent's ask: the question passes
+// the ask's title rules, and the why line passes the why line's rule when
+// the ask carries one, under the name field gives it, why or needs.
+// unchecked names the fields whose rules still broke on try BriefTries;
+// refused are their lines on an earlier try. A question that is empty or
+// over issueTitleMax characters is refused on every try, and a reference
+// refs could not read fails a try before the last as err.
+func AdmitAskText(question, why, field string, refs RefResolver, try int) (unchecked, refused []string, err error) {
+	lines := map[string][]string{
+		"question": checkBrief(BriefText{Title: question}, BriefAsk, refs, [4]bool{true, false, false, false}),
+	}
+	if why != "" {
+		lines[field] = checkBrief(BriefText{Why: why}, BriefAsk, refs, [4]bool{false, true, false, false})
+	}
+	if n := utf8.RuneCountInString(strings.TrimSpace(question)); n == 0 || n > issueTitleMax {
+		return nil, lines["question"], nil
+	}
+	var fields, all []string
+	for _, name := range []string{"question", field} {
+		if len(lines[name]) > 0 {
+			fields, all = append(fields, name), append(all, lines[name]...)
+		}
+	}
+	switch {
+	case refs.Err() != nil && try < BriefTries:
+		return nil, nil, refs.Err()
+	case len(fields) > 0 && try < BriefTries:
+		return nil, all, nil
+	case refs.Err() != nil:
+		for _, name := range []string{"question", field} {
+			if !slices.Contains(fields, name) {
+				fields = append(fields, name)
+			}
+		}
+	}
+	return fields, nil, nil
+}
+
+// passAsk is AdmitAskText in factoryd's channel: the fields that ask
+// unchecked, or the *BriefRefusal the writer's tries count, a failed read
+// included.
+func passAsk(question, why, field string, refs RefResolver, try int) ([]string, error) {
+	if refs == nil {
+		refs = filedRefs{}
+	}
+	unchecked, refused, err := AdmitAskText(question, why, field, refs, try)
+	switch {
+	case err != nil:
+		return nil, &BriefRefusal{Lines: []string{unreadRefs(err)}}
+	case refused != nil:
+		return nil, &BriefRefusal{Lines: refused}
 	}
 	return unchecked, nil
 }

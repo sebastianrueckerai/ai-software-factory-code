@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -128,7 +129,7 @@ func TestWorkflowGateEscalateOfARunningSessionWaitsForAHuman(t *testing.T) {
 	if len(h.escalated) != 1 || h.escalated[0] != want {
 		t.Fatalf("escalations = %q, want %q", h.escalated, want)
 	}
-	if a := h.trips[len(h.trips)-1].Asked; a == nil || *a != (AskFacts{Recommendation: "check the registry pull secret"}) {
+	if a := h.trips[len(h.trips)-1].Asked; a == nil || !reflect.DeepEqual(*a, AskFacts{Recommendation: "check the registry pull secret"}) {
 		t.Fatalf("the stop's facts = %+v, want the recommendation typed", a)
 	}
 	if len(h.sessions) != 2 || !slices.Equal(h.sessions[1].Answers, []string{`sebastian, to "The gate supervisor stopped RunSession (attempt 1) past its bound of 10m0s: the worker pod waits for an image it cannot pull": fixed the secret`}) {
