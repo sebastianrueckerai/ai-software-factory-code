@@ -90,7 +90,13 @@ func (r *Runner) checkinPRFacts(ctx context.Context, t Task) (*CheckInPRFacts, e
 	if err != nil {
 		return nil, terminalError("%v", err)
 	}
-	cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, t.SHA)
+	// the checks are the head's the forge holds on the pull request, not
+	// the card's sha, the base its branch was cut from
+	pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
+	if err != nil {
+		return nil, err
+	}
+	cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, pr.HeadSHA)
 	if err != nil {
 		return nil, err
 	}
