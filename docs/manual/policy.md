@@ -599,14 +599,19 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   recommendation as its grounds. Every face keeps to that rule: its why
   line is its kind's own fixed line, and a reason a model wrote, the
   check's, the screening's, the gate supervisor's or the agent's, stands
-  whole in the story under its writer. factoryd checks the question and
-  the reason at the call, by the rules of an ask on a card: the reason
-  is one sentence of at most 160 characters. A refusal names the fault,
-  and the agent asks again. On the third try the words go to the human as
-  written, and the face marks each field that still broke a rule, the
-  question or the reason, as unchecked, and no other. A case stored before the typed
-  facts shows its stored text whole as its story line, with the kind's
-  own ask and why and no suggested answer. The gateway posts it to factoryd's `POST /internal/escalations`
+  whole in the story under its writer. The reason is the story in three
+  short lines, as the escalate skill asks and the tool's description and
+  its hint repeat: what was planned, what happened with its numbers and
+  exact error text, and what is left. factoryd checks the question at
+  the call, by the rules of an ask on a card, and reads the reason for
+  its length alone: the gateway and factoryd bound it at 4000 bytes and
+  refuse an empty one. A request for information's `needs` is a why
+  line, checked as one. A refusal names the fault, and the agent asks
+  again. On the third try the question goes to the human as written,
+  marked unchecked, and the face marks no field that broke no rule. A
+  case stored before the typed facts shows its stored text whole as its
+  story line, with the kind's own ask and why and no suggested answer.
+  The gateway posts it to factoryd's `POST /internal/escalations`
   (bearer from secret `gateway-factoryd`, key `token`); factoryd hands
   it to the running session, answers 202 only once the session took it
   (a session that stops or ends first answers 409, and the agent is told

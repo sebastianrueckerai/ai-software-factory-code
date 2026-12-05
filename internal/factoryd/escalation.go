@@ -31,9 +31,10 @@ type EscalationStore interface {
 type SessionEscalator interface {
 	EscalateSession(ctx context.Context, taskID string, ask AgentAsk) error
 	// AdmitAsk passes an escalation's or an information request's
-	// question and reason on card t through the filing door as an ask: a
-	// *BriefRefusal goes back to the agent. unchecked names the fields
-	// whose rules the last try still broke and that pass as written.
+	// question through the filing door as an ask, and a request for
+	// information's needs as its why line: a *BriefRefusal goes back to
+	// the agent. unchecked names the fields whose rules the last try still
+	// broke and that pass as written.
 	AdmitAsk(ctx context.Context, t Task, ask AgentAsk) (unchecked []string, err error)
 }
 
@@ -59,8 +60,8 @@ type AgentAsk struct {
 	Need   string   `json:"need,omitempty"`
 	Parts  []string `json:"parts,omitempty"`
 	// Unchecked names the fields that still broke the door's rules on the
-	// last try and pass as written (AdmitAsk): question, why or needs. No
-	// agent sets it.
+	// last try and pass as written (AdmitAsk): the question, or a request
+	// for information's needs. No agent sets it.
 	Unchecked []string `json:"-"`
 }
 
@@ -82,8 +83,8 @@ type AskFacts struct {
 	// Answer is the answer key the gate supervisor's decision names.
 	Answer string `json:"answer,omitempty"`
 	// Unchecked names the fields that passed the door unchecked on the
-	// agent's last try, and the face marks each of them: question, why or
-	// needs.
+	// agent's last try, and the face marks each of them: the question, or
+	// a request for information's needs.
 	Unchecked []string `json:"unchecked,omitempty"`
 }
 

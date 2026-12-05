@@ -1111,8 +1111,8 @@ func TestAnEscalationStoredBeforeItsFactsShowsItsStopAsItStands(t *testing.T) {
 	}
 }
 
-// The door checks an escalation's question and its reason as the fields of
-// an ask, and a request for information's question and needs. On the last
+// The door checks an escalation's question, and a request for
+// information's question and needs, as the fields of an ask. On the last
 // try the words pass as written, and only the field that still broke a
 // rule is named: the face marks that field alone, the why line stays the
 // kind's own, and the reason stands whole in the story.
@@ -1148,13 +1148,18 @@ func TestAnEscalationsDoorNamesTheFieldItPassedUnchecked(t *testing.T) {
 		face.Why != "The agent stopped because it needs a decision only a human can make." || face.Story.Reason != "The agent's reason: The issue names none." {
 		t.Fatalf("ask %q, why %q, reason %q: want the question marked unchecked alone, the kind's why line and the reason whole", face.Ask, face.Why, face.Story.Reason)
 	}
-	story := AgentAsk{Kind: AskEscalation, Question: "Which license does the new package take?", Reason: "The issue names none. The package needs one to build.", Recommendation: "Apache-2.0."}
-	if unchecked := admit("t-story", story, "The why line gives the reason in one sentence: who needs this, or which problem it removes."); !slices.Equal(unchecked, []string{"why"}) {
-		t.Fatalf("a reason of two sentences passed %v, want the reason alone", unchecked)
+	// An escalation's reason is its story: the door reads it for nothing,
+	// so three lines pass on the first try with no field unchecked, and
+	// the face shows them whole with their line breaks.
+	story := AgentAsk{Kind: AskEscalation, Question: "Should the export keep the saved reports' column order, although the plan names the new one?",
+		Reason:         "The task asks for the export columns in the order name, date, amount.\n3 saved customer reports read the old order by position and would show wrong values.\nThe rest of the task is done and its tests pass.",
+		Recommendation: "Keep the new order and write a migration for the 3 reports."}
+	task.ID = "t-story"
+	if unchecked, err := r.AdmitAsk(t.Context(), task, story); err != nil || len(unchecked) != 0 {
+		t.Fatalf("a story of three lines = (%v, %v), want it passed on the first try with no field unchecked", unchecked, err)
 	}
-	story.Unchecked = []string{"why"}
-	if face := faceOf(CaseAgentEscalate, story); face.Ask != story.Question || face.Story.Reason != "The agent's reason, unchecked: The issue names none. The package needs one to build." {
-		t.Fatalf("ask %q, reason %q: want the question unmarked and the reason marked unchecked", face.Ask, face.Story.Reason)
+	if face := faceOf(CaseAgentEscalate, story); face.Ask != story.Question || face.Story.Reason != "The agent's reason: "+story.Reason {
+		t.Fatalf("ask %q, reason %q: want the question unmarked and the story whole, its line breaks kept", face.Ask, face.Story.Reason)
 	}
 	needs := AgentAsk{Kind: AskInfo, Question: "Which license does the new package take?", Tried: "I read the README and ran go list -m all.", Needs: "The license. Its year too."}
 	if unchecked := admit("t-needs", needs, "The why line gives the reason in one sentence: who needs this, or which problem it removes."); !slices.Equal(unchecked, []string{"needs"}) {

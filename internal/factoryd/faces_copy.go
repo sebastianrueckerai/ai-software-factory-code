@@ -1538,11 +1538,12 @@ func agentStory(f Facts) Story {
 }
 
 // escalationStory is an escalation's story: the agent's question, and the
-// reason it gave, the story of the escalation, quoted whole.
+// reason it gave, the story of the escalation, quoted whole and never
+// cut: the door bounds its length alone.
 func escalationStory(f Facts) Story {
 	s := agentStory(f)
 	a, _ := askedOf(f.Case)
-	s.Reason = reasonLine("The agent", a.Why, a.unchecked("why"))
+	s.Reason = reasonLine("The agent", a.Why, false)
 	return s
 }
 

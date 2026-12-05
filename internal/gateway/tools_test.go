@@ -370,7 +370,7 @@ func TestEscalateSchemaOffersChoices(t *testing.T) {
 		choices.Description != "2 to 5 short answers in plain words, each at most 60 characters, the human picks with one click; always leave free text possible" {
 		t.Fatalf("choices = %+v in %s", choices, b)
 	}
-	if got, want := schema.Properties["reason"].Description, writingguide.AskWhyLine; got != want {
+	if got, want := schema.Properties["reason"].Description, writingguide.EscalateReasonLine; got != want {
 		t.Fatalf("reason = %q, want %q", got, want)
 	}
 	if !slices.Equal(schema.Required, []string{"question", "reason", "recommendation"}) {
@@ -788,7 +788,7 @@ func TestEscalateRefusesTheWrongFields(t *testing.T) {
 		"two lines":                {"question", "Which license?\nThe issue names none.", "escalate: the question holds 2 lines, 1 is needed: keep the question and move the rest to reason"},
 		"two questions":            {"question", "Which license? And which header?", "escalate: the question holds 2 questions, 1 is needed: ask the one whose answer decides the other"},
 		"no question":              {"question", " ", "escalate: question is empty: ask the one question a human must answer"},
-		"no reason":                {"reason", "", "escalate: reason is empty: say what was planned, what happened and what is left"},
+		"no reason":                {"reason", "", "escalate: reason is empty: tell the story in three short lines: what was planned, what happened with its numbers and exact error text, and what is left"},
 		"no recommendation":        {"recommendation", "", "escalate: recommendation is empty: give the fact that decides it for you"},
 		"a reason of 4001 bytes":   {"reason", strings.Repeat("a", 4001), "escalate: reason holds 4001 bytes, at most 4000: shorten it"},
 		"a recommendation of 2001": {"recommendation", strings.Repeat("a", 2001), "escalate: recommendation holds 2001 bytes, at most 2000: shorten it"},

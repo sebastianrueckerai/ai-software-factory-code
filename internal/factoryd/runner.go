@@ -439,20 +439,22 @@ func (r *Runner) heldAtStart(ctx context.Context, t Task, s sessionSpec) (AgentA
 
 // AdmitAsk passes an agent's escalation or information request on card t
 // through the filing door as an ask on the card: the question is the ask,
-// and the reason is its why line (for an information request, what it
-// needs). A refusal goes back to the agent, until its BriefTries-th try,
-// which asks with the words as written, each field that still broke a
-// rule marked unchecked: no code changes an agent's words on their way to
-// a human, and the agent keeps its one way to ask.
+// and a request for information's needs is its why line. An escalation's
+// reason is the story the agent tells: the door reads it for nothing,
+// its length is bounded where the call is checked (maxEscalationText),
+// and the face shows it whole. A refusal goes back to the agent, until
+// its BriefTries-th try, which asks with the words as written, each field
+// that still broke a rule marked unchecked: no code changes an agent's
+// words on their way to a human, and the agent keeps its one way to ask.
 func (r *Runner) AdmitAsk(ctx context.Context, t Task, ask AgentAsk) (unchecked []string, err error) {
 	refs, err := botRefsOf(ctx, r.forgejo, r.cfg.Policy().Tree, t.Repository)
 	if err != nil {
 		return nil, err
 	}
 	key := escalateBriefKey(t.ID)
-	why, field := ask.Reason, "why"
+	why, field := "", "needs"
 	if ask.Kind == AskInfo {
-		why, field = ask.Needs, "needs"
+		why = ask.Needs
 	}
 	try := r.briefs.Try(key)
 	unchecked, err = passAsk(ask.Question, why, field, refs, try)
