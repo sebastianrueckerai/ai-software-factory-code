@@ -2197,6 +2197,7 @@ func TestDeliverOnAnInterimHeadLandsOnlyAFinishedSession(t *testing.T) {
 		landed  bool
 		summary string // "" for a landed commit's
 		refused bool   // the push failed
+		over    *harness.OverBound
 	}{
 		{name: "stopped", res: harness.Result{Success: false}, stopped: true, summary: "stopped; no work in progress to push"},
 		{name: "failed", res: harness.Result{Success: false, Summary: "model refused"}, summary: "model refused"},
@@ -2204,10 +2205,12 @@ func TestDeliverOnAnInterimHeadLandsOnlyAFinishedSession(t *testing.T) {
 		{name: "finished", res: harness.Result{Success: true, Summary: "done"}, landed: true},
 		{name: "finished over the line bound", res: harness.Result{Success: true, Summary: "done"}, bound: 10,
 			summary: "no changes to push; " + errPushOverBound.Error() + ": the branch's diff against its merge base is 10 lines over the card's 10-line bound. " +
-				"Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor"},
+				"Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor",
+			over: &harness.OverBound{Over: 10, Bound: 10}},
 		{name: "own work over the line bound", res: harness.Result{Success: true, Summary: "done"}, bound: 10, change: true, refused: true,
 			summary: "push failed: " + errPushOverBound.Error() + ": the branch's diff against its merge base is 13 lines over the card's 10-line bound. " +
-				"Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor"},
+				"Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor",
+			over: &harness.OverBound{Over: 13, Bound: 10}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			branch := "factory/" + strings.ReplaceAll(tc.name, " ", "-")
@@ -2239,6 +2242,10 @@ func TestDeliverOnAnInterimHeadLandsOnlyAFinishedSession(t *testing.T) {
 			head := run("-C", fork, "rev-parse", "refs/heads/"+branch)
 			if failedPush != tc.refused {
 				t.Fatalf("push_failed sent %v, want %v: factoryd takes only a refused push's work", failedPush, tc.refused)
+			}
+			// the refusal is a typed result, the same numbers its words name
+			if (res.OverBound == nil) != (tc.over == nil) || tc.over != nil && *res.OverBound != *tc.over {
+				t.Fatalf("the result's line bound's refusal = %+v, want %+v", res.OverBound, tc.over)
 			}
 			if !tc.landed {
 				if head != wip || res.Summary != tc.summary || res.Success != (tc.res.Success && !tc.refused) {

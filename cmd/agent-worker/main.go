@@ -488,18 +488,20 @@ func deliver(res harness.Result, stopped bool, e workerEnv, push func(workerEnv)
 	e.startWip = e.startWip && res.Success && !stopped
 	res.Stopped = stopped
 	commit, err := push(e)
-	over := ""
-	if errors.As(err, new(startOverBound)) {
+	over, refused := "", err
+	if so := (&startOverBound{}); errors.As(err, so) {
 		over, err = "; "+err.Error(), nil
+		refused = so.refusal
 	}
+	res.OverBound = overBoundOf(refused)
 	switch {
 	case err != nil:
-		emit(harness.Event{Time: time.Now(), Kind: harness.EventPushFailed, Detail: map[string]any{"branch": branch, "error": err.Error()}})
+		emit(harness.Event{Time: time.Now(), Kind: harness.EventPushFailed, Detail: map[string]any{"branch": branch, "error": err.Error(), "over_bound": res.OverBound}})
 		summary := "push failed: " + err.Error()
 		if failed {
 			summary = res.Summary + "; " + summary
 		}
-		return harness.Result{Success: false, Summary: summary, Stopped: stopped}
+		return harness.Result{Success: false, Summary: summary, Stopped: stopped, OverBound: res.OverBound}
 	case commit != "":
 		emit(harness.Event{Time: time.Now(), Kind: harness.EventPushed, Detail: map[string]any{"branch": branch, "commit": commit}})
 	}
@@ -517,6 +519,16 @@ func deliver(res harness.Result, stopped bool, e workerEnv, push func(workerEnv)
 		res.Summary = "stopped; no work in progress to push"
 	}
 	return res
+}
+
+// overBoundOf is err as the card's line bound's refusal of the push, nil
+// for any other error and for none.
+func overBoundOf(err error) *harness.OverBound {
+	var bound factoryd.OverBound
+	if errors.As(err, &bound) {
+		return &harness.OverBound{Over: bound.Over, Bound: bound.Bound}
+	}
+	return nil
 }
 
 // killOthers SIGKILLs every other process in the container and reaps them.
