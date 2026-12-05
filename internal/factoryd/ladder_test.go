@@ -132,7 +132,7 @@ func TestRungZeroRowsFireOnTheirFacts(t *testing.T) {
 		{"a failed dependency in a plan", CaseDependencyFailed, failed("t-plan", ""), &Resolution{Action: ActReplan, Args: map[string]any{"task_id": "t-a"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := Case{Kind: tc.kind, StateKey: tripKey(tc.kind, "the stop", tc.f.Head, tc.f)}
+			c := Case{Kind: tc.kind, StateKey: tripKey(tc.kind, "the stop", nil, tc.f.Head, tc.f)}
 			if tc.kind == CaseDependencyFailed {
 				c.StateKey = "t-a" // the dependency the case opened on, replaced or not
 			}
@@ -191,7 +191,7 @@ func TestTripKeyByKind(t *testing.T) {
 		{CaseDependencyFailed, "h2", "t-a"},
 		{CaseDependencyClosed, "h2", "t-c"},
 	} {
-		if got := tripKey(tc.kind, "the stop", tc.head, f); got != tc.want {
+		if got := tripKey(tc.kind, "the stop", nil, tc.head, f); got != tc.want {
 			t.Errorf("tripKey(%s, %q) = %q, want %q", tc.kind, tc.head, got, tc.want)
 		}
 	}
@@ -202,7 +202,7 @@ func TestTripKeyByKind(t *testing.T) {
 // are two.
 func TestTripKeyOfAProviderStopIsItsModel(t *testing.T) {
 	key := func(model, status string) string {
-		return tripKey(CaseProviderRefused, "the model provider refused the first call of 6 sessions in a row (status "+status+"): slow down", "", CaseFacts{Model: model})
+		return tripKey(CaseProviderRefused, "the model provider refused the first call of 6 sessions in a row (status "+status+"): slow down", nil, "", CaseFacts{Model: model})
 	}
 	if key("big", "429") != key("big", "503") || key("big", "429") == key("small", "429") {
 		t.Fatalf("keys big/429 %q, big/503 %q, small/429 %q; want big's two equal and small's apart", key("big", "429"), key("big", "503"), key("small", "429"))
@@ -215,7 +215,8 @@ func TestTripKeyOfAProviderStopIsItsModel(t *testing.T) {
 func TestATripNamesTheQuestionNotItsCap(t *testing.T) {
 	card := Task{ID: "t1", Kind: "agent", IssueNumber: 4}
 	f := CaseFacts{Attempts: 3, SessionCap: 3, AgentTimeS: 600, AgentTimeCapS: 7200, SessionLeastS: 300, BudgetEUR: 2, LeftEUR: 1.5, FloorEUR: 0.3}
-	c, err := TripCase(card, f, TripInput{TaskID: card.ID, Reason: AgentAsks + "Which store keeps the snapshots?\nWhy: two fit\nRecommendation: SQLite"}, func(s string) string { return s })
+	c, err := TripCase(card, f, TripInput{TaskID: card.ID, Reason: AgentAsks + "Which store keeps the snapshots?",
+		Asked: &AskFacts{Question: "Which store keeps the snapshots?", Why: "two fit", Recommendation: "SQLite"}}, func(s string) string { return s })
 	if err != nil {
 		t.Fatal(err)
 	}

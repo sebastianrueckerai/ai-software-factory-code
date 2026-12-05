@@ -3,9 +3,12 @@ package factoryd
 import (
 	"context"
 	"fmt"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"maps"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
 // RungEnd is why a rung's step ended.
@@ -51,6 +54,14 @@ func (r *Runner) runRung(ctx context.Context, chat checkinChat, taskID, alias st
 		Answer:    rungAnswerTool(f, rung),
 		Parse: func(text string) error {
 			a, err := ParseRungAnswer(f, rung, text)
+			for _, id := range slices.Sorted(maps.Keys(a.Verdicts)) {
+				if err == nil {
+					v := a.Verdicts[id]
+					if err = citeVerdict(ctx, tools, r.scrub, "the verdict on "+id, &v.verdictCitation); err == nil {
+						a.Verdicts[id] = v
+					}
+				}
+			}
 			parsed = a
 			return err
 		},

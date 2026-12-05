@@ -182,7 +182,7 @@ func TestHealPassReasksACardWaitingWithNoAsk(t *testing.T) {
 func TestHealPassCaseCarriesTheCaseItAsksAgain(t *testing.T) {
 	ctx := context.Background()
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
-	if _, err := g.r.PgFaceStop(ctx, "t1", whichFile, nil); err != nil {
+	if _, err := g.r.PgFaceAsk(ctx, "t1", whichFile); err != nil {
 		t.Fatal(err)
 	}
 	first := onlyLiveCase(t, g.s, "t1")

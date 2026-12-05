@@ -661,8 +661,8 @@ func TestDrawerOverview(t *testing.T) {
 
 	merge := drawer(t, r, ck, "t-m", "overview")
 	for _, want := range []string{
-		`<dt>Model review</dt><dd>It approves the change. <span class="quote">adds the column safely</span><br>- a remark: <span class="quote">a follow-up files the docs</span><br>- dropped (grep finds the client closed in handler.go:40): <span class="quote">internal/api.go: the handler leaks the client</span></dd>`,
-		`<dt>Earlier review 1</dt><dd>It has concerns. <span class="quote">the column lacks a default</span><br>- <span class="quote">0018_x.sql: add a default</span><br>- dropped (main already held the default): <span class="quote">0018_x.sql: add a default</span></dd>`,
+		`<dt>Model review</dt><dd>It approves the change. <span class="quote">adds the column safely</span><br>- a remark on a finding that stands: <span class="quote">a follow-up files the docs</span> The note: a style preference<br>- dropped: <span class="quote">internal/api.go: the handler leaks the client</span>, as handler.go:40 closes it on every path (grep finds the client closed in handler.go:40)</dd>`,
+		`<dt>Earlier review 1</dt><dd>It has concerns. <span class="quote">the column lacks a default</span><br>- <span class="quote">0018_x.sql: add a default</span><br>- dropped: <span class="quote">0018_x.sql: add a default</span> (main already held the default)</dd>`,
 		`<dt>Security audit</dt><dd>It found problems. The audit ran on <span class="mono">big</span>, <span class="mono">zai/glm-5.3</span>.<br>- <span class="quote">secret in the diff: private key</span>: <code>internal/x/x_test.go:14</code>`} {
 		if !strings.Contains(merge, want) {
 			t.Errorf("t-m's overview lacks %s:\n%s", want, merge)

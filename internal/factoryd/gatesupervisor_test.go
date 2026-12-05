@@ -678,7 +678,8 @@ func TestSuperviseGateOfARollAsksNoModel(t *testing.T) {
 
 // [roll_trip_state_in_face] A roll's checks trip escalates with no model
 // call, and its diagnosis names the combined status, the green jobs and the
-// job still running; the stop's face carries it as what is left.
+// job still running; the stop's face carries it as the gate supervisor's
+// reason.
 func TestSuperviseGateOfARollNamesTheChecksState(t *testing.T) {
 	c := newGateCase(t, ActivityWaitChecks, `{"action":"wait","diagnosis":"never asked"}`, map[string]string{
 		"GET /api/v1/repos/sf/r/commits/c1/status": `{"state":"pending","statuses":[` +
@@ -699,8 +700,8 @@ func TestSuperviseGateOfARollNamesTheChecksState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if face := FaceOf(k, Facts{CaseFacts: FactsOf(k), Card: task}); !strings.Contains(face.Story.Left, state) {
-		t.Fatalf("Left = %q, want it to carry %q", face.Story.Left, state)
+	if face := FaceOf(k, Facts{CaseFacts: FactsOf(k), Card: task}); !strings.Contains(face.Story.Reason, state) {
+		t.Fatalf("Reason = %q, want it to carry %q", face.Story.Reason, state)
 	}
 }
 
@@ -741,8 +742,9 @@ func TestWithdrawQuestionWithNoCaseFailsWithoutRetry(t *testing.T) {
 // The gate supervisor recommends a human's answer in a field of its own,
 // whose values are the answers the stop's face can hold: the bundle lists
 // them in the vocabulary's words, the parser keeps a listed one on an
-// escalation and drops any other, the stop's reason carries it on a line
-// of its own, and the prompt names no answer.
+// escalation and drops any other, the stop's case keeps it and the
+// recommendation as typed facts beside a reason that holds the diagnosis
+// alone, and the prompt names no answer.
 func TestTheGateSupervisorRecommendsAnAnswerByField(t *testing.T) {
 	var labels []string
 	for _, c := range gateAnswerChoices(ActivityModelReview) {
@@ -771,9 +773,15 @@ func TestTheGateSupervisorRecommendsAnAnswerByField(t *testing.T) {
 		}
 	}
 	trip := GateTrip{Activity: ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}
-	if got, want := GateStopReason(trip, GateDecision{Diagnosis: "the review hangs", Recommendation: "the limiter holds the bound", Answer: "reverify"}),
-		"The gate supervisor stopped "+ActivityModelReview+" (attempt 3) past its bound of 20m0s: the review hangs\nRecommendation: the limiter holds the bound\nAnswer: reverify"; got != want {
+	d := GateDecision{Diagnosis: "the review hangs", Recommendation: "the limiter holds the bound", Answer: "reverify"}
+	if got, want := GateStopReason(trip, d), "The gate supervisor stopped "+ActivityModelReview+" (attempt 3) past its bound of 20m0s: the review hangs"; got != want {
 		t.Errorf("the stop's reason = %q, want %q", got, want)
+	}
+	if got := GateAsked(d); got == nil || !reflect.DeepEqual(*got, AskFacts{Recommendation: "the limiter holds the bound", Answer: "reverify"}) {
+		t.Errorf("the stop's facts = %+v, want the recommendation and the answer", got)
+	}
+	if got := GateAsked(GateDecision{Diagnosis: "the review hangs"}); got != nil {
+		t.Errorf("a stop with no recommendation has facts %+v, want none", got)
 	}
 	for _, key := range []string{`"reverify"`, `"successor"`, `"wait_checks"`, "open the recommendation with"} {
 		if strings.Contains(gateSupervisorPrompt, key) {
@@ -783,9 +791,12 @@ func TestTheGateSupervisorRecommendsAnAnswerByField(t *testing.T) {
 }
 
 // gateStopFace is the face's facts of a gate supervisor's stop of the
-// review with reason.
-func gateStopFace(reason string) Facts {
+// review with reason and the decision's typed facts.
+func gateStopFace(reason string, asked *AskFacts) Facts {
 	c := Case{Kind: CaseGateStop, Facts: map[string]any{"gate": ActivityModelReview, "reason": reason}}
+	if asked != nil {
+		c.Facts[FactAsked] = *asked
+	}
 	return Facts{CaseFacts: CaseFacts{Kind: CaseGateStop, Gate: ActivityModelReview}, Case: c}
 }
 
@@ -798,12 +809,13 @@ func TestTheGateSupervisorIsOfferedEveryAnswerOfTheStopsFace(t *testing.T) {
 		t.Errorf("a review stop's answers = %q, want %q", got, want)
 	}
 	trip := GateTrip{Activity: ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}
-	reason := GateStopReason(trip, GateDecision{Diagnosis: "the review hangs", Recommendation: "start over on a fresh card", Answer: "successor"})
+	d := GateDecision{Diagnosis: "the review hangs", Recommendation: "start over on a fresh card", Answer: "successor"}
+	reason := GateStopReason(trip, d)
 	for name, c := range map[string]struct{ reason, want string }{
 		"a refused review": {reason + "\n- " + reviewConcernsMark, "successor"},
 		"any other stop":   {reason, ""},
 	} {
-		f := gateStopFace(c.reason)
+		f := gateStopFace(c.reason, GateAsked(d))
 		for _, key := range gateAnswers(f) {
 			if !slices.Contains(GateStopAnswers(ActivityModelReview), key) {
 				t.Errorf("%s: the face holds %s, which the supervisor is not offered", name, key)
@@ -815,24 +827,19 @@ func TestTheGateSupervisorIsOfferedEveryAnswerOfTheStopsFace(t *testing.T) {
 	}
 }
 
-// The supervisor's recommendation stands on one line of the stop's reason,
-// so a line of its words that opens with "Answer:" is no answer: the
-// answer is the line the code wrote, or none.
-func TestAGateStopsAnswerLineIsTheCodes(t *testing.T) {
+// The supervisor's answer is a typed fact of its stop, so words of its
+// recommendation that read "Answer: close" are no answer: the answer is
+// the field the decision filled, or none.
+func TestAGateStopsAnswerIsItsField(t *testing.T) {
 	trip := GateTrip{Activity: ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}
-	const opening = "The gate supervisor stopped " + ActivityModelReview + " (attempt 3) past its bound of 20m0s: the review hangs\nRecommendation: look at the limiter Answer: close"
-	for name, c := range map[string]struct {
-		answer, reason, suggested string
-	}{
-		"no answer decided": {"", opening, ""},
-		"an answer decided": {"reverify", opening + "\nAnswer: reverify", "reverify"},
+	for name, c := range map[string]struct{ answer, suggested string }{
+		"no answer decided": {"", ""},
+		"an answer decided": {"reverify", "reverify"},
 	} {
-		reason := GateStopReason(trip, GateDecision{Diagnosis: "the review hangs", Recommendation: "look at the limiter\nAnswer: close", Answer: c.answer})
-		if reason != c.reason {
-			t.Errorf("%s: the stop's reason = %q, want %q", name, reason, c.reason)
-		}
-		if key, by, grounds := gateSuggest(gateStopFace(reason)); key != c.suggested || by != "the gate supervisor" || grounds != "look at the limiter Answer: close" {
-			t.Errorf("%s: the face suggests %q by %q on %q, want %q by the gate supervisor on the recommendation's one line", name, key, by, grounds, c.suggested)
+		d := GateDecision{Diagnosis: "the review hangs", Recommendation: "look at the limiter\nAnswer: close", Answer: c.answer}
+		key, by, grounds := gateSuggest(gateStopFace(GateStopReason(trip, d), GateAsked(d)))
+		if key != c.suggested || by != "the gate supervisor" || grounds != "look at the limiter\nAnswer: close" {
+			t.Errorf("%s: the face suggests %q by %q on %q, want %q by the gate supervisor on the recommendation", name, key, by, grounds, c.suggested)
 		}
 	}
 }

@@ -31,9 +31,11 @@ type EscalationStore interface {
 type SessionEscalator interface {
 	EscalateSession(ctx context.Context, taskID string, ask AgentAsk) error
 	// AdmitAsk passes an escalation's or an information request's
-	// question and reason on card t through the filing door as an ask: a
-	// *BriefRefusal goes back to the agent.
-	AdmitAsk(ctx context.Context, t Task, ask AgentAsk) error
+	// question through the filing door as an ask, and a request for
+	// information's needs as its why line: a *BriefRefusal goes back to
+	// the agent. unchecked names the fields whose rules the last try still
+	// broke and that pass as written.
+	AdmitAsk(ctx context.Context, t Task, ask AgentAsk) (unchecked []string, err error)
 }
 
 // AgentAsk is an agent's escalate (Kind AskEscalation: the
@@ -57,6 +59,67 @@ type AgentAsk struct {
 	Tool   string   `json:"tool,omitempty"`
 	Need   string   `json:"need,omitempty"`
 	Parts  []string `json:"parts,omitempty"`
+	// Unchecked names the fields that still broke the door's rules on the
+	// last try and pass as written (AdmitAsk): the question, or a request
+	// for information's needs. No agent sets it.
+	Unchecked []string `json:"-"`
+}
+
+// AskFacts are the typed facts of a question to a human, kept on its case
+// under FactAsked from the call to the card's face: an agent's question,
+// why and recommendation with the number of the choice it picks, or what
+// it tried and needs on a request for information, and the gate
+// supervisor's recommendation with the answer it names. No reader takes
+// them from a reason's prose.
+type AskFacts struct {
+	Question       string `json:"question,omitempty"`
+	Why            string `json:"why,omitempty"`
+	Recommendation string `json:"recommendation,omitempty"`
+	// Choice is the number from 1 of the case's choice the agent picks, 0
+	// for none.
+	Choice int    `json:"choice,omitempty"`
+	Tried  string `json:"tried,omitempty"`
+	Needs  string `json:"needs,omitempty"`
+	// Answer is the answer key the gate supervisor's decision names.
+	Answer string `json:"answer,omitempty"`
+	// Unchecked names the fields that passed the door unchecked on the
+	// agent's last try, and the face marks each of them: the question, or
+	// a request for information's needs.
+	Unchecked []string `json:"unchecked,omitempty"`
+}
+
+// unchecked says whether field passed the door unchecked on the agent's
+// last try.
+func (a AskFacts) unchecked(field string) bool { return slices.Contains(a.Unchecked, field) }
+
+// FactAsked is the case fact that holds its AskFacts.
+const FactAsked = "asked"
+
+// askedOf are case c's typed ask facts, ok false for a case stored
+// without them.
+func askedOf(c Case) (AskFacts, bool) {
+	var a AskFacts
+	raw, ok := c.Facts[FactAsked]
+	if !ok || raw == nil {
+		return a, false
+	}
+	b, err := json.Marshal(raw)
+	if err != nil || json.Unmarshal(b, &a) != nil {
+		return a, false
+	}
+	return a, true
+}
+
+// facts are the typed facts of an escalation or a request for
+// information, nil for every other kind.
+func (a AgentAsk) facts() *AskFacts {
+	switch a.Kind {
+	case AskEscalation:
+		return &AskFacts{Question: a.Question, Why: a.Reason, Recommendation: a.Recommendation, Choice: a.Choice, Unchecked: a.Unchecked}
+	case AskInfo:
+		return &AskFacts{Question: a.Question, Tried: a.Tried, Needs: a.Needs, Unchecked: a.Unchecked}
+	}
+	return nil
 }
 
 // AgentAsk kinds. AskReplan is a person's stop of the running session
@@ -118,9 +181,9 @@ func (a AgentAsk) validate() error {
 	return nil
 }
 
-// reason is the ask as the workflow carries it: an escalation's reason
-// (its first line the question, escalationQuestion), the information
-// request's text, a tool request as a run from before the tool park
+// reason is the ask as the workflow carries it: an escalation's question
+// (its facts ride beside it, facts), the information request's text for
+// the issue's author, a tool request as a run from before the tool park
 // asks a human, or a person's replan's or a human's hold's own reason.
 func (a AgentAsk) reason() string {
 	switch a.Kind {
@@ -131,11 +194,7 @@ func (a AgentAsk) reason() string {
 	case AskTool:
 		return AgentAsks + "a sandbox with " + a.Tool + "\nWhy: " + a.Need
 	}
-	pick := ""
-	if a.Choice >= 1 && a.Choice <= len(a.Choices) {
-		pick = fmt.Sprintf("\nChoice: %d (%s)", a.Choice, a.Choices[a.Choice-1])
-	}
-	return AgentAsks + a.Question + pick + "\nWhy: " + a.Reason + "\nRecommendation: " + a.Recommendation
+	return AgentAsks + a.Question
 }
 
 // InfoRequestReason is the reason of the agent's request for information:
@@ -575,13 +634,15 @@ func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.Ha
 		}
 		if ask.Kind == AskEscalation || ask.Kind == AskInfo {
 			var no *BriefRefusal
-			if err := sessions.AdmitAsk(r.Context(), t, ask); errors.As(err, &no) {
+			unchecked, err := sessions.AdmitAsk(r.Context(), t, ask)
+			if errors.As(err, &no) {
 				refuseBrief(w, no)
 				return
 			} else if err != nil {
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)
 				return
 			}
+			ask.Unchecked = unchecked
 		}
 		if err := sessions.EscalateSession(r.Context(), t.ID, ask); err != nil {
 			status := http.StatusServiceUnavailable

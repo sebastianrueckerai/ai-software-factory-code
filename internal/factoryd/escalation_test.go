@@ -53,8 +53,9 @@ func TestRunSessionAgentEscalation(t *testing.T) {
 	if err := <-delivered; err != nil {
 		t.Fatalf("EscalateSession = %v", err)
 	}
-	if res.Outcome != OutcomeEscalate || !strings.HasPrefix(res.Reason, "The agent asks: Which license applies?\nWhy: the issue names none\nRecommendation: MIT, as the other repositories") ||
-		!strings.Contains(res.Reason, "Detector: agent_escalation") || !slices.Equal(res.Choices, []string{"MIT", "Apache-2.0", "GPL-3.0"}) {
+	if res.Outcome != OutcomeEscalate || !strings.HasPrefix(res.Reason, "The agent asks: Which license applies?\n\nDetector: agent_escalation") ||
+		!slices.Equal(res.Choices, []string{"MIT", "Apache-2.0", "GPL-3.0"}) ||
+		res.Asked == nil || !reflect.DeepEqual(*res.Asked, AskFacts{Question: "Which license applies?", Why: "the issue names none", Recommendation: "MIT, as the other repositories"}) {
 		t.Fatalf("result = %+v", res)
 	}
 	if chat.calls != 0 {
@@ -145,7 +146,7 @@ type fakeSessions struct {
 	asks  []AgentAsk
 }
 
-func (f *fakeSessions) AdmitAsk(context.Context, Task, AgentAsk) error { return nil }
+func (f *fakeSessions) AdmitAsk(context.Context, Task, AgentAsk) ([]string, error) { return nil, nil }
 
 func (f *fakeSessions) EscalateSession(_ context.Context, taskID string, a AgentAsk) error {
 	f.calls = append(f.calls, strings.Join([]string{taskID, a.Kind, a.Question, a.Reason, a.Recommendation, a.Tried, a.Needs}, "|"))
@@ -277,13 +278,14 @@ func TestEscalationHandlerTakesTheAgentsPick(t *testing.T) {
 		return rec, s
 	}
 	rec, s := post(`["MIT","Apache-2.0"]`, 2)
-	if rec.Code != http.StatusAccepted || len(s.asks) != 1 || s.asks[0].reason() != AgentAsks+"Which license?\nChoice: 2 (Apache-2.0)\nWhy: none named\nRecommendation: MIT" {
+	if rec.Code != http.StatusAccepted || len(s.asks) != 1 || s.asks[0].reason() != AgentAsks+"Which license?" ||
+		!reflect.DeepEqual(*s.asks[0].facts(), AskFacts{Question: "Which license?", Why: "none named", Recommendation: "MIT", Choice: 2}) {
 		t.Fatalf("pick 2 = %d, delivered %+v", rec.Code, s.asks)
 	}
 	if rec, s := post(`["MIT","Apache-2.0"]`, 3); rec.Code != http.StatusBadRequest || len(s.asks) != 0 || !strings.Contains(rec.Body.String(), "choice 3 names none of the 2 choices") {
 		t.Fatalf("pick 3 = %d %q, delivered %+v", rec.Code, rec.Body, s.asks)
 	}
-	if rec, s := post(`["yes"]`, 1); rec.Code != http.StatusAccepted || len(s.asks) != 1 || s.asks[0].Choice != 0 || strings.Contains(s.asks[0].reason(), "Choice:") {
+	if rec, s := post(`["yes"]`, 1); rec.Code != http.StatusAccepted || len(s.asks) != 1 || s.asks[0].Choice != 0 || s.asks[0].facts().Choice != 0 {
 		t.Fatalf("a pick among dropped choices = %d, delivered %+v", rec.Code, s.asks)
 	}
 }
@@ -1049,4 +1051,141 @@ func TestRequestInfoRefusesTwoQuestions(t *testing.T) {
 	if rec := post("Which browser?"); rec.Code == http.StatusBadRequest {
 		t.Fatalf("one question = %d %s, want it past the door", rec.Code, rec.Body)
 	}
+}
+
+// An escalation's facts stay typed from the call to the card's face: the
+// case keeps the question, the why, the recommendation and the picked
+// choice as fields, the face shows the why as the agent typed it and
+// suggests the picked choice on the recommendation, and no line of prose
+// carries them.
+func TestAnEscalationsFactsStayTypedToTheFace(t *testing.T) {
+	card := Task{ID: "t1", Kind: "agent", Status: "waiting-human", Repository: "sf/repo", IssueNumber: 4, Track: "direct"}
+	ask := AgentAsk{Kind: AskEscalation, Question: "Which license does the new package take?",
+		Reason:         "The issue names no license, and the package cannot ship without one.",
+		Recommendation: "Apache-2.0, as every other package of the repository uses it.",
+		Choices:        []string{"MIT", "Apache-2.0"}, Choice: 2}
+	in := TripInput{TaskID: "t1", Reason: ask.reason() + "\n\nDetector: agent_escalation (the agent escalated)\nProgress: none", Choices: ask.Choices, Asked: ask.facts()}
+	room := CaseFacts{Attempts: 1, SessionCap: 3, AgentTimeS: 600, AgentTimeCapS: 7200, SessionLeastS: 300, BudgetEUR: 2, LeftEUR: 1.5, FloorEUR: 0.3}
+	c, err := TripCase(card, room, in, func(s string) string { return s })
+	if err != nil || c.Kind != CaseAgentEscalate {
+		t.Fatalf("case %s, %v; want %s", c.Kind, err, CaseAgentEscalate)
+	}
+	c = roundTripCase(t, c)
+	got, ok := askedOf(c)
+	if want := (AskFacts{Question: ask.Question, Why: ask.Reason, Recommendation: ask.Recommendation, Choice: 2}); !ok || !reflect.DeepEqual(got, want) {
+		t.Fatalf("the case's facts %+v (%v), want %+v", got, ok, want)
+	}
+	if c.StateKey != caseStateKey(CaseAgentEscalate, ask.Question, "") {
+		t.Errorf("state key %q, want the typed question's", c.StateKey)
+	}
+	face := FaceOf(c, Facts{CaseFacts: FactsOf(c), Card: card, Case: c})
+	if face.Ask != ask.Question || face.Why != "The agent stopped because it needs a decision only a human can make." || face.Story.Reason != "The agent's reason: "+ask.Reason {
+		t.Errorf("ask %q, why %q, reason %q; want the agent's question as typed, the kind's why line and the reason whole", face.Ask, face.Why, face.Story.Reason)
+	}
+	if face.Suggested != "say:Apache-2.0" || face.SuggestedBy != "the agent" || face.Grounds != ask.Recommendation {
+		t.Errorf("suggested %q by %q on %q; want Apache-2.0 by the agent on its recommendation", face.Suggested, face.SuggestedBy, face.Grounds)
+	}
+	if q := caseQuestion(c); q != ask.Question {
+		t.Errorf("the case's question %q, want %q", q, ask.Question)
+	}
+}
+
+// A case stored before the typed facts shows its stored stop as it stands:
+// its question line whole in the story, the kind's own ask and why, and no
+// suggestion, for no code reads a pick or a why out of its prose.
+func TestAnEscalationStoredBeforeItsFactsShowsItsStopAsItStands(t *testing.T) {
+	card := Task{ID: "t1", Kind: "agent", Status: "waiting-human", Repository: "sf/repo", IssueNumber: 4, Track: "direct"}
+	stored := AgentAsks + "Which license?\nChoice: 2 (Apache-2.0)\nWhy: none named\nRecommendation: MIT"
+	c := Case{TaskID: "t1", Kind: CaseAgentEscalate, Status: CaseOpen,
+		Facts: map[string]any{"source": "agent", "reason": stored, "face": stored, "choices": []any{"MIT", "Apache-2.0"}}}
+	face := FaceOf(c, Facts{CaseFacts: FactsOf(c), Card: card, Case: c})
+	if face.Ask != "The agent asked a question it cannot answer alone. How should it go on?" ||
+		face.Why != "The agent stopped because it needs a decision only a human can make." {
+		t.Errorf("ask %q, why %q; want the kind's own", face.Ask, face.Why)
+	}
+	if want := "The agent asks: Which license? Choice: 2 (Apache-2.0) Why: none named Recommendation: MIT."; face.Story.Happened != want {
+		t.Errorf("story %q, want the stored stop whole %q", face.Story.Happened, want)
+	}
+	if face.Suggested != "" || face.Grounds != "" {
+		t.Errorf("suggested %q on %q, want none", face.Suggested, face.Grounds)
+	}
+}
+
+// The door checks an escalation's question, and a request for
+// information's question and needs, as the fields of an ask. On the last
+// try the words pass as written, and only the field that still broke a
+// rule is named: the face marks that field alone, the why line stays the
+// kind's own, and the reason stands whole in the story.
+func TestAnEscalationsDoorNamesTheFieldItPassedUnchecked(t *testing.T) {
+	task := Task{ID: "t-why", Repository: "sf/ai-software-factory-code", Kind: "agent", Status: "running", Track: policy.TrackDirect, IssueNumber: 5}
+	r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	admit := func(id string, ask AgentAsk, refused string) []string {
+		t.Helper()
+		task.ID = id
+		for try := 1; try < BriefTries; try++ {
+			var no *BriefRefusal
+			unchecked, err := r.AdmitAsk(t.Context(), task, ask)
+			if !errors.As(err, &no) || len(unchecked) != 0 || !slices.Contains(no.Lines, refused) {
+				t.Fatalf("task %s, try %d = (%v, %v), want the field refused naming %q", id, try, unchecked, err, refused)
+			}
+		}
+		unchecked, err := r.AdmitAsk(t.Context(), task, ask)
+		if err != nil {
+			t.Fatalf("task %s, the last try = %v, want it passed", id, err)
+		}
+		return unchecked
+	}
+	faceOf := func(kind CaseKind, ask AgentAsk) AskFace {
+		c := roundTripCase(t, Case{Kind: kind, Facts: map[string]any{FactAsked: *ask.facts()}})
+		return FaceOf(c, Facts{Card: task, Case: c})
+	}
+	two := AgentAsk{Kind: AskEscalation, Question: "Fund it? Park it?", Reason: "The issue names none.", Recommendation: "Apache-2.0."}
+	if unchecked := admit("t-two", two, "An ask is one question or one instruction."); !slices.Equal(unchecked, []string{"question"}) {
+		t.Fatalf("a question of two asks passed %v, want the question alone", unchecked)
+	}
+	two.Unchecked = []string{"question"}
+	if face := faceOf(CaseAgentEscalate, two); face.Ask != "The agent's question, unchecked: Park it?" ||
+		face.Why != "The agent stopped because it needs a decision only a human can make." || face.Story.Reason != "The agent's reason: The issue names none." {
+		t.Fatalf("ask %q, why %q, reason %q: want the question marked unchecked alone, the kind's why line and the reason whole", face.Ask, face.Why, face.Story.Reason)
+	}
+	// An escalation's reason is its story: the door reads it for nothing,
+	// so three lines pass on the first try with no field unchecked, and
+	// the face shows them whole with their line breaks.
+	story := AgentAsk{Kind: AskEscalation, Question: "Should the export keep the saved reports' column order, although the plan names the new one?",
+		Reason:         "The task asks for the export columns in the order name, date, amount.\n3 saved customer reports read the old order by position and would show wrong values.\nThe rest of the task is done and its tests pass.",
+		Recommendation: "Keep the new order and write a migration for the 3 reports."}
+	task.ID = "t-story"
+	if unchecked, err := r.AdmitAsk(t.Context(), task, story); err != nil || len(unchecked) != 0 {
+		t.Fatalf("a story of three lines = (%v, %v), want it passed on the first try with no field unchecked", unchecked, err)
+	}
+	if face := faceOf(CaseAgentEscalate, story); face.Ask != story.Question || face.Story.Reason != "The agent's reason: "+story.Reason {
+		t.Fatalf("ask %q, reason %q: want the question unmarked and the story whole, its line breaks kept", face.Ask, face.Story.Reason)
+	}
+	needs := AgentAsk{Kind: AskInfo, Question: "Which license does the new package take?", Tried: "I read the README and ran go list -m all.", Needs: "The license. Its year too."}
+	if unchecked := admit("t-needs", needs, "The why line gives the reason in one sentence: who needs this, or which problem it removes."); !slices.Equal(unchecked, []string{"needs"}) {
+		t.Fatalf("needs of two sentences passed %v, want needs alone", unchecked)
+	}
+	needs.Unchecked = []string{"needs"}
+	if face := faceOf(CaseAgentRequestInfo, needs); face.Ask != needs.Question || face.Story.Reason != "The agent's reason, unchecked: The license. Its year too." ||
+		face.Story.View != "The agent's view: I read the README and ran go list -m all." {
+		t.Fatalf("ask %q, reason %q, view %q: want needs marked unchecked, the question unmarked and what it tried whole", face.Ask, face.Story.Reason, face.Story.View)
+	}
+	both := AgentAsk{Kind: AskInfo, Question: "Fund it? Park it?", Tried: "read the README", Needs: "A. B."}
+	if unchecked := admit("t-both", both, "An ask is one question or one instruction."); !slices.Equal(unchecked, []string{"question", "needs"}) {
+		t.Fatalf("a broken question and needs passed %v, want both fields", unchecked)
+	}
+}
+
+// roundTripCase is c as the store gives it back: its facts through JSON.
+func roundTripCase(t *testing.T, c Case) Case {
+	t.Helper()
+	b, err := json.Marshal(c.Facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Facts = nil
+	if err := json.Unmarshal(b, &c.Facts); err != nil {
+		t.Fatal(err)
+	}
+	return c
 }

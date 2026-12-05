@@ -93,10 +93,14 @@ func TestCheckinPRFactsReadTheForge(t *testing.T) {
 	forge := &prForgejo{
 		pulls: map[int64]string{12: openPR},
 		statusesBySHA: map[string][]string{
-			"c7": {statusBody("success", [4]string{"success", "pr / check", "", ""})},
+			"c7":    {statusBody("success", [4]string{"success", "pr / check", "", ""})},
+			"base0": {statusBody("pending", [4]string{"pending", "pr / check", "", ""})},
 		},
 	}
 	r := &Runner{store: s, forgejo: &Forgejo{BaseURL: forge.srv(t).URL, BotUser: "factory-agent", BotPassword: "bot-pw"}}
+	// the card's sha is the base its branch was cut from, whose checks
+	// never ran: the checks are read at the pull request's head
+	card.SHA = "base0"
 	f, err := r.checkinPRFacts(context.Background(), card)
 	if err != nil {
 		t.Fatalf("checkinPRFacts: %v", err)

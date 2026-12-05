@@ -2457,6 +2457,7 @@ func (t *taskRun) planLoop() (string, error) {
 			return t.finish(final, why)
 		case decided:
 			reason, findings, ask = "the gate supervisor stopped the planner session", nil, v.escalate
+			t.askFacts = v.asked
 			continue
 		case isTerminal(err):
 			return t.finish("failed", "planner session: "+errMessage(err))

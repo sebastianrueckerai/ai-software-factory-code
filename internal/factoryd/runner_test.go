@@ -6355,11 +6355,21 @@ func TestRunSessionGateCheckinOffersNoReverifyOnAMergeConflict(t *testing.T) {
 // the way a human ask does. A mixed set answered dropped_all is the
 // guards' handover: the conversation runs.
 func TestRunSessionCheckinDropped(t *testing.T) {
-	good := "internal/factoryd/store.go:672 at main: func (s *PGStore) TasksByPR"
-	dropped := `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":"` + good + `"}],"decision":"reverify"}`
+	good := `{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"},"why":"The line at main already declares the function."`
+	dropped := `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":` + good + `}],"decision":"reverify"}`
+	line := "internal/factoryd/store.go:672 at main 5aea164: func (s *PGStore) TasksByPR {"
+
+	readsLine := func(name string, args map[string]any) (int, string) {
+		if name != evidenceLineTool || args["path"] != "internal/factoryd/store.go" || args["line"] != "672" || args["ref"] != "main" {
+			return http.StatusBadRequest, "unexpected " + name
+		}
+		b, _ := json.Marshal(map[string]any{"output": line})
+		return http.StatusOK, string(b)
+	}
 
 	t.Run("every finding dropped", func(t *testing.T) {
 		runner, _, kube, worker, _, _, _ := checkinRig(t, dropped)
+		worker.onTool = readsLine
 		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m",
 			CheckInAsk: &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{{Text: "TasksByPR is undefined", Source: "review"}}}}, nil)
 		if err != nil {
@@ -6367,22 +6377,26 @@ func TestRunSessionCheckinDropped(t *testing.T) {
 		}
 		if res.Outcome != OutcomeCheckinDropped || res.Commit != "" || res.CheckIn == nil ||
 			res.CheckIn.Verdicts["TasksByPR is undefined"].State != CheckDropped ||
-			res.CheckIn.Verdicts["TasksByPR is undefined"].Evidence != good {
-			t.Fatalf("result = (%+v, %v), want the dropped outcome with the verdict and its evidence", res, err)
+			res.CheckIn.Verdicts["TasksByPR is undefined"].Evidence != line {
+			t.Fatalf("result = (%+v, %v), want the dropped outcome with the verdict and the line code read", res, err)
 		}
 		if len(kube.deletedPods) != 1 {
 			t.Fatalf("deleted pods = %q, want the pod stopped", kube.deletedPods)
 		}
 		worker.mu.Lock()
 		defer worker.mu.Unlock()
-		if len(worker.texts) != 0 {
-			t.Fatalf("worker got %q, want no conversation", worker.texts)
+		if want := []string{evidenceLineTool + ` {"line":"672","path":"internal/factoryd/store.go","ref":"main"}`}; !slices.Equal(worker.tools, want) {
+			t.Fatalf("worker tools = %q, want the one read of the cited line", worker.tools)
+		}
+		if want := []string{"POST /tool " + evidenceLineTool}; !slices.Equal(worker.texts, want) {
+			t.Fatalf("worker got %q, want the line's read and no conversation", worker.texts)
 		}
 	})
 
 	t.Run("a mixed dropped_all is the guards' handover", func(t *testing.T) {
 		runner, _, _, worker, _, _, _ := checkinRig(t,
-			`{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":"`+good+`"},{"text":"no test covers the handler","verdict":"confirmed"}],"decision":"reverify"}`)
+			`{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":`+good+`},{"text":"no test covers the handler","verdict":"confirmed"}],"decision":"reverify"}`)
+		worker.onTool = readsLine
 		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m",
 			CheckInAsk: &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{{Text: "TasksByPR is undefined"}, {Text: "no test covers the handler"}}}}, nil,
 			pushedLine("c1")+"\n"+resultLine(true, "pushed"))
@@ -6394,8 +6408,8 @@ func TestRunSessionCheckinDropped(t *testing.T) {
 		}
 		worker.mu.Lock()
 		defer worker.mu.Unlock()
-		if len(worker.texts) != 1 || worker.texts[0] != "POST /brief "+res.CheckIn.Handover {
-			t.Fatalf("worker got %q, want the handover pushed as the brief", worker.texts)
+		if want := []string{"POST /tool " + evidenceLineTool, "POST /brief " + res.CheckIn.Handover}; !slices.Equal(worker.texts, want) {
+			t.Fatalf("worker got %q, want the line's read, then the handover pushed as the brief", worker.texts)
 		}
 	})
 }

@@ -1,6 +1,9 @@
 package factoryd
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
 
 // The criteria gate's trigger: the fact every replan stop and every
 // check-in decision against a re-cut card names. The gate runs on a living
@@ -87,7 +90,13 @@ func (r *Runner) checkinPRFacts(ctx context.Context, t Task) (*CheckInPRFacts, e
 	if err != nil {
 		return nil, terminalError("%v", err)
 	}
-	cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, t.SHA)
+	// the checks are the head's the forge holds on the pull request, not
+	// the card's sha, the base its branch was cut from
+	pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
+	if err != nil {
+		return nil, err
+	}
+	cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, pr.HeadSHA)
 	if err != nil {
 		return nil, err
 	}
@@ -95,4 +104,14 @@ func (r *Runner) checkinPRFacts(ctx context.Context, t Task) (*CheckInPRFacts, e
 		f.Checks = ChecksState(cs.State)
 	}
 	return f, nil
+}
+
+// gateLine names pr as the plan's criteria-gate trigger and the gate its
+// merge press runs, the fact a replan's reader takes from code: "" for no
+// pull request, or one that is not the trigger.
+func (pr *CheckInPRFacts) gateLine() string {
+	if pr == nil || !pr.GateTrigger {
+		return ""
+	}
+	return fmt.Sprintf("The card's pull request #%d is the plan's criteria-gate trigger: its merge press runs the plan's criteria gate on its head.", pr.Number)
 }

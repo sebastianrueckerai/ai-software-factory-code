@@ -1506,8 +1506,9 @@ const reviewRepeat = `When last_review is present, it holds your last review of 
 
 // reviewVerdicts is reviewRepeat for a re-review on the drop record: a
 // dropped finding is named again only against new evidence, and a
-// re-raise goes to a human with both records.
-const reviewVerdicts = `When last_review is present, it holds your last review of an earlier head of this task, whose findings went back to the agent, and verdicts holds what the check-in made of each: a finding marked dropped carries the evidence that dropped it — judge the head again on what you see now; list such a finding again only against new evidence, and say in your summary when you do, for a re-raised drop goes to a human with both records.`
+// re-raise goes to a human with both records. A drop carries its why and
+// the evidence code read.
+const reviewVerdicts = `When last_review is present, it holds your last review of an earlier head of this task, whose findings went back to the agent, and verdicts holds what the check-in made of each: a finding marked dropped carries the why that dropped it and the evidence code read for it — judge the head again on what you see now; list such a finding again only against new evidence, and say in your summary when you do, for a re-raised drop goes to a human with both records.`
 
 // reviewCore is the review prompt's text that holds for every call on the
 // first part; reviewNotes add what only some inputs need.
@@ -1554,14 +1555,16 @@ const reviewPartPrompt = `part names the part you read, and files lists every fi
 // findings on its files, not the review.
 const (
 	reviewPartRepeat  = `When last_findings is present, it holds the findings on this part's files of your last review of an earlier head of this task, which went back to the agent: say in your summary which of them the new head addressed, and list each one it did not address as a finding again.`
-	reviewPartVerdict = `When last_findings is present, it holds the findings on this part's files of your last review of an earlier head of this task, which went back to the agent, and verdicts holds what the check-in made of each: a finding marked dropped carries the evidence that dropped it — judge the head again on what you see now; list such a finding again only against new evidence, and say in your summary when you do, for a re-raised drop goes to a human with both records.`
+	reviewPartVerdict = `When last_findings is present, it holds the findings on this part's files of your last review of an earlier head of this task, which went back to the agent, and verdicts holds what the check-in made of each: a finding marked dropped carries the why that dropped it and the evidence code read for it — judge the head again on what you see now; list such a finding again only against new evidence, and say in your summary when you do, for a re-raised drop goes to a human with both records.`
 )
 
 // reviewWithDrops is prompt for a re-review whose earlier review carries
 // the check-in's verdicts: the repeat instruction becomes the verdicts
-// form, and every drop is named with its evidence — the part's call only
-// its part's findings. A dropped finding is the drop record's to stand
-// on, never the review's word to take.
+// form, and every drop is named with its why and its evidence, the text
+// code read — the part's call only its part's findings. A drop a human
+// made by an overrule carries its reason as its evidence alone. A
+// dropped finding is the drop record's to stand on, never the review's
+// word to take.
 func reviewWithDrops(prompt string, part bool, last *Review, partFindings []string) string {
 	plain, verdicts := reviewRepeat, reviewVerdicts
 	if part {
@@ -1569,7 +1572,13 @@ func reviewWithDrops(prompt string, part bool, last *Review, partFindings []stri
 	}
 	p := strings.Replace(prompt, plain, verdicts, 1)
 	for _, f := range slices.Sorted(maps.Keys(last.Verdicts)) {
-		if v := last.Verdicts[f]; v.State == CheckDropped && (!part || slices.Contains(partFindings, f)) {
+		v := last.Verdicts[f]
+		if v.State != CheckDropped || part && !slices.Contains(partFindings, f) {
+			continue
+		}
+		if v.Why != "" {
+			p += fmt.Sprintf(" The check-in dropped %q. Why: %s Evidence: %s", f, v.Why, v.Evidence)
+		} else {
 			p += fmt.Sprintf(" The check-in dropped %q on this evidence: %s", f, v.Evidence)
 		}
 	}

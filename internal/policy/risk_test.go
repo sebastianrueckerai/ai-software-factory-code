@@ -428,3 +428,18 @@ func TestHumanClasses(t *testing.T) {
 		t.Fatalf("HumanClasses of a policy with no classes = %v, want the runner's alone", got)
 	}
 }
+
+// HumanPaths are the changed paths whose class keeps a human on the merge:
+// the runner's, a migration's and a class marked human.
+func TestRiskHumanPaths(t *testing.T) {
+	r := Risk{Default: "normal", Classes: []RiskClass{{Name: "forbidden", Outcome: OutcomeForbidden}, {Name: "migration", Outcome: OutcomeRequiresApproval, Migration: true},
+		{Name: "runner", Outcome: OutcomeRequiresApproval}, {Name: "high", Outcome: OutcomeRequiresApproval, Human: true}, {Name: "normal", Outcome: OutcomeAuto}},
+		Rules: []RiskRule{{Paths: []string{"migrations/**"}, Class: "migration"}, {Paths: []string{"internal/policy/**"}, Class: "high"}, {Paths: []string{"internal/runner/**"}, Class: "runner"}}}
+	changed := []string{"migrations/001_x.sql", "cmd/main.go", "internal/policy/policy.go", "internal/runner/x.go"}
+	if got := r.HumanPaths(changed); !slices.Equal(got, []string{"migrations/001_x.sql", "internal/policy/policy.go", "internal/runner/x.go"}) {
+		t.Fatalf("HumanPaths = %v", got)
+	}
+	if got := r.HumanPaths([]string{"cmd/main.go", "docs/x.md"}); len(got) != 0 {
+		t.Fatalf("HumanPaths of a change no human class holds = %v, want none", got)
+	}
+}

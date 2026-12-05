@@ -280,6 +280,9 @@ func checkinDetail(b *strings.Builder, raw []byte) {
 	for _, text := range texts {
 		v := l.Verdicts[text]
 		fmt.Fprintf(b, "- %s %s: %s\n", FindingID(text), v.State, text)
+		if v.Why != "" {
+			b.WriteString("  why: " + v.Why + "\n")
+		}
 		if v.Evidence != "" {
 			b.WriteString("  evidence: " + v.Evidence + "\n")
 		}

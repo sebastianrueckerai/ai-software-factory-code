@@ -93,11 +93,11 @@ func TestRung1ResolvesWithinBound(t *testing.T) {
 	}
 	s := steps[1]
 	wantDid := []CaseAction{
-		{Action: "verdict", Args: map[string]any{"id": g.id, "verdict": "dropped", "evidence": "tasks.go:12 at head: TasksByPR is declared"}},
+		{Action: "verdict", Args: map[string]any{"id": g.id, "verdict": "dropped", "evidence": `check "ci / check" at h2: success`, "why": "the check's result at the head settles it"}},
 		{Action: ActExtend, Args: map[string]any{"sessions": 1.0, "money": true}, Result: "Added 1 session."},
 	}
 	// the stop reads as the case's kind, session_cap, whatever the answer names
-	wantFound := "the stop reads as session_cap; finding " + g.id + " dropped: tasks.go:12 at head: TasksByPR is declared"
+	wantFound := `the stop reads as session_cap; finding ` + g.id + ` dropped, the check's result at the head settles it: check "ci / check" at h2: success`
 	if s.Actor != CheckinDecider || s.Outcome != StepResolved || s.Decision != ActExtend || s.Grounds != "one more session" || s.Found != wantFound ||
 		!reflect.DeepEqual(s.Did, wantDid) || len(s.Read) != 1 || s.Read[0].Tool != "card_facts" || s.CostEUR != 0.03 || s.EndedAt == nil {
 		t.Fatalf("rung 1's step = %+v\nwant found %q, did %+v, one read of card_facts, cost 0.03", s, wantFound, wantDid)
@@ -717,7 +717,7 @@ func TestRung1ResolutionCarriesTheVerdictsByText(t *testing.T) {
 	g.trip(t, tripCap)
 	g.settle()
 	sig := g.signalsOf(SignalCaseResolved)
-	want := map[string]CheckVerdict{rungFindingText: {State: CheckDropped, Evidence: "tasks.go:12 at head: TasksByPR is declared"}}
+	want := map[string]CheckVerdict{rungFindingText: {State: CheckDropped, Evidence: `check "ci / check" at h2: success`, Why: "the check's result at the head settles it"}}
 	if len(sig) != 1 || !reflect.DeepEqual(sig[0].sig.Case.Res.Verdicts, want) {
 		t.Fatalf("signals = %+v, want the verdicts %+v keyed by the finding's text", sig, want)
 	}

@@ -1461,6 +1461,7 @@ form.composer:has(> .growbar:hover), form.composer:has(> .growbar:focus-visible)
 .opened .fold[open] > summary::before { content: "▾"; }
 .opened .fold .hint { margin-left: auto; color: var(--text-faint); font-size: 12px; text-align: right; }
 .opened .fold-body { padding: 0 0 12px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.opened .own-words { white-space: pre-wrap; }
 .opened .fold-body h4 { margin: 10px 0 4px; color: var(--text); font-size: 13px; }
 .opened .fold .life { margin: 0 0 8px; }
 .opened pre.exact { max-height: 50vh; margin: 0 0 12px; padding: 8px; overflow: auto; border: 1px solid var(--line); font: 11.5px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }

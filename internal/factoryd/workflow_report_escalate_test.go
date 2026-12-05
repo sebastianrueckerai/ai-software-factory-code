@@ -16,10 +16,10 @@ import (
 // A report run whose gate supervisor escalates asks the human at a case and
 // runs the report again on the answer, once the answer's 30 s of quiet
 // passed, at the start's model. A run from before the change fails with
-// the escalation.
+// the escalation, its recommendation a line of the reason as it wrote it
+// before the typed facts.
 func TestWorkflowReportGateEscalationAsksAndRunsAgain(t *testing.T) {
-	escalation := "The gate supervisor stopped RunReport (attempt 1) past its bound of 10m0s: the report session's pod waits for an image it cannot pull\n" +
-		"Recommendation: check the registry pull secret"
+	escalation := "The gate supervisor stopped RunReport (attempt 1) past its bound of 10m0s: the report session's pod waits for an image it cannot pull"
 	for _, before := range []bool{false, true} {
 		h := newWorkflowHarness(t)
 		h.state.Report = true
@@ -41,7 +41,8 @@ func TestWorkflowReportGateEscalationAsksAndRunsAgain(t *testing.T) {
 		want, runs, states := [2]string{"done", "report kept on the task, no issue comment"}, 2, []string{"running", "running"}
 		if before {
 			h.env.OnGetVersion("report-escalate", workflow.DefaultVersion, versionReportEscalate).Return(workflow.DefaultVersion)
-			want, runs, states = [2]string{"failed", escalation}, 1, []string{"running"}
+			h.env.OnGetVersion("gate-asked", workflow.DefaultVersion, versionGateAsked).Return(workflow.DefaultVersion)
+			want, runs, states = [2]string{"failed", escalation + "\nRecommendation: check the registry pull secret"}, 1, []string{"running"}
 		}
 		h.run(t)
 		if len(h.finals) != 1 || h.finals[0] != want || !slices.Equal(h.states, states) {

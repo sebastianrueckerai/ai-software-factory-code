@@ -42,12 +42,20 @@ const rungFinding = "3f2a1c9b0e44"
 // rungAnswerText, answerCall, answer and handUp are the moved copies of
 // the rungconv and rung1 ladder ones: the propose tests' rung 2 answers
 // hand the case up recommending close.
+
+// dropCitation is the dropped verdict the rig's answers carry: the check
+// "ci / check" at the case's head h2, which the trip stub serves, with its
+// why. Code reads it when the answer parses.
+func dropCitation() map[string]any {
+	return map[string]any{"verdict": "dropped", "evidence": map[string]any{"kind": factoryd.EvidenceCheck, "check": "ci / check"}, "why": "the check's result at the head settles it"}
+}
+
 func rungAnswerText(t *testing.T, over map[string]any) string {
 	t.Helper()
 	a := map[string]any{
 		"decision":       "extend",
 		"reason_kind":    "gate_stop",
-		"verdicts":       map[string]any{rungFinding: map[string]any{"verdict": "dropped", "evidence": "x.go:3 at head: the line is gone"}},
+		"verdicts":       map[string]any{rungFinding: dropCitation()},
 		"note":           "one more session",
 		"recommendation": map[string]any{"action": "successor", "grounds": "the finding is dropped"},
 		"draw":           map[string]any{"sessions": 1},
@@ -76,7 +84,7 @@ func answerCall(t *testing.T, over map[string]any) CheckinResponse {
 func (g rungRig) answer(t *testing.T, over map[string]any) CheckinResponse {
 	t.Helper()
 	a := map[string]any{"recommendation": map[string]any{"action": "successor", "grounds": "the finding is dropped"},
-		"verdicts": map[string]any{g.id: map[string]any{"verdict": "dropped", "evidence": "tasks.go:12 at head: TasksByPR is declared"}}}
+		"verdicts": map[string]any{g.id: dropCitation()}}
 	for k, v := range over {
 		a[k] = v
 	}

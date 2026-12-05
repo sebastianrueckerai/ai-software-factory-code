@@ -185,7 +185,8 @@ func TestAMergeConflictTakesNoGateRerunFromTheRungs(t *testing.T) {
 }
 
 // The verdicts part is keyed by the facts' finding ids: each id holds
-// one of the check-in's three verdicts with its evidence, and the
+// one of the check-in's three verdicts with the evidence a drop stands
+// on, the same evidence object the check-in posts, and its why, and the
 // findings themselves are the required list. Facts without findings
 // take an empty verdicts object that names no id. The draw is no
 // required part of the answer.
@@ -206,10 +207,12 @@ func TestAnswerSchemaVerdictsAndDraw(t *testing.T) {
 		if got, want := answerEnum(t, one, "verdict"), []string{CheckConfirmed, CheckDropped, CheckRemark}; !slices.Equal(got, want) {
 			t.Errorf("the verdict on %s picks from %v, want %v", id, got, want)
 		}
-		if _, ok := answerPart(t, one, "evidence")["type"]; !ok {
-			t.Errorf("the verdict on %s holds no evidence", id)
+		kind := answerPart(t, answerPart(t, one, "evidence"), "kind")
+		if got, ok := kind["enum"].([]string); !ok || !slices.Equal(got, evidenceKinds) {
+			t.Errorf("the evidence on %s picks its kind from %v, want %v", id, kind["enum"], evidenceKinds)
 		}
-		if got, want := answerRequired(t, one), []string{"verdict", "evidence"}; !slices.Equal(got, want) {
+		answerPart(t, one, "why")
+		if got, want := answerRequired(t, one), []string{"verdict"}; !slices.Equal(got, want) {
 			t.Errorf("the verdict on %s requires %v, want %v", id, got, want)
 		}
 	}
@@ -241,8 +244,8 @@ func answerBody(t *testing.T, edit func(map[string]any)) string {
 		"decision":    ActExtend,
 		"reason_kind": string(CaseSessionCap),
 		"verdicts": map[string]any{
-			idA: map[string]any{"verdict": CheckConfirmed, "evidence": "actions.go:38 misses e.repository = $1"},
-			idB: map[string]any{"verdict": CheckRemark, "evidence": "carddigest.go:49 the same shape as idA"},
+			idA: map[string]any{"verdict": CheckConfirmed},
+			idB: map[string]any{"verdict": CheckRemark, "why": "carddigest.go:49 reads as the same shape as idA"},
 		},
 		"note":           "one red test is left, extend by two sessions",
 		"recommendation": map[string]any{"action": ActReverify, "grounds": "the head is green again on a reverify"},
@@ -269,8 +272,11 @@ func TestParseRungAnswer(t *testing.T) {
 	if got.Decision != ActExtend || got.ReasonKind != string(CaseSessionCap) || got.Note != "one red test is left, extend by two sessions" {
 		t.Errorf("the answer parsed into %+v", got)
 	}
-	if want := (RungVerdict{Verdict: CheckConfirmed, Evidence: "actions.go:38 misses e.repository = $1"}); got.Verdicts[idA] != want {
+	if want := (RungVerdict{verdictCitation: verdictCitation{Verdict: CheckConfirmed}}); got.Verdicts[idA] != want {
 		t.Errorf("the verdict on %s is %+v, want %+v", idA, got.Verdicts[idA], want)
+	}
+	if want := (RungVerdict{verdictCitation: verdictCitation{Verdict: CheckRemark, Why: "carddigest.go:49 reads as the same shape as idA"}}); got.Verdicts[idB] != want {
+		t.Errorf("the verdict on %s is %+v, want the remark with its note and no evidence", idB, got.Verdicts[idB])
 	}
 	if len(got.Verdicts) != 2 {
 		t.Errorf("the answer holds %d verdicts, want one per finding", len(got.Verdicts))
@@ -315,10 +321,10 @@ func TestParseRungAnswer(t *testing.T) {
 			m["recommendation"] = map[string]any{"action": "teleport", "grounds": "why"}
 		}), "is not offered at this rung"},
 		{"a verdict on an id the facts do not hold", answerFacts, 3, answerBody(t, func(m map[string]any) {
-			m["verdicts"].(map[string]any)["000000000000"] = map[string]any{"verdict": CheckRemark, "evidence": "nothing"}
+			m["verdicts"].(map[string]any)["000000000000"] = map[string]any{"verdict": CheckRemark, "why": "nothing"}
 		}), "which the facts do not hold"},
 		{"a verdict on facts without findings", noFindings, 3, answerBody(t, func(m map[string]any) {
-			m["verdicts"].(map[string]any)["000000000000"] = map[string]any{"verdict": CheckRemark, "evidence": "nothing"}
+			m["verdicts"].(map[string]any)["000000000000"] = map[string]any{"verdict": CheckRemark, "why": "nothing"}
 		}), "the findings are none"},
 		{"a finding without its verdict", answerFacts, 3, answerBody(t, func(m map[string]any) {
 			delete(m["verdicts"].(map[string]any), idB)
@@ -326,9 +332,18 @@ func TestParseRungAnswer(t *testing.T) {
 		{"a verdict outside the three", answerFacts, 3, answerBody(t, func(m map[string]any) {
 			m["verdicts"].(map[string]any)[idA].(map[string]any)["verdict"] = "maybe"
 		}), "is not one of"},
-		{"a verdict without its evidence", answerFacts, 3, answerBody(t, func(m map[string]any) {
-			delete(m["verdicts"].(map[string]any)[idA].(map[string]any), "evidence")
-		}), "leaves evidence out"},
+		{"a drop without its evidence", answerFacts, 3, answerBody(t, func(m map[string]any) {
+			m["verdicts"].(map[string]any)[idA] = map[string]any{"verdict": CheckDropped, "why": "the line already guards it"}
+		}), "a dropped verdict needs its `evidence`"},
+		{"a drop whose evidence is a string", answerFacts, 3, answerBody(t, func(m map[string]any) {
+			m["verdicts"].(map[string]any)[idA] = map[string]any{"verdict": CheckDropped, "evidence": "x.go:3 at head: the line is gone", "why": "the line is gone"}
+		}), "is not one object with its `kind`"},
+		{"a drop without its why", answerFacts, 3, answerBody(t, func(m map[string]any) {
+			m["verdicts"].(map[string]any)[idA] = map[string]any{"verdict": CheckDropped, "evidence": map[string]any{"kind": EvidenceRecord, "record": 7}}
+		}), "a dropped verdict needs its `why`"},
+		{"a remark with evidence", answerFacts, 3, answerBody(t, func(m map[string]any) {
+			m["verdicts"].(map[string]any)[idB] = map[string]any{"verdict": CheckRemark, "why": "a style preference", "evidence": map[string]any{"kind": EvidenceRecord, "record": 7}}
+		}), "it carries its `why` and no `evidence`"},
 		{"a count of 0", answerFacts, 3, answerBody(t, func(m map[string]any) {
 			m["draw"].(map[string]any)["sessions"] = 0
 		}), "a room counts 1 to 5 sessions' worth"},
@@ -340,27 +355,24 @@ func TestParseRungAnswer(t *testing.T) {
 	}
 }
 
-// The rung's real answer shape, the one its answers were refused for,
-// parses: a verdict composed as one string — the verdict alone, the
-// verdict with its evidence after a separator, or the JSON encoding of
-// the object itself — reads as that object, while a field the schema
-// does not have (the finding field of the same answers) still refuses.
-// The parser takes exactly the fields the schema posts, so a drift
-// between the rung's shape and the schema fails here, not in an
-// escalation.
+// The rung's real answer shape parses: a verdict composed as one string,
+// the verdict alone or the JSON encoding of the object itself, reads as
+// that object, while a verdict with its evidence in one string is the
+// free text the typed evidence replaces, and a field the schema does not
+// have still refuses. The parser takes exactly the fields the schema
+// posts, so a drift between the rung's shape and the schema fails here,
+// not in an escalation.
 func TestParseRungAnswerTakesTheRungsRealAnswerShape(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		verdict any
 		want    RungVerdict
 	}{
-		{"the verdict alone", CheckConfirmed, RungVerdict{Verdict: CheckConfirmed}},
-		{"the verdict with its evidence after a colon", CheckDropped + ": x.go:3 at head: the line is gone", RungVerdict{Verdict: CheckDropped, Evidence: "x.go:3 at head: the line is gone"}},
-		{"the verdict with its evidence after a dash", CheckRemark + " - carddigest.go:49 the same shape as the other", RungVerdict{Verdict: CheckRemark, Evidence: "carddigest.go:49 the same shape as the other"}},
-		{"the JSON encoding of the object itself", `{"verdict":"` + CheckConfirmed + `","evidence":"actions.go:38 misses e.repository = $1"}`, RungVerdict{Verdict: CheckConfirmed, Evidence: "actions.go:38 misses e.repository = $1"}},
+		{"the verdict alone", CheckConfirmed, RungVerdict{verdictCitation: verdictCitation{Verdict: CheckConfirmed}}},
+		{"the JSON encoding of the object itself", `{"verdict":"` + CheckRemark + `","why":"a style preference"}`, RungVerdict{verdictCitation: verdictCitation{Verdict: CheckRemark, Why: "a style preference"}}},
 	} {
 		text := answerBody(t, func(m map[string]any) {
-			m["verdicts"] = map[string]any{idA: c.verdict, idB: map[string]any{"verdict": CheckRemark, "evidence": "kept as the object"}}
+			m["verdicts"] = map[string]any{idA: c.verdict, idB: map[string]any{"verdict": CheckRemark, "why": "kept as the object"}}
 		})
 		got, err := ParseRungAnswer(answerFacts, 3, text)
 		if err != nil {
@@ -371,11 +383,19 @@ func TestParseRungAnswerTakesTheRungsRealAnswerShape(t *testing.T) {
 			t.Errorf("%s: the verdict on %s is %+v, want %+v", c.name, idA, got.Verdicts[idA], c.want)
 		}
 	}
-	_, err := ParseRungAnswer(answerFacts, 3, answerBody(t, func(m map[string]any) {
-		m["verdicts"] = map[string]any{idA: "the finding stands as written", idB: map[string]any{"verdict": CheckRemark, "evidence": "kept as the object"}}
-	}))
-	if err == nil || !strings.Contains(err.Error(), "names none of") || !strings.Contains(err.Error(), "one object with verdict and evidence") {
-		t.Errorf("err = %v, want the string that names no verdict refused with the shape named", err)
+	for _, c := range []struct {
+		name, verdict, wantErr string
+	}{
+		{"the finding as the verdict", "the finding stands as written", "names none of confirmed, dropped and remark"},
+		{"the verdict with its evidence after a colon", CheckDropped + ": x.go:3 at head: the line is gone", "names none of confirmed, dropped and remark"},
+		{"the verdict with its evidence after a dash", CheckRemark + " - carddigest.go:49 the same shape as the other", "names none of confirmed, dropped and remark"},
+	} {
+		_, err := ParseRungAnswer(answerFacts, 3, answerBody(t, func(m map[string]any) {
+			m["verdicts"] = map[string]any{idA: c.verdict, idB: map[string]any{"verdict": CheckRemark, "why": "kept as the object"}}
+		}))
+		if err == nil || !strings.Contains(err.Error(), c.wantErr) || !strings.Contains(err.Error(), "one object with verdict, evidence and why, or the verdict alone as one string") {
+			t.Errorf("%s: err = %v, want the string that names no verdict refused with the shape named", c.name, err)
+		}
 	}
 	if _, err := ParseRungAnswer(answerFacts, 3, answerBody(t, func(m map[string]any) { m["finding"] = "main.go:3 reads the flag unchecked" })); err == nil ||
 		!strings.Contains(err.Error(), `the answer holds the field "finding", which the schema does not have`) {
@@ -389,6 +409,15 @@ func TestParseRungAnswerTakesTheRungsRealAnswerShape(t *testing.T) {
 	}
 	if _, err := ParseRungAnswer(answerFacts, 3, answerBody(t, func(m map[string]any) { m["model"] = "same" })); err != nil {
 		t.Errorf("an answer holding every field the schema posts is refused: %v", err)
+	}
+	one := answerPart(t, answerPart(t, AnswerSchema(answerFacts, 3), "verdicts"), idA)
+	if got, want := slices.Sorted(maps.Keys(one["properties"].(map[string]any))), []string{"evidence", "verdict", "why"}; !slices.Equal(got, want) {
+		t.Fatalf("a verdict's object posts %v, want %v", got, want)
+	}
+	if _, err := ParseRungAnswer(answerFacts, 3, answerBody(t, func(m map[string]any) {
+		m["verdicts"].(map[string]any)[idA] = map[string]any{"verdict": CheckDropped, "why": "the line is gone", "evidence": map[string]any{"kind": EvidenceAbsent, "path": "x.go", "ref": "head"}}
+	})); err != nil {
+		t.Errorf("a drop with every field the schema posts is refused: %v", err)
 	}
 }
 

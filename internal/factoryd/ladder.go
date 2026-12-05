@@ -52,6 +52,9 @@ type TripInput struct {
 	// floor the facts weigh; "" from a run that reads no floor (the plan
 	// loop) or from before versionTripModel.
 	Model string `json:",omitempty"`
+	// Asked are the typed facts of the question, nil for a stop that
+	// carries none: the case keeps them under FactAsked.
+	Asked *AskFacts `json:",omitempty"`
 }
 
 // The check-in's spend stops, which a check-in spend case keeps in its
@@ -1508,12 +1511,12 @@ func (r *Runner) healedTrip(ctx context.Context, t Task, in TripInput, trip stri
 		return TripOutcome{}, err
 	}
 	if c.ID == 0 {
-		stop, again, err := r.restartedStop(ctx, t, in.Reason)
+		stop, asked, again, err := r.restartedStop(ctx, t, in.Reason)
 		if err != nil {
 			return TripOutcome{}, err
 		}
 		var cases []Case
-		if c, cases, err = r.tripCase(ctx, t, f, TripInput{TaskID: t.ID, Reason: stop, Choices: in.Choices, Head: in.Head,
+		if c, cases, err = r.tripCase(ctx, t, f, TripInput{TaskID: t.ID, Reason: stop, Choices: in.Choices, Head: in.Head, Asked: asked,
 			Extra: map[string]any{"asked_again": in.Reason}}); err != nil {
 			return TripOutcome{}, err
 		}
@@ -1574,17 +1577,17 @@ func (r *Runner) refreshDraftInfo(ctx context.Context, taskID, have, note string
 }
 
 // restartedStop is the reason of the stop card t asked last, which reason
-// asks again, and the case that asked it: its newest ask's words and case,
-// reason itself and 0 when it has none.
-func (r *Runner) restartedStop(ctx context.Context, t Task, reason string) (string, int64, error) {
+// asks again, its typed facts and the case that asked it: its newest ask's
+// words, facts and case, reason itself, nil and 0 when it has none.
+func (r *Runner) restartedStop(ctx context.Context, t Task, reason string) (string, *AskFacts, int64, error) {
 	asks, err := r.store.AskAnchors(ctx, t.ID)
 	if err != nil {
-		return "", 0, err
+		return "", nil, 0, err
 	}
 	if i := len(asks) - 1; i >= 0 && strings.TrimSpace(asks[i].Body) != "" {
-		return asks[i].Body, asks[i].CaseID, nil
+		return asks[i].Body, asks[i].Facts, asks[i].CaseID, nil
 	}
-	return reason, 0, nil
+	return reason, nil, 0, nil
 }
 
 // retriedTrip is what the attempts before trip's left on a case, ok false
@@ -1696,12 +1699,15 @@ func TripCase(t Task, f CaseFacts, in TripInput, scrub func(string) string) (Cas
 	if len(in.Choices) > 0 {
 		facts["choices"] = in.Choices
 	}
+	if in.Asked != nil {
+		facts[FactAsked] = *in.Asked
+	}
 	if in.CheckinStop != "" {
 		facts["checkin_stop"] = in.CheckinStop
 	}
 	c := Case{TaskID: t.ID, Repository: t.Repository, Kind: kind, Status: CaseOpen, Facts: facts, Money: tripMoney(kind, f)}
 	c.Problem = ownAsk(c, t)
-	c.StateKey = tripKey(kind, in.Reason, f.Head, f)
+	c.StateKey = tripKey(kind, in.Reason, in.Asked, f.Head, f)
 	if in.Kind != "" {
 		c.StateKey = in.StateKey
 	}
@@ -1713,7 +1719,7 @@ func TripCase(t Task, f CaseFacts, in TripInput, scrub func(string) string) (Cas
 // for a provider's refusal, else the
 // first line of the stop's reason (caseStateKey), never the face's words,
 // so a change of the register's copy opens no second case.
-func tripKey(kind CaseKind, reason, head string, f CaseFacts) string {
+func tripKey(kind CaseKind, reason string, asked *AskFacts, head string, f CaseFacts) string {
 	switch {
 	case slices.Contains(headKinds, kind) && head != "":
 		return head
@@ -1723,6 +1729,9 @@ func tripKey(kind CaseKind, reason, head string, f CaseFacts) string {
 		}
 	case kind == CaseProviderRefused && f.Model != "":
 		return caseStateKey(kind, "model "+f.Model, "")
+	}
+	if asked != nil && asked.Question != "" {
+		return caseStateKey(kind, asked.Question, "")
 	}
 	return caseStateKey(kind, EscalationQuestion(reason), "")
 }
@@ -1977,7 +1986,7 @@ func IssueAsk(face map[string]any) string {
 	why, _ := face["why"].(string)
 	story, _ := face["story"].(Story)
 	var paras []string
-	for _, l := range []string{ask, why, story.Planned, story.Happened, story.Left} {
+	for _, l := range []string{ask, why, story.Planned, story.Happened, story.Left, story.Reason} {
 		switch lead, words, ok := QuotedLine(l); {
 		case ok:
 			paras = append(paras, strings.TrimSpace(lead), Quoted(words))
@@ -1989,7 +1998,7 @@ func IssueAsk(face map[string]any) string {
 }
 
 // quotedLead are the leads of a story line that quotes a writer's words.
-var quotedLead = regexp.MustCompile(`^(The agent asks: |(?:The |)[A-Z][\w -]*'s view: )`)
+var quotedLead = regexp.MustCompile(`^(The agent asks(, unchecked)?: |(?:The |)[A-Z][\w -]*'s (?:view|reason)(, unchecked)?: )`)
 
 // QuotedLine splits a story line that quotes a writer into its lead and
 // the words.
@@ -1999,6 +2008,16 @@ func QuotedLine(line string) (lead, words string, ok bool) {
 		return "", "", false
 	}
 	return m, line[len(m):], true
+}
+
+// QuotedWriter names, from a quoted lead, the writer it quotes and what
+// it quotes: the agent's question, or a writer's view or reason.
+func QuotedWriter(lead string) (writer, what string) {
+	writer, rest, ok := strings.Cut(lead, "'s ")
+	if !ok {
+		return "The agent", "question"
+	}
+	return writer, strings.TrimSuffix(strings.TrimSuffix(rest, ": "), ", unchecked")
 }
 
 // PlanWaitCase says case c is the case of plan t's wait on its failed card
@@ -2075,6 +2094,9 @@ func (r *Runner) AskHuman(ctx context.Context, t Task, c Case, reason, next stri
 		return 0, err
 	}
 	question := EscalationQuestion(reason)
+	if a, ok := askedOf(c); ok && a.Question != "" {
+		question = a.Question
+	}
 	held := r.heldAsk(ctx, t, c)
 	var face map[string]any
 	whole := (!askedAgain(reason) || c.Status == CaseOpen) && !strings.HasPrefix(reason, screeningAsks)
@@ -2262,14 +2284,21 @@ func FaceRow(c Case, t Task, f CaseFacts, note string, up *HandUp, fence, scrub 
 // reason on card t, asked by comment at asked, with the register's face of
 // its case on facts f: the row opens the agent_request_info case at the
 // human (askCase). fence fences agent text, scrub masks secrets.
-func InfoRequestRow(t Task, f CaseFacts, reason string, comment int64, asked time.Time, fence, scrub func(string) string) map[string]any {
+func InfoRequestRow(t Task, f CaseFacts, reason string, words *AskFacts, comment int64, asked time.Time, fence, scrub func(string) string) map[string]any {
 	at := asked.UTC().Format(time.RFC3339)
 	c := Case{TaskID: t.ID, Repository: t.Repository, Kind: CaseAgentRequestInfo, Status: CaseAtHuman, Facts: map[string]any{"reason": reason, "asked_at": at}}
+	if words != nil {
+		c.Facts[FactAsked] = *words
+	}
 	f.atCase(c)
 	face := FaceRow(c, t, f, "", nil, fence, scrub)
 	ask, _ := face["ask"].(string)
 	row := AskRow(c, t, reason, ask, comment, face, nil, nil, scrub)
 	row["asked_at"] = at
+	if words != nil {
+		// the request's case takes its typed facts from the row (CaseFromAsk)
+		row[FactAsked] = *words
+	}
 	return row
 }
 

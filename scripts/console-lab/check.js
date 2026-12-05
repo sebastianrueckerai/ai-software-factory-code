@@ -98,7 +98,7 @@ const mustHave = {
     "#779"],
   idle: ["idle", "0 working", "0 need you", "144.16 of 120.00 EUR", "#455", "#178", "Done", "#618", "#597", "failed"],
   fire: ["#610", "LiteLLM backstop hit", "2 waiting on the provider",
-    "#620", "#615", "#621", "#604", "#609", "failed", "cx33", "load test of the event stream",
+    "#620", "#615", "#621", "#604", "#609", "failed", "cx33", "The card needs a server it may not rent without a human.",
     "#623", "waits for #610", "#602"],
   quiet: ["4 working", "0 need you", "4.10 of 120.00 EUR", "#624", "#625", "#622", "#621", "#620", "done",
     "chain run 3251", "live through run 3248, 25 min after merge"],

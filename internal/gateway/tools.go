@@ -567,10 +567,10 @@ func withBriefLines(s *jsonschema.Schema) *jsonschema.Schema {
 	return s
 }
 
-// withAskLine is s with the escalate reason's ask line, the same line at
-// both escalate doors.
+// withAskLine is s with the escalate reason's line, the story the
+// escalate skill asks for.
 func withAskLine(s *jsonschema.Schema) *jsonschema.Schema {
-	s.Properties["reason"].Description = writingguide.AskWhyLine
+	s.Properties["reason"].Description = writingguide.EscalateReasonLine
 	return s
 }
 
@@ -1282,7 +1282,7 @@ func (s *Server) escalate(ctx context.Context, c *toolCaller, in EscalateIn) *mc
 		max                int
 	}{
 		{"question", q, "ask the one question a human must answer", maxQuestion},
-		{"reason", why, "say what was planned, what happened and what is left", maxQuestion},
+		{"reason", why, "tell the story in three short lines: what was planned, what happened with its numbers and exact error text, and what is left", maxQuestion},
 		{"recommendation", rec, "give the fact that decides it for you", maxRecommendation},
 	} {
 		if f.value == "" {

@@ -439,25 +439,31 @@ func (r *Runner) heldAtStart(ctx context.Context, t Task, s sessionSpec) (AgentA
 
 // AdmitAsk passes an agent's escalation or information request on card t
 // through the filing door as an ask on the card: the question is the ask,
-// the reason (for an information request, what it needs) its why line. A
-// refusal goes back to the agent, until its BriefTries-th try, which asks
-// as it stands.
-func (r *Runner) AdmitAsk(ctx context.Context, t Task, ask AgentAsk) error {
+// and a request for information's needs is its why line. An escalation's
+// reason is the story the agent tells: the door reads it for nothing,
+// its length is bounded where the call is checked (maxEscalationText),
+// and the face shows it whole. A refusal goes back to the agent, until
+// its BriefTries-th try, which asks with the words as written, each field
+// that still broke a rule marked unchecked: no code changes an agent's
+// words on their way to a human, and the agent keeps its one way to ask.
+func (r *Runner) AdmitAsk(ctx context.Context, t Task, ask AgentAsk) (unchecked []string, err error) {
 	refs, err := botRefsOf(ctx, r.forgejo, r.cfg.Policy().Tree, t.Repository)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	key := escalateBriefKey(t.ID)
-	why := ask.Reason
+	why, field := "", "needs"
 	if ask.Kind == AskInfo {
 		why = ask.Needs
 	}
-	if _, err := pass(BriefText{Title: ask.Question, Why: why}, BriefAsk, refs, r.briefs.Try(key)); err != nil {
+	try := r.briefs.Try(key)
+	unchecked, err = passAsk(ask.Question, why, field, refs, try)
+	if err != nil {
 		r.briefs.Refused(key)
-		return err
+		return nil, err
 	}
 	r.briefs.Reset(key)
-	return nil
+	return unchecked, nil
 }
 
 // noteFiled holds the plan a running session filed through its last step's
@@ -1983,7 +1989,7 @@ func (r *Runner) checkinBlock(ctx context.Context, t Task, s sessionSpec, ns, po
 				}
 			}
 		}
-		tools := &runnerTools{r: r, taskID: t.ID, ns: ns, pod: pod, token: s.messageToken, parent: parent, ask: &ask}
+		tools := &runnerTools{r: r, taskID: t.ID, ns: ns, pod: pod, token: s.messageToken, parent: parent, head: s.startRef, ask: &ask}
 		out := r.judged(ctx, t, s, &ask, eurLeft, func(eurLeft float64) CheckInOutcome {
 			ask.Pace, ask.CostState = r.pace(ctx, t, s, lines, time.Now(), deadline), r.costState(ctx, t, limits.GateReserve())
 			row, now := r.cardNow(ctx, t, s)
@@ -2194,7 +2200,7 @@ func (r *Runner) checkinLive(ctx context.Context, t Task, s sessionSpec, ns, pod
 				Decision: CheckHandover, Reason: reason}}, false
 	}
 	ask.PR = pr
-	tools := &runnerTools{r: r, taskID: t.ID, ns: ns, pod: pod, token: s.messageToken, ask: &ask, parent: tr}
+	tools := &runnerTools{r: r, taskID: t.ID, ns: ns, pod: pod, token: s.messageToken, head: cmp.Or(wip.head, s.startRef), ask: &ask, parent: tr}
 	out := r.judged(ctx, t, s, &ask, eurLeft, func(eurLeft float64) CheckInOutcome {
 		ask.Pace, ask.CostState = r.pace(ctx, t, s, lines, started, deadline), r.costState(ctx, t, limits.GateReserve())
 		row, now := r.cardNow(ctx, t, s)
@@ -2432,16 +2438,24 @@ func checkinFacts(t Task, s sessionSpec, wip wipOutcome) string {
 
 // runnerTools is the check-in's tool set. The factoryd-side tools are
 // answered locally — the parent record's lines, card taskID's digest, its
-// steps and facts, the ask's gates — and the workspace tools are posted to
-// the worker's /tool, every answer cut at the worker's own cap.
+// steps and facts, the ask's gates, and the reads of a verdict's record,
+// step and check evidence — and the workspace tools, the file evidence
+// among them, are posted to the worker's /tool, every answer cut at the
+// worker's own cap. head is the card's head the forge holds, where a
+// check's result is read.
 type runnerTools struct {
 	r              *Runner
 	taskID         string
 	ns, pod, token string
 	parent         []byte
 	facts          string
+	head           string
 	ask            *CheckInAsk
 }
+
+// record is the session's record the transcript tools and a record
+// citation read.
+func (p *runnerTools) record() []byte { return p.parent }
 
 // clusterFacts is the reader of cluster_facts over the runner's stores.
 func (r *Runner) clusterFacts() ClusterFactsReader {
@@ -2453,7 +2467,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 	case "transcript_search":
 		query, _ := args["query"].(string)
 		var found []string
-		for _, line := range strings.Split(string(p.parent), "\n") {
+		for _, line := range recordLines(p.record()) {
 			if query != "" && strings.Contains(line, query) {
 				found = append(found, line)
 			}
@@ -2464,7 +2478,7 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		out, cut := cutToolOutput(strings.Join(found, "\n"))
 		return out, cut, nil
 	case "transcript_read":
-		lines := strings.Split(strings.TrimSuffix(string(p.parent), "\n"), "\n")
+		lines := recordLines(p.record())
 		from, to := argInt(args["from"]), argInt(args["to"])
 		if from < 1 {
 			from = 1
@@ -2515,6 +2529,37 @@ func (p *runnerTools) Tool(ctx context.Context, name string, args map[string]any
 		}
 		out, cut := cutToolOutput(string(b))
 		return out, cut, nil
+	case evidenceRecordTool:
+		line, err := recordLine(p.record(), argInt(args["record"]))
+		if err != nil {
+			return "", false, err
+		}
+		return recordEvidence(argInt(args["record"]), line), false, nil
+	case evidenceStepTool:
+		step, err := p.r.CardStep(ctx, p.taskID, argInt(args["step"]), "card_facts", func(session string, _ int) string {
+			if session != p.ask.ParentSession {
+				return ""
+			}
+			return "transcript_read (the parent session's record)"
+		})
+		if err != nil {
+			return "", false, err
+		}
+		out, cut := cutToolOutput(step)
+		return out, cut, nil
+	case evidenceCheckTool:
+		check, _ := args["check"].(string)
+		t, found, err := p.r.store.Task(ctx, p.taskID)
+		if err != nil {
+			return "", false, err
+		}
+		if !found {
+			return "", false, fmt.Errorf("no task %s", p.taskID)
+		}
+		out, err := p.r.checkEvidence(ctx, t, p.head, check)
+		return out, false, err
+	case evidenceLineTool, evidenceAbsentTool, evidenceTextAbsentTool, evidencePathsTool:
+		return p.post(ctx, name, args)
 	case "cluster_facts":
 		out, err := cardClusterFacts(ctx, p.r.clusterFacts(), p.taskID, p.ask.ParentSession, args, p.r.Clock())
 		if err != nil {

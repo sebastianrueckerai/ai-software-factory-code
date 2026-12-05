@@ -1531,10 +1531,11 @@ func (r *rig) ownCasesOf(ctx context.Context, taskID string) ([]factoryd.Case, e
 	case k.Track == policy.TrackPlan:
 		kind = factoryd.CasePlanQuestion
 	case strings.HasPrefix(bt.Escalation, factoryd.AgentAsks):
-		// an agent's question opens its own kind, its reason and offered
-		// answers the case's facts, on a card with room for a session
+		// an agent's question opens its own kind, its reason, its typed
+		// question and its offered answers the case's facts, on a card with
+		// room for a session
 		kind, facts = factoryd.CaseAgentEscalate, roomyFacts(func(f *factoryd.CaseFacts) { f.Attempts = 1 })
-		facts["reason"], facts["choices"] = bt.Escalation, bt.Choices
+		facts["reason"], facts["choices"], facts[factoryd.FactAsked] = bt.Escalation, bt.Choices, factoryd.AskFacts{Question: problem}
 	default:
 		// any other stop opens the kind its reason names, on the card's
 		// facts, as the trip opens it
@@ -1630,8 +1631,8 @@ func newRig(t *testing.T) *rig {
 			{ID: 4, Kind: "merge", TaskID: "t-m", Project: "sf/code", PRNumber: 9, Status: "pending",
 				Spec: json.RawMessage(`{"risk_class":"high","migration":true,"migrations":["internal/factoryd/migrations/0018_x.sql"],` +
 					`"verdict_summary":"adds the column safely","review":{"verdict":"approve","summary":"adds the column safely",` +
-					`"verdicts":{"internal/api.go: the handler leaks the client":{"state":"dropped","evidence":"grep finds the client closed in handler.go:40","round":1},` +
-					`"a follow-up files the docs":{"state":"remark"}}},"head_sha":"abc123",` +
+					`"verdicts":{"internal/api.go: the handler leaks the client":{"state":"dropped","why":"handler.go:40 closes it on every path","evidence":"grep finds the client closed in handler.go:40","round":1},` +
+					`"a follow-up files the docs":{"state":"remark","why":"a style preference"}}},"head_sha":"abc123",` +
 					`"failed_tests":[{"job":"test","test":"TestA","package":"p/q","kind":"failed"}],"recommendation":"Adds the column; merge it.","why_human":["the project's merge rule is human","risk class high is requires_approval"],` +
 					`"earlier_reviews":[{"verdict":"concerns","summary":"the column lacks a default","findings":["0018_x.sql: add a default"],` +
 					`"verdicts":{"0018_x.sql: add a default":{"state":"dropped","evidence":"main already held the default","round":1}}}],` +
@@ -2414,7 +2415,7 @@ func TestBoardRendersColumnsFromTheStore(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"cannot reach the database", `name="csrf" value="` + s.csrf + `"`, "load test",
+		"cannot reach the database", `name="csrf" value="` + s.csrf + `"`, `<span class="why">The card needs a server it may not rent without a human.</span>`,
 		`data-project="ai-software-factory-code"`, `<script src="/static/htmx.min.js"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -3106,7 +3107,7 @@ func TestBoardShowsApprovalCardsOfBothKinds(t *testing.T) {
 	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
 	lane := col(t, body, "Needs you")
 	for id, ask := range map[string]string{
-		"t-res": `<strong class="title">Rent a cx33 server for 5 hours at about 0.07 EUR?</strong> <span class="why">The card says what the server is for: load test.</span>`,
+		"t-res": `<strong class="title">Rent a cx33 server for 5 hours at about 0.07 EUR?</strong> <span class="why">The card needs a server it may not rent without a human.</span>`,
 		"t-m": `<strong class="title">Merge this card&#39;s pull request?</strong> ` +
 			`<span class="why">The change is high risk, and the factory&#39;s rules let only a human merge it.</span>`,
 	} {
@@ -3131,7 +3132,8 @@ func TestBoardShowsApprovalCardsOfBothKinds(t *testing.T) {
 		// card needs it, each answer's effect one line; its facts in the
 		// full brief
 		`<p class="o-question">Rent a cx33 server for 5 hours at about 0.07 EUR?</p>`,
-		`<p class="o-askwhy">The card says what the server is for: load test.</p>`,
+		`<p class="o-askwhy">The card needs a server it may not rent without a human.</p>`,
+		`<li>The agent&#39;s reason: <span class="quote">Load test.</span></li>`,
 		`<span class="effect">Rents a cx33 server for 5 hours at about 0.07 EUR.</span>`,
 		`<span class="effect">The card goes on without the resource.</span>`,
 		`action="/approvals/3/approve"`,

@@ -566,11 +566,48 @@ clock, the cheap cap, a loop (three nudges) and the agent's own asks
 decide in code. Every other trip asks the check-in, the class's
 `checkin_model` (purpose `checkin`) with read tools on the live
 workspace. It reads the trip, the guidance already delivered, the gates
-and the transcript's tail, and answers `continue` (the detector resets),
-`message` (its guidance goes into the running session through the
+and the transcript's tail, and answers `continue` (the detector resets;
+with `guidance`, the guidance goes into the running session through the
 nudge's path), `handover` (the session stops, and its note opens the
-next brief) or `human`. An unreadable answer, a note-less handover too,
-gets one repair round, then a human. A message the worker cannot take
+next brief), `replan` on a card that can be cut, or `hand_up`. Code
+refuses an answer that lacks what its decision needs: a `handover` its
+note, a `replan` its `reason`, a `hand_up` its `reason_kind` and its
+`reason`. The face of a hand-up shows the kind's own why line, and the
+reason whole in the story, under the check's name. The kind
+`change_needs_human_approval` means that the change
+touches a path of a risk class the policy reserves for a human, and code
+checks it at the call: the card's change, read from the clone against
+main, must touch such a path, else the kind is refused and the other
+kinds are named. A refused or unreadable answer gets one repair round,
+then a human. On the card whose pull request is the plan's criteria-gate
+trigger, code puts that fact before a replan's reason, so the planner
+reads it from code: "The card's pull request #N is the plan's
+criteria-gate trigger: its merge press runs the plan's criteria gate on
+its head." At a gate's return the check-in judges each finding. A
+`dropped` verdict needs its `evidence` and its `why`: one sentence on how
+the evidence takes the finding out of the way, and evidence of one
+`kind`, which code reads at the call and keeps as it read it. `line` is
+a line of a file at a ref (`path`, `line`, `ref`), read in the pod's
+clone and cut at the output cap, from a file of at most 1 MiB. `absent`
+is a path the ref lacks (`path`, `ref`). `text_absent` is a text that no
+line holds as a whole word (`text`, `ref`, and `path` for one file), as
+the `grep` tool searches. `record` is a line of the session's record by
+its number (`record`), as `transcript_read` numbers the lines: a
+command's line is kept with its command, its exit and the last 600 bytes
+of its output, any other line as its text. `step` is a step of the card
+by its number (`step`), as `card_step` shows it. `check` is a check's
+result at the head by its name (`check`), as a failed check's finding
+quotes it. Evidence that code cannot read refuses the answer, naming the
+finding, the fault and the kinds of evidence, without steering the
+check-in to `confirmed`. A refused answer gets one repair round, and an
+answer that still fails ends the check-in as unreadable, a
+checkin_failed case. A `remark` is a note on a finding that still
+stands: it needs its `why` and no evidence, the finding stays the next
+session's work, and it unblocks nothing. A `confirmed` verdict carries
+neither. Rung 1's verdicts take the same evidence, read in its checkout
+of the head and main, and the same record, step and check. The
+re-review's prompt and the board's model review show each drop with its
+why and its evidence. A message the worker cannot take
 (501, network) stops the session with the guidance as a finding
 (`redirect`). A delivered message starts every progress detector afresh
 (the diff's baseline and the nudges stay). The stuck rule: after a
@@ -733,7 +770,9 @@ session's escalation buys the next session; to a gate's, it runs the
 gate again with the same arguments (a merge keeps its approval), and a
 change request sent meanwhile goes back to the agent. One `wait` and one
 `retry` per run; a disallowed or malformed answer, a refused or failed
-call escalates. The action, the diagnosis and the recommendation go on
+call escalates. The stop's case keeps the recommendation and the answer
+it names as typed facts: the face suggests that answer where it holds
+it, with the recommendation as its grounds. The action, the diagnosis and the recommendation go on
 the alert (`detail`, verdict `noise` for `wait`, `real` otherwise,
 `resolved_by` `supervisor`) and on the timeline (`gate_supervisor`). The
 call runs beside the gate:

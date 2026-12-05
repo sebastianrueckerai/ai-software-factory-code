@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -124,10 +125,12 @@ func TestWorkflowGateEscalateOfARunningSessionWaitsForAHuman(t *testing.T) {
 	if final := h.run(t); final != "done" {
 		t.Fatalf("final = %q, finals %v", final, h.finals)
 	}
-	want := "The gate supervisor stopped RunSession (attempt 1) past its bound of 10m0s: the worker pod waits for an image it cannot pull\n" +
-		"Recommendation: check the registry pull secret"
+	want := "The gate supervisor stopped RunSession (attempt 1) past its bound of 10m0s: the worker pod waits for an image it cannot pull"
 	if len(h.escalated) != 1 || h.escalated[0] != want {
 		t.Fatalf("escalations = %q, want %q", h.escalated, want)
+	}
+	if a := h.trips[len(h.trips)-1].Asked; a == nil || !reflect.DeepEqual(*a, AskFacts{Recommendation: "check the registry pull secret"}) {
+		t.Fatalf("the stop's facts = %+v, want the recommendation typed", a)
 	}
 	if len(h.sessions) != 2 || !slices.Equal(h.sessions[1].Answers, []string{`sebastian, to "The gate supervisor stopped RunSession (attempt 1) past its bound of 10m0s: the worker pod waits for an image it cannot pull": fixed the secret`}) {
 		t.Fatalf("sessions = %+v", h.sessions)

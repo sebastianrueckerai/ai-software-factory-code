@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -21,25 +22,151 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
-func TestEvidenceShape(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		in   string
-		ok   bool
-	}{
-		{"a file and line at main", "internal/factoryd/store.go:672 at main: func (s *PGStore) TasksByPR", true},
-		{"a file and line at a commit", "store.go:672 at f92f5b6: line text", true},
-		{"a command and its output", "$ go test ./internal/factoryd/ -run TestX\nok  PASS\n", true},
-		{"empty", "", false},
-		{"a bare assertion", "it exists on main", false},
-		{"a vague place", "the method is defined somewhere", false},
-		{"a path with neither shape", "internal/factoryd/store.go at main", false},
+// dropWhy is the why of a drop as the tests' answers carry it.
+const dropWhy = `"why":"The line at main already declares the function."`
+
+// A drop's evidence is one kind, whole, and a drop and a remark carry
+// their why. Each broken shape is refused naming the finding and the
+// field, and a confirm carries neither: evidence and why on a confirm
+// are neither kept nor read.
+func TestParseCheckinAnswerChecksTheEvidenceShape(t *testing.T) {
+	ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{{Text: "a", Source: "review"}, {Text: "TasksByPR is undefined", Source: "review"}}}
+	answer := func(f2 string) string {
+		return `{"findings":[{"id":"f1","verdict":"confirmed"},{"id":"f2","` + f2 + `}],"decision":"handover","handover":"n"}`
+	}
+	const lineAtMain = `"evidence":{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"}`
+	for name, c := range map[string]struct{ verdict, fields, refusal string }{
+		"a line at main":                     {CheckDropped, "," + lineAtMain + "," + dropWhy, ""},
+		"a confirm without":                  {CheckConfirmed, ``, ""},
+		"a confirm with evidence and a why":  {CheckConfirmed, `,"evidence":{"kind":"record","record":3},"why":"Kept."`, ""},
+		"a drop without its evidence":        {CheckDropped, `,` + dropWhy, "finding f2: a dropped verdict needs its `evidence`. " + evidenceKindsText},
+		"a drop without its why":             {CheckDropped, `,` + lineAtMain, "finding f2: a dropped verdict needs its `why`: one sentence that says how the evidence takes the finding out of the way."},
+		"a two-sentence why":                 {CheckDropped, `,"evidence":{"kind":"record","record":3},"why":"One. Two."`, "finding f2: a dropped verdict needs its `why`: one sentence that says how the evidence takes the finding out of the way."},
+		"no kind":                            {CheckDropped, `,"evidence":{"path":"x.go","line":1,"ref":"head"},` + dropWhy, "finding f2: `evidence` names the kind \"\". " + evidenceKindsText},
+		"an unknown kind":                    {CheckDropped, `,"evidence":{"kind":"command","command":"go test ./..."},` + dropWhy, "finding f2: `evidence` names the kind \"command\". " + evidenceKindsText},
+		"a field of another kind":            {CheckDropped, `,"evidence":{"kind":"line","path":"x.go","line":1,"ref":"head","record":3},` + dropWhy, "finding f2: `evidence` of the kind line names `record`, which the kind does not read. " + evidenceKindsText},
+		"a line with no path":                {CheckDropped, `,"evidence":{"kind":"line","line":3,"ref":"head"},` + dropWhy, "finding f2: `evidence` names no `path`. " + evidenceKindsText},
+		"line 0":                             {CheckDropped, `,"evidence":{"kind":"line","path":"x.go","ref":"head"},` + dropWhy, "finding f2: `evidence` names `line` 0. A line number starts at 1. " + evidenceKindsText},
+		"a commit as the ref":                {CheckDropped, `,"evidence":{"kind":"line","path":"x.go","line":3,"ref":"f92f5b6"},` + dropWhy, "finding f2: `evidence` names `ref` \"f92f5b6\". The ref is head or main. " + evidenceKindsText},
+		"a path outside the repository":      {CheckDropped, `,"evidence":{"kind":"absent","path":"../x.go","ref":"head"},` + dropWhy, "finding f2: `evidence` names the `path` \"../x.go\", which is no path inside the repository. " + evidenceKindsText},
+		"a text absent with no text":         {CheckDropped, `,"evidence":{"kind":"text_absent","ref":"head"},` + dropWhy, "finding f2: `evidence` names no `text`. " + evidenceKindsText},
+		"record 0":                           {CheckDropped, `,"evidence":{"kind":"record","record":0},` + dropWhy, "finding f2: `evidence` names `record` 0. A line of the record starts at 1. " + evidenceKindsText},
+		"a remark without its why":           {CheckRemark, ``, "finding f2: a remark needs its `why`: one sentence of note on the finding."},
+		"a remark with evidence":             {CheckRemark, `,"evidence":{"kind":"record","record":3},"why":"A style preference, not a defect."`, "finding f2: a remark is a note on a finding that still stands: it carries its `why` and no `evidence`."},
+		"an evidence that is not one object": {CheckDropped, `,"evidence":"x.go:3 at head",` + dropWhy, "finding f2: `evidence` is not one object with its `kind`: \"x.go:3 at head\". " + evidenceKindsText},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			if got := evidenceOK(c.in); got != c.ok {
-				t.Errorf("evidenceOK(%q) = %v, want %v", c.in, got, c.ok)
+		t.Run(name, func(t *testing.T) {
+			a, err := parseCheckinAnswer(answer(`verdict":"`+c.verdict+`"`+c.fields), ask)
+			if got := fmt.Sprint(err); c.refusal == "" && err != nil || c.refusal != "" && got != c.refusal {
+				t.Fatalf("refusal = %v, want %q", err, c.refusal)
+			}
+			if c.refusal != "" {
+				return
+			}
+			got := a.Findings[1]
+			switch c.verdict {
+			case CheckConfirmed:
+				if !got.Evidence.zero() || got.Why != "" {
+					t.Fatalf("a confirm kept evidence %+v or why %q", got.Evidence, got.Why)
+				}
+			case CheckRemark:
+				if got.Why != "A style preference, not a defect." {
+					t.Fatalf("a remark's why = %q", got.Why)
+				}
+			default:
+				if got.Evidence.Kind != EvidenceLine && got.Evidence.Kind != EvidenceRecord || got.Why != "The line at main already declares the function." {
+					t.Fatalf("a drop kept evidence %+v and why %q", got.Evidence, got.Why)
+				}
 			}
 		})
+	}
+}
+
+// Code reads a drop's evidence at the call, whatever its kind, and the
+// verdict keeps what code read with its why. Evidence code cannot read
+// refuses the answer, naming the finding, the fault and the kinds of
+// evidence there are. Only a drop's evidence is read: a confirm's is not.
+func TestCheckinReadsTheCitedEvidenceAtTheCall(t *testing.T) {
+	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-1", Findings: []CheckFinding{{Text: "TasksByPR is undefined", Source: "review"}}}
+	wrong := `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"kind":"line","path":"internal/factoryd/store.go","line":9999,"ref":"main"},` + dropWhy + `}],"decision":"reverify"}`
+	right := `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"},` + dropWhy + `}],"decision":"reverify"}`
+	line := "internal/factoryd/store.go:672 at main 5aea164: func (s *PGStore) TasksByPR(ctx context.Context) {"
+	tools := evidenceTools{"evidence_line line:672 path:internal/factoryd/store.go ref:main": line}
+	chat := &scriptedChat{answers: []CheckinResponse{{Text: wrong}, {Text: right}}}
+	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, tools, 12, 1.5, 1, 2000, time.Hour)
+	if out.Decision != ActReverify || chat.calls != 2 {
+		t.Fatalf("outcome %q after %d calls, want the reverify read after one repair", out.Decision, chat.calls)
+	}
+	if got := out.Verdicts["TasksByPR is undefined"]; got.State != CheckDropped || got.Evidence != line || got.Why != "The line at main already declares the function." {
+		t.Fatalf("verdict = %+v, want the drop on the line the clone holds, with its why", got)
+	}
+	want := "finding f1: `evidence` cites no line that the ref holds (internal/factoryd/store.go has 700 lines at main 5aea164, not 9999). Cite evidence that a tool showed you. " + evidenceKindsText
+	if !strings.Contains(chat.gots[1].Input, want) {
+		t.Fatalf("the repair round lacks %q:\n%s", want, chat.gots[1].Input)
+	}
+	if strings.Contains(chat.gots[1].Input, "answer `confirmed`") {
+		t.Fatalf("the repair round steers the model to confirm a finding whose evidence was refused:\n%s", chat.gots[1].Input)
+	}
+
+	// a record citation: code reads the line by its number and keeps its command, exit and output tail
+	record := strings.Join([]string{`{"kind":"model_call"}`, `{"kind":"command","detail":{"command":"go build ./...","exit":1,"output":"FAIL"}}`}, "\n")
+	ran := `{"findings":[{"id":"f1","verdict":"dropped","evidence":{"kind":"record","record":2},` + dropWhy + `}],"decision":"reverify"}`
+	tools = evidenceTools{"evidence_record record:2": "record 2: $ go build ./...\n(exit 1)\nFAIL"}
+	out = new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, []byte(record), &scriptedChat{answers: []CheckinResponse{{Text: ran}}}, tools, 12, 1.5, 1, 2000, time.Hour)
+	if got := out.Verdicts["TasksByPR is undefined"]; got.Evidence != "record 2: $ go build ./...\n(exit 1)\nFAIL" {
+		t.Fatalf("verdict = %+v, want the record line code read", got)
+	}
+
+	// a confirm's evidence is not read: the tools would refuse it
+	confirmed := `{"findings":[{"id":"f1","verdict":"confirmed","evidence":{"kind":"line","path":"gone.go","line":1,"ref":"head"}}],"decision":"handover","handover":"n"}`
+	out = new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, &scriptedChat{answers: []CheckinResponse{{Text: confirmed}}}, evidenceTools{}, 12, 1.5, 1, 2000, time.Hour)
+	if out.Decision != CheckHandover || out.Verdicts["TasksByPR is undefined"].State != CheckConfirmed {
+		t.Fatalf("outcome %+v, want the confirm read without its evidence", out)
+	}
+}
+
+// evidenceTools answers the reads of a verdict's evidence from its texts,
+// each by its tool and what it cites, and refuses the rest as a 700-line
+// file does.
+type evidenceTools map[string]string
+
+func (l evidenceTools) Tool(_ context.Context, name string, args map[string]any) (string, bool, error) {
+	keys := slices.Sorted(maps.Keys(args))
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = k + ":" + fmt.Sprint(args[k])
+	}
+	key := name + " " + strings.Join(parts, " ")
+	if out, ok := l[key]; ok {
+		return out, false, nil
+	}
+	if name == evidenceLineTool {
+		return "", false, fmt.Errorf("%s has 700 lines at %s 5aea164, not %s", args["path"], args["ref"], args["line"])
+	}
+	return "", false, errors.New("no evidence reads so")
+}
+
+// A record line a verdict cites is kept as the record shows it: a
+// command with its command, its exit and the tail of its output, its
+// exit not recorded when the record holds none, and any other line as
+// its text.
+func TestRecordEvidenceKeepsTheCommandWithItsExitAndOutput(t *testing.T) {
+	got := recordEvidence(4, `{"time":"2026-12-03T10:02:00Z","kind":"command","detail":{"command":"go test ./internal/factoryd/","exit":0,"output":"ok  \tfactoryd\t3.1s\n"}}`)
+	if want := "record 4: $ go test ./internal/factoryd/\n(exit 0)\nok  \tfactoryd\t3.1s"; got != want {
+		t.Fatalf("recordEvidence = %q, want %q", got, want)
+	}
+	if got := recordEvidence(5, `{"kind":"command","detail":{"command":"go vet ./...","output":"..."}}`); got != "record 5: $ go vet ./...\n(exit not recorded)\n..." {
+		t.Fatalf("a command without an exit = %q, want the exit not recorded", got)
+	}
+	if got := recordEvidence(6, `{"kind":"tool_call","detail":{"tool":"read"}}`); got != `record 6: {"kind":"tool_call","detail":{"tool":"read"}}` {
+		t.Fatalf("a tool call's line = %q, want it as the record shows it", got)
+	}
+	record := []byte("one\ntwo\n")
+	if got := recordLines(record); len(got) != 2 || got[0] != "1 one" || got[1] != "2 two" {
+		t.Fatalf("recordLines = %q, want each line by its number", got)
+	}
+	if _, err := recordLine(record, 3); err == nil || err.Error() != "the session's record holds 2 lines, not 3" {
+		t.Fatalf("a line past the record = %v, want it refused", err)
 	}
 }
 
@@ -54,14 +181,6 @@ func TestVerdictGuards(t *testing.T) {
 		ok       bool
 		want     map[string]CheckVerdict
 	}{
-		{
-			name:     "a drop without evidence is no drop",
-			findings: []CheckFinding{{Text: "TasksByPR is undefined"}},
-			verdicts: map[string]CheckVerdict{"TasksByPR is undefined": {State: CheckDropped, Evidence: "it exists on main"}},
-			sessions: 1,
-			ok:       true,
-			want:     map[string]CheckVerdict{"TasksByPR is undefined": {State: CheckConfirmed, Evidence: "drop without evidence: TasksByPR is undefined"}},
-		},
 		{
 			name:     "a finding dropped again after a drop goes to the human",
 			findings: []CheckFinding{{Text: "the handler leaks", PriorDropped: 1}},
@@ -371,21 +490,22 @@ func (t scriptedTools) Tool(_ context.Context, name string, _ map[string]any) (s
 }
 
 func TestCheckinRunnerDropsWithEvidence(t *testing.T) {
-	goodDrop := "internal/factoryd/store.go:672 at main: func (s *PGStore) TasksByPR"
+	goodDrop := `{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"},` + dropWhy
+	cited := "internal/factoryd/store.go:672 at main 5aea164: func (s *PGStore) TasksByPR {"
 	grepOut := "internal/factoryd/store.go:672:func (s *PGStore) TasksByPR {"
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-parent-9",
 		Findings: []CheckFinding{{Text: "TasksByPR is undefined", Source: "review"}}}
 	chat := &scriptedChat{answers: []CheckinResponse{
 		{ToolName: "grep", ToolArgs: map[string]any{"pattern": "TasksByPR"}, UsageEUR: 0.25},
-		{Text: `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":"` + goodDrop + `"}],"decision":"handover","handover":"the finding is false; build and test as usual"}`, UsageEUR: 0.5},
+		{Text: `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":` + goodDrop + `}],"decision":"handover","handover":"the finding is false; build and test as usual"}`, UsageEUR: 0.5},
 	}}
 	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, []byte("the tail"), chat,
-		scriptedTools{out: map[string]string{"grep": grepOut}}, 12, 1.5, 1, 2000, time.Hour)
+		scriptedTools{out: map[string]string{"grep": grepOut, evidenceLineTool: cited}}, 12, 1.5, 1, 2000, time.Hour)
 	if out.Decision != CheckHandover {
 		t.Fatalf("decision = %q, want handover", out.Decision)
 	}
 	v, ok := out.Verdicts["TasksByPR is undefined"]
-	if !ok || v.State != CheckDropped || v.Evidence != goodDrop {
+	if !ok || v.State != CheckDropped || v.Evidence != cited {
 		t.Fatalf("verdict = %+v, want dropped with its evidence kept", v)
 	}
 	if out.Handover != "the finding is false; build and test as usual" {
@@ -427,7 +547,7 @@ func TestCheckinRunnerDropsWithEvidence(t *testing.T) {
 	}
 
 	t.Run("the handover is cut at the cap", func(t *testing.T) {
-		chat := &scriptedChat{answers: []CheckinResponse{{Text: `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":"` + goodDrop + `"}],"decision":"handover","handover":"` + strings.Repeat("k", 2500) + `"}`}}}
+		chat := &scriptedChat{answers: []CheckinResponse{{Text: `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":` + goodDrop + `}],"decision":"handover","handover":"` + strings.Repeat("k", 2500) + `"}`}}}
 		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 		if n := utf8.RuneCountInString(out.Handover); n != 2000 {
 			t.Fatalf("handover holds %d runes, want the cap's 2000 runes", n)
@@ -436,7 +556,7 @@ func TestCheckinRunnerDropsWithEvidence(t *testing.T) {
 }
 
 func TestCheckinRunnerGuardsUpgradeToHuman(t *testing.T) {
-	goodDrop := "internal/factoryd/store.go:672 at main: func (s *PGStore) TasksByPR"
+	goodDrop := `{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"},` + dropWhy
 	for _, c := range []struct {
 		name    string
 		finding CheckFinding
@@ -452,7 +572,7 @@ func TestCheckinRunnerGuardsUpgradeToHuman(t *testing.T) {
 		{
 			name:    "dropped again after a drop",
 			finding: CheckFinding{Text: "the handler leaks", PriorDropped: 1},
-			answer:  `{"findings":[{"text":"the handler leaks","verdict":"dropped","evidence":"` + goodDrop + `"}],"decision":"handover","handover":"still false"}`,
+			answer:  `{"findings":[{"text":"the handler leaks","verdict":"dropped","evidence":` + goodDrop + `}],"decision":"handover","handover":"still false"}`,
 			reason:  "re-raised after a drop",
 		},
 	} {
@@ -486,7 +606,7 @@ func TestCheckinRunnerRefusedCallsEndTheConversation(t *testing.T) {
 }
 
 func TestCheckinRunnerFinalAnswerShape(t *testing.T) {
-	goodDrop := "internal/factoryd/store.go:672 at main: func (s *PGStore) TasksByPR"
+	goodDrop := `{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"},` + dropWhy
 	ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{
 		{Text: "TasksByPR is undefined", Source: "review"},
 		{Text: "no test covers the handler", Source: "review"},
@@ -509,18 +629,18 @@ func TestCheckinRunnerFinalAnswerShape(t *testing.T) {
 		unreadable(t, "the finding is false, take my word", "not one JSON object")
 	})
 	t.Run("an unknown finding", func(t *testing.T) {
-		unreadable(t, `{"findings":[{"text":"a finding never raised","verdict":"confirmed"}],"decision":"handover"}`, `unknown finding "a finding never raised"`)
+		unreadable(t, `{"findings":[{"text":"a finding never raised","verdict":"confirmed"}],"decision":"handover","handover":"n"}`, `unknown finding "a finding never raised"`)
 	})
 	t.Run("an unknown verdict", func(t *testing.T) {
-		unreadable(t, `{"findings":[{"text":"TasksByPR is undefined","verdict":"maybe"}],"decision":"handover"}`, `unknown verdict "maybe"`)
+		unreadable(t, `{"findings":[{"text":"TasksByPR is undefined","verdict":"maybe"}],"decision":"handover","handover":"n"}`, `unknown verdict "maybe"`)
 	})
 	t.Run("a verdict missing for a finding the ask named", func(t *testing.T) {
-		unreadable(t, `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":"`+goodDrop+`"}],"decision":"handover"}`, `no verdict for "no test covers the handler"`)
+		unreadable(t, `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":`+goodDrop+`}],"decision":"handover","handover":"n"}`, `no verdict for "no test covers the handler"`)
 	})
 	t.Run("one repair round", func(t *testing.T) {
 		chat := &scriptedChat{answers: []CheckinResponse{
 			{Text: "not json"},
-			{Text: `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":"` + goodDrop + `"},{"text":"no test covers the handler","verdict":"confirmed"}],"decision":"handover","handover":"drop one, fix the other"}`},
+			{Text: `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":` + goodDrop + `},{"text":"no test covers the handler","verdict":"confirmed"}],"decision":"handover","handover":"drop one, fix the other"}`},
 		}}
 		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 		if out.Decision != CheckHandover || out.Verdicts["no test covers the handler"].State != CheckConfirmed {
@@ -531,7 +651,7 @@ func TestCheckinRunnerFinalAnswerShape(t *testing.T) {
 		}
 	})
 	t.Run("a mixed dropped_all is a handover", func(t *testing.T) {
-		chat := &scriptedChat{answers: []CheckinResponse{{Text: `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":"` + goodDrop + `"},{"text":"no test covers the handler","verdict":"confirmed"}],"decision":"reverify"}`}}}
+		chat := &scriptedChat{answers: []CheckinResponse{{Text: `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":` + goodDrop + `},{"text":"no test covers the handler","verdict":"confirmed"}],"decision":"reverify"}`}}}
 		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
 		if out.Decision != CheckHandover {
 			t.Fatalf("decision = %q, want handover: a set with a finding left standing verifies nothing", out.Decision)
@@ -580,8 +700,8 @@ func TestParseCheckinAnswerNamesTheFinding(t *testing.T) {
 	})
 	t.Run("an answer naming a finding the ask never carried still fails", func(t *testing.T) {
 		for _, answer := range []string{
-			`{"findings":[{"id":"f2","verdict":"confirmed"}],"decision":"handover"}`,
-			`{"findings":[{"id":"f2","text":"a finding never raised","verdict":"confirmed"}],"decision":"handover"}`,
+			`{"findings":[{"id":"f2","verdict":"confirmed"}],"decision":"handover","handover":"n"}`,
+			`{"findings":[{"id":"f2","text":"a finding never raised","verdict":"confirmed"}],"decision":"handover","handover":"n"}`,
 		} {
 			if _, err := parseCheckinAnswer(answer, ask); err == nil || !strings.Contains(err.Error(), "unknown finding") {
 				t.Errorf("answer %s: err = %v, want the unknown finding", answer, err)
@@ -645,7 +765,7 @@ func TestCheckinLastCallForcesTheAnswerTool(t *testing.T) {
 // same outcome as the same JSON as text, and the answer tool itself is
 // never executed through the pod's tools.
 func TestCheckinAnswerToolCallParsesNeverRuns(t *testing.T) {
-	answerJSON := `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":"store.go at main"},{"text":"no test covers the handler","verdict":"confirmed"}],"decision":"handover","handover":"drop one, fix the other"}`
+	answerJSON := `{"findings":[{"text":"TasksByPR is undefined","verdict":"dropped","evidence":{"kind":"line","path":"store.go","line":1,"ref":"main"},"why":"store.go declares it at main."},{"text":"no test covers the handler","verdict":"confirmed"}],"decision":"handover","handover":"drop one, fix the other"}`
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-parent-9", Findings: []CheckFinding{
 		{Text: "TasksByPR is undefined", Source: "review"},
 		{Text: "no test covers the handler", Source: "review"},
@@ -707,8 +827,8 @@ func TestCheckinUnreadableLastAnswerSaysSo(t *testing.T) {
 	}
 }
 
-// At the session moment a handover with no note is the shape of a refused
-// call: the repair round asks again, and the handover with its note stands.
+// A handover with no note is the shape of a refused session call: the
+// repair round asks again, and the handover with its note stands.
 func TestCheckinSessionHandoverNeedsItsNote(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInSession, ParentSession: "s-live-1", Trip: &TripReport{Detector: TripChurn}}
 	chat := &scriptedChat{answers: []CheckinResponse{
@@ -811,13 +931,13 @@ func TestRunnerTools(t *testing.T) {
 		worker.mu.Unlock()
 	}
 
-	if out, cut, err := tools.Tool(t.Context(), "transcript_search", map[string]any{"query": "beta"}); out != "beta" || cut || err != nil {
+	if out, cut, err := tools.Tool(t.Context(), "transcript_search", map[string]any{"query": "beta"}); out != "2 beta" || cut || err != nil {
 		t.Fatalf("search = (%q, %v, %v), want the matching line", out, cut, err)
 	}
 	if out, _, _ := tools.Tool(t.Context(), "transcript_search", map[string]any{"query": "zzz"}); out != `no line of the record holds "zzz" (the match is exact and case-sensitive)` {
 		t.Fatalf("search without a match = %q, want the miss said, never an empty answer", out)
 	}
-	if out, cut, err := tools.Tool(t.Context(), "transcript_read", map[string]any{"from": 2.0, "to": 3.0}); out != "beta\ngamma" || cut || err != nil {
+	if out, cut, err := tools.Tool(t.Context(), "transcript_read", map[string]any{"from": 2.0, "to": 3.0}); out != "2 beta\n3 gamma" || cut || err != nil {
 		t.Fatalf("read = (%q, %v, %v), want the span's lines", out, cut, err)
 	}
 	if _, _, err := tools.Tool(t.Context(), "transcript_read", map[string]any{"from": 9.0, "to": 12.0}); err == nil ||
@@ -1024,8 +1144,8 @@ func TestCheckinSystemOffersRepeatsOnlyWithPriors(t *testing.T) {
 func TestCheckinRepairsALastCallRefusal(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-1", Findings: []CheckFinding{{Text: "f", Source: "review"}}}
 	chat := &scriptedChat{answers: []CheckinResponse{
-		{Text: `{"findings":[{"id":"f1","verdict":"confirmed","evidence":"e","repeats":"f2"}],"decision":"handover","handover":"n"}`},
-		{Text: `{"findings":[{"id":"f1","verdict":"confirmed","evidence":"e"}],"decision":"handover","handover":"n"}`},
+		{Text: `{"findings":[{"id":"f1","verdict":"confirmed","repeats":"f2"}],"decision":"handover","handover":"n"}`},
+		{Text: `{"findings":[{"id":"f1","verdict":"confirmed"}],"decision":"handover","handover":"n"}`},
 	}}
 	out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil, chat, scriptedTools{}, 1, 1.5, 1, 2000, time.Hour)
 	if out.Decision != CheckHandover || chat.calls != 2 {
@@ -1054,9 +1174,19 @@ func TestParseCheckinAnswerMoments(t *testing.T) {
 	if err != nil || len(a.Findings) != 0 {
 		t.Fatalf("handover = (%+v, %v), want it to parse with no findings", a, err)
 	}
-	for _, text := range []string{`{"decision":"handover","reason":"stuck"}`, `{"decision":"handover","handover":" "}`} {
-		if _, err := parseCheckinAnswer(text, session); err == nil || err.Error() != "a handover needs the note to the next session" {
-			t.Errorf("the session ask's %s = %v, want the missing note named", text, err)
+	for _, ask := range []*CheckInAsk{session, {Moment: CheckInDead, ParentSession: "s-dead-1"}, {Moment: CheckInGate}} {
+		for _, text := range []string{`{"decision":"handover","reason":"stuck"}`, `{"decision":"handover","handover":" "}`} {
+			if _, err := parseCheckinAnswer(text, ask); err == nil || err.Error() != "a handover needs the note to the next session" {
+				t.Errorf("the %s ask's %s = %v, want the missing note named", ask.Moment, text, err)
+			}
+		}
+		for text, want := range map[string]string{
+			`{"decision":"hand_up","reason":"the plan and the card disagree"}`:  "a hand_up needs its `reason_kind`: goal_conflict, spend_above_policy, change_needs_human_approval, access_factory_lacks",
+			`{"decision":"hand_up","reason_kind":"goal_conflict","reason":" "}`: "a hand_up needs its `reason`: why only a human can act, in one sentence for a human",
+		} {
+			if _, err := parseCheckinAnswer(text, ask); err == nil || err.Error() != want {
+				t.Errorf("the %s ask's %s = %v, want %q", ask.Moment, text, err, want)
+			}
 		}
 	}
 	for _, text := range []string{
@@ -1151,7 +1281,7 @@ func TestParseCheckinAnswerRefusesOutsideItsEnums(t *testing.T) {
 // the conflict.
 func TestGateCheckinOffersNoReverifyOnAMergeConflict(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{{Text: "f", Source: "review"}}}
-	dropped := `{"findings":[{"text":"f","verdict":"dropped","evidence":"internal/factoryd/store.go:672 at main: func (s *PGStore) TasksByPR"}],"decision":"reverify"}`
+	dropped := `{"findings":[{"text":"f","verdict":"dropped","evidence":{"kind":"line","path":"internal/factoryd/store.go","line":672,"ref":"main"},` + dropWhy + `}],"decision":"reverify"}`
 	if _, err := parseCheckinAnswer(dropped, ask); err != nil {
 		t.Fatalf("no conflict: the reverify = %v, want it taken", err)
 	}
@@ -1169,72 +1299,35 @@ func TestGateCheckinOffersNoReverifyOnAMergeConflict(t *testing.T) {
 	}
 }
 
-// A replan on a card holding the gate-trigger PR is refused unless its
-// reason names the pull request and the gate consequence; a compliant
-// reason passes; continue, handover and hand_up pass the guard unchanged;
-// a card with no open PR is unaffected. A refusal quotes the rule so the
-// model answers again — never a silent flip to continue.
-func TestReplanAnswerNamesPRAndGate(t *testing.T) {
-	gateAsk := &CheckInAsk{Moment: CheckInSession, ParentSession: "s-live-9", Replan: true,
-		Trip: &TripReport{Detector: "session_end", Detail: "the session's turn ended"},
-		PR:   &CheckInPRFacts{Number: 1946, Checks: ChecksSuccess, GateTrigger: true}}
-	noPRAsk := &CheckInAsk{Moment: CheckInSession, ParentSession: "s-live-10", Replan: true,
-		PR: &CheckInPRFacts{Number: 12, Checks: ChecksSuccess}}
-
-	t.Run("a reason omitting the PR is refused with the rule named", func(t *testing.T) {
-		answer := `{"decision":"replan","reason":"the plan needs a smaller change"}`
-		_, err := parseCheckinAnswer(answer, gateAsk)
-		if err == nil || !strings.Contains(err.Error(), "must name the pull request and that the criteria gate runs at the merge press") {
-			t.Fatalf("the omitting replan = %v, want the rule quoted", err)
-		}
-		if !strings.Contains(err.Error(), "#1946") {
-			t.Fatalf("the refusal %v, want the PR named", err)
-		}
-	})
-	t.Run("a reason omitting the gate consequence is refused", func(t *testing.T) {
-		answer := `{"decision":"replan","reason":"split the work; see PR #1946"}`
-		if _, err := parseCheckinAnswer(answer, gateAsk); err == nil ||
-			!strings.Contains(err.Error(), "must name the pull request and that the criteria gate runs at the merge press") {
-			t.Fatalf("the PR-only replan = %v, want the rule quoted", err)
-		}
-	})
-	t.Run("a compliant reason passes", func(t *testing.T) {
-		answer := `{"decision":"replan","reason":"PR #1946 is the criteria-gate trigger and the criteria gate runs at its merge press; the change must be cut smaller first"}`
-		a, err := parseCheckinAnswer(answer, gateAsk)
-		if err != nil || a.Decision != CheckReplan {
-			t.Fatalf("the compliant replan = (%+v, %v), want it to parse", a, err)
-		}
-	})
-	t.Run("a no-PR card passes unchanged", func(t *testing.T) {
-		a, err := parseCheckinAnswer(`{"decision":"replan","reason":"the plan needs a smaller change"}`, noPRAsk)
-		if err != nil || a.Decision != CheckReplan {
-			t.Fatalf("the no-PR replan = (%+v, %v), want it to pass unchanged", a, err)
-		}
-	})
-	t.Run("continue, handover and hand_up pass the guard unchanged", func(t *testing.T) {
-		for _, answer := range []string{
-			`{"decision":"continue","guidance":"keep going"}`,
-			`{"decision":"handover","handover":"the state is on the branch"}`,
-			`{"decision":"hand_up","reason_kind":"change_needs_human_approval","reason":"r"}`,
-		} {
-			if _, err := parseCheckinAnswer(answer, gateAsk); err != nil {
-				t.Errorf("the gate-trigger ask refused %s: %v", answer, err)
+// A replan's reason holds the model's words alone, and code puts the
+// card's gate fact before them: on the plan's criteria-gate trigger the
+// planner reads the pull request's number and the gate its merge press
+// runs, the record keeps what the check-in wrote, and a pull request that
+// is not the trigger, or none, adds nothing.
+func TestReplanReasonNamesTheGateTriggerFromCode(t *testing.T) {
+	answer := `{"decision":"replan","reason":"the rest of the card is two packages"}`
+	for name, c := range map[string]struct {
+		pr   *CheckInPRFacts
+		want string
+	}{
+		"the trigger": {&CheckInPRFacts{Number: 1946, Checks: ChecksSuccess, GateTrigger: true},
+			"The card's pull request #1946 is the plan's criteria-gate trigger: its merge press runs the plan's criteria gate on its head. the rest of the card is two packages"},
+		"no trigger": {&CheckInPRFacts{Number: 12, Checks: ChecksSuccess}, "the rest of the card is two packages"},
+		"no PR":      {nil, "the rest of the card is two packages"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ask := &CheckInAsk{Moment: CheckInSession, ParentSession: "s-live-9", Replan: true,
+				Trip: &TripReport{Detector: TripSize, Detail: "the card's remaining work against its bounds"}, PR: c.pr}
+			out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", ask, nil,
+				&scriptedChat{answers: []CheckinResponse{{Text: answer}}}, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
+			if out.Decision != CheckReplan || out.Reason != c.want {
+				t.Fatalf("outcome (%q, %q), want (replan, %q)", out.Decision, out.Reason, c.want)
 			}
-		}
-	})
-	t.Run("a refusal makes the check-in answer again with the rule quoted", func(t *testing.T) {
-		chat := &scriptedChat{answers: []CheckinResponse{
-			{Text: `{"decision":"replan","reason":"the plan needs a smaller change"}`},
-			{Text: `{"decision":"replan","reason":"PR #1946 is the criteria-gate trigger and the criteria gate runs at its merge press; the change must be cut smaller first"}`},
-		}}
-		out := new(Runner).runCheckin(context.Background(), "t-1", "checkin", gateAsk, nil, chat, scriptedTools{}, 12, 1.5, 1, 2000, time.Hour)
-		if out.Decision != CheckReplan || chat.calls != 2 {
-			t.Fatalf("outcome %q after %d calls, want the replan read after the rule was quoted", out.Decision, chat.calls)
-		}
-		if !strings.Contains(chat.gots[len(chat.gots)-1].Input, "must name the pull request and that the criteria gate runs at the merge press") {
-			t.Fatal("the repair round did not carry the rule")
-		}
-	})
+			if out.Record.Reason != "the rest of the card is two packages" {
+				t.Fatalf("the record's reason = %q, want the check-in's words", out.Record.Reason)
+			}
+		})
+	}
 }
 
 // No moment's check-in has a tool that runs a command: a judge needs no
@@ -1617,7 +1710,7 @@ func TestCheckinAnswerRepeatsCountTowardTheBound(t *testing.T) {
 		Findings: []CheckFinding{{Text: "the guard drops the row", Source: "review"}},
 		Priors:   []PriorFinding{{ID: earlier, Text: "notRunRow skips the audit row", Confirmed: 2}}}
 	answer := func(repeats string) string {
-		return `{"findings":[{"id":"f1","verdict":"confirmed","evidence":"workflow_stages.go:776 at head","repeats":"` + repeats + `"}],"decision":"handover","handover":"fix it"}`
+		return `{"findings":[{"id":"f1","verdict":"confirmed","evidence":{"kind":"line","path":"workflow_stages.go","line":776,"ref":"head"},"repeats":"` + repeats + `"}],"decision":"handover","handover":"fix it"}`
 	}
 	a, err := parseCheckinAnswer(answer(strings.ToUpper(earlier)), ask)
 	if err != nil {
@@ -1641,12 +1734,12 @@ func TestCheckinAnswerRepeatsCountTowardTheBound(t *testing.T) {
 func TestCheckinAnswerRepeatsRefusesAnUnknownID(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, Findings: []CheckFinding{{Text: "x"}},
 		Priors: []PriorFinding{{ID: "0123456789ab", Text: "old"}, {ID: "ba9876543210", Text: "older"}}}
-	_, err := parseCheckinAnswer(`{"findings":[{"id":"f1","verdict":"confirmed","repeats":"ffffffffffff"}],"decision":"handover"}`, ask)
+	_, err := parseCheckinAnswer(`{"findings":[{"id":"f1","verdict":"confirmed","repeats":"ffffffffffff"}],"decision":"handover","handover":"n"}`, ask)
 	if err == nil || err.Error() != `unknown repeats "ffffffffffff"; earlier findings you may name: 0123456789ab, ba9876543210` {
 		t.Fatalf("err = %v, want the unknown id and the ids it may use", err)
 	}
 	ask.Priors = nil
-	_, err = parseCheckinAnswer(`{"findings":[{"id":"f1","verdict":"confirmed","repeats":"0123456789ab"}],"decision":"handover"}`, ask)
+	_, err = parseCheckinAnswer(`{"findings":[{"id":"f1","verdict":"confirmed","repeats":"0123456789ab"}],"decision":"handover","handover":"n"}`, ask)
 	if err == nil || !strings.Contains(err.Error(), "there are no earlier findings") {
 		t.Fatalf("err = %v, want the absence of earlier findings said", err)
 	}

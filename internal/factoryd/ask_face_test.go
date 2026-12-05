@@ -25,3 +25,16 @@ func (s *fakeStore) face(taskID string, caseID int64, kind CaseKind, comment int
 		panic(err)
 	}
 }
+
+// agentFace is face of an agent's escalation that asks question: its case
+// keeps the question typed, as the trip opens it.
+func (s *fakeStore) agentFace(taskID string, caseID int64, comment int64, question string, at time.Time, choices ...string) {
+	if !slices.ContainsFunc(s.cases, func(c Case) bool { return c.ID == caseID }) {
+		facts := map[string]any{"reason": AgentAsks + question, "face": AgentAsks + question, FactAsked: AskFacts{Question: question}}
+		if len(choices) > 0 {
+			facts["choices"] = choices
+		}
+		s.cases = append(s.cases, Case{ID: caseID, TaskID: taskID, Kind: CaseAgentEscalate, Status: CaseAtHuman, OpenedAt: at, Problem: question, Facts: facts})
+	}
+	s.face(taskID, caseID, CaseAgentEscalate, comment, AgentAsks+question, at, choices...)
+}

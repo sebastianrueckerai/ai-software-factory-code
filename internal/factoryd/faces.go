@@ -58,15 +58,16 @@ type Answer struct {
 }
 
 // Story is what a face tells in short lines: what was planned or
-// promised, what happened, what is left, and a writer's view whose words
-// pick none of the answers, named with its writer.
-type Story struct{ Planned, Happened, Left, View string }
+// promised, what happened, what is left, a writer's view whose words pick
+// none of the answers, named with its writer, and the reason a model
+// wrote for the stop, quoted whole with its writer.
+type Story struct{ Planned, Happened, Left, View, Reason string }
 
 // without is story s with no line that repeats one of shown, up to the
 // mark that ends it.
 func (s Story) without(shown ...string) Story {
 	bare := func(t string) string { return strings.TrimRight(strings.TrimSpace(t), ".?!") }
-	for _, l := range []*string{&s.Planned, &s.Happened, &s.Left, &s.View} {
+	for _, l := range []*string{&s.Planned, &s.Happened, &s.Left, &s.View, &s.Reason} {
 		if slices.ContainsFunc(shown, func(t string) bool { return bare(t) == bare(*l) }) {
 			*l = ""
 		}
@@ -327,7 +328,7 @@ func FaceOf(c Case, f Facts) AskFace {
 		face.Story = spec.Story(f).without(face.Ask, face.Why)
 	}
 	if f.Kind != question {
-		face.Story.Happened = asks(question) + agentWhole(f)
+		face.Story.Happened = agentWhole(f, asks(question))
 	}
 	var answers []Answer
 	for _, key := range spec.Answers(f) {

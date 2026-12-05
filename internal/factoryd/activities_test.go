@@ -2307,9 +2307,9 @@ func TestReconcileEndsTheAnswersAtTheNextStage(t *testing.T) {
 func TestReconcileRebuildsTheAnswers(t *testing.T) {
 	r, store, _ := newActivityRunner(t, withStatus(prTask, "waiting-human"), &prForgejo{})
 	at := time.Date(2026, 10, 14, 8, 0, 0, 0, time.UTC)
-	store.face("t1", 1, CaseAgentEscalate, 600, "The agent asks: Which file?\nWhy: open", at)
-	store.face("t1", 2, CaseAgentEscalate, 603, "The agent asks: Which text?\nWhy: open", at, "hello", "bye")
-	store.face("t1", 2, CaseAgentEscalate, 604, "The agent asks: Which text?\nWhy: open", at)
+	store.agentFace("t1", 1, 600, "Which file?", at)
+	store.agentFace("t1", 2, 603, "Which text?", at, "hello", "bye")
+	store.agentFace("t1", 2, 604, "Which text?", at)
 	for _, e := range []IntakeEvent{
 		{Kind: "issue_comment", Author: "sebastian", Body: "before", CommentID: 500, Trusted: true, Signalled: true},
 		{Kind: "issue_comment", Author: "sebastian", Body: "a.txt", CommentID: 601, Trusted: true, Signalled: true, CreatedAt: time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)},
@@ -2369,13 +2369,13 @@ func TestReconcileRebuildsRungOnesNoteForTheNextSession(t *testing.T) {
 	open := `{"number":9,"state":"open","merged":false,"html_url":"u9","head":{"ref":"factory/t1","sha":"c7","repo":{"full_name":"factory-agent/repo"}}}`
 	r, store, _ := newActivityRunner(t, withPR(prTask, 9), &prForgejo{pulls: map[int64]string{9: open}})
 	at := func(h int) time.Time { return time.Date(2026, 10, 14, h, 0, 0, 0, time.UTC) }
-	stop := "The gate supervisor stopped WaitChecks (attempt 1) past its bound of 10m0s: stuck\nRecommendation: look"
-	store.face("t1", 1, CaseAgentEscalate, 600, "The agent asks: Which file?\nWhy: open", at(8))
+	stop := "The gate supervisor stopped WaitChecks (attempt 1) past its bound of 10m0s: stuck"
+	store.agentFace("t1", 1, 600, "Which file?", at(8))
 	store.cases = append(store.cases,
 		Case{ID: 2, TaskID: "t1", Kind: CaseGateStop, Status: CaseOpen, Facts: map[string]any{"reason": stop, "face": stop}},
 		Case{ID: 3, TaskID: "t1", Kind: CaseGateStop, Status: CaseOpen, Facts: map[string]any{"reason": stop, "face": stop}})
-	store.face("t1", 4, CaseAgentEscalate, 610, "The agent asks: Which text?\nWhy: open", at(12))
-	store.face("t1", 5, CaseAgentEscalate, 620, "The agent asks: Which database?\nWhy: two match", at(14))
+	store.agentFace("t1", 4, 610, "Which text?", at(12))
+	store.agentFace("t1", 5, 620, "Which database?", at(14))
 	resolve := func(id int64, at time.Time, res CaseResolution) {
 		i := slices.IndexFunc(store.cases, func(c Case) bool { return c.ID == id })
 		store.cases[i].Status, store.cases[i].ResolvedAt, store.cases[i].Resolution = CaseResolved, &at, &res
@@ -2430,6 +2430,12 @@ func askAt(comment int64, body string) AskAnchor {
 	return AskAnchor{Comment: comment, Question: EscalationQuestion(body), Body: body}
 }
 
+// agentAt is a face of an agent's escalation at comment, asking question:
+// its case keeps the question typed.
+func agentAt(comment int64, question string) AskAnchor {
+	return AskAnchor{Comment: comment, Question: question, Body: AgentAsks + question}
+}
+
 // withdrawnAt is a with its case's withdrawal left as comment.
 func withdrawnAt(a AskAnchor, comment int64) AskAnchor {
 	a.Withdrawn = comment
@@ -2444,7 +2450,7 @@ func trusted(id int64, body string) IntakeEvent {
 // newest first, each ask's comments in the order they were written.
 func TestAnswersFromKeepsAnAsksCommentsInOrder(t *testing.T) {
 	answers, _, _ := AnswersFrom([]IntakeEvent{trusted(101, "part 1"), trusted(102, "part 2"), trusted(201, "a"), trusted(202, "b")},
-		[]AskAnchor{askAt(100, "The agent asks: Which file?\nWhy: open"), askAt(200, "The agent asks: Which text?\nWhy: open")}, nil)
+		[]AskAnchor{agentAt(100, "Which file?"), agentAt(200, "Which text?")}, nil)
 	want := []string{`sebastian, to "Which text?": a`, `sebastian, to "Which text?": b`,
 		`sebastian, to "Which file?": part 1`, `sebastian, to "Which file?": part 2`}
 	if !slices.Equal(answers, want) {
@@ -2458,7 +2464,7 @@ func TestAnswersFromNamesTheProjectAgent(t *testing.T) {
 	answers, _, _ := AnswersFrom([]IntakeEvent{
 		{Kind: "issue_comment", Author: ChatUser, Body: "the cache file", CommentID: 101, Trusted: true},
 		trusted(102, "the config too"),
-	}, []AskAnchor{askAt(100, "The agent asks: Which file?\nWhy: open")}, nil)
+	}, []AskAnchor{agentAt(100, "Which file?")}, nil)
 	want := []string{`the project agent factory-chat, to "Which file?": the cache file`, `sebastian, to "Which file?": the config too`}
 	if !slices.Equal(answers, want) {
 		t.Fatalf("answers = %q, want %q", answers, want)
@@ -2475,7 +2481,7 @@ func TestAnswersFromEndsAWithdrawnAsksAnswers(t *testing.T) {
 	review := "The gate supervisor stopped ModelReview (attempt 1) past its bound of 10m0s: hangs"
 	audit := "The gate supervisor stopped GateAudit (attempt 1) past its bound of 10m0s: hangs"
 	answers, _, _ := AnswersFrom([]IntakeEvent{trusted(101, "gateway restarted"), trusted(104, "by the way"), trusted(301, "a"), trusted(303, "b")},
-		[]AskAnchor{withdrawnAt(askAt(100, review), 103), withdrawnAt(askAt(200, "The agent asks: Which text?\nWhy: open"), 302), askAt(300, audit)}, nil)
+		[]AskAnchor{withdrawnAt(askAt(100, review), 103), withdrawnAt(agentAt(200, "Which text?"), 302), askAt(300, audit)}, nil)
 	want := []string{`sebastian, to "` + audit + `": a`, `sebastian, to "` + audit + `": b`, `sebastian, to "` + review + `": gateway restarted`}
 	if !slices.Equal(answers, want) {
 		t.Fatalf("answers = %q, want %q", answers, want)
@@ -2508,8 +2514,8 @@ func TestAnswersFromReadsAnAnswerByItsCommentID(t *testing.T) {
 	answers, _, _ := AnswersFrom([]IntakeEvent{
 		trusted(101, "a1"), trusted(201, "b1"), trusted(150, "a2"), {Kind: IntakeInfoRequest, CommentID: 300}, trusted(301, "the log"),
 		trusted(405, "d1"), trusted(420, "d2"), trusted(250, "b2"),
-	}, []AskAnchor{askAt(100, "The agent asks: Which file?"), askAt(200, "The agent asks: Which text?"),
-		withdrawnAt(askAt(400, "The agent asks: Which port?"), 410)}, nil)
+	}, []AskAnchor{agentAt(100, "Which file?"), agentAt(200, "Which text?"),
+		withdrawnAt(agentAt(400, "Which port?"), 410)}, nil)
 	want := []string{`sebastian, to "Which port?": d1`, `sebastian, to "Which text?": b1`, `sebastian, to "Which text?": b2`,
 		`sebastian, to "Which file?": a1`, `sebastian, to "Which file?": a2`}
 	if !slices.Equal(answers, want) {
@@ -2680,10 +2686,13 @@ func TestEscalateRecordsTheChoices(t *testing.T) {
 	r, store, objects := newActivityRunner(t, task, &prForgejo{labels: map[int64][]string{4: {"agent", "state/running"}}})
 	rows := &fakeEventRecorder{}
 	r.timeline.Events = teeEvents{rows, store}
-	for _, reason := range []string{"The agent asks: Which file?\nChoice: 1 (a.txt)\nWhy: open\nRecommendation: a.txt, it is first", HealedReason} {
-		if _, err := r.PgFaceStop(context.Background(), "t1", reason, []string{"a.txt", "b.txt", "ask @mallory"}); err != nil {
-			t.Fatal(err)
-		}
+	choices := []string{"a.txt", "b.txt", "ask @mallory"}
+	if _, err := r.PgFaceAsk(context.Background(), "t1", AgentAsk{Kind: AskEscalation, Question: "Which file?", Reason: "open",
+		Recommendation: "a.txt, it is first", Choices: choices, Choice: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.PgFaceStop(context.Background(), "t1", HealedReason, choices); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := r.PgFaceStop(context.Background(), "t1", "supervisor escalated: the check cannot pass\n\nProgress: 3 commands", nil); err != nil {
 		t.Fatal(err)
@@ -2714,7 +2723,7 @@ func TestEscalateRecordsTheChoices(t *testing.T) {
 	// words, and the choice it picked preselected, by the agent, on its
 	// recommendation's words
 	agent := rows.rows[0].Detail
-	if agent["question"] != "Which file?" || agent["ask"] != "Which file?" || agent["why"] != "Open." || agent["source"] != "agent" ||
+	if agent["question"] != "Which file?" || agent["ask"] != "Which file?" || agent["why"] != "The agent stopped because it needs a decision only a human can make." || agent["source"] != "agent" ||
 		agent["case_id"] != int64(1) || agent["comment"] != int64(701) || !reflect.DeepEqual(agent["choices"], sane) {
 		t.Errorf("the agent's ask row = %+v", agent)
 	}
@@ -2722,8 +2731,8 @@ func TestEscalateRecordsTheChoices(t *testing.T) {
 		t.Errorf("the agent's ask offers %v, want %v", got, want)
 	}
 	if story, _ := agent["story"].(Story); agent["recommended_by"] != "the agent" || agent["recommendation"] != "a.txt, it is first" ||
-		!reflect.DeepEqual(agent["preselected"], map[string]any{"action": "say:a.txt"}) || story.View != "" {
-		t.Errorf("the agent's suggestion: by %v, %v, %v, view %q", agent["recommended_by"], agent["recommendation"], agent["preselected"], story.View)
+		!reflect.DeepEqual(agent["preselected"], map[string]any{"action": "say:a.txt"}) || story.View != "" || story.Reason != "The agent's reason: Open." {
+		t.Errorf("the agent's suggestion: by %v, %v, %v, view %q, reason %q", agent["recommended_by"], agent["recommendation"], agent["preselected"], story.View, story.Reason)
 	}
 	// the healed re-ask names the question it asks again and carries the face
 	healed := rows.rows[1].Detail
@@ -2824,11 +2833,11 @@ func TestFaceRecordsTheAskRow(t *testing.T) {
 	r, store, _ := newActivityRunner(t, prTask, &prForgejo{labels: map[int64][]string{4: {"agent", "state/running"}}})
 	rows := &fakeEventRecorder{}
 	r.timeline.Events = teeEvents{rows, store}
-	if _, err := r.PgFaceStop(context.Background(), "t1", "The agent asks: Which file?\nWhy: open", nil); err != nil {
+	if _, err := r.PgFaceAsk(context.Background(), "t1", AgentAsk{Kind: AskEscalation, Question: "Which file?", Reason: "open", Recommendation: "a.txt"}); err != nil {
 		t.Fatal(err)
 	}
 	asked := store.askedRows("t1")
-	if len(asked) != 1 || asked[0].CommentID != 701 || asked[0].Body != "The agent asks: Which file?\nWhy: open" || len(store.intakeEvents) != 0 {
+	if len(asked) != 1 || asked[0].CommentID != 701 || asked[0].Body != "The agent asks: Which file?" || len(store.intakeEvents) != 0 {
 		t.Fatalf("asks = %+v, intake events %+v; want one ask row at comment 701 and no intake row", asked, store.intakeEvents)
 	}
 	anchors, err := store.AskAnchors(context.Background(), "t1")

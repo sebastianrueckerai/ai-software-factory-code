@@ -49,6 +49,9 @@ type Decision struct {
 	// model's answer.
 	Choices    []string `json:"-"`
 	Tool, Need string   `json:"-"`
+	// Asked are the typed facts of the agent's escalation or request for
+	// information.
+	Asked *AskFacts `json:"-"`
 	// Judged: a check-in model chose this action on the trip (a stuck
 	// trip's handover), not a fixed rule or a fallback.
 	Judged bool `json:"-"`

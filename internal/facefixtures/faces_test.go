@@ -471,8 +471,9 @@ func TestAGateStopSuggestsTheAnswerItsRecommendationNames(t *testing.T) {
 		"reverify: the limiter holds the bound": ""} {
 		c := x.c
 		c.Facts = maps.Clone(c.Facts)
-		c.Facts["reason"] = factoryd.GateStopReason(factoryd.GateTrip{Activity: factoryd.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute},
-			factoryd.GateDecision{Diagnosis: "the review hangs", Recommendation: rec, Answer: answer})
+		d := factoryd.GateDecision{Diagnosis: "the review hangs", Recommendation: rec, Answer: answer}
+		c.Facts["reason"] = factoryd.GateStopReason(factoryd.GateTrip{Activity: factoryd.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}, d)
+		c.Facts[factoryd.FactAsked] = *factoryd.GateAsked(d)
 		delete(c.Facts, "face")
 		f := x.facts
 		f.Case, f.Recommend = c, factoryd.Recommendation{}
@@ -768,8 +769,9 @@ func TestAnAgentsQuestionAtEveryCapIsTheCapsFace(t *testing.T) {
 // A rung's recommendation leads, and the agent's own words still show as
 // its view: one suggestion, and no writer's words lost.
 func TestTheAgentsViewShowsBesideARungsRecommendation(t *testing.T) {
-	c := factoryd.Case{Kind: factoryd.CaseAgentEscalate, Facts: map[string]any{"reason": factoryd.AgentAsks + "Which store keeps the snapshots?\nWhy: two fit\nRecommendation: SQLite, one file is enough",
-		"choices": []any{"Postgres", "SQLite"}}}
+	c := factoryd.Case{Kind: factoryd.CaseAgentEscalate, Facts: map[string]any{"reason": factoryd.AgentAsks + "Which store keeps the snapshots?",
+		factoryd.FactAsked: factoryd.AskFacts{Question: "Which store keeps the snapshots?", Why: "two fit", Recommendation: "SQLite, one file is enough"},
+		"choices":          []any{"Postgres", "SQLite"}}}
 	f := factoryd.Facts{CaseFacts: factoryd.CaseFacts{Kind: factoryd.CaseAgentEscalate, Attempts: 1, SessionCap: 3, AgentTimeS: 600, AgentTimeCapS: 7200, SessionLeastS: 300,
 		BudgetEUR: 2, LeftEUR: 1.5, FloorEUR: 0.3, CeilingEUR: 18}, Card: factoryd.Task{ID: "t1", Kind: "agent", IssueNumber: 4},
 		Recommend: factoryd.Recommendation{Action: factoryd.ActClose, By: "the factory agent", Grounds: "the work is on main"}}
@@ -855,18 +857,20 @@ func TestAFaceShowsOnlyGroundsThatNameNoMachinery(t *testing.T) {
 	}
 }
 
-// A resource request's why reads as a sentence whatever words its purpose
-// holds: a verb's or a thing's.
-func TestAResourceRequestsWhyReadsWhateverItsPurpose(t *testing.T) {
-	for purpose, want := range map[string]string{
-		"load-test the feed cache":      "The card says what the server is for: load-test the feed cache.",
-		"load test of the event stream": "The card says what the server is for: load test of the event stream.",
-		"":                              "The card needs a server it may not rent without a human.",
+// A resource request's why line is the kind's own, and the purpose the
+// agent wrote stands whole as the story's reason, whatever its words: a
+// verb's, a thing's, or a sentence that no why line could hold.
+func TestAResourceRequestsWhyIsTheKindsOwnAndItsPurposeWhole(t *testing.T) {
+	for purpose, reason := range map[string]string{
+		"load-test the feed cache": "The agent's reason: Load-test the feed cache.",
+		"a load test of the event stream, for an hour, at 200 followers; the plan's envelope names 200, and the fixed versions were bumped last night": "The agent's reason: A load test of the event stream, for an hour, at 200 followers; the plan's envelope names 200, and the fixed versions were bumped last night.",
+		"": "",
 	} {
 		c := factoryd.Case{TaskID: "t1", Facts: map[string]any{"approval": 3, "approval_kind": factoryd.ApprovalResource, "server_type": "cx33",
 			"lease_minutes": 300, "reservation_eur": 0.072, "purpose": purpose}}
-		if got := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: factoryd.Task{ID: "t1", Kind: "agent"}}).Why; got != want {
-			t.Errorf("purpose %q: why %q, want %q", purpose, got, want)
+		face := factoryd.FaceOf(c, factoryd.Facts{CaseFacts: factoryd.FactsOf(c), Card: factoryd.Task{ID: "t1", Kind: "agent"}})
+		if face.Why != "The card needs a server it may not rent without a human." || face.Story.Reason != reason {
+			t.Errorf("purpose %q: why %q, reason %q; want the kind's why line and the purpose whole", purpose, face.Why, face.Story.Reason)
 		}
 	}
 }

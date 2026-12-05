@@ -961,8 +961,9 @@ func checkin(kind, reason string) func(*builder, *factoryd.Task, *factoryd.CaseF
 func gateStop(activity, diagnosis, recommendation, answer string) func(*builder, *factoryd.Task, *factoryd.CaseFacts) factoryd.TripInput {
 	return func(_ *builder, _ *factoryd.Task, f *factoryd.CaseFacts) factoryd.TripInput {
 		withFindings(f, false, "pulse.go: the recompute runs on every row, not once a minute")
-		return factoryd.TripInput{Reason: factoryd.GateStopReason(factoryd.GateTrip{Activity: activity, Attempt: 3, Bound: 20 * time.Minute},
-			factoryd.GateDecision{Diagnosis: diagnosis, Recommendation: recommendation, Answer: answer})}
+		d := factoryd.GateDecision{Diagnosis: diagnosis, Recommendation: recommendation, Answer: answer}
+		return factoryd.TripInput{Reason: factoryd.GateStopReason(factoryd.GateTrip{Activity: activity, Attempt: 3, Bound: 20 * time.Minute}, d),
+			Asked: factoryd.GateAsked(d)}
 	}
 }
 
@@ -1149,9 +1150,10 @@ func (b *builder) infoRequest(group, name string, over func(*factoryd.Task, *fac
 		over(&t, &f)
 	}
 	f.Attempts = t.Usage.Attempts
-	reason := factoryd.InfoRequestReason("Which Hetzner location does the load test's server use, fsn1 or nbg1?",
-		"the load test's README and the project's environment file, which name no location", "the location the server should run in")
-	e := factoryd.Event{TaskID: t.ID, Kind: factoryd.EventQuestionAsked, Detail: roundTrip(factoryd.InfoRequestRow(t, f, reason, 40000+n*3, b.now.Add(-45*time.Minute), same, same))}
+	words := factoryd.AskFacts{Question: "Which Hetzner location does the load test's server use, fsn1 or nbg1?",
+		Tried: "the load test's README and the project's environment file, which name no location", Needs: "the location the server should run in"}
+	reason := factoryd.InfoRequestReason(words.Question, words.Tried, words.Needs)
+	e := factoryd.Event{TaskID: t.ID, Kind: factoryd.EventQuestionAsked, Detail: roundTrip(factoryd.InfoRequestRow(t, f, reason, &words, 40000+n*3, b.now.Add(-45*time.Minute), same, same))}
 	opened, err := factoryd.CaseFromAsk(t, e, "")
 	if err != nil {
 		panic(err)
@@ -1227,8 +1229,9 @@ func (b *builder) card2091(group, name string) Fixture {
 			"Read each from its upstream host, update its sha256 and version, and run the reproducible build."))
 	t.ID, t.Author, t.AuthorWriter, t.SpentEUR, t.PRNumber = "t-91c0b42e7d35", "factory-agent", false, 0.01, 0
 	f := facts(t, "")
-	in := factoryd.TripInput{Reason: factoryd.AgentAsks + "The weekly bump needs network access to the upstream registries and file hosts (docker.io, quay.io, ghcr.io, gcr.io, registry.k8s.io, deb.debian.org, snapshot.debian.org, go.dev, github.com, objects.githubusercontent.com), " +
-		"none of which resolve in this sandbox. How should the new digests, sha256 sums and versions be obtained?",
+	question := "The weekly bump needs network access to the upstream registries and file hosts (docker.io, quay.io, ghcr.io, gcr.io, registry.k8s.io, deb.debian.org, snapshot.debian.org, go.dev, github.com, objects.githubusercontent.com), " +
+		"none of which resolve in this sandbox. How should the new digests, sha256 sums and versions be obtained?"
+	in := factoryd.TripInput{Reason: factoryd.AgentAsks + question, Asked: &factoryd.AskFacts{Question: question},
 		Choices: []string{"Open the upstream hosts to this sandbox", "Provide the new pins; I apply and test them", "Refile the card to run where registry access exists"}}
 	up := &factoryd.HandUp{Action: factoryd.ActHandover, Rung: 2, ActionRung: 2,
 		Grounds: "The stop is real and structural: only you hold the sandbox's network policy. No model change, replan or new session can fetch a digest this DNS refuses.",

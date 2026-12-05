@@ -27,8 +27,8 @@ import (
 // session is bought — confirmed, dropped against checkable evidence, or
 // remarked — hands the next session a note at the top of its brief, and
 // stops the pod when only a human can act. This file is the vocabulary, the
-// evidence rule, the three deterministic guards, and the conversation
-// runner with its gateway client.
+// two deterministic guards, and the conversation runner with its gateway
+// client.
 
 // CheckInGate is the check-in's moment at a gate return: findings came back
 // from a round and the next session is not bought yet. Plan E adds the
@@ -132,10 +132,12 @@ type PriorFinding struct {
 
 // CheckVerdict is the check-in's verdict on one finding, keyed by its text
 // on the review beside the adjudications. Evidence is what a drop stands
-// on; Round is the round of the review the verdict rode.
+// on, as code read it, and Why the sentence the check-in gave with it;
+// Round is the round of the review the verdict rode.
 type CheckVerdict struct {
 	State    string `json:"state"`
 	Evidence string `json:"evidence,omitempty"`
+	Why      string `json:"why,omitempty"`
 	Round    int    `json:"round,omitempty"`
 	// Repeats is the id of the earlier finding (PriorFinding) the check-in
 	// named this one a repeat of.
@@ -243,32 +245,14 @@ type CheckCall struct {
 	Duration    time.Duration `json:"duration"`
 }
 
-var evidenceFile = regexp.MustCompile(`\S+:\d+ at (?:main|head|[0-9a-f]{7,40}):`)
-var evidenceCommand = regexp.MustCompile(`(?:^|\n)\$ .*\n`)
-
-// evidenceOK: the evidence cites a file and line at a ref, or a command
-// and its output. Structure only; the truth is the card's to check.
-func evidenceOK(s string) bool {
-	return evidenceFile.MatchString(s) || evidenceCommand.MatchString(s)
-}
-
-// applyVerdictGuards carries the three guards no prompt holds. A drop
-// whose evidence fails evidenceOK is no drop: it becomes a confirm that
-// names why. A finding dropped again after an earlier drop, and a finding
-// confirmed as many times as sessions grants fresh sessions, go to the
-// hand-up — the first upgrade wins, and its reason names it; ok says the
-// verdicts stand.
+// applyVerdictGuards carries the two guards no prompt holds. A finding
+// dropped again after an earlier drop, and a finding confirmed as many
+// times as sessions grants fresh sessions, go to the hand-up. The first
+// upgrade wins, and its reason names it. ok says the verdicts stand.
 func applyVerdictGuards(findings []CheckFinding, verdicts map[string]CheckVerdict, sessions int) (human string, ok bool) {
 	for _, f := range findings {
 		v, answered := verdicts[f.Text]
-		if !answered {
-			continue
-		}
-		if v.State == CheckDropped && !evidenceOK(v.Evidence) {
-			v.State, v.Evidence = CheckConfirmed, "drop without evidence: "+f.Text
-			verdicts[f.Text] = v
-		}
-		if human != "" {
+		if !answered || human != "" {
 			continue
 		}
 		switch {
@@ -541,9 +525,21 @@ func askDecisions(ask *CheckInAsk) []string {
 }
 
 // checkReasonKinds are the moments' closed reason-kind vocabulary: the
-// shapes of a stop only a human can act on. An answer that names no
-// reason kind answers "", which the enum holds.
+// shapes of a stop only a human can act on. A hand_up names one of them,
+// and any other decision answers "", which the enum holds.
 var checkReasonKinds = []string{"", CheckGoalConflict, CheckSpend, CheckPolicyClass, CheckAccess}
+
+// reasonKindMeanings say what each reason kind holds, as the code that
+// reads it acts on it: a goal conflict and missing access go to a human
+// with no rung's decision (humanOnlyReasons), a spend's answer buys the
+// next session (checkinSpendKind), and a change of a guarded class opens
+// the policy-class case (CaseKindOf).
+var reasonKindMeanings = map[string]string{
+	CheckGoalConflict: "the goal contradicts the plan.",
+	CheckSpend:        "the next session costs more than the card may spend.",
+	CheckPolicyClass:  "the change touches a human-only path.",
+	CheckAccess:       "the factory lacks needed access.",
+}
 
 // checkVerdicts is the closed verdict vocabulary of a finding's verdict.
 var checkVerdicts = []string{CheckConfirmed, CheckDropped, CheckRemark}
@@ -602,14 +598,20 @@ func momentAnswerSchema(ask *CheckInAsk) map[string]any {
 			meanings = append(meanings, d+": "+m)
 		}
 	}
-	tool.Parameters["properties"].(map[string]any)["decision"].(map[string]any)["description"] = strings.Join(meanings, " ")
+	props := tool.Parameters["properties"].(map[string]any)
+	props["decision"].(map[string]any)["description"] = strings.Join(meanings, " ")
+	kinds := []string{"On hand_up only."}
+	for _, k := range checkReasonKinds[1:] {
+		kinds = append(kinds, k+": "+reasonKindMeanings[k])
+	}
+	props["reason_kind"].(map[string]any)["description"] = strings.Join(kinds, " ")
 	return tool.Parameters
 }
 
 // decisionMeanings describes the decisions the statement does not: the
 // answer's description names only the decisions its check-in offers.
 var decisionMeanings = map[string]string{
-	ActContinue:   "the session runs on with your guidance.",
+	ActContinue:   "the session runs on, and the agent takes your guidance as its next instruction.",
 	CheckHandover: "the session stops and the next one starts from your note.",
 	RungHandUp:    "only a human can act.",
 }
@@ -680,22 +682,22 @@ func toolSchema(props map[string]any, required ...string) map[string]any {
 }
 
 // checkinAnswerFinding is one finding's verdict as the model answers it:
-// named by the finding's id when it echoes one, with the text beside it.
+// named by the finding's id when it echoes one, with the text beside it,
+// its verdict, and the id of an earlier finding it repeats.
 type checkinAnswerFinding struct {
-	ID       string `json:"id,omitempty" desc:"the finding's id in the findings list, f1 on down"`
-	Text     string `json:"text,omitempty"`
-	Verdict  string `json:"verdict,omitempty" desc:"confirmed: the finding is real and must be fixed. dropped: only on checkable evidence. remark: an opinion that blocks nothing."`
-	Evidence string `json:"evidence,omitempty" desc:"what the verdict stands on: a file and line at a ref, or a command and its output"`
-	Repeats  string `json:"repeats,omitempty" desc:"the id of an earlier finding that this one repeats in other words"`
+	ID      string `json:"id,omitempty" desc:"the finding's id in the findings list, f1 on down"`
+	Text    string `json:"text,omitempty"`
+	Repeats string `json:"repeats,omitempty" desc:"the id of an earlier finding that this one repeats in other words"`
+	verdictCitation
 }
 
 // sessionAnswer is a session or a dead session's moment's final answer.
 type sessionAnswer struct {
 	Decision   string `json:"decision"`
-	Guidance   string `json:"guidance,omitempty" desc:"the exact instruction the agent takes next"`
-	ReasonKind string `json:"reason_kind,omitempty" desc:"why only a human can act"`
-	Reason     string `json:"reason,omitempty" desc:"one sentence with the state of the work"`
-	Handover   string `json:"handover,omitempty" desc:"the note the next session starts from"`
+	Guidance   string `json:"guidance,omitempty" desc:"on continue, the exact instruction the agent takes next. Without it, the session runs on as it is. On replan, the parts of the cut."`
+	ReasonKind string `json:"reason_kind,omitempty"`
+	Reason     string `json:"reason,omitempty" desc:"why you decided, in one sentence. A hand_up and a replan need it. A human reads it on a hand_up, the planner on a replan, and the agent on a continue after its cut request."`
+	Handover   string `json:"handover,omitempty" desc:"the note the next session starts from. A handover needs it."`
 }
 
 // checkinAnswer is the final answer's JSON shape: a gate's moment judges
@@ -763,6 +765,15 @@ func parseCheckinAnswer(text string, ask *CheckInAsk) (checkinAnswer, error) {
 	if err := enumCheck("reason_kind", a.ReasonKind, checkReasonKinds); err != nil {
 		return a, err
 	}
+	switch {
+	case a.Decision == RungHandUp && a.ReasonKind == "":
+		return a, fmt.Errorf("a hand_up needs its `reason_kind`: %s", strings.Join(checkReasonKinds[1:], ", "))
+	case a.Decision == RungHandUp && strings.TrimSpace(a.Reason) == "":
+		return a, fmt.Errorf("a hand_up needs its `reason`: why only a human can act, in one sentence for a human")
+	case a.Decision == CheckHandover && strings.TrimSpace(a.Handover) == "":
+		// a note-less handover is the shape of a refused call (checkinLive)
+		return a, fmt.Errorf("a handover needs the note to the next session")
+	}
 	if ask.Moment == CheckInSession {
 		var fields struct {
 			Guidance *string `json:"guidance"`
@@ -776,13 +787,6 @@ func parseCheckinAnswer(text string, ask *CheckInAsk) (checkinAnswer, error) {
 		a.Guidance = clampShellTimeouts(a.Guidance)
 		if a.Decision == CheckReplan && strings.TrimSpace(a.Reason) == "" {
 			return a, fmt.Errorf("a replan needs its reason")
-		}
-		if a.Decision == CheckReplan && ask.PR != nil && ask.PR.GateTrigger && !replanNamesPRAndGate(a.Reason, ask.PR.Number) {
-			return a, fmt.Errorf("%s: the card's pull request is #%d", replanAnswerRule, ask.PR.Number)
-		}
-		// a note-less handover is the shape of a refused call (checkinLive)
-		if a.Decision == CheckHandover && strings.TrimSpace(a.Handover) == "" {
-			return a, fmt.Errorf("a handover needs the note to the next session")
 		}
 	}
 	byID := make(map[string]string, len(ask.Findings))
@@ -816,6 +820,11 @@ func parseCheckinAnswer(text string, ask *CheckInAsk) (checkinAnswer, error) {
 		if err := enumCheck("verdict", answered.Verdict, checkVerdicts); err != nil {
 			return a, err
 		}
+		key := findingKey(slices.IndexFunc(ask.Findings, func(f CheckFinding) bool { return f.Text == canonical }))
+		if fault := verdictFault(&answered.verdictCitation); fault != "" {
+			return a, fmt.Errorf("finding %s: %s", key, fault)
+		}
+		a.Findings[i].verdictCitation = answered.verdictCitation
 		if repeats := strings.ToLower(strings.TrimSpace(answered.Repeats)); repeats != "" {
 			if !slices.ContainsFunc(ask.Priors, func(p PriorFinding) bool { return p.ID == repeats }) {
 				return a, fmt.Errorf("unknown repeats %q; %s", answered.Repeats, priorIDs(ask.Priors))
@@ -833,20 +842,30 @@ func parseCheckinAnswer(text string, ask *CheckInAsk) (checkinAnswer, error) {
 	return a, nil
 }
 
-// replanAnswerRule is the pull request rule a replan on a gate-trigger
-// card must satisfy: its reason names the pull request and the gate
-// consequence. The rule is quoted in the refusal so the model answers
-// again — never a silent flip to continue, which would override a
-// possibly-correct replan.
-const replanAnswerRule = "a replan on the card holding the plan's criteria-gate trigger must name the pull request and that the criteria gate runs at the merge press"
-
-// replanNamesPRAndGate says whether a replan's reason names the card's
-// pull request (its number, as "PR #N" carries too) and the gate
-// consequence.
-func replanNamesPRAndGate(reason string, pr int64) bool {
-	l := strings.ToLower(reason)
-	return strings.Contains(l, fmt.Sprintf("#%d", pr)) &&
-		strings.Contains(l, "gate") && strings.Contains(l, "merge")
+// policyClassFault checks at the call a hand_up whose reason kind is
+// change_needs_human_approval: the card's change touches a path of a risk
+// class the policy reserves for a human, the policy's classes being data
+// (policy.Risk.HumanClasses). A change that touches none, or paths code
+// could not read, refuses the kind and names the other reason kinds.
+func (r *Runner) policyClassFault(ctx context.Context, tools podTools, a *checkinAnswer) error {
+	if a.Decision != RungHandUp || a.ReasonKind != CheckPolicyClass {
+		return nil
+	}
+	other := textutil.AndList([]string{CheckGoalConflict, CheckSpend, CheckAccess})
+	out, _, err := tools.Tool(ctx, evidencePathsTool, nil)
+	if err != nil {
+		return fmt.Errorf("`reason_kind` %s could not be checked: %v. Name what else only a human can act on: %s, or answer another decision.", CheckPolicyClass, err, other)
+	}
+	var paths []string
+	for _, p := range strings.Split(out, "\n") {
+		if p = strings.TrimSpace(p); p != "" {
+			paths = append(paths, p)
+		}
+	}
+	if len(r.cfg.Policy().Document.Risk.HumanPaths(paths)) == 0 {
+		return fmt.Errorf("`reason_kind` %s: the card's change touches no path of a class the policy reserves for a human. Name what else only a human can act on: %s, or answer another decision.", CheckPolicyClass, other)
+	}
+	return nil
 }
 
 // priorIDs names the ids a finding may repeat, for the refusal of an id
@@ -899,6 +918,15 @@ func (r *Runner) runCheckin(ctx context.Context, taskID, alias string, ask *Chec
 		Answer:    momentAnswerTool(ask),
 		Parse: func(text string) error {
 			a, err := parseCheckinAnswer(text, ask)
+			for i := range a.Findings {
+				if err == nil {
+					key := "finding " + findingKey(slices.IndexFunc(ask.Findings, func(f CheckFinding) bool { return f.Text == a.Findings[i].Text }))
+					err = citeVerdict(ctx, tools, r.scrub, key, &a.Findings[i].verdictCitation)
+				}
+			}
+			if err == nil {
+				err = r.policyClassFault(ctx, tools, &a)
+			}
 			parsed = a
 			return err
 		},
@@ -1115,7 +1143,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 			return finish(convUnreadable, refusal)
 		}
 		repairs++
-		conv += "\n\nYour last answer was unreadable: " + c.Scrub(perr.Error()) + ". Answer again through the answer tool."
+		conv += "\n\nYour last answer was unreadable: " + strings.TrimSuffix(c.Scrub(perr.Error()), ".") + ". Answer again through the answer tool."
 	}
 }
 
@@ -1156,7 +1184,7 @@ func checkinOutcome(rec *CheckInRecord, ask *CheckInAsk, a checkinAnswer, handov
 	verdicts := make(map[string]CheckVerdict, len(a.Findings))
 	var remarks []string
 	for _, f := range a.Findings {
-		verdicts[f.Text] = CheckVerdict{State: f.Verdict, Evidence: f.Evidence, Repeats: f.Repeats}
+		verdicts[f.Text] = CheckVerdict{State: f.Verdict, Evidence: f.cited, Why: f.Why, Repeats: f.Repeats}
 		if f.Verdict == CheckRemark {
 			remarks = append(remarks, f.Text)
 		}
@@ -1179,6 +1207,11 @@ func checkinOutcome(rec *CheckInRecord, ask *CheckInAsk, a checkinAnswer, handov
 		out.Handover = cutHandover(a.Handover, handoverCap)
 	}
 	rec.Decision, rec.ReasonKind, rec.Reason, rec.Guidance = out.Decision, out.ReasonKind, out.Reason, out.Guidance
+	if line := ask.PR.gateLine(); decision == CheckReplan && line != "" {
+		// the record keeps the check-in's words, and the planner reads the
+		// card's gate fact from code first
+		out.Reason = line + " " + out.Reason
+	}
 	return out
 }
 

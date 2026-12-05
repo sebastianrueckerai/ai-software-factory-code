@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"os/exec"
 	pathpkg "path"
 	"slices"
 	"strings"
@@ -299,8 +300,9 @@ func (r *Runner) handoverCap() int {
 // sessionParts are the parts of a session's note that code writes: those
 // before the answer's note (a rung's kept findings, the first as the
 // session's one job) and those after it (the red checks' log and how the
-// last session's pod ended). No model writes them. Both are empty for an
-// action that starts no session.
+// last session's pod ended). Only a dropped finding leaves the kept ones:
+// a remark is a note on a finding that still stands. No model writes
+// them. Both are empty for an action that starts no session.
 func (r *Runner) sessionParts(f CaseFacts, in ActInput) (before, after []string) {
 	if !slices.Contains(sessionActions, in.Res.Action) {
 		return nil, nil
@@ -309,7 +311,7 @@ func (r *Runner) sessionParts(f CaseFacts, in ActInput) (before, after []string)
 		var kept []string
 		for _, id := range findingsInOrder(f) {
 			text := f.FindingTexts[id]
-			if v, judged := in.Res.Verdicts[text]; text == "" || judged && v.State != CheckConfirmed {
+			if v, judged := in.Res.Verdicts[text]; text == "" || judged && v.State == CheckDropped {
 				continue
 			}
 			if len(kept) < leadFindings {
@@ -432,7 +434,7 @@ func (p *CaseTools) read(ctx context.Context, name string, args map[string]any) 
 		if err != nil {
 			return "", err
 		}
-		lines := strings.Split(strings.TrimSuffix(string(rec), "\n"), "\n")
+		lines := recordLines(rec)
 		if name == "transcript_read" {
 			from, to := max(argInt(args["from"]), 1), min(argInt(args["to"]), len(lines))
 			if from > to {
@@ -456,12 +458,7 @@ func (p *CaseTools) read(ctx context.Context, name string, args map[string]any) 
 		facts, _ := toJSON(p.f)
 		return DigestText(p.r.Scrub, d, err) + "\n" + string(facts), nil
 	case "card_step":
-		return p.r.CardStep(ctx, p.t.ID, argInt(args["step"]), "card_facts", func(session string, _ int) string {
-			if _, err := p.newestRecord(ctx); err == nil && session == p.session {
-				return "transcript_read (the newest session's record)"
-			}
-			return ""
-		})
+		return p.cardStep(ctx, argInt(args["step"]))
 	case "cluster_facts":
 		_, _ = p.newestRecord(ctx) // the newest session's ID stands whether or not its record read
 		return cardClusterFacts(ctx, p.r.clusterFacts(), p.t.ID, p.session, args, p.r.Clock())
@@ -490,8 +487,101 @@ func (p *CaseTools) read(ctx context.Context, name string, args map[string]any) 
 		return p.grep(ctx, args)
 	case "manual":
 		return manual.Text(), nil
+	case evidenceLineTool, evidenceAbsentTool, evidenceTextAbsentTool:
+		return p.fileEvidence(ctx, name, args)
+	case evidenceRecordTool:
+		rec, err := p.newestRecord(ctx)
+		if err != nil {
+			return "", err
+		}
+		n := argInt(args["record"])
+		line, err := recordLine(rec, n)
+		if err != nil {
+			return "", err
+		}
+		return recordEvidence(n, line), nil
+	case evidenceStepTool:
+		return p.cardStep(ctx, argInt(args["step"]))
+	case evidenceCheckTool:
+		check, _ := args["check"].(string)
+		return p.r.checkEvidence(ctx, p.t, p.f.Head, check)
 	}
 	return "", fmt.Errorf("%s is not a tool of this conversation", name)
+}
+
+// cardStep is step n of the card as card_step shows it, with the newest
+// session's record as the step's transcript read.
+func (p *CaseTools) cardStep(ctx context.Context, n int) (string, error) {
+	return p.r.CardStep(ctx, p.t.ID, n, "card_facts", func(session string, _ int) string {
+		if _, err := p.newestRecord(ctx); err == nil && session == p.session {
+			return "transcript_read (the newest session's record)"
+		}
+		return ""
+	})
+}
+
+// fileEvidence reads a verdict's file evidence in the checkout: a line of
+// a file at a ref, a path absent at a ref, or a text in no file at a ref.
+func (p *CaseTools) fileEvidence(ctx context.Context, name string, args map[string]any) (string, error) {
+	if err := p.fetch(ctx); err != nil {
+		return "", err
+	}
+	ref, _ := args["ref"].(string)
+	i := slices.IndexFunc(p.checkout.refs, func(n namedRef) bool { return n.Name == ref })
+	if i < 0 {
+		return "", fmt.Errorf("ref %q is not searched here: use head or main", ref)
+	}
+	sha, err := gitRun(ctx, p.checkout.dir, "", nil, grepLimits, "rev-parse", "--verify", p.checkout.refs[i].Rev+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("read the commit of %s: %w", ref, err)
+	}
+	at := EvidenceRef{Name: ref, Sha: strings.TrimSpace(sha)}
+	path, _ := args["path"].(string)
+	switch name {
+	case evidenceLineTool:
+		out, _, err := EvidenceLineAt(ctx, p.evidenceGit, path, argInt(args["line"]), at)
+		return out, err
+	case evidenceAbsentTool:
+		return EvidenceAbsentAt(ctx, p.evidenceGit, path, at)
+	default:
+		text, _ := args["text"].(string)
+		return EvidenceTextAbsentAt(ctx, p.evidenceGit, path, text, at)
+	}
+}
+
+// fetch brings the checkout of the head and main in, once.
+func (p *CaseTools) fetch(ctx context.Context) error {
+	p.checkout.once.Do(func() {
+		var pr int64
+		if p.f.PR > 0 && p.f.Head != "" {
+			pr = p.f.PR
+		}
+		p.checkout.dir, p.checkout.refs, p.checkout.cleanup, p.checkout.err = CheckoutRefs(ctx, p.r.forgejo, p.repo, pr, p.f.Head)
+		p.checkout.commits = map[string]string{}
+		for _, n := range p.checkout.refs {
+			if p.checkout.err != nil {
+				return
+			}
+			var sha string
+			sha, p.checkout.err = gitRun(ctx, p.checkout.dir, "", nil, grepLimits, "rev-parse", n.Rev)
+			p.checkout.commits[n.Name] = ShortSHA(strings.TrimSpace(sha))
+		}
+	})
+	if p.checkout.err != nil {
+		return fmt.Errorf("the repository could not be fetched: %w", p.checkout.err)
+	}
+	return nil
+}
+
+// evidenceGit is the checkout's git for the reads of a verdict's file
+// evidence.
+func (p *CaseTools) evidenceGit(ctx context.Context, args ...string) (string, int, error) {
+	out, err := gitRun(ctx, p.checkout.dir, "", nil, grepLimits, args...)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return out, exit.ExitCode(), err
+	}
+	return out, 0, err
 }
 
 // readFile reads a file of the repository at the case's head, at main's
@@ -528,24 +618,8 @@ func (p *CaseTools) grep(ctx context.Context, args map[string]any) (string, erro
 	}
 	ref, _ := args["ref"].(string)
 	prefix, _ := args["path"].(string)
-	p.checkout.once.Do(func() {
-		var pr int64
-		if p.f.PR > 0 && p.f.Head != "" {
-			pr = p.f.PR
-		}
-		p.checkout.dir, p.checkout.refs, p.checkout.cleanup, p.checkout.err = CheckoutRefs(ctx, p.r.forgejo, p.repo, pr, p.f.Head)
-		p.checkout.commits = map[string]string{}
-		for _, n := range p.checkout.refs {
-			if p.checkout.err != nil {
-				return
-			}
-			var sha string
-			sha, p.checkout.err = gitRun(ctx, p.checkout.dir, "", nil, grepLimits, "rev-parse", n.Rev)
-			p.checkout.commits[n.Name] = ShortSHA(strings.TrimSpace(sha))
-		}
-	})
-	if p.checkout.err != nil {
-		return "", fmt.Errorf("the repository could not be fetched: %w", p.checkout.err)
+	if err := p.fetch(ctx); err != nil {
+		return "", err
 	}
 	refs := p.checkout.refs
 	if ref != "" {
@@ -594,7 +668,7 @@ func rungResolution(a RungAnswer, f CaseFacts) Resolution {
 			if res.Verdicts == nil {
 				res.Verdicts = map[string]CheckVerdict{}
 			}
-			res.Verdicts[text] = CheckVerdict{State: v.Verdict, Evidence: v.Evidence}
+			res.Verdicts[text] = CheckVerdict{State: v.Verdict, Evidence: v.cited, Why: v.Why}
 		}
 	}
 	return res
@@ -605,18 +679,25 @@ func (r *Runner) verdictDid(a RungAnswer) []CaseAction {
 	var did []CaseAction
 	for _, id := range slices.Sorted(maps.Keys(a.Verdicts)) {
 		v := a.Verdicts[id]
-		did = append(did, CaseAction{Action: "verdict", Args: map[string]any{"id": id, "verdict": v.Verdict, "evidence": r.scrub(v.Evidence)}})
+		did = append(did, CaseAction{Action: "verdict", Args: map[string]any{"id": id, "verdict": v.Verdict, "evidence": r.scrub(v.cited), "why": r.scrub(v.Why)}})
 	}
 	return did
 }
 
 // answerFound is what an answer found: how it read the stop, and each
-// verdict with its evidence.
+// verdict with its why and the evidence code read.
 func (r *Runner) answerFound(a RungAnswer) string {
 	parts := []string{"the stop reads as " + a.ReasonKind}
 	for _, id := range slices.Sorted(maps.Keys(a.Verdicts)) {
 		v := a.Verdicts[id]
-		parts = append(parts, fmt.Sprintf("finding %s %s: %s", id, v.Verdict, v.Evidence))
+		found := "finding " + id + " " + v.Verdict
+		if v.Why != "" {
+			found += ", " + r.scrub(v.Why)
+		}
+		if v.cited != "" {
+			found += ": " + r.scrub(v.cited)
+		}
+		parts = append(parts, found)
 	}
 	return textutil.Truncate(r.scrub(strings.Join(parts, "; ")), 600)
 }

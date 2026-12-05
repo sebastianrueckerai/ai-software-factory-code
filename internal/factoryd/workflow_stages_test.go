@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -505,9 +506,12 @@ func TestStagesEscalatedReviewBesideTheChecksRunsAgainAfterTheAnswer(t *testing.
 	if final := g.run(t); final != "done" {
 		t.Fatalf("final = %q, finals %v", final, g.finals)
 	}
-	want := "The gate supervisor stopped ModelReview (attempt 1) past its bound of 10m0s: the review model hangs\nRecommendation: look at the gateway"
+	want := "The gate supervisor stopped ModelReview (attempt 1) past its bound of 10m0s: the review model hangs"
 	if len(g.escalated) != 1 || g.escalated[0] != want {
 		t.Fatalf("escalations = %q, want %q", g.escalated, want)
+	}
+	if a := g.trips[len(g.trips)-1].Asked; a == nil || !reflect.DeepEqual(*a, AskFacts{Recommendation: "look at the gateway"}) {
+		t.Fatalf("the stop's facts = %+v, want the recommendation typed", a)
 	}
 	if last := g.reviewGates[len(g.reviewGates)-1]; !last.ChecksPassed || last.Beside {
 		t.Fatalf("review gates %+v: want the last review after the green checks, not beside them", g.reviewGates)
@@ -1564,9 +1568,12 @@ func TestStagesRedChecksWithdrawTheQuestionOfAGateBesideThem(t *testing.T) {
 				}
 			}
 			question := "The gate supervisor stopped " + tc.activity + " (attempt 1) past its bound of 10m0s: the model hangs"
-			reason := question + "\nRecommendation: look at the gateway"
+			reason := question
 			if !slices.Equal(g.escalated, []string{reason}) {
 				t.Fatalf("escalations = %q, want %q", g.escalated, reason)
+			}
+			if a := g.trips[len(g.trips)-1].Asked; a == nil || !reflect.DeepEqual(*a, AskFacts{Recommendation: "look at the gateway"}) {
+				t.Fatalf("the beside stop's facts = %+v, want the recommendation typed", a)
 			}
 			want := []string{"601 at 20m0s because the checks failed: " + reason}
 			answers := []string{`sebastian, to "` + question + `": gateway restarted`}

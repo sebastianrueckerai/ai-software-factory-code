@@ -198,6 +198,119 @@ func TestToolExecutes(t *testing.T) {
 	}
 }
 
+// evidence_line reads one line of a file at a ref of the clone, under the
+// ref's commit: main.go holds 3 lines at the head, so line 3 is its
+// declaration, and line 4, a file the ref lacks, a line below 1 and a ref
+// other than head or main are each refused by name.
+func TestEvidenceLineReadsTheLineAtTheRef(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git binary")
+	}
+	ws := seedCheckinRepo(t)
+	head, err := exec.Command("git", "-C", filepath.Join(ws, "repo"), "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := "head " + string(head[:7])
+	h := checkinHandler(t, newCheckinServe(ws, nolog))
+	code, out := postTool(t, h, "Bearer session-secret", toolBody("evidence_line", `"path":"main.go","line":"3","ref":"head"`))
+	if got := decodeTool(t, out); code != http.StatusOK || got.Output != "main.go:3 at "+at+": var SessionInput struct{}" || got.Cut {
+		t.Fatalf("line 3: status %d, output %q", code, got.Output)
+	}
+	if code, out := postTool(t, h, "Bearer session-secret", toolBody("evidence_line", `"path":"main.go","line":"2","ref":"main"`)); code != http.StatusOK ||
+		decodeTool(t, out).Output != "main.go:2 at main "+string(head[:7])+": " {
+		t.Fatalf("line 2 at main: status %d, body %q, want the empty line under main's commit", code, out)
+	}
+	for args, want := range map[string]string{
+		`"path":"main.go","line":"4","ref":"head"`: "main.go has 3 lines at " + at + ", not 4",
+		`"path":"nope.go","line":"1","ref":"head"`: "nope.go is no file at " + at,
+		`"path":"main.go","line":"0","ref":"head"`: `line "0": want a line number from 1`,
+		`"path":"main.go","line":"1","ref":"tip"`:  `ref "tip": want head or main`,
+		`"path":"","line":"1","ref":"head"`:        "want a path",
+	} {
+		if code, out := postTool(t, h, "Bearer session-secret", toolBody("evidence_line", args)); code != http.StatusBadRequest || strings.TrimSpace(out) != want {
+			t.Errorf("%s: status %d, body %q, want 400 %q", args, code, out, want)
+		}
+	}
+}
+
+// A cited line's file is bounded: one past factoryd.EvidenceFileCap is
+// refused by its size before any byte is read, and a line past the output
+// cap comes back cut, as every tool's output is.
+func TestEvidenceLineBoundsTheFileAndCutsTheLine(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git binary")
+	}
+	ws := seedCheckinRepo(t)
+	repo := filepath.Join(ws, "repo")
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=H", "-c", "user.email=h@h"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(repo, "big.txt"), []byte(strings.Repeat("x", factoryd.EvidenceFileCap+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "long.txt"), []byte("short\n"+strings.Repeat("y", checkinOutputCap+10)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "big.txt", "long.txt")
+	git("commit", "-q", "-m", "big files")
+	head, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := "head " + string(head[:7])
+	h := checkinHandler(t, newCheckinServe(ws, nolog))
+	code, out := postTool(t, h, "Bearer session-secret", toolBody("evidence_line", `"path":"big.txt","line":"1","ref":"head"`))
+	if want := fmt.Sprintf("big.txt is %d bytes at %s, more than the %d bytes a cited line's file may hold: cite a line of a smaller file", factoryd.EvidenceFileCap+1, at, factoryd.EvidenceFileCap); code != http.StatusBadRequest || strings.TrimSpace(out) != want {
+		t.Fatalf("a file past the bound: status %d, body %q, want 400 %q", code, out, want)
+	}
+	code, out = postTool(t, h, "Bearer session-secret", toolBody("evidence_line", `"path":"long.txt","line":"2","ref":"head"`))
+	got := decodeTool(t, out)
+	if lead := "long.txt:2 at " + at + ": "; code != http.StatusOK || !got.Cut || len(got.Output) != len(lead)+checkinOutputCap {
+		t.Fatalf("a line past the cap: status %d, output of %d bytes, cut %v; want the lead and %d bytes of the line, cut", code, len(got.Output), got.Cut, checkinOutputCap)
+	}
+}
+
+// evidence_absent and evidence_text_absent read the clone by the rules
+// factoryd shares: a path the ref lacks and a text that no line holds as
+// a whole word are evidence, in the tree or in one file, and a path or a
+// text the ref holds is refused, naming where.
+func TestEvidenceAbsentAndTextAbsentReadTheRef(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git binary")
+	}
+	ws := seedCheckinRepo(t)
+	head, err := exec.Command("git", "-C", filepath.Join(ws, "repo"), "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := "head " + string(head[:7])
+	h := checkinHandler(t, newCheckinServe(ws, nolog))
+	for _, c := range []struct{ tool, args, want string }{
+		{"evidence_absent", `"path":"nope.go","ref":"head"`, "nope.go is absent at " + at},
+		{"evidence_text_absent", `"text":"FreshOnEveryAsk","ref":"head"`, `no line of the tree at ` + at + ` holds "FreshOnEveryAsk" as a whole word`},
+		{"evidence_text_absent", `"text":"Session","ref":"head"`, `no line of the tree at ` + at + ` holds "Session" as a whole word`},
+		{"evidence_text_absent", `"path":"notes.md","text":"SessionInput","ref":"head"`, `no line of notes.md at ` + at + ` holds "SessionInput" as a whole word`},
+	} {
+		code, out := postTool(t, h, "Bearer session-secret", toolBody(c.tool, c.args))
+		if code != http.StatusOK || decodeTool(t, out).Output != c.want {
+			t.Errorf("%s %s: status %d, body %q, want 200 %q", c.tool, c.args, code, out, c.want)
+		}
+	}
+	for _, c := range []struct{ tool, args, want string }{
+		{"evidence_absent", `"path":"notes.md","ref":"head"`, "notes.md is at " + at + ": a file"},
+		{"evidence_text_absent", `"text":"SessionInput","ref":"head"`, `a line at ` + at + ` holds "SessionInput": main.go:3:var SessionInput struct{}`},
+	} {
+		code, out := postTool(t, h, "Bearer session-secret", toolBody(c.tool, c.args))
+		if code != http.StatusBadRequest || strings.TrimSpace(out) != c.want {
+			t.Errorf("%s %s: status %d, body %q, want 400 %q", c.tool, c.args, code, out, c.want)
+		}
+	}
+}
+
 // The session's start holds for the check-in's handover: without a push
 // it ends at its deadline with an empty handover and one log line, and a
 // push inside the wait becomes the brief the conversation runs on.
@@ -958,5 +1071,34 @@ func TestBriefPushCarriesTheIssuesImagesIntoTheSessionsText(t *testing.T) {
 		"Image \"trace.png\": not described, the vision model gave no description."
 	if !strings.Contains(text, want) {
 		t.Fatalf("the session's text lacks\n%s\nin\n%s", want, text)
+	}
+}
+
+// evidence_paths are the paths the head changes against main, one a line,
+// and none when the head is main.
+func TestEvidencePathsListTheChangeAgainstMain(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git binary")
+	}
+	ws := seedCheckinRepo(t)
+	h := checkinHandler(t, newCheckinServe(ws, nolog))
+	if code, out := postTool(t, h, "Bearer session-secret", toolBody("evidence_paths", "")); code != http.StatusOK || decodeTool(t, out).Output != "" {
+		t.Fatalf("a head at main: status %d, body %q, want no path", code, out)
+	}
+	repo := filepath.Join(ws, "repo")
+	if err := os.WriteFile(filepath.Join(repo, "c.go"), []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", repo, "checkout", "-q", "-b", "card/7").CombinedOutput(); err != nil {
+		t.Fatalf("git checkout: %v: %s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", repo, "add", "c.go").CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v: %s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", repo, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "-m", "a change").CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v: %s", err, out)
+	}
+	if code, out := postTool(t, h, "Bearer session-secret", toolBody("evidence_paths", "")); code != http.StatusOK || decodeTool(t, out).Output != "c.go" {
+		t.Fatalf("a change on top of main: status %d, body %q, want c.go", code, out)
 	}
 }

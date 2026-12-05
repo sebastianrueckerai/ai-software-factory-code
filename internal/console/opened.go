@@ -486,18 +486,15 @@ func (c *Console) askOf(ctx context.Context, v *boardView, k card, head *faceVie
 	if factoryd.TitleLine(planned, k.Task) {
 		planned = ""
 	}
-	for _, line := range []string{planned, face.Story.Happened, face.Story.Left, face.Story.View} {
+	for _, line := range []string{planned, face.Story.Happened, face.Story.Left, face.Story.View, face.Story.Reason} {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		if lead, words, ok := factoryd.QuotedLine(line); ok {
 			if utf8.RuneCountInString(words) > factoryd.StoryMax {
-				writer, _, view := strings.Cut(lead, "'s view: ")
-				if !view {
-					writer = "The agent"
-				}
-				a.Story = append(a.Story, storyLine{Lead: said(writer + "'s own words stand whole in the fold below.")})
-				a.Words = append(a.Words, ownWords{Title: writer + "'s own words", Hint: fmt.Sprintf("%d words", len(strings.Fields(words))), Text: words})
+				writer, what := factoryd.QuotedWriter(lead)
+				a.Story = append(a.Story, storyLine{Lead: said(writer + "'s " + what + " stands whole in the fold below.")})
+				a.Words = append(a.Words, ownWords{Title: writer + "'s " + what, Hint: fmt.Sprintf("%d words", len(strings.Fields(words))), Text: words})
 				continue
 			}
 			a.Story = append(a.Story, storyLine{Lead: said(lead), Quote: words})

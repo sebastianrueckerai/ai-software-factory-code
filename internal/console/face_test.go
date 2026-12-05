@@ -603,9 +603,10 @@ func TestCardFaceStaleRingReadsTheTimeline(t *testing.T) {
 func TestCardFaceWaitingReason(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	ck, _ := r.loggedIn(t)
-	r.tasks.set(factoryd.AgentAsks+"use a replica or a shard?\nWhy: the reads grow",
+	r.tasks.set(factoryd.AgentAsks+"use a replica or a shard?",
 		factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", Objective: "add the feed", IssueNumber: 12})
-	r.openCases = map[string][]factoryd.Case{"t-e": {{ID: 1, TaskID: "t-e", Kind: factoryd.CaseAgentEscalate, Status: factoryd.CaseAtHuman, Problem: "use a replica or a shard?"}}}
+	r.openCases = map[string][]factoryd.Case{"t-e": {{ID: 1, TaskID: "t-e", Kind: factoryd.CaseAgentEscalate, Status: factoryd.CaseAtHuman, Problem: "use a replica or a shard?",
+		Facts: map[string]any{factoryd.FactAsked: factoryd.AskFacts{Question: "use a replica or a shard?"}}}}}
 	if _, err := ev.Record(context.Background(), factoryd.Event{Repository: "sf/code", TaskID: "t-e", Kind: factoryd.EventCardRetried,
 		Actor: "sebastian", Via: factoryd.ViaButton, At: time.Now()}); err != nil {
 		t.Fatal(err)
@@ -929,7 +930,7 @@ func TestNeedsYouCardAnswersWithAChoice(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	r.tasks.tasks = []factoryd.BoardTask{
 		{Task: factoryd.Task{ID: "t-ch", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "add the feed"},
-			Escalation: "The agent asks: a replica or a shard?\nWhy: the reads outgrow one node", Choices: []string{"a replica", "a shard", "both"}},
+			Escalation: "The agent asks: a replica or a shard?", Choices: []string{"a replica", "a shard", "both"}},
 		{Task: factoryd.Task{ID: "t-plain", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 14, Objective: "pick a port"},
 			Escalation: "The agent asks: which port?"},
 	}
@@ -1706,10 +1707,14 @@ func TestTheNoteGoesWhereTheCardSays(t *testing.T) {
 		r, ev := newRigWithEvents(t)
 		ck, _ := r.loggedIn(t)
 		tc.card(r)
-		// the case's parts: its problem on the case, what the call needs
-		// and the recommendation with its source on the ask
+		// the case's parts: its problem on the case and an agent's typed
+		// question, what the call needs and the recommendation with its
+		// source on the ask
 		k := r.openCases[tc.id][0]
 		k.Problem = "Go on with the replica?"
+		if k.Kind == factoryd.CaseAgentEscalate {
+			k.Facts = map[string]any{factoryd.FactAsked: factoryd.AskFacts{Question: k.Problem}}
+		}
 		r.openCases[tc.id][0] = k
 		r.caseAsks = map[int64]factoryd.CaseAsk{tc.caseID: {At: time.Now(), Detail: map[string]any{"info": "The reads outgrow the single node.",
 			"recommendation": "Take the replica, which holds the reads.", "recommended_by": "the factory agent", "preselected": map[string]any{"action": factoryd.ActReplan}}}}

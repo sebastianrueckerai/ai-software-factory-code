@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -86,27 +88,20 @@ func recommendable(f CaseFacts, rung int, decision string) []string {
 // decision an enum of the action names Offered lists for the rung and
 // hand_up while a rung is above, reason_kind the closed enum
 // answerReasonKinds holds, the verdicts an object keyed by the finding
-// ids on f, each one of the check-in's three verdicts with its evidence,
-// a note, a recommendation with its grounds whose action is one the rung
-// offers or a rung above can take, an optional model for a handover, and
-// an optional draw: the room an extend gives, or the room that rides
-// beside the decision. The same facts and rung derive the same schema.
+// ids on f, each the check-in's verdictCitation with its verdict closed
+// to the three verdicts, a note, a recommendation with its grounds whose
+// action is one the rung offers or a rung above can take, an optional
+// model for a handover, and an optional draw: the room an extend gives,
+// or the room that rides beside the decision. The same facts and rung
+// derive the same schema.
 func AnswerSchema(f CaseFacts, rung int) map[string]any {
 	verdicts := map[string]any{"type": "object", "additionalProperties": false,
 		"description": "the verdict on every finding the statement lists, keyed by the finding's id: each value is one object with verdict and evidence, never a string"}
 	if len(f.Findings) > 0 {
 		props := make(map[string]any, len(f.Findings))
+		one := verdictCitationTool.WithEnum("verdict", checkVerdicts).Parameters
 		for _, id := range f.Findings {
-			props[id] = map[string]any{
-				"type":        "object",
-				"description": "one of the three verdicts and the evidence it stands on, both as strings, in one object",
-				"properties": map[string]any{
-					"verdict":  map[string]any{"type": "string", "enum": slices.Clone(checkVerdicts)},
-					"evidence": map[string]any{"type": "string", "description": "what the verdict stands on: a file and line at a ref, or a command and its output"},
-				},
-				"required":             []string{"verdict", "evidence"},
-				"additionalProperties": false,
-			}
+			props[id] = one
 		}
 		verdicts["properties"] = props
 		verdicts["required"] = slices.Clone(f.Findings)
@@ -160,6 +155,11 @@ func AnswerSchema(f CaseFacts, rung int) map[string]any {
 	return s
 }
 
+// verdictCitationTool is the answer tool of one finding's verdict, its
+// schema the one both the check-in and the rungs post: the verdict, the
+// evidence a drop stands on, and the why.
+var verdictCitationTool = prompts.AnswerTool(reflect.TypeFor[verdictCitation]())
+
 // RungAnswer is a rung's answer as the model's tool call parses it: the
 // decision from the rung's offered actions or hand_up, its reason kind, a verdict on
 // every finding keyed by the finding's id, a note, a recommendation with
@@ -175,11 +175,10 @@ type RungAnswer struct {
 }
 
 // RungVerdict is the answer's verdict on one finding, keyed by the
-// finding's id: one of the check-in's three verdicts and the evidence the
-// verdict stands on.
+// finding's id: one of the check-in's three verdicts, the evidence a
+// drop stands on, its why, and the evidence as code read it at the call.
 type RungVerdict struct {
-	Verdict  string `json:"verdict"`
-	Evidence string `json:"evidence"`
+	verdictCitation
 }
 
 // RungRecommendation is the action the answer recommends with its
@@ -216,28 +215,26 @@ type rungDrawJSON struct {
 }
 
 // rungVerdictJSON is one finding's verdict as the answer sends it: the
-// object the schema posts — verdict and evidence — or, as the rung
-// composes it when it collapses the two into one string, the readings
-// UnmarshalJSON takes below.
+// object the schema posts — verdict, evidence and why — or, as the rung
+// composes it when it collapses it into one string, the verdict alone or
+// the JSON encoding of the object itself, the readings UnmarshalJSON
+// takes below. The evidence stays raw until the verdict says whether it
+// is read: a confirm and a remark need none.
 type rungVerdictJSON struct {
-	Verdict  *string `json:"verdict"`
-	Evidence *string `json:"evidence"`
+	Verdict  *string          `json:"verdict"`
+	Evidence *json.RawMessage `json:"evidence"`
+	Why      *string          `json:"why"`
 }
 
-// verdictSplits are the separators a verdict the rung composed as one
-// string may put between itself and its evidence.
-var verdictSplits = []string{": ", ":", " - ", " — ", ", "}
-
-// errNoVerdict names the two shapes a verdict takes, for the refusal of
+// errNoVerdict names the shapes a verdict takes, for the refusal of
 // anything else.
-var errNoVerdict = errors.New("a verdict is one object with verdict and evidence, or the verdict with its evidence in one string")
+var errNoVerdict = errors.New("a verdict is one object with verdict, evidence and why, or the verdict alone as one string")
 
 // UnmarshalJSON reads one finding's verdict as the object the schema
-// posts — verdict and evidence — or as the one string the rung composes
-// when it collapses the two into it: the verdict alone, the verdict with
-// its evidence after a separator, or the JSON encoding of the object
-// itself. Everything else refuses with the shapes named, so the re-ask
-// can repair it.
+// posts, or as the one string the rung composes when it collapses it:
+// the verdict alone, or the JSON encoding of the object itself.
+// Everything else refuses with the shapes named, so the re-ask can
+// repair it.
 func (v *rungVerdictJSON) UnmarshalJSON(b []byte) error {
 	var s string
 	if err := json.Unmarshal(b, &s); err == nil && string(b) != "null" {
@@ -249,10 +246,7 @@ func (v *rungVerdictJSON) UnmarshalJSON(b []byte) error {
 // object reads the verdict as the object the schema posts, keeping the
 // unknown-field refusal and refusing anything that is not the object.
 func (v *rungVerdictJSON) object(b []byte) error {
-	type fields struct {
-		Verdict  *string `json:"verdict"`
-		Evidence *string `json:"evidence"`
-	}
+	type fields rungVerdictJSON
 	var o fields
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
@@ -262,14 +256,14 @@ func (v *rungVerdictJSON) object(b []byte) error {
 		}
 		return errNoVerdict
 	}
-	v.Verdict, v.Evidence = o.Verdict, o.Evidence
+	*v = rungVerdictJSON(o)
 	return nil
 }
 
 // fromString reads the verdict the rung composed as one string: the JSON
-// encoding of the object itself, one of the check-in's three verdicts,
-// or one of them with its evidence after a separator. A string that
-// names no verdict refuses with the shapes named.
+// encoding of the object itself, or one of the check-in's three verdicts
+// alone, which carries no evidence and no why. A string that names no
+// verdict refuses with the shapes named.
 func (v *rungVerdictJSON) fromString(s string) error {
 	t := strings.TrimSpace(s)
 	if strings.HasPrefix(t, "{") {
@@ -277,21 +271,30 @@ func (v *rungVerdictJSON) fromString(s string) error {
 			return nil
 		}
 	}
-	for _, verdict := range checkVerdicts {
-		word, evidence := verdict, ""
-		if t == word {
-			v.Verdict, v.Evidence = &word, &evidence
-			return nil
-		}
-		for _, sep := range verdictSplits {
-			if rest, ok := strings.CutPrefix(t, word+sep); ok {
-				evidence = strings.TrimSpace(rest)
-				v.Verdict, v.Evidence = &word, &evidence
-				return nil
-			}
-		}
+	if slices.Contains(checkVerdicts, t) {
+		v.Verdict, v.Evidence, v.Why = &t, nil, nil
+		return nil
 	}
 	return fmt.Errorf("the verdict %q names none of %s; %v", t, textutil.AndList(checkVerdicts), errNoVerdict)
+}
+
+// citation is the verdict as the typed answer keeps it, once its verdict
+// is one of the three: the evidence is read only for a drop, and a
+// confirm keeps neither evidence nor why.
+func (v rungVerdictJSON) citation() (verdictCitation, error) {
+	out := verdictCitation{Verdict: *v.Verdict}
+	if v.Why != nil {
+		out.Why = *v.Why
+	}
+	if v.Verdict != nil && *v.Verdict == CheckDropped && v.Evidence != nil {
+		if err := json.Unmarshal(*v.Evidence, &out.Evidence); err != nil {
+			return out, fmt.Errorf("the evidence on the finding is not one object with its kind: %s", textutil.Truncate(string(*v.Evidence), 200))
+		}
+	}
+	if v.Verdict != nil && *v.Verdict == CheckRemark && v.Evidence != nil {
+		out.Evidence = CheckEvidence{raw: textutil.Truncate(string(*v.Evidence), 200)}
+	}
+	return out, nil
 }
 
 type rungRecommendationJSON struct {
@@ -400,18 +403,26 @@ func ParseRungAnswer(f CaseFacts, rung int, text string) (RungAnswer, error) {
 	if len(missing) > 0 {
 		return RungAnswer{}, fmt.Errorf("the answer holds no verdict on %s; every finding needs one", textutil.AndList(missing))
 	}
+	verdicts := make(map[string]RungVerdict, len(f.Findings))
 	for _, id := range f.Findings {
 		v := j.Verdicts[id]
-		switch {
-		case v == nil:
-			return RungAnswer{}, fmt.Errorf("the verdict on %s is null; give it as an object with verdict and evidence", id)
-		case v.Verdict == nil:
+		if v == nil {
+			return RungAnswer{}, fmt.Errorf("the verdict on %s is null; give it as an object with verdict, evidence and why", id)
+		}
+		if v.Verdict == nil {
 			return RungAnswer{}, fmt.Errorf("the verdict on %s leaves verdict out", id)
-		case v.Evidence == nil:
-			return RungAnswer{}, fmt.Errorf("the verdict on %s leaves evidence out", id)
-		case enumCheck("verdict", *v.Verdict, checkVerdicts) != nil:
+		}
+		if err := enumCheck("verdict", *v.Verdict, checkVerdicts); err != nil {
 			return RungAnswer{}, fmt.Errorf("the verdict %q on %s is not one of %s", *v.Verdict, id, textutil.AndList(checkVerdicts))
 		}
+		cited, err := v.citation()
+		if err != nil {
+			return RungAnswer{}, fmt.Errorf("the verdict on %s: %v", id, err)
+		}
+		if fault := verdictFault(&cited); fault != "" {
+			return RungAnswer{}, fmt.Errorf("the verdict on %s: %s", id, fault)
+		}
+		verdicts[id] = RungVerdict{cited}
 	}
 	if j.Recommendation.Action == nil {
 		return RungAnswer{}, errors.New("the recommendation leaves action out")
@@ -449,16 +460,13 @@ func ParseRungAnswer(f CaseFacts, rung int, text string) (RungAnswer, error) {
 	out := RungAnswer{
 		Decision:       *j.Decision,
 		ReasonKind:     *j.ReasonKind,
-		Verdicts:       make(map[string]RungVerdict, len(f.Findings)),
+		Verdicts:       verdicts,
 		Note:           *j.Note,
 		Recommendation: RungRecommendation{Action: *j.Recommendation.Action, Grounds: *j.Recommendation.Grounds},
 		Draw:           draw,
 	}
 	if j.Model != nil {
 		out.Model = *j.Model
-	}
-	for _, id := range f.Findings {
-		out.Verdicts[id] = RungVerdict{Verdict: *j.Verdicts[id].Verdict, Evidence: *j.Verdicts[id].Evidence}
 	}
 	if a, ok := ActionByName(out.Decision); ok && out.Decision != ActExtend && slices.Contains(sessionActions, out.Decision) {
 		// a session's action the facts leave no room for is asked again, not

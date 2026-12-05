@@ -37,6 +37,7 @@ const (
 	CheckPolicyClass     = factoryd.CheckPolicyClass
 	RungHandUp           = factoryd.RungHandUp
 	AskInfo              = factoryd.AskInfo
+	AskEscalation        = factoryd.AskEscalation
 	TimeCapReached       = factoryd.TimeCapReached
 	TimeCapReachedLadder = factoryd.TimeCapReachedLadder
 	SourceWebhook        = factoryd.SourceWebhook
@@ -315,6 +316,7 @@ type (
 	Facts            = factoryd.Facts
 	DeathRecord      = factoryd.DeathRecord
 	AgentAsk         = factoryd.AgentAsk
+	AskFacts         = factoryd.AskFacts
 	ActInput         = factoryd.ActInput
 	ActResult        = factoryd.ActResult
 	ApprovalRequest  = factoryd.ApprovalRequest

@@ -74,8 +74,8 @@ func TestOneFaceEveryAskingKind(t *testing.T) {
 	}
 	mfx := seat("board-merge.json", 41)
 	rfx := seat("board-resource.json", 42)
-	// the escalation's ask on the standing waiting card, with the room a
-	// session needs as the Runner's facts carry it, and a plan's question
+	// the escalation's ask on the standing waiting card, its question typed
+	// and the room a session needs as the Runner's facts carry it, and a plan's question
 	// at the human on a plan card, as caseFromAsk opens them
 	room, err := json.Marshal(factoryd.CaseFacts{Kind: factoryd.CaseAgentEscalate, SessionCap: 3, AgentTimeCapS: 3600, BudgetEUR: 2, LeftEUR: 2,
 		FloorEUR: 0.3, CardDrawLeft: policy.Draw{Sessions: 2, AgentTime: time.Hour, EUR: 2}, PoolLeft: policy.Draw{Sessions: 30, AgentTime: 30 * time.Hour, EUR: 60}})
@@ -86,6 +86,7 @@ func TestOneFaceEveryAskingKind(t *testing.T) {
 	if err := json.Unmarshal(room, &facts); err != nil {
 		t.Fatal(err)
 	}
+	facts[factoryd.FactAsked] = factoryd.AskFacts{Question: "Use a replica for the reads?"}
 	r.mu.Lock()
 	r.caseNext++
 	escalationID := r.caseNext
@@ -156,7 +157,8 @@ func TestOneFaceEveryAskingKind(t *testing.T) {
 		mfx.Card.TaskID: {`<p class="o-question">Merge “Shard the feed cache”?</p>`,
 			`<p class="o-askwhy">The factory&#39;s rules let only a human merge this change.</p>`},
 		rfx.Card.TaskID: {`<p class="o-question">Rent a cx33 server for 5 hours at about 0.07 EUR?</p>`,
-			`<p class="o-askwhy">The card says what the server is for: load-test the feed cache.</p>`},
+			`<p class="o-askwhy">The card needs a server it may not rent without a human.</p>`,
+			`<li>The agent&#39;s reason: <span class="quote">Load-test the feed cache.</span></li>`},
 		"t-e": {`<p class="o-question">Use a replica for the reads?</p>`,
 			`<p class="o-askwhy">The agent stopped because it needs a decision only a human can make.</p>`,
 			`data-press="continue/own_words">Answer in my words</button>`, `<span class="effect">The card keeps waiting for your answer.</span>`},
