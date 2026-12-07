@@ -203,6 +203,9 @@ type CaseFacts struct {
 	Flag    string `json:"flag,omitempty"`
 	Wait    string `json:"wait,omitempty"`
 	RunGone bool   `json:"run_gone,omitempty"`
+	// Holdouts are the extra promises the flag proof_cannot_pass names, by
+	// the row of each (PlanProof.Idx): the promises drop_promise drops.
+	Holdouts []int `json:"holdouts,omitempty"`
 	// Death is the death record of the session before the stop.
 	Death *DeathRecord `json:"death,omitempty"`
 	// PosterGrant: the issue author's answer to an information request
@@ -347,9 +350,11 @@ func (f *CaseFacts) atCase(c Case) {
 		f.Gate, _ = c.Facts["gate"].(string)
 	}
 	f.Flag, f.Wait = "", ""
+	f.Holdouts = nil
 	if c.Kind == CaseMonitorFlag {
 		f.Flag, _ = c.Facts["flag"].(string)
 		f.Wait, _ = c.Facts["wait"].(string)
+		f.Holdouts = factsOf(c).Holdouts
 	}
 }
 

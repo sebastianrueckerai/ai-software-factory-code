@@ -226,8 +226,9 @@ func digestFlags(scrub *redact.Scrubber, d CardDigest, rows cardRows, budget flo
 				add("prover_refused_thrice", id)
 			}
 		case "judged":
-			for _, id := range strings.Fields(s.state) {
-				add("proof_cannot_pass", id)
+			if s.state != "" {
+				// one case for the plan, each proof a line of it
+				add("proof_cannot_pass", s.state)
 			}
 		case "answer", "granted", "funded", "extended":
 			if granted && afterNoPush != "" {

@@ -56,7 +56,7 @@ type CardDigest struct {
 	issueCloses    bool
 	issueClosed    bool
 	passedBy       int64
-	judged         map[string]map[string]any // a plan's proofs judged cannot_pass, by id, with their case's facts (JudgedFacts)
+	judged         map[string]PlanProof // a plan's proofs judged cannot_pass, by id
 }
 
 // DigestHead is where the card stands: its issue, its plan's issue and
@@ -169,7 +169,7 @@ type cardRows struct {
 	timeline                   []byte
 	proofsStored, proofsWanted int
 	proverDue                  time.Time
-	judged                     map[string]map[string]any // CardDigest.judged
+	judged                     map[string]PlanProof // CardDigest.judged
 	criteria                   []PlanCriterion
 	// runnable are the promises of the plan of an integration card at its
 	// merge approval no verdict judged that a run of the factory checks
@@ -266,10 +266,10 @@ func (r *Runner) readCard(ctx context.Context, taskID string) (cardRows, error) 
 		return rows, err
 	}
 	rows.proofsStored, rows.proofsWanted = s.stored, s.wanted
-	rows.judged = map[string]map[string]any{}
+	rows.judged = map[string]PlanProof{}
 	for _, pp := range s.rows {
 		if pp.Judgment == JudgmentCannotPass {
-			rows.judged[proofEntry(pp)] = JudgedFacts(pp)
+			rows.judged[proofEntry(pp)] = pp
 		}
 	}
 	card, named, err := r.foundationCard(ctx, taskID, s.plan)

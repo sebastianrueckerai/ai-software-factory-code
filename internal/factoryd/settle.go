@@ -148,8 +148,8 @@ func SettleWord(kind string) string { return cmp.Or(settleWords[kind], "moved on
 // gone, settles it as moved on; the fact still there, the row is open. A
 // monitor's ask waits on its case alone, which only a row naming it ends,
 // until its card ends, and the ask of an ended card's open issue, or of a
-// done plan's proof that cannot pass, past that, until the issue closes or
-// the case ends. A plan's ask beside it on its failed card
+// done plan's promise without a test its cards can make pass, past that,
+// until the issue closes or the case ends. A plan's ask beside it on its failed card
 // (PlanWaitCase) and a closed plan's ask to close it (CasePlanHeld) wait
 // on their case alone too, which the plan's close answers, and a plan's
 // criteria case's face and a merge case's face as an approval row does,
@@ -201,7 +201,8 @@ func SettleOf(m ChatMessage, events []Event, status string, approvalWaits bool) 
 	if first.ID != 0 {
 		return PokeSettle{Word: settleWords[first.Kind], By: first.Actor, At: first.At, Event: first}
 	}
-	if monitor && (!Final(status) || birth.Detail["flag"] == "issue_open_after_end" || birth.Detail["flag"] == "proof_cannot_pass") ||
+	flag, _ := birth.Detail["flag"].(string)
+	if monitor && (!Final(status) || flag == "issue_open_after_end" || slices.Contains(DonePlanFlags, flag)) ||
 		(birth.Detail["case_kind"] == string(CaseDependencyFailed) || birth.Detail["case_kind"] == string(CasePlanHeld)) && Final(status) ||
 		(birth.Detail["case_kind"] == string(CasePlanCriteria) || birth.Detail["case_kind"] == string(CaseMergeApproval)) && approvalWaits {
 		return PokeSettle{Open: true}

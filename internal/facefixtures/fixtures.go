@@ -1291,9 +1291,9 @@ const planTask = "plan"
 var flagCards = map[string]flagCard{
 	"prover_refused_thrice": {title: "The board's layered confirm view", body: "Show a plan's confirmation in layers on the board.", detail: "confirm_view_layered", plan: planTask},
 	"proof_cannot_pass": {title: "Pin the Go version in one place", body: "Read the Go version from go.mod alone.", detail: "holdout-4", plan: planTask, status: "done",
-		facts: factoryd.JudgedFacts(factoryd.PlanProof{Idx: 4, Origin: factoryd.ProofOriginHoldout, Claim: "No Go file holds a Go version", Result: "failed",
+		facts: factoryd.JudgedFacts([]factoryd.PlanProof{{Idx: 4, Origin: factoryd.ProofOriginHoldout, Claim: "No Go file holds a Go version", Result: "failed",
 			Output: "8 files match: Dockerfile, ci/go.Dockerfile, ...", Judgment: factoryd.JudgmentCannotPass, Blocker: factoryd.BlockerOutside,
-			JudgmentReason: "At main 8 files hold a Go version, and no card of the plan changes them.", Recommendation: "Add a card that moves the 8 files to the pin."})},
+			JudgmentReason: "At main 8 files hold a Go version, and no card of the plan changes them.", Recommendation: "Add a card that moves the 8 files to the pin."}})},
 	"grant_bought_nothing": {title: "Make the budget floor ask for the price the next session needs", body: "Make the budget floor's ask name the price the next opening needs.",
 		detail: "session 3"},
 	"session_no_push": {title: "Move the second group of pg tests into internal/factoryd/pg", body: "Move the Postgres-backed tests of the second group into their own package.",

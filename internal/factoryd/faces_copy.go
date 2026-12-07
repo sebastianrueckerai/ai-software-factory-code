@@ -166,6 +166,8 @@ var Vocabulary = []Answer{
 		Fields: []Field{criterionField()}},
 	{Action: ActAnswerCriteria, Variant: "not_met", Label: "It is not met", Effect: "Records the promise as not met. The plan stays open.",
 		Fields: []Field{criterionField(), requiredNote("What is missing", "What the work lacks")}},
+	{Action: ActDropPromise, Label: "Drop what cannot pass",
+		Effect: "Takes every extra promise this ask names off the plan. No test of one runs at the gate."},
 	{Action: ActAnswerCriteria, Variant: "waive", Label: "Drop this promise", Effect: "Takes the promise off the plan.",
 		Fields: []Field{criterionField(), requiredNote("Your reason", "Why the plan no longer needs it")}},
 	{Action: ActGrantCriteria, Label: "Build the missing part", Effect: "Files one more card for the open promises."},
@@ -2547,11 +2549,14 @@ func (d DepFact) waitSentence(f Facts) string {
 type flagFace struct {
 	fact         func(Facts) string
 	why, fitting string
-	question     string
-	notice       bool
-	settle       string
-	story        func(Facts) Story
-	suggest      func(Facts) (action, by, grounds string)
+	// also is one more answer the flag offers beside its fitting one,
+	// offered where the facts hold it, "" for none.
+	also     string
+	question string
+	notice   bool
+	settle   string
+	story    func(Facts) Story
+	suggest  func(Facts) (action, by, grounds string)
 }
 
 func flagFaces() map[string]FaceSpec {
@@ -2583,9 +2588,9 @@ func flagFaces() map[string]FaceSpec {
 			why: "A test that fails twice may test the wrong thing.", fitting: ActReplan, question: replanQuestion},
 		"proofs_missing": {fact: fixed("The plan's promises have no tests yet."), why: "A plan's promises need tests before its cards finish.",
 			fitting: ActReplan, question: replanQuestion},
-		"proof_cannot_pass": {fact: fixed("The plan's cards cannot make one of its tests pass."),
+		"proof_cannot_pass": {fact: judgedFact,
 			why: "A test that the plan's cards cannot make pass fails the plan's last card after its sessions are paid.", fitting: ActReplan, question: replanQuestion,
-			story: judgedStory, suggest: judgedView},
+			also: ActDropPromise, story: judgedStory, suggest: judgedView},
 		"prover_refused_thrice": {fact: fixed("No test could be written for one of the plan's promises."),
 			why: "The agent that writes the plan's tests refused this promise three times.", fitting: ActReplan, question: replanQuestion},
 		"queued_over_bound": {fact: passedOverFact, why: "The queue takes resumed cards first, then the oldest, and starts one whenever a place is free."},
@@ -2619,24 +2624,39 @@ func flagFaces() map[string]FaceSpec {
 				if ff.notice {
 					return []string{ActSettle + "/" + variantNoted, ActNote}
 				}
-				return append(holding(f, ff.fitting), cmp.Or(ff.settle, ActSettle), ActNote)
+				return append(holding(f, ff.fitting, ff.also), cmp.Or(ff.settle, ActSettle), ActNote)
 			},
 		}
 	}
 	return out
 }
 
-// judgedStory is the story of a proof its plan's cards cannot make pass:
-// its promise, its run at main with the review model's judgment, and the
-// fact the review model found (judgedFacts).
-func judgedStory(f Facts) Story {
-	return Story{Planned: line(factString(f.Case, "promise")), Happened: line(factString(f.Case, "happened")), Left: line(factString(f.Case, "found"))}
+// judgedFact is the fact of the flag proof_cannot_pass: how many tests of
+// the plan its cards cannot make pass.
+func judgedFact(f Facts) string {
+	if n := len(factStrings(f.Case, "promises")); n > 1 {
+		return fmt.Sprintf("The plan's cards cannot make %d of its tests pass.", n)
+	}
+	return "The plan's cards cannot make one of its tests pass."
 }
 
-// judgedView is the review model's recommendation on a proof its plan's
-// cards cannot make pass, a view that leads no answer.
+// judgedStory is the story of the proofs its plan's cards cannot make
+// pass, one line of each part for each proof (JudgedFacts): their
+// promises, their runs at main with the review model's judgment, and the
+// facts the review model found.
+func judgedStory(f Facts) Story {
+	return Story{Planned: judgedLines(f, "promises"), Happened: judgedLines(f, "happened"), Left: judgedLines(f, "found")}
+}
+
+// judgedLines is part key of the judgment's facts as one story line.
+func judgedLines(f Facts, key string) string {
+	return line(wordCut(strings.Join(factStrings(f.Case, key), " "), StoryMax))
+}
+
+// judgedView is the review model's recommendations on the proofs its
+// plan's cards cannot make pass, a view that leads no answer.
 func judgedView(f Facts) (string, string, string) {
-	return "", "the review model", factString(f.Case, "recommendation")
+	return "", "the review model", strings.Join(factStrings(f.Case, "recommendations"), " ")
 }
 
 // budgetMoved is the budget flag's fact: what the card's budget reads and

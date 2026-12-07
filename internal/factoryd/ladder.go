@@ -2118,12 +2118,20 @@ func PlanWaitCase(c Case, t Task) bool {
 }
 
 // EndedCardCase says case c is a flag on ended card t about what the card
-// left: the issue it left open (issue_open_after_end), or a proof of a
-// done plan that its cards cannot make pass (proof_cannot_pass). It stands
-// beside the card at rest.
+// left: the issue it left open (issue_open_after_end), or a promise of a
+// done plan without a test its cards can make pass (DonePlanFlags). It
+// stands beside the card at rest.
 func EndedCardCase(c Case, t Task) bool {
-	return Final(t.Status) && c.Kind == CaseMonitorFlag && (c.Facts["flag"] == "issue_open_after_end" || c.Facts["flag"] == "proof_cannot_pass")
+	flag, _ := c.Facts["flag"].(string)
+	return Final(t.Status) && c.Kind == CaseMonitorFlag && (flag == "issue_open_after_end" || slices.Contains(DonePlanFlags, flag))
 }
+
+// DonePlanFlags are the monitor flags a done plan opens a case for: its
+// cards build on, and a promise of the plan with no test, with none the
+// prover could write, or with one the cards cannot make pass fails the
+// plan's last card after its sessions are paid. Each takes the plan's
+// replan although the plan is done (endedAlso).
+var DonePlanFlags = []string{"proof_cannot_pass", "prover_refused_thrice", "proofs_missing"}
 
 // endedAlsoOf is endedAlso of case c on card t.
 func endedAlsoOf(c Case, t Task) string {

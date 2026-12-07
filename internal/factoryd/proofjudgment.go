@@ -143,11 +143,13 @@ const judgedMargin = 30 * time.Second
 
 // judgeProofs judges plan's stored proofs that carry no judgment yet in
 // one call on the review model of the plan's class, stores the judgments
-// and settles them (settleJudged) unless the plan's proofs_judged event
-// says they are settled: a retry calls no model for rows judged already
-// and settles what an earlier try did not. A call that fails, or finds no
-// time before ctx's deadline less judgedMargin, leaves the rows as the run
-// at main stored them, and the plan's timeline says why.
+// and settles them (settleJudged) unless the plan's proofs_judged event of
+// this revision says they are settled: a retry calls no model for rows
+// judged already and settles what an earlier try did not, and the prover
+// pass runs it for a plan whose judgment never ran. A call that fails, or
+// finds no time before ctx's deadline less judgedMargin, leaves the rows
+// as the run at main stored them, the plan's timeline says why, and the
+// prover pass judges them later.
 func (r *Runner) judgeProofs(ctx context.Context, plan Task) error {
 	defer beatUntilDone(ctx, "proof judgment")()
 	if d, ok := ctx.Deadline(); ok {
@@ -155,7 +157,7 @@ func (r *Runner) judgeProofs(ctx context.Context, plan Task) error {
 		ctx, cancel = context.WithDeadline(ctx, d.Add(-judgedMargin))
 		defer cancel()
 	}
-	p, _, err := planOfStore(ctx, r.store, plan.ID, plan.ID)
+	p, revision, err := planOfStore(ctx, r.store, plan.ID, plan.ID)
 	if err != nil {
 		return err
 	}
@@ -185,10 +187,32 @@ func (r *Runner) judgeProofs(ctx context.Context, plan Task) error {
 		return nil
 	}
 	events, err := r.store.TaskEvents(ctx, plan.ID, proverEvents)
-	if err != nil || slices.ContainsFunc(events, func(e Event) bool { return e.Kind == EventProofsJudged }) {
+	if err != nil {
 		return err
 	}
-	return r.settleJudged(ctx, plan, rows)
+	replanned := false
+	for _, e := range events {
+		if e.Kind != EventProofsJudged {
+			continue
+		}
+		if judgedRevision(e) == revision {
+			return nil // this revision's judgment is settled
+		}
+		replanned = replanned || e.Detail["replanned"] == true
+	}
+	return r.settleJudged(ctx, plan, rows, revision, replanned)
+}
+
+// judgedRevision is the plan revision a proofs_judged event settled, 0
+// for an event of before the field.
+func judgedRevision(e Event) int {
+	switch n := e.Detail["revision"].(type) {
+	case int:
+		return n
+	case float64:
+		return int(n)
+	}
+	return 0
 }
 
 // askJudgment is the one model call: plan p's spec, outline and cards and
@@ -225,11 +249,14 @@ func applyJudgment(rows []PlanProof, answer ProofJudgmentAnswer, clean func(stri
 // settleJudged takes each proof judged cannot_pass for a reason other than
 // a broken test to its writer: the criteria to the planner, as one replan
 // of the plan with the judgment as its finding; a hold-out, whose writer
-// is the review model that judged it, and a criterion of a plan that takes
-// no replan climb the ladder, as the monitor's flag proof_cannot_pass,
-// which the proofs_judged event raises on the plan. The event names each
-// proof by its id alone, and never a hold-out's words.
-func (r *Runner) settleJudged(ctx context.Context, plan Task, judged []PlanProof) error {
+// is the review model that judged it, a criterion of a plan that takes no
+// replan, and every criterion once a judgment of this plan asked a replan
+// already (replanned), so one wrong cannot_pass costs one planner round
+// and no loop, climb the ladder, as the monitor's flag proof_cannot_pass,
+// which the proofs_judged event raises on the plan. The event carries the
+// revision it settles and names each proof by its id alone, never a
+// hold-out's words.
+func (r *Runner) settleJudged(ctx context.Context, plan Task, judged []PlanProof, revision int, replanned bool) error {
 	var criteria []PlanProof
 	entries, climbs := []map[string]any{}, []string{}
 	for _, pp := range judged {
@@ -242,7 +269,15 @@ func (r *Runner) settleJudged(ctx context.Context, plan Task, judged []PlanProof
 			climbs = append(climbs, proofEntry(pp))
 		}
 	}
-	detail := map[string]any{"judged": entries}
+	detail := map[string]any{"judged": entries, "revision": revision}
+	if len(criteria) > 0 && replanned {
+		// the planner had its round on a judgment of this plan already
+		detail["replan_spent"] = true
+		for _, pp := range criteria {
+			climbs = append(climbs, proofEntry(pp))
+		}
+		criteria = nil
+	}
 	if len(criteria) > 0 {
 		_, err := r.replanPlan(ctx, plan.ID, ReplanAsk{By: FactoryDecider, Comment: ReplanComment(judgmentFinding(criteria))})
 		var refused ErrNoReplan
@@ -280,23 +315,76 @@ func judgmentFinding(criteria []PlanProof) string {
 // case's account carries.
 const judgedOutput = 1 << 10
 
-// JudgedFacts are the facts of the case of proof pp's flag
-// proof_cannot_pass: its promise, what its run at main showed with the
-// judgment, the reason the review model found and its recommendation, each
-// a line of the case's face, and judgment, the whole account with the end
-// of the run's output, which the project agent's statement carries.
-func JudgedFacts(pp PlanProof) map[string]any {
-	promise := "The promise: "
-	if pp.Origin == ProofOriginHoldout {
-		promise = "The extra promise: "
+// maxJudgedAccount bounds the whole account of a case's proofs.
+const maxJudgedAccount = 8 << 10
+
+// JudgedFacts are the facts of the one case of plan proofs the plan's
+// cards cannot make pass, the flag proof_cannot_pass: one line for each
+// proof, with its promise, what its run at main showed with the judgment,
+// the reason the review model found and its recommendation; promises,
+// happened and found are those lines by part, each a line of the case's
+// face; holdouts are the extra promises among them by their rows, which
+// drop_promise drops; and judgment is the whole account, with the end of
+// each run's output, which the project agent's statement carries.
+func JudgedFacts(proofs []PlanProof) map[string]any {
+	promises, happened, found, lines, recommends, holdouts := []string{}, []string{}, []string{}, []string{}, []string{}, []int{}
+	var account strings.Builder
+	for _, pp := range proofs {
+		claim := "\u201c" + strings.TrimRight(singleSpaced(pp.Claim), ".") + "\u201d"
+		promise := "The promise: " + claim + "."
+		if pp.Origin == ProofOriginHoldout {
+			promise = "The extra promise: " + claim + "."
+			holdouts = append(holdouts, pp.Idx)
+		}
+		ran := strings.TrimSpace(pp.AtMain() + " " + pp.Judged())
+		if len(proofs) > 1 {
+			// one case carries every proof, so each line names its own
+			ran = claim + ": " + ran
+		}
+		its := "The review model found: " + sentence(pp.JudgmentReason)
+		asks := "It recommends: " + sentence(pp.Recommendation)
+		promises, happened, found = append(promises, promise), append(happened, ran), append(found, its)
+		recommends = append(recommends, sentence(pp.Recommendation))
+		lines = append(lines, strings.Join([]string{promise, ran, its, asks}, " "))
+		fmt.Fprintf(&account, "%s %s %s %s Its output at main ends:\n%s\n", promise, ran, its, asks, textutil.Tail(pp.Output, judgedOutput))
 	}
-	promise += "\u201c" + strings.TrimRight(singleSpaced(pp.Claim), ".") + "\u201d."
-	happened := strings.TrimSpace(pp.AtMain() + " " + pp.Judged())
-	found := "The review model found: " + sentence(pp.JudgmentReason)
-	account := fmt.Sprintf("%s %s %s It recommends: %s Its output at main ends:\n%s",
-		promise, happened, found, sentence(pp.Recommendation), textutil.Tail(pp.Output, judgedOutput))
-	return map[string]any{"promise": promise, "happened": happened, "found": found, "recommendation": pp.Recommendation, "judgment": account}
+	return map[string]any{"promises": promises, "happened": happened, "found": found, "lines": lines,
+		"recommendations": recommends, "holdouts": holdouts,
+		"judgment": textutil.Truncate(strings.TrimRight(account.String(), "\n"), maxJudgedAccount)}
 }
+
+// dropPromises takes every extra promise case f names off plan t for
+// in.By (ActDropPromise): each row moves to dropped, as the human's drop
+// of a proposal does, so the criteria gate neither runs its test nor
+// waits for it, and the plan keeps its other promises. A row dropped
+// already is left as it is, so a second press changes nothing.
+func (r *Runner) dropPromises(ctx context.Context, t Task, f CaseFacts, in ActInput) ([]CaseAction, error) {
+	var dropped []string
+	for _, idx := range f.Holdouts {
+		did, err := r.store.DropPlanProof(ctx, t.ID, idx)
+		if errors.Is(err, ErrNoHoldout) {
+			return nil, ErrActRefused(fmt.Sprintf("plan %s holds no extra promise %s any more: settle the ask", ShownName(t), holdoutEntry(idx)))
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !did {
+			continue
+		}
+		dropped = append(dropped, holdoutEntry(idx))
+		r.timeline.recordEvent(ctx, t.ID, EventHoldoutDecided,
+			map[string]any{"index": idx, "verb": "drop", "by": in.By, "reason": judgmentDropReason})
+	}
+	if len(dropped) == 0 {
+		return []CaseAction{{Action: ActDropPromise, Result: "Every extra promise of this ask was off the plan already."}}, nil
+	}
+	return []CaseAction{{Action: ActDropPromise, Args: map[string]any{"holdouts": dropped},
+		Result: fmt.Sprintf("Took %s off plan %s: no test of them runs at the gate.",
+			textutil.Plural(len(dropped), "extra promise", "extra promises"), ShownName(t))}}, nil
+}
+
+// judgmentDropReason is the reason a drop of the judgment's ask records.
+const judgmentDropReason = "the review model judged that the plan's cards cannot make its test pass"
 
 // blockerWords say what stands in the way of a cannot_pass.
 var blockerWords = map[string]string{
@@ -339,6 +427,7 @@ func judgedStep(s DigestStep, e Event) DigestStep {
 		Climbs    []string `json:"climbs"`
 		Replanned bool     `json:"replanned"`
 		Refused   string   `json:"replan_refused"`
+		Spent     bool     `json:"replan_spent"`
 	}
 	b, err := json.Marshal(e.Detail)
 	if err == nil {
@@ -364,6 +453,8 @@ func judgedStep(s DigestStep, e Event) DigestStep {
 		parts = append(parts, "the plan went back to its planner")
 	case d.Refused != "":
 		parts = append(parts, "the plan took no replan")
+	case d.Spent:
+		parts = append(parts, "a judgment of this plan had its planner round already")
 	}
 	s.Outcome, s.state = strings.Join(parts, ", "), strings.Join(d.Climbs, " ")
 	return s

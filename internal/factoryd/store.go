@@ -822,8 +822,8 @@ type Store interface {
 	// after since, by their merge: its pull_request_merged event, else the
 	// finish of a card with a merge commit, as OpenGroups reads it.
 	FixesMergedSince(ctx context.Context, repository string, since time.Time) ([]Task, error)
-	// SetTaskPlanRevision records the plan revision a card first runs
-	// against; the guard makes it once.
+	// SetTaskPlanRevision records the plan revision a task runs against: a
+	// card's first session its own, a prover's the round it proves.
 	SetTaskPlanRevision(ctx context.Context, id string, revision int) error
 	// UpdatePlanCardBrief replaces a not-yet-started card's stored brief
 	// (Objective), image, rung and size with card's, its card's of the
@@ -955,8 +955,9 @@ type Store interface {
 	// hold-out proposals, every row, the undecided count of one round, the
 	// human's okay or drop, the sweep of a closing round, the prover's
 	// filing with each test's run at main and its store after the session, the review
-	// model's judgment of the stored filing, the gate's opening
-	// of a stored proof, the open plans with filed cards and no prover,
+	// model's judgment of the stored filing, the drop of an extra promise
+	// the plan's cards cannot meet, the gate's opening
+	// of a stored proof, the open plans whose cards are filed,
 	// and the project's past reverts.
 	PutPlanProofs(ctx context.Context, id string, round int, proposals []PlanProof) (bool, error)
 	PlanProofs(ctx context.Context, id string) ([]PlanProof, error)
@@ -966,8 +967,9 @@ type Store interface {
 	FilePlanProofs(ctx context.Context, id string, filed []PlanProof) error
 	StorePlanProofs(ctx context.Context, id string) error
 	JudgePlanProofs(ctx context.Context, id string, judged []PlanProof) error
+	DropPlanProof(ctx context.Context, id string, idx int) (bool, error)
 	OpenPlanProof(ctx context.Context, id string, idx int) (bool, error)
-	PlansWithoutProver(ctx context.Context) ([]string, error)
+	PlansOwedProofs(ctx context.Context) ([]string, error)
 	PastReverts(ctx context.Context, repository string) ([]string, error)
 	// CreatePlanCard inserts plan card t unless its plan has a card of its
 	// key, and returns the plan's card of that key.
@@ -1476,11 +1478,11 @@ func (s *PGStore) UnnamedOpenPlans(ctx context.Context) ([]Task, error) {
 	return out, nil
 }
 
-// SetTaskPlanRevision records the plan revision a card first runs
-// against; the WHERE plan_revision = 0 makes it once, the card's start
-// (roadmap 291). RunSession is its sole caller.
+// SetTaskPlanRevision records the plan revision task id runs against: a
+// card's at its start, which RunSession sets once (roadmap 291), and a
+// prover's at each round it proves (proveAgain).
 func (s *PGStore) SetTaskPlanRevision(ctx context.Context, id string, revision int) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET plan_revision = $2 WHERE id = $1 AND plan_revision = 0`, id, revision)
+	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET plan_revision = $2 WHERE id = $1`, id, revision)
 	return err
 }
 

@@ -95,7 +95,7 @@ func TestJudgeProofsStoresEachJudgment(t *testing.T) {
 	}
 	if got, want := string(mustJSON(events[0].Detail)), `{"climbs":[],"judged":[{"blocker":"","judgment":"can_pass","proof":"size_bound"},`+
 		`{"blocker":"broken_test","judgment":"cannot_pass","proof":"door"},{"blocker":"","judgment":"unclear","proof":"reads_calm"},`+
-		`{"blocker":"","judgment":"can_pass","proof":"holdout-4"}]}`; got != want {
+		`{"blocker":"","judgment":"can_pass","proof":"holdout-4"}],"revision":1}`; got != want {
 		t.Fatalf("proofs_judged = %s, want %s", got, want)
 	}
 	if p := store.tasks["t-plan"]; p.Status != "done" {
@@ -132,7 +132,7 @@ func TestJudgeProofsClimbsAHoldoutTheCardsCannotMeet(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("proofs_judged = %+v, want one", events)
 	}
-	if got, want := string(mustJSON(events[0].Detail)), `{"climbs":["holdout-4"],"judged":[{"blocker":"outside_the_plan","judgment":"cannot_pass","proof":"holdout-4"}]}`; got != want {
+	if got, want := string(mustJSON(events[0].Detail)), `{"climbs":["holdout-4"],"judged":[{"blocker":"outside_the_plan","judgment":"cannot_pass","proof":"holdout-4"}],"revision":1}`; got != want {
 		t.Fatalf("proofs_judged = %s, want %s", got, want)
 	}
 	if p := store.tasks["t-plan"]; p.Status != "done" || len(replanSteps(t, r, "t-plan")) != 0 {
@@ -142,7 +142,7 @@ func TestJudgeProofsClimbsAHoldoutTheCardsCannotMeet(t *testing.T) {
 	if err := m.card(ctx, "t-plan"); err != nil {
 		t.Fatalf("card: %v", err)
 	}
-	cases, _ := store.CasesOf(ctx, "t-plan")
+	cases := flagCases(t, store, "proof_cannot_pass")
 	if len(cases) != 1 || cases[0].Kind != CaseMonitorFlag || cases[0].StateKey != "proof_cannot_pass|holdout-4" {
 		t.Fatalf("cases = %+v, want one proof_cannot_pass flag keyed by holdout-4", cases)
 	}
@@ -150,11 +150,7 @@ func TestJudgeProofsClimbsAHoldoutTheCardsCannotMeet(t *testing.T) {
 	happened := "It failed at main, as a proof must before the work. The review model judged that the plan's cards cannot make it pass: " +
 		"it needs a change in code that no card of the plan changes."
 	for k, want := range map[string]string{
-		"flag":           "proof_cannot_pass",
-		"promise":        "The extra promise: “No Go file holds a Go version”.",
-		"happened":       happened,
-		"found":          "The review model found: At main 8 files hold a Go version, and no card of the plan changes them.",
-		"recommendation": "Add a card that moves the 8 files to the pin.",
+		"flag": "proof_cannot_pass",
 		"judgment": "The extra promise: “No Go file holds a Go version”. " + happened +
 			" The review model found: At main 8 files hold a Go version, and no card of the plan changes them." +
 			" It recommends: Add a card that moves the 8 files to the pin. Its output at main ends:\n8 files match: go.mod, Dockerfile, ...",
@@ -162,6 +158,19 @@ func TestJudgeProofsClimbsAHoldoutTheCardsCannotMeet(t *testing.T) {
 		if got, _ := facts[k].(string); got != want {
 			t.Errorf("fact %s = %q, want %q", k, got, want)
 		}
+	}
+	for k, want := range map[string][]string{
+		"promises":        {"The extra promise: “No Go file holds a Go version”."},
+		"happened":        {happened},
+		"found":           {"The review model found: At main 8 files hold a Go version, and no card of the plan changes them."},
+		"recommendations": {"Add a card that moves the 8 files to the pin."},
+	} {
+		if got := factStrings(cases[0], k); !slices.Equal(got, want) {
+			t.Errorf("fact %s = %q, want %q", k, got, want)
+		}
+	}
+	if got, want := factsOf(cases[0]).Holdouts, []int{4}; !slices.Equal(got, want) {
+		t.Errorf("holdouts = %v, want %v", got, want)
 	}
 	if r.rungOneJudges(judgedPlanTask(), cases[0], CaseFacts{}) {
 		t.Error("rung 1 judges the flag; want the project agent first, a model judged it already")
@@ -218,7 +227,7 @@ func TestJudgeProofsSendsACriterionTheCardsCannotMeetToThePlanner(t *testing.T) 
 	if len(judged) != 1 {
 		t.Fatalf("proofs_judged = %+v, want one", judged)
 	}
-	if got, want := string(mustJSON(judged[0].Detail)), `{"climbs":[],"judged":[{"blocker":"contradicts_the_plan","judgment":"cannot_pass","proof":"size_bound"}],"replanned":true}`; got != want {
+	if got, want := string(mustJSON(judged[0].Detail)), `{"climbs":[],"judged":[{"blocker":"contradicts_the_plan","judgment":"cannot_pass","proof":"size_bound"}],"replanned":true,"revision":1}`; got != want {
 		t.Fatalf("proofs_judged = %s, want %s", got, want)
 	}
 }
@@ -248,7 +257,7 @@ func TestJudgeProofsClimbsACriterionWhenThePlanTakesNoReplan(t *testing.T) {
 		}
 	}
 	if got, want := string(mustJSON(detail)), `{"climbs":["size_bound"],"judged":[{"blocker":"outside_the_plan","judgment":"cannot_pass","proof":"size_bound"}],`+
-		`"replan_refused":"Plan #10 is closed: a person closed it. File a new card or plan for the change."}`; got != want {
+		`"replan_refused":"Plan #10 is closed: a person closed it. File a new card or plan for the change.","revision":1}`; got != want {
 		t.Fatalf("proofs_judged = %s, want %s", got, want)
 	}
 }
@@ -335,15 +344,19 @@ func TestJudgedLine(t *testing.T) {
 // one. Its case takes the plan's replan although the plan is done, and
 // every other flag of a done card does not.
 func TestAProofCannotPassFlagOnADonePlan(t *testing.T) {
-	facts := map[string]any{"promise": "p"}
+	row := PlanProof{Idx: 4, Origin: ProofOriginHoldout, Claim: "No Go file holds a Go version", Result: proofFailed,
+		Judgment: JudgmentCannotPass, Blocker: BlockerOutside, JudgmentReason: "No card changes the 8 files."}
 	d := func(status string) CardDigest {
-		return CardDigest{Head: DigestHead{Status: status}, judged: map[string]map[string]any{"holdout-4": facts}}
+		return CardDigest{Head: DigestHead{Status: status}, judged: map[string]PlanProof{"holdout-4": row}}
 	}
 	for status, ok := range map[string]bool{"done": true, "failed": false, "closed": false} {
 		state, got, opens := flagCase(d(status), DigestFlag{"proof_cannot_pass", "holdout-4"})
-		if opens != ok || ok && (state != "holdout-4" || !reflect.DeepEqual(got, facts)) {
+		if opens != ok || ok && (state != "holdout-4" || !reflect.DeepEqual(got, JudgedFacts([]PlanProof{row}))) {
 			t.Errorf("on a %s plan: %q, %v, %t; want opens %t", status, state, got, opens, ok)
 		}
+	}
+	if _, _, opens := flagCase(d("done"), DigestFlag{"proof_cannot_pass", "holdout-9"}); opens {
+		t.Error("a flag whose proof no row holds opens a case")
 	}
 	if why := endedRefusal("done", endedAlso(CaseMonitorFlag, true, "proof_cannot_pass"), ActReplan); why != "" {
 		t.Errorf("the flag's replan on a done plan is refused: %s", why)
@@ -352,7 +365,8 @@ func TestAProofCannotPassFlagOnADonePlan(t *testing.T) {
 		t.Error("another flag's replan on a done plan passes")
 	}
 	story := flagFaces()["proof_cannot_pass"].Story(Facts{Case: Case{Facts: map[string]any{
-		"promise": "The extra promise: “No Go file holds a Go version”.", "happened": "It failed at main.", "found": "The review model found: 8 files match."}}})
+		"promises": []string{"The extra promise: “No Go file holds a Go version”."}, "happened": []string{"It failed at main."},
+		"found": []string{"The review model found: 8 files match."}}}})
 	want := Story{Planned: "The extra promise: “No Go file holds a Go version”.", Happened: "It failed at main.", Left: "The review model found: 8 files match."}
 	if story != want {
 		t.Errorf("story = %+v, want %+v", story, want)
@@ -372,4 +386,190 @@ func TestJudgmentInputCarriesTheCardsAndEachProofsRun(t *testing.T) {
 			t.Errorf("the input lacks %s: %s", want, b)
 		}
 	}
+}
+
+// Every proof of the plan its cards cannot make pass is a line of ONE
+// case, not a case of its own: the proofs_judged event raises one
+// proof_cannot_pass flag that names each proof, the monitor opens one
+// case keyed by them all, and its facts carry each promise, each run at
+// main with its judgment and each recommendation, with the hold-outs'
+// row numbers for the drop.
+func TestJudgeProofsOpensOneCaseForEveryProofThePlanCannotMeet(t *testing.T) {
+	ctx := context.Background()
+	pin := PlanProof{Idx: 4, Round: 1, ID: "no_go_pin", Origin: ProofOriginHoldout, Claim: "No Go file holds a Go version", State: ProofStored,
+		Path: "proofs/no_go_pin/no_go_pin_test.go", Suite: "./proofs/no_go_pin", Name: "TestNoGoPin", Code: "package no_go_pin",
+		Result: proofFailed, Output: "8 files match: go.mod, Dockerfile, ..."}
+	log := PlanProof{Idx: 5, Round: 1, ID: "key_log", Origin: ProofOriginHoldout, Claim: "Every key turn lands in the log", State: ProofStored,
+		Path: "proofs/key_log/key_log_test.go", Suite: "./proofs/key_log", Name: "TestKeyLog", Code: "package key_log",
+		Result: proofMissing, Output: "undefined: keys.Log"}
+	answer := `{"proofs":[` +
+		`{"proof":"holdout-4","judgment":"cannot_pass","blocker":"outside_the_plan","reason":"At main 8 files hold a Go version, and no card of the plan changes them.",` +
+		`"recommendation":"Add a card that moves the 8 files to the pin."},` +
+		`{"proof":"holdout-5","judgment":"cannot_pass","blocker":"contradicts_the_plan","reason":"The log card writes no row for a key turn.",` +
+		`"recommendation":"Make the log card write a row for every key turn."}]}`
+	r, store, _ := judgedRig(t, []string{answer}, pin, log)
+	if err := r.judgeProofs(ctx, judgedPlanTask()); err != nil {
+		t.Fatal(err)
+	}
+	events := planEvents(store, EventProofsJudged)
+	if len(events) != 1 {
+		t.Fatalf("proofs_judged = %+v, want one", events)
+	}
+	m := &Monitor{Store: store, Runner: r, Policy: func() policy.Tree { return r.cfg.Policy().Tree }}
+	if err := m.card(ctx, "t-plan"); err != nil {
+		t.Fatalf("card: %v", err)
+	}
+	judged := flagCases(t, store, "proof_cannot_pass")
+	if len(judged) != 1 || judged[0].StateKey != "proof_cannot_pass|holdout-4 holdout-5" {
+		t.Fatalf("cases = %+v, want one case keyed by both proofs", judged)
+	}
+	facts := judged[0].Facts
+	wantLines := []string{
+		"The extra promise: “No Go file holds a Go version”. “No Go file holds a Go version”: It failed at main, as a proof must before the work. " +
+			"The review model judged that the plan's cards cannot make it pass: it needs a change in code that no card of the plan changes. " +
+			"The review model found: At main 8 files hold a Go version, and no card of the plan changes them. " +
+			"It recommends: Add a card that moves the 8 files to the pin.",
+		"The extra promise: “Every key turn lands in the log”. “Every key turn lands in the log”: At main its run found no test of its name, as when the test does not build. " +
+			"The review model judged that the plan's cards cannot make it pass: a card of the plan makes its claim false. " +
+			"The review model found: The log card writes no row for a key turn. " +
+			"It recommends: Make the log card write a row for every key turn.",
+	}
+	if got := factStrings(judged[0], "lines"); !slices.Equal(got, wantLines) {
+		t.Errorf("lines =\n%q\nwant\n%q", got, wantLines)
+	}
+	if got, want := factsOf(judged[0]).Holdouts, []int{4, 5}; !slices.Equal(got, want) {
+		t.Errorf("holdouts = %v, want %v", got, want)
+	}
+	account, _ := facts["judgment"].(string)
+	for _, want := range []string{"8 files match: go.mod, Dockerfile, ...", "undefined: keys.Log",
+		"It recommends: Add a card that moves the 8 files to the pin.", "It recommends: Make the log card write a row for every key turn."} {
+		if !strings.Contains(account, want) {
+			t.Errorf("the case's account lacks %q:\n%s", want, account)
+		}
+	}
+}
+
+// The project agent settles a kept extra promise the plan's cards cannot
+// meet by itself at full auto, with no human: its drop_promise on the ask
+// takes the promise off the plan, as the human's drop of a proposal does,
+// so the criteria gate neither runs its test nor waits for it, and the
+// case ends. Below full auto an extra promise stays the human's, and the
+// refusal names the hand up with drop_promise as the recommendation. A
+// second press changes nothing.
+func TestTheProjectAgentDropsAPromiseThePlanCannotMeet(t *testing.T) {
+	row := func() PlanProof {
+		return PlanProof{Idx: 4, Round: 1, ID: "no_go_pin", Origin: ProofOriginHoldout, Claim: "No Go file holds a Go version", State: ProofStored,
+			Path: "proofs/no_go_pin/no_go_pin_test.go", Suite: "./proofs/no_go_pin", Name: "TestNoGoPin", Code: "package no_go_pin",
+			Result: proofFailed, Output: "8 files match: go.mod, Dockerfile, ...", Judgment: JudgmentCannotPass, Blocker: BlockerOutside,
+			JudgmentReason: "At main 8 files hold a Go version, and no card of the plan changes them.",
+			Recommendation: "Add a card that moves the 8 files to the pin."}
+	}
+	rig := func(t *testing.T, level string) (*Runner, *fakeStore) {
+		t.Helper()
+		r, store, _, _, _ := newRetryRig(t)
+		atLevel(t, r, level)
+		plan := store.tasks["t-plan"]
+		plan.Status = "done"
+		store.tasks["t-plan"] = plan
+		store.proofs = map[string][]PlanProof{"t-plan": {row()}}
+		facts := JudgedFacts([]PlanProof{row()})
+		facts["flag"] = "proof_cannot_pass"
+		store.cases = []Case{{ID: 11, TaskID: "t-plan", Kind: CaseMonitorFlag, Status: CaseOpen,
+			StateKey: "proof_cannot_pass|holdout-4", Problem: "the monitor flag proof_cannot_pass", Facts: facts}}
+		return r, store
+	}
+	ctx := context.Background()
+	r, store := rig(t, policy.AutonomyFullAuto)
+	press := func() (ActResult, error) {
+		return r.Act(ctx, ActInput{TaskID: "t-plan", CaseID: 11, By: ChatUser, Via: ViaChat, Rung: 2, Res: Resolution{Action: ActDropPromise}})
+	}
+	got, err := press()
+	if err != nil {
+		t.Fatalf("Act: %v", err)
+	}
+	if got.Case.Status != CaseResolved || got.Proposed {
+		t.Fatalf("case %s, proposed %v; want the case resolved by the project agent", got.Case.Status, got.Proposed)
+	}
+	rows, err := store.PlanProofs(ctx, "t-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].State != ProofDropped {
+		t.Fatalf("rows = %+v, want the hold-out dropped", rows)
+	}
+	// the gate neither runs the dropped promise nor waits for it
+	p := testPlan()
+	if runs := gateRuns(p, rows); slices.ContainsFunc(runs, func(c criterionRun) bool { return c.holdout() }) {
+		t.Errorf("the gate runs the dropped promise: %+v", runs)
+	}
+	if due := proofsDue(p, rows); slices.ContainsFunc(due, func(d proofDue) bool { return d.holdout > 0 }) {
+		t.Errorf("the dropped promise is still due: %+v", due)
+	}
+	var decided []Event
+	for _, e := range store.events {
+		if e.TaskID == "t-plan" && e.Kind == EventHoldoutDecided {
+			decided = append(decided, e)
+		}
+	}
+	if len(decided) != 1 || decided[0].Detail["verb"] != "drop" || decided[0].Detail["by"] != ChatUser {
+		t.Fatalf("holdout_decided = %+v, want one drop by the project agent", decided)
+	}
+	if !strings.Contains(got.Text, "Took 1 extra promise off plan #1") {
+		t.Errorf("the answer reads %q, want what it took off the plan", got.Text)
+	}
+
+	below, store2 := rig(t, policy.AutonomyAssisted)
+	_, err = below.Act(ctx, ActInput{TaskID: "t-plan", CaseID: 11, By: ChatUser, Via: ViaChat, Rung: 2, Res: Resolution{Action: ActDropPromise}})
+	if err == nil || !strings.Contains(err.Error(), "hand_up") || !strings.Contains(err.Error(), ActDropPromise) {
+		t.Fatalf("below full auto: %v; want a refusal that names the hand up with drop_promise", err)
+	}
+	if rows, _ := store2.PlanProofs(ctx, "t-plan"); rows[0].State != ProofStored {
+		t.Fatalf("below full auto the promise is %s, want it kept", rows[0].State)
+	}
+}
+
+// The drop is offered on the ask of a proof the plan's cards cannot
+// make pass that names an extra promise, and refused on every other ask.
+func TestDropPromiseIsOfferedOnTheJudgmentsAskAlone(t *testing.T) {
+	drop, ok := ActionByName(ActDropPromise)
+	if !ok {
+		t.Fatal("the action table holds no drop_promise")
+	}
+	for _, tc := range []struct {
+		name   string
+		facts  CaseFacts
+		refuse string
+	}{
+		{"the judgment's ask with an extra promise", CaseFacts{Kind: CaseMonitorFlag, Flag: "proof_cannot_pass", Holdouts: []int{4}}, ""},
+		{"the judgment's ask with none", CaseFacts{Kind: CaseMonitorFlag, Flag: "proof_cannot_pass"}, "names no extra promise"},
+		{"another flag", CaseFacts{Kind: CaseMonitorFlag, Flag: "proofs_missing", Holdouts: []int{4}}, "is no such ask"},
+	} {
+		why := drop.Applies(tc.facts, Resolution{Action: ActDropPromise})
+		if tc.refuse == "" && why != "" || tc.refuse != "" && !strings.Contains(why, tc.refuse) {
+			t.Errorf("%s: %q, want %q", tc.name, why, tc.refuse)
+		}
+	}
+	f := Facts{CaseFacts: CaseFacts{Kind: CaseMonitorFlag, Flag: "proof_cannot_pass", Holdouts: []int{4}, Autonomy: policy.AutonomyFullAuto},
+		Case: Case{Kind: CaseMonitorFlag, Facts: map[string]any{"flag": "proof_cannot_pass", "promises": []string{"The extra promise: “x”."}}}}
+	if answers := FlagFaces["proof_cannot_pass"].Answers(f); !slices.Contains(answers, ActDropPromise) {
+		t.Errorf("the ask offers %v, want drop_promise among them", answers)
+	}
+	if ask := FlagFaces["proof_cannot_pass"].Ask(f); ask != "The plan's cards cannot make one of its tests pass. Send the plan back to the planner?" {
+		t.Errorf("one proof asks %q", ask)
+	}
+	two := f
+	two.Case.Facts = map[string]any{"flag": "proof_cannot_pass", "promises": []string{"The extra promise: “x”.", "The promise: “y”."}}
+	if ask := FlagFaces["proof_cannot_pass"].Ask(two); ask != "The plan's cards cannot make 2 of its tests pass. Send the plan back to the planner?" {
+		t.Errorf("two proofs ask %q", ask)
+	}
+}
+
+// flagCases are plan t-plan's cases of monitor flag flag.
+func flagCases(t *testing.T, store *fakeStore, flag string) []Case {
+	t.Helper()
+	cases, err := store.CasesOf(context.Background(), "t-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.DeleteFunc(cases, func(c Case) bool { return c.Facts["flag"] != flag })
 }

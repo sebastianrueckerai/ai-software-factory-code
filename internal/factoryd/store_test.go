@@ -887,7 +887,7 @@ func (s *fakeStore) FixesMergedSince(ctx context.Context, repository string, sin
 }
 
 func (s *fakeStore) SetTaskPlanRevision(ctx context.Context, id string, revision int) error {
-	if t, ok := s.tasks[id]; ok && t.PlanRevision == 0 {
+	if t, ok := s.tasks[id]; ok {
 		t.PlanRevision = revision
 		s.tasks[id] = t
 	}
@@ -4918,8 +4918,8 @@ func TestPGStoreProverRows(t *testing.T) {
 		Detail: map[string]any{"criteria": 1}}); err != nil {
 		t.Fatal(err)
 	}
-	if ids, err := s.PlansWithoutProver(ctx); err != nil || !slices.Equal(ids, []string{"t-plan"}) {
-		t.Fatalf("plans without a prover = %q, %v; want t-plan", ids, err)
+	if ids, err := s.PlansOwedProofs(ctx); err != nil || !slices.Equal(ids, []string{"t-plan"}) {
+		t.Fatalf("plans owed proofs = %q, %v; want t-plan", ids, err)
 	}
 	prover := Task{ID: "t-prove", Status: "queued", Objective: "o", Repository: "sf/r", Kind: "agent", Source: SourceProver, Parent: "t-plan",
 		RequiredCapabilities: []string{policy.ClassProver}, Track: "direct"}
@@ -4931,8 +4931,10 @@ func TestPGStoreProverRows(t *testing.T) {
 	if again, err := s.OpenReportTask(ctx, prover); err != nil || again.ID != first.ID || first.ID != "t-prove" {
 		t.Fatalf("open the prover twice = %s then %s, %v; want t-prove both times", first.ID, again.ID, err)
 	}
-	if ids, err := s.PlansWithoutProver(ctx); err != nil || len(ids) != 0 {
-		t.Fatalf("plans without a prover = %q, %v; want none", ids, err)
+	// a plan whose prover ran stays among them: the pass reads its proofs
+	// to see what a replan left without a test
+	if ids, err := s.PlansOwedProofs(ctx); err != nil || !slices.Equal(ids, []string{"t-plan"}) {
+		t.Fatalf("plans owed proofs after the prover opened = %q, %v; want t-plan", ids, err)
 	}
 
 	if ok, err := s.PutPlanProofs(ctx, "t-plan", 1, []PlanProof{{Idx: 2, ID: "key_log", Origin: ProofOriginHoldout, Claim: "Every key turn lands in the log",
@@ -6245,6 +6247,19 @@ func (s *fakeStore) JudgePlanProofs(ctx context.Context, id string, judged []Pla
 	return nil
 }
 
+func (s *fakeStore) DropPlanProof(ctx context.Context, id string, idx int) (bool, error) {
+	i := slices.IndexFunc(s.proofs[id], func(h PlanProof) bool { return h.Idx == idx && h.Origin == ProofOriginHoldout })
+	if i < 0 {
+		return false, ErrNoHoldout
+	}
+	h := &s.proofs[id][i]
+	if !slices.Contains([]string{ProofOkayed, ProofFiled, ProofStored}, h.State) {
+		return false, nil
+	}
+	h.State = ProofDropped
+	return true, nil
+}
+
 func (s *fakeStore) StorePlanProofs(ctx context.Context, id string) error {
 	for i, pp := range s.proofs[id] {
 		if pp.State == ProofFiled {
@@ -6273,19 +6288,17 @@ func (s *fakeStore) OpenPlanProof(ctx context.Context, id string, idx int) (bool
 	return false, nil
 }
 
-func (s *fakeStore) PlansWithoutProver(ctx context.Context) ([]string, error) {
+func (s *fakeStore) PlansOwedProofs(ctx context.Context) ([]string, error) {
 	var out []string
 	for id, t := range s.tasks {
 		if _, closed := s.closed[id]; t.Track != policy.TrackPlan || closed {
 			continue
 		}
-		var cards, provers bool
 		for _, c := range s.tasks {
-			cards = cards || c.Parent == id && c.Source == SourcePlan && c.PlanKey != ""
-			provers = provers || c.Parent == id && c.Source == SourceProver
-		}
-		if cards && !provers {
-			out = append(out, id)
+			if c.Parent == id && c.Source == SourcePlan && c.PlanKey != "" {
+				out = append(out, id)
+				break
+			}
 		}
 	}
 	slices.Sort(out)

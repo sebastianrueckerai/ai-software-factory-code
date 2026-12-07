@@ -478,6 +478,28 @@ func (s *PGStore) JudgePlanProofs(ctx context.Context, id string, judged []PlanP
 	return tx.Commit()
 }
 
+// DropPlanProof takes hold-out idx of plan id off the plan, as the
+// human's drop of a proposal does: a kept row (okayed), one the prover
+// filed or one stored moves to dropped, so the prover writes no test for
+// it and the criteria gate neither runs it nor waits for it. It answers
+// false for a row no such state holds, as when a later press drops it
+// again, and ErrNoHoldout for a hold-out the plan does not hold.
+func (s *PGStore) DropPlanProof(ctx context.Context, id string, idx int) (bool, error) {
+	var dropped, holds bool
+	err := s.db.QueryRowContext(ctx, `WITH done AS (UPDATE plan_proofs SET state = 'dropped', decided_at = now()
+			WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out' AND state IN ('okayed', 'filed', 'stored')
+			RETURNING 1)
+		SELECT EXISTS (SELECT 1 FROM done), EXISTS (SELECT 1 FROM plan_proofs WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out')`,
+		id, idx).Scan(&dropped, &holds)
+	switch {
+	case err != nil:
+		return false, err
+	case !holds:
+		return false, ErrNoHoldout
+	}
+	return dropped, nil
+}
+
 // StorePlanProofs moves every filed row of plan id to stored.
 func (s *PGStore) StorePlanProofs(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE plan_proofs SET state = 'stored' WHERE task_id = $1 AND state = 'filed'`, id)
@@ -495,14 +517,14 @@ func (s *PGStore) OpenPlanProof(ctx context.Context, id string, idx int) (bool, 
 	return n == 1, err
 }
 
-// PlansWithoutProver are the open plans, by id, whose cards are filed and
-// which have no prover task yet.
-func (s *PGStore) PlansWithoutProver(ctx context.Context) ([]string, error) {
+// PlansOwedProofs are the open plans, by id, whose cards are filed: the
+// prover pass reads each plan's own proofs to see what it owes, so a plan
+// whose replan added a criterion is among them although its prover ran.
+func (s *PGStore) PlansOwedProofs(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT p.id FROM tasks p
 		WHERE p.track = 'plan'
 			AND NOT EXISTS (SELECT 1 FROM events WHERE task_id = p.id AND kind = 'plan_closed')
 			AND EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task = p.id AND c.source = 'plan' AND c.plan_key IS NOT NULL)
-			AND NOT EXISTS (SELECT 1 FROM tasks r WHERE r.parent_task = p.id AND r.source = 'prover')
 		ORDER BY p.id`)
 	if err != nil {
 		return nil, err
