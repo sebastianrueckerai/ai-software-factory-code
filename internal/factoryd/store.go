@@ -385,8 +385,8 @@ type Store interface {
 	// HeldOn are the cards a hold keeps (Held) until card release ends
 	// done or merged.
 	HeldOn(ctx context.Context, release string) ([]Task, error)
-	// SetResumeWait parks card id, back from a wait, queued behind the work
-	// bound with reason, keeping the time its resumption first waited
+	// SetResumeWait parks card id, back from a wait or whose next session
+	// pod waits for a node, queued behind the work bound with reason, keeping the time its resumption first waited
 	// (ResumedAt, QueueSince). The card holds no slot; MarkStarted ends it.
 	// False: the card was in no state to park.
 	SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error)
@@ -397,9 +397,6 @@ type Store interface {
 	// queue_since from the first refusal with a reason of that kind, the
 	// count's at any numbers.
 	SetQueueReason(ctx context.Context, id, reason string, now time.Time) error
-	// SetNodeWait shows on running card id why its next session pod waits
-	// for a node (a NodeWaitReason line); "" clears a line of that kind.
-	SetNodeWait(ctx context.Context, id, reason string) error
 	// ListTasksByStatus lists tasks in status, highest priority first.
 	ListTasksByStatus(ctx context.Context, status string) ([]Task, error)
 	// FreezeCards lists the freeze cards in status, every repository's, in
@@ -2777,13 +2774,13 @@ func (s *PGStore) HeldOn(ctx context.Context, release string) ([]Task, error) {
 }
 
 // SetResumeWait is the store's: a parked card, or one already waiting to
-// resume, or a running one a hold stops, goes queued with its reason, its
-// first wait's time kept. A queued card that never resumed (admitted, its
-// workflow not yet running) takes none, nor does a running one no hold
-// holds.
+// resume, or a running one a hold stops or whose next session pod waits for
+// a node (reason a NodeWaitReason line), goes queued with its reason, its first wait's time kept. A queued
+// card that never resumed (admitted, its workflow not yet running) takes
+// none.
 func (s *PGStore) SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error) {
 	return s.changeStatus(ctx, `status = 'queued', resumed_at = COALESCE(resumed_at, $3::timestamptz), queue_reason = $2, queue_since = COALESCE(resumed_at, $3::timestamptz)`,
-		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND hold_at IS NOT NULL)`, id, reason, now)
+		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR starts_with($2, $4)))`, id, reason, now, NodeWaitReason)
 }
 
 // ResumeWaiters lists repository's bound cards waiting queued to resume,
@@ -2792,14 +2789,6 @@ func (s *PGStore) ResumeWaiters(ctx context.Context, repository string) ([]Task,
 	return s.tasks(ctx, `SELECT `+taskColumns+`
 		FROM tasks WHERE ($1 = '' OR repository = $1) AND `+boundCards+` AND status = 'queued' AND resumed_at IS NOT NULL
 		ORDER BY resumed_at, id`, repository) // #nosec G202 -- boundCards is built from constants
-}
-
-// SetNodeWait sets running card id's node wait line; "" clears a line of
-// that kind and nothing else.
-func (s *PGStore) SetNodeWait(ctx context.Context, id, reason string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET queue_reason = $2 WHERE id = $1 AND queue_reason <> $2
-		AND ((status = 'running' AND $2 <> '') OR starts_with(queue_reason, $3))`, id, reason, NodeWaitReason)
-	return err
 }
 
 // SetQueueReason writes reason on card id, with now as queue_since when

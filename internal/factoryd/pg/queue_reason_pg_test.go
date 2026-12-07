@@ -83,51 +83,33 @@ func TestSetQueueReasonKeepsTheFirstRefusalTime(t *testing.T) {
 	}
 }
 
-// A node wait line shows on a running card and clears; a card that is not
-// running takes none, and a clear leaves another kind of reason alone.
-func TestSetNodeWaitShowsOnARunningCardOnly(t *testing.T) {
+// A running card whose next session waits for a node parks queued with the
+// node line and its resumption's time, and a running card with any other
+// reason and no hold stays running.
+func TestSetResumeWaitParksARunningCardForANodeOnly(t *testing.T) {
 	for name, open := range pgStores {
 		t.Run(name, func(t *testing.T) {
 			ctx, s := context.Background(), open(t)
-			for id, status := range map[string]string{"t-run": "running", "t-q": "queued"} {
-				if err := s.CreateTask(ctx, Task{ID: id, Repository: "sf/r", Kind: "agent", Track: "direct", Status: status, Objective: "b", IssueNumber: int64(len(id))}); err != nil {
-					t.Fatal(err)
-				}
+			if err := s.CreateTask(ctx, Task{ID: "t-run", Repository: "sf/r", Kind: "agent", Track: "direct", Status: "running", Objective: "b", IssueNumber: 1}); err != nil {
+				t.Fatal(err)
 			}
-			reason := func(id string) string {
-				t.Helper()
-				task, _, err := s.Task(ctx, id)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return task.QueueReason
+			at := time.Now().Truncate(time.Second)
+			if parked, err := s.SetResumeWait(ctx, "t-run", "work bound 2 of 2", at); err != nil || parked {
+				t.Fatalf("a reason that is no node line parked a running card: %v, %v", parked, err)
 			}
 			line := NodeWaitReason + "no node has 4Gi of memory free"
-			for _, id := range []string{"t-run", "t-q"} {
-				if err := s.SetNodeWait(ctx, id, line); err != nil {
-					t.Fatal(err)
-				}
+			if parked, err := s.SetResumeWait(ctx, "t-run", line, at); err != nil || !parked {
+				t.Fatalf("node line = %v, %v; want parked", parked, err)
 			}
-			if got := reason("t-run"); got != line {
-				t.Fatalf("running card's reason = %q, want %q", got, line)
+			task, _, _ := s.Task(ctx, "t-run")
+			if task.Status != "queued" || task.QueueReason != line || task.ResumedAt == nil || !task.ResumedAt.Equal(at) {
+				t.Fatalf("card = %s %q resumed %v, want queued with the line, resumed at %v", task.Status, task.QueueReason, task.ResumedAt, at)
 			}
-			if got := reason("t-q"); got != "" {
-				t.Fatalf("queued card's reason = %q, want none", got)
-			}
-			if err := s.SetNodeWait(ctx, "t-run", ""); err != nil {
+			if err := s.MarkStarted(ctx, "t-run"); err != nil {
 				t.Fatal(err)
 			}
-			if got := reason("t-run"); got != "" {
-				t.Fatalf("running card's reason after the clear = %q, want none", got)
-			}
-			if err := s.SetQueueReason(ctx, "t-q", "work bound 3 of 3", time.Now()); err != nil {
-				t.Fatal(err)
-			}
-			if err := s.SetNodeWait(ctx, "t-q", ""); err != nil {
-				t.Fatal(err)
-			}
-			if got := reason("t-q"); got != "work bound 3 of 3" {
-				t.Fatalf("the clear took another kind's reason: %q", got)
+			if task, _, _ = s.Task(ctx, "t-run"); task.Status != "running" || task.QueueReason != "" || task.ResumedAt != nil {
+				t.Fatalf("card after MarkStarted = %s %q resumed %v", task.Status, task.QueueReason, task.ResumedAt)
 			}
 		})
 	}

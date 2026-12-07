@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -31,11 +34,12 @@ type nodeWaits struct {
 	lines []string
 }
 
-func (n *nodeWaits) SetNodeWait(ctx context.Context, id, reason string) error {
+func (n *nodeWaits) SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error) {
+	parked, err := n.fakeStore.SetResumeWait(ctx, id, reason, now)
 	n.mu.Lock()
 	n.lines = append(n.lines, reason)
 	n.mu.Unlock()
-	return n.fakeStore.SetNodeWait(ctx, id, reason)
+	return parked, err
 }
 
 func (n *nodeWaits) last() string {
@@ -59,7 +63,7 @@ func roomRunner(t *testing.T, kube *fakeKube) (*Runner, *nodeWaits) {
 
 // 3Gi of memory on the only node: the session's 4Gi pod waits and no pod
 // exists; the card shows the scarcest resource. At 5Gi the pod is created,
-// the line is cleared, and
+// the card is queued with that line and running again after, and
 // the session starts after the wait: the wait is neither agent time nor a
 // session that did not start.
 func TestRunSessionWaitsForRoomBeforeItsPod(t *testing.T) {
@@ -83,6 +87,9 @@ func TestRunSessionWaitsForRoomBeforeItsPod(t *testing.T) {
 			t.Fatalf("queue reason = %q, want %q", store.last(), want)
 		}
 	}
+	if row, _, _ := store.Task(context.Background(), "t2"); row.Status != "queued" || row.ResumedAt == nil || row.QueueReason != want {
+		t.Fatalf("card while it waits = %s %q resumed %v, want queued, resumed, with %q", row.Status, row.QueueReason, row.ResumedAt, want)
+	}
 	time.Sleep(50 * time.Millisecond)
 	kube.mu.Lock()
 	pods := len(kube.podOrder)
@@ -99,8 +106,8 @@ func TestRunSessionWaitsForRoomBeforeItsPod(t *testing.T) {
 	if d.res.Started.Before(freed) || !d.res.Started.After(begun) {
 		t.Fatalf("session started %v, want after the room was found at %v", d.res.Started, freed)
 	}
-	if got := store.last(); got != "" {
-		t.Fatalf("last node wait line after the pod = %q, want cleared", got)
+	if row, _, _ := store.Task(context.Background(), "t2"); row.Status != "running" || row.QueueReason != "" || row.ResumedAt != nil {
+		t.Fatalf("card after the pod = %s %q resumed %v, want running with no reason", row.Status, row.QueueReason, row.ResumedAt)
 	}
 }
 
@@ -445,10 +452,68 @@ func TestTheRoomStepWritesNoSessionLine(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("AwaitRoom = %v", err)
 	}
-	if got := store.last(); got != "" {
-		t.Fatalf("node wait line after the room = %q, want cleared", got)
+	if row, _, _ := store.Task(context.Background(), "t2"); row.Status != "running" || row.QueueReason != "" {
+		t.Fatalf("card after the room = %s %q, want running with no reason", row.Status, row.QueueReason)
 	}
 	if tl := timelineOf(t, runner, "t2"); len(tl) != 0 {
 		t.Fatalf("the wait wrote timeline lines, want none: %s", tl)
+	}
+}
+
+// A card in the room step is queued and resumed, holds no work slot and
+// stands first in the line of cards back from a wait: no pull starts its
+// workflow again, a card filed later cannot take the slot it will need, and
+// when room appears the card is running again with its slot, so the later
+// card still waits for a slot.
+func TestACardInTheRoomStepIsQueuedFirstAndKeepsItsSlot(t *testing.T) {
+	ctx := context.Background()
+	kube := roomKube(3)
+	runner, store := roomRunner(t, kube)
+	runner.cfg.Policy = func() policy.Version {
+		return policy.Version{Tree: policy.Tree{Projects: map[string]policy.ProjectConfig{"p": {Repository: "sf/repo", WorkInProgress: 1}}}}
+	}
+	wf := &recordingWorkflows{}
+	runner.cfg.Workflows = wf
+	a := store.tasks["t2"]
+	a.Kind, a.CreatedAt = "agent", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	store.tasks["t2"] = a
+	store.tasks["later"] = Task{ID: "later", Repository: "sf/repo", Kind: "agent", Track: "direct", Status: "queued", IssueNumber: 8, CreatedAt: a.CreatedAt.Add(time.Hour)}
+	done := make(chan error, 1)
+	go func() { _, err := execActivity(t, runner, ActivityAwaitRoom, "t2"); done <- err }()
+	want := NodeWaitReason + "no node has 4Gi of memory free"
+	for deadline := time.Now().Add(5 * time.Second); store.last() != want; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("queue reason = %q", store.last())
+		}
+	}
+	if row, _, _ := store.Task(ctx, "t2"); row.Status != "queued" || row.ResumedAt == nil || row.QueueReason != want {
+		t.Fatalf("card in the step = %s %q resumed %v", row.Status, row.QueueReason, row.ResumedAt)
+	}
+	if n, _ := store.CountAdmitted(ctx, "sf/repo"); n != 0 {
+		t.Fatalf("slots held while the card waits for a node = %d, want 0", n)
+	}
+	if ws, _ := store.ResumeWaiters(ctx, ""); len(ws) != 1 || ws[0].ID != "t2" {
+		t.Fatalf("resumed waiters = %v, want t2 alone, at the front", ws)
+	}
+	pullQueued(ctx, store, wf, "sf/repo")
+	if slices.Contains(wf.starts, "t2") {
+		t.Fatalf("a pull started the workflow of the card in the room step again: %v", wf.starts)
+	}
+	why, ahead, err := slotWait(ctx, store, runner.cfg.Policy().Tree, nil, store.tasks["later"], false)
+	if err != nil || ahead != 1 || !strings.Contains(why, "1 resumed first") {
+		t.Fatalf("the later card = (%q, %d ahead, %v), want it behind the card in the room step", why, ahead, err)
+	}
+	setNodeMem(kube, 5)
+	if err := <-done; err != nil {
+		t.Fatalf("AwaitRoom = %v", err)
+	}
+	if row, _, _ := store.Task(ctx, "t2"); row.Status != "running" || row.ResumedAt != nil || row.QueueReason != "" {
+		t.Fatalf("card after the room = %s %q resumed %v, want running", row.Status, row.QueueReason, row.ResumedAt)
+	}
+	if n, _ := store.CountAdmitted(ctx, "sf/repo"); n != 1 {
+		t.Fatalf("slots held after the room = %d, want the card's one", n)
+	}
+	if why, _, _ := slotWait(ctx, store, runner.cfg.Policy().Tree, nil, store.tasks["later"], false); !strings.HasPrefix(why, WorkBoundReason+"1 of 1") {
+		t.Fatalf("the later card = %q, want it held at the bound by the running card", why)
 	}
 }

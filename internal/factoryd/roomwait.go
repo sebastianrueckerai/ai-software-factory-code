@@ -15,10 +15,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 )
 
-// NodeWaitReason starts the line of a running card whose next session pod
-// waits for a node to have room: "waits for a node: no node has 4Gi of
-// memory free". It rides the card's queue_reason, which the card's face
-// reads.
+// NodeWaitReason starts the line of a card that waits for a node to have
+// room for its next session pod: "waits for a node: no node has 4Gi of
+// memory free". The card is queued, resumed first (SetResumeWait), and the
+// line rides its queue_reason, which the card's face reads.
 const NodeWaitReason = "waits for a node: "
 
 // roomPoll is how often a waiting session reads the nodes again, the CI
@@ -111,6 +111,12 @@ func (q *roomQueue) enter(id, pod string, need PodNeed) *roomWaiter {
 	w := &roomWaiter{resumed: q.resumed[id], since: time.Now(), pod: pod, need: need}
 	delete(q.resumed, id)
 	q.waiters = append(q.waiters, w)
+	q.sortLocked()
+	return w
+}
+
+// sortLocked puts the line in order; the caller holds q.mu.
+func (q *roomQueue) sortLocked() {
 	slices.SortStableFunc(q.waiters, func(a, b *roomWaiter) int {
 		switch {
 		case a.resumed != b.resumed && a.resumed:
@@ -120,7 +126,15 @@ func (q *roomQueue) enter(id, pod string, need PodNeed) *roomWaiter {
 		}
 		return a.since.Compare(b.since)
 	})
-	return w
+}
+
+// back puts w, which took room and gave it up, back in the line at its
+// place.
+func (q *roomQueue) back(w *roomWaiter) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.waiters = append(q.waiters, w)
+	q.sortLocked()
 }
 
 // try takes room for w when it is first in line and a node has the room,
@@ -150,33 +164,49 @@ func (q *roomQueue) leave(w *roomWaiter) {
 
 // waitRoom waits until a node has room for need, the pod's own, and the
 // card is first in line, then returns the release that ends the promise.
-// The wait ends on ctx and on workerStop. what names the wait in the log.
-// Nodes that cannot be read are no room.
+// While it waits the card is queued, resumed first, with its reason on it
+// (parkForRoom), and it gave up its work slot: with the room taken it
+// passes the work bound again as a card back from a wait does, and when
+// another resumed card holds the slot it gave the room up and waits on. The
+// card is running again when waitRoom returns. The wait ends on ctx and on
+// workerStop. what names the wait in the log. Nodes that cannot be read are
+// no room.
 func (r *Runner) waitRoom(ctx context.Context, t Task, pod string, need PodNeed, what string, workerStop <-chan struct{}) (release func(), err error) {
 	w := r.rooms.enter(t.ID, pod, need)
 	defer r.rooms.leave(w)
+	var since time.Time
 	shown := ""
-	defer func() {
-		if shown == "" {
-			return
-		}
-		clear := context.WithoutCancel(ctx)
-		if serr := r.store.SetNodeWait(clear, t.ID, ""); serr != nil {
-			log.Printf("task %s: clear the node wait: %v", t.ID, serr)
-		}
-	}()
 	for {
 		release, why := r.rooms.try(ctx, w, r.Placer)
 		if release != nil {
-			return release, nil
-		}
-		if line := NodeWaitReason + why; line != shown {
-			if shown == "" {
-				log.Printf("task %s: %s %s", t.ID, what, line)
+			if since.IsZero() {
+				return release, nil
 			}
-			if err := r.store.SetNodeWait(ctx, t.ID, line); err != nil {
+			granted, err := r.leaveRoomWait(ctx, t, since)
+			if err != nil {
+				release()
+				return nil, err
+			}
+			if granted {
+				return release, nil
+			}
+			release()
+			r.rooms.back(w)
+			shown = ""
+		} else if line := NodeWaitReason + why; line != shown {
+			at := time.Now()
+			if !since.IsZero() {
+				at = since
+			}
+			switch parked, err := r.store.SetResumeWait(ctx, t.ID, line, at); {
+			case err != nil:
 				log.Printf("task %s: show the node wait: %v", t.ID, err)
-			} else {
+			case parked:
+				if since.IsZero() {
+					log.Printf("task %s: %s %s", t.ID, what, line)
+					since = at
+					mirrorTaskState(ctx, r.forgejo, t, "queued")
+				}
 				shown = line
 			}
 		}
@@ -188,6 +218,31 @@ func (r *Runner) waitRoom(ctx context.Context, t Task, pod string, need PodNeed,
 		case <-time.After(r.roomPoll):
 		}
 	}
+}
+
+// leaveRoomWait moves card t, which waited for room since since, back to
+// running when the work bound lets it: a card holding no slot passes
+// admitResume, which counts the slots, the resumed cards ahead and the
+// nodes; a card that holds none moves at once.
+func (r *Runner) leaveRoomWait(ctx context.Context, t Task, since time.Time) (bool, error) {
+	cur, _, err := r.task(ctx, t.ID)
+	if err != nil {
+		return false, err
+	}
+	granted := true
+	if resumesIntoSlot(cur) {
+		slot, err := r.admitResume(ctx, cur, since)
+		if err != nil {
+			return false, err
+		}
+		granted = slot.Granted
+	} else if err := r.store.MarkStarted(ctx, t.ID); err != nil {
+		return false, err
+	}
+	if granted {
+		mirrorTaskState(ctx, r.forgejo, cur, "running")
+	}
+	return granted, nil
 }
 
 // AwaitRoom is the workflow's step before a session activity: it waits

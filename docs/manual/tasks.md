@@ -178,9 +178,12 @@ factoryd queue, a resumed card's first, then the oldest, and only the first
 in line takes room, for the largest pod its track runs. The step holds that
 room for two minutes, and the session's activity claims it. An activity that
 finds the room gone takes room again at once, and when no node has it the
-workflow waits in the step again. The card shows "waits for a node:" and the
-resource no node has free. No clock of the card runs in the step: it spends
-no agent time, has no gate bound, and no wait flag counts it.
+workflow waits in the step again. While it waits the card is queued, not in progress: it gives up its work
+slot, stands first among the resumed cards, and shows "waits for a node:" and
+the resource no node has free. When the room is taken it passes the work bound
+as a card back from a wait does and is running again before the session
+starts. No clock of the card runs in the step: it spends no agent time, has no
+gate bound, and no wait flag counts it.
 
 A card's admission keeps its need, the largest size of the steps its track
 can run: a direct card runs coding and coding-card, a plan card runs the
