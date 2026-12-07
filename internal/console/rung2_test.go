@@ -266,7 +266,12 @@ func TestOnlyTheWakersAnswerOnACaseSkipsTheChatsConfirm(t *testing.T) {
 		trn.a.wake, trn.a.birth = tc.wake, tc.birth
 		fetchIn(t, trn, tc.tool)
 		_, proposal, _ := trn.call(factoryd.OperatorCall{Name: tc.tool, Arguments: tc.args})
-		if (proposal != "") != tc.propose {
+		switch {
+		case tc.propose && tc.wake:
+			if proposal != "" || trn.ask == nil || len(trn.ask.Choices) != 2 || trn.ask.Proposal == "" {
+				t.Errorf("%s: proposal %q, ask %+v, want an ask of two choices that binds the call", tc.name, proposal, trn.ask)
+			}
+		case (proposal != "") != tc.propose:
 			t.Errorf("%s: proposal %q, want a proposal: %v", tc.name, proposal, tc.propose)
 		}
 		if !tc.propose && (len(r.acted) != 1 || r.acted[0].Rung != 2 || r.acted[0].CaseID != 5) {

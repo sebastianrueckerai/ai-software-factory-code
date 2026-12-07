@@ -1725,6 +1725,9 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 		if !reflect.DeepEqual(in, asked) {
 			raw, _ = json.Marshal(in)
 		}
+		if t.a.wake {
+			return t.pressAsk(tool.name, raw, desc)
+		}
 		p := t.keep("proposal", tool.name, raw, desc)
 		if p.Token == "" {
 			result = "The proposal could not be stored; nothing runs."
@@ -1739,6 +1742,27 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 	}
 	t.block(call.Name, args, 0, result)
 	return result, "", status
+}
+
+// pressAsk is the answer to a call that needs a human's press in a turn no
+// human started: nobody reads a proposal there, so the call becomes an ask
+// whose Do it choice runs it, and the turn ends on it.
+func (t *turn) pressAsk(name string, raw json.RawMessage, desc string) (string, string, int) {
+	ask, ok := t.c.chatTool("ask")
+	if !ok {
+		return "There is no tool ask.", "", 0
+	}
+	if t.ask != nil {
+		return "Refused: this turn asks the human already, and one ask ends it. Decide `" + name + "` yourself or leave it for the human's answer.", "", http.StatusConflict
+	}
+	const doIt = "Do it"
+	args, _ := json.Marshal(map[string]any{"ask": strings.TrimSuffix(desc, ".") + ". Run it?", "choices": []string{doIt, "Leave it"},
+		"tool": name, "args": raw, "choice": doIt})
+	var in toolInput
+	_ = json.Unmarshal(args, &in)
+	t.a.decider = "agent"
+	out, code := t.runTool(ask, string(args), in)
+	return out, "", code
 }
 
 // rungTwoEnds says call in of tool name ends rung 2's case in its wake, so
