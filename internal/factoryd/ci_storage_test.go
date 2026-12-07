@@ -31,7 +31,7 @@ func testJobs() *ciHub {
 	}}
 }
 
-// A runner pod requests its job's size and 6 GiB of storage: test 4500Mi
+// A runner pod requests its job's size and 7 GiB of storage: test 4500Mi
 // and 2 CPUs, changes 256Mi and 250m. A node of 8 GiB holds both; the poll
 // promises what it places, so a node of 4.5 GiB takes test and not changes
 // beside it, though alone it fits either. A pod no node holds yet takes its
@@ -50,8 +50,8 @@ func TestCISpawnerSpawnsOnlyWhatFitsTheNodes(t *testing.T) {
 		"room for test only":   {nodes: node(4500 * mib), want: []bool{true, false}},
 		"room for changes":     {nodes: node(4 * gi), want: []bool{false, true}},
 		"a pending pod's room": {nodes: node(8 * gi), unplaced: []UnplacedPod{{Pod: "factory-agents-ci-8/ci-runner", Need: PodNeed{Memory: 4 * gi}}}, want: []bool{false, true}},
-		"two nodes, one each": {nodes: []NodeStorage{{Name: "n1", Allocatable: 6 * gi, AllocatableCPU: 2000, AllocatableMemory: 4500 * mib},
-			{Name: "n2", Allocatable: 6 * gi, AllocatableCPU: 250, AllocatableMemory: 256 * mib}}, want: []bool{true, true}},
+		"two nodes, one each": {nodes: []NodeStorage{{Name: "n1", Allocatable: 7 * gi, AllocatableCPU: 2000, AllocatableMemory: 4500 * mib},
+			{Name: "n2", Allocatable: 7 * gi, AllocatableCPU: 250, AllocatableMemory: 256 * mib}}, want: []bool{true, true}},
 		"nodes unreadable": {nodes: node(8 * gi), err: fmt.Errorf("apiserver says no"), want: []bool{false, false}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -78,19 +78,20 @@ func sizedRepos(spawner *CISpawner, sizes *policy.CIConfig) {
 }
 
 // The room reserves the 10 GiB cap of every cache the factory runs (a
-// project's CI cache and its agents' cache) on every node, once per cache,
-// whether or not a pod mounts it: the directory outlives its pods. Two
-// pods of 6 GiB with one project's two caches need 12 + 2 x 10 = 32 GiB.
+// project's agents' cache; a CI job's cache is its own pod's) on every
+// node, once per cache, whether or not a pod mounts it: the directory
+// outlives its pods. Two pods of 7 GiB with one project's cache need
+// 14 + 10 = 24 GiB.
 func TestCISpawnerReservesEveryCachesCapOnEveryNode(t *testing.T) {
-	demo := CIRepo{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", Cache: "cache-ci-demo", AgentCache: "cache-agent-demo", CacheGiB: 10}
+	demo := CIRepo{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", AgentCache: "cache-agent-demo", CacheGiB: 10}
 	for name, tc := range map[string]struct {
 		repos []CIRepo
 		node  int64 // allocatable, GiB
 		want  []bool
 	}{
-		"no room for the caps": {[]CIRepo{demo}, 25, []bool{false, false}},
-		"one pod, two caps":    {[]CIRepo{demo}, 31, []bool{true, false}},
-		"both pods, caps once": {[]CIRepo{demo}, 32, []bool{true, true}},
+		"no room for the cap": {[]CIRepo{demo}, 16, []bool{false, false}},
+		"one pod, one cap":    {[]CIRepo{demo}, 17, []bool{true, false}},
+		"both pods, cap once": {[]CIRepo{demo}, 24, []bool{true, true}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			kube := newFakeKube()
@@ -111,16 +112,16 @@ func TestCISpawnerReservesEveryCachesCapOnEveryNode(t *testing.T) {
 
 // The runner pod is pinned to the node the room chose, with a required
 // node affinity on the node's name, so the scheduler cannot place it on
-// a node whose room the reserve took: the 6 GiB pod fits n2 (60 - 20 = 40
-// free) and not n1 (25 - 20 = 5).
+// a node whose room the reserve took: the 7 GiB pod fits n2 (60 - 10 = 50
+// free) and not n1 (16 - 10 = 6).
 func TestCISpawnerPinsThePodToTheNodeItChose(t *testing.T) {
 	kube := newFakeKube()
-	kube.nodes = []NodeStorage{{Name: "n1", Allocatable: 25 * gi, AllocatableCPU: 8000, AllocatableMemory: 16 * gi},
+	kube.nodes = []NodeStorage{{Name: "n1", Allocatable: 16 * gi, AllocatableCPU: 8000, AllocatableMemory: 16 * gi},
 		{Name: "n2", Allocatable: 60 * gi, AllocatableCPU: 8000, AllocatableMemory: 8 * gi}}
 	hub := &ciHub{jobs: []CIJob{{ID: 1, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
 	spawner := newTestCISpawner(t, kube, hub)
 	spawner.cfg.Repos = func(context.Context) ([]CIRepo, error) {
-		return []CIRepo{{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", Cache: "cache-ci-demo", AgentCache: "cache-agent-demo", CacheGiB: 10}}, nil
+		return []CIRepo{{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", AgentCache: "cache-agent-demo", CacheGiB: 10}}, nil
 	}
 	spawner.cfg.Placer.Repos = spawner.cfg.Repos
 	spawner.poll(context.Background())
@@ -176,17 +177,17 @@ func TestCISpawnerPutsNoTwoHeavyJobsOnANodeWithRoomForOne(t *testing.T) {
 }
 
 // A job no node has room for gets no pod, so the spawner raises the cause
-// itself once the job has waited 10 minutes: at 10:00 the node's 25 GiB
-// leave no room beside the caches' 20, at 10:09 nothing is raised, at
-// 10:10 the cause stands from 10:10, and once the node has 26 GiB the job
+// itself once the job has waited 10 minutes: at 10:00 the node's 16 GiB
+// leave no room beside the cache's 10, at 10:09 nothing is raised, at
+// 10:10 the cause stands from 10:10, and once the node has 17 GiB the job
 // gets its pod and the cause is gone.
 func TestCISpawnerRaisesAJobNoNodeHasRoomFor(t *testing.T) {
 	kube := newFakeKube()
-	kube.nodes = []NodeStorage{{Name: "n1", Allocatable: 25 * gi, AllocatableCPU: 8000, AllocatableMemory: 8 * gi}}
+	kube.nodes = []NodeStorage{{Name: "n1", Allocatable: 16 * gi, AllocatableCPU: 8000, AllocatableMemory: 8 * gi}}
 	hub := &ciHub{jobs: []CIJob{{ID: 1, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
 	spawner := newTestCISpawner(t, kube, hub)
 	spawner.cfg.Repos = func(context.Context) ([]CIRepo, error) {
-		return []CIRepo{{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", Cache: "cache-ci-demo", AgentCache: "cache-agent-demo", CacheGiB: 10}}, nil
+		return []CIRepo{{Repo: codeCIRepos[0].Repo, Token: "registrar-tok", AgentCache: "cache-agent-demo", CacheGiB: 10}}, nil
 	}
 	spawner.cfg.Placer.Repos = spawner.cfg.Repos
 	at := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
@@ -205,11 +206,11 @@ func TestCISpawnerRaisesAJobNoNodeHasRoomFor(t *testing.T) {
 	at = at.Add(time.Minute)
 	spawner.poll(context.Background())
 	want := []RunnerHold{{Key: "no-room", Words: "no node has room for them", At: time.Date(2026, 11, 19, 10, 10, 0, 0, time.UTC),
-		Lines: []string{"job 1 (pr-untrusted) gets no runner pod: no node has 6Gi of ephemeral storage free beside the caches' 20Gi"}}}
+		Lines: []string{"job 1 (pr-untrusted) gets no runner pod: no node has 7Gi of ephemeral storage free beside the caches' 10Gi"}}}
 	if !reflect.DeepEqual(holds, want) {
 		t.Fatalf("after 10 minutes: holds %+v, want %+v", holds, want)
 	}
-	kube.nodes[0].Allocatable = 26 * gi
+	kube.nodes[0].Allocatable = 17 * gi
 	at = at.Add(time.Minute)
 	spawner.poll(context.Background())
 	if _, ok := kube.namespaces["factory-agents-ci-1"]; !ok || len(holds) != 0 {
@@ -262,13 +263,13 @@ func TestCISpawnerFitsCPUMemoryAndTaintsBesideStorage(t *testing.T) {
 // repositories that name it.
 func TestCacheReserveCountsEachCacheOnce(t *testing.T) {
 	repos := []CIRepo{
-		{Cache: "cache-ci-a", AgentCache: "cache-agent-a", CacheGiB: 10},
-		{Cache: "cache-ci-a", AgentCache: "cache-agent-a", CacheGiB: 10},
-		{Cache: "cache-ci-b", AgentCache: "cache-agent-b", CacheGiB: 2},
+		{AgentCache: "cache-agent-a", CacheGiB: 10},
+		{AgentCache: "cache-agent-a", CacheGiB: 10},
+		{AgentCache: "cache-agent-b", CacheGiB: 2},
 		{},
 	}
-	if got := cacheReserve(repos); got != 24*gi {
-		t.Fatalf("reserve = %d GiB, want 2 caches x 10 GiB + 2 caches x 2 GiB", got/gi)
+	if got := cacheReserve(repos); got != 12*gi {
+		t.Fatalf("reserve = %d GiB, want cache-agent-a's 10 GiB + cache-agent-b's 2 GiB", got/gi)
 	}
 }
 
@@ -391,13 +392,13 @@ func TestCISpawnerReadsNodesOnlyForAWaitingJob(t *testing.T) {
 	}
 }
 
-// A smoke runner requests 6 GiB as every runner does. The node keeps 10
-// GiB for the project's cache (the smoke test's repository names one):
-// with 10 + 6 = 16 GiB it takes the first waiting smoke job, and the
+// A smoke runner requests 7 GiB as every runner does. The node keeps 10
+// GiB for the project's agents' cache (the smoke test's repository names
+// one): with 10 + 7 = 17 GiB it takes the first waiting smoke job, and the
 // second stays queued.
 func TestCISpawnerFitsSmokeRunnersToo(t *testing.T) {
 	kube := newFakeKube()
-	kube.nodes = []NodeStorage{{Name: "n1", Allocatable: 16 * gi, AllocatableCPU: 8000, AllocatableMemory: 16 * gi}}
+	kube.nodes = []NodeStorage{{Name: "n1", Allocatable: 17 * gi, AllocatableCPU: 8000, AllocatableMemory: 16 * gi}}
 	hub := &smokeHub{jobs: []CIJob{smokeJob(11, "waiting", "h-11", 0), smokeJob(12, "waiting", "h-12", 0)},
 		tasks: []ActionTask{{ID: 501, RunNumber: 7}}, runs: demoRuns}
 	spawner, _ := hub.spawner(t, kube)

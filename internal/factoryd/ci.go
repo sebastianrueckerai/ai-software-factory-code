@@ -103,12 +103,11 @@ type CIRepo struct {
 	Repo    Repo
 	Token   string
 	Project string
-	// Cache is the claim of the project's CI cache (design 4.6), apart from
-	// its agents' cache-<project>: the checks gate merges
-	Cache string
-	// AgentCache is the claim of the project's agents' cache.
+	// AgentCache is the claim of the project's agents' cache. A CI job has
+	// no shared cache: its pod's own emptyDir carries one job's, so no job
+	// writes what another job's gate reads (fault 14).
 	AgentCache string
-	// CacheGiB is the cap of each of the two caches.
+	// CacheGiB is the cap of the agents' cache.
 	CacheGiB int
 	// Staging is the namespace of the project's staging environment, which
 	// its main workflow's smokeLabel job smoke-tests; "" none.
@@ -131,7 +130,7 @@ func CIReposOf(f *Forgejo, projects interface {
 			if !p.Coder() {
 				continue
 			}
-			r := CIRepo{Repo: p.Repo(), Token: f.Access(p).Actions, Cache: ciCacheName(p.Name), AgentCache: agentCacheName(p.Name), CacheGiB: p.CacheGiB, CI: p.CI}
+			r := CIRepo{Repo: p.Repo(), Token: f.Access(p).Actions, AgentCache: agentCacheName(p.Name), CacheGiB: p.CacheGiB, CI: p.CI}
 			if p.Objects == policy.ObjectsFactory {
 				r.Project = p.Name
 				if e, ok := p.Staging(); ok {
@@ -526,9 +525,7 @@ func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiti
 	}
 }
 
-// ciCacheName and agentCacheName are the claims of project name's CI and
-// agent caches.
-func ciCacheName(name string) string    { return "cache-ci-" + name }
+// agentCacheName is the claim of project name's agent cache.
 func agentCacheName(name string) string { return "cache-agent-" + name }
 
 // cacheReserve is the storage every node keeps for the caches of repos:
@@ -537,14 +534,13 @@ func agentCacheName(name string) string { return "cache-agent-" + name }
 // requests); local-path enforces no limit and a pod's request does not
 // count the directory, which stays on the node up to 14 days after its
 // last claim, so every node keeps the cap of every cache the factory runs,
-// whether or not a pod mounts it now.
+// whether or not a pod mounts it now. Only the agents' caches are claims:
+// a CI pod's cache is its own emptyDir, inside its ephemeral storage.
 func cacheReserve(repos []CIRepo) int64 {
 	caps := map[string]int64{}
 	for _, r := range repos {
-		for _, c := range []string{r.Cache, r.AgentCache} {
-			if c != "" {
-				caps[c] = int64(r.CacheGiB) << 30
-			}
+		if r.AgentCache != "" {
+			caps[r.AgentCache] = int64(r.CacheGiB) << 30
 		}
 	}
 	var sum int64
@@ -811,11 +807,6 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 		{"pull secret", func() error {
 			return copyPullSecret(ctx, s.kube, s.cfg.FactoryNamespace, s.cfg.PullSecret, ns)
 		}},
-	}
-	if !kind.smoke {
-		steps = append(steps, ciSetupStep{"cache claim", func() error {
-			return s.kube.Create(ctx, core+"/persistentvolumeclaims", cacheClaim(repo.Cache, repo.CacheGiB))
-		}})
 	}
 	if vm != nil {
 		steps = append(steps, ciSetupStep{"buildkit client secret", func() error {
@@ -1166,7 +1157,9 @@ func jobIDFromRunnerName(name string) (int64, bool) {
 // what its job's project sizes it to (policy.CIConfig) up to the limit, the
 // hard stop. ciStorage is every runner pod's ephemeral-storage request: the
 // most a runner pod used over the 30 days to 2026-12-03 (2,258 pods) is
-// 5.71 GiB; its emptyDirs' sizeLimits stay the hard stop.
+// 5.71 GiB, and the build cache it now carries itself adds 0.92 GiB, this
+// module's whole cold cache under CI's flags; its emptyDirs' sizeLimits
+// stay the hard stop.
 var (
 	ciRequests = map[string]any{"cpu": policy.DefaultCIJob.CPU, "memory": policy.DefaultCIJob.Memory}
 	ciLimits   = map[string]any{"cpu": policy.CIPodLimit.CPU, "memory": policy.CIPodLimit.Memory}
@@ -1179,7 +1172,7 @@ var (
 	}
 )
 
-const ciStorage = "6Gi"
+const ciStorage = "7Gi"
 
 // createFactorydNamespace creates ns with labels and binds factoryd's
 // account to factoryd-task in it: factoryd reads nothing in the namespace
@@ -1311,7 +1304,6 @@ func matchNames(names ...string) []any {
 }
 
 func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo CIRepo, vm *BuildVM, lastTry bool) map[string]any {
-	cache := repo.Cache
 	pullSecrets := []any{}
 	if s.cfg.PullSecret != "" {
 		pullSecrets = append(pullSecrets, map[string]any{"name": s.cfg.PullSecret})
@@ -1346,14 +1338,19 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo CIRepo, vm *BuildVM, last
 		map[string]any{"name": "tmp", "emptyDir": map[string]any{"sizeLimit": "4Gi"}},
 		map[string]any{"name": "registration", "secret": map[string]any{"secretName": ciSecretName}},
 	}
-	// pull request jobs write the project's CI cache: the smoke runner,
-	// which staging admits, reads nothing from it
+	// A job's caches are its pod's own, never a claim: a pull request's job
+	// and the job that gates it share a node, and a shared writable cache
+	// lets one plant what the other reads and runs — PATH leads with
+	// /cache/go/bin (fault 14). The smoke runner, which staging admits,
+	// needs no cache at all.
 	if !kind.smoke {
 		for _, e := range cacheEnv {
 			env = append(env, e)
 		}
 		mounts = append(mounts, cacheMounts...)
-		volumes = append(volumes, cacheVolumes(cache)...)
+		volumes = append(volumes,
+			map[string]any{"name": "cache", "emptyDir": map[string]any{"sizeLimit": "8Gi"}},
+			map[string]any{"name": "modcache", "emptyDir": map[string]any{"sizeLimit": "8Gi"}})
 	}
 	securityContext := ciSecurityContext()
 	size := repo.CI.Job(kind.job)

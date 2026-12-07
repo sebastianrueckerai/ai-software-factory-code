@@ -997,7 +997,8 @@ const CacheClass = "factory-cache"
 // CacheClass, ReadWriteOnce, so every namespace's claim of one name
 // reaches one directory on a node. It requests the cache's cap of gib:
 // local-path does not enforce it, and infra's setup prunes the directory
-// to it. The provision and the CI spawner Create it.
+// to it. The provision Creates it: a session's cache is the only shared
+// one, and a CI job's cache is its own pod's emptyDir (fault 14).
 func cacheClaim(name string, gib int) map[string]any {
 	return map[string]any{
 		"apiVersion": "v1", "kind": "PersistentVolumeClaim",
@@ -1036,14 +1037,14 @@ var cacheMounts = []any{
 // in std` (debug-cache-race.md: 19/33 concurrent cold-cache pod-runs
 // failed; umask 0000 0/30, same speed). Run as `/bin/sh -c cacheUmaskSh
 // argv0` with the real command in argv0 and its args in args, both by
-// absolute path: PATH leads with /cache/go/bin, which pull request jobs
-// and agents write.
+// absolute path: PATH leads with /cache/go/bin. Only a session's claim is
+// shared now; a CI pod keeps the wrapper, which costs nothing and holds
+// one shape for every pod that writes a cache.
 const cacheUmaskSh = `umask 0000; exec "$0" "$@"`
 
 // cacheVolumes is a pod spec's volumes for the cache claim of that name
 // plus the pod's own modcache emptyDir, 8Gi: the module cache keeps its
-// file locks inside each sandbox. The worker pod spec and
-// the CI runner's mount them.
+// file locks inside each sandbox. The worker pod spec mounts them.
 func cacheVolumes(claim string) []any {
 	return []any{
 		map[string]any{"name": "cache", "persistentVolumeClaim": map[string]any{"claimName": claim}},
