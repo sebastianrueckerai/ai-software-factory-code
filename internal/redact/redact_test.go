@@ -18,6 +18,10 @@ func TestStringKeepsCommitsDigestsAndPaths(t *testing.T) {
 		`callback /hooks/0123456789abcdef0123456789abcdef01234567 failed`:                                                   `callback [redacted] failed`,
 		`secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY rejected`:                                                          `secret [redacted] rejected`,
 		`token sf/aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3f rejected`:                                                              `token [redacted] rejected`,
+		// the store addresses a package by the sha256 of its lockfile, and the
+		// whole URL used to go with that one segment
+		`fetch https://git.example/api/packages/upstream/generic/go-modules/3f9c1b7d2e4a5068b1c3d5e7f90a2b4c6d8e0f1a2b3c4d5e6f708192a3b4c5d6/go-modules.tar.gz failed`: `fetch https://git.example/api/packages/upstream/generic/go-modules/3f9c1b7d2e4a5068b1c3d5e7f90a2b4c6d8e0f1a2b3c4d5e6f708192a3b4c5d6/go-modules.tar.gz failed`,
+		`object sessions/t-825ffe3eb92c/steps/01-plan/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08/out`:                                            `object sessions/t-825ffe3eb92c/steps/01-plan/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08/out`,
 	} {
 		if got := s.String(in); got != want {
 			t.Errorf("String(%q) = %q, want %q", in, got, want)
