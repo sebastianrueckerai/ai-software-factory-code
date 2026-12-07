@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,7 +30,9 @@ type LiteLLM struct {
 // metadata names the task and the slot kind, so factoryd's reconcile can
 // tell the agent's keys from its own (internal/factoryd BlockTaskKeys).
 // aliases maps each model to the model that serves it instead (the
-// project file's model_alias_target); nil sends none.
+// project file's model_alias_target); nil sends none. The models list
+// carries those targets too: the proxy resolves the alias first and then
+// reads the list, so a target the list lacks refuses every call with 403.
 func (l *LiteLLM) Mint(ctx context.Context, slot string, taskID string, models []string, aliases map[string]string) (string, error) {
 	if len(models) == 0 {
 		return "", fmt.Errorf("key generate: no models (an empty list would allow every alias)")
@@ -40,7 +43,7 @@ func (l *LiteLLM) Mint(ctx context.Context, slot string, taskID string, models [
 	}
 	keyReq := map[string]any{"models": models, "metadata": metadata}
 	if len(aliases) > 0 {
-		keyReq["aliases"] = aliases
+		keyReq["aliases"], keyReq["models"] = aliases, withTargets(models, aliases)
 	}
 	payload, err := json.Marshal(keyReq)
 	if err != nil {
@@ -79,6 +82,19 @@ func (l *LiteLLM) Mint(ctx context.Context, slot string, taskID string, models [
 		return keyRes.Token, nil
 	}
 	return "", fmt.Errorf("key generate: response has no key")
+}
+
+// withTargets is models with every alias target of aliases that models
+// lacks, sorted, so the proxy's access check reads the resolved name.
+func withTargets(models []string, aliases map[string]string) []string {
+	out := slices.Clone(models)
+	for _, target := range aliases {
+		if !slices.Contains(out, target) {
+			out = append(out, target)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // Block blocks a superseded virtual key.

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,6 +23,7 @@ func TestLiteLLMMint(t *testing.T) {
 		wantKey     string
 		wantErr     string
 		wantAliases string // the request's aliases as JSON; "" for none on the wire
+		wantModels  string // the request's models as JSON; "" for the task's own two
 	}{
 		{
 			name:       "no alias target sends no aliases",
@@ -36,6 +38,9 @@ func TestLiteLLMMint(t *testing.T) {
 			respBody:    `{"key":"sk-new-virtual-key","expires":"none"}`,
 			wantKey:     "sk-new-virtual-key",
 			wantAliases: `{"big":"scripted","small":"scripted"}`,
+			// the proxy resolves the alias and then reads the models
+			// list, so the target belongs in it or every call is 403
+			wantModels: `["big","scripted","small"]`,
 		},
 		{
 			name:       "token field fallback",
@@ -91,8 +96,9 @@ func TestLiteLLMMint(t *testing.T) {
 			if _, ok := gotPayload["max_budget"]; ok {
 				t.Fatalf("max_budget = %v, want none: the gateway's holds are the budget", gotPayload["max_budget"])
 			}
-			if models, _ := json.Marshal(gotPayload["models"]); string(models) != `["small","big"]` {
-				t.Fatalf("models = %s, want the task's aliases", models)
+			wantModels := cmp.Or(tt.wantModels, `["small","big"]`)
+			if models, _ := json.Marshal(gotPayload["models"]); string(models) != wantModels {
+				t.Fatalf("models = %s, want %s", models, wantModels)
 			}
 			var aliases []byte
 			if v, ok := gotPayload["aliases"]; ok {
