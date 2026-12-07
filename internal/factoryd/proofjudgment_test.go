@@ -232,6 +232,73 @@ func TestJudgeProofsSendsACriterionTheCardsCannotMeetToThePlanner(t *testing.T) 
 	}
 }
 
+// A later round judges the plan's proofs again: the prover's second
+// filing drops each judgment, and because one judgment of this plan
+// asked the planner already, the new cannot_pass climbs to the human
+// instead of a second planner round.
+func TestASecondRoundJudgesAgainAndAsksNoSecondPlannerRound(t *testing.T) {
+	ctx := context.Background()
+	r, store, _ := replanRig(t, "done", 0)
+	p := store.tasks["p"]
+	p.RequiredCapabilities = []string{policy.ClassCoder}
+	store.tasks["p"] = p
+	if _, err := store.AddPlanRevision(ctx, "p", mustJSON(proverPlan()), "sha-1"); err != nil {
+		t.Fatal(err)
+	}
+	filing := []PlanProof{{Round: 1, ID: "size_bound", Origin: ProofOriginCriterion, Criterion: "size_bound",
+		Path: "proofs/size_bound/size_bound_test.go", Suite: "./proofs/size_bound", Name: "TestSizeBound", Code: "package size_bound",
+		Result: proofFailed, Output: redMessage}}
+	file := func() {
+		t.Helper()
+		if err := store.FilePlanProofs(ctx, "p", filing); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.StorePlanProofs(ctx, "p"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file()
+	ll := &fakeLiteLLM{content: `{"proofs":[{"proof":"size_bound","judgment":"cannot_pass","blocker":"contradicts_the_plan",` +
+		`"reason":"The sizes card stores every size, also one over the bound","recommendation":"Make the sizes card refuse a size over the bound."}]}`}
+	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	if err := r.judgeProofs(ctx, store.tasks["p"]); err != nil {
+		t.Fatal(err)
+	}
+	// the planner's revision, and the prover's second round at main
+	if _, err := store.AddPlanRevision(ctx, "p", mustJSON(proverPlan()), "sha-2"); err != nil {
+		t.Fatal(err)
+	}
+	filing[0].Round = 2
+	file()
+	rows, err := store.PlanProofs(ctx, "p")
+	if err != nil || len(rows) != 1 || rows[0].Judgment != "" {
+		t.Fatalf("rows after the second filing = %+v, %v; want the row unjudged: its run at main is another", rows, err)
+	}
+	if err := r.judgeProofs(ctx, store.tasks["p"]); err != nil {
+		t.Fatal(err)
+	}
+	if len(ll.chats) != 2 {
+		t.Fatalf("calls = %d, want two: the second round judges the row again", len(ll.chats))
+	}
+	if got := replanSteps(t, r, "p"); len(got) != 1 {
+		t.Fatalf("the plan's replan steps %+v, want the one round of the first judgment", got)
+	}
+	var judged []Event
+	for _, e := range store.events {
+		if e.TaskID == "p" && e.Kind == EventProofsJudged {
+			judged = append(judged, e)
+		}
+	}
+	if len(judged) != 2 {
+		t.Fatalf("proofs_judged = %+v, want one for each round", judged)
+	}
+	want := `{"climbs":["size_bound"],"judged":[{"blocker":"contradicts_the_plan","judgment":"cannot_pass","proof":"size_bound"}],` +
+		`"replan_spent":true,"revision":2}`
+	if got := string(mustJSON(judged[1].Detail)); got != want {
+		t.Fatalf("the second proofs_judged = %s, want %s", got, want)
+	}
+}
+
 // A criterion of a plan that takes no replan, one its human closed, climbs
 // as a hold-out does, and the event says why.
 func TestJudgeProofsClimbsACriterionWhenThePlanTakesNoReplan(t *testing.T) {

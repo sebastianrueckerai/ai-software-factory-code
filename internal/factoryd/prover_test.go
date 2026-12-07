@@ -1,12 +1,14 @@
 package factoryd
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"slices"
@@ -1689,6 +1691,67 @@ func TestProverPassRunsTheProverAgainForAReplannedCriterion(t *testing.T) {
 	rows, err := store.PlanProofs(ctx, "t-plan")
 	if err != nil || len(rows) != 1 || rows[0].State != ProofStored {
 		t.Fatalf("rows = %+v, %v; want the stored proof of the first round kept", rows, err)
+	}
+}
+
+// A judgment lost to its activity's deadline, to a provider's refusal or
+// to an answer the ladder refuses leaves every row as the run at main
+// stored it, settles nothing, says so on the plan's timeline, and the
+// next prover pass judges the plan.
+func TestAJudgmentLostToAnyCauseIsJudgedOnTheNextProverPass(t *testing.T) {
+	ctx := context.Background()
+	const judged = `{"proofs":[{"proof":"size_bound","judgment":"can_pass","reason":"The sizes card adds the bound."}]}`
+	// no proof of the plan, which the ladder refuses on every rung
+	const strange = `{"proofs":[{"proof":"door","judgment":"can_pass","reason":"The door card opens it."}]}`
+	for _, tc := range []struct {
+		name  string
+		lost  *fakeLiteLLM
+		wait  time.Duration // the activity's time left, 0 for an hour
+		calls int           // the calls the lost judgment reaches the provider with
+	}{
+		{"the activity ran out of time", &fakeLiteLLM{content: judged}, judgedMargin / 2, 0},
+		{"the provider refused the call", &fakeLiteLLM{content: judged, statuses: []int{http.StatusTooManyRequests},
+			decision: policy.RefusedBudget}, 0, 1},
+		{"the ladder refused every answer", &fakeLiteLLM{content: strange}, 0, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			done := planTask()
+			done.Status = "done"
+			r, _, store := newProverRunner(t, done, newFakeKube(), &fakeObjectStore{})
+			seedProver(t, store, proverPlan())
+			seedProverCards(t, store, "done", "foundation", "sizes", "integration")
+			plan := store.tasks["t-plan"]
+			plan.RequiredCapabilities = []string{policy.ClassCoder}
+			store.tasks["t-plan"] = plan
+			store.proofs = map[string][]PlanProof{"t-plan": {storedRow(1, "size_bound", proofFailed, redMessage)}}
+			r.supervisor = testSupervisorModel(tc.lost.srv(t).URL)
+			activity, cancel := context.WithTimeout(ctx, cmp.Or(tc.wait, time.Hour))
+			defer cancel()
+			if err := r.judgeProofs(activity, store.tasks["t-plan"]); err != nil {
+				t.Fatal(err)
+			}
+			if got := judgedOf(t, store); !slices.Equal(got, []string{"size_bound   "}) {
+				t.Fatalf("rows = %q, want the stored proof as the run at main left it", got)
+			}
+			if len(tc.lost.chats) != tc.calls {
+				t.Fatalf("%d calls of the lost judgment, want %d", len(tc.lost.chats), tc.calls)
+			}
+			if n := len(planEvents(store, EventProofsJudged)); n != 0 {
+				t.Fatalf("%d proofs_judged events, want none: nothing is settled", n)
+			}
+			if tl := timelineOf(t, r, "t-plan"); !strings.Contains(string(tl), `"step":"proofs_not_judged"`) {
+				t.Fatalf("the plan's timeline lacks proofs_not_judged: %s", tl)
+			}
+			ll := &fakeLiteLLM{content: judged}
+			r.supervisor = testSupervisorModel(ll.srv(t).URL)
+			r.proverPass(ctx)
+			if got := judgedOf(t, store); !slices.Equal(got, []string{"size_bound can_pass  "}) {
+				t.Fatalf("rows after the pass = %q, want the proof judged can_pass", got)
+			}
+			if len(ll.chats) != 1 || len(planEvents(store, EventProofsJudged)) != 1 {
+				t.Fatalf("%d calls and %d events in the pass, want one of each", len(ll.chats), len(planEvents(store, EventProofsJudged)))
+			}
+		})
 	}
 }
 
