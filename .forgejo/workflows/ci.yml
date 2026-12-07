@@ -11,9 +11,10 @@ env:
   # The commit of the infra repository whose factory/ tree the check job
   # reads: TestShippedTreePasses, TestInfraRiskIsTheCopy and
   # TestShippedClassToolsAreTheCopy compare it against this repository's
-  # copies, and skip without INFRA_FACTORY_DIR. A change of the tree moves
-  # this line. The store's own host serves the repository: a build names no
-  # other (TestEveryBuildFetchResolvesToTheStoreOrAMirror).
+  # copies, and skip without INFRA_FACTORY_DIR. The step refuses a pin the
+  # tree has moved past, so a stale pin cannot turn the three tests green
+  # against an old tree. The store's own host serves the repository: a build
+  # names no other (TestEveryBuildFetchResolvesToTheStoreOrAMirror).
   INFRA_COMMIT: 33802ffabc43b8c5a54b33c868e0957f005bc042
   INFRA_REMOTE: https://git.aisoftwarefactory.world/sf/ai-software-factory-infra.git
   # main's image builder (roadmap 242) is the moby/buildkit line of
@@ -120,6 +121,12 @@ jobs:
           GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$auth" \
             git -C infra fetch -q "$INFRA_REMOTE" main
           git -C infra checkout -q "$INFRA_COMMIT"
+          if ! git -C infra diff --quiet "$INFRA_COMMIT" FETCH_HEAD -- factory/; then
+            echo "the infra repository's factory/ tree moved past INFRA_COMMIT, so the three tests below compare the copies against an old tree."
+            echo "set INFRA_COMMIT in .forgejo/workflows/ci.yml to $(git -C infra rev-parse FETCH_HEAD) and make the copies match it."
+            git -C infra diff --stat "$INFRA_COMMIT" FETCH_HEAD -- factory/
+            exit 1
+          fi
           rm -rf infra/.git
           test -f infra/factory/policy.yaml
       - name: test and vet with the warm caches
