@@ -521,10 +521,10 @@ func TestOneSendPostsAnswerFieldsAndNote(t *testing.T) {
 // the card" closes it, and the send holds no room (Review Focus 4). It
 // drives the page in a browser, which the test needs.
 func TestSecondAnswerClosesTheFirst(t *testing.T) {
-	modules := cmpEnv("NODE_PATH", "/tmp/claude-1000/pw/node_modules")
+	modules := os.Getenv("NODE_PATH")
 	node, err := exec.LookPath("node")
 	if _, serr := os.Stat(filepath.Join(modules, "playwright")); err != nil || serr != nil {
-		t.Skip("no node or no playwright")
+		t.Skip("set NODE_PATH to a node_modules holding playwright to drive the page in a browser (no CI image carries one: the runner image's tools come from the store with pinned digests)")
 	}
 	all := facefixtures.All()
 	i := slices.IndexFunc(all, func(fx facefixtures.Fixture) bool {
@@ -589,13 +589,6 @@ func TestSecondAnswerClosesTheFirst(t *testing.T) {
 	if posted.Get("action") != factoryd.ActClose || posted.Has("extend.sessions") || posted.Has("extend.money") {
 		t.Errorf("the send posted %v, want the end of the card and no room", posted)
 	}
-}
-
-func cmpEnv(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
 }
 
 // openedEntry seats the gallery entry group/kind and answers the rig, the

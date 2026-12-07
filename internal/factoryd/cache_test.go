@@ -148,9 +148,9 @@ func TestReproPodHasNoSharedCache(t *testing.T) {
 }
 
 // A container's command names absolute paths: the cache volumes put
-// /cache/go/bin, which pull request jobs and agents write, first on the
-// pod's PATH, so a bare sh or forgejo-runner would run a planted binary as
-// the next pod's entrypoint.
+// /cache/go/bin, which the project's agents write, first on the pod's
+// PATH, so a bare sh or agent-worker would run a planted binary as the
+// next pod's entrypoint.
 func TestPodCommandsNameAbsolutePaths(t *testing.T) {
 	commands := func(pod map[string]any) [][]any {
 		spec := pod["spec"].(map[string]any)
@@ -170,7 +170,7 @@ func TestPodCommandsNameAbsolutePaths(t *testing.T) {
 	spawner := newTestCISpawner(t, newFakeKube(), &ciHub{})
 	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
 	task := Task{ID: "t1", Repository: "linkshort/linkshort"}
-	ciRepo := CIRepo{Cache: "cache-ci-linkshort"}
+	ciRepo := CIRepo{}
 	for name, c := range map[string]struct {
 		pod  map[string]any
 		want [][]any
@@ -189,14 +189,14 @@ func TestPodCommandsNameAbsolutePaths(t *testing.T) {
 }
 
 // A CI runner pod requests what its project's file sizes its job to, by
-// the job's name, and 6Gi of ephemeral storage; a job the file does not
+// the job's name, and 7Gi of ephemeral storage; a job the file does not
 // name, or a project with no file sizes, requests 1Gi and 1 CPU. Its init
 // container (a build job's) requests the same. Every runner is bound to
 // its job's attempt and its pod carries the job's name. The limits stay 4
 // CPUs and 5Gi.
 func TestCIPodRequestsItsJobsSize(t *testing.T) {
 	spawner := newTestCISpawner(t, newFakeKube(), &ciHub{})
-	repo := CIRepo{Cache: "cache-ci-linkshort", CI: &policy.CIConfig{Jobs: map[string]policy.CIJob{
+	repo := CIRepo{CI: &policy.CIConfig{Jobs: map[string]policy.CIJob{
 		"test": {Memory: "4400Mi", CPU: "2"}, "image-build": {Memory: "256Mi"}}}}
 	for name, c := range map[string]struct {
 		pod       map[string]any
@@ -208,11 +208,11 @@ func TestCIPodRequestsItsJobsSize(t *testing.T) {
 		"test":        {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted", handle: "h-1", job: "test"}, repo, nil, false), "test", "2", "4400Mi", 0, false},
 		"changes":     {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted", handle: "h-1", job: "changes"}, repo, nil, false), "changes", "1", "1Gi", 0, false},
 		"image-build": {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted-build", build: true, handle: "h-1", job: "image-build"}, repo, &BuildVM{IPv4: "10.0.0.5"}, false), "image-build", "1", "256Mi", 1, false},
-		"no sizes":    {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted", handle: "h-1", job: "test"}, CIRepo{Cache: "cache-ci-linkshort"}, nil, false), "test", "1", "1Gi", 0, false},
+		"no sizes":    {spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted", handle: "h-1", job: "test"}, CIRepo{}, nil, false), "test", "1", "1Gi", 0, false},
 		"smoke":       {spawner.runnerPodSpec(ciJobKind{label: "demo-smoke", smoke: true, handle: "h-1", job: "Smoke (staging)"}, CIRepo{}, nil, false), "Smoke--staging", "1", "1Gi", 0, true},
 	} {
 		spec := c.pod["spec"].(map[string]any)
-		want := map[string]any{"cpu": c.cpu, "memory": c.mem, "ephemeral-storage": "6Gi"}
+		want := map[string]any{"cpu": c.cpu, "memory": c.mem, "ephemeral-storage": "7Gi"}
 		inits, _ := spec["initContainers"].([]any)
 		if len(inits) != c.inits {
 			t.Fatalf("%s has %d init containers, want %d", name, len(inits), c.inits)
@@ -244,29 +244,61 @@ func TestCIPodRequestsItsJobsSize(t *testing.T) {
 	}
 }
 
-func TestCIPodMountsCICache(t *testing.T) {
+// A pull request's job cannot write a cache another job reads: its pod
+// mounts no claim, and factoryd creates none for it, so Go's build cache,
+// go install's target and npm's cache are the pod's own emptyDir and die
+// with the pod. A project's jobs share a node, and the job that gates a
+// merge reads what it finds (fault 14); /cache/go/bin leads the pod's PATH.
+func TestCIPodCannotWriteASharedCache(t *testing.T) {
 	store := &memProjects{m: map[string]Project{
 		"linkshort": {Name: "linkshort", Repository: "linkshort/linkshort", Objects: "factory", Agents: "coder", File: true, GitToken: "g"},
 	}}
 	repos, err := CIReposOf(&Forgejo{}, store)(context.Background())
-	if err != nil || len(repos) != 1 || repos[0].Cache != "cache-ci-linkshort" {
-		t.Fatalf("repos = %+v, %v; want one with cache cache-ci-linkshort", repos, err)
+	if err != nil || len(repos) != 1 || repos[0].AgentCache != "cache-agent-linkshort" {
+		t.Fatalf("repos = %+v, %v; want one whose only claim is cache-agent-linkshort", repos, err)
 	}
 	kube := newFakeKube()
 	hub := &ciHub{jobs: []CIJob{{ID: 42, RunsOn: []string{"pr-untrusted"}, Status: "waiting"}}}
 	spawner := newTestCISpawner(t, kube, hub)
-	spawner.cfg.Repos = func(context.Context) ([]CIRepo, error) {
-		r := codeCIRepos[0]
-		r.Cache = "cache-ci-linkshort"
-		return []CIRepo{r}, nil
-	}
+	spawner.cfg.Repos = func(context.Context) ([]CIRepo, error) { return []CIRepo{codeCIRepos[0]}, nil }
 	spawner.poll(context.Background())
-	checkClaim(t, kube, "factory-agents-ci-42", "cache-ci-linkshort")
+	if obj := kube.objects["/api/v1/namespaces/factory-agents-ci-42/persistentvolumeclaims"]; obj != nil {
+		t.Errorf("factoryd created the claim %v for a CI job", obj["metadata"])
+	}
 	pod, ok := kube.pods["factory-agents-ci-42/"+ciPodName]
 	if !ok {
 		t.Fatal("runner pod not created")
 	}
-	checkCache(t, pod.spec, "cache-ci-linkshort")
+	if b := string(mustJSON(pod.spec)); strings.Contains(b, "persistentVolumeClaim") {
+		t.Errorf("the runner pod names a claim: %s", b)
+	}
+	spec := pod.spec["spec"].(map[string]any)
+	var vols []string
+	for _, v := range spec["volumes"].([]any) {
+		if n := v.(map[string]any)["name"]; n == "cache" || n == "modcache" {
+			vols = append(vols, string(mustJSON(v)))
+		}
+	}
+	if want := []string{`{"emptyDir":{"sizeLimit":"8Gi"},"name":"cache"}`, `{"emptyDir":{"sizeLimit":"8Gi"},"name":"modcache"}`}; !slices.Equal(vols, want) {
+		t.Errorf("the cache volumes = %v, want %v", vols, want)
+	}
+	c := spec["containers"].([]any)[0].(map[string]any)
+	for _, m := range []string{"map[mountPath:/cache name:cache]", "map[mountPath:/modcache name:modcache]"} {
+		if !strings.Contains(fmt.Sprint(c["volumeMounts"]), m) {
+			t.Errorf("volumeMounts = %v, want %s", c["volumeMounts"], m)
+		}
+	}
+	env := map[string]string{}
+	for _, e := range c["env"].([]any) {
+		if v, ok := e.(map[string]any)["value"].(string); ok {
+			env[e.(map[string]any)["name"].(string)] = v
+		}
+	}
+	for k, v := range map[string]string{"GOPATH": "/cache/go", "GOMODCACHE": "/modcache", "GOCACHE": "/cache/go-build", "npm_config_cache": "/cache/npm"} {
+		if env[k] != v {
+			t.Errorf("env %s = %q, want %q", k, env[k], v)
+		}
+	}
 }
 
 func TestReleasedCachePVsDeleted(t *testing.T) {

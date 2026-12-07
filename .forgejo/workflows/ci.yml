@@ -8,6 +8,15 @@ env:
   # it; plain HTTP inside the cluster. A cache outage never fails main: the
   # import only warns, the export ignores errors.
   CACHE: build-cache.forgejo.svc.cluster.local:5000/cache
+  # The commit of the infra repository whose factory/ tree the check job
+  # reads: TestShippedTreePasses, TestInfraRiskIsTheCopy and
+  # TestShippedClassToolsAreTheCopy compare it against this repository's
+  # copies, and skip without INFRA_FACTORY_DIR. The step refuses a pin the
+  # tree has moved past, so a stale pin cannot turn the three tests green
+  # against an old tree. The store's own host serves the repository: a build
+  # names no other (TestEveryBuildFetchResolvesToTheStoreOrAMirror).
+  INFRA_COMMIT: 33802ffabc43b8c5a54b33c868e0957f005bc042
+  INFRA_REMOTE: https://git.aisoftwarefactory.world/sf/ai-software-factory-infra.git
   # main's image builder (roadmap 242) is the moby/buildkit line of
   # upstream-images.txt at the store, the buildkitd release the pull
   # request build VM runs: each image job reads it from the list as it
@@ -95,6 +104,31 @@ jobs:
         run: |
           EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^runner //p' image-inputs.txt))
           docker build -f Dockerfile.runner -t ci-runner:test --build-arg SOURCE_DATE_EPOCH=$EPOCH --cache-from type=registry,ref=$CACHE/ci-runner:main,registry.insecure=true .
+      - name: the infra repository's factory tree at INFRA_COMMIT
+        # beside the code, so it travels in the tar stream below. Its own
+        # .git goes: the tests read files, not history. The repository is
+        # private, so the fetch carries the factory account in a header,
+        # which no log holds; main's runner is the trusted one, and the
+        # tests' container gets the tree, never the account.
+        env:
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          rm -rf infra
+          git init -q infra
+          auth="Authorization: Basic $(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_PASSWORD" | base64 -w0)"
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$auth" \
+            git -C infra fetch -q "$INFRA_REMOTE" main
+          git -C infra checkout -q "$INFRA_COMMIT"
+          if ! git -C infra diff --quiet "$INFRA_COMMIT" FETCH_HEAD -- factory/; then
+            echo "the infra repository's factory/ tree moved past INFRA_COMMIT, so the three tests below compare the copies against an old tree."
+            echo "set INFRA_COMMIT in .forgejo/workflows/ci.yml to $(git -C infra rev-parse FETCH_HEAD) and make the copies match it."
+            git -C infra diff --stat "$INFRA_COMMIT" FETCH_HEAD -- factory/
+            exit 1
+          fi
+          rm -rf infra/.git
+          test -f infra/factory/policy.yaml
       - name: test and vet with the warm caches
         # the checkout travels as a tar stream: the job container's filesystem
         # holds it, and the dind daemon can bind-mount only its own paths
@@ -103,6 +137,7 @@ jobs:
           tar -c . | docker run -i --rm --user 0:0 \
             -v ci-go-build:/cache/go-build -v ci-go-mod:/modcache \
             -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
+            -e INFRA_FACTORY_DIR=/tmp/src/infra/factory \
             --entrypoint /bin/bash ci-runner:test \
             -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && scripts/pg-test.sh go test -race -timeout 30m ./... && go vet ./... && ( f="$(gofmt -l .)"; if [ -n "$f" ]; then printf "not gofmt-formatted:\n%s\n" "$f"; exit 1; fi ) && .forgejo/gosec.sh gosec && govulncheck -db file:///usr/local/share/govulndb ./...'
   image:
@@ -200,8 +235,13 @@ jobs:
             git.aisoftwarefactory.world/sf/opencode-worker@$(jq -r '."containerimage.digest"' /tmp/image.json)
       - name: the baked plugins act on the pinned opencode
         # a plugin that matches no harness text of a new opencode pin does
-        # nothing and says nothing: these two drive the image's own opencode
-        # with the baked plugins and fail when a replacement no longer lands
+        # nothing and says nothing: these seven drive the image's own opencode
+        # with the baked plugins and fail when a replacement no longer lands.
+        # Every test that needs OPENCODE_RECORD_BIN is named, each with all
+        # its subtests: the loop's six modes, not the coding one alone. The
+        # seven take 12 minutes on a 32-core workstation (the loop's modes
+        # 51 s each), so the timeout holds a hang, not the work: this pod
+        # has 4 CPUs.
         run: |
           set -euo pipefail
           tar -c . | docker run -i --rm --user 0:0 \
@@ -209,7 +249,7 @@ jobs:
             -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
             -e OPENCODE_RECORD_BIN=/usr/local/bin/opencode -e OPENCODE_BAKE=/opt/opencode-home/.config/opencode \
             --entrypoint /bin/bash git.aisoftwarefactory.world/sf/opencode-worker:${GITHUB_SHA::7} \
-            -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && go test -count=1 -timeout 30m -run "^(TestAgentDocLoopRecord|TestPluginReplacesABuiltinText)$/^coding$" ./internal/factoryd/'
+            -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && go test -count=1 -timeout 60m -run "^(TestAgentDocLoopRecord|TestAgentDocLoopMomentRecord|TestAgentDocLoopMomentsRecord|TestPluginReplacesABuiltinText|TestRecordCheckTool|TestRecordOpencodeFixture|TestRecordOpencodeServeFixture)$" ./internal/factoryd/'
   image-runner:
     needs: check
     runs-on: ubuntu-latest

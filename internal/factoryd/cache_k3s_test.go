@@ -31,7 +31,7 @@ func newK3sCluster(t *testing.T) k3sCluster {
 	t.Helper()
 	addr, admin, sa := os.Getenv("FACTORYD_APISERVER"), os.Getenv("FACTORYD_APISERVER_ADMIN"), os.Getenv("FACTORYD_APISERVER_SA")
 	if addr == "" || admin == "" || sa == "" {
-		t.Skip("FACTORYD_APISERVER, FACTORYD_APISERVER_ADMIN and FACTORYD_APISERVER_SA not set")
+		t.Skip("set FACTORYD_APISERVER, FACTORYD_APISERVER_ADMIN and FACTORYD_APISERVER_SA to run the admission tests on a k3s API server (main CI has no cluster to admit against)")
 	}
 	host, port, _ := net.SplitHostPort(addr)
 	t.Setenv("KUBERNETES_SERVICE_HOST", host)

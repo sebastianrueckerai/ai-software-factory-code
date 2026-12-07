@@ -82,7 +82,7 @@ func prodNodes() *fakeKube {
 	return kube
 }
 
-var codeCaches = CIRepo{Cache: "cache-ci-code", AgentCache: "cache-agent-code", CacheGiB: 10}
+var codeCaches = CIRepo{AgentCache: "cache-agent-code", CacheGiB: 10}
 
 // take promises need on p until a node has no room for it, and says how
 // many it placed on each node.
@@ -279,8 +279,8 @@ func TestAdmissionIsBoundByTheScarcestResource(t *testing.T) {
 		{"storage", NodeStorage{Allocatable: 50 * gib, AllocatableCPU: 8000, AllocatableMemory: big}, nil, 7},
 		// 1500/500 = 3
 		{"cpu", NodeStorage{Allocatable: 500 * gib, AllocatableCPU: 1500, AllocatableMemory: big}, nil, 3},
-		// 85 - 20 reserve (two caches of 10 GiB) = 65 -> 9; without the reserve 12 by storage and memory
-		{"reserve", NodeStorage{Allocatable: 85 * gib, AllocatableCPU: 8000, AllocatableMemory: big}, []CIRepo{codeCaches}, 9},
+		// 85 - 10 reserve (the agents' cache; a CI job's is its pod's own) = 75 -> 10; without the reserve 12 by storage and memory
+		{"reserve", NodeStorage{Allocatable: 85 * gib, AllocatableCPU: 8000, AllocatableMemory: big}, []CIRepo{codeCaches}, 10},
 		// less than one session: none, never negative
 		{"no room", NodeStorage{Allocatable: 5 * gib, AllocatableCPU: 8000, AllocatableMemory: big}, nil, 0},
 	} {

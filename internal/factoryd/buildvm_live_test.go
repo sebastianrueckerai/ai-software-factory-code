@@ -21,7 +21,7 @@ func TestLiveBuildVM(t *testing.T) {
 	env := map[string]string{}
 	for _, k := range []string{"FACTORYD_LIVE_HETZNER_CI_KEY", "FACTORYD_LIVE_BUILD_SOURCE", "FACTORYD_LIVE_BUILDCTL"} {
 		if env[k] = os.Getenv(k); env[k] == "" {
-			t.Skip(k + " not set")
+			t.Skip("set every FACTORYD_LIVE_* variable (" + k + " is unset) to run the live build VM check (main CI holds no Hetzner key, and the pull request runner pod holds no secret at all)")
 		}
 	}
 	ctx := context.Background()

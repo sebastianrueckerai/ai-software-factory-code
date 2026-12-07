@@ -1622,7 +1622,7 @@ func (h *smokeHub) spawner(t *testing.T, kube *fakeKube) (*CISpawner, CIRepo) {
 	t.Cleanup(srv.Close)
 	kube.sourceData["factory/forgejo-registry"] = map[string]string{".dockerconfigjson": "{}"}
 	builds, _, _ := newTestBuildVMs(t, 2)
-	repo := CIRepo{Repo: Repo{Owner: "demo", Name: "demo"}, Token: "projects-tok", Project: "demo", Cache: "cache-ci-demo", CacheGiB: 10, Staging: "demo-staging"}
+	repo := CIRepo{Repo: Repo{Owner: "demo", Name: "demo"}, Token: "projects-tok", Project: "demo", AgentCache: "cache-agent-demo", CacheGiB: 10, Staging: "demo-staging"}
 	cfg := testCIConfig()
 	cfg.Repos = func(context.Context) ([]CIRepo, error) { return []CIRepo{repo}, nil }
 	cfg.Placer = &Placer{Kube: kube, Repos: cfg.Repos}
@@ -1849,7 +1849,7 @@ func TestCISpawnerTeardownOfAnOldNamespace(t *testing.T) {
 // test, linkshort3 runs 1 to 22). The limit holds a cold checks run.
 func TestCIRunnerTmpHoldsAColdMainChecksRun(t *testing.T) {
 	spawner := newTestCISpawner(t, newFakeKube(), &ciHub{})
-	pod, _ := spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted"}, CIRepo{Cache: "cache-ci-linkshort3"}, nil, false)["spec"].(map[string]any)
+	pod, _ := spawner.runnerPodSpec(ciJobKind{label: "pr-untrusted"}, CIRepo{}, nil, false)["spec"].(map[string]any)
 	vols, _ := pod["volumes"].([]any)
 	for _, v := range vols {
 		m, _ := v.(map[string]any)
