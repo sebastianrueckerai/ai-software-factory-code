@@ -16,11 +16,11 @@ import (
 )
 
 // Requires a disposable Postgres: GATEWAY_TEST_DATABASE_URL must point at a
-// database this test may wipe. Skipped otherwise; CI stays hermetic.
+// database this test may wipe. It fails without one.
 func TestPGStore(t *testing.T) {
 	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("GATEWAY_TEST_DATABASE_URL not set")
+		t.Fatal("GATEWAY_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
 	}
 	ctx := context.Background()
 
@@ -177,7 +177,7 @@ func TestPGStore(t *testing.T) {
 func TestSettledStreamBooksItsUsage(t *testing.T) {
 	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("GATEWAY_TEST_DATABASE_URL not set")
+		t.Fatal("GATEWAY_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
 	}
 	ctx := context.Background()
 	s, err := OpenStore(ctx, dsn)
@@ -220,7 +220,7 @@ func TestSettledStreamBooksItsUsage(t *testing.T) {
 func TestPGPremiumHeadroom(t *testing.T) {
 	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("GATEWAY_TEST_DATABASE_URL not set")
+		t.Fatal("GATEWAY_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
 	}
 	ctx := context.Background()
 	s, err := OpenStore(ctx, dsn)
@@ -257,7 +257,7 @@ func TestPGPremiumHeadroom(t *testing.T) {
 func TestRowsCarryTheSessionAndTheAuthor(t *testing.T) {
 	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("GATEWAY_TEST_DATABASE_URL not set")
+		t.Fatal("GATEWAY_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
 	}
 	ctx := context.Background()
 	s, err := OpenStore(ctx, dsn)
@@ -305,7 +305,7 @@ func TestRowsCarryTheSessionAndTheAuthor(t *testing.T) {
 func TestAuditRowsKeepTheSessionAndTheStep(t *testing.T) {
 	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("GATEWAY_TEST_DATABASE_URL not set")
+		t.Fatal("GATEWAY_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
 	}
 	ctx := context.Background()
 	s, err := OpenStore(ctx, dsn)
@@ -347,7 +347,7 @@ func TestAuditRowsKeepTheSessionAndTheStep(t *testing.T) {
 func TestPGStoreFreezeStands(t *testing.T) {
 	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("GATEWAY_TEST_DATABASE_URL not set")
+		t.Fatal("GATEWAY_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
 	}
 	ctx := context.Background()
 	s, err := OpenStore(ctx, dsn)

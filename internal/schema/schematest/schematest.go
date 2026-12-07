@@ -67,7 +67,7 @@ func Scratch(t testing.TB, name string) string {
 }
 
 // DSN is database factory_test_<name>_<hash of the caller's directory>, dropped and created empty at its
-// first use in the test binary. The test is skipped without
+// first use in the test binary. The test fails without
 // FACTORYD_TEST_DATABASE_URL.
 func DSN(t testing.TB, name string) string {
 	t.Helper()
@@ -78,7 +78,7 @@ func dsnIn(t testing.TB, dir, name string) string {
 	t.Helper()
 	base := os.Getenv("FACTORYD_TEST_DATABASE_URL")
 	if base == "" {
-		t.Skip("FACTORYD_TEST_DATABASE_URL not set")
+		t.Fatal("FACTORYD_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
 	}
 	mu.Lock()
 	defer mu.Unlock()
