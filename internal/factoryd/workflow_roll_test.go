@@ -839,6 +839,19 @@ func TestWorkflowRollWatchedAndHeldEndsDone(t *testing.T) {
 	}
 }
 
+// A revert whose pull request stands open but did not merge names that pull
+// request and the human's choice: merge it, or revert by hand.
+func TestWorkflowRollRevertPullRequestThatDoesNotMergeIsNamed(t *testing.T) {
+	g, _ := rollRevertHarness(t, []RolloutResult{{}}, RollWatched{}, RollReverted{PR: 12, Why: "the bot's merge failed: refused"})
+	if final := g.run(t); final != "failed" {
+		t.Fatalf("final = %q, finals %v", final, g.finals)
+	}
+	want := "pull request #12 reverts it and did not merge: the bot's merge failed: refused. Merge it once it can, or revert the roll's merge on main by hand."
+	if reason := g.finals[0][1]; !strings.Contains(reason, want) {
+		t.Fatalf("reason = %q, want it to contain %q", reason, want)
+	}
+}
+
 // A revert that does not merge leaves the cluster as it was: the roll ends
 // failed, and the reason names what stands in the way and what a human does.
 func TestWorkflowRollRevertThatDoesNotMergeNamesTheHumansStep(t *testing.T) {

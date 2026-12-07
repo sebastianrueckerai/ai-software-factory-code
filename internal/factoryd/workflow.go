@@ -5438,6 +5438,9 @@ func (t *taskRun) revertRoll(reason, why string) (string, string) {
 	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, followOptions(followWaitTimeout(), 0)), ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
 		return "failed", said + "; the revert did not run: " + failureWords(err) + ". Revert the roll's merge on main by hand."
 	}
+	if rev.Why != "" && rev.PR != 0 {
+		return "failed", fmt.Sprintf("%s; pull request #%d reverts it and did not merge: %s. Merge it once it can, or revert the roll's merge on main by hand.", said, rev.PR, rev.Why)
+	}
 	if rev.Why != "" {
 		return "failed", said + "; the revert did not merge: " + rev.Why + ". Revert the roll's merge on main by hand."
 	}
