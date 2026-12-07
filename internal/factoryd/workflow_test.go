@@ -192,6 +192,7 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 		ActivitySetState:           func(ctx context.Context, taskID, state string) error { return nil },
 		ActivitySetGate:            func(ctx context.Context, taskID, gate string, since time.Time) error { return nil },
 		ActivityRunSession:         func(ctx context.Context, in SessionInput) (SessionResult, error) { return SessionResult{}, nil },
+		ActivityAwaitRoom:          func(ctx context.Context, taskID string) error { return nil },
 		ActivityOpenPullRequest:    func(ctx context.Context, taskID, sha string) (PullRequest, error) { return PullRequest{}, nil },
 		ActivityCopyUpstreamImages: func(ctx context.Context, taskID, sha string) ([]string, error) { return nil, nil },
 		ActivityWaitChecks:         func(ctx context.Context, taskID, sha string) (ChecksResult, error) { return ChecksResult{}, nil },
@@ -241,7 +242,7 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 		},
 		ActivitySizeCard:  func(ctx context.Context, taskID string, info []string) (SizeResult, error) { return SizeResult{}, nil },
 		ActivityThinIssue: func(ctx context.Context, taskID string) (string, error) { return "", nil },
-		ActivityRunReport: func(ctx context.Context, taskID, model string, pin int64, answers []string) (ReportResult, error) {
+		ActivityRunReport: func(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (ReportResult, error) {
 			return ReportResult{}, nil
 		},
 		ActivityRequestApproval: func(ctx context.Context, taskID string, in ApprovalInput) error { return nil },
@@ -289,7 +290,7 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 			return nil
 		},
 		ActivityWithdrawApproval: func(ctx context.Context, taskID string) error { return nil },
-		ActivityRunPlan: func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration) (PlanResult, error) {
+		ActivityRunPlan: func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration, roomWaited bool) (PlanResult, error) {
 			return PlanResult{}, nil
 		},
 		// a session ran from its activity's schedule to its end; a test of
@@ -1465,6 +1466,7 @@ func TestCapWithCommitsGoesToVerification(t *testing.T) {
 func TestCapTimeoutWithCommitsGoesToVerification(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.env.OnGetVersion("running-clock", workflow.DefaultVersion, versionRunningClock).Return(workflow.DefaultVersion)
+	h.env.OnGetVersion("room-step", workflow.DefaultVersion, versionRoomStep).Return(workflow.DefaultVersion)
 	h.branchHead = "c1"
 	var steps []string
 	h.onVerify(&steps, nil)
@@ -2276,6 +2278,7 @@ func TestWorkflowSixProviderRefusalsAskAHuman(t *testing.T) {
 func TestWorkflowWallClockSessionResetsTheProviderBackoff(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.env.OnGetVersion("running-clock", workflow.DefaultVersion, versionRunningClock).Return(workflow.DefaultVersion)
+	h.env.OnGetVersion("room-step", workflow.DefaultVersion, versionRoomStep).Return(workflow.DefaultVersion)
 	h.branchHead = "c1"
 	var steps []string
 	h.onVerify(&steps, nil, gosecRed)
@@ -3526,8 +3529,8 @@ func TestWorkflowReportRunsAgainWhenItsPodNeverStarted(t *testing.T) {
 func reportHarness(t *testing.T, results ...ReportResult) (h *workflowHarness, began *[]time.Time, backoffs *[]int) {
 	h, began = newWorkflowHarness(t), &[]time.Time{}
 	h.state.Report = true
-	h.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID, model string, pin int64, answers []string) (ReportResult, error) {
+	h.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (ReportResult, error) {
 			*began = append(*began, h.env.Now())
 			return results[min(len(*began), len(results))-1], nil
 		})
@@ -5505,6 +5508,7 @@ func roomWindowRun(t *testing.T, pinned bool) *workflowHarness {
 	if pinned {
 		h.env.OnGetVersion("room-window", workflow.DefaultVersion, versionRoomWindow).Return(workflow.DefaultVersion)
 		h.env.OnGetVersion("running-clock", workflow.DefaultVersion, versionRunningClock).Return(workflow.DefaultVersion)
+		h.env.OnGetVersion("room-step", workflow.DefaultVersion, versionRoomStep).Return(workflow.DefaultVersion)
 	}
 	h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 42 * time.Minute, Attempts: 3, ExtraTime: 10 * time.Minute}}
 	h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).Return(
@@ -5547,6 +5551,7 @@ func roomGrantRun(t *testing.T, sessions int, cap time.Duration, pinned bool) []
 	if pinned {
 		h.env.OnGetVersion("room-window", workflow.DefaultVersion, versionRoomWindow).Return(workflow.DefaultVersion)
 		h.env.OnGetVersion("running-clock", workflow.DefaultVersion, versionRunningClock).Return(workflow.DefaultVersion)
+		h.env.OnGetVersion("room-step", workflow.DefaultVersion, versionRoomStep).Return(workflow.DefaultVersion)
 	}
 	h.branchHead = "c2"
 	var grants []policy.Draw

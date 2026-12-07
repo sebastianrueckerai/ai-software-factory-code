@@ -81,6 +81,11 @@ var activityGates = map[string]string{
 	ActivityProofsAtMain:      GateSession,
 }
 
+// unboundActivities are the activities that have no bound: a wait for a
+// node's room ends when a node has room, and nothing in it is a gate or an
+// agent that could run over.
+var unboundActivities = []string{ActivityAwaitRoom}
+
 // defaultBoundActivities are the activities policy.BoundActivities does
 // not name: RunPlan takes a session's bound, SizeCard and ThinIssue a
 // supervisor call's, one with a policy.DefaultBounds entry that entry,
@@ -182,6 +187,9 @@ type gateWatchInbound struct {
 func (i *gateWatchInbound) ExecuteActivity(ctx context.Context, in *interceptor.ExecuteActivityInput) (any, error) {
 	info := activity.GetInfo(ctx)
 	name, taskID := info.ActivityType.Name, activityTask(in.Args)
+	if slices.Contains(unboundActivities, name) {
+		return i.Next.ExecuteActivity(ctx, in)
+	}
 	if gate, ok := activityGates[name]; ok && taskID != "" && !activityBeside(in.Args) {
 		if err := i.g.Store.SetGate(ctx, taskID, gate, info.ScheduledTime); err != nil {
 			log.Printf("task %s: enter gate %s: %v", taskID, gate, err)

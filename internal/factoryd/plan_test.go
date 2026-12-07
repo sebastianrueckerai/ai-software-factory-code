@@ -1632,7 +1632,7 @@ type planHarness struct {
 func newPlanHarness(t *testing.T, results ...PlanResult) *planHarness {
 	h := &planHarness{workflowHarness: newWorkflowHarness(t)}
 	h.taskConfig = &TaskConfig{Process: "spec", Track: policy.TrackPlan, Class: "planner", Session: policy.SessionPlan, PlanShape: &testShape, Stages: testStages()}
-	fn := func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration) (PlanResult, error) {
+	fn := func(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration, roomWaited bool) (PlanResult, error) {
 		h.plans, h.models, h.rooms, h.added = append(h.plans, findings), append(h.models, model), append(h.rooms, room), append(h.added, added)
 		if len(info) > 0 {
 			h.answers = append(h.answers, fmt.Sprintf("%s|%v", strings.Join(info, "|"), comments))
@@ -1642,7 +1642,7 @@ func newPlanHarness(t *testing.T, results ...PlanResult) *planHarness {
 		}
 		return results[min(len(h.plans), len(results))-1], nil
 	}
-	h.env.OnActivity(ActivityRunPlan, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(fn).After(planSession)
+	h.env.OnActivity(ActivityRunPlan, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(fn).After(planSession)
 	h.env.OnActivity(ActivityRequestPlan, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
 		func(ctx context.Context, taskID string, revision int, pin int64) (PlanRef, error) {
 			h.requests, h.pins = append(h.requests, revision), append(h.pins, pin)
@@ -5045,6 +5045,7 @@ func TestThePlannersWindowHoldsFiveSessionsWorth(t *testing.T) {
 			if tc.pinned {
 				h.env.OnGetVersion("room-window", workflow.DefaultVersion, versionRoomWindow).Return(workflow.DefaultVersion)
 				h.env.OnGetVersion("running-clock", workflow.DefaultVersion, versionRunningClock).Return(workflow.DefaultVersion)
+				h.env.OnGetVersion("room-step", workflow.DefaultVersion, versionRoomStep).Return(workflow.DefaultVersion)
 			}
 			h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 42 * time.Minute, Attempts: 3, ExtraTime: 10 * time.Minute}}
 			var windows []time.Duration

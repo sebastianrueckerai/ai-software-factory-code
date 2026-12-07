@@ -1566,6 +1566,9 @@ func TestOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 		{"a quiet run", nil, func(t *testing.T, g digestRig) {
 			g.line(t, 20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 		}, 51, ownedWait{"run_quiet", 0, digestAt(20)}, true, []DigestFlag{{"wait_over_bound", "run_quiet since +0:20"}}},
+		{"queued while its next session waits for a node", func(c *Task) {
+			c.Status, c.QueueReason, c.QueueSince = "queued", NodeWaitReason+"no node has 4Gi of memory free", &queued
+		}, nil, 90 * 24 * 60, ownedWait{}, false, nil},
 		{"a run that moves", nil, func(t *testing.T, g digestRig) {
 			g.line(t, 40, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 		}, 60, ownedWait{}, false, nil},

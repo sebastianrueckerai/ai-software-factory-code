@@ -18,6 +18,7 @@ func checkinClockRun(t *testing.T, pinned bool) *workflowHarness {
 	// the wall-time clock, which takes the check-in off the activity's
 	// time; the running clock's sessions record their time without it
 	h.env.OnGetVersion("running-clock", workflow.DefaultVersion, versionRunningClock).Return(workflow.DefaultVersion)
+	h.env.OnGetVersion("room-step", workflow.DefaultVersion, versionRoomStep).Return(workflow.DefaultVersion)
 	if pinned {
 		h.env.OnGetVersion("checkin-clock", workflow.DefaultVersion, versionCheckinClock).Return(workflow.DefaultVersion)
 	}

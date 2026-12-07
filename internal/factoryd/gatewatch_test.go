@@ -333,7 +333,7 @@ func TestBoundActivitiesAreTheRegisteredOnes(t *testing.T) {
 	var names []string
 	(&Runner{}).RegisterActivities(nameRecorder(func(n string) { names = append(names, n) }))
 	slices.Sort(names)
-	want := slices.Sorted(slices.Values(append(slices.Clone(policy.BoundActivities), defaultBoundActivities...)))
+	want := slices.Sorted(slices.Values(slices.Concat(policy.BoundActivities, defaultBoundActivities, unboundActivities)))
 	if !slices.Equal(names, want) {
 		t.Fatalf("registered %v, policy bounds %v", names, want)
 	}

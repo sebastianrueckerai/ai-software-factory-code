@@ -33,8 +33,8 @@ func TestWorkflowReportGateEscalationAsksAndRunsAgain(t *testing.T) {
 				models, began = append(models, model), append(began, h.env.Now())
 			}
 		})
-		h.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).After(15*time.Minute).Return(ReportResult{}, nil).Once()
-		h.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).Return(ReportResult{}, nil)
+		h.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).After(15*time.Minute).Return(ReportResult{}, nil).Once()
+		h.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(ReportResult{}, nil)
 		h.onGateSupervisor(GateDecision{Action: ActionEscalate, Diagnosis: "the report session's pod waits for an image it cannot pull",
 			Recommendation: "check the registry pull secret"})
 		h.tripAfter(5*time.Minute, ActivityRunReport, 1)
@@ -77,8 +77,8 @@ func TestWorkflowReportRunsAgainWithTheAnswerToItsStop(t *testing.T) {
 			answers = append(answers, got)
 		}
 	})
-	h.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).After(15*time.Minute).Return(ReportResult{}, nil).Once()
-	h.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).Return(ReportResult{}, nil)
+	h.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).After(15*time.Minute).Return(ReportResult{}, nil).Once()
+	h.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(ReportResult{}, nil)
 	h.onGateSupervisor(GateDecision{Action: ActionEscalate, Diagnosis: "the report session's pod waits for an image it cannot pull",
 		Recommendation: "check the registry pull secret"})
 	h.tripAfter(5*time.Minute, ActivityRunReport, 1)
@@ -222,7 +222,7 @@ func TestWorkflowReportStopClosesOnClose(t *testing.T) {
 			reports++
 		}
 	})
-	h.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).After(15*time.Minute).Return(ReportResult{}, nil)
+	h.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).After(15*time.Minute).Return(ReportResult{}, nil)
 	h.onGateSupervisor(GateDecision{Action: ActionEscalate, Diagnosis: "the report session's pod waits for an image it cannot pull",
 		Recommendation: "check the registry pull secret"})
 	h.tripAfter(5*time.Minute, ActivityRunReport, 1)

@@ -700,8 +700,8 @@ func TestStagesScreeningReportRunsOnTheStrongerRung(t *testing.T) {
 	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
 	g.state.Report, g.state.Stronger = true, true
 	var models []string
-	g.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID, model string, pin int64, answers []string) (ReportResult, error) {
+	g.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (ReportResult, error) {
 			models = append(models, model)
 			return ReportResult{}, nil
 		})
@@ -1073,8 +1073,8 @@ func TestStagesReportTaskEndsDoneAtTheComment(t *testing.T) {
 	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
 	g.state.Report = true
 	var reports []string
-	g.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID, model string, pin int64, answers []string) (ReportResult, error) {
+	g.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (ReportResult, error) {
 			reports = append(reports, model)
 			return ReportResult{}, nil
 		})
@@ -1970,8 +1970,8 @@ func TestProgramBySessionMode(t *testing.T) {
 			g := newGateHarnessWith(t, stagesWorkflow(3, nil))
 			g.taskConfig = &TaskConfig{Session: tc.session, Stages: testStages()}
 			reports := 0
-			g.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).Return(
-				func(ctx context.Context, taskID, model string, pin int64, answers []string) (ReportResult, error) {
+			g.env.OnActivity(ActivityRunReport, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+				func(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (ReportResult, error) {
 					reports++
 					return ReportResult{}, nil
 				})

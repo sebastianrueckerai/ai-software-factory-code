@@ -887,6 +887,9 @@ func (h *forgejoHub) srv(t *testing.T) *httptest.Server {
 			io.WriteString(w, h.prFiles)
 		case r.Method == "GET" && path.Base(path.Dir(r.URL.Path)) == "issues" && h.issue != "":
 			io.WriteString(w, h.issue)
+		case strings.HasSuffix(r.URL.Path, "/labels") && (r.Method == "GET" || r.Method == "PUT"):
+			// a state label mirror: the card's issue takes the state/* label
+			io.WriteString(w, "[]")
 		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/attachments/") && h.attachments != nil:
 			w.Write(h.attachments[strings.TrimPrefix(r.URL.Path, "/attachments/")])
 		case r.Method == "GET" && r.URL.Path == "/api/v1/repos/sf/repo/contents/"+imagesPath:
