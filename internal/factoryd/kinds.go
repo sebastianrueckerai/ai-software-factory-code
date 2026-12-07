@@ -25,7 +25,7 @@ func CaseKinds() []CaseKind {
 // factoryd filed it.
 func CardSources() []string {
 	return []string{
-		SourceWebhook, SourceAPI, SourcePlan, SourceSuccessor, SourceDelegate, SourceRoutine, SourceBump,
+		SourceWebhook, SourceAPI, SourcePlan, SourceSuccessor, SourceDelegate, SourceRoutine, SourceBump, SourceAdapt,
 		SourceScreening, SourceProver, policy.SourceToolRequest,
 		SourceRoll, SourceRollRefused, SourceRollFailed, SourceMainFix, SourceRerun, SourceRevert, SourceStillRed,
 		SourceGroupRevert, SourceChainRepair, SourceChainStall, SourceAlert,

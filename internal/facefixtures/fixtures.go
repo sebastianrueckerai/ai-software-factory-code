@@ -545,6 +545,13 @@ var agentSources = []agentSource{
 		t.Author, t.AuthorWriter = "factory-agent", false
 		return t
 	}, factoryd.BriefFacts{Name: bumpPass.Title, Of: bumpPass.Name, Why: bumpPass.Why}},
+	{factoryd.SourceAdapt, func(b *builder, n int64, status string) factoryd.Task {
+		brief := factoryd.SourceBriefs[factoryd.SourceAdapt](factoryd.BriefFacts{Name: "Adapt the code to go 1.26.10 → 1.26.11", Of: bumpPass.Name})
+		brief.Body = factoryd.AdaptBody(factoryd.AdaptFacts{Moves: []string{"go 1.26.10 → 1.26.11"}, Trial: 41, Checks: []factoryd.FailedCheck{{Name: "test / go test", Tail: "--- FAIL: TestPlan (0.01s)"}}})
+		t := b.briefed(n, status, factoryd.SourceAdapt, 3*time.Hour, brief)
+		t.Author, t.AuthorWriter = "factory-agent", false
+		return t
+	}, factoryd.BriefFacts{Name: "Adapt the code to go 1.26.10 → 1.26.11", Of: bumpPass.Name}},
 	{factoryd.SourceScreening, helper(factoryd.SourceScreening), factoryd.BriefFacts{}},
 	{factoryd.SourceProver, helper(factoryd.SourceProver), factoryd.BriefFacts{}},
 	{policy.SourceToolRequest, func(b *builder, n int64, status string) factoryd.Task {

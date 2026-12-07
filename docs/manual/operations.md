@@ -261,6 +261,26 @@ and no model works on the bump:
   red, which no group caused, and that group is not remembered. When each
   red check of the combined card fails on main too, the run tries no
   group. A group that waits for a line does not move, so it is not tried.
+- **The adapt card.** A trial that is dropped gets an adapt card while the
+  run has filed fewer than the routine's `adapt_cards` (0, the default,
+  files none, and the group stays dropped). The adapt card is an ordinary
+  card of source `adapt`, filed by `BumpAdapt` with the same move on its
+  branch as the trial had, with the trial's pull request and the failed
+  checks' logs in its text. Unlike a bump card it runs sessions: its pull
+  request's red checks go to a session as findings, with three sessions
+  and the stronger model class after returns, as for every card. A push of
+  a session that changes a pin file (`bump.PinFiles`: the two lists and the
+  Dockerfiles) is refused with the file named, in the worker's end push and
+  in the interim push (`RefusePinChange`), so no session moves a pin back
+  to pass; a pin file that main itself changed since the session's start is
+  left to the checks. At its cap, or at any stop of the card that no
+  session solves, the card goes to the project agent at the project's
+  autonomy level, as every card does. When that does not solve the stop,
+  the factory closes the card's issue as itself (`closeAdapt`), which
+  closes the pull request and deletes the branch, and main keeps the old
+  version. The group stays remembered as dropped. An adapt card's spend
+  counts in the run's budget, and the run waits for each card to end
+  before it files the next trial.
 - **The bounds.** The run files no trial a day after it began, and none
   once the spend of its cards reached the routine's `budget_eur`; the
   groups left are named as not tried, and the next bump tries them. A

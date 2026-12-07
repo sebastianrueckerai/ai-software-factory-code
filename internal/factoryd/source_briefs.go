@@ -179,6 +179,12 @@ var SourceBriefs = map[string]func(BriefFacts) BriefText{
 			Summary: "The agent works the routine's brief and opens one pull request. " +
 				"The card's checks and its review judge the work before it merges."}
 	},
+	SourceAdapt: func(f BriefFacts) BriefText {
+		return BriefText{Title: f.Name,
+			Why: cmp.Or(f.Why, "The routine "+f.Of+" tried the move alone, and its checks failed."),
+			Summary: "The branch holds the move. A session changes the code until the checks pass, and a push that changes a pin file is refused. " +
+				"A card that stays red closes, and main keeps the old version."}
+	},
 	SourceBump: func(f BriefFacts) BriefText {
 		return BriefText{Title: f.Name,
 			Why: cmp.Or(f.Why, "The routine "+f.Of+" files this card on its schedule."),

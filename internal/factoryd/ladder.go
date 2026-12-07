@@ -563,6 +563,9 @@ func (r *Runner) Climb(ctx context.Context, t Task, c Case, f CaseFacts, from in
 		}
 		unjudged = cmp.Or(spent, unjudged)
 	}
+	if !again && endsAdapt(t, live) {
+		return r.closeAdapt(ctx, t, live)
+	}
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return TripOutcome{}, err

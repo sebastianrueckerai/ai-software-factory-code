@@ -27,7 +27,7 @@ import (
 // pin files nothing: a nil BumpRun, and the note names each refused pin
 // with why.
 func (r *Runner) bumpPass(ctx context.Context, p Project, rt policy.Routine, n int, started time.Time, loc *time.Location) (*BumpRun, string, error) {
-	f, err := r.fileBump(ctx, p, rt, n, "", 0)
+	f, err := r.fileBump(ctx, p, rt, n, "", 0, nil)
 	if err != nil || f.Skip != "" {
 		return nil, f.Skip, err
 	}
@@ -56,9 +56,16 @@ func bumpTaskID(project, routine string, n int, only string) string {
 // opens the pull request and files its card of source bump, a FactoryPR
 // card (RunState.Bump): its run verifies the pull request and starts no
 // session. A card filed already is answered as it stands (bumpFiled), and
-// a lookup that moves nothing files nothing: Skip says why.
-func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n int, only string, combined int64) (BumpFiled, error) {
+// a lookup that moves nothing files nothing: Skip says why. With adapt set
+// the card is the adapt card of group only instead: the same move on its
+// branch, filed as an ordinary card of source adapt, whose sessions change
+// the code, with the dropped trial's checks in its text.
+func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n int, only string, combined int64, adapt *AdaptInput) (BumpFiled, error) {
 	id := bumpTaskID(p.Name, rt.Name, n, only)
+	source := SourceBump
+	if adapt != nil {
+		id, source = bumpTaskID(p.Name, rt.Name, n, adaptPrefix+only), SourceAdapt
+	}
 	if f, ok, err := r.bumpFiled(ctx, id); err != nil || ok {
 		return f, err
 	}
@@ -95,14 +102,22 @@ func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n i
 		text = fmt.Sprintf("The checks of pull request #%d, which moved every group, failed after one re-run. This pull request moves one group alone on main %s. Its card's checks, review and approval decide it, and it merges at its turn in the merge queue. When a check still fails after one re-run, the factory closes it, and main keeps the old version.\n\n%s",
 			combined, ShortSHA(base), text)
 	}
+	if adapt != nil {
+		moves := bumpMovesText(f.Moves)
+		title = "Adapt the code to " + strings.Join(moves, ", ")
+		text = AdaptBody(AdaptFacts{Moves: moves, Trial: adapt.Trial, Checks: adapt.Checks, Main: ShortSHA(base)})
+	}
 	text = r.untrusted(Task{Repository: p.Repository}, text)
 	if err := r.recordBumpFiled(ctx, p, f); err != nil {
 		return BumpFiled{}, err
 	}
-	b := SourceBriefs[SourceBump](BriefFacts{Name: oneLine(title), Of: rt.Name, Why: rt.Why})
-	b.Summary, b.Body = bumpSummary(l.res.Report), text
+	b := SourceBriefs[source](BriefFacts{Name: oneLine(title), Of: rt.Name, Why: rt.Why})
+	if adapt == nil {
+		b.Summary = bumpSummary(l.res.Report)
+	}
+	b.Body = text
 	t := Task{ID: id, RiskClass: "standard", BudgetEUR: r.cfg.Policy().Document.Budget.ClampBudget(0),
-		Objective: IssueObjective(b.Title, b.Body), Source: SourceBump}
+		Objective: IssueObjective(b.Title, b.Body), Source: source}
 	b.Body += "\n\n" + RoutineProvenanceLine(rt.Name, n)
 	branch, fork := taskBranch(t), r.forgejo.Fork(repo)
 	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {

@@ -166,6 +166,7 @@ type loopRig struct {
 	cards    map[string][]BumpCard
 	reads    map[string]int
 	trials   []string
+	adapts   []AdaptInput
 	closed   []string
 	closedAt []time.Time
 	skip     map[string]string
@@ -186,6 +187,12 @@ func newLoopRig(t *testing.T) *loopRig {
 		m := map[string]bump.Move{"buildkit": kitMove, "go": goMove, "node v24.22.2": nodeMove}[group]
 		return BumpFiled{TaskID: "t-" + group, Issue: 71 + i, PR: 2400 + i, Moves: []bump.Move{m}}, nil
 	}, activity.RegisterOptions{Name: ActivityBumpTrial})
+	l.env.RegisterActivityWithOptions(func(ctx context.Context, in RoutineRunInput, n int, adapt AdaptInput) (BumpFiled, error) {
+		l.adapts = append(l.adapts, adapt)
+		i := int64(len(l.adapts))
+		m := map[string]bump.Move{"buildkit": kitMove, "go": goMove, "node v24.22.2": nodeMove}[adapt.Group]
+		return BumpFiled{TaskID: "a-" + adapt.Group, Issue: 81 + i, PR: 2500 + i, Moves: []bump.Move{m}}, nil
+	}, activity.RegisterOptions{Name: ActivityBumpAdapt})
 	l.env.RegisterActivityWithOptions(func(ctx context.Context, taskID string) (BumpCard, error) {
 		script := l.cards[taskID]
 		c := script[min(l.reads[taskID], len(script)-1)]
@@ -210,10 +217,16 @@ func newLoopRig(t *testing.T) *loopRig {
 // of buildkit, go and node, its day a day long and its budget budget.
 func (l *loopRig) run(t *testing.T, budget float64) BumpReport {
 	t.Helper()
+	return l.runAdapting(t, budget, 0)
+}
+
+// runAdapting is run with the run's adapt cards bounded to adapt.
+func (l *loopRig) runAdapting(t *testing.T, budget float64, adapt int) BumpReport {
+	t.Helper()
 	start := l.env.Now()
 	l.env.ExecuteWorkflow("loop", RoutineRunInput{Project: codeProject, Routine: "weekly-bump"},
 		BumpRun{Run: 4, Card: BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []bump.Move{kitMove, goMove, nodeMove}},
-			Until: start.Add(bumpDay), CardUntil: start.Add(6 * 24 * time.Hour), BudgetEUR: budget})
+			Until: start.Add(bumpDay), CardUntil: start.Add(6 * 24 * time.Hour), BudgetEUR: budget, AdaptCards: adapt})
 	if err := l.env.GetWorkflowError(); err != nil || len(l.reports) != 1 {
 		t.Fatalf("loop error %v, reports %+v", err, l.reports)
 	}
@@ -254,6 +267,70 @@ func TestTheRunTriesEachGroupOnItsOwnCard(t *testing.T) {
 	}
 	if rep.Tried[0].PR != 2401 || rep.Tried[1].PR != 2402 || rep.SpentEUR < 0.999 || rep.SpentEUR > 1.001 {
 		t.Errorf("report %+v: want each trial's pull request and 1.00 EUR spent", rep)
+	}
+}
+
+// A group whose trial was dropped gets an adapt card, filed with the trial's
+// pull request and red checks, while the run has filed fewer than its bound.
+// Buildkit and go are both dropped, and a bound of one files buildkit's card
+// alone: go's entry says why none came. Buildkit's card merges, so its group
+// moves, and its spend counts in the run.
+func TestTheRunFilesAnAdaptCardForADroppedGroupWithinItsBound(t *testing.T) {
+	l := newLoopRig(t)
+	red := BumpCard{Status: "closed", Red: true, Checks: testRed, SpentEUR: 0.1}
+	l.cards["t-c"] = []BumpCard{redCombined}
+	l.cards["t-buildkit"] = []BumpCard{red}
+	l.cards["a-buildkit"] = []BumpCard{{Status: "in-review"}, {Status: "done", SpentEUR: 0.5}}
+	l.cards["t-go"] = []BumpCard{red}
+	l.cards["t-node v24.22.2"] = []BumpCard{{Status: "done", SpentEUR: 0.2}}
+	rep := l.runAdapting(t, 0, 1)
+	if want := []string{"buildkit: adapted", "go: dropped", "node v24.22.2: merged"}; !slices.Equal(ends(rep), want) {
+		t.Errorf("ends %v, want %v", ends(rep), want)
+	}
+	if len(l.adapts) != 1 || l.adapts[0].Group != "buildkit" || l.adapts[0].Trial != 2401 || len(l.adapts[0].Checks) != len(testRed) {
+		t.Errorf("adapt cards %+v: want one, for buildkit, with its trial's pull request 2401 and its red checks", l.adapts)
+	}
+	if rep.Tried[0].Adapt == nil || rep.Tried[0].Adapt.Issue != 82 || rep.Tried[1].Adapt != nil || rep.Tried[1].Why != "the run filed its 1 adapt cards" {
+		t.Errorf("report %+v: want buildkit's adapt card #82 and go's reason", rep.Tried)
+	}
+	if rep.SpentEUR < 1.299 || rep.SpentEUR > 1.301 {
+		t.Errorf("spent %v, want 0.4 combined + 0.1 + 0.5 + 0.1 + 0.2 = 1.30", rep.SpentEUR)
+	}
+	if got := rep.drops(l.env.Now()); len(got) != 1 || got[0].Move.Group != "go" {
+		t.Errorf("drops %+v, want go alone: buildkit's adapt card merged", got)
+	}
+}
+
+// With no bound, the default, a dropped group files no adapt card.
+func TestTheRunFilesNoAdaptCardWithoutABound(t *testing.T) {
+	l := newLoopRig(t)
+	red := BumpCard{Status: "closed", Red: true, Checks: testRed}
+	l.cards["t-c"] = []BumpCard{redCombined}
+	l.cards["t-buildkit"], l.cards["t-go"], l.cards["t-node v24.22.2"] = []BumpCard{red}, []BumpCard{red}, []BumpCard{red}
+	rep := l.run(t, 0)
+	if want := []string{"buildkit: dropped", "go: dropped", "node v24.22.2: dropped"}; !slices.Equal(ends(rep), want) || len(l.adapts) != 0 {
+		t.Errorf("ends %v, adapt cards %v, want three drops and no card", ends(rep), l.adapts)
+	}
+}
+
+// An adapt card that nobody decides within the run's day is closed by the
+// run, like a trial card, and its group stays dropped, remembered with its
+// version.
+func TestTheRunClosesAnAdaptCardThatGotNoDecision(t *testing.T) {
+	l := newLoopRig(t)
+	l.cards["t-c"] = []BumpCard{redCombined}
+	l.cards["t-buildkit"] = []BumpCard{{Status: "closed", Red: true, Checks: testRed}}
+	l.cards["a-buildkit"] = []BumpCard{{Status: "in-review"}}
+	start := l.env.Now()
+	rep := l.runAdapting(t, 0, 3)
+	if want := []string{"buildkit: dropped", "go: not tried", "node v24.22.2: not tried"}; !slices.Equal(ends(rep), want) {
+		t.Errorf("ends %v, want %v", ends(rep), want)
+	}
+	if !slices.Equal(l.closed, []string{"a-buildkit"}) || l.closedAt[0].Before(start.Add(bumpDay)) {
+		t.Errorf("closed %v: want the adapt card closed at the end of the day", l.closed)
+	}
+	if got := rep.drops(start); len(got) != 1 || got[0].Move.Group != "buildkit" {
+		t.Errorf("drops %+v, want buildkit remembered", got)
 	}
 }
 
@@ -690,5 +767,74 @@ func TestTheRunsActivityNamesItsExecution(t *testing.T) {
 	}
 	if run := b.store.routineRuns[codeProject+"/weekly-bump"][0]; run.LoopRunID != "default-test-run-id" || len(b.store.tasks) != 1 || len(b.forge.pulls) != 1 {
 		t.Errorf("run %+v, tasks %d, pulls %d: want the execution's run id and nothing filed twice", run, len(b.store.tasks), len(b.forge.pulls))
+	}
+}
+
+// An adapt card moves its group alone from the current main, as a trial
+// card does, but its card has the source adapt, which no bump rule closes
+// at a red check: its sessions work on it. Its title and text name the move,
+// the trial's pull request and the failed check with its log. A second filing
+// finds the card filed, and it is a card of its own beside the trial's.
+func TestAnAdaptCardCarriesTheMoveOnItsBranchAndTheFailedCheck(t *testing.T) {
+	b := trialRun(t)
+	ctx, in := context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump"}
+	adapt := AdaptInput{Group: "node v24.22.2", Trial: 2390, Checks: testRed}
+	f, err := b.r.BumpAdapt(ctx, in, 4, adapt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := bumpTaskID(codeProject, "weekly-bump", 4, adaptPrefix+"node v24.22.2")
+	if want := (BumpFiled{TaskID: id, Issue: 71, PR: 2400, Moves: []bump.Move{nodeMove}}); !reflect.DeepEqual(f, want) {
+		t.Fatalf("filed %+v, want %+v", f, want)
+	}
+	if id == bumpTaskID(codeProject, "weekly-bump", 4, "node v24.22.2") {
+		t.Errorf("the adapt card %s has its trial card's ID", id)
+	}
+	card := onlyTask(t, b.store)
+	if card.ID != id || card.Source != SourceAdapt || card.PRNumber != 2400 || len(b.wf.started) != 1 {
+		t.Errorf("card %+v, started %v: want the adapt card with its pull request, started", card, b.wf.started)
+	}
+	if factoryPRSources(card.Source) {
+		t.Errorf("source %s is a factory pull request's: its run would start no session", card.Source)
+	}
+	pull := b.forge.pulls[0]
+	body, _ := pull["body"].(string)
+	if pull["title"] != "Adapt the code to node v24.22.2 → v24.22.3" || !strings.Contains(body, "failed after one re-run") || !strings.Contains(body, "pull request #2390") || !strings.Contains(body, "--- FAIL: TestX") {
+		t.Errorf("pull %v: want the adapt title, the trial's pull request and the failed check's log", pull)
+	}
+	if again, err := b.r.BumpAdapt(ctx, in, 4, adapt); err != nil || !reflect.DeepEqual(again, f) || len(b.forge.pulls) != 1 || len(b.store.tasks) != 1 {
+		t.Errorf("a second filing %+v %v, pulls %d, tasks %d: want the same card", again, err, len(b.forge.pulls), len(b.store.tasks))
+	}
+}
+
+// The stop of an adapt card that no rung solved ends the card: the factory
+// closes its issue as itself, which ends the run with the pull request
+// closed and the branch deleted, and the case is withdrawn. Any other card,
+// and an adapt card's stop that is no cap or gate stop, goes to a human.
+func TestAnAdaptCardsUnsolvedStopClosesTheCard(t *testing.T) {
+	b := trialRun(t)
+	ctx := context.Background()
+	b.forge.prs = map[int64]*forgePR{71: {state: "open"}}
+	adapt := Task{ID: "t-a", Repository: "sf/ai-software-factory-code", Kind: "agent", Source: SourceAdapt, Status: "running", IssueNumber: 71, PRNumber: 2400}
+	b.store.tasks["t-a"] = adapt
+	stop := Case{ID: 9, TaskID: "t-a", Kind: CaseSessionCap, Status: CaseOpen}
+	b.store.cases = []Case{stop}
+	for kind, want := range map[CaseKind]bool{CaseSessionCap: true, CaseGateStop: true, CaseBudgetFloor: true, CaseHumanCard: false, CaseAgentEscalate: false} {
+		if got := endsAdapt(adapt, Case{Kind: kind}); got != want {
+			t.Errorf("endsAdapt of %s = %v, want %v", kind, got, want)
+		}
+	}
+	if endsAdapt(Task{Source: SourceBump}, stop) || endsAdapt(Task{Source: SourceWebhook}, stop) {
+		t.Error("a card that is no adapt card ends at its stop")
+	}
+	out, err := b.r.closeAdapt(ctx, adapt, stop)
+	if err != nil || out.CaseID != 9 || out.Comment != 0 {
+		t.Fatalf("closeAdapt = %+v, %v; want the case 9 faced to nobody", out, err)
+	}
+	if len(b.forge.prs[71].comments) != 1 || !strings.Contains(b.forge.prs[71].comments[0], "did not get the checks green") || b.forge.prs[71].state != "closed" {
+		t.Errorf("issue 71 %+v: want the factory's closing comment and the issue closed", b.forge.prs[71])
+	}
+	if got, _ := b.store.CaseByID(ctx, 9); got.Status != CaseWithdrawn {
+		t.Errorf("case status %s, want withdrawn", got.Status)
 	}
 }

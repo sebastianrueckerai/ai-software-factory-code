@@ -77,12 +77,14 @@ type BumpFiled struct {
 // BumpRun is what a bump run's loop works from: the run, its combined
 // card, Until, which ends the filing of trials and each trial card's
 // waits, CardUntil, which ends the combined card's waits, and the
-// routine's budget for the run, 0 for none.
+// routine's budget for the run, 0 for none, and the adapt cards the run may
+// file, 0 for none.
 type BumpRun struct {
 	Run              int
 	Card             BumpFiled
 	Until, CardUntil time.Time
 	BudgetEUR        float64
+	AdaptCards       int `json:",omitempty"`
 }
 
 // bumpBounds is run n of bump routine rt, which began at started in time
@@ -91,7 +93,7 @@ type BumpRun struct {
 // bumpEndMargin before its next scheduled run: CardUntil there, Until
 // there when that comes first.
 func bumpBounds(rt policy.Routine, n int, started time.Time, loc *time.Location, f BumpFiled) BumpRun {
-	b := BumpRun{Run: n, Card: f, Until: started.Add(bumpDay), BudgetEUR: rt.BudgetEUR}
+	b := BumpRun{Run: n, Card: f, Until: started.Add(bumpDay), BudgetEUR: rt.BudgetEUR, AdaptCards: rt.AdaptCards}
 	b.CardUntil = b.Until
 	if next, ok := rt.NextCron(started, loc); ok {
 		b.CardUntil = next.Add(-bumpEndMargin)
@@ -118,6 +120,7 @@ type BumpCard struct {
 // card (endOf).
 const (
 	trialMerged     = "merged"
+	trialAdapted    = "adapted"     // its trial was dropped, and its adapt card merged
 	trialDropped    = "dropped"     // its checks still failed after their one re-run
 	trialMainRed    = "main red"    // each of its red checks fails on main too
 	trialNoDecision = "no decision" // its card closed at the end of its wait
@@ -150,8 +153,16 @@ type BumpTried struct {
 	Move      bump.Move
 	Issue, PR int64 `json:",omitempty"`
 	End       string
-	Card      BumpCard `json:",omitzero"`
-	Why       string   `json:",omitempty"`
+	Card      BumpCard   `json:",omitzero"`
+	Why       string     `json:",omitempty"`
+	Adapt     *BumpAdapt `json:",omitempty"`
+}
+
+// BumpAdapt is the adapt card of a group its trial dropped: its issue and
+// pull request, and the card as it ended.
+type BumpAdapt struct {
+	Issue, PR int64
+	Card      BumpCard
 }
 
 // BumpReport is a bump run's report: the run, its combined card as filed
@@ -185,18 +196,10 @@ func bumpLoop(ctx workflow.Context, in RoutineRunInput, b BumpRun) error {
 	}
 	rep.SpentEUR = rep.End.SpentEUR
 	if endOf(rep.End) == trialDropped {
-		stop := ""
+		stop, adapted := "", 0
 		for _, m := range b.Card.Moves {
 			tr := BumpTried{Move: m, End: trialUntried}
-			switch {
-			case stop != "":
-				tr.Why = stop
-			case !workflow.Now(ctx).Before(b.Until):
-				tr.Why = "the run files no card a day after it began"
-			case b.BudgetEUR > 0 && rep.SpentEUR >= b.BudgetEUR:
-				tr.Why = fmt.Sprintf("the run's cards spent %s EUR, which reached its budget of %s EUR", textutil.EUR(rep.SpentEUR), textutil.EUR(b.BudgetEUR))
-			}
-			if tr.Why != "" {
+			if tr.Why = cmp.Or(stop, runRoom(ctx, b, rep.SpentEUR)); tr.Why != "" {
 				rep.Tried = append(rep.Tried, tr)
 				continue
 			}
@@ -222,10 +225,36 @@ func bumpLoop(ctx workflow.Context, in RoutineRunInput, b BumpRun) error {
 			if tr.End = endOf(tr.Card); tr.End == trialMainRed {
 				stop = "main is red, so the run tried no further group"
 			}
+			if tr.End == trialDropped && b.AdaptCards > 0 {
+				if tr.Why = runRoom(ctx, b, rep.SpentEUR); tr.Why == "" && adapted >= b.AdaptCards {
+					tr.Why = fmt.Sprintf("the run filed its %d adapt cards", b.AdaptCards)
+				}
+				if tr.Why == "" {
+					adapted++
+					if err := adaptCard(ctx, files, in, b, &tr); err != nil {
+						return err
+					}
+					if tr.Adapt != nil {
+						rep.SpentEUR += tr.Adapt.Card.SpentEUR
+					}
+				}
+			}
 			rep.Tried = append(rep.Tried, tr)
 		}
 	}
 	return workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, finishOptions()), ActivityBumpReport, in, rep).Get(ctx, nil)
+}
+
+// runRoom is why the run files no further card, "" while it may: a day has
+// passed since it began, or its cards spent its budget.
+func runRoom(ctx workflow.Context, b BumpRun, spent float64) string {
+	switch {
+	case !workflow.Now(ctx).Before(b.Until):
+		return "the run files no card a day after it began"
+	case b.BudgetEUR > 0 && spent >= b.BudgetEUR:
+		return fmt.Sprintf("the run's cards spent %s EUR, which reached its budget of %s EUR", textutil.EUR(spent), textutil.EUR(b.BudgetEUR))
+	}
+	return ""
 }
 
 // awaitBumpCard waits for bump card taskID to end or merge, and reads it
@@ -385,7 +414,7 @@ func (r *Runner) BumpTrial(ctx context.Context, in RoutineRunInput, n int, group
 	if err != nil || !ok {
 		return BumpFiled{}, cmp.Or(err, terminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
 	}
-	return r.fileBump(ctx, p, rt, n, group, combined)
+	return r.fileBump(ctx, p, rt, n, group, combined, nil)
 }
 
 // BumpCard reads bump card taskID for its run (BumpCard).
@@ -448,7 +477,7 @@ func (r *Runner) BumpReport(ctx context.Context, in RoutineRunInput, rep BumpRep
 // merged tells whether the run merged a move: its combined card's or a
 // trial's.
 func (rep BumpReport) merged() bool {
-	return endOf(rep.End) == trialMerged || slices.ContainsFunc(rep.Tried, func(t BumpTried) bool { return t.End == trialMerged })
+	return endOf(rep.End) == trialMerged || slices.ContainsFunc(rep.Tried, func(t BumpTried) bool { return t.End == trialMerged || t.End == trialAdapted })
 }
 
 // drops are the groups rep dropped, each at at, for the routine's memory.
@@ -576,6 +605,7 @@ func checkNames(checks []FailedCheck) string {
 // endWords are the ends of BumpTried in a run's note.
 var endWords = []struct{ end, words string }{
 	{trialMerged, "merged"},
+	{trialAdapted, "adapted"},
 	{trialDropped, "dropped"},
 	{trialMainRed, "main turned red"},
 	{trialNoDecision, "no decision"},
@@ -638,8 +668,16 @@ func (rep BumpReport) Text(title string) string {
 		switch t.End {
 		case trialMerged, trialNoDecision:
 			line += fmt.Sprintf(", pull request #%d", t.PR)
+		case trialAdapted:
+			line += fmt.Sprintf(", pull request #%d: the checks %s failed after one re-run, and adapt card #%d (pull request #%d) merged", t.PR, checkNames(t.Card.Checks), t.Adapt.Issue, t.Adapt.PR)
 		case trialDropped:
 			line += fmt.Sprintf(", pull request #%d: the checks %s failed after one re-run", t.PR, checkNames(t.Card.Checks))
+			switch {
+			case t.Adapt != nil:
+				line += fmt.Sprintf(", and adapt card #%d (pull request #%d) ended %s with no merge", t.Adapt.Issue, t.Adapt.PR, t.Adapt.Card.Status)
+			case t.Why != "":
+				line += ", and no adapt card was filed: " + t.Why
+			}
 		case trialMainRed:
 			line += fmt.Sprintf(", pull request #%d: the checks %s fail on main too", t.PR, quoted(t.Card.Checks))
 		case trialEnded:
@@ -651,6 +689,7 @@ func (rep BumpReport) Text(title string) string {
 	}
 	for _, part := range []struct{ end, head string }{
 		{trialMerged, "Merged, each alone"},
+		{trialAdapted, "Dropped, then merged by its adapt card"},
 		{trialDropped, "Dropped, so main keeps the old version"},
 		{trialMainRed, "Main turned red, so the run stopped"},
 		{trialNoDecision, "No decision within the run's day, so main keeps the old version"},
