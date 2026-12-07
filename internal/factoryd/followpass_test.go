@@ -122,6 +122,7 @@ type infraForge struct {
 	// runs are the push runs of main by commit
 	runs      map[string][]ActionRun
 	merges    []string // "<branch> <head named by the merge>"
+	approvals []string // "<pull request> <head the gate approved>"
 	mainHolds bool
 	raw       map[string]string
 	prFiles   map[int64][]string
@@ -266,6 +267,10 @@ func (f *infraForge) handler() http.HandlerFunc {
 			f.bodies[n], _ = in["body"].(string)
 			f.titles[n], _ = in["title"].(string)
 			answer(http.StatusCreated, f.prJSON(f.pulls[n]))
+		case strings.HasPrefix(p, followAPI+"/pulls/") && strings.HasSuffix(p, "/reviews"):
+			n := strings.TrimSuffix(strings.TrimPrefix(p, followAPI+"/pulls/"), "/reviews")
+			f.approvals = append(f.approvals, n+" "+fmt.Sprint(in["commit_id"]))
+			answer(http.StatusOK, map[string]any{"id": 1})
 		case strings.HasPrefix(p, followAPI+"/pulls/") && strings.HasSuffix(p, "/merge"):
 			n, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(p, followAPI+"/pulls/"), "/merge"), 10, 64)
 			if f.mergeFails {
@@ -382,13 +387,16 @@ func newFollowRun(t *testing.T, files map[string]string) *followRun {
 	tree := followTree(t)
 	wf := &fakeWorkflows{}
 	store := newFakeStore()
-	store.projects = []Project{{Name: infraName, Repository: "sf/" + infraName, File: true, Objects: policy.ObjectsSeed, Agents: policy.AgentsNone, Namespaces: []string{"platform", "forgejo"}}}
+	// a registered project: its gate token approves the factory's own
+	// revert, which main's one required approval asks for
+	store.projects = []Project{{Name: infraName, Repository: "sf/" + infraName, File: true, Objects: policy.ObjectsSeed, Agents: policy.AgentsNone,
+		Namespaces: []string{"platform", "forgejo"}, Tokens: policy.SeedTokens{Gate: policy.SecretGate, Merge: policy.SecretMerge}}}
 	forge := newInfraForge(t, files)
 	srv := httptest.NewServer(forge.handler())
 	t.Cleanup(srv.Close)
 	v := policy.Version{Tree: tree}
 	moves := &fakeMoves{}
-	r := &Runner{store: store, forgejo: &Forgejo{BaseURL: srv.URL, PublicURL: "https://git.example", BotUser: "factory-agent", BotPassword: "bot-pw"},
+	r := &Runner{store: store, forgejo: &Forgejo{BaseURL: srv.URL, PublicURL: "https://git.example", BotUser: "factory-agent", BotPassword: "bot-pw", Seeded: testSeeded},
 		timeline: &Timeline{Objects: &fakeObjectStore{}, Events: &fakeEventRecorder{}, Store: store},
 		cfg:      RunnerConfig{Policy: func() policy.Version { return v }, Workflows: wf}, Routines: store,
 		Follow: &FollowDeps{Moves: moves, Cards: store}}

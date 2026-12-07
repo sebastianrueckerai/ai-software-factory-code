@@ -225,6 +225,11 @@ func (r *Runner) RetryFollow(ctx context.Context, t Task) error {
 // the bot from branch, merges it as role and answers the merged pull request.
 // A revert already on a pull request of that branch is not made again. Why
 // says what stands in the way when the pull request did not merge.
+//
+// The branch main asks for one approval, which no bot merge carries by
+// itself, so the factory's own gate approves the revert as it approves a
+// card's merge (factory-gate). Without a gate token the revert stops at
+// its pull request and why names it, because a merge would be refused.
 func (r *Runner) landRevert(ctx context.Context, repo Repo, commit, branch, title, body, role string, opened func(number int64)) (PullRequestRef, string, error) {
 	fork := r.forgejo.Fork(repo)
 	pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, prBase, fork, branch)
@@ -261,6 +266,9 @@ func (r *Runner) landRevert(ctx context.Context, repo Repo, commit, branch, titl
 		pr = &created
 	}
 	opened(pr.Number)
+	if why := r.approveRevert(ctx, repo, *pr, title); why != "" {
+		return *pr, why, nil
+	}
 	why := r.forgejo.LandPullRequest(ctx, repo, pr.Number, Attribution{Role: role}, title, headVet(head))
 	state, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr.Number)
 	if err != nil {
@@ -270,4 +278,23 @@ func (r *Runner) landRevert(ctx context.Context, repo Repo, commit, branch, titl
 		return state, cmp.Or(why, fmt.Sprintf("pull request #%d was closed without a merge", pr.Number)), nil
 	}
 	return state, "", nil
+}
+
+// approveRevert is the gate's approval of a revert's pull request, which
+// main's one required approval asks for and a bot merge does not carry.
+// Why names what stands in the way, "" when the approval stands.
+func (r *Runner) approveRevert(ctx context.Context, repo Repo, pr PullRequestRef, subject string) string {
+	p, ok, err := r.store.ProjectByRepository(ctx, repo.String())
+	if err != nil {
+		return "the project of " + repo.String() + " did not read: " + err.Error()
+	}
+	gate := r.forgejo.Access(p).Gate
+	if !ok || gate == "" {
+		return fmt.Sprintf("the factory holds no gate token for %s, so pull request #%d cannot be approved: its project file names none, or its registration has not run. Approve and merge it by hand", repo, pr.Number)
+	}
+	body := "The factory's own revert: " + subject
+	if err := r.forgejo.ApprovePullRequest(ctx, gate, repo.Owner, repo.Name, pr.Number, pr.HeadSHA, body); err != nil {
+		return fmt.Sprintf("the gate's approval of pull request #%d as %s failed: %s. Approve and merge it by hand", pr.Number, GateUser, err.Error())
+	}
+	return ""
 }

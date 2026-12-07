@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -130,6 +131,11 @@ func TestRevertRollMergesTheRevert(t *testing.T) {
 	}
 	if want := branch + " " + head; !slices.Contains(m.forge.merges, want) {
 		t.Fatalf("merges = %q, want %q", m.forge.merges, want)
+	}
+	// main asks for one approval and a bot merge carries none, so the
+	// factory's gate approves its own revert before the bot merges it
+	if want := fmt.Sprint(next) + " " + head; !slices.Contains(m.forge.approvals, want) {
+		t.Fatalf("approvals = %q, want %q", m.forge.approvals, want)
 	}
 	if body := m.forge.bodies[next]; !strings.Contains(body, "did not hold: the rollout is not confirmed") {
 		t.Fatalf("body = %q, want the failure named", body)
