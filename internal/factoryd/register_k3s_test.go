@@ -24,7 +24,7 @@ import (
 func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 	addr, dir, adminDir := os.Getenv("FACTORYD_APISERVER"), os.Getenv("FACTORYD_APISERVER_SA"), os.Getenv("FACTORYD_APISERVER_ADMIN")
 	if addr == "" || dir == "" || adminDir == "" {
-		t.Skip("FACTORYD_APISERVER, FACTORYD_APISERVER_SA and FACTORYD_APISERVER_ADMIN not set")
+		t.Skip("set FACTORYD_APISERVER, FACTORYD_APISERVER_SA and FACTORYD_APISERVER_ADMIN to run the admission tests on a k3s API server (main CI has no cluster to admit against)")
 	}
 	host, port, _ := net.SplitHostPort(addr)
 	t.Setenv("KUBERNETES_SERVICE_HOST", host)

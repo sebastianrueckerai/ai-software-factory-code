@@ -243,7 +243,7 @@ func heapPeak(f func()) uint64 {
 // without the race detector, which takes minutes over 8 MiB.
 func TestReviewAndAuditHeapOfAnEightMiBDiff(t *testing.T) {
 	if os.Getenv("FACTORYD_HEAP") == "" {
-		t.Skip("the heap measure runs with FACTORYD_HEAP=1")
+		t.Skip("set FACTORYD_HEAP=1 to run the heap measure (main CI shares its machine with the build and the image jobs, so its numbers mean nothing)")
 	}
 	var b strings.Builder
 	for i := range 128 {

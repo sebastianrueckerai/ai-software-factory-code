@@ -44,7 +44,7 @@ const labPull, labPullHead = "/api/v1/repos/sf/code/pulls/14", "5b2e7d1c4a9f8e3b
 // once $CONSOLE_LAB_DIR/stop exists, or after an hour.
 func TestLab(t *testing.T) {
 	if os.Getenv("CONSOLE_LAB") != "1" {
-		t.Skip("the screenshot lab runs with CONSOLE_LAB=1")
+		t.Skip("set CONSOLE_LAB=1 to run the screenshot lab (it serves for an hour and a browser shoots it: main CI has neither the time nor a browser)")
 	}
 	dir := cmp.Or(os.Getenv("CONSOLE_LAB_DIR"), "/tmp/claude-1000/console-lab")
 	addr := cmp.Or(os.Getenv("CONSOLE_LAB_ADDR"), "127.0.0.1:8090")

@@ -21,7 +21,7 @@ import (
 func TestRegisterOnForgejo(t *testing.T) {
 	base := os.Getenv("FORGEJO_TEST_URL")
 	if base == "" {
-		t.Skip("FORGEJO_TEST_URL not set")
+		t.Skip("set FORGEJO_TEST_URL and the FORGEJO_TEST_* credentials to run registration against a real Forgejo (main CI has none to register in, and the pull request runner pod holds no secret at all)")
 	}
 	adminUser := os.Getenv("FORGEJO_TEST_ADMIN")
 	f := &Forgejo{BaseURL: base, BotUser: "factory-agent", BotPassword: os.Getenv("FORGEJO_TEST_BOT_PASSWORD"),

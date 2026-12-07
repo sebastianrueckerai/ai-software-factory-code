@@ -21,7 +21,7 @@ func TestLiveRevocationRefusesTaskCredentials(t *testing.T) {
 	env := map[string]string{}
 	for _, k := range []string{"FACTORYD_LIVE_FORGEJO_URL", "FACTORYD_LIVE_FORGEJO_BOT_PASSWORD", "FACTORYD_LIVE_LITELLM_URL", "FACTORYD_LIVE_LITELLM_MASTER_KEY"} {
 		if env[k] = os.Getenv(k); env[k] == "" {
-			t.Skip(k + " not set")
+			t.Skip("set every FACTORYD_LIVE_* variable (" + k + " is unset) to run the live revocation check (main CI holds no Forgejo bot password and no LiteLLM master key, and the pull request runner pod holds no secret at all)")
 		}
 	}
 	ctx := context.Background()
