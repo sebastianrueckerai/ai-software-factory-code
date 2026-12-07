@@ -70,7 +70,9 @@ type ownedWait struct {
 // its row comes before the gate's. A named provider limit freezes the
 // card until the reset it named, so its row comes before the quiet one
 // and carries no bound: the freeze card owns the one escalation. A
-// ladder backoff ages from the time its retry is due. A run is quiet
+// ladder backoff ages from the time its retry is due. A running card whose
+// next session pod waits for a node's room (NodeWaitReason) owns no wait: no
+// agent is quiet while no pod exists. A run is quiet
 // since it last moved, by a timeline line or a status move, or answered,
 // by a model call: a session writes no line between its check-ins. A
 // card in gate merge-queue owns the wait only at the front of its queue:
@@ -104,6 +106,8 @@ func (d CardDigest) ownedWait() (ownedWait, bool) {
 		return ownedWait{"provider_limit", 0, d.refusedAt}, true
 	case h.Status == "running" && d.providerRefused():
 		return ownedWait{"provider_backoff", 0, cmp.Or(d.retryDue, d.LastStepAt)}, true
+	case h.Status == "running" && strings.HasPrefix(h.QueueReason, NodeWaitReason):
+		// the wait for a node's room is the factory's: no row, no run_quiet
 	case h.Status == "running" && d.at.Sub(quiet) > d.Waits.RunQuiet:
 		return ownedWait{"run_quiet", 0, quiet}, true
 	}
