@@ -427,6 +427,9 @@ func TestRoutineSchema(t *testing.T) {
 				t.Errorf("%s: %s enum = %v, want %v", file, key, got, want)
 			}
 		}
+		if a := r.Properties["adapt_cards"]; a == nil || a.Type != "integer" || !strings.Contains(a.Description, "adapt cards of one run") {
+			t.Errorf("%s: adapt_cards = %+v, want a described integer", file, a)
+		}
 		if got := r.Properties["schedule"].Items.Properties["on"].Enum; !reflect.DeepEqual(got, []any{"configuration-version", "push-main"}) {
 			t.Errorf("%s: on enum = %v", file, got)
 		}
