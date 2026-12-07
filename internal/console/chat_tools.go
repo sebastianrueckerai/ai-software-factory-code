@@ -114,6 +114,7 @@ type toolInput struct {
 	// ask tool's question too; Why and Info the question format's why and
 	// what-would-change-your-mind, Recommendation its suggested answer,
 	// all the writer's own.
+	Outcome        string   `json:"outcome,omitempty"`
 	Ask            string   `json:"ask,omitempty"`
 	Why            string   `json:"why,omitempty"`
 	Info           string   `json:"info,omitempty"`
@@ -2516,6 +2517,7 @@ func init() {
 			s, err := t.askMember(in)
 			return s, nil, err
 		}})
+	tools = append(tools, readReplyTool())
 	slices.SortStableFunc(tools, func(a, b chatTool) int {
 		return cmp.Compare(chatOrder(a.name), chatOrder(b.name))
 	})

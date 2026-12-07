@@ -17,7 +17,7 @@ func CaseKinds() []CaseKind {
 		CaseAgentRequestInfo, CasePlanQuestion, CasePlanConfirmation, CaseMergeApproval, CaseHumanCard,
 		CaseOther, CaseMonitorFlag, CaseJudgmentBudget, CasePolicyClass, CaseRedMain, CaseRollHeld,
 		CaseConfigRefused, CasePlanCriteria, CasePlanHeld, CaseProviderFreeze, CasePlatformFault, CasePlatformDeaths,
-		CaseProviderOutage,
+		CaseProviderOutage, CaseWakeReply,
 	}
 }
 

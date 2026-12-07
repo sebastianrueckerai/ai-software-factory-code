@@ -72,6 +72,10 @@ const (
 	// CaseProviderOutage is the ask of the human card filed when the model
 	// provider keeps refusing the project agent's calls
 	CaseProviderOutage CaseKind = "provider_outage"
+	// CaseWakeReply is a wake turn's reply that ended in text: the project
+	// agent reads it, on big and then, when the outcome goes to the human,
+	// on premium
+	CaseWakeReply CaseKind = "wake_reply"
 )
 
 // caseKindRow is what the ladder does with a case of one kind.
@@ -130,6 +134,7 @@ const (
 	capRetires      = "the cap no longer binds a session, by a reset, a raise or its period's turn: the run's own wait or rung 0 resumes the card (cap_wait)"
 	providerRetires = "a call on the card's model answered since the stop: rung 0 resumes the card (provider_answers)"
 	sessionsRetire  = "a session of any card started since the stop and the platform ended none since: rung 0 resumes the card (sessions_run)"
+	wakeReplyReader = "a wake's reply is no card's session: the project agent reads it, first on big and then on premium"
 	roomIsSpend     = "the card used what it was given, and more room is a spend that a rung or a human grants"
 )
 
@@ -212,6 +217,8 @@ var caseKinds = []caseKindRow{
 		Choices: true, Exception: nodesNeedAdmin, Retires: "no death in a day and sessions started since: the platform card's pass closes the card"},
 	{Kind: CaseProviderOutage, Words: "provider outage", NoRung1: outageHoldsRungs, Rung2: rung2Nothing, Rung2Why: outageHoldsRungs,
 		Choices: true, Exception: outageHoldsRungs, Retires: "a call on big answers again: the outage card's pass closes the card and gives the waiting asks to the factory agent"},
+	{Kind: CaseWakeReply, Words: "wake reply", NoRung1: wakeReplyReader, Rung2: rung2Decides, Exception: wakeReplyReader,
+		Decision: "the reader's own outcome ends it: handled, ask, tell or nothing"},
 }
 
 // kindRow is kind k's row of the kind table, the zero row for a kind it

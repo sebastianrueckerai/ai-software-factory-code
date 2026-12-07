@@ -143,6 +143,12 @@ type turn struct {
 	line         int64
 	absorbedWake bool
 	wakeCases    []int64
+	// the wake reply case the turn reads and its read; nextRead is the case
+	// whose next read starts once the turn is done; readEnded ends the turn
+	readCase  int64
+	readNo    int
+	nextRead  int64
+	readEnded bool
 	// wakeCards are the task ids of the cards the turn's wake is about, as
 	// the Waker passed them (StartWake).
 	wakeCards []string
@@ -262,6 +268,9 @@ func (t *turn) readList() []factoryd.CaseRead {
 func (t *turn) model() string {
 	switch {
 	case t.a.caseWake():
+		if _, read := t.reader(); read == 2 {
+			return policy.Premium
+		}
 		return policy.Big
 	case t.a.wake:
 		return t.cfg.WakeModel
@@ -1435,7 +1444,8 @@ func (t *turn) run(id, notice string) {
 			row.Kind, row.Content, row.Choices, row.Proposal = t.ask.Kind, t.ask.Content, t.ask.Choices, t.ask.Proposal
 			t.ask = nil
 		}
-		if _, ok := t.save(row); !ok {
+		rowID, ok := t.save(row)
+		if !ok {
 			return
 		}
 		if sctx.Err() != nil {
@@ -1444,7 +1454,7 @@ func (t *turn) run(id, notice string) {
 			return
 		}
 		refusal := t.choiceText(answer)
-		ended := len(answer.ToolCalls) == 0 && refusal == "" || proposed || row.Kind == factoryd.MessageAsk
+		ended := len(answer.ToolCalls) == 0 && refusal == "" || proposed || row.Kind == factoryd.MessageAsk || t.readEnded
 		if ids := t.c.turns.heard(t.key(), ended); len(ids) > 0 {
 			t.land(ids)
 			t.freshRead = time.Now()
@@ -1458,8 +1468,12 @@ func (t *turn) run(id, notice string) {
 			continue
 		}
 		if ended {
+			if t.replyOpens(row) {
+				t.openReply(rowID, row.Content)
+			}
 			t.questionTurn(row)
 			t.send("done", struct{}{})
+			t.startRead()
 			return
 		}
 		if refused == refusedRounds {
@@ -1686,6 +1700,8 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 		result, status = fmt.Sprintf("Refused: %s is a rare tool and its schema is not in this thread. Call %s with name %q, then call %s.", call.Name, ToolSchemaName, call.Name, call.Name), http.StatusConflict
 	case t.parked[call.Name]:
 		result = "Refused: an open ask of this thread binds `" + call.Name + "`, and only the human's press runs it. " + askOpenRule
+	case t.readerRefusal(call.Name) != "":
+		result, status = t.readerRefusal(call.Name), http.StatusConflict
 	case t.gate(call.Name, &result):
 	case json.Unmarshal([]byte(cmp.Or(args, "{}")), &in) != nil:
 		result = "The arguments are no JSON object of " + call.Name + "'s parameters."
@@ -1724,6 +1740,9 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 		raw := json.RawMessage(cmp.Or(args, "{}"))
 		if !reflect.DeepEqual(in, asked) {
 			raw, _ = json.Marshal(in)
+		}
+		if r := t.readerRefusal("ask"); r != "" {
+			return r, "", http.StatusConflict
 		}
 		if t.a.wake {
 			return t.pressAsk(tool.name, raw, desc)

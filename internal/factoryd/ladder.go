@@ -506,6 +506,11 @@ func (r *Runner) waitsOnRung(ctx context.Context, c Case) (TripOutcome, bool, er
 // case at the human climbs nowhere, but rung 2's hand-up on it faces it
 // again, unless no rung judged it, and its face stands.
 func (r *Runner) Climb(ctx context.Context, t Task, c Case, f CaseFacts, from int, found string) (TripOutcome, error) {
+	if c.Kind == CaseWakeReply {
+		// the reply text stands in the human's thread already: a read that
+		// did not answer leaves it there
+		return TripOutcome{CaseID: c.ID, Rung: 2}, r.store.WithdrawCase(ctx, c.ID, "no reader answered")
+	}
 	var unjudged *HandUp
 	if from == 0 {
 		if err := r.tripStep(ctx, c.ID, found); err != nil {
@@ -1995,6 +2000,8 @@ func tripNext(c Case) string {
 	switch c.Kind {
 	case CaseMonitorFlag:
 		return flagNext(c, offersOfAnswers(FaceOf(c, Facts{CaseFacts: FactsOf(c)}).Answers))
+	case CaseWakeReply:
+		return "No attempt starts: the project agent reads a wake's reply in the chat."
 	case CaseSessionCap, CaseAgentTimeCap, CaseBudgetFloor:
 		return boardMove(c) + " A reply alone starts no attempt. Close this issue to end the task."
 	case CaseCheckinFailed:

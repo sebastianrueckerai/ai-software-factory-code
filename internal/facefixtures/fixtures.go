@@ -865,6 +865,12 @@ var caseStops = map[factoryd.CaseKind]caseStop{
 		func(*builder, *factoryd.Task, *factoryd.CaseFacts) factoryd.TripInput {
 			return factoryd.TripInput{Reason: "The card was quiet for 7 d while waiting on its author: is its run gone?", Kind: factoryd.CaseWaitExpired}
 		}},
+	// a wake reply is read by the project agent and its outcome is a chat
+	// row, so no run files this stop: the fixture holds the reply's text
+	factoryd.CaseWakeReply: {"Chat: show a wake's reply in the thread", "A wake turn that ends in text shows the text in the thread it woke.",
+		func(*builder, *factoryd.Task, *factoryd.CaseFacts) factoryd.TripInput {
+			return factoryd.TripInput{Reason: "The pin of the Go module looks stale.", Kind: factoryd.CaseWakeReply}
+		}},
 	factoryd.CasePodNeverStarted: {"Load test: the event stream under 200 followers", "Open 200 followers on one project's stream and measure the heartbeat's board reads.",
 		func(_ *builder, _ *factoryd.Task, f *factoryd.CaseFacts) factoryd.TripInput {
 			unanswered(f)
