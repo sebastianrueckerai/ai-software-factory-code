@@ -13,12 +13,16 @@ import (
 // its last run passed its bound. A pass that has not ended yet ages from
 // its start.
 type Passes struct {
-	mu    sync.Mutex
-	ended map[string]time.Time
-	late  map[string]bool
+	// Starts holds each pass's first run until the work starts; nil starts
+	// them at once.
+	Starts *WorkStarts
+	mu     sync.Mutex
+	ended  map[string]time.Time
+	late   map[string]bool
 }
 
-// Run starts pass name on its own goroutine (passLoop) until ctx ends.
+// Run starts pass name on its own goroutine (passLoop) until ctx ends, once
+// the work starts.
 func (p *Passes) Run(ctx context.Context, name string, every, bound time.Duration, fn func(context.Context) error) {
 	p.RunLive(ctx, name, every, func() time.Duration { return bound }, fn)
 }
@@ -26,7 +30,7 @@ func (p *Passes) Run(ctx context.Context, name string, every, bound time.Duratio
 // RunLive is Run with the bound read anew at the start of every run.
 func (p *Passes) RunLive(ctx context.Context, name string, every time.Duration, bound func() time.Duration, fn func(context.Context) error) {
 	p.mark(name, time.Now(), false)
-	go p.passLoop(ctx, name, every, bound, fn)
+	p.Starts.Go(func() { p.passLoop(ctx, name, every, bound, fn) })
 }
 
 // Ages is each pass's time since its newest end at now.

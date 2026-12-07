@@ -202,3 +202,22 @@ func TestRunLiveReadsTheBoundEachRun(t *testing.T) {
 		t.Fatalf("time left at the start of the runs: %s then %s, want at most 1s then about an hour", first, second)
 	}
 }
+
+func TestPassWaitsForTheWorkToStart(t *testing.T) {
+	starts := &WorkStarts{}
+	p := &Passes{Starts: starts}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ran := make(chan struct{}, 1)
+	p.Run(ctx, "held", time.Hour, time.Minute, func(context.Context) error { ran <- struct{}{}; return nil })
+	select {
+	case <-ran:
+		t.Fatal("the pass ran before the work started")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if _, ok := p.Ages(time.Now())["held"]; !ok {
+		t.Fatal("a held pass is not listed in Ages, so /readyz would not name it")
+	}
+	starts.Open()
+	nextRun(t, ran)
+}
