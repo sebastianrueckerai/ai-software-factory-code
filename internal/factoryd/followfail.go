@@ -136,51 +136,16 @@ func (r *Runner) FollowReturn(ctx context.Context, in FollowMoveInput, landed Fo
 	if err != nil {
 		return FollowReturned{}, err
 	}
-	fork, branch := r.forgejo.Fork(repo), "factory/follow-return-"+ShortSHA(landed.Commit)
 	title := "Return the follow routine's move of part " + in.Part
-	pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, prBase, fork, branch)
+	body := fmt.Sprintf("The judgment of the follow routine's move of part %s (pull request #%d) failed, so this pull request reverts its merge %s.", in.Part, in.PR, ShortSHA(landed.Commit))
+	state, why, err := r.landRevert(ctx, repo, landed.Commit, "factory/follow-return-"+ShortSHA(landed.Commit), title, body, "follow", func(number int64) {
+		r.followStep(ctx, repo, in, fmt.Sprintf("the judgment failed: pull request #%d reverts the merge.", number))
+	})
 	if err != nil {
 		return FollowReturned{}, err
 	}
-	var state PullRequestRef
-	switch {
-	case pr != nil && pr.State != "open" && !pr.Merged:
-		return FollowReturned{PR: pr.Number, Why: fmt.Sprintf("pull request #%d was closed without a merge", pr.Number)}, nil
-	case pr != nil && pr.Merged:
-		state = *pr
-	default:
-		// the revert is made again and pushed over the branch, so the head
-		// that is checked and merged is the one read right after the push
-		if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
-			return FollowReturned{}, err
-		}
-		conflict, err := groupRevertBranch(ctx, r.forgejo, repo, []string{landed.Commit}, "", false, branch)
-		if err != nil {
-			return FollowReturned{}, err
-		}
-		if conflict != "" {
-			return FollowReturned{Why: "the revert of " + ShortSHA(conflict) + " conflicts with main, which moved on since the merge"}, nil
-		}
-		head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, branch)
-		if err != nil {
-			return FollowReturned{}, err
-		}
-		if pr == nil {
-			body := fmt.Sprintf("The judgment of the follow routine's move of part %s (pull request #%d) failed, so this pull request reverts its merge %s.", in.Part, in.PR, ShortSHA(landed.Commit))
-			created, err := r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, prBase, title, body)
-			if err != nil {
-				return FollowReturned{}, err
-			}
-			pr = &created
-		}
-		r.followStep(ctx, repo, in, fmt.Sprintf("the judgment failed: pull request #%d reverts the merge.", pr.Number))
-		why := r.forgejo.LandPullRequest(ctx, repo, pr.Number, Attribution{Role: "follow"}, title, headVet(head))
-		if state, err = r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr.Number); err != nil {
-			return FollowReturned{}, err
-		}
-		if !state.Merged {
-			return FollowReturned{PR: pr.Number, Why: cmp.Or(why, fmt.Sprintf("pull request #%d was closed without a merge", pr.Number))}, nil
-		}
+	if why != "" {
+		return FollowReturned{PR: state.Number, Why: why}, nil
 	}
 	if why, err := r.followChain(ctx, repo, FollowLanded{Commit: state.MergeCommit, At: r.Clock()}); err != nil || why != "" {
 		return FollowReturned{PR: state.Number, Why: "the revert merged as " + ShortSHA(state.MergeCommit) + ", and " + why}, err
@@ -254,4 +219,55 @@ func (r *Runner) RetryFollow(ctx context.Context, t Task) error {
 			"A human pressed “Try the move again”: attempt "+fmt.Sprint(attempt)+" of part "+part+" opened its pull request. This issue closes.")
 	}
 	return closeIssueAsFactory(ctx, r.store, r.forgejo, t, "A human pressed “Try the move again”, and part "+part+" is not behind the lists any more: there is nothing to try. This issue closes.")
+}
+
+// landRevert takes the merge commit of repo's main back by a pull request of
+// the bot from branch, merges it as role and answers the merged pull request.
+// A revert already on a pull request of that branch is not made again. Why
+// says what stands in the way when the pull request did not merge.
+func (r *Runner) landRevert(ctx context.Context, repo Repo, commit, branch, title, body, role string, opened func(number int64)) (PullRequestRef, string, error) {
+	fork := r.forgejo.Fork(repo)
+	pr, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, prBase, fork, branch)
+	if err != nil {
+		return PullRequestRef{}, "", err
+	}
+	switch {
+	case pr != nil && pr.Merged:
+		return *pr, "", nil
+	case pr != nil && pr.State != "open":
+		return *pr, fmt.Sprintf("pull request #%d was closed without a merge", pr.Number), nil
+	}
+	// the revert is made again and pushed over the branch, so the head that
+	// is checked and merged is the one read right after the push
+	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
+		return PullRequestRef{}, "", err
+	}
+	conflict, err := groupRevertBranch(ctx, r.forgejo, repo, []string{commit}, "", false, branch)
+	if err != nil {
+		return PullRequestRef{}, "", err
+	}
+	if conflict != "" {
+		return PullRequestRef{}, "the revert of " + ShortSHA(conflict) + " conflicts with main, which moved on since the merge", nil
+	}
+	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, branch)
+	if err != nil {
+		return PullRequestRef{}, "", err
+	}
+	if pr == nil {
+		created, err := r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, prBase, title, body)
+		if err != nil {
+			return PullRequestRef{}, "", err
+		}
+		pr = &created
+	}
+	opened(pr.Number)
+	why := r.forgejo.LandPullRequest(ctx, repo, pr.Number, Attribution{Role: role}, title, headVet(head))
+	state, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr.Number)
+	if err != nil {
+		return PullRequestRef{}, "", err
+	}
+	if !state.Merged {
+		return state, cmp.Or(why, fmt.Sprintf("pull request #%d was closed without a merge", pr.Number)), nil
+	}
+	return state, "", nil
 }

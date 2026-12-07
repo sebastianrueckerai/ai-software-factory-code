@@ -351,6 +351,8 @@ func TestLongActivitiesAreBoundUnderTheirOwnTimeout(t *testing.T) {
 		ActivityCopyUpstreamImages: copyUpstreamTimeout,
 		ActivityFollowReturn:       followReturnTimeout(),
 		ActivityFollowChecks:       followWaitTimeout(),
+		ActivityRevertRoll:         followWaitTimeout(),
+		ActivityWatchRoll:          rolloutSettle + rollWaitSlack,
 		ActivityFollowLand:         followWaitTimeout(),
 		ActivityBumpTrial:          routineRunBound(),
 	} {

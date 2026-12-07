@@ -305,6 +305,12 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 		ActivityAwaitRollout: func(ctx context.Context, taskID string, pr int64, bound time.Duration) (RolloutResult, error) {
 			return RolloutResult{}, nil
 		},
+		ActivityWatchRoll: func(ctx context.Context, taskID string, from time.Time, window time.Duration) (RollWatched, error) {
+			return RollWatched{}, nil
+		},
+		ActivityRevertRoll: func(ctx context.Context, taskID string, pr int64, why string) (RollReverted, error) {
+			return RollReverted{PR: 77}, nil
+		},
 		ActivityProviderWait:    func(ctx context.Context, taskID string, w ProviderWait) error { return nil },
 		ActivityAlertPreCheck:   func(ctx context.Context, taskID string) (bool, error) { return true, nil },
 		ActivitySessionFunded:   func(ctx context.Context, taskID, model string) (string, error) { return "", nil },

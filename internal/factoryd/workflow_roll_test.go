@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -766,4 +767,102 @@ func TestWorkflowReplaysARollRecordedBeforeNothingToRoll(t *testing.T) {
 		t.Fatal("the recording holds no failed RollCommit")
 	}
 	replayHistory(t, f)
+}
+
+// rollRevertHarness is a roll whose merge went through, its rollout wait
+// answering rollout in order and its watch time watched; RevertRoll answers
+// reverted and records what it was asked.
+func rollRevertHarness(t *testing.T, rollout []RolloutResult, watched RollWatched, reverted RollReverted) (*gateHarness, *[]string) {
+	t.Helper()
+	g, _ := newRollHarness(t, "r1")
+	g.rollout = rollout
+	var asked []string
+	g.env.OnActivity(ActivityWatchRoll, mock.Anything, "t1", mock.Anything, rolloutSettle).Return(watched, nil)
+	g.env.OnActivity(ActivityRevertRoll, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID string, pr int64, why string) (RollReverted, error) {
+			asked = append(asked, fmt.Sprintf("%d %s", pr, why))
+			return reverted, nil
+		})
+	g.onChecks(ChecksResult{State: ChecksSuccess})
+	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+	return g, &asked
+}
+
+// A rollout the cap passes unconfirmed is reverted: the roll ends failed in
+// words that name the pull request that reverts it and the images that run
+// again, after the revert's own rollout is confirmed on that pull request.
+func TestWorkflowRollRevertsAnUnconfirmedRollout(t *testing.T) {
+	g, asked := rollRevertHarness(t, []RolloutResult{{}, {Confirmed: true, Live: []string{"factoryd"}}}, RollWatched{}, RollReverted{PR: 12})
+	if final := g.run(t); final != "failed" {
+		t.Fatalf("final = %q, finals %v", final, g.finals)
+	}
+	if want := []string{"9 the rollout is not confirmed within the wall-clock cap"}; !slices.Equal(*asked, want) {
+		t.Fatalf("reverts asked %q, want %q", *asked, want)
+	}
+	reason := g.finals[0][1]
+	for _, want := range []string{"the rollout is not confirmed within the wall-clock cap", "pull request #12 reverted it, and the previous images run again"} {
+		if !strings.Contains(reason, want) {
+			t.Fatalf("reason = %q, want it to name %q", reason, want)
+		}
+	}
+	if n := strings.Count(strings.Join(g.steps, ","), "rollout"); n != 2 {
+		t.Fatalf("steps = %v, want the roll's rollout wait and the revert's", g.steps)
+	}
+}
+
+// A rollout that is confirmed and then fails its watch time is reverted the
+// same way, with the watch's finding as the why.
+func TestWorkflowRollRevertsWhatTheWatchFinds(t *testing.T) {
+	g, asked := rollRevertHarness(t, []RolloutResult{{Confirmed: true, Live: []string{"factory-gateway"}}}, RollWatched{Why: "the gateway answers its health path with 503"}, RollReverted{PR: 12})
+	if final := g.run(t); final != "failed" {
+		t.Fatalf("final = %q, finals %v", final, g.finals)
+	}
+	if want := []string{"9 the gateway answers its health path with 503"}; !slices.Equal(*asked, want) {
+		t.Fatalf("reverts asked %q, want %q", *asked, want)
+	}
+	if reason := g.finals[0][1]; !strings.Contains(reason, "rollout live: factory-gateway; the gateway answers its health path with 503; pull request #12 reverted it") {
+		t.Fatalf("reason = %q", reason)
+	}
+}
+
+// A roll that holds through its watch time ends done and reverts nothing.
+func TestWorkflowRollWatchedAndHeldEndsDone(t *testing.T) {
+	g, asked := rollRevertHarness(t, []RolloutResult{{Confirmed: true, Live: []string{"factoryd"}}}, RollWatched{}, RollReverted{PR: 12})
+	if final := g.run(t); final != "done" {
+		t.Fatalf("final = %q, finals %v", final, g.finals)
+	}
+	if len(*asked) != 0 {
+		t.Fatalf("reverts asked %q, want none", *asked)
+	}
+	if reason := g.finals[0][1]; !strings.Contains(reason, "no smoke check or alert failed in the 10m0s after it") {
+		t.Fatalf("reason = %q", reason)
+	}
+}
+
+// A revert that does not merge leaves the cluster as it was: the roll ends
+// failed, and the reason names what stands in the way and what a human does.
+func TestWorkflowRollRevertThatDoesNotMergeNamesTheHumansStep(t *testing.T) {
+	g, _ := rollRevertHarness(t, []RolloutResult{{}}, RollWatched{}, RollReverted{Why: "the revert of abc1234 conflicts with main, which moved on since the merge"})
+	if final := g.run(t); final != "failed" {
+		t.Fatalf("final = %q, finals %v", final, g.finals)
+	}
+	reason := g.finals[0][1]
+	if !strings.Contains(reason, "the revert did not merge: the revert of abc1234 conflicts with main, which moved on since the merge. Revert the roll's merge on main by hand.") {
+		t.Fatalf("reason = %q", reason)
+	}
+	if n := strings.Count(strings.Join(g.steps, ","), "rollout"); n != 1 {
+		t.Fatalf("steps = %v: the revert's rollout was awaited though no revert merged", g.steps)
+	}
+}
+
+// The revert's rollout never confirms: the roll ends failed and names the
+// pull request and where to look.
+func TestWorkflowRollRevertNotConfirmedNamesWhereToLook(t *testing.T) {
+	g, _ := rollRevertHarness(t, []RolloutResult{{}}, RollWatched{}, RollReverted{PR: 12})
+	if final := g.run(t); final != "failed" {
+		t.Fatalf("final = %q, finals %v", final, g.finals)
+	}
+	if reason := g.finals[0][1]; !strings.Contains(reason, "pull request #12 reverted it, and the previous images do not run within 30m0s. Look at the Deployments of the factory namespace.") {
+		t.Fatalf("reason = %q", reason)
+	}
 }

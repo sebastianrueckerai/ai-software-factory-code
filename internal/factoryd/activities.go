@@ -163,6 +163,8 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivityRequestPlan:                 r.RequestPlan,
 		ActivityOpenPlanQuestions:           r.OpenPlanQuestions,
 		ActivityAwaitRollout:                r.AwaitRollout,
+		ActivityWatchRoll:                   r.WatchRoll,
+		ActivityRevertRoll:                  r.RevertRoll,
 		ActivityProviderWait:                r.ProviderWait,
 		ActivityAlertPreCheck:               r.AlertPreCheck,
 		ActivitySessionFunded:               r.sessionFundedWords,
