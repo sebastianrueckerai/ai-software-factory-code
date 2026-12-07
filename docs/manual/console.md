@@ -1187,8 +1187,8 @@ events: a crash restart and a replaced pod both count), the CI queue's p95
 above 5 minutes (`factory.ci.job.queue.bucket`: SigNoz stores a histogram
 under its bucket series), and factoryd's or the gateway's roll not live for
 10 minutes (a ReplicaSet with fewer available replicas than desired, from
-the cluster collector: factoryd's Recreate leaves no old pod to report its
-own stuck roll, and the gateway's rolling update keeps the Deployment's
+the cluster collector: a factoryd roll whose new pod never becomes ready leaves the old one running, which the
+count reports, and the gateway's rolling update keeps the Deployment's
 counts whole). SigNoz's collector names their telemetry's namespace,
 `factory`, the one the rules are bound to, from the pods it comes from;
 server spans are named by route pattern (`GET /tasks/{id}`), never by

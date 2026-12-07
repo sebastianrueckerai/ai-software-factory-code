@@ -21,8 +21,8 @@ import (
 // JSON line per lifecycle step (intake, sessions, pushes, PR, checks,
 // signals, final state), next to the per-session histories. race() runs
 // two activities of one task side by side and both record, so the
-// read-append-write is serialized per task (one factoryd replica,
-// strategy Recreate). A task's lock lives while an append holds or awaits
+// read-append-write is serialized per task (one factoryd whose
+// work runs: the work lock). A task's lock lives while an append holds or awaits
 // it.
 type Timeline struct {
 	Objects ObjectStore
