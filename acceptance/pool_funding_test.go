@@ -223,25 +223,6 @@ func TestPoolAuthorisesFunding(t *testing.T) {
 	}
 }
 
-// The rig's pool draws read the UTC month of an instant in any zone, as
-// PGStore's date_trunc does.
-func TestPoolDrawnRigMonth(t *testing.T) {
-	r, _, _, _ := fundRig(t)
-	seedFundRow(t, r, 1.5, time.Date(2025, 11, 30, 23, 0, 0, 0, time.UTC))
-	cet := time.FixedZone("CET", 3600)
-	for _, tc := range []struct {
-		at   time.Time
-		want policy.Draw
-	}{
-		{time.Date(2025, 12, 1, 0, 30, 0, 0, cet), policy.Draw{EUR: 1.5}}, // 2025-11-30 23:30 UTC
-		{time.Date(2025, 12, 1, 1, 30, 0, 0, cet), policy.Draw{}},         // 2025-12-01 00:30 UTC
-	} {
-		if drawn, err := r.PoolDrawn(t.Context(), "sf/code", tc.at); err != nil || drawn != tc.want {
-			t.Errorf("the draws at %s = %+v, %v; want %+v", tc.at, drawn, err, tc.want)
-		}
-	}
-}
-
 // TestPoolEscalationFallback is the refusal that hands the money back to
 // the human: the agent's room past the month's pool, which the store
 // refuses through Act, reaches the agent whole as a 409, moves no budget

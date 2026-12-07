@@ -20,7 +20,7 @@ import (
 func TestPGStoreChatThreads(t *testing.T) {
 	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_threads"))
 	if err != nil {
-		t.Skipf("no database: %v", err)
+		t.Fatalf("no database: %v", err)
 	}
 	defer s.Close()
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_proposals, tasks CASCADE`); err != nil {
@@ -282,7 +282,7 @@ func TestPGStoreChatThreads(t *testing.T) {
 func TestOpenConversationSkipsTheInbox(t *testing.T) {
 	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_open_inbox"))
 	if err != nil {
-		t.Skipf("no database: %v", err)
+		t.Fatalf("no database: %v", err)
 	}
 	defer s.Close()
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations CASCADE`); err != nil {
@@ -313,7 +313,7 @@ func TestInboxNeverCurrentMigration(t *testing.T) {
 	ctx := t.Context()
 	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_inbox_never_current"))
 	if err != nil {
-		t.Skipf("no database: %v", err)
+		t.Fatalf("no database: %v", err)
 	}
 	defer s.Close()
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations CASCADE`); err != nil {
@@ -358,7 +358,7 @@ func TestInboxNeverCurrentMigration(t *testing.T) {
 func TestPGStoreThreadSummaryAndTokens(t *testing.T) {
 	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_thread_tokens"))
 	if err != nil {
-		t.Skipf("no database: %v", err)
+		t.Fatalf("no database: %v", err)
 	}
 	defer s.Close()
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, audit CASCADE`); err != nil {
@@ -419,7 +419,7 @@ func TestPGStoreThreadSummaryAndTokens(t *testing.T) {
 func TestPGStoreModelTitle(t *testing.T) {
 	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_model_title"))
 	if err != nil {
-		t.Skipf("no database: %v", err)
+		t.Fatalf("no database: %v", err)
 	}
 	defer s.Close()
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, tasks CASCADE`); err != nil {

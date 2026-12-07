@@ -154,7 +154,7 @@ func raScratch(t *testing.T, name string) string {
 	t.Helper()
 	base := os.Getenv("FACTORYD_TEST_DATABASE_URL")
 	if base == "" {
-		t.Skip("FACTORYD_TEST_DATABASE_URL not set")
+		t.Fatal("FACTORYD_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
 	}
 	tpl := schematest.DSN(t, "realact_template")
 	raTemplate.once.Do(func() {
