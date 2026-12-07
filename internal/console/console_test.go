@@ -3940,6 +3940,25 @@ func TestBoardCardShowsSlotWait(t *testing.T) {
 	}
 }
 
+// A card that waits for a node is queued, not in progress, and its column
+// reads the node line, not its turn among the queued cards.
+func TestBoardCardWaitingForANodeStandsInQueued(t *testing.T) {
+	r := newRig(t)
+	withLinkshort(r)
+	ck, _ := r.loggedIn(t)
+	at := time.Now().Add(-time.Minute)
+	line := factoryd.NodeWaitReason + "no node has 4Gi of memory free"
+	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-n", Kind: "agent", Status: "queued", Objective: "queued work", QueueReason: line,
+		Repository: "linkshort/linkshort", CreatedAt: at, ResumedAt: &at, QueueSince: &at}, SlotWait: "waits for its turn to start, 0 ahead (0 running)"}}
+	body := r.do(httptest.NewRequest(http.MethodGet, "/?project=linkshort", nil), ck).Body.String()
+	if c := faceOf(t, col(t, body, "Queued"), "t-n"); !strings.Contains(c, line) || strings.Contains(c, "its turn to start") {
+		t.Fatalf("Queued column = %s, want the card with %q", c, line)
+	}
+	if strings.Contains(col(t, body, "In progress"), "t-n") {
+		t.Fatal("the card waiting for a node stands in In progress")
+	}
+}
+
 // A card waiting in its project's merge queue reads how many cards are
 // ahead of it and since when it waits; a card held out of the queue
 // (QueueAhead -1) waits after the open plan.
