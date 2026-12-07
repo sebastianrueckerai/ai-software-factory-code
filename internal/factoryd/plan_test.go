@@ -2120,7 +2120,7 @@ func TestPlanLoopCommentInPartsAfterAnInvalidPlan(t *testing.T) {
 // ends the task before another one.
 func TestPlanLoopPlannerAsksAHuman(t *testing.T) {
 	ask := "The session stopped (agent_escalation, escalate): which login does the spec mean?"
-	h := newPlanHarness(t, PlanResult{Escalate: ask}, PlanResult{Findings: []string{"plan: 1 cards; this process allows 2 to 12"}})
+	h := newPlanHarness(t, PlanResult{Escalate: ask, EscalateKind: CaseOther}, PlanResult{Findings: []string{"plan: 1 cards; this process allows 2 to 12"}})
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "alice", Body: "magic links", Comment: 602})
 	h.signalAfter(time.Hour+planSession+time.Minute, SignalIssueClosed, TaskSignal{Author: "alice"})
 	if final := h.run(t); final != "closed" || h.finals[0][1] != ReasonIssueClosed+" without merge" {
@@ -2137,7 +2137,7 @@ func TestPlanLoopPlannerAsksAHuman(t *testing.T) {
 func TestPlanLoopSessionThatCannotStartCostsNothing(t *testing.T) {
 	ask := startEscalation("image pull", "push the worker image or correct its reference",
 		"start failed: image pull: container clone waits with ErrImagePull: not found")
-	h := newPlanHarness(t, PlanResult{Escalate: ask, StartFailed: true}, PlanResult{Revision: 1, SHA256: "sha-1"})
+	h := newPlanHarness(t, PlanResult{Escalate: ask, StartFailed: true, EscalateKind: CaseOther}, PlanResult{Revision: 1, SHA256: "sha-1"})
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "alice", Body: "the image is pushed", Comment: 602})
 	h.signalAfter(2*time.Hour, SignalIssueClosed, TaskSignal{Author: "alice"})
 	if final := h.run(t); final != "closed" || h.finals[0][1] != ReasonIssueClosed+" before the plan filed its cards" {
@@ -2158,7 +2158,7 @@ func TestPlanLoopStartFailureKeepsTheFindings(t *testing.T) {
 	invalid := "plan: 1 cards; this process allows 2 to 12"
 	ask := startEscalation("image pull", "push the worker image or correct its reference",
 		"start failed: image pull: container clone waits with ErrImagePull: not found")
-	h := newPlanHarness(t, PlanResult{Findings: []string{invalid}}, PlanResult{Escalate: ask, StartFailed: true}, PlanResult{Findings: []string{invalid}})
+	h := newPlanHarness(t, PlanResult{Findings: []string{invalid}}, PlanResult{Escalate: ask, StartFailed: true, EscalateKind: CaseOther}, PlanResult{Findings: []string{invalid}})
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "alice", Body: "the image is pushed", Comment: 602})
 	h.signalAfter(time.Hour+planSession+time.Minute, SignalIssueClosed, TaskSignal{Author: "alice"})
 	if final := h.run(t); final != "closed" || len(h.plans) != 3 {
@@ -3659,10 +3659,10 @@ func TestReportSessionLeavesADayCapToTheCapWait(t *testing.T) {
 	runner.cfg.Prices = stubPrices{price: policy.Price{In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768}}
 	inf := math.Inf(1)
 	store.capsFree = &policy.Free{Day: 0.01, Month: inf, Project: inf}
-	if why, err := runner.SessionFunded(context.Background(), "t-plan", "factory/big"); err != nil {
+	if floor, err := runner.Funding(context.Background(), "t-plan", "factory/big"); err != nil {
 		t.Fatal(err)
-	} else if d, ok := CapDecision(why); !ok || d != policy.RefusedDayCap {
-		t.Fatalf("the floor = %q, want the day cap's refusal", why)
+	} else if floor.Decision != policy.RefusedDayCap {
+		t.Fatalf("the floor = %+v, want the day cap's refusal", floor)
 	}
 	var res PlanResult
 	done := make(chan error)
@@ -4817,7 +4817,7 @@ func TestPlanLoopSixProviderRefusalsAskAHuman(t *testing.T) {
 	h.signalAfter(3*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
 	want := "the model provider refused the first call of 6 sessions in a row (status 429): " + refusedSession.Reason
 	if final := h.run(t); final != "closed" || len(h.plans) != 6 || !slices.Equal(*backoffs, []int{120, 240, 480, 960, 1800}) ||
-		!slices.Equal(h.escalated, []string{want}) || EscalationSource(want) != "provider" || len(h.usage) != 0 {
+		!slices.Equal(h.escalated, []string{want}) || h.trips[0].Kind != CaseProviderRefused || len(h.usage) != 0 {
 		t.Fatalf("final %q after %d sessions, backoffs %v, escalations %q, usage %+v; want %q, no attempt", final, len(h.plans), *backoffs, h.escalated, h.usage, want)
 	}
 }
@@ -5133,7 +5133,7 @@ func planBudgets(h *planHarness) *[]time.Duration {
 // the extend of 5m with its comment runs the session (7m) with both
 // answers, which files.
 func TestPlanLoopOwnQuestionAtTheTimeLimitUnderCasesAsksForTime(t *testing.T) {
-	h := newPlanHarness(t, PlanResult{Escalate: "which login do accounts use?"}, PlanResult{Revision: 1, SHA256: "sha-1"})
+	h := newPlanHarness(t, PlanResult{Escalate: "which login do accounts use?", EscalateKind: CaseOther}, PlanResult{Revision: 1, SHA256: "sha-1"})
 	h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 25 * time.Minute, RetryTime: 10 * time.Minute, Attempts: 1}}
 	start := h.env.Now()
 	h.env.OnActivity(ActivityReadUsage, mock.Anything, "t1").Return(func(ctx context.Context, taskID string) (TaskUsage, error) {

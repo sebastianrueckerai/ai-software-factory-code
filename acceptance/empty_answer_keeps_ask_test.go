@@ -385,7 +385,8 @@ func (r *parkRig) seedAgentTimeCapAsk(t *testing.T, taskID string, issue, commen
 	t.Helper()
 	r.seedWaitingCard(t, taskID, issue)
 	ctx := context.Background()
-	ask := map[string]any{"question": parkTimeCapReason, "ask": parkTimeCapReason, "comment": comment, "source": "cap", "reason": parkTimeCapReason}
+	ask := map[string]any{"question": parkTimeCapReason, "ask": parkTimeCapReason, "comment": comment,
+		"case_kind": string(factoryd.CaseAgentTimeCap), "reason": parkTimeCapReason}
 	card, _, err := r.store.Task(ctx, taskID)
 	if err != nil {
 		t.Fatal(err)

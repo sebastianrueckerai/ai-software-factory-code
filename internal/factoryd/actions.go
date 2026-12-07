@@ -1094,7 +1094,7 @@ func sessionRoom(f CaseFacts) string {
 	switch {
 	case f.Running:
 		return sessionRuns
-	case !f.Planner && capWaitDecision(f.CapWait) != "":
+	case !f.Planner && f.CapDecision != "":
 		// the cap's own line names the cap, its turn and its lift
 		return strings.ToLower(f.CapWait[:1]) + f.CapWait[1:]
 	case f.Attempts >= f.SessionCap:

@@ -491,7 +491,7 @@ func TestPlanDraftHoldsPartsAcrossSessions(t *testing.T) {
 	if strings.Contains(string(state.d.Plan), `"map"`) || !strings.Contains(string(state.d.Plan), `"planner-spec"`) {
 		t.Fatalf("the draft's plan %s, want the parts without the map", state.d.Plan)
 	}
-	if note, err := r.planDraftNote(ctx, "t-plan", PlannerOutOfTime); err != nil || note != "" {
+	if note, err := r.planDraftNote(ctx, "t-plan", CaseAgentTimeCap); err != nil || note != "" {
 		t.Fatalf("held parts are a refused filing: %q, %v", note, err)
 	}
 }

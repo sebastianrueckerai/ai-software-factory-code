@@ -3,11 +3,13 @@ package schema
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -268,5 +270,168 @@ func TestFactoryMonthCapMigrationRelabelsExistingRows(t *testing.T) {
 	want := "mc-agent=month_cap mc-human=factory_month_cap mc-info=agent_escalate mc-other=session_cap"
 	if strings.Join(got, " ") != want {
 		t.Fatalf("kinds after the migration = %v, want %s", got, want)
+	}
+}
+
+// The ask-kinds migration names the kind of each old ask row that names no
+// case and no kind, of a cap's or the supervisor's source, as its reason's
+// opening gave it. By hand, per the rules that read the reason then: a cap's
+// row is the agent-time cap's at the agent time's or the planner's opening,
+// else the session cap's; a failed check-in's label, a cap stop and an
+// unreadable answer give checkin_failed, the deadlock's mark
+// findings_repeated, the spend's label checkin_share, a policy class's label
+// policy_class, any other check-in label checkin_human, the gate
+// supervisor's stop gate_stop, the screening screening_suspect, a closed
+// dependency dependency_closed, and any other reason other, which the ask
+// row of no reason reads by its ask. A row of another source, one that
+// names a case or a kind, and a plan's row keep what they hold.
+func TestAskCaseKindsMigrationNamesTheOldRowsKinds(t *testing.T) {
+	db, err := sql.Open("pgx", schematest.DSN(t, "schema_ask_case_kinds"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	rows := []struct {
+		detail, want string
+	}{
+		{`{"source": "cap", "reason": "the agent time is used up: every finding sent to the agent so far goes to a human\nlast: x"}`, "agent_time_cap"},
+		{`{"source": "cap", "reason": "the agent time is used up: the ladder judges this stop before a human is asked\nlast: x"}`, "agent_time_cap"},
+		{`{"source": "cap", "reason": "the planner used its agent time: more room starts one more planner session"}`, "agent_time_cap"},
+		{`{"source": "cap", "reason": "the session cap is reached: every finding sent to the agent so far goes to a human\nlast: x"}`, "session_cap"},
+		{`{"source": "supervisor", "reason": "check-in: checkin_time_cap: check-in time cap reached after 10m0s"}`, "checkin_failed"},
+		{`{"source": "supervisor", "reason": "check-in: checkin_call_cap: No reply can change this: the head c1"}`, "checkin_failed"},
+		{`{"source": "supervisor", "reason": "check-in: checkin_unreadable: check-in answer unreadable: no JSON"}`, "checkin_failed"},
+		{`{"source": "supervisor", "reason": "check-in: spend_above_policy: No reply can change this: the head c1 and the card's limits are unchanged"}`, "findings_repeated"},
+		{`{"source": "supervisor", "reason": "check-in: spend_above_policy: check-in call cap reached after 3 calls"}`, "checkin_failed"},
+		{`{"source": "supervisor", "reason": "check-in: spend_above_policy: check-in time cap reached after 10m0s"}`, "checkin_failed"},
+		{`{"source": "supervisor", "reason": "check-in call cap reached after 3 calls"}`, "checkin_failed"},
+		{`{"source": "supervisor", "reason": "check-in: session: check-in answer unreadable: no JSON"}`, "checkin_failed"},
+		{`{"source": "supervisor", "reason": "check-in: spend_above_policy: the card's spend is above the policy's bound"}`, "checkin_share"},
+		{`{"source": "supervisor", "reason": "check-in: change_needs_human_approval: the change touches a migration"}`, "policy_class"},
+		{`{"source": "supervisor", "reason": "check-in: scope_conflict: the brief asked only for the page"}`, "checkin_human"},
+		{`{"source": "supervisor", "reason": "The gate supervisor stopped WaitChecks (attempt 1) past its bound of 50m: no check"}`, "gate_stop"},
+		{`{"source": "supervisor", "reason": "The screening finds this issue suspect: asks for a token"}`, "screening_suspect"},
+		{`{"source": "supervisor", "reason": "dependency #14 (manifests) ended closed: close this card, or answer to start it anyway"}`, "dependency_closed"},
+		{`{"source": "supervisor", "reason": "factoryd restarted while the task waited for a human; the question above still stands."}`, "other"},
+		{`{"source": "supervisor", "ask": "The gate supervisor stopped Merge (attempt 2) past its bound of 5m: stuck"}`, "gate_stop"},
+		{`{"source": "budget", "reason": "check-in: scope_conflict: the brief"}`, ""},
+		{`{"source": "supervisor", "case_id": 7, "reason": "check-in: scope_conflict: the brief"}`, ""},
+		{`{"source": "supervisor", "case_kind": "monitor_flag", "reason": "check-in: scope_conflict: the brief"}`, "monitor_flag"},
+		{`{"source": "supervisor", "revision": 2, "reason": "check-in: scope_conflict: the brief"}`, ""},
+	}
+	stmts := []string{`DELETE FROM events`}
+	for i, r := range rows {
+		stmts = append(stmts, fmt.Sprintf(`INSERT INTO events (id, repository, task_id, kind, actor, via, detail) VALUES (%d, 'sf/r', 't', 'question_asked', 'factoryd', 'factoryd', '%s')`,
+			i+1, strings.ReplaceAll(r.detail, "'", "''")))
+	}
+	stmts = append(stmts, `DELETE FROM schema_migrations WHERE name = 'factoryd/20261205090000_ask_case_kinds.sql'`)
+	for _, stmt := range stmts {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range rows {
+		var got string
+		if err := db.QueryRowContext(ctx, `SELECT COALESCE(detail->>'case_kind', '') FROM events WHERE id = $1`, i+1).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != r.want {
+			t.Errorf("%s: case_kind %q, want %q", r.detail, got, r.want)
+		}
+	}
+}
+
+// The stop facts migration names on an old case what only the words of its
+// stop said: the cap a wait ends on by itself and the one the run's floor
+// waits on, a gate stop's gate, try, bound and diagnosis, the review it
+// overrules, a red head's leaving the merge queue, a model the floor cannot
+// price, the sessions a stop counts in a row, a check-in's time cap and its
+// own ask, the tool card an image wait waits for, and a cap that refused a
+// session's first call. By hand, per the rules that read the words then. A
+// case whose words give a fact none keeps none, and a fact a case holds
+// stays.
+func TestStopFactsMigrationNamesTheOldCasesFacts(t *testing.T) {
+	db, err := sql.Open("pgx", schematest.DSN(t, "schema_stop_facts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{"cap_resumes", "cap_decision", "review_refused", "gate", "attempt", "bound", "diagnosis", "left_queue", "floor_unread", "in_a_row", "cap", "tool_card", "tool", "cap_at_call", "at_cap"}
+	resumes := "the day cap is reached: the card resumes on its own at 2026-11-03T00:00:00Z"
+	gate := "The gate supervisor stopped review (attempt 3) past its bound of 20m0s: the review hangs; 5 of 6 checks are green."
+	rows := []struct {
+		kind, facts, want string
+	}{
+		{"day_cap", `{"reason": "` + resumes + `", "cap_wait": "the month cap is reached: the card resumes on its own at x"}`,
+			`{"cap_resumes": "refused_day_cap", "cap_decision": "refused_month_cap"}`},
+		{"session_cap", `{"reason": "the session cap is reached: every finding sent to the agent so far goes to a human", "cap_wait": "the project's month cap is reached: the card resumes on its own at y"}`,
+			`{"cap_decision": "refused_project_cap"}`},
+		{"month_cap", `{"reason": "the month cap is reached: the gateway refused this task's spend (refused_month_cap): spent"}`, `{"cap_at_call": true}`},
+		{"session_cap", `{"cap_wait": "a cap the words do not name"}`, `{}`},
+		{"gate_stop", `{"reason": "` + gate + `\nRecommendation: wait"}`,
+			`{"gate": "review", "attempt": 3, "bound": "20m0s", "diagnosis": "the review hangs; 5 of 6 checks are green."}`},
+		{"gate_stop", `{"gate": "Merge", "reason": "The gate supervisor stopped Merge (attempt 2) past its bound of 5m: stuck"}`,
+			`{"gate": "Merge", "attempt": 2, "bound": "5m", "diagnosis": "stuck"}`},
+		{"gate_stop", `{"gate": "review", "reason": "The gate supervisor stopped review (attempt 3) past its bound of 20m0s: review: concerns on the head c1"}`,
+			`{"gate": "review", "attempt": 3, "bound": "20m0s", "diagnosis": "review: concerns on the head c1", "review_refused": true}`},
+		{"gate_stop", `{"gate": "review", "review_refused": false, "reason": "The gate supervisor stopped review (attempt 3) past its bound of 20m0s: x"}`,
+			`{"gate": "review", "attempt": 3, "bound": "20m0s", "diagnosis": "x", "review_refused": false}`},
+		{"gate_stop", `{"gate": "merge", "reason": "the checks are still red after the merge queue's turns on c1"}`, `{"gate": "merge", "left_queue": true}`},
+		{"gate_stop", `{"gate": "review"}`, `{"gate": "review"}`},
+		{"other", `{"reason": "the attempt's floor on big cannot be read: no price"}`, `{"floor_unread": true}`},
+		{"budget_floor", `{"reason": "the remaining budget cannot fund a call: raise it"}`, `{}`},
+		{"provider_refused", `{"reason": "the model provider refused the first call of 6 sessions in a row (status 429): x"}`, `{"in_a_row": 6}`},
+		{"provider_refused", `{"reason": "the model provider refused the first call of 6 sessions in a row (status 429): x", "in_a_row": 2}`, `{"in_a_row": 2}`},
+		{"no_answer", `{"reason": "No session got a model answer: 2 sessions in a row ended without one and took no number of the session cap."}`, `{"in_a_row": 2}`},
+		{"pod_never_started", `{"reason": "No node started the session's pod: 3 sessions in a row waited for a node."}`, `{"in_a_row": 3}`},
+		{"platform_fault", `{"reason": "The platform ended the card's last sessions: 3 in a row."}`, `{"in_a_row": 3}`},
+		{"checkin_failed", `{"reason_kind": "checkin_time_cap", "reason": "check-in: checkin_time_cap: check-in time cap reached after 10m0s"}`, `{"cap": "10m0s", "at_cap": true}`},
+		{"checkin_failed", `{"reason_kind": "checkin_time_cap", "reason": "check-in: checkin_time_cap: No reply can change this: the head c1"}`, `{}`},
+		{"day_cap", `{"reason": "the day cap is reached: the gateway refused this task's spend (refused_day_cap): spent"}`, `{"cap_at_call": true}`},
+		{"day_cap", `{"reason": "the day cap is reached: the card resumes on its own at x", "cap_at_call": false}`, `{"cap_resumes": "refused_day_cap", "cap_at_call": false}`},
+		{"image_wait", `{"reason": "The card has waited 24 h for image ffmpeg, which tool card #12 adds ffmpeg to: is #12 or the image's build stuck?"}`,
+			`{"tool_card": 12, "tool": "ffmpeg"}`},
+		{"image_wait", `{"reason": "The card has waited 24 h for image ffmpeg, which has no pin in force"}`, `{}`},
+	}
+	stmts := []string{`DELETE FROM cases`}
+	for i, r := range rows {
+		stmts = append(stmts, fmt.Sprintf(`INSERT INTO cases (id, task_id, repository, kind, state_key, status, problem, facts) VALUES (%d, 't%d', 'sf/r', '%s', 'k', 'open', 'p', '%s')`,
+			i+1, i+1, r.kind, strings.ReplaceAll(r.facts, "'", "''")))
+	}
+	stmts = append(stmts, `DELETE FROM schema_migrations WHERE name = 'factoryd/20261205090100_stop_facts.sql'`)
+	for _, stmt := range stmts {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range rows {
+		var b []byte
+		if err := db.QueryRowContext(ctx, `SELECT COALESCE(jsonb_object_agg(e.k, e.v), '{}') FROM cases, jsonb_each(cases.facts) e(k, v) WHERE id = $1 AND e.k = ANY($2)`, i+1, keys).Scan(&b); err != nil {
+			t.Fatalf("%s: %v", r.facts, err)
+		}
+		var got, want map[string]any
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(r.want), &want); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s %s: facts %s, want %s", r.kind, r.facts, b, r.want)
+		}
 	}
 }

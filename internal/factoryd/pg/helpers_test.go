@@ -56,7 +56,7 @@ func askCap(t *testing.T, s *factoryd.PGStore, comment int64) {
 // capAskDetail is the session cap's ask row on comment.
 func capAskDetail(comment int64) map[string]any {
 	return map[string]any{
-		"question": capAsk, "ask": capAsk, "comment": comment, "source": "cap",
+		"question": capAsk, "ask": capAsk, "comment": comment, "case_kind": string(CaseSessionCap),
 		"reason": capReached + "\nlast: the review asked for changes",
 		"why":    "the card used its 3 sessions", "info": "a grant buys one session",
 		"choices": []string{"Grant one session", "Leave it waiting"}}

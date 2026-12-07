@@ -27,7 +27,7 @@ import (
 func TestRung1HandUpGoesToRung2WhichAnswers(t *testing.T) {
 	g, w, starter := rungTwoRig(t, policy.JudgmentAlways)
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	ctx := context.Background()
 
@@ -83,7 +83,7 @@ func TestRung1HandUpGoesToRung2WhichAnswers(t *testing.T) {
 func TestRung2AnalysisFacesTheHumanWithItsRecommendation(t *testing.T) {
 	g, w, starter := rungTwoRig(t, policy.JudgmentAlways)
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	if err := drainPass(t, w); err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func TestRung2AnalysisFacesTheHumanWithItsRecommendation(t *testing.T) {
 func TestRung2AnalysisRefusesAnUnknownAction(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	_, err := g.r.HandUpRung2(context.Background(), "t1", out.CaseID, "found", RungTwoRecommendation{Action: ActWithdraw, Grounds: "x"}, nil)
 	var refused ErrActRefused
@@ -156,7 +156,7 @@ func asRefused(err error, target *ErrActRefused) bool {
 func TestRung2TakesACaseWhereRung1DoesNotJudge(t *testing.T) {
 	g, w, starter := rungTwoRig(t, policy.JudgmentAutonomousAndAbove)
 	g.atAutonomy(policy.AutonomyAssisted)
-	out := g.trip(t, "the run stopped on something no rule names")
+	out := g.trip(t, Stop{Reason: "the run stopped on something no rule names", Kind: CaseOther})
 	g.settle()
 	if c := caseByID(t, g.s, out.CaseID); c.Kind != CaseOther || c.Status != CaseOpen || out.Rung != 2 {
 		t.Fatalf("outcome %+v, case %s %s; want the other case open with rung 2", out, c.Kind, c.Status)
@@ -214,7 +214,7 @@ func TestAPlanWaitCaseOnADonePlanReachesItsFace(t *testing.T) {
 func refusedTrip(t *testing.T) (rungRig, int64) {
 	t.Helper()
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	one, two := g.stepsOfRung(t, out.CaseID, 1), g.stepsOfRung(t, out.CaseID, 2)
 	if len(one) != 1 || one[0].Found != "not judged: the model provider refused: provider refused" || len(two) != 1 || two[0].Outcome != StepInProgress {
@@ -311,7 +311,7 @@ func TestMonitorFlagGoesToRung2WithoutAComment(t *testing.T) {
 func TestRung2ExpiryFacesTheHumanOnce(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	ctx := context.Background()
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE case_steps SET started_at = due_at - interval '35 minutes' WHERE case_id = $1 AND rung = 2`, out.CaseID); err != nil {
@@ -363,7 +363,7 @@ func TestRung2NeedsTheJudgmentBudget(t *testing.T) {
 		if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET spent_eur = budget_eur - $2 WHERE id = $1`, chat.ID, left); err != nil {
 			t.Fatal(err)
 		}
-		out := g.trip(t, tripCap)
+		out := g.trip(t, tripCapStop)
 		c := caseByID(t, g.s, out.CaseID)
 		if left >= 0.02 {
 			if out.Rung != 2 || len(g.rows(t, EventCaseClimbed)) != 1 {
@@ -387,7 +387,7 @@ func TestRung2AnalysisIsMasked(t *testing.T) {
 	const url, bearer = "https://user:pass@host/x", "Authorization: Bearer abc123def456ghi789"
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	if _, err := g.r.HandUpRung2(context.Background(), "t1", out.CaseID, "read "+url+" "+bearer,
 		RungTwoRecommendation{Action: ActClose, Grounds: "see " + url + " with " + bearer}, nil); err != nil {
@@ -534,7 +534,7 @@ func TestRung2DoesNotOfferResumeWhileACapBinds(t *testing.T) {
 	until := time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC)
 	line, _, _ := strings.Cut(CapWaitReason(policy.RefusedDayCap, "the gateway", "the day's cap", until), "\n")
 	f := CaseFacts{Kind: CaseSessionCap, FloorEUR: 1, LeftEUR: 0.2, SessionCap: 3, Attempts: 1, AgentTimeS: 100, AgentTimeCapS: 1200, SessionLeastS: 300,
-		CapWait: line, PoolLeft: policy.Draw{Sessions: 10, AgentTime: 5 * time.Hour}}
+		CapWait: line, CapDecision: policy.RefusedDayCap, PoolLeft: policy.Draw{Sessions: 10, AgentTime: 5 * time.Hour}}
 	resume, _ := ActionByName(ActResume)
 	why := resume.PgRefusal(f, 2, Resolution{Action: ActResume})
 	if why == "" || !strings.Contains(why, "the day cap is reached: the card resumes on its own once a session fits under the cap, at the latest when the UTC day turns at 2026-11-12T00:00:00Z.") {
@@ -545,7 +545,7 @@ func TestRung2DoesNotOfferResumeWhileACapBinds(t *testing.T) {
 			t.Fatalf("rung 2 is offered %s while the day cap binds", a.Name)
 		}
 	}
-	f.CapWait = ""
+	f.CapWait, f.CapDecision = "", ""
 	if why := resume.PgRefusal(f, 2, Resolution{Action: ActResume}); strings.Contains(why, "cap is reached: the card resumes") {
 		t.Fatalf("resume refusal = %q without a cap wait", why)
 	}
@@ -561,7 +561,7 @@ func (g monitorRig) rung1Off() {
 func TestStaleCaseClimbedWakesNobody(t *testing.T) {
 	g, w, starter := rungTwoRig(t, policy.JudgmentAlways)
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	g.afterRung2(t, out.CaseID)
 	g.r.PgSetNow(func() time.Time { return time.Now().Add(time.Hour) })
@@ -577,7 +577,7 @@ func TestStaleCaseClimbedWakesNobody(t *testing.T) {
 func TestRung2RecommendedArgsAreMasked(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	if _, err := g.r.HandUpRung2(context.Background(), "t1", out.CaseID, "found",
 		RungTwoRecommendation{Action: ActClose, Grounds: "x", Args: map[string]any{"why": "see " + secretURL, "nested": map[string]any{"h": secretBearer}, "n": 3}}, nil); err != nil {
@@ -594,7 +594,7 @@ func TestRung2RecommendedArgsAreMasked(t *testing.T) {
 func TestHandUpRung2RefusesAnotherCardsCase(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	ctx := context.Background()
 	if err := g.s.CreateTask(ctx, Task{ID: "t2", Kind: "agent", Status: "running", Objective: "y", Repository: "demo-app/demo-app", Track: policy.TrackDirect, Size: "medium", BudgetEUR: 3}); err != nil {
@@ -626,7 +626,7 @@ func TestRung2ReadsTheSupervisorsCutOnTheCard(t *testing.T) {
 		}
 	}
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	g.trip(t, tripCap)
+	g.trip(t, tripCapStop)
 	g.settle()
 	if err := drainPass(t, w); err != nil {
 		t.Fatal(err)
@@ -645,7 +645,7 @@ func TestRung2ReadsTheSupervisorsCutOnTheCard(t *testing.T) {
 func TestAddRungCostLandsOnTheNewestStepOfTheRung(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	ctx := context.Background()
 	for _, eur := range []float64{0.25, 0.5} {
@@ -688,7 +688,7 @@ func TestRung2ReadsTheCutAChildsReplanCarriedToItsPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, TimeCapReached+"\nlast: no session produced a result")
+	out := g.trip(t, Stop{Reason: TimeCapReached + "\nlast: no session produced a result", Kind: CaseAgentTimeCap})
 	g.settle()
 	if err := drainPass(t, w); err != nil {
 		t.Fatal(err)
@@ -716,7 +716,7 @@ func TestWakeNamesOnlyTheClimbedCases(t *testing.T) {
 	g, w, starter := rungTwoRig(t, policy.JudgmentAlways)
 	ctx := context.Background()
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	other, _, err := openAtHuman(ctx, g.s, Case{TaskID: "t1", Repository: "demo-app/demo-app", Kind: CaseHumanCard, StateKey: "h", Problem: "a human card"})
 	if err != nil {
@@ -807,7 +807,7 @@ func TestRung2SpentCheckPricesBig(t *testing.T) {
 		if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET spent_eur = budget_eur - 0.05 WHERE id = $1`, chat.ID); err != nil {
 			t.Fatal(err)
 		}
-		out := g.trip(t, tripCap)
+		out := g.trip(t, tripCapStop)
 		if out.Rung != 2 {
 			t.Fatalf("premium priced %v: outcome %+v; want rung 2 to start on big's floor", premium, out)
 		}
@@ -831,7 +831,7 @@ func TestFaceAfterRung2ExpiryKeepsTheMomentsReasonAndRungOnesExpiry(t *testing.T
 	h, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	h.chat.onCall = func() {}
 	h.chat.answers = []CheckinResponse{h.handUp(t)}
-	two := h.trip(t, tripCap)
+	two := h.trip(t, tripCapStop)
 	h.settle()
 	ctx := context.Background()
 	if _, err := h.s.PgDB().ExecContext(ctx, `UPDATE case_steps SET found = 'the rung did not answer within 35m' WHERE case_id = $1 AND rung = 1`, two.CaseID); err != nil {
@@ -1443,7 +1443,7 @@ func TestTheCloseCheckNamesWhoSettledTheCriteria(t *testing.T) {
 // no face yet.
 func TestAnAgentCardsMonthCapStopClimbs(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
-	out := g.trip(t, monthCapReached+" for 2026-11")
+	out := g.trip(t, Stop{Reason: monthCapReached + " for 2026-11", Kind: CaseMonthCap})
 	g.settle()
 	if c := caseByID(t, g.s, out.CaseID); c.Kind != CaseMonthCap || c.Status != CaseOpen || out.Rung != 2 {
 		t.Fatalf("outcome %+v, case %s %s; want the month cap open with rung 2", out, c.Kind, c.Status)
@@ -1514,7 +1514,7 @@ func refusedAtHuman(t *testing.T) (rungRig, *Waker, *fakeWakeStarter, int64) {
 	t.Helper()
 	g, w, starter := rungTwoRig(t, policy.JudgmentAlways)
 	ctx := context.Background()
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	if err := drainPass(t, w); err != nil {
 		t.Fatal(err)

@@ -3298,7 +3298,7 @@ func TestGateReproductionThatCannotStartEscalates(t *testing.T) {
 	<-done
 	want := "the sandbox cannot start at egress probe, and no session can fix it: check the task namespace's worker-egress policy, " +
 		"or the pod's uid, against the probe named below, then answer to run the reproduction again, or close the card.\n" + open
-	if err != nil || res != (ReproResult{Escalate: want}) || EscalationSource(res.Escalate) != "start" {
+	if err != nil || res != (ReproResult{Escalate: want}) {
 		t.Fatalf("result = (%+v, %v), want the start escalation:\n%s", res, err, want)
 	}
 	if len(kube.podOrder) != 1 || len(hub.comments) != 0 {
@@ -4726,11 +4726,11 @@ func TestSessionsStopAtTheReserveAndTheGatesRun(t *testing.T) {
 	v := auditVersion(true)
 	r.cfg.Policy = func() policy.Version { return v }
 
-	why, err := r.SessionFunded(context.Background(), "t1", "factory/big")
-	if err != nil || !strings.HasPrefix(why, BudgetRefused) ||
-		!strings.Contains(why, "The card spent 4.60 EUR of its 5.00 EUR budget, 0.40 EUR is held for the review and the audit, which need 0.40 EUR") ||
-		strings.Contains(why, "a fund of") {
-		t.Fatalf("session floor = (%q, %v), want the money stop naming 4.60 spent and 0.40 held, and no fund: the board's ask names it", why, err)
+	floor, err := r.Funding(context.Background(), "t1", "factory/big")
+	if err != nil || !floor.Budget() ||
+		!strings.Contains(floor.Why, "The card spent 4.60 EUR of its 5.00 EUR budget, 0.40 EUR is held for the review and the audit, which need 0.40 EUR") ||
+		strings.Contains(floor.Why, "a fund of") {
+		t.Fatalf("session floor = (%q, %v), want the money stop naming 4.60 spent and 0.40 held, and no fund: the board's ask names it", floor.Why, err)
 	}
 
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})

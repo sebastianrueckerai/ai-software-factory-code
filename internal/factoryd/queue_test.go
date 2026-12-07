@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -1574,6 +1575,9 @@ func TestQueueRedHeadLeavesTheQueueAfterThreeReruns(t *testing.T) {
 		if !slices.Equal(q.escalated, []string{asked}) || q.leaves[0] != left {
 			t.Fatalf("escalated %q, leaves %q; want the red check's tail asked outside the queue", q.escalated, q.leaves)
 		}
+		if in := q.trips[0]; in.Kind != CaseGateStop || !reflect.DeepEqual(in.Extra, map[string]any{"left_queue": true}) {
+			t.Fatalf("the trip names %s %v, want a gate stop that left the queue", in.Kind, in.Extra)
+		}
 	}
 
 	t.Run("an answer", func(t *testing.T) {
@@ -1759,7 +1763,7 @@ func TestQueueLeftEscalationLinksTheJob(t *testing.T) {
 	red := checksResult(CombinedStatus{State: "failure", Statuses: []CommitStatus{
 		{Context: "pr / check", State: "failure", Description: "1 test failed", TargetURL: "/sf/r/actions/runs/96/jobs/0"}}},
 		runner.forgejo.PublicURL, func(string) (string, error) { return "--- FAIL: TestRace, see https://evil.test/x", nil })
-	if _, err := runner.PgFaceStop(context.Background(), "t1", leftQueue+"\n\n"+red.Findings[0], nil); err != nil {
+	if _, err := runner.PgFaceStop(context.Background(), "t1", Stop{Reason: leftQueue + "\n\n" + red.Findings[0], Kind: CaseGateStop, Facts: map[string]any{"left_queue": true}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(hub.comments) != 1 {

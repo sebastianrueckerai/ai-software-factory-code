@@ -430,9 +430,11 @@ func newTripRig(t *testing.T, checks string) tripRig {
 	return tripRig{r: r, s: s, forge: forge, signals: signals}
 }
 
-func (g tripRig) trip(t *testing.T, reason string) TripOutcome {
+func (g tripRig) trip(t *testing.T, s Stop) TripOutcome {
 	t.Helper()
-	out, err := g.r.OpenTrip(context.Background(), TripInput{TaskID: "t1", Reason: reason}, tripAttempt{N: 1})
+	in := s.Input()
+	in.TaskID = "t1"
+	out, err := g.r.OpenTrip(context.Background(), in, tripAttempt{N: 1})
 	if err != nil {
 		t.Fatalf("OpenTrip: %v", err)
 	}
@@ -450,9 +452,9 @@ func (g tripRig) askFaced(t *testing.T, a AgentAsk) TripOutcome {
 }
 
 // faced is trip with rung 2's turn after it (rung2Faces).
-func (g tripRig) faced(t *testing.T, reason string) TripOutcome {
+func (g tripRig) faced(t *testing.T, s Stop) TripOutcome {
 	t.Helper()
-	return g.rung2Faces(t, g.trip(t, reason))
+	return g.rung2Faces(t, g.trip(t, s))
 }
 
 // rung2Faces is trip outcome out of card t1 after rung 2's turn: a case
@@ -475,3 +477,6 @@ func (g tripRig) rung2Faces(t *testing.T, out TripOutcome) TripOutcome {
 func (g tripRig) asks(t *testing.T) []Event { return actRig{s: g.s}.rows(t, EventQuestionAsked) }
 
 const tripCap = capReached + "\nlast: no session produced a result"
+
+// tripCapStop is the stop of tripCap, the session cap's.
+var tripCapStop = Stop{Reason: tripCap, Kind: CaseSessionCap}

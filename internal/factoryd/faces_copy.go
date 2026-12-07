@@ -691,11 +691,10 @@ var stopSentences = map[CaseKind]func(Facts) string{
 	CaseGateStop:         gateLine,
 	CaseDependencyClosed: depLine,
 	CaseDependencyFailed: depLine,
-	CaseWaitExpired:      waitedLine,
-	CasePodNeverStarted:  inARow(`(\d+) sessions in a row waited`),
-	CaseProviderRefused:  inARow(`first call of (\d+) sessions in a row`),
+	CasePodNeverStarted:  inARow,
+	CaseProviderRefused:  inARow,
 	CasePlatformFault:    platformLine,
-	CaseNoAnswer:         inARow(`(\d+) sessions in a row ended without one`),
+	CaseNoAnswer:         inARow,
 	CaseContentFilter:    fixed("The provider's content filter refused the request of the last session."),
 	CaseImageWait:        imageWaitLine,
 	CaseScreeningSuspect: fixed("The screening stopped the new issue before an agent read it."),
@@ -844,7 +843,7 @@ func agentWords(lead, words string) string {
 func checkFailedLine(f Facts) string {
 	switch factString(f.Case, "reason_kind") {
 	case CheckTimeCap:
-		if d, err := time.ParseDuration(checkinCapOf(factString(f.Case, "reason"), checkinTimeCapStop)); err == nil {
+		if d, err := time.ParseDuration(factString(f.Case, FactCap)); err == nil {
 			return "The check of the last session stopped at its time limit of " + minutesWord(d) + "."
 		}
 		return "The check of the last session stopped at its time limit."
@@ -856,21 +855,13 @@ func checkFailedLine(f Facts) string {
 	return ""
 }
 
-// gateBound reads the bound a gate stop ran past.
-var gateBound = regexp.MustCompile(`past its bound of ([^:]+):`)
-
 // gateLine names the step a gate stop stopped, its bound and its try; on
 // the review's concerns, what the last session did to them.
 func gateLine(f Facts) string {
-	if reviewStop(f) {
+	if reviewRefused(f) {
 		return cmp.Or(progressLine(f), "The review still raises findings on the newest change.")
 	}
-	reason := factString(f.Case, "reason")
-	m, b := gateShape.FindStringSubmatch(reason), gateBound.FindStringSubmatch(reason)
-	if m == nil || b == nil {
-		return ""
-	}
-	d, err := time.ParseDuration(b[1])
+	d, err := time.ParseDuration(factString(f.Case, FactBound))
 	if err != nil {
 		return ""
 	}
@@ -880,11 +871,15 @@ func gateLine(f Facts) string {
 	if f.Gate == ActivityWaitChecks {
 		return "The checks ran longer than their " + spanWords(d) + "."
 	}
-	try := "on try " + m[2]
-	if n, _ := strconv.Atoi(m[2]); n >= 1 && n <= len(ordinals) {
+	n, ok := toInt(f.Case.Facts[FactAttempt])
+	if !ok {
+		return ""
+	}
+	try := fmt.Sprintf("on try %d", n)
+	if n >= 1 && n <= len(ordinals) {
 		try = "on its " + ordinals[n-1] + " try"
 	}
-	return fmt.Sprintf("%s ran longer than its %s %s.", cmp.Or(gateWords[m[1]], "A step of the work"), spanWords(d), try)
+	return fmt.Sprintf("%s ran longer than its %s %s.", cmp.Or(gateWords[f.Gate], "A step of the work"), spanWords(d), try)
 }
 
 var ordinals = []string{"first", "second", "third", "fourth", "fifth"}
@@ -911,60 +906,35 @@ func endedWords(status string) string {
 	return status
 }
 
-// waitedFor reads how long a stale wait's question waited.
-var waitedFor = regexp.MustCompile(`quiet for (\d+) ?(d|h|min|m)\b`)
-
-// waitedLine names how long the card's question waited for its author.
-func waitedLine(f Facts) string {
-	m := waitedFor.FindStringSubmatch(factString(f.Case, "reason"))
-	if m == nil {
+// inARow is the stop sentence of a stop whose case counts the sessions in
+// a row that never reached a model answer (FactInARow): they are starts,
+// not the sessions the money line counts.
+func inARow(f Facts) string {
+	n, ok := toInt(f.Case.Facts[FactInARow])
+	if !ok {
 		return ""
 	}
-	n, _ := strconv.Atoi(m[1])
-	unit := map[string]string{"d": "day", "h": "hour", "min": "minute", "m": "minute"}[m[2]]
-	return "Its question waited " + plural(n, unit) + " for the author."
+	return plural(n, "start") + " in a row failed."
 }
-
-// inARow is the stop sentence of a stop whose reason counts the sessions
-// in a row that never reached a model answer: they are starts, not the
-// sessions the money line counts. shape reads the count, the one fact the
-// why line lacks.
-func inARow(shape string) func(Facts) string {
-	re := regexp.MustCompile(shape)
-	return func(f Facts) string {
-		m := re.FindStringSubmatch(factString(f.Case, "reason"))
-		if m == nil {
-			return ""
-		}
-		n, _ := strconv.Atoi(m[1])
-		return plural(n, "start") + " in a row failed."
-	}
-}
-
-// platformRow reads the count of PlatformEndedReason.
-var platformRow = regexp.MustCompile(`^` + regexp.QuoteMeta(platformEnded) + `(\d+) in a row\.`)
 
 // platformLine names the sessions in a row the platform ended and how it
 // ended the last, the death the case's facts carry.
 func platformLine(f Facts) string {
-	m := platformRow.FindStringSubmatch(factString(f.Case, "reason"))
-	if m == nil {
+	n, ok := toInt(f.Case.Facts[FactInARow])
+	if !ok {
 		return ""
 	}
-	n, _ := strconv.Atoi(m[1])
 	if f.Death == nil {
 		return fmt.Sprintf("The platform ended %s in a row.", plural(n, "session"))
 	}
 	return fmt.Sprintf("The platform ended %s in a row; in the last one, %s.", plural(n, "session"), f.Death.Short())
 }
 
-// imageTool reads the tool card an image wait waits for and its tool.
-var imageTool = regexp.MustCompile(`which tool card #(\d+) adds (.+?) to:`)
-
-// imageWaitLine names the card and the tool an image wait waits for.
+// imageWaitLine names the card and the tool an image wait waits for, the
+// tool card its case names (FactToolCard, FactTool).
 func imageWaitLine(f Facts) string {
-	if m := imageTool.FindStringSubmatch(factString(f.Case, "reason")); m != nil {
-		return fmt.Sprintf("It waited 24 hours for #%s to add %s to its image, then stopped.", m[1], m[2])
+	if card, ok := toInt(f.Case.Facts[FactToolCard]); ok && card > 0 {
+		return fmt.Sprintf("It waited 24 hours for #%d to add %s to its image, then stopped.", card, factString(f.Case, FactTool))
 	}
 	return "It waited 24 hours for its image, then stopped."
 }
@@ -1196,8 +1166,8 @@ func factString(c Case, key string) string {
 // reasonText is the stop's own words past its machine prefixes.
 func reasonText(f Facts) string {
 	r, _, _ := strings.Cut(cmp.Or(factString(f.Case, "reason"), f.Case.Problem), "\n")
-	if m := gateDiagnosis.FindStringSubmatch(r); m != nil {
-		r = m[1]
+	if d := factString(f.Case, FactDiagnosis); d != "" {
+		r = d
 	}
 	for _, p := range []string{"check-in: ", screeningAsks} {
 		r = strings.TrimPrefix(r, p)
@@ -1231,11 +1201,11 @@ func firstSentence(s string) string {
 }
 
 // unasked is words on a case whose stop is the factory's own sentence that
-// it asks again (askedAgain), which a card with no question to ask again
+// it asks again (askedAgainOf), which a card with no question to ask again
 // stops on, else what other says.
 func unasked(words string, other func(Facts) string) func(Facts) string {
 	return func(f Facts) string {
-		if askedAgain(factString(f.Case, "reason")) {
+		if askedAgainOf(f.Case) != "" {
 			return words
 		}
 		return other(f)
@@ -1253,7 +1223,7 @@ func stopWhy(fallback string) func(Facts) string {
 // sentence, quoted whole, when the why line could not take it.
 func otherStory(f Facts) Story {
 	s := workStory(f)
-	if !askedAgain(factString(f.Case, "reason")) && whyOf(reasonText(f)) == "" {
+	if askedAgainOf(f.Case) == "" && whyOf(reasonText(f)) == "" {
 		s.Reason = reasonLine("The factory", reasonText(f), false)
 	}
 	return s
@@ -1297,28 +1267,18 @@ func writerWords(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-// gateDiagnosis reads what a gate stop found past its bound.
-var gateDiagnosis = regexp.MustCompile(`past its bound of [^:]+: (.+)`)
-
-// gateShape reads the gate a stop names and its try.
-var gateShape = regexp.MustCompile(`stopped (\S+) \(attempt (\d+)\)`)
-
 func gateAsk(f Facts) string {
 	switch {
 	case f.Gate == ActivityWaitChecks && f.NoRunner:
 		return "No runner started the checks. How should the card go on?"
 	case f.Gate == ActivityWaitChecks:
 		return "The checks ran past their time limit. How should the card go on?"
-	case reviewStop(f):
+	case reviewRefused(f):
 		return "The review keeps raising findings on this card. How should it go on?"
-	case strings.HasPrefix(factString(f.Case, "reason"), leftQueue):
+	case f.Case.Facts[FactLeftQueue] == true:
 		return "The pull request left the merge queue with red checks. How should the card go on?"
 	}
-	step := "A step of the work"
-	if m := gateShape.FindStringSubmatch(factString(f.Case, "reason")); m != nil {
-		step = cmp.Or(gateWords[m[1]], step)
-	}
-	return step + " ran past its time limit. How should the card go on?"
+	return cmp.Or(gateWords[f.Gate], "A step of the work") + " ran past its time limit. How should the card go on?"
 }
 
 // gateWords name each long gate's step in plain words.
@@ -1342,19 +1302,19 @@ func gateStory(f Facts) Story {
 	// the supervisor's diagnosis of the trip is the supervisor's reason; a
 	// stop in the factory's own words is the stop's
 	writer := "The stop"
-	if gateDiagnosis.MatchString(cmp.Or(factString(f.Case, "face"), factString(f.Case, "reason"))) {
+	if factString(f.Case, FactDiagnosis) != "" {
 		writer = "The gate supervisor"
 	}
 	s.Reason = reasonLine(writer, reasonText(f), false)
 	return s
 }
 
-func reviewStop(f Facts) bool {
-	return strings.Contains(factString(f.Case, "face")+factString(f.Case, "reason"), reviewConcernsMark)
-}
+// reviewRefused says the gate stop's case is the refused review's: the
+// newest review of the head raised findings (FactReviewRefused).
+func reviewRefused(f Facts) bool { return f.Case.Facts[FactReviewRefused] == true }
 
 func gateAnswers(f Facts) []string {
-	keys := gateFaceAnswers(f.Gate, reviewStop(f))
+	keys := gateFaceAnswers(f.Gate, reviewRefused(f))
 	if len(holding(f, ActRerunChecks)) == 0 {
 		keys = slices.DeleteFunc(keys, func(key string) bool { return key == ActRerunChecks })
 	}

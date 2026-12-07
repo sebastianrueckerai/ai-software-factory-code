@@ -227,7 +227,7 @@ func TestHealPassLeavesAskedAndFreshlyParkedCards(t *testing.T) {
 	}
 	if _, err := g.s.Record(ctx, Event{Repository: "sf/r", TaskID: "t1420", IssueNumber: 1420, Kind: EventQuestionAsked,
 		Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"question": capAsk, "ask": capAsk,
-			"comment": int64(27020), "source": "cap", "reason": CapReached}}); err != nil {
+			"comment": int64(27020), "case_kind": string(CaseSessionCap), "reason": CapReached}}); err != nil {
 		t.Fatalf("Record t1420's ask: %v", err)
 	}
 	live, err := g.s.OpenCasesOf(ctx, "t1420")

@@ -12,6 +12,8 @@ var (
 	toInt                = factoryd.PgToInt
 	rung1Off             = factoryd.PgRung1Off
 	planCardFailedReason = factoryd.PgPlanCardFailedReason
+	restartStop          = factoryd.PgRestartStop
+	AgainRestart         = factoryd.AgainRestart
 )
 
 type tripAttempt = factoryd.PgTripAttempt
@@ -254,7 +256,6 @@ var (
 	CaseFindingsRepeated      = factoryd.CaseFindingsRepeated
 	CaseFromAsk               = factoryd.CaseFromAsk
 	CaseImageWait             = factoryd.CaseImageWait
-	CaseKindOf                = factoryd.CaseKindOf
 	CaseNoAnswer              = factoryd.CaseNoAnswer
 	CasePodNeverStarted       = factoryd.CasePodNeverStarted
 	CasePlatformFault         = factoryd.CasePlatformFault
@@ -273,7 +274,6 @@ var (
 	DayCapReached             = factoryd.DayCapReached
 	DeadlockAskMark           = factoryd.DeadlockAskMark
 	DecisionConfirm           = factoryd.DecisionConfirm
-	EscalationSource          = factoryd.EscalationSource
 	EventIssueClosed          = factoryd.EventIssueClosed
 	EventMergeDenied          = factoryd.EventMergeDenied
 	EventPlanQuestionAnswered = factoryd.EventPlanQuestionAnswered
@@ -385,6 +385,7 @@ type (
 	TaskUsage             = factoryd.TaskUsage
 	Timeline              = factoryd.Timeline
 	TripInput             = factoryd.TripInput
+	Stop                  = factoryd.Stop
 	TripOutcome           = factoryd.TripOutcome
 	Waker                 = factoryd.Waker
 	Workflows             = factoryd.Workflows

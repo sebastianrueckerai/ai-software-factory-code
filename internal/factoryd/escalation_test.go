@@ -583,8 +583,8 @@ func TestRunSessionParksAtTheMonthCap(t *testing.T) {
 	if res.Capped == nil || res.Capped.Decision != policy.RefusedMonthCap || res.Capped.Reason != refusal {
 		t.Fatalf("capped = %+v, want the month cap's refusal", res.Capped)
 	}
-	if got := EscalationSource(res.Reason); got != "month_cap" {
-		t.Fatalf("escalation source = %q, want month_cap", got)
+	if got := res.Kind; got != CaseMonthCap {
+		t.Fatalf("case kind = %q, want CaseMonthCap", got)
 	}
 	// a session the month cap did not refuse ends as before
 	runner, _, _ = newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
@@ -617,14 +617,14 @@ func TestRunSessionWaitsForTheDayCap(t *testing.T) {
 		", at the latest when the UTC day turns at 2026-10-15T00:00:00Z. Reset the day's count in the console's status panel, or raise the day cap in policy.yaml, to resume it sooner, or close the card."
 	run := &taskRun{}
 	reason, until := CapRefusalReason(*res.Capped), run.capUntil(*res.Capped)
-	if want := question + "\nthe gateway refused this task's spend (refused_day_cap): " + refusal; reason != want || !until.Equal(time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)) {
-		t.Fatalf("reason %q until %v, want %q until 2026-10-15 00:00 UTC", reason, until, want)
+	if want := question + "\nthe gateway refused this task's spend (refused_day_cap): " + refusal; reason.Reason != want || !until.Equal(time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("reason %q until %v, want %q until 2026-10-15 00:00 UTC", reason.Reason, until, want)
 	}
-	if got := EscalationQuestion(reason); got != question {
+	if got := EscalationQuestion(reason.Reason); got != question {
 		t.Fatalf("question row = %q, want %q", got, question)
 	}
-	if got := EscalationSource(reason); got != "day_cap" {
-		t.Fatalf("escalation source = %q, want day_cap", got)
+	if got := reason.Kind; got != CaseDayCap {
+		t.Fatalf("case kind = %q, want CaseDayCap", got)
 	}
 }
 
@@ -783,7 +783,7 @@ func TestRunSessionNamesACostHoldCrossing(t *testing.T) {
 			}
 			var run taskRun
 			run.remember("session", 13, res.Findings)
-			card := run.sessionCapCard(CapReached, res.Summary, nil)
+			card := run.sessionCapCard(CapReached, res.Summary, nil).Reason
 			if !strings.Contains(card, "\nlast: "+tc.want+"\n") || !strings.HasSuffix(card, "\n- session, attempt 13: "+line) {
 				t.Fatalf("card = %q, want the state as its last line and its newest finding", card)
 			}
@@ -810,8 +810,8 @@ func TestProjectCapRefusalEscalates(t *testing.T) {
 	if res.Capped == nil || res.Capped.Decision != policy.RefusedProjectCap || res.Capped.Reason != refusal {
 		t.Fatalf("capped = %+v, want the project cap's refusal", res.Capped)
 	}
-	if got := EscalationSource(res.Reason); got != "project_cap" {
-		t.Fatalf("escalation source = %q, want project_cap", got)
+	if got := res.Kind; got != CaseProjectCap {
+		t.Fatalf("case kind = %q, want CaseProjectCap", got)
 	}
 }
 
@@ -1064,7 +1064,8 @@ func TestAnEscalationsFactsStayTypedToTheFace(t *testing.T) {
 		Reason:         "The issue names no license, and the package cannot ship without one.",
 		Recommendation: "Apache-2.0, as every other package of the repository uses it.",
 		Choices:        []string{"MIT", "Apache-2.0"}, Choice: 2}
-	in := TripInput{TaskID: "t1", Reason: ask.reason() + "\n\nDetector: agent_escalation (the agent escalated)\nProgress: none", Choices: ask.Choices, Asked: ask.facts()}
+	in := TripInput{TaskID: "t1", Reason: ask.reason() + "\n\nDetector: agent_escalation (the agent escalated)\nProgress: none", Choices: ask.Choices, Kind: CaseAgentEscalate,
+		Asked: ask.facts()}
 	room := CaseFacts{Attempts: 1, SessionCap: 3, AgentTimeS: 600, AgentTimeCapS: 7200, SessionLeastS: 300, BudgetEUR: 2, LeftEUR: 1.5, FloorEUR: 0.3}
 	c, err := TripCase(card, room, in, func(s string) string { return s })
 	if err != nil || c.Kind != CaseAgentEscalate {

@@ -235,7 +235,7 @@ func TestOneSendCarriesTheDecisionTheRoomAndTheNote(t *testing.T) {
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET ceiling_eur = 10 WHERE id = 't1'`); err != nil {
 		t.Fatal(err)
 	}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	if _, err := g.r.Act(ctx, ActInput{TaskID: "t1", CaseID: out.CaseID, By: "sebastian", Via: ViaConsole, Rung: 3,
 		Res: Resolution{Action: ActHandover, Args: map[string]any{"model": "same"}, Room: &RoomAsk{Sessions: 1, Money: true}, Note: "go on with the cache"}}); err != nil {

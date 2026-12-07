@@ -21,11 +21,14 @@ type PgTaskRun = taskRun
 // PgSessionCapCard and PgPlannerTimeCard run the taskRun's unexported card
 // writers, for the moved cases_events test that reads the kind their reasons
 // open.
-func (t *taskRun) PgSessionCapCard(head, last string, findings []string) string {
+func (t *taskRun) PgSessionCapCard(head, last string, findings []string) Stop {
 	return t.sessionCapCard(head, last, findings)
 }
 
-func (t *taskRun) PgPlannerTimeCard(u TaskUsage) string { return t.plannerTimeCard(u) }
+func (t *taskRun) PgPlannerTimeCard(u TaskUsage) Stop { return t.plannerTimeCard(u) }
+
+// PgRestartStop is the stop a restarted run asks again.
+var PgRestartStop = restartStop
 
 // PgReplanText and PgReplanClosers alias the replan's unexported text and
 // closing steps, for the moved rung 2 test that cuts a replan.

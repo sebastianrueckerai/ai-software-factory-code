@@ -265,11 +265,39 @@ of the nodes needs their admin key, which no agent holds. The table names two
 more exceptions: an agent's request to its issue's author
 (`agent_request_info`), whose answer alone the card's wait takes, and the
 ask of a plan whose card a human closed with promises open (`plan_held`),
-which only a human settles. Every case opens `open`, and only one door
-(`ToHuman`) moves a case to the human: it passes a case a rung 1 or rung 2
-step stands on, an exception's kind, or a case whose rung 0 step marks it
-not judged, and refuses any other, naming the case, its kind and that it
-climbs first. The monitor flags a case at the human that the door
+which only a human settles. A case's kind is named by the code that
+words its stop: a run's stop passes its kind and the facts of that kind
+to the trip (`TripInput.Kind`), and a trip that names no kind opens no
+case. An ask row that names no case carries its kind (`case_kind`), or
+the source of a factory human card, whose kind the source names. An ask
+that names a case that ended takes that case's kind. A run's restart and
+the heal pass ask a card's question again through a trip marked as asking
+again (`asked_again`: `restart` or `askless`), which takes the kind and the
+facts of the case it asks again, or `other` when the card asked nothing.
+
+Beside its kind, a stop sets the facts its readers need, and no reader takes
+a fact out of its words: the gate a gate stop stopped with its try, its bound
+and its diagnosis (`gate`, `attempt`, `bound`, `diagnosis`), the refused
+review its face offers to overrule (`review_refused`, from the review's
+verdict on the head), the sessions in a row a stop counts (`in_a_row`), the
+time cap a check-in stopped at (`cap`), whether a failed check-in's ask is
+the cap's own, whose answer buys the session, or a repeat's, whose answer
+checks the head again (`at_cap`), the tool card an image wait waits for
+(`tool_card`, `tool`), a red head's leaving the merge queue (`left_queue`),
+a model the floor cannot price (`floor_unread`), the cap a wait ends on by
+itself (`cap_resumes`) and a cap that refused a session's first call
+(`cap_at_call`). A push the card's line bound refused is a typed result of
+the session (`OverBound`: the lines over the bound, and the bound). A run
+that starts again reads its last ask from its case: `Reconcile` returns the
+stop (`RunState.Ask`) as the case's kind and its stop facts, and the run
+routes the answer on them. A run that started before the change `typed-ask`
+reads the words its history holds (`internal/factoryd/before_typed_ask.go`).
+That file goes, and the change id is pinned, when no run from before is
+open.
+Every case opens `open`, and only one door (`ToHuman`) moves a case to the human: it
+passes a case a rung 1 or rung 2 step stands on, an exception's kind, or
+a case whose rung 0 step marks it not judged, and refuses any other,
+naming the case, its kind and that it climbs first. The monitor flags a case at the human that the door
 would refuse (`faced_unjudged`), and that flag's case is the human's,
 since only a commit fixes the door.
 

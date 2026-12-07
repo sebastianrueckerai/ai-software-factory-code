@@ -472,8 +472,10 @@ func TestAGateStopSuggestsTheAnswerItsRecommendationNames(t *testing.T) {
 		c := x.c
 		c.Facts = maps.Clone(c.Facts)
 		d := factoryd.GateDecision{Diagnosis: "the review hangs", Recommendation: rec, Answer: answer}
-		c.Facts["reason"] = factoryd.GateStopReason(factoryd.GateTrip{Activity: factoryd.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}, d)
-		c.Facts[factoryd.FactAsked] = *factoryd.GateAsked(d)
+		stop := factoryd.GateStopReason(factoryd.GateTrip{Activity: factoryd.ActivityModelReview, Attempt: 3, Bound: 20 * time.Minute}, d)
+		maps.Copy(c.Facts, stop.Facts)
+		c.Facts["reason"] = stop.Reason
+		c.Facts[factoryd.FactAsked] = *factoryd.GateAsked(d) // rec names one, so the facts are never nil
 		delete(c.Facts, "face")
 		f := x.facts
 		f.Case, f.Recommend = c, factoryd.Recommendation{}
@@ -721,6 +723,7 @@ func TestAnAgentsQuestionAtEveryCapIsTheCapsFace(t *testing.T) {
 	capWait := func(decision string) func(*factoryd.CaseFacts) {
 		return func(f *factoryd.CaseFacts) {
 			f.CapWait, _, _ = strings.Cut(factoryd.CapWaitReason(decision, "the gateway refused the spend", "state", time.Now().Add(time.Hour)), "\n")
+			f.CapDecision = decision
 		}
 	}
 	wait := []string{"Not now", "End the card"}
@@ -1221,7 +1224,7 @@ func TestDeathLinesReadPlainly(t *testing.T) {
 			t.Errorf("%q: %v", r.Short(), faults)
 		}
 	}
-	if ask := factoryd.PlatformEndedReason(records[:3]); len(facefixtures.HumanFaults(ask)) > 0 {
+	if ask := factoryd.PlatformEndedReason(records[:3]).Reason; len(facefixtures.HumanFaults(ask)) > 0 {
 		t.Errorf("%q: %v", ask, facefixtures.HumanFaults(ask))
 	}
 }

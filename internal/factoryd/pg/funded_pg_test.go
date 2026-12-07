@@ -57,11 +57,11 @@ func TestTheFirstRaiseOpensTheSessionOnEveryCent(t *testing.T) {
 			for budget := 100; budget <= 130; budget++ {
 				for spent := budget - 90; spent <= budget+10; spent++ {
 					set(budget, spent)
-					why, err := r.SessionFunded(ctx, "t-grid", model)
+					floor, err := r.Funding(ctx, "t-grid", model)
 					if err != nil {
 						t.Fatal(err)
 					}
-					if why == "" {
+					if floor.Why == "" {
 						continue
 					}
 					refused++
@@ -72,12 +72,12 @@ func TestTheFirstRaiseOpensTheSessionOnEveryCent(t *testing.T) {
 					if own, _, err := s.Free(ctx, policy.HoldRequest{TaskID: "t-grid"}); err != nil || own.Free() != card.Left() {
 						t.Fatalf("%s budget %d spent %d hold %v: the floor reads %v free, the ask %v: %v", model, budget, spent, hold, own.Free(), card.Left(), err)
 					}
-					raise := firstRaise(t, r, card, why, model)
+					raise := firstRaise(t, r, card, floor.Why, model)
 					set(budget+int(raise*100+0.5), spent)
-					if again, err := r.SessionFunded(ctx, "t-grid", model); err != nil || again != "" {
+					if floor, err := r.Funding(ctx, "t-grid", model); err != nil || floor.Why != "" {
 						failed++
 						if failed <= 5 {
-							t.Errorf("%s budget %.2f spent %.2f hold %v: raised %.2f, still refused: %v", model, float64(budget)/100, float64(spent)/100, hold, raise, strings.SplitN(again, "\n", 3)[len(strings.SplitN(again, "\n", 3))-1])
+							t.Errorf("%s budget %.2f spent %.2f hold %v: raised %.2f, still refused: %v", model, float64(budget)/100, float64(spent)/100, hold, raise, strings.SplitN(floor.Why, "\n", 3)[len(strings.SplitN(floor.Why, "\n", 3))-1])
 						}
 					}
 				}
@@ -146,16 +146,16 @@ func TestTheFirstRaiseOpensTheSessionOffTheCentGrid(t *testing.T) {
 		if err != nil || own.Free() != card.Left() || card.Left() != tc.left {
 			t.Fatalf("%+v: the floor reads %v free, the ask %v, want %v: %v", tc, own.Free(), card.Left(), tc.left, err)
 		}
-		why, err := r.SessionFunded(ctx, "t-off", "factory/small")
-		if err != nil || why == "" {
-			t.Fatalf("%+v: the session is not refused at the floor: (%q, %v)", tc, why, err)
+		floor, err := r.Funding(ctx, "t-off", "factory/small")
+		if err != nil || floor.Why == "" {
+			t.Fatalf("%+v: the session is not refused at the floor: (%q, %v)", tc, floor.Why, err)
 		}
-		raise := firstRaise(t, r, card, why, "factory/small")
+		raise := firstRaise(t, r, card, floor.Why, "factory/small")
 		if _, err := s.DB().ExecContext(ctx, `UPDATE tasks SET budget_eur = budget_eur + $1::numeric WHERE id = 't-off'`, strconv.FormatFloat(raise, 'f', 2, 64)); err != nil {
 			t.Fatal(err)
 		}
-		if again, err := r.SessionFunded(ctx, "t-off", "factory/small"); err != nil || again != "" {
-			t.Errorf("%+v: raised %.2f, still refused: (%q, %v)", tc, raise, again, err)
+		if floor, err := r.Funding(ctx, "t-off", "factory/small"); err != nil || floor.Why != "" {
+			t.Errorf("%+v: raised %.2f, still refused: (%q, %v)", tc, raise, floor.Why, err)
 		}
 	}
 }

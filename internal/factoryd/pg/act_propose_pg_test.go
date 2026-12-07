@@ -67,7 +67,7 @@ func TestRung2ProposesAtAssistedAndManual(t *testing.T) {
 			g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 			g.atAutonomy(state)
 			g.chat.answers = []CheckinResponse{g.handUp(t)}
-			out := g.trip(t, tripCap)
+			out := g.trip(t, tripCapStop)
 			g.settle()
 			res, err := g.r.Act(context.Background(), ActInput{TaskID: "t1", CaseID: out.CaseID, By: ChatUser, Via: ViaChat, Rung: 2,
 				Res: Resolution{Action: ActExtend, Args: map[string]any{"sessions": 2, "money": false}, Note: leaky}, Found: leaky})
@@ -121,7 +121,7 @@ func TestRung2RunsAtAutonomousAndFullAuto(t *testing.T) {
 			g.atAutonomy(state)
 			g.atSessionCap(t)
 			g.chat.answers = []CheckinResponse{g.handUp(t)}
-			out := g.trip(t, tripCap)
+			out := g.trip(t, tripCapStop)
 			g.settle()
 			if _, err := g.r.Act(context.Background(), ActInput{TaskID: "t1", CaseID: out.CaseID, By: ChatUser, Via: ViaChat, Rung: 2,
 				Res: Resolution{Action: ActExtend, Args: map[string]any{"sessions": 1}, Note: "one more"}}); err != nil {
@@ -136,12 +136,15 @@ func TestRung2RunsAtAutonomousAndFullAuto(t *testing.T) {
 
 const policyClassReason = "check-in: " + CheckPolicyClass + ": the change touches a migration"
 
+// policyClassStop is the stop of policyClassReason, a policy class's.
+var policyClassStop = Stop{Reason: policyClassReason, Kind: CasePolicyClass, Facts: map[string]any{"reason_kind": CheckPolicyClass}}
+
 // A policy class on a green, approved head goes to its merge approval at
 // rung 0, resolved with route_approval and no ask.
 func TestPolicyClassOnAnApprovedHeadRoutesToApproval(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	g.atHead(t, true)
-	out := g.trip(t, policyClassReason)
+	out := g.trip(t, policyClassStop)
 	c := caseByID(t, g.s, out.CaseID)
 	if c.Kind != CasePolicyClass || out.Resolution == nil || out.Resolution.Action != ActRouteApproval || c.Status != CaseResolved || len(g.asks(t)) != 0 {
 		t.Fatalf("case %s %s, outcome %+v, asks %d; want a policy class resolved by route_approval", c.Kind, c.Status, out.Resolution, len(g.asks(t)))
@@ -155,7 +158,7 @@ func TestPolicyClassOnAnApprovedHeadRoutesToApproval(t *testing.T) {
 func TestPolicyClassFacesWithRung2sAnalysisOnly(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	g.forge.checks["h2"] = "pending"
-	out := g.trip(t, policyClassReason)
+	out := g.trip(t, policyClassStop)
 	g.settle()
 	if out.Rung != 2 || g.chat.calls != 0 {
 		t.Fatalf("outcome %+v, rung 1 calls %d; want rung 2 on the case, rung 1 asked nothing", out, g.chat.calls)
@@ -297,13 +300,13 @@ func TestFacedUnjudgedReachesTheHumanWithRung2sAnalysisOnly(t *testing.T) {
 // no rung 2 step.
 func TestSkippedRung1KindsMeetTheSpentJudgmentBudget(t *testing.T) {
 	for name, tc := range map[string]struct {
-		reason string
+		stop   Stop
 		judged bool
 	}{
 		"a closed dependency": {DepEndedReason(Dependency{TaskID: "dep1", Issue: 1451, Key: "api", Status: "closed"}), false},
-		"a policy class":      {policyClassReason, true},
+		"a policy class":      {policyClassStop, true},
 	} {
-		reason := tc.reason
+		stop := tc.stop
 		t.Run(name, func(t *testing.T) {
 			g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 			g.forge.checks["h2"] = "pending" // a policy class on a green head routes to its approval at rung 0
@@ -321,7 +324,7 @@ func TestSkippedRung1KindsMeetTheSpentJudgmentBudget(t *testing.T) {
 			if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET spent_eur = budget_eur WHERE id = $1`, chat.ID); err != nil {
 				t.Fatal(err)
 			}
-			out := g.trip(t, reason)
+			out := g.trip(t, stop)
 			c := caseByID(t, g.s, out.CaseID)
 			want := fmt.Sprintf("not judged, judgment budget spent: the chat task %s has 0.00 of 10.00 EUR left", chat.ID)
 			if tc.judged {
@@ -351,7 +354,7 @@ func TestSkippedRung1KindsMeetTheSpentJudgmentBudget(t *testing.T) {
 func TestPolicyClassOnAHeadWithConcernsRoutesToApproval(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
 	g.atHead(t, false)
-	out := g.trip(t, policyClassReason)
+	out := g.trip(t, policyClassStop)
 	c := caseByID(t, g.s, out.CaseID)
 	if c.Kind != CasePolicyClass || out.Resolution == nil || out.Resolution.Action != ActRouteApproval || c.Status != CaseResolved || len(g.asks(t)) != 0 {
 		t.Fatalf("case %s %s, outcome %+v, asks %d; want a policy class resolved by route_approval", c.Kind, c.Status, out.Resolution, len(g.asks(t)))

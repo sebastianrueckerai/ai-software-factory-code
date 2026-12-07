@@ -110,9 +110,10 @@ func WithdrawnRow(c Case, reason string, said Moments) map[string]any {
 // the live case it asks again, and tells whether it opened one. An ask
 // that names its case (the face) puts that case at the human through the
 // door with its comment and appends the human's step, while the case is
-// live and the asking card's. One that names none, another card's case or
-// a case that ended goes by its words, but a plan's face whose case ended
-// opens none: its answer ended it. Every case opens open at rung 0, due at
+// live and the asking card's. One that names another card's case or a
+// case that ended takes that case's kind, one that names none its row's
+// (CaseFromAsk), but a plan's face whose case ended opens none: its answer
+// ended it. Every case opens open at rung 0, due at
 // the row, with no step: it climbs to its face. One the factory answered as
 // it asked it (settled) has no wake, for that answer comes in the same
 // filing. An ask that reaches the human at its opening (asksAtOnce) has no
@@ -129,8 +130,8 @@ func askCase(ctx context.Context, tx *sql.Tx, e Event) (bool, error) {
 					return false, err
 				}
 				step := CaseStep{CaseID: int64(id), Rung: 3, Actor: FactoryDecider, CommentID: int64(comment)}
-				if reason, _ := e.Detail["reason"].(string); askedAgain(reason) {
-					step.Found = askedAgainFound(reason)
+				if again, _ := e.Detail["asked_again"].(string); again != "" {
+					step.Found = askedAgainFound(again)
 				}
 				_, err = appendCaseStep(ctx, tx, step)
 				return false, err
@@ -141,6 +142,14 @@ func askCase(ctx context.Context, tx *sql.Tx, e Event) (bool, error) {
 		}
 		if revision, _ := toInt(e.Detail["revision"]); revision > 0 {
 			return false, nil
+		}
+		var named CaseKind
+		if err := tx.QueryRowContext(ctx, `SELECT kind FROM cases WHERE id = $1`, id).Scan(&named); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+		if named != "" {
+			e.Detail = maps.Clone(e.Detail)
+			e.Detail["case_kind"] = string(named)
 		}
 	}
 	t, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM tasks WHERE id = $1`, e.TaskID).Scan)
@@ -163,12 +172,12 @@ func askCase(ctx context.Context, tx *sql.Tx, e Event) (bool, error) {
 	}
 	comment, _ := toInt(e.Detail["comment"])
 	step := CaseStep{Rung: 3, Actor: FactoryDecider, CommentID: int64(comment)}
-	reason, _ := e.Detail["reason"].(string)
-	healed := askedAgain(reason)
+	again, _ := e.Detail["asked_again"].(string)
+	healed := again != ""
 	if healed {
 		// a question asked again in other words: its step goes to the
 		// card's live ask, whatever that ask's key
-		step.Found = askedAgainFound(reason)
+		step.Found = askedAgainFound(again)
 		live, err := newestAskCase(ctx, tx, t.ID)
 		if err != nil {
 			return false, err
@@ -257,10 +266,12 @@ func jsonStamp(id int64) string { return fmt.Sprintf(`{"case_id": %d}`, id) }
 // budget.
 var cardMoneyKinds = []CaseKind{CaseSessionCap, CaseAgentTimeCap, CaseBudgetFloor, CaseCheckinShare, CaseCheckinFailed}
 
-// caseFromAsk maps question_asked event e of task t to the case it opens
+// CaseFromAsk maps question_asked event e of task t to the case it opens
 // or appends to, open; head is the task's newest gate head, "" for none. A
 // plan question's case keys on its words and its revision, which its answer
-// finds it by: a later revision asking the same words opens its own.
+// finds it by: a later revision asking the same words opens its own. Any
+// other ask's kind is the one its row names (case_kind), else its source's
+// (caseSourceKinds), else other.
 func CaseFromAsk(t Task, e Event, head string) (Case, error) {
 	ask := askSentence(e)
 	if strings.TrimSpace(ask) == "" {
@@ -277,9 +288,10 @@ func CaseFromAsk(t Task, e Event, head string) (Case, error) {
 	case revision > 0:
 		kind, head = CasePlanQuestion, planHead(revision)
 	default:
-		var named map[string]any
-		kind, named = CaseKindOf(str("source"), cmp.Or(str("reason"), ask))
-		maps.Copy(facts, named)
+		kind = CaseKind(str("case_kind"))
+		if kind == "" {
+			kind = cmp.Or(caseSourceKinds[str("source")], CaseOther)
+		}
 		kind = HumanCardKind(kind, t)
 	}
 	c := Case{TaskID: t.ID, Repository: t.Repository, Kind: kind, StateKey: caseStateKey(kind, ask, head), Status: CaseOpen, Problem: ask, Facts: facts}
@@ -289,7 +301,9 @@ func CaseFromAsk(t Task, e Event, head string) (Case, error) {
 	return c, nil
 }
 
-// caseSourceKinds are the case kinds an ask's source names on its own.
+// caseSourceKinds are the case kinds of the asks whose row names its
+// source and no kind: the factory's own human cards, and the rows written
+// before every ask named its kind.
 var caseSourceKinds = map[string]CaseKind{
 	"budget": CaseBudgetFloor, SourceMonthCap: CaseMonthCap, "project_cap": CaseProjectCap, "day_cap": CaseDayCap,
 	"provider": CaseProviderRefused, "queue": CaseGateStop, "capacity": CasePodNeverStarted, "no_answer": CaseNoAnswer,
@@ -298,67 +312,6 @@ var caseSourceKinds = map[string]CaseKind{
 	SourceChatBudget: CaseJudgmentBudget, SourceProductionHeld: CaseRollHeld, SourceConfig: CaseConfigRefused, SourceStillRed: CaseRedMain,
 	SourceFreezeCard: CaseProviderFreeze, "platform": CasePlatformFault, SourcePlatformDeaths: CasePlatformDeaths,
 	SourceProviderOutage: CaseProviderOutage,
-}
-
-// CaseKindOf maps the ask's source and reason prefixes to a CaseKind,
-// with the facts the reason names: a check-in's reason kind, a stopped
-// gate.
-func CaseKindOf(source, reason string) (CaseKind, map[string]any) {
-	switch source {
-	case "cap":
-		if AtTimeStop(reason) {
-			return CaseAgentTimeCap, nil
-		}
-		return CaseSessionCap, nil
-	case "supervisor":
-		switch {
-		case failedLabelOf(reason) != "":
-			return CaseCheckinFailed, map[string]any{"reason_kind": failedLabelOf(reason)}
-		case strings.Contains(reason, DeadlockAskMark):
-			return CaseFindingsRepeated, nil
-		case strings.HasPrefix(reason, CheckinSpendAsk):
-			return CaseCheckinShare, nil
-		case strings.HasPrefix(reason, "check-in: "):
-			kind, _, _ := strings.Cut(strings.TrimPrefix(reason, "check-in: "), ":")
-			if kind == CheckPolicyClass {
-				return CasePolicyClass, map[string]any{"reason_kind": kind}
-			}
-			return CaseCheckinHuman, map[string]any{"reason_kind": kind}
-		case strings.HasPrefix(reason, GateStopped):
-			gate, _, _ := strings.Cut(strings.TrimPrefix(reason, GateStopped), " ")
-			return CaseGateStop, map[string]any{"gate": gate}
-		case strings.HasPrefix(reason, screeningAsks):
-			return CaseScreeningSuspect, nil
-		case strings.HasPrefix(reason, "dependency #"):
-			return CaseDependencyClosed, nil
-		}
-	}
-	if kind, ok := caseSourceKinds[source]; ok {
-		return kind, nil
-	}
-	return CaseOther, nil
-}
-
-// failedLabelOf is the failure kind of a failed check-in's ask: its own
-// label, or for a stop recorded before the labels the cap its text names
-// or an unreadable answer, "" for any other ask.
-func failedLabelOf(reason string) string {
-	for _, k := range []string{CheckTimeCap, CheckCallCap, CheckUnreadable} {
-		if strings.HasPrefix(reason, "check-in: "+k+":") {
-			return k
-		}
-	}
-	switch {
-	case strings.Contains(reason, DeadlockAskMark):
-		return ""
-	case checkinCapStopOf(reason) == checkinTimeCapStop:
-		return CheckTimeCap
-	case checkinCapStopOf(reason) == checkinCallCapStop:
-		return CheckCallCap
-	case strings.HasPrefix(reason, "check-in: ") && strings.Contains(reason, ": check-in answer unreadable: "):
-		return CheckUnreadable
-	}
-	return ""
 }
 
 // caseStateKey is sha256(kind + "|" + normalised ask)[:16], plus "@" +

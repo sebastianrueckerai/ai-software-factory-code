@@ -39,8 +39,8 @@ func TestSpentJudgmentBudgetFacesTheHumanUnjudged(t *testing.T) {
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET required_capabilities = '["coder"]'::jsonb, size = 'medium' WHERE id = 't2'`); err != nil {
 		t.Fatal(err)
 	}
-	a := g.trip(t, tripCap)
-	b, err := g.r.OpenTrip(ctx, TripInput{TaskID: "t2", Reason: tripCap}, tripAttempt{N: 1})
+	a := g.trip(t, tripCapStop)
+	b, err := g.r.OpenTrip(ctx, TripInput{TaskID: "t2", Reason: tripCap, Kind: CaseSessionCap}, tripAttempt{N: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestRung1PerCardCountSendsTheCaseToRung2(t *testing.T) {
 			}
 		}
 	}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	if out.Rung != 2 || g.chat.calls != 0 || len(g.forge.comments) != 0 || len(g.rows(t, EventCaseClimbed)) != 1 {
 		t.Fatalf("outcome %+v, %d conversations, %d comments; want rung 2 and no conversation of rung 1", out, g.chat.calls, len(g.forge.comments))
@@ -134,7 +134,7 @@ func TestRung1PerCardCountFollowsPolicy(t *testing.T) {
 		}
 	}
 	g.chat.answers = []CheckinResponse{g.handUp(t)}
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	g.settle()
 	if g.chat.calls != 1 || out.Rung != 1 {
 		t.Fatalf("outcome %+v, %d conversations; want the seventh to run", out, g.chat.calls)
@@ -153,7 +153,7 @@ func TestJudgmentBudgetSpentBelowOneCall(t *testing.T) {
 		if _, err := g.s.PgDB().ExecContext(context.Background(), `UPDATE tasks SET spent_eur = budget_eur - $2 WHERE id = $1`, chat.ID, left); err != nil {
 			t.Fatal(err)
 		}
-		out := g.trip(t, tripCap)
+		out := g.trip(t, tripCapStop)
 		g.settle()
 		if got := out.Rung == 3 && g.chat.calls == 0; got != spent {
 			t.Errorf("left %v: outcome %+v, %d conversations; spent = %v want %v", left, out, g.chat.calls, got, spent)
@@ -173,7 +173,7 @@ func TestRungsSkipACaseWhileTheMonthCapRefusesTheirCall(t *testing.T) {
 		v := g.r.PgCfg().Policy()
 		v.Document.Budget.MonthEUR = monthEUR
 		g.r.PgSetPolicy(func() policy.Version { return v })
-		out := g.trip(t, monthCapReached+" for 2026-11")
+		out := g.trip(t, Stop{Reason: monthCapReached + " for 2026-11", Kind: CaseMonthCap})
 		g.settle()
 		c := caseByID(t, g.s, out.CaseID)
 		two := g.stepsOfRung(t, c.ID, 2)
@@ -314,7 +314,7 @@ func TestFailedMoneyCardDoesNotHoldTheFace(t *testing.T) {
 	dead := &Forgejo{BaseURL: "http://127.0.0.1:1", BotUser: "factory-agent", BotPassword: "pw"}
 	g.r.ChatBudget = &ChatBudgetCards{Store: projectStore{g.s}, Forgejo: dead, Timeline: g.r.PgTimeline()}
 	chat := g.spendChat(t)
-	out := g.trip(t, tripCap)
+	out := g.trip(t, tripCapStop)
 	if out.Rung != 3 || out.Comment == 0 {
 		t.Fatalf("outcome %+v, want the face", out)
 	}
@@ -429,7 +429,7 @@ func TestUnreadJudgmentBudgetEndToEnd(t *testing.T) {
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET required_capabilities = '["coder"]'::jsonb WHERE id = 't3'`); err != nil {
 		t.Fatal(err)
 	}
-	out, err := g.r.OpenTrip(ctx, TripInput{TaskID: "t3", Reason: tripCap}, tripAttempt{N: 1})
+	out, err := g.r.OpenTrip(ctx, TripInput{TaskID: "t3", Reason: tripCap, Kind: CaseSessionCap}, tripAttempt{N: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

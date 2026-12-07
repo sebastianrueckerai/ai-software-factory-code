@@ -209,13 +209,11 @@ const (
 	AnswerGo          = "go"
 )
 
-// The marks a stop's reason carries where it names an owner decision:
-// the deadlock headline (the repeat guard, workflow.go) and a refused
-// review's line in the work state (workStateLines). A stop that carries
-// one offers the decision as the exits.
+// DeadlockAskMark is the mark a repeated check-in's stop carries where it
+// names an owner decision (the repeat guard, workflow.go): a stop that
+// carries it offers the decision as the exits.
 const (
-	DeadlockAskMark    = "No reply can change this"
-	reviewConcernsMark = "review: concerns"
+	DeadlockAskMark = "No reply can change this"
 )
 
 // HumanQuestion is the question a human card asks. Source names what
@@ -251,12 +249,13 @@ const (
 	CapTime    = "time"
 )
 
-// QuestionCap is the cap escalation names, "" for none.
-func QuestionCap(escalation string) string {
-	switch {
-	case AtTimeStop(escalation):
+// AskCap is the cap the ask of a case of kind stops at, "" for none: the
+// agent time's (an agent's cap, or a planner's), else a session's.
+func AskCap(kind CaseKind) string {
+	switch kind {
+	case CaseAgentTimeCap:
 		return CapTime
-	case AtSessionCap(escalation):
+	case CaseSessionCap:
 		return CapSession
 	}
 	return ""

@@ -222,8 +222,12 @@ func TestWorkflowReplaysAHistoryRecordedBeforeTheCheckinDecisionUnchanged(t *tes
 			}
 			continue
 		}
-		// the recording predates the removal of TaskUsage.ExtraLines
-		if want := strings.Replace(inputs[i], `"ExtraLines":0,`, "", 1); gotInputs[i] != want {
+		// the recording predates the removal of TaskUsage.ExtraLines, and
+		// its trip names no kind: by hand, a check-in's stop under the
+		// label gate is a check-in that hands the card up, of reason kind gate
+		want := strings.NewReplacer(`"ExtraLines":0,`, "",
+			`"Kind":"","StateKey":"","Extra":null`, `"Kind":"checkin_human","StateKey":"","Extra":{"reason_kind":"gate"}`).Replace(inputs[i])
+		if gotInputs[i] != want {
 			t.Fatalf("activity %d (%s): the replay recorded\n%s\nthe recording\n%s", i+1, a, gotInputs[i], want)
 		}
 	}
@@ -265,9 +269,11 @@ func TestReplayHumanWaitQueueBefore(t *testing.T) {
 	}
 	for i := range got {
 		// a replay does not compare activity input; the gate's input ends in the checked head, empty on these runs,
-		// and the workflow writes its lines on why a human decides in today's words
+		// the workflow writes its lines on why a human decides in today's words, and its trip names its kind
+		// and its gate's try, bound and diagnosis: by hand, the gate supervisor's stop of GateCriteria
 		want := strings.NewReplacer(`"ExtraLines":0,`, "", "risk class normal is requires_approval", "risk class normal needs a human's approval",
-			"a strict improvement with no drawback: does what the brief asks", "a strict improvement with no drawback").Replace(inputs[i])
+			"a strict improvement with no drawback: does what the brief asks", "a strict improvement with no drawback",
+			`"Kind":"","StateKey":"","Extra":null`, `"Kind":"gate_stop","StateKey":"","Extra":{"attempt":1,"bound":"15m0s","diagnosis":"the criteria gate ran past its bound","gate":"GateCriteria"}`).Replace(inputs[i])
 		switch {
 		case got[i] == ActivityGateCriteria:
 			want += "\n\"\""

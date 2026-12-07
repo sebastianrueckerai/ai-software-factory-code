@@ -52,8 +52,10 @@ const (
 // faces it once rung 2 handed it up: the case opens as OpenTrip opens it, or
 // for a restart the card's newest live ask takes the ask, a step of rung 2
 // hands it up, and the face is production's (Face). No rung runs.
-func (r *Runner) PgFaceStop(ctx context.Context, taskID, reason string, choices []string) (int64, error) {
-	return r.pgFace(ctx, TripInput{TaskID: taskID, Reason: reason, Choices: choices})
+func (r *Runner) PgFaceStop(ctx context.Context, taskID string, s Stop, choices []string) (int64, error) {
+	in := s.Input()
+	in.TaskID, in.Choices = taskID, choices
+	return r.pgFace(ctx, in)
 }
 
 // PgFaceAsk is PgFaceStop of an agent's escalation a, its facts typed on
@@ -63,13 +65,12 @@ func (r *Runner) PgFaceAsk(ctx context.Context, taskID string, a AgentAsk) (int6
 }
 
 func (r *Runner) pgFace(ctx context.Context, in TripInput) (int64, error) {
-	taskID, reason, choices := in.TaskID, in.Reason, in.Choices
-	t, _, err := r.task(ctx, taskID)
+	t, _, err := r.task(ctx, in.TaskID)
 	if err != nil {
 		return 0, err
 	}
 	var c Case
-	if reason == HealedReason {
+	if in.Again != "" {
 		c, err = r.store.NewestAskCase(ctx, t.ID)
 	} else {
 		var f CaseFacts
@@ -85,6 +86,6 @@ func (r *Runner) pgFace(ctx context.Context, in TripInput) (int64, error) {
 	if _, err := r.store.AppendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 2, Actor: ChatUser, Outcome: StepHandedUp}); err != nil {
 		return 0, err
 	}
-	out, err := r.Face(ctx, t, c, reason, replyNext(reason), choices, nil)
+	out, err := r.Face(ctx, t, c, Stop{Reason: in.Reason, Asked: in.Asked, Again: in.Again}, replyNext(c), in.Choices, nil)
 	return out.Comment, err
 }

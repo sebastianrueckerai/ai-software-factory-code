@@ -390,8 +390,8 @@ which the API server signs into the token; factoryd's calls and every
 other row have none. A model call's row also keeps when its hold was
 taken (`held_at`, its start) and the output it asked for (`want_out`).
 One floor reads this math before a session, at the free task, day,
-month and project headroom (roadmap 243): `SessionFunded` (every
-session's start, the console's answer and its Fund action) needs a session's opening:
+month and project headroom (roadmap 243): `Funding` (every session's start,
+the console's answer and its Fund action) needs a session's opening:
 every call that started before its first one ended, each priced as the
 hold prices it for the task on its own alias with its asked output,
 summed, the largest of the newest 20 sessions' openings on the alias (on

@@ -686,7 +686,7 @@ func agentDocCaseCheckin(ctx context.Context, gwURL string, v policy.Version, hc
 		return nil, fmt.Errorf("agentdoc: the policy names no %s model for class %v", policy.PurposeCheckin, agentDocClasses)
 	}
 	c := Case{ID: 4, TaskID: agentDocTask, Repository: "owner/name", Kind: CaseGateStop, Status: CaseOpen,
-		Facts: map[string]any{"gate": "review", "reason": reviewConcernsMark}}
+		Facts: map[string]any{"gate": "review", FactReviewRefused: true}}
 	c.Problem = CaseFaces[CaseGateStop].Ask(Facts{Case: c})
 	f := CaseFacts{Kind: CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, AgentTimeCapS: 3600,
 		BudgetEUR: 5, SpentEUR: 1, LeftEUR: 4, FloorEUR: 0.3, CeilingEUR: 7, MonthLeftEUR: 40, PROpen: true, Head: "c1", Checks: "green",

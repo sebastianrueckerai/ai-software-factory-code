@@ -15,7 +15,9 @@ func (a AgentAsk) PgReason() string { return a.reason() }
 // PgTrip is the trip of an agent's ask a on card taskID, its facts typed
 // as the session hands them on.
 func (a AgentAsk) PgTrip(taskID string) TripInput {
-	return TripInput{TaskID: taskID, Reason: a.reason(), Choices: a.Choices, Asked: a.facts()}
+	in := a.Stop().Input()
+	in.TaskID, in.Choices = taskID, a.Choices
+	return in
 }
 
 func (r *Runner) PgRequestLock(id string) *sync.Mutex { return r.requestLock(id) }

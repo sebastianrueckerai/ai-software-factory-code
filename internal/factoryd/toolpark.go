@@ -686,16 +686,16 @@ const (
 )
 
 // ImageWaitAsk is the question of park p after imageWait.
-func ImageWaitAsk(p ImagePark) string {
+func ImageWaitAsk(p ImagePark) Stop {
 	if p.ToolTask == "" {
-		return fmt.Sprintf(ImageWaited+"%[1]s, which has no pin in force: is its build stuck, or is it no longer declared?\n"+
+		return Stop{Kind: CaseImageWait, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which has no pin in force: is its build stuck, or is it no longer declared?\n"+
 			"Why: the card names image %[1]s and starts once the factory pins it.\n"+
-			"Recommendation: see that %[2]s declares %[1]s and the image builds; answer to try the session again, or close this issue to end the card.", p.Target, imagesPath)
+			"Recommendation: see that %[2]s declares %[1]s and the image builds; answer to try the session again, or close this issue to end the card.", p.Target, imagesPath)}
 	}
-	return fmt.Sprintf(ImageWaited+"%[1]s, which tool card #%[2]d adds %[3]s to: is #%[2]d or the image's build stuck?\n"+
+	return Stop{Kind: CaseImageWait, Facts: map[string]any{FactToolCard: int(p.ToolIssue), FactTool: p.Tool}, Reason: fmt.Sprintf(ImageWaited+"%[1]s, which tool card #%[2]d adds %[3]s to: is #%[2]d or the image's build stuck?\n"+
 		"Why: the card restarts on image %[1]s once #%[2]d has merged and the factory has built and pinned the image.\n"+
 		"Recommendation: see that #%[2]d merges and the image builds; answer to run the next session on the card's image as it is, or close this issue to end the card.",
-		p.Target, p.ToolIssue, p.Tool)
+		p.Target, p.ToolIssue, p.Tool)}
 }
 
 // toolRefused is the next session's line on park p's refusal.
@@ -715,7 +715,7 @@ func (t *taskRun) parkOnImage(tool, need string) (final, why string, answer, not
 	}
 	switch {
 	case p.Ask != "":
-		final, why, answer = t.awaitHuman(p.Ask, nil)
+		final, why, answer = t.awaitHuman(Stop{Reason: p.Ask, Kind: CaseImageWait}, nil)
 		return final, why, answer, nil
 	case p.Note != "":
 		return "", "", nil, []string{p.Note}
@@ -771,7 +771,7 @@ func (t *taskRun) awaitImage(p ImagePark, since time.Time, asked string) (final,
 	}
 	if ready.sig == nil {
 		if asked != "" {
-			if err := t.ask(HealedReason, asked, nil); err != nil {
+			if err := t.ask(restartStop, asked, nil); err != nil {
 				t.leavePark(p)
 				return "failed", escalateFailed + errMessage(err), nil, nil
 			}

@@ -26,6 +26,7 @@ import (
 // block. #21, #22 and #5 t-m are cards of plan t-pl; withPlan adds it.
 func newWritesRig(t *testing.T) (*rig, *chatGateway) {
 	r, _, g := newChatRig(t)
+	r.stopKinds["t-cap"] = factoryd.CaseSessionCap
 	r.tasks.mu.Lock()
 	defer r.tasks.mu.Unlock()
 	for i, bt := range r.tasks.tasks {

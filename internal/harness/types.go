@@ -199,13 +199,22 @@ type Event struct {
 // failed before the harness ran: Step names the step that failed, and
 // Transient says a later start may not meet its fault (a service the
 // sandbox needs that did not answer, as while it restarts). Stopped says
-// the worker ended on a SIGTERM.
+// the worker ended on a SIGTERM. OverBound is set when the card's line
+// bound refused the push.
 type Result struct {
-	Success   bool   `json:"success"`
-	Summary   string `json:"summary"`
-	Step      string `json:"step,omitempty"`
-	Transient bool   `json:"transient,omitempty"`
-	Stopped   bool   `json:"stopped,omitempty"`
+	Success   bool       `json:"success"`
+	Summary   string     `json:"summary"`
+	Step      string     `json:"step,omitempty"`
+	Transient bool       `json:"transient,omitempty"`
+	Stopped   bool       `json:"stopped,omitempty"`
+	OverBound *OverBound `json:"over_bound,omitempty"`
+}
+
+// OverBound is a push the card's line bound refused: the changed lines
+// over the bound, and the bound.
+type OverBound struct {
+	Over  int `json:"over"`
+	Bound int `json:"bound"`
 }
 
 // SandboxEnv names where a task runs.

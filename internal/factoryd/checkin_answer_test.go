@@ -217,8 +217,8 @@ func TestVerifyReturnsTheAdoptedHead(t *testing.T) {
 		case "reconcile":
 			h.state = RunState{Status: "in-review", PR: PullRequest{Number: 9}, Head: "c1", Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
 		case "resumed":
-			h.state = RunState{Status: "waiting-human", Question: gateStop, PR: PullRequest{Number: 9}, Head: "c1",
-				Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
+			h.state = RunState{Status: "waiting-human", Question: gateStop, Ask: Stop{Kind: CaseGateStop, Facts: map[string]any{"gate": ActivityModelReview}},
+				PR: PullRequest{Number: 9}, Head: "c1", Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
 			h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "the gateway is back", Comment: 602})
 		}
 		h.branchHead = "c2"
@@ -243,18 +243,20 @@ func TestVerifyReturnsTheAdoptedHead(t *testing.T) {
 	}
 }
 
-// A cap stop whose reason names the cap the check-in ran with is the call
-// cap's or the time cap's stop to its answer, as one that named none: the
-// answer buys the session, with the pull request open too, and verifies
-// no head.
-func TestCapStopsNamingTheirCapBuyTheSession(t *testing.T) {
-	for _, reason := range []string{"check-in call cap reached after 20 calls", "check-in time cap reached after 4m0s"} {
+// A check-in stopped at the cap of its calls or of its time is the call
+// cap's or the time cap's stop to its answer: the answer buys the session,
+// with the pull request open too, and verifies no head.
+func TestACapStopBuysTheSession(t *testing.T) {
+	for _, stop := range []struct{ kind, reason string }{
+		{CheckCallCap, "check-in call cap reached after 20 calls"},
+		{CheckTimeCap, "check-in time cap reached after 4m0s"},
+	} {
 		h := newWorkflowHarness(t)
 		h.taskConfig = askTaskConfig()
 		var steps []string
 		h.onVerify(&steps, []SessionResult{
 			pushed("s1", "c1"),
-			checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckSpend, Reason: reason,
+			checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: stop.kind, Reason: stop.reason,
 				Record: &CheckInRecord{Moment: CheckInGate, Session: "s2"}}),
 			pushed("s3", "c2")})
 		h.onReviews("c1")
@@ -262,13 +264,37 @@ func TestCapStopsNamingTheirCapBuyTheSession(t *testing.T) {
 		h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
 
 		if final := h.run(t); final != "done" {
-			t.Fatalf("%s: final = %q, finals = %v", reason, final, h.finals)
+			t.Fatalf("%s: final = %q, finals = %v", stop.reason, final, h.finals)
 		}
 		want := []string{"session 1 after 0 cards", "pr c1 after 0 cards", "session 2 after 0 cards",
 			"session 3 after 1 cards", "pr c2 after 1 cards", "approval c2"}
 		if !slices.Equal(steps, want) {
-			t.Errorf("%s: steps = %q, want %q: the answer buys the session, no verify of c1", reason, steps, want)
+			t.Errorf("%s: steps = %q, want %q: the answer buys the session, no verify of c1", stop.reason, steps, want)
 		}
+	}
+}
+
+// The cap a check-in stopped at is the kind of its own outcome, never its
+// reason's words: a stop under the budget's share that names a cap is the
+// share's.
+func TestCheckinStopOfReadsTheKind(t *testing.T) {
+	const reason = "check-in call cap reached after 20 calls"
+	for _, tc := range []struct {
+		kind string
+		want string
+	}{
+		{CheckCallCap, CheckinStopCallCap},
+		{CheckTimeCap, CheckinStopTimeCap},
+		{CheckSpend, ""},
+		{CheckUnreadable, ""},
+		{"", ""},
+	} {
+		if got := checkinStopOf(SessionResult{Reason: reason, CheckIn: &CheckInOutcome{ReasonKind: tc.kind}}); got != tc.want {
+			t.Errorf("a check-in of kind %q: checkinStopOf = %q, want %q", tc.kind, got, tc.want)
+		}
+	}
+	if got := checkinStopOf(SessionResult{Reason: reason}); got != "" {
+		t.Errorf("a session with no check-in: checkinStopOf = %q, want none", got)
 	}
 }
 

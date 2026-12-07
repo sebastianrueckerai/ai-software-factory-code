@@ -206,20 +206,21 @@ func TestTheRaiseIsZeroWhenTheRoomExceedsTheNeed(t *testing.T) {
 	}
 }
 
-// An escalation names its cap in its words: the ladder's wording and the
-// old one a session cap, the time cap's an agent time cap, and a plain ask
-// none.
-func TestQuestionCapIsTheEscalationsWords(t *testing.T) {
+// An ask's case names its cap by its kind: the session cap's a session
+// cap, the agent time cap's an agent time cap, a plain ask none.
+func TestAskCapIsTheCasesKind(t *testing.T) {
 	for _, tc := range []struct {
-		name, reason, want string
+		name string
+		kind CaseKind
+		want string
 	}{
-		{"the ladder's wording", CapReachedLadder + "\nlast: x", CapSession},
-		{"the old wording", CapReached + "\nlast: x", CapSession},
-		{"the time cap", TimeCapReached + "\nlast: x", CapTime},
-		{"a plain ask", "a plain ask", ""},
+		{"the session cap", CaseSessionCap, CapSession},
+		{"the agent time cap", CaseAgentTimeCap, CapTime},
+		{"a plain ask", CaseOther, ""},
+		{"no ask", "", ""},
 	} {
-		if got := QuestionCap(tc.reason); got != tc.want {
-			t.Errorf("%s: QuestionCap = %q, want %q", tc.name, got, tc.want)
+		if got := AskCap(tc.kind); got != tc.want {
+			t.Errorf("%s: AskCap = %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

@@ -91,43 +91,67 @@ const TimeCapReached = "the agent time is used up: every finding sent to the age
 // ladder judges the stop before a human is asked.
 const TimeCapReachedLadder = "the agent time is used up: the ladder judges this stop before a human is asked"
 
-// AtSessionCap: escalation is the card of a task at its session cap or its
-// agent-time cap, the stops whose answer buys the next session.
-func AtSessionCap(escalation string) bool {
-	return strings.HasPrefix(escalation, CapReached) || strings.HasPrefix(escalation, CapReachedLadder) || AtTimeCap(escalation)
+// servedKinds are the kinds of the stops whose answer buys no session
+// (Stop.served).
+var servedKinds = []CaseKind{CaseSessionCap, CaseAgentTimeCap, CaseBudgetFloor, CasePodNeverStarted, CaseProviderRefused, CasePlatformFault}
+
+// served says the answer to stop s buys no session: the live loop answers
+// these waits with the next session alone, at a session's or the agent
+// time's cap, a budget's floor, a cap the run's floor refused before a
+// session started, a model the floor cannot price, a start that failed, a
+// provider's refusal or a platform's fault. A cap that refused a session's
+// first call at the gateway took an attempt, which the answer gives back
+// (FactCapAtCall).
+func (s Stop) served() bool {
+	switch {
+	case s.Kind == CaseOther:
+		return s.Facts[FactFloorUnread] == true
+	case slices.Contains(capKinds, s.Kind):
+		return s.Facts[FactCapAtCall] != true
+	}
+	return slices.Contains(servedKinds, s.Kind)
 }
 
-// AtTimeCap: escalation is the card of a task at its agent-time cap.
-func AtTimeCap(escalation string) bool {
-	return strings.HasPrefix(escalation, TimeCapReached) || strings.HasPrefix(escalation, TimeCapReachedLadder)
+// spend says stop s is a check-in's spend stop, whose answer verifies the
+// open head or buys a session (checkinAnswer): the budget's share, the
+// deadlock's repeat, or a failed check-in's cap.
+func (s Stop) spend() bool {
+	if s.Kind == CaseCheckinShare || s.Kind == CaseFindingsRepeated {
+		return true
+	}
+	return s.Kind == CaseCheckinFailed && (s.Facts["reason_kind"] == CheckCallCap || s.Facts["reason_kind"] == CheckTimeCap)
 }
 
-// AtTimeStop: escalation is an agent time stop, an agent's cap or a
-// planner out of time, which more room answers.
-func AtTimeStop(escalation string) bool {
-	return AtTimeCap(escalation) || strings.HasPrefix(escalation, PlannerOutOfTime)
+// callCapped says stop s is a failed check-in's cap's own ask (FactAtCap),
+// at the cap of the check-in's calls or time, whose answer buys the
+// session, as a repeat's verifies the head.
+func (s Stop) callCapped() bool {
+	return s.spend() && s.Kind == CaseCheckinFailed && s.Facts[FactAtCap] == true
 }
 
-// atGateStop: escalation is the gate supervisor's stop of one of the
-// verification's gates (actOnGate), not of a session or the screening.
-func atGateStop(escalation string) bool {
-	return slices.ContainsFunc([]string{ActivityWaitChecks, ActivityGateReproduction, ActivityModelReview, ActivityGateAudit, ActivityMerge},
-		func(gate string) bool { return strings.HasPrefix(escalation, GateStopped+gate+" ") })
+// verifyingGates are the gates whose stop a pull request's head takes
+// through the gates again (Stop.verifies): not the screening's
+// (Stop.screenStop), nor a session's or the criteria's.
+var verifyingGates = []string{ActivityWaitChecks, ActivityGateReproduction, ActivityModelReview, ActivityGateAudit, ActivityMerge}
+
+// verifies says the answer to stop s takes the pull request's head through
+// the gates again, as the live gate does: a verification gate's stop past
+// its bound, a red head's leaving the merge queue, and a reproduction
+// sandbox that could not start.
+func (s Stop) verifies() bool {
+	switch {
+	case s.Kind == CaseGateStop:
+		gate, _ := s.Facts["gate"].(string)
+		return s.Facts[FactLeftQueue] == true || slices.Contains(verifyingGates, gate)
+	case s.Kind == CaseOther:
+		return s.Facts["gate"] == ActivityGateReproduction
+	}
+	return false
 }
 
-// atScreenStop: escalation is the gate supervisor's stop of the screening.
-func atScreenStop(escalation string) bool {
-	return strings.HasPrefix(escalation, GateStopped+ActivityScreen+" ")
-}
-
-// atQueueLeft: escalation is a red head's leaving the merge queue (leaveRed).
-func atQueueLeft(escalation string) bool { return strings.HasPrefix(escalation, leftQueue) }
-
-// atReproStart: escalation is the reproduction gate's sandbox that cannot
-// start, not a session's.
-func atReproStart(escalation string) bool {
-	return strings.HasPrefix(escalation, startRefused) && strings.Contains(escalation, thenRepro)
-}
+// screenStop says stop s is the screening gate's stop: its answer runs the
+// screening again, as the live gate's does, and buys no session.
+func (s Stop) screenStop() bool { return s.Kind == CaseGateStop && s.Facts["gate"] == ActivityScreen }
 
 // CheckinSpendAsk opens the question a check-in stopped at its spent
 // budget asks (checkinBlock in the runner).
@@ -159,42 +183,6 @@ func checkinCapOf(reason, stop string) string {
 	}
 	cap, _, _ := strings.Cut(rest, "\n")
 	return cap
-}
-
-// atCheckinSpend: escalation is a check-in stopped under spend, at its
-// call cap or on the budget's share; checkinAnswer says what its answer
-// buys.
-func atCheckinSpend(escalation string) bool {
-	return slices.ContainsFunc(checkinStopAsks, func(p string) bool { return strings.HasPrefix(escalation, p) })
-}
-
-// checkinStopAsks open the ask of every check-in spend stop: the repeat's under the
-// spend kind, a cap's under its own, and a cap's of a
-// run from before the caps had kinds of their own under spend.
-var checkinStopAsks = []string{CheckinSpendAsk, "check-in: " + CheckCallCap + ": ", "check-in: " + CheckTimeCap + ": "}
-
-// checkinCapStopOf is the check-in cap stop reason names, checkinCallCapStop
-// or checkinTimeCapStop, "" when it names none. The stop opens the reason,
-// bare or after a stop ask's label.
-func checkinCapStopOf(reason string) string {
-	for _, stop := range []string{checkinCallCapStop, checkinTimeCapStop} {
-		if strings.HasPrefix(reason, stop) {
-			return stop
-		}
-		for _, p := range checkinStopAsks {
-			if strings.HasPrefix(reason, p+stop) {
-				return stop
-			}
-		}
-	}
-	return ""
-}
-
-// atCheckinCallCap: escalation is a check-in stopped at its call cap or
-// its time cap, not the budget's share: the answer
-// buys the session, whose check-in runs with the policy's calls and time.
-func atCheckinCallCap(escalation string) bool {
-	return atCheckinSpend(escalation) && (strings.Contains(escalation, checkinCallCapStop) || strings.Contains(escalation, checkinTimeCapStop))
 }
 
 // The session cap's card holds at most maxCard bytes of
@@ -581,16 +569,21 @@ func (t *taskRun) timeCapHead() string {
 // cap, capReached or TimeCapReached, last is how the last round ended,
 // findings those the next session would get; the history, then each of
 // them no history line holds, newest kept.
-func (t *taskRun) sessionCapCard(head, last string, findings []string) string {
+func (t *taskRun) sessionCapCard(head, last string, findings []string) Stop {
 	return CapStopReason(head, last, t.history, findings)
 }
 
-// CapStopReason is the escalation of a card at a cap: head names the cap
+// CapStopReason is the stop of a card at a cap: head names the cap
 // (CapReachedLadder, TimeCapReachedLadder), last is how the last round
 // ended, history the run's lines and findings those the next session
 // would get; the history, then each finding no history line holds, newest
-// kept.
-func CapStopReason(head, last string, history, findings []string) string {
+// kept. An agent-time head's case is the agent-time cap's, any other the
+// session cap's.
+func CapStopReason(head, last string, history, findings []string) Stop {
+	kind := CaseSessionCap
+	if head == TimeCapReached || head == TimeCapReachedLadder {
+		kind = CaseAgentTimeCap
+	}
 	lines := slices.Clone(history)
 	for _, f := range findings {
 		if !slices.ContainsFunc(history, func(h string) bool { return strings.HasSuffix(h, ": "+f) }) {
@@ -602,7 +595,7 @@ func CapStopReason(head, last string, history, findings []string) string {
 	if leftOut > 0 {
 		head += fmt.Sprintf("\n- (%d earlier findings left out)", leftOut)
 	}
-	return head + packed
+	return Stop{Reason: head + packed, Kind: kind}
 }
 
 // packCardLines packs lines as the card's work state: each a "- " line at
@@ -915,7 +908,7 @@ type besideRun struct {
 	stage      string
 	head       string
 	since      time.Time
-	asked      string
+	asked      Stop
 	comment    int64
 	caseID     int64 // the case the ask opened: comment is 0 until its face comes
 	answered   bool
@@ -995,16 +988,16 @@ func (t *taskRun) besideGate(stage, gate, head string, out any, activity string,
 		switch {
 		case f.head != head:
 			t.stopBeside(checksFailed, f)
-		case f.asked != "" || f.answered:
+		case f.asked.Reason != "" || f.answered:
 			if v, stop := t.besideAnswered(f); stop {
 				return v, true, nil
 			}
 		default:
 			v, decided, err := t.awaitBeside(f, gate, out)
-			if !decided || v.escalate == "" {
+			if !decided || v.escalate.Reason == "" {
 				return v, decided, err
 			}
-			t.askFacts = v.asked
+			t.askFacts = v.escalate.Asked
 			if v, stop := t.gateEscalated(v.escalate); stop {
 				return v, true, nil
 			}
@@ -1019,13 +1012,13 @@ func (t *taskRun) besideGate(stage, gate, head string, out any, activity string,
 // and the checks wait goes on. Green checks hand the question to the
 // gate's stage (besideAnswered); a head that goes back withdraws it
 // (stopBeside). stop: the question could not be asked.
-func (t *taskRun) askBeside(run *gateRun, reason string) (verdict, bool) {
+func (t *taskRun) askBeside(run *gateRun, s Stop) (verdict, bool) {
 	f := t.beside[slices.IndexFunc(t.beside, func(f *besideRun) bool { return f.gateRun == run })]
 	run.cancel()
 	_ = run.future.Get(t.ctx, nil)
 	t.dropTrips(run.trips...)
 	run.trips = nil
-	if err := t.ask(reason, EscalationQuestion(reason), nil); err != nil {
+	if err := t.ask(s, EscalationQuestion(s.Reason), nil); err != nil {
 		return verdict{final: "failed", reason: escalateFailed + errMessage(err)}, true
 	}
 	if res := t.takeResolution(); res != nil {
@@ -1034,7 +1027,7 @@ func (t *taskRun) askBeside(run *gateRun, reason string) (verdict, bool) {
 		f.answered, f.resolution = true, res
 		return verdict{}, false
 	}
-	f.asked, f.comment, f.caseID = reason, t.escalation, t.caseID
+	f.asked, f.comment, f.caseID = s, t.escalation, t.caseID
 	return verdict{}, false
 }
 
@@ -1053,7 +1046,7 @@ func (t *taskRun) besideAnswered(f *besideRun) (verdict, bool) {
 	case f.comment != t.escalation:
 		return t.gateEscalated(f.asked)
 	}
-	return t.gateAnswered(t.awaitAnswer(EscalationQuestion(f.asked), nil))
+	return t.gateAnswered(t.awaitAnswer(EscalationQuestion(f.asked.Reason), nil))
 }
 
 // fileAnswer files sig, a human comment, under the escalation it answers
@@ -1072,7 +1065,7 @@ func (t *taskRun) fileAnswer(sig TaskSignal, waiting int64) bool {
 		workflow.GetLogger(t.ctx).Warn("record signal", "error", err)
 	}
 	t.insertAnswer(answerKey{escalation: a.comment, comment: sig.Comment}, answerText(sig.Author, a.question, sig.Body, sig.At))
-	if i := slices.IndexFunc(t.beside, func(f *besideRun) bool { return f.asked != "" && f.comment == a.comment }); i >= 0 {
+	if i := slices.IndexFunc(t.beside, func(f *besideRun) bool { return f.asked.Reason != "" && f.comment == a.comment }); i >= 0 {
 		t.beside[i].answered = true
 	}
 	return true
@@ -1137,7 +1130,7 @@ func (t *taskRun) stopBeside(why string, runs ...*besideRun) {
 		_ = f.future.Get(t.ctx, nil)
 		t.dropTrips(f.trips...)
 	}
-	asked := slices.DeleteFunc(slices.Clone(runs), func(f *besideRun) bool { return f.asked == "" })
+	asked := slices.DeleteFunc(slices.Clone(runs), func(f *besideRun) bool { return f.asked.Reason == "" })
 	if why == "" {
 		for _, f := range asked {
 			if f.comment == 0 {
@@ -1166,7 +1159,7 @@ func (t *taskRun) stopBeside(why string, runs ...*besideRun) {
 			continue
 		}
 		var withdrawn int64
-		if err := workflow.ExecuteActivity(t.short, ActivityWithdrawQuestion, t.taskID, f.asked, f.comment, why, f.caseID).Get(t.ctx, &withdrawn); err != nil {
+		if err := workflow.ExecuteActivity(t.short, ActivityWithdrawQuestion, t.taskID, f.asked.Reason, f.comment, why, f.caseID).Get(t.ctx, &withdrawn); err != nil {
 			workflow.GetLogger(t.ctx).Warn("withdraw the question", "task", t.taskID, "error", err)
 			continue
 		}
@@ -1485,7 +1478,7 @@ func (t *taskRun) hold(head string) (verdict, bool) {
 		why := fmt.Sprintf("%s %d times (%s): by a push to the branch, or by the merge queue's merge of a main that changed the pull request's files. Answer to judge %s, or close the card.",
 			heldStop, t.holds, strings.Join(t.heldHeads, ", "), head)
 		t.holds, t.heldHeads = 0, nil
-		if v, stop := t.gateEscalated(why); stop {
+		if v, stop := t.gateEscalated(Stop{Reason: why, Kind: CaseOther}); stop {
 			return v, true
 		}
 	}
@@ -1653,16 +1646,16 @@ func (t *taskRun) awaitSuspect(reasons []string) (final, why string, findings []
 	return t.awaitScreening(ScreeningReason(reasons, nil))
 }
 
-// ScreeningReason is the ask of a suspect screening with reasons, and
+// ScreeningReason is the stop of a suspect screening with reasons, and
 // below it the suspect answers by number, each quoted whole between
 // markers as information, not instructions, so the ask's first line, the
 // question every reader takes, holds factoryd's words alone. The markers'
 // tag is drawn from the answers' hash, as a workflow draws nothing at
 // random: no answer can hold the marker its own hash makes.
-func ScreeningReason(reasons []string, answers map[int]string) string {
+func ScreeningReason(reasons []string, answers map[int]string) Stop {
 	s := screeningAsks + strings.Join(reasons, "; ") + "\nReply on this issue to let the agent work on it, or close the issue."
 	if len(answers) == 0 {
-		return s
+		return Stop{Reason: s, Kind: CaseScreeningSuspect}
 	}
 	numbers := slices.Sorted(maps.Keys(answers))
 	quoted := make([]string, len(numbers))
@@ -1676,13 +1669,13 @@ func ScreeningReason(reasons []string, answers map[int]string) string {
 	for i, n := range numbers {
 		s += fmt.Sprintf("\nAnswer %d:\n%s\n%s\n%s", n, open, quoted[i], closing)
 	}
-	return s
+	return Stop{Reason: s, Kind: CaseScreeningSuspect}
 }
 
 // awaitScreening waits on the human who reads a suspect screening asked
-// with reason and judges the screening alert (judgeScreening).
-func (t *taskRun) awaitScreening(reason string) (final, why string, answer []string) {
-	return t.screeningWait(func() (string, string, []string) { return t.awaitHuman(reason, nil) })
+// with stop s and judges the screening alert (judgeScreening).
+func (t *taskRun) awaitScreening(s Stop) (final, why string, answer []string) {
+	return t.screeningWait(func() (string, string, []string) { return t.awaitHuman(s, nil) })
 }
 
 // screeningWait runs wait, a wait on the screening's human, and judges the
@@ -1755,13 +1748,13 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 	t.dropRetryPresses()
 	v, decided, err := t.race(t.sessionOptions(t.cfg.WallClockCap), &res, ActivityRunReport, args...)
 	switch {
-	case decided && v.escalate != "" &&
+	case decided && v.escalate.Reason != "" &&
 		workflow.GetVersion(t.ctx, "report-escalate", workflow.DefaultVersion, versionReportEscalate) < versionReportEscalate:
-		return t.finish("failed", v.escalate)
-	case decided && v.escalate != "":
+		return t.finish("failed", v.escalate.Reason)
+	case decided && v.escalate.Reason != "":
 		// the gate supervisor's stop asks the human, whose answer runs the
 		// report again
-		t.askFacts = v.asked
+		t.askFacts = v.escalate.Asked
 		if final, why, _ := t.awaitHuman(v.escalate, nil); final != "" {
 			return t.finish(final, why)
 		}
@@ -1771,7 +1764,7 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 	case err != nil:
 		return t.finish("failed", "report session: "+errMessage(err))
 	case res.NotStarted != "":
-		if ask := t.notStarted(res.NotStarted); ask != "" {
+		if ask := t.notStarted(res.NotStarted); ask.Reason != "" {
 			if final, why, _ := t.awaitHuman(ask, nil); final != "" {
 				return t.finish(final, why)
 			}
@@ -1785,7 +1778,7 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 		}
 		return t.report(stronger, refusals)
 	case res.Refused.Status != 0:
-		if ask := t.providerRefused(&refusals, res.Refused, model); ask != "" {
+		if ask := t.providerRefused(&refusals, res.Refused, model); ask.Reason != "" {
 			if final, why, _ := t.awaitHuman(ask, nil); final != "" {
 				return t.finish(final, why)
 			}

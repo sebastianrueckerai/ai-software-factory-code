@@ -43,12 +43,17 @@ const (
 
 // capOpenings is, by the refusal's decision, the opening of the reasons of
 // a card stopped at the cap (waiting for a human, and resuming on its own),
-// the source of its ask (escalationSource), its period, its name and the
-// cap a human resets (policy.ResetCap).
-var capOpenings = map[string]struct{ waits, resumes, source, period, name, cap string }{
-	policy.RefusedDayCap:     {DayCapReached, dayCapResumes, "day_cap", "day", "day cap", policy.CapDay},
-	policy.RefusedMonthCap:   {monthCapReached, monthCapResumes, SourceMonthCap, "month", "month cap", policy.CapMonth},
-	policy.RefusedProjectCap: {projectCapReached, projectCapResumes, "project_cap", "month", "project's month cap", policy.CapProject},
+// the kind of its case, its period, its name and the cap a human resets
+// (policy.ResetCap).
+var capOpenings = map[string]struct {
+	waits, resumes string
+	kind           CaseKind
+	period, name   string
+	cap            string
+}{
+	policy.RefusedDayCap:     {DayCapReached, dayCapResumes, CaseDayCap, "day", "day cap", policy.CapDay},
+	policy.RefusedMonthCap:   {monthCapReached, monthCapResumes, CaseMonthCap, "month", "month cap", policy.CapMonth},
+	policy.RefusedProjectCap: {projectCapReached, projectCapResumes, CaseProjectCap, "month", "project's month cap", policy.CapProject},
 }
 
 // capGateway says the gateway refused a session's call at the cap
@@ -61,6 +66,28 @@ func capGateway(decision string) string {
 // decision before it started; it opens the second line of the reason.
 func capFloor(decision string) string {
 	return "the attempt's floor refused the attempt before it started (" + decision + ")"
+}
+
+// capStop is the stop of a card the cap of decision stopped with reason and
+// only a human ends.
+func capStop(decision, reason string) Stop {
+	return Stop{Reason: reason, Kind: capKind(decision)}
+}
+
+// FactCapResumes is the fact of a case whose stop waits on a cap that
+// resumes on its own: the cap's decision.
+const FactCapResumes = "cap_resumes"
+
+// capWaitStop is the stop of a card a cap of decision stopped, whose wait
+// ends on its own when the cap's period turns (CapWaitReason).
+func capWaitStop(decision, reason string) Stop {
+	return Stop{Reason: reason, Kind: capKind(decision), Facts: map[string]any{FactCapResumes: decision}}
+}
+
+// capKind is the kind of the case of a card the cap of decision stopped,
+// other for a decision no cap names.
+func capKind(decision string) CaseKind {
+	return cmp.Or(capOpenings[decision].kind, CaseOther)
 }
 
 // capRefused is the escalation reason of a session the gateway refused at
@@ -128,28 +155,24 @@ func CapWaitReason(decision, by, state string, until time.Time) string {
 		"Reset %s in the console's status panel, or raise %s in %s, to resume it sooner, or close the card.\n%s: %s", o.resumes, o.period, Moment{At: until, Layout: LayoutRFC3339}.Words(), count, cap, file, by, state)
 }
 
-// capWaitDecision is the decision whose resumes opening reason starts
-// with, "" for none.
-func capWaitDecision(reason string) string {
-	for decision, o := range capOpenings {
-		if strings.HasPrefix(reason, o.resumes) {
-			return decision
-		}
-	}
-	return ""
-}
-
-// capWaitOf is the wait on a cap the task's last ask holds: its reason and
-// the turn of the cap's period; "" when it asks otherwise.
-func capWaitOf(asks []AskAnchor) (reason string, until time.Time) {
+// capWaitOf is the wait on a cap the task's last ask holds (askAnchorsOf,
+// newest last): the words of the ask's case, a stop that waits on a cap
+// which resumes on its own (capWaitStop), the turn of the cap's period and
+// the cap's decision; none when it asks otherwise.
+func capWaitOf(asks []AskAnchor, cases []Case) (reason string, until time.Time, decision string) {
 	if len(asks) == 0 {
-		return "", time.Time{}
+		return "", time.Time{}, ""
 	}
 	last := asks[len(asks)-1]
-	if d := capWaitDecision(last.Body); d != "" {
-		return last.Body, CapTurn(d, last.Asked)
+	i := slices.IndexFunc(cases, func(c Case) bool { return c.ID == last.CaseID })
+	if i < 0 {
+		return "", time.Time{}, ""
 	}
-	return "", time.Time{}
+	c := cases[i]
+	if d := factString(c, FactCapResumes); d != "" {
+		return askBody(c), CapTurn(d, last.Asked), d
+	}
+	return "", time.Time{}, ""
 }
 
 // MonthSpend is the UTC calendar month's variable spend: Month as

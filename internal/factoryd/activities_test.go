@@ -2644,8 +2644,9 @@ func TestReconcileRebuildsCheckinVerdicts(t *testing.T) {
 // anchors from them.
 func TestEscalateWritesNoEscalationRowAndNoAlert(t *testing.T) {
 	r, store, _ := newActivityRunner(t, prTask, &prForgejo{labels: map[int64][]string{4: {"agent", "state/running"}}})
-	for _, reason := range []string{"The agent asks: Which file?\nWhy: open", "supervisor escalated: the check cannot pass", CapReached + "\nlast: no push", HealedReason} {
-		if _, err := r.PgFaceStop(context.Background(), "t1", reason, nil); err != nil {
+	for _, stop := range []Stop{{Reason: "The agent asks: Which file?\nWhy: open", Kind: CaseAgentEscalate}, {Reason: "supervisor escalated: the check cannot pass", Kind: CaseOther},
+		{Reason: CapReached + "\nlast: no push", Kind: CaseSessionCap}, restartStop} {
+		if _, err := r.PgFaceStop(context.Background(), "t1", stop, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -2664,7 +2665,7 @@ func TestEscalateNamesAWaitThatEndsOnItsOwn(t *testing.T) {
 	const next = "The task resumes on its own as above. Reply on this issue to start a new attempt sooner with your comment as guidance, or close the issue to end the task."
 	until := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	for _, decision := range []string{policy.RefusedDayCap, policy.RefusedMonthCap, policy.RefusedProjectCap} {
-		if _, err := r.PgFaceStop(context.Background(), "t1", CapWaitReason(decision, capGateway(decision), "spent", until), nil); err != nil {
+		if _, err := r.PgFaceStop(context.Background(), "t1", capWaitStop(decision, CapWaitReason(decision, capGateway(decision), "spent", until)), nil); err != nil {
 			t.Fatal(err)
 		}
 		if got := fj.comments[len(fj.comments)-1]; !strings.HasSuffix(got, next) {
@@ -2691,10 +2692,10 @@ func TestEscalateRecordsTheChoices(t *testing.T) {
 		Recommendation: "a.txt, it is first", Choices: choices, Choice: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.PgFaceStop(context.Background(), "t1", HealedReason, choices); err != nil {
+	if _, err := r.PgFaceStop(context.Background(), "t1", restartStop, choices); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.PgFaceStop(context.Background(), "t1", "supervisor escalated: the check cannot pass\n\nProgress: 3 commands", nil); err != nil {
+	if _, err := r.PgFaceStop(context.Background(), "t1", Stop{Reason: "supervisor escalated: the check cannot pass\n\nProgress: 3 commands", Kind: CaseOther}, nil); err != nil {
 		t.Fatal(err)
 	}
 	sane := []string{"a.txt", "b.txt", "ask ＠mallory"}
@@ -2723,7 +2724,7 @@ func TestEscalateRecordsTheChoices(t *testing.T) {
 	// words, and the choice it picked preselected, by the agent, on its
 	// recommendation's words
 	agent := rows.rows[0].Detail
-	if agent["question"] != "Which file?" || agent["ask"] != "Which file?" || agent["why"] != "The agent stopped because it needs a decision only a human can make." || agent["source"] != "agent" ||
+	if agent["question"] != "Which file?" || agent["ask"] != "Which file?" || agent["why"] != "The agent stopped because it needs a decision only a human can make." || agent["source"] != nil ||
 		agent["case_id"] != int64(1) || agent["comment"] != int64(701) || !reflect.DeepEqual(agent["choices"], sane) {
 		t.Errorf("the agent's ask row = %+v", agent)
 	}
@@ -2854,7 +2855,7 @@ func TestFaceFailsBeforeTheWaitWhenItsRowCannotBeWritten(t *testing.T) {
 	r, store, _ := newActivityRunner(t, prTask, fj)
 	r.timeline.Events = teeEvents{&fakeEventRecorder{}, store}
 	store.recordFails = map[string]int{EventQuestionAsked: 1}
-	if _, err := r.PgFaceStop(context.Background(), "t1", "The agent asks: Which file?\nWhy: open", nil); err == nil {
+	if _, err := r.PgFaceStop(context.Background(), "t1", Stop{Reason: "The agent asks: Which file?\nWhy: open", Kind: CaseAgentEscalate}, nil); err == nil {
 		t.Fatal("face with a failing ask row = nil error, want the row's error")
 	}
 	if got := store.tasks["t1"].Status; got != "running" {
@@ -2872,7 +2873,7 @@ func TestFaceAsksAHumanOnTheIssue(t *testing.T) {
 	fj := &prForgejo{labels: map[int64][]string{4: {"agent", "state/running"}}}
 	r, store, objects := newActivityRunner(t, prTask, fj)
 
-	id, err := r.PgFaceStop(context.Background(), "t1", "the check cannot pass\n\nProgress: 3 commands", nil)
+	id, err := r.PgFaceStop(context.Background(), "t1", Stop{Reason: "the check cannot pass\n\nProgress: 3 commands", Kind: CaseOther}, nil)
 	if err != nil {
 		t.Fatalf("faceStop: %v", err)
 	}
@@ -2889,7 +2890,7 @@ func TestFaceAsksAHumanOnTheIssue(t *testing.T) {
 	if !strings.Contains(string(timeline), `"step":"escalated"`) || !strings.Contains(string(timeline), `"comment":701`) {
 		t.Fatalf("timeline = %s", timeline)
 	}
-	if _, err := r.PgFaceStop(context.Background(), "t1", "asked again", nil); err != nil || len(fj.comments) != 2 {
+	if _, err := r.PgFaceStop(context.Background(), "t1", Stop{Reason: "asked again", Kind: CaseOther}, nil); err != nil || len(fj.comments) != 2 {
 		t.Fatalf("second Escalate: %v, comments = %d", err, len(fj.comments))
 	}
 	// a human answer starts the next attempt
@@ -2905,8 +2906,7 @@ func TestEscalateATaskWithoutAnIssue(t *testing.T) {
 	task := prTask
 	task.IssueNumber, task.Source, task.Parent = 0, SourceScreening, "t-parent"
 	r, store, _ := newActivityRunner(t, task, fj)
-	reason := providerRefused + "6 sessions in a row (status 429): budget exhausted"
-	id, err := r.PgFaceStop(context.Background(), "t1", reason, nil)
+	id, err := r.PgFaceStop(context.Background(), "t1", ProviderRefusedReason(6, 429, "budget exhausted"), nil)
 	if err != nil {
 		t.Fatalf("faceStop: %v", err)
 	}
@@ -2948,7 +2948,7 @@ func TestEscalateQuotesTheLastToolRefusal(t *testing.T) {
 		if err := objects.Put(ctx, "sessions/t1/s1.jsonl", []byte(c.transcript)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.PgFaceStop(context.Background(), "t1", "the planner session stopped: it was told to report the exact refusal, and cannot", nil); err != nil {
+		if _, err := r.PgFaceStop(context.Background(), "t1", Stop{Reason: "the planner session stopped: it was told to report the exact refusal, and cannot", Kind: CaseOther}, nil); err != nil {
 			t.Fatal(err)
 		}
 		q := questionOfAsk(rows.rows[0].Detail)
@@ -2978,7 +2978,7 @@ func TestEscalateOfAProverQuotesNoRefusal(t *testing.T) {
 	}
 	rows := &fakeEventRecorder{}
 	r.timeline.Events = rows
-	if _, err := r.PgFaceStop(context.Background(), "t1", providerRefused+"3 sessions in a row (status 400): the request was refused", nil); err != nil {
+	if _, err := r.PgFaceStop(context.Background(), "t1", ProviderRefusedReason(3, 400, "the request was refused"), nil); err != nil {
 		t.Fatal(err)
 	}
 	ask := string(mustJSON(rows.rows[0].Detail))
@@ -3771,28 +3771,46 @@ func TestCapResumeDayTurn(t *testing.T) {
 	}
 }
 
-// A healed run reads a cap's wait from the task's last ask: its reason, and
-// the turn of the cap's period after the ask; any later ask asks otherwise.
+// A healed run reads a cap's wait from the task's last ask: the words of
+// the ask's case, a stop that waits on a cap which resumes on its own, and
+// the turn of the cap's period after the ask; a later ask, a cap only a
+// human lifts, or no ask asks otherwise.
 func TestCapWaitOf(t *testing.T) {
 	day := CapWaitReason(policy.RefusedDayCap, capGateway(policy.RefusedDayCap), "spent", oct(15, 0, 0))
 	month := CapWaitReason(policy.RefusedMonthCap, capGateway(policy.RefusedMonthCap), "spent", time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 	project := CapWaitReason(policy.RefusedProjectCap, capFloor(policy.RefusedProjectCap), "spent", time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-	esc := func(body string, at time.Time) AskAnchor { return AskAnchor{Body: body, Asked: at} }
+	esc := func(id int64, body string, at time.Time) AskAnchor {
+		return AskAnchor{CaseID: id, Body: body, Asked: at}
+	}
+	opened := func(id int64, s Stop) Case {
+		c := Case{ID: id, Kind: s.Kind, Facts: maps.Clone(s.Facts)}
+		if s.Reason != "" {
+			if c.Facts == nil {
+				c.Facts = map[string]any{}
+			}
+			c.Facts["face"] = s.Reason
+		}
+		return c
+	}
 	nov1 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	refused := capStop(policy.RefusedMonthCap, capRefused(policy.Refusal{Decision: policy.RefusedMonthCap, Reason: "spent"}))
 	for name, tc := range map[string]struct {
-		asks   []AskAnchor
-		reason string
-		until  time.Time
+		asks     []AskAnchor
+		cases    []Case
+		reason   string
+		until    time.Time
+		decision string
 	}{
-		"the day cap's":    {[]AskAnchor{esc("The agent asks: x", oct(14, 18, 0)), esc(day, oct(14, 20, 43))}, day, oct(15, 0, 0)},
-		"the month cap's":  {[]AskAnchor{esc(month, time.Date(2026, 10, 31, 23, 51, 0, 0, time.UTC))}, month, nov1},
-		"the project's":    {[]AskAnchor{esc(project, oct(20, 9, 0))}, project, nov1},
-		"a later question": {[]AskAnchor{esc(month, oct(14, 20, 43)), esc("The agent asks: x", oct(14, 22, 0))}, "", time.Time{}},
-		"a human's wait":   {[]AskAnchor{esc(capRefused(policy.Refusal{Decision: policy.RefusedMonthCap, Reason: "spent"}), oct(14, 20, 43))}, "", time.Time{}},
-		"no ask yet":       {nil, "", time.Time{}},
+		"the day cap's":    {[]AskAnchor{esc(1, "The agent asks: x", oct(14, 18, 0)), esc(2, day, oct(14, 20, 43))}, []Case{{ID: 1, Kind: CaseAgentEscalate}, opened(2, capWaitStop(policy.RefusedDayCap, day))}, day, oct(15, 0, 0), policy.RefusedDayCap},
+		"the month cap's":  {[]AskAnchor{esc(1, month, time.Date(2026, 10, 31, 23, 51, 0, 0, time.UTC))}, []Case{opened(1, capWaitStop(policy.RefusedMonthCap, month))}, month, nov1, policy.RefusedMonthCap},
+		"the project's":    {[]AskAnchor{esc(1, project, oct(20, 9, 0))}, []Case{opened(1, capWaitStop(policy.RefusedProjectCap, project))}, project, nov1, policy.RefusedProjectCap},
+		"a later question": {[]AskAnchor{esc(1, month, oct(14, 20, 43)), esc(2, "The agent asks: x", oct(14, 22, 0))}, []Case{opened(1, capWaitStop(policy.RefusedMonthCap, month)), {ID: 2, Kind: CaseAgentEscalate}}, "", time.Time{}, ""},
+		"a human's wait":   {[]AskAnchor{esc(1, refused.Reason, oct(14, 20, 43))}, []Case{opened(1, refused)}, "", time.Time{}, ""},
+		"a case gone":      {[]AskAnchor{esc(9, day, oct(14, 20, 43))}, []Case{opened(1, capWaitStop(policy.RefusedDayCap, day))}, "", time.Time{}, ""},
+		"no ask yet":       {nil, nil, "", time.Time{}, ""},
 	} {
-		if got, until := capWaitOf(tc.asks); got != tc.reason || !until.Equal(tc.until) {
-			t.Errorf("%s: (%q, %v), want (%q, %v)", name, got, until, tc.reason, tc.until)
+		if got, until, d := capWaitOf(tc.asks, tc.cases); got != tc.reason || !until.Equal(tc.until) || d != tc.decision {
+			t.Errorf("%s: (%q, %v, %q), want (%q, %v, %q)", name, got, until, d, tc.reason, tc.until, tc.decision)
 		}
 	}
 }
@@ -3858,29 +3876,23 @@ func TestCapWaitReason(t *testing.T) {
 	}
 }
 
-// Every reason a card stopped at a cap carries reads alike: the source, the
-// decision of its wait, and the refusal's state, in the one-line reason of a
-// wait on a human and the second line of a wait that ends on its own.
+// Every stop a card stopped at a cap carries reads alike: the kind, and
+// the decision of a wait that ends on its own, a fact the wait on a human
+// does not carry.
 func TestCapReasonReaders(t *testing.T) {
 	nov1 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	kinds := map[string]CaseKind{policy.RefusedDayCap: CaseDayCap, policy.RefusedMonthCap: CaseMonthCap, policy.RefusedProjectCap: CaseProjectCap}
 	for _, decision := range []string{policy.RefusedDayCap, policy.RefusedMonthCap, policy.RefusedProjectCap} {
-		source := capOpenings[decision].source
-		resumes := CapWaitReason(decision, capGateway(decision), "the state: x", nov1)
-		if got := EscalationSource(resumes); got != source {
-			t.Errorf("%s: source of the wait on its own = %q, want %q", decision, got, source)
+		refusal := policy.Refusal{Decision: decision, Reason: "the state: x"}
+		wait := CapRefusalReason(CapRefusal{Refusal: refusal, At: nov1.Add(-time.Hour)})
+		if wait.Kind != kinds[decision] || wait.Facts[FactCapResumes] != decision {
+			t.Errorf("%s: the wait = %s %v, want kind %q with the decision as its fact", decision, wait.Kind, wait.Facts, kinds[decision])
 		}
-		if got := capWaitDecision(resumes); got != decision {
-			t.Errorf("%s: capWaitDecision = %q", decision, got)
+		if got := CapRefusalReason(CapRefusal{Refusal: refusal}).Kind; got != kinds[decision] {
+			t.Errorf("%s: kind of the cap's stop = %q, want %q", decision, got, kinds[decision])
 		}
-		if decision == policy.RefusedDayCap {
-			continue
-		}
-		human := capRefused(policy.Refusal{Decision: decision, Reason: "the state: x"})
-		if got := EscalationSource(human); got != source {
-			t.Errorf("%s: source of the wait on a human = %q, want %q", decision, got, source)
-		}
-		if got := capWaitDecision(human); got != "" {
-			t.Errorf("%s: capWaitDecision of the wait on a human = %q, want none", decision, got)
+		if _, ok := capStop(decision, capRefused(refusal)).Facts[FactCapResumes]; ok {
+			t.Errorf("%s: the wait on a human carries the decision of a wait that ends on its own", decision)
 		}
 	}
 	if want := "the month cap is reached: the gateway refused this task's spend (refused_month_cap): why"; capRefused(policy.Refusal{Decision: policy.RefusedMonthCap, Reason: "why"}) != want {
@@ -3891,20 +3903,48 @@ func TestCapReasonReaders(t *testing.T) {
 	}
 }
 
-// CapDecision names the cap whose attempt floor refusal it reads, and no
-// other refusal.
-func TestCapDecision(t *testing.T) {
-	for why, want := range map[string]string{
-		"the day cap cannot fund a call: Answer.\nx":            policy.RefusedDayCap,
-		"the month cap cannot fund a call: Raise.\nx":           policy.RefusedMonthCap,
-		"the project's month cap cannot fund a call: Raise.\nx": policy.RefusedProjectCap,
-		BudgetRefused + ": raise the budget":                    "",
-		floorUnread + "factory/big cannot be read: no price":    "",
-		"": "",
+// fundingOfWords, for a run from before change typed-ask, names the cap
+// whose floor refusal it reads, the budget's refusal and an unread price,
+// and reads no refusal into funded words.
+func TestFundingOfWords(t *testing.T) {
+	day, month, project := "the day cap cannot fund a call: Answer.\nx", "the month cap cannot fund a call: Raise.\nx", "the project's month cap cannot fund a call: Raise.\nx"
+	unread := floorUnread + "factory/big cannot be read: no price"
+	for _, tc := range []struct {
+		why  string
+		want Funding
+	}{
+		{day, Funding{Why: day, Decision: policy.RefusedDayCap}},
+		{month, Funding{Why: month, Decision: policy.RefusedMonthCap}},
+		{project, Funding{Why: project, Decision: policy.RefusedProjectCap}},
+		{BudgetRefused + ": raise the budget", Funding{Why: BudgetRefused + ": raise the budget"}},
+		{unread, Funding{Why: unread, Unread: true}},
+		{"", Funding{}},
 	} {
-		if got, ok := CapDecision(why); got != want || ok != (want != "") {
-			t.Errorf("CapDecision(%q) = (%q, %v), want %q", why, got, ok, want)
+		if got := fundingOfWords(tc.why); got != tc.want {
+			t.Errorf("fundingOfWords(%q) = %+v, want %+v", tc.why, got, tc.want)
 		}
+	}
+}
+
+// A floor refusal asks at the budget's kind, an unread price at no kind's
+// with the unread floor as its fact; a cap's refusal and a funded session
+// ask at neither.
+func TestFundingStop(t *testing.T) {
+	const why = "the remaining budget cannot fund a call: raise the budget and answer."
+	if got := (Funding{Why: why}).Stop(); got.Reason != why || got.Kind != CaseBudgetFloor || got.Facts != nil {
+		t.Errorf("the budget's stop = %+v, want the budget floor's", got)
+	}
+	unread := Funding{Why: floorUnread + "factory/big cannot be read: no price", Unread: true}
+	if got := unread.Stop(); got.Kind != CaseOther || got.Facts["floor_unread"] != true || got.Reason != unread.Why {
+		t.Errorf("the unread price's stop = %+v, want no kind's with the unread floor as its fact", got)
+	}
+	for name, f := range map[string]Funding{"funded": {}, "a cap's": {Why: "the day cap cannot fund a call", Decision: policy.RefusedDayCap}, "an unread price's": unread} {
+		if f.Budget() {
+			t.Errorf("%s: the budget refuses it", name)
+		}
+	}
+	if !(Funding{Why: why}).Budget() {
+		t.Errorf("the budget's refusal does not say the budget refuses it")
 	}
 }
 
@@ -3974,50 +4014,50 @@ func TestSessionFundedPricesASessionsOpening(t *testing.T) {
 	r := &Runner{store: store, cfg: RunnerConfig{Prices: prices, Policy: testPolicyVersion}}
 	ctx := context.Background()
 
-	why, err := r.SessionFunded(ctx, "t-704", "factory/big")
+	floor, err := r.Funding(ctx, "t-704", "factory/big")
 	if want := BudgetRefused + ": Raise the budget and answer, or close the card.\n" +
 		"The card spent 4.89 EUR of its 5.00 EUR budget, 0.11 EUR is held for the review and the audit, which need 0.40 EUR, " +
 		"and a session's opening on factory/big needs 0.61 EUR " +
 		"(2 calls at once: 44342 bytes on big asking 24576 output tokens, 7031 bytes on small asking 24576 output tokens, " +
 		"the largest of the newest 2 sessions' openings on it, as the holds take them). " +
-		"A session started now could not make its opening calls."; err != nil || why != want || !BudgetRefusal(why) {
-		t.Fatalf("the fund's floor = (%q, %v), want %q", why, err, want)
+		"A session started now could not make its opening calls."; err != nil || floor.Why != want || !floor.Budget() {
+		t.Fatalf("the fund's floor = (%q, %v), want %q", floor.Why, err, want)
 	}
 
 	raised := store.tasks["t-704"]
 	raised.BudgetEUR = 5.6
 	store.tasks["t-704"] = raised
-	if why, err := r.SessionFunded(ctx, "t-704", "factory/big"); err != nil || !strings.Contains(why, "The card spent 4.89 EUR of its 5.60 EUR budget, 0.40 EUR is held for the review and the audit, which need 0.40 EUR") ||
-		!BudgetRefusal(why) {
-		t.Fatalf("0.31 under the ceiling: (%q, %v), want the opening refused", why, err)
+	if floor, err := r.Funding(ctx, "t-704", "factory/big"); err != nil || !strings.Contains(floor.Why, "The card spent 4.89 EUR of its 5.60 EUR budget, 0.40 EUR is held for the review and the audit, which need 0.40 EUR") ||
+		!floor.Budget() {
+		t.Fatalf("0.31 under the ceiling: (%q, %v), want the opening refused", floor.Why, err)
 	}
 	calibrated := slices.Clone(s1)
 	calibrated[0].Earlier = policy.Usage{PromptTokens: 10144, BodyBytes: 44342}
 	store.openings["big"] = policy.Opening{Sessions: [][]policy.OpeningCall{calibrated}}
 	raised.BudgetEUR = 5.85
 	store.tasks["t-704"] = raised
-	if why, err := r.SessionFunded(ctx, "t-704", "factory/big"); err != nil || why != "" {
-		t.Fatalf("calibrated at 0.56 under the ceiling: (%q, %v), want the opening to fit", why, err)
+	if floor, err := r.Funding(ctx, "t-704", "factory/big"); err != nil || floor.Why != "" {
+		t.Fatalf("calibrated at 0.56 under the ceiling: (%q, %v), want the opening to fit", floor.Why, err)
 	}
 	store.openings["big"] = policy.Opening{Sessions: [][]policy.OpeningCall{{s1[0], {Ref: "coding-unpriced", Bytes: 7031}}}}
-	if why, err := r.SessionFunded(ctx, "t-704", "factory/big"); err != nil ||
-		why != `the attempt's floor on big cannot be read: LiteLLM has no model "coding-unpriced"` {
-		t.Fatalf("an unpriced opening call: (%q, %v), want the fund refused naming its alias", why, err)
+	if floor, err := r.Funding(ctx, "t-704", "factory/big"); err != nil ||
+		floor.Why != `the attempt's floor on big cannot be read: LiteLLM has no model "coding-unpriced"` {
+		t.Fatalf("an unpriced opening call: (%q, %v), want the fund refused naming its alias", floor.Why, err)
 	}
 
 	raised.BudgetEUR = 5
 	store.tasks["t-704"] = raised
 	store.openings["big"] = policy.Opening{Sessions: [][]policy.OpeningCall{s2}, AnyRef: true}
-	if why, err := r.SessionFunded(ctx, "t-704", "factory/big"); err != nil ||
-		!strings.Contains(why, "needs 0.50 EUR (43683 bytes on big asking 24576 output tokens, the largest of the newest 1 sessions' openings on any model, none on it being recorded") {
-		t.Fatalf("measured on any alias: (%q, %v)", why, err)
+	if floor, err := r.Funding(ctx, "t-704", "factory/big"); err != nil ||
+		!strings.Contains(floor.Why, "needs 0.50 EUR (43683 bytes on big asking 24576 output tokens, the largest of the newest 1 sessions' openings on any model, none on it being recorded") {
+		t.Fatalf("measured on any alias: (%q, %v)", floor.Why, err)
 	}
 	store.openings["big"] = policy.Opening{AnyRef: true}
 	raised.SpentEUR = 4.995
 	store.tasks["t-704"] = raised
-	if why, err := r.SessionFunded(ctx, "t-704", "factory/big"); err != nil ||
-		!strings.Contains(why, "needs 0.02 EUR (no session's opening is recorded: 1024 output tokens at the hold machinery's minimum)") {
-		t.Fatalf("nothing measured: (%q, %v)", why, err)
+	if floor, err := r.Funding(ctx, "t-704", "factory/big"); err != nil ||
+		!strings.Contains(floor.Why, "needs 0.02 EUR (no session's opening is recorded: 1024 output tokens at the hold machinery's minimum)") {
+		t.Fatalf("nothing measured: (%q, %v)", floor.Why, err)
 	}
 }
 
@@ -4042,28 +4082,28 @@ func TestSessionFundedAsksTheFloorOfTheRung(t *testing.T) {
 		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}
 	ctx := context.Background()
 
-	why, err := r.SessionFunded(ctx, "t-1", "factory/big")
-	if err != nil || !BudgetRefusal(why) || !strings.Contains(why, "The card spent 4.50 EUR of its 5.00 EUR budget, 0.10 EUR is held for the review and the audit, which need 0.10 EUR, and a session on factory/big needs 0.60 EUR "+
+	floor, err := r.Funding(ctx, "t-1", "factory/big")
+	if err != nil || !floor.Budget() || !strings.Contains(floor.Why, "The card spent 4.50 EUR of its 5.00 EUR budget, 0.10 EUR is held for the review and the audit, which need 0.10 EUR, and a session on factory/big needs 0.60 EUR "+
 		"(the session floor of its model, budget.session_floor_frontier_eur in policy.yaml). A session started now would run out of money before its work is done.") {
-		t.Fatalf("frontier at 0.40 under the ceiling = (%q, %v), want the 0.60 EUR floor named", why, err)
+		t.Fatalf("frontier at 0.40 under the ceiling = (%q, %v), want the 0.60 EUR floor named", floor.Why, err)
 	}
-	if why, err := r.SessionFunded(ctx, "t-1", "big"); err != nil || !BudgetRefusal(why) ||
-		!strings.Contains(why, "a session on big needs 0.60 EUR (the session floor of its model, budget.session_floor_frontier_eur in policy.yaml)") {
-		t.Fatalf("unprefixed frontier at 0.50 free = (%q, %v), want the 0.60 EUR floor named", why, err)
+	if floor, err := r.Funding(ctx, "t-1", "big"); err != nil || !floor.Budget() ||
+		!strings.Contains(floor.Why, "a session on big needs 0.60 EUR (the session floor of its model, budget.session_floor_frontier_eur in policy.yaml)") {
+		t.Fatalf("unprefixed frontier at 0.50 free = (%q, %v), want the 0.60 EUR floor named", floor.Why, err)
 	}
-	if why, err := r.SessionFunded(ctx, "t-1", "factory/small"); err != nil || why != "" {
-		t.Fatalf("cheap at 0.40 under the ceiling = (%q, %v), want funded", why, err)
+	if floor, err := r.Funding(ctx, "t-1", "factory/small"); err != nil || floor.Why != "" {
+		t.Fatalf("cheap at 0.40 under the ceiling = (%q, %v), want funded", floor.Why, err)
 	}
 	raised := store.tasks["t-1"]
 	raised.SpentEUR = 4.8
 	store.tasks["t-1"] = raised
-	if why, err := r.SessionFunded(ctx, "t-1", "factory/small"); err != nil ||
-		!strings.Contains(why, "a session on factory/small needs 0.30 EUR (the session floor of its model, budget.session_floor_cheap_eur in policy.yaml)") {
-		t.Fatalf("cheap at 0.20 free = (%q, %v), want the 0.30 EUR floor named", why, err)
+	if floor, err := r.Funding(ctx, "t-1", "factory/small"); err != nil ||
+		!strings.Contains(floor.Why, "a session on factory/small needs 0.30 EUR (the session floor of its model, budget.session_floor_cheap_eur in policy.yaml)") {
+		t.Fatalf("cheap at 0.20 free = (%q, %v), want the 0.30 EUR floor named", floor.Why, err)
 	}
 	v.Tree.Document.Budget.SessionFloorCheapEUR = 0
-	if why, err := r.SessionFunded(ctx, "t-1", "factory/small"); err != nil || why != "" {
-		t.Fatalf("cheap without a floor at 0.10 under the ceiling = (%q, %v), want the opening alone to decide (0.02 EUR)", why, err)
+	if floor, err := r.Funding(ctx, "t-1", "factory/small"); err != nil || floor.Why != "" {
+		t.Fatalf("cheap without a floor at 0.10 under the ceiling = (%q, %v), want the opening alone to decide (0.02 EUR)", floor.Why, err)
 	}
 }
 
@@ -4087,9 +4127,9 @@ func TestSessionFundedPricesTheClassSessionModel(t *testing.T) {
 		Prices: stubPrices{price: policy.Price{In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768}},
 		Policy: func() policy.Version { return v },
 		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}
-	why, err := r.SessionFunded(context.Background(), "t-2", "factory/big")
-	if err != nil || !strings.Contains(why, "a session on factory/premium needs 0.60 EUR (the session floor of its model, budget.session_floor_frontier_eur in policy.yaml)") {
-		t.Fatalf("premium plan session at 0.50 free = (%q, %v), want the frontier floor on factory/premium", why, err)
+	floor, err := r.Funding(context.Background(), "t-2", "factory/big")
+	if err != nil || !strings.Contains(floor.Why, "a session on factory/premium needs 0.60 EUR (the session floor of its model, budget.session_floor_frontier_eur in policy.yaml)") {
+		t.Fatalf("premium plan session at 0.50 free = (%q, %v), want the frontier floor on factory/premium", floor.Why, err)
 	}
 	if got := sessionModel(v.Document, Task{RequiredCapabilities: []string{"coder"}}, "factory/small"); got != "factory/small" {
 		t.Errorf("a coder session's model = %q, want the ladder's factory/small", got)
@@ -4135,16 +4175,16 @@ func TestBudgetAskFirstRaiseFundsTheSession(t *testing.T) {
 		k := store.tasks["t-2"]
 		k.BudgetEUR, k.SpentEUR, k.HeldEUR = budget, spent, store.held["t-2"].Held
 		store.tasks["t-2"] = k
-		why, err := r.SessionFunded(ctx, "t-2", "factory/big")
-		if err != nil || !BudgetRefusal(why) {
-			t.Fatalf("%.4f of %.2f spent: (%q, %v), want the money ask", spent, budget, why, err)
+		floor, err := r.Funding(ctx, "t-2", "factory/big")
+		if err != nil || !floor.Budget() {
+			t.Fatalf("%.4f of %.2f spent: (%q, %v), want the money ask", spent, budget, floor.Why, err)
 		}
 		f, err := r.tripFacts(ctx, k, "", "factory/big")
 		if err != nil {
 			t.Fatal(err)
 		}
 		facts := Facts{CaseFacts: f, Card: k}
-		face := FaceOf(Case{Kind: CaseBudgetFloor, Facts: map[string]any{"reason": why}}, facts)
+		face := FaceOf(Case{Kind: CaseBudgetFloor, Facts: map[string]any{"reason": floor.Why}}, facts)
 		if want := fmt.Sprintf("the card needs %.2f EUR more to pay its next session", raise); !strings.Contains(face.Why, want) {
 			t.Errorf("%.4f of %.2f spent: why = %q, want it to name %q", spent, budget, face.Why, want)
 		}
@@ -4153,8 +4193,8 @@ func TestBudgetAskFirstRaiseFundsTheSession(t *testing.T) {
 		}
 		k.BudgetEUR += raise
 		store.tasks["t-2"] = k
-		if why, err := r.SessionFunded(ctx, "t-2", "factory/big"); err != nil || why != "" {
-			t.Errorf("%.4f of %.2f spent after the first raise: (%q, %v), want the session funded", spent, k.BudgetEUR, why, err)
+		if floor, err := r.Funding(ctx, "t-2", "factory/big"); err != nil || floor.Why != "" {
+			t.Errorf("%.4f of %.2f spent after the first raise: (%q, %v), want the session funded", spent, k.BudgetEUR, floor.Why, err)
 		}
 	}
 
@@ -4163,14 +4203,14 @@ func TestBudgetAskFirstRaiseFundsTheSession(t *testing.T) {
 	k := store.tasks["t-2"]
 	k.BudgetEUR, k.SpentEUR = 5, 4.5
 	store.tasks["t-2"] = k
-	why, err := r.SessionFunded(ctx, "t-2", "factory/big")
+	floor, err := r.Funding(ctx, "t-2", "factory/big")
 	if want := BudgetRefused + ": Wait for the holds to settle and answer (a released hold books its call's cost, " +
 		"an expired one is booked in full), or raise the budget and answer.\n" +
 		"The card spent 4.50 EUR of its 5.00 EUR budget, 0.40 EUR is held by calls in flight (1, the earliest expiring 2026-10-14T19:35:03Z), " +
 		"0.10 EUR is held for the review and the audit, which need 0.40 EUR, " +
 		"and a session on factory/premium needs 0.60 EUR (the session floor of its model, budget.session_floor_frontier_eur in policy.yaml). " +
-		"A session started now would run out of money before its work is done."; err != nil || why != want {
-		t.Errorf("the held refusal = (%q, %v), want %q", why, err, want)
+		"A session started now would run out of money before its work is done."; err != nil || floor.Why != want {
+		t.Errorf("the held refusal = (%q, %v), want %q", floor.Why, err, want)
 	}
 
 	ask(5, 4.5, 0.9)
@@ -4206,8 +4246,8 @@ func TestARaiseAtTheSpendLimitFundsTheNextSession(t *testing.T) {
 		Policy: func() policy.Version { return v },
 		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}
 	ctx := context.Background()
-	if why, err := r.SessionFunded(ctx, "t-3", "factory/big"); err != nil || !BudgetRefusal(why) {
-		t.Fatalf("(%q, %v), want the money ask", why, err)
+	if floor, err := r.Funding(ctx, "t-3", "factory/big"); err != nil || !floor.Budget() {
+		t.Fatalf("(%q, %v), want the money ask", floor.Why, err)
 	}
 	k := store.tasks["t-3"]
 	f, err := r.tripFacts(ctx, k, "", "factory/big")
@@ -4233,8 +4273,8 @@ func TestARaiseAtTheSpendLimitFundsTheNextSession(t *testing.T) {
 	if k := store.tasks["t-3"]; k.CeilingEUR != 5.5 || k.BudgetEUR != 5.5 {
 		t.Errorf("the card holds a limit of %.2f and a budget of %.2f EUR, want 5.50 and 5.50", k.CeilingEUR, k.BudgetEUR)
 	}
-	if why, err := r.SessionFunded(ctx, "t-3", "factory/big"); err != nil || why != "" {
-		t.Errorf("after the raise: (%q, %v), want the session funded", why, err)
+	if floor, err := r.Funding(ctx, "t-3", "factory/big"); err != nil || floor.Why != "" {
+		t.Errorf("after the raise: (%q, %v), want the session funded", floor.Why, err)
 	}
 }
 
@@ -4262,13 +4302,13 @@ func TestFundedPassesACardWhoseClassHasNoSessionModel(t *testing.T) {
 		Models: ModelLadder{Start: "factory/small", Stronger: "factory/big"}}}
 	ctx := context.Background()
 
-	if why, err := r.SessionFunded(ctx, "t-coder", ""); err != nil || why != "" || len(asked.aliases) != 0 {
-		t.Fatalf("coder card with no model = (%q, %v), prices read %q; want not judged, nothing read", why, err, asked.aliases)
+	if floor, err := r.Funding(ctx, "t-coder", ""); err != nil || floor.Why != "" || len(asked.aliases) != 0 {
+		t.Fatalf("coder card with no model = (%q, %v), prices read %q; want not judged, nothing read", floor.Why, err, asked.aliases)
 	}
-	why, err := r.SessionFunded(ctx, "t-plan", "")
-	if err != nil || !BudgetRefusal(why) || !strings.Contains(why, "The card spent 4.50 EUR of its 5.00 EUR budget, 0.40 EUR is held for the review and the audit, which need 0.40 EUR, and a session on premium needs 0.60 EUR "+
+	floor, err := r.Funding(ctx, "t-plan", "")
+	if err != nil || !floor.Budget() || !strings.Contains(floor.Why, "The card spent 4.50 EUR of its 5.00 EUR budget, 0.40 EUR is held for the review and the audit, which need 0.40 EUR, and a session on premium needs 0.60 EUR "+
 		"(the session floor of its model, budget.session_floor_frontier_eur in policy.yaml). A session started now") {
-		t.Fatalf("plan card with no model at 0.10 under the ceiling = (%q, %v), want the frontier floor on premium", why, err)
+		t.Fatalf("plan card with no model at 0.10 under the ceiling = (%q, %v), want the frontier floor on premium", floor.Why, err)
 	}
 }
 
@@ -4305,18 +4345,18 @@ func TestSessionFundedChecksTheCaps(t *testing.T) {
 	} {
 		t.Run(tc.decision, func(t *testing.T) {
 			store.capsFree = &tc.free
-			why, err := r.SessionFunded(context.Background(), "t-1", "factory/big")
-			if err != nil || why != tc.opening+fundTail {
-				t.Fatalf("the fund's floor = (%q, %v), want %q", why, err, tc.opening+fundTail)
+			floor, err := r.Funding(context.Background(), "t-1", "factory/big")
+			if err != nil || floor.Why != tc.opening+fundTail {
+				t.Fatalf("the fund's floor = (%q, %v), want %q", floor.Why, err, tc.opening+fundTail)
 			}
-			if BudgetRefusal(why) || EscalationSource(why) != "budget" {
-				t.Fatalf("a cap's refusal: fundable %v, source %q; want no Fund and the money source", BudgetRefusal(why), EscalationSource(why))
+			if floor.Budget() {
+				t.Fatalf("a cap's refusal is fundable; want no Fund")
 			}
-			if q := EscalationQuestion(why); len(q) > 300 || !strings.HasSuffix(q, ".") {
+			if q := EscalationQuestion(floor.Why); len(q) > 300 || !strings.HasSuffix(q, ".") {
 				t.Errorf("the question row = %q, want the actions within 300 characters", q)
 			}
-			if d, ok := CapDecision(why); !ok || d != tc.decision {
-				t.Fatalf("CapDecision = (%q, %v), want %s", d, ok, tc.decision)
+			if floor.Decision != tc.decision {
+				t.Fatalf("Decision = %q, want %s", floor.Decision, tc.decision)
 			}
 		})
 	}
@@ -4368,9 +4408,9 @@ func TestSessionFundedAgreesWithTheGateway(t *testing.T) {
 		if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET budget_eur = $1 WHERE id = 't-704'`, budget); err != nil {
 			t.Fatal(err)
 		}
-		why, err := r.SessionFunded(ctx, "t-704", "factory/big")
-		if err != nil || (why == "") != (opens == "") || !strings.HasPrefix(why, opens) {
-			t.Fatalf("%s: the fund's floor = (%q, %v), want it to open %q", stage, why, err, opens)
+		floor, err := r.Funding(ctx, "t-704", "factory/big")
+		if err != nil || (floor.Why == "") != (opens == "") || !strings.HasPrefix(floor.Why, opens) {
+			t.Fatalf("%s: the fund's floor = (%q, %v), want it to open %q", stage, floor.Why, err, opens)
 		}
 		var refused *policy.Refusal
 		for _, c := range []policy.OpeningCall{{Ref: "big", Bytes: 44342}, {Ref: "small", Bytes: 7031}} {
@@ -4451,8 +4491,8 @@ func TestSessionFundedPricesOnlyTheTasksOwnOpenings(t *testing.T) {
 	if err != nil || rich <= 5 {
 		t.Fatalf("t-rich's opening = (%.6f, %v), want it above the card's 5 EUR budget", rich, err)
 	}
-	if why, err := r.SessionFunded(ctx, "t-fresh", "factory/big"); err != nil || why != "" {
-		t.Fatalf("the fresh card's session = (%q, %v), want it funded on its own empty history", why, err)
+	if floor, err := r.Funding(ctx, "t-fresh", "factory/big"); err != nil || floor.Why != "" {
+		t.Fatalf("the fresh card's session = (%q, %v), want it funded on its own empty history", floor.Why, err)
 	}
 	card, ok, err := s.Task(ctx, "t-fresh")
 	if err != nil || !ok {
@@ -4534,7 +4574,7 @@ func TestSessionResultOfAReplan(t *testing.T) {
 // escalation and the plain result.
 func TestTheOverBoundNoteLeadsTheFindingsOnEveryPath(t *testing.T) {
 	note := overBoundNote + " factory/t1 at c-wip"
-	refused := &harness.Result{Summary: "push failed: " + ErrPushOverBound.Error()}
+	refused := &harness.Result{Summary: "push failed: " + ErrPushOverBound.Error(), OverBound: &harness.OverBound{Over: 50, Bound: 300}}
 	trip := &Trip{Kind: TripRepetition, Detail: "ls 24 times"}
 	for name, tc := range map[string]struct {
 		out  sessionOutcome
@@ -4552,6 +4592,10 @@ func TestTheOverBoundNoteLeadsTheFindingsOnEveryPath(t *testing.T) {
 			res := sessionResult(sessionSpec{id: "s1"}, tc.out)
 			if len(res.Findings) == 0 || res.Findings[0] != note {
 				t.Fatalf("findings = %q, want the note first", res.Findings)
+			}
+			want := &OverBound{Over: 50, Bound: 300}
+			if tc.out.result == refused && (res.OverBound == nil || *res.OverBound != *want) {
+				t.Fatalf("the refusal = %+v, want the worker's typed one %+v", res.OverBound, want)
 			}
 			if tc.next != "" && (len(res.Findings) < 2 || res.Findings[1] != tc.next) {
 				t.Fatalf("findings = %q, want %q after the note", res.Findings, tc.next)
@@ -4616,9 +4660,9 @@ func TestTheFloorIsRoundedUpWhereItIsRead(t *testing.T) {
 	if err != nil || n.eur != 0.300001 {
 		t.Fatalf("need = %v, %v; want 0.300001", n.eur, err)
 	}
-	why, err := r.SessionFunded(ctx, "t-1", "factory/small")
-	if err != nil || !strings.Contains(why, "needs 0.30 EUR") || strings.Contains(why, "a fund of") {
-		t.Fatalf("stop = (%q, %v), want the need 0.300001 and no fund", why, err)
+	floor, err := r.Funding(ctx, "t-1", "factory/small")
+	if err != nil || !strings.Contains(floor.Why, "needs 0.30 EUR") || strings.Contains(floor.Why, "a fund of") {
+		t.Fatalf("stop = (%q, %v), want the need 0.300001 and no fund", floor.Why, err)
 	}
 	f := CaseFacts{LeftEUR: store.tasks["t-1"].Left(), ReserveEUR: 0.4, FloorEUR: n.eur}
 	if got := RoomFor(f, 1, true).EUR; got != 0.01 {

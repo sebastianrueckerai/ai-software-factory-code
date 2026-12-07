@@ -1,7 +1,6 @@
 package factoryd
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -54,12 +53,12 @@ const shortFloor = BudgetRefused + ": Raise the budget and answer, or close the 
 // fundUntilAsked refuses h's sessions their opening with shortFloor once
 // the run asked a human anything: the budget runs short at the stop.
 func fundUntilAsked(h *workflowHarness) {
-	h.env.OnActivity(ActivitySessionFunded, mock.Anything, "t1", mock.Anything).Return(
-		func(ctx context.Context, taskID, model string) (string, error) {
+	h.env.OnActivity(ActivityFunding, mock.Anything, "t1", mock.Anything).Return(
+		func(ctx context.Context, taskID, model string) (Funding, error) {
 			if len(h.escalated) > 0 {
-				return shortFloor, nil
+				return Funding{Why: shortFloor}, nil
 			}
-			return "", nil
+			return Funding{}, nil
 		})
 }
 
@@ -76,14 +75,14 @@ func stopFace(t *testing.T, h *workflowHarness, prefix string, more map[string]a
 		t.Fatalf("trips %+v, want one asking %q", h.trips, prefix)
 	}
 	in, u := h.trips[i], h.tripUsage[i]
-	kind, _ := CaseKindOf(EscalationSource(in.Reason), in.Reason)
 	facts := map[string]any{"attempts": u.Attempts, "session_cap": testWorkflowConfig.MaxSessions + u.SessionsAdded(),
 		"agent_time_s": u.AgentTime.Seconds(), "agent_time_cap_s": (testWorkflowConfig.WallClockCap + u.TimeAdded()).Seconds(), "session_least_s": 300}
 	if in.Head != "" {
 		facts["head"] = in.Head
 	}
 	maps.Copy(facts, more)
-	return tripNext(Case{Kind: cmp.Or(in.Kind, kind), Facts: facts}, in.Reason)
+	maps.Copy(facts, in.Extra)
+	return tripNext(Case{Kind: in.Kind, Facts: facts})
 }
 
 // faceSays fails t unless face says what the reply did: a new attempt when
@@ -119,8 +118,8 @@ func TestReplyAtStopsThatBuyASession(t *testing.T) {
 			return h
 		}
 	}
-	escalate := func(reason string) func(*testing.T, bool) *workflowHarness {
-		return stopped(SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Summary: "stopped", Reason: reason})
+	escalate := func(reason string, kind CaseKind) func(*testing.T, bool) *workflowHarness {
+		return stopped(SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Summary: "stopped", Reason: reason, Kind: kind})
 	}
 	checkin := func(kind, reason string) func(*testing.T, bool) *workflowHarness {
 		return stopped(checkinStopped("s1", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: kind, Reason: reason,
@@ -139,9 +138,9 @@ func TestReplyAtStopsThatBuyASession(t *testing.T) {
 		"checkin failed": {checkin(CheckTimeCap, "check-in time cap reached after 10m0s"), 1, 1, "check-in: " + CheckTimeCap, false},
 		"checkin human":  {checkin(CheckGoalConflict, "the objective contradicts the review"), 1, 1, "check-in: " + CheckGoalConflict, false},
 		"checkin share":  {checkin(CheckSpend, spentStop), 1, 1, CheckinSpendAsk, false},
-		"content filter": {escalate(ContentFilterRefusal + zaiFilterSummary + ". Close this card, or answer to try once more."), 1, 1, ContentFilterRefusal, false},
-		"agent escalate": {escalate(AgentAsks + "which file?\nWhy: two match"), 1, 1, AgentAsks, false},
-		"other":          {escalate("a stop the factory cannot name"), 1, 1, "a stop", false},
+		"content filter": {escalate(ContentFilterRefusal+zaiFilterSummary+". Close this card, or answer to try once more.", CaseContentFilter), 1, 1, ContentFilterRefusal, false},
+		"agent escalate": {escalate(AgentAsks+"which file?\nWhy: two match", CaseAgentEscalate), 1, 1, AgentAsks, false},
+		"other":          {escalate("a stop the factory cannot name", CaseOther), 1, 1, "a stop", false},
 		"no model answer": {func(t *testing.T, spent bool) *workflowHarness {
 			h := newWorkflowHarness(t)
 			took := time.Minute
@@ -236,7 +235,7 @@ func TestReplyAtACapStartsNone(t *testing.T) {
 			h := newWorkflowHarness(t)
 			h.state = RunState{Status: "running", Usage: tc.usage}
 			if tc.refusal != "" {
-				h.env.OnActivity(ActivitySessionFunded, mock.Anything, "t1", mock.Anything).Return(tc.refusal, nil)
+				h.env.OnActivity(ActivityFunding, mock.Anything, "t1", mock.Anything).Return(Funding{Why: tc.refusal}, nil)
 			}
 			replyRun(t, h)
 			asks := 0
@@ -299,7 +298,7 @@ func TestReplyAtProviderAndPodStops(t *testing.T) {
 				h, asked := build(t, true)
 				h.state = tc.state
 				if tc.cap == BudgetRefused {
-					h.env.OnActivity(ActivitySessionFunded, mock.Anything, "t1", mock.Anything).Return(shortFloor, nil)
+					h.env.OnActivity(ActivityFunding, mock.Anything, "t1", mock.Anything).Return(Funding{Why: shortFloor}, nil)
 				}
 				replyRun(t, h)
 				if askedWith(h, asked) || !askedWith(h, tc.cap) || len(h.sessions) != 0 {
@@ -345,7 +344,7 @@ func TestHumanCardRunsNoSession(t *testing.T) {
 // A run from before the change carries none.
 func TestTripCarriesTheNextSessionsModel(t *testing.T) {
 	climb := SessionResult{Outcome: OutcomeRetryStronger, SessionID: "s1", Summary: "too hard", Findings: []string{"needs the stronger rung"}}
-	stop := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Summary: "stopped", Reason: "a stop the factory cannot name"}
+	stop := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Summary: "stopped", Reason: "a stop the factory cannot name", Kind: CaseOther}
 	for name, tc := range map[string]struct {
 		sessions []SessionResult
 		before   bool
@@ -429,7 +428,7 @@ func TestReplyAtAPlanStopByItsAutomaticSession(t *testing.T) {
 		"second session spent": {TaskUsage{AgentTime: 21 * time.Minute, RetryTime: 8 * time.Minute}, 1, PlannerOutOfTime},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := newPlanHarness(t, PlanResult{Escalate: AgentAsks + "which plan?\nWhy: two fit"}, PlanResult{Revision: 1, SHA256: "sha-1"})
+			h := newPlanHarness(t, PlanResult{Escalate: AgentAsks + "which plan?\nWhy: two fit", EscalateKind: CaseOther}, PlanResult{Revision: 1, SHA256: "sha-1"})
 			h.state = RunState{Status: "running", Usage: tc.usage}
 			h.file = map[int]bool{1: true}
 			replyRun(t, h.workflowHarness)
@@ -529,16 +528,16 @@ func TestReplyWhileADayCapBindsBeforeTheBudget(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.taskConfig = askTaskConfig()
 	h.onTimedSessions(timedSession{time.Minute, SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Summary: "stopped",
-		Reason: ContentFilterRefusal + zaiFilterSummary + ". Close this card, or answer to try once more."}}, timedSession{time.Minute, pushed("s2", "c2")})
-	h.env.OnActivity(ActivitySessionFunded, mock.Anything, "t1", mock.Anything).Return(
-		func(ctx context.Context, taskID, model string) (string, error) {
+		Reason: ContentFilterRefusal + zaiFilterSummary + ". Close this card, or answer to try once more.", Kind: CaseContentFilter}}, timedSession{time.Minute, pushed("s2", "c2")})
+	h.env.OnActivity(ActivityFunding, mock.Anything, "t1", mock.Anything).Return(
+		func(ctx context.Context, taskID, model string) (Funding, error) {
 			switch {
 			case len(h.escalated) == 0:
-				return "", nil
+				return Funding{}, nil
 			case h.env.Now().Before(dayTurn(h.escalatedAt[0])):
-				return "the day cap cannot fund a call: Answer, and the attempt waits on its own for the UTC day's headroom, or reset the day's count in the console's status panel, or raise the day cap in policy.yaml by a commit.\n" + state, nil
+				return Funding{Why: "the day cap cannot fund a call: Answer, and the attempt waits on its own for the UTC day's headroom, or reset the day's count in the console's status panel, or raise the day cap in policy.yaml by a commit.\n" + state, Decision: policy.RefusedDayCap}, nil
 			}
-			return shortFloor, nil
+			return Funding{Why: shortFloor}, nil
 		})
 	replyRun(t, h)
 	if len(h.sessions) != 1 || len(h.escalated) != 3 || !strings.HasPrefix(h.escalated[1], dayCapResumes) || !strings.HasPrefix(h.escalated[2], BudgetRefused) ||
@@ -547,7 +546,7 @@ func TestReplyWhileADayCapBindsBeforeTheBudget(t *testing.T) {
 	}
 	capWait, _, _ := strings.Cut(CapWaitReason(policy.RefusedDayCap, capFloor(policy.RefusedDayCap), state, dayTurn(h.escalatedAt[0])), "\n")
 	more := maps.Clone(shortMoney)
-	more["cap_wait"] = capWait
+	more["cap_wait"], more["cap_decision"] = capWait, policy.RefusedDayCap
 	face := stopFace(t, h, ContentFilterRefusal, more)
 	if !strings.HasPrefix(face, "The day cap is reached: the card resumes on its own") || !strings.Contains(face, stamp(dayTurn(h.escalatedAt[0]))) ||
 		!strings.Contains(face, "Once it lifts, the task asks the budget floor") {

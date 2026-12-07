@@ -40,11 +40,13 @@ type BoardTask struct {
 	// Escalation, EscalatedAt, Choices, Question and QuestionComment are the
 	// card's live ask case as the board shows it: the stop's words, when its
 	// face was asked, the agent's choices, the ask's five parts and the
-	// comment of its face. AskCase is that case's id, 0 for none.
+	// comment of its face. AskCase is that case's id, 0 for none, and
+	// AskKind that case's kind.
 	Escalation   string
 	EscalatedAt  time.Time
 	Choices      []string
 	AskCase      int64
+	AskKind      CaseKind
 	WaitingOn    string
 	Dependencies []DepFact
 	QueueAhead   int
@@ -198,6 +200,7 @@ func (s *PGStore) fillAsks(ctx context.Context, tasks []BoardTask) error {
 			continue
 		}
 		tasks[i].Escalation, tasks[i].Choices, tasks[i].Question = BoardAsk(cases[j], tasks[i].askRow)
+		tasks[i].AskKind = cases[j].Kind
 	}
 	return nil
 }

@@ -24,13 +24,41 @@ import (
 // ActivityOpenTrip is OpenTrip's activity.
 const ActivityOpenTrip = "OpenTrip"
 
-// TripInput is what the run knows when it stops: the reason as today's
-// Escalate took it, the choices, and the head when it has one.
-// The facts are read on the head. The kind comes from the reason as phase
-// 1's caseKindOf derives it, the state key from the kind: the head for a
-// cap, a floor, a gate stop or a merge matter, the dependency's task id
-// for a dependency kind, phase 1's text key for a plan kind and for a kind
-// with no head.
+// Stop is a stop that asks a human, as the code that words it names it:
+// the reason, the kind of the case it opens and the facts that kind reads.
+// Again marks the ask of a card's standing question again (AgainRestart,
+// AgainAskless), which has no kind of its own: its trip takes the kind of
+// the stop it asks again (healedTrip).
+type Stop struct {
+	Reason string
+	Kind   CaseKind
+	Facts  map[string]any
+	Again  string
+	// Asked are the typed facts of the question, nil for a stop that
+	// carries none: the case keeps them under FactAsked.
+	Asked *AskFacts
+}
+
+// Input is the trip of stop s, for the caller to add the card and the run's
+// own.
+func (s Stop) Input() TripInput {
+	return TripInput{Reason: s.Reason, Kind: s.Kind, Extra: maps.Clone(s.Facts), Again: s.Again, Asked: s.Asked}
+}
+
+// The ways a trip asks a card's standing question again: a run's restart,
+// and the heal pass's find of a card that waits with no live ask.
+const (
+	AgainRestart = "restart"
+	AgainAskless = "askless"
+)
+
+// restartStop asks a restarted run's standing question again.
+var restartStop = Stop{Reason: HealedReason, Again: AgainRestart}
+
+// TripInput is what the run knows when it stops: the stop's reason, the
+// kind of its case, the choices, and the head when it has one. The facts
+// are read on the head. The state key comes from the kind (tripKey) unless
+// the caller sets it.
 type TripInput struct {
 	TaskID  string
 	Reason  string
@@ -39,12 +67,15 @@ type TripInput struct {
 	// CheckinStop is the check-in spend stop the trip is (CheckinStop*),
 	// "" for any other stop: its repeat's ask no longer names it.
 	CheckinStop string
-	// Kind and StateKey are the case's for a caller that knows them, the
-	// monitor: with Kind set they stand in for the kind and the key the
-	// reason gives. Extra are facts the case carries beside the card's.
+	// Kind is the case's kind, which every trip but one that asks again
+	// names (healedTrip finds it). Extra are facts the case carries beside
+	// the card's: the kind's own among them.
 	Kind     CaseKind
 	StateKey string
 	Extra    map[string]any
+	// Again is how the trip asks the card's standing question again
+	// (AgainRestart, AgainAskless), "" for a stop of its own.
+	Again string `json:",omitempty"`
 	// Death is the death record of the session before the stop, nil for
 	// none: the case's facts carry it.
 	Death *DeathRecord `json:",omitempty"`
@@ -379,7 +410,7 @@ func caseDep(c Case, f CaseFacts) *DepFact {
 // and no second conversation. On a fresh case rung 0 runs, and the first
 // row that fires resolves the case through Act. With none the case climbs
 // (climb): to rung 1 when it judges, else to the human. A
-// restart's trip (healedReason) waits on the card's newest live ask,
+// trip that asks again (in.Again) waits on the card's newest live ask,
 // climbs it when it has no face yet, and with none opens the stop the card
 // asked last as its own case again, which climbs (healedTrip). An attempt
 // after the first takes what the attempts before left (retriedTrip).
@@ -388,10 +419,10 @@ func (r *Runner) OpenTrip(ctx context.Context, in TripInput, at tripAttempt) (Tr
 	if err != nil {
 		return TripOutcome{}, err
 	}
-	if in.Reason == HealedReason && in.Kind == "" {
+	if in.Again != "" {
 		return r.healedTrip(ctx, t, in, at.ID)
 	}
-	note, err := r.planDraftNote(ctx, t.ID, in.Reason)
+	note, err := r.planDraftNote(ctx, t.ID, in.Kind)
 	if err != nil {
 		return TripOutcome{}, err
 	}
@@ -551,7 +582,7 @@ func (r *Runner) Climb(ctx context.Context, t Task, c Case, f CaseFacts, from in
 		}
 		up = unjudged
 	}
-	out, err := r.Face(ctx, t, live, reason, tripNext(live, reason), choices, up)
+	out, err := r.Face(ctx, t, live, Stop{Reason: reason, Again: askedAgainOf(live)}, tripNext(live), choices, up)
 	if err == nil && out.Comment != 0 && runHears(t, live) && !caseBesideRun(live, t) {
 		// the trip may have returned without a comment (rung 1 held it):
 		// the run learns this face's. A run that has the comment ignores it.
@@ -1231,8 +1262,10 @@ func (e errNoWait) Error() string {
 // case at the human through the door (ToHuman) and its next move the
 // human's. The door is asked first, on the case as it stands now, so a case
 // it refuses gets no comment. A card that cannot wait for a human gets no
-// Face, and the case ends.
-func (r *Runner) Face(ctx context.Context, t Task, c Case, reason, next string, choices []string, up *HandUp) (TripOutcome, error) {
+// Face, and the case ends. s is the stop the face asks: its reason, and
+// Again for a case that asks its card's question again with no face of its
+// own (askedAgainOf).
+func (r *Runner) Face(ctx context.Context, t Task, c Case, s Stop, next string, choices []string, up *HandUp) (TripOutcome, error) {
 	live, err := r.store.CaseByID(ctx, c.ID)
 	if err != nil {
 		return TripOutcome{}, err
@@ -1244,7 +1277,7 @@ func (r *Runner) Face(ctx context.Context, t Task, c Case, reason, next string, 
 	if err := doorRefusal(live, climbed(steps)); err != nil {
 		return TripOutcome{}, err
 	}
-	comment, err := r.AskHuman(ctx, t, c, reason, next, choices, up)
+	comment, err := r.AskHuman(ctx, t, c, s.Reason, s.Again, next, choices, up)
 	if no := (errNoWait{}); errors.As(err, &no) {
 		return TripOutcome{CaseID: c.ID, Rung: 3}, caseEnded(r.store.WithdrawCase(ctx, c.ID, no.Error()))
 	}
@@ -1468,22 +1501,26 @@ func (r *Runner) keptStep(ctx context.Context, id int64, found string) error {
 	return err
 }
 
-// askedAgain says reason asks a card's standing question again: a run's
-// restart (HealedReason) or the heal pass's find of a wait with no live
-// ask (AsklessReason).
-func askedAgain(reason string) bool { return reason == HealedReason || reason == AsklessReason }
+// askedAgainOf is how case c asks its card's standing question again
+// (AgainRestart, AgainAskless) when it has no face of its own, "" for a
+// case with a stop of its own.
+func askedAgainOf(c Case) string {
+	if factString(c, "face") != "" {
+		return ""
+	}
+	return factString(c, "asked_again")
+}
 
-// askedAgainFound is the step a case takes when reason, one askedAgain
-// matches, asks it again.
-func askedAgainFound(reason string) string {
-	if reason == HealedReason {
+// askedAgainFound is the step a case takes when a trip asks again.
+func askedAgainFound(again string) string {
+	if again == AgainRestart {
 		return "asked again after a restart"
 	}
-	return "asked again: " + reason
+	return "asked again: " + AsklessReason
 }
 
 // healedTrip is the trip, of id trip, that asks card t's standing question
-// again for in's reason (askedAgain): the card's newest live ask
+// again (in.Again): the card's newest live ask
 // (NewestAskCase) at the human waits on with a step and no new face. One
 // with no face yet climbs on the facts it was opened with. With none, the
 // stop the card asked last (restartedStop) opens its own case again, as
@@ -1493,7 +1530,7 @@ func askedAgainFound(reason string) string {
 // mark (runGrants), and climbs from rung 0 with no resolver: the stop's
 // own rung 0 ran when it was first asked.
 func (r *Runner) healedTrip(ctx context.Context, t Task, in TripInput, trip string) (TripOutcome, error) {
-	found := askedAgainFound(in.Reason)
+	found := askedAgainFound(in.Again)
 	c, err := r.store.NewestAskCase(ctx, t.ID)
 	if err != nil {
 		return TripOutcome{}, err
@@ -1511,13 +1548,16 @@ func (r *Runner) healedTrip(ctx context.Context, t Task, in TripInput, trip stri
 		return TripOutcome{}, err
 	}
 	if c.ID == 0 {
-		stop, asked, again, err := r.restartedStop(ctx, t, in.Reason)
+		stop, again, err := r.restartedStop(ctx, t, in)
 		if err != nil {
 			return TripOutcome{}, err
 		}
+		redo := stop.Input()
+		redo.TaskID, redo.Choices, redo.Head = t.ID, in.Choices, in.Head
+		redo.Extra = map[string]any{"asked_again": in.Again}
+		maps.Copy(redo.Extra, stop.Facts)
 		var cases []Case
-		if c, cases, err = r.tripCase(ctx, t, f, TripInput{TaskID: t.ID, Reason: stop, Choices: in.Choices, Head: in.Head, Asked: asked,
-			Extra: map[string]any{"asked_again": in.Reason}}); err != nil {
+		if c, cases, err = r.tripCase(ctx, t, f, redo); err != nil {
 			return TripOutcome{}, err
 		}
 		if again == 0 {
@@ -1576,18 +1616,69 @@ func (r *Runner) refreshDraftInfo(ctx context.Context, taskID, have, note string
 	return nil
 }
 
-// restartedStop is the reason of the stop card t asked last, which reason
-// asks again, its typed facts and the case that asked it: its newest ask's
-// words, facts and case, reason itself, nil and 0 when it has none.
-func (r *Runner) restartedStop(ctx context.Context, t Task, reason string) (string, *AskFacts, int64, error) {
+// restartedStop is the stop card t asked last, which trip in asks again,
+// and the case that asked it: its newest ask's words, with that case's
+// kind, the facts of its kind and the typed facts of its question, else
+// in's own reason asking again as a case of kind other, and 0 for the case.
+func (r *Runner) restartedStop(ctx context.Context, t Task, in TripInput) (Stop, int64, error) {
 	asks, err := r.store.AskAnchors(ctx, t.ID)
 	if err != nil {
-		return "", nil, 0, err
+		return Stop{}, 0, err
 	}
 	if i := len(asks) - 1; i >= 0 && strings.TrimSpace(asks[i].Body) != "" {
-		return asks[i].Body, asks[i].Facts, asks[i].CaseID, nil
+		c, err := r.store.CaseByID(ctx, asks[i].CaseID)
+		if err != nil {
+			return Stop{}, 0, err
+		}
+		s := StopOfCase(c)
+		s.Reason, s.Asked = asks[i].Body, asks[i].Facts
+		return s, asks[i].CaseID, nil
 	}
-	return reason, nil, 0, nil
+	return Stop{Reason: in.Reason, Kind: CaseOther, Again: in.Again}, 0, nil
+}
+
+// The facts a stop's kind reads beside the card's own, which the code that
+// words the stop sets (Stop.Facts): a red head's leaving the merge queue, a
+// model the floor cannot price, the sessions a stop counts in a row, a gate
+// stop's try, bound and diagnosis, the refused review a gate's stop
+// overrules, a check-in's time cap, and the tool card an image wait waits
+// for with its tool.
+const (
+	FactLeftQueue     = "left_queue"
+	FactFloorUnread   = "floor_unread"
+	FactInARow        = "in_a_row"
+	FactAttempt       = "attempt"
+	FactBound         = "bound"
+	FactDiagnosis     = "diagnosis"
+	FactReviewRefused = "review_refused"
+	FactCap           = "cap"
+	FactToolCard      = "tool_card"
+	FactTool          = "tool"
+	// FactCapAtCall says a cap refused a session's first call at the
+	// gateway: the session took an attempt the answer gives back. FactAtCap
+	// says a failed check-in's stop is the cap's own ask, whose answer buys
+	// the session, not a repeat's, which verifies the head.
+	FactCapAtCall = "cap_at_call"
+	FactAtCap     = "at_cap"
+)
+
+// stopFacts are the facts a stop's kind reads, which the code that words
+// the stop sets (Stop.Facts).
+var stopFacts = []string{"gate", "reason_kind", FactLeftQueue, FactFloorUnread, FactCapAtCall, FactAtCap}
+
+// StopOfCase is the stop that opened case c as c names it: its kind and
+// its stop facts, with no words of its own (the case keeps them).
+func StopOfCase(c Case) Stop {
+	s := Stop{Kind: c.Kind}
+	for _, k := range stopFacts {
+		if v, ok := c.Facts[k]; ok {
+			if s.Facts == nil {
+				s.Facts = map[string]any{}
+			}
+			s.Facts[k] = v
+		}
+	}
+	return s
 }
 
 // retriedTrip is what the attempts before trip's left on a case, ok false
@@ -1647,12 +1738,11 @@ func (r *Runner) waitsAtHuman(ctx context.Context, t Task, c Case, found string)
 }
 
 // tripCase is the case trip in makes on card t with facts f, open until
-// its face is written, with the card's cases, for OpenCase to open. The kind is caseKindOf's
-// of the reason, or in's own with its key. The problem is the register's
-// ask. The facts are f with the reason, its source, what the reason
-// names and in's extra facts, the money the card's for a stop on its own
-// budget, with what the next opening needs at the floor. The case follows
-// the card's newest ended one.
+// its face is written, with the card's cases, for OpenCase to open. The
+// kind is in's (TripCase). The problem is the register's ask. The facts are
+// f with the reason and in's extra facts, the money the card's for a stop
+// on its own budget, with what the next opening needs at the floor. The
+// case follows the card's newest ended one.
 func (r *Runner) tripCase(ctx context.Context, t Task, f CaseFacts, in TripInput) (Case, []Case, error) {
 	cases, err := r.store.CasesOf(ctx, t.ID)
 	if err != nil {
@@ -1671,14 +1761,13 @@ func (r *Runner) tripCase(ctx context.Context, t Task, f CaseFacts, in TripInput
 }
 
 // TripCase is the case trip in opens on card t with facts f, before it
-// follows any case: tripCase's, its texts masked by scrub.
+// follows any case: tripCase's, its texts masked by scrub. A trip that
+// names no kind opens none.
 func TripCase(t Task, f CaseFacts, in TripInput, scrub func(string) string) (Case, error) {
-	source := EscalationSource(in.Reason)
-	kind, named := CaseKindOf(source, in.Reason)
-	if in.Kind != "" {
-		kind, named = in.Kind, nil
+	if in.Kind == "" {
+		return Case{}, fmt.Errorf("task %s: the stop %q names no case kind", t.ID, textutil.Truncate(in.Reason, 80))
 	}
-	kind = HumanCardKind(kind, t)
+	kind := HumanCardKind(in.Kind, t)
 	b, err := json.Marshal(f)
 	if err != nil {
 		return Case{}, err
@@ -1687,14 +1776,15 @@ func TripCase(t Task, f CaseFacts, in TripInput, scrub func(string) string) (Cas
 	if err := json.Unmarshal(b, &facts); err != nil {
 		return Case{}, err
 	}
-	maps.Copy(facts, named)
 	maps.Copy(facts, in.Extra)
 	if d := tripDep(kind, f); kind == CaseDependencyClosed && d != nil && d.Why != "" {
 		facts["closed_why"] = d.Why
 	}
-	facts["source"], facts["reason"] = source, textutil.Truncate(scrub(in.Reason), 300)
-	if !askedAgain(in.Reason) {
+	facts["reason"] = textutil.Truncate(scrub(in.Reason), 300)
+	if in.Again == "" {
 		facts["face"] = textutil.Truncate(scrub(in.Reason), 4000)
+	} else {
+		facts["asked_again"] = in.Again
 	}
 	if len(in.Choices) > 0 {
 		facts["choices"] = in.Choices
@@ -1707,10 +1797,7 @@ func TripCase(t Task, f CaseFacts, in TripInput, scrub func(string) string) (Cas
 	}
 	c := Case{TaskID: t.ID, Repository: t.Repository, Kind: kind, Status: CaseOpen, Facts: facts, Money: tripMoney(kind, f)}
 	c.Problem = ownAsk(c, t)
-	c.StateKey = tripKey(kind, in.Reason, in.Asked, f.Head, f)
-	if in.Kind != "" {
-		c.StateKey = in.StateKey
-	}
+	c.StateKey = cmp.Or(in.StateKey, tripKey(kind, in.Reason, in.Asked, f.Head, f))
 	return c, nil
 }
 
@@ -1770,17 +1857,17 @@ func tripMoney(kind CaseKind, f CaseFacts) *CaseMoney {
 	return nil
 }
 
-// replyNext is the last line of the face of reason when a reply moves the
+// replyNext is the last line of the face of case c when a reply moves the
 // card on, as it does in a run from before the cases gate: a reply starts
 // an attempt, except at a budget floor no answer can fund, and at a cap
 // that turns on its own it starts one sooner.
-func replyNext(reason string) string {
+func replyNext(c Case) string {
 	switch {
-	case strings.HasPrefix(reason, leftQueue):
+	case c.Facts[FactLeftQueue] == true:
 		return "Reply on this issue to put the pull request back at the end of the merge queue, request changes on it to send the task back to the agent, or close the issue to end the task."
-	case capWaitDecision(reason) != "":
+	case factString(c, FactCapResumes) != "":
 		return "The task resumes on its own as above. Reply on this issue to start a new attempt sooner with your comment as guidance, or close the issue to end the task."
-	case floorRefused(reason):
+	case c.Kind == CaseBudgetFloor || slices.Contains(capKinds, c.Kind):
 		// no answer can run: the card names why and the way out
 		return "An answer starts an attempt only once the budget can fund a call, as above. Close this issue to end the task."
 	}
@@ -1897,7 +1984,7 @@ func factsOf(c Case) CaseFacts {
 // its face holds and the project chat (boardMove), for a
 // monitor flag the answers on its face (flagNext; AskHuman names those of
 // the face its row stores), and elsewhere a reply (replyNext).
-func tripNext(c Case, reason string) string {
+func tripNext(c Case) string {
 	if ChoiceKind(c.Kind) {
 		return "This card is yours: answer with a choice on the card or reply to leave a note. No attempt starts. Close this issue to end it."
 	}
@@ -1930,11 +2017,11 @@ func tripNext(c Case, reason string) string {
 			return no
 		}
 	case CaseDayCap, CaseMonthCap, CaseProjectCap:
-		if no := noRoom(c, false, true); capWaitDecision(reason) != "" && no != "" {
+		if no := noRoom(c, false, true); factString(c, FactCapResumes) != "" && no != "" {
 			return "The task resumes on its own as above. " + no
 		}
 	case CaseGateStop:
-		if !strings.HasPrefix(reason, leftQueue) {
+		if c.Facts[FactLeftQueue] != true {
 			return "Reply on this issue to run the gate again with your comment as guidance, or close the issue to end the task."
 		}
 	case CaseFindingsRepeated:
@@ -1955,7 +2042,7 @@ func tripNext(c Case, reason string) string {
 	case CaseDependencyClosed, CaseDependencyFailed:
 		return "Reply on this issue to start the card anyway with your comment as guidance, or close the issue to end the task."
 	}
-	return replyNext(reason)
+	return replyNext(c)
 }
 
 // healedLine opens the comment of an ask the factory puts again after a
@@ -1966,13 +2053,13 @@ const healedLine = "The factory restarted while this card waited for a human. It
 // card that waited with no live ask.
 const asklessLine = "This card waited for a human with no question open. The factory asks its question on the board again."
 
-// askedAgainLine opens the comment of an ask the factory puts again for reason
-// (askedAgain), "" for any other reason.
-func askedAgainLine(reason string) string {
-	switch reason {
-	case HealedReason:
+// askedAgainLine opens the comment of an ask the factory puts again
+// (AgainRestart, AgainAskless), "" for any other ask.
+func askedAgainLine(again string) string {
+	switch again {
+	case AgainRestart:
 		return healedLine
-	case AsklessReason:
+	case AgainAskless:
 		return asklessLine
 	}
 	return ""
@@ -2063,11 +2150,12 @@ func outlivesCard(c Case, t Task) bool {
 // timeline line. A criteria case's comment is its request's words; a
 // merge's face posts none; a plan question's is its revision's one face
 // comment (planFaceComment), and its row the planner's again. A case that
-// asks its card's stop again (asked_again) says so above the stop. An
-// asked-again reason is a stop of its own on a case that has no face yet,
-// and on a case at the human repeats the face it had (repeatFace). It
-// returns the comment's id: only later comments answer it.
-func (r *Runner) AskHuman(ctx context.Context, t Task, c Case, reason, next string, choices []string, up *HandUp) (int64, error) {
+// asks its card's stop again (asked_again) says so above the stop. A stop
+// that asks again (again: AgainRestart, AgainAskless) is a stop of its own
+// on a case that has no face yet, and on a case at the human repeats the
+// face it had (repeatFace); its row names how it asks again. It returns the
+// comment's id: only later comments answer it.
+func (r *Runner) AskHuman(ctx context.Context, t Task, c Case, reason, again, next string, choices []string, up *HandUp) (int64, error) {
 	beside := caseBesideRun(c, t)
 	repo, err := SplitRepo(t.Repository)
 	if err != nil {
@@ -2084,12 +2172,8 @@ func (r *Runner) AskHuman(ctx context.Context, t Task, c Case, reason, next stri
 			return 0, errNoWait{cur.Status}
 		}
 	}
-	body := askedAgainLine(reason)
-	stop := reason
-	if askedAgain(reason) {
-		stop, _ = c.Facts["reason"].(string)
-	}
-	note, err := r.planDraftNote(ctx, t.ID, stop)
+	body := askedAgainLine(again)
+	note, err := r.planDraftNote(ctx, t.ID, c.Kind)
 	if err != nil {
 		return 0, err
 	}
@@ -2099,7 +2183,7 @@ func (r *Runner) AskHuman(ctx context.Context, t Task, c Case, reason, next stri
 	}
 	held := r.heldAsk(ctx, t, c)
 	var face map[string]any
-	whole := (!askedAgain(reason) || c.Status == CaseOpen) && !strings.HasPrefix(reason, screeningAsks)
+	whole := (again == "" || c.Status == CaseOpen) && c.Kind != CaseScreeningSuspect
 	if whole {
 		// the register writes the face on the facts Act judges, as the case
 		// reaches the human; a render reads it as stored
@@ -2117,9 +2201,9 @@ func (r *Runner) AskHuman(ctx context.Context, t Task, c Case, reason, next stri
 		// the face carries the agent's own words (a why line read from the
 		// stop's reason): the comment is sanitised as every outbound text
 		body = r.untrusted(t, IssueAsk(face))
-		if again := askedAgainLine(factString(c, "asked_again")); again != "" && !askedAgain(reason) {
+		if line := askedAgainLine(factString(c, "asked_again")); line != "" && again == "" {
 			// a case that asks its card's stop again says so above the stop
-			body = again + "\n\n" + body
+			body = line + "\n\n" + body
 		}
 		// the stop's evidence follows the face as the agent wrote it, fenced
 		// so a mention rings no bell; the fence renders no link, so the
@@ -2150,7 +2234,7 @@ func (r *Runner) AskHuman(ctx context.Context, t Task, c Case, reason, next stri
 	if note != "" {
 		body += "\n\n" + note
 	}
-	if strings.HasPrefix(reason, screeningAsks) {
+	if c.Kind == CaseScreeningSuspect {
 		// the reasons go to the card only: they would teach the author
 		body = screenedLine
 	}
@@ -2178,7 +2262,7 @@ func (r *Runner) AskHuman(ctx context.Context, t Task, c Case, reason, next stri
 		choices[i] = r.untrusted(t, c)
 	}
 	step := map[string]any{"reason": reason, "comment": id}
-	if askedAgain(reason) {
+	if again != "" {
 		// the sentence asks nothing: the row names the question it asks again
 		asks, err := r.store.AskAnchors(ctx, t.ID)
 		if err != nil {
@@ -2192,6 +2276,9 @@ func (r *Runner) AskHuman(ctx context.Context, t Task, c Case, reason, next stri
 		step["choices"] = choices
 	}
 	asked := AskRow(c, t, reason, question, id, face, choices, up, r.Scrub.String)
+	if again != "" {
+		asked["asked_again"] = again
+	}
 	for _, k := range []string{"source", "decider_line", "labels"} {
 		// the held row's own: the poke's line, and the asker its refreshes find
 		if v, ok := held[k]; ok {
@@ -2222,17 +2309,19 @@ func (r *Runner) AskHuman(ctx context.Context, t Task, c Case, reason, next stri
 }
 
 // AskRow is the question_asked row of case c on card t: the comment id
-// that asks, the source and the reason, scrubbed by scrub, the case, the
-// face the register wrote (none for a healed or screened ask), the
-// question, the agent's choices and the answer a rung preselected. A case
+// that asks, the reason, scrubbed by scrub, the case, or the case's kind
+// when c is not opened yet, the face the register wrote (none for a healed
+// or screened ask), the question, the agent's choices and the answer a rung preselected. A case
 // beside the run, and a closed plan's ask, names its kind and flag: the
 // card's own ask stays the card's, its thread seeds from that, and the
 // settle reads the ask of an ended card's open issue and the closed
 // plan's as open.
 func AskRow(c Case, t Task, reason, question string, comment int64, face map[string]any, choices []string, up *HandUp, scrub func(string) string) map[string]any {
-	asked := map[string]any{"comment": comment, "source": EscalationSource(reason), "reason": textutil.Truncate(scrub(reason), 300)}
+	asked := map[string]any{"comment": comment, "reason": textutil.Truncate(scrub(reason), 300)}
 	if c.ID != 0 {
 		asked["case_id"] = c.ID
+	} else if c.Kind != "" {
+		asked["case_kind"] = string(c.Kind)
 	}
 	if caseBesideRun(c, t) || c.Kind == CasePlanHeld {
 		asked["case_kind"], asked["flag"] = string(c.Kind), c.Facts["flag"]

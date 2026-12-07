@@ -1556,6 +1556,7 @@ func TestADrawOnAWaitingQuestionIsWeighedAtItsCap(t *testing.T) {
 	floor := func(f *CaseFacts) { f.SpentEUR, f.LeftEUR = 1.9, 0.1 }
 	dayCap := func(f *CaseFacts) {
 		f.CapWait, _, _ = strings.Cut(CapWaitReason(policy.RefusedDayCap, "the gateway refused the spend", "state", time.Now().Add(time.Hour)), "\n")
+		f.CapDecision = policy.RefusedDayCap
 	}
 	extend := extendBy(map[string]any{"sessions": 1})
 	timeOnly := extendBy(map[string]any{"sessions": 1, "money": false})
@@ -1753,7 +1754,7 @@ func TestARefusalSaysItsInstants(t *testing.T) {
 // cap's own line names with the time.
 func TestACapWaitRefusalNamesTheWaitAndTheLift(t *testing.T) {
 	line, _, _ := strings.Cut(CapWaitReason(policy.RefusedDayCap, "the gateway", "the day's cap", time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC)), "\n")
-	f := CaseFacts{Kind: CaseSessionCap, FloorEUR: 1, LeftEUR: 0.2, SessionCap: 3, Attempts: 1, AgentTimeS: 100, AgentTimeCapS: 1200, SessionLeastS: 300, CapWait: line}
+	f := CaseFacts{Kind: CaseSessionCap, FloorEUR: 1, LeftEUR: 0.2, SessionCap: 3, Attempts: 1, AgentTimeS: 100, AgentTimeCapS: 1200, SessionLeastS: 300, CapWait: line, CapDecision: policy.RefusedDayCap}
 	want := "the day cap is reached: the card resumes on its own once a session fits under the cap, " +
 		"at the latest when the UTC day turns at 2026-11-12T00:00:00Z. Reset the day's count in the console's status panel, or raise the day cap in policy.yaml, to resume it sooner, or close the card."
 	if got := sessionRoom(f); got != want || !strings.Contains(line, "turns at 2026-11-12T00:00:00Z") || !strings.Contains(line, "Reset the day's count in the console's status panel, or raise the day cap in policy.yaml") {

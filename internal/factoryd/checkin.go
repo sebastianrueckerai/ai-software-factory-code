@@ -202,12 +202,15 @@ func (p Pace) Line() string {
 type CheckInOutcome struct {
 	Decision   string
 	ReasonKind string
-	Reason     string
-	Guidance   string `json:",omitempty"`
-	Handover   string
-	Verdicts   map[string]CheckVerdict
-	Remarks    []string       `json:",omitempty"`
-	Record     *CheckInRecord `json:",omitempty"`
+	// Cap is the time a check-in stopped at had (its time cap), 0 for any
+	// other stop.
+	Cap      time.Duration `json:"cap,omitempty"`
+	Reason   string
+	Guidance string `json:",omitempty"`
+	Handover string
+	Verdicts map[string]CheckVerdict
+	Remarks  []string       `json:",omitempty"`
+	Record   *CheckInRecord `json:",omitempty"`
 	// Findings and Review are the work state a stop carries when no
 	// judgment ran: the ask's findings and the last review verdict, so a
 	// fabricated stop names the work, not the spend alone
@@ -941,7 +944,9 @@ func (r *Runner) runCheckin(ctx context.Context, taskID, alias string, ask *Chec
 	rec.CostEUR = end.CostEUR
 	switch end.Kind {
 	case convTimeCap:
-		return stop(CheckTimeCap, CheckinTimeCapStop(timeCap))
+		out := stop(CheckTimeCap, CheckinTimeCapStop(timeCap))
+		out.Cap = timeCap
+		return out
 	case convCallCap:
 		return stop(CheckCallCap, checkinCapStop(checkinCallCapStop, fmt.Sprintf("%d calls", callsLeft)))
 	case convRefused:

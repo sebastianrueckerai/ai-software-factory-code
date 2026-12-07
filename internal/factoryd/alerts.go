@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -88,47 +87,6 @@ func tripVerdict(a SupervisorAction) string {
 		return VerdictNoise
 	}
 	return VerdictReal
-}
-
-// EscalationSource names who asked for the human.
-func EscalationSource(reason string) string {
-	switch {
-	case strings.HasPrefix(reason, AgentAsks):
-		return "agent"
-	case strings.HasPrefix(reason, agentAsksAuthor), thinAsked(reason):
-		return "author"
-	case AtSessionCap(reason), AtTimeStop(reason):
-		return "cap"
-	case strings.HasPrefix(reason, monthCapReached):
-		return SourceMonthCap
-	case strings.HasPrefix(reason, projectCapReached):
-		return "project_cap"
-	case strings.HasPrefix(reason, DayCapReached):
-		return "day_cap"
-	case strings.HasPrefix(reason, providerRefused):
-		return "provider"
-	case floorRefused(reason):
-		return "budget"
-	case strings.HasPrefix(reason, leftQueue):
-		return "queue"
-	case strings.HasPrefix(reason, startRefused):
-		return "start"
-	case strings.HasPrefix(reason, podNeverStarted):
-		return "capacity"
-	case strings.HasPrefix(reason, platformEnded):
-		return "platform"
-	case strings.HasPrefix(reason, noModelAnswer):
-		return "no_answer"
-	case strings.HasPrefix(reason, ContentFilterRefusal):
-		return "content_filter"
-	case strings.HasPrefix(reason, ImageWaited), strings.HasPrefix(reason, toolAskedAgain):
-		return "image"
-	case strings.HasPrefix(reason, staleQuiet):
-		return "stale"
-	case strings.HasPrefix(reason, depFailed):
-		return depFailedSource
-	}
-	return "supervisor"
 }
 
 func (s *PGStore) InsertAlert(ctx context.Context, a Alert) (int64, error) {

@@ -410,7 +410,7 @@ func TestExportFixtureNamesAnApprovalDecisionsRequestKind(t *testing.T) {
 }
 
 // The asks the writers write: factoryd's ladder ask names its case by
-// case_id, with a source and a reason and no case_kind, and the chat's ask
+// case_id, with a reason and no source and no case_kind, and the chat's ask
 // names no case. The ask's kind is its case's through case_id, else the
 // kind the ladder opens a case of for such a row, which a plain answer
 // takes from the newest ask.
@@ -439,8 +439,8 @@ func TestExportFixtureTakesAnAsksKindFromItsCase(t *testing.T) {
 	if len(got.Asks) != 2 {
 		t.Fatalf("asks = %+v, want the ladder's and the chat's", got.Asks)
 	}
-	if a := got.Asks[0]; a.CaseKind != "agent_escalate" || a.Source != "agent" || a.Reason == "" || a.Ask != "Which file?" {
-		t.Errorf("the ladder's ask = %+v, want its case's kind agent_escalate, source agent and a reason", a)
+	if a := got.Asks[0]; a.CaseKind != "agent_escalate" || a.Source != "" || a.Reason == "" || a.Ask != "Which file?" {
+		t.Errorf("the ladder's ask = %+v, want its case's kind agent_escalate, no source and a reason", a)
 	}
 	// the chat's ask names no case; the ladder opens a case for it by its
 	// source, and caseSourceKinds maps the chat's to agent_escalate
@@ -894,7 +894,7 @@ func TestExportFixtureRefusalsClearOnTheirNamedList(t *testing.T) {
 // reach it.
 func TestExportFixtureGivesACloseAfterAnAskNoKind(t *testing.T) {
 	g := newFixtureSeed(t, "t-ck", 1590)
-	g.event(t, "t-ck", 1590, 5, EventQuestionAsked, FactoryDecider, ViaFactoryd, map[string]any{"ask": "Extend?", "source": "cap", "reason": "capped"})
+	g.event(t, "t-ck", 1590, 5, EventQuestionAsked, FactoryDecider, ViaFactoryd, map[string]any{"ask": "Extend?", "case_kind": string(CaseSessionCap), "reason": "capped"})
 	g.event(t, "t-ck", 1590, 10, EventCardClosed, "sebastian", ViaConsole, map[string]any{"note": "no"})
 	got, _ := g.export(t, 1590)
 	if got.Asks[0].CaseKind != "session_cap" || got.Answers[0].Action != EventCardClosed || got.Answers[0].CaseKind != "" {
