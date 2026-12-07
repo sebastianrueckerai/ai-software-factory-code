@@ -554,13 +554,19 @@ func TestDropPromiseIsOfferedOnTheJudgmentsAskAlone(t *testing.T) {
 	if answers := FlagFaces["proof_cannot_pass"].Answers(f); !slices.Contains(answers, ActDropPromise) {
 		t.Errorf("the ask offers %v, want drop_promise among them", answers)
 	}
-	if ask := FlagFaces["proof_cannot_pass"].Ask(f); ask != "The plan's cards cannot make one of its tests pass. Send the plan back to the planner?" {
+	if ask := FlagFaces["proof_cannot_pass"].Ask(f); ask != "The plan's cards cannot make one of its tests pass. How should the plan go on?" {
 		t.Errorf("one proof asks %q", ask)
 	}
 	two := f
 	two.Case.Facts = map[string]any{"flag": "proof_cannot_pass", "promises": []string{"The extra promise: “x”.", "The promise: “y”."}}
-	if ask := FlagFaces["proof_cannot_pass"].Ask(two); ask != "The plan's cards cannot make 2 of its tests pass. Send the plan back to the planner?" {
+	if ask := FlagFaces["proof_cannot_pass"].Ask(two); ask != "The plan's cards cannot make 2 of its tests pass. How should the plan go on?" {
 		t.Errorf("two proofs ask %q", ask)
+	}
+	// with no extra promise to drop the ask names its one way
+	noDrop := f
+	noDrop.Holdouts = nil
+	if ask := FlagFaces["proof_cannot_pass"].Ask(noDrop); ask != "The plan's cards cannot make one of its tests pass. Send the plan back to the planner?" {
+		t.Errorf("a criterion alone asks %q", ask)
 	}
 }
 

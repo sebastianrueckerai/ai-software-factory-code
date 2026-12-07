@@ -2550,8 +2550,11 @@ type flagFace struct {
 	fact         func(Facts) string
 	why, fitting string
 	// also is one more answer the flag offers beside its fitting one,
-	// offered where the facts hold it, "" for none.
+	// offered where the facts hold it, "" for none, and open the question
+	// the ask takes in place of question where both stand on the face,
+	// since no yes or no answers two actions.
 	also     string
+	open     string
 	question string
 	notice   bool
 	settle   string
@@ -2590,7 +2593,7 @@ func flagFaces() map[string]FaceSpec {
 			fitting: ActReplan, question: replanQuestion},
 		"proof_cannot_pass": {fact: judgedFact,
 			why: "A test that the plan's cards cannot make pass fails the plan's last card after its sessions are paid.", fitting: ActReplan, question: replanQuestion,
-			also: ActDropPromise, story: judgedStory, suggest: judgedView},
+			also: ActDropPromise, open: "How should the plan go on?", story: judgedStory, suggest: judgedView},
 		"prover_refused_thrice": {fact: fixed("No test could be written for one of the plan's promises."),
 			why: "The agent that writes the plan's tests refused this promise three times.", fitting: ActReplan, question: replanQuestion},
 		"queued_over_bound": {fact: passedOverFact, why: "The queue takes resumed cards first, then the oldest, and starts one whenever a place is free."},
@@ -2600,10 +2603,11 @@ func flagFaces() map[string]FaceSpec {
 			why: "A session that changes no code spends money and moves the work no closer to done."},
 		"wait_over_bound": {fact: waitedFact, why: "A card that waits this long may be stuck.", fitting: ActSalvage, question: "Rescue the work into a new card?"},
 	} {
-		fits := func(f Facts) bool {
-			a, ok := AnswerFor(ff.fitting, f)
-			return ff.fitting != "" && ok && answerHolds(a, f)
+		offers := func(key string, f Facts) bool {
+			a, ok := AnswerFor(key, f)
+			return key != "" && ok && answerHolds(a, f)
 		}
+		fits := func(f Facts) bool { return offers(ff.fitting, f) }
 		if ff.story == nil {
 			ff.story = flagStory
 		}
@@ -2612,6 +2616,8 @@ func flagFaces() map[string]FaceSpec {
 				switch {
 				case ff.notice:
 					return ff.fact(f)
+				case fits(f) && offers(ff.also, f):
+					return ff.fact(f) + " " + ff.open
 				case fits(f):
 					return ff.fact(f) + " " + ff.question
 				}
