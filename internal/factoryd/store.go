@@ -823,7 +823,8 @@ type Store interface {
 	// finish of a card with a merge commit, as OpenGroups reads it.
 	FixesMergedSince(ctx context.Context, repository string, since time.Time) ([]Task, error)
 	// SetTaskPlanRevision records the plan revision a task runs against: a
-	// card's first session its own, a prover's the round it proves.
+	// card's first session its own, pinned there, a prover's the round it
+	// proves.
 	SetTaskPlanRevision(ctx context.Context, id string, revision int) error
 	// UpdatePlanCardBrief replaces a not-yet-started card's stored brief
 	// (Objective), image, rung and size with card's, its card's of the
@@ -1479,10 +1480,11 @@ func (s *PGStore) UnnamedOpenPlans(ctx context.Context) ([]Task, error) {
 }
 
 // SetTaskPlanRevision records the plan revision task id runs against: a
-// card's at its start, which RunSession sets once (roadmap 291), and a
+// card's at its start, where the guard pins it (roadmap 291), and a
 // prover's at each round it proves (proveAgain).
 func (s *PGStore) SetTaskPlanRevision(ctx context.Context, id string, revision int) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET plan_revision = $2 WHERE id = $1`, id, revision)
+	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET plan_revision = $2 WHERE id = $1 AND (plan_revision = 0 OR source = $3)`,
+		id, revision, SourceProver)
 	return err
 }
 

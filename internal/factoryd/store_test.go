@@ -887,7 +887,7 @@ func (s *fakeStore) FixesMergedSince(ctx context.Context, repository string, sin
 }
 
 func (s *fakeStore) SetTaskPlanRevision(ctx context.Context, id string, revision int) error {
-	if t, ok := s.tasks[id]; ok {
+	if t, ok := s.tasks[id]; ok && (t.PlanRevision == 0 || t.Source == SourceProver) {
 		t.PlanRevision = revision
 		s.tasks[id] = t
 	}
