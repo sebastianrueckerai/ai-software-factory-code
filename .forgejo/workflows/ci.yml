@@ -105,30 +105,33 @@ jobs:
           EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^runner //p' image-inputs.txt))
           docker build -f Dockerfile.runner -t ci-runner:test --build-arg SOURCE_DATE_EPOCH=$EPOCH --cache-from type=registry,ref=$CACHE/ci-runner:main,registry.insecure=true .
       - name: the infra repository's factory tree at INFRA_COMMIT
-        # beside the code, so it travels in the tar stream below. Its own
-        # .git goes: the tests read files, not history. The repository is
-        # private, so the fetch carries the factory account in a header,
-        # which no log holds; main's runner is the trusted one, and the
-        # tests' container gets the tree, never the account.
+        # in a hidden directory beside the code, so it travels in the tar
+        # stream below and neither go test ./... nor the test that reads the
+        # repository's top-level trees sees it: both skip a name that starts
+        # with a dot. Its own .git goes: the tests read files, not history.
+        # The repository is private, so the fetch carries the factory
+        # account in a header, which no log holds; main's runner is the
+        # trusted one, and the tests' container gets the tree, never the
+        # account.
         env:
           REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
         run: |
           set -euo pipefail
-          rm -rf infra
-          git init -q infra
+          rm -rf .infra
+          git init -q .infra
           auth="Authorization: Basic $(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_PASSWORD" | base64 -w0)"
           GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$auth" \
-            git -C infra fetch -q "$INFRA_REMOTE" main
-          git -C infra checkout -q "$INFRA_COMMIT"
-          if ! git -C infra diff --quiet "$INFRA_COMMIT" FETCH_HEAD -- factory/; then
+            git -C .infra fetch -q "$INFRA_REMOTE" main
+          git -C .infra checkout -q "$INFRA_COMMIT"
+          if ! git -C .infra diff --quiet "$INFRA_COMMIT" FETCH_HEAD -- factory/; then
             echo "the infra repository's factory/ tree moved past INFRA_COMMIT, so the three tests below compare the copies against an old tree."
-            echo "set INFRA_COMMIT in .forgejo/workflows/ci.yml to $(git -C infra rev-parse FETCH_HEAD) and make the copies match it."
-            git -C infra diff --stat "$INFRA_COMMIT" FETCH_HEAD -- factory/
+            echo "set INFRA_COMMIT in .forgejo/workflows/ci.yml to $(git -C .infra rev-parse FETCH_HEAD) and make the copies match it."
+            git -C .infra diff --stat "$INFRA_COMMIT" FETCH_HEAD -- factory/
             exit 1
           fi
-          rm -rf infra/.git
-          test -f infra/factory/policy.yaml
+          rm -rf .infra/.git
+          test -f .infra/factory/policy.yaml
       - name: test and vet with the warm caches
         # the checkout travels as a tar stream: the job container's filesystem
         # holds it, and the dind daemon can bind-mount only its own paths
@@ -137,7 +140,7 @@ jobs:
           tar -c . | docker run -i --rm --user 0:0 \
             -v ci-go-build:/cache/go-build -v ci-go-mod:/modcache \
             -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
-            -e INFRA_FACTORY_DIR=/tmp/src/infra/factory \
+            -e INFRA_FACTORY_DIR=/tmp/src/.infra/factory \
             --entrypoint /bin/bash ci-runner:test \
             -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && scripts/pg-test.sh go test -race -timeout 30m ./... && go vet ./... && ( f="$(gofmt -l .)"; if [ -n "$f" ]; then printf "not gofmt-formatted:\n%s\n" "$f"; exit 1; fi ) && .forgejo/gosec.sh gosec && govulncheck -db file:///usr/local/share/govulndb ./...'
   image:
