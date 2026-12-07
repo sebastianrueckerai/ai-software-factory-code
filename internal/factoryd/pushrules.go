@@ -294,20 +294,37 @@ func PinFilesOf(t Task) []string {
 	return nil
 }
 
-// RefusePinChange stops a push that changes one of pins between base, the
-// session's start, which holds the move, and head. The refusal says what to
-// change instead: the code, the tests or the build files that fail against
-// the new version. With no pins the rule is off. The listing runs with the
+// RefusePinChange stops a push that changes one of pins from the content
+// its card's session started on, which holds the move. tip is the main
+// commit the agent pulled past the start, "" for none: a pin file that main
+// changed since the start's main commit is main's own change, which the
+// push carries, so the rule leaves it to the checks. The refusal says what
+// to change instead. With no pins the rule is off. The listing runs with the
 // flags of RefuseMisnamedMigrations.
-func RefusePinChange(g PushGit, pins []string, own, base, head string) error {
+func RefusePinChange(g PushGit, pins []string, own, start, tip, head string) error {
 	if len(pins) == 0 {
 		return nil
 	}
-	out, err := g.Git(own, slices.Concat([]string{"-c", "core.quotePath=off", "diff", "--name-only", "--no-renames", base, head, "--"}, pins)...)
+	list := func(a, b string) ([]string, error) {
+		out, err := g.Git(own, slices.Concat([]string{"-c", "core.quotePath=off", "diff", "--name-only", "--no-renames", a, b, "--"}, pins)...)
+		return strings.Fields(out), err
+	}
+	changed, err := list(start, head)
 	if err != nil {
 		return err
 	}
-	if changed := strings.Fields(out); len(changed) > 0 {
+	if tip != "" && len(changed) > 0 {
+		fork, err := g.Git(own, "merge-base", start, tip)
+		if err != nil {
+			return err
+		}
+		byMain, err := list(fork, tip)
+		if err != nil {
+			return err
+		}
+		changed = slices.DeleteFunc(changed, func(f string) bool { return slices.Contains(byMain, f) })
+	}
+	if len(changed) > 0 {
 		return fmt.Errorf("%w: this card's branch holds the move of a pin, and your push changes the pin file %s. The pin files (%s) are the factory's: a changed pin undoes the move this card adapts the code to. Restore %s to the start's content, and change the code, the tests or the build scripts that fail against the new version",
 			ErrPushRefused, strings.Join(changed, ", "), strings.Join(pins, ", "), changed[0])
 	}

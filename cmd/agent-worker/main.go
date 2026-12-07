@@ -1246,7 +1246,8 @@ func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAge
 	if err := factoryd.RefuseRemovingMigrations(pushRulesGit{context.Background(), e}, send, guard, head); err != nil {
 		return "", err
 	}
-	if err := factoryd.RefusePinChange(pushRulesGit{context.Background(), e}, e.pinFiles, send, guard, head); err != nil {
+	_, tip := pulledMain(pushRulesGit{context.Background(), e}, send, bases)
+	if err := factoryd.RefusePinChange(pushRulesGit{context.Background(), e}, e.pinFiles, send, base, tip, head); err != nil {
 		return "", err
 	}
 	var cred pushCred

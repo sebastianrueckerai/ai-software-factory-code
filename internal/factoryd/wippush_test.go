@@ -4078,7 +4078,7 @@ func TestPushRuleRefusesAPinChangeOfAnAdaptCard(t *testing.T) {
 				os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)
 			}
 			head := wipCommit(t, dir, "head")
-			err := RefusePinChange(wipGit{}, PinFilesOf(Task{Source: tc.source}), dir, base, head)
+			err := RefusePinChange(wipGit{}, PinFilesOf(Task{Source: tc.source}), dir, base, "", head)
 			if len(tc.want) == 0 {
 				if err != nil {
 					t.Fatalf("RefusePinChange = %v, want the rule to pass", err)
@@ -4094,5 +4094,42 @@ func TestPushRuleRefusesAPinChangeOfAnAdaptCard(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A session that pulled main carries main's own change to a pin file: a pin
+// main changed since the start's main commit is left to the checks, and a pin
+// main left alone still fails when the agent moved it back.
+func TestPushRuleLeavesAPinMainChangedToTheChecks(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := t.TempDir()
+	wipRun(t, "init", "-q", "-b", "main", dir)
+	write := func(files, dockerfile string) {
+		os.WriteFile(filepath.Join(dir, "upstream-files.txt"), []byte(files), 0o644)
+		os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(dockerfile), 0o644)
+	}
+	write("node 1\n", "FROM go:1\n")
+	fork := wipCommit(t, dir, "main")
+	write("node 2\n", "FROM go:1\n") // the move on the card's branch
+	start := wipCommit(t, dir, "move")
+	wipRun(t, "-C", dir, "checkout", "-q", "-b", "side", fork)
+	write("node 1\n", "FROM go:2\n") // main moved the Dockerfile meanwhile
+	tip := wipCommit(t, dir, "main moved")
+	wipRun(t, "-C", dir, "checkout", "-q", "main")
+	pinFiles := []string{"upstream-files.txt", "Dockerfile"}
+
+	write("node 2\n", "FROM go:2\n")
+	merged := wipCommit(t, dir, "merge")
+	if err := RefusePinChange(wipGit{}, pinFiles, dir, start, tip, merged); err != nil {
+		t.Fatalf("RefusePinChange on a merge of main = %v, want the rule to pass", err)
+	}
+	if err := RefusePinChange(wipGit{}, pinFiles, dir, start, "", merged); err == nil || !strings.Contains(err.Error(), "changes the pin file Dockerfile") {
+		t.Fatalf("RefusePinChange with no pulled main = %v, want the refusal naming Dockerfile", err)
+	}
+	write("node 1\n", "FROM go:2\n")
+	back := wipCommit(t, dir, "move back")
+	if err := RefusePinChange(wipGit{}, pinFiles, dir, start, tip, back); err == nil || !strings.Contains(err.Error(), "changes the pin file upstream-files.txt. The pin files") {
+		t.Fatalf("RefusePinChange on a pin moved back = %v, want the refusal naming upstream-files.txt alone", err)
 	}
 }

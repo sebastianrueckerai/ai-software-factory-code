@@ -174,3 +174,28 @@ func TestPushToAMissingRepoFailsAsBefore(t *testing.T) {
 		t.Fatalf("asks = %d, want no re-ask for a missing repository", asks)
 	}
 }
+
+// An adapt card's end push refuses a changed pin file with the file and the
+// action named, and lands a push that changes only code.
+func TestEndPushRefusesAPinChangeOfAnAdaptCard(t *testing.T) {
+	dir, e, base, mainHead, _ := changedSession(t)
+	e.pinFiles = []string{"upstream-images.txt"}
+	git := newForgejoFake(t)
+	e.pushURL, e.repoURL = git.repo("factory-agent", "x"), git.repo("sf", "x")
+	token := func(string) (pushCred, error) { return pushCred{token: "tok", name: "task-t1-push-own-1"}, nil }
+
+	if err := os.WriteFile(filepath.Join(dir, "upstream-images.txt"), []byte("docker.io/library/golang:1.25\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := commitAndPush(dir, e, base, mainHead, func() error { return nil }, token)
+	if err == nil || !strings.Contains(err.Error(), "changes the pin file upstream-images.txt") || !strings.Contains(err.Error(), "change the code, the tests or the build scripts") {
+		t.Fatalf("commitAndPush = %v, want the refusal naming the pin file and the action", err)
+	}
+
+	if err := os.Remove(filepath.Join(dir, "upstream-images.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if commit, err := commitAndPush(dir, e, base, mainHead, func() error { return nil }, token); err != nil || commit == "" {
+		t.Fatalf("commitAndPush = (%q, %v), want the push of a.txt alone to land", commit, err)
+	}
+}
