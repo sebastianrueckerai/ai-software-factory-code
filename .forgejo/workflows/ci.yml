@@ -15,7 +15,7 @@ env:
   # tree has moved past, so a stale pin cannot turn the three tests green
   # against an old tree. The store's own host serves the repository: a build
   # names no other (TestEveryBuildFetchResolvesToTheStoreOrAMirror).
-  INFRA_COMMIT: 33802ffabc43b8c5a54b33c868e0957f005bc042
+  INFRA_COMMIT: 9e94744bcb90c74b95190bb77554473e3c62e7bd
   INFRA_REMOTE: https://git.aisoftwarefactory.world/sf/ai-software-factory-infra.git
   # main's image builder (roadmap 242) is the moby/buildkit line of
   # upstream-images.txt at the store, the buildkitd release the pull
