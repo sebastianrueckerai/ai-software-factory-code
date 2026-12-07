@@ -170,6 +170,10 @@ type fakeStore struct {
 	// project + "/" + routine
 	routineStates map[string]RoutineState
 	routineRuns   map[string][]RoutineRun
+	// runStart is the time a routine run of this fake begins, for a test
+	// whose result must not depend on the day the suite runs: zero takes
+	// the clock, as the real store's database does
+	runStart      time.Time
 	bumpDrops     map[string][]BumpDrop
 	routineCursor int64
 	// monitorCursor is the monitor's cursor, nil until its first read
@@ -3049,7 +3053,11 @@ func (s *fakeStore) BeginRoutineRun(ctx context.Context, r RoutineRun, skip bool
 	}
 	st, _ := s.RoutineState(ctx, r.Project, r.Routine)
 	st.Runs++
-	run := RoutineRun{Project: r.Project, Routine: r.Routine, Run: st.Runs, Due: r.Due, Started: time.Now(), Trigger: r.Trigger}
+	start := s.runStart
+	if start.IsZero() {
+		start = time.Now()
+	}
+	run := RoutineRun{Project: r.Project, Routine: r.Routine, Run: st.Runs, Due: r.Due, Started: start, Trigger: r.Trigger}
 	if skip && st.SkipNext {
 		run.Outcome, run.Note = "skipped", "skipped once by "+st.SkipBy
 		st.SkipNext, st.SkipBy = false, ""

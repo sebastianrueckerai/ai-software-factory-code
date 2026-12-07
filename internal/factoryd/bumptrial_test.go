@@ -470,7 +470,7 @@ func TestABumpCardsRedChecksAndItsClose(t *testing.T) {
 func TestTheBumpReportEndsTheRunOnce(t *testing.T) {
 	b := trialRun(t)
 	ctx := context.Background()
-	run, _, _ := b.store.BeginRoutineRun(ctx, RoutineRun{Project: codeProject, Routine: "weekly-bump", Due: time.Now(), Trigger: "cron"}, true)
+	run, _, _ := b.store.BeginRoutineRun(ctx, RoutineRun{Project: codeProject, Routine: "weekly-bump", Due: bumpDue, Trigger: "cron"}, true)
 	if err := b.store.RoutineRunFiled(ctx, codeProject, "weekly-bump", run.Run, "t-c", 71, "moved go 1.26.10 → 1.26.11"); err != nil {
 		t.Fatal(err)
 	}
@@ -502,7 +502,7 @@ func TestTheBumpReportEndsTheRunOnce(t *testing.T) {
 func TestABumpRunInFlightHoldsTheNextRun(t *testing.T) {
 	b := trialRun(t)
 	ctx := context.Background()
-	due := time.Now()
+	due := bumpDue
 	in := RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: due}
 	res, err := b.r.RoutineRun(ctx, in)
 	if err != nil || res.Bump == nil || res.Outcome != "filed" {
@@ -542,7 +542,7 @@ func TestABumpRunInFlightHoldsTheNextRun(t *testing.T) {
 func TestAFailedBumpLoopEndsItsRun(t *testing.T) {
 	b := trialRun(t)
 	ctx := context.Background()
-	in := RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: time.Now()}
+	in := RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue}
 	if _, err := b.r.RoutineRun(ctx, in); err != nil {
 		t.Fatal(err)
 	}
@@ -613,7 +613,7 @@ func TestHealBumpRunsKeepsTheLoopAlive(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b := trialRun(t)
 			ctx := context.Background()
-			due := time.Now()
+			due := bumpDue
 			in := RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: due}
 			if _, err := b.r.RoutineRun(ctx, in); err != nil {
 				t.Fatal(err)
@@ -652,7 +652,7 @@ func TestHealBumpRunsKeepsTheLoopAlive(t *testing.T) {
 // one that runs the loop, so the heal pass finds that execution again.
 func TestTheRunsActivityNamesItsExecution(t *testing.T) {
 	b := trialRun(t)
-	in := RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: time.Now()}
+	in := RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue}
 	// once runs the run's activity in its own workflow, as each start of
 	// the routine's run's workflow does, with that start's workflow id
 	start := 0
