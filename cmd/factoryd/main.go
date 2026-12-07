@@ -1201,7 +1201,16 @@ func bootStore(ctx context.Context, dsn string, open func(context.Context, strin
 
 // answersHeld is what a factoryd that waits for the previous one answers
 // besides its health: it is ready and runs no work yet, so a request it
-// cannot serve is refused with the state and the time to try again.
+// cannot serve is refused with the state and the time to try again. The
+// pod must report itself ready, or Kubernetes never stops the old pod and
+// the lock it waits for is never released, so the Service sends it its
+// share of the requests for the overlap. A refused request is not lost: a
+// webhook Forgejo does not send again is taken in by the heal pass, which
+// runs every four minutes and reads every open issue no task holds
+// (Intake.ResyncIssues) and the comments of a card (resyncComments), and
+// the chain poller reads the runs. It is passed on to nobody, because a
+// passed request could start work, a chat turn for one, before the
+// previous factoryd ended its sessions.
 func answersHeld(starts *factoryd.WorkStarts, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/readyz" && r.URL.Path != "/versionz" && !starts.Opened() {
