@@ -16,8 +16,12 @@ import (
 // Files are the repository's files a bump reads and writes: the two lists,
 // the Dockerfiles, go.mod and go.sum and the plugin's package files. go.sum
 // and the lockfile move by go and npm (cmd/upstream-bump), the rest by Bump.
-var Files = []string{"upstream-images.txt", "upstream-files.txt", "Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox",
-	"go.mod", "go.sum", "opencode-plugin/package.json", "opencode-plugin/package-lock.json"}
+var Files = slices.Concat(PinFiles, []string{"go.mod", "go.sum", "opencode-plugin/package.json", "opencode-plugin/package-lock.json"})
+
+// PinFiles are the files whose lines are pins: the two lists and the
+// Dockerfiles. A session on an adapt card may change no one of them (the
+// push rule RefusePinChange), so it cannot move a pin back to pass.
+var PinFiles = []string{"upstream-images.txt", "upstream-files.txt", "Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox"}
 
 var dockerfiles = []string{"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox"}
 

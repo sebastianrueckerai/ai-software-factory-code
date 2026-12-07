@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 )
@@ -279,6 +280,36 @@ func RefuseMisnamedMigrations(g PushGit, globs []string, own, base, head string)
 		if !migrationName.MatchString(path.Base(p)) {
 			return fmt.Errorf("%w: migration %s is misnamed: <UTC yyyymmddhhmmss>_<slug>.sql, never the next number", ErrPushRefused, p)
 		}
+	}
+	return nil
+}
+
+// PinFilesOf are the files a session of card t may not change: the pin
+// files of an adapt card, whose branch holds the move the session adapts the
+// code to, none for any other card.
+func PinFilesOf(t Task) []string {
+	if t.Source == SourceAdapt {
+		return bump.PinFiles
+	}
+	return nil
+}
+
+// RefusePinChange stops a push that changes one of pins between base, the
+// session's start, which holds the move, and head. The refusal says what to
+// change instead: the code, the tests or the build files that fail against
+// the new version. With no pins the rule is off. The listing runs with the
+// flags of RefuseMisnamedMigrations.
+func RefusePinChange(g PushGit, pins []string, own, base, head string) error {
+	if len(pins) == 0 {
+		return nil
+	}
+	out, err := g.Git(own, slices.Concat([]string{"-c", "core.quotePath=off", "diff", "--name-only", "--no-renames", base, head, "--"}, pins)...)
+	if err != nil {
+		return err
+	}
+	if changed := strings.Fields(out); len(changed) > 0 {
+		return fmt.Errorf("%w: this card's branch holds the move of a pin, and your push changes the pin file %s. The pin files (%s) are the factory's: a changed pin undoes the move this card adapts the code to. Restore %s to the start's content, and change the code, the tests or the build scripts that fail against the new version",
+			ErrPushRefused, strings.Join(changed, ", "), strings.Join(pins, ", "), changed[0])
 	}
 	return nil
 }

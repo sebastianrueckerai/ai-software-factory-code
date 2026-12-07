@@ -4139,6 +4139,26 @@ func TestWorkerPodSpecCarriesMigrationGlobs(t *testing.T) {
 	}
 }
 
+// The worker pod of an adapt card carries the pin files as PIN_FILES, the
+// files its push rule refuses a change to; the pod of any other card none.
+func TestWorkerPodSpecCarriesThePinFilesOfAnAdaptCard(t *testing.T) {
+	env := func(source string) map[string]string {
+		pod := (&Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(Task{ID: "t1", Source: source}, sessionSpec{id: "s-1"})
+		vars := map[string]string{}
+		for _, e := range pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["env"].([]map[string]any) {
+			vars[e["name"].(string)] = e["value"].(string)
+		}
+		return vars
+	}
+	want := `["upstream-images.txt","upstream-files.txt","Dockerfile","Dockerfile.runner","Dockerfile.sandbox"]`
+	if got := env(SourceAdapt)["PIN_FILES"]; got != want {
+		t.Fatalf("PIN_FILES = %q, want %s", got, want)
+	}
+	if got, ok := env(SourceWebhook)["PIN_FILES"]; ok {
+		t.Fatalf("PIN_FILES = %q on a webhook card, want none", got)
+	}
+}
+
 // The worker pod carries the egress probe's targets (roadmap 42) as
 // factoryd is configured with them.
 func TestWorkerPodSpecCarriesTheEgressProbeTargets(t *testing.T) {

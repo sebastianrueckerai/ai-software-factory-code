@@ -3455,6 +3455,10 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 		globsJSON, _ := json.Marshal(globs)
 		env = append(env, map[string]any{"name": "MIGRATION_GLOBS", "value": string(globsJSON)})
 	}
+	if pins := PinFilesOf(t); len(pins) > 0 {
+		pinsJSON, _ := json.Marshal(pins)
+		env = append(env, map[string]any{"name": "PIN_FILES", "value": string(pinsJSON)})
+	}
 	// the worker's push rule reads the card's line bound: the same
 	// effective number the gate and the supervisor check
 	env = append(env, map[string]any{"name": "LINE_BOUND", "value": strconv.Itoa(EffectiveLineBound(t.Size, s.policy.Risk.LargeLines, t.Usage))})
