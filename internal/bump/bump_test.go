@@ -657,3 +657,27 @@ func TestAGolangLineAtItsNewestPatchStays(t *testing.T) {
 		}
 	}
 }
+
+// A line that names major moves to the newest version of any major: the
+// two lines are alike but for the word, and both have 1.38.1 and 2.0.0. The
+// line without the word stays inside its major (the part that holds state
+// has no such word, so its major is never moved); the line with it takes 2.0.0.
+func TestAMajorLineMovesToANewerMajor(t *testing.T) {
+	list := "docker.io/a/plain:1.38.0@sha256:" + strings.Repeat("a", 64) + "\n" +
+		"docker.io/a/free:1.38.0@sha256:" + strings.Repeat("b", 64) + " major\n"
+	w, _ := newWeb(map[string]answer{
+		hub + "a/plain/tags/list?n=1000": tagList("1.38.0", "1.38.1", "2.0.0"),
+		hub + "a/plain/manifests/1.38.1": index("sha256:" + strings.Repeat("c", 64)),
+		hub + "a/free/tags/list?n=1000":  tagList("1.38.0", "1.38.1", "2.0.0"),
+		hub + "a/free/manifests/2.0.0":   index("sha256:" + strings.Repeat("d", 64)),
+	})
+	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": list}, nil, "")
+	want := "docker.io/a/plain:1.38.1@sha256:" + strings.Repeat("c", 64) + "\n" +
+		"docker.io/a/free:2.0.0@sha256:" + strings.Repeat("d", 64) + " major\n"
+	if !reflect.DeepEqual(changed, map[string]string{"upstream-images.txt": want}) {
+		t.Errorf("changed %q, want %q", changed, want)
+	}
+	if wantNewer := []string{"docker.io/a/plain 2.0.0"}; !reflect.DeepEqual(report.Newer, wantNewer) {
+		t.Errorf("newer %q, want %q: the plain line's major is named, the major line has none left", report.Newer, wantNewer)
+	}
+}

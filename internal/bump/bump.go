@@ -404,7 +404,7 @@ func (p *pass) look(m member) (line, error) {
 	if err != nil {
 		return line{}, err
 	}
-	l, newer := lineOf(cur, tags, release, m.rule() == pins.RulePatch)
+	l, newer := lineOf(cur, tags, release, m.rule())
 	if newer != "" {
 		p.report.Newer = append(p.report.Newer, strings.TrimSpace(name+" "+newer))
 	}

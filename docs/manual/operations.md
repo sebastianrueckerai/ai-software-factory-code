@@ -162,7 +162,10 @@ and no model works on the bump:
   (`bumpFQDNs`). Each line goes to the newest stable release of its
   major: a tag that is no version (`bookworm-slim`, `22-bookworm-slim`)
   takes its digest now, and a word after a line of `upstream-images.txt`
-  refines it: `patch` keeps the minor, and `hold` never moves the line.
+  refines it: `patch` keeps the minor, `major` lets the line move to a
+  newer major, and `hold` never moves the line. A part that holds state
+  never names `major`: a rollback of its image does not roll back its
+  data, so its major is a human's decision.
   Then `group <name>` puts the line in a group. A line of
   `upstream-files.txt` takes the same words after its sha256. The lines of
   both lists that name one group move together: the lookup looks up each
