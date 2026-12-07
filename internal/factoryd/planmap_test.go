@@ -146,7 +146,7 @@ func TestPlanMapRunsOncePerHead(t *testing.T) {
 // at the head it was asked for, and the session that ends without filing a
 // map is an error that names it.
 func TestPlanMapSessionReadsTheRootAtTheHead(t *testing.T) {
-	r, _, kube := filePlanRig(t)
+	r, store, kube := filePlanRig(t)
 	if err := r.setMap(context.Background(), "t-plan", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +160,7 @@ func TestPlanMapSessionReadsTheRootAtTheHead(t *testing.T) {
 	if env["DIRECTORIES"] != `["."]` || env["STEP"] != "repo-map" || env["MODE"] != "report" || env["REPO_MAP"] != "" {
 		t.Fatalf("map pod env = %v, want step repo-map in report mode over directory .", env)
 	}
+	store.answered = map[string]bool{"t-plan": true}
 	kube.scriptPods(0, resultLine(true, "I read it all"))
 	err := <-done
 	if err == nil || !strings.Contains(err.Error(), "ended without filing a map: I read it all") {
@@ -172,7 +173,8 @@ func TestPlanMapSessionReadsTheRootAtTheHead(t *testing.T) {
 // no attempt and no agent time; its image that no registry holds the
 // run's start failure and the agent's escalate an escalation, both of
 // which ask a human; the provider's refusal the run's Refused and a cap's
-// the run's Capped, which wait. None is an error Temporal retries, and no
+// the run's Capped, which wait, and a session no model call of which was
+// answered the run's NoAnswer. None is an error Temporal retries, and no
 // planner session follows.
 func TestPlanMapThatEndsWithoutItsMapEndsTheRunAsAPlannerStep(t *testing.T) {
 	const said = "DashscopeException: budget exhausted (status 429)"
@@ -211,6 +213,15 @@ func TestPlanMapThatEndsWithoutItsMapEndsTheRunAsAPlannerStep(t *testing.T) {
 			kube.nextLogs = []string{resultLine(false, "refused at the month cap")}
 		}, want: func(res PlanResult) bool {
 			return res.Capped != nil && res.Capped.Decision == policy.RefusedMonthCap && res.Refused.Status == 0
+		}},
+		{name: "no model answer", setup: func(_ *Runner, store *fakeStore, kube *fakeKube) {
+			// the fake store answers no call of t-plan, as the proxy's 403
+			// of 2026-12-07 left it
+			store.answered = map[string]bool{}
+			kube.nextLogs = []string{resultLine(false, "APIError: The requested model 'small' is not available for this API key (status 403)")}
+		}, want: func(res PlanResult) bool {
+			return res.NoAnswer == "APIError: The requested model 'small' is not available for this API key (status 403)" &&
+				res.Refused.Status == 0 && res.Capped == nil && res.NotStarted == "" && !res.StartFailed
 		}},
 		{name: "agent escalated", setup: func(r *Runner, _ *fakeStore, kube *fakeKube) {
 			r.stopWait = 200 * time.Millisecond

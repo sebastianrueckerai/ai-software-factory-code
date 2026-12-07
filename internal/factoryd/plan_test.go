@@ -4792,6 +4792,27 @@ func TestPlanLoopChargesTheRunningTimeOfAFailedRun(t *testing.T) {
 	}
 }
 
+// Three planner steps in a row whose session got no model answer ask a
+// human and name the last stop, as three such sessions of the coding loop
+// do. None of the three is an attempt or costs agent time, and the step
+// after the answer runs with the same findings.
+func TestPlanLoopAsksWhenThreeStepsGetNoModelAnswer(t *testing.T) {
+	const stop = "APIError: The requested model 'small' is not available for this API key (status 403)"
+	silent := PlanResult{NoAnswer: stop}
+	h := newPlanHarness(t, silent, silent, silent, PlanResult{Revision: 1, SHA256: "sha-1"})
+	h.file = map[int]bool{1: true}
+	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "alice", Body: "the key may call the model again", Comment: 602})
+	if final := h.run(t); final != "done" {
+		t.Fatalf("final %q, finals %v", final, h.finals)
+	}
+	if want := []string{NoAnswerReason(unansweredSessions, stop).Reason}; !slices.Equal(h.escalated, want) {
+		t.Fatalf("escalated %q, want one ask after the third silent step:\n%q", h.escalated, want)
+	}
+	if u := h.usage[len(h.usage)-1]; u.Attempts != 1 || u.AgentTime != planSession {
+		t.Fatalf("usage %+v, want one attempt and one session's time: only the step that answered counts", h.usage)
+	}
+}
+
 var planRefused = PlanResult{Refused: ProviderWait{Status: 429, Reason: refusedSession.Reason}}
 
 // A planner session the provider refused is no attempt (roadmap 155): the
