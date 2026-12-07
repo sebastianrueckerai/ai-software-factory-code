@@ -75,6 +75,7 @@
 <pre class="proof original" tabindex="0">{{.Original}}</pre>
 {{with .AtMain}}<p class="meta">{{.}}</p>
 {{end}}{{with .AtMainOutput}}<pre class="proof at-main" tabindex="0">{{.}}</pre>
+{{end}}{{with .Judged}}<p class="meta">{{.}}</p>
 {{end}}{{if .Changed}}<pre class="proof repository" tabindex="0">{{.Repository}}</pre>
 {{end}}{{end}}{{end}}{{if .OpenedUnread}}<p class="problem">The console could not read the opened proofs. Reload the board.</p>
 {{end}}{{if .HeadUnread}}<p class="problem">The head's current checks could not be read: {{.HeadUnreadWhy}}. Reload the board, or read the checks on the pull request.</p>

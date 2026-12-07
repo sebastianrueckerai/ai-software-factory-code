@@ -164,7 +164,10 @@ func (r *Runner) RunReport(ctx context.Context, taskID, model string, pin int64,
 		}
 	}
 	if t.Source == SourceProver {
-		return ReportResult{}, r.storeProofs(ctx, t, parent)
+		if err := r.storeProofs(ctx, t, parent); err != nil {
+			return ReportResult{}, err
+		}
+		return ReportResult{}, r.judgeProofs(ctx, parent)
 	}
 	// the verdict and its reasons go to the card and the timeline only
 	r.record(ctx, t.ID, "report", map[string]any{"parent": parent.ID})

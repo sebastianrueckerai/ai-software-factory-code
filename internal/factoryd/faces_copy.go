@@ -166,6 +166,8 @@ var Vocabulary = []Answer{
 		Fields: []Field{criterionField()}},
 	{Action: ActAnswerCriteria, Variant: "not_met", Label: "It is not met", Effect: "Records the promise as not met. The plan stays open.",
 		Fields: []Field{criterionField(), requiredNote("What is missing", "What the work lacks")}},
+	{Action: ActDropPromise, Label: "Drop what cannot pass",
+		Effect: "Takes every extra promise this ask names off the plan. No test of one runs at the gate."},
 	{Action: ActAnswerCriteria, Variant: "waive", Label: "Drop this promise", Effect: "Takes the promise off the plan.",
 		Fields: []Field{criterionField(), requiredNote("Your reason", "Why the plan no longer needs it")}},
 	{Action: ActGrantCriteria, Label: "Build the missing part", Effect: "Files one more card for the open promises."},
@@ -2541,15 +2543,23 @@ func (d DepFact) waitSentence(f Facts) string {
 // flagFace is one monitor flag's face: the fact it found on the card, why
 // that matters, and the answer that fits it with the question it answers.
 // A notice states its fact and asks nothing: it is noted, or kept for later.
-// settle is the variant of the answer that leaves things as they are, and
-// story the flag's story, flagStory where it names none.
+// settle is the variant of the answer that leaves things as they are,
+// story the flag's story, flagStory where it names none, and suggest the
+// face's Suggest.
 type flagFace struct {
 	fact         func(Facts) string
 	why, fitting string
-	question     string
-	notice       bool
-	settle       string
-	story        func(Facts) Story
+	// also is one more answer the flag offers beside its fitting one,
+	// offered where the facts hold it, "" for none, and open the question
+	// the ask takes in place of question where both stand on the face,
+	// since no yes or no answers two actions.
+	also     string
+	open     string
+	question string
+	notice   bool
+	settle   string
+	story    func(Facts) Story
+	suggest  func(Facts) (action, by, grounds string)
 }
 
 func flagFaces() map[string]FaceSpec {
@@ -2581,6 +2591,9 @@ func flagFaces() map[string]FaceSpec {
 			why: "A test that fails twice may test the wrong thing.", fitting: ActReplan, question: replanQuestion},
 		"proofs_missing": {fact: fixed("The plan's promises have no tests yet."), why: "A plan's promises need tests before its cards finish.",
 			fitting: ActReplan, question: replanQuestion},
+		"proof_cannot_pass": {fact: judgedFact,
+			why: "A test that the plan's cards cannot make pass fails the plan's last card after its sessions are paid.", fitting: ActReplan, question: replanQuestion,
+			also: ActDropPromise, open: "How should the plan go on?", story: judgedStory, suggest: judgedView},
 		"prover_refused_thrice": {fact: fixed("No test could be written for one of the plan's promises."),
 			why: "The agent that writes the plan's tests refused this promise three times.", fitting: ActReplan, question: replanQuestion},
 		"queued_over_bound": {fact: passedOverFact, why: "The queue takes resumed cards first, then the oldest, and starts one whenever a place is free."},
@@ -2590,10 +2603,11 @@ func flagFaces() map[string]FaceSpec {
 			why: "A session that changes no code spends money and moves the work no closer to done."},
 		"wait_over_bound": {fact: waitedFact, why: "A card that waits this long may be stuck.", fitting: ActSalvage, question: "Rescue the work into a new card?"},
 	} {
-		fits := func(f Facts) bool {
-			a, ok := AnswerFor(ff.fitting, f)
-			return ff.fitting != "" && ok && answerHolds(a, f)
+		offers := func(key string, f Facts) bool {
+			a, ok := AnswerFor(key, f)
+			return key != "" && ok && answerHolds(a, f)
 		}
+		fits := func(f Facts) bool { return offers(ff.fitting, f) }
 		if ff.story == nil {
 			ff.story = flagStory
 		}
@@ -2602,22 +2616,53 @@ func flagFaces() map[string]FaceSpec {
 				switch {
 				case ff.notice:
 					return ff.fact(f)
+				case fits(f) && offers(ff.also, f):
+					return ff.fact(f) + " " + ff.open
 				case fits(f):
 					return ff.fact(f) + " " + ff.question
 				}
 				return ff.fact(f) + " Is that fine?"
 			},
-			Why:   fixed(ff.why),
-			Story: ff.story,
+			Why:     fixed(ff.why),
+			Story:   ff.story,
+			Suggest: ff.suggest,
 			Answers: func(f Facts) []string {
 				if ff.notice {
 					return []string{ActSettle + "/" + variantNoted, ActNote}
 				}
-				return append(holding(f, ff.fitting), cmp.Or(ff.settle, ActSettle), ActNote)
+				return append(holding(f, ff.fitting, ff.also), cmp.Or(ff.settle, ActSettle), ActNote)
 			},
 		}
 	}
 	return out
+}
+
+// judgedFact is the fact of the flag proof_cannot_pass: how many tests of
+// the plan its cards cannot make pass.
+func judgedFact(f Facts) string {
+	if n := len(factStrings(f.Case, "promises")); n > 1 {
+		return fmt.Sprintf("The plan's cards cannot make %d of its tests pass.", n)
+	}
+	return "The plan's cards cannot make one of its tests pass."
+}
+
+// judgedStory is the story of the proofs its plan's cards cannot make
+// pass, one line of each part for each proof (JudgedFacts): their
+// promises, their runs at main with the review model's judgment, and the
+// facts the review model found.
+func judgedStory(f Facts) Story {
+	return Story{Planned: judgedLines(f, "promises"), Happened: judgedLines(f, "happened"), Left: judgedLines(f, "found")}
+}
+
+// judgedLines is part key of the judgment's facts as one story line.
+func judgedLines(f Facts, key string) string {
+	return line(wordCut(strings.Join(factStrings(f.Case, key), " "), StoryMax))
+}
+
+// judgedView is the review model's recommendations on the proofs its
+// plan's cards cannot make pass, a view that leads no answer.
+func judgedView(f Facts) (string, string, string) {
+	return "", "the review model", strings.Join(factStrings(f.Case, "recommendations"), " ")
 }
 
 // budgetMoved is the budget flag's fact: what the card's budget reads and

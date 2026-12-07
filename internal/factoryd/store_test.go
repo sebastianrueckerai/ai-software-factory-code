@@ -887,7 +887,7 @@ func (s *fakeStore) FixesMergedSince(ctx context.Context, repository string, sin
 }
 
 func (s *fakeStore) SetTaskPlanRevision(ctx context.Context, id string, revision int) error {
-	if t, ok := s.tasks[id]; ok && t.PlanRevision == 0 {
+	if t, ok := s.tasks[id]; ok && (t.PlanRevision == 0 || t.Source == SourceProver) {
 		t.PlanRevision = revision
 		s.tasks[id] = t
 	}
@@ -4850,6 +4850,21 @@ func TestPGStoreProofs(t *testing.T) {
 		t.Fatalf("rows after the open of a filed row = %+v, %v; want them as they were", after, err)
 	}
 
+	// The review model's judgment lands on its row with its flag, found by
+	// idx; a row the plan does not hold stores no judgment of the call.
+	judged := before[0]
+	judged.Judgment, judged.Blocker, judged.JudgmentReason, judged.Recommendation, judged.Flag = JudgmentCannotPass, BlockerOutside,
+		"No card changes the door.", "Add a card for the door.", ProofFlagUnrunnable
+	if err := s.JudgePlanProofs(ctx, "t-ho", []PlanProof{judged}); err != nil {
+		t.Fatalf("judge: %v", err)
+	}
+	if after, err := s.PlanProofs(ctx, "t-ho"); err != nil || after[0] != judged || !slices.Equal(after[1:], before[1:]) {
+		t.Fatalf("rows after the judgment = %+v, %v; want row 1 judged and the rest as they were", after, err)
+	}
+	if err := s.JudgePlanProofs(ctx, "t-ho", []PlanProof{judged, {Idx: 99, Judgment: JudgmentCanPass}}); err == nil {
+		t.Fatal("a judgment of no row of the plan stored")
+	}
+
 	// A stored proof holds its test; a criterion's proof names its criterion.
 	for constraint, insert := range map[string]string{
 		"plan_proofs_file_check": `INSERT INTO plan_proofs (task_id, idx, round, id, origin, claim, state, suite, name, code)
@@ -4903,8 +4918,8 @@ func TestPGStoreProverRows(t *testing.T) {
 		Detail: map[string]any{"criteria": 1}}); err != nil {
 		t.Fatal(err)
 	}
-	if ids, err := s.PlansWithoutProver(ctx); err != nil || !slices.Equal(ids, []string{"t-plan"}) {
-		t.Fatalf("plans without a prover = %q, %v; want t-plan", ids, err)
+	if ids, err := s.PlansOwedProofs(ctx); err != nil || !slices.Equal(ids, []string{"t-plan"}) {
+		t.Fatalf("plans owed proofs = %q, %v; want t-plan", ids, err)
 	}
 	prover := Task{ID: "t-prove", Status: "queued", Objective: "o", Repository: "sf/r", Kind: "agent", Source: SourceProver, Parent: "t-plan",
 		RequiredCapabilities: []string{policy.ClassProver}, Track: "direct"}
@@ -4916,8 +4931,10 @@ func TestPGStoreProverRows(t *testing.T) {
 	if again, err := s.OpenReportTask(ctx, prover); err != nil || again.ID != first.ID || first.ID != "t-prove" {
 		t.Fatalf("open the prover twice = %s then %s, %v; want t-prove both times", first.ID, again.ID, err)
 	}
-	if ids, err := s.PlansWithoutProver(ctx); err != nil || len(ids) != 0 {
-		t.Fatalf("plans without a prover = %q, %v; want none", ids, err)
+	// a plan whose prover ran stays among them: the pass reads its proofs
+	// to see what a replan left without a test
+	if ids, err := s.PlansOwedProofs(ctx); err != nil || !slices.Equal(ids, []string{"t-plan"}) {
+		t.Fatalf("plans owed proofs after the prover opened = %q, %v; want t-plan", ids, err)
 	}
 
 	if ok, err := s.PutPlanProofs(ctx, "t-plan", 1, []PlanProof{{Idx: 2, ID: "key_log", Origin: ProofOriginHoldout, Claim: "Every key turn lands in the log",
@@ -4937,6 +4954,14 @@ func TestPGStoreProverRows(t *testing.T) {
 	}
 	if err := s.FilePlanProofs(ctx, "t-plan", filing("package a")); err != nil {
 		t.Fatal(err)
+	}
+	// the judgment of the first filing's run, which the second filing drops:
+	// its run at main is another
+	for _, pp := range []PlanProof{{Idx: 2, Judgment: JudgmentCannotPass, Blocker: BlockerOutside, JudgmentReason: "No card changes it.",
+		Recommendation: "Add a card.", Flag: ProofFlagUnrunnable}, {Idx: 3, Judgment: JudgmentCanPass, JudgmentReason: "The a card does it."}} {
+		if err := s.JudgePlanProofs(ctx, "t-plan", []PlanProof{pp}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	again := filing("package a // v2")
 	again[0].Round, again[0].Claim, again[0].Inputs, again[0].Expected = 2, "c2", "i2", "e2"
@@ -6206,6 +6231,7 @@ func (s *fakeStore) FilePlanProofs(ctx context.Context, id string, filed []PlanP
 			h := &rows[i]
 			h.State, h.Path, h.Suite, h.Name, h.Code, h.Artifact = ProofFiled, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact
 			h.Result, h.Output, h.Flag = pp.Result, pp.Output, pp.Flag
+			h.Judgment, h.Blocker, h.JudgmentReason, h.Recommendation = "", "", "", ""
 		default:
 			pp.Idx = rows[i].Idx
 			rows[i] = pp
@@ -6216,6 +6242,31 @@ func (s *fakeStore) FilePlanProofs(ctx context.Context, id string, filed []PlanP
 	}
 	s.proofs[id] = rows
 	return nil
+}
+
+func (s *fakeStore) JudgePlanProofs(ctx context.Context, id string, judged []PlanProof) error {
+	for _, pp := range judged {
+		i := slices.IndexFunc(s.proofs[id], func(h PlanProof) bool { return h.Idx == pp.Idx })
+		if i < 0 {
+			return fmt.Errorf("proof %d of %s: %w", pp.Idx, id, ErrNotFound)
+		}
+		h := &s.proofs[id][i]
+		h.Judgment, h.Blocker, h.JudgmentReason, h.Recommendation, h.Flag = pp.Judgment, pp.Blocker, pp.JudgmentReason, pp.Recommendation, pp.Flag
+	}
+	return nil
+}
+
+func (s *fakeStore) DropPlanProof(ctx context.Context, id string, idx int) (bool, error) {
+	i := slices.IndexFunc(s.proofs[id], func(h PlanProof) bool { return h.Idx == idx && h.Origin == ProofOriginHoldout })
+	if i < 0 {
+		return false, ErrNoHoldout
+	}
+	h := &s.proofs[id][i]
+	if !slices.Contains([]string{ProofOkayed, ProofFiled, ProofStored}, h.State) {
+		return false, nil
+	}
+	h.State = ProofDropped
+	return true, nil
 }
 
 func (s *fakeStore) StorePlanProofs(ctx context.Context, id string) error {
@@ -6246,19 +6297,17 @@ func (s *fakeStore) OpenPlanProof(ctx context.Context, id string, idx int) (bool
 	return false, nil
 }
 
-func (s *fakeStore) PlansWithoutProver(ctx context.Context) ([]string, error) {
+func (s *fakeStore) PlansOwedProofs(ctx context.Context) ([]string, error) {
 	var out []string
 	for id, t := range s.tasks {
 		if _, closed := s.closed[id]; t.Track != policy.TrackPlan || closed {
 			continue
 		}
-		var cards, provers bool
 		for _, c := range s.tasks {
-			cards = cards || c.Parent == id && c.Source == SourcePlan && c.PlanKey != ""
-			provers = provers || c.Parent == id && c.Source == SourceProver
-		}
-		if cards && !provers {
-			out = append(out, id)
+			if c.Parent == id && c.Source == SourcePlan && c.PlanKey != "" {
+				out = append(out, id)
+				break
+			}
 		}
 	}
 	slices.Sort(out)

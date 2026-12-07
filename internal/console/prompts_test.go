@@ -371,20 +371,21 @@ func TestEveryProfileHasAStep(t *testing.T) {
 	}
 }
 
-// The factory chunk goes to the steps that act across the factory's flow,
-// the narration chunk to the sessions that write most, and to the direct
-// steps that write between tool calls.
+// The factory chunk goes to the steps that act across the factory's flow
+// and to the judgment of a plan's proofs against its cards, the narration
+// chunk to the sessions that write most, and to the direct steps that
+// write between tool calls.
 func TestChunkCarriers(t *testing.T) {
 	producers := []string{"coding", "coding-card", "prover", "repo-map", "screening"}
 	planner := []string{"planner-cards", "planner-criteria", "planner-replan", "planner-revert", "planner-spec"}
 	direct := []string{"case-checkin", "checkin-dead", "checkin-gate", "checkin-session", "research"}
 	want := map[string][]string{
 		"factory": slices.Sorted(slices.Values(slices.Concat([]string{"case-checkin", "checkin-dead", "checkin-gate", "checkin-session",
-			"delta-planner", "project-agent"}, producers, planner))),
+			"delta-planner", "project-agent", "proof-judgment"}, producers, planner))),
 		"narration": slices.Sorted(slices.Values(slices.Concat(direct, producers, planner))),
 	}
-	if len(want["factory"]) != 16 || len(want["narration"]) != 15 {
-		t.Fatalf("the lists hold %d and %d steps, want 16 and 15", len(want["factory"]), len(want["narration"]))
+	if len(want["factory"]) != 17 || len(want["narration"]) != 15 {
+		t.Fatalf("the lists hold %d and %d steps, want 17 and 15", len(want["factory"]), len(want["narration"]))
 	}
 	for chunk, steps := range want {
 		var got []string

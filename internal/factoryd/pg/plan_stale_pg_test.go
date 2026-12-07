@@ -35,8 +35,10 @@ func TestPGStorePlanStaleness(t *testing.T) {
 	mid.ID, mid.Status, mid.IssueNumber, mid.Source, mid.Parent, mid.PlanKey = "t-mid", "queued", 21, SourcePlan, "t-plan", "foundation"
 	last.ID, last.Status, last.IssueNumber, last.Source, last.Parent, last.PlanKey = "t-last", "queued", 22, SourcePlan, "t-plan", "links-api"
 	fresh.ID, fresh.Status, fresh.IssueNumber, fresh.Source, fresh.Parent, fresh.PlanKey = "t-fresh", "queued", 23, SourcePlan, "t-plan", "redirects"
-	mid.Track, last.Track, fresh.Track = "direct", "direct", "direct"
-	for _, task := range []Task{mid, last, fresh} {
+	prover := seed
+	prover.ID, prover.Status, prover.IssueNumber, prover.Source, prover.Parent = "t-prover", "queued", 24, SourceProver, "t-plan"
+	mid.Track, last.Track, fresh.Track, prover.Track = "direct", "direct", "direct", "direct"
+	for _, task := range []Task{mid, last, fresh, prover} {
 		if err := s.CreateTask(ctx, task); err != nil {
 			t.Fatal(err)
 		}
@@ -90,6 +92,15 @@ func TestPGStorePlanStaleness(t *testing.T) {
 	}
 	if got, _, _ := s.Task(ctx, "t-fresh"); got.PlanRevision != 3 {
 		t.Fatalf("a second stamp moved the card to %d, want it pinned at 3", got.PlanRevision)
+	}
+	// a prover's stamp is the round it proves, so each round moves it
+	for _, round := range []int{1, 2} {
+		if err := s.SetTaskPlanRevision(ctx, "t-prover", round); err != nil {
+			t.Fatal(err)
+		}
+		if got, _, _ := s.Task(ctx, "t-prover"); got.PlanRevision != round {
+			t.Fatalf("the prover's stamp = %d, want %d", got.PlanRevision, round)
+		}
 	}
 	if err := s.SetTaskPlanRevision(ctx, "t-mid", 4); err != nil {
 		t.Fatal(err)

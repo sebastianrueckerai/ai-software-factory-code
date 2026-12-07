@@ -8,6 +8,7 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 // pull_request_merged, card_created, issue_closed.
 var monitorKinds = []string{EventTaskStatus, EventTaskEnded, EventSessionEnd, EventSessionPushed, EventGateHead, EventModelReview,
 	EventGateAudit, EventCardFunded, EventCardExtended, EventQuestionAsked, EventQuestionAnswered, EventPlanQuestionAnswered,
-	EventApprovalRequested, EventMergeApproved, EventMergeDenied, EventPullRequestMerged, EventCardCreated, EventIssueClosed}
+	EventApprovalRequested, EventMergeApproved, EventMergeDenied, EventPullRequestMerged, EventCardCreated, EventIssueClosed, EventProofsJudged}
 
 // monitorBatch bounds the events one read takes and the due cases one
 // case-wake pass wakes.
@@ -394,17 +395,21 @@ var eventFlags = []string{"checkin_cut", "checkin_refused", "session_no_push", "
 // flagCase is the state flag f of digest d fired on, with the facts it
 // adds, and ok false for a flag that opens no case. An ended card opens
 // one only for a case at the human no rung judged, some of which outlive
-// their card, and for what it left open where Finish closes it, until
-// its issue's close is among its events; a merged or closing card none. A
-// failed dependency is its run's, whose own trip takes it. A wait keys on
-// its kind and start, with its owner and its bound: one wait opens one
-// case, so queued_over_bound takes the queue's and wait_over_bound leaves
-// it. An event flag keys on its
-// detail, and any other flag, about the head's state, on the head.
+// their card, for what it left open where Finish closes it, until its
+// issue's close is among its events, and, on a done plan, for a promise
+// of the plan without a test its cards can make pass (DonePlanFlags); a
+// merged or closing card none. A failed
+// dependency is its run's, whose own trip takes it. A wait keys on its
+// kind and start, with its owner and its bound: one wait opens one case,
+// so queued_over_bound takes the queue's and wait_over_bound leaves it. A
+// The proofs of a plan that its cards cannot make pass are
+// one case, keyed by them all, with the judgment's facts (JudgedFacts). An event flag keys on its detail, and any other flag,
+// about the head's state, on the head.
 func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
 	switch status := d.Head.Status; {
 	case Final(status):
-		if f.Name != "faced_unjudged" && (f.Name != "issue_open_after_end" || !d.issueCloses || d.issueClosed) {
+		if f.Name != "faced_unjudged" && (!slices.Contains(DonePlanFlags, f.Name) || status != "done") &&
+			(f.Name != "issue_open_after_end" || !d.issueCloses || d.issueClosed) {
 			return "", nil, false
 		}
 	case status == "merged", status == "closing", f.Name == "dependency_failed":
@@ -419,6 +424,17 @@ func flagCase(d CardDigest, f DigestFlag) (string, map[string]any, bool) {
 			facts["no_issue"] = true
 		}
 		return w.Kind + "|" + since, facts, ok && !(f.Name == "wait_over_bound" && w.Kind == "queued")
+	case f.Name == "proof_cannot_pass":
+		var named []PlanProof
+		for _, id := range strings.Fields(f.Detail) {
+			if pp, ok := d.judged[id]; ok {
+				named = append(named, pp)
+			}
+		}
+		if len(named) == 0 {
+			return "", nil, false
+		}
+		return f.Detail, JudgedFacts(named), true
 	case slices.Contains(eventFlags, f.Name):
 		return f.Detail, map[string]any{}, true
 	}

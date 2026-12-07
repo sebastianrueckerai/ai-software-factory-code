@@ -238,7 +238,8 @@ activities, each with a timeline step and a comment on the pull request:
    its run at main flagged opens without a blind try. The event also
    carries the proof's result and output at main when the prover filed
    it (`at_main`, `at_main_output`), and the card's drawer shows them
-   beside the opened proof's code. An opened proof
+   beside the opened proof's code, with the review model's judgment of
+   it in one sentence. An opened proof
    that runs red, or whose file is gone or not at its path in the head,
    is a finding.
    A judgement or human criterion's proof writes an artifact, which the
@@ -994,4 +995,82 @@ tests, and only a run that ends counts. Each row keeps its result
 filing's rows as they are. A hold-out is a claim with its inputs and
 expected numbers and no code, shown as `holdout-<idx>` outside the
 prover's brief.
+
+A run at main cannot tell whether the plan's cards can ever make a test
+pass: a test must fail there. So once the rows are stored, the review
+model judges them in one call (the step `proof-judgment`, the purpose
+`review` on the plan's class, `big` on the planner class, climbing to
+`premium` on a bad answer). Its input, built by factoryd, is the plan's
+spec, outline and cards (each card's title, summary, brief and
+directories) and each stored proof's claim, test code, result at main,
+what that result means and the run's output. Its answer is typed for
+each proof: `can_pass`, `cannot_pass` with a `blocker`
+(`outside_the_plan`, `contradicts_the_plan` or `broken_test`), or
+`unclear`, each with a reason, and with a recommendation for
+`cannot_pass`. The row keeps it (`judgment`, `blocker`,
+`judgment_reason`, `recommendation`), and the event `proofs_judged` on
+the plan names each proof by its id alone and the plan revision it
+settles. What follows:
+
+- `can_pass`: the proof stands. A flagged proof whose test only waits
+  for a card's code loses its flag, so it gets its blind try.
+- `cannot_pass` with `broken_test`: the proof is flagged `unrunnable`,
+  so it opens at the gate without a blind try. The prover's session has
+  ended, so no prover corrects it.
+- `cannot_pass` on a criterion: the finding goes back to its writer, the
+  planner. factoryd replans the plan, asked by `factoryd`, with each
+  criterion's id, blocker, reason and recommendation as the comment.
+  The test's code and output stay blind. The planner gets one round for
+  each plan: once a judgment of this plan asked a replan, a later
+  `cannot_pass` on a criterion climbs instead and the event says
+  `replan_spent`, so one wrong judgment costs one planner round and no
+  loop.
+- `cannot_pass` on a hold-out, and on a criterion of a plan that takes
+  no replan or whose planner round is spent: the planner never sees a
+  hold-out, and the review model that proposed it has judged it, so it
+  climbs the ladder. The event raises the monitor flag
+  `proof_cannot_pass` on the plan, one case for the whole plan with a
+  line for each proof that climbs, also on a done plan. The case skips
+  rung 1 and goes to the project agent, whose statement carries each
+  promise, its run at main, the judgment, the recommendation and the end
+  of the output. It may replan the plan, which a done plan takes for
+  this flag alone, or drop a promise the cards cannot make pass. The
+  human's face states "The plan's cards cannot make one of its tests
+  pass.", counting the tests, and asks "Send the plan back to the
+  planner?", or "How should the plan go on?" where a promise to drop
+  stands beside the replan. Its story states each promise, the run at
+  main with the judgment, and the fact the review model found, with its
+  recommendation as the review model's view. The answer "Drop what
+  cannot pass" (`drop_promise`) takes each promise the ask names off the
+  plan: the row goes to dropped, a `holdout_decided` row records the
+  reason, and the gate then neither runs that proof nor waits for it.
+  Rung 2 takes it at full auto alone, and hands the case up with
+  `drop_promise` as its recommendation below that.
+- `unclear`: stored, and the proof goes on as before.
+
+The call runs once for each filing, in the prover's activity after the
+store: a retry calls no model for rows judged already, and settles them
+when the `proofs_judged` event of the plan's revision is missing. A call
+that fails, or finds no time before its activity's deadline, leaves the
+rows as the run at main stored them, and the plan's timeline records
+`proofs_not_judged`. The criteria pass, every minute, judges the stored
+rows of every plan that holds one without a judgment
+(`PlansOwedProofs`), so a judgment lost to a deadline, to a provider's
+refusal or to a refused answer runs again within a minute. A replan that
+adds a criterion re-opens the plan's ended prover once for each revision
+(`prover_again`), and that round files every proof of the plan again,
+which drops each row's judgment, so the review model judges them against
+the plan's new cards.
+
+Each proof adds at most 16 KiB of code and 4 KiB of output, about 5,000
+input tokens, beside the plan's cards, and about 250 output tokens. A
+plan of 10 proofs and 6 cards is about 15,000 to 50,000 input tokens and
+2,500 output tokens: on `big` at 1.40 EUR for each
+million input tokens and 4.40 EUR for each million output tokens
+(LiteLLM's prices), 0.03 to 0.08 EUR, and up to 0.13 EUR more when a bad
+answer climbs to `premium`. A plan of 30 proofs stays one call of at
+most about 160,000 input tokens and 7,500 output tokens, 0.26 EUR on
+`big`, inside its 24,576 output tokens and the policy's
+`supervisor_timeout`. An answer that misses a proof is refused and asked
+again on the next rung.
 

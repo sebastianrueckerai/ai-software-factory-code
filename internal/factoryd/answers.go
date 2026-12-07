@@ -23,6 +23,7 @@ func init() {
 		"planNameMax":       planNameMax,
 		"maxHoldouts":       maxHoldouts,
 		"maxHoldoutText":    maxHoldoutText,
+		"maxJudgmentText":   maxJudgmentText,
 	} {
 		prompts.RegisterLimit(name, n)
 	}
@@ -38,6 +39,7 @@ func init() {
 	prompts.RegisterAnswer[LivenessAnswer]("liveness")
 	prompts.RegisterAnswer[ScreenedAnswer]("screened-answer")
 	prompts.RegisterAnswer[ThinAnswer]("thin-issue")
+	prompts.RegisterAnswer[ProofJudgmentAnswer]("proof-judgment")
 }
 
 // ScreenedAnswer is the answer screener's answer, its label alone: the

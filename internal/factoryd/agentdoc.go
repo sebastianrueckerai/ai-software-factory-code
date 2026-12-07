@@ -41,7 +41,7 @@ var agentDocClasses = []string{"coder"}
 // AgentDocDirectIDs lists the direct factoryd agents the map captures.
 func AgentDocDirectIDs() []string {
 	return []string{"checkin", "model-review", "security-audit", "gate-supervisor",
-		"judgement", "delta-planner", "holdout-proposer",
+		"judgement", "delta-planner", "holdout-proposer", "proof-judgment",
 		"answer-screener", "sizing", "thin-issue", "brief-writer", "case-brief-writer",
 		"case-checkin", "plan-namer", "digest", "image-look", "follow-liveness"}
 }
@@ -58,6 +58,8 @@ func AgentDocDirectAnswer(id string) string {
 		return `{"name":"Count skipped rows"}`
 	case "holdout-proposer":
 		return `{"holdouts":[]}`
+	case "proof-judgment":
+		return `{"proofs":[{"proof":"c1","judgment":"can_pass","reason":"The card f1 changes internal/foo, where the counter lives."}]}`
 	case "follow-liveness":
 		return `{"ok":true}`
 	case "model-review":
@@ -104,6 +106,8 @@ func AgentDocDirect(ctx context.Context, id, gwURL string, v policy.Version, hc 
 		return agentDocDelta(ctx, gwURL, v, hc)
 	case "holdout-proposer":
 		return agentDocHoldout(ctx, gwURL, v, hc)
+	case "proof-judgment":
+		return agentDocProofJudgment(ctx, gwURL, v, hc)
 	case "answer-screener":
 		return agentDocAnswer(ctx, gwURL, v, hc)
 	case "sizing":
@@ -470,6 +474,33 @@ func agentDocHoldout(ctx context.Context, gwURL string, v policy.Version, hc *ht
 		{Name: "the hold-out call's facts", Symbol: "factoryd.(*Runner).proposeHoldouts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(input)},
 		{Name: "the spec", Symbol: "factoryd.Spec", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: marshalled(p.Spec)},
+	})
+}
+
+// agentDocProofJudgment drives the judgment of the fixture plan's stored
+// proof, which failed at main as a proof must.
+func agentDocProofJudgment(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
+	m, alias, err := agentDocModel(gwURL, v, policy.PurposeReview, hc)
+	if err != nil {
+		return nil, err
+	}
+	p := agentDocPlan()
+	c := p.Criteria[0]
+	rows := []PlanProof{{Idx: 1, Round: 1, ID: c.ID, Origin: ProofOriginCriterion, Criterion: c.ID, Claim: c.Claim, Inputs: c.Inputs, Expected: c.Expected,
+		State: ProofStored, Path: "proofs/c1/c1_test.go", Suite: "./proofs/c1", Name: "TestC1", Code: "package c1",
+		Result: proofFailed, Output: "want 1, got 0"}}
+	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	if _, err := r.askJudgment(ctx, agentDocCard(), p, rows, alias); err != nil {
+		return nil, err
+	}
+	system, err := prompts.Build("proof-judgment", "")
+	if err != nil {
+		return nil, err
+	}
+	return agentDocWithAnswer(system, []agentdoc.Span{
+		agentDocStanding(system),
+		{Name: "the judgment's facts", Symbol: "factoryd.judgmentInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: marshalled(judgmentInput(p, rows))},
 	})
 }
 

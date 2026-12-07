@@ -99,26 +99,40 @@ func agentRefused(s string) ErrActRefused { return ErrActRefused(s) }
 
 // outsideActions are the actions Act runs outside the run, before the
 // case ends.
-var outsideActions = []string{ActRetry, ActReplan, ActClose, ActDeployNow, ActSalvage, ActRunCriteria}
+var outsideActions = []string{ActRetry, ActReplan, ActClose, ActDeployNow, ActSalvage, ActRunCriteria, ActDropPromise}
 
 // endedCardActions are the actions a case of an ended card still takes: they
-// run or draw nothing for the card's work. A plan's criteria are judged and
-// its restart is taken once the plan is done.
+// run or draw nothing for the card's work. A plan's criteria are judged, its
+// extra promises are dropped and its restart is taken once the plan is done.
 var endedCardActions = []string{ActClose, ActNote, ActSettle, ActWithdraw, ActRestartPlan,
-	ActAnswerCriteria, ActGrantCriteria, ActConfirmCriteria, ActRunCriteria}
+	ActAnswerCriteria, ActGrantCriteria, ActConfirmCriteria, ActRunCriteria, ActDropPromise}
 
 // endedRefusal is why a case of a card in status takes no action: an
 // ended card does no more work, so its case takes endedCardActions alone,
-// and a plan's wait on its failed card (planWait) its retry too. "" for a
-// live card, or an action the case takes. Act and every face read it.
-func endedRefusal(status string, planWait bool, action string) string {
-	if !Final(status) || planWait && action == ActRetry || slices.Contains(endedCardActions, action) {
+// and also, the one more action its kind takes (endedAlso). "" for a live
+// card, or an action the case takes. Act and every face read it.
+func endedRefusal(status, also, action string) string {
+	if !Final(status) || also != "" && action == also || slices.Contains(endedCardActions, action) {
 		return ""
 	}
 	if _, known := ActionByName(action); !known {
 		return fmt.Sprintf("ended %s, so `%s` changes nothing: an ended card does no more work, and a new card carries the work on", status, action)
 	}
 	return fmt.Sprintf("ended %s, so its ask takes no `%s`: an ended card does no more work, and a new card carries the work on", status, action)
+}
+
+// endedAlso is the one more action a case of kind and flag takes on an
+// ended card: a plan's wait on its failed card its retry, and a done
+// plan's flag about the tests of its promises (DonePlanFlags) the plan's
+// replan; "" for every other case.
+func endedAlso(kind CaseKind, planner bool, flag string) string {
+	switch {
+	case kind == CaseDependencyFailed && planner:
+		return ActRetry
+	case kind == CaseMonitorFlag && slices.Contains(DonePlanFlags, flag):
+		return ActReplan
+	}
+	return ""
 }
 
 // lockWithin takes mu, or gives up when ctx ends: the wait for a case's
@@ -231,7 +245,7 @@ func (r *Runner) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	if err != nil {
 		return ActResult{Case: c}, err
 	}
-	if why := endedRefusal(t.Status, PlanWaitCase(c, t), in.Res.Action); c.ID != 0 && why != "" {
+	if why := endedRefusal(t.Status, endedAlsoOf(c, t), in.Res.Action); c.ID != 0 && why != "" {
 		return ActResult{Case: c}, ErrActRefused("card " + ShownName(t) + " " + why)
 	}
 	own, err := r.ownStep(ctx, c, in)
@@ -1303,6 +1317,8 @@ func (r *Runner) actOutside(ctx context.Context, t Task, f CaseFacts, in ActInpu
 		return r.salvage(ctx, t, f, in)
 	case ActRunCriteria:
 		return r.askTestRun(ctx, t, in.By)
+	case ActDropPromise:
+		return r.dropPromises(ctx, t, f, in)
 	case ActRetry:
 		if endsFreeze(f, in.Res) && in.Rung >= 2 {
 			return r.endFreeze(ctx, f.FreezeCard, in)

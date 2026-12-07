@@ -1457,8 +1457,8 @@ func (c *Console) doPressCase(ctx context.Context, a actor, id string, caseID in
 
 // approverRules are the access rules of the actions that ask more than a
 // writer, on a card's own door and on a case alike: an approver's retry,
-// replan, room, merge and decisions on a plan's criteria, as the chat's
-// tools and the requests' own doors ask.
+// replan, room, merge and decisions on a plan's criteria and its extra
+// promises, as the chat's tools and the requests' own doors ask.
 var approverRules = map[string]accessRule{
 	factoryd.ActRetry:           accessTable["retry"],
 	factoryd.ActReplan:          accessTable["replan"],
@@ -1469,6 +1469,7 @@ var approverRules = map[string]accessRule{
 	factoryd.ActConfirmCriteria: accessTable["answer_criteria"],
 	factoryd.ActAnswerCriteria:  accessTable["answer_criteria"],
 	factoryd.ActRunCriteria:     accessTable["answer_criteria"],
+	factoryd.ActDropPromise:     accessTable["answer_criteria"],
 	factoryd.AnswerDropAndEnd:   {need: approver, scope: scCard, what: "close a plan with open promises"},
 }
 

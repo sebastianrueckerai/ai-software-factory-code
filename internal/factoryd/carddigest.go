@@ -56,6 +56,7 @@ type CardDigest struct {
 	issueCloses    bool
 	issueClosed    bool
 	passedBy       int64
+	judged         map[string]PlanProof // a plan's proofs judged cannot_pass, by id
 }
 
 // DigestHead is where the card stands: its issue, its plan's issue and
@@ -168,6 +169,7 @@ type cardRows struct {
 	timeline                   []byte
 	proofsStored, proofsWanted int
 	proverDue                  time.Time
+	judged                     map[string]PlanProof // CardDigest.judged
 	criteria                   []PlanCriterion
 	// runnable are the promises of the plan of an integration card at its
 	// merge approval no verdict judged that a run of the factory checks
@@ -264,6 +266,12 @@ func (r *Runner) readCard(ctx context.Context, taskID string) (cardRows, error) 
 		return rows, err
 	}
 	rows.proofsStored, rows.proofsWanted = s.stored, s.wanted
+	rows.judged = map[string]PlanProof{}
+	for _, pp := range s.rows {
+		if pp.Judgment == JudgmentCannotPass {
+			rows.judged[proofEntry(pp)] = pp
+		}
+	}
 	card, named, err := r.foundationCard(ctx, taskID, s.plan)
 	if err != nil || named {
 		if card.Status == "done" && card.FinishedAt != nil {
@@ -314,7 +322,7 @@ func (r *Runner) cardDigest(ctx context.Context, rows cardRows) (CardDigest, err
 	}
 	d := CardDigest{Head: head, Steps: steps, Waits: r.cfg.Policy().WaitsOf(t.Repository), caseSteps: rows.caseSteps, at: r.Clock(), cases: rows.cases, passedBy: rows.passedBy,
 		issueCloses: finishClosesIssue(t, t.Status, mergedBefore(rows.events)),
-		issueClosed: slices.ContainsFunc(rows.events, func(e Event) bool { return e.Kind == EventIssueClosed })}
+		issueClosed: slices.ContainsFunc(rows.events, func(e Event) bool { return e.Kind == EventIssueClosed }), judged: rows.judged}
 	newest := newestLine(rows.timeline, "")
 	d.lastStep, d.LastStepAt = newest.Step, newest.Time
 	if t.Status == "running" {
@@ -480,6 +488,8 @@ func eventSteps(scrub *redact.Scrubber, t Task, events []Event, cases []Case, de
 			s.Kind, s.Outcome = "cut", fmt.Sprintf("revision %d into %s at session %d", number("revision"), strings.Join(issues, ", "), number("session"))
 		case EventProofsFiled, EventProofsStored:
 			s = proofsEventStep(s, e)
+		case EventProofsJudged:
+			s = judgedStep(s, e)
 		case EventProofOpened:
 			s = openedStep(s, e)
 		case EventCriterionDecided:

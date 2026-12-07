@@ -29,8 +29,9 @@ const (
 	ActRetry         = "retry"  // args: task_id of the failed dependency
 	ActReplan        = "replan" // args: task_id of a failed dependency, whose work its plan's planner takes (impasse)
 	ActClose         = "close"
-	ActDeployNow     = "deploy_now" // releases a held production: the roll-held case's own
-	ActSalvage       = "salvage"    // ends a run that neither moves nor answers and files its successor: the human's alone
+	ActDeployNow     = "deploy_now"   // releases a held production: the roll-held case's own
+	ActSalvage       = "salvage"      // ends a run that neither moves nor answers and files its successor: the human's alone
+	ActDropPromise   = "drop_promise" // takes the extra promises a proof_cannot_pass ask names off their plan
 	ActWithdraw      = "withdraw"
 	ActNote          = "note"   // records a step and resolves nothing
 	ActSettle        = "settle" // ends a case alone; the card goes on: a monitor flag's own, or a park's
@@ -520,6 +521,15 @@ var Actions = []Action{
 	}},
 	// withdraw is the factory's own: Act signals no run for it, so neither
 	// the chat's agent nor the human takes it
+	{Name: ActDropPromise, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
+		if f.Flag != "proof_cannot_pass" {
+			return "`" + ActDropPromise + "` drops the extra promises of an ask about a test the plan's cards cannot make pass, and this ask is no such ask"
+		}
+		if len(f.Holdouts) == 0 {
+			return "this ask names no extra promise, so there is none to drop: send the plan back to its planner (`" + ActReplan + "`) or settle the ask"
+		}
+		return ""
+	}},
 	{Name: ActWithdraw, Rungs: rungs(0, 1), Applies: applyAlways},
 	// a note with no words is the human's "Not now": the press is the record
 	{Name: ActNote, Rungs: rungs(2, 3), Applies: applyAlways},
@@ -606,7 +616,7 @@ func conflictFit(f CaseFacts) string {
 // monitorActions are the actions a monitor flag's case takes: those Act carries
 // out itself, since the card's run waits on no such case and drops its
 // resolution.
-var monitorActions = []string{ActNote, ActSettle, ActSalvage, ActRetry, ActReplan, ActWithdraw, ActRunCriteria}
+var monitorActions = []string{ActNote, ActSettle, ActSalvage, ActRetry, ActReplan, ActWithdraw, ActRunCriteria, ActDropPromise}
 
 // rungs marks the rungs of in a row's Rungs.
 func rungs(of ...int) [4]bool {
@@ -674,6 +684,16 @@ func noEvidenceRefusal(f CaseFacts, note string) string {
 // mergeRuleRefusal is why rung may not take action, a decision of merge
 // approval f, "" when it may: below full auto the merge rule is human, and
 // rung 2 hands the merge up with its recommendation.
+// promiseDropRefusal is the plan guard's rule for drop_promise on rung 2
+// (HoldoutRefusal): an extra promise is the human's to drop, and the
+// factory agent's at full auto alone. "" where the rung may drop one.
+func promiseDropRefusal(f CaseFacts, rung int, action string) string {
+	if action != ActDropPromise || rung != 2 || HoldoutRefusal(rung, f.Autonomy) == "" {
+		return ""
+	}
+	return "below full auto an extra promise is the human's to drop: hand the case up (`hand_up`) with `" + ActDropPromise + "` as the recommendation"
+}
+
 func mergeRuleRefusal(f CaseFacts, rung int, action string) string {
 	if rung != 2 || f.Kind != CaseMergeApproval || action != ActApproveMerge && action != ActDenyMerge || f.Autonomy == policy.AutonomyFullAuto {
 		return ""
@@ -836,7 +856,7 @@ func (a Action) refusal(f CaseFacts, rung int, r Resolution) string {
 	}
 	// Act's rule for an ended card's case (endedRefusal), read before a cap
 	// stands in for the case's kind; a press with no case is the card's own
-	onCase, planWait := f.Kind != "", f.Kind == CaseDependencyFailed && f.Planner
+	onCase := f.Kind != ""
 	if rung == 1 && a.Name == ActWithdraw && f.Kind != CaseMonitorFlag {
 		return "A withdrawal (`withdraw`) ends a monitor flag's ask alone: the card's run waits on this ask, so the check-in answers it or hands it up"
 	}
@@ -875,6 +895,9 @@ func (a Action) refusal(f CaseFacts, rung int, r Resolution) string {
 	if rung == 2 && slices.Contains(humanWordActions, a.Name) && criteriaCaseRefusal(f, a.Name) == "" {
 		return CriteriaWordRefusal(f.Kind)
 	}
+	if why := promiseDropRefusal(f, rung, a.Name); why != "" {
+		return why
+	}
 	if why := mergeRuleRefusal(f, rung, a.Name); why != "" {
 		return why
 	}
@@ -884,7 +907,7 @@ func (a Action) refusal(f CaseFacts, rung int, r Resolution) string {
 	if why := checksRunRefusal(f, rung, a.Name, r.Args); why != "" {
 		return why
 	}
-	if why := endedRefusal(f.Final, planWait, a.Name); onCase && why != "" {
+	if why := endedRefusal(f.Final, endedAlso(f.Kind, f.Planner, f.Flag), a.Name); onCase && why != "" {
 		return "the card " + why
 	}
 	if a.Name == ActRetry && rung < 2 && endsFreeze(f, r) {

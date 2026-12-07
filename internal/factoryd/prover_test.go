@@ -1,12 +1,14 @@
 package factoryd
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"slices"
@@ -1638,5 +1640,145 @@ func TestPlanProofAtMainReadsAsASentence(t *testing.T) {
 		if got := (PlanProof{Result: tc.result, Flag: tc.flag}).AtMain(); got != tc.want {
 			t.Errorf("%q, flag %q: AtMain = %q, want %q", tc.result, tc.flag, got, tc.want)
 		}
+	}
+}
+
+// A replan that added a criterion leaves the plan a promise with no
+// test: the prover runs again at main's head for that revision, its
+// counters back at zero, once for each revision and never while it runs.
+// The plan's other stored proofs stand.
+func TestProverPassRunsTheProverAgainForAReplannedCriterion(t *testing.T) {
+	ctx := context.Background()
+	done := planTask()
+	done.Status = "done"
+	r, _, store := newProverRunner(t, done, newFakeKube(), &fakeObjectStore{})
+	first := proverPlan()
+	first.Criteria = first.Criteria[:1]
+	seedProver(t, store, first)
+	seedProverCards(t, store, "done", "foundation", "sizes", "integration")
+	wf := r.cfg.Workflows.(*fakeWorkflows)
+	r.proverPass(ctx)
+	prover, ok, _ := store.ReportOf(ctx, "t-plan", SourceProver)
+	if !ok || prover.PlanRevision != 1 {
+		t.Fatalf("prover = %+v, %v; want one of revision 1", prover, ok)
+	}
+	if err := store.FilePlanProofs(ctx, "t-plan", []PlanProof{{Round: 1, ID: "size_bound", Origin: ProofOriginCriterion, Criterion: "size_bound",
+		Path: "proofs/size_bound/size_bound_test.go", Suite: "./proofs/size_bound", Name: "TestSizeBound", Code: "package size_bound",
+		Result: proofFailed, Output: redMessage}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StorePlanProofs(ctx, "t-plan"); err != nil {
+		t.Fatal(err)
+	}
+	// its run ends, and a replan files a revision with one more criterion
+	if err := store.TransitionTask(ctx, prover.ID, []string{"queued"}, "done"); err != nil {
+		t.Fatal(err)
+	}
+	r.proverPass(ctx)
+	if got, _, _ := store.ReportOf(ctx, "t-plan", SourceProver); got.Status != "done" {
+		t.Fatalf("the prover is %s with every proof stored, want it left at rest", got.Status)
+	}
+	seedProver(t, store, proverPlan())
+	r.proverPass(ctx)
+	r.proverPass(ctx)
+	got, _, _ := store.ReportOf(ctx, "t-plan", SourceProver)
+	if got.Status != "queued" || got.PlanRevision != 2 || got.SHA != "m0" {
+		t.Fatalf("prover = %+v; want it queued again for revision 2 at main's head", got)
+	}
+	if want := []reopenCall{{taskID: prover.ID}}; !reflect.DeepEqual(wf.reopens, want) {
+		t.Fatalf("reopens = %+v, want the prover once", wf.reopens)
+	}
+	rows, err := store.PlanProofs(ctx, "t-plan")
+	if err != nil || len(rows) != 1 || rows[0].State != ProofStored {
+		t.Fatalf("rows = %+v, %v; want the stored proof of the first round kept", rows, err)
+	}
+}
+
+// A judgment lost to its activity's deadline, to a provider's refusal or
+// to an answer the ladder refuses leaves every row as the run at main
+// stored it, settles nothing, says so on the plan's timeline, and the
+// next prover pass judges the plan.
+func TestAJudgmentLostToAnyCauseIsJudgedOnTheNextProverPass(t *testing.T) {
+	ctx := context.Background()
+	const judged = `{"proofs":[{"proof":"size_bound","judgment":"can_pass","reason":"The sizes card adds the bound."}]}`
+	// no proof of the plan, which the ladder refuses on every rung
+	const strange = `{"proofs":[{"proof":"door","judgment":"can_pass","reason":"The door card opens it."}]}`
+	for _, tc := range []struct {
+		name  string
+		lost  *fakeLiteLLM
+		wait  time.Duration // the activity's time left, 0 for an hour
+		calls int           // the calls the lost judgment reaches the provider with
+	}{
+		{"the activity ran out of time", &fakeLiteLLM{content: judged}, judgedMargin / 2, 0},
+		{"the provider refused the call", &fakeLiteLLM{content: judged, statuses: []int{http.StatusTooManyRequests},
+			decision: policy.RefusedBudget}, 0, 1},
+		{"the ladder refused every answer", &fakeLiteLLM{content: strange}, 0, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			done := planTask()
+			done.Status = "done"
+			r, _, store := newProverRunner(t, done, newFakeKube(), &fakeObjectStore{})
+			seedProver(t, store, proverPlan())
+			seedProverCards(t, store, "done", "foundation", "sizes", "integration")
+			plan := store.tasks["t-plan"]
+			plan.RequiredCapabilities = []string{policy.ClassCoder}
+			store.tasks["t-plan"] = plan
+			store.proofs = map[string][]PlanProof{"t-plan": {storedRow(1, "size_bound", proofFailed, redMessage)}}
+			r.supervisor = testSupervisorModel(tc.lost.srv(t).URL)
+			activity, cancel := context.WithTimeout(ctx, cmp.Or(tc.wait, time.Hour))
+			defer cancel()
+			if err := r.judgeProofs(activity, store.tasks["t-plan"]); err != nil {
+				t.Fatal(err)
+			}
+			if got := judgedOf(t, store); !slices.Equal(got, []string{"size_bound   "}) {
+				t.Fatalf("rows = %q, want the stored proof as the run at main left it", got)
+			}
+			if len(tc.lost.chats) != tc.calls {
+				t.Fatalf("%d calls of the lost judgment, want %d", len(tc.lost.chats), tc.calls)
+			}
+			if n := len(planEvents(store, EventProofsJudged)); n != 0 {
+				t.Fatalf("%d proofs_judged events, want none: nothing is settled", n)
+			}
+			if tl := timelineOf(t, r, "t-plan"); !strings.Contains(string(tl), `"step":"proofs_not_judged"`) {
+				t.Fatalf("the plan's timeline lacks proofs_not_judged: %s", tl)
+			}
+			ll := &fakeLiteLLM{content: judged}
+			r.supervisor = testSupervisorModel(ll.srv(t).URL)
+			r.proverPass(ctx)
+			if got := judgedOf(t, store); !slices.Equal(got, []string{"size_bound can_pass  "}) {
+				t.Fatalf("rows after the pass = %q, want the proof judged can_pass", got)
+			}
+			if len(ll.chats) != 1 || len(planEvents(store, EventProofsJudged)) != 1 {
+				t.Fatalf("%d calls and %d events in the pass, want one of each", len(ll.chats), len(planEvents(store, EventProofsJudged)))
+			}
+		})
+	}
+}
+
+// A judgment that never ran, because the prover's activity ran out of
+// time or the provider refused, is not lost: the prover pass judges the
+// plan's stored proofs that carry no judgment, and calls no model once
+// every row carries one.
+func TestProverPassJudgesTheProofsNoJudgmentReached(t *testing.T) {
+	ctx := context.Background()
+	done := planTask()
+	done.Status = "done"
+	r, _, store := newProverRunner(t, done, newFakeKube(), &fakeObjectStore{})
+	seedProver(t, store, proverPlan())
+	seedProverCards(t, store, "done", "foundation", "sizes", "integration")
+	plan := store.tasks["t-plan"]
+	plan.RequiredCapabilities = []string{policy.ClassCoder}
+	store.tasks["t-plan"] = plan
+	store.proofs = map[string][]PlanProof{"t-plan": {storedRow(1, "size_bound", proofFailed, redMessage)}}
+	ll := &fakeLiteLLM{contents: []string{`{"proofs":[{"proof":"size_bound","judgment":"can_pass","reason":"The sizes card adds the bound."}]}`}}
+	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r.proverPass(ctx)
+	r.proverPass(ctx)
+	rows, err := store.PlanProofs(ctx, "t-plan")
+	if err != nil || len(rows) != 1 || rows[0].Judgment != JudgmentCanPass {
+		t.Fatalf("rows = %+v, %v; want the stored proof judged", rows, err)
+	}
+	if len(ll.chats) != 1 {
+		t.Fatalf("calls = %d, want one: the second pass judges nothing again", len(ll.chats))
 	}
 }

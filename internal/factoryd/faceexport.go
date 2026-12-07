@@ -6,7 +6,7 @@ package factoryd
 // EndedRefusal is why Act refuses action on case c of card t because the
 // card ended, "" where it takes it.
 func EndedRefusal(t Task, c Case, action string) string {
-	return endedRefusal(t.Status, PlanWaitCase(c, t), action)
+	return endedRefusal(t.Status, endedAlsoOf(c, t), action)
 }
 
 // OfferRefusal is why action name is not on offer to the human on f.

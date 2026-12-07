@@ -631,8 +631,11 @@ func (r *Runner) podsGone(ctx context.Context, t Task, own string) (why string, 
 	}
 }
 
-// resultMeans says what each unclear result of a run at main means.
+// resultMeans says what each result of a run at main means.
 var resultMeans = map[string]string{
+	proofFailed:     "the test failed",
+	proofPassed:     "the test passed",
+	proofNotRun:     "the factory could not start the run, so no test ran",
 	proofMissing:    "the report holds no test of that name, as when the package does not build",
 	proofSkipped:    "the test skipped itself",
 	proofNoReport:   "the run wrote no report",
@@ -1007,15 +1010,21 @@ func (r *Runner) storeProofs(ctx context.Context, t Task, plan Task) error {
 	return nil
 }
 
-// proverPass opens the prover of each open plan that owes proofs, once its
-// foundation card is done, or at once for a plan without one: one
-// report task of the plan at main's head, its workflow started. A plan the
-// policy cannot serve, with no prover class of session report, waits, on a
-// log line of its own that says why.
+// proverPass is the pass over the open plans whose cards are filed
+// (PlansOwedProofs), the one place that finishes a plan's proofs. For each
+// plan it judges the stored proofs that carry no judgment yet, so a
+// judgment the prover's activity lost, by its deadline, a provider
+// refusal or an answer the ladder refused, runs here (judgeProofs), and it
+// opens the plan's prover for the proofs the plan still owes: the first
+// time once its foundation card is done, or at once for a plan without
+// one, and again after a replan that left a criterion without a proof,
+// once for each revision (proverAgain). A plan the policy cannot serve,
+// with no prover class of session report, waits, on a log line of its own
+// that says why.
 func (r *Runner) proverPass(ctx context.Context) {
-	ids, err := r.store.PlansWithoutProver(ctx)
+	ids, err := r.store.PlansOwedProofs(ctx)
 	if err != nil {
-		log.Printf("prover pass: the plans without a prover: %v", err)
+		log.Printf("prover pass: the plans owed proofs: %v", err)
 		return
 	}
 	v := r.cfg.Policy()
@@ -1023,6 +1032,26 @@ func (r *Runner) proverPass(ctx context.Context) {
 		plan, repo, err := r.task(ctx, id)
 		if err != nil {
 			log.Printf("prover pass: plan %s: %v", id, err)
+			continue
+		}
+		s, err := r.planProofState(ctx, id)
+		if err != nil {
+			log.Printf("prover pass: plan %s: %v", id, err)
+			continue
+		}
+		if slices.ContainsFunc(s.rows, unjudgedProof) {
+			if err := r.judgeProofs(ctx, plan); err != nil {
+				log.Printf("prover pass: plan %s: the judgment of its proofs: %v", id, err)
+			}
+		}
+		prover, open, err := r.store.ReportOf(ctx, id, SourceProver)
+		switch {
+		case err != nil:
+			log.Printf("prover pass: plan %s: its prover: %v", id, err)
+			continue
+		case open && !Final(prover.Status):
+			continue // its prover runs
+		case open && !proverAgain(prover, s):
 			continue
 		}
 		if ready, err := r.proverDue(ctx, plan); err != nil || !ready {
@@ -1040,10 +1069,53 @@ func (r *Runner) proverPass(ctx context.Context) {
 			log.Printf("prover pass: plan %s: main's head: %v", id, err)
 			continue
 		}
-		if _, err := openReport(ctx, r.store, r.cfg.Workflows, v.Document.Budget, plan, SourceProver, policy.ClassProver, head); err != nil {
+		if open {
+			if err := r.proveAgain(ctx, plan, prover, s.revision, head); err != nil {
+				log.Printf("prover pass: plan %s: its prover again for revision %d: %v", id, s.revision, err)
+			}
+			continue
+		}
+		t, err := openReport(ctx, r.store, r.cfg.Workflows, v.Document.Budget, plan, SourceProver, policy.ClassProver, head)
+		if err != nil {
 			log.Printf("prover pass: plan %s: %v", id, err)
+			continue
+		}
+		if err := r.store.SetTaskPlanRevision(ctx, t.ID, s.revision); err != nil {
+			log.Printf("prover pass: plan %s: the revision of its prover: %v", id, err)
 		}
 	}
+}
+
+// unjudgedProof says proof pp is stored with no judgment of the review
+// model.
+func unjudgedProof(pp PlanProof) bool { return pp.State == ProofStored && pp.Judgment == "" }
+
+// proverAgain says plan state s needs its ended prover again: a proof it
+// owes has no stored row, and the prover's last run was for an earlier
+// revision, so a replan that added or changed a criterion gets its tests
+// and nothing else opens a second run.
+func proverAgain(prover Task, s proofState) bool {
+	return s.stored < s.wanted && prover.PlanRevision < s.revision
+}
+
+// proveAgain runs plan's prover task again for revision at main's head:
+// its counters go back to zero, as a replanned plan's own do, and its
+// revision records the round it runs for, so one replan opens one run.
+func (r *Runner) proveAgain(ctx context.Context, plan, prover Task, revision int, head string) error {
+	if err := r.store.SetTaskPlanRevision(ctx, prover.ID, revision); err != nil {
+		return err
+	}
+	if err := r.store.TransitionTask(ctx, prover.ID, reopenFrom, "queued"); err != nil {
+		return err
+	}
+	if err := r.store.ResetTaskUsage(ctx, prover.ID); err != nil {
+		return err
+	}
+	if err := r.store.SetTaskSHA(ctx, prover.ID, head); err != nil {
+		return err
+	}
+	r.record(ctx, plan.ID, "prover_again", map[string]any{"prover": prover.ID, "revision": revision, "commit": head})
+	return r.cfg.Workflows.Reopen(ctx, prover.ID, "", TaskSignal{})
 }
 
 // proverDue tells whether plan owes proofs and its foundation card, when
@@ -1093,11 +1165,15 @@ func planProofCounts(p Plan, rows []PlanProof) (stored, wanted int) {
 	return stored, len(due)
 }
 
-// proofState is a plan's newest revision and the plan's proofs by it
-// (planProofCounts).
+// proofState is a plan's newest revision, its proof rows and the plan's
+// proofs by it (planProofCounts).
 type proofState struct {
 	plan           Plan
+	rows           []PlanProof
 	stored, wanted int
+	// revision is the plan's newest revision, the round its proofs are owed
+	// for.
+	revision int
 }
 
 // errUnreadableRevision is a plan revision that does not decode.
@@ -1111,15 +1187,14 @@ func (r *Runner) planProofState(ctx context.Context, id string) (proofState, err
 	if err != nil || !ok {
 		return proofState{}, err
 	}
-	var s proofState
+	s := proofState{revision: rev.Revision}
 	if err := json.Unmarshal(rev.Plan, &s.plan); err != nil {
 		return proofState{}, fmt.Errorf("plan %s revision %d is %w: %w", id, rev.Revision, errUnreadableRevision, err)
 	}
-	rows, err := r.store.PlanProofs(ctx, id)
-	if err != nil {
+	if s.rows, err = r.store.PlanProofs(ctx, id); err != nil {
 		return proofState{}, err
 	}
-	s.stored, s.wanted = planProofCounts(s.plan, rows)
+	s.stored, s.wanted = planProofCounts(s.plan, s.rows)
 	return s, nil
 }
 
