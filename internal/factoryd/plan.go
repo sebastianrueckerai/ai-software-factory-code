@@ -342,6 +342,10 @@ type PlanResult struct {
 	// NotStarted: the session's pod never left Pending, and why;
 	// Findings say it as a run from before reads them.
 	NotStarted string `json:",omitempty"`
+	// NoAnswer: the step's session ended and no model call of it was
+	// answered, with the session's last stop. No planner read anything,
+	// so it is no attempt and no agent time.
+	NoAnswer string `json:",omitempty"`
 }
 
 // maxPlanEcho bounds the last message a planner answered without a plan,
@@ -2438,6 +2442,18 @@ func (t *taskRun) planLoop() (string, error) {
 			// no planner ran: no attempt, no agent time, the same findings
 			if ask = t.notStarted(res.NotStarted); ask.Reason != "" {
 				reason, carried = "no node started the planner session's pod", findings
+			}
+			if final, why, ok := t.decided(); ok {
+				final, why, _ = closedBeforeStart(final, why)
+				return t.finish(final, why)
+			}
+			continue
+		}
+		if err == nil && !decided && res.NoAnswer != "" {
+			// no model answer: no attempt, no agent time, the same
+			// findings, as the session loop counts one
+			if ask = t.noAnswer(res.NoAnswer); ask.Reason != "" {
+				reason, carried = "no model call of the planner's step was answered", findings
 			}
 			if final, why, ok := t.decided(); ok {
 				final, why, _ = closedBeforeStart(final, why)

@@ -156,7 +156,19 @@ func (r *Runner) planMap(ctx context.Context, t Task, repo Repo, head string, ru
 		return "", &PlanResult{Capped: end.capped}, nil
 	}
 	if filed == nil {
-		return "", nil, fmt.Errorf("the map session of %s ended without filing a map: %s", t.ID, textutil.Truncate(strings.TrimSpace(cmp.Or(end.report, end.why)), 300))
+		stop := textutil.Truncate(strings.TrimSpace(cmp.Or(end.report, end.why)), 300)
+		// no model call of the session was answered: the card's ladder
+		// judges it, as it does a session of the coding loop. An activity
+		// error would only retry the step until Temporal's attempts ran
+		// out, holding the card's place in the work bound.
+		answered, err := r.store.ModelAnswered(ctx, t.ID, began)
+		if err != nil {
+			return "", nil, err
+		}
+		if !answered {
+			return "", &PlanResult{NoAnswer: cmp.Or(stop, "the session ended with no model answer")}, nil
+		}
+		return "", nil, fmt.Errorf("the map session of %s ended without filing a map: %s", t.ID, stop)
 	}
 	filed.Head = head
 	if err := r.setMap(ctx, t.ID, filed); err != nil {

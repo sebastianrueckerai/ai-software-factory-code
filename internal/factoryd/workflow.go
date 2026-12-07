@@ -1225,6 +1225,7 @@ type taskRun struct {
 	gateRuns          map[string]int   // the long gates' runs so far, by activity
 	agentTimeBase     time.Duration    // the class's agent time, which the size scales (sizeAgentTime)
 	pendingPods       int              // sessions in a row whose pod never started
+	unanswered        int              // steps in a row whose session got no model answer
 	platformDeaths    []DeathRecord    // the deaths of the sessions in a row the platform ended
 	pr                PullRequest
 	approvalRequested time.Time      // the current approval request's time
@@ -2688,6 +2689,19 @@ func (t *taskRun) notStarted(why string) (ask Stop) {
 	}
 	t.pendingPods = 0
 	return PodNeverStartedReason(podWaits, why)
+}
+
+// noAnswer counts a step whose session got no model answer: at the
+// unansweredSessions-th in a row ask is what to ask a human, naming the
+// last stop, and the row starts again. The session loop counts its own.
+func (t *taskRun) noAnswer(last string) (ask Stop) {
+	t.unanswered++
+	workflow.GetLogger(t.ctx).Info("a step's session got no model answer; the next starts at once", "task", t.taskID, "in_a_row", t.unanswered, "stop", last)
+	if t.unanswered < unansweredSessions {
+		return Stop{}
+	}
+	t.unanswered = 0
+	return NoAnswerReason(unansweredSessions, last)
 }
 
 // platformDied keeps the record of a session the platform ended: at the
