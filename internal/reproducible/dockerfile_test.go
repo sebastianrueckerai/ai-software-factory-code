@@ -701,22 +701,34 @@ func TestDockerfileDownloadsCarryAChecksum(t *testing.T) {
 	}
 }
 
-// Every wget of the Dockerfiles is GNU wget, which tries 20 times with a
-// read timeout of 900 s and prints progress dots on its own: each runs once
-// per try (-t 1) with a timeout (-T), quiet (-nv), inside the loop of five
-// bounded tries.
-func TestDockerfileWgetsAreBoundedAndQuiet(t *testing.T) {
+// Every fetch of the Dockerfiles retries and bounds its time, or one
+// closed connection fails the build: main's nightly of 2026-12-06 died on
+// "curl: (18) transfer closed with 78264147 bytes remaining to read".
+// GNU wget tries 20 times with a read timeout of 900 s and prints progress
+// dots on its own, so each wget runs once per try (-t 1) with a timeout
+// (-T), quiet (-nv), inside the loop of five bounded tries. curl retries
+// itself, and --retry alone stops at a closed transfer, so it carries
+// --retry-all-errors and a time bound per try.
+func TestDockerfileFetchesAreBoundedAndQuiet(t *testing.T) {
 	for _, f := range []string{"Dockerfile", "Dockerfile.sandbox", "Dockerfile.runner"} {
 		b, err := os.ReadFile(filepath.Join("..", "..", f))
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, line := range strings.Split(string(b), "\n") {
-			if strings.HasPrefix(strings.TrimSpace(line), "#") || !strings.Contains(line, "wget ") {
+			if strings.HasPrefix(strings.TrimSpace(line), "#") {
 				continue
 			}
-			if !strings.Contains(line, "until wget -nv -t 1 -T 60 ") {
+			if strings.Contains(line, "wget ") && !strings.Contains(line, "until wget -nv -t 1 -T 60 ") {
 				t.Errorf("%s: %q, want until wget -nv -t 1 -T 60", f, strings.TrimSpace(line))
+			}
+			if !strings.Contains(line, "curl -") {
+				continue
+			}
+			for _, flag := range []string{"--retry 5", "--retry-all-errors", "--max-time "} {
+				if !strings.Contains(line, flag) {
+					t.Errorf("%s: %q, want %s", f, strings.TrimSpace(line), flag)
+				}
 			}
 		}
 	}

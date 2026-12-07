@@ -42,7 +42,7 @@ func TestABumpCardEntersReviewFromTheQueue(t *testing.T) {
 					b.store.tasks[id] = Task{ID: id, Repository: repo, Kind: "agent", Track: "direct", Status: "running"}
 				}
 			}
-			if _, err := b.r.RoutineRun(ctx, RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "run-now", Due: time.Now()}); err != nil {
+			if _, err := b.r.RoutineRun(ctx, RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "run-now", Due: bumpDue}); err != nil {
 				t.Fatal(err)
 			}
 			card := bumpCard(t, b.store)

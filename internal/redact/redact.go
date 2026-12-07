@@ -35,6 +35,9 @@ var (
 	gitSHA    = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	digest    = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	lowerPath = regexp.MustCompile(`^[a-z0-9/_-]+$`)
+	// sha256Hex is a path segment that addresses content by its sha256,
+	// as the store's packages do
+	sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // minSecret keeps a short configured value from redacting common words.
@@ -97,13 +100,16 @@ func (s *Scrubber) Values(v string) string {
 }
 
 // repoPath is a run that is a lowercase path, every long segment of it
-// words joined by - or _: a repository, file or URL path, not a key.
+// words joined by - or _, or a sha256 address: a repository, file or URL
+// path, not a key. The store addresses a package by the sha256 of its
+// lockfile, so without that segment the scrubber cut the whole URL of
+// every module fetch out of a build error.
 func repoPath(run string) bool {
 	if !strings.Contains(run, "/") || !lowerPath.MatchString(run) {
 		return false
 	}
 	for _, seg := range strings.Split(run, "/") {
-		if len(seg) >= 32 && !strings.ContainsAny(seg, "-_") {
+		if len(seg) >= 32 && !strings.ContainsAny(seg, "-_") && !sha256Hex.MatchString(seg) {
 			return false
 		}
 	}

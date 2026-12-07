@@ -224,11 +224,19 @@ type bumpRun struct {
 	log     []string
 }
 
+// bumpDue is the due time every bump run of these tests takes: a
+// Wednesday morning, far from the weekly routine's own slot of 0 6 * * 0.
+// A test that read time.Now() turned main's nightly red every Sunday,
+// because a run starting within bumpEndMargin of the next slot gets a
+// bound that lies before its own start.
+var bumpDue = time.Date(2026, 3, 11, 9, 0, 0, 0, time.UTC)
+
 func newBumpRun(t *testing.T, res bump.Result, more ...bump.Result) *bumpRun {
 	t.Helper()
 	b := &bumpRun{}
 	results := append([]bump.Result{res}, more...)
 	b.r, b.store, b.issues, b.wf = routineRunner(t, routineTree(t))
+	b.store.runStart = bumpDue
 	b.forge = &bumpForge{log: &b.log, main: map[string]string{}, lacks: map[string]bool{}}
 	for _, p := range slices.Concat(bump.Files, upstreamScripts) {
 		b.forge.main[p] = "main's " + p + "\n"
@@ -278,7 +286,7 @@ var bumped = bump.Result{
 // on its row: its run verifies the pull request first.
 func TestRoutineRunBumpFilesTheCardOfItsPullRequest(t *testing.T) {
 	b := newBumpRun(t, bumped)
-	res, err := b.r.RoutineRun(context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: time.Now()})
+	res, err := b.r.RoutineRun(context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +352,7 @@ func TestRoutineRunBumpFilesTheCardOfItsPullRequest(t *testing.T) {
 // A bump that moves no pin files nothing and copies nothing.
 func TestRoutineRunBumpWithNoMoveFilesNothing(t *testing.T) {
 	b := newBumpRun(t, bump.Result{Files: map[string]string{}})
-	res, err := b.r.RoutineRun(context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: time.Now()})
+	res, err := b.r.RoutineRun(context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +369,7 @@ func TestRoutineRunBumpWithNoMoveFilesNothing(t *testing.T) {
 func TestRoutineRunBumpClosesThePullRequestOfACardItCouldNotFile(t *testing.T) {
 	b := newBumpRun(t, bumped)
 	b.store.createFails = 1
-	_, err := b.r.RoutineRun(context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: time.Now()})
+	_, err := b.r.RoutineRun(context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue})
 	if err == nil {
 		t.Fatal("no error")
 	}
@@ -382,7 +390,7 @@ func TestRoutineRunBumpRefusesAFileNoBumpWrites(t *testing.T) {
 	res := bump.Result{Files: maps.Clone(bumped.Files), Report: bumped.Report}
 	res.Files[".forgejo/workflows/pr.yml"] = "on: push\n"
 	b := newBumpRun(t, res)
-	_, err := b.r.RoutineRun(context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: time.Now()})
+	_, err := b.r.RoutineRun(context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue})
 	if err == nil || !strings.Contains(err.Error(), "the bump pod handed back .forgejo/workflows/pr.yml, which is no file of a bump") || len(b.forge.commits) != 0 {
 		t.Errorf("err %v, commits %v", err, b.forge.commits)
 	}
@@ -527,5 +535,5 @@ func TestRoutineRunBumpWhoseCopiesKeepFailingOpensNothing(t *testing.T) {
 
 // RoutineRun runs the weekly bump once, by its cron.
 func (b *bumpRun) RoutineRun(t *testing.T) (RoutineRunResult, error) {
-	return b.r.RoutineRun(t.Context(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: time.Now()})
+	return b.r.RoutineRun(t.Context(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue})
 }
