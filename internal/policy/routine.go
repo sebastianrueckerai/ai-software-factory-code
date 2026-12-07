@@ -78,6 +78,11 @@ type Routine struct {
 	// no further card that tries a group alone. 0, the default, sets no
 	// bound beyond each card's own budget and the run's day.
 	BudgetEUR float64 `yaml:"budget_eur,omitempty" json:"budget_eur,omitempty"`
+	// AdaptCards bounds the adapt cards of one run of a bump routine: a
+	// group that a trial dropped becomes an ordinary card, with the move on
+	// its branch, while the run has filed fewer than this many. 0, the
+	// default, files none: a dropped group stays dropped.
+	AdaptCards int `yaml:"adapt_cards,omitempty" json:"adapt_cards,omitempty"`
 }
 
 // WhyMax bounds a routine's why line, in runes, as every card's.
@@ -207,6 +212,10 @@ func (r Routine) Validate(where string) error {
 		return fmt.Errorf("%s: budget_eur %v: an amount in EUR, 0 or more", at, r.BudgetEUR)
 	case r.BudgetEUR > 0 && r.Pass != PassBump:
 		return fmt.Errorf("%s: budget_eur is a bump routine's: its run files a card for each group it tries alone, and this routine's run files one card at most", at)
+	case r.AdaptCards < 0:
+		return fmt.Errorf("%s: adapt_cards %d: a count of cards, 0 or more", at, r.AdaptCards)
+	case r.AdaptCards > 0 && r.Pass != PassBump:
+		return fmt.Errorf("%s: adapt_cards is a bump routine's: its run files an adapt card for each group a trial dropped, and this routine's run tries no group", at)
 	case r.WhileOpen != "" && r.Pass == PassAgentdoc:
 		return fmt.Errorf("%s: while_open is a card's rule, and the agentdoc pass files no card: it commits the regeneration", at)
 	case r.Missed != "" && !r.HasCron():
