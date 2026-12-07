@@ -63,3 +63,27 @@ func TestAWakeReplyCaseHasOneReadOnEachStep(t *testing.T) {
 		t.Fatalf("case %+v, want resolved after one read", c)
 	}
 }
+
+// A read that answers nothing leaves the case to the climb, which
+// withdraws it: the reply's text stands in the human's thread either way,
+// and a case nobody answered must not wait there.
+func TestAWakeReplyNoReaderAnsweredIsWithdrawn(t *testing.T) {
+	g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
+	ctx := t.Context()
+	p := g.r.PgCfg().Policy().Projects["demo-app"]
+	chat, err := g.s.EnsureChatTask(ctx, "demo-app", p.Repository, 11, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := g.r.OpenWakeReply(ctx, chat.ID, "43", "The nightly ran long.")
+	if err != nil || id == 0 {
+		t.Fatalf("OpenWakeReply = %d, %v; want a case", id, err)
+	}
+	c := caseByID(t, g.s, id)
+	if _, err := g.r.Climb(ctx, chat, c, CaseFacts{}, 2, "the read's step expired"); err != nil {
+		t.Fatalf("Climb: %v", err)
+	}
+	if got := caseByID(t, g.s, id); got.Status != CaseWithdrawn {
+		t.Fatalf("case status %s, want it withdrawn when no reader answered", got.Status)
+	}
+}
