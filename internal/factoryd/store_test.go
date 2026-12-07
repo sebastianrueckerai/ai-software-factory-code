@@ -4955,6 +4955,14 @@ func TestPGStoreProverRows(t *testing.T) {
 	if err := s.FilePlanProofs(ctx, "t-plan", filing("package a")); err != nil {
 		t.Fatal(err)
 	}
+	// the judgment of the first filing's run, which the second filing drops:
+	// its run at main is another
+	for _, pp := range []PlanProof{{Idx: 2, Judgment: JudgmentCannotPass, Blocker: BlockerOutside, JudgmentReason: "No card changes it.",
+		Recommendation: "Add a card.", Flag: ProofFlagUnrunnable}, {Idx: 3, Judgment: JudgmentCanPass, JudgmentReason: "The a card does it."}} {
+		if err := s.JudgePlanProofs(ctx, "t-plan", []PlanProof{pp}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	again := filing("package a // v2")
 	again[0].Round, again[0].Claim, again[0].Inputs, again[0].Expected = 2, "c2", "i2", "e2"
 	again[0].Result, again[0].Output = proofFailed, "want 400, got 404"
@@ -6223,6 +6231,7 @@ func (s *fakeStore) FilePlanProofs(ctx context.Context, id string, filed []PlanP
 			h := &rows[i]
 			h.State, h.Path, h.Suite, h.Name, h.Code, h.Artifact = ProofFiled, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact
 			h.Result, h.Output, h.Flag = pp.Result, pp.Output, pp.Flag
+			h.Judgment, h.Blocker, h.JudgmentReason, h.Recommendation = "", "", "", ""
 		default:
 			pp.Idx = rows[i].Idx
 			rows[i] = pp

@@ -426,7 +426,8 @@ func (s *PGStore) SweepPlanProofs(ctx context.Context, id string) error {
 // place by its criterion, its round, claim, inputs and expected numbers
 // the filing's, or inserted with the next idx; a hold-out's, found by its
 // idx, takes the test's path, suite, name, code and artifact. Each takes
-// its run's result, output and flag.
+// its run's result, output and flag, and loses the judgment of an earlier
+// filing's run, which the new run at main is not.
 func (s *PGStore) FilePlanProofs(ctx context.Context, id string, filed []PlanProof) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -436,7 +437,7 @@ func (s *PGStore) FilePlanProofs(ctx context.Context, id string, filed []PlanPro
 	for _, pp := range filed {
 		if pp.Origin == ProofOriginHoldout {
 			res, err := tx.ExecContext(ctx, `UPDATE plan_proofs SET state = 'filed', path = $3, suite = $4, name = $5, code = $6, artifact = $7,
-					result = $8, output = $9, flag = $10
+					result = $8, output = $9, flag = $10, judgment = '', blocker = '', judgment_reason = '', recommendation = ''
 				WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out'`, id, pp.Idx, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact, pp.Result, pp.Output, pp.Flag)
 			if err := oneRow(res, err, fmt.Sprintf("hold-out %d of %s", pp.Idx, id)); err != nil {
 				return err
@@ -450,7 +451,8 @@ func (s *PGStore) FilePlanProofs(ctx context.Context, id string, filed []PlanPro
 			ON CONFLICT (task_id, criterion) WHERE criterion <> '' DO UPDATE SET state = 'filed', round = EXCLUDED.round,
 				claim = EXCLUDED.claim, inputs = EXCLUDED.inputs, expected = EXCLUDED.expected,
 				path = EXCLUDED.path, suite = EXCLUDED.suite, name = EXCLUDED.name, code = EXCLUDED.code, artifact = EXCLUDED.artifact,
-				result = EXCLUDED.result, output = EXCLUDED.output, flag = EXCLUDED.flag`,
+				result = EXCLUDED.result, output = EXCLUDED.output, flag = EXCLUDED.flag,
+				judgment = '', blocker = '', judgment_reason = '', recommendation = ''`,
 			id, pp.Round, pp.Criterion, pp.Claim, pp.Inputs, pp.Expected, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact,
 			pp.Result, pp.Output, pp.Flag); err != nil {
 			return err
