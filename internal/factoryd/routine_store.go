@@ -20,6 +20,12 @@ const SourceRoutine = "routine"
 // card, which no session works on.
 const SourceBump = "bump"
 
+// SourceAdapt is the source of the card a run of a routine of pass bump
+// files for a group a trial dropped: an ordinary card, whose branch holds
+// the group's move and whose session adapts the code to it. The push rules
+// keep its session off the pin files (RefusePinChange).
+const SourceAdapt = "adapt"
+
 // RoutineSource tells a card a routine's run filed, of either source.
 func RoutineSource(source string) bool { return source == SourceRoutine || source == SourceBump }
 

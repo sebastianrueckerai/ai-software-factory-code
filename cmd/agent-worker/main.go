@@ -639,6 +639,9 @@ type workerEnv struct {
 	// migrationGlobs are the policy's migration directory globs
 	// (MIGRATION_GLOBS) the push guard judges migration names against
 	migrationGlobs []string
+	// pinFiles (PIN_FILES) are the files the push guard refuses a change
+	// to: an adapt card's pin files, none for any other card
+	pinFiles []string
 	// leftOut are factoryd's notes on what the env could not carry
 	// (LEFT_OUT), for the brief
 	leftOut []string
@@ -741,9 +744,9 @@ func loadEnv() (workerEnv, error) {
 		return e, fmt.Errorf("LINE_BOUND must be a non-negative line bound, is %q", str("LINE_BOUND"))
 	}
 	e.lineBound = bound
-	// FINDINGS, ANSWERS, POSTER_INFO, TOOLS, DIRECTORIES, MIGRATION_GLOBS and LEFT_OUT arrive as JSON arrays; absent means none.
+	// FINDINGS, ANSWERS, POSTER_INFO, TOOLS, DIRECTORIES, MIGRATION_GLOBS, PIN_FILES and LEFT_OUT arrive as JSON arrays; absent means none.
 	for name, dst := range map[string]*[]string{"FINDINGS": &e.findings, "ANSWERS": &e.answers, "POSTER_INFO": &e.posterInfo, "TOOLS": &e.tools,
-		"DIRECTORIES": &e.directories, "MIGRATION_GLOBS": &e.migrationGlobs, "LEFT_OUT": &e.leftOut} {
+		"DIRECTORIES": &e.directories, "MIGRATION_GLOBS": &e.migrationGlobs, "PIN_FILES": &e.pinFiles, "LEFT_OUT": &e.leftOut} {
 		if raw := str(name); raw != "" {
 			if err := json.Unmarshal([]byte(raw), dst); err != nil {
 				return e, fmt.Errorf("%s: %w", name, err)
@@ -1241,6 +1244,10 @@ func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAge
 		return "", err
 	}
 	if err := factoryd.RefuseRemovingMigrations(pushRulesGit{context.Background(), e}, send, guard, head); err != nil {
+		return "", err
+	}
+	_, tip := pulledMain(pushRulesGit{context.Background(), e}, send, bases)
+	if err := factoryd.RefusePinChange(pushRulesGit{context.Background(), e}, e.pinFiles, send, base, tip, head); err != nil {
 		return "", err
 	}
 	var cred pushCred

@@ -4045,3 +4045,91 @@ func TestACommitsAskAnsweredAfterTheStopLandsNothing(t *testing.T) {
 		t.Fatalf("wip_pushed = %d, branch at %s; want nothing landed after the stop", n, tip)
 	}
 }
+
+// An adapt card's push may change code, a test and a build script, and
+// changes no pin file: the refusal names the file and the action. Another
+// card's pin files are none, so the same change passes for it.
+func TestPushRuleRefusesAPinChangeOfAnAdaptCard(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, tc := range []struct {
+		name   string
+		source string
+		change map[string]string
+		want   []string // empty: the rule passes
+	}{
+		{"code and a test", SourceAdapt, map[string]string{"main.go": "package main\n// adapted\n", "main_test.go": "package main\n"}, nil},
+		{"a build script", SourceAdapt, map[string]string{"scripts/build.sh": "exit 0\n"}, nil},
+		{"the images list", SourceAdapt, map[string]string{"upstream-images.txt": "docker.io/library/golang:1.25\n"},
+			[]string{"changes the pin file upstream-images.txt", "Restore upstream-images.txt to the start's content", "change the code, the tests or the build scripts"}},
+		{"a Dockerfile beside code", SourceAdapt, map[string]string{"Dockerfile.sandbox": "FROM golang:1.25\n", "main.go": "package main\n"},
+			[]string{"changes the pin file Dockerfile.sandbox"}},
+		{"the images list of a card that adapts nothing", SourceWebhook, map[string]string{"upstream-images.txt": "docker.io/library/golang:1.25\n"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			wipRun(t, "init", "-q", "-b", "main", dir)
+			for _, f := range []string{"upstream-images.txt", "Dockerfile.sandbox"} {
+				os.WriteFile(filepath.Join(dir, f), []byte("docker.io/library/golang:1.26\n"), 0o644)
+			}
+			base := wipCommit(t, dir, "base")
+			for name, content := range tc.change {
+				os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
+				os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)
+			}
+			head := wipCommit(t, dir, "head")
+			err := RefusePinChange(wipGit{}, PinFilesOf(Task{Source: tc.source}), dir, base, "", head)
+			if len(tc.want) == 0 {
+				if err != nil {
+					t.Fatalf("RefusePinChange = %v, want the rule to pass", err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrPushRefused) {
+				t.Fatalf("RefusePinChange = %v, want ErrPushRefused", err)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Fatalf("refusal %q does not carry %q", err, w)
+				}
+			}
+		})
+	}
+}
+
+// A session that pulled main carries main's own change to a pin file: a pin
+// main changed since the start's main commit is left to the checks, and a pin
+// main left alone still fails when the agent moved it back.
+func TestPushRuleLeavesAPinMainChangedToTheChecks(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	dir := t.TempDir()
+	wipRun(t, "init", "-q", "-b", "main", dir)
+	write := func(files, dockerfile string) {
+		os.WriteFile(filepath.Join(dir, "upstream-files.txt"), []byte(files), 0o644)
+		os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(dockerfile), 0o644)
+	}
+	write("node 1\n", "FROM go:1\n")
+	fork := wipCommit(t, dir, "main")
+	write("node 2\n", "FROM go:1\n") // the move on the card's branch
+	start := wipCommit(t, dir, "move")
+	wipRun(t, "-C", dir, "checkout", "-q", "-b", "side", fork)
+	write("node 1\n", "FROM go:2\n") // main moved the Dockerfile meanwhile
+	tip := wipCommit(t, dir, "main moved")
+	wipRun(t, "-C", dir, "checkout", "-q", "main")
+	pinFiles := []string{"upstream-files.txt", "Dockerfile"}
+
+	write("node 2\n", "FROM go:2\n")
+	merged := wipCommit(t, dir, "merge")
+	if err := RefusePinChange(wipGit{}, pinFiles, dir, start, tip, merged); err != nil {
+		t.Fatalf("RefusePinChange on a merge of main = %v, want the rule to pass", err)
+	}
+	if err := RefusePinChange(wipGit{}, pinFiles, dir, start, "", merged); err == nil || !strings.Contains(err.Error(), "changes the pin file Dockerfile") {
+		t.Fatalf("RefusePinChange with no pulled main = %v, want the refusal naming Dockerfile", err)
+	}
+	write("node 1\n", "FROM go:2\n")
+	back := wipCommit(t, dir, "move back")
+	if err := RefusePinChange(wipGit{}, pinFiles, dir, start, tip, back); err == nil || !strings.Contains(err.Error(), "changes the pin file upstream-files.txt. The pin files") {
+		t.Fatalf("RefusePinChange on a pin moved back = %v, want the refusal naming upstream-files.txt alone", err)
+	}
+}

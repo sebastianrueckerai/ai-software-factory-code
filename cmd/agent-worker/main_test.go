@@ -41,7 +41,7 @@ func setRequiredEnv(t *testing.T) {
 		"REPO_SHA": "", "SESSION_ID": "", "START_WIP": "", "STRONGER_MODEL": "",
 		"AUTHOR": "", "AUTHOR_STANDING": "", "CARD_ROLE": "", "DOCS_DIR": "", "COMPANION_DIRS": "", "FACTS": "",
 		"MODE": "", "REPORT_GUIDE": "", "FINDINGS": "", "ANSWERS": "", "POSTER_INFO": "", "TOOLS": "",
-		"DIRECTORIES": "", "MIGRATION_GLOBS": "", "LEFT_OUT": "", "IMAGE_MANIFEST": "", "OTEL_EXPORTER_OTLP_ENDPOINT": "", "MAP_CHECK": "",
+		"DIRECTORIES": "", "MIGRATION_GLOBS": "", "PIN_FILES": "", "LEFT_OUT": "", "IMAGE_MANIFEST": "", "OTEL_EXPORTER_OTLP_ENDPOINT": "", "MAP_CHECK": "",
 		"STEP_CHANGE": "",
 		// a start puts its executable's directory first on PATH
 		"PATH": os.Getenv("PATH"),
@@ -1720,6 +1720,15 @@ func TestLoadEnvParsesMigrationGlobs(t *testing.T) {
 	t.Setenv("MIGRATION_GLOBS", "not json")
 	if _, err := loadEnv(); err == nil {
 		t.Fatal("want an error for malformed MIGRATION_GLOBS, got nil")
+	}
+}
+
+func TestLoadEnvParsesPinFiles(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("PIN_FILES", `["upstream-images.txt","Dockerfile"]`)
+	e, err := loadEnv()
+	if err != nil || !slices.Equal(e.pinFiles, []string{"upstream-images.txt", "Dockerfile"}) {
+		t.Fatalf("pinFiles = %v, %v; want the two files", e.pinFiles, err)
 	}
 }
 

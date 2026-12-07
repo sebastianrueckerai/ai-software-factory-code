@@ -550,6 +550,8 @@ func RetryRefusal(old Task) error {
 		return ErrNoRetry(fmt.Sprintf("Card #%d is a plan: ask for changes to it, or replan it.", old.IssueNumber))
 	case old.Report():
 		return ErrNoRetry(fmt.Sprintf("Task %s is the %s report of task %s, not a work card: retry that card if it failed.", old.ID, old.Source, old.Parent))
+	case old.Source == SourceAdapt:
+		return ErrNoRetry(fmt.Sprintf("Card #%d adapts the code to a move of the bump, and the factory closed it when its sessions did not get the checks green: run the routine again, and its lookup tries the group again.", old.IssueNumber))
 	case old.Source == SourceBump:
 		return ErrNoRetry(fmt.Sprintf("Card #%d is the bump's card, which no agent works on: run its routine again, and its lookup tries every group again.", old.IssueNumber))
 	case old.Track != policy.TrackDirect || !(old.PlanCard() || slices.Contains([]string{SourceWebhook, SourceAPI, SourceRoutine}, old.Source)):

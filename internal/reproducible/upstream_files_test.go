@@ -184,7 +184,7 @@ func TestPinsParseTheLists(t *testing.T) {
 	if !slices.Equal(files, want) {
 		t.Errorf("files %+v, want %+v", files, want)
 	}
-	shape := "want <package> <version> <file> <https URL> <64 hex of the file's sha256>, then nothing, patch or hold, then nothing or group <name>"
+	shape := "want <package> <version> <file> <https URL> <64 hex of the file's sha256>, then nothing, patch, major or hold, then nothing or group <name>"
 	store := "the store takes generic/<package>/<version>/<file>, the file its URL's name"
 	if got, wantErr := fmt.Sprint(err), `"short v1 tool.tar.gz https://example.org/tool.tar.gz": `+shape+"\n"+
 		`"plain v1 tool.tar.gz http://example.org/tool.tar.gz `+sum+`": `+shape+"\n"+
@@ -241,7 +241,7 @@ func TestPinsParseTheLists(t *testing.T) {
 	if !slices.Equal(images, wantImages) {
 		t.Errorf("images %+v, want %+v", images, wantImages)
 	}
-	kinds := "want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch or hold, then nothing or group <name>"
+	kinds := "want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, major or hold, then nothing or group <name>"
 	if got, wantErr := fmt.Sprint(err), `"example.org/e:3`+digest+` later": `+kinds+"\n"+
 		`"https://example.org/f.bin`+digest+` onto": `+kinds+"\n"+
 		`"example.org/j:6`+digest+` hold patch": `+kinds+"\n"+

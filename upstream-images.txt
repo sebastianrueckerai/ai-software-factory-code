@@ -18,9 +18,13 @@
 # never moves, and its upstream tag, which names the pinned digest for a
 # pull by tag through the mirror. The weekly bump's program
 # (cmd/upstream-bump) moves each line to the newest stable release of its
-# major, and a tag that is no version (bookworm-slim, 22-bookworm-slim) to
-# its digest now. A word after the reference and its kind refines the
-# line: patch keeps it in its minor, and hold never moves it. Then
+# major unless the line names major, and a tag that is no version
+# (bookworm-slim, 22-bookworm-slim) to its digest now. A word after the
+# reference and its kind refines the line: patch keeps it in its minor, major lets it move to a newer major, and
+# hold never moves it. A part that holds state never names major: a rollback
+# of its image does not roll back its data, so its major is a human's
+# decision. A newer major of a part that is stateless is a trial like any
+# other move: when its checks fail, an adapt card changes the code. Then
 # group <name> puts the line in a group: the lines of this list and of
 # upstream-files.txt that name one group move together, to the newest
 # version that every member has, or not at all. A held line holds its
@@ -52,7 +56,7 @@ docker.io/library/registry:3@sha256:52b489ad8e6f40d1a676702e3ce398ec796ce38f08fb
 # kubectl and the k8s tools stay in the cluster's minor
 docker.io/alpine/kubectl:1.36.4@sha256:8c43e5a81f279abdcb795516afd0c4f6012fdf41e92568b04fa2b08b14be00e5 patch
 docker.io/alpine/k8s:1.36.6@sha256:2b33c17a9e7fa4a7bc25b3194fefbc3363c863e6c073a5a81bf07fb00b99d92b patch
-docker.io/amazon/aws-cli:2.42.4@sha256:21285021b0cf91696c7ca948781ab3356e7aa596f30f229693fdb079b749a0c8
+docker.io/amazon/aws-cli:2.42.4@sha256:21285021b0cf91696c7ca948781ab3356e7aa596f30f229693fdb079b749a0c8 major
 quay.io/openbao/openbao:2.7.3@sha256:b9418c63e2185157d8ee8689a8a93265d5aadad677d6320156172bd42ad3b10b
 # the factory's Go module proxy (k8s/platform/athens): sandboxes and the
 # CI runner fetch every Go module from its store copy
@@ -87,7 +91,7 @@ https://github.com/SigNoz/charts/releases/download/k8s-infra-0.17.1/k8s-infra-0.
 
 # a project's own manifests name these at their upstreams: demo-app's load
 # generator by its digest; the nodes' registry mirror serves them
-docker.io/curlimages/curl:8.23.0@sha256:3b8fde20978e330b401837f24b871ebe2c8d14ff7f07b87990bcd832588a1a75 bootstrap
+docker.io/curlimages/curl:8.23.0@sha256:3b8fde20978e330b401837f24b871ebe2c8d14ff7f07b87990bcd832588a1a75 bootstrap major
 
 # the nodes' own: Talos's Kubernetes, the installer of its node image, and
 # Cilium, installed by its CLI; the nodes pull them through their registry
@@ -121,7 +125,7 @@ quay.io/jetstack/cert-manager-webhook:v1.21.3@sha256:fc2845cc042ab57c8b98c5ff624
 quay.io/jetstack/cert-manager-acmesolver:v1.21.3@sha256:5d9c98380d108c34fba252ce675857a9b63e00271ecb64ecfa7f58626723dac0 bootstrap group cert-manager
 quay.io/jetstack/cert-manager-startupapicheck:v1.21.3@sha256:6b9e17adc075c80c0c5cb1f901654f0efa4c5d4b1a8b369985ac67f5bbb0b8d2 bootstrap group cert-manager
 docker.io/rancher/local-path-provisioner:v0.0.37@sha256:c3f2c60ee2490eb83ac00101d7e239fd8c20a5b8b4038e2dfc36a7e66fe99c08 bootstrap group local-path-provisioner
-docker.io/library/busybox:1.38.0@sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4 bootstrap
+docker.io/library/busybox:1.38.0@sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4 bootstrap major
 ghcr.io/fluxcd/source-controller:v1.9.5@sha256:b2ac269f9d13d82514bcbf0e7057a4ae1d98504058b9353cead7e2452a64384f bootstrap hold
 ghcr.io/fluxcd/kustomize-controller:v1.9.5@sha256:ed11ebded23c9e9fe475f7d54b08cc34697e8f01bcd5cfd144fd5aef7b5d8f0d bootstrap hold
 ghcr.io/fluxcd/helm-controller:v1.6.4@sha256:2ba739b5c0df833dcd463fc1984673f506a5fd0aff64c2f8b28d528b0796f066 bootstrap hold

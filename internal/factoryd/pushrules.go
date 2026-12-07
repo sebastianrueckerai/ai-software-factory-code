@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 )
@@ -279,6 +280,53 @@ func RefuseMisnamedMigrations(g PushGit, globs []string, own, base, head string)
 		if !migrationName.MatchString(path.Base(p)) {
 			return fmt.Errorf("%w: migration %s is misnamed: <UTC yyyymmddhhmmss>_<slug>.sql, never the next number", ErrPushRefused, p)
 		}
+	}
+	return nil
+}
+
+// PinFilesOf are the files a session of card t may not change: the pin
+// files of an adapt card, whose branch holds the move the session adapts the
+// code to, none for any other card.
+func PinFilesOf(t Task) []string {
+	if t.Source == SourceAdapt {
+		return bump.PinFiles
+	}
+	return nil
+}
+
+// RefusePinChange stops a push that changes one of pins from the content
+// its card's session started on, which holds the move. tip is the main
+// commit the agent pulled past the start, "" for none: a pin file that main
+// changed since the start's main commit is main's own change, which the
+// push carries, so the rule leaves it to the checks. The refusal says what
+// to change instead. With no pins the rule is off. The listing runs with the
+// flags of RefuseMisnamedMigrations.
+func RefusePinChange(g PushGit, pins []string, own, start, tip, head string) error {
+	if len(pins) == 0 {
+		return nil
+	}
+	list := func(a, b string) ([]string, error) {
+		out, err := g.Git(own, slices.Concat([]string{"-c", "core.quotePath=off", "diff", "--name-only", "--no-renames", a, b, "--"}, pins)...)
+		return strings.Fields(out), err
+	}
+	changed, err := list(start, head)
+	if err != nil {
+		return err
+	}
+	if tip != "" && len(changed) > 0 {
+		fork, err := g.Git(own, "merge-base", start, tip)
+		if err != nil {
+			return err
+		}
+		byMain, err := list(fork, tip)
+		if err != nil {
+			return err
+		}
+		changed = slices.DeleteFunc(changed, func(f string) bool { return slices.Contains(byMain, f) })
+	}
+	if len(changed) > 0 {
+		return fmt.Errorf("%w: this card's branch holds the move of a pin, and your push changes the pin file %s. The pin files (%s) are the factory's: a changed pin undoes the move this card adapts the code to. Restore %s to the start's content, and change the code, the tests or the build scripts that fail against the new version",
+			ErrPushRefused, strings.Join(changed, ", "), strings.Join(pins, ", "), changed[0])
 	}
 	return nil
 }

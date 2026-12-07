@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 )
 
 // dotted is a version's numbers: at least two, joined by dots. A tag with
@@ -60,16 +62,19 @@ type line struct {
 
 // lineOf is cur's line among tags, and the newest kin tag the line leaves
 // out, "" for none: a newer major, or with patch a newer minor. A line is
-// cur's first number, with patch its first two. A tag that is no version
-// is its own line.
-func lineOf(cur string, tags []string, release, patch bool) (l line, newer string) {
+// cur's first number, with patch its first two, with major none: every newer
+// version. A tag that is no version is its own line.
+func lineOf(cur string, tags []string, release bool, rule string) (l line, newer string) {
 	c, ok := parseVersion(cur, release)
 	if !ok {
 		return line{at: map[string]string{cur: cur}}, ""
 	}
 	keep := 1
-	if patch {
+	switch rule {
+	case pins.RulePatch:
 		keep = 2
+	case pins.RuleMajor:
+		keep = 0
 	}
 	l = line{at: map[string]string{joinNums(c.nums): cur}}
 	var other version
@@ -122,7 +127,11 @@ func joinNums(nums []int) string {
 // Newest is the newest tag of cur's line among tags, never older than cur,
 // and the newest kin tag the line leaves out, as lineOf.
 func Newest(cur string, tags []string, release, patch bool) (pick, newer string) {
-	l, newer := lineOf(cur, tags, release, patch)
+	rule := ""
+	if patch {
+		rule = pins.RulePatch
+	}
+	l, newer := lineOf(cur, tags, release, rule)
 	return l.at[l.newest()], newer
 }
 

@@ -311,6 +311,10 @@ func TestTreeRefusesRoutines(t *testing.T) {
 			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "weekly-bump": budget_eur -1: an amount in EUR, 0 or more`},
 		"a budget on a routine that is no bump": {code, "brief: routines/audit.md\n", "brief: routines/audit.md\n    budget_eur: 2\n",
 			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "audit": budget_eur is a bump routine's`},
+		"adapt cards below zero": {code, "budget_eur: 5", "budget_eur: 5\n    adapt_cards: -1",
+			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "weekly-bump": adapt_cards -1: a count of cards, 0 or more`},
+		"adapt cards on a routine that is no bump": {code, "brief: routines/audit.md\n", "brief: routines/audit.md\n    adapt_cards: 2\n",
+			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "audit": adapt_cards is a bump routine's`},
 		"two routines of one name": {code, "routines:\n", "routines:\n  - {name: weekly-bump, title: t, schedule: [{merges: 3}], files: human}\n",
 			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "weekly-bump": given twice`},
 		"a bad routine": {code, `cron: "0 6 * * 1"`, `cron: "0 6 * * 9"`,
@@ -422,6 +426,9 @@ func TestRoutineSchema(t *testing.T) {
 			if got := r.Properties[key].Enum; !reflect.DeepEqual(got, want) {
 				t.Errorf("%s: %s enum = %v, want %v", file, key, got, want)
 			}
+		}
+		if a := r.Properties["adapt_cards"]; a == nil || a.Type != "integer" || !strings.Contains(a.Description, "adapt cards of one run") {
+			t.Errorf("%s: adapt_cards = %+v, want a described integer", file, a)
 		}
 		if got := r.Properties["schedule"].Items.Properties["on"].Enum; !reflect.DeepEqual(got, []any{"configuration-version", "push-main"}) {
 			t.Errorf("%s: on enum = %v", file, got)

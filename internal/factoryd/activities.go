@@ -180,6 +180,7 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivityRoutineRunFailed:            r.RoutineRunFailed,
 		ActivityBumpRed:                     r.BumpRed,
 		ActivityBumpTrial:                   r.BumpTrial,
+		ActivityBumpAdapt:                   r.BumpAdapt,
 		ActivityBumpCard:                    r.BumpCard,
 		ActivityBumpClose:                   r.BumpClose,
 		ActivityBumpReport:                  r.BumpReport,
@@ -3718,9 +3719,10 @@ func (r *Runner) finish(ctx context.Context, taskID, final, reason string, after
 				return err
 			}
 		}
-		// a bump card's branch holds the program's move alone, which no
-		// later card takes up
-		if merged || t.Source == SourceBump {
+		// a bump card's branch holds the program's move alone, an adapt
+		// card's that move and a session's work, and no later card takes
+		// either up
+		if merged || t.Source == SourceBump || t.Source == SourceAdapt {
 			fork := r.forgejo.Fork(repo)
 			if err := cleanup(taskID, "delete its branch", r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, taskBranch(t))); err != nil {
 				return err
