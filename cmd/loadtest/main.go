@@ -162,7 +162,9 @@ func drive(ctx context.Context, plan bool, f forge) error {
 	if err := f.unionMerge(); err != nil {
 		return err
 	}
-	r := &runState{t0: time.Now().UTC(), seen: map[string]bool{}, delays: map[int64]time.Duration{}}
+	// the run's bound is the whole second it started in: the rows the
+	// gates read carry whole seconds, and every query takes it inclusively
+	r := &runState{t0: time.Now().UTC().Truncate(time.Second), seen: map[string]bool{}, delays: map[int64]time.Duration{}}
 	if err := r.open(r.t0); err != nil {
 		return err
 	}
@@ -585,7 +587,7 @@ func (r *runState) sampleCards() error {
 			}
 		}
 	}
-	spent, err := sqlf(`select coalesce(sum(spent_eur), 0) from tasks where repository = '%s' and created_at > '%s'`, repository, r.t0.Format(time.RFC3339))
+	spent, err := sqlf(`select coalesce(sum(spent_eur), 0) from tasks where repository = '%s' and created_at >= '%s'`, repository, r.t0.Format(time.RFC3339))
 	if err != nil {
 		return err
 	}
@@ -635,13 +637,13 @@ func (r *runState) drive(ctx context.Context, f forge) error {
 		letter, name string
 		run          func() (bool, string)
 	}{
-		{"b", "no pod that never started", none(`select id from cases where repository = '%s' and kind = 'pod_never_started' and opened_at > '%s'`, repository, t0)},
+		{"b", "no pod that never started", none(`select id from cases where repository = '%s' and kind = 'pod_never_started' and opened_at >= '%s'`, repository, t0)},
 		{"d", "agent time matches the script", r.agentTime},
-		{"e", "no pod killed by the platform", none(`select kind, record->>'rule', count(*) from pod_deaths where at > '%s' and class = 'platform' group by 1, 2`, t0)},
-		{"f", "no flag that blames an agent for a wait", none(`select facts->>'flag', count(*) from cases where repository = '%s' and kind = 'monitor_flag' and opened_at > '%s' and facts->>'flag' in ('queued_over_bound', 'wait_over_bound', 'session_no_push') group by 1`, repository, t0)},
+		{"e", "no pod killed by the platform", none(`select kind, record->>'rule', count(*) from pod_deaths where at >= '%s' and class = 'platform' group by 1, 2`, t0)},
+		{"f", "no flag that blames an agent for a wait", none(`select facts->>'flag', count(*) from cases where repository = '%s' and kind = 'monitor_flag' and opened_at >= '%s' and facts->>'flag' in ('queued_over_bound', 'wait_over_bound', 'session_no_push') group by 1`, repository, t0)},
 		{"g", "the queue drains in order and every card is done", r.order},
 		{"h", "no real spend", r.spendCheck},
-		{"i", "no case reaches a human", none(`select id, kind from cases where repository = '%s' and opened_at > '%s' and status = 'at_human'`, repository, t0)},
+		{"i", "no case reaches a human", none(`select id, kind from cases where repository = '%s' and opened_at >= '%s' and status = 'at_human'`, repository, t0)},
 	} {
 		ok, saw := c.run()
 		failing = verdict(failing, c.letter, c.name, ok, "%s", saw)
@@ -655,7 +657,7 @@ func (r *runState) drive(ctx context.Context, f forge) error {
 // drained tells whether every filed card became a task and no card of the
 // run is open any more.
 func (r *runState) drained() (bool, error) {
-	const run = ` from tasks where repository = '%s' and kind = 'agent' and created_at > '%s'`
+	const run = ` from tasks where repository = '%s' and kind = 'agent' and created_at >= '%s'`
 	t0 := r.t0.Format(time.RFC3339)
 	filed, err := count(`select count(*)`+run+` and source = 'webhook'`, repository, t0)
 	if err != nil || filed < len(r.delays) {
@@ -717,7 +719,7 @@ func (r *runState) agentTime() (bool, string) {
 	(select coalesce(round(sum(extract(epoch from ((e.detail->>'ended')::timestamptz - (e.detail->>'started')::timestamptz))), 1), 0) from events e where e.task_id = t.id and e.kind = 'session_end' and e.detail ? 'started'),
 	(select count(*) from events e where e.task_id = t.id and e.kind = 'session_end' and e.detail ? 'started')
 	from tasks t left join tasks p on p.id = t.parent_task
-	where t.repository = '%s' and t.kind = 'agent' and t.source in ('webhook', 'plan', 'prover') and t.created_at > '%s'
+	where t.repository = '%s' and t.kind = 'agent' and t.source in ('webhook', 'plan', 'prover') and t.created_at >= '%s'
 	group by t.id, p.issue_number`, repository, r.t0.Format(time.RFC3339))
 	if err != nil {
 		return false, "not read: " + err.Error()
@@ -750,7 +752,7 @@ func (r *runState) agentTime() (bool, string) {
 // that among the cards that never waited a younger one was never admitted
 // before an older one. A card back from a wait is admitted first by design.
 func (r *runState) order() (bool, string) {
-	const run = ` from tasks where repository = '%s' and kind = 'agent' and created_at > '%s'`
+	const run = ` from tasks where repository = '%s' and kind = 'agent' and created_at >= '%s'`
 	t0 := r.t0.Format(time.RFC3339)
 	filed, err := count(`select count(*)`+run+` and source = 'webhook'`, repository, t0)
 	if err != nil {
@@ -776,7 +778,7 @@ func (r *runState) order() (bool, string) {
 }
 
 func (r *runState) spendCheck() (bool, string) {
-	out, err := sqlf(`select coalesce(sum(spent_eur), 0) from tasks where repository = '%s' and created_at > '%s'`, repository, r.t0.Format(time.RFC3339))
+	out, err := sqlf(`select coalesce(sum(spent_eur), 0) from tasks where repository = '%s' and created_at >= '%s'`, repository, r.t0.Format(time.RFC3339))
 	if err != nil {
 		return false, "not read: " + err.Error()
 	}

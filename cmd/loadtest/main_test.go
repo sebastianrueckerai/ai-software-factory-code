@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -98,5 +99,24 @@ func TestScript(t *testing.T) {
 		if sessions, want := script(tc.kind, tc.delay); sessions != tc.sessions || want != tc.want {
 			t.Fatalf("a %s card of %s: %d sessions of %s, want %d of %s", tc.kind, tc.delay, sessions, want, tc.sessions, tc.want)
 		}
+	}
+}
+
+// The task, case and death rows the gates read carry whole seconds, so a
+// bound inside the run's first second drops every card filed in it: the
+// run of 2026-12-07 lost 9 of its 24 cards that way. The run's bound is
+// the whole second it started in, and every query takes it inclusively.
+func TestTheRunsBoundTakesItsFirstSecond(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, line := range strings.Split(string(src), "\n") {
+		if strings.Contains(line, "_at > '") || strings.Contains(line, " at > '") {
+			t.Errorf("main.go:%d bounds a query after the run's own second: %s", i+1, strings.TrimSpace(line))
+		}
+	}
+	if !strings.Contains(string(src), "time.Now().UTC().Truncate(time.Second)") {
+		t.Error("main.go: the run's t0 is not the whole second it started in")
 	}
 }
