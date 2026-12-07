@@ -86,7 +86,10 @@ func openReport(ctx context.Context, store Store, workflows Workflows, budget po
 // alone, as does a retry with too little time left for a session and a
 // filing that stands. A prover's summary is factoryd's, never the model's
 // words.
-func (r *Runner) RunReport(ctx context.Context, taskID, model string, pin int64, answers []string) (ReportResult, error) {
+func (r *Runner) RunReport(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (ReportResult, error) {
+	if roomWaited {
+		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
+	}
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return ReportResult{}, err
@@ -281,7 +284,7 @@ func (r *Runner) reportSession(ctx context.Context, t Task, repo Repo, model, st
 	if s.cache, s.image, err = r.setupNamespace(ctx, &t, base); err != nil {
 		return reportEnd{}, err
 	}
-	release, err := r.awaitRoom(ctx, t, s, activity.GetWorkerStopChannel(ctx))
+	release, err := r.takeRoom(ctx, t, s, activity.GetWorkerStopChannel(ctx))
 	if err != nil {
 		return reportEnd{}, err
 	}

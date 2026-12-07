@@ -2424,12 +2424,15 @@ func (t *taskRun) planLoop() (string, error) {
 		case t.runningClock >= versionRunningClock:
 			args = append(args, room, added, info, comments, remaining)
 			window += sessionWaitBound
+			if t.roomStep >= versionRoomStep {
+				args = append(args, true)
+			}
 		case len(info) > 0:
 			args = append(args, room, added, info, comments)
 		case t.roomWindow >= versionRoomWindow:
 			args = append(args, room, added)
 		}
-		v, decided, err := t.race(t.sessionOptions(window), &res, ActivityRunPlan, args...)
+		v, decided, err := t.runSession(t.sessionOptions(window), &res, ActivityRunPlan, args...)
 		if err == nil && !decided && res.Refused.Status != 0 {
 			ask = t.providerRefused(&refusals, res.Refused, t.cfg.Models.Stronger)
 			if final, why, ok := t.decided(); ok {
@@ -2922,7 +2925,10 @@ func planShape(v policy.Version, t Task) (policy.PlanShape, string, error) {
 // images they carry. remaining is the card's agent time when the run was
 // scheduled (versionRunningClock), which the run's steps share by the time
 // they ran, 0 for none passed.
-func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration) (PlanResult, error) {
+func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, findings []string, room, added time.Duration, info []string, comments []int64, remaining time.Duration, roomWaited bool) (PlanResult, error) {
+	if roomWaited {
+		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
+	}
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return PlanResult{}, err

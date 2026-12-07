@@ -108,6 +108,7 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivitySetState:                    r.SetState,
 		ActivitySetGate:                     r.SetGate,
 		ActivityRunSession:                  r.RunSession,
+		ActivityAwaitRoom:                   r.AwaitRoom,
 		ActivityRunningTime:                 r.RunningTime,
 		ActivityOpenPullRequest:             r.OpenPullRequest,
 		ActivityCopyUpstreamImages:          r.CopyUpstreamImages,
@@ -1151,6 +1152,9 @@ func (r *Runner) newestReset(ctx context.Context, taskID, cap string) (*policy.C
 // factoryd stopping ends the session gracefully first: the worker pushes
 // its work in progress and the heartbeat carries its report.
 func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult, error) {
+	if in.RoomWaited {
+		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
+	}
 	t, repo, err := r.task(ctx, in.TaskID)
 	if err != nil {
 		return SessionResult{}, named("task", err)
@@ -1379,7 +1383,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 		if s.cache, s.image, err = r.setupNamespace(ctx, &t, base); err != nil {
 			return SessionResult{}, named("namespace", err)
 		}
-		release, err := r.awaitRoom(ctx, t, s, activity.GetWorkerStopChannel(ctx))
+		release, err := r.takeRoom(ctx, t, s, activity.GetWorkerStopChannel(ctx))
 		if err != nil {
 			return SessionResult{}, err
 		}

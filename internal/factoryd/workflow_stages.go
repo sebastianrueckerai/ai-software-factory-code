@@ -1740,13 +1740,16 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 	model := t.reportModel(stronger)
 	t.floorModel = &model
 	args := []any{t.taskID, model, t.cfg.PolicyVersion}
-	if len(t.answers) > 0 {
+	switch {
+	case t.roomStep >= versionRoomStep:
+		args = append(args, t.answers, true)
+	case len(t.answers) > 0:
 		// the answers to the card's stops are the guidance the stops
 		// promised; a run with none schedules the inputs it always did
 		args = append(args, t.answers)
 	}
 	t.dropRetryPresses()
-	v, decided, err := t.race(t.sessionOptions(t.cfg.WallClockCap), &res, ActivityRunReport, args...)
+	v, decided, err := t.runSession(t.sessionOptions(t.cfg.WallClockCap), &res, ActivityRunReport, args...)
 	switch {
 	case decided && v.escalate.Reason != "" &&
 		workflow.GetVersion(t.ctx, "report-escalate", workflow.DefaultVersion, versionReportEscalate) < versionReportEscalate:

@@ -2,11 +2,15 @@ package factoryd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
 	"sync"
 	"time"
+
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 )
@@ -31,6 +35,56 @@ type roomQueue struct {
 	mu      sync.Mutex
 	resumed map[string]bool
 	waiters []*roomWaiter
+	held    map[string]*heldRoom
+}
+
+// roomHold is how long the room a card waited for stays promised to the
+// card's session activity, which starts the moment the wait ends.
+const roomHold = 2 * time.Minute
+
+// heldRoom is the room a card's wait step took, until its session activity
+// claims it.
+type heldRoom struct {
+	release func()
+	timer   *time.Timer
+}
+
+// hold keeps release for card id's session activity (claim) for d. A room
+// the card still held is released.
+func (q *roomQueue) hold(id string, release func(), d time.Duration) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.held == nil {
+		q.held = map[string]*heldRoom{}
+	}
+	if old := q.held[id]; old != nil {
+		old.timer.Stop()
+		old.release()
+	}
+	h := &heldRoom{release: release}
+	h.timer = time.AfterFunc(d, func() {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		if q.held[id] == h {
+			delete(q.held, id)
+			h.release()
+		}
+	})
+	q.held[id] = h
+}
+
+// claim takes the room held for card id: its release, nil when none is
+// held (the hold ran out, or factoryd restarted since the wait).
+func (q *roomQueue) claim(id string) func() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	h := q.held[id]
+	if h == nil {
+		return nil
+	}
+	h.timer.Stop()
+	delete(q.held, id)
+	return h.release
 }
 
 type roomWaiter struct {
@@ -94,16 +148,12 @@ func (q *roomQueue) leave(w *roomWaiter) {
 	q.waiters = slices.DeleteFunc(q.waiters, func(o *roomWaiter) bool { return o == w })
 }
 
-// awaitRoom waits until a node has room for the session's own pod and
-// the session is first in line, then returns the release that ends its
-// promise: runSession calls it once the pod is scheduled. The wait ends on
-// ctx and on workerStop. With no node bound (Placer nil) it waits for
-// nothing; nodes that cannot be read are no room.
-func (r *Runner) awaitRoom(ctx context.Context, t Task, s sessionSpec, workerStop <-chan struct{}) (release func(), err error) {
-	if r.Placer == nil {
-		return func() {}, nil
-	}
-	w := r.rooms.enter(t.ID, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+s.id, podNeedOf(r.workerPodSpec(t, s)))
+// waitRoom waits until a node has room for need, the pod's own, and the
+// card is first in line, then returns the release that ends the promise.
+// The wait ends on ctx and on workerStop. what names the wait in the log.
+// Nodes that cannot be read are no room.
+func (r *Runner) waitRoom(ctx context.Context, t Task, pod string, need PodNeed, what string, workerStop <-chan struct{}) (release func(), err error) {
+	w := r.rooms.enter(t.ID, pod, need)
 	defer r.rooms.leave(w)
 	shown := ""
 	defer func() {
@@ -122,7 +172,7 @@ func (r *Runner) awaitRoom(ctx context.Context, t Task, s sessionSpec, workerSto
 		}
 		if line := NodeWaitReason + why; line != shown {
 			if shown == "" {
-				log.Printf("task %s: session %s %s", t.ID, s.id, line)
+				log.Printf("task %s: %s %s", t.ID, what, line)
 			}
 			if err := r.store.SetNodeWait(ctx, t.ID, line); err != nil {
 				log.Printf("task %s: show the node wait: %v", t.ID, err)
@@ -138,4 +188,76 @@ func (r *Runner) awaitRoom(ctx context.Context, t Task, s sessionSpec, workerSto
 		case <-time.After(r.roomPoll):
 		}
 	}
+}
+
+// AwaitRoom is the workflow's step before a session activity: it waits
+// until a node has room for the card's next session pod and the card is
+// first in line, then holds that room for the activity (takeRoom). The wait
+// runs in no session, so no clock of the card runs in it. With no node
+// bound (Placer nil) it waits for nothing.
+func (r *Runner) AwaitRoom(ctx context.Context, taskID string) error {
+	if r.Placer == nil {
+		return nil
+	}
+	t, _, err := r.task(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	beat, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() {
+		for tick := time.NewTicker(HeartbeatEvery); ; {
+			select {
+			case <-beat.Done():
+				return
+			case <-tick.C:
+				activity.RecordHeartbeat(ctx)
+			}
+		}
+	}()
+	release, err := r.waitRoom(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+"room-"+t.ID, r.TrackNeed(t.Track), "waits for room", activity.GetWorkerStopChannel(ctx))
+	if err != nil {
+		return err
+	}
+	r.rooms.hold(t.ID, release, roomHold)
+	return nil
+}
+
+type roomWaitedKey struct{}
+
+// errRoomLost is the activity error type of a session activity that found
+// no room: the workflow waits for room again and schedules it anew.
+const errRoomLost = "room_lost"
+
+// takeRoom is the room for the session's pod, promised until the pod is
+// scheduled (runSession calls the release). An activity the workflow
+// scheduled after its wait step (ctx from roomWaited) claims the room that
+// step held, or else takes room now and fails with errRoomLost when a node
+// has none or a card is ahead in line. An activity of a run from before the
+// wait step waits here itself. With no node bound (Placer nil) it waits for
+// nothing.
+func (r *Runner) takeRoom(ctx context.Context, t Task, s sessionSpec, workerStop <-chan struct{}) (release func(), err error) {
+	if r.Placer == nil {
+		return func() {}, nil
+	}
+	pod, need := r.agentNamespace(t.ID)+"/"+gateway.SessionPod+s.id, podNeedOf(r.workerPodSpec(t, s))
+	if ctx.Value(roomWaitedKey{}) == nil {
+		return r.waitRoom(ctx, t, pod, need, "session "+s.id, workerStop)
+	}
+	if release := r.rooms.claim(t.ID); release != nil {
+		return release, nil
+	}
+	w := r.rooms.enter(t.ID, pod, need)
+	defer r.rooms.leave(w)
+	release, why := r.rooms.try(ctx, w, r.Placer)
+	if release == nil {
+		return nil, temporal.NewNonRetryableApplicationError(NodeWaitReason+why, errRoomLost, nil)
+	}
+	return release, nil
+}
+
+// roomLost reports whether err is a session activity's errRoomLost.
+func roomLost(err error) bool {
+	var app *temporal.ApplicationError
+	return errors.As(err, &app) && app.Type() == errRoomLost
 }

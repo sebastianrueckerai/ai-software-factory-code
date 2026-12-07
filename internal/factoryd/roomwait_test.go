@@ -104,34 +104,34 @@ func TestRunSessionWaitsForRoomBeforeItsPod(t *testing.T) {
 	}
 }
 
-func TestAwaitRoomEndsOnCancelAndOnWorkerStop(t *testing.T) {
+func TestTakeRoomEndsOnCancelAndOnWorkerStop(t *testing.T) {
 	kube := roomKube(3)
 	runner, _ := roomRunner(t, kube)
 	task := supervisedTask("t2")
 	s := sessionSpec{id: "s-1", step: "coding"}
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { time.Sleep(30 * time.Millisecond); cancel() }()
-	if _, err := runner.awaitRoom(ctx, task, s, nil); !errors.Is(err, context.Canceled) {
-		t.Fatalf("awaitRoom after cancel = %v, want context.Canceled", err)
+	if _, err := runner.takeRoom(ctx, task, s, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("takeRoom after cancel = %v, want context.Canceled", err)
 	}
 	stop := make(chan struct{})
 	go func() { time.Sleep(30 * time.Millisecond); close(stop) }()
-	if _, err := runner.awaitRoom(context.Background(), task, s, stop); !errors.Is(err, errWorkerStop) {
-		t.Fatalf("awaitRoom after workerStop = %v, want errWorkerStop", err)
+	if _, err := runner.takeRoom(context.Background(), task, s, stop); !errors.Is(err, errWorkerStop) {
+		t.Fatalf("takeRoom after workerStop = %v, want errWorkerStop", err)
 	}
 	if n := len(runner.rooms.waiters); n != 0 {
 		t.Fatalf("%d waiters left after both ended", n)
 	}
 }
 
-func TestAwaitRoomWaitsWhileTheNodesCannotBeRead(t *testing.T) {
+func TestTakeRoomWaitsWhileTheNodesCannotBeRead(t *testing.T) {
 	kube := roomKube(6)
 	kube.nodesErr = errors.New("apiserver says no")
 	runner, store := roomRunner(t, kube)
 	s := sessionSpec{id: "s-1", step: "coding"}
 	got := make(chan error, 1)
 	go func() {
-		release, err := runner.awaitRoom(context.Background(), supervisedTask("t2"), s, nil)
+		release, err := runner.takeRoom(context.Background(), supervisedTask("t2"), s, nil)
 		if release != nil {
 			release()
 		}
@@ -139,7 +139,7 @@ func TestAwaitRoomWaitsWhileTheNodesCannotBeRead(t *testing.T) {
 	}()
 	select {
 	case err := <-got:
-		t.Fatalf("awaitRoom returned %v with the nodes unreadable", err)
+		t.Fatalf("takeRoom returned %v with the nodes unreadable", err)
 	case <-time.After(100 * time.Millisecond):
 	}
 	if r := store.last(); r != NodeWaitReason+"the nodes cannot be read" {
@@ -149,7 +149,7 @@ func TestAwaitRoomWaitsWhileTheNodesCannotBeRead(t *testing.T) {
 	kube.nodesErr = nil
 	kube.mu.Unlock()
 	if err := <-got; err != nil {
-		t.Fatalf("awaitRoom after the nodes were readable = %v", err)
+		t.Fatalf("takeRoom after the nodes were readable = %v", err)
 	}
 }
 
@@ -350,5 +350,105 @@ func TestRunningTimeSumsTheSessionsSince(t *testing.T) {
 	}
 	if got, err := runner.RunningTime(context.Background(), "t2", since); err != nil || got != 5*time.Minute+30*time.Second {
 		t.Fatalf("running time %v, %v; want 0 + 4m + 1m30s", got, err)
+	}
+}
+
+// The step before a session waits for the room and holds it: while the card
+// holds 4Gi of the node's 5Gi no other card's wait finds room, and the
+// session's claim takes the held room, not a second one.
+func TestTheRoomStepHoldsItsRoomForTheSessionActivity(t *testing.T) {
+	kube := roomKube(5)
+	runner, _ := roomRunner(t, kube)
+	if _, err := execActivity(t, runner, ActivityAwaitRoom, "t2"); err != nil {
+		t.Fatalf("AwaitRoom = %v", err)
+	}
+	other := runner.rooms.enter("other", "ns/worker-s-other", codingNeed)
+	if release, why := runner.rooms.try(context.Background(), other, runner.Placer); release != nil || why != "no node has 4Gi of memory free" {
+		t.Fatalf("another card = (%v, %q), want no room beside the held 4Gi", release != nil, why)
+	}
+	runner.rooms.leave(other)
+	ctx := context.WithValue(context.Background(), roomWaitedKey{}, true)
+	release, err := runner.takeRoom(ctx, supervisedTask("t2"), sessionSpec{id: "s-1", step: "coding"}, nil)
+	if err != nil || release == nil {
+		t.Fatalf("the session's claim = (%v, %v), want the held room", release != nil, err)
+	}
+	if runner.rooms.claim("t2") != nil {
+		t.Fatal("the held room outlived its claim")
+	}
+	release()
+	other = runner.rooms.enter("other", "ns/worker-s-other", codingNeed)
+	if rel, why := runner.rooms.try(context.Background(), other, runner.Placer); rel == nil {
+		t.Fatalf("another card after the release = %q, want room", why)
+	}
+}
+
+// A card whose session activity finds no held room and no free room fails
+// with errRoomLost and takes no place in the line, so the workflow waits
+// again; a card with room takes it.
+func TestASessionAfterTheRoomStepWithoutItsRoomFailsWithRoomLost(t *testing.T) {
+	kube := roomKube(3)
+	runner, _ := roomRunner(t, kube)
+	ctx := context.WithValue(context.Background(), roomWaitedKey{}, true)
+	_, err := runner.takeRoom(ctx, supervisedTask("t2"), sessionSpec{id: "s-1", step: "coding"}, nil)
+	if !roomLost(err) {
+		t.Fatalf("takeRoom = %v, want errRoomLost", err)
+	}
+	if n := len(runner.rooms.waiters); n != 0 {
+		t.Fatalf("%d waiters left", n)
+	}
+	setNodeMem(kube, 5)
+	release, err := runner.takeRoom(ctx, supervisedTask("t2"), sessionSpec{id: "s-1", step: "coding"}, nil)
+	if err != nil || release == nil {
+		t.Fatalf("takeRoom with room = (%v, %v), want the room", release != nil, err)
+	}
+}
+
+// A held room no activity claimed is released after its hold: the card
+// that waited does not keep a node's room for good.
+func TestAHeldRoomNoActivityClaimsIsReleased(t *testing.T) {
+	var q roomQueue
+	released := make(chan struct{})
+	q.hold("a", func() { close(released) }, 10*time.Millisecond)
+	select {
+	case <-released:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the room was not released after its hold")
+	}
+	if q.claim("a") != nil {
+		t.Fatal("a released room was claimed")
+	}
+	freed := 0
+	q.hold("b", func() { freed++ }, time.Hour)
+	q.hold("b", func() { freed += 10 }, time.Hour)
+	if freed != 1 {
+		t.Fatalf("holding twice for one card released %d, want only the first (1)", freed)
+	}
+	q.claim("b")()
+	if freed != 11 {
+		t.Fatalf("freed = %d, want 11 after the claimed release", freed)
+	}
+}
+
+// The wait for room records no timeline line: no session_start, no
+// session_end and no no-push, so no flag reads the wait as the agent's.
+func TestTheRoomStepWritesNoSessionLine(t *testing.T) {
+	kube := roomKube(3)
+	runner, store := roomRunner(t, kube)
+	done := make(chan error, 1)
+	go func() { _, err := execActivity(t, runner, ActivityAwaitRoom, "t2"); done <- err }()
+	for deadline := time.Now().Add(5 * time.Second); store.last() != NodeWaitReason+"no node has 4Gi of memory free"; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("queue reason = %q", store.last())
+		}
+	}
+	setNodeMem(kube, 5)
+	if err := <-done; err != nil {
+		t.Fatalf("AwaitRoom = %v", err)
+	}
+	if got := store.last(); got != "" {
+		t.Fatalf("node wait line after the room = %q, want cleared", got)
+	}
+	if tl := timelineOf(t, runner, "t2"); len(tl) != 0 {
+		t.Fatalf("the wait wrote timeline lines, want none: %s", tl)
 	}
 }

@@ -135,6 +135,7 @@ const (
 	ActivitySetState                    = "SetState"
 	ActivitySetGate                     = "SetGate"
 	ActivityRunSession                  = "RunSession"
+	ActivityAwaitRoom                   = "AwaitRoom"
 	ActivityRunningTime                 = "RunningTime"
 	ActivityOpenPullRequest             = "OpenPullRequest"
 	ActivityCopyUpstreamImages          = "CopyUpstreamImages"
@@ -444,6 +445,10 @@ type SessionInput struct {
 	// session (versionHoldStop); a run from before it leaves the session
 	// to its end.
 	HoldStop bool `json:",omitempty"`
+	// RoomWaited: the workflow waited for room in its own step before this
+	// activity (versionRoomStep), so the session claims that room and fails
+	// with errRoomLost when it is gone; a run from before it waits itself.
+	RoomWaited bool `json:",omitempty"`
 }
 
 type SessionResult struct {
@@ -707,6 +712,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.roomWindow = workflow.GetVersion(ctx, "room-window", workflow.DefaultVersion, versionRoomWindow)
 	run.holdStop = workflow.GetVersion(ctx, "hold-stop", workflow.DefaultVersion, versionHoldStop)
 	run.runningClock = workflow.GetVersion(ctx, "running-clock", workflow.DefaultVersion, versionRunningClock)
+	run.roomStep = workflow.GetVersion(ctx, "room-step", workflow.DefaultVersion, versionRoomStep)
 	run.factoryPRUnbound = workflow.GetVersion(ctx, "factory-pr-unbound", workflow.DefaultVersion, versionFactoryPRUnbound)
 	run.typedAsk = workflow.GetVersion(ctx, "typed-ask", workflow.DefaultVersion, versionTypedAsk)
 	// its value is unused; both bounds at the drained version, so only a
@@ -1063,11 +1069,20 @@ const (
 	// RunPlan's remaining), which its sessions share by the time each ran
 	// from its pod running; its window holds sessionWaitBound past it for
 	// the waits for a node, for the pods' start and between retries, which
-	// spend none of it; and the card is charged the running time the
+	// spend none of it (the wait for a node is a step of its own from
+	// versionRoomStep); and the card is charged the running time the
 	// activity's sessions recorded (sessionCharge), the same after a failed
 	// activity. A run from before charges the wall time since the
 	// activity's schedule.
 	versionRunningClock workflow.Version = 1
+	// versionRoomStep (change id "room-step"): the wait for a node's room is
+	// a step of its own, ActivityAwaitRoom, before each session activity
+	// (runSession), so no clock of the card runs in it: the activity's
+	// window and bound start when the room is held, and its agent time at
+	// its pod. The activity claims the room the step held and fails with
+	// errRoomLost when it is gone. A run from before it waits inside the
+	// activity.
+	versionRoomStep workflow.Version = 1
 	// versionThinIssue (change id "thin-issue"): a fresh card a person or
 	// the chat filed takes the thin-issue check before its sizing, a thin
 	// issue's author is asked what a reproduction needs before any session
@@ -1321,6 +1336,8 @@ type taskRun struct {
 	// runningClock: a session's agent time runs from its pod running, and
 	// the card is charged what its sessions ran (versionRunningClock)
 	runningClock workflow.Version
+	// roomStep: the wait for room is its own step (versionRoomStep)
+	roomStep workflow.Version
 	// factoryPRUnbound: no factory pull request's card takes a replan
 	// (versionFactoryPRUnbound)
 	factoryPRUnbound workflow.Version
@@ -2051,6 +2068,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			in.Remaining = remaining
 			window += sessionWaitBound
 		}
+		in.RoomWaited = t.roomStep >= versionRoomStep
 		if t.roomWindow >= versionRoomWindow {
 			in.RoomExtra, in.TimeAdded, in.Remaining = t.roomExtra(u), u.TimeAdded(), remaining
 			window += in.RoomExtra
@@ -2071,7 +2089,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			in.Handover = handoverNote
 		}
 		t.dropRetryPresses()
-		v, decided, err := t.race(t.sessionOptions(window), &res, ActivityRunSession, in)
+		v, decided, err := t.runSession(t.sessionOptions(window), &res, ActivityRunSession, in)
 		t.gateFindings, t.deadFrom, handoverNote = false, "", ""
 		if !decided && imageNotPinned(err) {
 			// no sandbox started: no attempt, no agent time, the same input
@@ -4252,10 +4270,40 @@ func (t *taskRun) actOnGate(trip GateTrip, d GateDecision, run *gateRun) (verdic
 
 // sessionWaitBound is the time a session's activity holds past the card's
 // agent time for what spends none of it (versionRunningClock): the waits
-// for a node, for its pods to start and between its retries. A longer wait
-// shortens the session's own time, and one past the window ends the
+// for its pods to start and between its retries (the wait for a node is a
+// step of its own from versionRoomStep). A longer wait shortens the session's own time, and one past the window ends the
 // activity, a failed session that costs what its sessions ran.
 const sessionWaitBound = time.Hour
+
+// awaitRoomOptions: the room wait is no session and no gate, so it has no
+// window and no bound; it heartbeats, and a factoryd that dies mid-wait
+// misses them and the wait starts again.
+func awaitRoomOptions() workflow.ActivityOptions {
+	return workflow.ActivityOptions{
+		StartToCloseTimeout: 30 * 24 * time.Hour,
+		HeartbeatTimeout:    2 * time.Minute,
+		RetryPolicy:         &temporal.RetryPolicy{InitialInterval: 10 * time.Second, MaximumInterval: time.Minute},
+	}
+}
+
+// runSession runs a session activity (RunSession, RunPlan, RunReport) as
+// race does. From versionRoomStep it first waits for room in a step of its
+// own, and waits again when the activity found its room gone.
+func (t *taskRun) runSession(opts workflow.ActivityOptions, out any, activity string, args ...any) (verdict, bool, error) {
+	if t.roomStep < versionRoomStep {
+		return t.race(opts, out, activity, args...)
+	}
+	for {
+		if v, decided, err := t.race(awaitRoomOptions(), nil, ActivityAwaitRoom, t.taskID); decided || err != nil {
+			return v, decided, err
+		}
+		v, decided, err := t.race(opts, out, activity, args...)
+		if !decided && roomLost(err) {
+			continue
+		}
+		return v, decided, err
+	}
+}
 
 // sessionCharge is the agent time the session activity scheduled at began
 // costs the card: under versionRunningClock the time its sessions ran from
