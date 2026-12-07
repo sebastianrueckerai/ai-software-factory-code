@@ -13,7 +13,10 @@ env:
   # TestShippedClassToolsAreTheCopy compare it against this repository's
   # copies, and skip without INFRA_FACTORY_DIR. The step refuses a pin the
   # tree has moved past, so a stale pin cannot turn the three tests green
-  # against an old tree. The store's own host serves the repository: a build
+  # against an old tree. factory/schema/ is left out of that comparison:
+  # factoryd writes those copies from its own build and opens the pull
+  # request that brings them to it (SourceSchemaCopy), so its own push
+  # must not redden main. The store's own host serves the repository: a build
   # names no other (TestEveryBuildFetchResolvesToTheStoreOrAMirror).
   INFRA_COMMIT: 9e94744bcb90c74b95190bb77554473e3c62e7bd
   INFRA_REMOTE: https://git.aisoftwarefactory.world/sf/ai-software-factory-infra.git
@@ -124,10 +127,10 @@ jobs:
           GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$auth" \
             git -C .infra fetch -q "$INFRA_REMOTE" main
           git -C .infra checkout -q "$INFRA_COMMIT"
-          if ! git -C .infra diff --quiet "$INFRA_COMMIT" FETCH_HEAD -- factory/; then
+          if ! git -C .infra diff --quiet "$INFRA_COMMIT" FETCH_HEAD -- factory/ ':(exclude)factory/schema/'; then
             echo "the infra repository's factory/ tree moved past INFRA_COMMIT, so the three tests below compare the copies against an old tree."
             echo "set INFRA_COMMIT in .forgejo/workflows/ci.yml to $(git -C .infra rev-parse FETCH_HEAD) and make the copies match it."
-            git -C .infra diff --stat "$INFRA_COMMIT" FETCH_HEAD -- factory/
+            git -C .infra diff --stat "$INFRA_COMMIT" FETCH_HEAD -- factory/ ':(exclude)factory/schema/'
             exit 1
           fi
           rm -rf .infra/.git

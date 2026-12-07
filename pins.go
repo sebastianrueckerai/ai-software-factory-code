@@ -47,17 +47,19 @@ func (f File) String() string {
 // name:tag@sha256:<digest>, or a file, https URL@sha256:<sha256>. Kind is
 // "", "bootstrap", "helm" or "onto"; Onto is an onto line's base image,
 // name:tag. Rule is the weekly bump's word for the line (cmd/upstream-bump):
-// "", RulePatch, RuleMajor or RuleHold. Group is the name of the line's group, "" for
-// a line of its own.
+// "", RulePatch, RuleMajor or RuleHold. Group is the name of the line's
+// group, "" for a line of its own.
 type Image struct {
 	Ref, Kind, Onto, Rule, Group string
 }
 
 // The words after a line's reference and its kind that refine how the
-// weekly bump moves it: patch keeps it in its minor, major lets it move to a
-// newer major, and hold never moves it. A line moves inside its major unless
+// weekly bump moves it: patch keeps it in its minor, major lets it move
+// to a newer major, and hold never moves it. A line moves inside its major unless
 // it names major: a part that holds state never does, because a rollback of
-// its image does not roll back its data, so its major is a human's decision. Then group <name> puts the line in a group: the lines of both lists
+// its image does not roll back its data, so its major is a human's
+// decision. Then group <name> puts the line in a group: the lines of both
+// lists
 // that name one group move together, to one version, and a held line holds
 // its whole group.
 const (
