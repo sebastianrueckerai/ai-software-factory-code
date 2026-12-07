@@ -1630,6 +1630,8 @@ func (b *builder) actions() {
 			fx = b.flag(GroupAction, name, "queued_over_bound")
 		case factoryd.ActSalvage:
 			fx = b.flag(GroupAction, name, "wait_over_bound")
+		case factoryd.ActDropPromise:
+			fx = b.flag(GroupAction, name, "proof_cannot_pass")
 		case factoryd.ActHandBack:
 			fx = b.card2101(GroupAction, name)
 		default:
