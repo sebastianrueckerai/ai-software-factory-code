@@ -13,7 +13,7 @@ func newCardThreadStore(t *testing.T) *PGStore {
 	t.Helper()
 	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_card_threads"))
 	if err != nil {
-		t.Skipf("no database: %v", err)
+		t.Fatalf("no database: %v", err)
 	}
 	t.Cleanup(func() { s.Close() })
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks CASCADE`); err != nil {

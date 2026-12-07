@@ -317,7 +317,7 @@ func TestChatBudgetPokeDeliversAtNeedsYou(t *testing.T) {
 func TestPGStorePokes(t *testing.T) {
 	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_pokes"))
 	if err != nil {
-		t.Skipf("no database: %v", err)
+		t.Fatalf("no database: %v", err)
 	}
 	defer s.Close()
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, chain_runs CASCADE`); err != nil {
@@ -503,7 +503,7 @@ func TestFinishRecordsTheIssueCommentsReason(t *testing.T) {
 func TestTheMergedInformReachesACardOnItsWayToMerged(t *testing.T) {
 	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_pokes"))
 	if err != nil {
-		t.Skipf("no database: %v", err)
+		t.Fatalf("no database: %v", err)
 	}
 	defer s.Close()
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, chain_runs CASCADE`); err != nil {
@@ -573,7 +573,7 @@ func (l *busyLine) Behind(_, login string, _ int64) (bool, func(...int64)) {
 func TestPGStorePokeLevelChangeTellsTheOthers(t *testing.T) {
 	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_pokes_level"))
 	if err != nil {
-		t.Skipf("no database: %v", err)
+		t.Fatalf("no database: %v", err)
 	}
 	ctx := t.Context()
 	tree := policy.Tree{Projects: map[string]policy.ProjectConfig{"code": {Repository: "sf/code", Notify: []string{"sebastian", "bob"}}}}
@@ -841,7 +841,7 @@ func TestAPokeKeepsTheMomentsItsWordsName(t *testing.T) {
 func TestAChatRowKeepsItsMoments(t *testing.T) {
 	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_chat_moments"))
 	if err != nil {
-		t.Skipf("no database: %v", err)
+		t.Fatalf("no database: %v", err)
 	}
 	defer s.Close()
 	ctx := t.Context()
@@ -892,7 +892,7 @@ func TestForHumanNamesTheAnswersByTheirLabels(t *testing.T) {
 func TestAStrandedHoldPokesTheHumanOnce(t *testing.T) {
 	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_stranded"))
 	if err != nil {
-		t.Skipf("no database: %v", err)
+		t.Fatalf("no database: %v", err)
 	}
 	defer s.Close()
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, cases CASCADE`); err != nil {

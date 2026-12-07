@@ -86,7 +86,7 @@ func TestFileRefusal(t *testing.T) {
 func TestCountQueue(t *testing.T) {
 	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_ready"))
 	if err != nil {
-		t.Skipf("no database: %v", err)
+		t.Fatalf("no database: %v", err)
 	}
 	defer s.Close()
 	if _, err := s.db.Exec(`TRUNCATE tasks CASCADE`); err != nil {
