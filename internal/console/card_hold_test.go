@@ -656,8 +656,8 @@ func TestAPlansCloseWaivesOnlyOnTheHumansPress(t *testing.T) {
 			result = c.Result
 		}
 	}
-	if !strings.HasPrefix(result, "Proposed to sebastian: ") || len(closes) != 0 {
-		t.Fatalf("the wake's close = %q, closes %q; want a proposal and no close", result, closes)
+	if !strings.HasPrefix(result, "Asked the human. This turn ends. Pressing “Do it” runs Close a card") || len(closes) != 0 {
+		t.Fatalf("the wake's close = %q, closes %q; want an ask that binds it and no close", result, closes)
 	}
 
 	ck, s := r.loggedIn(t)

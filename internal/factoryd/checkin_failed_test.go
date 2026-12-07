@@ -622,6 +622,7 @@ func TestEveryFaceMatchesWhatAReplyDoes(t *testing.T) {
 		{CaseProviderFreeze, room, "No attempt starts", reply, nil, "a human card's own ask, at the human at its opening, never a trip"},
 		{CasePlatformDeaths, room, "No attempt starts", reply, nil, "a human card's own ask, at the human at its opening, never a trip"},
 		{CaseProviderOutage, room, "No attempt starts", reply, nil, "a human card's own ask, at the human at its opening, never a trip"},
+		{CaseWakeReply, room, "No attempt starts", reply, nil, "a wake reply is the chat's own case, read by the project agent, never a trip"},
 		{CaseWaitExpired, room, "on its own form", "Reply on this issue", nil, "nothing writes a stale ask"},
 		{CaseMergeApproval, room, "on its own form", "Reply on this issue", nil, "answered on the approval, never by a trip"},
 		{CasePlanCriteria, room, "on its own form", "Reply on this issue", nil, "answered on the approval, never by a trip"},

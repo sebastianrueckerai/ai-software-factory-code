@@ -261,6 +261,10 @@ var (
 	CasePlatformFault         = factoryd.CasePlatformFault
 	CasePlatformDeaths        = factoryd.CasePlatformDeaths
 	CaseProviderOutage        = factoryd.CaseProviderOutage
+	CaseWakeReply             = factoryd.CaseWakeReply
+	ReplyAsk                  = factoryd.ReplyAsk
+	ReplyTell                 = factoryd.ReplyTell
+	ReplyNothing              = factoryd.ReplyNothing
 	SourcePlatformDeaths      = factoryd.SourcePlatformDeaths
 	SourceProviderOutage      = factoryd.SourceProviderOutage
 	PlatformEndedReason       = factoryd.PlatformEndedReason

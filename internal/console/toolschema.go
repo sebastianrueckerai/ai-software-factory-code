@@ -112,6 +112,12 @@ func (t *turn) offered() []factoryd.OperatorTool {
 	tiers := chatTiers()
 	var core, attached, fetched, index []chatTool
 	for _, tool := range t.c.chatTools() {
+		if tool.name == "read_reply" {
+			if t.isReader() {
+				core = append(core, tool)
+			}
+			continue
+		}
 		if !t.offers(tool.name) || t.p.Agents == policy.AgentsNone && slices.Contains(agentTools, tool.name) {
 			continue
 		}

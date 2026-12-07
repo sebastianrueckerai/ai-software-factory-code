@@ -637,11 +637,11 @@ func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
 
 	r, chat, calls = mergeWake(t, policy.MergeHuman, false, nil, merges)
 	equal(t, "the own thread's wake calls at merge rule human", calls, []wakeCall{
-		{name: "approve_merge", proposed: true,
-			result: `Proposed to sebastian: Approve a merge, #5 t-m "Fix the cache. It drops entries.". Nothing runs until they press Do it.`},
-		{name: "deny_merge", proposed: true,
-			result: `Proposed to sebastian: Deny a merge, #5 t-m "Fix the cache. It drops entries.", action reject, note The column breaks the index. Nothing runs until they press Do it.`}})
-	pending(t, r, chat, 2)
+		{name: "approve_merge",
+			result: "Asked the human. This turn ends. Pressing “Do it” runs Approve a merge, #5 t-m \"Fix the cache. It drops entries.\". If another press or a message in this thread answers the ask first, nothing runs."},
+		{name: "deny_merge", status: http.StatusConflict,
+			result: "Refused: this turn asks the human already, and one ask ends it. Decide `deny_merge` yourself or leave it for the human's answer."}})
+	pending(t, r, chat, 1)
 
 	r, _, calls = mergeWake(t, policy.MergeAuto, true, nil,
 		[]string{call(1, "approve_merge", `{"task_id":"t-m"}`)}, []string{say("Approved #5.")})

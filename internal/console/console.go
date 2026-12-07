@@ -456,6 +456,16 @@ type Config struct {
 	// added (factoryd.PGStore.AttachAnalysis); nil: the
 	// attach_analysis tool says the factory records none.
 	AttachAnalysis func(ctx context.Context, taskID, found, recommendation string, e factoryd.Event) error
+	// OpenWakeReply opens the case of a wake turn's reply text on the chat's
+	// task and its first read (factoryd.Runner.OpenWakeReply); 0 when no
+	// read starts. ReadWakeReply ends a read with its outcome and says
+	// whether a second read on premium follows, WakeReplyRead is the read of
+	// a case in progress (1 big, 2 premium, 0 none) and WakeReplyFirstRead
+	// the step of the first. Nil: a wake's reply opens no case.
+	OpenWakeReply      func(ctx context.Context, taskID, key, text string) (int64, error)
+	ReadWakeReply      func(ctx context.Context, caseID int64, outcome, found string, args map[string]any) (bool, error)
+	WakeReplyRead      func(ctx context.Context, caseID int64) (int, error)
+	WakeReplyFirstRead func(ctx context.Context, caseID int64) (factoryd.CaseStep, error)
 	// HandUpRung2 ends rung 2's step on a case of card taskID (caseID, or
 	// with 0 the card's open case rung 2 holds) handed up with found, the
 	// recommendation and the turn's reads, and faces the human

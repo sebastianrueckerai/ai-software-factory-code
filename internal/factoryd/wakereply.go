@@ -1,0 +1,123 @@
+package factoryd
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+)
+
+// The outcomes of a wake reply's read. Handled and nothing end the case;
+// ask and tell go to the human, and the first read passes them to the second.
+const (
+	ReplyHandled = "handled"
+	ReplyAsk     = "ask"
+	ReplyTell    = "tell"
+	ReplyNothing = "nothing"
+)
+
+// ReplyOutcomes are the outcomes of a read, in the order the reader is told.
+func ReplyOutcomes() []string { return []string{ReplyHandled, ReplyAsk, ReplyTell, ReplyNothing} }
+
+// OpenWakeReply opens the case of a wake turn's reply text on the chat's task
+// and starts its first read, a rung 2 step on big. key is the reply row's id,
+// so a reply opens one case. It answers the case id, 0 when the reply has a
+// case already or the judgment budget is spent.
+func (r *Runner) OpenWakeReply(ctx context.Context, taskID, key, text string) (int64, error) {
+	t, _, err := r.task(ctx, taskID)
+	if err != nil {
+		return 0, err
+	}
+	c, opened, err := r.store.OpenCase(ctx, Case{TaskID: t.ID, Repository: t.Repository, Kind: CaseWakeReply, StateKey: key,
+		Problem: textutil.Truncate(r.scrub(text), 2000)})
+	if err != nil || !opened {
+		return 0, err
+	}
+	if spent, err := r.judgmentSpent(ctx, t, c, policy.Big); err != nil || spent != nil {
+		if err == nil {
+			err = r.store.WithdrawCase(ctx, c.ID, "the judgment budget is spent")
+		}
+		return 0, err
+	}
+	return c.ID, r.startRead(ctx, t, c.ID)
+}
+
+func (r *Runner) startRead(ctx context.Context, t Task, caseID int64) error {
+	due := r.Clock().Add(r.cfg.Policy().WaitsOf(t.Repository).RungAnswer)
+	_, err := r.store.StartRungStep(ctx, CaseStep{CaseID: caseID, Rung: 2, Actor: ChatUser, Outcome: StepInProgress, DueAt: &due})
+	return err
+}
+
+// WakeReplyRead is the number of the read of case id in progress: 1 runs on
+// big, 2 on premium. 0 when no read is in progress.
+func (r *Runner) WakeReplyRead(ctx context.Context, caseID int64) (int, error) {
+	steps, err := r.store.CaseSteps(ctx, caseID)
+	if err != nil {
+		return 0, err
+	}
+	if _, ok := inProgress(steps, 2); !ok {
+		return 0, nil
+	}
+	return countRung(steps, 2), nil
+}
+
+// WakeReplyFirstRead is what the first read of case id found, for the second.
+func (r *Runner) WakeReplyFirstRead(ctx context.Context, caseID int64) (CaseStep, error) {
+	steps, err := r.store.CaseSteps(ctx, caseID)
+	if err != nil {
+		return CaseStep{}, err
+	}
+	for _, s := range steps {
+		if s.Rung == 2 && s.Outcome == StepHandedUp {
+			return s, nil
+		}
+	}
+	return CaseStep{}, ErrNotFound
+}
+
+func countRung(steps []CaseStep, rung int) int {
+	n := 0
+	for _, s := range steps {
+		if s.Rung == rung {
+			n++
+		}
+	}
+	return n
+}
+
+// ReadWakeReply ends the read in progress on wake reply case id with its
+// outcome, found (its text) and args (what an ask or tell carries). A first
+// read whose outcome goes to the human starts the second read, on premium,
+// and says true; any other end resolves the case.
+func (r *Runner) ReadWakeReply(ctx context.Context, caseID int64, outcome, found string, args map[string]any) (second bool, err error) {
+	c, err := r.store.CaseByID(ctx, caseID)
+	if err != nil {
+		return false, err
+	}
+	steps, err := r.store.CaseSteps(ctx, caseID)
+	if err != nil {
+		return false, err
+	}
+	own, ok := inProgress(steps, 2)
+	if !ok || c.Kind != CaseWakeReply {
+		return false, agentRefused(fmt.Sprintf("case %d has no read in progress.", caseID))
+	}
+	found = textutil.Truncate(r.scrub(found), 1200)
+	toHuman := outcome == ReplyAsk || outcome == ReplyTell
+	if toHuman && countRung(steps, 2) == 1 {
+		did := []CaseAction{{Action: outcome, Args: r.scrubArgs(args), Result: resultRecommended}}
+		if err := r.store.EndCaseStep(ctx, CaseStep{ID: own.ID, Outcome: StepHandedUp, Found: found, Did: did, Decision: outcome}); err != nil {
+			return false, err
+		}
+		t, _, err := r.task(ctx, c.TaskID)
+		if err != nil {
+			return false, err
+		}
+		return true, r.startRead(ctx, t, c.ID)
+	}
+	if err := r.store.EndCaseStep(ctx, CaseStep{ID: own.ID, Outcome: StepResolved, Found: found, Decision: outcome}); err != nil {
+		return false, err
+	}
+	return false, r.store.ResolveCase(ctx, c.ID, CaseResolution{By: ChatUser, Rung: 2, Action: outcome, Reason: textutil.Truncate(found, 200)}, nil, nil, nil)
+}

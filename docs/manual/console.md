@@ -352,7 +352,18 @@ resources page, a period that recurs and no instant.
   whose every tool call was refused in 5 rounds in a row ends on a row
   that says so, and the next message goes on. When a wake's turn ends
   this way, each ask the factory agent held goes to the human at once,
-  and its card says that the factory agent did not answer. Its tools (`policy.ChatTools`) are the reads `manual` (with no topic
+  and its card says that the factory agent did not answer. A wake's
+  turn that ends in text opens a case of kind `wake_reply` on the chat's
+  task, and the text is its problem. The project agent reads the case in
+  a turn of its own on `big`, at the project's autonomy level, and ends
+  it with `read_reply`: `handled` or `nothing` resolve it; `tell` and
+  `ask` go to the human, and on the first read they start a second read
+  on `premium`, which may end with any outcome, `ask` and `tell` coming
+  to the human as a chat row. A case has at most one read on each step. In
+  a wake's turn a call that needs a human's press becomes an `ask` whose
+  `Do it` choice runs the call, and a first read's `ask`, `escalate` and
+  `attach_analysis` are refused: its question goes through `read_reply`.
+  Its tools (`policy.ChatTools`) are the reads `manual` (with no topic
   the list of topics; with the topic `factory` the factory's manual,
   rendered from the code at call time, whose states, gates and section on
   sandbox images come from `internal/manual`, which the workers' `manual`

@@ -792,13 +792,17 @@ func main() {
 			t, err := factoryd.EscalateToHumanWith(ctx, store, forgejo, repo, q, by, factoryd.Task{Source: factoryd.SourceChat}, facts)
 			return t.IssueNumber, err
 		},
-		AttachAnalysis: store.AttachAnalysis,
-		HandUpRung2:    runner.HandUpRung2,
-		RefusedRung2:   runner.RefusedRung2,
-		ProviderWait:   runner.WaitOnProvider,
-		AddStepCost:    store.AddRungCost,
-		Operator:       operator,
-		Web:            &factoryd.WebTools{GatewayURL: gatewayURL, Token: gatewayToken},
+		AttachAnalysis:     store.AttachAnalysis,
+		HandUpRung2:        runner.HandUpRung2,
+		OpenWakeReply:      runner.OpenWakeReply,
+		ReadWakeReply:      runner.ReadWakeReply,
+		WakeReplyRead:      runner.WakeReplyRead,
+		WakeReplyFirstRead: runner.WakeReplyFirstRead,
+		RefusedRung2:       runner.RefusedRung2,
+		ProviderWait:       runner.WaitOnProvider,
+		AddStepCost:        store.AddRungCost,
+		Operator:           operator,
+		Web:                &factoryd.WebTools{GatewayURL: gatewayURL, Token: gatewayToken},
 		Mirrors: struct {
 			*factoryd.PGStore
 			*factoryd.Forgejo

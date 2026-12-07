@@ -201,6 +201,7 @@ var accessTable = map[string]accessRule{
 	"escalate":         {need: writer, scope: scChat},
 	"ask":              {need: writer, scope: scChat},
 	"attach_analysis":  {need: writer, scope: scChat},
+	"read_reply":       {need: writer, scope: scChat},
 }
 
 // admit refuses a unless they hold rule's roles over repository, whose
