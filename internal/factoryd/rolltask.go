@@ -512,6 +512,10 @@ type Roller struct {
 	Scrub *redact.Scrubber
 	// Flux suspends the factory's own Kustomization while held (setFlux)
 	Flux FluxSwitch
+	// Kube and Namespace read the factory's Deployments: a retried roll is
+	// judged live only when they run main's pins.
+	Kube      DeploymentReader
+	Namespace string
 
 	// heldPosted is main's newest commit markHeld last marked held, heldLogged
 	// the one it last said held; heldErr the text of its last refused mark,
@@ -536,7 +540,8 @@ type Roller struct {
 	// met while a queued plan card held Flux: Flux stays resumed until it
 	// applied that commit or a newer one (judgedLive, setFlux). A restart
 	// forgets it, and the commit, still unjudged, takes the same path again.
-	fluxWaiting ActionRun
+	fluxWaiting   ActionRun
+	unreadyLogged string
 	// stall is the main run stalledMain last saw blocked with a red job,
 	// and since when
 	stall struct {
@@ -1210,12 +1215,62 @@ func (r *Roller) judgedLive(ctx context.Context, run ActionRun, runs []ActionRun
 		}
 		return nil
 	}
+	if why, err := r.retriedNotRunning(ctx, run.CommitSHA); err != nil {
+		return err
+	} else if why != "" {
+		if note := run.CommitSHA + why; note != r.unreadyLogged {
+			log.Printf("roller: %s (run %d) %s, and its earlier roll failed: it is not live yet, because %s", run.CommitSHA, run.ID, what, why)
+			r.unreadyLogged = note
+		}
+		return nil
+	}
 	log.Printf("roller: %s (run %d) %s; nothing to roll", run.CommitSHA, run.ID, what)
 	if err := r.Store.InsertRollRequest(ctx, req); err != nil {
 		return err
 	}
 	r.rollStatus(ctx, req.SHA, "success", status)
 	return nil
+}
+
+// retriedNotRunning is why the factory's Deployments do not run main's pins,
+// "" when they do, for a commit whose roll failed before: the retry's skip
+// would otherwise mark a roll live that never rolled out. A commit that
+// never failed is judged by Flux alone.
+func (r *Roller) retriedNotRunning(ctx context.Context, sha string) (string, error) {
+	failed, err := r.Store.FailedRolls(ctx, r.Repo.String())
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(failed, func(f RollRequest) bool { return f.SHA == sha }) {
+		return "", nil
+	}
+	pending := map[string][]rollChange{}
+	for _, t := range RollTargets {
+		raw, err := r.Forgejo.FileAt(ctx, r.Repo.Owner, r.Repo.Name, prBase, t.File)
+		if err != nil {
+			return "", err
+		}
+		pinned, _, err := pinnedRef(raw, t.Image)
+		if err != nil {
+			return "", fmt.Errorf("%s at %s: %w", t.File, prBase, err)
+		}
+		pending[t.Deployment] = append(pending[t.Deployment], rollChange{target: t, ref: pinned})
+	}
+	live, err := liveDeployments(ctx, r.Kube, r.Namespace, pending)
+	if err != nil {
+		return "", err
+	}
+	var not []string
+	for dep := range pending {
+		if !slices.Contains(live, dep) {
+			not = append(not, dep)
+		}
+	}
+	slices.Sort(not)
+	if len(not) == 0 {
+		return "", nil
+	}
+	return "the Deployments " + strings.Join(not, ", ") + " of the factory namespace do not run main's pinned images", nil
 }
 
 // rolledCommit is the commit whose images main's pins carry: the
@@ -2108,11 +2163,21 @@ func (r *Runner) rolloutConfirmed(ctx context.Context, repo Repo, pr int64) (con
 			pending[t.Deployment] = append(pending[t.Deployment], rollChange{target: t, ref: now})
 		}
 	}
+	live, err := liveDeployments(ctx, r.kube, r.cfg.FactoryNamespace, pending)
+	if err != nil {
+		return false, nil, err
+	}
+	return len(live) == len(pending), live, nil
+}
+
+// liveDeployments are the Deployments of pending that run every reference
+// the merge changed and are available after Flux applied it.
+func liveDeployments(ctx context.Context, kube DeploymentReader, namespace string, pending map[string][]rollChange) ([]string, error) {
 	live := []string{}
 	for dep, changes := range pending {
-		d, err := r.kube.Deployment(ctx, r.cfg.FactoryNamespace, dep)
+		d, err := kube.Deployment(ctx, namespace, dep)
 		if err != nil {
-			return false, nil, err
+			return nil, err
 		}
 		ready := true
 		for _, c := range changes {
@@ -2120,14 +2185,14 @@ func (r *Runner) rolloutConfirmed(ctx context.Context, repo Repo, pr int64) (con
 		}
 		applied, ok := d.applied()
 		if !ok {
-			return false, nil, fmt.Errorf("deployment %s has no kustomize-controller entry", dep)
+			return nil, fmt.Errorf("deployment %s has no kustomize-controller entry", dep)
 		}
 		liveAt, ok := d.live()
 		if ready && ok && !liveAt.Before(applied) {
 			live = append(live, dep)
 		}
 	}
-	return len(live) == len(pending), live, nil
+	return live, nil
 }
 
 // rollRefAt is a roll target's pinned reference in its file at ref.
