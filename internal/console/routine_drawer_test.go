@@ -407,7 +407,7 @@ func TestRoutineDrawerOfAPassOffersNoToggle(t *testing.T) {
 		skip bool
 		want []string
 	}{
-		{policy.Routine{Name: "weekly-bump", Files: policy.FilesPullRequest, Pass: policy.PassBump, Schedule: weekly}, false, []string{factoryd.AnswerSkipRun, factoryd.AnswerRunNow}},
+		{policy.Routine{Name: "weekly-bump", Files: policy.FilesPullRequest, Pass: policy.PassUpdate, Schedule: weekly}, false, []string{factoryd.AnswerSkipRun, factoryd.AnswerRunNow}},
 		{policy.Routine{Name: "long-waits", Files: policy.FilesReport, Pass: policy.PassLongWaits, Schedule: weekly}, false, []string{factoryd.AnswerSkipRun, factoryd.AnswerRunNow}},
 		{policy.Routine{Name: "agent-map", Files: policy.FilesReport, Pass: policy.PassAgentdoc}, false, []string{factoryd.AnswerRunNow}},
 		{policy.Routine{Name: "agent-map", Files: policy.FilesReport, Pass: policy.PassAgentdoc}, true, []string{factoryd.KeyUndoSkip, factoryd.AnswerRunNow}},

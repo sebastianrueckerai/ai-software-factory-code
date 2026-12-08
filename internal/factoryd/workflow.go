@@ -580,7 +580,7 @@ type RunState struct {
 	// any card's workflow (roadmap 187): its run verifies that pull request,
 	// it opens none of its own.
 	FactoryPR bool
-	// Bump: a card of a run of a routine of pass bump (SourceBump), a
+	// Bump: a card of a run of a routine of pass update (SourceBump), a
 	// FactoryPR card: a red check of its pull request runs once more on
 	// each head, and still red there it closes the card (bumpRed).
 	Bump bool

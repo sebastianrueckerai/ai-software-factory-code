@@ -20,7 +20,7 @@ const SourceRoutine = "routine"
 // card, which no session works on.
 const SourceBump = "bump"
 
-// SourceAdapt is the source of the card a run of a routine of pass bump
+// SourceAdapt is the source of the card a run of a routine of pass update
 // files for a group a trial dropped: an ordinary card, whose branch holds
 // the group's move and whose session adapts the code to it. The push rules
 // keep its session off the pin files (RefusePinChange).
