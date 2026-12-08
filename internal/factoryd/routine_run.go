@@ -43,7 +43,7 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 	}
 	// a Run now leaves a pending Skip once to the run it was set for
 	run, began, err := r.Routines.BeginRoutineRun(ctx, RoutineRun{Project: in.Project, Routine: in.Routine, Due: in.Due, Trigger: in.Trigger},
-		in.Trigger != TriggerRunNow)
+		in.Trigger != TriggerRunNow && in.Trigger != TriggerScan)
 	if err != nil {
 		return RoutineRunResult{}, err
 	}
@@ -140,7 +140,7 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		}
 		if rt.Updates() {
 			// the run's one inbox row is its report (BumpReport)
-			b, note, err := r.updatePass(ctx, p, rt, run.Run, run.Started, loc)
+			b, note, err := r.updatePass(ctx, p, rt, run.Run, run.Started, loc, in)
 			if err != nil || b == nil {
 				if err != nil {
 					return RoutineRunResult{}, err

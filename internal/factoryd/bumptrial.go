@@ -420,7 +420,7 @@ func (r *Runner) BumpTrial(ctx context.Context, in RoutineRunInput, n int, group
 	if err != nil || !ok {
 		return BumpFiled{}, cmp.Or(err, terminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
 	}
-	return r.fileBump(ctx, p, rt, n, group, combined, nil)
+	return r.fileBump(ctx, p, rt, n, group, combined, nil, RoutineRunInput{})
 }
 
 // BumpCard reads bump card taskID for its run (BumpCard).

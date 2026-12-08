@@ -33,6 +33,10 @@ func RoutineSource(source string) bool { return source == SourceRoutine || sourc
 // leaves a pending Skip once for the run it was set for.
 const TriggerRunNow = "run-now"
 
+// TriggerScan is the trigger of an update run the daily scan starts for
+// a finding with a fixed version.
+const TriggerScan = "scan"
+
 // RoutineState is a routine's row in the store. Project is the project
 // file's stem, "" for the factory's own routines of policy.yaml.
 type RoutineState struct {

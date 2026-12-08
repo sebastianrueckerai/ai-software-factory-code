@@ -18,11 +18,15 @@ const (
 )
 
 // RoutineRunInput is one run of a routine: the project's name ("" for the
-// factory's own routines) and the routine's.
+// factory's own routines) and the routine's. A run of an update routine
+// that the scan starts names the units it moves, and Found, what the scan
+// found, which its card and pull request say first.
 type RoutineRunInput struct {
 	Project, Routine string
-	Trigger          string    // cron, merges, configuration-version, push-main, run-now
-	Due              time.Time // the scheduled time, or now for the others
+	Trigger          string    // cron, merges, configuration-version, push-main, run-now, scan
+	Due              time.Time // the scheduled time, the scan's for a scan, or now for the others
+	Units            []string  `json:",omitempty"`
+	Found            string    `json:",omitempty"`
 }
 
 // RoutineRunResult is what a run did: its outcome, a note, the card it

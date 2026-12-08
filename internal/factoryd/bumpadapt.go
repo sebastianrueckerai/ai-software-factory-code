@@ -65,7 +65,7 @@ func (r *Runner) BumpAdapt(ctx context.Context, in RoutineRunInput, n int, adapt
 	if err != nil || !ok {
 		return BumpFiled{}, cmp.Or(err, terminalError("routine %s/%s: no project %s in the store", in.Project, in.Routine, in.Project))
 	}
-	return r.fileBump(ctx, p, rt, n, adapt.Group, 0, &adapt)
+	return r.fileBump(ctx, p, rt, n, adapt.Group, 0, &adapt, RoutineRunInput{})
 }
 
 // adaptCard runs the adapt card of a group a trial dropped, and waits for
