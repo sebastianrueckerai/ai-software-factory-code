@@ -100,17 +100,6 @@ cd code
 exec agentdoc -check -result -out ` + agentdocDocs + `docs/agents -flow ` + agentdocDocs + `docs/card-flow.md -policy ../policy -opencode opencode
 `
 
-// agentdocEgressSpec admits the agentdoc pod to the in-cluster forge's
-// HTTP port and DNS for gitHost, its name: no store, no internet.
-func agentdocEgressSpec(gitHost string) map[string]any {
-	return map[string]any{
-		"endpointSelector": map[string]any{
-			"matchLabels": map[string]string{"app.kubernetes.io/name": agentdocPodName},
-		},
-		"egress": []any{forgejoHTTPEgress(), dnsEgress(matchNames(gitHost))},
-	}
-}
-
 func upstreamSweepAge() time.Duration {
 	return upstreamDeadline + upstreamStartGrace + upstreamSweepSlack
 }
@@ -309,7 +298,7 @@ func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs Repo, urlOf func(
 	refused, missing := false, false
 	job := podRun{pod: agentdocPodName, container: "agentdoc", image: u.WorkerImage, imageEnv: "WORKER_IMAGE", program: agentdocProgram, files: map[string][]byte{"policy": []byte(tree)},
 		login:  &podLogin{user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix, scopes: []string{"read:repository"}, repos: []Repo{code, docs}},
-		egress: agentdocEgressSpec(git.Hostname()),
+		egress: forgeOnlyEgressSpec(agentdocPodName, git.Hostname()),
 		env: []any{
 			map[string]any{"name": "HOME", "value": "/home/runner"},
 			map[string]any{"name": "CODE_URL", "value": urlOf(code)},
@@ -434,7 +423,8 @@ type podLogin struct {
 // copy's package token and the read tokens of the bot of the agentdoc pod
 // and the update pod.
 func (u *UpstreamPod) runLogins() []podLogin {
-	return []podLogin{{user: UpstreamUser, prefix: upstreamTokenPrefix}, {user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix}, {user: u.Forgejo.BotUser, prefix: updateTokenPrefix}}
+	return []podLogin{{user: UpstreamUser, prefix: upstreamTokenPrefix}, {user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix}, {user: u.Forgejo.BotUser, prefix: updateTokenPrefix},
+		{user: u.Forgejo.BotUser, prefix: scanTokenPrefix}, {user: UpstreamUser, prefix: databaseTokenPrefix}}
 }
 
 // run runs job in a namespace of its own and hands the ended pod to read,
