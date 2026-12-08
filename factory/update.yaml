@@ -1,0 +1,41 @@
+# The factory's update of this repository (pass update): upstream-bump moves
+# the pins of the lists, the Dockerfiles and go.mod's toolchain and
+# govulncheck to the newest release of their lines. It reads the makers'
+# latest, so its go overrides the image's module proxy and sumdb.
+list: [env, GOPROXY=https://proxy.golang.org, GOSUMDB=sum.golang.org, go, run, ./cmd/upstream-bump, list]
+apply: [env, GOPROXY=https://proxy.golang.org, GOSUMDB=sum.golang.org, go, run, ./cmd/upstream-bump, apply]
+# The registries of upstream-images.txt, their token realms and blob hosts,
+# the hosts of upstream-files.txt's downloads and their redirects, the
+# makers' APIs the lookup lists versions from, and the Go and npm registries.
+egress:
+  - registry-1.docker.io
+  - index.docker.io
+  - auth.docker.io
+  - production.cloudfront.docker.com
+  - production.cloudflare.docker.com
+  - docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com
+  - ghcr.io
+  - pkg-containers.githubusercontent.com
+  - quay.io
+  - cdn*.quay.io
+  - registry.k8s.io
+  - cdn.registry.k8s.io
+  - "*-docker.pkg.dev"
+  - code.forgejo.org
+  - factory.talos.dev
+  - cdn.factory.talos.dev
+  - api.github.com
+  - github.com
+  - release-assets.githubusercontent.com
+  - raw.githubusercontent.com
+  - go.dev
+  - dl.google.com
+  - nodejs.org
+  - vuln.go.dev
+  - www.postgresql.org
+  - apt.postgresql.org
+  - proxy.golang.org
+  - sum.golang.org
+  - registry.npmjs.org
+# An adapt card's session may not change these: its branch holds the move.
+pins: [upstream-images.txt, upstream-files.txt, Dockerfile, Dockerfile.runner, Dockerfile.sandbox]

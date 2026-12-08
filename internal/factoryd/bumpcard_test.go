@@ -56,7 +56,7 @@ func TestABumpCardEntersReviewFromTheQueue(t *testing.T) {
 			b.r.objects = &fakeObjectStore{}
 			st, err := b.r.Reconcile(ctx, card.ID)
 			if err != nil || !st.Bump || !st.FactoryPR || st.PR.Number != 2400 || st.Head != "c7" {
-				t.Fatalf("Reconcile = %+v, %v: want the bump's card, a factory pull request card on #2400 at c7", st, err)
+				t.Fatalf("Reconcile = %+v, %v: want the update's card, a factory pull request card on #2400 at c7", st, err)
 			}
 			h.state = st
 			var moves []string
@@ -174,7 +174,7 @@ func TestARedBumpCardClosesAfterItsOneReRun(t *testing.T) {
 		func(string) ChecksResult {
 			return ChecksResult{State: ChecksFailure, Findings: []string{"image-build: FAIL"}, Failed: failed}
 		})
-	want := `the checks "image-build" failed after one re-run, so the factory closes the pull request, and the bump's run reports what comes next`
+	want := `the checks "image-build" failed after one re-run, so the factory closes the pull request, and the update's run reports what comes next`
 	if final := b.h.run(t); final != "closed" || b.h.finals[0][1] != want {
 		t.Fatalf("finals %v: want closed, %q", b.h.finals, want)
 	}

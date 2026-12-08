@@ -77,7 +77,7 @@ const (
 // Text is the report as the pull request's description.
 func (r Report) Text() string {
 	var b strings.Builder
-	b.WriteString("The factory's lookup moved the pins below to the newest release of their lines: upstream-bump, run in the bump pod.\n")
+	b.WriteString("The factory's lookup moved the pins below to the newest release of their lines: upstream-bump, run in the update pod.\n")
 	for _, part := range []struct {
 		head  string
 		lines []string
@@ -128,21 +128,22 @@ type download struct {
 // The lines of a group move together, to the newest version that every
 // member has, or not at all. refused names each pin the bump may not move
 // to, with why, by its key: an image line's reference, a file line's
-// store path (pins.File.StorePath). only, when set, names the one group
-// that may move, by its key (Move.Group): every other group stays and is
-// not looked up. Bump returns the files it changed. A group it cannot move
-// whole stays as it is and stands in the report with why.
-func Bump(ctx context.Context, w *Web, files, refused map[string]string, only string) (map[string]string, Report) {
+// store path (pins.File.StorePath). only, when it names any, names the
+// groups that may move, by their keys (Move.Group): every other group
+// stays and is not looked up. Bump returns the files it changed. A group
+// it cannot move whole stays as it is and stands in the report with why.
+func Bump(ctx context.Context, w *Web, files, refused map[string]string, only []string) (map[string]string, Report) {
 	p := &pass{ctx: ctx, w: w, files: maps.Clone(files), refused: refused}
+	moves := func(key string) bool { return len(only) == 0 || slices.Contains(only, key) }
 	for _, g := range p.groups() {
-		if only == "" || g.key() == only {
+		if moves(g.key()) {
 			p.group(g)
 		}
 	}
-	if only == "" || only == PostgreSQL {
+	if moves(PostgreSQL) {
 		p.postgresql()
 	}
-	if only == "" || only == theGoGroup {
+	if moves(theGoGroup) {
 		p.goMod()
 	}
 	p.plugin()

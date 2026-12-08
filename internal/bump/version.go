@@ -1,6 +1,6 @@
 // Package bump moves the pins of the factory's outside inputs to the
 // newest release of their lines: the weekly bump's lookup, run by
-// cmd/upstream-bump in the bump pod.
+// cmd/upstream-bump in the update pod.
 package bump
 
 import (

@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -262,9 +261,9 @@ func checkRoutineStore(t *testing.T, s routineCardStore) {
 		t.Fatalf("the loop's execution of a run that never began: %v", err)
 	}
 	at := time.Date(2026, 12, 6, 7, 30, 0, 0, time.UTC)
-	goDrop := BumpDrop{Move: bump.Move{Group: "go", From: "1.26.10", To: "1.26.11"}, PR: 2402, At: at,
+	goDrop := BumpDrop{Move: Move{Group: "go", From: "1.26.10", To: "1.26.11"}, PR: 2402, At: at,
 		Checks: []FailedCheck{{Name: "pr / test (pull_request)", Tail: "FAIL", OnMain: true}}}
-	kit := BumpDrop{Move: bump.Move{Group: "buildkit", From: "v0.34.2", To: "v0.35.1"}, PR: 2503, At: at.Add(week), Checks: []FailedCheck{}}
+	kit := BumpDrop{Move: Move{Group: "buildkit", From: "v0.34.2", To: "v0.35.1"}, PR: 2503, At: at.Add(week), Checks: []FailedCheck{}}
 	if ended, err := s.EndBumpRun(ctx, "linkshort", "weekly-bump", 2, "closed", "dropped go 1.26.10 → 1.26.11", "t-2", 792, 0.5, []BumpDrop{goDrop}); err != nil || !ended {
 		t.Fatalf("the bump run's end: %v %v", ended, err)
 	}

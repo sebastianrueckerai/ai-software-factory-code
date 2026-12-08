@@ -14,14 +14,13 @@ import (
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // A move reads as its group and versions; a line of no group, whose key is
 // its pin, reads without the version twice.
 func TestAMoveReadsAsItsGroupAndVersions(t *testing.T) {
-	for m, want := range map[bump.Move]string{
+	for m, want := range map[Move]string{
 		{Group: "go", From: "1.26.10", To: "1.26.11"}:                                                        "go 1.26.10 → 1.26.11",
 		{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.3"}:                                           "node v24.22.2 → v24.22.3",
 		{Group: "docker.io/library/node:22-bookworm-slim", From: "22-bookworm-slim", To: "22-bookworm-slim"}: "docker.io/library/node 22-bookworm-slim: a new digest",
@@ -36,11 +35,11 @@ func TestAMoveReadsAsItsGroupAndVersions(t *testing.T) {
 // same version.
 func TestRetriedAreTheDropsOfTheSameVersion(t *testing.T) {
 	drops := []BumpDrop{
-		{Move: bump.Move{Group: "go", From: "1.26.10", To: "1.26.11"}},
-		{Move: bump.Move{Group: "go", From: "1.26.9", To: "1.26.10"}},
-		{Move: bump.Move{Group: "node", From: "v24.22.2", To: "v24.22.3"}},
+		{Move: Move{Group: "go", From: "1.26.10", To: "1.26.11"}},
+		{Move: Move{Group: "go", From: "1.26.9", To: "1.26.10"}},
+		{Move: Move{Group: "node", From: "v24.22.2", To: "v24.22.3"}},
 	}
-	moves := []bump.Move{{Group: "go", From: "1.26.10", To: "1.26.11"}, {Group: "node", From: "v24.22.2", To: "v24.22.4"}}
+	moves := []Move{{Group: "go", From: "1.26.10", To: "1.26.11"}, {Group: "node", From: "v24.22.2", To: "v24.22.4"}}
 	if got := retried(moves, drops); !reflect.DeepEqual(got, drops[:1]) {
 		t.Errorf("retried %v, want go at 1.26.11 alone", got)
 	}
@@ -48,24 +47,22 @@ func TestRetriedAreTheDropsOfTheSameVersion(t *testing.T) {
 
 // The moves of the report tests.
 var (
-	kitMove    = bump.Move{Group: "buildkit", From: "v0.34.2", To: "v0.35.1"}
-	goMove     = bump.Move{Group: "go", From: "1.26.10", To: "1.26.11"}
-	nodeMove   = bump.Move{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.3"}
-	pgMove     = bump.Move{Group: "postgresql", From: "18.1", To: "18.2"}
-	pyMove     = bump.Move{Group: "python", From: "3.14.0", To: "3.14.1"}
-	rustMove   = bump.Move{Group: "rust", From: "1.92.0", To: "1.93.0"}
-	lintMove   = bump.Move{Group: "golangci-lint", From: "v2.6.0", To: "v2.7.0"}
+	kitMove    = Move{Group: "buildkit", From: "v0.34.2", To: "v0.35.1"}
+	goMove     = Move{Group: "go", From: "1.26.10", To: "1.26.11"}
+	nodeMove   = Move{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.3"}
+	pgMove     = Move{Group: "postgresql", From: "18.1", To: "18.2"}
+	pyMove     = Move{Group: "python", From: "3.14.0", To: "3.14.1"}
+	rustMove   = Move{Group: "rust", From: "1.92.0", To: "1.93.0"}
+	lintMove   = Move{Group: "golangci-lint", From: "v2.6.0", To: "v2.7.0"}
 	testRed    = []FailedCheck{{Name: "pr / test (pull_request)", Tail: "--- FAIL: TestX"}}
-	combinedOf = BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []bump.Move{kitMove, goMove, nodeMove, pgMove, pyMove, rustMove, lintMove},
-		Waiting: []string{"group redis: 8.4.1 is missing from docker.io/library/redis"}}
+	combinedOf = BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []Move{kitMove, goMove, nodeMove, pgMove, pyMove, rustMove, lintMove}}
 )
 
 // The report of a run whose combined pull request stayed red names each
 // group by how its own card ended, with its pull request: merged, dropped
 // with the check that failed, main red, no decision within the run's day,
 // a card that ended another way, a group the current main no longer moves,
-// a group not tried with why, and the groups that wait for a line, then
-// the spend against the budget. Its note says the same on one line.
+// a group not tried with why, then the spend against the budget. Its note says the same on one line.
 func TestTheBumpReportNamesEveryEnd(t *testing.T) {
 	rep := BumpReport{Run: 12, Card: combinedOf, End: BumpCard{Status: "closed", Red: true, Checks: testRed}, SpentEUR: 1.25, BudgetEUR: 5,
 		Tried: []BumpTried{
@@ -75,11 +72,11 @@ func TestTheBumpReportNamesEveryEnd(t *testing.T) {
 			{Move: pgMove, Issue: 75, PR: 2404, End: trialEnded, Card: BumpCard{Status: "closed"}},
 			{Move: pyMove, End: trialNothing, Why: "on main m2 no pin moved"},
 			{Move: lintMove, Issue: 76, PR: 2405, End: trialMainRed, Card: BumpCard{Status: "closed", Red: true, Checks: []FailedCheck{{Name: "lint", OnMain: true}}}},
-			{Move: rustMove, End: trialUntried, Why: "main is red, so the run tried no further group"},
+			{Move: rustMove, End: trialUntried, Why: "main is red, so the run tried no further unit"},
 		}}
 	want := `Nothing for you. Update the fixed versions, run 12.
 
-The checks "pr / test (pull_request)" of pull request #2400, which moved every group, failed after one re-run. The factory closed it and tried each group alone on the current main, each on its own card, one after the other.
+The checks "pr / test (pull_request)" of pull request #2400, which moved every unit, failed after one re-run. The factory closed it and tried each unit alone on the current main, each on its own card, one after the other.
 
 Merged, each alone:
 - buildkit v0.34.2 → v0.35.1, pull request #2401
@@ -99,17 +96,14 @@ Ended with no merge, so main keeps the old version:
 Nothing to move on the current main:
 - python 3.14.0 → 3.14.1: on main m2 no pin moved
 
-Not tried, so the next bump tries them:
-- rust 1.92.0 → 1.93.0: main is red, so the run tried no further group
-
-A group moves only to a version that each of its lines has. These groups wait for a line:
-- group redis: 8.4.1 is missing from docker.io/library/redis
+Not tried, so the next update tries them:
+- rust 1.92.0 → 1.93.0: main is red, so the run tried no further unit
 
 The run's cards spent 1.25 EUR of its budget of 5.00 EUR.`
 	if got := rep.Text("Update the fixed versions"); got != want {
 		t.Errorf("text\n%s\nwant\n%s", got, want)
 	}
-	note := "the checks of #2400 failed after one re-run, so each group was tried alone: merged: buildkit v0.34.2 → v0.35.1; dropped: go 1.26.10 → 1.26.11; " +
+	note := "the checks of #2400 failed after one re-run, so each unit was tried alone: merged: buildkit v0.34.2 → v0.35.1; dropped: go 1.26.10 → 1.26.11; " +
 		"main turned red: golangci-lint v2.6.0 → v2.7.0; no decision: node v24.22.2 → v24.22.3; ended with no merge: postgresql 18.1 → 18.2; " +
 		"nothing to move: python 3.14.0 → 3.14.1; not tried: rust 1.92.0 → 1.93.0"
 	if got := rep.note(); got != note {
@@ -117,7 +111,7 @@ The run's cards spent 1.25 EUR of its budget of 5.00 EUR.`
 	}
 	at := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
 	if got := rep.drops(at); !reflect.DeepEqual(got, []BumpDrop{{Move: goMove, PR: 2402, Checks: testRed, At: at}}) {
-		t.Errorf("drops %+v: want go alone, which failed a check; a group with no decision is no drop", got)
+		t.Errorf("drops %+v: want go alone, which failed a check; a unit with no decision is no drop", got)
 	}
 	if !rep.merged() {
 		t.Error("a run that merged a trial merged")
@@ -132,20 +126,20 @@ func TestTheBumpReportOfACombinedCardThatEnded(t *testing.T) {
 		head, note string
 		merged     bool
 	}{
-		"merged": {BumpCard{Status: "done"}, "Pull request #2400 moved every group, and it merged.\n\nMoved:\n- buildkit v0.34.2 → v0.35.1\n- go 1.26.10 → 1.26.11",
+		"merged": {BumpCard{Status: "done"}, "Pull request #2400 moved every unit, and it merged.\n\nMoved:\n- buildkit v0.34.2 → v0.35.1\n- go 1.26.10 → 1.26.11",
 			"pull request #2400 merged: buildkit v0.34.2 → v0.35.1, go 1.26.10 → 1.26.11", true},
 		"main red": {BumpCard{Status: "closed", Red: true, Checks: []FailedCheck{{Name: "lint", OnMain: true}}},
-			`The checks "lint" of pull request #2400, which moved every group, failed after one re-run, and they fail on main too. Main is red, which no group caused, so the factory closed the pull request and tried no group alone. The next bump tries every group again.`,
-			"the checks of #2400 failed after one re-run and fail on main too: main is red, so no group was tried alone", false},
+			`The checks "lint" of pull request #2400, which moved every unit, failed after one re-run, and they fail on main too. Main is red, which no unit caused, so the factory closed the pull request and tried no unit alone. The next update tries every unit again.`,
+			"the checks of #2400 failed after one re-run and fail on main too: main is red, so no unit was tried alone", false},
 		"no decision": {BumpCard{Status: "closed", Closed: true},
-			"Pull request #2400, which moved every group, got no decision before the bump's next run. The factory closed it and tried no group alone. The next bump tries every group again.",
+			"Pull request #2400, which moved every unit, got no decision before the update's next run. The factory closed it and tried no unit alone. The next update tries every unit again.",
 			"#2400 got no decision before the next run, so the factory closed it", false},
 		"closed by a human": {BumpCard{Status: "closed"},
-			"Card #71 of pull request #2400, which moved every group, ended closed with no merge, and no check failed. The factory tried no group alone.",
-			"card #71 ended closed with no merge, so no group was tried alone", false},
+			"Card #71 of pull request #2400, which moved every unit, ended closed with no merge, and no check failed. The factory tried no unit alone.",
+			"card #71 ended closed with no merge, so no unit was tried alone", false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rep := BumpReport{Run: 3, Card: BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []bump.Move{kitMove, goMove}}, End: c.end}
+			rep := BumpReport{Run: 3, Card: BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []Move{kitMove, goMove}}, End: c.end}
 			if want := "Nothing for you. Bump, run 3.\n\n" + c.head; rep.Text("Bump") != want {
 				t.Errorf("text\n%s\nwant\n%s", rep.Text("Bump"), want)
 			}
@@ -184,14 +178,14 @@ func newLoopRig(t *testing.T) *loopRig {
 			return BumpFiled{Skip: why}, nil
 		}
 		i := int64(len(l.trials))
-		m := map[string]bump.Move{"buildkit": kitMove, "go": goMove, "node v24.22.2": nodeMove}[group]
-		return BumpFiled{TaskID: "t-" + group, Issue: 71 + i, PR: 2400 + i, Moves: []bump.Move{m}}, nil
+		m := map[string]Move{"buildkit": kitMove, "go": goMove, "node v24.22.2": nodeMove}[group]
+		return BumpFiled{TaskID: "t-" + group, Issue: 71 + i, PR: 2400 + i, Moves: []Move{m}}, nil
 	}, activity.RegisterOptions{Name: ActivityBumpTrial})
 	l.env.RegisterActivityWithOptions(func(ctx context.Context, in RoutineRunInput, n int, adapt AdaptInput) (BumpFiled, error) {
 		l.adapts = append(l.adapts, adapt)
 		i := int64(len(l.adapts))
-		m := map[string]bump.Move{"buildkit": kitMove, "go": goMove, "node v24.22.2": nodeMove}[adapt.Group]
-		return BumpFiled{TaskID: "a-" + adapt.Group, Issue: 81 + i, PR: 2500 + i, Moves: []bump.Move{m}}, nil
+		m := map[string]Move{"buildkit": kitMove, "go": goMove, "node v24.22.2": nodeMove}[adapt.Group]
+		return BumpFiled{TaskID: "a-" + adapt.Group, Issue: 81 + i, PR: 2500 + i, Moves: []Move{m}}, nil
 	}, activity.RegisterOptions{Name: ActivityBumpAdapt})
 	l.env.RegisterActivityWithOptions(func(ctx context.Context, taskID string) (BumpCard, error) {
 		script := l.cards[taskID]
@@ -225,7 +219,7 @@ func (l *loopRig) runAdapting(t *testing.T, budget float64, adapt int) BumpRepor
 	t.Helper()
 	start := l.env.Now()
 	l.env.ExecuteWorkflow("loop", RoutineRunInput{Project: codeProject, Routine: "weekly-bump"},
-		BumpRun{Run: 4, Card: BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []bump.Move{kitMove, goMove, nodeMove}},
+		BumpRun{Run: 4, Card: BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []Move{kitMove, goMove, nodeMove}},
 			Until: start.Add(bumpDay), CardUntil: start.Add(6 * 24 * time.Hour), BudgetEUR: budget, AdaptCards: adapt})
 	if err := l.env.GetWorkflowError(); err != nil || len(l.reports) != 1 {
 		t.Fatalf("loop error %v, reports %+v", err, l.reports)
@@ -465,8 +459,8 @@ func TestATrialCardMovesItsGroupAloneOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := bumpTaskID(codeProject, "weekly-bump", 4, "node v24.22.2")
-	want := BumpFiled{TaskID: id, Issue: 71, PR: 2400, Moves: []bump.Move{nodeMove}}
-	if !reflect.DeepEqual(f, want) || !slices.Equal(b.only, []string{"node v24.22.2"}) {
+	want := BumpFiled{TaskID: id, Issue: 71, PR: 2400, Moves: []Move{nodeMove}}
+	if !reflect.DeepEqual(f, want) || !slices.Equal(b.only, []string{"node v24.22.2\n"}) {
 		t.Fatalf("filed %+v, lookups %q: want %+v from a lookup of node alone", f, b.only, want)
 	}
 	card := onlyTask(t, b.store)
@@ -474,7 +468,7 @@ func TestATrialCardMovesItsGroupAloneOnce(t *testing.T) {
 		t.Errorf("card %+v, started %v: want the trial's bump card with its pull request, started", card, b.wf.started)
 	}
 	if len(b.forge.pulls) != 1 || b.forge.pulls[0]["title"] != "Move node v24.22.2 → v24.22.3, alone" ||
-		!strings.HasPrefix(b.forge.pulls[0]["body"].(string), "The checks of pull request #2390, which moved every group, failed after one re-run. This pull request moves one group alone on main m1.") {
+		!strings.HasPrefix(b.forge.pulls[0]["body"].(string), "The checks of pull request #2390, which moved every unit, failed after one re-run. This pull request moves one unit alone on main m1.") {
 		t.Errorf("pulls %v: want the trial's title and the combined pull request named", b.forge.pulls)
 	}
 	again, err := b.r.BumpTrial(ctx, in, 4, "node v24.22.2", 2390)
@@ -483,16 +477,16 @@ func TestATrialCardMovesItsGroupAloneOnce(t *testing.T) {
 	}
 	// the other run's trial of the same group is another card
 	if other := bumpTaskID(codeProject, "weekly-bump", 5, "node v24.22.2"); other == id || bumpTaskID(codeProject, "weekly-bump", 4, "") == id {
-		t.Errorf("ids %s and %s: want one per run and group", other, id)
+		t.Errorf("ids %s and %s: want one per run and unit", other, id)
 	}
 }
 
 // A group the current main no longer moves files no trial card.
 func TestATrialOfAGroupMainNoLongerMovesFilesNothing(t *testing.T) {
-	b := newBumpRun(t, bump.Result{Files: map[string]string{}})
+	b := newBumpRun(t, updated{})
 	b.r.timeline.Events = b.store
 	f, err := b.r.BumpTrial(context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump"}, 4, "go", 2390)
-	if err != nil || f.Skip != "on main m1 no pin moved" || len(b.store.tasks) != 0 || len(b.forge.pulls) != 0 {
+	if err != nil || f.Skip != "on main m1 no unit moved" || len(b.store.tasks) != 0 || len(b.forge.pulls) != 0 {
 		t.Errorf("filed %+v %v, tasks %d, pulls %d: want a skip on main m1 and nothing filed", f, err, len(b.store.tasks), len(b.forge.pulls))
 	}
 }
@@ -551,7 +545,7 @@ func TestTheBumpReportEndsTheRunOnce(t *testing.T) {
 	if err := b.store.RoutineRunFiled(ctx, codeProject, "weekly-bump", run.Run, "t-c", 71, "moved go 1.26.10 → 1.26.11"); err != nil {
 		t.Fatal(err)
 	}
-	rep := BumpReport{Run: run.Run, Card: BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []bump.Move{goMove}}, End: redCombined, SpentEUR: 0.5,
+	rep := BumpReport{Run: run.Run, Card: BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []Move{goMove}}, End: redCombined, SpentEUR: 0.5,
 		Tried: []BumpTried{{Move: goMove, Issue: 72, PR: 2401, End: trialDropped, Card: BumpCard{Status: "closed", Red: true, Checks: testRed}}}}
 	in := RoutineRunInput{Project: codeProject, Routine: "weekly-bump"}
 	for range 2 {
@@ -603,7 +597,7 @@ func TestABumpRunInFlightHoldsTheNextRun(t *testing.T) {
 	card.Status = "closed"
 	b.store.tasks[card.ID] = card
 	held, err := b.r.RoutineRun(ctx, RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: due.Add(time.Hour)})
-	if want := fmt.Sprintf("held: run 1 still tries the groups of #%d alone", card.IssueNumber); err != nil || held.Outcome != "held" || held.Note != want {
+	if want := fmt.Sprintf("held: run 1 still tries the units of #%d alone", card.IssueNumber); err != nil || held.Outcome != "held" || held.Note != want {
 		t.Errorf("the next run %+v %v: want held, %q", held, err, want)
 	}
 	if _, err := b.store.EndBumpRun(ctx, codeProject, "weekly-bump", 1, "closed", "", card.ID, card.IssueNumber, 0, nil); err != nil {
@@ -784,7 +778,7 @@ func TestAnAdaptCardCarriesTheMoveOnItsBranchAndTheFailedCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := bumpTaskID(codeProject, "weekly-bump", 4, adaptPrefix+"node v24.22.2")
-	if want := (BumpFiled{TaskID: id, Issue: 71, PR: 2400, Moves: []bump.Move{nodeMove}}); !reflect.DeepEqual(f, want) {
+	if want := (BumpFiled{TaskID: id, Issue: 71, PR: 2400, Moves: []Move{nodeMove}}); !reflect.DeepEqual(f, want) {
 		t.Fatalf("filed %+v, want %+v", f, want)
 	}
 	if id == bumpTaskID(codeProject, "weekly-bump", 4, "node v24.22.2") {

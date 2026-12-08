@@ -128,7 +128,7 @@ func answersOf2309(t *testing.T) map[string]answer {
 func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 	w, f := newWeb(answersOf2309(t))
 	before, after := readTree(t, filepath.Join("testdata", "pass", "before")), readTree(t, filepath.Join("testdata", "pass", "after"))
-	changed, report := Bump(context.Background(), w, before, nil, "")
+	changed, report := Bump(context.Background(), w, before, nil, nil)
 	for _, p := range Files {
 		got, ok := changed[p]
 		if !ok {
@@ -200,7 +200,7 @@ func TestAVulnDBVersionTheIndexStillNamesKeepsItsPin(t *testing.T) {
 		"GET https://vuln.go.dev/index/db.json.gz": {body: recorded(t, "vuln-index-db.json.gz")},
 		"GET https://vuln.go.dev/vulndb.zip":       {body: vulnZip(t, "2026-11-24T15:56:00Z", "index/db.json", "index/modules.json", "index/vulns.json")},
 	})
-	changed, report := Bump(context.Background(), w, files, nil, "")
+	changed, report := Bump(context.Background(), w, files, nil, nil)
 	if len(changed) != 0 || len(report.Moved) != 0 || len(report.Failed) != 0 {
 		t.Errorf("changed %v, moved %q, failed %q: want the pin as it is", changed, report.Moved, report.Failed)
 	}
@@ -218,7 +218,7 @@ func TestAFileLineWhoseBytesMoveUnderItsVersionStays(t *testing.T) {
 		gh + "sigstore/cosign/releases?per_page=100":                                         releaseList("v3.1.5", "v3.1.4"),
 		"GET https://github.com/sigstore/cosign/releases/download/v3.1.5/cosign-linux-amd64": {body: "cosign v3.1.5\n"},
 	})
-	changed, report := Bump(context.Background(), w, map[string]string{"upstream-files.txt": line}, nil, "")
+	changed, report := Bump(context.Background(), w, map[string]string{"upstream-files.txt": line}, nil, nil)
 	want := []string{"cosign stable: https://github.com/sigstore/cosign/releases/download/v3.1.5/cosign-linux-amd64 is other bytes under the same version, which the store never serves"}
 	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("changed %v, moved %q, failed %q; want the line as it is and %q", changed, report.Moved, report.Failed, want)
@@ -232,7 +232,7 @@ func TestAPinThatCannotBeResolvedStaysAndIsNamed(t *testing.T) {
 	delete(answers, gh+"anomalyco/opencode/releases?per_page=100")
 	w, _ := newWeb(answers)
 	before := readTree(t, filepath.Join("testdata", "pass", "before"))
-	changed, report := Bump(context.Background(), w, before, nil, "")
+	changed, report := Bump(context.Background(), w, before, nil, nil)
 	want := []string{"opencode v1.19.5: GET https://api.github.com/repos/anomalyco/opencode/releases?per_page=100: 404 Not Found no recorded answer"}
 	if !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("failed %q, want %q", report.Failed, want)
@@ -263,7 +263,7 @@ func TestTheReportReadsInItsOrder(t *testing.T) {
 		Waiting:  []string{"group go: 1.26.12 is missing from docker.io/library/golang"},
 		Newer:    []string{"opencode v2.4.1"},
 		Failed:   []string{"node v24.22.3: GET https://nodejs.org/dist/index.json: 503 Service Unavailable"}}
-	want := "The factory's lookup moved the pins below to the newest release of their lines: upstream-bump, run in the bump pod.\n" +
+	want := "The factory's lookup moved the pins below to the newest release of their lines: upstream-bump, run in the update pod.\n" +
 		"\nMoved:\n- quay.io/cilium/cilium v1.20.5 → v1.20.6\n" +
 		"\nHeld by rule (hold in the lists), not moved:\n- quay.io/cilium/cilium-envoy held at v1.39.6-1, newest v1.39.7-1\n- held lines with nothing newer: 3\n" +
 		"\nA group moves only to a version that each of its lines has. These groups wait for a line:\n- group go: 1.26.12 is missing from docker.io/library/golang\n" +
@@ -292,7 +292,7 @@ func TestAHeldLineIsLookedUpAndNeverMoved(t *testing.T) {
 		hub + "a/two/tags/list?n=1000":   tagList("2.0.0", "3.0.0"),
 		hub + "a/three/tags/list?n=1000": tagList("4.5.6", "4.5.5"),
 	})
-	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": list}, nil, "")
+	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": list}, nil, nil)
 	wantHeld := []string{
 		"docker.io/a/one held at 1.2.3, newest 1.3.0",
 		"docker.io/a/two held at 2.0.0, newest 3.0.0",
@@ -308,7 +308,7 @@ func TestAHeldLineIsLookedUpAndNeverMoved(t *testing.T) {
 func TestAHeldFileLineNamesItsNewestRelease(t *testing.T) {
 	const line = "cosign v3.1.4 cosign-linux-amd64 https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 1580a4aaf1d72f6c3ef898c9e776a1a5f767eb493ed8f5821b9f88a8e766c3bd hold\n"
 	w, f := newWeb(map[string]answer{gh + "sigstore/cosign/releases?per_page=100": releaseList("v3.1.5", "v3.1.4")})
-	changed, report := Bump(context.Background(), w, map[string]string{"upstream-files.txt": line}, nil, "")
+	changed, report := Bump(context.Background(), w, map[string]string{"upstream-files.txt": line}, nil, nil)
 	if want := []string{"cosign held at v3.1.4, newest v3.1.5"}; len(changed) != 0 || !reflect.DeepEqual(report.Held, want) || len(report.Moved) != 0 {
 		t.Errorf("changed %v, held %q, moved %q; want the line as it is and %q", changed, report.Held, report.Moved, want)
 	}
@@ -350,7 +350,7 @@ func TestAFileLineMovesWithTheImagesOfItsGroup(t *testing.T) {
 		"GET https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml":           {body: barmanBody},
 		"GET https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.37/deploy/local-path-storage.yaml": {body: lppBody},
 	})
-	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": images, "upstream-files.txt": files}, nil, "")
+	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": images, "upstream-files.txt": files}, nil, nil)
 	wantImages := cnpg + ":1.30.2@sha256:" + strings.Repeat("c", 64) + " bootstrap group cnpg\n" +
 		barman + ":v0.16.0@sha256:" + strings.Repeat("d", 64) + " bootstrap group barman-cloud\n" +
 		lpp + ":v0.0.37@sha256:" + strings.Repeat("f", 64) + " bootstrap group local-path-provisioner\n"
@@ -387,7 +387,7 @@ func TestAGroupMovesToTheNewestVersionEveryMemberHas(t *testing.T) {
 		"GET https://go.dev/dl/?mode=json&include=all":       {body: `[{"version":"go1.26.12","stable":true},{"version":"go1.26.11","stable":true},{"version":"go1.26.10","stable":true}]`},
 		"GET https://go.dev/dl/go1.26.11.linux-amd64.tar.gz": {body: body},
 	})
-	changed, report := Bump(context.Background(), w, goGroup(), nil, "")
+	changed, report := Bump(context.Background(), w, goGroup(), nil, nil)
 	want := map[string]string{
 		"upstream-images.txt": "docker.io/library/golang:1.26.11@sha256:" + strings.Repeat("c", 64) + " patch group go\n",
 		"upstream-files.txt":  "golang 1.26.11 go1.26.11.linux-amd64.tar.gz https://go.dev/dl/go1.26.11.linux-amd64.tar.gz " + sumOf(body) + " patch group go\n",
@@ -424,7 +424,7 @@ func TestABumpOfOneGroupMovesItAlone(t *testing.T) {
 		hub + "alpine/k8s/tags/list?n=1000":                  tagList("1.36.6", "1.36.7"),
 		hub + "alpine/k8s/manifests/1.36.7":                  index("sha256:" + strings.Repeat("f", 64)),
 	})
-	changed, report := Bump(context.Background(), w, files, nil, "go")
+	changed, report := Bump(context.Background(), w, files, nil, []string{"go"})
 	want := map[string]string{
 		"upstream-images.txt": "docker.io/library/golang:1.26.11@sha256:" + strings.Repeat("c", 64) + " patch group go\n" + k8s,
 		"upstream-files.txt":  "golang 1.26.11 go1.26.11.linux-amd64.tar.gz https://go.dev/dl/go1.26.11.linux-amd64.tar.gz " + sumOf(body) + " patch group go\n",
@@ -444,7 +444,7 @@ func TestABumpOfOneGroupMovesItAlone(t *testing.T) {
 		hub + "alpine/k8s/tags/list?n=1000": tagList("1.36.6", "1.36.7"),
 		hub + "alpine/k8s/manifests/1.36.7": index("sha256:" + strings.Repeat("f", 64)),
 	})
-	changed, report = Bump(context.Background(), w, files, nil, "docker.io/alpine/k8s:1.36.6")
+	changed, report = Bump(context.Background(), w, files, nil, []string{"docker.io/alpine/k8s:1.36.6"})
 	moved := "docker.io/alpine/k8s:1.36.7@sha256:" + strings.Repeat("f", 64) + " patch\n"
 	if want := map[string]string{"upstream-images.txt": goGroup()["upstream-images.txt"] + moved}; !reflect.DeepEqual(changed, want) ||
 		!reflect.DeepEqual(report.Groups, []Move{{"docker.io/alpine/k8s:1.36.6", "1.36.6", "1.36.7"}}) {
@@ -470,7 +470,7 @@ func TestAGroupWhoseMemberLacksTheNewVersionStays(t *testing.T) {
 		hub + "library/golang/manifests/1.26.11":       index("sha256:" + strings.Repeat("a", 64)),
 		"GET https://go.dev/dl/?mode=json&include=all": {body: `[{"version":"go1.26.12","stable":true},{"version":"go1.26.11","stable":true}]`},
 	})
-	changed, report := Bump(context.Background(), w, files, nil, "")
+	changed, report := Bump(context.Background(), w, files, nil, nil)
 	if want := []string{"group go: 1.26.12 is missing from docker.io/library/golang"}; len(changed) != 0 || len(report.Moved) != 0 || len(report.Groups) != 0 || !reflect.DeepEqual(report.Waiting, want) {
 		t.Errorf("changed %v, moved %q, groups %v, waiting %q; want nothing moved and %q", changed, report.Moved, report.Groups, report.Waiting, want)
 	}
@@ -488,7 +488,7 @@ func TestTheToolchainTakesTheGoGroupsVersion(t *testing.T) {
 		hub + "library/golang/manifests/1.26.10":       index("sha256:" + strings.Repeat("a", 64)),
 		"GET https://go.dev/dl/?mode=json&include=all": {body: `[{"version":"go1.26.10","stable":true},{"version":"go1.25.3","stable":true}]`},
 	})
-	changed, report := Bump(context.Background(), w, files, nil, "")
+	changed, report := Bump(context.Background(), w, files, nil, nil)
 	if want := map[string]string{"go.mod": "module m\n\ntoolchain go1.26.10\n"}; !reflect.DeepEqual(changed, want) || len(report.Failed) != 0 {
 		t.Errorf("changed %v, failed %q; want %v and none", changed, report.Failed, want)
 	}
@@ -504,7 +504,7 @@ func TestAMemberThatCannotMoveHoldsItsGroup(t *testing.T) {
 		hub + "library/golang/manifests/1.26.11":       index("sha256:" + strings.Repeat("c", 64)),
 		"GET https://go.dev/dl/?mode=json&include=all": {body: `[{"version":"go1.26.11","stable":true},{"version":"go1.26.10","stable":true}]`},
 	})
-	changed, report := Bump(context.Background(), w, goGroup(), nil, "")
+	changed, report := Bump(context.Background(), w, goGroup(), nil, nil)
 	want := []string{"group go: golang 1.26.10: GET https://go.dev/dl/go1.26.11.linux-amd64.tar.gz: 404 Not Found no recorded answer"}
 	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("changed %v, moved %q, failed %q; want nothing moved and %q", changed, report.Moved, report.Failed, want)
@@ -524,7 +524,7 @@ func TestAGroupOfMembersAtTwoVersionsStays(t *testing.T) {
 		"two rules beside a hold": {"docker.io/a/one:1.2.3@sha256:aa patch group g\ndocker.io/a/two:1.2.3@sha256:bb hold group g\ndocker.io/a/three:1.2.3@sha256:cc group g\n",
 			`group g: docker.io/a/one carries the rule "patch" and docker.io/a/three the rule "": the lines of a group carry one rule`},
 	} {
-		changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": tc.list}, nil, "")
+		changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": tc.list}, nil, nil)
 		if len(changed) != 0 || !reflect.DeepEqual(report.Failed, []string{tc.want}) {
 			t.Errorf("%s: changed %v, failed %q; want nothing changed and %q", name, changed, report.Failed, tc.want)
 		}
@@ -545,7 +545,7 @@ func TestADownloadWhoseArgIsMissingStaysWhole(t *testing.T) {
 		gh + "moby/buildkit/releases?per_page=100":                                                           releaseList("v0.35.1", "v0.34.2"),
 		"GET https://github.com/moby/buildkit/releases/download/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz": {body: body},
 	})
-	changed, report := Bump(context.Background(), w, files, nil, "")
+	changed, report := Bump(context.Background(), w, files, nil, nil)
 	want := []string{`buildkit v0.34.2: Dockerfile.runner: no line "ARG BUILDKIT_VERSION=0.34.2" to move`}
 	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("changed %v, moved %q, failed %q; want nothing moved and %q", changed, report.Moved, report.Failed, want)
@@ -564,7 +564,7 @@ func TestAHeldLineHoldsItsGroup(t *testing.T) {
 		hub + "a/two/tags/list?n=1000":   tagList("1.2.3"),
 		hub + "a/three/tags/list?n=1000": tagList("1.2.3"),
 	})
-	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": list}, nil, "")
+	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": list}, nil, nil)
 	wantHeld := []string{"group g holds every line, since hold is on docker.io/a/two", "docker.io/a/one held at 1.2.3, newest 1.3.0"}
 	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Held, wantHeld) || report.HeldKept != 2 || len(report.Failed) != 0 {
 		t.Errorf("changed %v, moved %q, held %q kept %d, failed %q; want nothing moved, %q, 2 and no error", changed, report.Moved, report.Held, report.HeldKept, report.Failed, wantHeld)
@@ -586,14 +586,14 @@ func TestAGroupWhoseCopyTheStoreRefusedStays(t *testing.T) {
 		"GET https://github.com/moby/buildkit/releases/download/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz": {body: body},
 	})
 	refused := map[string]string{"buildkit/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz": "the upload failed"}
-	changed, report := Bump(context.Background(), w, files, refused, "")
+	changed, report := Bump(context.Background(), w, files, refused, nil)
 	want := []string{"group buildkit: buildkit v0.34.2: the store holds no copy of buildkit/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz: the upload failed"}
 	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("changed %v, moved %q, failed %q; want nothing moved and %q", changed, report.Moved, report.Failed, want)
 	}
 	// the same with the image's new pin refused
 	refused = map[string]string{"docker.io/moby/buildkit:v0.35.1@sha256:" + strings.Repeat("c", 64): "the copy failed"}
-	changed, report = Bump(context.Background(), w, files, refused, "")
+	changed, report = Bump(context.Background(), w, files, refused, nil)
 	want = []string{"group buildkit: docker.io/moby/buildkit:v0.34.2@sha256:" + strings.Repeat("a", 64) + ": the store holds no copy of docker.io/moby/buildkit:v0.35.1@sha256:" + strings.Repeat("c", 64) + ": the copy failed"}
 	if len(changed) != 0 || !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("changed %v, failed %q; want nothing changed and %q", changed, report.Failed, want)
@@ -635,7 +635,7 @@ func TestAPatchFileLineStaysInItsMinor(t *testing.T) {
 		"GET https://go.dev/dl/go1.25.14.linux-amd64.tar.gz": {body: body},
 	})
 	list := "go 1.25.13 go1.25.13.linux-amd64.tar.gz https://go.dev/dl/go1.25.13.linux-amd64.tar.gz " + old + " patch\n"
-	changed, report := Bump(context.Background(), w, map[string]string{"upstream-files.txt": list}, nil, "")
+	changed, report := Bump(context.Background(), w, map[string]string{"upstream-files.txt": list}, nil, nil)
 	want := "go 1.25.14 go1.25.14.linux-amd64.tar.gz https://go.dev/dl/go1.25.14.linux-amd64.tar.gz " + sumOf(body) + " patch\n"
 	if changed["upstream-files.txt"] != want || !reflect.DeepEqual(report.Newer, []string{"go go1.26.2"}) {
 		t.Errorf("files\n%s\nnewer %q; want\n%s\nand go go1.26.2", changed["upstream-files.txt"], report.Newer, want)
@@ -647,7 +647,7 @@ func TestAPatchFileLineStaysInItsMinor(t *testing.T) {
 func TestAGolangLineAtItsNewestPatchStays(t *testing.T) {
 	const list = "golang 1.26.11 go1.26.11.linux-amd64.tar.gz https://go.dev/dl/go1.26.11.linux-amd64.tar.gz 9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec patch\n"
 	w, f := newWeb(map[string]answer{"GET https://go.dev/dl/?mode=json&include=all": {body: goIndexOf2309}})
-	changed, report := Bump(context.Background(), w, map[string]string{"upstream-files.txt": list}, nil, "")
+	changed, report := Bump(context.Background(), w, map[string]string{"upstream-files.txt": list}, nil, nil)
 	if len(changed) != 0 || len(report.Moved) != 0 || len(report.Failed) != 0 || !reflect.DeepEqual(report.Newer, []string{"golang go1.27.4"}) {
 		t.Errorf("changed %v, moved %q, failed %q, newer %q; want the line as it is and golang go1.27.4", changed, report.Moved, report.Failed, report.Newer)
 	}
@@ -671,7 +671,7 @@ func TestAMajorLineMovesToANewerMajor(t *testing.T) {
 		hub + "a/free/tags/list?n=1000":  tagList("1.38.0", "1.38.1", "2.0.0"),
 		hub + "a/free/manifests/2.0.0":   index("sha256:" + strings.Repeat("d", 64)),
 	})
-	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": list}, nil, "")
+	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": list}, nil, nil)
 	want := "docker.io/a/plain:1.38.1@sha256:" + strings.Repeat("c", 64) + "\n" +
 		"docker.io/a/free:2.0.0@sha256:" + strings.Repeat("d", 64) + " major\n"
 	if !reflect.DeepEqual(changed, map[string]string{"upstream-images.txt": want}) {

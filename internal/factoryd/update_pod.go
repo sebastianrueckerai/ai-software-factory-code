@@ -1,0 +1,298 @@
+package factoryd
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"path"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+)
+
+// The update pod: its name, the prefix of its read token's name, the
+// markers around its result, the home directory of a sandbox image, and
+// the bounds of the result.
+const (
+	updatePodName     = "upstream-update"
+	updateTokenPrefix = "upstream-update-"
+	updateResult      = "update: result"
+	updateEnd         = "update: end"
+	updateHome        = "/home/worker"
+	updateResultBytes = 64 << 20
+	maxUnits          = 500
+	maxUnitText       = 200
+)
+
+// updateProgram is the update pod's program: the project's main at
+// REPO_COMMIT, the list command, a reset, then the apply command over the
+// names of the Secret's file names, none for every unit. Each command's
+// stdout is its answer, and its stderr the log. The result is a gzipped tar
+// in base64 between two marker lines: the list's lines (units), the
+// apply's text (text), the paths it changed and deleted (changed, gone,
+// NUL-separated) and the changed files under files/. The bot's read token
+// reaches git alone.
+const updateProgram = `set -euo pipefail
+in=` + upstreamSecretDir + `
+cd "$(mktemp -d)"
+auth=$(printf 'x-access-token:%s' "$(cat "$in/password")" | base64 -w0)
+g() { GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" git "$@"; }
+git init -q repo
+g -C repo fetch -q --depth 1 --no-tags "$REPO_URL" "$REPO_COMMIT"
+git -C repo checkout -q --detach FETCH_HEAD
+unset auth
+mapfile -t list < "$in/list"
+mapfile -t apply < "$in/apply"
+mapfile -t names < "$in/names"
+mkdir -p out/files
+cd repo
+"${list[@]}" > ../out/units
+git reset -q --hard
+git clean -qfdx
+"${apply[@]}" "${names[@]}" > ../out/text
+git add -A
+git -c core.quotePath=off diff --cached --name-only --no-renames -z --diff-filter=d > ../out/changed
+git -c core.quotePath=off diff --cached --name-only --no-renames -z --diff-filter=D > ../out/gone
+xargs -0 -r cp -P --parents -t ../out/files < ../out/changed
+cd ..
+echo "` + updateResult + `"
+tar -czf - -C out . | base64 -w 76
+echo "` + updateEnd + `"
+`
+
+// UpdateRun is one run of a project's update commands: the repository, its
+// clone URL, main's commit, the image the commands run in, the project's
+// factory/update.yaml, the units apply moves (none for every unit) and the
+// pins the store lacks after the copy, each with why, which both commands
+// read from the file UPDATE_REFUSED names.
+type UpdateRun struct {
+	Repo    Repo
+	URL     string
+	Commit  string
+	Image   string
+	File    policy.UpdateFile
+	Names   []string
+	Refused map[string]string
+}
+
+// UpdateResult is what an update pod hands back: the units the list
+// command printed, the apply command's text, and the files it changed, by
+// their paths, and deleted.
+type UpdateResult struct {
+	Units []Move
+	Text  string
+	Files map[string][]byte
+	Gone  []string
+}
+
+// Update runs run's list and apply commands in run's image over a clone of
+// the project's main, with no model. The pod holds a read token of the bot
+// on the repository alone, minted for the run, and reaches the forge, the
+// module proxy and the hosts of the update file's egress on 443. A run that
+// fails returns the pod's exit and its last log lines, scrubbed. A result
+// that breaks its shape is refused for good, with what to change.
+func (u *UpstreamPod) Update(ctx context.Context, run UpdateRun) (UpdateResult, error) {
+	git, err := url.Parse(run.URL)
+	if err != nil {
+		return UpdateResult{}, err
+	}
+	if run.Refused == nil {
+		run.Refused = map[string]string{}
+	}
+	refused, err := json.Marshal(run.Refused)
+	if err != nil {
+		return UpdateResult{}, err
+	}
+	admin, err := adminAuth(ctx, u.OpenBao)
+	if err != nil {
+		return UpdateResult{}, u.scrubbed(err, "")
+	}
+	lines := func(words []string) []byte {
+		if len(words) == 0 {
+			return nil
+		}
+		return []byte(strings.Join(words, "\n") + "\n")
+	}
+	var raw []byte
+	job := podRun{pod: updatePodName, container: "update", image: run.Image, imageEnv: "the project's default image", program: updateProgram, home: updateHome,
+		files:  map[string][]byte{"list": lines(run.File.List), "apply": lines(run.File.Apply), "names": lines(run.Names), "refused": refused},
+		login:  &podLogin{user: u.Forgejo.BotUser, prefix: updateTokenPrefix, scopes: []string{"read:repository"}, repos: []Repo{run.Repo}},
+		egress: updateEgressSpec(git.Hostname(), run.File.Egress),
+		env: []any{
+			map[string]any{"name": "HOME", "value": updateHome},
+			map[string]any{"name": "REPO_URL", "value": run.URL},
+			map[string]any{"name": "REPO_COMMIT", "value": run.Commit},
+			map[string]any{"name": "UPDATE_REFUSED", "value": upstreamSecretDir + "/refused"},
+		},
+		deadline: updateDeadline}
+	token, err := u.run(ctx, job, admin, func(ns, phase string, exit int32) error {
+		log, err := u.wholeLog(ctx, ns, job, phase, exit)
+		if err != nil {
+			return err
+		}
+		if phase != "Succeeded" {
+			return fmt.Errorf("the update pod %s with exit %d: %s%s", strings.ToLower(phase), exit,
+				strings.Join(lastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, updatePodName))
+		}
+		_, rest, ok := strings.Cut(log, updateResult+"\n")
+		body, _, done := strings.Cut(rest, updateEnd+"\n")
+		if !ok || !done {
+			return errors.New("the update pod's log holds no result between its marker lines")
+		}
+		raw, err = base64.StdEncoding.DecodeString(strings.ReplaceAll(body, "\n", ""))
+		return err
+	})
+	if err = u.scrubbed(err, token); err != nil {
+		return UpdateResult{}, err
+	}
+	res, err := decodeUpdate(raw)
+	if err != nil {
+		return UpdateResult{}, terminalError("%v", err)
+	}
+	return res, nil
+}
+
+// decodeUpdate reads the update pod's result, a gzipped tar.
+func decodeUpdate(raw []byte) (UpdateResult, error) {
+	z, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return UpdateResult{}, fmt.Errorf("the update pod's result: %w", err)
+	}
+	entries := map[string][]byte{}
+	tr := tar.NewReader(io.LimitReader(z, updateResultBytes))
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return UpdateResult{}, fmt.Errorf("the update pod's result, at most %d MiB: %w", updateResultBytes>>20, err)
+		}
+		name := path.Clean(h.Name)
+		if h.Typeflag == tar.TypeDir {
+			continue
+		}
+		if h.Typeflag != tar.TypeReg {
+			return UpdateResult{}, fmt.Errorf("the update changed %s, which is no regular file: an update writes files alone", strings.TrimPrefix(name, "files/"))
+		}
+		if entries[name], err = io.ReadAll(tr); err != nil {
+			return UpdateResult{}, fmt.Errorf("the update pod's result: %w", err)
+		}
+	}
+	res := UpdateResult{Text: string(entries["text"]), Files: map[string][]byte{}}
+	if res.Units, err = parseUnits(string(entries["units"])); err != nil {
+		return UpdateResult{}, err
+	}
+	for _, p := range nulList(entries["changed"]) {
+		if err := updatePath(p); err != nil {
+			return UpdateResult{}, err
+		}
+		b, ok := entries[path.Join("files", p)]
+		if !ok {
+			return UpdateResult{}, fmt.Errorf("the update pod's result names %s and holds no copy of it", p)
+		}
+		res.Files[p] = b
+	}
+	for _, p := range nulList(entries["gone"]) {
+		if err := updatePath(p); err != nil {
+			return UpdateResult{}, err
+		}
+		res.Gone = append(res.Gone, p)
+	}
+	return res, nil
+}
+
+func nulList(b []byte) []string {
+	return slices.DeleteFunc(strings.Split(string(b), "\x00"), func(s string) bool { return s == "" })
+}
+
+// updatePath refuses a path an update may not change: one outside the
+// repository, and one under a workflow directory, which no agent and no
+// update changes.
+func updatePath(p string) error {
+	if !insideRepo(p) {
+		return fmt.Errorf("the update changed %q, which is no path inside the repository", p)
+	}
+	for _, dir := range WorkflowDirs {
+		if strings.HasPrefix(p, dir+"/") {
+			return fmt.Errorf("the update changed %s under %s/, which no update changes: the apply command leaves %s/ as it is", p, dir, dir)
+		}
+	}
+	return nil
+}
+
+func insideRepo(p string) bool {
+	return p != "" && path.Clean(p) == p && !path.IsAbs(p) && p != ".." && !strings.HasPrefix(p, "../") && p != ".git" && !strings.HasPrefix(p, ".git/")
+}
+
+// parseUnits reads the list command's output: one JSON object per line
+// with name, from and to, and no other key.
+func parseUnits(out string) ([]Move, error) {
+	var units []Move
+	for _, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var u struct {
+			Name string `json:"name"`
+			From string `json:"from"`
+			To   string `json:"to"`
+		}
+		d := json.NewDecoder(strings.NewReader(line))
+		d.DisallowUnknownFields()
+		bad := func(why string) error {
+			return fmt.Errorf("the list command printed %q, which is no unit: %s. It prints one JSON object per line with the keys name, from and to", textutil.Truncate(line, maxUnitText), why)
+		}
+		if err := d.Decode(&u); err != nil {
+			return nil, bad(err.Error())
+		}
+		for _, f := range []struct{ key, v string }{{"name", u.Name}, {"from", u.From}, {"to", u.To}} {
+			if f.v == "" || len(f.v) > maxUnitText || strings.ContainsFunc(f.v, unicode.IsControl) {
+				return nil, bad(fmt.Sprintf("its %s is 1 to %d characters with no control character", f.key, maxUnitText))
+			}
+		}
+		if slices.ContainsFunc(units, func(m Move) bool { return m.Group == u.Name }) {
+			return nil, bad("its name is given twice")
+		}
+		if units = append(units, Move{Group: u.Name, From: u.From, To: u.To}); len(units) > maxUnits {
+			return nil, fmt.Errorf("the list command printed more than %d units", maxUnits)
+		}
+	}
+	return units, nil
+}
+
+// updateEgressSpec admits the update pod to the in-cluster forge's HTTP
+// port, the module proxy, the update file's hosts on 443, and DNS for
+// those names and gitHost, the forge's.
+func updateEgressSpec(gitHost string, hosts []string) map[string]any {
+	var names []any
+	for _, h := range hosts {
+		key := "matchName"
+		if strings.Contains(h, "*") {
+			key = "matchPattern"
+		}
+		names = append(names, map[string]any{key: h})
+	}
+	egress := []any{forgejoHTTPEgress(), athensEgress()}
+	// an empty toFQDNs would admit 443 to every destination
+	if len(names) > 0 {
+		egress = append(egress, fqdnEgress(names))
+	}
+	dns := slices.Concat(names, matchNames(gitHost), matchNames(athensHost))
+	return map[string]any{
+		"endpointSelector": map[string]any{
+			"matchLabels": map[string]string{"app.kubernetes.io/name": updatePodName},
+		},
+		"egress": append(egress, dnsEgress(dns)),
+	}
+}

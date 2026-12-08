@@ -1248,6 +1248,11 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 		_, body, _ := strings.Cut(t.Objective, "\n\n")
 		s.directories = CardOf(body).Directories
 	}
+	if t.Source == SourceAdapt {
+		if s.pins, err = r.pinFiles(ctx, repo); err != nil {
+			return SessionResult{}, named("pin files", err)
+		}
+	}
 	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
 		return SessionResult{}, named("fork", err)
 	}

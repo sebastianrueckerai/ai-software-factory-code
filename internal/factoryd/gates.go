@@ -63,9 +63,10 @@ type PolicyGate struct {
 	// Cheats is the diff's anti-cheat findings (cheats): for the agent,
 	// through the checks stage's rule.
 	Cheats []string `json:",omitempty"`
-	// Images is ParseImagesFile's findings on factory/images.yaml at the
-	// head of a pull request that changes it: for the agent, as Cheats.
-	Images []string `json:",omitempty"`
+	// FactoryFiles is the findings on factory/images.yaml and
+	// factory/update.yaml at the head of a pull request that changes them
+	// (factoryFileFindings): for the agent, as Cheats.
+	FactoryFiles []string `json:"Images,omitempty"`
 	// Unread is the finding on a diff past maxDiffRead, which no gate
 	// reads: a person approves the change (Outcome requires_approval).
 	Unread string `json:",omitempty"`
@@ -649,7 +650,7 @@ func (r *Runner) GatePolicy(ctx context.Context, taskID string, pr int64, commit
 		}
 	}
 	g.Cheats = cheats(diffFiles)
-	if g.Images, err = r.imagesFindings(ctx, repo, pr, commit, files); err != nil {
+	if g.FactoryFiles, err = r.factoryFileFindings(ctx, repo, pr, commit, files); err != nil {
 		return PolicyGate{}, err
 	}
 	if p, ok, err := r.store.ProjectByRepository(ctx, t.Repository); err != nil {
@@ -686,7 +687,7 @@ func (r *Runner) GatePolicy(ctx context.Context, taskID string, pr int64, commit
 		return PolicyGate{}, err
 	}
 	detail := map[string]any{"pr": pr, "class": g.Class, "outcome": g.Outcome,
-		"paths": g.Paths, "migrations": g.Migrations, "changed": g.Changed, "lines": g.Lines, "policy_version": v.ID, "merge_rule": g.MergeRule, "cheats": g.Cheats, "images": g.Images}
+		"paths": g.Paths, "migrations": g.Migrations, "changed": g.Changed, "lines": g.Lines, "policy_version": v.ID, "merge_rule": g.MergeRule, "cheats": g.Cheats, "images": g.FactoryFiles}
 	if g.Unread != "" {
 		detail["unread"] = g.Unread
 	}
@@ -697,34 +698,47 @@ func (r *Runner) GatePolicy(ctx context.Context, taskID string, pr int64, commit
 	return g, nil
 }
 
-// imagesFindings are ParseImagesFile's findings on factory/images.yaml at
-// the gated commit of pull request pr of repo (its head for a run that
-// passes none), among whose files it is; none where the pull request
-// removes it.
-func (r *Runner) imagesFindings(ctx context.Context, repo Repo, pr int64, commit string, files []PRFile) ([]string, error) {
-	if !slices.ContainsFunc(files, func(f PRFile) bool { return f.Filename == imagesPath }) {
-		return nil, nil
+// factoryFileFindings are the findings of the factory's files in the
+// repository, factory/images.yaml (ParseImagesFile) and factory/update.yaml
+// (ParseUpdateFile), at the gated commit of pull request pr of repo (its
+// head for a run that passes none), for each one among its files; none
+// where the pull request removes it.
+func (r *Runner) factoryFileFindings(ctx context.Context, repo Repo, pr int64, commit string, files []PRFile) ([]string, error) {
+	var out []string
+	var head *PullRequestRef
+	for _, ff := range []struct {
+		path  string
+		parse func([]byte) []string
+	}{
+		{imagesPath, func(b []byte) []string { _, f := policy.ParseImagesFile(b); return f }},
+		{policy.UpdatePath, func(b []byte) []string { _, f := policy.ParseUpdateFile(b); return f }},
+	} {
+		if !slices.ContainsFunc(files, func(f PRFile) bool { return f.Filename == ff.path }) {
+			continue
+		}
+		if head == nil {
+			st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
+			if err != nil {
+				return nil, err
+			}
+			head = &st
+		}
+		holder, err := SplitRepo(cmp.Or(head.HeadRepo, repo.String()))
+		if err != nil {
+			return nil, err
+		}
+		raw, err := r.forgejo.FileAt(ctx, holder.Owner, holder.Name, cmp.Or(commit, head.HeadSHA), ff.path)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read %s at the head: %w", ff.path, err)
+		}
+		for _, f := range ff.parse(raw) {
+			out = append(out, ff.path+" at the pull request's head: "+f)
+		}
 	}
-	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
-	if err != nil {
-		return nil, err
-	}
-	holder, err := SplitRepo(cmp.Or(st.HeadRepo, repo.String()))
-	if err != nil {
-		return nil, err
-	}
-	raw, err := r.forgejo.FileAt(ctx, holder.Owner, holder.Name, cmp.Or(commit, st.HeadSHA), imagesPath)
-	if errors.Is(err, ErrNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read %s at the head: %w", imagesPath, err)
-	}
-	_, findings := policy.ParseImagesFile(raw)
-	for i, f := range findings {
-		findings[i] = imagesPath + " at the pull request's head: " + f
-	}
-	return findings, nil
+	return out, nil
 }
 
 // GateMigration flags the pull request's schema migrations for the human's

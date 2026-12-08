@@ -3,12 +3,12 @@ package factoryd
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,7 +24,6 @@ import (
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
@@ -54,28 +53,21 @@ const (
 	upstreamTokenSweepEvery = 10 * time.Minute
 )
 
-// How long a copy pod, a bump pod and an agentdoc pod may run, how long
+// How long a copy pod, an update pod and an agentdoc pod may run, how long
 // its start may take on top of that, and the age past which a namespace or
 // token of a run is its leftover: the longest run plus 5 minutes.
 // Variables so a test shortens them.
 var (
 	upstreamDeadline   = 25 * time.Minute
-	bumpDeadline       = 15 * time.Minute
+	updateDeadline     = 15 * time.Minute
 	agentdocDeadline   = 20 * time.Minute
 	upstreamStartGrace = 2 * time.Minute
 	upstreamSweepSlack = 5 * time.Minute
 )
 
-// The bump pod's name, the file of its Secret that holds the pins the
-// store lacks after the copy, and how much of the bump pod's or the agentdoc pod's log
-// factoryd reads, which ends with the result (the bump's files are about
-// 80 KB, the map and the card flow about 1.2 MB).
-const (
-	bumpPodName    = "upstream-bump"
-	bumpRefused    = "refused.json"
-	bumpOnly       = "only"
-	resultLogBytes = 16 << 20
-)
+// How much of an update pod's or an agentdoc pod's log factoryd reads,
+// which ends with the result (the map and the card flow are about 1.2 MB).
+const resultLogBytes = 16 << 20
 
 // The agentdoc pod: its name, the prefix of its read token's name, and
 // where its program clones the document repository, relative to the code,
@@ -116,43 +108,6 @@ func agentdocEgressSpec(gitHost string) map[string]any {
 			"matchLabels": map[string]string{"app.kubernetes.io/name": agentdocPodName},
 		},
 		"egress": []any{forgejoHTTPEgress(), dnsEgress(matchNames(gitHost))},
-	}
-}
-
-// bumpFQDNs are the hosts the bump pod reaches: the copy's, whose
-// registries and release downloads the lookup reads too, and the makers'
-// APIs it lists versions from (GitHub's, the PGDG archive's), the Go
-// checksum database, which go get asks, and Docker Hub's API as the lookup names it (internal/bump
-// registryAPI), where crane names it index.docker.io.
-var bumpFQDNs = append(slices.Clone(upstreamFQDNs),
-	map[string]any{"matchName": "registry-1.docker.io"},
-	map[string]any{"matchName": "api.github.com"},
-	map[string]any{"matchName": "apt.postgresql.org"},
-	map[string]any{"matchName": "sum.golang.org"},
-)
-
-// bumpProgram is the bump pod's program: main's files at their repository
-// paths in a directory of its own, then upstream-bump over them, the pins
-// the store lacks after the copy and the one group that may move, which
-// prints its result last.
-var bumpProgram = func() string {
-	var b strings.Builder
-	b.WriteString("set -euo pipefail\nin=" + upstreamSecretDir + "\ncd \"$(mktemp -d)\"\nmkdir -p opencode-plugin\n")
-	for _, p := range bump.Files {
-		fmt.Fprintf(&b, "cp \"$in/%s\" %s\n", path.Base(p), p)
-	}
-	b.WriteString("exec upstream-bump -result -refused \"$in/" + bumpRefused + "\" -only \"$(cat \"$in/" + bumpOnly + "\")\"\n")
-	return b.String()
-}()
-
-// bumpEgressSpec admits the bump pod to bumpFQDNs by name on 443, and DNS
-// for those names: no store, no cluster.
-func bumpEgressSpec() map[string]any {
-	return map[string]any{
-		"endpointSelector": map[string]any{
-			"matchLabels": map[string]string{"app.kubernetes.io/name": bumpPodName},
-		},
-		"egress": []any{fqdnEgress(bumpFQDNs), dnsEgress(bumpFQDNs)},
 	}
 }
 
@@ -312,48 +267,6 @@ func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]stri
 	return findings, u.scrubbed(err, token)
 }
 
-// Bump runs the weekly bump's lookup, upstream-bump in the runner image,
-// over files, each path of bump.Files with main's bytes, refused, the
-// pins the store lacks after the copy with why, and only, the one group
-// that may move ("" for all), and returns what it hands back:
-// the files it changed and the pull request's text. The pod holds no
-// login, since the lookup writes nothing to the store, and reaches the
-// makers' hosts of bumpFQDNs alone.
-func (u *UpstreamPod) Bump(ctx context.Context, files map[string][]byte, refused map[string]string, only string) (bump.Result, error) {
-	var res bump.Result
-	if refused == nil {
-		refused = map[string]string{}
-	}
-	in := maps.Clone(files)
-	var err error
-	if in[bumpRefused], err = json.Marshal(refused); err != nil {
-		return res, err
-	}
-	in[bumpOnly] = []byte(only)
-	job := podRun{pod: bumpPodName, container: "bump", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: bumpProgram, files: in, egress: bumpEgressSpec(),
-		env: []any{
-			map[string]any{"name": "GOTOOLCHAIN", "value": "local"},
-			// the lookup reads the outside world's latest, so its go get
-			// overrides the image's Athens proxy and its sumdb
-			map[string]any{"name": "GOPROXY", "value": "https://proxy.golang.org"},
-			map[string]any{"name": "GOSUMDB", "value": "sum.golang.org"},
-		},
-		deadline: bumpDeadline}
-	_, err = u.run(ctx, job, AdminAuth{}, func(ns, phase string, exit int32) error {
-		log, err := u.wholeLog(ctx, ns, job, phase, exit)
-		if err != nil {
-			return err
-		}
-		if phase != "Succeeded" {
-			return fmt.Errorf("the bump pod %s with exit %d: %s%s", strings.ToLower(phase), exit,
-				strings.Join(lastLines(log, upstreamReasonLines), " | "), u.state(ctx, ns, bumpPodName))
-		}
-		res, err = bump.DecodeResult(log)
-		return err
-	})
-	return res, u.scrubbed(err, "")
-}
-
 // wholeLog is the ended pod of job's log, at most resultLogBytes of it:
 // what its program printed and the result it ends with.
 func (u *UpstreamPod) wholeLog(ctx context.Context, ns string, job podRun, phase string, exit int32) (string, error) {
@@ -497,14 +410,15 @@ func (u *UpstreamPod) scrub(s, secret string) string {
 
 // podRun is one run of a pod: its name, image and the variable that pins
 // it, program and the files it reads, the egress its policy admits, its
-// env and its bound, and the token it holds, nil for none.
+// env and its bound, the token it holds, nil for none, and where its home
+// directory is mounted, /home/runner when empty.
 type podRun struct {
-	pod, container, image, imageEnv, program string
-	files                                    map[string][]byte
-	login                                    *podLogin
-	egress                                   map[string]any
-	env                                      []any
-	deadline                                 time.Duration
+	pod, container, image, imageEnv, program, home string
+	files                                          map[string][]byte
+	login                                          *podLogin
+	egress                                         map[string]any
+	env                                            []any
+	deadline                                       time.Duration
 }
 
 // podLogin is the token a run mints for its pod and revokes at its end:
@@ -517,9 +431,10 @@ type podLogin struct {
 }
 
 // runLogins are the users and name prefixes of the tokens runs mint: the
-// copy's package token and the agentdoc pod's read token of the bot.
+// copy's package token and the read tokens of the bot of the agentdoc pod
+// and the update pod.
 func (u *UpstreamPod) runLogins() []podLogin {
-	return []podLogin{{user: UpstreamUser, prefix: upstreamTokenPrefix}, {user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix}}
+	return []podLogin{{user: UpstreamUser, prefix: upstreamTokenPrefix}, {user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix}, {user: u.Forgejo.BotUser, prefix: updateTokenPrefix}}
 }
 
 // run runs job in a namespace of its own and hands the ended pod to read,
@@ -795,7 +710,7 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 				"volumeMounts": []any{
 					map[string]any{"name": "login", "mountPath": upstreamSecretDir, "readOnly": true},
 					map[string]any{"name": "tmp", "mountPath": "/tmp"},
-					map[string]any{"name": "home", "mountPath": "/home/runner"},
+					map[string]any{"name": "home", "mountPath": cmp.Or(job.home, "/home/runner")},
 				},
 				"securityContext": ciSecurityContext(),
 			}},

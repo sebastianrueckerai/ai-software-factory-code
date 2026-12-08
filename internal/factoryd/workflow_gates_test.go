@@ -1009,7 +1009,7 @@ func TestWorkflowImagesFindingsGoBackToTheAgent(t *testing.T) {
 	finding := `factory/images.yaml at the pull request's head: image "video": declares no tool: apt or upstream needs an entry, or the image equals the base image`
 	g := newGateHarness(t)
 	g.gateSeq = []PolicyGate{
-		{Class: "normal", Outcome: policy.OutcomeRequiresApproval, PolicyVersion: 7, Images: []string{finding}},
+		{Class: "normal", Outcome: policy.OutcomeRequiresApproval, PolicyVersion: 7, FactoryFiles: []string{finding}},
 		{Class: "normal", Outcome: policy.OutcomeRequiresApproval, PolicyVersion: 7},
 	}
 	g.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))

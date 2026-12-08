@@ -15,12 +15,12 @@ import (
 // SourceRoutine is the source of a card a routine's run files.
 const SourceRoutine = "routine"
 
-// SourceBump is the source of the card a run of a routine of pass bump
+// SourceBump is the source of the card a run of a routine of pass update
 // files with the bump's pull request (bumpPass): a factory pull request's
 // card, which no session works on.
 const SourceBump = "bump"
 
-// SourceAdapt is the source of the card a run of a routine of pass bump
+// SourceAdapt is the source of the card a run of a routine of pass update
 // files for a group a trial dropped: an ordinary card, whose branch holds
 // the group's move and whose session adapts the code to it. The push rules
 // keep its session off the pin files (RefusePinChange).

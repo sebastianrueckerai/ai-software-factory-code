@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 )
@@ -280,16 +279,6 @@ func RefuseMisnamedMigrations(g PushGit, globs []string, own, base, head string)
 		if !migrationName.MatchString(path.Base(p)) {
 			return fmt.Errorf("%w: migration %s is misnamed: <UTC yyyymmddhhmmss>_<slug>.sql, never the next number", ErrPushRefused, p)
 		}
-	}
-	return nil
-}
-
-// PinFilesOf are the files a session of card t may not change: the pin
-// files of an adapt card, whose branch holds the move the session adapts the
-// code to, none for any other card.
-func PinFilesOf(t Task) []string {
-	if t.Source == SourceAdapt {
-		return bump.PinFiles
 	}
 	return nil
 }

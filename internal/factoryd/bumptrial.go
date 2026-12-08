@@ -13,7 +13,6 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -58,20 +57,27 @@ const (
 
 // The comments of a card the run closes at the end of its wait.
 const (
-	bumpCardClosed  = "No decision came before the bump's next run. The factory closes this card and its pull request, and the next run tries every group again."
-	bumpTrialClosed = "No decision came within the bump's day. The factory closes this card and its pull request, and main keeps the old version. The next run tries the group again."
+	bumpCardClosed  = "No decision came before the update's next run. The factory closes this card and its pull request, and the next run tries every unit again."
+	bumpTrialClosed = "No decision came within the update's day. The factory closes this card and its pull request, and main keeps the old version. The next run tries the unit again."
 )
 
-// BumpFiled is a bump card as it was filed: its task, issue and pull
-// request, the moves of its pull request (every group's on the combined
-// card, its one group's on a trial), and the groups that wait for a
-// line. Skip says why no card was filed: the lookup moved nothing.
+// BumpFiled is an update card as it was filed: its task, issue and pull
+// request, and the moves of its pull request (every unit's on the
+// combined card, its one unit's on a trial). Skip says why no card was
+// filed: the update moved nothing.
 type BumpFiled struct {
 	TaskID    string
 	Issue, PR int64
-	Moves     []bump.Move
-	Waiting   []string `json:",omitempty"`
-	Skip      string   `json:",omitempty"`
+	Moves     []Move
+	Skip      string `json:",omitempty"`
+}
+
+// Move is one unit's move in an update: the unit's name as the project's
+// list command prints it, and its version before and after.
+type Move struct {
+	Group string `json:"group"`
+	From  string `json:"from"`
+	To    string `json:"to"`
 }
 
 // BumpRun is what a bump run's loop works from: the run, its combined
@@ -150,7 +156,7 @@ func endOf(c BumpCard) string {
 // issue and pull request, its end, the card as it ended, and why it was
 // not tried or moved nothing.
 type BumpTried struct {
-	Move      bump.Move
+	Move      Move
 	Issue, PR int64 `json:",omitempty"`
 	End       string
 	Card      BumpCard   `json:",omitzero"`
@@ -223,7 +229,7 @@ func bumpLoop(ctx workflow.Context, in RoutineRunInput, b BumpRun) error {
 			}
 			rep.SpentEUR += tr.Card.SpentEUR
 			if tr.End = endOf(tr.Card); tr.End == trialMainRed {
-				stop = "main is red, so the run tried no further group"
+				stop = "main is red, so the run tried no further unit"
 			}
 			if tr.End == trialDropped && b.AdaptCards > 0 {
 				if tr.Why = runRoom(ctx, b, rep.SpentEUR); tr.Why == "" && adapted >= b.AdaptCards {
@@ -306,7 +312,7 @@ func (t *taskRun) bumpRed(failed []FailedCheck) verdict {
 	if err := workflow.ExecuteActivity(t.short, ActivityBumpRed, t.taskID, failed).Get(t.ctx, nil); err != nil {
 		return verdict{final: "failed", reason: "record the red checks: " + errMessage(err)}
 	}
-	return verdict{final: "closed", reason: fmt.Sprintf("the checks %s failed after one re-run, so the factory closes the pull request, and the bump's run reports what comes next", checkNames(failed))}
+	return verdict{final: "closed", reason: fmt.Sprintf("the checks %s failed after one re-run, so the factory closes the pull request, and the update's run reports what comes next", checkNames(failed))}
 }
 
 // BumpRed records failed, the checks of bump card taskID still red after
@@ -344,10 +350,10 @@ func detailOf(e Event, key string, v any) error {
 // the EventBumpFiled of its ID on project p.
 func (r *Runner) recordBumpFiled(ctx context.Context, p Project, f BumpFiled) error {
 	if r.timeline == nil || r.timeline.Events == nil {
-		return errors.New("the bump's filing: this factoryd records no events")
+		return errors.New("the update's filing: this factoryd records no events")
 	}
 	_, err := r.timeline.Events.Record(ctx, Event{Repository: p.Repository, TaskID: f.TaskID, Kind: EventBumpFiled, Actor: FactoryDecider, Via: ViaFactoryd,
-		Detail: map[string]any{"filed": BumpFiled{Moves: f.Moves, Waiting: f.Waiting}}})
+		Detail: map[string]any{"filed": BumpFiled{Moves: f.Moves}}})
 	return err
 }
 
@@ -495,7 +501,7 @@ func (rep BumpReport) drops(at time.Time) []BumpDrop {
 // tried it alone, and its checks still red after their one re-run. Main
 // keeps the group's old version. At is when the run recorded it.
 type BumpDrop struct {
-	bump.Move
+	Move
 	PR     int64
 	Checks []FailedCheck
 	At     time.Time
@@ -509,10 +515,10 @@ func onMainOnly(red []FailedCheck) bool {
 
 // retried are the drops of drops whose group moves to the dropped version
 // again in moves.
-func retried(moves []bump.Move, drops []BumpDrop) []BumpDrop {
+func retried(moves []Move, drops []BumpDrop) []BumpDrop {
 	var out []BumpDrop
 	for _, d := range drops {
-		if slices.ContainsFunc(moves, func(m bump.Move) bool { return m.Group == d.Group && m.To == d.To }) {
+		if slices.ContainsFunc(moves, func(m Move) bool { return m.Group == d.Group && m.To == d.To }) {
 			out = append(out, d)
 		}
 	}
@@ -533,10 +539,9 @@ func triedAgain(again []BumpDrop) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// bumpNote is the note of a bump run that filed its combined card: the
-// groups that moved, the groups that wait for a line, and the versions
-// tried again.
-func bumpNote(moved []bump.Move, waiting []string, again []BumpDrop) string {
+// bumpNote is the note of an update run that filed its combined card: the
+// units that moved and the versions tried again.
+func bumpNote(moved []Move, again []BumpDrop) string {
 	var parts []string
 	add := func(head string, lines []string) {
 		if len(lines) > 0 {
@@ -548,10 +553,9 @@ func bumpNote(moved []bump.Move, waiting []string, again []BumpDrop) string {
 		a = append(a, moveText(d.Move))
 	}
 	add("moved ", bumpMovesText(moved))
-	add("waiting for a line: ", waiting)
 	add("tried again by one run of the checks, with no session: ", a)
 	if len(parts) == 0 {
-		return "moved no group"
+		return "moved no unit"
 	}
 	return strings.Join(parts, "; ")
 }
@@ -559,7 +563,7 @@ func bumpNote(moved []bump.Move, waiting []string, again []BumpDrop) string {
 // moveText is move m as a report names it: the group, or the pin of a
 // line of no group without its version, then its versions, or a new digest
 // at the same version.
-func moveText(m bump.Move) string {
+func moveText(m Move) string {
 	name, _ := strings.CutSuffix(m.Group, m.From)
 	name = cmp.Or(strings.TrimRight(name, " :"), m.Group)
 	if m.From == m.To {
@@ -569,7 +573,7 @@ func moveText(m bump.Move) string {
 }
 
 // bumpMovesText is each of moves as moveText names it.
-func bumpMovesText(moves []bump.Move) []string {
+func bumpMovesText(moves []Move) []string {
 	out := make([]string, len(moves))
 	for i, m := range moves {
 		out[i] = moveText(m)
@@ -621,11 +625,11 @@ func (rep BumpReport) note() string {
 	case trialMerged:
 		return fmt.Sprintf("pull request #%d merged: ", rep.Card.PR) + strings.Join(bumpMovesText(rep.Card.Moves), ", ")
 	case trialMainRed:
-		return fmt.Sprintf("the checks of #%d failed after one re-run and fail on main too: main is red, so no group was tried alone", rep.Card.PR)
+		return fmt.Sprintf("the checks of #%d failed after one re-run and fail on main too: main is red, so no unit was tried alone", rep.Card.PR)
 	case trialNoDecision:
 		return fmt.Sprintf("#%d got no decision before the next run, so the factory closed it", rep.Card.PR)
 	case trialEnded:
-		return fmt.Sprintf("card #%d ended %s with no merge, so no group was tried alone", rep.Card.Issue, rep.End.Status)
+		return fmt.Sprintf("card #%d ended %s with no merge, so no unit was tried alone", rep.Card.Issue, rep.End.Status)
 	}
 	var parts []string
 	for _, e := range endWords {
@@ -639,7 +643,7 @@ func (rep BumpReport) note() string {
 			parts = append(parts, e.words+": "+strings.Join(groups, ", "))
 		}
 	}
-	return fmt.Sprintf("the checks of #%d failed after one re-run, so each group was tried alone: ", rep.Card.PR) + strings.Join(parts, "; ")
+	return fmt.Sprintf("the checks of #%d failed after one re-run, so each unit was tried alone: ", rep.Card.PR) + strings.Join(parts, "; ")
 }
 
 // Text is rep as the report a human reads in the inbox, under title, the
@@ -651,16 +655,16 @@ func (rep BumpReport) Text(title string) string {
 	fmt.Fprintf(&b, "%s %s, run %d.\n\n", NothingForYou, title, rep.Run)
 	switch endOf(rep.End) {
 	case trialMerged:
-		fmt.Fprintf(&b, "Pull request #%d moved every group, and it merged.\n", rep.Card.PR)
+		fmt.Fprintf(&b, "Pull request #%d moved every unit, and it merged.\n", rep.Card.PR)
 		writeLines(&b, "Moved", bumpMovesText(rep.Card.Moves))
 	case trialMainRed:
-		fmt.Fprintf(&b, "The checks %s of pull request #%d, which moved every group, failed after one re-run, and they fail on main too. Main is red, which no group caused, so the factory closed the pull request and tried no group alone. The next bump tries every group again.\n", quoted(rep.End.Checks), rep.Card.PR)
+		fmt.Fprintf(&b, "The checks %s of pull request #%d, which moved every unit, failed after one re-run, and they fail on main too. Main is red, which no unit caused, so the factory closed the pull request and tried no unit alone. The next update tries every unit again.\n", quoted(rep.End.Checks), rep.Card.PR)
 	case trialNoDecision:
-		fmt.Fprintf(&b, "Pull request #%d, which moved every group, got no decision before the bump's next run. The factory closed it and tried no group alone. The next bump tries every group again.\n", rep.Card.PR)
+		fmt.Fprintf(&b, "Pull request #%d, which moved every unit, got no decision before the update's next run. The factory closed it and tried no unit alone. The next update tries every unit again.\n", rep.Card.PR)
 	case trialEnded:
-		fmt.Fprintf(&b, "Card #%d of pull request #%d, which moved every group, ended %s with no merge, and no check failed. The factory tried no group alone.\n", rep.Card.Issue, rep.Card.PR, rep.End.Status)
+		fmt.Fprintf(&b, "Card #%d of pull request #%d, which moved every unit, ended %s with no merge, and no check failed. The factory tried no unit alone.\n", rep.Card.Issue, rep.Card.PR, rep.End.Status)
 	default:
-		fmt.Fprintf(&b, "The checks %s of pull request #%d, which moved every group, failed after one re-run. The factory closed it and tried each group alone on the current main, each on its own card, one after the other.\n", checkNames(rep.End.Checks), rep.Card.PR)
+		fmt.Fprintf(&b, "The checks %s of pull request #%d, which moved every unit, failed after one re-run. The factory closed it and tried each unit alone on the current main, each on its own card, one after the other.\n", checkNames(rep.End.Checks), rep.Card.PR)
 	}
 	lines := map[string][]string{}
 	for _, t := range rep.Tried {
@@ -695,11 +699,10 @@ func (rep BumpReport) Text(title string) string {
 		{trialNoDecision, "No decision within the run's day, so main keeps the old version"},
 		{trialEnded, "Ended with no merge, so main keeps the old version"},
 		{trialNothing, "Nothing to move on the current main"},
-		{trialUntried, "Not tried, so the next bump tries them"},
+		{trialUntried, "Not tried, so the next update tries them"},
 	} {
 		writeLines(&b, part.head, lines[part.end])
 	}
-	writeLines(&b, "A group moves only to a version that each of its lines has. These groups wait for a line", rep.Card.Waiting)
 	if rep.BudgetEUR > 0 {
 		fmt.Fprintf(&b, "\nThe run's cards spent %s EUR of its budget of %s EUR.\n", textutil.EUR(rep.SpentEUR), textutil.EUR(rep.BudgetEUR))
 	}
