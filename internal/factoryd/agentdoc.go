@@ -58,7 +58,7 @@ func AgentDocDirectAnswer(id string) string {
 	case "holdout-proposer":
 		return `{"holdouts":[]}`
 	case "proof-judgment":
-		return `{"proofs":[{"proof":"c1","judgment":"can_pass","reason":"The card f1 changes internal/foo, where the counter lives."}]}`
+		return `{"proofs":[{"proof":"c1","judgment":"can_pass","reason":"The card f1 changes internal/foo, where the counter lives."},{"proof":"holdout-2","judgment":"can_pass","reason":"The outline plans the log in round 2, and keys.Log comes with it."}]}`
 	case "follow-liveness":
 		return `{"ok":true}`
 	case "model-review":
@@ -489,7 +489,10 @@ func agentDocProofJudgment(ctx context.Context, gwURL string, v policy.Version, 
 	c := p.Criteria[0]
 	rows := []PlanProof{{Idx: 1, Round: 1, ID: c.ID, Origin: ProofOriginCriterion, Criterion: c.ID, Claim: c.Claim, Inputs: c.Inputs, Expected: c.Expected,
 		State: ProofStored, Path: "proofs/c1/c1_test.go", Suite: "./proofs/c1", Name: "TestC1", Code: "package c1",
-		Result: proofFailed, Output: "want 1, got 0"}}
+		Result: proofFailed, Output: "want 1, got 0"}, {Idx: 2, Round: 1, ID: "h1", Origin: ProofOriginHoldout, Claim: "the log names each skipped row",
+		State: ProofStored, Path: "proofs/h1/h1_test.go", Suite: "./proofs/h1", Name: "TestH1", Code: "package h1",
+		Result: proofMissing, Output: "undefined: keys.Log", Flag: ProofFlagUnrunnable}}
+	p.Outline = []string{"round 2: the log of skipped rows"}
 	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
 	if _, err := r.askJudgment(ctx, agentDocCard(), p, rows, alias); err != nil {
 		return nil, err
@@ -634,11 +637,12 @@ func agentDocLife() CardDigest {
 type agentDocEditStore struct {
 	EditStore
 	steps []CaseStep
+	ask   CaseAsk
 }
 
 func (s agentDocEditStore) CaseSteps(context.Context, int64) ([]CaseStep, error) { return s.steps, nil }
 
-func (s agentDocEditStore) CaseAskOf(context.Context, Case) (CaseAsk, error) { return CaseAsk{}, nil }
+func (s agentDocEditStore) CaseAskOf(context.Context, Case) (CaseAsk, error) { return s.ask, nil }
 
 // agentDocCardEditor drives the card editor on a check-in's stop that a
 // rung handed up.
@@ -656,7 +660,11 @@ func agentDocCardEditor(ctx context.Context, gwURL string, v policy.Version, hc 
 	w := &CardEditor{Store: store, Model: m, Current: func() policy.Version { return v },
 		CardDigest: func(context.Context, string) (CardDigest, error) { return agentDocLife(), nil }}
 	t := agentDocCard()
-	facts, err := w.editFacts(ctx, c, t, CaseFace(c, t, CaseAsk{}))
+	ask := CaseAsk{Detail: map[string]any{"preselected": map[string]any{"action": ActReplan}, "recommended_by": "factory agent",
+		"recommendation": "The counter is the card's work, and the importer change belongs to no card."}}
+	store.ask = ask
+	w.Store = store
+	facts, err := w.editFacts(ctx, c, t, CaseFace(c, t, ask))
 	if err != nil {
 		return nil, err
 	}

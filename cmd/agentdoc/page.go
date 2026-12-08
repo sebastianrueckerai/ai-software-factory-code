@@ -69,6 +69,9 @@ func page(a Agent, sha, policyCommit string, syms *symbolTable, rec agentdoc.Rec
 	md.WriteString(pageDiagram(d.agent.ID))
 	md.WriteString("\n```\n\n")
 	d.writeRequest(&md, spans)
+	for _, name := range agentdoc.UnknownNames(b, spans) {
+		d.fail("%s: the prompt names `%s`, which is no tool, field or value of its request", a.ID, name)
+	}
 	d.writeTools(&md, spans)
 	d.writeBehind(&md)
 	md.WriteString(d.footer())

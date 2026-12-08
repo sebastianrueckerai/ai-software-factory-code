@@ -209,6 +209,12 @@ func (s *stackRecorder) walkNames(fn string) []string {
 	return out
 }
 
+// captureVersion is the policy every in-process capture runs on: one class
+// whose steps all name a model alias.
+var captureVersion = policy.Version{Commit: "fixture", Tree: policy.Tree{Document: policy.Document{Version: 1,
+	Classes: map[string]policy.Class{"coder": {ReviewModel: "big", SupervisorModel: "big", AuditModel: "big", CheckinModel: "big", VisionModel: "vision"}},
+	Limits:  policy.Limits{SupervisorTimeout: 10 * time.Second}}}}
+
 // stackOf runs a's capture against the fake gateway and answers every
 // function its model call ran through.
 func stackOf(t *testing.T, a Agent) map[string]bool {
@@ -221,10 +227,7 @@ func stackOf(t *testing.T, a Agent) map[string]bool {
 	rec := &stackRecorder{module: module, funcs: map[string]bool{}}
 	g := agentdoc.NewGateway(a.Answer(a.ID))
 	defer g.Close()
-	v := policy.Version{Commit: "fixture", Tree: policy.Tree{Document: policy.Document{Version: 1,
-		Classes: map[string]policy.Class{"coder": {ReviewModel: "big", SupervisorModel: "big", AuditModel: "big", CheckinModel: "big", VisionModel: "vision"}},
-		Limits:  policy.Limits{SupervisorTimeout: 10 * time.Second}}}}
-	if _, err := a.Capture(context.Background(), a.ID, g.URL, v, &http.Client{Transport: rec}); err != nil {
+	if _, err := a.Capture(context.Background(), a.ID, g.URL, captureVersion, &http.Client{Transport: rec}); err != nil {
 		t.Fatalf("%s: capture: %v", a.ID, err)
 	}
 	return rec.funcs
