@@ -37,7 +37,7 @@ func TestAnswerToolsCarryTheLimits(t *testing.T) {
 	review := prompts.AnswerTool(reflect.TypeFor[ReviewAnswer]())
 	audit := prompts.AnswerTool(reflect.TypeFor[AuditAnswer]())
 	gate := prompts.AnswerTool(reflect.TypeFor[GateDecisionAnswer]())
-	caseBrief := prompts.AnswerTool(reflect.TypeFor[CaseBriefAnswer]())
+	edit := prompts.AnswerTool(reflect.TypeFor[CardEditAnswer]())
 	for name, tc := range map[string]struct {
 		got  map[string]any
 		key  string
@@ -49,8 +49,9 @@ func TestAnswerToolsCarryTheLimits(t *testing.T) {
 		"audit file":          {property(t, audit, "findings", "file"), "maxLength", 500},
 		"gate diagnosis":      {property(t, gate, "diagnosis"), "maxLength", 1000},
 		"gate recommendation": {property(t, gate, "recommendation"), "maxLength", 1000},
-		"case happened":       {property(t, caseBrief, "happened"), "maxLength", 159},
-		"case left":           {property(t, caseBrief, "left"), "maxLength", 79},
+		"edit headline":       {property(t, edit, "headline"), "maxLength", 110},
+		"edit summary":        {property(t, edit, "summary"), "maxLength", 600},
+		"edit detail":         {property(t, edit, "detail"), "maxLength", 4000},
 	} {
 		if tc.got[tc.key] != tc.want {
 			t.Errorf("%s: %s = %v, want %d", name, tc.key, tc.got[tc.key], tc.want)
@@ -88,7 +89,7 @@ func TestNoJSONMode(t *testing.T) {
 // does.
 func TestNoPromptSpellsJSON(t *testing.T) {
 	for _, step := range []string{"model-review", "model-review-part", "security-audit", "security-audit-part", "gate-supervisor", "delta-planner",
-		"holdout-proposer", "judgement", "answer-screener", "brief-writer", "case-brief-writer", "plan-namer", "follow-liveness"} {
+		"holdout-proposer", "judgement", "answer-screener", "card-editor", "plan-namer", "follow-liveness"} {
 		var p prompts.Prompt
 		for _, r := range prompts.Registered() {
 			if r.Step == step {

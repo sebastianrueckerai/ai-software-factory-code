@@ -62,6 +62,8 @@ type openedView struct {
 type askBlock struct {
 	Question, Why template.HTML
 	Story         []storyLine
+	// Detail is the card editor's detail, in its fold
+	Detail template.HTML
 	// Words are the writers' words too long for the story, each whole
 	// in a fold of its own
 	Words        []ownWords
@@ -253,6 +255,9 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 		}
 		o.Ask = c.askOf(ctx, v, k, &o.Face, row.Face, seen)
 		o.Ask.Position, o.Ask.Of = row.At, row.Of
+		if row.Face.Edited {
+			o.Summary = c.linkRefs(ctx, v, k.Repository, row.Face.Summary)
+		}
 		if p, ok := factoryd.PromiseOn(row.Case); ok && !factoryd.PromiseFits(p.Promise) {
 			// a promise in a plan's own words too long for the story
 			o.Ask.Words = append(o.Ask.Words, ownWords{Title: "The promise in the plan's words", Hint: fmt.Sprintf("%d words", len(strings.Fields(p.Promise))),
@@ -465,12 +470,29 @@ func (cs caseSet) holds(t factoryd.Task) bool { return len(cs.byCard[t.ID]) > 0 
 // reader's zone. A planned line that only names the
 // card's title, which the opened card's head shows, stays out. A question
 // that is the card's title and a why that is the card's own stand once, in
-// head, as the factory's words with their terms marked.
+// head, as the factory's words with their terms marked. On a face the
+// card editor wrote, the headline stands as the question with no why, the
+// story is what the card spent, each quoted text stands whole in a fold of
+// its own under its writer, and the detail has its own fold.
 func (c *Console) askOf(ctx context.Context, v *boardView, k card, head *faceView, face factoryd.Face, seen map[string]int) *askBlock {
 	a := &askBlock{}
 	bare := func(t string) string { return strings.TrimRight(strings.TrimSpace(t), ".?!") }
 	said := func(text string) template.HTML {
 		return timed(c.factoryText(ctx, v, k.Repository, text, seen), face.Moments)
+	}
+	if face.Edited {
+		a.Question = said(face.Ask)
+		if face.Money != "" {
+			a.Story = append(a.Story, storyLine{Lead: said(face.Money)})
+		}
+		a.Detail = said(face.Detail)
+		for _, line := range []string{face.Story.Planned, face.Story.Happened, face.Story.Left, face.Story.View, face.Story.Reason} {
+			if lead, words, ok := factoryd.QuotedLine(line); ok {
+				writer, what := factoryd.QuotedWriter(lead)
+				a.Words = append(a.Words, ownWords{Title: writer + "'s " + what, Hint: fmt.Sprintf("%d words", len(strings.Fields(words))), Text: words})
+			}
+		}
+		return a
 	}
 	if bare(face.Ask) == bare(k.Title) {
 		head.title(said(k.Title), k.Title)

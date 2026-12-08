@@ -942,22 +942,6 @@ func imageWaitLine(f Facts) string {
 	return "It waited 24 hours for its image, then stopped."
 }
 
-// writerLines is story s with the lines case c's writer wrote in words
-// where it wrote them, whole: what stopped the card after the money line,
-// and what is left of the work before the findings and the price. CaseFace
-// alone adds them, to the story the register composed.
-func writerLines(s Story, c Case) Story {
-	// a line the story holds already, as a row stored it, stands once
-	if h := line(c.Brief); h != "" && !strings.Contains(s.Happened, h) {
-		s.Happened = both(firstSentence(s.Happened), h)
-	}
-	if l := line(c.BriefDetail); l != "" && !strings.Contains(s.Left, l) {
-		// the answer ladder holds l to writerLeftMax and its slack, which fit
-		s.Left = strings.TrimSpace(l + " " + s.Left)
-	}
-	return s
-}
-
 func spentLine(f Facts) string {
 	switch {
 	case f.Attempts == 0 && f.BudgetEUR == 0:
@@ -2726,4 +2710,13 @@ func spanWords(d time.Duration) string {
 		return plural(h, "hour")
 	}
 	return plural(h, "hour") + " and " + plural(m, "minute")
+}
+
+// cut is s cut to n characters, marked "…" when cut.
+func cut(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
 }

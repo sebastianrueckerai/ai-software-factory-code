@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"unicode/utf8"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -347,55 +347,42 @@ func TestTheLastSessionClaimsNoFixItsGateHasNotJudged(t *testing.T) {
 	}
 }
 
-// The case writer writes only what the facts cannot: what stopped the card
-// and what is left, in words. The card puts the money line before the
-// writer's stop and the findings and the price after its words.
-func TestTheWritersWordsStandBesideTheNumbers(t *testing.T) {
+// The card editor's edit of the newest ask stands over the composed face:
+// the headline is the ask, no why line stands, the summary and the detail
+// are the edit's, each offer's effect is the edit's sentence for it, the
+// money line is what the card spent, and the story keeps only texts quoted
+// under their writer. An edit of an older ask leaves the composed face.
+func TestAnEditStandsOverTheComposedFace(t *testing.T) {
 	x := fixture(t, facefixtures.GroupCase, string(factoryd.CaseCheckinHuman))
 	c := *x.fx.Case
-	c.Brief, c.BriefDetail = "The check found that the card keeps the snapshots in Postgres, which the plan rules out.", "Where the snapshots live is still open."
+	composed := factoryd.CaseFace(c, x.fx.Task, *x.fx.Ask)
+	effects := map[string]string{}
+	for i, o := range composed.Offers {
+		effects[o.Value] = fmt.Sprintf("Choice %d starts a new step.", i+1)
+	}
+	c.Edit = &factoryd.CardEdit{Headline: "The nightly snapshots live in Postgres, which the plan rules out.",
+		Summary: "The card was to keep the nightly snapshots.", Effects: effects, Detail: "Where the snapshots live is still open.", AskAt: x.fx.Ask.At}
 	face := factoryd.CaseFace(c, x.fx.Task, *x.fx.Ask)
-	want := factoryd.Story{Planned: "This card builds “Board export: keep the nightly snapshots in Postgres”.",
-		Happened: "It spent 1.12 of 2.00 EUR in 1 session. The check found that the card keeps the snapshots in Postgres, which the plan rules out.",
-		Left:     "Where the snapshots live is still open. No finding is open, and the checks are green. One more session costs about 0.48 EUR."}
-	if got := face.Story; got.Planned != want.Planned || got.Happened != want.Happened || got.Left != want.Left {
-		t.Errorf("the story is\n %q\n %q\n %q\nwant\n %q\n %q\n %q", got.Planned, got.Happened, got.Left, want.Planned, want.Happened, want.Left)
+	if face.Ask != c.Edit.Headline || face.Why != "" || face.Summary != c.Edit.Summary || face.Detail != c.Edit.Detail || !face.Edited ||
+		face.Money != "It spent 1.12 of 2.00 EUR in 1 session." {
+		t.Errorf("ask %q, why %q, summary %q, detail %q, money %q; want the edit's levels and the money line", face.Ask, face.Why, face.Summary, face.Detail, face.Money)
 	}
-	// a face stored after the writer wrote, as a refused press or a re-ask
-	// stores it, shows the writer's lines once
-	stored := maps.Clone(x.fx.Ask.Detail)
-	maps.Copy(stored, factoryd.FaceKeys(factoryd.FaceOf(c, x.facts)))
-	if got := factoryd.CaseFace(c, x.fx.Task, factoryd.CaseAsk{At: x.fx.Ask.At, Detail: stored}).Story; got.Happened != want.Happened || got.Left != want.Left {
-		t.Errorf("stored after the writer wrote, the story is\n %q\n %q\nwant\n %q\n %q", got.Happened, got.Left, want.Happened, want.Left)
+	if len(face.Offers) != len(composed.Offers) || len(face.Offers) == 0 {
+		t.Fatalf("offers %v, want the composed %v", face.Offers, composed.Offers)
 	}
-}
-
-// The writer's left line, within its bound's slack, stands whole beside
-// the longest left line the card composes: 86 runes, a space and 152 make
-// 239, within the story's 240. A row stored with the writer's lines in it, as the base
-// stored them, shows each line once.
-func TestTheWritersLeftStandsWholeBesideTheNumbers(t *testing.T) {
-	var ids []string
-	for i := range 999 {
-		ids = append(ids, factoryd.FindingID(fmt.Sprint(i)))
+	for i, o := range face.Offers {
+		if want := fmt.Sprintf("Choice %d starts a new step.", i+1); o.Effect != want || o.Label != composed.Offers[i].Label {
+			t.Errorf("offer %d: %q / %q, want %q / %q", i, o.Label, o.Effect, composed.Offers[i].Label, want)
+		}
 	}
-	l := "Where the nightly snapshots live is open: Postgres, or the object store the plan sets."
-	c := factoryd.Case{Kind: factoryd.CaseCheckinHuman, BriefDetail: l}
-	f := factoryd.Facts{CaseFacts: factoryd.CaseFacts{Kind: factoryd.CaseCheckinHuman, Attempts: 9, BudgetEUR: 20000, SpentEUR: 14, LeftEUR: 19986, FloorEUR: 0.3,
-		CeilingEUR: 40000, Head: "h2", Checks: "red", Findings: ids, ReviewFindings: ids,
-		LastSession: &factoryd.LastSessionFacts{CostEUR: 9999.99, Pushed: true, Audit: ids[:1]}},
-		Card: factoryd.Task{Kind: "agent", Objective: "Keep the nightly snapshots"}}
-	got := factoryd.CaseFace(c, f.Card, factoryd.CaseAsk{Detail: factoryd.FaceKeys(factoryd.FaceOf(c, f))}).Story.Left
-	want := l + " 999 findings are open, and the checks failed. The review and the audit have not checked the newest change yet. One more session costs about 9999.99 EUR."
-	if got != want || utf8.RuneCountInString(l) != 86 || utf8.RuneCountInString(got) != 239 {
-		t.Errorf("left\n %q\nwant\n %q", got, want)
+	for _, l := range []string{face.Story.Planned, face.Story.Happened, face.Story.Left, face.Story.View, face.Story.Reason} {
+		if _, _, quoted := factoryd.QuotedLine(l); l != "" && !quoted {
+			t.Errorf("the edited story holds the composed line %q", l)
+		}
 	}
-	h, l := "The check found that the card keeps the snapshots in Postgres.", "Where the snapshots live is still open."
-	c.Brief, c.BriefDetail = h, l
-	stored := factoryd.FaceKeys(factoryd.FaceOf(c, f))
-	stored["story"] = factoryd.Story{Planned: "This card builds “Keep the nightly snapshots”.", Happened: h, Left: l}
-	if s := factoryd.CaseFace(c, f.Card, factoryd.CaseAsk{Detail: stored}).Story; s.Happened != h || s.Left != l {
-		t.Errorf("a base row shows %q / %q, want %q / %q", s.Happened, s.Left, h, l)
+	c.Edit.AskAt = x.fx.Ask.At.Add(-time.Minute)
+	if stale := factoryd.CaseFace(c, x.fx.Task, *x.fx.Ask); stale.Edited || stale.Ask != composed.Ask || stale.Why != composed.Why {
+		t.Errorf("an edit of an older ask shows %q / %q, want the composed %q / %q", stale.Ask, stale.Why, composed.Ask, composed.Why)
 	}
 }
 

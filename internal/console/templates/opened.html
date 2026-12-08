@@ -20,7 +20,8 @@
 {{end}}{{with .Hold}}<section class="o-hold o-answers" aria-label="The hold">{{range .}}{{template "answer" .}}{{end}}</section>
 {{end}}{{with .Summary}}<p class="o-summary">{{.}}</p>
 {{end}}<div class="o-folds">
-{{with .Ask}}{{range .Words}}<details class="fold" data-sec="words"><summary>{{.Title}}<span class="hint">{{.Hint}}</span></summary><div class="fold-body"><p class="own-words">{{.Text}}</p></div></details>
+{{with .Ask}}{{with .Detail}}<details class="fold" data-sec="detail"><summary>The detail</summary><div class="fold-body"><p class="own-words">{{.}}</p></div></details>
+{{end}}{{range .Words}}<details class="fold" data-sec="words"><summary>{{.Title}}<span class="hint">{{.Hint}}</span></summary><div class="fold-body"><p class="own-words">{{.Text}}</p></div></details>
 {{end}}{{end}}{{with .AgentView}}<details class="fold" data-sec="view"><summary>The agent's view<span class="hint">the text its agent gets</span></summary><pre class="exact">{{.}}</pre></details>
 {{end}}{{with .Brief}}{{if or .Body .Acceptance .Criteria .DependsOn .Carries .Evidence .Approvals}}<details class="fold" data-sec="brief"><summary>The full brief{{with .Hint}}<span class="hint">{{.}}</span>{{end}}</summary><div class="fold-body">
 {{with .Body}}<div class="o-body">{{.}}</div>

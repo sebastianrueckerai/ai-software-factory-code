@@ -911,7 +911,7 @@ risk:
 envelope_default: {monthly_eur: 10, server_types: [cx23], max_count: 2, max_lease_hours: 4, volume_max_gb: 20}
 `
 
-// The brief writer reads a card's case on the project's chat task: the
+// The card editor reads a card's case on the project's chat task: the
 // chat class takes the brief purpose with the supervisor alias of every
 // class that names one, beside its answer ladder's premium, and a card's
 // own class only its own.
@@ -1030,7 +1030,7 @@ func TestChatTurnModels(t *testing.T) {
 	// operator premium and small, compaction, digest and title small,
 	// research big, the look the chat's vision model, and the rungs'
 	// check-in aliases of the classes: coder's checkin and researcher's
-	// review-cheap, and the brief writer's: coder's supervisor
+	// review-cheap, and the card editor's: coder's supervisor
 	if got := d.FactoryModels([]string{ClassChat}); !reflect.DeepEqual(got, []string{Big, "checkin", Premium, "review-cheap", Small, "supervisor", "vision"}) {
 		t.Fatalf("FactoryModels(chat) = %v", got)
 	}

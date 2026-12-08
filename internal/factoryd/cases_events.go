@@ -492,7 +492,7 @@ func reopenMergeCase(ctx context.Context, q rowQuerier, id int64, reason string)
 	// the decision ended the rungs' steps resolved with no decision of their own
 	err := q.QueryRowContext(ctx, `WITH reopened AS (
 		    UPDATE cases c SET status = $3, resolution = NULL, resolved_at = NULL,
-		        owner_rung = 0, wake_on = '{}', next_wake_at = now(), brief = '', brief_detail = '', brief_error = ''
+		        owner_rung = 0, wake_on = '{}', next_wake_at = now(), edit = NULL, edit_error = ''
 		    WHERE c.id = (SELECT max(id) FROM cases WHERE kind = $2 AND (facts->>'approval')::bigint = $1) AND c.status NOT IN `+caseLiveStatuses+`
 		    AND NOT EXISTS (SELECT 1 FROM cases o WHERE o.task_id = c.task_id AND o.kind = c.kind AND o.state_key = c.state_key
 		        AND o.status IN `+caseLiveStatuses+`)

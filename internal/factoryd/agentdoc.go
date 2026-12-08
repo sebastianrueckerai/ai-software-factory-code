@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -42,7 +41,7 @@ var agentDocClasses = []string{"coder"}
 func AgentDocDirectIDs() []string {
 	return []string{"checkin", "model-review", "security-audit", "gate-supervisor",
 		"judgement", "delta-planner", "holdout-proposer", "proof-judgment",
-		"answer-screener", "sizing", "thin-issue", "asked-question", "several-asks", "brief-writer", "case-brief-writer",
+		"answer-screener", "sizing", "thin-issue", "asked-question", "several-asks", "card-editor",
 		"case-checkin", "plan-namer", "digest", "image-look", "follow-liveness"}
 }
 
@@ -83,10 +82,8 @@ func AgentDocDirectAnswer(id string) string {
 		return `{"asks":false}`
 	case "several-asks":
 		return `{"several":false}`
-	case "brief-writer":
-		return `{"brief":"A plan waits for its approval.","detail":"- one card"}`
-	case "case-brief-writer":
-		return `{"happened":"The check-in found a fault.","left":"The fix waits for its review."}`
+	case "card-editor":
+		return `{"headline":"The fix changed the importer, not the counter.","summary":"The card was to count the skipped rows.","effects":["The planner writes the card's plan again.","The card ends, and the fix of the importer stays unmerged.","The card stays as it is, and your note goes to its record."]}`
 	}
 	return `{"decision":"continue"}`
 }
@@ -120,10 +117,8 @@ func AgentDocDirect(ctx context.Context, id, gwURL string, v policy.Version, hc 
 		return agentDocThinIssue(ctx, gwURL, v, hc)
 	case "asked-question", "several-asks":
 		return agentDocTextFact(ctx, gwURL, v, hc, id)
-	case "brief-writer":
-		return agentDocBrief(ctx, gwURL, v, hc)
-	case "case-brief-writer":
-		return agentDocCaseBrief(ctx, gwURL, v, hc)
+	case "card-editor":
+		return agentDocCardEditor(ctx, gwURL, v, hc)
 	case "case-checkin":
 		return agentDocCaseCheckin(ctx, gwURL, v, hc)
 	case "plan-namer":
@@ -620,53 +615,6 @@ func agentDocTextFact(ctx context.Context, gwURL string, v policy.Version, hc *h
 	})
 }
 
-// agentDocBrief drives the approval brief writer on a resource request, the
-// kind no case carries.
-func agentDocBrief(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
-	m, _, err := agentDocModel(gwURL, v, policy.PurposeBrief, hc)
-	if err != nil {
-		return nil, err
-	}
-	spec, err := json.Marshal(cloudres.ResourceSpec{ServerType: "cx33", Location: "fsn1", Purpose: "load test the counter",
-		LeaseMinutes: 300, HourlyEUR: 0.0144, ReservationEUR: 0.072, BeyondEnvelope: []string{"a lease of 300 minutes exceeds the envelope's 4 h"}})
-	if err != nil {
-		return nil, err
-	}
-	a := ApprovalRequest{
-		Kind: ApprovalResource, Project: "owner/name", Spec: spec,
-		Reason: "load test (beyond the envelope)", CreatedAt: time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC),
-	}
-	t := agentDocCard()
-	w := &BriefWriter{Model: m, Current: func() policy.Version { return v },
-		CardDigest: func(context.Context, string) (CardDigest, error) { return agentDocLife(), nil }}
-	// the capture's answer is no brief, and the call is what the map records
-	if _, _, err := w.ask(ctx, a, t, t); err != nil {
-		var noBrief *noBriefError
-		if !errors.As(err, &noBrief) {
-			return nil, err
-		}
-	}
-	life := agentDocLife().Render()
-	facts, err := briefFacts(a, t, life)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := w.scrubbedJSON(facts)
-	if err != nil {
-		return nil, err
-	}
-	system, err := prompts.Build("brief-writer", briefKind{a.Kind})
-	if err != nil {
-		return nil, err
-	}
-	return agentDocWithAnswer(system, []agentdoc.Span{
-		agentDocStanding(system),
-		{Name: "the brief prompt", Symbol: "factoryd.briefPrompt", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: system.Facts()},
-		{Name: "the request's facts", Symbol: "factoryd.briefFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: string(raw)},
-		{Name: "the card's life", Symbol: "factoryd.CardDigest.Render", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocJSON(life)},
-	})
-}
-
 func agentDocCard() Task {
 	return Task{ID: agentDocTask, Objective: "Fix the counter so it counts the skipped rows too.",
 		Repository: "owner/name", IssueNumber: 42, Author: "fixture-author", RequiredCapabilities: agentDocClasses}
@@ -682,17 +630,19 @@ func agentDocLife() CardDigest {
 		}}
 }
 
-// agentDocCaseStore serves the case writer's reads from one fixture case.
-type agentDocCaseStore struct {
-	BriefStore
+// agentDocEditStore serves the card editor's reads from one fixture case.
+type agentDocEditStore struct {
+	EditStore
 	steps []CaseStep
 }
 
-func (s agentDocCaseStore) CaseSteps(context.Context, int64) ([]CaseStep, error) { return s.steps, nil }
+func (s agentDocEditStore) CaseSteps(context.Context, int64) ([]CaseStep, error) { return s.steps, nil }
 
-// agentDocCaseBrief drives the case story writer on a check-in's stop that
-// a rung handed up.
-func agentDocCaseBrief(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
+func (s agentDocEditStore) CaseAskOf(context.Context, Case) (CaseAsk, error) { return CaseAsk{}, nil }
+
+// agentDocCardEditor drives the card editor on a check-in's stop that a
+// rung handed up.
+func agentDocCardEditor(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
 	m, _, err := agentDocModel(gwURL, v, policy.PurposeBrief, hc)
 	if err != nil {
 		return nil, err
@@ -700,33 +650,30 @@ func agentDocCaseBrief(ctx context.Context, gwURL string, v policy.Version, hc *
 	c := Case{ID: 3, TaskID: agentDocTask, Repository: "owner/name", Kind: CaseCheckinHuman, Status: CaseAtHuman,
 		Problem: CaseFaces[CaseCheckinHuman].Ask(Facts{}),
 		Facts:   map[string]any{"reason": "check-in: goal conflict: the change edits the importer, not the counter the card names"}}
-	store := agentDocCaseStore{steps: []CaseStep{
+	store := agentDocEditStore{steps: []CaseStep{
 		{Rung: 2, Actor: "factory agent", Found: "the session edited the importer, and the counter still skips rows", Decision: ActContinue,
 			Grounds: "the counter is the card's work", Outcome: StepHandedUp}}}
-	w := &BriefWriter{Store: store, Model: m, Current: func() policy.Version { return v },
+	w := &CardEditor{Store: store, Model: m, Current: func() policy.Version { return v },
 		CardDigest: func(context.Context, string) (CardDigest, error) { return agentDocLife(), nil }}
 	t := agentDocCard()
-	facts, err := w.caseFacts(ctx, c, t)
+	facts, err := w.editFacts(ctx, c, t, CaseFace(c, t, CaseAsk{}))
 	if err != nil {
 		return nil, err
 	}
-	// the capture's answer is no brief; the call is what the map records
-	if _, _, err := w.askCase(ctx, c, t, Task{ID: t.ID}); err != nil {
-		var noBrief *noBriefError
-		if !errors.As(err, &noBrief) {
+	// the capture's answer may be no edit; the call is what the map records
+	if _, err := w.ask(ctx, c, t, Task{ID: t.ID}); err != nil {
+		var noEdit *noEditError
+		if !errors.As(err, &noEdit) {
 			return nil, err
 		}
 	}
-	life := agentDocLife().Render()
-	system, err := prompts.Build("case-brief-writer", caseBriefFacts{})
+	system, err := prompts.Build("card-editor", cardEditFacts{})
 	if err != nil {
 		return nil, err
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the case brief prompt", Symbol: "factoryd.caseBriefPrompt", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: system.Facts()},
-		{Name: "the case's facts", Symbol: "factoryd.(*BriefWriter).caseFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: string(facts)},
-		{Name: "the card's life", Symbol: "factoryd.CardDigest.Render", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: agentDocJSON(life)},
+		{Name: "the case's facts", Symbol: "factoryd.(*CardEditor).editFacts", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: string(facts)},
 	})
 }
 

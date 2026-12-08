@@ -93,7 +93,7 @@ var (
 	ApprovalMerge             = factoryd.ApprovalMerge
 	AskOffers                 = factoryd.AskOffers
 	AsklessReason             = factoryd.AsklessReason
-	BriefTerminal             = factoryd.BriefTerminal
+	EditTerminal              = factoryd.EditTerminal
 	CapReached                = factoryd.CapReached
 	CaseMonthCap              = factoryd.CaseMonthCap
 	CaseFactoryMonthCap       = factoryd.CaseFactoryMonthCap

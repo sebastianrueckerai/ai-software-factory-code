@@ -74,7 +74,7 @@ func newMoveRun(t *testing.T, attempted ...string) *moveRun {
 		_, _ = w.Write([]byte(answerReply(`{"ok": true}`)))
 	}))
 	t.Cleanup(gw.Close)
-	m.r.supervisor = &SupervisorModel{GatewayURL: gw.URL, Budget: briefTestBudget}
+	m.r.supervisor = &SupervisorModel{GatewayURL: gw.URL, Budget: editTestBudget}
 	m.r.now, m.r.sleep = m.clock.Now, m.clock.sleep
 	m.r.Follow.Alerts = m.alerts
 	m.r.Follow.Probe = func(context.Context) []string { return m.probe }

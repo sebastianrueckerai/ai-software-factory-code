@@ -2086,6 +2086,7 @@ func casesScene(now time.Time) labScene {
 	}
 	capCase := at(105, labID(610), factoryd.CaseSessionCap, 12*time.Minute, "#610 used its 3 sessions, and 2 findings are still open.")
 	capCase.Money = &factoryd.CaseMoney{Kind: "session_cap", BudgetEUR: 2, SpentEUR: 1.48, Buys: "one more session"}
+	capCase.Facts = map[string]any{"spent_eur": 1.48, "budget_eur": 2.0, "attempts": 3}
 	s.cases = map[string][]factoryd.Case{
 		labID(603): {
 			at(101, labID(603), factoryd.CaseAgentEscalate, 95*time.Minute, "Which store keeps the nightly board snapshots?"),
@@ -2110,6 +2111,20 @@ func casesScene(now time.Time) labScene {
 			"recommendation": "handover: a fresh session with the two findings as its brief fixes both", "recommended_by": "the factory agent"}},
 		104: {At: ago(28 * time.Minute), Detail: map[string]any{"info": "The card has spent 0.64 EUR of its 2.00 EUR budget."}},
 	}
+	// the card editor's levels of #610's ask, an effect for each choice
+	effects := map[string]string{}
+	sentences := map[string]string{"Give more room": "A fourth session gets the two findings as its brief and tries to fix the importer.",
+		"End the card": "The card ends, and the importer keeps both faults.",
+		"Not now":      "The card waits here, and nothing runs until you answer."}
+	for _, o := range factoryd.CaseFace(capCase, capped.Task, s.asks[105]).Offers {
+		effects[o.Value] = cmp.Or(sentences[o.Label], "The card goes on as "+o.Label+" says.")
+	}
+	s.cases[labID(610)][0].Edit = &factoryd.CardEdit{Headline: "Importing a snapshot drops each card's accent, and one test still fails: try one more session?",
+		Summary: "#610 was to read a snapshot that the board export writes and restore its cards. Three sessions fixed the reader, but two faults stand in one function. " +
+			"The card has no session left, so a human decides whether it gets one more.",
+		Effects: effects, Detail: "The review found that the importer drops a card's accent. TestExportRoundTrip fails on the second import of the same snapshot. " +
+			"The two checks of the card's own work agree that one function holds both faults. It is not known whether a fourth session fixes both.",
+		AskAt: s.asks[105].At}
 	return s
 }
 

@@ -42,7 +42,7 @@ var (
 
 // Aliases of the constants the moved tests read.
 const (
-	PgBriefTerminal   = BriefTerminal
+	PgEditTerminal    = EditTerminal
 	PgCapReached      = CapReached
 	PgConsoleApproved = ConsoleApproved
 	PgLeftQueue       = leftQueue

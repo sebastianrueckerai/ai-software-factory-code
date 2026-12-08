@@ -131,11 +131,12 @@ func ladderModel(t *testing.T, ll *fakeLiteLLM, objects *fakeObjectStore) *Super
 	return m
 }
 
-// caseBrief runs the case writer's typed call on small against ll.
-func caseBrief(t *testing.T, ll *fakeLiteLLM, objects *fakeObjectStore) (CaseBriefAnswer, error) {
+// cardEdit runs the card editor's typed call on small against ll, for a
+// card with one choice.
+func cardEdit(t *testing.T, ll *fakeLiteLLM, objects *fakeObjectStore) (CardEditAnswer, error) {
 	t.Helper()
-	out, _, err := ChatAnswer[CaseBriefAnswer](context.Background(), ladderModel(t, ll, objects), "t1", "small", time.Minute,
-		testPrompt(t, "case-brief-writer", caseBriefFacts{}), map[string]any{"problem": "the check-in found a fault"})
+	out, _, err := ChatAnswer[CardEditAnswer](context.Background(), ladderModel(t, ll, objects), "t1", "small", time.Minute,
+		testPrompt(t, "card-editor", cardEditFacts{}), map[string]any{"choices": []editChoice{{Label: "Try again"}}})
 	return out, err
 }
 
@@ -200,48 +201,49 @@ func rungSteps(objects *fakeObjectStore) []map[string]any {
 	return out
 }
 
-// left writes a left line of n runes after a happened line that fits.
-func left(s string) string {
-	return fmt.Sprintf(`{"happened":"The check-in found a fault.","left":%q}`, s)
+// headline writes an edit with headline s and a summary that fits.
+func headline(s string) string {
+	return fmt.Sprintf(`{"headline":%q,"summary":"The card was to count the skipped rows.","effects":["A new session tries the fix."]}`, s)
 }
 
-// The case writer's left caps at 79, and its slack of a tenth, rounded
-// down, at 86: 86 passes as it is; 87 is past it and goes to rung 1, the
-// same model, with its own answer as the assistant's tool call and the
-// refusal as that call's result. The retry fits, which ends the ladder.
+// The card editor's headline caps at 110, and its slack of a tenth,
+// rounded down, at 121: 121 passes as it is; 122 is past it and goes to
+// rung 1, the same model, with its own answer as the assistant's tool call
+// and the refusal as that call's result. The retry fits, which ends the
+// ladder.
 func TestAnswerPastTheSlackGoesToRungOne(t *testing.T) {
-	atSlack := strings.Repeat("a", 86)
-	got, err := caseBrief(t, &fakeLiteLLM{arguments: []string{left(atSlack)}}, &fakeObjectStore{})
-	if err != nil || got.Left != atSlack {
-		t.Fatalf("a left of 86 = %q, %v; want it as it is", got.Left, err)
+	atSlack := strings.Repeat("a", 121)
+	got, err := cardEdit(t, &fakeLiteLLM{arguments: []string{headline(atSlack)}}, &fakeObjectStore{})
+	if err != nil || got.Headline != atSlack {
+		t.Fatalf("a headline of 121 = %q, %v; want it as it is", got.Headline, err)
 	}
-	past, fits := left(strings.Repeat("a", 87)), left("The fix waits for its review.")
+	past, fits := headline(strings.Repeat("a", 122)), headline("The counter still skips rows.")
 	ll, objects := &fakeLiteLLM{arguments: []string{past, fits}}, &fakeObjectStore{}
-	got, err = caseBrief(t, ll, objects)
-	if err != nil || got.Left != "The fix waits for its review." || !slices.Equal(asked(ll), []string{"small", "small"}) {
-		t.Fatalf("answer = %+v, %v on %v; want the retry's left on small twice", got, err, asked(ll))
+	got, err = cardEdit(t, ll, objects)
+	if err != nil || got.Headline != "The counter still skips rows." || !slices.Equal(asked(ll), []string{"small", "small"}) {
+		t.Fatalf("answer = %+v, %v on %v; want the retry's headline on small twice", got, err, asked(ll))
 	}
 	msgs := messages(ll, 1)
 	call := msgs[2]["tool_calls"].([]any)[0].(map[string]any)
 	if len(msgs) != 4 || msgs[2]["role"] != "assistant" || call["function"].(map[string]any)["arguments"] != past ||
-		msgs[3]["role"] != "tool" || msgs[3]["tool_call_id"] != call["id"] || !strings.Contains(refusal(ll, 1), "\nleft: 87 characters, at most 79") {
+		msgs[3]["role"] != "tool" || msgs[3]["tool_call_id"] != call["id"] || !strings.Contains(refusal(ll, 1), "\nheadline: 122 characters, at most 110") {
 		t.Fatalf("rung 1's messages = %v, want the answer as the assistant's call and the refusal as its result", msgs)
 	}
 	steps := rungSteps(objects)
-	if len(steps) != 1 || steps[0]["rung"] != 1.0 || steps[0]["model"] != "small" || steps[0]["answer"] != "case-brief-writer" ||
-		!reflect.DeepEqual(steps[0]["refusal"], []any{"left: 87 characters, at most 79"}) {
+	if len(steps) != 1 || steps[0]["rung"] != 1.0 || steps[0]["model"] != "small" || steps[0]["answer"] != "card-editor" ||
+		!reflect.DeepEqual(steps[0]["refusal"], []any{"headline: 122 characters, at most 110"}) {
 		t.Fatalf("rung steps = %v, want rung 1 on small with its refusal", steps)
 	}
 }
 
-// A small step whose answers miss on rungs 1 and 2 reaches premium on
-// rung 3: small, small again, big, premium.
+// A step whose answers miss on rungs 1 and 2 reaches premium on rung 3:
+// small, small again, big, premium.
 func TestAnswerRungsClimbToPremium(t *testing.T) {
-	miss := left(strings.Repeat("a", 98))
-	ll, objects := &fakeLiteLLM{arguments: []string{miss, miss, miss, left("The fix waits for its review.")}}, &fakeObjectStore{}
-	got, err := caseBrief(t, ll, objects)
-	if err != nil || got.Left != "The fix waits for its review." || !slices.Equal(asked(ll), []string{"small", "small", "big", "premium"}) {
-		t.Fatalf("answer = %+v, %v on %v; want premium's left after small, small and big", got, err, asked(ll))
+	miss := headline(strings.Repeat("a", 130))
+	ll, objects := &fakeLiteLLM{arguments: []string{miss, miss, miss, headline("The counter still skips rows.")}}, &fakeObjectStore{}
+	got, err := cardEdit(t, ll, objects)
+	if err != nil || got.Headline != "The counter still skips rows." || !slices.Equal(asked(ll), []string{"small", "small", "big", "premium"}) {
+		t.Fatalf("answer = %+v, %v on %v; want premium's headline after small, small and big", got, err, asked(ll))
 	}
 	var rungs []any
 	for _, s := range rungSteps(objects) {
@@ -252,16 +254,18 @@ func TestAnswerRungsClimbToPremium(t *testing.T) {
 	}
 }
 
-// Three misses on left past rung 3 cut it at its cap at a word boundary:
-// 15 words of 4 letters and "abcd" make 79 characters, and a space
-// follows; the whole left is 90, past the slack of 86.
+// longHeadline is "word " 22 times, 110 runes, then "abcd efgh
+// ijklmnopqr": 130 runes, past the slack of 121.
+var longHeadline = strings.Repeat("word ", 22) + "abcd efgh ijklmnopqr"
+
+// Three misses on headline past rung 3 cut it at its cap at a word
+// boundary: the 22 words without their last space, 109 runes.
 func TestAnswerCutsALongTextAfterRungThree(t *testing.T) {
-	long := strings.Repeat("word ", 15) + "abcd efgh ijklm"
-	miss := left(long)
+	miss := headline(longHeadline)
 	ll, objects := &fakeLiteLLM{arguments: []string{miss, miss, miss, miss}}, &fakeObjectStore{}
-	got, err := caseBrief(t, ll, objects)
-	if want := strings.Repeat("word ", 15) + "abcd"; err != nil || got.Left != want || len(ll.chats) != 4 {
-		t.Fatalf("answer = %+v, %v after %d calls; want left %q", got, err, len(ll.chats), want)
+	got, err := cardEdit(t, ll, objects)
+	if want := strings.TrimSpace(strings.Repeat("word ", 22)); err != nil || got.Headline != want || len(ll.chats) != 4 {
+		t.Fatalf("answer = %+v, %v after %d calls; want headline %q", got, err, len(ll.chats), want)
 	}
 	steps := rungSteps(objects)
 	if last := steps[len(steps)-1]; len(steps) != 4 || last["rung"] != 4.0 || last["outcome"] != "cut at the cap" {
@@ -269,18 +273,18 @@ func TestAnswerCutsALongTextAfterRungThree(t *testing.T) {
 	}
 }
 
-// A rung whose call fails keeps the answer before it a cut fixes: a left of
-// 90 runes on small, then rung 1's call and its one retry refused with a
-// 503, is cut at its cap of 79, and rung 1's steps name the failures. A
-// failed rung after an answer no cut fixes is the call's error, as a
-// failed first call is.
+// A rung whose call fails keeps the answer before it a cut fixes: a
+// headline of 130 runes on small, then rung 1's call and its one retry
+// refused with a 503, is cut at its cap of 110, and rung 1's steps name the
+// failures. A failed rung after an answer no cut fixes is the call's
+// error, as a failed first call is.
 func TestAnswerCutsALongTextWhenARungFails(t *testing.T) {
-	miss := left(strings.Repeat("word ", 15) + "abcd efgh ijklm")
+	miss := headline(longHeadline)
 	failed := []int{0, http.StatusServiceUnavailable, http.StatusServiceUnavailable}
 	ll, objects := &fakeLiteLLM{arguments: []string{miss}, statuses: failed}, &fakeObjectStore{}
-	got, err := caseBrief(t, ll, objects)
-	if want := strings.Repeat("word ", 15) + "abcd"; err != nil || got.Left != want || len(ll.chats) != 3 {
-		t.Fatalf("answer = %+v, %v after %d calls; want left %q", got, err, len(ll.chats), want)
+	got, err := cardEdit(t, ll, objects)
+	if want := strings.TrimSpace(strings.Repeat("word ", 22)); err != nil || got.Headline != want || len(ll.chats) != 3 {
+		t.Fatalf("answer = %+v, %v after %d calls; want headline %q", got, err, len(ll.chats), want)
 	}
 	steps := rungSteps(objects)
 	if len(steps) != 3 || steps[0]["rung"] != 1.0 || !strings.HasPrefix(steps[0]["outcome"].(string), "the call failed, asked once more: ") ||
@@ -288,8 +292,8 @@ func TestAnswerCutsALongTextWhenARungFails(t *testing.T) {
 		steps[2]["rung"] != 4.0 || steps[2]["outcome"] != "cut at the cap" {
 		t.Fatalf("rung steps = %v, want rung 1's two failures and rung 4's cut", steps)
 	}
-	ll = &fakeLiteLLM{arguments: []string{`{"happened":"","left":"The fix waits."}`}, statuses: failed}
-	_, err = caseBrief(t, ll, &fakeObjectStore{})
+	ll = &fakeLiteLLM{arguments: []string{headline("")}, statuses: failed}
+	_, err = cardEdit(t, ll, &fakeObjectStore{})
 	var bad *badAnswerError
 	if err == nil || errors.As(err, &bad) || len(ll.chats) != 3 {
 		t.Fatalf("err = %v after %d calls, want rung 1's failed call", err, len(ll.chats))
@@ -298,16 +302,16 @@ func TestAnswerCutsALongTextWhenARungFails(t *testing.T) {
 
 // A call that fails without a gateway refusal is made once more on its
 // rung, and the ladder goes on from there: rung 0's answer with a blank
-// happened, rung 1's call refused with a 503, rung 1 again on small fits.
+// headline, rung 1's call refused with a 503, rung 1 again on small fits.
 // The failure is a step of rung 1. A second failure is the call's error.
 func TestAnswerAsksAFailedCallOnceMoreOnItsRung(t *testing.T) {
-	miss, fits := `{"happened":"","left":"The fix waits."}`, `{"happened":"The check-in found a fault.","left":"The fix waits."}`
+	miss, fits := headline(""), headline("The counter still skips rows.")
 	ll, objects := &fakeLiteLLM{arguments: []string{miss, "", fits}, statuses: []int{0, http.StatusServiceUnavailable}}, &fakeObjectStore{}
-	got, err := caseBrief(t, ll, objects)
-	if err != nil || got.Happened != "The check-in found a fault." || !slices.Equal(asked(ll), []string{"small", "small", "small"}) {
+	got, err := cardEdit(t, ll, objects)
+	if err != nil || got.Headline != "The counter still skips rows." || !slices.Equal(asked(ll), []string{"small", "small", "small"}) {
 		t.Fatalf("answer = %+v, %v on %v; want rung 1's retry on small", got, err, asked(ll))
 	}
-	if msgs := messages(ll, 2); len(msgs) != 4 || !strings.HasSuffix(refusal(ll, 2), "\nhappened: empty") {
+	if msgs := messages(ll, 2); len(msgs) != 4 || !strings.HasSuffix(refusal(ll, 2), "\nheadline: empty") {
 		t.Fatalf("the retry's messages = %v, want rung 1's", msgs)
 	}
 	steps := rungSteps(objects)
@@ -317,7 +321,7 @@ func TestAnswerAsksAFailedCallOnceMoreOnItsRung(t *testing.T) {
 	}
 	ll = &fakeLiteLLM{arguments: []string{miss}, statuses: []int{0, http.StatusServiceUnavailable, http.StatusServiceUnavailable}}
 	var bad *badAnswerError
-	if _, err = caseBrief(t, ll, &fakeObjectStore{}); err == nil || errors.As(err, &bad) || len(ll.chats) != 3 {
+	if _, err = cardEdit(t, ll, &fakeObjectStore{}); err == nil || errors.As(err, &bad) || len(ll.chats) != 3 {
 		t.Fatalf("err = %v after %d calls, want the retry's failed call after 3", err, len(ll.chats))
 	}
 }
@@ -325,14 +329,15 @@ func TestAnswerAsksAFailedCallOnceMoreOnItsRung(t *testing.T) {
 // A repair rung 0 makes to a rung's answer is that rung's: rung 1's answer
 // with a key one letter off names its rename on rung 1's step.
 func TestAnswerLogsARungsRepairOnItsRung(t *testing.T) {
-	ll, objects := &fakeLiteLLM{arguments: []string{left(strings.Repeat("a", 87)), `{"happened":"The check-in found a fault.","lft":"The fix waits."}`}}, &fakeObjectStore{}
-	got, err := caseBrief(t, ll, objects)
-	if err != nil || got.Left != "The fix waits." {
-		t.Fatalf("answer = %+v, %v; want the renamed left", got, err)
+	ll, objects := &fakeLiteLLM{arguments: []string{headline(strings.Repeat("a", 122)),
+		`{"headlin":"The counter still skips rows.","summary":"The card was to count the skipped rows.","effects":["A new session tries the fix."]}`}}, &fakeObjectStore{}
+	got, err := cardEdit(t, ll, objects)
+	if err != nil || got.Headline != "The counter still skips rows." {
+		t.Fatalf("answer = %+v, %v; want the renamed headline", got, err)
 	}
 	steps := rungSteps(objects)
-	if len(steps) != 1 || steps[0]["rung"] != 1.0 || !reflect.DeepEqual(steps[0]["repair"], []any{"lft renamed to left"}) ||
-		!reflect.DeepEqual(steps[0]["refusal"], []any{"left: 87 characters, at most 79"}) {
+	if len(steps) != 1 || steps[0]["rung"] != 1.0 || !reflect.DeepEqual(steps[0]["repair"], []any{"headlin renamed to headline"}) ||
+		!reflect.DeepEqual(steps[0]["refusal"], []any{"headline: 122 characters, at most 110"}) {
 		t.Fatalf("rung steps = %v, want rung 1 with its refusal and its repair", steps)
 	}
 }

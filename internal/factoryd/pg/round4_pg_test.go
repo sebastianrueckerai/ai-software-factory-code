@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 // The heal never ends a case Act is answering: while a grant's work holds the
@@ -93,9 +95,10 @@ func TestAMergeRequestWhoseCaseWasAnsweredGetsItsCaseAgain(t *testing.T) {
 	}
 }
 
-// The case writer tells the story after the ask stored the face: its lines
-// stand beside the composed numbers on the stored face from then on.
-func TestTheWritersStoryShowsOnTheStoredFace(t *testing.T) {
+// The card editor writes its edit after the ask stored the face: from then
+// on the stored face shows the headline as its ask, no why, the summary,
+// the detail and the effect it wrote for a choice.
+func TestTheEditShowsOnTheStoredFace(t *testing.T) {
 	g := newTripRig(t, "success")
 	ctx := context.Background()
 	if _, err := g.r.PgFaceStop(ctx, "t1", Stop{Reason: "the importer cannot read the snapshot", Kind: CaseOther}, nil); err != nil {
@@ -105,21 +108,24 @@ func TestTheWritersStoryShowsOnTheStoredFace(t *testing.T) {
 	if len(cases) != 1 || cases[0].Kind != CaseOther {
 		t.Fatalf("cases %+v, want one case of kind other", cases)
 	}
-	happened, left := "The session found that the importer drops the accent.", "A fix of the importer is left."
-	if err := g.s.SetCaseBrief(ctx, cases[0].ID, happened, left); err != nil {
-		t.Fatal(err)
-	}
 	c := caseByID(t, g.s, cases[0].ID)
 	ask, _ := g.r.CaseAsk(ctx, c)
 	if _, stored := ask.Detail["story"]; !stored {
 		t.Fatalf("the ask stored no face: %+v", ask.Detail)
 	}
-	got := CaseFace(c, Task{ID: "t1"}, ask).Story
-	if want := "No session has run on its 3.00 EUR budget yet. " + happened; got.Happened != want {
-		t.Errorf("happened %q, want %q", got.Happened, want)
+	composed := CaseFace(c, Task{ID: "t1"}, ask)
+	if len(composed.Offers) == 0 {
+		t.Fatalf("the stored face offers no choice: %+v", composed)
 	}
-	if want := left + " All of its work is still to do."; got.Left != want {
-		t.Errorf("left %q, want %q", got.Left, want)
+	value := composed.Offers[0].Value
+	e := factoryd.CardEdit{Headline: "The importer cannot read the snapshot.", Summary: "The session stopped on the snapshot.",
+		Effects: map[string]string{value: "The card goes on."}, Detail: "The snapshot is from an older schema.", AskAt: ask.At}
+	if err := g.s.SetCaseEdit(ctx, c.ID, e); err != nil {
+		t.Fatal(err)
+	}
+	got := CaseFace(caseByID(t, g.s, c.ID), Task{ID: "t1"}, ask)
+	if !got.Edited || got.Ask != e.Headline || got.Why != "" || got.Summary != e.Summary || got.Detail != e.Detail || got.Offers[0].Effect != "The card goes on." {
+		t.Fatalf("the edited face = %+v, want the edit %+v over it", got, e)
 	}
 }
 

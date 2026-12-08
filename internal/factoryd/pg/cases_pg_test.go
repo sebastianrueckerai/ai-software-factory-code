@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -291,12 +292,12 @@ func TestCapWaitsWakeSignalsEveryLiveCapWait(t *testing.T) {
 	}
 }
 
-// The writer's read takes the live at_human cases of its kinds with no story
-// lines and no terminal mark: not an open case, a terminal one, a written
-// one, a resolved one, or a kind whose story comes from its facts, a gate
-// stop of any gate among them. A story reads back whole and clears the
-// mark.
-func TestBrieflessCases(t *testing.T) {
+// The editor's read takes the live at_human cases of every kind whose edit
+// is missing or older than their newest ask, and no terminal mark: not an
+// open case, a terminal one, one edited on its newest ask, or a resolved
+// one; a case asked again after its edit is taken again. An edit reads
+// back whole and clears the mark.
+func TestUneditedCases(t *testing.T) {
 	ctx := context.Background()
 	s := caseStore(t)
 	mk := func(key string, kind CaseKind, status string, facts map[string]any) int64 {
@@ -311,40 +312,67 @@ func TestBrieflessCases(t *testing.T) {
 		}
 		return c.ID
 	}
-	fresh, open := mk("fresh", CaseOther, CaseAtHuman, nil), mk("open", CaseOther, CaseOpen, nil)
-	budget, terminal, briefed, answered := mk("budget", CaseOther, CaseAtHuman, nil), mk("terminal", CaseOther, CaseAtHuman, nil),
-		mk("briefed", CaseOther, CaseAtHuman, nil), mk("answered", CaseOther, CaseAtHuman, nil)
-	capped, checks := mk("capped", CaseSessionCap, CaseAtHuman, nil), mk("checks", CaseGateStop, CaseAtHuman, map[string]any{"gate": ActivityWaitChecks})
-	review := mk("review", CaseGateStop, CaseAtHuman, map[string]any{"gate": ActivityRerunChecks})
-	conflict := mk("conflict", CaseCheckinHuman, CaseAtHuman, nil)
-	for id, mark := range map[int64]string{budget: "refused_budget: spent", terminal: BriefTerminal + "no brief"} {
-		if err := s.SetCaseBriefError(ctx, id, mark); err != nil {
+	ask := func(id int64) time.Time {
+		t.Helper()
+		if _, err := s.Record(ctx, Event{Repository: "sf/r", TaskID: "t1", Kind: EventQuestionAsked, Actor: FactoryDecider, Via: ViaFactoryd,
+			Detail: map[string]any{"case_id": id}}); err != nil {
+			t.Fatal(err)
+		}
+		c, err := s.CaseByID(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.CaseAskOf(ctx, c)
+		if err != nil || a.At.IsZero() {
+			t.Fatalf("the ask of case %d = %+v, %v; want the recorded one", id, a, err)
+		}
+		return a.At
+	}
+	edit := func(id int64, at time.Time) {
+		t.Helper()
+		if err := s.SetCaseEdit(ctx, id, factoryd.CardEdit{Headline: "h", Summary: "s", AskAt: at}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.SetCaseBrief(ctx, briefed, "happened", "left"); err != nil {
-		t.Fatal(err)
+	fresh, open := mk("fresh", CaseOther, CaseAtHuman, nil), mk("open", CaseOther, CaseOpen, nil)
+	budget, terminal, edited, answered := mk("budget", CaseOther, CaseAtHuman, nil), mk("terminal", CaseOther, CaseAtHuman, nil),
+		mk("edited", CaseOther, CaseAtHuman, nil), mk("answered", CaseOther, CaseAtHuman, nil)
+	stale := mk("stale", CaseOther, CaseAtHuman, nil)
+	capped, checks := mk("capped", CaseSessionCap, CaseAtHuman, nil), mk("checks", CaseGateStop, CaseAtHuman, map[string]any{"gate": ActivityWaitChecks})
+	for id, mark := range map[int64]string{budget: "judgment budget spent", terminal: EditTerminal + "no edit"} {
+		if err := s.SetCaseEditError(ctx, id, mark); err != nil {
+			t.Fatal(err)
+		}
 	}
+	edit(edited, ask(edited))
+	edit(stale, ask(stale))
 	if err := s.ResolveCase(ctx, answered, CaseResolution{By: "sebastian", Rung: 3, Action: ActContinue}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.BrieflessCases(ctx, 10)
-	if want := []int64{fresh, budget, conflict}; err != nil || !slices.Equal(caseIDs(got), want) {
-		t.Fatalf("BrieflessCases = %v, %v; want %v (not the open %d, the terminal %d, the briefed %d, the resolved %d, the session cap %d, the checks wait %d or the review's gate stop %d)",
-			caseIDs(got), err, want, open, terminal, briefed, answered, capped, checks, review)
+	got, err := s.UneditedCases(ctx, 10)
+	if want := []int64{fresh, budget, capped, checks}; err != nil || !slices.Equal(caseIDs(got), want) {
+		t.Fatalf("UneditedCases = %v, %v; want %v (not the open %d, the terminal %d, the edited %d, the stale %d before its new ask or the resolved %d)",
+			caseIDs(got), err, want, open, terminal, edited, stale, answered)
 	}
-	if err := s.SetCaseBrief(ctx, budget, "b", "g"); err != nil {
+	ask(stale)
+	got, err = s.UneditedCases(ctx, 10)
+	if want := []int64{fresh, budget, stale, capped, checks}; err != nil || !slices.Equal(caseIDs(got), want) {
+		t.Fatalf("UneditedCases after a newer ask = %v, %v; want %v, the stale %d again", caseIDs(got), err, want, stale)
+	}
+	at := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	want := factoryd.CardEdit{Headline: "b", Summary: "g", Effects: map[string]string{ActContinue: "e"}, Detail: "d", AskAt: at}
+	if err := s.SetCaseEdit(ctx, budget, want); err != nil {
 		t.Fatal(err)
 	}
 	read, err := s.CaseByID(ctx, budget)
-	if err != nil || read.Brief != "b" || read.BriefDetail != "g" || read.BriefError != "" {
-		t.Fatalf("the written case = %+v, %v; want its story lines and no mark", read, err)
+	if err != nil || read.Edit == nil || !reflect.DeepEqual(*read.Edit, want) || read.EditError != "" {
+		t.Fatalf("the edited case = %+v, %v; want the edit %+v and no mark", read, err, want)
 	}
 }
 
-// The writer's read takes at most a share of each repository's cases, so a
-// repository with many briefless cases leaves room for the others.
-func TestBrieflessCasesTakeAShareOfEachRepository(t *testing.T) {
+// The editor's read takes at most a share of each repository's cases, so a
+// repository with many unedited cases leaves room for the others.
+func TestUneditedCasesTakeAShareOfEachRepository(t *testing.T) {
 	ctx := context.Background()
 	s := caseStore(t)
 	mk := func(repo, key string) int64 {
@@ -357,9 +385,9 @@ func TestBrieflessCasesTakeAShareOfEachRepository(t *testing.T) {
 	}
 	a1, a2, a3 := mk("sf/a", "1"), mk("sf/a", "2"), mk("sf/a", "3")
 	b1 := mk("sf/b", "1")
-	got, err := s.BrieflessCases(ctx, 2)
+	got, err := s.UneditedCases(ctx, 2)
 	if err != nil || !slices.Equal(caseIDs(got), []int64{a1, a2, b1}) {
-		t.Fatalf("BrieflessCases(2) = %v, %v; want %v (a's third %d waits for the next pass)", caseIDs(got), err, []int64{a1, a2, b1}, a3)
+		t.Fatalf("UneditedCases(2) = %v, %v; want %v (a's third %d waits for the next pass)", caseIDs(got), err, []int64{a1, a2, b1}, a3)
 	}
 }
 

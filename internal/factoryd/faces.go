@@ -95,7 +95,7 @@ type FaceSpec struct {
 }
 
 // Facts are what a face is written from: the facts the action table
-// weighs, the card, the case, and the answer a rung or the case writer
+// weighs, the card, the case, and the answer a rung or the agent that asked
 // recommends, if one does.
 type Facts struct {
 	CaseFacts
@@ -115,7 +115,7 @@ func (f Facts) say(t time.Time, layout string) string {
 	return f.said.Say(t, layout)
 }
 
-// Recommendation is an answer a rung or the case writer recommends: its
+// Recommendation is an answer a rung or the agent that asked recommends: its
 // key, who recommends it and on what grounds, and the args it proposes
 // the answer with, which its fields open at.
 type Recommendation struct {

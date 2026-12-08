@@ -294,11 +294,10 @@ type Case struct {
 	OwnerRung  int
 	NextWakeAt *time.Time
 	WakeOn     []string
-	// Brief and BriefDetail are the case writer's lines of the story, what
-	// happened and what is left; BriefError marks a writer that failed.
-	Brief       string
-	BriefDetail string
-	BriefError  string
+	// Edit is the card editor's text of the case, nil until it wrote one;
+	// EditError marks an editor that failed.
+	Edit      *CardEdit
+	EditError string
 }
 
 // CaseMoney is the money a case is about: the budget of kind, what is
@@ -374,15 +373,15 @@ const (
 	StepWithdrawn  = "withdrawn"
 )
 
-const caseColumns = `id, task_id, repository, kind, state_key, status, problem, facts, money, case_face_comment(id), COALESCE(follows, 0), opened_at, resolved_at, resolution, owner_rung, next_wake_at, wake_on, brief, brief_detail, brief_error`
+const caseColumns = `id, task_id, repository, kind, state_key, status, problem, facts, money, case_face_comment(id), COALESCE(follows, 0), opened_at, resolved_at, resolution, owner_rung, next_wake_at, wake_on, edit, edit_error`
 
 func scanCase(row rowScanner) (Case, error) {
 	var c Case
-	var facts, money, resolution []byte
+	var facts, money, resolution, edit []byte
 	// the array arrives as a string through database/sql; pgx's scanner
 	// decodes it into the slice
 	if err := row.Scan(&c.ID, &c.TaskID, &c.Repository, &c.Kind, &c.StateKey, &c.Status, &c.Problem, &facts, &money,
-		&c.CommentID, &c.Follows, &c.OpenedAt, &c.ResolvedAt, &resolution, &c.OwnerRung, &c.NextWakeAt, pgtype.NewMap().SQLScanner(&c.WakeOn), &c.Brief, &c.BriefDetail, &c.BriefError); err != nil {
+		&c.CommentID, &c.Follows, &c.OpenedAt, &c.ResolvedAt, &resolution, &c.OwnerRung, &c.NextWakeAt, pgtype.NewMap().SQLScanner(&c.WakeOn), &edit, &c.EditError); err != nil {
 		return Case{}, err
 	}
 	if err := json.Unmarshal(facts, &c.Facts); err != nil {
@@ -395,6 +394,11 @@ func scanCase(row rowScanner) (Case, error) {
 	}
 	if len(resolution) > 0 {
 		if err := json.Unmarshal(resolution, &c.Resolution); err != nil {
+			return Case{}, err
+		}
+	}
+	if len(edit) > 0 {
+		if err := json.Unmarshal(edit, &c.Edit); err != nil {
 			return Case{}, err
 		}
 	}

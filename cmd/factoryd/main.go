@@ -848,10 +848,10 @@ func main() {
 		(&factoryd.Waker{Store: store, Current: policyLoader.Current, Start: consoleHandler,
 			RoadmapHead: consoleHandler.RoadmapHead, Statement: runner.RungTwoStatement, Board: runner.BoardText}).Loop(ctx, 5*time.Second)
 	})
-	// the needs-you cards' briefs: one small model call each, a pass after
-	// they file, so filing never waits on the writer
+	// the text of each card that needs a human: one model call each, a pass
+	// after the card asks, so filing never waits on the editor
 	begin.Go(func() {
-		(&factoryd.BriefWriter{Store: store, Current: policyLoader.Current, Model: supervisorModel(gatewayURL, gatewayToken, timeline),
+		(&factoryd.CardEditor{Store: store, Current: policyLoader.Current, Model: supervisorModel(gatewayURL, gatewayToken, timeline),
 			CardDigest: runner.CardDigest, Scrub: runner.Scrub}).Loop(ctx, 5*time.Second)
 	})
 	consoleServer := &http.Server{
@@ -1338,7 +1338,7 @@ func envDuration(name string, def time.Duration) time.Duration {
 }
 
 // supervisorModel is factoryd's model client for the runner and the
-// needs-you cards' brief writer: one constructor, one configuration, the
+// card editor: one constructor, one configuration, the
 // typed answers' rungs on timeline.
 func supervisorModel(gatewayURL, gatewayToken string, timeline *factoryd.Timeline) *factoryd.SupervisorModel {
 	return &factoryd.SupervisorModel{
