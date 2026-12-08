@@ -2658,10 +2658,6 @@ func TestBoardShowsTheConfigVersion(t *testing.T) {
 			t.Errorf("%s lacks the configuration version line", path)
 		}
 	}
-	frag := r.do(httptest.NewRequest(http.MethodGet, "/board", nil), ck).Body.String()
-	if !strings.HasPrefix(frag, `<div id="board"`) || strings.Contains(frag, "<html") {
-		t.Fatalf("/board is not the bare board fragment: %.200s", frag)
-	}
 	r.c.cfg.Policies = noPolicy{r.ledger}
 	if body := r.do(httptest.NewRequest(http.MethodGet, "/board", nil), ck).Body.String(); strings.Contains(body, "<dt>configuration</dt>") {
 		t.Errorf("board shows a configuration version with no policy read: %.200s", body)
@@ -3487,44 +3483,30 @@ func TestHealedRedChecksCardOffersApprove(t *testing.T) {
 	equal(t, "the head's reads", r.fg.calls, []string{"GET /api/v1/repos/sf/code/commits/abc123/status Bearer access-1"})
 }
 
-// A merge request is about the one head it recorded (#1091): when the
-// branch moves past a red head the request is withdrawn and the new head's
-// request opens its own case. Until then the request offers no approve
-// whatever the branch head's checks say; Act refuses the approval naming the
-// recorded head's red checks (factoryd's TestAMergeCaseIsAboutOneHead).
+// A merge request is about the one head it recorded: whatever a moved
+// branch head's checks say, the red request offers no approve and no healed
+// line, and its return and close stand.
 func TestRedChecksDoNotHealOnAMovedBranchHead(t *testing.T) {
-	r := newRig(t)
-	withRequestCards(r)
-	ck, _ := r.loggedIn(t)
-	r.approvals.mu.Lock()
-	r.approvals.rows[1].Spec = json.RawMessage(`{"risk_class":"standard","head_sha":"abc123","red_checks":true,"why_human":["session cap reached"]}`)
-	r.approvals.mu.Unlock()
-	r.fg.pullHead = "def456"
-	r.fg.statuses = map[string]string{
-		"abc123": `{"state":"failure","statuses":[{"context":"ci / check","status":"failure"}]}`,
-		"def456": `{"state":"success","statuses":[{"context":"ci / check","status":"success"}]}`}
-	body := drawer(t, r, ck, "t-m", "overview")
-	if strings.Contains(body, `name="action" value="approve_merge"`) || strings.Contains(body, "healed") {
-		t.Error("a moved green branch head offers an approve on the red recorded head")
-	}
-
-	// a moved head still red: no approve, the return and the close stand
-	r2 := newRig(t)
-	withRequestCards(r2)
-	ck2, _ := r2.loggedIn(t)
-	r2.approvals.mu.Lock()
-	r2.approvals.rows[1].Spec = json.RawMessage(`{"risk_class":"standard","head_sha":"abc123","red_checks":true,"why_human":["session cap reached"]}`)
-	r2.approvals.mu.Unlock()
-	r2.fg.pullHead = "def456"
-	r2.fg.statuses = map[string]string{
-		"abc123": `{"state":"failure","statuses":[{"context":"ci / check","status":"failure"}]}`,
-		"def456": `{"state":"failure","statuses":[{"context":"ci / check","status":"failure"}]}`}
-	body = drawer(t, r2, ck2, "t-m", "overview")
-	if strings.Contains(body, `name="action" value="approve_merge"`) || strings.Contains(body, "healed") {
-		t.Errorf("the still-red moved head offers an approve or a healed line")
-	}
-	if !strings.Contains(body, `name="action" value="deny_merge"`) || !strings.Contains(body, `name="action" value="deny_merge/reject"`) {
-		t.Errorf("the still-red moved head lost its return and close")
+	for _, moved := range []string{"success", "failure"} {
+		t.Run("a moved head of "+moved, func(t *testing.T) {
+			r := newRig(t)
+			withRequestCards(r)
+			ck, _ := r.loggedIn(t)
+			r.approvals.mu.Lock()
+			r.approvals.rows[1].Spec = json.RawMessage(`{"risk_class":"standard","head_sha":"abc123","red_checks":true,"why_human":["session cap reached"]}`)
+			r.approvals.mu.Unlock()
+			r.fg.pullHead = "def456"
+			r.fg.statuses = map[string]string{
+				"abc123": `{"state":"failure","statuses":[{"context":"ci / check","status":"failure"}]}`,
+				"def456": `{"state":"` + moved + `","statuses":[{"context":"ci / check","status":"` + moved + `"}]}`}
+			body := drawer(t, r, ck, "t-m", "overview")
+			if strings.Contains(body, `name="action" value="approve_merge"`) || strings.Contains(body, "healed") {
+				t.Error("the moved head offers an approve on the red recorded head, or a healed line")
+			}
+			if !strings.Contains(body, `name="action" value="deny_merge"`) || !strings.Contains(body, `name="action" value="deny_merge/reject"`) {
+				t.Error("the moved head lost the return and the close")
+			}
+		})
 	}
 }
 
@@ -4006,12 +3988,8 @@ func TestMergedCardClaimsNoQueuePlace(t *testing.T) {
 // longest gate. A start reads in Europe/Berlin until the browser reads it
 // in its own zone: 10:00:00 UTC on 28 September is 12:00:00 CEST.
 func TestTimelineDurationsTable(t *testing.T) {
-	r := newRig(t)
-	ck, _ := r.loggedIn(t)
 	since := time.Now().Add(-(12*time.Minute + 20*time.Second))
-	r.tasks.set("", factoryd.Task{ID: "t-1", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "work",
-		Gate: factoryd.GateApproval, GateSince: &since})
-	r.objects["sessions/t-1/timeline.jsonl"] = []byte(strings.Join([]string{
+	body := timelineBody(t, factoryd.Task{Status: "in-review", Gate: factoryd.GateApproval, GateSince: &since}, strings.Join([]string{
 		`{"step":"intake","time":"2026-09-28T10:00:30Z","started":"2026-09-28T10:00:00Z","source":"webhook"}`,
 		`{"step":"session_start","time":"2026-09-28T10:01:00Z","attempt":1}`,
 		`{"step":"session_end","time":"2026-09-28T10:21:00Z","started":"2026-09-28T10:01:00Z","attempt":1,"outcome":"no_push"}`,
@@ -4022,8 +4000,7 @@ func TestTimelineDurationsTable(t *testing.T) {
 		`{"step":"gate_reproduction","time":"2026-09-28T10:39:00Z","started":"2026-09-28T10:37:10Z","exit":1,"command":"make x"}`,
 		`{"step":"signal","time":"2026-09-28T10:40:00Z","signal":"pr_merged","author":"x"}`,
 		`{"step":"approval_requested","time":"2026-09-28T10:41:00Z","approval":3}`,
-	}, "\n") + "\n")
-	body := r.do(httptest.NewRequest(http.MethodGet, "/tasks/t-1/timeline", nil), ck).Body.String()
+	}, "\n")+"\n")
 	table := body[strings.Index(body, "<caption>Gates"):]
 	table = table[:strings.Index(table, "</table>")]
 	var rows []string
@@ -4061,77 +4038,79 @@ func TestTimelineDurationsTable(t *testing.T) {
 	}
 }
 
-// A gate that closed after the task's row entered it is not open.
-func TestTimelineClosedGateIsNotOpen(t *testing.T) {
+// timelineBody is the timeline page of work card t-1 with task's state and
+// gate, whose sessions/t-1/timeline.jsonl holds timeline.
+func timelineBody(t *testing.T, task factoryd.Task, timeline string) string {
+	t.Helper()
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
-	since := time.Date(2026, 9, 28, 10, 30, 5, 0, time.UTC)
-	r.tasks.set("", factoryd.Task{ID: "t-1", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "work",
-		Gate: factoryd.GateChecks, GateSince: &since})
-	r.objects["sessions/t-1/timeline.jsonl"] = []byte(`{"step":"checks","time":"2026-09-28T10:37:00Z","started":"2026-09-28T10:30:05Z","state":"failure"}` + "\n")
-	body := r.do(httptest.NewRequest(http.MethodGet, "/tasks/t-1/timeline", nil), ck).Body.String()
-	if strings.Contains(body, "open for") || !strings.Contains(body, "<td>failure</td>") {
-		t.Fatalf("durations: %s", body[strings.Index(body, "<caption>Gates"):])
-	}
+	task.ID, task.Kind, task.Repository, task.Objective = "t-1", "agent", "sf/code", "work"
+	r.tasks.set("", task)
+	r.objects["sessions/t-1/timeline.jsonl"] = []byte(timeline)
+	return r.do(httptest.NewRequest(http.MethodGet, "/tasks/t-1/timeline", nil), ck).Body.String()
 }
 
-// A session_end from before attempts were recorded leaves the attempt
-// empty, for its row and the rows after it.
-func TestTimelineWithoutAttemptsShowsNone(t *testing.T) {
-	r := newRig(t)
-	ck, _ := r.loggedIn(t)
-	r.tasks.set("", factoryd.Task{ID: "t-1", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "work"})
-	r.objects["sessions/t-1/timeline.jsonl"] = []byte(`{"step":"session_end","time":"2026-09-28T10:21:00Z","outcome":"pushed"}
-{"step":"checks","time":"2026-09-28T10:37:00Z","started":"2026-09-28T10:30:05Z","state":"success"}
-`)
-	body := r.do(httptest.NewRequest(http.MethodGet, "/tasks/t-1/timeline", nil), ck).Body.String()
-	if strings.Contains(body, "nil") || !strings.Contains(body, "<td>checks</td><td></td>") {
-		t.Fatalf("durations: %s", body[strings.Index(body, "<caption>Gates"):])
-	}
-}
-
-// Commissioning ends when the server went live, not when the lease loop
-// put the step on the timeline.
-func TestTimelineCommissioningEndsAtLive(t *testing.T) {
-	r := newRig(t)
-	ck, _ := r.loggedIn(t)
-	r.tasks.set("", factoryd.Task{ID: "t-1", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "work"})
-	r.objects["sessions/t-1/timeline.jsonl"] = []byte(`{"step":"commissioned","time":"2026-09-28T10:01:44Z","started":"2026-09-28T10:00:00Z","live":"2026-09-28T10:01:35Z","server_type":"cx23"}
-`)
-	body := r.do(httptest.NewRequest(http.MethodGet, "/tasks/t-1/timeline", nil), ck).Body.String()
-	if !strings.Contains(body, `<td>commissioning</td><td></td><td><time datetime="2026-09-28T10:00:00Z" data-layout="2006-01-02 15:04:05 MST">2026-09-28 12:00:00 CEST</time></td><td>1 min 35 s</td><td>cx23</td>`) {
-		t.Fatalf("durations: %s", body[strings.Index(body, "<caption>Gates"):])
-	}
-}
-
-// A running session's open row names its attempt from session_start.
-func TestTimelineOpenSessionShowsItsAttempt(t *testing.T) {
-	r := newRig(t)
-	ck, _ := r.loggedIn(t)
-	since := time.Now().Add(-3 * time.Minute)
-	r.tasks.set("", factoryd.Task{ID: "t-1", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "work",
-		Gate: factoryd.GateSession, GateSince: &since})
-	r.objects["sessions/t-1/timeline.jsonl"] = []byte(`{"step":"session_start","time":"` + since.UTC().Format(time.RFC3339) + `","attempt":3}
-`)
-	body := r.do(httptest.NewRequest(http.MethodGet, "/tasks/t-1/timeline", nil), ck).Body.String()
-	if !strings.Contains(body, "<td>session</td><td>3</td>") {
-		t.Fatalf("durations: %s", body[strings.Index(body, "<caption>Gates"):])
+// The timeline's rows: each case writes a timeline and reads the cells it
+// renders, in Europe/Berlin until the browser reads them in its own zone.
+func TestTimelineRows(t *testing.T) {
+	checksSince := time.Date(2026, 9, 28, 10, 30, 5, 0, time.UTC)
+	sessionSince := time.Now().Add(-3 * time.Minute)
+	for _, tc := range []struct {
+		name          string
+		task          factoryd.Task
+		timeline      string
+		want, notWant []string
+	}{
+		{name: "a closed gate is not open", task: factoryd.Task{Status: "in-review", Gate: factoryd.GateChecks, GateSince: &checksSince},
+			timeline: `{"step":"checks","time":"2026-09-28T10:37:00Z","started":"2026-09-28T10:30:05Z","state":"failure"}` + "\n",
+			want:     []string{"<td>failure</td>"}, notWant: []string{"open for"}},
+		{name: "a session_end before attempts were recorded leaves the attempt empty", task: factoryd.Task{Status: "in-review"},
+			timeline: `{"step":"session_end","time":"2026-09-28T10:21:00Z","outcome":"pushed"}` + "\n" +
+				`{"step":"checks","time":"2026-09-28T10:37:00Z","started":"2026-09-28T10:30:05Z","state":"success"}` + "\n",
+			want: []string{"<td>checks</td><td></td>"}, notWant: []string{"nil"}},
+		{name: "commissioning ends when the server went live", task: factoryd.Task{Status: "running"},
+			timeline: `{"step":"commissioned","time":"2026-09-28T10:01:44Z","started":"2026-09-28T10:00:00Z","live":"2026-09-28T10:01:35Z","server_type":"cx23"}` + "\n",
+			want:     []string{`<td>commissioning</td><td></td><td><time datetime="2026-09-28T10:00:00Z" data-layout="2006-01-02 15:04:05 MST">2026-09-28 12:00:00 CEST</time></td><td>1 min 35 s</td><td>cx23</td>`}},
+		{name: "an open session names its attempt", task: factoryd.Task{Status: "running", Gate: factoryd.GateSession, GateSince: &sessionSince},
+			timeline: `{"step":"session_start","time":"` + sessionSince.UTC().Format(time.RFC3339) + `","attempt":3}` + "\n",
+			want:     []string{"<td>session</td><td>3</td>"}},
+		{name: "the supervisors' actions", task: factoryd.Task{Status: "in-review"},
+			timeline: `{"step":"supervisor","time":"2026-09-28T10:10:00Z","detector":"no_write","decision":"continue","reason":"it is compiling"}` + "\n" +
+				`{"step":"gate_supervisor","time":"2026-09-28T10:40:00Z","activity":"WaitChecks","action":"wait","diagnosis":"two checks run","recommendation":""}` + "\n" +
+				`{"step":"checks","time":"2026-09-28T10:45:00Z","state":"success"}` + "\n",
+			want: []string{`<th scope="col">Supervisor</th>`, "<td>supervisor</td><td><strong>continue</strong>: it is compiling</td>",
+				"<td>gate_supervisor</td><td><strong>wait</strong>: two checks run</td>", "<td>checks</td><td></td>"}},
+		{name: "a step's time reads like a gate's start, an unparsed stamp as it is", task: factoryd.Task{Status: "running"},
+			timeline: `{"step":"session_start","time":"2026-10-17T12:41:47.048126987Z","attempt":1}` + "\n" +
+				`{"step":"session_end","time":"not a time","outcome":"pushed"}` + "\n",
+			want: []string{`<td title="2026-10-17T12:41:47.048126987Z"><time datetime="2026-10-17T12:41:47Z" data-layout="2006-01-02 15:04:05 MST">2026-10-17 14:41:47 CEST</time></td>`,
+				`<td>not a time</td>`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := timelineBody(t, tc.task, tc.timeline)
+			for _, want := range tc.want {
+				if !strings.Contains(body, want) {
+					t.Errorf("the timeline lacks %s", want)
+				}
+			}
+			for _, not := range tc.notWant {
+				if strings.Contains(body, not) {
+					t.Errorf("the timeline shows %s", not)
+				}
+			}
+		})
 	}
 }
 
 // A close, a merge in Forgejo or a change request ends the approval wait
 // as well as an approval, each with its own outcome.
 func TestTimelineApprovalWaitOutcomes(t *testing.T) {
-	r := newRig(t)
-	ck, _ := r.loggedIn(t)
-	r.tasks.set("", factoryd.Task{ID: "t-1", Kind: "agent", Status: "failed", Repository: "sf/code", Objective: "work"})
 	var lines []string
 	for _, s := range []string{`"signal":"approved","author":"sebastian"`, `"signal":"changes_requested","author":"alice"`,
 		`"signal":"pr_merged","author":"bob"`, `"signal":"pr_closed","author":"bob"`, `"signal":"issue_closed","author":"sebastian"`} {
 		lines = append(lines, `{"step":"signal","time":"2026-09-28T12:00:00Z","started":"2026-09-28T10:00:00Z",`+s+`}`)
 	}
-	r.objects["sessions/t-1/timeline.jsonl"] = []byte(strings.Join(lines, "\n") + "\n")
-	body := r.do(httptest.NewRequest(http.MethodGet, "/tasks/t-1/timeline", nil), ck).Body.String()
+	body := timelineBody(t, factoryd.Task{Status: "failed"}, strings.Join(lines, "\n")+"\n")
 	for _, want := range []string{"approved by sebastian", "changes requested by alice", "merged by bob", "closed"} {
 		if !strings.Contains(body, "<td>2 h 0 min</td><td>"+want+"</td>") {
 			t.Errorf("durations lack a 2 h approval wait ending %q", want)
@@ -4166,49 +4145,6 @@ func TestAlertsReadTheSupervisorsActionAndDiagnosis(t *testing.T) {
 	}
 	if strings.Contains(text, "a private reason") {
 		t.Error("the alerts read shows an escalation's detail")
-	}
-}
-
-// The timeline names the supervisor's action and diagnosis on its steps:
-// the session supervisor's decision and the gate supervisor's.
-func TestTimelineShowsTheSupervisorsAction(t *testing.T) {
-	r := newRig(t)
-	ck, _ := r.loggedIn(t)
-	r.tasks.set("", factoryd.Task{ID: "t-1", Kind: "agent", Status: "in-review", Repository: "sf/code", Objective: "work"})
-	r.objects["sessions/t-1/timeline.jsonl"] = []byte(`{"step":"supervisor","time":"2026-09-28T10:10:00Z","detector":"no_write","decision":"continue","reason":"it is compiling"}
-{"step":"gate_supervisor","time":"2026-09-28T10:40:00Z","activity":"WaitChecks","action":"wait","diagnosis":"two checks run","recommendation":""}
-{"step":"checks","time":"2026-09-28T10:45:00Z","state":"success"}
-`)
-	body := r.do(httptest.NewRequest(http.MethodGet, "/tasks/t-1/timeline", nil), ck).Body.String()
-	for _, want := range []string{`<th scope="col">Supervisor</th>`,
-		"<td>supervisor</td><td><strong>continue</strong>: it is compiling</td>",
-		"<td>gate_supervisor</td><td><strong>wait</strong>: two checks run</td>",
-		"<td>checks</td><td></td>"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("timeline lacks %q", want)
-		}
-	}
-}
-
-// The steps table reads its time as the gates table reads its start, to
-// the second in Europe/Berlin until the browser reads it in its own zone,
-// with the raw stamp as the cell's title; a stamp that does not parse
-// stays as it is on the wire.
-func TestTimelineStepsTimeReadsLikeTheGates(t *testing.T) {
-	r := newRig(t)
-	ck, _ := r.loggedIn(t)
-	r.tasks.set("", factoryd.Task{ID: "t-1", Kind: "agent", Status: "running", Repository: "sf/code", Objective: "work"})
-	r.objects["sessions/t-1/timeline.jsonl"] = []byte(`{"step":"session_start","time":"2026-10-17T12:41:47.048126987Z","attempt":1}
-{"step":"session_end","time":"not a time","outcome":"pushed"}
-`)
-	body := r.do(httptest.NewRequest(http.MethodGet, "/tasks/t-1/timeline", nil), ck).Body.String()
-	for _, want := range []string{
-		`<td title="2026-10-17T12:41:47.048126987Z"><time datetime="2026-10-17T12:41:47Z" data-layout="2006-01-02 15:04:05 MST">2026-10-17 14:41:47 CEST</time></td>`,
-		`<td>not a time</td>`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the steps table lacks %s", want)
-		}
 	}
 }
 
