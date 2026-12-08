@@ -937,10 +937,10 @@ func (p ProjectConfig) Validate(name string) error {
 			if !slices.ContainsFunc(p.Parts, func(o Part) bool { return o.Lane != LaneHand }) {
 				bad("routine %q: pass follow moves the project's parts, and none is of lane alone or human", r.Name)
 			}
-		case r.Files == FilesPullRequest && r.Pass != PassBump:
-			bad("routine %q: pass %s is a pass over every project, which policy.yaml holds: a project's own pull-request routine is pass bump or follow", r.Name, r.Pass)
+		case r.Files == FilesPullRequest && !r.Updates():
+			bad("routine %q: pass %s is a pass over every project, which policy.yaml holds: a project's own pull-request routine is pass update or follow", r.Name, r.Pass)
 		case r.Files == FilesPullRequest && p.Agents == AgentsNone:
-			bad("routine %q: pass bump, and the project's agents are none: the bump's cards run as agent cards, and this project moves every agent card to a human", r.Name)
+			bad("routine %q: pass update, and the project's agents are none: the update's cards run as agent cards, and this project moves every agent card to a human", r.Name)
 		case r.Files == FilesAgent && p.Agents == AgentsNone:
 			bad("routine %q: files agent, and the project's agents are none, so its card would never start", r.Name)
 		}

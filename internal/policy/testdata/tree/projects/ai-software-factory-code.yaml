@@ -14,7 +14,7 @@ routines:
     schedule:
       - cron: "0 6 * * 1"
     files: pull-request
-    pass: bump
+    pass: update
     while_open: hold
     missed: file-once
     tell: inbox

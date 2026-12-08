@@ -52,9 +52,9 @@ type Routine struct {
 	// text. A pull-request routine and a pass's report read none.
 	Brief string `yaml:"brief,omitempty" json:"brief,omitempty"`
 	// Pass names the pass a pull-request routine runs: template,
-	// policy.yaml's over every project, or bump, a project's own lookup of
-	// the newest releases of its pinned outside inputs, whose pull request's
-	// card no agent works on, or follow, a program's move of one part of the
+	// policy.yaml's over every project, or update, the project's own list
+	// and apply commands of factory/update.yaml in a pod with no model,
+	// whose pull request's card no agent works on, or follow, a program's move of one part of the
 	// project's parts to the upstream lists, whose pull request no agent
 	// answers; or the work a report routine reports: long-waits, its list,
 	// or agentdoc, the regeneration of the agent context map and the card
@@ -73,12 +73,12 @@ type Routine struct {
 	// quiet. A human card pokes in any case, and a report must use inbox:
 	// its report is the poke.
 	Tell string `yaml:"tell,omitempty" json:"tell,omitempty"`
-	// BudgetEUR bounds the spend of one run of a bump routine, in EUR: the
+	// BudgetEUR bounds the spend of one run of an update routine, in EUR: the
 	// sum of what the run's cards spent. Once it is passed, the run files
 	// no further card that tries a group alone. 0, the default, sets no
 	// bound beyond each card's own budget and the run's day.
 	BudgetEUR float64 `yaml:"budget_eur,omitempty" json:"budget_eur,omitempty"`
-	// AdaptCards bounds the adapt cards of one run of a bump routine: a
+	// AdaptCards bounds the adapt cards of one run of an update routine: a
 	// group that a trial dropped becomes an ordinary card, with the move on
 	// its branch, while the run has filed fewer than this many. 0, the
 	// default, files none: a dropped group stays dropped.
@@ -99,9 +99,12 @@ const (
 
 	PassTemplate  = "template"
 	PassLongWaits = "long-waits"
-	PassBump      = "bump"
-	PassFollow    = "follow"
-	PassAgentdoc  = "agentdoc"
+	PassUpdate    = "update"
+	// passBump is the update pass's former name, which a tree may still
+	// give until the infra tree says update.
+	passBump     = "bump"
+	PassFollow   = "follow"
+	PassAgentdoc = "agentdoc"
 
 	WhileOpenHold  = "hold"
 	WhileOpenFold  = "fold"
@@ -116,7 +119,7 @@ const (
 var (
 	RoutineFiles    = []string{FilesHuman, FilesAgent, FilesPullRequest, FilesReport}
 	RoutineEvents   = []string{OnConfigurationVersion, OnPushMain}
-	RoutinePasses   = []string{PassTemplate, PassLongWaits, PassBump, PassFollow, PassAgentdoc}
+	RoutinePasses   = []string{PassTemplate, PassLongWaits, PassUpdate, PassFollow, PassAgentdoc, passBump}
 	WhileOpenValues = []string{WhileOpenHold, WhileOpenFold, WhileOpenFile}
 	MissedValues    = []string{MissedFileOnce, MissedSkip}
 	TellValues      = []string{TellInbox, TellQuiet}
@@ -158,8 +161,8 @@ func (r Routine) Validate(where string) error {
 			return fmt.Errorf("%s: pass is a pull-request or report routine's, this one files %s", at, r.Files)
 		}
 	case FilesPullRequest:
-		if r.Pass != PassTemplate && r.Pass != PassBump && r.Pass != PassFollow {
-			return fmt.Errorf("%s: a pull-request routine names its pass, template, bump or follow", at)
+		if r.Pass != PassTemplate && !r.Updates() && r.Pass != PassFollow {
+			return fmt.Errorf("%s: a pull-request routine names its pass, template, update or follow", at)
 		}
 	default:
 		return fmt.Errorf("%s: files is %q, not one of %v", at, r.Files, RoutineFiles)
@@ -204,18 +207,18 @@ func (r Routine) Validate(where string) error {
 	switch {
 	case r.WhileOpen == WhileOpenFold && r.Files != FilesPullRequest:
 		return fmt.Errorf("%s: while_open fold is a pull-request routine's, whose pass folds into its open pull request: this one files %s, so hold or file", at, r.Files)
-	case r.WhileOpen == WhileOpenFold && r.Pass == PassBump:
-		return fmt.Errorf("%s: while_open fold is the template pass's, which folds into its open pull request: the bump files a card each run, so hold or file", at)
+	case r.WhileOpen == WhileOpenFold && r.Updates():
+		return fmt.Errorf("%s: while_open fold is the template pass's, which folds into its open pull request: the update files a card each run, so hold or file", at)
 	case r.Brief != "" && r.Pass == PassAgentdoc:
 		return fmt.Errorf("%s: brief %q: the agentdoc pass takes none, its report names the files its commit moved", at, r.Brief)
 	case r.BudgetEUR < 0:
 		return fmt.Errorf("%s: budget_eur %v: an amount in EUR, 0 or more", at, r.BudgetEUR)
-	case r.BudgetEUR > 0 && r.Pass != PassBump:
-		return fmt.Errorf("%s: budget_eur is a bump routine's: its run files a card for each group it tries alone, and this routine's run files one card at most", at)
+	case r.BudgetEUR > 0 && !r.Updates():
+		return fmt.Errorf("%s: budget_eur is an update routine's: its run files a card for each unit it tries alone, and this routine's run files one card at most", at)
 	case r.AdaptCards < 0:
 		return fmt.Errorf("%s: adapt_cards %d: a count of cards, 0 or more", at, r.AdaptCards)
-	case r.AdaptCards > 0 && r.Pass != PassBump:
-		return fmt.Errorf("%s: adapt_cards is a bump routine's: its run files an adapt card for each group a trial dropped, and this routine's run tries no group", at)
+	case r.AdaptCards > 0 && !r.Updates():
+		return fmt.Errorf("%s: adapt_cards is an update routine's: its run files an adapt card for each unit a trial dropped, and this routine's run tries no unit", at)
 	case r.WhileOpen != "" && r.Pass == PassAgentdoc:
 		return fmt.Errorf("%s: while_open is a card's rule, and the agentdoc pass files no card: it commits the regeneration", at)
 	case r.Missed != "" && !r.HasCron():
@@ -230,6 +233,9 @@ func (r Routine) Validate(where string) error {
 	}
 	return nil
 }
+
+// Updates says whether r runs the update pass.
+func (r Routine) Updates() bool { return r.Pass == PassUpdate || r.Pass == passBump }
 
 // checkUnreadBriefs refuses a brief on a routine whose pass reads none: a
 // pull-request routine's, or a report of pass long-waits. ParseTree judges
