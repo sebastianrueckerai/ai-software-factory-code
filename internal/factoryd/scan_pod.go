@@ -52,8 +52,10 @@ var ecosystemName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 // REPO_COMMIT, an inventory of its packages, the store's copy of the
 // database of each ecosystem the inventory names that the file held lists,
 // an empty database for each other one, and the scan against them. Both
-// runs scan every lockfile under the repository offline, with no call
-// analysis, and take the Go version of go.mod's toolchain line. The result
+// runs scan every lockfile under the repository but those under a
+// testdata directory, a test's fixtures, which no build reads. They run
+// offline, with no call analysis, and take the Go version of go.mod's
+// toolchain line. The result
 // is a gzipped tar in base64 between two marker lines: the inventory
 // (inventory.json) and the scan (scan.json), osv-scanner's JSON. The bot's
 // read token reaches git alone.
@@ -68,7 +70,7 @@ git -C repo checkout -q --detach FETCH_HEAD
 unset auth
 printf 'ScanGoModVersion = true\n' > osv-scanner.toml
 mkdir -p out db/osv-scalibr
-scan() { osv-scanner scan source -r --offline --no-call-analysis=go --allow-no-lockfiles --config osv-scanner.toml --format json "$@" repo; }
+scan() { osv-scanner scan source -r --offline --no-call-analysis=go --allow-no-lockfiles --x-exclude 'g:**/testdata' --config osv-scanner.toml --format json "$@" repo; }
 scan --all-packages --x-disable-plugins vulnmatch/osvlocal > out/inventory.json
 node -e 'const s = new Set(); for (const r of JSON.parse(require("fs").readFileSync(0, "utf8")).results ?? []) for (const p of r.packages ?? []) s.add((p.package.ecosystem || "GIT").split(":")[0]); for (const e of s) console.log(e)' < out/inventory.json > ecosystems
 while read -r eco; do

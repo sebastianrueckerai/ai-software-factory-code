@@ -83,6 +83,8 @@ func TestScanProgramScansMainAgainstTheCopy(t *testing.T) {
 	git("init", "-q")
 	for p, s := range map[string]string{
 		"go.mod": "module example.com/app\n\ngo 1.26.0\n\ntoolchain go1.26.10\n\nrequire example.com/m v1.1.0\n",
+		// a test's fixture, which no build of main reads
+		"internal/x/testdata/old/go.mod": "module example.com/old\n\ngo 1.26.0\n\nrequire example.com/m v1.0.0\n",
 		"web/package-lock.json": `{"name":"x","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"x","version":"1.0.0","dependencies":{"lodash":"4.17.20"}},` +
 			`"node_modules/lodash":{"version":"4.17.20","resolved":"https://registry.npmjs.org/lodash/-/lodash-4.17.20.tgz"}}}`,
 	} {
