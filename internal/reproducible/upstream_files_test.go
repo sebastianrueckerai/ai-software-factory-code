@@ -126,8 +126,8 @@ func TestUpstreamFilesNameEveryDownload(t *testing.T) {
 			want[p] = sha
 		}
 	}
-	if len(want) != 10 {
-		t.Errorf("the builds download %d files, want the ten of the two Dockerfiles", len(want))
+	if len(want) != 11 {
+		t.Errorf("the builds download %d files, want the eleven of the two Dockerfiles", len(want))
 	}
 	if bk := pins.FileOf("buildkit"); want[bk.StorePath()] != bk.SHA256 || bk.SHA256 == "" {
 		t.Errorf("upstream-files.txt: the build VM's buildkit line %q is no download of Dockerfile.runner", bk)

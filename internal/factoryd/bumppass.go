@@ -20,12 +20,12 @@ import (
 
 // updatePass is run n of routine rt, a pull-request routine of pass
 // update, on project p, which began at started: the combined card of every
-// unit's move (fileBump), and what the run's loop needs (BumpRun). The
-// run's note names the units that moved and the versions tried again
-// (bumpNote). An update that moves no unit files nothing: a nil BumpRun,
-// and the note says why.
-func (r *Runner) updatePass(ctx context.Context, p Project, rt policy.Routine, n int, started time.Time, loc *time.Location) (*BumpRun, string, error) {
-	f, err := r.fileBump(ctx, p, rt, n, "", 0, nil)
+// unit's move, or of in's units when the scan started it (fileBump), and
+// what the run's loop needs (BumpRun). The run's note names the units that
+// moved and the versions tried again (bumpNote). An update that moves no
+// unit files nothing: a nil BumpRun, and the note says why.
+func (r *Runner) updatePass(ctx context.Context, p Project, rt policy.Routine, n int, started time.Time, loc *time.Location, in RoutineRunInput) (*BumpRun, string, error) {
+	f, err := r.fileBump(ctx, p, rt, n, "", 0, nil, in)
 	if err != nil || f.Skip != "" {
 		return nil, f.Skip, err
 	}
@@ -47,8 +47,9 @@ func bumpTaskID(project, routine string, n int, only string) string {
 
 // fileBump files a card of run n of update routine rt on project p, with
 // its pull request from the current main: with only "" the combined card
-// of every unit's move, else the trial of unit only alone, whose text
-// names combined, the combined card's pull request. It runs the update
+// of every unit's move, of scan's units alone when the scan started the
+// run, its text led by what the scan found, else the trial of unit only
+// alone, whose text names combined, the combined card's pull request. It runs the update
 // over main (updateLookup), records the moves on the card's ID
 // (EventBumpFiled), commits them on the card's branch of the bot's fork,
 // opens the pull request and files its card of source bump, a FactoryPR
@@ -58,7 +59,7 @@ func bumpTaskID(project, routine string, n int, only string) string {
 // the card is the adapt card of unit only instead: the same move on its
 // branch, filed as an ordinary card of source adapt, whose sessions change
 // the code, with the dropped trial's checks in its text.
-func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n int, only string, combined int64, adapt *AdaptInput) (BumpFiled, error) {
+func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n int, only string, combined int64, adapt *AdaptInput, scan RoutineRunInput) (BumpFiled, error) {
 	id := bumpTaskID(p.Name, rt.Name, n, only)
 	source := SourceBump
 	if adapt != nil {
@@ -75,13 +76,17 @@ func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n i
 	if err != nil {
 		return BumpFiled{}, fmt.Errorf("main's head: %w", err)
 	}
-	l, err := r.updateLookup(ctx, p, base, only)
+	names := scan.Units
+	if only != "" {
+		names = []string{only}
+	}
+	l, err := r.updateLookup(ctx, p, base, names)
 	if err != nil {
 		return BumpFiled{}, err
 	}
 	if len(l.moves) == 0 {
 		skip := noMove(l.refused, l.findings)
-		if only != "" {
+		if len(names) > 0 {
 			skip = "on main " + ShortSHA(base) + " " + skip
 		}
 		return BumpFiled{Skip: skip}, nil
@@ -94,6 +99,9 @@ func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n i
 			return BumpFiled{}, err
 		}
 		text += triedAgain(retried(f.Moves, drops))
+		if scan.Found != "" {
+			text = scan.Found + "\n\n" + text
+		}
 	} else {
 		title = "Move " + strings.Join(bumpMovesText(f.Moves), ", ") + ", alone"
 		text = fmt.Sprintf("The checks of pull request #%d, which moved every unit, failed after one re-run. This pull request moves one unit alone on main %s. Its card's checks, review and approval decide it, and it merges at its turn in the merge queue. When a check still fails after one re-run, the factory closes it, and main keeps the old version.\n\n%s",
@@ -188,8 +196,8 @@ func (l lookup) text() string {
 
 // updateLookup runs p's update in the update pod over main's head: its
 // factory/update.yaml there, the list command, then the apply command for
-// every unit or only the one unit only names, in p's default image. Its
-// moves are the listed units, the one only names alone. When main holds
+// every unit, or only the units names names, in p's default image. Its
+// moves are the listed units, those names names alone. When main holds
 // upstream-images.txt, the factory's store copies what the update adds
 // before any pull request starts the checks, and answers for each new
 // pin. A unit moves only when the store holds the copy of each of its new
@@ -197,7 +205,7 @@ func (l lookup) text() string {
 // it in UPDATE_REFUSED, which holds its unit. A copy that fails as a whole,
 // or a store that still lacks a new pin after bumpRounds runs, moves
 // nothing. An update that lists no unit or changes no file moves nothing.
-func (r *Runner) updateLookup(ctx context.Context, p Project, head, only string) (lookup, error) {
+func (r *Runner) updateLookup(ctx context.Context, p Project, head string, names []string) (lookup, error) {
 	repo := p.Repo()
 	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, policy.UpdatePath)
 	if errors.Is(err, ErrNotFound) {
@@ -218,17 +226,14 @@ func (r *Runner) updateLookup(ctx context.Context, p Project, head, only string)
 	if err != nil {
 		return lookup{}, err
 	}
-	run := UpdateRun{Repo: repo, URL: r.repoURL(repo), Commit: head, Image: image, File: file}
-	if only != "" {
-		run.Names = []string{only}
-	}
+	run := UpdateRun{Repo: repo, URL: r.repoURL(repo), Commit: head, Image: image, File: file, Names: names}
 	l := lookup{refused: map[string]string{}}
 	for round := 1; ; round++ {
 		run.Refused = l.refused
 		if l.res, err = r.Upstream.Update(ctx, run); err != nil {
 			return lookup{}, err
 		}
-		l.moves = slices.DeleteFunc(l.res.Units, func(m Move) bool { return only != "" && m.Group != only })
+		l.moves = slices.DeleteFunc(l.res.Units, func(m Move) bool { return len(names) > 0 && !slices.Contains(names, m.Group) })
 		l.want, l.gone = l.res.Files, l.res.Gone
 		if len(l.want)+len(l.gone) == 0 {
 			l.moves = nil

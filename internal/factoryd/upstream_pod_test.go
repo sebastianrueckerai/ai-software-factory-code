@@ -74,6 +74,10 @@ type tokenForgejo struct {
 	// namespace: a token is minted into a run that exists
 	namespaceOf func(suffix string) bool
 	listFail    string // the user whose token list answers 500
+	// database is the files of each version of the store's package
+	// osv-database, deleted the versions the admin deleted
+	database map[string][]string
+	deleted  []string
 }
 
 type tokenRec struct {
@@ -96,7 +100,29 @@ func newTokenForgejo(t *testing.T) *tokenForgejo {
 			return
 		}
 		path := r.URL.Path
+		dbPath, dbCall := strings.CutPrefix(path, "/api/v1/packages/upstream/generic/"+databasePackage+"/")
 		switch {
+		case r.Method == http.MethodGet && path == "/api/v1/packages/upstream" && r.URL.Query().Get("q") == databasePackage:
+			list := []PackageVersion{}
+			for v := range f.database {
+				list = append(list, PackageVersion{Type: "generic", Name: databasePackage, Version: v})
+			}
+			_ = json.NewEncoder(w).Encode(list)
+		case r.Method == http.MethodGet && dbCall && strings.HasSuffix(dbPath, "/files"):
+			files, ok := f.database[strings.TrimSuffix(dbPath, "/files")]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			list := []map[string]string{}
+			for _, n := range files {
+				list = append(list, map[string]string{"name": n})
+			}
+			_ = json.NewEncoder(w).Encode(list)
+		case r.Method == http.MethodDelete && dbCall:
+			delete(f.database, dbPath)
+			f.deleted = append(f.deleted, dbPath)
+			w.WriteHeader(http.StatusNoContent)
 		case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/users/") && !strings.Contains(path[len("/api/v1/users/"):], "/"):
 			email, ok := f.users[path[len("/api/v1/users/"):]]
 			if !ok {
@@ -135,7 +161,11 @@ func newTokenForgejo(t *testing.T) *tokenForgejo {
 		case r.Method == http.MethodPost && strings.HasSuffix(path, "/tokens"):
 			var body tokenRec
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			if suffix := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(body.Name, upstreamTokenPrefix), agentdocTokenPrefix), updateTokenPrefix); f.namespaceOf != nil && !f.namespaceOf(suffix) {
+			suffix := body.Name
+			for _, p := range []string{upstreamTokenPrefix, agentdocTokenPrefix, updateTokenPrefix, scanTokenPrefix, databaseTokenPrefix} {
+				suffix = strings.TrimPrefix(suffix, p)
+			}
+			if f.namespaceOf != nil && !f.namespaceOf(suffix) {
 				http.Error(w, "no namespace of this run", http.StatusConflict)
 				return
 			}

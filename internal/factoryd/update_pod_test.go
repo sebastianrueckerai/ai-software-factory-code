@@ -30,10 +30,11 @@ func newUpdatePod(t *testing.T) *UpstreamPod {
 // updated is what a fake update pod hands back: the units the list
 // printed, the apply's text, and the files it changed and deleted.
 type updated struct {
-	units []Move
-	text  string
-	files map[string]string
-	gone  []string
+	units    []Move
+	packages map[string][]ScanPackage
+	text     string
+	files    map[string]string
+	gone     []string
 }
 
 // updateLog is what an update pod prints for u: a command's stderr, then
@@ -42,7 +43,11 @@ func updateLog(t *testing.T, u updated) string {
 	t.Helper()
 	var units strings.Builder
 	for _, m := range u.units {
-		b, _ := json.Marshal(map[string]string{"name": m.Group, "from": m.From, "to": m.To})
+		line := map[string]any{"name": m.Group, "from": m.From, "to": m.To}
+		if p := u.packages[m.Group]; p != nil {
+			line["packages"] = p
+		}
+		b, _ := json.Marshal(line)
 		units.Write(append(b, '\n'))
 	}
 	entries := map[string]string{"./units": units.String(), "./text": u.text, "./changed": "", "./gone": strings.Join(u.gone, "\x00")}
@@ -199,11 +204,13 @@ func TestUpdateRefusesAResultOutsideItsShape(t *testing.T) {
 		"git's own":      {map[string]string{"changed": ".git/config\x00", "files/.git/config": "x"}, nil, `the update changed ".git/config", which is no path inside the repository`},
 		"a symlink":      {map[string]string{"changed": "a\x00"}, map[string]string{"files/a": "/etc/passwd"}, "the update changed a, which is no regular file: an update writes files alone"},
 		"a lost copy":    {map[string]string{"changed": "a\x00"}, nil, "the update pod's result names a and holds no copy of it"},
-		"no JSON":        {map[string]string{"units": "react 19.1.0 19.2.0\n"}, nil, `the list command printed "react 19.1.0 19.2.0", which is no unit: invalid character 'r' looking for beginning of value. It prints one JSON object per line with the keys name, from and to`},
-		"another key":    {map[string]string{"units": `{"name":"a","from":"1","to":"2","why":"x"}` + "\n"}, nil, `the list command printed "{\"name\":\"a\",\"from\":\"1\",\"to\":\"2\",\"why\":\"x\"}", which is no unit: json: unknown field "why". It prints one JSON object per line with the keys name, from and to`},
-		"no to":          {map[string]string{"units": `{"name":"a","from":"1"}` + "\n"}, nil, `the list command printed "{\"name\":\"a\",\"from\":\"1\"}", which is no unit: its to is 1 to 200 characters with no control character. It prints one JSON object per line with the keys name, from and to`},
+		"no JSON":        {map[string]string{"units": "react 19.1.0 19.2.0\n"}, nil, `the list command printed "react 19.1.0 19.2.0", which is no unit: invalid character 'r' looking for beginning of value. It prints one JSON object per line with the keys name, from and to, and at will packages`},
+		"another key":    {map[string]string{"units": `{"name":"a","from":"1","to":"2","why":"x"}` + "\n"}, nil, `the list command printed "{\"name\":\"a\",\"from\":\"1\",\"to\":\"2\",\"why\":\"x\"}", which is no unit: json: unknown field "why". It prints one JSON object per line with the keys name, from and to, and at will packages`},
+		"no to":          {map[string]string{"units": `{"name":"a","from":"1"}` + "\n"}, nil, `the list command printed "{\"name\":\"a\",\"from\":\"1\"}", which is no unit: its to is 1 to 200 characters with no control character. It prints one JSON object per line with the keys name, from and to, and at will packages`},
+		"a package without its ecosystem": {map[string]string{"units": `{"name":"a","from":"1","to":"2","packages":[{"name":"x"}]}` + "\n"}, nil,
+			`the list command printed "{\"name\":\"a\",\"from\":\"1\",\"to\":\"2\",\"packages\":[{\"name\":\"x\"}]}", which is no unit: its package 1 is an object with the strings ecosystem and name, each 1 to 200 characters with no control character. It prints one JSON object per line with the keys name, from and to, and at will packages`},
 		"a name twice": {map[string]string{"units": `{"name":"a","from":"1","to":"2"}` + "\n" + `{"name":"a","from":"2","to":"3"}` + "\n"}, nil,
-			`the list command printed "{\"name\":\"a\",\"from\":\"2\",\"to\":\"3\"}", which is no unit: its name is given twice. It prints one JSON object per line with the keys name, from and to`},
+			`the list command printed "{\"name\":\"a\",\"from\":\"2\",\"to\":\"3\"}", which is no unit: its name is given twice. It prints one JSON object per line with the keys name, from and to, and at will packages`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(tarB64(t, tc.files, tc.links), "\n", ""))
@@ -214,6 +221,25 @@ func TestUpdateRefusesAResultOutsideItsShape(t *testing.T) {
 				t.Errorf("err = %v, want %s", err, tc.want)
 			}
 		})
+	}
+}
+
+// A unit names the packages it moves as OSV names them, which the scan
+// matches its findings on.
+func TestUpdateHandsBackTheUnitsPackages(t *testing.T) {
+	units := `{"name":"go","from":"1.26.10","to":"1.26.11","packages":[{"ecosystem":"Go","name":"stdlib"}]}` + "\n" + `{"name":"node","from":"24","to":"25"}` + "\n"
+	raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(tarB64(t, map[string]string{"units": units}, nil), "\n", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodeUpdate(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := UpdateResult{Units: []Move{{Group: "go", From: "1.26.10", To: "1.26.11"}, {Group: "node", From: "24", To: "25"}}, Files: map[string][]byte{},
+		Packages: map[string][]ScanPackage{"go": {{Ecosystem: "Go", Name: "stdlib"}}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("result %+v\nwant %+v", got, want)
 	}
 }
 
@@ -262,30 +288,44 @@ sh
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("bash", "-c", strings.ReplaceAll(updateProgram, upstreamSecretDir, in))
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "TMPDIR=" + t.TempDir(), "HOME=" + t.TempDir(), "REPO_URL=file://" + src, "REPO_COMMIT=" + commit,
-		"UPDATE_REFUSED=" + filepath.Join(in, "refused"), "GIT_CONFIG_NOSYSTEM=1"}
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("the program: %v: %s", err, out)
+	run := func() UpdateResult {
+		t.Helper()
+		cmd := exec.Command("bash", "-c", strings.ReplaceAll(updateProgram, upstreamSecretDir, in))
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "TMPDIR=" + t.TempDir(), "HOME=" + t.TempDir(), "REPO_URL=file://" + src, "REPO_COMMIT=" + commit,
+			"UPDATE_REFUSED=" + filepath.Join(in, "refused"), "GIT_CONFIG_NOSYSTEM=1"}
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("the program: %v: %s", err, out)
+		}
+		_, rest, _ := strings.Cut(string(out), updateResult+"\n")
+		body, _, ok := strings.Cut(rest, updateEnd+"\n")
+		if !ok {
+			t.Fatalf("no result in %q", out)
+		}
+		raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(body, "\n", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := decodeUpdate(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
 	}
-	_, rest, _ := strings.Cut(string(out), updateResult+"\n")
-	body, _, ok := strings.Cut(rest, updateEnd+"\n")
-	if !ok {
-		t.Fatalf("no result in %q", out)
-	}
-	raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(body, "\n", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := decodeUpdate(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := UpdateResult{Units: []Move{{Group: "a", From: "1", To: "2"}, {Group: "web", From: "1", To: "3"}}, Text: "Moved a.",
+	units := []Move{{Group: "a", From: "1", To: "2"}, {Group: "web", From: "1", To: "3"}}
+	want := UpdateResult{Units: units, Text: "Moved a.",
 		Files: map[string][]byte{"a.txt": []byte("a 2\n"), "web/new/names.txt": []byte("a web\n"), "refused.json": []byte(`{"p":"why"}`)}, Gone: []string{"gone.txt"}}
-	if !reflect.DeepEqual(got, want) {
+	if got := run(); !reflect.DeepEqual(got, want) {
 		t.Errorf("result %+v\nwant %+v", got, want)
+	}
+	// with no apply command and no names the run lists alone
+	for _, name := range []string{"apply", "names"} {
+		if err := os.WriteFile(filepath.Join(in, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := run(), (UpdateResult{Units: units, Files: map[string][]byte{}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("a list alone: result %+v\nwant %+v", got, want)
 	}
 }
 

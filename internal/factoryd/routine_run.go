@@ -43,7 +43,7 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 	}
 	// a Run now leaves a pending Skip once to the run it was set for
 	run, began, err := r.Routines.BeginRoutineRun(ctx, RoutineRun{Project: in.Project, Routine: in.Routine, Due: in.Due, Trigger: in.Trigger},
-		in.Trigger != TriggerRunNow)
+		in.Trigger != TriggerRunNow && in.Trigger != TriggerScan)
 	if err != nil {
 		return RoutineRunResult{}, err
 	}
@@ -140,7 +140,7 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 		}
 		if rt.Updates() {
 			// the run's one inbox row is its report (BumpReport)
-			b, note, err := r.updatePass(ctx, p, rt, run.Run, run.Started, loc)
+			b, note, err := r.updatePass(ctx, p, rt, run.Run, run.Started, loc, in)
 			if err != nil || b == nil {
 				if err != nil {
 					return RoutineRunResult{}, err
@@ -177,6 +177,15 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 				return end("no change", note, "")
 			}
 			return end("reported", "", told(strings.TrimSpace(rt.Title+"\n\n"+list)))
+		case policy.PassScan:
+			report, note, err := r.scanPass(ctx, rt, run.Run, in.Due)
+			if err != nil {
+				return RoutineRunResult{}, err
+			}
+			if report == "" {
+				return end("no change", note, "")
+			}
+			return end("reported", note, told(report))
 		case policy.PassAgentdoc:
 			files, commit, err := r.agentdocPass(ctx, p, rt, v)
 			if err != nil {

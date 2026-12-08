@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -145,11 +146,11 @@ func TestReconcileCreatesUpdatesAndDeletesSchedules(t *testing.T) {
 	}
 	bump := sched.have["routine/ai-software-factory-code/weekly-bump/0"]
 	want := RoutineRunInput{Project: "ai-software-factory-code", Routine: "weekly-bump", Trigger: "cron"}
-	if bump.Cron != "0 6 * * 1" || bump.TimeZone != "Europe/Berlin" || bump.CatchupWindow != 24*time.Hour || bump.Input != want {
+	if bump.Cron != "0 6 * * 1" || bump.TimeZone != "Europe/Berlin" || bump.CatchupWindow != 24*time.Hour || !reflect.DeepEqual(bump.Input, want) {
 		t.Fatalf("bump %+v", bump)
 	}
 	pass := sched.have["routine//template-pass/0"]
-	if pass.Cron != "3 * * * *" || pass.Input != (RoutineRunInput{Routine: "template-pass", Trigger: "cron"}) {
+	if pass.Cron != "3 * * * *" || !reflect.DeepEqual(pass.Input, RoutineRunInput{Routine: "template-pass", Trigger: "cron"}) {
 		t.Fatalf("the factory's template pass: %+v", pass)
 	}
 	// the audit counts merges and the template pass's second trigger is an
@@ -305,7 +306,7 @@ func TestMergePassFiresOnceAndKeepsTheRemainder(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := RoutineRunInput{Project: "ai-software-factory-code", Routine: "audit", Trigger: "merges", Due: mon0540}
-	if len(wf.routineRuns) != 1 || wf.routineRuns[0] != want {
+	if len(wf.routineRuns) != 1 || !reflect.DeepEqual(wf.routineRuns[0], want) {
 		t.Fatalf("runs %+v", wf.routineRuns)
 	}
 	if st, _ := store.RoutineState(ctx, "ai-software-factory-code", "audit"); st.Merges != 1 {
@@ -359,7 +360,7 @@ func TestConfigurationVersionStartsTheOnRoutines(t *testing.T) {
 	// version came into force, so a second start is the same run
 	activated := mon0540.Add(-time.Hour)
 	want := RoutineRunInput{Routine: "template-pass", Trigger: "configuration-version", Due: activated}
-	if len(wf.routineRuns) != 1 || wf.routineRuns[0] != want {
+	if len(wf.routineRuns) != 1 || !reflect.DeepEqual(wf.routineRuns[0], want) {
 		t.Fatalf("runs %+v", wf.routineRuns)
 	}
 	*tree = withRoutines(*tree, "demo-app", policy.Routine{Name: "notes", Title: "Notes", Files: policy.FilesReport,
@@ -368,7 +369,7 @@ func TestConfigurationVersionStartsTheOnRoutines(t *testing.T) {
 	if err := r.ConfigurationVersion(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if len(wf.routineRuns) != 2 || wf.routineRuns[1] != (RoutineRunInput{Project: "demo-app", Routine: "notes", Trigger: "configuration-version", Due: activated}) {
+	if len(wf.routineRuns) != 2 || !reflect.DeepEqual(wf.routineRuns[1], RoutineRunInput{Project: "demo-app", Routine: "notes", Trigger: "configuration-version", Due: activated}) {
 		t.Fatalf("with a project's own: %+v", wf.routineRuns)
 	}
 }
@@ -383,7 +384,7 @@ func TestMainPushedStartsThePushRoutinesOfTheRepository(t *testing.T) {
 		}
 	}
 	want := RoutineRunInput{Project: "linkshort", Routine: "smoke", Trigger: "push-main", Due: mon0540}
-	if len(wf.routineRuns) != 1 || wf.routineRuns[0] != want {
+	if len(wf.routineRuns) != 1 || !reflect.DeepEqual(wf.routineRuns[0], want) {
 		t.Fatalf("runs %+v", wf.routineRuns)
 	}
 }

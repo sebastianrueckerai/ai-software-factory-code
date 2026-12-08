@@ -74,7 +74,8 @@ echo "` + updateEnd + `"
 // clone URL, main's commit, the image the commands run in, the project's
 // factory/update.yaml, the units apply moves (none for every unit) and the
 // pins the store lacks after the copy, each with why, which both commands
-// read from the file UPDATE_REFUSED names.
+// read from the file UPDATE_REFUSED names. A File with no Apply, and no
+// Names, runs the list alone.
 type UpdateRun struct {
 	Repo    Repo
 	URL     string
@@ -86,13 +87,21 @@ type UpdateRun struct {
 }
 
 // UpdateResult is what an update pod hands back: the units the list
-// command printed, the apply command's text, and the files it changed, by
-// their paths, and deleted.
+// command printed, the packages each names, by its name, the apply
+// command's text, and the files it changed, by their paths, and deleted.
 type UpdateResult struct {
-	Units []Move
-	Text  string
-	Files map[string][]byte
-	Gone  []string
+	Units    []Move
+	Packages map[string][]ScanPackage
+	Text     string
+	Files    map[string][]byte
+	Gone     []string
+}
+
+// ScanPackage is a package as OSV names it: its ecosystem, such as Go or
+// npm, and its name there, such as stdlib or lodash.
+type ScanPackage struct {
+	Ecosystem string `json:"ecosystem"`
+	Name      string `json:"name"`
 }
 
 // Update runs run's list and apply commands in run's image over a clone of
@@ -190,7 +199,7 @@ func decodeUpdate(raw []byte) (UpdateResult, error) {
 		}
 	}
 	res := UpdateResult{Text: string(entries["text"]), Files: map[string][]byte{}}
-	if res.Units, err = parseUnits(string(entries["units"])); err != nil {
+	if res.Units, res.Packages, err = parseUnits(string(entries["units"])); err != nil {
 		return UpdateResult{}, err
 	}
 	for _, p := range nulList(entries["changed"]) {
@@ -236,39 +245,57 @@ func insideRepo(p string) bool {
 }
 
 // parseUnits reads the list command's output: one JSON object per line
-// with name, from and to, and no other key.
-func parseUnits(out string) ([]Move, error) {
+// with name, from and to, and at will packages, the packages the unit
+// moves, and no other key.
+func parseUnits(out string) ([]Move, map[string][]ScanPackage, error) {
 	var units []Move
+	var packages map[string][]ScanPackage
 	for _, line := range strings.Split(out, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		var u struct {
-			Name string `json:"name"`
-			From string `json:"from"`
-			To   string `json:"to"`
+			Name     string        `json:"name"`
+			From     string        `json:"from"`
+			To       string        `json:"to"`
+			Packages []ScanPackage `json:"packages"`
 		}
 		d := json.NewDecoder(strings.NewReader(line))
 		d.DisallowUnknownFields()
 		bad := func(why string) error {
-			return fmt.Errorf("the list command printed %q, which is no unit: %s. It prints one JSON object per line with the keys name, from and to", textutil.Truncate(line, maxUnitText), why)
+			return fmt.Errorf("the list command printed %q, which is no unit: %s. It prints one JSON object per line with the keys name, from and to, and at will packages", textutil.Truncate(line, maxUnitText), why)
 		}
 		if err := d.Decode(&u); err != nil {
-			return nil, bad(err.Error())
+			return nil, nil, bad(err.Error())
 		}
 		for _, f := range []struct{ key, v string }{{"name", u.Name}, {"from", u.From}, {"to", u.To}} {
-			if f.v == "" || len(f.v) > maxUnitText || strings.ContainsFunc(f.v, unicode.IsControl) {
-				return nil, bad(fmt.Sprintf("its %s is 1 to %d characters with no control character", f.key, maxUnitText))
+			if !unitText(f.v) {
+				return nil, nil, bad(fmt.Sprintf("its %s is 1 to %d characters with no control character", f.key, maxUnitText))
+			}
+		}
+		for i, p := range u.Packages {
+			if !unitText(p.Ecosystem) || !unitText(p.Name) {
+				return nil, nil, bad(fmt.Sprintf("its package %d is an object with the strings ecosystem and name, each 1 to %d characters with no control character", i+1, maxUnitText))
 			}
 		}
 		if slices.ContainsFunc(units, func(m Move) bool { return m.Group == u.Name }) {
-			return nil, bad("its name is given twice")
+			return nil, nil, bad("its name is given twice")
 		}
 		if units = append(units, Move{Group: u.Name, From: u.From, To: u.To}); len(units) > maxUnits {
-			return nil, fmt.Errorf("the list command printed more than %d units", maxUnits)
+			return nil, nil, fmt.Errorf("the list command printed more than %d units", maxUnits)
+		}
+		if len(u.Packages) > 0 {
+			if packages == nil {
+				packages = map[string][]ScanPackage{}
+			}
+			packages[u.Name] = u.Packages
 		}
 	}
-	return units, nil
+	return units, packages, nil
+}
+
+func unitText(v string) bool {
+	return v != "" && len(v) <= maxUnitText && !strings.ContainsFunc(v, unicode.IsControl)
 }
 
 // updateEgressSpec admits the update pod to the in-cluster forge's HTTP

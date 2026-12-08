@@ -143,7 +143,7 @@ func Bump(ctx context.Context, w *Web, files, refused map[string]string, only []
 	if moves(PostgreSQL) {
 		p.postgresql()
 	}
-	if moves(theGoGroup) {
+	if moves(GoGroup) {
 		p.goMod()
 	}
 	p.plugin()
@@ -752,15 +752,15 @@ var (
 	pluginEntry = regexp.MustCompile(`"@opencode-ai/plugin": "([^"]+)"`)
 )
 
-// theGoGroup is the group of the one Go of the builds, whose version go.mod's
+// GoGroup is the group of the one Go of the builds, whose version go.mod's
 // toolchain takes.
-const theGoGroup = "go"
+const GoGroup = "go"
 
 // theGo is the one Go of the builds: the version of group go's first line.
 func (p *pass) theGo() string {
 	images, _ := pins.ParseImages(p.files[imagesList])
 	for i := range images {
-		if images[i].Group == theGoGroup {
+		if images[i].Group == GoGroup {
 			return member{img: &images[i]}.key()
 		}
 	}

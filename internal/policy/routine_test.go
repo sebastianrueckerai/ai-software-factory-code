@@ -91,10 +91,12 @@ func TestRoutineValidate(t *testing.T) {
 			`brief "routines/agent-map.md": the agentdoc pass takes none, its report names the files its commit moved`},
 		{Routine{Name: "a", Title: "t", Files: FilesReport, Pass: PassAgentdoc, WhileOpen: WhileOpenHold},
 			"while_open is a card's rule, and the agentdoc pass files no card: it commits the regeneration"},
-		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassTemplate}, `a report routine's pass is long-waits or agentdoc, not "template"`},
+		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassTemplate}, `a report routine's pass is long-waits, agentdoc or scan, not "template"`},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassLongWaits}, "a pull-request routine names its pass, template, update or follow"},
 		{Routine{Name: "a", Title: "t", Files: FilesPullRequest, Schedule: merges, Pass: PassUpdate, WhileOpen: WhileOpenFold}, "while_open fold is the template pass's, which folds into its open pull request: the update files a card each run, so hold or file"},
-		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassUpdate}, `a report routine's pass is long-waits or agentdoc, not "update"`},
+		{Routine{Name: "a", Title: "t", Files: FilesReport, Schedule: merges, Pass: PassUpdate}, `a report routine's pass is long-waits, agentdoc or scan, not "update"`},
+		{Routine{Name: "a", Title: "t", Files: FilesReport, Pass: PassScan, Brief: "routines/a.md"}, `brief "routines/a.md": the scan pass takes none, its report names what it found and did`},
+		{Routine{Name: "a", Title: "t", Files: FilesReport, Pass: PassScan, WhileOpen: WhileOpenHold}, "while_open is a card's rule, and the scan pass files no card of its own"},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Brief: "docs/a.md"}, `brief "docs/a.md": a file routines/<name>.md`},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Brief: "routines/a.txt"}, `brief "routines/a.txt": a file routines/<name>.md`},
 		{Routine{Name: "a", Title: "t", Files: FilesHuman, Schedule: merges, Why: strings.Repeat("a", 161)}, "the why: one sentence on one line, at most 160 characters"},
@@ -339,7 +341,9 @@ func TestTreeRefusesRoutines(t *testing.T) {
 			"agents: none\nroutines:\n  - {name: bump, title: t, schedule: [{cron: \"0 6 * * 1\"}], files: pull-request, pass: update}",
 			`projects/ai-software-factory-infra.yaml: project ai-software-factory-infra: routine "bump": pass update, and the project's agents are none: the update's cards run as agent cards, and this project moves every agent card to a human`},
 		"an update in policy.yaml": {policyFile, "pass: template\n    while_open: fold", "pass: update\n    while_open: hold",
-			`policy.yaml: policy: routine "template-pass": a routine of policy.yaml is a pass over the projects, files pull-request with pass template`},
+			`policy.yaml: policy: routine "template-pass": a routine of policy.yaml is a pass over the projects, files pull-request with pass template or files report with pass scan`},
+		"a project's own scan": {code, "routines:\n", "routines:\n  - {name: scan, title: t, schedule: [{cron: \"0 4 * * *\"}], files: report, pass: scan}\n",
+			`projects/ai-software-factory-code.yaml: project ai-software-factory-code: routine "scan": pass scan is a pass over every project, which policy.yaml holds`},
 		"an agent routine on a project without agents": {"projects/ai-software-factory-infra.yaml", "agents: none",
 			"agents: none\nroutines:\n  - {name: audit, title: t, schedule: [{merges: 20}], files: agent}",
 			`projects/ai-software-factory-infra.yaml: project ai-software-factory-infra: routine "audit": files agent, and the project's agents are none, so its card would never start`},
@@ -418,7 +422,7 @@ func TestRoutineSchema(t *testing.T) {
 		r := s.Properties["routines"].Items
 		for key, want := range map[string][]any{
 			"files":      {"human", "agent", "pull-request", "report"},
-			"pass":       {"template", "long-waits", "update", "follow", "agentdoc", "bump"},
+			"pass":       {"template", "long-waits", "update", "follow", "agentdoc", "scan", "bump"},
 			"while_open": {"hold", "fold", "file"},
 			"missed":     {"file-once", "skip"},
 			"tell":       {"inbox", "quiet"},
@@ -451,5 +455,24 @@ func TestRoutinePassBumpRunsTheUpdate(t *testing.T) {
 	}
 	if r, ok := tr.Routine("ai-software-factory-code", "weekly-bump"); !ok || r.Pass != "bump" || !r.Updates() {
 		t.Fatalf("Routine(code, weekly-bump) = %+v %v, want pass bump that updates", r, ok)
+	}
+}
+
+// policy.yaml holds the scan, a report routine of pass scan over every
+// project.
+func TestPolicyTakesTheScan(t *testing.T) {
+	files := fixtureTree(t)
+	f := string(files["policy.yaml"])
+	const at = "routines:\n"
+	if !strings.Contains(f, at) {
+		t.Fatalf("policy.yaml lacks %q", at)
+	}
+	files["policy.yaml"] = []byte(strings.Replace(f, at, at+"  - {name: vulnerability-scan, title: Scan main of every project, schedule: [{cron: \"30 4 * * *\"}], files: report, pass: scan}\n", 1))
+	tr, err := ParseTree(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := tr.Routine("", "vulnerability-scan"); !ok || r.Pass != PassScan || r.Files != FilesReport {
+		t.Errorf("routine %+v, %v", r, ok)
 	}
 }

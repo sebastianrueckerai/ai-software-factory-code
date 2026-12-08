@@ -160,7 +160,7 @@ func TestAgentdocPodHandsBackTheRegenerationOfTheRolledCode(t *testing.T) {
 	if pod["runtimeClassName"] != "gvisor" || pod["automountServiceAccountToken"] != false || pod["activeDeadlineSeconds"] != int64(agentdocDeadline.Seconds()) {
 		t.Errorf("pod %v", pod)
 	}
-	if !reflect.DeepEqual(cnp, agentdocEgressSpec("forgejo-http.forgejo.svc.cluster.local")) {
+	if !reflect.DeepEqual(cnp, forgeOnlyEgressSpec(agentdocPodName, "forgejo-http.forgejo.svc.cluster.local")) {
 		t.Errorf("the pod's policy %v", cnp)
 	}
 	raw, _ := json.Marshal(cnp)

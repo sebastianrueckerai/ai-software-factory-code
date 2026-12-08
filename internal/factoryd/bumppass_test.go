@@ -606,3 +606,25 @@ func TestATrialMovesOnlyItsUnit(t *testing.T) {
 		t.Errorf("filed %+v %v, names %q: want go alone", f, err, b.only)
 	}
 }
+
+// A run the scan starts moves the units it names alone, and its card and
+// pull request say first what the scan found.
+func TestAScanStartedUpdateMovesTheUnitsItNames(t *testing.T) {
+	two := updated{units: []Move{bumped.units[0], {Group: "go", From: "1.26.10", To: "1.26.11"}}, files: bumped.files, text: "Moved go."}
+	b := newBumpRun(t, two)
+	found := "The daily scan of main m1 found GO-2026-1 in Go stdlib 1.26.10, fixed in 1.26.11."
+	res, err := b.r.RoutineRun(t.Context(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: TriggerScan, Due: bumpDue,
+		Units: []string{"go"}, Found: found})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Bump == nil || !reflect.DeepEqual(res.Bump.Card.Moves, []Move{{Group: "go", From: "1.26.10", To: "1.26.11"}}) || !slices.Equal(b.only, []string{"go\n"}) {
+		t.Fatalf("result %+v, names %q: want go alone", res, b.only)
+	}
+	if want := found + "\n\nMoved go."; len(b.forge.pulls) != 1 || b.forge.pulls[0]["body"] != want {
+		t.Errorf("pulls %v, want the body %q", b.forge.pulls, want)
+	}
+	if card := onlyTask(t, b.store); !strings.HasPrefix(card.Objective, "Update the fixed versions of outside software every week\n\n"+found) {
+		t.Errorf("objective %q, want it to start with what the scan found", card.Objective)
+	}
+}

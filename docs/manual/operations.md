@@ -158,7 +158,10 @@ decide which unit lands, and no model works on the update:
   keeps `factory/update.yaml` at the root of its repository, and its
   template brings one. It names two commands and the hosts they reach.
   `list` writes the move of every unit it can move and prints each moved
-  unit as one JSON line: `{"name": ..., "from": ..., "to": ...}`. `apply
+  unit as one JSON line: `{"name": ..., "from": ..., "to": ...}`. A line
+  may add `packages`, the packages the unit moves as OSV names them, such
+  as `[{"ecosystem": "Go", "name": "stdlib"}]`: the daily scan starts
+  `apply` for the unit when it finds a vulnerability in one of them. `apply
   <unit>...` writes the move of the named units, of every unit when it
   names none, with the lock files, and prints the pull request's text.
   `egress` lists the hosts both reach on 443, and a `*` stands inside one
@@ -359,6 +362,53 @@ its image's layer cache in the in-cluster build cache,
 `build-cache.forgejo.svc.cluster.local:5000/cache/<image>:main` (infra
 `k8s/platform/build-cache`), which the pull-request builds
 read; a cache outage only warns.
+
+
+## The daily vulnerability scan
+
+A vulnerability is a known flaw in a version of a package, by its ID in
+OSV's database, such as `GO-2026-1` or `GHSA-…`. policy.yaml's report
+routine of `pass: scan` scans main of every active project once a day
+(`scanPass`, `internal/factoryd/scanpass.go`). A pull request's checks
+scan nothing: a commit's verdict does not change with the age of a
+database, and the scan carries the date.
+
+- **The copy.** The store keeps a dated copy of OSV's database, the
+  generic package `osv-database` of the org `upstream`, version the day in
+  UTC as `yyyymmdd`, one file `<ecosystem>.zip` for each ecosystem, such as
+  `Go.zip`. Each run first makes the day's copy of every ecosystem the
+  newest copy holds. The copy runs in a pod of its own
+  (`UpstreamPod.CopyDatabase`): the CI runner image, a package token of
+  the store's copy user, and egress to
+  `osv-vulnerabilities.storage.googleapis.com` and the store alone. A
+  download that is no whole zip is not stored, and the report names its
+  ecosystem. The store keeps the newest seven copies.
+- **The scan.** For each project, a pod (`UpstreamPod.Scan`) clones main
+  with a read token of the bot on the repository alone and reaches the
+  in-cluster forge alone, no internet: it reads the day's copy from the
+  store's public package path and holds no write credential. osv-scanner
+  (`Dockerfile.runner`) lists main's packages, then scans every lockfile
+  of the repository offline, with no call analysis, and with the Go
+  version of `go.mod`'s `toolchain` line. An ecosystem of main that the
+  copy lacks is copied into the day's copy, and that main is scanned again.
+- **A finding with a fixed version.** factoryd runs the project's
+  `list` command of `factory/update.yaml` alone, with no `apply`. When a
+  listed unit names the finding's package in its `packages`, the scan
+  starts a run of the project's routine of `pass: update` for those units
+  at once (trigger `scan`): the run moves the named units alone, and its
+  card and pull request say first what the scan found. The run follows the
+  update's loop as above, and `while_open: hold` holds it while the last
+  card of the routine is open.
+- **Every other finding.** A finding with no fixed version, or whose
+  package no listed unit names, or on a project without an update
+  routine, files one human card of the routine (source `routine`), once
+  for each project and vulnerability. Its case goes to the project agent
+  first, then to a human. The card names the package, its version, the
+  lockfile, the CVSS score, the fixed versions or that none exists, and why
+  no update moves it.
+- **The report.** The run reports each act, each ecosystem the copy
+  lacks, and each main it could not scan, with why, as one inbox row by
+  the routine's `tell`. A run that found nothing ends `no change`.
 
 
 ## The untrusted pull-request runner
