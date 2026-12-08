@@ -1193,17 +1193,14 @@ func roundTripCase(t *testing.T, c Case) Case {
 	return c
 }
 
-// labelByText is a label door that answers true to the texts of several and
-// false to every other, and returns its URL.
+// labelByText is a gateway whose chat model answers the several-asks check
+// true to the texts of several and false to every other, and returns its URL.
 func labelByText(t *testing.T, several map[string]bool) string {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in gateway.LabelIn
-		var text struct{ Text string }
-		json.NewDecoder(r.Body).Decode(&in)
-		json.Unmarshal(in.Input, &text)
-		fmt.Fprintf(w, `{"choice":"%t","p":0.9}`, several[text.Text])
-	}))
-	t.Cleanup(srv.Close)
-	return srv.URL
+	ll := &fakeLiteLLM{answer: func(user string) string {
+		var in struct{ State struct{ Text string } }
+		json.Unmarshal([]byte(user), &in)
+		return fmt.Sprintf(`{"several":%t}`, several[in.State.Text])
+	}}
+	return ll.srv(t).URL
 }

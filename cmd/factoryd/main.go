@@ -811,7 +811,7 @@ func main() {
 		ProviderWait:       runner.WaitOnProvider,
 		AddStepCost:        store.AddRungCost,
 		Operator:           operator,
-		Facts:              supervisorModel(gatewayURL, gatewayToken, timeline),
+		Facts:              runner,
 		Web:                &factoryd.WebTools{GatewayURL: gatewayURL, Token: gatewayToken},
 		Mirrors: struct {
 			*factoryd.PGStore

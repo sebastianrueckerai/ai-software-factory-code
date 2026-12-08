@@ -4,6 +4,8 @@ changes.
 
 - coding: Writes the card's code in the sandbox and commits it. No other agent in the factory writes code.
 - screening: Reads a fresh issue before any code exists and answers clear or suspect as JSON. Only work it understands becomes a card.
+- asked-question: Reads one message of a human and says whether it asks a question. The chat keeps an open question until a reply answers it.
+- several-asks: Reads the title of an ask to a human and says whether it asks for more than one thing. Such an ask is sent back to its writer.
 - sizing: Reads a clear issue and sizes the card small, medium or large before the first session starts.
 - thin-issue: Reads a fault report before the first session starts and says whether it gives anything to reproduce. A thin one's author is asked first.
 - repo-map: Reads the repository once per commit on the small alias and files a map of its directories, conventions and check command through the file_map tool. The planner reads that map instead of the repository.

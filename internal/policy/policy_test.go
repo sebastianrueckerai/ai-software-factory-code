@@ -1907,3 +1907,19 @@ func TestTakesHold(t *testing.T) {
 		}
 	}
 }
+
+// The text facts' chat-model fallback is the small alias on a chat task and
+// on a card's task, and the gateway admits that alias for the purpose.
+func TestTextFactsFallBackToSmallOnAnyTask(t *testing.T) {
+	var d Document
+	for _, purpose := range []string{PurposeAskedQuestion, PurposeSeveralAsks} {
+		for _, classes := range [][]string{{ClassChat}, {ClassCoder}} {
+			if got := d.FactoryModel(classes, purpose); got != Small {
+				t.Errorf("FactoryModel(%v, %s) = %q, want %q", classes, purpose, got, Small)
+			}
+			if got := d.PurposeModels(classes, purpose); !slices.Contains(got, Small) {
+				t.Errorf("PurposeModels(%v, %s) = %v, want it to hold %q", classes, purpose, got, Small)
+			}
+		}
+	}
+}

@@ -42,7 +42,7 @@ var agentDocClasses = []string{"coder"}
 func AgentDocDirectIDs() []string {
 	return []string{"checkin", "model-review", "security-audit", "gate-supervisor",
 		"judgement", "delta-planner", "holdout-proposer", "proof-judgment",
-		"answer-screener", "sizing", "thin-issue", "brief-writer", "case-brief-writer",
+		"answer-screener", "sizing", "thin-issue", "asked-question", "several-asks", "brief-writer", "case-brief-writer",
 		"case-checkin", "plan-namer", "digest", "image-look", "follow-liveness"}
 }
 
@@ -79,6 +79,10 @@ func AgentDocDirectAnswer(id string) string {
 		return `{"size":"small"}`
 	case "thin-issue":
 		return `{"thin":false}`
+	case "asked-question":
+		return `{"asks":false}`
+	case "several-asks":
+		return `{"several":false}`
 	case "brief-writer":
 		return `{"brief":"A plan waits for its approval.","detail":"- one card"}`
 	case "case-brief-writer":
@@ -114,6 +118,8 @@ func AgentDocDirect(ctx context.Context, id, gwURL string, v policy.Version, hc 
 		return agentDocSizing(ctx, gwURL, v, hc)
 	case "thin-issue":
 		return agentDocThinIssue(ctx, gwURL, v, hc)
+	case "asked-question", "several-asks":
+		return agentDocTextFact(ctx, gwURL, v, hc, id)
 	case "brief-writer":
 		return agentDocBrief(ctx, gwURL, v, hc)
 	case "case-brief-writer":
@@ -585,6 +591,32 @@ func agentDocThinIssue(ctx context.Context, gwURL string, v policy.Version, hc *
 		agentDocStanding(p),
 		{Name: "the card's issue", Symbol: "factoryd.issueInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(map[string]any{"state": issueInput{Repository: card.Repository, Issue: card.Objective}})},
+	})
+}
+
+// agentDocTextFact drives the text fact id on a human's message in the fixture
+// project's chat, on its chat model: the capture's policy names no label model.
+func agentDocTextFact(ctx context.Context, gwURL string, v policy.Version, hc *http.Client, id string) ([]agentdoc.Span, error) {
+	m, _, err := agentDocModel(gwURL, v, id, hc)
+	if err != nil {
+		return nil, err
+	}
+	card := agentDocCard()
+	r := &Runner{store: agentDocCardStore{}, supervisor: m, cfg: RunnerConfig{Policy: func() policy.Version { return v }}}
+	const text = "Can you file a card for the export?"
+	if _, err := r.TextFact(ctx, card.ID, id, text); err != nil {
+		return nil, err
+	}
+	p, err := prompts.Build(id, "")
+	if err != nil {
+		return nil, err
+	}
+	return agentDocWithAnswer(p, []agentdoc.Span{
+		agentDocStanding(p),
+		{Name: "the human's text", Symbol: "factoryd.(*Runner).TextFact", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
+			Text: marshalled(map[string]any{"state": struct {
+				Text string `json:"text"`
+			}{text}})},
 	})
 }
 

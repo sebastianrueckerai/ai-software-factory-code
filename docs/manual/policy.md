@@ -298,19 +298,19 @@ labelled information, not instructions, whose tag is the answers' hash
 its own hash). The console shows the answers in the card's raw text, plain
 and with their links defanged.
 
-The purposes `asked-question` and `several-asks` are text facts, not steps
-of a card: the console and factoryd ask the label model one yes or no
-about a text, with the text as the whole input and `true` and `false` as
-choices, and no model reads below it. `asked-question` asks whether a
-human's message asks a question: a message that does, in the chat or in a
-wake, opens the thread's open question, which the next prompt carries until
-a reply answers it. `several-asks` asks whether the title of an ask, an
-escalation or a request for information asks for more than one thing: if
-so, the door refuses it with `An ask is one question or one instruction.`
-Both answer on the account of the chat task or the card. A failed call is no
-answer: a human's message then opens no open question, and the door of an
-ask refuses with the read that failed, as for a reference it cannot read.
-No bound applies to them, and the policy lists each as `{}` under `labels`.
+The purposes `asked-question` and `several-asks` are text facts: label
+steps on the account of the chat task or the card, with the text as the
+whole input. Like the other label steps, a label at or above the step's
+bound stands, a label below it or a purpose the policy leaves out of
+`labels` goes to the `small` model, and the step is on the card's timeline.
+`asked-question` asks whether a human's message asks a question: a message
+that does, in the chat or in a wake, opens the thread's open question, which
+the next prompt carries until a reply answers it. `several-asks` asks
+whether the title of an ask, an escalation or a request for information asks
+for more than one thing: if so, the door refuses it with `An ask is one
+question or one instruction.` A failed step is no answer: a human's message
+then opens no open question, and the door of an ask refuses with the read
+that failed, as for a reference it cannot read.
 
 Intake gives every agent task the capability class `coder`
 (`tasks.required_capabilities`; a one-shot backfill gave it to older

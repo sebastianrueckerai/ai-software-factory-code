@@ -1,0 +1,14 @@
+step: asked-question
+purpose: asked-question
+reader: code
+forms: []
+chunks: []
+paragraph: asked-question
+facts: text
+answer: asked-question
+tools:
+  builtin: []
+  gateway: []
+  chat: []
+agents_md: false
+budget_words: 50

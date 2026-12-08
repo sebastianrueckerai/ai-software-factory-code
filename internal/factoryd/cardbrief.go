@@ -605,8 +605,7 @@ type botRefs struct {
 	task       string
 }
 
-// SeveralAsks asks the label model; a brief with no facts, a filing that
-// a door above has checked, asks none.
+// SeveralAsks asks the label step; a brief with no facts asks none.
 func (r *botRefs) SeveralAsks(text string) bool {
 	if r.facts == nil {
 		return false

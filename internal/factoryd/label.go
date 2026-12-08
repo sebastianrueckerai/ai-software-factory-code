@@ -204,36 +204,54 @@ func (m *SupervisorModel) label(ctx context.Context, taskID, purpose, question s
 	return out.Choice, out.P, nil
 }
 
-// textFacts are the yes or no questions the label model answers about a
-// text, by the purpose that asks them, each with what its two answers mean.
-var textFacts = map[string]struct {
-	question string
-	choices  []gateway.Choice
-}{
-	policy.PurposeAskedQuestion: {"Does this message ask a question?", []gateway.Choice{
-		{Name: "true", Means: "the message asks a question"}, {Name: "false", Means: "the message asks no question"}}},
-	policy.PurposeSeveralAsks: {"Does this text ask for more than one thing?", []gateway.Choice{
-		{Name: "true", Means: "the text asks for two or more things"}, {Name: "false", Means: "the text asks for one thing"}}},
-}
+var (
+	askedChoices = []gateway.Choice{
+		{Name: "true", Means: "the message asks a question"}, {Name: "false", Means: "the message asks no question"}}
+	severalChoices = []gateway.Choice{
+		{Name: "true", Means: "the text asks for two or more things"}, {Name: "false", Means: "the text asks for one thing"}}
+)
 
-// TextFact is the label model's yes or no to the question of purpose
-// about text, on task taskID's account.
-func (m *SupervisorModel) TextFact(ctx context.Context, taskID, purpose, text string) (bool, error) {
-	fact, ok := textFacts[purpose]
-	if !ok {
-		return false, fmt.Errorf("no text fact is asked under purpose %q", purpose)
-	}
-	choice, _, err := m.label(ctx, taskID, purpose, fact.question, fact.choices, struct {
-		Text string `json:"text"`
-	}{text})
+// TextFact is the yes or no of the text fact purpose about text, on task
+// taskID's account: whether a human's message asks a question
+// (PurposeAskedQuestion), whether an ask names more than one thing
+// (PurposeSeveralAsks). It is a label step: the label model's label
+// stands at the step's bound or above, and the chat model answers below it.
+// A step that fails is an error, never a no.
+func (r *Runner) TextFact(ctx context.Context, taskID, purpose, text string) (bool, error) {
+	t, _, err := r.task(ctx, taskID)
 	if err != nil {
 		return false, err
 	}
-	switch choice {
-	case "true":
-		return true, nil
-	case "false":
-		return false, nil
+	return r.textFact(ctx, t, purpose, text)
+}
+
+// taskFacts is the runner's text facts on one task's account, whatever task
+// ID a caller names.
+type taskFacts struct {
+	r *Runner
+	t Task
+}
+
+func (f taskFacts) TextFact(ctx context.Context, _, purpose, text string) (bool, error) {
+	return f.r.textFact(ctx, f.t, purpose, text)
+}
+
+func (r *Runner) textFact(ctx context.Context, t Task, purpose, text string) (bool, error) {
+	p, err := prompts.Build(purpose, "")
+	if err != nil {
+		return false, err
 	}
-	return false, fmt.Errorf("label %q is none of true and false", choice)
+	timeout := r.cfg.Policy().Document.Limits.SupervisorTimeout
+	in := struct {
+		Text string `json:"text"`
+	}{text}
+	switch purpose {
+	case policy.PurposeAskedQuestion:
+		v, _, err := labelAnswer[AskedAnswer](ctx, r, t, timeout, p, askedChoices, in)
+		return v.Asks, err
+	case policy.PurposeSeveralAsks:
+		v, _, err := labelAnswer[SeveralAnswer](ctx, r, t, timeout, p, severalChoices, in)
+		return v.Several, err
+	}
+	return false, fmt.Errorf("no text fact is asked under purpose %q", purpose)
 }

@@ -342,14 +342,10 @@ func botRefsOf(ctx context.Context, f *Forgejo, tree policy.Tree, repository str
 	return &botRefs{ctx: ctx, f: f, repo: repo, docs: docs, facts: facts, task: taskID}, nil
 }
 
-// botRefs is botRefsOf for card t's brief, whose text the label model reads
-// when the runner has a gateway.
+// botRefs is botRefsOf for card t's brief, whose text the runner's label
+// steps read.
 func (r *Runner) botRefs(ctx context.Context, tree policy.Tree, t Task) (*botRefs, error) {
-	var facts TextFacts
-	if r.supervisor != nil {
-		facts = r.supervisor
-	}
-	return botRefsOf(ctx, r.forgejo, tree, t.Repository, facts, t.ID)
+	return botRefsOf(ctx, r.forgejo, tree, t.Repository, taskFacts{r, t}, t.ID)
 }
 
 func (r *Runner) task(ctx context.Context, id string) (Task, Repo, error) {

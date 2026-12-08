@@ -1012,8 +1012,8 @@ func unexpectedSupervisor(t *testing.T, report func(format string, args ...any))
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if r.URL.Path == "/v1/tools/"+policy.Label && r.Header.Get(gateway.HeaderFactoryPurpose) == policy.PurposeSeveralAsks {
-			io.WriteString(w, `{"choice":"false","p":0.9}`)
+		if r.URL.Path == "/v1/chat/completions" && r.Header.Get(gateway.HeaderFactoryPurpose) == policy.PurposeSeveralAsks {
+			io.WriteString(w, answerReply(`{"several":false}`))
 			return
 		}
 		report("unexpected supervisor call %s %s from %s, User-Agent %q, token %q",

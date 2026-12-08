@@ -1176,7 +1176,7 @@ func AnswerLadder(purpose, alias string) []string {
 // AnswerPurposes are the purposes whose typed answers climb, each of whose
 // aliases the gateway admits with its AnswerLadder. The digest's typed
 // answer, the follow move's liveness probe, stays on its alias.
-var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue}
+var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
 
 // Label is the label model's alias: Jev, TypeSafe AI's model, which
 // answers a yes or no or a choice with its probability and writes no text.
@@ -1778,10 +1778,11 @@ const ClassChat = "chat"
 // (operator) is the chat block's model, a member's own turn's
 // (PurposeModels has every turn's); the compaction's is Small, for a chat
 // task only; a chat task's look is the chat block's vision model, a
-// session's its class's.
+// session's its class's. The text facts' (asked-question, several-asks) are
+// Small, on any task.
 func (d Document) FactoryModel(classes []string, purpose string) string {
 	chat := slices.Contains(classes, ClassChat)
-	if purpose == PurposeDigest || purpose == PurposeTitle {
+	if purpose == PurposeDigest || purpose == PurposeTitle || purpose == PurposeAskedQuestion || purpose == PurposeSeveralAsks {
 		return Small
 	}
 	if purpose == PurposeVision && chat {
