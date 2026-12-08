@@ -82,9 +82,3 @@ routines:
     pass: template
     while_open: fold
     tell: quiet
-  - name: vulnerability-scan
-    title: Scan main of every project for known vulnerabilities
-    schedule:
-      - cron: "30 4 * * *"
-    files: report
-    pass: scan

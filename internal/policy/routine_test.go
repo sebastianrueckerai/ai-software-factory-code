@@ -457,3 +457,22 @@ func TestRoutinePassBumpRunsTheUpdate(t *testing.T) {
 		t.Fatalf("Routine(code, weekly-bump) = %+v %v, want pass bump that updates", r, ok)
 	}
 }
+
+// policy.yaml holds the scan, a report routine of pass scan over every
+// project.
+func TestPolicyTakesTheScan(t *testing.T) {
+	files := fixtureTree(t)
+	f := string(files["policy.yaml"])
+	const at = "routines:\n"
+	if !strings.Contains(f, at) {
+		t.Fatalf("policy.yaml lacks %q", at)
+	}
+	files["policy.yaml"] = []byte(strings.Replace(f, at, at+"  - {name: vulnerability-scan, title: Scan main of every project, schedule: [{cron: \"30 4 * * *\"}], files: report, pass: scan}\n", 1))
+	tr, err := ParseTree(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := tr.Routine("", "vulnerability-scan"); !ok || r.Pass != PassScan || r.Files != FilesReport {
+		t.Errorf("routine %+v, %v", r, ok)
+	}
+}
