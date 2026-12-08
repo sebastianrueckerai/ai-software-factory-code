@@ -17,7 +17,11 @@
   with factoryd's boot secrets, after the worker masked the session's push
   token by value in every line it sent; `sessions/<task>/timeline.jsonl` records the
   task's whole path. Spend settlement against LiteLLM and the orphan
-  sweep run beside it. Runs with `strategy: Recreate`; a restart loses
+  sweep run beside it. The new pod of a roll starts beside the old one, migrates,
+  becomes ready and starts no work until the old pod released the work lock in
+  the database (Postgres frees it when the old pod's connection ends, so a crash
+  frees it too); a new pod that never becomes ready leaves the old one running.
+  A restart loses
   nothing: a stopping pod stops its running sessions gracefully (the
   worker pushes its work in progress, within the Temporal worker's 120 s
   stop, inside the pod's 150 s grace), and Temporal retries the
