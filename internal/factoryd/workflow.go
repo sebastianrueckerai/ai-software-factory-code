@@ -1118,6 +1118,12 @@ const (
 	// case (RunState.Ask). A run from before reads the words its history
 	// recorded (before_typed_ask.go).
 	versionTypedAsk workflow.Version = 1
+	// versionBesideCase (change id "beside-case", read where a case's
+	// resolution meets an ask beside the checks that holds the case): the
+	// resolution answers every such ask, as the store keeps one live case
+	// for the stops of one head. A run from before waits for the case's
+	// resolution once more at each further ask.
+	versionBesideCase workflow.Version = 1
 )
 
 // keysCard tells whether the run's card is its key's card in its plan: a
@@ -4738,6 +4744,9 @@ func (t *taskRun) awaitAnswer(question string, end waitEnd) (final, why string, 
 		}
 		var done TaskSignal
 		for workflow.GetSignalChannel(t.ctx, SignalCaseResolved).ReceiveAsync(&done) {
+			if c := done.Case; c != nil && c.CaseID != 0 {
+				t.answerBeside(c.CaseID, c.Res)
+			}
 			switch c := done.Case; {
 			case c != nil && t.caseID != 0 && (c.CaseID == t.caseID || t.askedAgainCase(c)):
 				t.caseID = c.CaseID

@@ -1049,6 +1049,20 @@ func (t *taskRun) besideAnswered(f *besideRun) (verdict, bool) {
 	return t.gateAnswered(t.awaitAnswer(EscalationQuestion(f.asked.Reason), nil))
 }
 
+// answerBeside answers each ask beside the checks that holds case caseID
+// with res, the case's resolution (versionBesideCase): the stops of the
+// review and the audit on one head share one case, and one resolution
+// answers both. Its verdicts are the wait's that took it, recorded once.
+func (t *taskRun) answerBeside(caseID int64, res Resolution) {
+	res.Verdicts = nil
+	for _, f := range t.beside {
+		if f.asked.Reason != "" && !f.answered && f.caseID == caseID &&
+			workflow.GetVersion(t.ctx, "beside-case", workflow.DefaultVersion, versionBesideCase) >= versionBesideCase {
+			f.answered, f.resolution = true, &res
+		}
+	}
+}
+
 // fileAnswer files sig, a human comment, under the escalation it answers
 // by the comments' ids (answerOf), whichever wait reads it, unless that
 // is waiting, the escalation comment a wait reads its own answers for:

@@ -132,7 +132,10 @@ type workflowHarness struct {
 	rungZero  func(n int, in TripInput) *Resolution
 	// rungOne: the trip is held by rung 1, which faces the human later: no comment comes back
 	rungOne bool
-	ended   []string
+	// tripCases are the cases the trips that ask open in order, as the
+	// store keeps one live case per stop; none: 700+n
+	tripCases []int64
+	ended     []string
 	// endedSaid are the moments each EndCase call carried
 	endedSaid []Moments
 	// caseState answers CaseState, the store's face of a case, when set: none
@@ -402,10 +405,14 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 			if k := len(h.escalated); k <= len(h.escalationIDs) {
 				comment = h.escalationIDs[k-1]
 			}
-			if h.rungOne {
-				return TripOutcome{CaseID: int64(700 + n), Rung: 1}, h.escalateErr
+			id := int64(700 + n)
+			if k := len(h.escalated); k <= len(h.tripCases) {
+				id = h.tripCases[k-1]
 			}
-			return TripOutcome{CaseID: int64(700 + n), Comment: comment, Rung: 3}, h.escalateErr
+			if h.rungOne {
+				return TripOutcome{CaseID: id, Rung: 1}, h.escalateErr
+			}
+			return TripOutcome{CaseID: id, Comment: comment, Rung: 3}, h.escalateErr
 		}).AfterFn(func() time.Duration { return h.escalateAfter })
 	h.env.OnActivity(ActivityCaseState, mock.Anything, mock.Anything).Return(
 		func(ctx context.Context, caseID int64) (CaseState, error) {
