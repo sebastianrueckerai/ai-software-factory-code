@@ -73,14 +73,17 @@ func (s *PGStore) ReconcileCases(ctx context.Context, repository string) (CaseHe
 	// the ten minutes a face takes at most, unless a rung below the human
 	// owns it with a wake on a card a run still holds: the case-wake pass
 	// faces it at the wake, and a face that fails keeps the wake for the
-	// next pass. The run ends the case of a wait it leaves. A merged card
+	// next pass. A rung 2 step that waits on the model provider holds its
+	// case with no wake (WaitCaseStep), and the outage pass gives it back,
+	// so its case stays while a run holds the card. The run ends the case of a wait it leaves. A merged card
 	// takes no face, so its case goes as any other
 	if r.Moved, err = s.withdrawCases(ctx, true, `SELECT c.id, 'the card moved on to ' || t.status FROM cases c JOIN tasks t ON t.id = c.task_id
 		WHERE c.repository = $1 AND c.status IN `+caseLiveStatuses+` AND c.kind NOT IN ($2, $3, $4, $6, $7)
 		AND t.status IN ('running', 'in-review', 'queued', 'waiting-deps', 'waiting-image', 'merged')
 		AND NOT (c.owner_rung < 3 AND c.next_wake_at IS NOT NULL AND t.status <> 'merged')
+		AND NOT (t.status <> 'merged' AND EXISTS (SELECT 1 FROM case_steps s WHERE s.case_id = c.id AND s.outcome = $8 AND s.waiting_since IS NOT NULL))
 		AND (c.status = $5 AND (case_face_comment(c.id) <> 0 OR t.issue_number = 0) OR c.opened_at < now() - interval '10 minutes')`,
-		repository, CaseMergeApproval, CasePlanQuestion, CasePlanConfirmation, CaseAtHuman, CaseMonitorFlag, CasePlanCriteria); err != nil {
+		repository, CaseMergeApproval, CasePlanQuestion, CasePlanConfirmation, CaseAtHuman, CaseMonitorFlag, CasePlanCriteria, StepInProgress); err != nil {
 		return r, err
 	}
 	r.Opened, err = s.openMissedMerges(ctx, repository)
