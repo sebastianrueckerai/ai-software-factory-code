@@ -567,6 +567,37 @@ func TestStagesRungZeroAnswersTheReviewBesideTheChecks(t *testing.T) {
 	})
 }
 
+// The review and the audit beside the checks both trip, and their stops
+// share case 701, as the store keeps one live case per stop: the one
+// reverify answers both asks, so after the green checks the review and
+// the audit run again on c1, sequentially, and the approval is requested.
+func TestStagesOneCaseAnswersTheReviewAndTheAuditBesideTheChecks(t *testing.T) {
+	g := newGateHarnessWith(t, stagesWorkflow(3, withAudit), func(g *gateHarness) { g.reviewDelay, g.auditDelay = 3*time.Hour, 3*time.Hour })
+	g.rungOne = true
+	g.tripCases = []int64{701, 701}
+	g.onSessions(pushed("s1", "c1"))
+	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c1").After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
+	g.onGateSupervisor(GateDecision{Action: ActionEscalate, Diagnosis: "the model hangs", Recommendation: "look at the gateway"})
+	g.tripAfter(15*time.Minute, ActivityGateAudit, 1)
+	g.tripAfter(15*time.Minute, ActivityModelReview, 2)
+	g.signalAfter(time.Hour, SignalCaseResolved, caseResolved(701, Resolution{Action: ActReverify}, 0))
+	g.signalAfter(20*time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+
+	if final := g.run(t); final != "done" {
+		t.Fatalf("final = %q, finals %v", final, g.finals)
+	}
+	if len(g.trips) != 2 || len(g.reviewGates) != 2 || len(g.auditGates) != 2 {
+		t.Fatalf("trips %d, reviews %d, audits %d; want two trips, then the review and the audit once more", len(g.trips), len(g.reviewGates), len(g.auditGates))
+	}
+	if r, a := g.reviewGates[1], g.auditGates[1]; !r.ChecksPassed || r.Beside || !a.ChecksPassed || a.Beside {
+		t.Fatalf("review %+v, audit %+v: want both after the green checks, not beside them", r, a)
+	}
+	if len(g.requested) != 1 || g.requested[0].Sub(g.started) != 7*time.Hour {
+		t.Fatalf("approval requested %v, want once, at 7h: the answer's hour and the sequential review's and audit's 3h each", g.requested)
+	}
+}
+
 // The typed answer of a case the run does not wait on, as the question
 // the review asked beside the checks answered while the run waits on the
 // session cap, is kept for the wait that comes to the case: the extend
