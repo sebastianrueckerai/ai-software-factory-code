@@ -161,14 +161,17 @@ func (s *PGStore) ClearRevertPause(ctx context.Context, project, revertTask stri
 // hold with no card.
 // While the newest runs or waits (a red one's re-run too), or ended
 // neither green nor red otherwise, nothing changes: an older run says
-// nothing of main's head. A stalled run (stalledMain) is the exception: it
+// nothing of main's head. The one exception is a green run at or after
+// the pause's own: main was green after the red, so the pause ends, even
+// while a newer run waits: on a main that merges back to back the
+// newest run always waits. A stalled run (stalledMain) is the exception: it
 // holds main's CI lane, so it is red to the queue as a red newest is, its
 // failed jobs re-run once, unless a card of the pause stands.
 // runs are the poll's, newest first by id.
 func (r *Roller) mainState(ctx context.Context, runs []ActionRun) error {
-	newest := newestMain(runs)
+	newest, green := newestMain(runs), greenMain(runs)
 	stalled := r.stalledMain(ctx, runs)
-	if stalled == nil && (newest == nil || (newest.Status != "success" && newest.Status != "failure" && newest.Status != "cancelled")) {
+	if stalled == nil && green == nil && (newest == nil || (newest.Status != "failure" && newest.Status != "cancelled")) {
 		return nil
 	}
 	project := r.Repo.String()
@@ -177,6 +180,19 @@ func (r *Roller) mainState(ctx context.Context, runs []ActionRun) error {
 		return err
 	}
 	if pause.Plan != "" {
+		return nil
+	}
+	if paused && green != nil && green.ID >= pause.RunID {
+		// no woken card takes its turn before the pause's cards end, and
+		// a pause whose cards did not end stands for the next poll
+		if err := r.endPauseCard(ctx, pause, *green); err != nil {
+			return fmt.Errorf("end the pause's cards %s and %s: %w", pause.FixTask, pause.RevertTask, err)
+		}
+		if err := r.Store.ClearQueuePause(ctx, project); err != nil {
+			return err
+		}
+		log.Printf("roller: main is green again at %s (run %d): the merge queue of %s goes on", green.CommitSHA, green.ID, project)
+		signalQueueHeads(ctx, r.Store, r.Workflows)
 		return nil
 	}
 	if stalled != nil {
@@ -189,19 +205,10 @@ func (r *Roller) mainState(ctx context.Context, runs []ActionRun) error {
 		}
 		return r.pause(ctx, *stalled, since)
 	}
-	switch {
-	case newest.Status == "success" && paused:
-		// no woken card takes its turn before the pause's cards end, and
-		// a pause whose cards did not end stands for the next poll
-		if err := r.endPauseCard(ctx, pause, *newest); err != nil {
-			return fmt.Errorf("end the pause's cards %s and %s: %w", pause.FixTask, pause.RevertTask, err)
-		}
-		if err := r.Store.ClearQueuePause(ctx, project); err != nil {
-			return err
-		}
-		log.Printf("roller: main is green again at %s (run %d): the merge queue of %s goes on", newest.CommitSHA, newest.ID, project)
-		signalQueueHeads(ctx, r.Store, r.Workflows)
+	if newest == nil || newest.Status != "failure" && newest.Status != "cancelled" {
 		return nil
+	}
+	switch {
 	case newest.Status == "failure" && (!paused || pause.FixTask == ""),
 		newest.Status == "cancelled" && paused && pause.FixTask == "" && pause.RunID == newest.ID:
 		since := time.Now()
@@ -301,6 +308,18 @@ func newestMain(runs []ActionRun) *ActionRun {
 		}
 	}
 	return newest
+}
+
+// greenMain is main's newest push run among runs that ended green, nil
+// without one.
+func greenMain(runs []ActionRun) *ActionRun {
+	var green *ActionRun
+	for i := range runs {
+		if x := &runs[i]; x.PrettyRef == prBase && x.Status == "success" && (green == nil || x.ID > green.ID) {
+			green = x
+		}
+	}
+	return green
 }
 
 // stalledMain answers main's oldest push run blocked with a failed or
