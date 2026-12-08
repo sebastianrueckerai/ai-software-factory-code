@@ -2086,7 +2086,7 @@ func casesScene(now time.Time) labScene {
 	}
 	capCase := at(105, labID(610), factoryd.CaseSessionCap, 12*time.Minute, "#610 used its 3 sessions, and 2 findings are still open.")
 	capCase.Money = &factoryd.CaseMoney{Kind: "session_cap", BudgetEUR: 2, SpentEUR: 1.48, Buys: "one more session"}
-	capCase.Facts = map[string]any{"spent_eur": 1.48, "budget_eur": 2.0, "attempts": 3}
+	capCase.Facts = map[string]any{"spent_eur": 1.48, "budget_eur": 2.0, "attempts": 3, "month_left_eur": 40.0}
 	s.cases = map[string][]factoryd.Case{
 		labID(603): {
 			at(101, labID(603), factoryd.CaseAgentEscalate, 95*time.Minute, "Which store keeps the nightly board snapshots?"),
