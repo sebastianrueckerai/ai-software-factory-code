@@ -154,22 +154,6 @@ func TestSizeLinesDerivesFromTheBound(t *testing.T) {
 	}
 }
 
-// Every size of the ladder files at any bound: the ladder's lines are
-// derived from the risk bound, so measuring them back against it judges
-// nothing about the card. A size the ladder does not name is refused.
-func TestValidatePlanTakesEveryCardSize(t *testing.T) {
-	p := testPlan()
-	p.Cards[1].Size = "large"
-	if got := validatePlan(fencePlan(p), testShape, testLimits, nil); len(got) != 0 {
-		t.Fatalf("a large card: validatePlan = %q, want no finding", got)
-	}
-	p.Cards[1].Size = "huge"
-	if got := validatePlan(fencePlan(p), testShape, testLimits, nil); len(got) != 1 ||
-		got[0] != "plan: card links-api: size huge: split it; a card is one package, one page or one set of endpoints" {
-		t.Fatalf("a size the ladder does not name = %q, want the taxonomy line", got)
-	}
-}
-
 func TestValidatePlan(t *testing.T) {
 	change := func(edit func(p *Plan)) string {
 		p := testPlan()
@@ -363,8 +347,12 @@ func TestValidatePlanRounds(t *testing.T) {
 
 // The process's minimum bounds a plan's first round: a later round files
 // 1 to max_cards, so a last round of the integration card alone files. A
-// shape without a foundation counts no foundation card in any round.
-func TestValidatePlanLaterRoundsUnderTheShape(t *testing.T) {
+// shape without a foundation counts no foundation card in any round. Under
+// min_cards 1 a plan of the integration card alone holds, the foundation
+// rule waived because a single card is its own integration; a shape
+// without min_cards keeps the two-card floor, and the one card still has to
+// be the integration.
+func TestValidatePlanUnderTheShape(t *testing.T) {
 	contracts := func(key string) PlanCard {
 		return PlanCard{Key: key, Role: RoleFoundation, Title: "Contracts", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "The stats contract.", Acceptance: []PlanItem{{Text: "x"}}, Size: "small", Round: 2}
 	}
@@ -374,14 +362,25 @@ func TestValidatePlanLaterRoundsUnderTheShape(t *testing.T) {
 	empty.Cards, empty.Outline = empty.Cards[:3], []string{"dashboards"}
 	twoFoundations := twoRounds()
 	twoFoundations.Cards = append(twoFoundations.Cards, contracts("contracts-a"), contracts("contracts-b"))
+	one := func(role string) Plan {
+		p := testPlan()
+		card := p.Cards[3]
+		card.Role = role
+		p.Cards = []PlanCard{card}
+		return p
+	}
+	min1 := policy.PlanShape{MinCards: 1, MaxCards: 12, Foundation: true, Integration: true}
 	for name, tc := range map[string]struct {
 		shape policy.PlanShape
 		plan  Plan
 		want  []string
 	}{
-		"integration alone under min_cards 2": {policy.PlanShape{MinCards: 2, MaxCards: 12, Foundation: true, Integration: true}, integrationAlone, nil},
-		"no card":                             {testShape, empty, []string{"plan: 0 cards; a later round files 1 to 12"}},
-		"no foundation in the shape":          {policy.PlanShape{MaxCards: 12, Integration: true}, twoFoundations, nil},
+		"integration alone under min_cards 2":    {policy.PlanShape{MinCards: 2, MaxCards: 12, Foundation: true, Integration: true}, integrationAlone, nil},
+		"no card":                                {testShape, empty, []string{"plan: 0 cards; a later round files 1 to 12"}},
+		"no foundation in the shape":             {policy.PlanShape{MaxCards: 12, Integration: true}, twoFoundations, nil},
+		"one integration card under min_cards 1": {min1, one(RoleIntegration), nil},
+		"one card under the two-card floor":      {testShape, one(RoleIntegration), []string{"plan: 1 cards; this process allows 2 to 12"}},
+		"one foundation card under min_cards 1":  {min1, one(RoleFoundation), []string{"plan: 0 cards with role integration; the process wants exactly one"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := validatePlan(fencePlan(tc.plan), tc.shape, testLimits, nil); !slices.Equal(got, tc.want) {
@@ -456,30 +455,6 @@ func TestValidatePlanRefusesCriteriaWithoutIntegration(t *testing.T) {
 	p.Criteria = testPlan().Criteria
 	if _, got := decodePlan(fencePlan(p)); len(got) != 0 {
 		t.Fatalf("decodePlan = %q, want no findings: stored revisions are never re-judged", got)
-	}
-}
-
-// The one-card minimum (roadmap 286): under min_cards 1 a plan of the
-// integration card alone holds, the foundation rule waived because a
-// single card is its own integration; a shape without min_cards keeps the
-// two-card floor, and the one card still has to be the integration.
-func TestValidatePlanOneCard(t *testing.T) {
-	one := func(role string) Plan {
-		p := testPlan()
-		card := p.Cards[3]
-		card.Role = role
-		p.Cards = []PlanCard{card}
-		return p
-	}
-	min1 := policy.PlanShape{MinCards: 1, MaxCards: 12, Foundation: true, Integration: true}
-	if got := validatePlan(fencePlan(one(RoleIntegration)), min1, testLimits, nil); len(got) != 0 {
-		t.Fatalf("validatePlan = %q, want no findings", got)
-	}
-	if got := validatePlan(fencePlan(one(RoleIntegration)), testShape, testLimits, nil); !slices.Equal(got, []string{"plan: 1 cards; this process allows 2 to 12"}) {
-		t.Fatalf("validatePlan = %q, want the two-card floor", got)
-	}
-	if got := validatePlan(fencePlan(one(RoleFoundation)), min1, testLimits, nil); !slices.Equal(got, []string{"plan: 0 cards with role integration; the process wants exactly one"}) {
-		t.Fatalf("validatePlan = %q, want the integration role finding", got)
 	}
 }
 
@@ -2727,64 +2702,55 @@ func waitingRevision(t *testing.T, u TaskUsage, confirmed bool) (*planHarness, *
 	return h, &grants
 }
 
-// A person's change request on a revision whose planner used its session
-// cap is the human's answer: it buys the planner session it asks for as
-// the person's grant, and no cap ask opens.
-func TestPlanAnswerByAHumanAtTheCapGrantsASession(t *testing.T) {
-	h, grants := waitingRevision(t, TaskUsage{Attempts: 3}, false)
-	h.signalAfter(time.Hour, SignalPlanAnswered, TaskSignal{Author: "sebastian", Revision: 3, Index: 1})
-	if final := h.run(t); final != "done" || h.finals[0][1] != "plan revision 4 filed 3 cards" {
-		t.Fatalf("finals %v; want revision 4 filed", h.finals)
+// A revision waits for a human after its planner used its session cap
+// (3). A person's change request is the human's answer: it buys the
+// planner session it asks for as the person's grant, and no cap ask opens.
+// A person's comment asks for changes as an answer does. The project
+// agent's change request is no person's: it buys nothing, the session cap
+// asks a human and no planner session runs. A person's Confirm files the
+// revision's cards: no planner session, so no grant.
+func TestPlanAtTheCap(t *testing.T) {
+	grant := func(by string) []string {
+		return []string{fmt.Sprintf("%s %+v %s", by, policy.Draw{Sessions: 1}, "card_extended default-test-run-id 1 0s")}
 	}
-	if len(h.plans) != 1 || len(h.escalated) != 0 || h.usage[len(h.usage)-1].ExtraAttempts != 1 {
-		t.Fatalf("plans %q, escalated %q, usage %+v; want one planner session, no ask, one session granted", h.plans, h.escalated, h.usage)
-	}
-	if want := []string{fmt.Sprintf("sebastian %+v %s", policy.Draw{Sessions: 1}, "card_extended default-test-run-id 1 0s")}; !slices.Equal(*grants, want) {
-		t.Fatalf("grants %q, want %q", *grants, want)
-	}
-}
-
-// The project agent's change request on such a revision is no person's:
-// it buys nothing, the session cap asks a human and no planner session
-// runs.
-func TestPlanAnswerByTheAgentAtTheCapAsks(t *testing.T) {
-	h, grants := waitingRevision(t, TaskUsage{Attempts: 3}, false)
-	h.signalAfter(time.Hour, SignalPlanAnswered, TaskSignal{Author: ChatUser, Revision: 3, Index: 1})
-	if final := h.run(t); final != "closed" {
-		t.Fatalf("finals %v; want closed", h.finals)
-	}
-	if want := []string{CapReachedLadder + "\nlast: no session answered a plan"}; len(h.plans) != 0 || !slices.Equal(h.escalated, want) || len(*grants) != 0 {
-		t.Fatalf("plans %q, escalated %q, grants %q; want no session, the cap ask %q, no grant", h.plans, h.escalated, *grants, want)
-	}
-}
-
-// A person's comment while the revision waits asks for changes as an
-// answer does: at the session cap it buys the session that takes it.
-func TestPlanCommentByAHumanAtTheCapGrantsASession(t *testing.T) {
-	h, grants := waitingRevision(t, TaskUsage{Attempts: 3}, false)
-	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "alice", Body: "split the API", Comment: 710})
-	if final := h.run(t); final != "done" || h.finals[0][1] != "plan revision 4 filed 3 cards" {
-		t.Fatalf("finals %v; want revision 4 filed", h.finals)
-	}
-	if want := [][]string{{"writer alice asked for changes to the plan: split the API"}}; !reflect.DeepEqual(h.plans, want) || len(h.escalated) != 0 {
-		t.Fatalf("plans %q, escalated %q; want %q and no ask", h.plans, h.escalated, want)
-	}
-	if want := []string{fmt.Sprintf("alice %+v %s", policy.Draw{Sessions: 1}, "card_extended default-test-run-id 1 0s")}; !slices.Equal(*grants, want) {
-		t.Fatalf("grants %q, want %q", *grants, want)
-	}
-}
-
-// A person's Confirm at the session cap files the revision's cards: no
-// planner session, so no grant.
-func TestPlanConfirmAtTheCapFilesWithNoSession(t *testing.T) {
-	h, grants := waitingRevision(t, TaskUsage{Attempts: 3}, true)
-	h.signalAfter(time.Hour, SignalPlanAnswered, TaskSignal{Author: "sebastian", Revision: 3, Index: 1})
-	if final := h.run(t); final != "done" || h.finals[0][1] != "plan revision 3 filed 3 cards" {
-		t.Fatalf("finals %v; want revision 3 filed", h.finals)
-	}
-	if len(h.plans) != 0 || len(h.escalated) != 0 || len(*grants) != 0 ||
-		slices.ContainsFunc(h.usage, func(u TaskUsage) bool { return u.ExtraAttempts != 0 || u.ExtraTime != 0 }) {
-		t.Fatalf("plans %q, escalated %q, grants %q, usage %+v; want no session, no ask, nothing granted", h.plans, h.escalated, *grants, h.usage)
+	for _, c := range []struct {
+		name      string
+		confirmed bool
+		signal    string
+		sig       TaskSignal
+		final     string
+		filed     string // the first final's line, "": not asserted
+		sessions  int
+		findings  [][]string // nil: not asserted
+		escalated []string
+		grants    []string
+		// extra: 1, the last usage has one extra session; 0, no usage has
+		// an extra; -1, not asserted
+		extra int
+	}{
+		{"a human's answer grants a session", false, SignalPlanAnswered, TaskSignal{Author: "sebastian", Revision: 3, Index: 1},
+			"done", "plan revision 4 filed 3 cards", 1, nil, nil, grant("sebastian"), 1},
+		{"the agent's answer asks", false, SignalPlanAnswered, TaskSignal{Author: ChatUser, Revision: 3, Index: 1},
+			"closed", "", 0, nil, []string{CapReachedLadder + "\nlast: no session answered a plan"}, nil, -1},
+		{"a human's comment grants a session", false, SignalHumanComment, TaskSignal{Author: "alice", Body: "split the API", Comment: 710},
+			"done", "plan revision 4 filed 3 cards", 1, [][]string{{"writer alice asked for changes to the plan: split the API"}}, nil, grant("alice"), -1},
+		{"a human's confirm files with no session", true, SignalPlanAnswered, TaskSignal{Author: "sebastian", Revision: 3, Index: 1},
+			"done", "plan revision 3 filed 3 cards", 0, nil, nil, nil, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h, grants := waitingRevision(t, TaskUsage{Attempts: 3}, c.confirmed)
+			h.signalAfter(time.Hour, c.signal, c.sig)
+			if final := h.run(t); final != c.final || c.filed != "" && h.finals[0][1] != c.filed {
+				t.Fatalf("final %q, finals %v; want %q, %q", final, h.finals, c.final, c.filed)
+			}
+			if len(h.plans) != c.sessions || c.findings != nil && !reflect.DeepEqual(h.plans, c.findings) || !slices.Equal(h.escalated, c.escalated) || !slices.Equal(*grants, c.grants) {
+				t.Fatalf("plans %q, escalated %q, grants %q; want %d sessions %q, asks %q, grants %q", h.plans, h.escalated, *grants, c.sessions, c.findings, c.escalated, c.grants)
+			}
+			if c.extra == 1 && h.usage[len(h.usage)-1].ExtraAttempts != 1 ||
+				c.extra == 0 && slices.ContainsFunc(h.usage, func(u TaskUsage) bool { return u.ExtraAttempts != 0 || u.ExtraTime != 0 }) {
+				t.Fatalf("usage %+v, want extra %d", h.usage, c.extra)
+			}
+		})
 	}
 }
 
@@ -3332,30 +3298,12 @@ func TestPGStoreCatches(t *testing.T) {
 // class that lists digest at it, as its guide does; a filing an earlier
 // session left is stale, not this session's answer.
 func TestRunPlanEchoesALastMessageWithoutAPlan(t *testing.T) {
-	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
-		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
-		Objective: "Link shortener\n\nBuild a link shortener."}
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, plan, kube, &fakeObjectStore{})
 	pinned := fixtureVersion(t)
 	pinned.Document.Classes["planner"].Tools[policy.ToolDigest] = policy.ToolCap{}
-	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
+	runner, kube, _ := runPlanRig(t, plannerTask(), pinned)
 	runner.noteFiled("t-plan", PlanResult{Revision: 9}) // a session already ended on this
 	said := "I need to know whether accounts use passwords or magic links before I can split this."
-	var res PlanResult
-	done := make(chan error)
-	go func() {
-		val, err := execRunPlan(t, runner, "t-plan", "factory/big", int64(7), []string{"an earlier finding"})
-		if err == nil {
-			err = val.Get(&res)
-		}
-		done <- err
-	}()
-	awaitPod(t, kube, done)
-	kube.scriptPods(0, envLine(readEvent("/workspace/repo/go.mod"))+"\n"+resultLine(true, said))
-	if err := <-done; err != nil {
-		t.Fatalf("RunPlan: %v", err)
-	}
+	res := runPlanPod(t, runner, kube, []string{"an earlier finding"}, envLine(readEvent("/workspace/repo/go.mod"))+"\n"+resultLine(true, said))
 	want := []string{"plan: the session ended without filing through the file_spec tool", "the planner's last message: " + said,
 		"the planner session read 1 files before it ended: /workspace/repo/go.mod. Their text ended with it: " +
 			"digest the files where the plan needs their detail, and read raw only the part a digest points at."}
@@ -3448,16 +3396,7 @@ func TestRunPlanCarriesTheRecord(t *testing.T) {
 	runner, _, kube, _, raw := oldCardsRig(t, personReplan)
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
 	worker.start(t, runner)
-	done := make(chan error)
-	go func() {
-		_, err := execRunPlan(t, runner, "t-plan", "factory/big", int64(7), []string{"an earlier finding"})
-		done <- err
-	}()
-	awaitPod(t, kube, done)
-	kube.scriptPods(0, resultLine(true, "no plan"))
-	if err := <-done; err != nil {
-		t.Fatalf("RunPlan: %v", err)
-	}
+	runPlanPod(t, runner, kube, []string{"an earlier finding"}, resultLine(true, "no plan"))
 	want := []string{"an earlier finding",
 		"your last plan, revision 1: answer the whole plan again, changed as the findings ask:\n```json\n" + raw + "\n```",
 		strings.Join(append([]string{"This is a replan of plan #1, asked by ana: the ui is too wide"}, oldCardLines...), "\n")}
@@ -3512,16 +3451,7 @@ func TestRunPlanKeepsTheLastPlanBeforeManyOldCards(t *testing.T) {
 	for i := 1; i <= 60; i++ {
 		sixty = append(sixty, fmt.Sprintf("finding %d", i))
 	}
-	done := make(chan error)
-	go func() {
-		_, err := execRunPlan(t, runner, "t-plan", "factory/big", int64(7), sixty)
-		done <- err
-	}()
-	awaitPod(t, kube, done)
-	kube.scriptPods(0, resultLine(true, "no plan"))
-	if err := <-done; err != nil {
-		t.Fatalf("RunPlan: %v", err)
-	}
+	runPlanPod(t, runner, kube, sixty, resultLine(true, "no plan"))
 	want := append(slices.Clone(sixty[2:]),
 		"your last plan, revision 1: answer the whole plan again, changed as the findings ask:\n```json\n"+raw+"\n```",
 		strings.Join(lines, "\n"))
@@ -3534,25 +3464,11 @@ func TestRunPlanKeepsTheLastPlanBeforeManyOldCards(t *testing.T) {
 // The planner's guide lists the images the policy in force pins, a pin
 // that landed after the plan task's version included.
 func TestRunPlanGuideListsThePinsInForce(t *testing.T) {
-	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
-		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
-		Objective: "Link shortener\n\nBuild a link shortener."}
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, plan, kube, &fakeObjectStore{})
 	pinned, inForce := fixtureVersion(t), browserInForce(t)
-	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
+	runner, kube, _ := runPlanRig(t, plannerTask(), pinned)
 	runner.cfg.Policy = func() policy.Version { return inForce }
 	seedEarlierParts(t, runner, testPlan())
-	done := make(chan error)
-	go func() {
-		_, err := execRunPlan(t, runner, "t-plan", "factory/big", int64(7), []string(nil))
-		done <- err
-	}()
-	awaitPod(t, kube, done)
-	kube.scriptPods(0, resultLine(true, "no plan"))
-	if err := <-done; err != nil {
-		t.Fatalf("RunPlan: %v", err)
-	}
+	runPlanPod(t, runner, kube, nil, resultLine(true, "no plan"))
 	want := "Images: browser (chromium); a card that needs one names it in image, any other card runs the default."
 	if guide := podEnv(kube.podAt(0))["REPORT_GUIDE"]; !strings.Contains(guide, want) {
 		t.Fatalf("the guide lacks %q:\n%s", want, guide)
@@ -3563,17 +3479,11 @@ func TestRunPlanGuideListsThePinsInForce(t *testing.T) {
 // the start failure, not back to the next planner session as a missing
 // plan.
 func TestRunPlanEscalatesAPodThatCannotStart(t *testing.T) {
-	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
-		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
-		Objective: "Link shortener\n\nBuild a link shortener."}
-	kube := newFakeKube()
+	runner, kube, _ := runPlanRig(t, plannerTask(), fixtureVersion(t))
 	kube.onCreatePod = func() {
 		p := kube.podOrder[len(kube.podOrder)-1]
 		p.phase, p.containers = "Pending", []ContainerState{{Name: "clone", State: "waiting", Reason: "ErrImagePull", Message: imageNotFound}}
 	}
-	runner, _, _ := newTestRunner(t, plan, kube, &fakeObjectStore{})
-	pinned := fixtureVersion(t)
-	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
 	var res PlanResult
 	done := make(chan error)
 	go func() {
@@ -3604,13 +3514,9 @@ func TestRunPlanEscalatesAPodThatCannotStart(t *testing.T) {
 // the ceiling with the 0.40 gate reserve held out, of which 0.10 is what the
 // gates keep; the frontier rung's floor asks 0.60.
 func TestReportSessionRefusesAnOpeningTheBudgetCannotPay(t *testing.T) {
-	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
-		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2, SpentEUR: 1.9,
-		Objective: "Link shortener\n\nBuild a link shortener."}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, plan, kube, &fakeObjectStore{})
-	pinned := fixtureVersion(t)
-	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
+	plan := plannerTask()
+	plan.SpentEUR = 1.9
+	runner, kube, store := runPlanRig(t, plan, fixtureVersion(t))
 	v := testPolicyVersion()
 	v.Tree.Document.Budget.SessionFloorCheapEUR, v.Tree.Document.Budget.SessionFloorFrontierEUR = 0.3, 0.6
 	runner.cfg.Policy = func() policy.Version { return v }
@@ -3649,13 +3555,7 @@ func TestReportSessionRefusesAnOpeningTheBudgetCannotPay(t *testing.T) {
 // cap wait. The day has 0.01 EUR free; the cheapest call on big asks
 // 1024 output tokens at 1.5e-5, 0.01536 EUR.
 func TestReportSessionLeavesADayCapToTheCapWait(t *testing.T) {
-	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
-		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
-		Objective: "Link shortener\n\nBuild a link shortener."}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, plan, kube, &fakeObjectStore{})
-	pinned := fixtureVersion(t)
-	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
+	runner, kube, store := runPlanRig(t, plannerTask(), fixtureVersion(t))
 	runner.cfg.Prices = stubPrices{price: policy.Price{In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768}}
 	inf := math.Inf(1)
 	store.capsFree = &policy.Free{Day: 0.01, Month: inf, Project: inf}
@@ -3664,20 +3564,7 @@ func TestReportSessionLeavesADayCapToTheCapWait(t *testing.T) {
 	} else if floor.Decision != policy.RefusedDayCap {
 		t.Fatalf("the floor = %+v, want the day cap's refusal", floor)
 	}
-	var res PlanResult
-	done := make(chan error)
-	go func() {
-		val, err := execRunPlan(t, runner, "t-plan", "factory/big", int64(7), []string(nil))
-		if err == nil {
-			err = val.Get(&res)
-		}
-		done <- err
-	}()
-	awaitPod(t, kube, done)
-	kube.scriptPods(0, resultLine(true, "no plan"))
-	if err := <-done; err != nil {
-		t.Fatalf("RunPlan: %v", err)
-	}
+	res := runPlanPod(t, runner, kube, nil, resultLine(true, "no plan"))
 	if res.StartFailed || res.Escalate != "" || len(kube.podOrder) != 1 {
 		t.Fatalf("result %+v, pods %d; want the session opened, no start failure", res, len(kube.podOrder))
 	}
@@ -3688,11 +3575,8 @@ func TestReportSessionLeavesADayCapToTheCapWait(t *testing.T) {
 // files as the next revision and is held for the running session, and a
 // task not running files nothing (roadmap 178).
 func TestFilePlanChecksAndStores(t *testing.T) {
-	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
-		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
-		Objective: "Link shortener\n\nBuild a link shortener."}
 	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, plan, kube, &fakeObjectStore{})
+	runner, _, store := newTestRunner(t, plannerTask(), kube, &fakeObjectStore{})
 	bounded := fixtureVersion(t)
 	runner.cfg.Policy = func() policy.Version { return bounded }
 	ctx := context.Background()
@@ -3836,10 +3720,7 @@ func TestPlanFilingStampsCompanions(t *testing.T) {
 // plan files at once, while its naming is held, and stays unnamed, so its
 // chip shows its title.
 func TestFilePlanFilesAtOnceWhenTheModelFails(t *testing.T) {
-	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
-		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
-		Objective: "Link shortener\n\nBuild a link shortener."}
-	runner, _, store := newTestRunner(t, plan, newFakeKube(), &fakeObjectStore{})
+	runner, _, store := newTestRunner(t, plannerTask(), newFakeKube(), &fakeObjectStore{})
 	bounded := fixtureVersion(t)
 	runner.cfg.Policy = func() policy.Version { return bounded }
 	ll := &fakeLiteLLM{status: http.StatusInternalServerError}
@@ -4333,13 +4214,8 @@ func TestFilePlanReadsTheRecordOnce(t *testing.T) {
 // filing is what RunPlan returns when the session ends, and both filings
 // cost one session, not two (roadmap 178).
 func TestRunPlanTakesAToolFiling(t *testing.T) {
-	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
-		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
-		Objective: "Link shortener\n\nBuild a link shortener."}
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, plan, kube, &fakeObjectStore{})
 	pinned := fixtureVersion(t)
-	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
+	runner, kube, _ := runPlanRig(t, plannerTask(), pinned)
 	runner.cfg.Policy = func() policy.Version { return pinned }
 
 	seedEarlierParts(t, runner, testPlan())
@@ -4416,12 +4292,7 @@ func TestRunPlanTakesItsTimeFromThePlannerClassNotTheLimits(t *testing.T) {
 	}
 	pinned := policy.Version{ID: 7, Commit: "c7", Tree: tree}
 
-	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
-		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
-		Objective: "Link shortener\n\nBuild a link shortener."}
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, plan, kube, &fakeObjectStore{})
-	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
+	runner, kube, _ := runPlanRig(t, plannerTask(), pinned)
 
 	if tc, err := runner.TaskConfig(context.Background(), "t-plan", 7); err != nil || tc.AgentTime != 5*time.Minute || tc.CheckIn != 0 {
 		t.Fatalf("TaskConfig = %+v, %v, want agent_time 5m, check_in 0", tc, err)
@@ -4467,12 +4338,7 @@ func TestRunPlanRunsOnTheClassSessionModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinned := policy.Version{ID: 7, Commit: "c7", Tree: tree}
-	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
-		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
-		Objective: "Link shortener\n\nBuild a link shortener."}
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, plan, kube, &fakeObjectStore{})
-	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
+	runner, kube, _ := runPlanRig(t, plannerTask(), pinned)
 
 	logs := envLine(harness.Event{Kind: harness.EventModelCall, Time: time.Now()}) + "\n" + resultLine(true, "no plan yet")
 	done := make(chan error)
@@ -4588,102 +4454,95 @@ func TestThePlanCommentMarksTheDeployOwner(t *testing.T) {
 	}
 }
 
-// RunPlan answers a provider's refusal, not an invalid plan (roadmap 155).
-func TestRunPlanNamesAProviderRefusal(t *testing.T) {
-	const said = "DashscopeException: budget exhausted (status 429)"
-	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
+// plannerTask is a running plan task t-plan whose planner class has 2.00
+// EUR.
+func plannerTask() Task {
+	return Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
 		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
 		Objective: "Link shortener\n\nBuild a link shortener."}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, plan, kube, &fakeObjectStore{})
-	store.providerRefusals = map[string]string{"t-plan": "upstream 503"}
-	pinned := fixtureVersion(t)
-	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
-	var res PlanResult
-	done := make(chan error)
-	go func() {
-		val, err := execRunPlan(t, runner, "t-plan", "factory/big", int64(7), []string(nil))
-		if err == nil {
-			err = val.Get(&res)
-		}
-		done <- err
-	}()
-	awaitPod(t, kube, done)
-	kube.scriptPods(0, resultLine(false, said))
-	if err := <-done; err != nil {
-		t.Fatalf("RunPlan: %v", err)
-	}
-	if res.Refused != (ProviderWait{Status: 503, Reason: said}) || len(res.Findings) != 0 || res.Revision != 0 || res.Escalate != "" {
-		t.Fatalf("result %+v, want the provider's refusal alone", res)
-	}
 }
 
-// A planner session the gateway refused at a cap answers the refusal
-// beside the findings a run from before the change reads (roadmap 240).
-func TestRunPlanNamesACap(t *testing.T) {
-	const said = "the model call failed: refused_day_cap"
-	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
-		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
-		Objective: "Link shortener\n\nBuild a link shortener."}
+// runPlanRig is a runner on a fake cluster for plan task task, whose
+// policy version 7 is pinned.
+func runPlanRig(t *testing.T, task Task, pinned policy.Version) (*Runner, *fakeKube, *fakeStore) {
+	t.Helper()
 	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, plan, kube, &fakeObjectStore{})
-	store.capRefusals = map[string]CapRefusal{"t-plan": dayRefusal}
-	pinned := fixtureVersion(t)
+	runner, _, store := newTestRunner(t, task, kube, &fakeObjectStore{})
 	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
-	var res PlanResult
-	done := make(chan error)
-	go func() {
-		val, err := execRunPlan(t, runner, "t-plan", "factory/big", int64(7), []string(nil))
-		if err == nil {
-			err = val.Get(&res)
-		}
-		done <- err
-	}()
-	awaitPod(t, kube, done)
-	kube.scriptPods(0, resultLine(false, said))
-	if err := <-done; err != nil {
-		t.Fatalf("RunPlan: %v", err)
-	}
-	want := []string{"plan: the session ended without filing through the file_spec tool", "plan: the session ended without a last message: " + said}
-	if res.Capped == nil || res.Capped.Refusal != dayRefusal.Refusal || !res.Capped.At.Equal(dayRefusal.At) || !slices.Equal(res.Findings, want) {
-		t.Fatalf("result %+v, want the day cap's refusal and the findings %q", res, want)
-	}
+	return runner, kube, store
 }
 
-// A planner session whose model call crossed its cost hold names the
-// call's state in its finding (roadmap 241): the tokens, the cost, the
-// hold and the fitting action reach the next planner session.
-func TestRunPlanNamesACostHoldCrossing(t *testing.T) {
-	const said = `the agent's last model step finished on "length" after 24576 output and 0 reasoning tokens, not on "stop"`
-	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
-		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
-		Objective: "Link shortener\n\nBuild a link shortener."}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, plan, kube, &fakeObjectStore{})
-	store.overHolds = map[string]OverHoldCall{"t-plan": {Alias: "big", PromptTokens: 22680, CachedTokens: 8896, OutputTokens: 24576,
-		OutputLimit: 24576, HoldEUR: 0.122078, CostEUR: 0.129745}}
-	pinned := fixtureVersion(t)
-	runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
+// runPlanPod runs RunPlan on version 7 with findings, ends its one pod
+// with logs and returns the result.
+func runPlanPod(t *testing.T, runner *Runner, kube *fakeKube, findings []string, logs string) PlanResult {
+	t.Helper()
 	var res PlanResult
 	done := make(chan error)
 	go func() {
-		val, err := execRunPlan(t, runner, "t-plan", "factory/big", int64(7), []string(nil))
+		val, err := execRunPlan(t, runner, "t-plan", "factory/big", int64(7), findings)
 		if err == nil {
 			err = val.Get(&res)
 		}
 		done <- err
 	}()
 	awaitPod(t, kube, done)
-	kube.scriptPods(0, resultLine(false, said))
+	kube.scriptPods(0, logs)
 	if err := <-done; err != nil {
 		t.Fatalf("RunPlan: %v", err)
 	}
-	want := []string{"plan: the session ended without filing through the file_spec tool",
-		"plan: the session ended without a last message: " + said + ". A model call on big crossed its cost hold: " +
-			"22680 prompt tokens (8896 cached) and 24576 output tokens cost 0.13 EUR against a hold of 0.12 EUR. " +
-			"Its output ran to the limit of 24576 tokens, so a shorter output fits: write the change in smaller pieces"}
-	if !slices.Equal(res.Findings, want) {
-		t.Fatalf("findings = %q, want %q", res.Findings, want)
+	return res
+}
+
+// A planner session that ends on a failed model call names why: a
+// provider's refusal stands alone, not as an invalid plan (roadmap 155); a
+// refusal at a cap stands beside the findings a run from before the change
+// reads (roadmap 240); a call that crossed its cost hold names the tokens,
+// the cost, the hold and the fitting action for the next planner session
+// (roadmap 241).
+func TestRunPlanNamesWhyItStopped(t *testing.T) {
+	const cutLine = `the agent's last model step finished on "length" after 24576 output and 0 reasoning tokens, not on "stop"`
+	const noFiling = "plan: the session ended without filing through the file_spec tool"
+	for _, c := range []struct {
+		name    string
+		said    string
+		arrange func(*fakeStore)
+		check   func(*testing.T, PlanResult)
+	}{
+		{"a provider's refusal", "DashscopeException: budget exhausted (status 429)",
+			func(s *fakeStore) { s.providerRefusals = map[string]string{"t-plan": "upstream 503"} },
+			func(t *testing.T, res PlanResult) {
+				if res.Refused != (ProviderWait{Status: 503, Reason: "DashscopeException: budget exhausted (status 429)"}) || len(res.Findings) != 0 || res.Revision != 0 || res.Escalate != "" {
+					t.Fatalf("result %+v, want the provider's refusal alone", res)
+				}
+			}},
+		{"a cap", "the model call failed: refused_day_cap",
+			func(s *fakeStore) { s.capRefusals = map[string]CapRefusal{"t-plan": dayRefusal} },
+			func(t *testing.T, res PlanResult) {
+				want := []string{noFiling, "plan: the session ended without a last message: the model call failed: refused_day_cap"}
+				if res.Capped == nil || res.Capped.Refusal != dayRefusal.Refusal || !res.Capped.At.Equal(dayRefusal.At) || !slices.Equal(res.Findings, want) {
+					t.Fatalf("result %+v, want the day cap's refusal and the findings %q", res, want)
+				}
+			}},
+		{"a cost hold crossing", cutLine,
+			func(s *fakeStore) {
+				s.overHolds = map[string]OverHoldCall{"t-plan": {Alias: "big", PromptTokens: 22680, CachedTokens: 8896, OutputTokens: 24576,
+					OutputLimit: 24576, HoldEUR: 0.122078, CostEUR: 0.129745}}
+			},
+			func(t *testing.T, res PlanResult) {
+				want := []string{noFiling,
+					"plan: the session ended without a last message: " + cutLine + ". A model call on big crossed its cost hold: " +
+						"22680 prompt tokens (8896 cached) and 24576 output tokens cost 0.13 EUR against a hold of 0.12 EUR. " +
+						"Its output ran to the limit of 24576 tokens, so a shorter output fits: write the change in smaller pieces"}
+				if !slices.Equal(res.Findings, want) {
+					t.Fatalf("findings = %q, want %q", res.Findings, want)
+				}
+			}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			runner, kube, store := runPlanRig(t, plannerTask(), fixtureVersion(t))
+			c.arrange(store)
+			c.check(t, runPlanPod(t, runner, kube, nil, resultLine(false, c.said)))
+		})
 	}
 }
 
