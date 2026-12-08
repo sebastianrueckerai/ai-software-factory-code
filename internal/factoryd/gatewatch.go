@@ -94,7 +94,7 @@ var unboundActivities = []string{ActivityAwaitRoom}
 var defaultBoundActivities = []string{ActivityDependencies, ActivityRunPlan, ActivityRequestPlan,
 	ActivityEnterQueue, ActivityAdmitResume, ActivitySyncWithMain, ActivityLeaveQueue, ActivityWithdrawApproval, ActivityBranchHead, ActivityChangeSet, ActivityScreenAnswer,
 	ActivityAwaitRollout, ActivityWatchRoll, ActivityRevertRoll, ActivityProviderWait, ActivityOpenPlanQuestions,
-	ActivityAlertPreCheck, ActivitySessionFunded, ActivityFunding, ActivitySessionAnswered, ActivityCapResume, ActivityLimitResume, ActivityHeadChecks, ActivitySetGate, ActivityDropTrip,
+	ActivityAlertPreCheck, ActivityFunding, ActivitySessionAnswered, ActivityCapResume, ActivityLimitResume, ActivityHeadChecks, ActivitySetGate, ActivityDropTrip,
 	ActivityWithdrawQuestion, ActivityRoutineRun, ActivityRoutineRunFailed, ActivityBumpRed, ActivityBumpTrial, ActivityBumpAdapt, ActivityBumpCard, ActivityBumpClose, ActivityBumpReport, ActivityHoldoutSettlement, ActivityParkForTool, ActivityImageArrived, ActivityLeaveImagePark,
 	ActivityBecomePlan, ActivitySizeCard, ActivityThinIssue, ActivityReplanChild, ActivityReplanStopped, ActivitySupersedeApproval, ActivityReadUsage,
 	ActivitySuccessor, ActivityUnjudged, ActivityHoldMerge, ActivityEndCase, ActivityCaseState, ActivityOpenTrip, ActivityRecordGrant, ActivityAuditDraw,

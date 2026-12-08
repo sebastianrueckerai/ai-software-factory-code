@@ -2297,7 +2297,7 @@ func (t *taskRun) planLoop() (string, error) {
 		}
 	}
 	if healed && st.Cap != "" && workflow.Now(t.ctx).Before(st.CapUntil) {
-		d := cmp.Or(st.CapDecision, capResumesOfWords(st.Cap))
+		d := st.CapDecision
 		ask, onCap = capWaitStop(d, st.Cap), &capWait{until: st.CapUntil, model: t.cfg.Models.Stronger, decision: d, restored: true}
 	}
 	// the comment the running or next session answers: writers' comments
