@@ -2284,7 +2284,7 @@ func TestRunSessionTripRunsCheckinAndContinues(t *testing.T) {
 		t.Fatalf("chat = %d calls on %v, want one on the check-in's alias", chat.calls, chat.aliases)
 	}
 	in := chat.gots[0].Input
-	for _, want := range []string{"the detector repetition tripped", "24 tool calls and commands without a file change", "<<<SESSION-TAIL>>>"} {
+	for _, want := range []string{"The detector repetition found", "24 tool calls and commands without a file change", "<<<SESSION-TAIL>>>"} {
 		if !strings.Contains(in, want) {
 			t.Fatalf("check-in statement misses %q:\n%s", want, in)
 		}
@@ -5790,7 +5790,7 @@ func TestRunSessionCutGoesToTheCheckin(t *testing.T) {
 		t.Fatalf("chat = %d calls, want one conversation on the cut", chat.calls)
 	}
 	in := chat.gots[0].Input
-	for _, want := range []string{"the detector agent_cut tripped (" + cutDetail + ")", "\nreplan: the session stops",
+	for _, want := range []string{"The detector agent_cut found: " + cutDetail + ".", "\nreplan: the session stops",
 		"The agent asks to cut the card. Answer replan if the cut holds. Answer continue, with its guidance, if the card should finish as one card."} {
 		if !strings.Contains(in, want) {
 			t.Fatalf("check-in statement misses %q:\n%s", want, in)
@@ -5844,8 +5844,8 @@ func TestCutDuringACheckinWaitsForTheAnswer(t *testing.T) {
 	if res.Outcome != OutcomePushed || res.Commit != "c1" {
 		t.Fatalf("result = %+v, want the session run on to its push", res)
 	}
-	if chat.calls != 2 || !strings.Contains(chat.gots[0].Input, "the detector repetition tripped") ||
-		!strings.Contains(chat.gots[1].Input, "the detector agent_cut tripped ("+cutDetail+")") {
+	if chat.calls != 2 || !strings.Contains(chat.gots[0].Input, "The detector repetition found") ||
+		!strings.Contains(chat.gots[1].Input, "The detector agent_cut found: "+cutDetail+".") {
 		t.Fatalf("chat = %d calls %+v, want the repetition's and then the cut's", chat.calls, chat.gots)
 	}
 	var steps []string
@@ -5963,7 +5963,7 @@ func TestASecondCutDuringACheckinReplacesTheFirst(t *testing.T) {
 	if res.Outcome != OutcomePushed || res.Commit != "c1" {
 		t.Fatalf("result = %+v, want the session run on to its push", res)
 	}
-	if chat.calls != 2 || !strings.Contains(chat.gots[1].Input, "the detector agent_cut tripped (the agent asks to cut the card: a store, a UI and a CLI. Its parts: 1. the store; 2. the UI; 3. the CLI)") ||
+	if chat.calls != 2 || !strings.Contains(chat.gots[1].Input, "The detector agent_cut found: the agent asks to cut the card: a store, a UI and a CLI. Its parts: 1. the store; 2. the UI; 3. the CLI.") ||
 		strings.Contains(chat.gots[1].Input, cutDetail) {
 		t.Fatalf("chat = %d calls %+v, want the repetition's and then the second cut's alone", chat.calls, chat.gots)
 	}

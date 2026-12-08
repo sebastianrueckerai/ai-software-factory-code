@@ -270,7 +270,7 @@ func TestCheckinStatement(t *testing.T) {
 	tail := strings.Repeat("t", 100)
 	s := checkinStatement(ask, []byte(tail), 7, 1.5, 2000)
 	for _, want := range []string{
-		"The handover note holds at most 2000 characters.",
+		"The field `handover` holds at most 2000 characters.",
 		"reverify: every finding drops and the head is verified again.",
 		"f1: TasksByPR is undefined (from review)",
 		"f2: no test covers the handler (from review)",
@@ -292,7 +292,7 @@ func TestCheckinStatement(t *testing.T) {
 		t.Errorf("statement names the placeholder, not the concrete record:\n%s", s)
 	}
 	order := []string{
-		"The handover note holds at most 2000 characters.",
+		"The field `handover` holds at most 2000 characters.",
 		"TasksByPR is undefined",
 		"the handler grows a second cache layer without a test",
 		"risk class normal is auto",
@@ -990,9 +990,9 @@ func TestRunnerTools(t *testing.T) {
 // statement keeps its opening byte for byte, and the session and dead
 // statements open on their own sentences, never on another moment's.
 func TestCheckinStatementMoments(t *testing.T) {
-	const gateOpening = "The handover note holds at most 2000 characters.\nreverify: every finding drops and the head is verified again.\n\nFindings:"
-	const sessionOpening = "Session s-live-3: the detector churn tripped (4 writes to the same file in 6 minutes).\nThe handover note holds at most 2000 characters.\n"
-	const deadOpening = "Session s-dead-2 ended without a result: wall clock with the work uncommitted.\nThe handover note holds at most 2000 characters."
+	const gateOpening = "The field `handover` holds at most 2000 characters.\nreverify: every finding drops and the head is verified again.\n\nFindings:"
+	const sessionOpening = "The factory paused session s-live-3. The detector churn found: 4 writes to the same file in 6 minutes.\nThe field `handover` holds at most 2000 characters.\n"
+	const deadOpening = "Session s-dead-2 ended without a result: wall clock with the work uncommitted.\nThe field `handover` holds at most 2000 characters."
 
 	gate := checkinStatement(&CheckInAsk{
 		Moment: CheckInGate, ParentSession: "s-parent-9",
@@ -1032,8 +1032,8 @@ func TestCheckinStatementMoments(t *testing.T) {
 	if !strings.HasPrefix(dead, deadOpening) {
 		t.Fatalf("dead statement does not open on the dead sentence:\n%s", dead)
 	}
-	if want := "It names what the earlier session did, the state of the branch, each finding with its verdict and the reason, what to do first, and what not to repeat. The agent's report per finding is the last message in its record.\n\n"; !strings.Contains(dead, want) {
-		t.Errorf("dead statement lacks the note's contents:\n%s", dead)
+	if want := "The agent's report per finding is the last message in its record.\n\n"; !strings.Contains(dead, want) {
+		t.Errorf("dead statement lacks where the agent's report stands:\n%s", dead)
 	}
 	if strings.Contains(dead, "\nFindings:\n") {
 		t.Errorf("dead statement renders the findings block:\n%s", dead)
@@ -1457,7 +1457,7 @@ func TestCheckinStatementOfAnAgentCutAsksWhetherTheCutHolds(t *testing.T) {
 		return checkinStatement(&CheckInAsk{Moment: CheckInSession, ParentSession: "s1", Replan: true,
 			Trip: &TripReport{Detector: detector, Detail: "the agent asks to cut the card: r. Its parts: 1. a; 2. b"}}, []byte("the tail"), 7, 1.5, 2000)
 	}
-	if got := statement(TripAgentCut); !strings.Contains(got, question) || !strings.Contains(got, "the detector agent_cut tripped (the agent asks to cut the card: r. Its parts: 1. a; 2. b)") {
+	if got := statement(TripAgentCut); !strings.Contains(got, question) || !strings.Contains(got, "The detector agent_cut found: the agent asks to cut the card: r. Its parts: 1. a; 2. b.") {
 		t.Fatalf("cut statement lacks the question or the ask:\n%s", got)
 	}
 	if got := statement(TripRepetition); strings.Contains(got, "The agent asks to cut") {
@@ -1961,15 +1961,15 @@ func TestMomentAnswerSchemaDescribesTheDecision(t *testing.T) {
 	}
 }
 
-// A check-in's paragraph names no answer shape: the answer tool's schema
-// carries it.
+// A check-in's paragraph spells no answer as JSON: it names the answer's
+// fields, and the schema carries their shape.
 func TestCheckinPersonaCarriesNoShape(t *testing.T) {
 	for _, step := range []string{"checkin-gate", "checkin-session", "checkin-dead", "case-checkin"} {
 		p := testPrompt(t, step, nil)
 		if p.Parts().Paragraph == 0 {
 			t.Errorf("step %s has no paragraph", step)
 		}
-		if text := p.Text(); strings.Contains(text, `"decision":`) || strings.Contains(text, "reason_kind") {
+		if text := p.Text(); strings.Contains(text, `"decision":`) {
 			t.Errorf("step %s spells the answer's shape:\n%s", step, text)
 		}
 	}

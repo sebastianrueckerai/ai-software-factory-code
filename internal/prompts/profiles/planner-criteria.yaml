@@ -11,5 +11,5 @@ tools:
   gateway: [manual, file_criteria, analyze_image, digest, web_scrape, web_search]
   chat: []
 agents_md: false
-budget_words: 399
+budget_words: 402
 size: small

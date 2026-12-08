@@ -277,8 +277,12 @@ func checkinStatement(ask *CheckInAsk, tail []byte, callsLeft int, eurLeft float
 	var b strings.Builder
 	switch ask.Moment {
 	case CheckInSession:
-		fmt.Fprintf(&b, "Session %s: the detector %s tripped (%s).\n", ask.ParentSession, ask.Trip.Detector, ask.Trip.Detail)
-		fmt.Fprintf(&b, "The handover note holds at most %d characters.\n", handoverCap)
+		if ask.Trip.Detector == TripCheckIn {
+			fmt.Fprintf(&b, "The factory paused session %s for a scheduled check. No detector found trouble.\n", ask.ParentSession)
+		} else {
+			fmt.Fprintf(&b, "The factory paused session %s. The detector %s found: %s.\n", ask.ParentSession, ask.Trip.Detector, ask.Trip.Detail)
+		}
+		fmt.Fprintf(&b, "The field `handover` holds at most %d characters.\n", handoverCap)
 		if ask.Replan {
 			b.WriteString("replan: the session stops, its work is pushed and kept, and the planner cuts the card's remaining work into smaller cards, the first of which lands what the branch holds. guidance may name the parts.\n")
 		}
@@ -314,9 +318,9 @@ func checkinStatement(ask *CheckInAsk, tail []byte, callsLeft int, eurLeft float
 		b.WriteString("The agent's report per finding is the last message in its record: what it fixed, disputed or left open.\n\n")
 	case CheckInDead:
 		fmt.Fprintf(&b, "Session %s ended without a result: %s.\n", ask.ParentSession, ask.Stop)
-		fmt.Fprintf(&b, "The handover note holds at most %d characters. It names what the earlier session did, the state of the branch, each finding with its verdict and the reason, what to do first, and what not to repeat. The agent's report per finding is the last message in its record.\n\n", handoverCap)
+		fmt.Fprintf(&b, "The field `handover` holds at most %d characters. The agent's report per finding is the last message in its record.\n\n", handoverCap)
 	default:
-		fmt.Fprintf(&b, "The handover note holds at most %d characters.\n", handoverCap)
+		fmt.Fprintf(&b, "The field `handover` holds at most %d characters.\n", handoverCap)
 		if slices.Contains(askDecisions(ask), ActReverify) {
 			b.WriteString("reverify: every finding drops and the head is verified again.\n")
 		}

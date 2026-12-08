@@ -11,5 +11,5 @@ tools:
   gateway: [manual, file_map]
   chat: []
 agents_md: true
-budget_words: 347
+budget_words: 353
 size: small

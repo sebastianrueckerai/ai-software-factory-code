@@ -416,7 +416,7 @@ func TestLadderReplaysTheCheckinMoments(t *testing.T) {
 			t.Fatalf("the first ask's statement = %.80s, want the flip_flop trip named, not stuck", l.chat.gots[0].Input)
 		}
 		// 15 file changes, the default churn: a.go three times, f0.go to f11.go
-		tripped := "the detector churn tripped (15 file changes since the diff against the base last grew (largest: 0 lines), and no command newly passes)"
+		tripped := "The detector churn found: 15 file changes since the diff against the base last grew (largest: 0 lines), and no command newly passes."
 		if !strings.Contains(l.chat.gots[1].Input, tripped) || !strings.Contains(l.chat.gots[1].Input, "Guidance delivered to the agent this session:\n- "+correction+"\n"+
 			"Stuck rule: after a message, the churn detector tripped.\n- on this trip a handover moves the work to the stronger model, with your note as its next instruction.\n") {
 			t.Fatalf("the second ask's statement = %s, want the churn trip, the correction and the stuck rule", l.chat.gots[1].Input)

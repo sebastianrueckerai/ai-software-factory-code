@@ -350,16 +350,18 @@ func agentDocGateSupervisor(ctx context.Context, gwURL string, v policy.Version,
 		return nil, err
 	}
 	bundle := gateBundle{
-		Activity: "check", Attempt: 1, Bound: "10m", Elapsed: "12m",
+		Activity: ActivityWaitChecks, Attempt: 1, Bound: "10m", Elapsed: "12m",
 		Objective: "Fix the counter so it counts the skipped rows too.",
 		Input:     `{"checks": ["build", "vet", "race"]}`,
 		Timeline:  json.RawMessage(`[{"step": "session", "summary": "the fix landed"}, {"step": "check", "summary": "waiting on CI"}]`),
 		LastError: "fixture last error",
 		State:     map[string]any{"check runs": []string{"build: running"}},
+		Cost:      &CostState{BudgetEUR: 3, SpentEUR: 0.41, RemainingEUR: 2.59, Calls: 12, PromptTokens: 90000, OutputTokens: 4000, State: "in-review"},
 		Allowed:   []SupervisorAction{ActionWait, ActionCancel, ActionEscalate},
+		Answers:   gateAnswerChoices(ActivityWaitChecks),
 	}
 	user := scrubbed(bundle, redact.New())
-	system, err := prompts.Build("gate-supervisor", gateSupervisorPrompt)
+	system, err := prompts.Build("gate-supervisor", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -368,8 +370,6 @@ func agentDocGateSupervisor(ctx context.Context, gwURL string, v policy.Version,
 	}
 	return agentDocWithAnswer(system, []agentdoc.Span{
 		agentDocStanding(system),
-		{Name: "the gate supervisor prompt", Symbol: "factoryd.gateSupervisorPrompt", Kind: agentdoc.KindBuilder,
-			Place: agentdoc.PlaceSystem, Text: gateSupervisorPrompt},
 		{Name: "the diagnosis bundle", Symbol: "factoryd.scrubbed", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: marshalled(user)},
 	})
