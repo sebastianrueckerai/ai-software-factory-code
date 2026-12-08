@@ -357,6 +357,36 @@ func TestReconcileCasesLeavesATripsCaseToItsFace(t *testing.T) {
 	}
 }
 
+// A gate stop's case whose rung 2 step waits on the model provider holds
+// no wake (WaitCaseStep), and the card's run waits on it in review. The
+// moved-on sweep leaves it past the ten minutes, so the outage pass can give
+// it back; withdrawn, the run would wait on an answer that never comes. On a
+// merged card it goes as any other.
+func TestReconcileCasesLeavesACaseWhoseRungWaitsOnTheProvider(t *testing.T) {
+	ctx := context.Background()
+	s := cardCaseStore(t, "cases_heal")
+	setCaseTaskStatus(t, s, "in-review")
+	c := openTripCase(t, s, "11 minutes")
+	step, err := s.AppendCaseStep(ctx, CaseStep{CaseID: c.ID, Rung: 2, Actor: "factory-chat"})
+	if err != nil {
+		t.Fatalf("AppendCaseStep: %v", err)
+	}
+	if err := s.WaitCaseStep(ctx, step, "waits on the model provider: status 429"); err != nil {
+		t.Fatalf("WaitCaseStep: %v", err)
+	}
+
+	reconcile(t, s, CaseHealReport{})
+	if got := caseByID(t, s, c.ID); got.Status != CaseOpen {
+		t.Fatalf("case = %+v; want it open while its rung waits on the provider", got)
+	}
+
+	setCaseTaskStatus(t, s, "merged")
+	reconcile(t, s, CaseHealReport{Moved: 1})
+	if got := caseByID(t, s, c.ID); got.Status != CaseWithdrawn {
+		t.Fatalf("case = %+v; want it withdrawn on a merged card", got)
+	}
+}
+
 // A case a rung below the human holds with a wake is the monitor's sweep's,
 // whatever the time: before the wake and past it the moved-on sweep leaves
 // it, as the sweep's expiry faces it at the due. Owned by the human, it
