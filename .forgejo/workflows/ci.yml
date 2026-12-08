@@ -18,7 +18,7 @@ env:
   # request that brings them to it (SourceSchemaCopy), so its own push
   # must not redden main. The store's own host serves the repository: a build
   # names no other (TestEveryBuildFetchResolvesToTheStoreOrAMirror).
-  INFRA_COMMIT: 165faa07f04714142e0e82818fb5942064c7b050
+  INFRA_COMMIT: 2f0e63bd6badd15f607d743831d12a66bd9fe8c2
   INFRA_REMOTE: https://git.aisoftwarefactory.world/sf/ai-software-factory-infra.git
   # main's image builder (roadmap 242) is the moby/buildkit line of
   # upstream-images.txt at the store, the buildkitd release the pull
