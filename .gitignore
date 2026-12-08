@@ -1,9 +1,20 @@
+# every binary under cmd/, where `go build ./cmd/<name>` writes it
+/agentdoc
+/agent-worker
+/codemap
 /factoryd
 /factory-gateway
-/agent-worker
+/fake-provider
+/loadtest
+/upstream-bump
+/cmd/*/agentdoc
+/cmd/*/agent-worker
+/cmd/*/codemap
 /cmd/*/factoryd
 /cmd/*/factory-gateway
-/cmd/*/agent-worker
+/cmd/*/fake-provider
+/cmd/*/loadtest
+/cmd/*/upstream-bump
 /.worktrees/
 /shots/
 
