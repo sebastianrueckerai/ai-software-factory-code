@@ -334,7 +334,9 @@ func preconditions(f forge) (map[string]int64, error) {
 	if err := writes(f, user.Login); err != nil {
 		return nil, fmt.Errorf("%s is no writer of %s, which files a card (a collaborator who is also an assignee): %v", user.Login, repository, err)
 	}
-	if open, err := sqlf(`select string_agg(id || ' ' || status, ', ') from tasks where repository = '%s' and status not in ('done', 'closed', 'failed')`, repository); err != nil {
+	// the project's own chat task is open for as long as the project lives,
+	// so only a card counts as left over
+	if open, err := sqlf(`select string_agg(id || ' ' || status, ', ') from tasks where repository = '%s' and kind = 'agent' and status not in ('done', 'closed', 'failed')`, repository); err != nil {
 		return nil, fmt.Errorf("the open cards of %s are not read: %v", repository, err)
 	} else if open != "" {
 		return nil, fmt.Errorf("cards of %s are open from an earlier run: %s: close them first", repository, open)
@@ -574,7 +576,10 @@ func (r *runState) sampleEvents() error {
 }
 
 func (r *runState) sampleCards() error {
-	queued, err := sqlf(`select id, queue_reason = '' and created_at < now() - interval '30 seconds' and (resumed_at is null or resumed_at < now() - interval '30 seconds'), coalesce(queue_reason, '') from tasks where repository = '%s' and status = 'queued' order by created_at, id`, repository)
+	// a card the bound admitted holds its slot and starts: its status lags
+	// the stamp by a moment, and the stamp cleared its reason in the same
+	// write, so it is not a card that waits without one
+	queued, err := sqlf(`select id, queue_reason = '' and admitted_at is null and created_at < now() - interval '30 seconds' and (resumed_at is null or resumed_at < now() - interval '30 seconds'), coalesce(queue_reason, '') from tasks where repository = '%s' and status = 'queued' order by created_at, id`, repository)
 	if err != nil {
 		return err
 	}
