@@ -28,15 +28,59 @@ func TestReadyzNamesEveryPassAge(t *testing.T) {
 	ages := func(time.Time) map[string]time.Duration {
 		return map[string]time.Duration{"stale": 61700 * time.Millisecond, "heal": 3 * time.Second}
 	}
+	opened := &factoryd.WorkStarts{}
+	opened.Open()
 	rec := httptest.NewRecorder()
-	readyz(func(context.Context) error { return nil }, ages)(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	readyz(func(context.Context) error { return nil }, opened, ages)(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	if want := "ok\npass_heal_age_s 3\npass_stale_age_s 61\n"; rec.Code != http.StatusOK || rec.Body.String() != want {
 		t.Fatalf("readyz = %d %q, want 200 %q", rec.Code, rec.Body.String(), want)
 	}
 	rec = httptest.NewRecorder()
-	readyz(func(context.Context) error { return errors.New("refused") }, ages)(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	readyz(func(context.Context) error { return errors.New("refused") }, opened, ages)(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	if want := "store unreachable: refused\n"; rec.Code != http.StatusServiceUnavailable || rec.Body.String() != want {
 		t.Fatalf("readyz with the store down = %d %q, want 503 %q", rec.Code, rec.Body.String(), want)
+	}
+}
+
+// A factoryd that waits for the previous one is ready and says its work
+// waits; it names no pass, and refuses every other request with the state.
+func TestHeldFactorydAnswersHealthAndRefusesTheRest(t *testing.T) {
+	starts := &factoryd.WorkStarts{}
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("served")) })
+	h := answersHeld(starts, next)
+	ready := readyz(func(context.Context) error { return nil }, starts, func(time.Time) map[string]time.Duration {
+		return map[string]time.Duration{"heal": 3 * time.Second}
+	})
+	rec := httptest.NewRecorder()
+	ready(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if want := "ok\nwork_waiting 1\n"; rec.Code != http.StatusOK || rec.Body.String() != want {
+		t.Fatalf("held readyz = %d %q, want 200 %q", rec.Code, rec.Body.String(), want)
+	}
+	for _, path := range []string{"/readyz", "/versionz"} {
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Body.String() != "served" {
+			t.Fatalf("held %s = %d %q, want it passed on", path, rec.Code, rec.Body.String())
+		}
+	}
+	for _, path := range []string{"/tasks", "/webhooks/forgejo", "/internal/delegations", "/"} {
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, nil))
+		if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "5" ||
+			!strings.Contains(rec.Body.String(), "waiting for the previous factoryd") {
+			t.Fatalf("held POST %s = %d %q retry-after %q, want 503 naming the wait and Retry-After 5", path, rec.Code, rec.Body.String(), rec.Header().Get("Retry-After"))
+		}
+	}
+	starts.Open()
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/tasks", nil))
+	if rec.Body.String() != "served" {
+		t.Fatalf("opened POST /tasks = %d %q, want it passed on", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	ready(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if want := "ok\npass_heal_age_s 3\n"; rec.Body.String() != want {
+		t.Fatalf("opened readyz = %q, want %q", rec.Body.String(), want)
 	}
 }
 
@@ -706,11 +750,13 @@ func (r *shutdownRecorder) DeleteServer(ctx context.Context, id int64) error {
 
 func (r *shutdownRecorder) Stop() { r.record("workerStop") }
 
+func (r *shutdownRecorder) Release() error { r.record("workLockReleased"); return nil }
+
 // The shutdown's order (roadmap 189, Stage 18 item 3.15): when the process
 // context ends (SIGTERM), the CI spawner's own cancellable context goes
 // first, then the temporal worker stops, then SweepCIMachines deletes
-// every labelled machine on a fresh 30-second context, and only then do
-// the servers shut down.
+// every labelled machine on a fresh 30-second context, then the work lock
+// goes to the next factoryd, and only then do the servers shut down.
 func TestShutdownSweepsCIMachinesBeforeExit(t *testing.T) {
 	rec := &shutdownRecorder{}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -738,7 +784,7 @@ func TestShutdownSweepsCIMachinesBeforeExit(t *testing.T) {
 	go func() { _ = server.Serve(srvLn) }()
 	shutdownDone := make(chan struct{})
 	go func() {
-		runShutdown(ciRunCtx, ciRunCancel, spawnerDone, rec, rec, consoleServer, server)
+		runShutdown(ciRunCtx, ciRunCancel, spawnerDone, rec, rec, rec, consoleServer, server)
 		close(shutdownDone)
 	}()
 	select {
@@ -753,7 +799,7 @@ func TestShutdownSweepsCIMachinesBeforeExit(t *testing.T) {
 		t.Fatal("runShutdown did not return")
 	}
 	want := []string{"ciSpawnerNoticed", "ciSpawnerStopped", "workerStop",
-		"ciSweepList:" + factoryd.CISweepLabelSelector, "ciSweepDelete:7"}
+		"ciSweepList:" + factoryd.CISweepLabelSelector, "ciSweepDelete:7", "workLockReleased"}
 	if got := rec.Ops(); !slices.Equal(got, want) {
 		t.Fatalf("ops = %v; want %v", got, want)
 	}
