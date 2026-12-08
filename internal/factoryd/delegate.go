@@ -154,8 +154,8 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 // DelegationBody is the body of the card parent's agent delegates with
 // brief.
 func DelegationBody(parent Task, brief string) string {
-	return fmt.Sprintf("Delegated by card #%d (%s): it starts when that card is done and builds on its merge.\n\n%s\n\nSize: small\nRung: cheap, delegated routine work",
-		parent.IssueNumber, parent.ID, brief)
+	return CardText(fmt.Sprintf("Delegated by card #%d (%s): it starts when that card is done and builds on its merge.\n\n%s",
+		parent.IssueNumber, parent.ID, brief), CardFields{Size: "small", Rung: RungCheap, RungReason: "delegated routine work"})
 }
 
 // fileDelegation files the child of brief b on the direct track: the

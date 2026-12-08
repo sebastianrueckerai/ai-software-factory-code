@@ -489,7 +489,7 @@ func (s *fakeStore) CreateTask(ctx context.Context, t Task) error {
 		return fmt.Errorf("task %s: an agent card needs a track (tasks_agent_track)", t.ID)
 	}
 	if t.RoadmapItem != 0 {
-		refile := AskedRefile(t.Objective)
+		refile := CardOf(t.Objective).RefileOf
 		for id, h := range s.tasks {
 			if h.Repository != t.Repository || h.RoadmapItem != t.RoadmapItem || id == t.ID || s.released[id] {
 				continue

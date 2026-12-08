@@ -523,17 +523,11 @@ func SuccessorObjective(old Task, findings string, pr int64, onBranch bool, mask
 	if findings != "" {
 		lines = append(lines, successorFindings+findings)
 	}
-	if pr > 0 {
-		lines = append(lines, fmt.Sprintf("Carries: #%d", pr))
-	}
-	if old.Size != "" {
-		lines = append(lines, "Size: "+old.Size)
-	}
-	lines = append(lines, fmt.Sprintf("Budget: %s EUR", textutil.EUR(old.BudgetEUR)))
 	if onBranch {
 		lines = append(lines, workLine(old))
 	}
-	return IssueObjective(CardTitle(old), ContinuesBody(old)) + "\n\n" + mask(strings.Join(lines, "\n"))
+	return mask(CardText(IssueObjective(CardTitle(old), ContinuesBody(old))+"\n\n"+strings.Join(lines, "\n"),
+		CardFields{CarryPR: pr, Size: old.Size, BudgetEUR: old.BudgetEUR}))
 }
 
 // continuesOverBoundWork: t is a successor in a line where a card already
@@ -1245,7 +1239,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 	}
 	if !planned && t.Standing() == harness.StandingWriter {
 		_, body, _ := strings.Cut(t.Objective, "\n\n")
-		s.directories = askedDirectories(body)
+		s.directories = CardOf(body).Directories
 	}
 	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
 		return SessionResult{}, named("fork", err)

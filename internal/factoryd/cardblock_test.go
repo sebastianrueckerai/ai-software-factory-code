@@ -99,3 +99,5 @@ func TestCardTextRoundTrips(t *testing.T) {
 		t.Error("no fields add nothing")
 	}
 }
+
+func blk(lines ...string) string { return "\n\n```card\n" + strings.Join(lines, "\n") + "\n```" }

@@ -35,7 +35,7 @@ func (r *Runner) expectedBudget(ctx context.Context, t Task, events []Event) (fl
 		if err != nil {
 			return 0, err
 		}
-		_, asked := askedBudget(t.Objective)
+		asked := CardOf(t.Objective).BudgetEUR
 		eur = policy.CardBudget(r.cfg.Policy().Document.Budget, p.Budget, t.Size, t.Rung == RungFrontier, asked)
 	}
 	for _, e := range events {

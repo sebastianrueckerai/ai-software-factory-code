@@ -1405,15 +1405,10 @@ func criterionNames(c PlanCriterion) string {
 	return join(c.Claim, c.Inputs, c.Expected, c.Suite, c.Name, c.Prompt, c.Evidence)
 }
 
-// cardDirectories keys a plan card's directories line.
-const cardDirectories = "Directories (guidance, not a boundary)"
-
-// cardFacts are a card's directories, acceptance tests, each criterion
-// of criteria its items cite, in full, and size, as its issue and the
-// plan comment list them.
-func cardFacts(c PlanCard, criteria []PlanCriterion) string {
+// cardAcceptance are a card's acceptance tests and each criterion of
+// criteria its items cite, in full, as its issue lists them.
+func cardAcceptance(c PlanCard, criteria []PlanCriterion) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s: %s\n", cardDirectories, cmp.Or(strings.Join(c.Directories, ", "), "none"))
 	b.WriteString("Acceptance:\n")
 	for _, it := range c.Acceptance {
 		fmt.Fprintf(&b, "- %s\n", itemText(it))
@@ -1425,11 +1420,31 @@ func cardFacts(c PlanCard, criteria []PlanCriterion) string {
 			head = ""
 		}
 	}
+	return b.String()
+}
+
+// cardFacts are a card's directories, acceptance tests, each criterion
+// of criteria its items cite, in full, and size, as the plan comment
+// lists them. Nothing reads them back: the card's issue carries its fields
+// in the card block (CardFields).
+func cardFacts(c PlanCard, criteria []PlanCriterion) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Directories (guidance, not a boundary): %s\n", cmp.Or(strings.Join(c.Directories, ", "), "none"))
+	b.WriteString(cardAcceptance(c, criteria))
 	fmt.Fprintf(&b, "Size: %s\n", c.Size)
 	if c.Rung != "" {
 		fmt.Fprintf(&b, "Rung: %s, %s\n", c.Rung, cmp.Or(strings.TrimSpace(c.RungReason), "the planner's choice"))
 	}
 	return b.String()
+}
+
+// planCardFields are the fields of plan card c's issue.
+func planCardFields(c PlanCard) CardFields {
+	f := CardFields{Size: c.Size, Rung: c.Rung, Directories: c.Directories}
+	if c.Rung != "" {
+		f.RungReason = cmp.Or(strings.TrimSpace(c.RungReason), "the planner's choice")
+	}
+	return f
 }
 
 // CardBody is card c's issue body before its marker: card i of n of of
@@ -1450,13 +1465,12 @@ func CardBody(c PlanCard, criteria []PlanCriterion, of string, i, n int, author 
 			on = append(on, fmt.Sprintf("#%d (%s)", d.Issue, d.Key))
 		}
 	}
-	directories, facts, _ := strings.Cut(cardFacts(c, criteria), "\n")
-	body := fmt.Sprintf("Card %s of %s (%d of %d), filed for %s. Written by the planner.\n\n%s\n\n%s\nDepends on: %s\n%s",
-		c.Key, of, i, n, author, strings.TrimSpace(c.Brief), directories, cmp.Or(strings.Join(on, ", "), "none"), strings.TrimSuffix(facts, "\n"))
+	body := fmt.Sprintf("Card %s of %s (%d of %d), filed for %s. Written by the planner.\n\n%s\n\nDepends on: %s\n%s",
+		c.Key, of, i, n, author, strings.TrimSpace(c.Brief), cmp.Or(strings.Join(on, ", "), "none"), strings.TrimSuffix(cardAcceptance(c, criteria), "\n"))
 	if start != "" {
 		body += "\n" + start
 	}
-	return body
+	return CardText(body, planCardFields(c))
 }
 
 // workLine is the start line of a card that starts from old card k's

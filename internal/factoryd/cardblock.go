@@ -102,7 +102,9 @@ func (f *CardFields) set(key, v string) error {
 	case "rung_reason":
 		f.RungReason = v
 	case "image":
-		f.Image = v
+		if v != "default" {
+			f.Image = v
+		}
 	case "ships":
 		f.ShipsRuling = v
 	case "budget_eur":

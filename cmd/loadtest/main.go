@@ -83,7 +83,7 @@ var refused = []int{3, 7, 11}
 func cards() []card {
 	out := make([]card, 0, len(delays))
 	for i, delay := range delays {
-		c := card{label: "plan", title: fmt.Sprintf("Load test plan %02d", i+1), body: "Size: medium\n\n" + planBody}
+		c := card{label: "plan", title: fmt.Sprintf("Load test plan %02d", i+1), body: "```card\nsize: medium\n```\n\n" + planBody}
 		if i >= len(delays)/2 {
 			c = card{label: "agent", title: fmt.Sprintf("Load test card %02d", i+1), body: directBody}
 		} else if slices.Contains(refused, i+1) {

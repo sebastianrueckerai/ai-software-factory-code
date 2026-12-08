@@ -438,13 +438,13 @@ func TestSizeCardUnderAProjectMaximum(t *testing.T) {
 	}
 }
 
-// A Budget: line is a person's own amount, even where it equals the
+// A `budget_eur` field is a person's own amount, even where it equals the
 // filing's budget: no size changes it.
 func TestSizeCardKeepsAskedBudgetEqualToTheDefault(t *testing.T) {
-	for _, line := range []string{"Budget: 5", "Budget: 5 EUR"} {
-		size := map[string]string{"Budget: 5": "small", "Budget: 5 EUR": "large"}[line]
+	for _, line := range []string{"budget_eur: 5", "budget_eur: 5.0"} {
+		size := map[string]string{"budget_eur: 5": "small", "budget_eur: 5.0": "large"}[line]
 		card := sizingCard()
-		card.Objective += "\n\n" + line
+		card.Objective += blk(line)
 		if got := sizedBudget(t, card, size); got.Size != size || got.BudgetEUR != 5 {
 			t.Errorf("sized %s: size %q, budget %v, want the asked 5", size, got.Size, got.BudgetEUR)
 		}

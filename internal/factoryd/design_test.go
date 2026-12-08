@@ -2,7 +2,6 @@ package factoryd
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -60,104 +59,10 @@ func TestFindRuling(t *testing.T) {
 	}
 }
 
-// The Ships line: the ruling a card cites and the clauses of the
-// screen after it ships, 1-based; a bare citation states none.
-func TestAskedShips(t *testing.T) {
-	for name, tc := range map[string]struct {
-		body   string
-		ruling string
-		want   []int
-	}{
-		"clauses":        {"Ship it\n\nShips: C20 clauses 1, 3\n", "C20", []int{1, 3}},
-		"one clause":     {"Ships: C20 clause 2", "C20", []int{2}},
-		"any case":       {"ships: c20 clauses 3,1", "C20", []int{1, 3}},
-		"no spaces":      {"Ships: C20 clauses 1,3", "C20", []int{1, 3}},
-		"bare citation":  {"Ships: C20", "C20", nil},
-		"last wins":      {"Ships: C20 clause 1\nShips: C20 clause 2", "C20", []int{2}},
-		"no line":        {"No citation.", "", nil},
-		"not a ruling":   {"Ships: D20 clauses 1", "", nil},
-		"no clause kept": {"Ships: C20 clauses zero, x", "C20", nil},
-	} {
-		t.Run(name, func(t *testing.T) {
-			ruling, clauses := askedShips(tc.body)
-			if ruling != tc.ruling || fmt.Sprint(clauses) != fmt.Sprint(tc.want) {
-				t.Fatalf("askedShips = %q, %v, want %q, %v", ruling, clauses, tc.ruling, tc.want)
-			}
-		})
-	}
-}
-
-// The Carries line: the pull request whose head a carry card's clone
-// supplies, as branch pull/<n>; 0 without one.
-func TestAskedCarry(t *testing.T) {
-	for name, tc := range map[string]struct {
-		body string
-		want int64
-	}{
-		"hash":         {"Carry the branch\n\nCarries: #9\n", 9},
-		"bare number":  {"Carries: 9", 9},
-		"any case":     {"carries: #41", 41},
-		"last wins":    {"Carries: #9\nCarries: #41", 41},
-		"no line":      {"No carry.", 0},
-		"not a number": {"Carries: nine", 0},
-		"zero":         {"Carries: #0", 0},
-		"negative":     {"Carries: #-1", 0},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := askedCarry(tc.body); got != tc.want {
-				t.Fatalf("askedCarry = %d, want %d", got, tc.want)
-			}
-		})
-	}
-}
-
-// The Ships line is card data, not brief prose: every model brief drops
-// it with the other intake lines.
-func TestBriefBodyDropsTheShipsLine(t *testing.T) {
-	got := briefBody("The screen.\n\nShips: C20 clauses 1, 3\nSize: small")
+func TestBriefBodyDropsTheCardBlock(t *testing.T) {
+	got := briefBody("The screen.\n\n```card\nships: C20\nships_clauses: 1, 3\nsize: small\ncarry_pr: 9\nroadmap_item: 276\n```")
 	if got != "The screen." {
-		t.Fatalf("brief = %q, want it without the Ships and Size lines", got)
-	}
-}
-
-// The Roadmap line: the item a pulled card builds, as its number; 0
-// without one.
-func TestAskedRoadmapItem(t *testing.T) {
-	for name, tc := range map[string]struct {
-		body string
-		want int
-	}{
-		"hash":         {"Build the thing\n\nRoadmap: #276\n", 276},
-		"bare number":  {"Roadmap: 276", 276},
-		"any case":     {"roadmap: #312", 312},
-		"last wins":    {"Roadmap: #312\nRoadmap: #276", 276},
-		"no line":      {"No item.", 0},
-		"not a number": {"Roadmap: many", 0},
-		"zero":         {"Roadmap: #0", 0},
-		"negative":     {"Roadmap: #-1", 0},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := askedRoadmapItem(tc.body); got != tc.want {
-				t.Fatalf("askedRoadmapItem = %d, want %d", got, tc.want)
-			}
-		})
-	}
-}
-
-// The Roadmap line is card data too: the brief drops it with the others.
-func TestBriefBodyDropsTheRoadmapLine(t *testing.T) {
-	got := briefBody("The screen.\n\nRoadmap: #276")
-	if got != "The screen." {
-		t.Fatalf("brief = %q, want it without the Roadmap line", got)
-	}
-}
-
-// The Carries line is card data too: the brief drops it with the others,
-// and the session's facts say what the clone holds.
-func TestBriefBodyDropsTheCarriesLine(t *testing.T) {
-	got := briefBody("The screen.\n\nCarries: #9")
-	if got != "The screen." {
-		t.Fatalf("brief = %q, want it without the Carries line", got)
+		t.Fatalf("brief = %q, want it without the card block", got)
 	}
 }
 

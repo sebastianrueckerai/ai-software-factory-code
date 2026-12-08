@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"math"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -483,13 +483,12 @@ func roadmapRefusal(holder factoryd.Task, item int) string {
 // factory-chat's when the agent did. The issue carries track's label
 // (agent for direct, plan, human for a person's card) and priority when
 // given, reason the one line why the card takes the track, which its
-// card_filed row records; its body ends, after a blank
-// line, with the field lines the intake reads, each when given: "Size: <size>",
-// "Rung: <rung>, <reason>", "Image: <name>", an image the project pins,
-// "Carries: #<n>", the pull request whose head the card's clone
-// supplies as its pull branch, "Roadmap: #<n>", the docs/roadmap.md
-// item the card builds, and "Refile of #<n>", the issue of the closed or
-// failed card that held the item and which this card replaces; the
+// card_filed row records; its body ends, after a blank line, with the
+// card block the intake reads (factoryd.CardText): the call's size, rung and
+// its reason, image (one the project pins), carry (the pull request whose
+// head the card's clone supplies as its pull branch), roadmap_item (the
+// docs/roadmap.md item the card builds) and refile_of (the issue of the
+// closed or failed card that held the item and which this card replaces); the
 // webhook or the heal pass makes it a task. A filing that names a roadmap
 // item is the roadmap pull: one card per item, held by any card that cites
 // it, open or done, unless a closed or failed card's issue is named as
@@ -579,14 +578,6 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b fact
 		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "track must be direct, plan or human")
 	case priority != "" && !slices.Contains(priorities, priority):
 		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "unknown priority")
-	case size != "" && !slices.Contains(policy.CardSizes, size):
-		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, "size must be small, medium or large")
-	case rung != "" && rung != factoryd.RungCheap && rung != factoryd.RungFrontier:
-		return factoryd.Project{}, factoryd.BriefText{}, nil, refuseAgent(http.StatusBadRequest, "`rung` must be `cheap` or `frontier`")
-	case refileOf > 0 && roadmapItem == 0:
-		return factoryd.Project{}, factoryd.BriefText{}, nil, refuseAgent(http.StatusBadRequest, "`refile_of` needs `roadmap_item`: it frees that item from the card it names")
-	case rung != "" && strings.TrimSpace(rungReason) == "":
-		return factoryd.Project{}, factoryd.BriefText{}, nil, refuseAgent(http.StatusBadRequest, "`rung` needs its one-line reason")
 	}
 	ps, err := c.cfg.Projects.Projects(ctx)
 	if err != nil {
@@ -601,9 +592,19 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b fact
 		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, fmt.Sprintf("Project %s runs no agents, so no card is filed on it here. "+
 			"A human opens an issue on %s instead, and the issue goes to the human lane.", ps[i].Name, ps[i].Repository))
 	}
-	image, err = pinnedImage(ps[i], image)
-	if err != nil {
-		return factoryd.Project{}, factoryd.BriefText{}, nil, err
+	if image == "default" {
+		image = ""
+	}
+	card := factoryd.CardFields{Size: size, Rung: rung, RungReason: strings.TrimSpace(rungReason), Image: image, CarryPR: carry, RoadmapItem: roadmapItem, RefileOf: refileOf}
+	if err := card.Validate(ps[i].Images); err != nil {
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuseAgent(http.StatusBadRequest, err.Error())
+	}
+	if _, rest, err := factoryd.ParseCard(body); err != nil || strings.TrimSpace(rest) != strings.TrimSpace(body) {
+		msg := "The brief text carries a card block, and the call's own fields set the card's. Delete the block from the text."
+		if err != nil {
+			msg = err.Error() + " Delete the block from the text: the call's own fields set the card's."
+		}
+		return factoryd.Project{}, factoryd.BriefText{}, nil, refuseAgent(http.StatusBadRequest, msg)
 	}
 	if _, ok := ps[i].Tracks.Track(track); !ok && track != factoryd.LabelHuman {
 		return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusBadRequest, fmt.Sprintf("Project %s follows process %s, which has no plan track: file the card on track direct.", ps[i].Name, ps[i].Process))
@@ -628,37 +629,14 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b fact
 	if reason = strings.TrimSpace(reason); reason != "" {
 		detail["reason"] = reason
 	}
-	var fields []string
-	if size != "" {
-		fields = append(fields, "Size: "+size)
-		detail["size"] = size
-	}
-	if rung != "" {
-		fields = append(fields, "Rung: "+rung+", "+strings.TrimSpace(rungReason))
-		detail["rung"] = rung
-	}
-	if image != "" {
-		fields = append(fields, "Image: "+image)
-		detail["image"] = image
-	}
-	if carry > 0 {
-		fields = append(fields, fmt.Sprintf("Carries: #%d", carry))
-		detail["carry"] = carry
-	}
-	if roadmapItem > 0 {
-		fields = append(fields, fmt.Sprintf("Roadmap: #%d", roadmapItem))
-		detail["roadmap_item"] = roadmapItem
-		if refileOf > 0 {
-			fields = append(fields, fmt.Sprintf("Refile of #%d", refileOf))
-			detail["refile_of"] = refileOf
+	for k, v := range map[string]any{"size": size, "rung": rung, "image": image, "carry": carry, "roadmap_item": roadmapItem, "refile_of": refileOf} {
+		if !reflect.ValueOf(v).IsZero() {
+			detail[k] = v
 		}
 	}
-	if len(fields) > 0 {
-		body += "\n\n" + strings.Join(fields, "\n")
-	}
+	body = factoryd.CardText(body, card)
 	if roadmapItem > 0 {
-		refile := factoryd.AskedRefile(factoryd.IssueObjective(title, body))
-		holder, held, err := c.cfg.Tasks.RoadmapHolder(ctx, ps[i].Repository, roadmapItem, refile)
+		holder, held, err := c.cfg.Tasks.RoadmapHolder(ctx, ps[i].Repository, roadmapItem, refileOf)
 		if err != nil {
 			log.Printf("console: the roadmap items of %s: %v", ps[i].Name, err)
 			return factoryd.Project{}, factoryd.BriefText{}, nil, refuse(http.StatusInternalServerError, "The roadmap items of "+ps[i].Name+" could not be read. Try again.")
@@ -745,23 +723,6 @@ func (c *Console) chatFiling(ctx context.Context, a actor, p factoryd.Project, r
 		}
 	}
 	return nil
-}
-
-// pinnedImage is the image a card of project p names: "" for none and
-// default, else a name p pins in force; any other name is refused, naming
-// p's pins and request_image.
-func pinnedImage(p factoryd.Project, image string) (string, error) {
-	if image == "default" {
-		return "", nil
-	}
-	if _, ok := p.Images[image]; ok || image == "" {
-		return image, nil
-	}
-	if len(p.Images) == 0 {
-		return "", refuseAgent(http.StatusConflict, "Project "+p.Name+" pins no sandbox images. Leave `image` out for the default, or add the image with `request_image`.")
-	}
-	return "", refuseAgent(http.StatusConflict, fmt.Sprintf("Project %s pins no image %s: its images are %s. Name one of them, leave `image` out for the default, or add the image with `request_image`.",
-		p.Name, image, strings.Join(slices.Sorted(maps.Keys(p.Images)), ", ")))
 }
 
 // doRetry files failed card id again (factoryd's RetryCard): the

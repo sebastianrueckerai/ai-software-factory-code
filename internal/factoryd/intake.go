@@ -533,46 +533,6 @@ func splitReproSegments(cmd string) []string {
 	return segments
 }
 
-// line "Size: <size>" naming a card size and its last line "Budget: <n>" or
-// "Budget: <n> EUR" with n above 0, keys in any case; "" and 0 for none.
-// The last wins: the console appends the form's size line to the member's
-// text.
-func askedBudget(body string) (size string, eur float64) {
-	for l := range strings.Lines(body) {
-		key, v, _ := strings.Cut(strings.ToLower(l), ":")
-		v = strings.TrimSpace(v)
-		switch strings.TrimSpace(key) {
-		case "size":
-			if slices.Contains(policy.CardSizes, v) {
-				size = v
-			}
-		case "budget":
-			if n, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(v, "eur")), 64); err == nil && n > 0 {
-				eur = n
-			}
-		}
-	}
-	return size, eur
-}
-
-// askedImage is the image the issue body's last line "Image: <name>"
-// names, key and name in any case, where pins, the project's in force,
-// hold it; "" for default, an unpinned name or no line: the card runs on
-// its project's default image. The intake reads it from a writer's issue
-// only.
-func askedImage(body string, pins map[string]policy.ImagePin) string {
-	image := ""
-	for l := range strings.Lines(body) {
-		if key, v, _ := strings.Cut(l, ":"); strings.EqualFold(strings.TrimSpace(key), "image") {
-			image = strings.ToLower(strings.TrimSpace(v))
-		}
-	}
-	if _, ok := pins[image]; !ok {
-		return ""
-	}
-	return cardImage(image)
-}
-
 // The model rungs a card starts on (roadmap 222, item 5): the ladder's
 // start, or its stronger alias.
 const (
@@ -580,132 +540,17 @@ const (
 	RungFrontier = "frontier"
 )
 
-// askedRung is the issue body's last line "Rung: <rung>, <reason>", key
-// in any case; "" without one.
-func askedRung(body string) (rung, reason string) {
-	for l := range strings.Lines(body) {
-		key, v, _ := strings.Cut(l, ":")
-		if strings.ToLower(strings.TrimSpace(key)) != "rung" {
-			continue
-		}
-		r, why, _ := strings.Cut(strings.TrimSpace(v), ",")
-		if r = strings.ToLower(strings.TrimSpace(r)); r == RungCheap || r == RungFrontier {
-			rung, reason = r, strings.TrimSpace(why)
-		}
-	}
-	return rung, reason
-}
-
-// rungOf is the rung a card filed with body and size starts on: the
-// body's Rung line, else frontier for a large card or one that names
-// factoryd's own package, else cheap. A plan card's session runs on the
+// rungOf is the rung a card of fields starts on: the one it names, else
+// frontier for a large card, else cheap. A plan card's session runs on the
 // stronger rung regardless (plan.go).
-func rungOf(body, size string) string {
-	if rung, _ := askedRung(body); rung != "" {
-		return rung
+func rungOf(f CardFields) string {
+	if f.Rung != "" {
+		return f.Rung
 	}
-	if size == "large" || strings.Contains(body, "internal/factoryd") || slices.ContainsFunc(askedDirectories(body), func(d string) bool {
-		return strings.HasPrefix(d, "internal/factoryd")
-	}) {
+	if f.Size == "large" {
 		return RungFrontier
 	}
 	return RungCheap
-}
-
-// askedDirectories are the directories a writer's issue body names for its
-// card's map: its last line "Directories: <dir>, <dir>", key in any case;
-// none without one.
-func askedDirectories(body string) []string {
-	var dirs []string
-	for l := range strings.Lines(body) {
-		key, v, _ := strings.Cut(l, ":")
-		if !strings.EqualFold(strings.TrimSpace(key), "directories") {
-			continue
-		}
-		dirs = nil
-		for d := range strings.SplitSeq(v, ",") {
-			if d = strings.TrimSpace(d); d != "" {
-				dirs = append(dirs, d)
-			}
-		}
-	}
-	return dirs
-}
-
-// askedShips is the issue body's line "Ships: <ruling> clauses <n>, <n>"
-// (a lone "clause <n>" reads the same), key in any case, the last one
-// winning: the design ruling a build card cites ("C20", a C-entry of
-// the design decisions in the project's document repository) and the
-// clauses of the ruling's screen after the card ships, 1-based in the
-// entry's order. A ruling named with no clause numbers cites the entry
-// but states none: the review gate's design scope check refuses it
-// until a card names the clauses it ships. "" when the line names no
-// ruling.
-func askedShips(body string) (ruling string, clauses []int) {
-	for l := range strings.Lines(body) {
-		key, v, _ := strings.Cut(l, ":")
-		if !strings.EqualFold(strings.TrimSpace(key), "ships") {
-			continue
-		}
-		name, rest, _ := strings.Cut(strings.TrimSpace(v), " ")
-		if !isRulingID(name) {
-			continue
-		}
-		ruling = strings.ToUpper(name)
-		clauses = nil
-		rest = strings.TrimSpace(rest)
-		for _, keyword := range []string{"clauses", "clause"} {
-			if strings.HasPrefix(strings.ToLower(rest), keyword) {
-				rest = strings.TrimSpace(rest[len(keyword):])
-				break
-			}
-		}
-		for _, f := range strings.Fields(strings.ReplaceAll(rest, ",", " ")) {
-			if n, err := strconv.Atoi(f); err == nil && n > 0 {
-				clauses = append(clauses, n)
-			}
-		}
-		slices.Sort(clauses)
-		clauses = slices.Compact(clauses)
-	}
-	return ruling, clauses
-}
-
-// askedCarry is the issue body's line "Carries: #<pr>" (the # optional),
-// key in any case, the last one winning: the pull request whose head the
-// card's clone supplies as branch pull/<n> — the sandbox holds no git
-// credential, so a card that carries an existing pull request's commits
-// names it here; 0 without one.
-func askedCarry(body string) int64 {
-	var pr int64
-	for l := range strings.Lines(body) {
-		key, v, _ := strings.Cut(l, ":")
-		if !strings.EqualFold(strings.TrimSpace(key), "carries") {
-			continue
-		}
-		if n, err := strconv.ParseInt(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(v), "#")), 10, 64); err == nil && n > 0 {
-			pr = n
-		}
-	}
-	return pr
-}
-
-// askedRoadmapItem is the issue body's line "Roadmap: #<n>" (the #
-// optional, key in any case, the last one winning): the docs/roadmap.md
-// item the pulled card builds, which no second card of the repository
-// cites; 0 without one.
-func askedRoadmapItem(body string) int {
-	var item int
-	for l := range strings.Lines(body) {
-		key, v, _ := strings.Cut(l, ":")
-		if !strings.EqualFold(strings.TrimSpace(key), "roadmap") {
-			continue
-		}
-		if n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(v), "#"))); err == nil && n > 0 {
-			item = n
-		}
-	}
-	return item
 }
 
 // isRulingID: a design decision's C-entry id, "C20" in any case.
@@ -721,21 +566,11 @@ func isRulingID(s string) bool {
 	return true
 }
 
-// briefBody is a card's full text as its brief carries it: without the
-// lines the intake reads into the card's fields (Size, Budget, Rung,
-// Ships, Carries, Roadmap). Every other line stands as its author wrote
-// it.
+// briefBody is a card's full text as its brief carries it: without its
+// card block.
 func briefBody(body string) string {
-	var kept strings.Builder
-	for l := range strings.Lines(body) {
-		size, eur := askedBudget(l)
-		rung, _ := askedRung(l)
-		ruling, _ := askedShips(l)
-		if size == "" && eur == 0 && rung == "" && ruling == "" && askedCarry(l) == 0 && askedRoadmapItem(l) == 0 {
-			kept.WriteString(l)
-		}
-	}
-	return strings.Trim(kept.String(), "\n")
+	_, rest, _ := ParseCard(body)
+	return rest
 }
 
 // pushPayload is a push webhook's body: the ref, the repository and the
@@ -1116,19 +951,34 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 			log.Printf("%s: issue #%d on %s: drop an outside account's writer labels: %v", via, issue.Index, repo, err)
 		}
 	}
-	size, eur := askedBudget(text)
-	rung := rungOf(text, size)
-	shipsRuling, shipsClauses := askedShips(text)
+	fields, rest, err := ParseCard(text)
+	if err == nil && !writer {
+		switch {
+		case fields.Image != "":
+			err = cardErr("Delete the `image` line: a writer sets the image.", "The card block names image %q, and only a writer's issue does.", fields.Image)
+		case fields.RoadmapItem != 0:
+			err = cardErr("Delete the `roadmap_item` line: a writer sets the roadmap item.", "The card block names roadmap item %d, and only a writer's issue does.", fields.RoadmapItem)
+		}
+	}
+	if err == nil && writer {
+		err = fields.Validate(p.Images)
+	} else if err == nil {
+		err = fields.Validate(nil)
+	}
+	if ce, ok := err.(*CardError); ok {
+		return in.refused(ctx, via, parts, issue, &Refusal{Kind: RefusalBlock, Block: ce})
+	}
+	rung := rungOf(fields)
 	task := Task{
 		ID:             NewTaskID(),
 		Priority:       priorityFromLabels(names),
 		RiskClass:      "standard",
-		BudgetEUR:      policy.CardBudget(in.Policy().Document.Budget, p.Budget, size, rung == RungFrontier, eur),
-		Size:           size,
+		BudgetEUR:      policy.CardBudget(in.Policy().Document.Budget, p.Budget, fields.Size, rung == RungFrontier, fields.BudgetEUR),
+		Size:           fields.Size,
 		Rung:           rung,
-		ShipsRuling:    shipsRuling,
-		ShipsClauses:   shipsClauses,
-		CarryPR:        askedCarry(text),
+		ShipsRuling:    fields.ShipsRuling,
+		ShipsClauses:   fields.ShipsClauses,
+		CarryPR:        fields.CarryPR,
 		Objective:      IssueObjective(issue.Title, text),
 		Why:            why,
 		Summary:        summary,
@@ -1141,11 +991,9 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		CreatedAt:      issue.CreatedAt,
 		Author:         poster,
 		AuthorWriter:   writer,
-		ReproCommand:   ReproCommand(text),
-	}
-	if writer {
-		task.Image = askedImage(text, p.Images)
-		task.RoadmapItem = askedRoadmapItem(text)
+		ReproCommand:   ReproCommand(rest),
+		Image:          fields.Image,
+		RoadmapItem:    fields.RoadmapItem,
 	}
 	track := IssueTrack(names, p.Tracks)
 	if p.Agents == policy.AgentsNone {
@@ -1154,13 +1002,13 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 	if track == "" {
 		return nil // an interest, no commitment: a writer's track label files it
 	}
-	ask := IssueQuestion(issue.Title, text, poster, p.Agents != policy.AgentsNone)
+	ask := IssueQuestion(issue.Title, rest, poster, p.Agents != policy.AgentsNone)
 	if reason := ValidateReproCommand(task.ReproCommand); track != LabelHuman && reason != "" {
 		// the sandbox rule is known at filing: no session discovers it
 		// under GateReproduction, the poster fixes the issue
 		ask, track = ReproQuestion(issue.Title, poster, reason), LabelHuman
 	}
-	if track != LabelHuman && workflowOnly(askedDirectories(text)) {
+	if track != LabelHuman && workflowOnly(fields.Directories) {
 		ask, track = WorkflowQuestion(issue.Title), LabelHuman
 	}
 	if track == LabelHuman {
@@ -1180,7 +1028,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 	}
 	if !chat {
 		// a human's issue keeps its words: the door marks what fails
-		b := HumanIssueBrief(issue.Title, text)
+		b := HumanIssueBrief(issue.Title, rest)
 		b.Why, b.Summary = cmp.Or(why, b.Why), summary
 		docs, err := docsOf(in.Policy(), repo)
 		if err != nil {
@@ -2483,9 +2331,13 @@ func (in *Intake) refusalText(r *Refusal) string {
 	if scrub == nil {
 		scrub = redact.New()
 	}
+	if r.Kind == RefusalBlock {
+		return scrub.String("The factory made no card for this issue: " + r.Block.State + " " + r.Block.Action +
+			" Edit the card block in this issue's description; the factory reads the issue again when it changes.")
+	}
 	holder := fmt.Sprintf("#%d", r.HolderIssue)
 	state := strings.ReplaceAll(r.Status, "-", " ")
-	line := fmt.Sprintf("Add the line \"Refile of #%d\" to this issue's description. A comment does not count.", r.HolderIssue)
+	line := fmt.Sprintf("Add this line to the card block of this issue's description. A comment does not count.\n\n%s", fenced(fmt.Sprintf("refile_of: %d", r.HolderIssue)))
 	var text string
 	switch RoadmapHold(r.Status) {
 	case "open":
@@ -2495,7 +2347,7 @@ func (in *Intake) refusalText(r *Refusal) string {
 		text = fmt.Sprintf("The factory made no card for this issue: card %s, %s, still holds roadmap item %d of %s. %s", holder, state, r.Item, r.Repository, line)
 	default:
 		text = fmt.Sprintf("The factory made no card for this issue: card %s, %s, already built roadmap item %d of %s. "+
-			"Change or remove the Roadmap line in this issue's description.", holder, state, r.Item, r.Repository)
+			"Change or remove the roadmap item in the card block of this issue's description.", holder, state, r.Item, r.Repository)
 	}
 	return scrub.String(text)
 }

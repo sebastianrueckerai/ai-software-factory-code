@@ -64,7 +64,7 @@ func TestChatNewCardUploadsTheThreadsImages(t *testing.T) {
 	if len(events) != 4 || !strings.Contains(events[0], `"result":"`+filed+`"`) {
 		t.Fatalf("the stream = %v, want the filing alone", events)
 	}
-	if len(r.fg.issues) != 1 || r.fg.issues[0]["body"] != briefHead+"It is red.\n\nAcceptance:\n- The button is blue\n\nAttachments: img2.jpg, img1.png\n\nSize: small" {
+	if len(r.fg.issues) != 1 || r.fg.issues[0]["body"] != briefHead+"It is red.\n\nAcceptance:\n- The button is blue\n\nAttachments: img2.jpg, img1.png\n\n```card\nsize: small\n```" {
 		t.Fatalf("the issues = %v, want one carrying the Attachments line before the field lines", r.fg.issues)
 	}
 	equal(t, "the assets", r.fg.assets, []asset{

@@ -117,7 +117,7 @@ func edited(t *testing.T, in *Intake, fj *refusalForgejo) {
 // line is refused again, now told how to refile; an edit with the line
 // files the card and replaces the label.
 func TestRefusedIssueIsToldOnceAndLeftBe(t *testing.T) {
-	fj := &refusalForgejo{body: "Build 66.\n\nRoadmap: #66", labels: []string{"agent"}}
+	fj := &refusalForgejo{body: "Build 66." + blk("roadmap_item: 66"), labels: []string{"agent"}}
 	forgejo := fj.serve(t)
 	store := newFakeStore()
 	store.tasks["t-holder"] = Task{ID: "t-holder", Repository: refusalRepo, Status: "running", Kind: "agent", Track: "direct", RoadmapItem: 66, IssueNumber: 1547}
@@ -129,7 +129,7 @@ func TestRefusedIssueIsToldOnceAndLeftBe(t *testing.T) {
 	}
 	open := "The factory made no card for this issue: card #1547, running, already builds roadmap item 66 of sf/ai-software-factory-code. " +
 		"Wait for it to end, or close it. The factory looks at this issue again within a day. " +
-		"Add the line \"Refile of #1547\" to this issue's description. A comment does not count."
+		"Add this line to the card block of this issue's description. A comment does not count.\n\n```\nrefile_of: 1547\n```"
 	if got := fj.bodies(); len(got) != 1 || !strings.HasPrefix(got[0], open+"\n\n<!-- factoryd refusal") {
 		t.Fatalf("comments = %q, want exactly one: %s", got, open)
 	}
@@ -161,12 +161,12 @@ func TestRefusedIssueIsToldOnceAndLeftBe(t *testing.T) {
 	}
 	edited(t, in, fj)
 	ended := "The factory made no card for this issue: card #1547, closed, still holds roadmap item 66 of sf/ai-software-factory-code. " +
-		"Add the line \"Refile of #1547\" to this issue's description. A comment does not count."
+		"Add this line to the card block of this issue's description. A comment does not count.\n\n```\nrefile_of: 1547\n```"
 	if got := fj.bodies(); len(store.tasks) != 1 || len(got) != 2 || !strings.HasPrefix(got[1], ended+"\n\n") {
 		t.Fatalf("after the close: %d cards, comments %q; want the holder only and a second comment: %s", len(store.tasks), got, ended)
 	}
 	// the refile line files the card, and the state label follows it
-	fj.body += "\nRefile of #1547"
+	fj.body = "Build 66." + blk("roadmap_item: 66", "refile_of: 1547")
 	edited(t, in, fj)
 	if len(store.tasks) != 2 {
 		t.Fatalf("the refile filed %d cards, want 2", len(store.tasks))
@@ -182,14 +182,14 @@ func TestRefusedIssueIsToldOnceAndLeftBe(t *testing.T) {
 // Each holder state names its own way forward, whole.
 func TestRefusalTextByHolderState(t *testing.T) {
 	in := &Intake{}
-	line := "Add the line \"Refile of #1547\" to this issue's description. A comment does not count."
+	line := "Add this line to the card block of this issue's description. A comment does not count.\n\n```\nrefile_of: 1547\n```"
 	for status, want := range map[string]string{
 		"running":   "The factory made no card for this issue: card #1547, running, already builds roadmap item 66 of sf/r. Wait for it to end, or close it. The factory looks at this issue again within a day. " + line,
 		"in-review": "The factory made no card for this issue: card #1547, in review, already builds roadmap item 66 of sf/r. Wait for it to end, or close it. The factory looks at this issue again within a day. " + line,
 		"closed":    "The factory made no card for this issue: card #1547, closed, still holds roadmap item 66 of sf/r. " + line,
 		"failed":    "The factory made no card for this issue: card #1547, failed, still holds roadmap item 66 of sf/r. " + line,
-		"done":      "The factory made no card for this issue: card #1547, done, already built roadmap item 66 of sf/r. Change or remove the Roadmap line in this issue's description.",
-		"merged":    "The factory made no card for this issue: card #1547, merged, already built roadmap item 66 of sf/r. Change or remove the Roadmap line in this issue's description.",
+		"done":      "The factory made no card for this issue: card #1547, done, already built roadmap item 66 of sf/r. Change or remove the roadmap item in the card block of this issue's description.",
+		"merged":    "The factory made no card for this issue: card #1547, merged, already built roadmap item 66 of sf/r. Change or remove the roadmap item in the card block of this issue's description.",
 	} {
 		r := &Refusal{Kind: RefusalRoadmap, Holder: "t-h", Status: status, HolderIssue: 1547, Item: 66, Repository: "sf/r"}
 		if got := in.refusalText(r); got != want {
@@ -200,7 +200,7 @@ func TestRefusalTextByHolderState(t *testing.T) {
 
 // Two refusals of one issue at once post one comment.
 func TestConcurrentRefusalsPostOnce(t *testing.T) {
-	fj := &refusalForgejo{body: "Build 66.\n\nRoadmap: #66", labels: []string{"agent"}}
+	fj := &refusalForgejo{body: "Build 66." + blk("roadmap_item: 66"), labels: []string{"agent"}}
 	in := refusalIntake(newFakeStore(), fj.serve(t))
 	r := &Refusal{Kind: RefusalRoadmap, Holder: "t-holder", Status: "running", HolderIssue: 1547, Item: 66, Repository: refusalRepo}
 	var wg sync.WaitGroup
@@ -223,7 +223,7 @@ func TestConcurrentRefusalsPostOnce(t *testing.T) {
 // posted again; a marker planted by another account does not stand for
 // the factory's comment.
 func TestRefusalCrashBetweenPostAndRecord(t *testing.T) {
-	fj := &refusalForgejo{body: "Build 66.\n\nRoadmap: #66", labels: []string{"agent"}}
+	fj := &refusalForgejo{body: "Build 66." + blk("roadmap_item: 66"), labels: []string{"agent"}}
 	forgejo := fj.serve(t)
 	store := newFakeStore()
 	store.tasks["t-holder"] = Task{ID: "t-holder", Repository: refusalRepo, Status: "running", Kind: "agent", Track: "direct", RoadmapItem: 66, IssueNumber: 1547}
@@ -254,7 +254,7 @@ func TestRefusalCrashBetweenPostAndRecord(t *testing.T) {
 // The heal pass leaves a refused issue for a day, and takes it up
 // sooner when its text changed since the refusal (a lost edit event).
 func TestHealPassRereadsARefusedIssue(t *testing.T) {
-	fj := &refusalForgejo{body: "Build 66.\n\nRoadmap: #66", labels: []string{"agent"}}
+	fj := &refusalForgejo{body: "Build 66." + blk("roadmap_item: 66"), labels: []string{"agent"}}
 	forgejo := fj.serve(t)
 	store := newFakeStore()
 	store.tasks["t-holder"] = Task{ID: "t-holder", Repository: refusalRepo, Status: "closed", Kind: "agent", Track: "direct", RoadmapItem: 66, IssueNumber: 1547}
@@ -279,12 +279,12 @@ func TestHealPassRereadsARefusedIssue(t *testing.T) {
 	}
 
 	// a changed text is taken up at once
-	fj2 := &refusalForgejo{body: "Build 66.\n\nRoadmap: #66", labels: []string{"agent"}}
+	fj2 := &refusalForgejo{body: "Build 66." + blk("roadmap_item: 66"), labels: []string{"agent"}}
 	store2 := newFakeStore()
 	store2.tasks["t-holder"] = Task{ID: "t-holder", Repository: refusalRepo, Status: "closed", Kind: "agent", Track: "direct", RoadmapItem: 66, IssueNumber: 1547}
 	in = refusalIntake(store2, fj2.serve(t))
 	heal()
-	fj2.body += "\nRefile of #1547"
+	fj2.body = "Build 66." + blk("roadmap_item: 66", "refile_of: 1547")
 	heal()
 	if len(store2.tasks) != 2 {
 		t.Fatalf("the heal pass missed the edit: %d cards", len(store2.tasks))
@@ -317,24 +317,23 @@ func (s *issueRaceStore) CreateTask(ctx context.Context, t Task) error {
 	return &Refusal{Kind: RefusalIssue, Holder: "t-winner", Status: "queued", IssueNo: t.IssueNumber, Repository: t.Repository}
 }
 
-// The Roadmap and refile lines count from a writer only: an outside
-// account's card cites no item and frees no closed card's.
-func TestOutsiderRoadmapAndRefileLinesAreIgnored(t *testing.T) {
-	fj := &refusalForgejo{poster: "outsider", body: "Build 66.\n\nRoadmap: #66\nRefile of #1547", labels: nil}
-	forgejo := fj.serve(t)
+// The roadmap_item and refile_of fields count from a writer only: an
+// outside account's block that sets one makes no card, and its issue is told
+// to delete the line. The closed card keeps its item.
+func TestOutsiderRoadmapAndRefileFieldsAreRefused(t *testing.T) {
+	fj := &refusalForgejo{poster: "outsider", body: "Build 66." + blk("roadmap_item: 66", "refile_of: 1547"), labels: nil}
 	store := newFakeStore()
 	store.tasks["t-closed"] = Task{ID: "t-closed", Repository: refusalRepo, Status: "closed", Kind: "agent", Track: "direct", RoadmapItem: 66, IssueNumber: 1547}
-	in := refusalIntake(store, forgejo)
+	in := refusalIntake(store, fj.serve(t))
 	if err := in.ResyncIssues(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(store.tasks) != 2 {
-		t.Fatalf("tasks = %d, want the outsider's card filed", len(store.tasks))
+	if len(store.tasks) != 1 {
+		t.Fatalf("tasks = %d, want the closed card only", len(store.tasks))
 	}
-	for id, task := range store.tasks {
-		if id != "t-closed" && task.RoadmapItem != 0 {
-			t.Errorf("the outsider's card cites roadmap item %d", task.RoadmapItem)
-		}
+	said := fj.bodies()
+	if len(said) != 1 || !strings.Contains(said[0], "Delete the `roadmap_item` line") || !strings.Contains(said[0], "only a writer's issue does") {
+		t.Errorf("comments = %q, want one that tells the outsider to delete the line", said)
 	}
 	if store.released["t-closed"] || store.tasks["t-closed"].RoadmapItem != 66 {
 		t.Errorf("the closed card lost its item to an outsider")
@@ -375,22 +374,6 @@ func TestRefusalTextMasksCredentials(t *testing.T) {
 	}
 }
 
-func TestAskedRefile(t *testing.T) {
-	for body, want := range map[string]int64{
-		"Roadmap: #66\nRefile of #1547":      1547,
-		"Roadmap: #66\n\nrefile of #1646.":   1646,
-		"nothing here":                       0,
-		"a refile of #12 in the middle line": 0,
-		"> Refile of #1547":                  0,
-		"Refile of #1546\nRefile of #1547":   1547,
-		"- Refile of #1547":                  1547,
-	} {
-		if got := AskedRefile(body); got != want {
-			t.Errorf("AskedRefile(%q) = %d, want %d", body, got, want)
-		}
-	}
-}
-
 func postWebhookTo(in *Intake, eventType string, body []byte) int {
 	in.Secret = webhookSecret
 	return postWebhook(in, eventType, body, sign(webhookSecret, body)).Code
@@ -428,11 +411,11 @@ func TestPGStoreRefileTakesTheRoadmapItemOver(t *testing.T) {
 		return errors.As(err, &r) && r.Kind == RefusalRoadmap && r.Holder == holder
 	}
 	// no refile line: the closed card still holds item 66
-	if err := s.CreateTask(ctx, card("t-a", "queued", 1667, 66, "plan\n\nRoadmap: #66")); !refused(err, "t-closed") {
+	if err := s.CreateTask(ctx, card("t-a", "queued", 1667, 66, "plan"+blk("roadmap_item: 66"))); !refused(err, "t-closed") {
 		t.Fatalf("a filing without a refile line: %v, want the closed card named", err)
 	}
 	// a refile line naming another issue frees nothing
-	if err := s.CreateTask(ctx, card("t-b", "queued", 1667, 66, "plan\n\nRefile of #1646")); !refused(err, "t-closed") {
+	if err := s.CreateTask(ctx, card("t-b", "queued", 1667, 66, "plan"+blk("refile_of: 1646"))); !refused(err, "t-closed") {
 		t.Fatalf("a refile of another issue: %v, want the closed card named", err)
 	}
 	// RoadmapHolder, the console's check, agrees
@@ -443,17 +426,17 @@ func TestPGStoreRefileTakesTheRoadmapItemOver(t *testing.T) {
 		t.Fatalf("RoadmapHolder of its refile = %v %v, want the item free", ok, err)
 	}
 	// done and open cards are not freed by a refile line
-	if err := s.CreateTask(ctx, card("t-c", "queued", 1800, 400, "Refile of #1700")); !refused(err, "t-done") {
+	if err := s.CreateTask(ctx, card("t-c", "queued", 1800, 400, blk("refile_of: 1700"))); !refused(err, "t-done") {
 		t.Fatalf("refile of a done card: %v", err)
 	}
-	if err := s.CreateTask(ctx, card("t-d", "queued", 1801, 401, "Refile of #1701")); !refused(err, "t-open") {
+	if err := s.CreateTask(ctx, card("t-d", "queued", 1801, 401, blk("refile_of: 1701"))); !refused(err, "t-open") {
 		t.Fatalf("refile of an open card: %v", err)
 	}
 	// the refiles of the closed and the failed card file and take their items
-	if err := s.CreateTask(ctx, card("t-1667", "queued", 1667, 66, "plan\n\nRoadmap: #66\nRefile of #1547")); err != nil {
+	if err := s.CreateTask(ctx, card("t-1667", "queued", 1667, 66, "plan"+blk("roadmap_item: 66", "refile_of: 1547"))); err != nil {
 		t.Fatalf("the refile of the closed card: %v", err)
 	}
-	if err := s.CreateTask(ctx, card("t-1675", "queued", 1675, 342, "plan\n\nRoadmap: #342\nrefile of #1646")); err != nil {
+	if err := s.CreateTask(ctx, card("t-1675", "queued", 1675, 342, "plan"+blk("roadmap_item: 342", "refile_of: 1646"))); err != nil {
 		t.Fatalf("the refile of the failed card: %v", err)
 	}
 	for id, want := range map[string]int{"t-closed": 66, "t-failed": 342, "t-1667": 66, "t-1675": 342} {

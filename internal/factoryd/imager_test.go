@@ -1884,7 +1884,7 @@ func TestImagerFilesOneRemovalCardForAnUnusedImage(t *testing.T) {
 		"Delete the browser entry from factory/images.yaml and change nothing else; where it is the file's only entry, delete the file, as an images file declares one image at least. " +
 		"After this card merges, the factory unpins the image, keeps its last build in the store for 30 days, then deletes it.\n\n" +
 		"Acceptance:\n- factory/images.yaml no longer declares image browser.\n- factory/images.yaml passes the factory's check, which the policy gate runs on this pull request.\n\n" +
-		"Size: small\nRung: cheap"
+		"```card\nsize: small\nrung: cheap\nrung_reason: one entry deleted\n```"
 	if got := issues(); !slices.Equal(got, []string{title + "\n\n" + head + body}) {
 		t.Fatalf("issues %q", got)
 	}

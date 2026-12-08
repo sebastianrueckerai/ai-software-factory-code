@@ -400,12 +400,12 @@ func TestIntakeIssueOpenedAgentLabelCreatesTask(t *testing.T) {
 	}
 }
 
-// The Carries line: a card that carries an existing pull request's
+// The `carry_pr` field: a card that carries an existing pull request's
 // commits names it, and the intake puts its number on the task, where
 // the session's clone reads it.
 func TestIntakeIssueCarriesLineSetsCarryPR(t *testing.T) {
 	in, store, _ := newTestIntake(t)
-	body := issueOpenedBody(11, "sebastian", []string{"agent"}, "Carry the work", "carry pull request #9's commits to green checks\n\nCarries: #9")
+	body := issueOpenedBody(11, "sebastian", []string{"agent"}, "Carry the work", "carry pull request #9's commits to green checks"+blk("carry_pr: 9"))
 	rr := postWebhook(in, "issues", body, sign(webhookSecret, body))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
@@ -420,11 +420,11 @@ func TestIntakeIssueCarriesLineSetsCarryPR(t *testing.T) {
 	}
 }
 
-// The Roadmap line: a pulled card names the roadmap item it builds, and
+// The `roadmap_item` field: a pulled card names the roadmap item it builds, and
 // the intake puts its number on the task, where the dedupe reads it.
 func TestIntakeIssueRoadmapLineSetsRoadmapItem(t *testing.T) {
 	in, store, _ := newTestIntake(t)
-	body := issueOpenedBody(12, "sebastian", []string{"agent"}, "Build roadmap 276", "the plan's item\n\nRoadmap: #276")
+	body := issueOpenedBody(12, "sebastian", []string{"agent"}, "Build roadmap 276", "the plan's item"+blk("roadmap_item: 276"))
 	rr := postWebhook(in, "issues", body, sign(webhookSecret, body))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body)
@@ -2354,33 +2354,26 @@ func TestIntakeRefusesASandboxBreakingRepro(t *testing.T) {
 	}
 }
 
-// An issue's body asks for its card's budget by a line "Size: <size>" or
-// "Budget: <n> [EUR]" (policy budget 5 by default, 15 at most): a size
-// gives its budget, an asked one wins over it, at most the project's card
-// maximum, else a large card's 10. The last valid line of each key wins.
+// An issue's card block asks for its card's budget by `size` or
+// `budget_eur` (policy budget 5 by default, 15 at most): a size gives its
+// budget, an asked one wins over it, at most the project's card maximum,
+// else a large card's 10. Lines outside the block are prose.
 func TestIntakeBudgetBySize(t *testing.T) {
 	for _, tc := range []struct {
 		body    string
 		project float64
 		want    float64
 	}{
-		{"Build it.\n\nSize: large", 0, 10},
-		{"Build it.\nBudget: 15 EUR\n", 15, 15},
-		{"Build it.\nBudget: 15 EUR\n", 0, 10},
-		{"budget: 40", 15, 15},
-		{"Size: giant", 0, 5},
+		{"Build it." + blk("size: large"), 0, 10},
+		{"Build it." + blk("budget_eur: 15"), 15, 15},
+		{"Build it." + blk("budget_eur: 15"), 0, 10},
+		{blk("budget_eur: 40"), 15, 15},
 		{"Build it.", 0, 5},
-		{"Size: small\nBUDGET: 7", 0, 7},
-		{"Size: large\nSize: small", 0, 4},
-		{"Size: small\n\nSize: large", 0, 10},
-		{"notes\nsize: 100MB\n\nSize: large", 0, 10},
-		{"Budget: abc\nBudget: 7", 0, 7},
-		{"Budget: 7\nBudget: abc", 0, 7},
-		{"The size: large is not a line of its own", 0, 5},
-		{"Size: small\nRung: frontier, the queue code is subtle", 0, 5},
-		{"Size: small\nRung: cheap, a rename", 0, 4},
-		{"Size: small\nFix internal/factoryd/rolltask.go", 0, 5},
-		{"Size: small\nRung: frontier, subtle\nBudget: 1", 0, 1},
+		{blk("size: small", "budget_eur: 7"), 0, 7},
+		{blk("size: small", "rung: frontier", "rung_reason: the queue code is subtle"), 0, 5},
+		{blk("size: small", "rung: cheap", "rung_reason: a rename"), 0, 4},
+		{"Size: large\nBudget: 7 EUR\nFix internal/factoryd/rolltask.go", 0, 5},
+		{blk("size: small", "rung: frontier", "rung_reason: subtle", "budget_eur: 1"), 0, 1},
 	} {
 		in, store, _ := newTestIntake(t)
 		in.Policy = func() policy.Tree {
@@ -2816,16 +2809,14 @@ func TestIntakeReadsAndDerivesTheRung(t *testing.T) {
 		body       string
 		rung, size string
 	}{
-		{"Build it.\n\nSize: small", RungCheap, "small"},
-		{"Build it.\n\nSize: medium", RungCheap, "medium"},
-		{"Build it.\n\nSize: large", RungFrontier, "large"},
-		{"Build it.\n\nSize: small\nRung: frontier, the queue code is subtle", RungFrontier, "small"},
-		{"Build it.\n\nSize: large\nRung: cheap, a rename", RungCheap, "large"},
-		{"Fix the roll in internal/factoryd/rolltask.go.", RungFrontier, ""},
-		{"Build it.\nDirectories: internal/factoryd, cmd/factoryd", RungFrontier, ""},
-		{"Build it.\nDirectories: internal/console", RungCheap, ""},
-		{"rung: FRONTIER, said so", RungFrontier, ""},
-		{"Rung: giant, nope", RungCheap, ""},
+		{"Build it." + blk("size: small"), RungCheap, "small"},
+		{"Build it." + blk("size: medium"), RungCheap, "medium"},
+		{"Build it." + blk("size: large"), RungFrontier, "large"},
+		{"Build it." + blk("size: small", "rung: frontier", "rung_reason: the queue code is subtle"), RungFrontier, "small"},
+		{"Build it." + blk("size: large", "rung: cheap", "rung_reason: a rename"), RungCheap, "large"},
+		{"Fix the roll in internal/factoryd/rolltask.go.", RungCheap, ""},
+		{"Build it." + blk("directories: internal/factoryd, cmd/factoryd"), RungCheap, ""},
+		{"Rung: frontier, said so outside a block", RungCheap, ""},
 		{"Build it.", RungCheap, ""},
 	} {
 		in, store, _ := newTestIntake(t)
@@ -2847,21 +2838,15 @@ func TestIntakeReadsAndDerivesTheRung(t *testing.T) {
 	}
 }
 
-// A card's image comes from its body's Image line, the last one, key and
-// name in any case, where a writer filed it and the project pins that
-// name in the version in force; default, a name it does not pin, an
-// outsider's line and no line leave the card on its project's default
-// image.
+// A card's image comes from its card block's `image` where a writer filed
+// it and the project pins that name in the version in force; default and no
+// line leave the card on its project's default image.
 func TestIntakeReadsTheImage(t *testing.T) {
 	for _, tc := range []struct{ poster, body, image string }{
-		{"sebastian", "Build it.\n\nSize: small\nImage: chromium", "chromium"},
-		{"sebastian", "Build it.\nimage: Chromium", "chromium"},
-		{"sebastian", "Build it.\nImage: video\nImage: chromium", "chromium"},
-		{"sebastian", "Build it.\nImage: default", ""},
-		{"sebastian", "Build it.\nImage: browser", ""},
+		{"sebastian", "Build it." + blk("size: small", "image: chromium"), "chromium"},
+		{"sebastian", "Build it." + blk("image: default"), ""},
 		{"sebastian", "Image: the screenshot is broken", ""},
 		{"sebastian", "Build it.", ""},
-		{"outsider", "Build it.\n\nImage: chromium", ""},
 	} {
 		in, store, _ := newTestIntake(t)
 		p := seedProject("sf/ai-software-factory-code")
@@ -2922,7 +2907,7 @@ func TestAnUnknownEventTypeLogsOnce(t *testing.T) {
 	}
 }
 
-// An issue whose Directories line names only paths under workflow
+// An issue whose `directories` field names only paths under workflow
 // directories is a human's card from its filing: the worker refuses the
 // push, so no session is bought. One path elsewhere, or no line, files the
 // agent card as before.
@@ -2938,9 +2923,9 @@ func TestIntakeFilesAWorkflowOnlyCardForAHuman(t *testing.T) {
 	} {
 		t.Run(tc.dirs, func(t *testing.T) {
 			in, store, _ := trackIntake(t, "maintenance", maintenanceTracks)
-			body := "Fix the CI.\n"
+			body := "Fix the CI."
 			if tc.dirs != "" {
-				body += "\nDirectories: " + tc.dirs + "\n"
+				body += blk("directories: " + tc.dirs)
 			}
 			post(t, in, "issues", issueOpenedBody(issue, "sebastian", []string{"agent"}, "A card", body))
 			got, started := card(store, issue), workflowsOf(in).started
@@ -3056,6 +3041,36 @@ func TestIntakeResyncSkipsTheFactorysOwnCloseOfAPullRequest(t *testing.T) {
 			}
 			if got := workflowsOf(in).signals; len(got) != len(want) {
 				t.Errorf("signals %q, want %d", got, len(want))
+			}
+		})
+	}
+}
+
+// A card block the factory cannot read makes no card: the issue gets one
+// comment that names what it found and what to change, and the state label.
+func TestIntakeRefusesAnUnreadableCardBlock(t *testing.T) {
+	for _, tc := range []struct{ name, body, poster, want string }{
+		{"unknown key", "Build it." + blk("sizee: small"), "sebastian", "the key `sizee`"},
+		{"unknown size", "Build it." + blk("size: giant"), "sebastian", `"giant"`},
+		{"unpinned image", "Build it." + blk("image: nope"), "sebastian", "pins no sandbox images"},
+		{"rung without reason", "Build it." + blk("rung: cheap"), "sebastian", "gives no reason"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fj := &refusalForgejo{body: tc.body, poster: tc.poster, labels: []string{"agent"}}
+			store := newFakeStore()
+			in := refusalIntake(store, fj.serve(t))
+			if err := in.ResyncIssues(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if len(store.tasks) != 0 {
+				t.Fatalf("tasks = %d, want none", len(store.tasks))
+			}
+			said := fj.bodies()
+			if len(said) != 1 || !strings.Contains(said[0], tc.want) || !strings.Contains(said[0], "Edit the card block") {
+				t.Fatalf("comments = %q, want one naming %q and the edit", said, tc.want)
+			}
+			if !slices.Contains(fj.labels, StateRefused) {
+				t.Errorf("labels = %v, want %s", fj.labels, StateRefused)
 			}
 		})
 	}

@@ -103,7 +103,7 @@ func (r *Runner) designScope(ctx context.Context, t Task, pin int64) ([]string, 
 	}
 	var findings []string
 	if len(t.ShipsClauses) == 0 {
-		findings = append(findings, fmt.Sprintf("design scope: the card cites %s without stating clauses: its Ships line must name the clauses of the screen after it ships (Ships: %s clauses 1-%d)", id, id, len(entry.Clauses)))
+		findings = append(findings, fmt.Sprintf("design scope: the card cites %s without stating clauses: its card block must name the clauses of the screen after it ships (`ships_clauses`, numbers from 1 to %d)", id, len(entry.Clauses)))
 	}
 	covered := make([]bool, len(entry.Clauses))
 	claim := func(clauses []int) {
@@ -128,7 +128,7 @@ func (r *Runner) designScope(ctx context.Context, t Task, pin int64) ([]string, 
 	}
 	for i, ok := range covered {
 		if !ok {
-			findings = append(findings, fmt.Sprintf("design scope: clause %d of %s — %q — is left to no card: no card citing %s on %s ships it on its Ships line", i+1, id, entry.Clauses[i], id, t.Repository))
+			findings = append(findings, fmt.Sprintf("design scope: clause %d of %s — %q — is left to no card: no card citing %s on %s ships it in its card block", i+1, id, entry.Clauses[i], id, t.Repository))
 		}
 	}
 	return findings, nil

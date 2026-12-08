@@ -148,7 +148,7 @@ type Tasks interface {
 	CountQueue(ctx context.Context, repository string) (int, error)
 	// RoadmapHolder is the card (id, status, issue) that holds repository's
 	// docs/roadmap.md item, open or done; false when none does. A closed or
-	// failed card of the issue refile (a "Refile of #N" line) does not
+	// failed card of the issue refile (the `refile_of` field of its card block) does not
 	// hold it.
 	RoadmapHolder(ctx context.Context, repository string, item int, refile int64) (factoryd.Task, bool, error)
 	// IntakeRefusals are the reasons the intake made no card for issue.

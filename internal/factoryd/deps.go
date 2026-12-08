@@ -735,7 +735,7 @@ func (r *Runner) Go(ctx context.Context, taskID, by string) (int64, error) {
 		return 0, err
 	}
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
-	dirs := askedDirectories(body)
+	dirs := CardOf(body).Directories
 	if planned {
 		dirs = pc.Directories
 	}
@@ -779,7 +779,7 @@ func (r *Runner) Go(ctx context.Context, taskID, by string) (int64, error) {
 	// The factory's own cards outside a plan have none: the bot wrote their
 	// text, which no alert's telemetry fills. Its budget is the one its text
 	// asked for, else its size's
-	_, asked := askedBudget(t.Objective)
+	asked := CardOf(t.Objective).BudgetEUR
 	agent := Task{ID: NewTaskID(), Priority: t.Priority, RiskClass: t.RiskClass, BudgetEUR: policy.CardBudget(v.Document.Budget, p.Budget, t.Size, t.Rung == RungFrontier, asked),
 		Objective: IssueObjective(b.Title, b.Body), Source: t.Source, Rung: t.Rung, Size: t.Size, Image: t.Image, ToolImage: t.ToolImage, ChatFiled: t.ChatFiled}
 	inPlace := t.Source == SourcePlan && t.Parent != ""

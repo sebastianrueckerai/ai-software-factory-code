@@ -1611,32 +1611,25 @@ func TestWorkerPodSpecCarriesTheStepChange(t *testing.T) {
 	}
 }
 
-// A writer's hand-filed card: the last line "Directories: <dir>, <dir>" of
-// its issue body, key in any case, names the directories of its brief's
-// map (the pod's DIRECTORIES); the title is no line of the body. An
-// outside account's or an alert's line, or a card without one, names
-// none. The card's brief keeps every line as the card shows it but the
-// intake's Size, Budget and Rung lines.
+// A writer's hand-filed card: the `directories` field of its card block
+// names the directories of its brief's map (the pod's DIRECTORIES). An
+// outside account's or an alert's block, a card without one and a line
+// outside the block name none. The card's brief is its text without the block.
 func TestRunSessionPassesTheCardsDirectories(t *testing.T) {
-	line := "Fix the drawer\n\nIt breaks.\nDirectories: internal/console, internal/policy\n"
-	kept := "Fix the drawer\n\nIt breaks.\nDirectories: internal/console, internal/policy"
+	line := "Fix the drawer\n\nIt breaks." + blk("directories: internal/console, internal/policy")
+	kept := "Fix the drawer\n\nIt breaks."
 	for _, tc := range []struct {
 		objective, source string
 		writer            bool
 		want, brief       string
 	}{
 		{line, "webhook", true, `["internal/console","internal/policy"]`, kept},
-		{"Fix the drawer\n\nDirectories: a\nDIRECTORIES:  internal/console ,, internal/gone", "webhook", true, `["internal/console","internal/gone"]`,
-			"Fix the drawer\n\nDirectories: a\nDIRECTORIES:  internal/console ,, internal/gone"},
-		{"Fix the drawer\n\nThe directories: internal/x are no line of their own", "webhook", true, "", "Fix the drawer\n\nThe directories: internal/x are no line of their own"},
-		{"Directories: internal/console", "webhook", true, "", "Directories: internal/console"},
-		{"Directories: internal/console\n\nIt breaks.", "webhook", true, "", "Directories: internal/console\n\nIt breaks."},
+		{"Fix the drawer\n\nDirectories: internal/console", "webhook", true, "", "Fix the drawer\n\nDirectories: internal/console"},
 		{line, "webhook", false, "", kept},
 		{line, SourceAlert, true, "", kept},
 		{"fix it", "webhook", true, "", "fix it"},
-		{"Fix the drawer\n\nSize: medium\nDirectories: internal/console\n\nIt breaks.\nBudget: 3 EUR\n\nSize: small\nRung: cheap, a one-line fix", "webhook", true,
-			`["internal/console"]`, "Fix the drawer\n\nDirectories: internal/console\n\nIt breaks."},
-		{"Fix the drawer\n\nIt breaks.\nSize: huge\nRung: soon", "webhook", false, "", "Fix the drawer\n\nIt breaks.\nSize: huge\nRung: soon"},
+		{"Fix the drawer\n\nIt breaks." + blk("size: small", "rung: cheap", "rung_reason: a one-line fix", "budget_eur: 3", "directories: internal/console"), "webhook", true,
+			`["internal/console"]`, kept},
 	} {
 		task := Task{ID: "t1", Status: "running", Objective: tc.objective, Repository: "sf/repo", SHA: "base", Source: tc.source,
 			Author: "sebastian", AuthorWriter: tc.writer, RequiredCapabilities: []string{"coder"}, Track: "direct"}

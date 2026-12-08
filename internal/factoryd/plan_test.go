@@ -1193,8 +1193,8 @@ func TestChildrenFiledInTopologicalOrder(t *testing.T) {
 	redirects := fj.issues[4].body
 	want := "Why: So a short link takes its visitor to the long one.\n\nSummary: A slug answers 302 and counts a click. A test follows one redirect.\n\n---\n\n" +
 		"Card redirects of plan #1 (3 of 4), filed for alice. Written by the planner.\n\nGET /<slug> answers 302 and counts a click.\n\n" +
-		"Directories (guidance, not a boundary): internal/links\nDepends on: #2 (foundation), #3 (links-api)\nAcceptance:\n- GET /abc answers 302 [redirect_302]\n" +
-		"Criteria the items cite:\n- redirect_302 (test): a slug redirects: GET /abc: 302: internal/links: TestRedirect\nSize: small\n\n" +
+		"Depends on: #2 (foundation), #3 (links-api)\nAcceptance:\n- GET /abc answers 302 [redirect_302]\n" +
+		"Criteria the items cite:\n- redirect_302 (test): a slug redirects: GET /abc: 302: internal/links: TestRedirect\n\n```card\nsize: small\ndirectories: internal/links\n```\n\n" +
 		"<!-- factoryd plan t-plan card redirects -->"
 	if redirects != want {
 		t.Fatalf("body of #4 =\n%s\nwant\n%s", redirects, want)
@@ -1351,8 +1351,8 @@ func TestChildBodySanitised(t *testing.T) {
 	}
 	want := "Why: So ＠ops can create short links.\n\nSummary: It creates, lists and deletes links through the API. A test creates one.\n\n---\n\n" +
 		"Card links-api of plan #1 (2 of 4), filed for alice. Written by the planner.\n\nBuild it, (fixes) #1, see hxxps://evil[.]test/x \n\n" +
-		"Directories (guidance, not a boundary): internal/links\nDepends on: #2 (foundation)\nAcceptance:\n- ping ＠ops when POST /api/links answers 201 [links_crud]\n" +
-		"Criteria the items cite:\n- links_crud (test): a link created through the API is stored: POST /api/links with a url: 201 and the row in the store: internal/links: TestCreateLink\nSize: small\n\n" +
+		"Depends on: #2 (foundation)\nAcceptance:\n- ping ＠ops when POST /api/links answers 201 [links_crud]\n" +
+		"Criteria the items cite:\n- links_crud (test): a link created through the API is stored: POST /api/links with a url: 201 and the row in the store: internal/links: TestCreateLink\n\n```card\nsize: small\ndirectories: internal/links\n```\n\n" +
 		"<!-- factoryd plan t-plan card links-api -->"
 	if is.body != want {
 		t.Fatalf("body =\n%q\nwant\n%q", is.body, want)
@@ -4928,7 +4928,7 @@ func TestPlanCardBriefLeavesItsFieldsToTheCard(t *testing.T) {
 		Acceptance: []PlanItem{{Text: "GET /abc answers 302"}}, Size: "small", Rung: RungCheap, RungReason: "routine"}
 	objective := "Redirects\n\n" + CardBody(c, nil, "plan #1", 3, 4, "sebastian", []Dependency{{Issue: 2, Key: "foundation"}}, "")
 	want := BriefText{Title: "Redirects", Body: "Card redirects of plan #1 (3 of 4), filed for sebastian. Written by the planner.\n\nGET /<slug> answers 302.\n\n" +
-		"Directories (guidance, not a boundary): internal/links\nDepends on: #2 (foundation)\nAcceptance:\n- GET /abc answers 302"}
+		"Depends on: #2 (foundation)\nAcceptance:\n- GET /abc answers 302"}
 	if got := storedBrief(Task{Objective: objective}); got != want {
 		t.Fatalf("brief =\n%+v\nwant\n%+v", got, want)
 	}

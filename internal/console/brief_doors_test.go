@@ -274,7 +274,7 @@ func TestARefusedNewCardKeepsTheRest(t *testing.T) {
 		return jsonOf(t, map[string]any{"title": "Cache metrics", "why": why, "summary": summary, "body": body, "acceptance": []string{"The hits count"},
 			"track": "direct", "track_reason": "one small change", "size": "small"})
 	}
-	issue := briefHead + body + "\n\nAcceptance:\n- The hits count\n\nSize: small"
+	issue := briefHead + body + "\n\nAcceptance:\n- The hits count\n\n```card\nsize: small\n```"
 	for _, tc := range []struct {
 		name    string
 		confirm []string
@@ -434,7 +434,7 @@ func TestAKeptCardMeetsTheFilingChecks(t *testing.T) {
 			if len(r.fg.issues) != 1 {
 				t.Fatalf("%d issues filed, want one", len(r.fg.issues))
 			}
-			equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{"Cache metrics", briefHead + body + "\n\nAcceptance:\n- The hits count\n\nSize: small"})
+			equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{"Cache metrics", briefHead + body + "\n\nAcceptance:\n- The hits count\n\n```card\nsize: small\n```"})
 		})
 	}
 
@@ -461,7 +461,7 @@ func TestAKeptCardMeetsTheFilingChecks(t *testing.T) {
 		if len(r.fg.issues) != 1 {
 			t.Fatalf("%d issues filed, want one", len(r.fg.issues))
 		}
-		equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{"Cache metrics", briefHead + body + "\n\nAcceptance:\n- The hits count\n\nSize: small"})
+		equal(t, "the issue", []any{r.fg.issues[0]["title"], r.fg.issues[0]["body"]}, []any{"Cache metrics", briefHead + body + "\n\nAcceptance:\n- The hits count\n\n```card\nsize: small\n```"})
 	})
 
 	t.Run("an ask's bound card", func(t *testing.T) {

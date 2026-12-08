@@ -124,7 +124,7 @@ func TestParkForToolFilesOneCard(t *testing.T) {
 		"Acceptance:\n" +
 		"- factory/images.yaml declares image ffmpeg, and ffmpeg is in it.\n" +
 		"- factory/images.yaml passes the factory's check, which the policy gate runs on this pull request.\n\n" +
-		"Size: small\nRung: cheap"
+		"```card\nsize: small\nrung: cheap\nrung_reason: one file edit\n```"
 	if want := "Add ffmpeg to the image ffmpeg\n\n" + body; card.Objective != want {
 		t.Fatalf("objective:\n%s\nwant:\n%s", card.Objective, want)
 	}
@@ -1280,7 +1280,7 @@ func TestRequestImageFilesAToolCard(t *testing.T) {
 		"Acceptance:\n" +
 		"- factory/images.yaml declares image ffmpeg, and ffmpeg is in it.\n" +
 		"- factory/images.yaml passes the factory's check, which the policy gate runs on this pull request.\n\n" +
-		"Size: small\nRung: cheap"
+		"```card\nsize: small\nrung: cheap\nrung_reason: one file edit\n```"
 	if want := "Add ffmpeg to the image ffmpeg\n\n" + body; store.tasks[card.ID].Objective != want {
 		t.Fatalf("objective:\n%s\nwant:\n%s", store.tasks[card.ID].Objective, want)
 	}

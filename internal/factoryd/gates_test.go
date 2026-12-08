@@ -943,7 +943,7 @@ func TestModelReviewSendsNoCostStateWhenTheTotalsFail(t *testing.T) {
 // and Rung lines, the card's fields, as every model brief does.
 func TestModelReviewReadsTheObjectiveWithoutIntakeFields(t *testing.T) {
 	task := gateTask
-	task.Objective = "Add a make check target\n\nCI needs it.\n\nSize: small\nRung: cheap, routine"
+	task.Objective = "Add a make check target\n\nCI needs it.\n\n```card\nsize: small\nrung: cheap\nrung_reason: routine\n```"
 	r, _, _ := newGateRunner(t, task, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
 	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
@@ -955,7 +955,7 @@ func TestModelReviewReadsTheObjectiveWithoutIntakeFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	if in.Brief.Objective != "Add a make check target\n\nCI needs it." {
-		t.Fatalf("review objective = %q, want it without the Size and Rung lines", in.Brief.Objective)
+		t.Fatalf("review objective = %q, want it without its card block", in.Brief.Objective)
 	}
 }
 

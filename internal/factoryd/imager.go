@@ -1131,10 +1131,10 @@ func (s *PGStore) ImageUsed(ctx context.Context, repository, image, store string
 // project, pinned for 30 days with no card run on it.
 func ImageRemovalCard(image, project string) BriefText {
 	b := SourceBriefs[SourceImageRemoval](BriefFacts{Name: image})
-	b.Body = fmt.Sprintf("Image %s of project %s has been pinned for 30 days, and no card ran on it in that time.\n\n"+
+	b.Body = CardText(fmt.Sprintf("Image %s of project %s has been pinned for 30 days, and no card ran on it in that time.\n\n"+
 		"Delete the %s entry from %s and change nothing else; where it is the file's only entry, delete the file, as an images file declares one image at least. "+
 		"After this card merges, the factory unpins the image, keeps its last build in the store for 30 days, then deletes it.\n\n"+
-		"Acceptance:\n- %s no longer declares image %s.\n- %s passes the factory's check, which the policy gate runs on this pull request.\n\n"+
-		"Size: small\nRung: cheap", image, project, image, imagesPath, imagesPath, image, imagesPath)
+		"Acceptance:\n- %s no longer declares image %s.\n- %s passes the factory's check, which the policy gate runs on this pull request.",
+		image, project, image, imagesPath, imagesPath, image, imagesPath), CardFields{Size: "small", Rung: RungCheap, RungReason: "one entry deleted"})
 	return b
 }
