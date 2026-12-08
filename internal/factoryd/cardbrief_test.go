@@ -36,6 +36,12 @@ func (briefRefs) Files(path string) []string {
 
 func (briefRefs) Heading(file, id string) bool { return file == "docs/plan.md" && id == "phase-b" }
 
+// SeveralAsks stands for the label model: it holds the two texts of the
+// table below that name two things.
+func (briefRefs) SeveralAsks(text string) bool {
+	return text == "Fund it? Park it?" || text == "The plan finished. No test ran. Settle each one."
+}
+
 func (briefRefs) Err() error { return nil }
 
 // The three live titles of the board on 2026-11-16.
@@ -83,7 +89,6 @@ func TestCheckBriefRefuses(t *testing.T) {
 		{"a backtick in the title", titled("Change two lines in `Dockerfile.runner`"), BriefWork, plainWords("`Dockerfile.runner`")},
 		{"a camelCase word in the title", titled(title2100), BriefWork, plainWords("doClose")},
 		{"a snake_case word in the title", titled("Drop the human_summary column"), BriefWork, plainWords("human_summary")},
-		{"an ask that is a statement", titled(title2004), BriefAsk, "An ask is one question or one instruction."},
 		{"an ask of two questions", titled("Fund it? Park it?"), BriefAsk, "An ask is one question or one instruction."},
 		{"an ask after two statements", titled("The plan finished. No test ran. Settle each one."), BriefAsk, "An ask is one question or one instruction."},
 		{"no why line", with(func(b *BriefText) { b.Why = "" }), BriefWork, why},

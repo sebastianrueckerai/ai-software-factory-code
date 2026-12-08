@@ -35,6 +35,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -1002,7 +1003,8 @@ func (f *fakeLeases) LiveAddresses(context.Context) (map[string][]string, error)
 	return out, nil
 }
 
-// unexpectedSupervisor is a supervisor model whose gateway reports every
+// unexpectedSupervisor is a supervisor model whose gateway answers no to
+// the fact whether an ask names several things and reports every other
 // call, with the source that names a stray: the request line, the
 // User-Agent, the remote address and the first 12 characters of the
 // bearer token.
@@ -1010,6 +1012,10 @@ func unexpectedSupervisor(t *testing.T, report func(format string, args ...any))
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if r.URL.Path == "/v1/tools/"+policy.Label && r.Header.Get(gateway.HeaderFactoryPurpose) == policy.PurposeSeveralAsks {
+			io.WriteString(w, `{"choice":"false","p":0.9}`)
+			return
+		}
 		report("unexpected supervisor call %s %s from %s, User-Agent %q, token %q",
 			r.Method, r.URL.Path, r.RemoteAddr, r.UserAgent(), token[:min(12, len(token))])
 		w.WriteHeader(http.StatusInternalServerError)

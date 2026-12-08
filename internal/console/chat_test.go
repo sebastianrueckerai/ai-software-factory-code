@@ -180,7 +180,7 @@ func (f *fakeChat) AddChatMessage(_ context.Context, repository, login string, m
 	f.next++
 	m.ID, m.At, m.Conversation = f.next, f.stamp(), cmp.Or(m.Conversation, f.current(repository, login))
 	if m.Role == "user" && m.Kind == "" {
-		if q := factoryd.AskedQuestion(m.Content); q != "" {
+		if q := factoryd.OpenedQuestion(m); q != "" {
 			if f.openQ == nil {
 				f.openQ = map[string]storedQuestion{}
 			}
@@ -2011,6 +2011,46 @@ func TestChatCarriesAnUnansweredQuestion(t *testing.T) {
 	}
 }
 
+// The label model's fact, not a question mark, opens the thread's open
+// question: a message without one that asks does, and a message with one
+// that asks nothing does not. A failed call opens none.
+func TestChatOpensTheQuestionTheLabelModelFinds(t *testing.T) {
+	asked := map[string]bool{"tell me whether the plan is done": true, "why not, right?": false}
+	for name, tc := range map[string]struct {
+		message, want string
+		facts         factoryd.TextFacts
+	}{
+		"a question without a mark": {"tell me whether the plan is done", "tell me whether the plan is done", textFactsByText(asked)},
+		"a mark without a question": {"why not, right?", "", textFactsByText(asked)},
+		"a failed call":             {"tell me whether the plan is done", "", failingFacts{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _, g := newChatRig(t)
+			r.c.cfg.Facts = tc.facts
+			ck, s := r.loggedIn(t)
+			g.replies = [][]string{{say("Looking.")}}
+			chatPost(t, r, ck, s, chatPath, url.Values{"message": {tc.message}})
+			if got := chatRead(t, r, ck, chatPath).OpenQuestion; got != tc.want {
+				t.Fatalf("open question after %q = %q, want %q", tc.message, got, tc.want)
+			}
+		})
+	}
+}
+
+// textFactsByText answers true to the texts the map holds true and false to
+// every other, for every purpose.
+type textFactsByText map[string]bool
+
+func (m textFactsByText) TextFact(_ context.Context, _, _, text string) (bool, error) {
+	return m[text], nil
+}
+
+type failingFacts struct{}
+
+func (failingFacts) TextFact(context.Context, string, string, string) (bool, error) {
+	return false, errors.New("the label door answered 502")
+}
+
 // A turn the gateway's judgment budget stops, or a model that fails, gives
 // no reply to the question the human asked: the question stays open and is
 // carried, so the next turn's prompt carries it with the instruction to
@@ -2028,8 +2068,8 @@ func TestChatCarriesAQuestionAStopOrAFailureLeftUnanswered(t *testing.T) {
 			crumbsChat(t, r)
 			g.replies = [][]string{{refusal}, {say("Yes.")}}
 			chatPost(t, r, ck, s, chatPath, url.Values{"message": {"Make a concept.\n" + theAsk}})
-			if j := chatRead(t, r, ck, chatPath).OpenQuestion; j != theAsk {
-				t.Fatalf("the open question after the turn that %s = %q, want %q", name, j, theAsk)
+			if want := "Make a concept. " + theAsk; chatRead(t, r, ck, chatPath).OpenQuestion != want {
+				t.Fatalf("the open question after the turn that %s = %q, want %q", name, chatRead(t, r, ck, chatPath).OpenQuestion, want)
 			}
 			chatPost(t, r, ck, s, chatPath, url.Values{"message": {"go on"}})
 			calls := g.calls()

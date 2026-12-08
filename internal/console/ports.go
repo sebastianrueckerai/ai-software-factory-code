@@ -131,9 +131,9 @@ type Chat interface {
 	// ChatMessagesAfter is a thread's rows after id after, oldest first,
 	// at most limit: a reader behind by more pages forward.
 	ChatMessagesAfter(ctx context.Context, repository, login string, conversation, after int64, limit int) ([]factoryd.ChatMessage, error)
-	// ChatOpenQuestion is the thread's open question, the line its last
-	// human message asked that no reply has answered, and whether a reply
-	// has already passed it once; PutChatQuestion stores both, an empty
+	// ChatOpenQuestion is the thread's open question, the last human
+	// message that asked one and no reply has answered, and whether a
+	// reply has already passed it once; PutChatQuestion stores both, an empty
 	// question removing the row (card #1345). AddChatMessage itself opens
 	// the question a human message asks.
 	ChatOpenQuestion(ctx context.Context, repository, login string, conversation int64) (string, bool, error)

@@ -3,6 +3,7 @@ package console
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"html"
 	"net/http"
 	"net/url"
@@ -33,6 +34,7 @@ type anyRef struct{}
 func (anyRef) Issue(int) (string, string, bool) { return "", "", true }
 func (anyRef) Files(path string) []string       { return []string{path} }
 func (anyRef) Heading(string, string) bool      { return true }
+func (anyRef) SeveralAsks(string) bool          { return false }
 func (anyRef) Err() error                       { return nil }
 
 // carriesCheck fails t unless refusal carries every line CheckBrief writes
@@ -884,5 +886,28 @@ func TestAHumansTextPassesEveryHumanDoor(t *testing.T) {
 	_, ws := w.loggedIn(t)
 	if note, err := w.c.doEdit(t.Context(), actor{s: ws, via: factoryd.ViaButton}, "t-h", factoryd.BriefText{Body: text}); err != nil {
 		t.Fatalf("the edit of a human's text = %q, %v", note, err)
+	}
+}
+
+// A chat ask of a human card passes the label model's fact whether its
+// title asks for several things: two refuse the first try with the ask's
+// rule, one files, and a failed call is a read that failed, not a no.
+func TestAChatAsksTitleIsJudgedByTheLabelModel(t *testing.T) {
+	r := newRig(t)
+	a := actor{s: &session{user: "sebastian"}, repository: "sf/code", via: factoryd.ViaChat, chatTask: "t-chat"}
+	b := factoryd.BriefText{Title: "Fund it? Park it?", Why: "The issue names none."}
+	for name, tc := range map[string]struct {
+		facts   factoryd.TextFacts
+		refusal string
+	}{
+		"two asks":      {textFactsByText{"Fund it? Park it?": true}, "An ask is one question or one instruction."},
+		"one ask":       {textFactsByText{}, ""},
+		"a failed call": {failingFacts{}, "the label door answered 502"},
+	} {
+		r.c.cfg.Facts = tc.facts
+		_, err := r.c.cardBrief(t.Context(), a, "sf/code", b, factoryd.LabelHuman, 1)
+		if got := fmt.Sprint(err); (tc.refusal == "") != (err == nil) || !strings.Contains(got, tc.refusal) {
+			t.Errorf("%s: cardBrief = %v, want a refusal holding %q", name, err, tc.refusal)
+		}
 	}
 }

@@ -67,14 +67,15 @@ func TestRegistryShape(t *testing.T) {
 // noPage are the model calls the map gives no page of their own, each
 // with why.
 var noPage = map[string]string{
-	"factoryd.(*Runner).message":       "the supervisor's guidance rides the running session as its next turn, the turn the message-responder page shows",
-	"factoryd.(*Runner).nudge":         "the nudge rides the running session as its next turn, the turn the message-responder page shows",
-	"factoryd.(*Runner).watchLimits":   "the note on a limit rides the running session as its next turn, the turn the message-responder page shows",
-	"gateway.(*Server).replicate":      "the replicate_predict tool runs a hosted model on the session's own arguments, which hold no word of the factory's",
-	"gateway.(*Server).fal":            "the fal_run tool runs a hosted model on the session's own arguments, which hold no word of the factory's",
-	"gateway.(*Server).digest":         "it hands a session's digest call to factoryd's door, whose call the digest page shows",
-	"gateway.(*Server).analyzeImage":   "it hands a session's analyze_image call to factoryd's door, whose call the image-look page shows",
-	"factoryd.(*Runner).describeImage": "it looks at an image of the card's issue for the session's brief as the image-look page's call does, its ask factoryd.issueImageAsk",
+	"factoryd.(*SupervisorModel).TextFact": "it asks the label model one yes or no about a human's own text, which holds no word of the factory's",
+	"factoryd.(*Runner).message":           "the supervisor's guidance rides the running session as its next turn, the turn the message-responder page shows",
+	"factoryd.(*Runner).nudge":             "the nudge rides the running session as its next turn, the turn the message-responder page shows",
+	"factoryd.(*Runner).watchLimits":       "the note on a limit rides the running session as its next turn, the turn the message-responder page shows",
+	"gateway.(*Server).replicate":          "the replicate_predict tool runs a hosted model on the session's own arguments, which hold no word of the factory's",
+	"gateway.(*Server).fal":                "the fal_run tool runs a hosted model on the session's own arguments, which hold no word of the factory's",
+	"gateway.(*Server).digest":             "it hands a session's digest call to factoryd's door, whose call the digest page shows",
+	"gateway.(*Server).analyzeImage":       "it hands a session's analyze_image call to factoryd's door, whose call the image-look page shows",
+	"factoryd.(*Runner).describeImage":     "it looks at an image of the card's issue for the session's brief as the image-look page's call does, its ask factoryd.issueImageAsk",
 }
 
 // captureSites are the map's own captures that call a model client

@@ -1096,10 +1096,15 @@ const (
 	// outsider's issue, and PurposeThinIssue the check before a card's
 	// first session that its issue gives something to reproduce: label
 	// steps (LabelPurposes) on the label model, below their bound on the
-	// class's review model.
+	// class's review model. PurposeAskedQuestion is the fact whether a
+	// human's message asks a question, and PurposeSeveralAsks whether the
+	// text of an ask names more than one thing: label steps the code asks
+	// the label model alone, with no model below it.
 	PurposeSizing         = "sizing"
 	PurposeAnswerScreener = "answer-screener"
 	PurposeThinIssue      = "thin-issue"
+	PurposeAskedQuestion  = "asked-question"
+	PurposeSeveralAsks    = "several-asks"
 )
 
 // LookTypes are the image types a look takes, sniffed from its bytes.
@@ -1136,7 +1141,7 @@ func LookSizeRefusal(name string) string {
 }
 
 // Purposes are the factoryd purposes the gateway admits.
-var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue}
+var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
 
 // The model classes every text call names (Sebastian, 2026-10-20). Big
 // and Small are LiteLLM aliases routed to their z.ai model. Premium is a pay-per-token
@@ -1182,13 +1187,14 @@ const Label = "label"
 // LabelPurposes are the purposes whose answer is a label alone, with no
 // text field anyone reads: the only ones the policy may name the label
 // model for (Document.Labels).
-var LabelPurposes = []string{PurposeSizing, PurposeAnswerScreener, PurposeThinIssue}
+var LabelPurposes = []string{PurposeSizing, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
 
 // LabelChoices are the labels each label step answers, the keys its
 // label_bounds may name: the card sizes, the screener's yes (true, a
 // genuine and safe answer) or no, and the thin-issue check's yes (true,
-// nothing to reproduce) or no.
-var LabelChoices = map[string][]string{PurposeSizing: CardSizes, PurposeAnswerScreener: {"true", "false"}, PurposeThinIssue: {"true", "false"}}
+// nothing to reproduce) or no, and the yes or no of each text fact.
+var LabelChoices = map[string][]string{PurposeSizing: CardSizes, PurposeAnswerScreener: {"true", "false"}, PurposeThinIssue: {"true", "false"},
+	PurposeAskedQuestion: {"true", "false"}, PurposeSeveralAsks: {"true", "false"}}
 
 // DefaultLabelBound is the least probability a label stands at when its
 // step names no bound.

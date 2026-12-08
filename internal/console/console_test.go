@@ -1660,8 +1660,8 @@ func newRig(t *testing.T) *rig {
 		Metrics:   metrics,
 		PublicURL: "https://console.example", ForgejoURL: fg.srv.URL, ForgejoPublicURL: "https://git.example",
 		ClientID: "cid", ClientSecret: "csecret", SessionKey: []byte("0123456789abcdef0123456789abcdef"),
-		Sessions: r.sessions,
-		Tasks:    r.tasks, Writers: r.writers.list, Writes: r.writers.writes, Timelines: r.objects, Policies: r.ledger, Costs: r.ledger, Dependencies: r.deps, Receipts: r.receipts,
+		Sessions: r.sessions, Facts: fakeFacts{},
+		Tasks: r.tasks, Writers: r.writers.list, Writes: r.writers.writes, Timelines: r.objects, Policies: r.ledger, Costs: r.ledger, Dependencies: r.deps, Receipts: r.receipts,
 		ConfigRepo: "https://git.example/sf/infra", ConfigDir: "factory",
 		Approvals: r.approvals, Resources: r.resources, Alerts: r.alerts,
 		DeploymentHealth: func(ctx context.Context, p factoryd.Project, deployment, namespace string) (string, error) {
@@ -4465,4 +4465,18 @@ type rigLive struct{ r *rig }
 func (l rigLive) LiveSession(_ context.Context, taskID string) (factoryd.LiveSession, bool, error) {
 	s, ok := l.r.lives[taskID]
 	return s, ok, nil
+}
+
+// fakeFacts stands for the label model: a text asks a question where it
+// holds a question mark, and names several things where it holds two.
+type fakeFacts struct{}
+
+func (fakeFacts) TextFact(_ context.Context, _, purpose, text string) (bool, error) {
+	switch purpose {
+	case policy.PurposeAskedQuestion:
+		return strings.Contains(text, "?"), nil
+	case policy.PurposeSeveralAsks:
+		return strings.Count(text, "?") > 1, nil
+	}
+	return false, fmt.Errorf("no fact under purpose %q", purpose)
 }

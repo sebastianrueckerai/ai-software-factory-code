@@ -1035,6 +1035,7 @@ func TestAnEscalationsRecommendationNamesNoMachinery(t *testing.T) {
 func TestRequestInfoRefusesTwoQuestions(t *testing.T) {
 	task := Task{ID: "t-a", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/ai-software-factory-code", IssueNumber: 5}
 	r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	r.supervisor = testSupervisorModel(labelByText(t, map[string]bool{"What broke? Where?": true}))
 	store := newFakeStore()
 	store.CreateTask(t.Context(), task)
 	post := func(question string) *httptest.ResponseRecorder {
@@ -1120,6 +1121,7 @@ func TestAnEscalationStoredBeforeItsFactsShowsItsStopAsItStands(t *testing.T) {
 func TestAnEscalationsDoorNamesTheFieldItPassedUnchecked(t *testing.T) {
 	task := Task{ID: "t-why", Repository: "sf/ai-software-factory-code", Kind: "agent", Status: "running", Track: policy.TrackDirect, IssueNumber: 5}
 	r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	r.supervisor = testSupervisorModel(labelByText(t, map[string]bool{"Fund it? Park it?": true}))
 	admit := func(id string, ask AgentAsk, refused string) []string {
 		t.Helper()
 		task.ID = id
@@ -1189,4 +1191,19 @@ func roundTripCase(t *testing.T, c Case) Case {
 		t.Fatal(err)
 	}
 	return c
+}
+
+// labelByText is a label door that answers true to the texts of several and
+// false to every other, and returns its URL.
+func labelByText(t *testing.T, several map[string]bool) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in gateway.LabelIn
+		var text struct{ Text string }
+		json.NewDecoder(r.Body).Decode(&in)
+		json.Unmarshal(in.Input, &text)
+		fmt.Fprintf(w, `{"choice":"%t","p":0.9}`, several[text.Text])
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
 }

@@ -281,6 +281,8 @@ var noPromptCalls = func() []struct{ Call, What, Why string } {
 		{"factoryd.(*Runner).ImageLookHandler", "the analyze_image tool's look", sessionTool},
 		{"factoryd.(*Runner).describeImage", "the look at an image of the card's issue",
 			"a look as the analyze_image tool's, one sentence of ask beside the image, whose answer the session's brief quotes as information"},
+		{"factoryd.(*SupervisorModel).TextFact", "the fact whether a text asks a question or several things",
+			"one yes or no question of the label model about a human's own text, which the label model answers with a label and no text"},
 		{"gateway.(*Server).digest", "the digest tool's call", sessionTool},
 		{"gateway.(*Server).analyzeImage", "the analyze_image tool's call", sessionTool},
 		{"gateway.(*Server).replicate", "the replicate_predict tool's run of a hosted model", sessionTool},

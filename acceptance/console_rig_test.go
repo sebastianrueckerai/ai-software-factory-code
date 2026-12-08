@@ -45,14 +45,6 @@ type openQuestion struct {
 	carried bool
 }
 
-// askedBy is the question the stored human message opens, "" for none.
-func askedBy(m factoryd.ChatMessage) string {
-	if m.Role != "user" || m.Kind != "" {
-		return ""
-	}
-	return factoryd.AskedQuestion(m.Content)
-}
-
 // openQKey is a thread's open-question key in a fake's map.
 func openQKey(repository, login string, conversation int64) string {
 	return repository + " " + login + " " + strconv.FormatInt(conversation, 10)
@@ -1651,7 +1643,7 @@ func (a *AcceptanceRig) AddChatMessage(_ context.Context, repository, login stri
 	m.At = time.Now()
 	m.Conversation = 1
 	a.msgs = append(a.msgs, accMessage{ChatMessage: m, Repository: repository, Login: login})
-	if q := askedBy(m); q != "" {
+	if q := factoryd.OpenedQuestion(m); q != "" {
 		a.openQ = putOpenQ(a.openQ, repository, login, m.Conversation, q, false)
 	}
 	return m.ID, nil

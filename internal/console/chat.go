@@ -964,7 +964,8 @@ func (t *turn) say(th factoryd.ChatConversation, in turnInput, open func()) erro
 		t.compactByHand(task.ID)
 		return nil
 	}
-	id, err := c.cfg.Chat.AddChatMessage(ctx, t.p.Repository, t.owner, factoryd.ChatMessage{Role: "user", Content: in.Message, Conversation: t.conv, Queued: pos > 0})
+	id, err := c.cfg.Chat.AddChatMessage(ctx, t.p.Repository, t.owner, factoryd.ChatMessage{Role: "user", Content: in.Message, Conversation: t.conv, Queued: pos > 0,
+		Asks: c.asksQuestion(ctx, task.ID, in.Message)})
 	if err != nil {
 		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)
 		return refuse(http.StatusInternalServerError, "cannot store the message")
@@ -1576,6 +1577,20 @@ const refusedRounds = 5
 // next turn's prompt carries it (card #1345).
 func (t *turn) questionTurn(row factoryd.ChatMessage) {
 	t.settleQuestion(row.Kind != factoryd.MessageAsk)
+}
+
+// asksQuestion is the label model's fact whether a human's text asks a
+// question, on chat task taskID's account. A call that fails is no fact:
+// the thread keeps no open question for the text.
+func (c *Console) asksQuestion(ctx context.Context, taskID, text string) bool {
+	if c.cfg.Facts == nil {
+		return false
+	}
+	asks, err := c.cfg.Facts.TextFact(ctx, taskID, policy.PurposeAskedQuestion, text)
+	if err != nil {
+		log.Printf("console: does the message of %s ask a question: %v", taskID, err)
+	}
+	return asks
 }
 
 // carryQuestion marks the thread's open question carried at the end of a
