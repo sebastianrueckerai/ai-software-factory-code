@@ -2780,10 +2780,7 @@ func TestChatProposalRunsOnDoIt(t *testing.T) {
 	}
 	chatRows(t, r.events, before, "sebastian", row(false))
 	equal(t, "the issue dependencies", r.issueDeps, []string{"sf/code#22 on #21"})
-	var answer chatGetAnswer
-	if err := json.Unmarshal(r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck).Body.Bytes(), &answer); err != nil {
-		t.Fatal(err)
-	}
+	answer := chatRead(t, r, ck, chatPath)
 	equal(t, "the proposal's state after the Do it", answer.Proposals, []factoryd.ProposalState{{Token: tokens[0], State: "used"}})
 	if code, _, _ := chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil); code != http.StatusNotFound {
 		t.Fatalf("a second Do it = %d, want 404", code)
@@ -3465,10 +3462,7 @@ func TestChatAskOffersChoices(t *testing.T) {
 	}
 	read := func() chatGetAnswer {
 		t.Helper()
-		var answer chatGetAnswer
-		if err := json.Unmarshal(r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck).Body.Bytes(), &answer); err != nil {
-			t.Fatal(err)
-		}
+		answer := chatRead(t, r, ck, chatPath)
 		return answer
 	}
 	answer := read()
@@ -3694,50 +3688,44 @@ func TestPutsChoice(t *testing.T) {
 	}
 }
 
-// The ask tool refuses a question without its bounds: a choice short of
-// two names the rule, the refusal feeds the model a correction, and no
-// ask row is stored.
-func TestChatAskBounds(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "escalate")
-	ck, s := r.loggedIn(t)
-	args := `{"ask":"Go?","choices":["only"]}`
-	g.replies = [][]string{{call(1, "ask", args)}, {say("I will ask with two choices.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"go when ready"}})
-	equal(t, "the refused ask", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"ask","result":"Refused: choices: 2 to 5 answers of 1 to 60 characters"}`,
-		`text {"text":"I will ask with two choices."}`, `done {}`})
-	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 10)
-	for _, m := range rows {
-		if m.Kind == "ask" {
-			t.Fatalf("a refused ask stored a row: %+v", m)
-		}
+// The ask tool refuses a choice short of two, one in the agent's own voice
+// and a bound read tool: the refusal names the rule and feeds the model a
+// correction, and no ask row and no binding is stored.
+func TestChatAskRefusesABadChoice(t *testing.T) {
+	for _, tc := range []struct{ name, message, args, refused, reply string }{
+		{name: "one choice", message: "go when ready", args: `{"ask":"Go?","choices":["only"]}`,
+			refused: "Refused: choices: 2 to 5 answers of 1 to 60 characters", reply: "I will ask with two choices."},
+		{name: "a choice in the agent's voice", message: "go when ready", args: `{"ask":"Which store?","choices":["Postgres","I keep SQLite"]}`,
+			refused: `Refused: choices: \"I keep SQLite\": The answer says \"I\". Name what happens, for example \"Send the new pins to the agent\".`,
+			reply:   "I will ask again."},
+		{name: "a bound read tool", message: "close #5 when you are sure",
+			args:    `{"ask":"Close #5 now?","choices":["close it","hold"],"tool":"board","args":{},"choice":"close it"}`,
+			refused: "Refused: `tool`: board reads, and a bound tool writes", reply: "I will ask without a binding."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, chat, g := newChatRig(t)
+			instructed(t, chat, "sf/code", "sebastian", "escalate")
+			ck, s := r.loggedIn(t)
+			g.replies = [][]string{{call(1, "ask", tc.args)}, {say(tc.reply)}}
+			_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {tc.message}})
+			equal(t, "the refused ask", events, []string{
+				`tool {"arguments":` + tc.args + `,"duration_ms":0,"name":"ask","result":"` + tc.refused + `"}`,
+				`text {"text":"` + tc.reply + `"}`, `done {}`})
+			rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 10)
+			for _, m := range rows {
+				if m.Kind == factoryd.MessageAsk {
+					t.Fatalf("a refused ask stored a row: %+v", m)
+				}
+			}
+			chat.mu.Lock()
+			defer chat.mu.Unlock()
+			if n := len(chat.proposals); n != 0 {
+				t.Fatalf("a refused ask stored a proposal: %d rows", n)
+			}
+		})
 	}
 }
 
-// An ask's choice is a button the human presses: a choice a button cannot
-// carry, one in the agent's own voice, is refused, and the ask stores
-// nothing.
-func TestChatAskRefusesAChoiceAButtonCannotCarry(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "escalate")
-	ck, s := r.loggedIn(t)
-	args := `{"ask":"Which store?","choices":["Postgres","I keep SQLite"]}`
-	g.replies = [][]string{{call(1, "ask", args)}, {say("I will ask again.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"go when ready"}})
-	equal(t, "the refused ask", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"ask","result":"Refused: choices: \"I keep SQLite\": The answer says \"I\". Name what happens, for example \"Send the new pins to the agent\"."}`,
-		`text {"text":"I will ask again."}`, `done {}`})
-	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 10)
-	for _, m := range rows {
-		if m.Kind == "ask" {
-			t.Fatalf("a refused ask stored a row: %+v", m)
-		}
-	}
-}
-
-// png1x1 is a real 1×1 PNG: an image body small enough to ride every
-// upload test.
 // The ask tool binds one of its choices to a tool call: the binding is a
 // proposal of kind ask with the bound choice and the call's stored
 // arguments, the ask row carries its token, and no Do it card appears —
@@ -3769,41 +3757,12 @@ func TestChatAskBindsAToolCall(t *testing.T) {
 		b.Repository != "sf/code" || b.Login != "sebastian" || b.Conversation != 1 {
 		t.Fatalf("the ask binding = %+v", b)
 	}
-	var answer chatGetAnswer
-	if err := json.Unmarshal(r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck).Body.Bytes(), &answer); err != nil {
-		t.Fatal(err)
-	}
+	answer := chatRead(t, r, ck, chatPath)
 	if len(answer.Proposals) != 0 {
 		t.Fatalf("the bound ask left a Do it card: %+v", answer.Proposals)
 	}
 	if row := answer.Messages[len(answer.Messages)-1]; row.Kind != "ask" || row.Proposal != b.Token {
 		t.Fatalf("the ask row = %+v", row)
-	}
-}
-
-// A bound choice runs a write tool: a read tool refuses, the refusal
-// feeds the model its correction, and no ask row or binding lands.
-func TestChatAskBindsOnlyWriteTools(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "escalate")
-	ck, s := r.loggedIn(t)
-	args := `{"ask":"Close #5 now?","choices":["close it","hold"],"tool":"board","args":{},"choice":"close it"}`
-	g.replies = [][]string{{call(1, "ask", args)}, {say("I will ask without a binding.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"close #5 when you are sure"}})
-	equal(t, "the refused binding", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"ask","result":"Refused: ` + "`tool`" + `: board reads, and a bound tool writes"}`,
-		`text {"text":"I will ask without a binding."}`, `done {}`})
-	chat.mu.Lock()
-	binds := len(chat.proposals)
-	chat.mu.Unlock()
-	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 10)
-	for _, m := range rows {
-		if m.Kind == factoryd.MessageAsk {
-			t.Fatalf("a refused binding stored an ask row: %+v", m)
-		}
-	}
-	if binds != 0 {
-		t.Fatalf("a refused binding stored a proposal: %d rows", binds)
 	}
 }
 
@@ -3998,178 +3957,125 @@ func askPress(t *testing.T, r *rig, chat *fakeChat, g *chatGateway, ck *http.Coo
 	return 0
 }
 
-// The press of the bound choice runs the bound tool call in code as the
-// human's session: the do- row lands, the card closes, and no model turn
-// reads the answer in between.
-func TestChatAskPressRunsTheBoundAction(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "escalate")
-	ck, s := r.loggedIn(t)
-	id := askPress(t, r, chat, g, ck, s, "sebastian")
-	before := r.events.count()
-	g.replies = nil
-	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"close it"}})
-	if code != http.StatusOK {
-		t.Fatalf("the press = %d", code)
+// A press runs the bound call against the state of now and lands as its
+// do- row, a refusal included, which the agent's turn then reads. Another
+// choice settles the ask. The binding has no expiry, and the press spends it.
+func TestChatAskPress(t *testing.T) {
+	const closed = "Closed #5; factoryd ends the card."
+	const gone = "Refused: There is no card t-m in this project."
+	const retried = "Refused: Card #5 was already retried."
+	closeAsk := `{"ask":"Close #5 now?","choices":["close it","hold"],"tool":"close","args":{"task_id":"t-m"},"choice":"close it"}`
+	ranClose := []string{`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"close","result":"` + closed + `"}`,
+		`applied {"result":"` + closed + `","tool":"close"}`, `done {}`}
+	cardClosed := factoryd.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": ""}}
+	for _, tc := range []struct {
+		name, ask, message, bound string
+		offer, moved              func(r *rig)
+		choice, reply             string
+		events                    []string
+		tool, doResult            string
+		doStatus                  int
+		wantRows                  []factoryd.Event
+	}{
+		{name: "the bound choice runs the bound call", ask: closeAsk, message: "ask to close #5", choice: "close it", events: ranClose,
+			tool: "close", doResult: closed + " It cannot be undone.", wantRows: []factoryd.Event{cardClosed}},
+		{name: "an hour later the bound choice runs the bound call", ask: closeAsk, message: "ask to close #5", choice: "close it",
+			moved:  func(r *rig) { r.c.clock = func() time.Time { return time.Now().Add(time.Hour) } },
+			events: ranClose, tool: "close", doResult: closed + " It cannot be undone.", wantRows: []factoryd.Event{cardClosed}},
+		{name: "another choice settles", ask: closeAsk, message: "ask to close #5", choice: "hold", reply: "Holding it.",
+			events: []string{`text {"text":"Holding it."}`, `done {}`}},
+		{name: "the offer's check runs again", ask: closeAsk, message: "ask to close #5", choice: "close it", reply: "The card is gone, so nothing closes.",
+			moved: func(r *rig) {
+				r.tasks.set("", factoryd.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "linkshort/linkshort", IssueNumber: 5})
+			},
+			events: []string{`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"close","result":"` + gone + `"}`,
+				`text {"text":"The card is gone, so nothing closes."}`, `done {}`},
+			tool: "close", doResult: gone, doStatus: http.StatusNotFound},
+		{name: "a retry retried since the offer", message: "ask to retry #5", choice: "retry it", reply: "#5 was retried already, so nothing runs.",
+			ask: `{"ask":"Retry #5?","choices":["retry it","leave it"],"tool":"retry","args":{"task_id":"t-m"},"choice":"retry it"}`,
+			offer: func(r *rig) {
+				r.tasks.mu.Lock()
+				defer r.tasks.mu.Unlock()
+				for i := range r.tasks.tasks {
+					if r.tasks.tasks[i].ID == "t-m" {
+						r.tasks.tasks[i].Status, r.tasks.tasks[i].Source = "failed", factoryd.SourceWebhook
+					}
+				}
+			},
+			moved: func(r *rig) { r.retryErr = factoryd.ErrNoRetry("Card #5 was already retried.") },
+			events: []string{`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"retry","result":"` + retried + `"}`,
+				`text {"text":"#5 was retried already, so nothing runs."}`, `done {}`},
+			tool: "retry", doResult: retried, doStatus: http.StatusConflict},
+		{name: "a newer merge request since the offer", message: "ask to merge #5", choice: "merge it", reply: "A newer head waits, so I ask again.",
+			ask:   `{"ask":"Merge #5?","choices":["merge it","hold"],"tool":"approve_merge","args":{"task_id":"t-m"},"choice":"merge it"}`,
+			bound: `{"task_id":"t-m","request":4}`, moved: newerMerge,
+			events: []string{`tool {"arguments":{"task_id":"t-m","request":4},"duration_ms":0,"name":"approve_merge","result":"` + newerMergeRefused + `"}`,
+				`text {"text":"A newer head waits, so I ask again."}`, `done {}`},
+			tool: "approve_merge", doResult: newerMergeRefused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, chat, g := newChatRig(t)
+			if tc.offer != nil {
+				tc.offer(r)
+			}
+			instructed(t, chat, "sf/code", "sebastian", "escalate")
+			ck, s := r.loggedIn(t)
+			g.replies = [][]string{{call(1, "ask", tc.ask)}}
+			chatPost(t, r, ck, s, chatPath, url.Values{"message": {tc.message}})
+			token := askToken(t, chat)
+			if p, ok := chat.proposal(token); !ok || !p.ExpiresAt.IsZero() || tc.bound != "" && string(p.Args) != tc.bound {
+				t.Fatalf("the binding = %+v, want no expiry and the arguments %s", p, tc.bound)
+			}
+			rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
+			offered := len(rows)
+			if ask := rows[offered-1]; ask.Kind != factoryd.MessageAsk || ask.Proposal != token {
+				t.Fatalf("the offer's last row = %+v, want the ask of binding %s", ask, token)
+			}
+			if tc.moved != nil {
+				tc.moved(r)
+			}
+			before := r.events.count()
+			g.replies = nil
+			if tc.reply != "" {
+				g.replies = [][]string{{say(tc.reply)}}
+			}
+			code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(rows[offered-1].ID, 10)}, "choice": {tc.choice}})
+			equal(t, "the press", []any{code, events}, []any{http.StatusOK, tc.events})
+			if p, ok := chat.proposal(token); !ok || p.used.IsZero() {
+				t.Fatalf("the press left the binding live: %+v", p)
+			}
+			rows, _ = chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
+			wantRows, modelCalls := offered+1, 1
+			if tc.doResult != "" {
+				wantRows++
+			}
+			if tc.reply != "" {
+				wantRows, modelCalls = wantRows+1, 2
+			}
+			if len(rows) != wantRows || rows[offered].Role != "user" || rows[offered].Content != tc.choice {
+				t.Fatalf("the rows past the offer = %+v, want %d rows, the press's answer row first", rows[offered:], wantRows-offered)
+			}
+			if tc.doResult != "" {
+				if do := rows[offered+1].ToolCalls; len(do) != 1 || do[0].ID != "do-"+token[:12] || do[0].Name != tc.tool ||
+					do[0].Result != tc.doResult || tc.doStatus != 0 && do[0].Status != tc.doStatus {
+					t.Fatalf("the press's do- row = %+v", do)
+				}
+			}
+			if n := len(g.calls()); n != modelCalls {
+				t.Fatalf("%d model calls, want %d", n, modelCalls)
+			}
+			if tc.reply != "" {
+				got := messages(t, g.calls()[1])
+				if last := got[len(got)-1]; tc.doResult != "" && (last["role"] != "tool" || last["content"] != tc.doResult) || tc.doResult == "" && last["content"] != tc.choice {
+					t.Fatalf("the agent read %+v", last)
+				}
+			}
+			if len(r.fg.reviews) != 0 {
+				t.Fatalf("the press posted reviews %v", r.fg.reviews)
+			}
+			chatRows(t, r.events, before, "sebastian", tc.wantRows...)
+		})
 	}
-	equal(t, "the press", events, []string{
-		`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"close","result":"Closed #5; factoryd ends the card."}`,
-		`applied {"result":"Closed #5; factoryd ends the card.","tool":"close"}`, `done {}`})
-	if n := len(g.calls()); n != 1 {
-		t.Fatalf("%d model calls after the press, want the ask's alone", n)
-	}
-	chat.mu.Lock()
-	token, used := "", false
-	for _, p := range chat.proposals {
-		if p.Kind == "ask" {
-			token, used = p.Token, !p.used.IsZero()
-		}
-	}
-	chat.mu.Unlock()
-	if !used {
-		t.Fatal("the press left the binding live")
-	}
-	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
-	do := rows[len(rows)-1].ToolCalls
-	if len(do) != 1 || do[0].ID != "do-"+token[:12] || do[0].Name != "close" || do[0].Result != "Closed #5; factoryd ends the card. It cannot be undone." {
-		t.Fatalf("the press's row = %+v", do)
-	}
-	if rows[len(rows)-2].Role != "user" || rows[len(rows)-2].Content != "close it" {
-		t.Fatalf("the press's answer row = %+v", rows[len(rows)-2])
-	}
-	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": ""}})
-}
-
-// The press of another choice settles the ask: the human's row lands
-// with the choice, the agent's turn reads it and answers, and nothing
-// runs.
-func TestChatAskPressOfAnotherChoiceSettles(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "escalate")
-	ck, s := r.loggedIn(t)
-	id := askPress(t, r, chat, g, ck, s, "sebastian")
-	before := r.events.count()
-	g.replies = [][]string{{say("Holding it.")}}
-	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"hold"}})
-	if code != http.StatusOK {
-		t.Fatalf("the press = %d", code)
-	}
-	equal(t, "the settling press", events, []string{`text {"text":"Holding it."}`, `done {}`})
-	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
-	if rows[3].Role != "user" || rows[3].Content != "hold" {
-		t.Fatalf("the human's row = %+v", rows[3])
-	}
-	if got := messages(t, g.calls()[1]); got[len(got)-1]["content"] != "hold" {
-		t.Fatalf("the model read %+v, want the choice", got[len(got)-1])
-	}
-	if p, ok := chat.proposal(rows[2].Proposal); !ok || p.used.IsZero() {
-		t.Fatalf("the settling press left the binding live: %+v", p)
-	}
-	chatRows(t, r.events, before, "sebastian")
-}
-
-// A binding lives as long as its ask: the bound choice's press an hour
-// after the offer runs the bound call, as it would at once. The stored
-// binding has no expiry.
-func TestChatAskPressAnHourLaterRunsTheBoundCall(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "escalate")
-	ck, s := r.loggedIn(t)
-	id := askPress(t, r, chat, g, ck, s, "sebastian")
-	chat.mu.Lock()
-	for _, p := range chat.proposals {
-		if p.Kind == "ask" && !p.ExpiresAt.IsZero() {
-			t.Errorf("the binding expires at %v, want no expiry", p.ExpiresAt)
-		}
-	}
-	chat.mu.Unlock()
-	r.c.clock = func() time.Time { return time.Now().Add(time.Hour) }
-	before := r.events.count()
-	g.replies = nil
-	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"close it"}})
-	if code != http.StatusOK {
-		t.Fatalf("the press an hour later = %d: %v", code, events)
-	}
-	equal(t, "the press an hour later", events, []string{
-		`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"close","result":"Closed #5; factoryd ends the card."}`,
-		`applied {"result":"Closed #5; factoryd ends the card.","tool":"close"}`, `done {}`})
-	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", TaskID: "t-m", IssueNumber: 5, Kind: factoryd.EventCardClosed, Detail: map[string]any{"note": ""}})
-}
-
-// The press runs the offer's check again before the bound call: a card
-// moved to another project since the offer refuses the press. The refusal
-// lands as the press's do- row, which the human sees and the agent's turn
-// reads at once, and nothing runs. The binding is spent, so the agent
-// offers anew.
-func TestChatAskPressRunsTheOfferCheckAgain(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "escalate")
-	ck, s := r.loggedIn(t)
-	id := askPress(t, r, chat, g, ck, s, "sebastian")
-	r.tasks.set("", factoryd.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "linkshort/linkshort", IssueNumber: 5})
-	before := r.events.count()
-	g.replies = [][]string{{say("The card is gone, so nothing closes.")}}
-	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"close it"}})
-	if code != http.StatusOK {
-		t.Fatalf("the refused press = %d: %v", code, events)
-	}
-	const refused = "Refused: There is no card t-m in this project."
-	equal(t, "the refused press", events, []string{
-		`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"close","result":"` + refused + `"}`,
-		`text {"text":"The card is gone, so nothing closes."}`, `done {}`})
-	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
-	do := rows[len(rows)-2]
-	if rows[len(rows)-3].Role != "user" || rows[len(rows)-3].Content != "close it" ||
-		len(do.ToolCalls) != 1 || do.ToolCalls[0].Name != "close" || do.ToolCalls[0].Result != refused || do.ToolCalls[0].Status != http.StatusNotFound {
-		t.Fatalf("the press's rows = %+v", rows[len(rows)-3:])
-	}
-	got := messages(t, g.calls()[1])
-	if last := got[len(got)-1]; last["role"] != "tool" || last["content"] != refused {
-		t.Fatalf("the agent read %+v, want the refused press", last)
-	}
-	chat.mu.Lock()
-	for _, p := range chat.proposals {
-		if p.Kind == "ask" && p.used.IsZero() {
-			t.Errorf("the refused press left the binding live: %+v", p.ChatProposal)
-		}
-	}
-	chat.mu.Unlock()
-	chatRows(t, r.events, before, "sebastian")
-}
-
-// The press runs the bound call against the state of now: a card retried
-// since the offer refuses the press of retry. The offer checks the card's
-// row, a failed work card; whether a retry took it already the run reads
-// under the card's lock, so its run refuses, and the refusal lands as the
-// press's do- row, which the agent's turn reads at once.
-func TestChatAskPressOfARetryRetriedSinceTheOffer(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	r.tasks.mu.Lock()
-	for i := range r.tasks.tasks {
-		if r.tasks.tasks[i].ID == "t-m" {
-			r.tasks.tasks[i].Status, r.tasks.tasks[i].Source = "failed", factoryd.SourceWebhook
-		}
-	}
-	r.tasks.mu.Unlock()
-	instructed(t, chat, "sf/code", "sebastian", "escalate")
-	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{call(1, "ask", `{"ask":"Retry #5?","choices":["retry it","leave it"],"tool":"retry","args":{"task_id":"t-m"},"choice":"retry it"}`)}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"ask to retry #5"}})
-	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
-	id := rows[len(rows)-1].ID
-	r.retryErr = factoryd.ErrNoRetry("Card #5 was already retried.")
-	before := r.events.count()
-	g.replies = [][]string{{say("#5 was retried already, so nothing runs.")}}
-	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"retry it"}})
-	const refused = "Refused: Card #5 was already retried."
-	equal(t, "the refused press", []any{code, events}, []any{http.StatusOK, []string{
-		`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"retry","result":"` + refused + `"}`,
-		`text {"text":"#5 was retried already, so nothing runs."}`, `done {}`}})
-	rows, _ = chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
-	if do := rows[len(rows)-2]; len(do.ToolCalls) != 1 || do.ToolCalls[0].Result != refused || do.ToolCalls[0].Status != http.StatusConflict {
-		t.Fatalf("the press's do- row = %+v", do)
-	}
-	chatRows(t, r.events, before, "sebastian")
 }
 
 // newerMerge supersedes card t-m's pending merge request 4 with request 5
@@ -4189,33 +4095,6 @@ func newerMerge(r *rig) {
 // newerMergeRefused is the refusal of a press whose offer captured merge
 // request 4 once request 5 is pending.
 const newerMergeRefused = "Refused: A newer merge request of #5 is pending since the offer: request 5 at head def4567, not request 4. Offer the choice again for the new head."
-
-// An ask that binds approve_merge captures the pending merge request it
-// offers: a newer request pending since the offer refuses the press, which
-// names the newer request and its head, and approves nothing.
-func TestChatAskPressRefusesANewerMergeRequest(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "escalate")
-	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{call(1, "ask", `{"ask":"Merge #5?","choices":["merge it","hold"],"tool":"approve_merge","args":{"task_id":"t-m"},"choice":"merge it"}`)}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"ask to merge #5"}})
-	if p, ok := chat.proposal(askToken(t, chat)); !ok || string(p.Args) != `{"task_id":"t-m","request":4}` {
-		t.Fatalf("the binding's arguments = %s, want the captured request 4", p.Args)
-	}
-	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
-	id := rows[len(rows)-1].ID
-	newerMerge(r)
-	before := r.events.count()
-	g.replies = [][]string{{say("A newer head waits, so I ask again.")}}
-	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"merge it"}})
-	equal(t, "the press after a newer request", []any{code, events}, []any{http.StatusOK, []string{
-		`tool {"arguments":{"task_id":"t-m","request":4},"duration_ms":0,"name":"approve_merge","result":"` + newerMergeRefused + `"}`,
-		`text {"text":"A newer head waits, so I ask again."}`, `done {}`}})
-	if len(r.fg.reviews) != 0 {
-		t.Fatalf("the refused press posted reviews %v", r.fg.reviews)
-	}
-	chatRows(t, r.events, before, "sebastian")
-}
 
 // A proposal of approve_merge, deny_merge or request_changes captures the
 // pending request it offers, and its Do it refuses a newer one.
@@ -4306,82 +4185,84 @@ func TestChatAskCountsAndNotifies(t *testing.T) {
 	equal(t, "the counts after the press", counts(), []int64{0, 0, cards})
 }
 
-// A typed message answers the ask in words, bound or not: the ask row
-// reads settled, its binding is dead, and nothing runs.
-func TestChatAskTypedMessageClosesTheAsk(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "escalate")
-	ck, s := r.loggedIn(t)
-	askPress(t, r, chat, g, ck, s, "sebastian")
-	before := r.events.count()
-	g.replies = [][]string{{say("I read your words as the answer.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"close it, do it now"}})
-	equal(t, "the typed message", events, []string{`text {"text":"I read your words as the answer."}`, `done {}`})
-	var answer chatGetAnswer
-	if err := json.Unmarshal(r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck).Body.Bytes(), &answer); err != nil {
-		t.Fatal(err)
+// A typed message, a first press or a later ask closes an ask. The press of
+// a closed ask runs nothing, starts no model turn, and lands as the
+// factory's row that says why, streamed as a note.
+func TestChatAskPressOfAClosedAsk(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		close   func(t *testing.T, r *rig, chat *fakeChat, g *chatGateway, ck *http.Cookie, s *session, id int64)
+		choice  string
+		why     string
+		untaken bool
+	}{
+		{name: "a typed message", choice: "close it", untaken: true,
+			why: "This ask is closed: the answer “close it, do it now” came after it. If you want another answer, write it in this thread.",
+			close: func(t *testing.T, r *rig, chat *fakeChat, g *chatGateway, ck *http.Cookie, s *session, id int64) {
+				before := r.events.count()
+				g.replies = [][]string{{say("I read your words as the answer.")}}
+				_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"close it, do it now"}})
+				equal(t, "the typed message", events, []string{`text {"text":"I read your words as the answer."}`, `done {}`})
+				for _, m := range chatRead(t, r, ck, chatPath).Messages {
+					if m.Kind == factoryd.MessageAsk && !m.Settled {
+						t.Fatalf("the ask stands open past the typed message: %+v", m)
+					}
+				}
+				if binds, err := chat.LiveAskBinds(t.Context(), "sf/code", "sebastian", 1, time.Now()); err != nil || len(binds) != 0 {
+					t.Fatalf("the bindings past the typed message = %+v, %v, want none", binds, err)
+				}
+				chatRows(t, r.events, before, "sebastian")
+			}},
+		{name: "a first press", choice: "hold",
+			why: "This ask is closed: the answer “close it” came after it. If you want another answer, write it in this thread.",
+			close: func(t *testing.T, r *rig, chat *fakeChat, g *chatGateway, ck *http.Cookie, s *session, id int64) {
+				g.replies = nil
+				_, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"close it"}})
+				equal(t, "the first press", events, []string{
+					`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"close","result":"Closed #5; factoryd ends the card."}`,
+					`applied {"result":"Closed #5; factoryd ends the card.","tool":"close"}`, `done {}`})
+			}},
+		{name: "a later ask", choice: "close it",
+			why: "This ask is closed: a later ask in this thread replaced it. Press a choice of the later ask.",
+			close: func(t *testing.T, r *rig, chat *fakeChat, g *chatGateway, ck *http.Cookie, s *session, id int64) {
+				g.replies = [][]string{{call(1, "ask", `{"ask":"Hold #5 for a day?","choices":["hold it","not now"]}`)}}
+				if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, factoryd.WakeTimer, "Timer: check #5 again.", nil); err != nil {
+					t.Fatalf("StartWake: %v", err)
+				}
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, chat, g := newChatRig(t)
+			instructed(t, chat, "sf/code", "sebastian", "escalate")
+			ck, s := r.loggedIn(t)
+			id := askPress(t, r, chat, g, ck, s, "sebastian")
+			token := askToken(t, chat)
+			tc.close(t, r, chat, g, ck, s, id)
+			before := r.events.count()
+			g.replies = nil
+			calls := len(g.calls())
+			code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {tc.choice}})
+			equal(t, "the press of the closed ask", []any{code, events}, []any{http.StatusOK, []string{`note {"text":"` + tc.why + `"}`, `done {}`}})
+			if n := len(g.calls()); n != calls {
+				t.Fatalf("%d model calls after the press, want none", n-calls)
+			}
+			if p, ok := chat.proposal(token); tc.untaken && (!ok || !p.used.IsZero()) {
+				t.Fatalf("the press of the closed ask took its binding: %+v, %v", p, ok)
+			}
+			rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 100)
+			if last := rows[len(rows)-1]; last.Role != "assistant" || last.Kind != factoryd.MessagePoke || last.Content != tc.why {
+				t.Fatalf("the last row = %+v, want the factory's row with why", last)
+			}
+			chatRows(t, r.events, before, "sebastian")
+		})
 	}
-	for _, m := range answer.Messages {
-		if m.Kind == factoryd.MessageAsk && !m.Settled {
-			t.Fatalf("the ask stands open past the typed message: %+v", m)
-		}
-	}
-	if binds, err := chat.LiveAskBinds(t.Context(), "sf/code", "sebastian", 1, time.Now()); err != nil || len(binds) != 0 {
-		t.Fatalf("the bindings past the typed message = %+v, %v, want none", binds, err)
-	}
-	chatRows(t, r.events, before, "sebastian")
 }
 
-// The press of an ask that a typed message closed runs nothing: the bound
-// call does not run, no model turn starts, the binding stays untaken, and
-// the press lands as the factory's row that says the ask is closed and
-// why, streamed as a note.
-func TestChatAskTypedMessageClosesThePress(t *testing.T) {
+// The press is the binding's owner's alone: another human's press of an
+// ask in a thread of its own hears it is not theirs.
+func TestChatAskPressIsTheOwnersAlone(t *testing.T) {
 	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "escalate")
 	ck, s := r.loggedIn(t)
-	id := askPress(t, r, chat, g, ck, s, "sebastian")
-	token := askToken(t, chat)
-	g.replies = [][]string{{say("I read your words as the answer.")}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"close it, do it now"}})
-	before := r.events.count()
-	g.replies = nil
-	calls := len(g.calls())
-	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"close it"}})
-	const why = "This ask is closed: the answer “close it, do it now” came after it. If you want another answer, write it in this thread."
-	equal(t, "the press of the closed ask", []any{code, events}, []any{http.StatusOK, []string{`note {"text":"` + why + `"}`, `done {}`}})
-	if n := len(g.calls()); n != calls {
-		t.Fatalf("%d model calls after the press, want none", n-calls)
-	}
-	if p, ok := chat.proposal(token); !ok || !p.used.IsZero() {
-		t.Fatalf("the press of the closed ask took its binding: %+v, %v", p, ok)
-	}
-	rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 100)
-	last := rows[len(rows)-1]
-	if last.Role != "assistant" || last.Kind != factoryd.MessagePoke || last.Content != why {
-		t.Fatalf("the last row = %+v, want the factory's row with why", last)
-	}
-	chatRows(t, r.events, before, "sebastian")
-}
-
-// The press is single-use and the binding's owner's alone: the first
-// press closes the ask, so the second press of any choice runs nothing
-// and lands the factory's row that names the answer that closed it;
-// another human's press hears it is not theirs.
-func TestChatAskPressIsSingleUse(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "escalate")
-	ck, s := r.loggedIn(t)
-	id := askPress(t, r, chat, g, ck, s, "sebastian")
-	g.replies = nil
-	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"close it"}})
-	equal(t, "the first press", events, []string{
-		`tool {"arguments":{"task_id":"t-m"},"duration_ms":0,"name":"close","result":"Closed #5; factoryd ends the card."}`,
-		`applied {"result":"Closed #5; factoryd ends the card.","tool":"close"}`, `done {}`})
-	code, events, _ = chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"hold"}})
-	equal(t, "the second press", []any{code, events}, []any{http.StatusOK, []string{
-		`note {"text":"This ask is closed: the answer “close it” came after it. If you want another answer, write it in this thread."}`, `done {}`}})
-
 	r.repoWriters["sf/code"] = append(r.repoWriters["sf/code"], "anna")
 	r.forgetWriters()
 	ak, as := r.as(t, "anna")
@@ -4389,25 +4270,6 @@ func TestChatAskPressIsSingleUse(t *testing.T) {
 	aid := askPress(t, r, chat, g, ak, as, "anna")
 	code, body, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "owner": {"anna"}, "message": {strconv.FormatInt(aid, 10)}, "choice": {"close it"}})
 	equal(t, "another human's press", []any{code, body[0]}, []any{http.StatusForbidden, "It is another human's."})
-}
-
-// The press of an ask that a later ask replaced runs nothing: it lands
-// the factory's row that says a later ask replaced it.
-func TestChatAskPressOfASupersededAsk(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	instructed(t, chat, "sf/code", "sebastian", "escalate")
-	ck, s := r.loggedIn(t)
-	id := askPress(t, r, chat, g, ck, s, "sebastian")
-	g.replies = [][]string{{call(1, "ask", `{"ask":"Hold #5 for a day?","choices":["hold it","not now"]}`)}}
-	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", 1, factoryd.WakeTimer, "Timer: check #5 again.", nil); err != nil {
-		t.Fatalf("StartWake: %v", err)
-	}
-	before := r.events.count()
-	g.replies = nil
-	code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {"1"}, "message": {strconv.FormatInt(id, 10)}, "choice": {"close it"}})
-	equal(t, "the press of the replaced ask", []any{code, events}, []any{http.StatusOK, []string{
-		`note {"text":"This ask is closed: a later ask in this thread replaced it. Press a choice of the later ask."}`, `done {}`}})
-	chatRows(t, r.events, before, "sebastian")
 }
 
 // A binding parks its tool the moment the ask stores it: a model answer
@@ -4538,6 +4400,8 @@ func TestCardAnswerInWordsLandsInAnOwnThread(t *testing.T) {
 	equal(t, "the current thread", cur, int64(1))
 }
 
+// png1x1 is a real 1×1 PNG: an image body small enough to ride every
+// upload test.
 var png1x1, _ = base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
 
 // A pasted image rides the composer's send like a file rides it: the
@@ -4555,10 +4419,7 @@ func TestChatImagesRideTheMessage(t *testing.T) {
 		t.Fatalf("the send with images = %d, want 200", code)
 	}
 	equal(t, "the turn", events, []string{`text {"text":"Got them."}`, `done {}`})
-	var answer chatGetAnswer
-	if err := json.Unmarshal(r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck).Body.Bytes(), &answer); err != nil {
-		t.Fatal(err)
-	}
+	answer := chatRead(t, r, ck, chatPath)
 	if len(answer.Messages) != 2 || answer.Messages[0].Role != "user" || answer.Messages[0].Content != "look at img1 and img2 first" {
 		t.Fatalf("the rows = %+v", answer.Messages)
 	}
@@ -4611,10 +4472,7 @@ func TestChatDeleteThreadSweepsImages(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("the send with images = %d, want 200", code)
 	}
-	var answer chatGetAnswer
-	if err := json.Unmarshal(r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck).Body.Bytes(), &answer); err != nil {
-		t.Fatal(err)
-	}
+	answer := chatRead(t, r, ck, chatPath)
 	atts := answer.Messages[0].Attachments
 	if len(atts) != 2 {
 		t.Fatalf("the attachments = %+v", atts)
@@ -4637,55 +4495,40 @@ func TestChatDeleteThreadSweepsImages(t *testing.T) {
 	}
 }
 
-// A send whose images cannot all be stored leaves no half-message
-// behind: the rows written on the way are withdrawn, message and
-// attachments alike, and the objects with them.
-func TestChatImageFailureCleansUp(t *testing.T) {
-	r, _, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{say("Got them.")}}
-	flaky := &flakyObjects{fakeObjects: fakeObjects{}, failPut: 2}
-	r.c.cfg.Timelines = flaky
-	code, _, _ := chatPostFiles(t, r, ck, s, chatPath, url.Values{"message": {"look at img1 and img2"}},
-		testFile{name: "shot.png", data: png1x1}, testFile{name: "chart.png", data: png1x1})
-	if code != http.StatusInternalServerError {
-		t.Fatalf("the send = %d, want 500", code)
-	}
-	if rows, _ := r.chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 10); len(rows) != 0 {
-		t.Fatalf("the failed send left rows: %+v", rows)
-	}
-	if atts, _ := r.chat.ChatAttachments(t.Context(), "sf/code", "sebastian", 1); len(atts) != 0 {
-		t.Fatalf("the failed send left attachments: %+v", atts)
-	}
-	if _, still := flaky.fakeObjects["attachments/1/1"]; still {
-		t.Fatal("the failed send left the first image's object")
-	}
-}
-
-// A document that cannot be stored withdraws the message as a failed
-// image does: no row, no attachment and no object stays behind.
-func TestChatDocumentFailureCleansUp(t *testing.T) {
-	r, _, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	g.replies = [][]string{{say("Got them.")}}
-	flaky := &flakyObjects{fakeObjects: fakeObjects{}, failPut: 2}
-	r.c.cfg.Timelines = flaky
-	code, _, _ := chatPostFiles(t, r, ck, s, chatPath, url.Values{"message": {"look at img1 and doc1"}},
-		testFile{name: "shot.png", data: png1x1}, testFile{name: "notes.md", data: []byte("# Notes\n"), field: "documents"})
-	if code != http.StatusInternalServerError {
-		t.Fatalf("the send = %d, want 500", code)
-	}
-	if rows, _ := r.chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 10); len(rows) != 0 {
-		t.Fatalf("the failed send left rows: %+v", rows)
-	}
-	if atts, _ := r.chat.ChatAttachments(t.Context(), "sf/code", "sebastian", 1); len(atts) != 0 {
-		t.Fatalf("the failed send left attachments: %+v", atts)
-	}
-	if len(flaky.fakeObjects) != 0 {
-		t.Fatalf("the failed send left objects: %v", slices.Collect(maps.Keys(flaky.fakeObjects)))
-	}
-	if n := len(g.calls()); n != 0 {
-		t.Fatalf("%d model calls, want none", n)
+// An image or a document that cannot be stored withdraws the message as a
+// failed send: no row, no attachment and no object stays behind, and the
+// model hears nothing.
+func TestChatAttachmentFailureCleansUp(t *testing.T) {
+	for _, tc := range []struct {
+		name, message string
+		second        testFile
+	}{
+		{name: "an image", message: "look at img1 and img2", second: testFile{name: "chart.png", data: png1x1}},
+		{name: "a document", message: "look at img1 and doc1", second: testFile{name: "notes.md", data: []byte("# Notes\n"), field: "documents"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _, g := newChatRig(t)
+			ck, s := r.loggedIn(t)
+			g.replies = [][]string{{say("Got them.")}}
+			flaky := &flakyObjects{fakeObjects: fakeObjects{}, failPut: 2}
+			r.c.cfg.Timelines = flaky
+			code, _, _ := chatPostFiles(t, r, ck, s, chatPath, url.Values{"message": {tc.message}}, testFile{name: "shot.png", data: png1x1}, tc.second)
+			if code != http.StatusInternalServerError {
+				t.Fatalf("the send = %d, want 500", code)
+			}
+			if rows, _ := r.chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 10); len(rows) != 0 {
+				t.Fatalf("the failed send left rows: %+v", rows)
+			}
+			if atts, _ := r.chat.ChatAttachments(t.Context(), "sf/code", "sebastian", 1); len(atts) != 0 {
+				t.Fatalf("the failed send left attachments: %+v", atts)
+			}
+			if len(flaky.fakeObjects) != 0 {
+				t.Fatalf("the failed send left objects: %v", slices.Collect(maps.Keys(flaky.fakeObjects)))
+			}
+			if n := len(g.calls()); n != 0 {
+				t.Fatalf("%d model calls, want none", n)
+			}
+		})
 	}
 }
 
@@ -4758,10 +4601,7 @@ func TestChatPostDocuments(t *testing.T) {
 		t.Fatalf("the send with documents = %d, want 200", code)
 	}
 	equal(t, "the turn", events, []string{`text {"text":"Read them."}`, `done {}`})
-	var answer chatGetAnswer
-	if err := json.Unmarshal(r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck).Body.Bytes(), &answer); err != nil {
-		t.Fatal(err)
-	}
+	answer := chatRead(t, r, ck, chatPath)
 	atts := answer.Messages[0].Attachments
 	if len(atts) != 2 || atts[0].Name != "doc1" || atts[0].FileName != "spec.md" || atts[1].Name != "doc2" || atts[1].FileName != "report.pdf" ||
 		atts[0].ContentType != "text/plain; charset=utf-8" || atts[0].Bytes != int64(len(logText)) ||
@@ -4828,10 +4668,7 @@ func TestChatReplayNamesDocuments(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("the send = %d, want 200", code)
 	}
-	var answer chatGetAnswer
-	if err := json.Unmarshal(r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck).Body.Bytes(), &answer); err != nil {
-		t.Fatal(err)
-	}
+	answer := chatRead(t, r, ck, chatPath)
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what do you see"}, "conversation": {strconv.FormatInt(answer.Conversation, 10)}})
 	saw := ""
 	for _, m := range g.calls()[1]["messages"].([]any) {
@@ -4903,10 +4740,7 @@ func TestReadAttachmentHeadRangesAndFind(t *testing.T) {
 	if code, _, _ := chatPostDocs(t, r, ck, s, chatPath, url.Values{"message": {"read doc1"}}, testFile{name: "spec.md", data: []byte(doc)}); code != 200 {
 		t.Fatalf("the send with the document = %d, want 200", code)
 	}
-	var answer chatGetAnswer
-	if err := json.Unmarshal(r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck).Body.Bytes(), &answer); err != nil {
-		t.Fatal(err)
-	}
+	answer := chatRead(t, r, ck, chatPath)
 	p, _, err := r.c.projectOf(context.Background(), "ai-software-factory-code")
 	if err != nil {
 		t.Fatal(err)
@@ -4983,10 +4817,7 @@ func TestReadAttachmentRefusalNamesState(t *testing.T) {
 	if code, _, _ := chatPostDocs(t, r, ck, s, chatPath, url.Values{"message": {"read doc1"}}, testFile{name: "spec.md", data: []byte("the first one\n")}); code != 200 {
 		t.Fatalf("the first send = %d, want 200", code)
 	}
-	var answer chatGetAnswer
-	if err := json.Unmarshal(r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck).Body.Bytes(), &answer); err != nil {
-		t.Fatal(err)
-	}
+	answer := chatRead(t, r, ck, chatPath)
 	conv := strconv.FormatInt(answer.Conversation, 10)
 	p, _, err := r.c.projectOf(context.Background(), "ai-software-factory-code")
 	if err != nil {
@@ -5683,10 +5514,7 @@ func TestChatProposalStatesInGet(t *testing.T) {
 	_, _, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file two cards"}})
 	states := func() []factoryd.ProposalState {
 		t.Helper()
-		var answer chatGetAnswer
-		if err := json.Unmarshal(r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck).Body.Bytes(), &answer); err != nil {
-			t.Fatal(err)
-		}
+		answer := chatRead(t, r, ck, chatPath)
 		return answer.Proposals
 	}
 	equal(t, "the states before a Do it", states(), []factoryd.ProposalState{{Token: tokens[0], State: "pending"}, {Token: tokens[1], State: "pending"}})
