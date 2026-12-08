@@ -1200,8 +1200,8 @@ func unasked(words string, other func(Facts) string) func(Facts) string {
 }
 
 // stopWhy is the why line of a stop the factory worded itself: the stop's
-// own sentence when it fits a why line, else fallback. The sentence is
-// the factory's, never a model's.
+// own sentence when it is one whole why line, else fallback. The sentence
+// is the factory's, never a model's.
 func stopWhy(fallback string) func(Facts) string {
 	return func(f Facts) string { return cmp.Or(whyOf(reasonText(f)), fallback) }
 }
@@ -1422,26 +1422,13 @@ func agentAsk(fallback string) func(Facts) string {
 	}
 }
 
-// agentParts are the agent's question as the face shows it: what it said
-// before the sentence that asks, and that sentence, "" for a question no
-// ask can show. The last sentence is the ask only when a story line holds
-// the first of what stands before it, else the story would drop it.
+// agentParts are the agent's question as the face shows it: the question
+// as its ask when it reads as one, else the question whole for the story.
 func agentParts(f Facts) (before, ask string) {
 	q := capitalize(agentQuestion(f))
 	a, typed := askedOf(f.Case)
-	if !typed {
-		// a case stored before the typed facts shows its stop whole
-		return q, ""
-	}
-	if q != "" && !a.unchecked("question") && readsAsAsk(q) {
+	if typed && q != "" && !a.unchecked("question") && readsAsAsk(q) {
 		return "", q
-	}
-	if b := sentenceBreaks(q); len(b) > 0 {
-		last := q[b[len(b)-1][3]:]
-		head := strings.TrimSpace(q[:b[len(b)-1][3]])
-		if strings.HasSuffix(last, "?") && readsAsAsk(last) && line(endSentence(firstSentence(head))) != "" {
-			return head, last
-		}
 	}
 	return q, ""
 }
@@ -1474,12 +1461,7 @@ func asksLead(f Facts, lead string) string {
 // the agent's, and the face wraps them.
 func agentStory(f Facts) Story {
 	s := workStory(f)
-	before, ask := agentParts(f)
-	switch {
-	case before == "":
-	case ask != "":
-		s.Happened = both(spentLine(f), endSentence(firstSentence(before)))
-	default:
+	if before, _ := agentParts(f); before != "" {
 		s.Happened = agentWhole(f, asksLead(f, AgentAsks))
 	}
 	return s
@@ -1791,7 +1773,7 @@ var mergeFace = FaceSpec{
 		case f.Checks == "red":
 			return "It cannot merge until its checks pass."
 		}
-		if w := whyOf(firstSentence(factString(f.Case, "review_not_run"))); w != "" {
+		if w := whyOf(factString(f.Case, "review_not_run")); w != "" {
 			return w
 		}
 		if words, ok := classWords[factString(f.Case, "class")]; ok {
@@ -1811,6 +1793,9 @@ var mergeFace = FaceSpec{
 		s := Story{Planned: cmp.Or(line(firstSentence(strings.TrimSpace(f.Card.Summary))), plannedLine(f)), Left: checksLine(f)}
 		if !mergeSuggested(f) {
 			s.Happened = reviewLine(f)
+		}
+		if note := factString(f.Case, "review_not_run"); whyOf(note) == "" {
+			s.Reason = reasonLine("The factory", note, false)
 		}
 		return s
 	},

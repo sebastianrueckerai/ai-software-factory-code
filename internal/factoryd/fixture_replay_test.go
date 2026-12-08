@@ -984,7 +984,8 @@ func replayMismatch(fx Fixture, run fixtureReplay) []string {
 		return append(out, fmt.Sprintf("%d faces reached the human, want %d", len(faces), len(x.Face)))
 	}
 	for i, want := range x.Face {
-		for part, got := range map[string][2]string{"ask": {faces[i].Ask, want.Ask}, "why": {faces[i].Why, want.Why}, "recommendation": {faces[i].Recommendation, want.Recommendation}} {
+		for part, got := range map[string][2]string{"ask": {faces[i].Ask, want.Ask}, "why": {faces[i].Why, want.Why}, "recommendation": {faces[i].Recommendation, want.Recommendation},
+			"reason": {faces[i].Story.Reason, want.Reason}} {
 			if !strings.Contains(got[0], got[1]) {
 				out = append(out, fmt.Sprintf("face %d %s = %q, want it to hold %q", i, part, got[0], got[1]))
 			}
