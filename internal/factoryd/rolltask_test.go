@@ -3535,3 +3535,62 @@ func TestARollNamesOnlyARunTheForgeCanOpen(t *testing.T) {
 		t.Errorf("the failed rolls' brief names a run id:\n%s", q.Info)
 	}
 }
+
+// retriedRoller is a roller whose newest run X is the commit the live pins
+// name, its roll request failed before, and whose Deployments are deps.
+func retriedRoller(t *testing.T, deps map[string]string) (*Roller, *fakeStore) {
+	t.Helper()
+	f := &rollForgejo{
+		pinned:   commitC0,
+		held:     map[string]bool{commitC0: true},
+		runs:     []map[string]any{pushRun(61, commitC0, "success")},
+		files:    map[string]map[string]string{codeRepo + "@main": mainPins()},
+		statuses: imageGreen(commitC0),
+	}
+	roller, store, _ := newTestRoller(t, f)
+	store.rolls = []RollRequest{{SHA: commitC0, Repository: codeRepo, RunID: 61, State: RollFailed, TaskID: "t-old"}}
+	store.rollSettled = map[string]time.Time{commitC0: time.Now().Add(-time.Hour)}
+	roller.Kube, roller.Namespace = &fakeDeployments{json: deps, reads: map[string]int{}}, "factory"
+	return roller, store
+}
+
+// A commit whose roll failed and whose pins main already holds is no skip
+// until the factory's Deployments run those pins: the request stays failed,
+// and the log names the Deployment that lags. Here factory-gateway runs main's
+// gateway digest and factoryd runs another.
+func TestRollerDoesNotJudgeARetriedRollLiveWhileTheDeploymentsLag(t *testing.T) {
+	old := registryHost + "factory-gateway@" + sha256Of(gwOldIdx)
+	lagging := registryHost + "factory-gateway@" + sha256Of(gwNewIdx)
+	roller, store := retriedRoller(t, map[string]string{
+		"factoryd":        deploymentJSON("2026-10-20T10:00:00Z", "2026-10-20T10:01:00Z", lagging),
+		"factory-gateway": deploymentJSON("2026-10-20T10:00:00Z", "2026-10-20T10:01:00Z", old),
+	})
+	logs := captureLog(t)
+	if err := roller.poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.rolls) != 1 || store.rolls[0].State != RollFailed {
+		t.Fatalf("rolls %+v, want the failed request kept", store.rolls)
+	}
+	want := "it is not live yet, because the Deployments factoryd of the factory namespace do not run main's pinned images"
+	if !strings.Contains(logs.String(), want) {
+		t.Fatalf("log %q, want %q", logs.String(), want)
+	}
+}
+
+// The same retry, once every Deployment runs main's pins and is available
+// after Flux applied it, is judged live.
+func TestRollerJudgesARetriedRollLiveOnceTheDeploymentsRunItsPins(t *testing.T) {
+	factoryd := deploymentJSON("2026-10-20T10:00:00Z", "2026-10-20T10:01:00Z", registryHost+"factory-gateway@"+sha256Of(gwOldIdx),
+		registryHost+"opencode-worker@"+sha256Of(workerOldIdx), registryHost+"sandbox-base@"+sha256Of(baseIdx), registryHost+"ci-runner@"+sha256Of(runnerIdx))
+	roller, store := retriedRoller(t, map[string]string{
+		"factoryd":        factoryd,
+		"factory-gateway": deploymentJSON("2026-10-20T10:00:00Z", "2026-10-20T10:01:00Z", registryHost+"factory-gateway@"+sha256Of(gwOldIdx)),
+	})
+	if err := roller.poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.rolls) != 1 || store.rolls[0].State != RollSkipped {
+		t.Fatalf("rolls %+v, want the retry skipped as live", store.rolls)
+	}
+}

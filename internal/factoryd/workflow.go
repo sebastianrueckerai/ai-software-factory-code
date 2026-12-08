@@ -923,6 +923,12 @@ const (
 	// having merged. Read where RollCommit fails. A run from before ends it
 	// failed.
 	versionRollNothing workflow.Version = 1
+	// versionRollRevert (change id "roll-revert"): a rollout the wall-clock
+	// cap passes unconfirmed, and one a watch time finds failing, is
+	// reverted by a pull request, and the roll ends failed naming it. Read
+	// where the rollout wait answers. A run from before ends it failed
+	// without a revert and watches nothing.
+	versionRollRevert workflow.Version = 1
 	// versionCaseHeld (change id "case-held"): a wait on a case whose face
 	// it does not know keeps each reply newer than every question, after it
 	// read the face from the store (CaseState), so a lost or late case_faced
@@ -5384,14 +5390,14 @@ func (t *taskRun) finish(final, reason string) (string, error) {
 	return final, nil
 }
 
-// awaitRollout is a roll's last wait: after its merge the
-// run waits until the rollout is confirmed — every image the merge
-// changed runs on its Deployment and is available — and finishes done
-// naming what went live. A rollout the task's wall-clock cap passes
-// unconfirmed fails the roll naming the rollout, the cap its backstop;
-// an error the wait cannot outlive ends it done with the merge's
-// reason: the merge went through, and no retry of the wait changes
-// that.
+// awaitRollout is a roll's last wait: after its merge the run waits until
+// the rollout is confirmed (every image the merge changed runs on its
+// Deployment and is available), then watches the smoke checks and the
+// alerts for the settling time, and finishes done naming what went live. A
+// rollout the task's wall-clock cap passes unconfirmed, and one the watch
+// finds failing, is reverted (revertRoll). An error the wait cannot outlive
+// ends it done with the merge's reason: the merge went through, and no
+// retry of the wait changes that.
 func (t *taskRun) awaitRollout(reason string) (final, why string) {
 	ctx := workflow.WithActivityOptions(t.ctx, rolloutWaitOptions(t.cfg.WallClockCap))
 	var res RolloutResult
@@ -5399,13 +5405,57 @@ func (t *taskRun) awaitRollout(reason string) (final, why string) {
 		workflow.GetLogger(t.ctx).Warn("await rollout", "task", t.taskID, "error", err)
 		return "done", reason
 	}
+	reverts := workflow.GetVersion(t.ctx, "roll-revert", workflow.DefaultVersion, versionRollRevert) >= versionRollRevert
 	switch {
-	case !res.Confirmed:
+	case !res.Confirmed && !reverts:
 		return "failed", reason + "; rollout not confirmed within the wall-clock cap"
+	case !res.Confirmed:
+		return t.revertRoll(reason, "the rollout is not confirmed within the wall-clock cap")
 	case len(res.Live) == 0:
 		return "done", reason + "; rollout confirmed: the merge changed no image"
 	}
-	return "done", reason + "; rollout live: " + strings.Join(res.Live, ", ")
+	live := reason + "; rollout live: " + strings.Join(res.Live, ", ")
+	if !reverts {
+		return "done", live
+	}
+	var watched RollWatched
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, watchRollOptions()), ActivityWatchRoll, t.taskID, workflow.Now(t.ctx), rolloutSettle).Get(t.ctx, &watched); err != nil {
+		workflow.GetLogger(t.ctx).Warn("watch roll", "task", t.taskID, "error", err)
+		return "done", live
+	}
+	if watched.Why != "" {
+		return t.revertRoll(live, watched.Why)
+	}
+	return "done", live + "; no smoke check or alert failed in the " + rolloutSettle.String() + " after it"
+}
+
+// revertRoll takes the merged roll back by a pull request, waits for the
+// previous images to run again, and ends the roll failed in words that name
+// what failed, what was done and what is left for a human.
+func (t *taskRun) revertRoll(reason, why string) (string, string) {
+	said := reason + "; " + why
+	var rev RollReverted
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, followOptions(followWaitTimeout(), 0)), ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
+		return "failed", said + "; the revert did not run: " + failureWords(err) + ". Revert the roll's merge on main by hand."
+	}
+	if rev.Why != "" && rev.PR != 0 {
+		return "failed", fmt.Sprintf("%s; pull request #%d reverts it and did not merge: %s. Merge it once it can, or revert the roll's merge on main by hand.", said, rev.PR, rev.Why)
+	}
+	if rev.Why != "" {
+		return "failed", said + "; the revert did not merge: " + rev.Why + ". Revert the roll's merge on main by hand."
+	}
+	var back RolloutResult
+	ctx := workflow.WithActivityOptions(t.ctx, rolloutWaitOptions(rolloutCap))
+	if err := workflow.ExecuteActivity(ctx, ActivityAwaitRollout, t.taskID, rev.PR, rolloutCap).Get(t.ctx, &back); err != nil || !back.Confirmed {
+		return "failed", fmt.Sprintf("%s; pull request #%d reverted it, and the previous images do not run within %s. Look at the Deployments of the factory namespace.", said, rev.PR, rolloutCap)
+	}
+	return "failed", fmt.Sprintf("%s; pull request #%d reverted it, and the previous images run again. The change rolls again with the next push to main.", said, rev.PR)
+}
+
+// watchRollOptions bound the watch time: its window and the slack, with a
+// heartbeat each poll.
+func watchRollOptions() workflow.ActivityOptions {
+	return followOptions(rolloutSettle+rollWaitSlack, time.Minute)
 }
 
 // rolloutWaitOptions bound a roll's rollout wait by the task's

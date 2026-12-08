@@ -962,7 +962,21 @@ the cut, only the roll's files changed, each as the cut's build makes
 it). Findings on
 a head `RollCommit` leaves as it is (red checks, a human's change
 request) fail the roll: no agent answers them. A gate trip on a roll goes
-to a human without the gate supervisor's model call. A failed roll is
+to a human without the gate supervisor's model call. After the merge the
+roll waits until every image it changed runs on its Deployment, then
+watches the 10 minutes of `rolloutSettle`: the gateway's `/healthz`
+through its Service and the dependency probes, read every 15 seconds (two
+failed reads in a row count), and the alerts of the factory namespace that
+began after the rollout. A rollout the task's wall-clock cap passes
+unconfirmed, and a watch that finds a failure, are reverted: the bot opens
+a pull request that reverts the roll's merge (`factory/roll-revert-<sha>`),
+merges it once its checks hold, and waits for the earlier images to run
+again. The roll ends failed in words that name the failure and the
+revert's pull request. A revert that conflicts with `main`, is refused or
+does not run says so and what a human does: revert the roll's merge on
+`main` by hand. A retried roll, a commit whose roll failed and whose pins
+`main` already holds, is judged live only once the Deployments run those
+pins. A failed roll is
 not retried: any new green commit on `main`, a no-op commit included,
 opens the next roll, which compares with `main`'s pins and so carries
 everything the failed one had. The infra
