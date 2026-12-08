@@ -7,12 +7,12 @@ import (
 )
 
 func TestParseUpdateFile(t *testing.T) {
-	f, findings := ParseUpdateFile([]byte("list: [node, scripts/update.mjs, list]\napply: [node, scripts/update.mjs, apply]\negress: [registry.npmjs.org, proxy.golang.org, \"*-docker.pkg.dev\"]\n"))
+	f, findings := ParseUpdateFile([]byte("list: [node, scripts/update.mjs, list]\napply: [node, scripts/update.mjs, apply]\negress: [registry.npmjs.org, proxy.golang.org, \"*-docker.pkg.dev\"]\npins: [go.mod]\n"))
 	if len(findings) != 0 {
 		t.Fatalf("findings %v", findings)
 	}
 	if !slices.Equal(f.List, []string{"node", "scripts/update.mjs", "list"}) || !slices.Equal(f.Apply, []string{"node", "scripts/update.mjs", "apply"}) ||
-		!slices.Equal(f.Egress, []string{"registry.npmjs.org", "proxy.golang.org", "*-docker.pkg.dev"}) {
+		!slices.Equal(f.Egress, []string{"registry.npmjs.org", "proxy.golang.org", "*-docker.pkg.dev"}) || !slices.Equal(f.Pins, []string{"go.mod"}) {
 		t.Fatalf("parsed %+v", f)
 	}
 	for name, tc := range map[string]struct{ file, want string }{

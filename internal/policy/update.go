@@ -3,6 +3,7 @@ package policy
 import (
 	"bytes"
 	"fmt"
+	"path"
 	"strings"
 	"unicode"
 )
@@ -24,10 +25,17 @@ type UpdateFile struct {
 	// Apply moves the units it is given by name, every unit when it is
 	// given none, and writes the lock files. A name that cannot move is
 	// left as it is. What it prints on stdout is the pull request's text.
+	// Both commands hold each unit whose new pin is named in the JSON
+	// object of the file UPDATE_REFUSED names: the pins the factory's
+	// store could not copy, each with why.
 	Apply []string `yaml:"apply"`
 	// Egress are the hosts both commands reach on 443. A `*` stands inside
 	// one label, as in Cilium's matchPattern, and never for a whole label.
 	Egress []string `yaml:"egress,omitempty"`
+	// Pins are the files whose lines hold the versions apply moves, by
+	// their paths in the repository. An adapt card's session may not
+	// change them: its branch holds the move.
+	Pins []string `yaml:"pins,omitempty"`
 }
 
 // Bounds of an update file.
@@ -75,6 +83,14 @@ func (f UpdateFile) Validate() []string {
 			if o == h {
 				out = append(out, fmt.Sprintf("update.yaml: egress %d: %q is given twice", i+1, h))
 			}
+		}
+	}
+	if len(f.Pins) > maxUpdateEgress {
+		out = append(out, fmt.Sprintf("update.yaml: pins: at most %d files, found %d", maxUpdateEgress, len(f.Pins)))
+	}
+	for i, p := range f.Pins {
+		if p == "" || path.IsAbs(p) || path.Clean(p) != p || p == ".." || strings.HasPrefix(p, "../") || strings.ContainsFunc(p, unicode.IsControl) {
+			out = append(out, fmt.Sprintf("update.yaml: pins %d: %q is no file path inside the repository", i+1, p))
 		}
 	}
 	return out

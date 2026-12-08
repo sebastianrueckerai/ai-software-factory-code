@@ -476,11 +476,11 @@ func TestGatePolicyOfADiffPastTheBoundRequiresApproval(t *testing.T) {
 	}
 }
 
-// A pull request that changes factory/images.yaml has the file checked at
-// its head: each finding goes to the agent as the cheats do, and the gate
-// records them; a valid file, one the pull request removes or one it does
-// not touch has none.
-func TestGatePolicyChecksTheImagesFile(t *testing.T) {
+// A pull request that changes factory/images.yaml or factory/update.yaml
+// has the file checked at its head: each finding goes to the agent as the
+// cheats do, and the gate records them; a valid file, one the pull request
+// removes or one it does not touch has none.
+func TestGatePolicyChecksTheFactoryFiles(t *testing.T) {
 	changed := []string{`{"filename":"factory/images.yaml"}`}
 	for name, c := range map[string]struct {
 		files []string
@@ -492,16 +492,20 @@ func TestGatePolicyChecksTheImagesFile(t *testing.T) {
 		"valid":     {changed, map[string]string{"sf/repo/raw/factory/images.yaml": "images:\n  default:\n    apt: [jq]\n"}, nil},
 		"removed":   {changed, nil, nil},
 		"untouched": {[]string{`{"filename":"main.go"}`}, map[string]string{"sf/repo/raw/factory/images.yaml": "images: [broken"}, nil},
+		"both invalid": {[]string{`{"filename":"factory/images.yaml"}`, `{"filename":"factory/update.yaml"}`}, map[string]string{
+			"sf/repo/raw/factory/images.yaml": "images:\n  default:\n    apt: [\"jq;rm\"]\n", "sf/repo/raw/factory/update.yaml": "list: [a]\napply: [b]\negress: [10.0.0.1]\n"},
+			[]string{`factory/images.yaml at the pull request's head: image "default": apt "jq;rm" must match ^[a-z0-9][a-z0-9+.-]+$ (a Debian package name without a version)`,
+				`factory/update.yaml at the pull request's head: update.yaml: egress 1: "10.0.0.1" is no host name: lowercase labels joined by dots, a ` + "`*`" + ` only inside one label`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fj := &gateForgejo{files: c.files, raw: c.raw}
 			r, _, objects := newGateRunner(t, gateTask, fj)
 			val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
 			g := getInto[PolicyGate](t, val, err)
-			if !slices.Equal(g.Images, c.want) || len(g.Cheats) != 0 {
-				t.Fatalf("images findings = %q, want %q", g.Images, c.want)
+			if !slices.Equal(g.FactoryFiles, c.want) || len(g.Cheats) != 0 {
+				t.Fatalf("factory files' findings = %q, want %q", g.FactoryFiles, c.want)
 			}
-			if len(fj.rawRefs) > 0 && !slices.Equal(fj.rawRefs, []string{"c1"}) {
+			if len(fj.rawRefs) > 0 && slices.ContainsFunc(fj.rawRefs, func(ref string) bool { return ref != "c1" }) {
 				t.Fatalf("raw reads at %q, want the gated commit c1", fj.rawRefs)
 			}
 			got, _ := timelineStep(t, objects, "t1", "gate_policy")["images"].([]any)

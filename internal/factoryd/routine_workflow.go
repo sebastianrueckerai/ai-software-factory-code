@@ -78,11 +78,11 @@ func RoutineRunWorkflow(ctx workflow.Context, in RoutineRunInput) error {
 	return err
 }
 
-// routineRunBound is how long a run's activity may take: the bump pod's
-// bound and the copy pod's, each with its start, for each of a bump's
-// lookups, and 5 minutes for the forge's calls.
+// routineRunBound is how long a run's activity may take: the update pod's
+// bound and the copy pod's, each with its start, for each of an update's
+// runs, and 5 minutes for the forge's calls.
 func routineRunBound() time.Duration {
-	return bumpRounds*(bumpDeadline+upstreamDeadline+2*upstreamStartGrace) + 5*time.Minute
+	return bumpRounds*(updateDeadline+upstreamDeadline+2*upstreamStartGrace) + 5*time.Minute
 }
 
 // failureWords are an activity's failure as a run's note: the

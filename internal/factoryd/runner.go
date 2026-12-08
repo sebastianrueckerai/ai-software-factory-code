@@ -748,6 +748,8 @@ type sessionSpec struct {
 	image *imagegen.Manifest
 	// policy is the task's pinned version's: its limits and detectors
 	policy policy.Document
+	// pins are the files an adapt card's session may not change (pinFiles)
+	pins []string
 	// attempt is the session's attempt number (1 for the first)
 	attempt int
 	// sessions is the cap the attempt number counts against: the policy's
@@ -3455,8 +3457,8 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 		globsJSON, _ := json.Marshal(globs)
 		env = append(env, map[string]any{"name": "MIGRATION_GLOBS", "value": string(globsJSON)})
 	}
-	if pins := PinFilesOf(t); len(pins) > 0 {
-		pinsJSON, _ := json.Marshal(pins)
+	if len(s.pins) > 0 {
+		pinsJSON, _ := json.Marshal(s.pins)
 		env = append(env, map[string]any{"name": "PIN_FILES", "value": string(pinsJSON)})
 	}
 	// the worker's push rule reads the card's line bound: the same

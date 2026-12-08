@@ -499,9 +499,9 @@ func (b *builder) oldCard() factoryd.Task {
 var weeklyBump = policy.Routine{Name: "weekly-bump", Title: "Update the fixed versions of outside software every week", Files: policy.FilesAgent,
 	Why: "Outside software held at one version misses its makers' fixes, so each week an agent updates it and the checks prove the update."}
 
-// bumpPass is the weekly bump as a routine of pass bump: a program moves
-// the pins, and no agent works on its card.
-var bumpPass = policy.Routine{Name: "weekly-bump", Title: "Update the fixed versions of outside software every week", Files: policy.FilesPullRequest, Pass: policy.PassBump,
+// bumpPass is the weekly bump as a routine of pass update: the project's
+// commands move the pins, and no agent works on its card.
+var bumpPass = policy.Routine{Name: "weekly-bump", Title: "Update the fixed versions of outside software every week", Files: policy.FilesPullRequest, Pass: policy.PassUpdate,
 	Why: "A program moves the pins each week, and the checks decide which group lands."}
 
 var agentSources = []agentSource{

@@ -49,7 +49,7 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 	}
 	if !began && (!run.Ended.IsZero() || run.TaskID != "") {
 		res := RoutineRunResult{Outcome: run.Outcome, Note: run.Note, TaskID: run.TaskID, Issue: run.Issue}
-		if run.Ended.IsZero() && rt.Pass == policy.PassBump {
+		if run.Ended.IsZero() && rt.Updates() {
 			if res.Bump, err = r.bumpRunOf(ctx, rt, run, loc); err == nil && res.Bump != nil {
 				err = r.loopHandover(ctx, in.Project, in.Routine, run.Run)
 			}
@@ -87,7 +87,7 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 	} else if ok && rt.WhileOpenRule() == policy.WhileOpenHold {
 		note := fmt.Sprintf("held: %s is still open", ShownName(card))
 		if Final(card.Status) {
-			note = fmt.Sprintf("held: run %d still tries the groups of %s alone", open.Run, ShownName(card))
+			note = fmt.Sprintf("held: run %d still tries the units of %s alone", open.Run, ShownName(card))
 		}
 		return end("held", note, "")
 	}
@@ -138,9 +138,9 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 			}
 			return end(outcome, note, "")
 		}
-		if rt.Pass == policy.PassBump {
+		if rt.Updates() {
 			// the run's one inbox row is its report (BumpReport)
-			b, note, err := r.bumpPass(ctx, p, rt, run.Run, run.Started, loc)
+			b, note, err := r.updatePass(ctx, p, rt, run.Run, run.Started, loc)
 			if err != nil || b == nil {
 				if err != nil {
 					return RoutineRunResult{}, err

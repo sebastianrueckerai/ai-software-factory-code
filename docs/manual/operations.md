@@ -147,19 +147,43 @@ the store lacks: `the store lacks <package> <version> <file>: the copy
 before the checks did not make it`. Debian
 packages come from snapshot.debian.org at one `DEBIAN_SNAPSHOT` and
 PostgreSQL's from apt-archive.postgresql.org at exact versions. Nothing
-moves on its own: the code project's routine `weekly-bump` runs the bump
-pass every Sunday 06:00 (`files: pull-request`, `pass: bump` in its
+moves on its own: the code project's routine `weekly-bump` runs the update
+pass every Sunday 06:00 (`files: pull-request`, `pass: update` in its
 project file; `internal/factoryd/bumppass.go`). A run that is still in
-flight holds the next one: the run, not a card (`OpenRoutineRun`). A
-program looks up the new versions, the checks decide which group lands,
-and no model works on the bump:
+flight holds the next one: the run, not a card (`OpenRoutineRun`). The
+project's own commands look up and write the new versions, the checks
+decide which unit lands, and no model works on the update:
 
-- **The lookup.** factoryd hands main's lists, Dockerfiles, `go.mod`,
-  `go.sum` and plugin package files to a one-shot
-  pod of the copy's shape that runs `upstream-bump` (`cmd/upstream-bump`,
-  `internal/bump`), which the CI runner image carries. The pod holds no
-  login and reaches only the makers' hosts of a fixed list in code
-  (`bumpFQDNs`). Each line goes to the newest stable release of its
+- **The update file.** Every project with a routine of `pass: update`
+  keeps `factory/update.yaml` at the root of its repository, and its
+  template brings one. It names two commands and the hosts they reach.
+  `list` writes the move of every unit it can move and prints each moved
+  unit as one JSON line: `{"name": ..., "from": ..., "to": ...}`. `apply
+  <unit>...` writes the move of the named units, of every unit when it
+  names none, with the lock files, and prints the pull request's text.
+  `egress` lists the hosts both reach on 443, and a `*` stands inside one
+  label. `pins` lists the files whose lines hold the versions: an adapt
+  card's session may not change them. The factory names no language and no
+  package manager: the commands are the project's. A pull request that
+  changes the file has it checked at its head by the policy gate
+  (`policy.ParseUpdateFile`), as `factory/images.yaml` is.
+- **The update pod.** factoryd runs both commands in a one-shot pod of
+  the copy's shape, with no model (`UpstreamPod.Update`,
+  `internal/factoryd/update_pod.go`): the project's `default` image, as
+  its sessions run, a clone of main's head with a read token of the bot on
+  the repository alone, minted for the run and revoked at its end, the
+  `list` command, a reset of the checkout, then `apply` over the named
+  units. The pod reaches the forge, the module proxy and the file's
+  `egress`, and nothing else. It hands back the listed units, the apply's
+  text and the files apply changed or deleted. A file under a workflow
+  directory, a path outside the repository, a link or a malformed unit line
+  refuses the run for good with what to change. A main with no
+  `factory/update.yaml`, or a broken one, refuses the run for good too.
+  The file `UPDATE_REFUSED` names holds the pins the store could not copy,
+  each with why: both commands hold each unit that would move to one.
+- **The code repository's commands.** Its `factory/update.yaml` runs
+  `upstream-bump list` and `upstream-bump apply` (`cmd/upstream-bump`,
+  `internal/bump`) with `go run` over the repository itself. Each line goes to the newest stable release of its
   major: a tag that is no version (`bookworm-slim`, `22-bookworm-slim`)
   takes its digest now, and a word after a line of `upstream-images.txt`
   refines it: `patch` keeps the minor, `major` lets the line move to a
@@ -207,24 +231,25 @@ and no model works on the bump:
   in the pull request's text with the error, beside the newer lines the
   rules leave (`opencode v2.4.1`).
 - **The pull request.** The pod hands the changed files and the text back
-  in its log. factoryd copies what they add into the store with the copy
-  pod, commits them on the bot's fork at a new card's branch, opens the
-  pull request and files the card with the pull request on its row. The
-  card's source is `bump`, a pull request the factory opened, and its text
-  is the lookup's report: the routine takes no brief. The card's ID comes
-  from the run and the group (`bumpTaskID`), so a filing that runs again
-  finds its card. A group moves only
+  in its log. When main holds `upstream-images.txt`, factoryd copies what
+  they add into the store with the copy pod. It commits them on the bot's
+  fork at a new card's branch, opens the pull request and files the card
+  with the pull request on its row. The card's source is `bump`, a pull
+  request the factory opened, and its text is the apply's text, or the
+  list of moves when it printed none: the routine takes no brief. The
+  card's ID comes from the run and the unit (`bumpTaskID`), so a filing
+  that runs again finds its card. A unit moves only
   when the store holds the copy of each of its new lines. After the copy
   factoryd asks the store for each new line, as the follow routine asks
   it. When the store lacks a new line, factoryd
-  runs the lookup again with that line refused, which holds its group, and
-  copies again, two lookups at most. The pull request's text names each
+  runs the update again with that line refused, which holds its unit, and
+  copies again, two runs at most. The pull request's text names each
   refused line with why, and the copy's findings. No pull request opens
   when the copy pod fails as a whole or when the store does not answer.
-  A bump that moves nothing files nothing, and the run's note in the
-  routine's history names each refused line with why. The run's note of a
-  bump that files its card names each group that moved, each group that
-  waits for a line, and each version tried again.
+  An update that moves nothing files nothing, and the run's note in the
+  routine's history names each refused line with why. The run's note of an
+  update that files its card names each unit that moved and each version
+  tried again.
 - **A bump card.** No session starts on it: its row's source `bump` says
   so from its filing on, and `RunSession` refuses a card of a pull request
   the factory opened. Like every card of a pull request the factory
@@ -249,11 +274,11 @@ and no model works on the bump:
 - **The run's loop.** The routine's run (`RoutineRunWorkflow`,
   `internal/factoryd/bumptrial.go`) waits for the combined card to end
   (`BumpCard`). When it closed on red checks and one of them does not fail
-  on main too, the run tries each group of the combined card alone, one
-  after the other, each on its own card of source `bump`: the lookup with
-  `-only <group>` moves that group from the current main and holds every
-  other, the copy into the store follows, and the trial's card and pull
-  request open (`BumpTrial`). The run files the next trial only when the
+  on main too, the run tries each unit of the combined card alone, one
+  after the other, each on its own card of source `bump`: `apply <unit>`
+  moves that unit from the current main and holds every other, the copy
+  into the store follows, and the trial's card and pull request open
+  (`BumpTrial`). The run files the next trial only when the
   one before ended, so one trial runs the checks at a time and each is
   checked on the main it merges into. Each trial card is an ordinary card
   of a pull request the factory opened, as above: its own checks with
@@ -261,19 +286,19 @@ and no model works on the bump:
   merge receipt and merge commit, and its own case when one opens. A
   trial whose checks stay red is dropped, and main keeps the old version.
   A trial whose only red checks fail on main too stops the run: main is
-  red, which no group caused, and that group is not remembered. When each
+  red, which no unit caused, and that unit is not remembered. When each
   red check of the combined card fails on main too, the run tries no
-  group. A group that waits for a line does not move, so it is not tried.
+  unit.
 - **The adapt card.** A trial that is dropped gets an adapt card while the
   run has filed fewer than the routine's `adapt_cards` (0, the default,
-  files none, and the group stays dropped). The adapt card is an ordinary
+  files none, and the unit stays dropped). The adapt card is an ordinary
   card of source `adapt`, filed by `BumpAdapt` with the same move on its
   branch as the trial had, with the trial's pull request and the failed
   checks' logs in its text. Unlike a bump card it runs sessions: its pull
   request's red checks go to a session as findings, with three sessions
   and the stronger model class after returns, as for every card. A push of
-  a session that changes a pin file (`bump.PinFiles`: the two lists and the
-  Dockerfiles) is refused with the file named, in the worker's end push and
+  a session that changes a pin file (the `pins` of `factory/update.yaml` at
+  main) is refused with the file named, in the worker's end push and
   in the interim push (`RefusePinChange`), so no session moves a pin back
   to pass; a pin file that main itself changed since the session's start is
   left to the checks. At its cap, or at any stop of the card that no
@@ -281,16 +306,16 @@ and no model works on the bump:
   autonomy level, as every card does. When that does not solve the stop,
   the factory closes the card's issue as itself (`closeAdapt`), which
   closes the pull request and deletes the branch, and main keeps the old
-  version. The group stays remembered as dropped. An adapt card's spend
+  version. The unit stays remembered as dropped. An adapt card's spend
   counts in the run's budget, and the run waits for each card to end
   before it files the next trial.
 - **The bounds.** The run files no trial a day after it began, and none
   once the spend of its cards reached the routine's `budget_eur`; the
-  groups left are named as not tried, and the next bump tries them. A
+  units left are named as not tried, and the next update tries them. A
   trial card's waits end at the same instant: then factoryd closes the
   card as the factory (`BumpClose`), and its end closes the pull request,
   deletes the branch and withdraws the approval. The report names that
-  group as one with no decision within the run's day, and it is not
+  unit as one with no decision within the run's day, and it is not
   remembered as dropped, since it failed no check. The combined card's
   waits end two hours before the routine's next scheduled run, the same
   way, and a trial's never later. So every run ends before the next is
@@ -301,28 +326,28 @@ and no model works on the bump:
   execution walks the cards the old one filed and goes on.
 - **The report.** When the loop ends, factoryd writes the run's end once
   (`BumpReport`): its outcome (done when a move merged, else closed), its
-  note, the spend of its cards, and each dropped group in `bump_drops`
-  (the group, the version it did not take and the version main keeps, the
+  note, the spend of its cards, and each dropped unit in `bump_drops`
+  (the unit, the version it did not take and the version main keeps, the
   trial's pull request, the failed checks with their logs' last lines, and
   the time), and then one inbox row for the routine's `tell`. The report
   names what merged with each trial's pull request, what was dropped with
-  the failed check, what got no decision, what was not tried and why, the
-  groups that wait for a line, and the spend against the budget. A trial
+  the failed check, what got no decision, what was not tried and why, and
+  the spend against the budget. A trial
   card tells nothing itself, unless its own case climbs to a human. The
-  next bump that moves a dropped group to the same version tries it again
+  next update that moves a dropped unit to the same version tries it again
   only by its checks, with no session, and its text says so. A run whose
   loop failed ends failed with the error's words (`RoutineRunFailed`).
 - **The cost.** A green week costs one run of the checks and one review,
-  audit and approval. A red week adds one card for each moved group:
+  audit and approval. A red week adds one card for each moved unit:
   one run of the checks of about 20 minutes, and its re-run when it is
   red, and for a green trial one review and one audit by `big`, about
   0.15 EUR from the card's budget (the combined cards of 25 and 26
   November spent 0.14 and 0.18 EUR on them), and one decision of the
   project agent at rung 2, about 0.07 EUR from the chat's month budget.
   The run's `budget_eur` counts what the run's cards spent: 5 EUR on the
-  code project, about 25 trials. The eleven groups of the week of 24
+  code project, about 25 trials. The eleven units of the week of 24
   November take four to eight hours.
-- **The store.** A trial copies only its own group's new lines. The copy
+- **The store.** A trial copies only its own unit's new lines. The copy
   before the bump's pull request copied them already, and the store keeps
   a version's first upload, so the trial's copy finds them in place and
   uploads nothing. A trial of a version the bump's pull request did not

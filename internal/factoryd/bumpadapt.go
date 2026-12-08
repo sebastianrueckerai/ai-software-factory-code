@@ -3,11 +3,14 @@ package factoryd
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"go.temporal.io/sdk/workflow"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 const ActivityBumpAdapt = "BumpAdapt"
@@ -17,8 +20,8 @@ const ActivityBumpAdapt = "BumpAdapt"
 const adaptPrefix = "adapt\x00"
 
 const (
-	bumpAdaptClosed = "No decision came within the bump's day. The factory closes this card and its pull request, and main keeps the old version. The next run tries the group again."
-	adaptEnded      = "The sessions on this card did not get the checks green, and the factory agent could not solve it. The factory closes this card and its pull request, and main keeps the old version. The next run tries the group again."
+	bumpAdaptClosed = "No decision came within the update's day. The factory closes this card and its pull request, and main keeps the old version. The next run tries the unit again."
+	adaptEnded      = "The sessions on this card did not get the checks green, and the factory agent could not solve it. The factory closes this card and its pull request, and main keeps the old version. The next run tries the unit again."
 )
 
 // AdaptInput is what a run's loop hands the filing of the adapt card of
@@ -114,4 +117,19 @@ func (r *Runner) closeAdapt(ctx context.Context, t Task, c Case) (TripOutcome, e
 		return TripOutcome{}, err
 	}
 	return TripOutcome{CaseID: c.ID, Rung: 3}, caseEnded(r.store.WithdrawCase(ctx, c.ID, "the card is an adapt card: no rung solved the stop, so the factory closed the card"))
+}
+
+// pinFiles are the files an adapt card's session may not change: the pins
+// of factory/update.yaml at main of repo, whose lines hold the versions the
+// card's branch moves. A main with no such file has none.
+func (r *Runner) pinFiles(ctx context.Context, repo Repo) ([]string, error) {
+	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, prBase, policy.UpdatePath)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	f, _ := policy.ParseUpdateFile(raw)
+	return f.Pins, nil
 }

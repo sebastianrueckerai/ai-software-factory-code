@@ -135,7 +135,7 @@ func newTokenForgejo(t *testing.T) *tokenForgejo {
 		case r.Method == http.MethodPost && strings.HasSuffix(path, "/tokens"):
 			var body tokenRec
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			if suffix := strings.TrimPrefix(strings.TrimPrefix(body.Name, upstreamTokenPrefix), agentdocTokenPrefix); f.namespaceOf != nil && !f.namespaceOf(suffix) {
+			if suffix := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(body.Name, upstreamTokenPrefix), agentdocTokenPrefix), updateTokenPrefix); f.namespaceOf != nil && !f.namespaceOf(suffix) {
 				http.Error(w, "no namespace of this run", http.StatusConflict)
 				return
 			}

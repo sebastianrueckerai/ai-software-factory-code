@@ -1,17 +1,19 @@
 package main
 
-// upstream-bump moves the pins of the repository in its directory to the
-// newest release of their lines (internal/bump), then go.mod's govulncheck
-// tool by `go get` and the plugin's lockfile by `npm install
-// --package-lock-only --ignore-scripts`: no code of a dependency runs. It
-// writes the files and prints the pull request's text; with -result it
-// ends with the changed files and the text between two marker lines, as
-// the bump pod hands them to factoryd. -refused names a JSON object of the
-// pins the store did not take, each key's why (bump.Bump): their groups
-// stay. -only names the one group that may move (bump.Move's Group), and
-// govulncheck's module moves only with -only govulncheck or with no -only.
+// upstream-bump is the factory's own repository's update (factory/update.yaml):
+// it moves the pins of the repository in its directory to the newest release
+// of their lines (internal/bump), then go.mod's govulncheck tool by `go get`
+// and the plugin's lockfile by `npm install --package-lock-only
+// --ignore-scripts`: no code of a dependency runs. list writes the move of
+// every unit and prints each unit that moved as one JSON line with its name,
+// from and to. apply writes the move of the named units, every unit when it
+// names none, and prints the pull request's text. The file UPDATE_REFUSED
+// names, when set, is a JSON object of the pins the store did not take, each
+// key's why (bump.Bump): their units stay. govulncheck's module moves only
+// when apply names govulncheck or names none.
 //
-//	upstream-bump [-C dir] [-result] [-refused file] [-only group]
+//	upstream-bump [-C dir] list
+//	upstream-bump [-C dir] apply [unit...]
 
 import (
 	"bytes"
@@ -26,6 +28,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,25 +38,22 @@ import (
 
 func main() {
 	dir := flag.String("C", ".", "the repository's directory")
-	result := flag.Bool("result", false, "end with the changed files and the text between marker lines")
-	refusedFile := flag.String("refused", "", "a JSON object of the pins the store did not take, each key's why")
-	only := flag.String("only", "", "the one group that may move, all when empty")
 	flag.Parse()
 	var refused map[string]string
-	if *refusedFile != "" {
-		b, err := os.ReadFile(*refusedFile)
+	if f := os.Getenv("UPDATE_REFUSED"); f != "" {
+		b, err := os.ReadFile(f) // #nosec G304 G703 -- UPDATE_REFUSED is the path the factory itself sets in the update pod
 		if err == nil {
 			err = json.Unmarshal(b, &refused)
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "upstream-bump: -refused: %v\n", err)
+			fmt.Fprintf(os.Stderr, "upstream-bump: UPDATE_REFUSED: %v\n", err)
 			os.Exit(1)
 		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	w := &bump.Web{Client: &http.Client{Timeout: 10 * time.Minute}}
-	os.Exit(run(ctx, *dir, *result, refused, *only, w, command, os.Stdout, os.Stderr))
+	os.Exit(run(ctx, *dir, flag.Args(), refused, w, command, os.Stdout, os.Stderr))
 }
 
 // command runs name with args in dir, its output on stderr, and returns
@@ -70,7 +70,12 @@ func command(ctx context.Context, dir, name string, args ...string) error {
 
 var vulnRequire = regexp.MustCompile(`golang\.org/x/vuln (v\S+)`)
 
-func run(ctx context.Context, dir string, result bool, refused map[string]string, only string, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
+func run(ctx context.Context, dir string, args []string, refused map[string]string, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "list" && args[0] != "apply" || args[0] == "list" && len(args) > 1 {
+		fmt.Fprintln(stderr, "usage: upstream-bump [-C dir] list | apply [unit...]")
+		return 2
+	}
+	names := args[1:]
 	files := map[string]string{}
 	for _, p := range bump.Files {
 		b, err := os.ReadFile(filepath.Join(dir, p)) // #nosec G304 -- the repository's own files
@@ -80,14 +85,14 @@ func run(ctx context.Context, dir string, result bool, refused map[string]string
 		}
 		files[p] = string(b)
 	}
-	changed, report := bump.Bump(ctx, w, files, refused, only)
+	changed, report := bump.Bump(ctx, w, files, refused, names)
 	for p, s := range changed {
 		if err := os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644); err != nil { // #nosec G306 -- a repository file
 			fmt.Fprintf(stderr, "upstream-bump: %v\n", err)
 			return 1
 		}
 	}
-	if only == "" || only == bump.Govulncheck {
+	if len(names) == 0 || slices.Contains(names, bump.Govulncheck) {
 		if err := cmd(ctx, dir, "go", "get", "-tool", "golang.org/x/vuln/cmd/govulncheck@latest"); err != nil {
 			report.Failed = append(report.Failed, err.Error())
 		}
@@ -97,31 +102,27 @@ func run(ctx context.Context, dir string, result bool, refused map[string]string
 			report.Failed = append(report.Failed, err.Error())
 		}
 	}
-	out := bump.Result{Files: map[string]string{}}
-	for _, p := range bump.Files {
-		b, err := os.ReadFile(filepath.Join(dir, p)) // #nosec G304 -- the repository's own files
-		if err != nil {
-			fmt.Fprintf(stderr, "upstream-bump: %v\n", err)
-			return 1
-		}
-		if string(b) != files[p] {
-			out.Files[p] = string(b)
-		}
+	mod, err := os.ReadFile(filepath.Join(dir, "go.mod")) // #nosec G304 -- the repository's own file
+	if err != nil {
+		fmt.Fprintf(stderr, "upstream-bump: %v\n", err)
+		return 1
 	}
-	was, now := vulnRequire.FindStringSubmatch(files["go.mod"]), vulnRequire.FindStringSubmatch(out.Files["go.mod"])
+	was, now := vulnRequire.FindStringSubmatch(files["go.mod"]), vulnRequire.FindStringSubmatch(string(mod))
 	if was != nil && now != nil && was[1] != now[1] {
 		report.Moved = append(report.Moved, fmt.Sprintf("golang.org/x/vuln %s → %s, govulncheck's module", was[1], now[1]))
 		report.Groups = append(report.Groups, bump.Move{Group: bump.Govulncheck, From: was[1], To: now[1]})
 	}
-	out.Report = report
-	fmt.Fprint(stdout, report.Text())
-	if result {
-		enc, err := out.Encode()
-		if err != nil {
+	if args[0] == "apply" {
+		fmt.Fprint(stdout, report.Text())
+		return 0
+	}
+	fmt.Fprint(stderr, report.Text())
+	enc := json.NewEncoder(stdout)
+	for _, m := range report.Groups {
+		if err := enc.Encode(map[string]string{"name": m.Group, "from": m.From, "to": m.To}); err != nil {
 			fmt.Fprintf(stderr, "upstream-bump: %v\n", err)
 			return 1
 		}
-		fmt.Fprint(stdout, enc)
 	}
 	return 0
 }

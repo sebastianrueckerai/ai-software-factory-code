@@ -4046,6 +4046,9 @@ func TestACommitsAskAnsweredAfterTheStopLandsNothing(t *testing.T) {
 	}
 }
 
+// codePins are the pins of the code repository's factory/update.yaml.
+var codePins = []string{"upstream-images.txt", "upstream-files.txt", "Dockerfile", "Dockerfile.runner", "Dockerfile.sandbox"}
+
 // An adapt card's push may change code, a test and a build script, and
 // changes no pin file: the refusal names the file and the action. Another
 // card's pin files are none, so the same change passes for it.
@@ -4078,7 +4081,11 @@ func TestPushRuleRefusesAPinChangeOfAnAdaptCard(t *testing.T) {
 				os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)
 			}
 			head := wipCommit(t, dir, "head")
-			err := RefusePinChange(wipGit{}, PinFilesOf(Task{Source: tc.source}), dir, base, "", head)
+			var pins []string
+			if tc.source == SourceAdapt {
+				pins = codePins
+			}
+			err := RefusePinChange(wipGit{}, pins, dir, base, "", head)
 			if len(tc.want) == 0 {
 				if err != nil {
 					t.Fatalf("RefusePinChange = %v, want the rule to pass", err)

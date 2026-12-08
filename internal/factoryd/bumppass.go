@@ -13,20 +13,18 @@ import (
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/follow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
-// bumpPass is run n of routine rt, a pull-request routine of pass bump,
-// on project p, which began at started: the combined card of every
-// group's move (fileBump), and what the run's loop needs (BumpRun). The
-// run's note names the groups that moved, the groups that wait for a
-// line and the versions tried again (bumpNote). A bump that moves no
-// pin files nothing: a nil BumpRun, and the note names each refused pin
-// with why.
-func (r *Runner) bumpPass(ctx context.Context, p Project, rt policy.Routine, n int, started time.Time, loc *time.Location) (*BumpRun, string, error) {
+// updatePass is run n of routine rt, a pull-request routine of pass
+// update, on project p, which began at started: the combined card of every
+// unit's move (fileBump), and what the run's loop needs (BumpRun). The
+// run's note names the units that moved and the versions tried again
+// (bumpNote). An update that moves no unit files nothing: a nil BumpRun,
+// and the note says why.
+func (r *Runner) updatePass(ctx context.Context, p Project, rt policy.Routine, n int, started time.Time, loc *time.Location) (*BumpRun, string, error) {
 	f, err := r.fileBump(ctx, p, rt, n, "", 0, nil)
 	if err != nil || f.Skip != "" {
 		return nil, f.Skip, err
@@ -36,7 +34,7 @@ func (r *Runner) bumpPass(ctx context.Context, p Project, rt policy.Routine, n i
 		return nil, "", err
 	}
 	b := bumpBounds(rt, n, started, loc, f)
-	return &b, bumpNote(f.Moves, f.Waiting, retried(f.Moves, drops)), nil
+	return &b, bumpNote(f.Moves, retried(f.Moves, drops)), nil
 }
 
 // bumpTaskID is the task ID of run n's card of routine on project: only
@@ -47,17 +45,17 @@ func bumpTaskID(project, routine string, n int, only string) string {
 	return "t-" + hex.EncodeToString(sum[:6])
 }
 
-// fileBump files a card of run n of bump routine rt on project p, with
+// fileBump files a card of run n of update routine rt on project p, with
 // its pull request from the current main: with only "" the combined card
-// of every group's move, else the trial of group only alone, whose text
-// names combined, the combined card's pull request. It runs the lookup
-// over main's files (bumpLookup), records the moves on the card's ID
+// of every unit's move, else the trial of unit only alone, whose text
+// names combined, the combined card's pull request. It runs the update
+// over main (updateLookup), records the moves on the card's ID
 // (EventBumpFiled), commits them on the card's branch of the bot's fork,
 // opens the pull request and files its card of source bump, a FactoryPR
 // card (RunState.Bump): its run verifies the pull request and starts no
 // session. A card filed already is answered as it stands (bumpFiled), and
-// a lookup that moves nothing files nothing: Skip says why. With adapt set
-// the card is the adapt card of group only instead: the same move on its
+// an update that moves nothing files nothing: Skip says why. With adapt set
+// the card is the adapt card of unit only instead: the same move on its
 // branch, filed as an ordinary card of source adapt, whose sessions change
 // the code, with the dropped trial's checks in its text.
 func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n int, only string, combined int64, adapt *AdaptInput) (BumpFiled, error) {
@@ -70,25 +68,25 @@ func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n i
 		return f, err
 	}
 	if r.Upstream == nil {
-		return BumpFiled{}, terminalError("routine %s: the bump runs in the upstream pod, and this factoryd has none", rt.Name)
+		return BumpFiled{}, terminalError("routine %s: the update runs in the upstream pod, and this factoryd has none", rt.Name)
 	}
 	repo := p.Repo()
-	base, main, err := r.bumpMain(ctx, repo)
+	base, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+	if err != nil {
+		return BumpFiled{}, fmt.Errorf("main's head: %w", err)
+	}
+	l, err := r.updateLookup(ctx, p, base, only)
 	if err != nil {
 		return BumpFiled{}, err
 	}
-	l, err := r.bumpLookup(ctx, main, only)
-	if err != nil {
-		return BumpFiled{}, err
-	}
-	if len(l.want) == 0 {
+	if len(l.moves) == 0 {
 		skip := noMove(l.refused, l.findings)
 		if only != "" {
 			skip = "on main " + ShortSHA(base) + " " + skip
 		}
 		return BumpFiled{Skip: skip}, nil
 	}
-	f := BumpFiled{TaskID: id, Moves: l.res.Report.Groups, Waiting: l.res.Report.Waiting}
+	f := BumpFiled{TaskID: id, Moves: l.moves}
 	title, text := rt.Title, l.text()
 	if only == "" {
 		drops, err := r.Routines.BumpDrops(ctx, p.Name, rt.Name)
@@ -97,9 +95,8 @@ func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n i
 		}
 		text += triedAgain(retried(f.Moves, drops))
 	} else {
-		f.Waiting = nil
 		title = "Move " + strings.Join(bumpMovesText(f.Moves), ", ") + ", alone"
-		text = fmt.Sprintf("The checks of pull request #%d, which moved every group, failed after one re-run. This pull request moves one group alone on main %s. Its card's checks, review and approval decide it, and it merges at its turn in the merge queue. When a check still fails after one re-run, the factory closes it, and main keeps the old version.\n\n%s",
+		text = fmt.Sprintf("The checks of pull request #%d, which moved every unit, failed after one re-run. This pull request moves one unit alone on main %s. Its card's checks, review and approval decide it, and it merges at its turn in the merge queue. When a check still fails after one re-run, the factory closes it, and main keeps the old version.\n\n%s",
 			combined, ShortSHA(base), text)
 	}
 	if adapt != nil {
@@ -113,7 +110,7 @@ func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n i
 	}
 	b := SourceBriefs[source](BriefFacts{Name: oneLine(title), Of: rt.Name, Why: rt.Why})
 	if adapt == nil {
-		b.Summary = bumpSummary(l.res.Report)
+		b.Summary = updateSummary(len(l.moves))
 	}
 	b.Body = text
 	t := Task{ID: id, RiskClass: "standard", BudgetEUR: r.cfg.Policy().Document.Budget.ClampBudget(0),
@@ -138,7 +135,7 @@ func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n i
 	if err := r.forgejo.SyncFork(ctx, fork); err != nil {
 		return BumpFiled{}, err
 	}
-	changes, err := fileChanges(ctx, r.forgejo, fork, prBase, l.want, nil)
+	changes, err := fileChanges(ctx, r.forgejo, fork, prBase, l.want, l.gone)
 	if err != nil {
 		return BumpFiled{}, err
 	}
@@ -164,71 +161,80 @@ func (r *Runner) fileBump(ctx context.Context, p Project, rt policy.Routine, n i
 	return f, nil
 }
 
-// bumpMain is main's head of repo and, at it, each file of a bump and the
-// copy's scripts.
-func (r *Runner) bumpMain(ctx context.Context, repo Repo) (string, map[string][]byte, error) {
-	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
-	if err != nil {
-		return "", nil, fmt.Errorf("main's head: %w", err)
-	}
-	main := map[string][]byte{}
-	for _, path := range slices.Concat(bump.Files, upstreamScripts) {
-		if main[path], err = r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, path); err != nil {
-			return "", nil, fmt.Errorf("main's %s: %w", path, err)
-		}
-	}
-	return head, main, nil
-}
-
-// lookup is a bump's lookup with its copy into the store: the result, the
-// files it changes, the copy's findings and the pins the store lacked
-// after a copy, each with why.
+// lookup is an update with its copy into the store: the moves of the
+// units, the result, the files it changes and deletes, the copy's findings
+// and the pins the store lacked after a copy, each with why.
 type lookup struct {
-	res      bump.Result
+	moves    []Move
+	res      UpdateResult
 	want     map[string][]byte
+	gone     []string
 	findings []string
 	refused  map[string]string
 }
 
-// text is the pull request's text of l: the lookup's report and the
-// lines the copy could not copy.
+// text is the pull request's text of l: the apply command's text, the
+// moves when it printed none, and the lines the copy could not copy.
 func (l lookup) text() string {
-	text := strings.TrimSpace(l.res.Report.Text())
+	text := strings.TrimSpace(l.res.Text)
+	if text == "" {
+		text = "The update moves:\n- " + strings.Join(bumpMovesText(l.moves), "\n- ")
+	}
 	if len(l.findings) > 0 {
 		text += "\n\nThe copy into the store before the checks could not copy:\n- " + strings.Join(l.findings, "\n- ")
 	}
 	return text
 }
 
-// bumpLookup runs the lookup in the bump pod over main, main's files (bumpMain),
-// for every group or only the one group only names (bump.Bump), then copies
-// what it adds into the store, before any pull request starts the checks,
-// and asks the store for each new pin. A group moves only when the store
-// holds the copy of each of its new pins: a pin the store lacks is refused,
-// and the lookup runs again without it, which holds its group. A copy that
-// fails as a whole, or a store that still lacks a new pin after bumpRounds
-// lookups, moves nothing. A lookup that changes no file is no move: want
-// is empty.
-func (r *Runner) bumpLookup(ctx context.Context, main map[string][]byte, only string) (lookup, error) {
-	files := map[string][]byte{}
-	for _, path := range bump.Files {
-		files[path] = main[path]
+// updateLookup runs p's update in the update pod over main's head: its
+// factory/update.yaml there, the list command, then the apply command for
+// every unit or only the one unit only names, in p's default image. Its
+// moves are the listed units, the one only names alone. When main holds
+// upstream-images.txt, the factory's store copies what the update adds
+// before any pull request starts the checks, and answers for each new
+// pin. A unit moves only when the store holds the copy of each of its new
+// pins: a pin the store lacks is refused, and the update runs again with
+// it in UPDATE_REFUSED, which holds its unit. A copy that fails as a whole,
+// or a store that still lacks a new pin after bumpRounds runs, moves
+// nothing. An update that lists no unit or changes no file moves nothing.
+func (r *Runner) updateLookup(ctx context.Context, p Project, head, only string) (lookup, error) {
+	repo := p.Repo()
+	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, policy.UpdatePath)
+	if errors.Is(err, ErrNotFound) {
+		return lookup{}, terminalError("main %s of %s holds no %s, which names the update's list and apply commands and the hosts they reach: a pull request adds it, and the project's template brings one", ShortSHA(head), repo, policy.UpdatePath)
+	}
+	if err != nil {
+		return lookup{}, fmt.Errorf("main's %s: %w", policy.UpdatePath, err)
+	}
+	file, findings := policy.ParseUpdateFile(raw)
+	if len(findings) > 0 {
+		return lookup{}, terminalError("%s at main %s: %s", policy.UpdatePath, ShortSHA(head), strings.Join(findings, "; "))
+	}
+	main, err := r.storeInputs(ctx, repo, head)
+	if err != nil {
+		return lookup{}, err
+	}
+	image, _, err := r.taskImage(ctx, Task{Repository: p.Repository})
+	if err != nil {
+		return lookup{}, err
+	}
+	run := UpdateRun{Repo: repo, URL: r.repoURL(repo), Commit: head, Image: image, File: file}
+	if only != "" {
+		run.Names = []string{only}
 	}
 	l := lookup{refused: map[string]string{}}
 	for round := 1; ; round++ {
-		var err error
-		if l.res, err = r.Upstream.Bump(ctx, files, l.refused, only); err != nil {
+		run.Refused = l.refused
+		if l.res, err = r.Upstream.Update(ctx, run); err != nil {
 			return lookup{}, err
 		}
-		l.want = map[string][]byte{}
-		if len(l.res.Files) == 0 {
-			return l, nil
+		l.moves = slices.DeleteFunc(l.res.Units, func(m Move) bool { return only != "" && m.Group != only })
+		l.want, l.gone = l.res.Files, l.res.Gone
+		if len(l.want)+len(l.gone) == 0 {
+			l.moves = nil
 		}
-		for path, s := range l.res.Files {
-			if !slices.Contains(bump.Files, path) {
-				return lookup{}, terminalError("the bump pod handed back %s, which is no file of a bump", path)
-			}
-			l.want[path] = []byte(s)
+		if len(l.moves) == 0 || main == nil {
+			return l, nil
 		}
 		got, err := r.copyBump(ctx, main, l.want)
 		if err != nil {
@@ -247,38 +253,44 @@ func (r *Runner) bumpLookup(ctx context.Context, main map[string][]byte, only st
 			return l, nil
 		}
 		if round == bumpRounds {
-			return lookup{}, terminalError("after the copy into the store of each of %d lookups the store lacks a new pin, so no group moves: %s", bumpRounds, refusals(lacks, l.findings))
+			return lookup{}, terminalError("after the copy into the store of each of %d runs of the update the store lacks a new pin, so no unit moves: %s", bumpRounds, refusals(lacks, l.findings))
 		}
 		maps.Copy(l.refused, lacks)
 	}
 }
 
-// bumpSummary is the summary of a bump's card: how many pins moved, that
-// no agent works on it, and each pin the lookup could not resolve.
-func bumpSummary(r bump.Report) string {
-	pins := fmt.Sprintf("%d pins", len(r.Moved))
-	if len(r.Moved) == 1 {
-		pins = "1 pin"
-	}
-	s := "The factory's lookup moved " + pins + " in this card's pull request. Its checks and review judge it, and no agent works on it. When a check still fails after one re-run, the factory closes the pull request."
-	if len(r.Failed) > 0 {
-		names := make([]string, len(r.Failed))
-		for i, f := range r.Failed {
-			name, _, _ := strings.Cut(f, ": ")
-			names[i], _, _ = strings.Cut(name, "@")
+// storeInputs are main's files at head the copy into the store reads:
+// the lists, the inputs of the Go module and npm tarballs and the copy's
+// scripts. They are nil when main holds no upstream-images.txt: the store
+// copies nothing of such a project.
+func (r *Runner) storeInputs(ctx context.Context, repo Repo, head string) (map[string][]byte, error) {
+	main := map[string][]byte{}
+	for _, path := range slices.Concat(upstreamHeadFiles, upstreamScripts) {
+		b, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, path)
+		if errors.Is(err, ErrNotFound) && path == upstreamImagesPath {
+			return nil, nil
 		}
-		s += " Not resolved, kept as they were: " + strings.Join(names, ", ") + "."
+		if err != nil {
+			return nil, fmt.Errorf("main's %s: %w", path, err)
+		}
+		main[path] = b
 	}
-	return textutil.Truncate(s, summaryMax)
+	return main, nil
 }
 
-// bumpRounds bounds the lookups of one bump: the first, and one more when
-// the store lacks a new pin after the first copy. The second lookup holds
-// the groups of the refused pins, and its copy finds every other new pin
+// updateSummary is the summary of an update's card: how many units moved,
+// and that no agent works on it.
+func updateSummary(units int) string {
+	return "The factory's update moved " + textutil.Plural(units, "unit", "units") + " in this card's pull request. Its checks and review judge it, and no agent works on it. When a check still fails after one re-run, the factory closes the pull request."
+}
+
+// bumpRounds bounds the runs of one update: the first, and one more when
+// the store lacks a new pin after the first copy. The second run holds
+// the units of the refused pins, and its copy finds every other new pin
 // in the store already.
 const bumpRounds = 2
 
-// copyBump copies into the store what the bump's files add, before its
+// copyBump copies into the store what the update's files add, before its
 // pull request starts the checks, with main's scripts, and returns the
 // lines the copy could not make.
 func (r *Runner) copyBump(ctx context.Context, main, want map[string][]byte) ([]string, error) {
@@ -293,7 +305,7 @@ func (r *Runner) copyBump(ctx context.Context, main, want map[string][]byte) ([]
 }
 
 // uncopied are the new pins of want that the store lacks after the copy,
-// by their keys in a bump (bump.Bump), each with why. The store answers
+// by their keys in UPDATE_REFUSED, each with why. The store answers
 // for each one (Runner.storeHolds), and a store that does not answer
 // fails the run.
 func (r *Runner) uncopied(ctx context.Context, main, want map[string][]byte) (map[string]string, error) {
@@ -313,7 +325,7 @@ func (r *Runner) uncopied(ctx context.Context, main, want map[string][]byte) (ma
 }
 
 // newPins are the pins of want's lists that main's lists lack, by their
-// keys in a bump (bump.Bump), an image line's reference and a file's store
+// keys in UPDATE_REFUSED, an image line's reference and a file's store
 // path, each with its copy in the store.
 func newPins(main, want map[string][]byte) map[string]follow.Target {
 	targets := func(files map[string][]byte) map[string]follow.Target {
@@ -350,11 +362,11 @@ func refusals(refused map[string]string, findings []string) string {
 	return s
 }
 
-// noMove is the note of a bump that moved no pin: the pins the store
-// lacked after the copy, whose groups stay, with why.
+// noMove is the note of an update that moved no unit: the pins the store
+// lacked after the copy, whose units stay, with why.
 func noMove(refused map[string]string, findings []string) string {
 	if len(refused) == 0 {
-		return "no pin moved"
+		return "no unit moved"
 	}
-	return "no pin moved. The store lacks these new pins after the copy, so their groups stay: " + refusals(refused, findings) + "."
+	return "no unit moved. The store lacks these new pins after the copy, so their units stay: " + refusals(refused, findings) + "."
 }
