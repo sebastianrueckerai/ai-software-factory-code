@@ -119,10 +119,21 @@ func run(ctx context.Context, dir string, args []string, refused map[string]stri
 	fmt.Fprint(stderr, report.Text())
 	enc := json.NewEncoder(stdout)
 	for _, m := range report.Groups {
-		if err := enc.Encode(map[string]string{"name": m.Group, "from": m.From, "to": m.To}); err != nil {
+		if err := enc.Encode(listLine(m)); err != nil {
 			fmt.Fprintf(stderr, "upstream-bump: %v\n", err)
 			return 1
 		}
 	}
 	return 0
+}
+
+// listLine is unit m's line of the list: its name, from and to, and the
+// packages it moves as OSV names them. Group go moves go.mod's toolchain,
+// so the Go standard library.
+func listLine(m bump.Move) map[string]any {
+	line := map[string]any{"name": m.Group, "from": m.From, "to": m.To}
+	if m.Group == bump.GoGroup {
+		line["packages"] = []map[string]string{{"ecosystem": "Go", "name": "stdlib"}}
+	}
+	return line
 }

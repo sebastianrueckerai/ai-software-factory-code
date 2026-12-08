@@ -158,7 +158,10 @@ decide which unit lands, and no model works on the update:
   keeps `factory/update.yaml` at the root of its repository, and its
   template brings one. It names two commands and the hosts they reach.
   `list` writes the move of every unit it can move and prints each moved
-  unit as one JSON line: `{"name": ..., "from": ..., "to": ...}`. `apply
+  unit as one JSON line: `{"name": ..., "from": ..., "to": ...}`. A line
+  may add `packages`, the packages the unit moves as OSV names them, such
+  as `[{"ecosystem": "Go", "name": "stdlib"}]`: the daily scan starts
+  `apply` for the unit when it finds a vulnerability in one of them. `apply
   <unit>...` writes the move of the named units, of every unit when it
   names none, with the lock files, and prints the pull request's text.
   `egress` lists the hosts both reach on 443, and a `*` stands inside one
