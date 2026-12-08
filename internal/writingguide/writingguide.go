@@ -17,9 +17,6 @@ const (
 // planner's and the delta planner's.
 const CardBriefLine = "markdown: what to build and how it is checked"
 
-// AskWhyLine is the schema text of the console chat's escalate why.
-const AskWhyLine = "why the question comes up now and what waiting for the answer costs"
-
 // EscalateReasonLine is the schema text of the session tool's escalate
 // reason, the story the escalate skill asks for.
 const EscalateReasonLine = "the story in three short lines: what was planned, what happened with its numbers and exact error text, and what is left"

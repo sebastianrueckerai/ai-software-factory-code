@@ -260,12 +260,13 @@ const (
 	ResolvedWithdrawn = -2
 )
 
-// FixtureFace is the substrings a human case's ask, why and recommendation
-// hold.
+// FixtureFace is the substrings a human case's ask, why, recommendation
+// and the reason its story quotes hold.
 type FixtureFace struct {
 	Ask            string `json:"ask"`
 	Why            string `json:"why"`
 	Recommendation string `json:"recommendation"`
+	Reason         string `json:"reason,omitempty"`
 }
 
 // LoadFixture reads the fixture at path and refuses a field the format

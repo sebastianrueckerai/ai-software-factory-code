@@ -1123,11 +1123,6 @@ type ApprovalRequest struct {
 	DecidedAt    *time.Time
 	DecisionNote string
 	CreatedAt    time.Time
-	// Brief and Detail are the card's LLM-written brief and its plain
-	// language detail (brief.go), empty until its writer files them.
-	Brief      string
-	Detail     string
-	BriefError string
 }
 
 // FactoryDecider is decided_by for the factory's own decisions.
@@ -3415,14 +3410,14 @@ func (s *PGStore) NewestApproval(ctx context.Context, taskID, kind string) (Appr
 // approvalColumns are an approval request's columns, in scanApproval's
 // order.
 const approvalColumns = `id, kind, task_id, project, COALESCE(pr_number, 0), spec, reason, monthly_eur::float8,
-	status, decided_by, decided_at, decision_note, created_at, brief, detail, brief_error`
+	status, decided_by, decided_at, decision_note, created_at`
 
 // scanApproval reads one row of approvalColumns.
 func scanApproval(row interface{ Scan(...any) error }) (ApprovalRequest, error) {
 	var a ApprovalRequest
 	var spec []byte
 	err := row.Scan(&a.ID, &a.Kind, &a.TaskID, &a.Project, &a.PRNumber, &spec, &a.Reason, &a.MonthlyEUR,
-		&a.Status, &a.DecidedBy, &a.DecidedAt, &a.DecisionNote, &a.CreatedAt, &a.Brief, &a.Detail, &a.BriefError)
+		&a.Status, &a.DecidedBy, &a.DecidedAt, &a.DecisionNote, &a.CreatedAt)
 	a.Spec = spec
 	return a, err
 }

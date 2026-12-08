@@ -78,7 +78,22 @@ resources page, a period that recurs and no instant.
   screening, a plan's proof writing) is no card: while it runs
   its card's state reads screening or writing the proofs, its ask
   is a page of its card's asks in Needs you, and the card's life lists
-  it with its result. A finished helper task is in no column. htmx
+  it with its result. A finished helper task is in no column. A card
+  that needs a human reads in three levels that one model step, the card
+  editor, writes for each ask of a case at the human: a headline of one
+  sentence of at most 110 characters in the question's place, with no
+  why line under it; what the card spent in how many sessions; a summary
+  of at most three sentences in the summary's place; one sentence under
+  each answer's button that says what the answer causes; and the
+  detail, in the fold "The detail", which a card with an empty detail
+  does not show. The texts of the steps before it stand whole in folds
+  under their writer's name. factoryd checks the editor's answer at the
+  call: the lengths, one sentence for the headline and each effect, at
+  most three for the summary, one effect for each answer, no sum of
+  money below the headline, and no sentence in two levels. Until the
+  editor has written the newest ask, or when its call failed
+  (`edit_failed` in the event log), the card shows the text code
+  composed for the case's kind. htmx
   polls `/board` every 10 s. Above the columns the board names the
   configuration version factoryd runs with its commit, linked to the
   commit's tree in the infra repository, as `/policy` shows it. A card

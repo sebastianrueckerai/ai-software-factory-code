@@ -296,20 +296,23 @@ func TestAPlansCaseHoldsItsApprovalOnce(t *testing.T) {
 }
 
 // Every text the face reads is scrubbed: URL userinfo and a bearer value
-// come out masked in the writer's story, the recommendation the ask
-// carries and the ask's info, which the opened card shows.
+// come out masked in the card editor's summary and detail, the
+// recommendation the ask carries and the ask's info, which the opened card
+// shows.
 func TestCaseFaceMasksEveryTextItReads(t *testing.T) {
 	const url, bearer = "https://user:pass@git.example/x", "Authorization: Bearer abc123def456ghi789jkl012mno345"
 	r := newRig(t)
 	seatCases(r)
-	r.openCases["t-a"][2].Brief = "It failed pulling " + url + ". It sent " + bearer + "."
-	r.caseAsks = map[int64]factoryd.CaseAsk{3: {At: time.Now().Add(-time.Hour), Detail: map[string]any{
+	at := time.Now().Add(-time.Hour)
+	r.openCases["t-a"][2].Edit = &factoryd.CardEdit{Headline: "The fetch of the mirror failed.", Summary: "It failed pulling " + url + ".",
+		Detail: "It sent " + bearer + ".", AskAt: at}
+	r.caseAsks = map[int64]factoryd.CaseAsk{3: {At: at, Detail: map[string]any{
 		"info":           "The log says " + url + " and " + bearer,
 		"recommendation": "close: the fetch of " + url + " sent " + bearer, "recommended_by": "the factory agent",
 		"preselected": map[string]any{"action": "close"}}}}
 	ck, _ := r.loggedIn(t)
 	drawer := getAs(r, ck, "/cards/t-a/drawer?tab=overview&case=t-a:3", false).Body.String()
-	for _, want := range []string{"It failed pulling", "close: the fetch of", "The log says"} {
+	for _, want := range []string{"It failed pulling", "It sent", "close: the fetch of", "The log says"} {
 		if !strings.Contains(drawer, want) {
 			t.Fatalf("the opened card lacks %q:\n%s", want, drawer)
 		}
@@ -471,21 +474,38 @@ func TestCaseFaceScrubsTheQuestionAndNamesTheRecommendationsWriter(t *testing.T)
 	}
 }
 
-// The opened card shows the case writer's two lines in its story, masked,
-// beside the numbers the card composes, and the ask's info beside them.
-func TestCaseFaceShowsTheBriefMasked(t *testing.T) {
+// The opened card shows the card editor's levels, masked: the headline as
+// the question with no why line under it, what the card spent in how many
+// sessions as the story, the
+// summary in the summary's place, each choice's effect sentence beside its
+// button and the detail in its fold, and the ask's info beside them.
+func TestCaseFaceShowsTheEditMasked(t *testing.T) {
 	const url, bearer = "https://user:pass@git.example/x", "Authorization: Bearer abc123def456ghi789jkl012mno345"
 	r := newRig(t)
 	seatCases(r)
-	r.openCases["t-a"][2].Brief = "The fetch of " + url + " sent " + bearer + "."
-	r.openCases["t-a"][2].BriefDetail = "Another session fixes both findings."
-	r.caseAsks = map[int64]factoryd.CaseAsk{3: {At: time.Now().Add(-time.Hour), Detail: map[string]any{"info": "the digest's info"}}}
+	at := time.Now().Add(-time.Hour)
+	ask := factoryd.CaseAsk{At: at, Detail: map[string]any{"info": "the digest's info"}}
+	r.caseAsks = map[int64]factoryd.CaseAsk{3: ask}
+	c := &r.openCases["t-a"][2]
+	c.Facts = map[string]any{"spent_eur": 0.48, "budget_eur": 2.0, "attempts": 1}
+	t1, _, _ := r.tasks.Task(t.Context(), c.TaskID)
+	offers := factoryd.CaseFace(*c, t1, ask).Offers
+	if len(offers) == 0 {
+		t.Fatal("case 3 offers no choice")
+	}
+	c.Edit = &factoryd.CardEdit{Headline: "The mirror fetch failed twice on the same host.", Summary: "The fetch of " + url + " sent " + bearer + ".",
+		Effects: map[string]string{offers[0].Value: "A new session tries the fetch once more."}, Detail: "Another session fixes both findings.", AskAt: at}
 	ck, _ := r.loggedIn(t)
 	drawer := getAs(r, ck, "/cards/t-a/drawer?tab=overview&case=t-a:3", false).Body.String()
-	for _, want := range []string{`<li>No <span class="term">session</span> has run on this card. The fetch of`, "<li>Another session fixes both findings. All of its work is still to do.</li>", "<p>the digest's info</p>"} {
+	for _, want := range []string{`<p class="o-question">The mirror fetch failed twice on the same host.</p>`,
+		`<li>It spent 0.48 of 2.00 EUR in 1 <span class="term">session</span>.</li>`, `<p class="o-summary">The fetch of `,
+		"A new session tries the fetch once more.", `<summary>The detail</summary>`, "Another session fixes both findings.", "<p>the digest's info</p>"} {
 		if !strings.Contains(drawer, want) {
 			t.Errorf("the opened card lacks %q:\n%s", want, drawer)
 		}
+	}
+	if strings.Contains(drawer, `class="o-askwhy"`) {
+		t.Errorf("the opened card shows a why line under the headline:\n%s", drawer)
 	}
 	for _, leak := range []string{"user:pass", "abc123def456"} {
 		if strings.Contains(drawer, leak) {

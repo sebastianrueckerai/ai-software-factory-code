@@ -15,7 +15,7 @@ import (
 
 // directSteps are the steps that call a model with a system text.
 var directSteps = []string{
-	"checkin-gate", "checkin-session", "checkin-dead", "case-checkin", "case-brief-writer", "brief-writer",
+	"checkin-gate", "checkin-session", "checkin-dead", "case-checkin", "card-editor",
 	"model-review", "model-review-part", "security-audit", "security-audit-part",
 	"gate-supervisor", "delta-planner", "holdout-proposer", "judgement", "answer-screener", "plan-namer",
 	"follow-liveness", "project-agent", "title", "compact", "research",
@@ -428,10 +428,14 @@ func lacks(t *testing.T, step string, banned ...string) {
 	}
 }
 
-// The case brief writer writes two lines a human reads on the card, and no
-// form: the answer's fields say the lines.
-func TestCaseBriefWriterCarriesNoForm(t *testing.T) {
-	lacks(t, "case-brief-writer", lineFormSentence, "The story has three short lines:")
+// The card editor carries the form card and no other: its own reader, its
+// levels and its rules.
+func TestCardEditorCarriesTheCardForm(t *testing.T) {
+	lacks(t, "card-editor", lineFormSentence)
+	card, _ := writingguide.Form("card")
+	if p := built(t, "card-editor"); !strings.Contains(p.Standing(), card) {
+		t.Errorf("the card editor's prompt lacks the form card:\n%s", p.Standing())
+	}
 }
 
 // The delta planner's prompt spells no bound of the brief and no rule on
@@ -512,12 +516,13 @@ func TestProjectAgentKeepsItsForms(t *testing.T) {
 	}
 }
 
-// Exactly six profiles list a form, and the six names are the forms' own:
-// the chat to the project agent and the human responder, the finding to the
-// review and its part, the line to the case check-in and the gate
-// supervisor, and no other form exists: the card fields' lines live in the
-// fields' schema, the delta planner's and the planner's alike.
-func TestSixStepsCarryAForm(t *testing.T) {
+// Exactly seven profiles list a form, and the seven names are the forms'
+// own: the chat to the project agent and the human responder, the finding
+// to the review and its part, the line to the case check-in and the gate
+// supervisor, the card to the card editor, and no other form exists: the
+// card fields' lines live in the fields' schema, the delta planner's and
+// the planner's alike.
+func TestSevenStepsCarryAForm(t *testing.T) {
 	want := map[string][]string{
 		"project-agent":           {"chat"},
 		"message-responder-human": {"chat"},
@@ -525,6 +530,7 @@ func TestSixStepsCarryAForm(t *testing.T) {
 		"model-review-part":       {"finding"},
 		"case-checkin":            {"line"},
 		"gate-supervisor":         {"line"},
+		"card-editor":             {"card"},
 	}
 	got := map[string][]string{}
 	for _, p := range prompts.Profiles() {
@@ -540,8 +546,8 @@ func TestSixStepsCarryAForm(t *testing.T) {
 			t.Errorf("step %s: forms %q, want %q", step, got[step], forms)
 		}
 	}
-	if !slices.Equal(writingguide.FormNames, []string{"chat", "line", "finding"}) {
-		t.Errorf("FormNames = %q, want chat, line and finding", writingguide.FormNames)
+	if !slices.Equal(writingguide.FormNames, []string{"chat", "line", "finding", "card"}) {
+		t.Errorf("FormNames = %q, want chat, line, finding and card", writingguide.FormNames)
 	}
 	for _, name := range []string{"ask", "title", "why", "summary", "brief"} {
 		if _, ok := writingguide.Form(name); ok {

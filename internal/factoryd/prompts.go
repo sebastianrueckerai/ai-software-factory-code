@@ -45,16 +45,14 @@ func init() {
 	prompts.RegisterFacts("judgement", judgementText)
 	prompts.RegisterFacts("answer", answerSystem)
 	prompts.RegisterFacts("sizing", sizingText)
-	prompts.RegisterFacts("brief", briefPrompt)
-	prompts.RegisterFacts("case-brief", caseBriefPrompt)
+	prompts.RegisterFacts("card-edit", cardEditPrompt)
 
 	checkin := []string{"factoryd.(*Runner).runCheckin"}
 	prompts.RegisterStep("checkin-gate", checkin, "")
 	prompts.RegisterStep("checkin-session", checkin, "")
 	prompts.RegisterStep("checkin-dead", checkin, "")
 	prompts.RegisterStep("case-checkin", []string{"factoryd.(*Runner).rung1Converse"}, "")
-	prompts.RegisterStep("case-brief-writer", []string{"factoryd.(*BriefWriter).askCase"}, caseBriefFacts{})
-	prompts.RegisterStep("brief-writer", []string{"factoryd.(*BriefWriter).ask"}, briefKind{ApprovalResource})
+	prompts.RegisterStep("card-editor", []string{"factoryd.(*CardEditor).ask"}, cardEditFacts{Refused: true})
 	review := []string{"factoryd.(*Runner).ModelReview"}
 	prompts.RegisterStep("model-review", review, reviewFacts{Gates: GateResults{ChecksPassed: true}})
 	prompts.RegisterStep("model-review-part", review, reviewFacts{Part: true})

@@ -8,9 +8,9 @@ import (
 //go:embed forms
 var formFiles embed.FS
 
-// FormNames are the three form names: a writing job's own short form of
+// FormNames are the four form names: a writing job's own short form of
 // the guide, the guide's rules its text can break and the job's own.
-var FormNames = []string{"chat", "line", "finding"}
+var FormNames = []string{"chat", "line", "finding", "card"}
 
 var formTexts = func() map[string]string {
 	m := map[string]string{}

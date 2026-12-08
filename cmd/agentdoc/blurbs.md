@@ -24,8 +24,7 @@ changes.
 - holdout-proposer: Proposes the hold-out criteria the finished work is judged by. The session that writes the work does not see them.
 - proof-judgment: Judges, once the prover's tests are stored, whether the plan's cards can make each test pass. A criterion they cannot meet goes back to the planner, a hold-out to the project agent.
 - answer-screener: Screens a late answer from the issue's author before it changes the card.
-- brief-writer: Writes the brief of a resource request or a plan approval, the requests no case carries.
-- case-brief-writer: Reads a Needs-you case from its record and writes the background and the grounds of the recommendation for a human who opens it cold.
+- card-editor: Writes the text of a card that needs a human: a headline, a summary, one sentence for each choice that says what the choice causes, and the detail. It reads the case's facts and the text of each step before it.
 - plan-namer: Names a plan in a few words when its first revision files. One cheap call, asked again while the name does not hold.
 - title: Names a chat thread from its first message. One cheap call.
 - digest: Summarises one file a session names under the session's ask, for its digest tool. One cheap call, and no system prompt.

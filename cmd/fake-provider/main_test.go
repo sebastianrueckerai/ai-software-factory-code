@@ -176,7 +176,7 @@ func TestCanned(t *testing.T) {
 	holds[factoryd.NameAnswer](t, "name")
 	holds[factoryd.JudgementAnswer](t, "reason,verdict")
 	holds[factoryd.ReviewAnswer](t, "claims,findings,strict_improvement,summary,verdict")
-	holds[factoryd.BriefAnswer](t, "brief,detail")
+	holds[factoryd.CardEditAnswer](t, "detail,effects,headline,summary")
 	holds[answers.MapAnswer](t, "file_map")
 	holds[answers.SpecAnswer](t, "file_spec")
 	holds[answers.CriteriaAnswer](t, "file_criteria")

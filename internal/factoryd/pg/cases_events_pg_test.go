@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
 // askAgent records an agent's ask as Escalate writes it.
@@ -483,8 +485,8 @@ func TestUndecideApprovalReopensTheMergeCaseItsDecisionResolved(t *testing.T) {
 	if err := s.SetCaseWake(ctx, c.ID, 0, []string{"approval_decided"}, &past); err != nil {
 		t.Fatalf("SetCaseWake: %v", err)
 	}
-	if err := s.SetCaseBrief(ctx, c.ID, "the brief before the undo", "grounds"); err != nil {
-		t.Fatalf("SetCaseBrief: %v", err)
+	if err := s.SetCaseEdit(ctx, c.ID, factoryd.CardEdit{Headline: "the edit before the undo", Summary: "grounds"}); err != nil {
+		t.Fatalf("SetCaseEdit: %v", err)
 	}
 	if err := s.DecideApproval(ctx, id, ApprovalMerge, "approved", "sebastian", ConsoleApproved); err != nil {
 		t.Fatalf("DecideApproval: %v", err)
@@ -493,8 +495,8 @@ func TestUndecideApprovalReopensTheMergeCaseItsDecisionResolved(t *testing.T) {
 		t.Fatalf("UndecideApproval: %v", err)
 	}
 	got := onlyOpenCase(t, s)
-	if got.Brief != "" || got.BriefDetail != "" {
-		t.Fatalf("the undone case keeps its brief %q / %q; want it cleared for the writer", got.Brief, got.BriefDetail)
+	if got.Edit != nil {
+		t.Fatalf("the undone case keeps its edit %+v; want it cleared for the editor", got.Edit)
 	}
 	if got.ID != c.ID || got.Status != CaseOpen || got.Resolution != nil || got.ResolvedAt != nil {
 		t.Fatalf("undone merge case = %+v, resolution %+v; want case %d open, unresolved", got, got.Resolution, c.ID)

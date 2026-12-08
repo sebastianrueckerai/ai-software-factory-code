@@ -1116,8 +1116,9 @@ func TestAnEscalationStoredBeforeItsFactsShowsItsStopAsItStands(t *testing.T) {
 // The door checks an escalation's question, and a request for
 // information's question and needs, as the fields of an ask. On the last
 // try the words pass as written, and only the field that still broke a
-// rule is named: the face marks that field alone, the why line stays the
-// kind's own, and the reason stands whole in the story.
+// rule is named: the story quotes that field whole and marks it, the ask
+// and the why line stay the kind's own, and the reason stands whole in the
+// story.
 func TestAnEscalationsDoorNamesTheFieldItPassedUnchecked(t *testing.T) {
 	task := Task{ID: "t-why", Repository: "sf/ai-software-factory-code", Kind: "agent", Status: "running", Track: policy.TrackDirect, IssueNumber: 5}
 	r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
@@ -1147,9 +1148,11 @@ func TestAnEscalationsDoorNamesTheFieldItPassedUnchecked(t *testing.T) {
 		t.Fatalf("a question of two asks passed %v, want the question alone", unchecked)
 	}
 	two.Unchecked = []string{"question"}
-	if face := faceOf(CaseAgentEscalate, two); face.Ask != "The agent's question, unchecked: Park it?" ||
+	if face := faceOf(CaseAgentEscalate, two); face.Ask != "The agent asked a question it cannot answer alone. How should it go on?" ||
+		face.Story.Happened != "The agent asks, unchecked: Fund it? Park it?" ||
 		face.Why != "The agent stopped because it needs a decision only a human can make." || face.Story.Reason != "The agent's reason: The issue names none." {
-		t.Fatalf("ask %q, why %q, reason %q: want the question marked unchecked alone, the kind's why line and the reason whole", face.Ask, face.Why, face.Story.Reason)
+		t.Fatalf("ask %q, happened %q, why %q, reason %q: want the kind's ask, the question whole and marked unchecked in the story, the kind's why line and the reason whole",
+			face.Ask, face.Story.Happened, face.Why, face.Story.Reason)
 	}
 	// An escalation's reason is its story: the door reads it for nothing,
 	// so three lines pass on the first try with no field unchecked, and

@@ -1,0 +1,1 @@
+{"headline": "The load test's plan waits for a human to confirm its three cards.", "summary": "The plan adds the load file and a second timestamp line in it. A human confirms a plan before its cards start.", "effects": ["The three cards start, and the criterion runs on the merged result.", "The planner writes the plan again with your notes."], "detail": ""}

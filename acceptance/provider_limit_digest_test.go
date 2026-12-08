@@ -189,18 +189,18 @@ func plFrozenVersion(r *parkRig) policy.Tree {
 	return tree
 }
 
-// TestBriefWakeAtReset: the compiled gateway beside the park rig on one
-// database. The brief writer's first call on the project's chat task
+// TestEditWakeAtReset: the compiled gateway beside the park rig on one
+// database. The card editor's first call on the project's chat task
 // reaches the provider, which names a reset an hour out: the gateway
-// freezes the class and answers the named refusal, and the writer records
-// exactly one brief_failed row carrying the reset and sets the case's wake
+// freezes the class and answers the named refusal, and the editor records
+// exactly one edit_failed row carrying the reset and sets the case's wake
 // to the reset plus its two-minute margin. The monitor's case-wake pass at
-// that wake wakes the case; the writer's next call is answered by the hold
+// that wake wakes the case; the editor's next call is answered by the hold
 // itself, no provider call, and records no second row; a pass a second
 // before the wake leaves the case asleep. A check-in for the card inside
 // the same hold is refused with the reset, and the not-run record such a
-// refusal leaves raises no flag. [brief_wakes_at_reset]
-func TestBriefWakeAtReset(t *testing.T) {
+// refusal leaves raises no flag. [edit_wakes_at_reset]
+func TestEditWakeAtReset(t *testing.T) {
 	r := newParkRig(t)
 	ctx := context.Background()
 	v, _, err := r.store.RecordPolicy(ctx, "c-frozen", plFrozenVersion(r))
@@ -229,7 +229,7 @@ func TestBriefWakeAtReset(t *testing.T) {
 		resetAt.Add(8*time.Hour).Format("2006-01-02 15:04:05")+`"}}`, nil)
 
 	// the card frozen on the class: its session refused 40 minutes ago,
-	// a case rung 2 handed to the human, waiting for its brief
+	// a case rung 2 handed to the human, waiting for its edit
 	start := time.Now().Add(-time.Hour)
 	plRunningCard(t, r, "t-brief", 41, start)
 	refusedAt := start.Add(20 * time.Minute)
@@ -248,11 +248,11 @@ func TestBriefWakeAtReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	model := &factoryd.SupervisorModel{GatewayURL: gw.URL, Token: "factoryd-token", Budget: factoryd.TokenBudget{AnswerTokens: 512, HeadroomTokens: 512}}
-	w := &factoryd.BriefWriter{Store: r.store, CardDigest: r.runner.CardDigest, Current: func() policy.Version { return v }, Model: model}
+	w := &factoryd.CardEditor{Store: r.store, CardDigest: r.runner.CardDigest, Current: func() policy.Version { return v }, Model: model}
 	rows := func() (n int, backoff float64, why string) {
 		t.Helper()
 		if err := r.store.DB().QueryRowContext(ctx, `SELECT count(*), COALESCE(min((detail->>'backoff_s')::float8), 0), COALESCE(min(detail->>'error'), '')
-			FROM events WHERE kind = $1 AND (detail->>'case')::bigint = $2`, factoryd.EventBriefFailed, c.ID).Scan(&n, &backoff, &why); err != nil {
+			FROM events WHERE kind = $1 AND (detail->>'case')::bigint = $2`, factoryd.EventEditFailed, c.ID).Scan(&n, &backoff, &why); err != nil {
 			t.Fatal(err)
 		}
 		return n, backoff, why
@@ -277,11 +277,11 @@ func TestBriefWakeAtReset(t *testing.T) {
 		t.Fatalf("provider calls %v, want the one the hold armed on", calls)
 	}
 	if n, backoff, why := rows(); n != 1 || backoff < 3650 || backoff > 3670 || why != "the class is frozen until "+reset.Format(time.RFC3339) {
-		t.Fatalf("brief_failed rows = %d, backoff_s %v, error %q; want one row naming the reset %s, the seconds to it (about 3660)", n, backoff, why, reset.Format(time.RFC3339))
+		t.Fatalf("edit_failed rows = %d, backoff_s %v, error %q; want one row naming the reset %s, the seconds to it (about 3660)", n, backoff, why, reset.Format(time.RFC3339))
 	}
-	wokeAt("the frozen brief")
-	if cases, err := r.store.BrieflessCases(ctx, 5); err != nil || len(cases) != 0 {
-		t.Fatalf("BrieflessCases inside the freeze = %v, %v; want none: the pass waits at the case's wake", cases, err)
+	wokeAt("the frozen edit")
+	if cases, err := r.store.UneditedCases(ctx, 5); err != nil || len(cases) != 0 {
+		t.Fatalf("UneditedCases inside the freeze = %v, %v; want none: the pass waits at the case's wake", cases, err)
 	}
 
 	// the case-wake pass a second before the wake leaves the case asleep;
@@ -299,8 +299,8 @@ func TestBriefWakeAtReset(t *testing.T) {
 	if woken, err := r.store.CaseByID(ctx, c.ID); err != nil || woken.NextWakeAt != nil || woken.Status != factoryd.CaseAtHuman {
 		t.Fatalf("the case-wake pass left the frozen case = %+v, %v; want it woken at the human with no wake", woken, err)
 	}
-	if cases, err := r.store.BrieflessCases(ctx, 5); err != nil || !slices.ContainsFunc(cases, func(b factoryd.Case) bool { return b.ID == c.ID }) {
-		t.Fatalf("BrieflessCases after the wake = %v, %v; want the case again", cases, err)
+	if cases, err := r.store.UneditedCases(ctx, 5); err != nil || !slices.ContainsFunc(cases, func(b factoryd.Case) bool { return b.ID == c.ID }) {
+		t.Fatalf("UneditedCases after the wake = %v, %v; want the case again", cases, err)
 	}
 
 	// the hold answers the next call itself: no provider call, no second row
@@ -311,9 +311,9 @@ func TestBriefWakeAtReset(t *testing.T) {
 		t.Fatalf("provider calls %v, want the one still: the hold answered the retry", calls)
 	}
 	if n, _, _ := rows(); n != 1 {
-		t.Fatalf("brief_failed rows = %d after the retry; want one per freeze, not one per retry", n)
+		t.Fatalf("edit_failed rows = %d after the retry; want one per freeze, not one per retry", n)
 	}
-	wokeAt("the retried brief")
+	wokeAt("the retried edit")
 
 	// a check-in for the card inside the hold, in the check-in client's
 	// shape: the gateway refuses it with the reset, and its not-run record

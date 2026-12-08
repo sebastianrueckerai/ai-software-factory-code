@@ -17,10 +17,11 @@ func TestProofLastAnswerSuffixGone(t *testing.T) {
 		c    Case
 	}{
 		{"the ask's info", Case{Kind: CaseSessionCap, Problem: "#7 used its 3 sessions."}},
-		{"the case's brief", Case{Kind: CaseAgentEscalate, Problem: "Use a replica?", Brief: "Postgres is shared."}},
+		{"the case's edit", Case{Kind: CaseAgentEscalate, Problem: "Use a replica?",
+			Edit: &CardEdit{Headline: "Use a replica?", Summary: "Postgres is shared.", AskAt: ask.At}}},
 	} {
 		face := CaseFace(tc.c, Task{}, ask)
-		for _, part := range []string{face.Ask, face.Money, face.Why, face.Info, face.Recommendation, face.Source} {
+		for _, part := range []string{face.Ask, face.Money, face.Why, face.Info, face.Recommendation, face.Source, face.Summary, face.Detail} {
 			if strings.Contains(part, "Last answer processed") {
 				t.Errorf("%s: the face carries the processed-at line: %q", tc.name, part)
 			}

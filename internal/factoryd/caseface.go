@@ -12,11 +12,16 @@ import (
 // agent's view, the suggestion with the one who made it and its grounds,
 // the answers, the suggested one named in Preselected with the args its
 // proposal names, and the findings the ask and the story count. Money is
-// the money line an approval adds. Act is the exact command or press a
+// what the card spent in how many sessions, on an edited face. Act is the exact command or press a
 // human does outside the factory, "" for none. Moments are the instants
-// its texts name, each in its UTC words.
+// its texts name, each in its UTC words. Edited marks a face the card
+// editor wrote: Ask is its headline, Summary and Detail its levels below,
+// each offer's Effect its sentence, no why line stands, and the story
+// holds only the texts quoted under their writer.
 type Face struct {
 	Ask, Money, Why, Info, Recommendation, Source, Act string
+	Summary, Detail                                    string
+	Edited                                             bool
 	Story                                              Story
 	Offers                                             []AskOffer
 	Preselected                                        string
@@ -107,16 +112,13 @@ type CaseAsk struct {
 	Analysis string
 }
 
-// CaseFace is case c's face on card t: the face its newest ask stored,
-// with the lines the case writer wrote after it, or for a case no ask
-// stored one, the register's on the case's own facts.
+// CaseFace is case c's face on card t: the face its newest ask stored, or
+// for a case no ask stored one, the register's on the case's own facts,
+// with the card editor's edit of that ask over it (withEdit).
 func CaseFace(c Case, t Task, ask CaseAsk) Face {
 	af, ok := storedFace(ask.Detail)
 	if !ok {
 		af = FaceOf(c, Facts{CaseFacts: FactsOf(c), Card: t, Recommend: RecommendationOf(ask.Detail)})
-	}
-	if slices.Contains(storyWriterKinds, c.Kind) {
-		af.Story = writerLines(af.Story, c).without(af.Ask, af.Why)
 	}
 	face := Face{Ask: af.Ask, Why: af.Why, Story: af.Story, Offers: offersOfAnswers(af.Answers), Preselected: af.Suggested, PreselectedArgs: af.SuggestedArgs,
 		Source: af.SuggestedBy, Recommendation: af.Grounds, Findings: af.Findings, Moments: af.Moments}
@@ -124,6 +126,35 @@ func CaseFace(c Case, t Task, ask CaseAsk) Face {
 	face.Act, _ = ask.Detail["act"].(string)
 	if ask.Analysis != "" {
 		face.Info = strings.TrimSpace(face.Info + "\n\n" + Quoted(ask.Analysis))
+	}
+	spent := ""
+	if _, ok := c.Facts["spent_eur"]; ok {
+		spent = spentLine(Facts{CaseFacts: FactsOf(c), Card: t})
+	}
+	return withEdit(face, c.Edit, ask, spent)
+}
+
+// withEdit is face with edit e over it, when e is the edit of ask: the
+// headline in the ask's place, the summary, the detail and each choice's
+// effect sentence. The story keeps only the texts quoted under their
+// writer, and Money says what the card spent in how many sessions, when
+// the case's facts hold its spend (spent).
+// A face with no such edit stands as code composed it.
+func withEdit(face Face, e *CardEdit, ask CaseAsk, spent string) Face {
+	if e == nil || !e.AskAt.Equal(ask.At) {
+		return face
+	}
+	face.Edited, face.Ask, face.Why, face.Summary, face.Detail, face.Money = true, e.Headline, "", e.Summary, e.Detail, spent
+	for _, l := range []*string{&face.Story.Planned, &face.Story.Happened, &face.Story.Left, &face.Story.View, &face.Story.Reason} {
+		if _, _, quoted := QuotedLine(*l); !quoted {
+			*l = ""
+		}
+	}
+	face.Offers = slices.Clone(face.Offers)
+	for i, o := range face.Offers {
+		if effect, ok := e.Effects[o.Value]; ok {
+			face.Offers[i].Effect = effect
+		}
 	}
 	return face
 }

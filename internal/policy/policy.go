@@ -167,7 +167,7 @@ type ChatConfig struct {
 	VisionModel string `yaml:"vision_model,omitempty" json:"vision_model,omitempty"`
 	// MonthlyEUR is the budget of the project's chat task each UTC month,
 	// the judgment budget that pays the chat, rung 1, the check-in's
-	// judgment and the brief writer; absent or 0: the policy's, in code 10.
+	// judgment and the card editor; absent or 0: the policy's, in code 10.
 	MonthlyEUR float64 `yaml:"monthly_eur,omitempty" json:"monthly_eur,omitempty"`
 	// Confirm are the tools a member must OK: a call proposes, and the
 	// member's Do it runs it. The always-confirm set is confirmed at every
@@ -1087,9 +1087,9 @@ const (
 	// PurposeResearch is the chat's research loop: the bounded loop
 	// behind the research tool, on the class below premium, hard-coded.
 	PurposeResearch = "research"
-	// PurposeBrief is a needs-you card's brief, on the
-	// class's supervisor model: the one call a card that waits on a person
-	// may make.
+	// PurposeBrief is the card editor's text of a card that needs a
+	// human, on the class's supervisor model: the one call a card that
+	// waits on a human may make.
 	PurposeBrief = "brief"
 	// PurposeSizing is a card's sizing before its first session,
 	// PurposeAnswerScreener the screening of a later answer of an
@@ -1860,7 +1860,7 @@ func (d Document) PurposeModels(classes []string, purpose string) []string {
 
 // forCard reports whether a call of purpose on a task of classes runs on
 // the project's chat task for a card: the rungs' check-in calls and the
-// brief writer's, on the alias of the card's class.
+// card editor's, on the alias of the card's class.
 func forCard(classes []string, purpose string) bool {
 	return (purpose == PurposeCheckin || purpose == PurposeBrief) && slices.Contains(classes, ClassChat)
 }
@@ -1884,7 +1884,7 @@ func (d *Document) HeldClass(classes []string, purpose, model string, card []str
 }
 
 // classModels are the aliases of purpose of every class, sorted, once each:
-// the rungs judge and the brief writer reads a card's case on the project's
+// the rungs judge and the card editor reads a card's case on the project's
 // chat task, whose class holds no such model of its own, with the alias of
 // the card's class.
 func (d Document) classModels(purpose string) []string {

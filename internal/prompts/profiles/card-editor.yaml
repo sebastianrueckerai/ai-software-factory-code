@@ -1,14 +1,14 @@
-step: brief-writer
+step: card-editor
 purpose: brief
 reader: human
-forms: []
+forms: [card]
 chunks: []
-paragraph: brief-writer
-facts: brief
-answer: brief
+paragraph: ""
+facts: card-edit
+answer: card-edit
 tools:
   builtin: []
   gateway: []
   chat: []
 agents_md: false
-budget_words: 128
+budget_words: 1193

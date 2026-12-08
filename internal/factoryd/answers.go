@@ -1,7 +1,9 @@
 package factoryd
 
 import (
+	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
@@ -16,10 +18,10 @@ func init() {
 		"maxAuditField":     maxAuditField,
 		"maxAuditWhy":       maxAuditWhy,
 		"maxGateText":       maxGateText,
-		"writerHappenedMax": writerHappenedMax,
-		"writerLeftMax":     writerLeftMax,
-		"briefChars":        briefChars,
-		"detailChars":       detailChars,
+		"editHeadlineMax":   editHeadlineMax,
+		"editSummaryMax":    editSummaryMax,
+		"editEffectMax":     editEffectMax,
+		"editDetailMax":     editDetailMax,
 		"planNameMax":       planNameMax,
 		"maxHoldouts":       maxHoldouts,
 		"maxHoldoutText":    maxHoldoutText,
@@ -33,8 +35,7 @@ func init() {
 	prompts.RegisterAnswer[DeltaAnswer]("delta")
 	prompts.RegisterAnswer[HoldoutAnswer]("holdouts")
 	prompts.RegisterAnswer[JudgementAnswer]("judgement")
-	prompts.RegisterAnswer[BriefAnswer]("brief")
-	prompts.RegisterAnswer[CaseBriefAnswer]("case-brief")
+	prompts.RegisterAnswer[CardEditAnswer]("card-edit")
 	prompts.RegisterAnswer[NameAnswer]("plan-name")
 	prompts.RegisterAnswer[LivenessAnswer]("liveness")
 	prompts.RegisterAnswer[ScreenedAnswer]("screened-answer")
@@ -175,17 +176,91 @@ type JudgementAnswer struct {
 	Reason  string `json:"reason" max:"maxReviewFinding" desc:"one sentence on what the artifact shows; a human reads it on a card"`
 }
 
-// BriefAnswer is the brief writer's brief and detail.
-type BriefAnswer struct {
-	Brief  string `json:"brief" max:"briefChars" desc:"one to three sentences: what is decided and why it needs a human; lead with what makes this card its own, not boilerplate"`
-	Detail string `json:"detail" max:"detailChars" desc:"the same facts in plain words: the numbers (costs, lease, revisions), the recommendation and the reasons a human decides, one line per fact, each after \"- \"; names the card itself shows (task, project, pull request, filed at) are not detail, nor are a log's raw lines: state what a line found, not the line"`
+// CardEditAnswer is the card editor's three levels of a card that needs a
+// human: the headline, the summary, one effect sentence for each choice,
+// and the detail.
+type CardEditAnswer struct {
+	Headline string   `json:"headline" max:"editHeadlineMax" desc:"the problem of this card in one sentence"`
+	Summary  string   `json:"summary" max:"editSummaryMax" desc:"at most three sentences: what the card was to do, what stopped it, and why a human must decide"`
+	Effects  []string `json:"effects" item:"editEffectMax" desc:"one sentence for each choice, in the order of the choices: what the choice causes, what it gains and what it costs"`
+	Detail   string   `json:"detail,omitempty" max:"editDetailMax" desc:"what a careful decision needs and no field above holds, empty if nothing"`
 }
 
-// CaseBriefAnswer is the case writer's two story lines.
-type CaseBriefAnswer struct {
-	Happened string `json:"happened" max:"writerHappenedMax" desc:"one sentence: what stopped the card, in plain words; the card puts the money spent and the sessions before it"`
-	Left     string `json:"left" max:"writerLeftMax" desc:"one sentence: what is left of the card's work now, in words; the card puts the open findings and what a session costs after it"`
+// The bounds of a card editor's answer, in characters.
+const (
+	editHeadlineMax = 110
+	editSummaryMax  = 600
+	editEffectMax   = 240
+	editDetailMax   = 4000
+)
+
+// Faults are the faults of an edit of the facts input, which lists the
+// choices: a headline of more than one sentence, a summary of more than
+// three, an effect for each choice and one sentence each, no sum of money
+// below the headline, and no sentence in two levels.
+func (a CardEditAnswer) Faults(input any) []string {
+	var faults []string
+	if n := len(sentencesOf(a.Headline)); n > 1 {
+		faults = append(faults, fmt.Sprintf("`headline` holds %d sentences: write one", n))
+	}
+	if n := len(sentencesOf(a.Summary)); n > 3 {
+		faults = append(faults, fmt.Sprintf("`summary` holds %d sentences: write at most three", n))
+	}
+	var in struct {
+		Choices []json.RawMessage `json:"choices"`
+	}
+	if raw, err := json.Marshal(input); err == nil {
+		_ = json.Unmarshal(raw, &in)
+	}
+	if len(a.Effects) != len(in.Choices) {
+		faults = append(faults, fmt.Sprintf("`effects` holds %s for %s: write one for each choice, in their order", plural(len(a.Effects), "sentence"), plural(len(in.Choices), "choice")))
+	}
+	for i, e := range a.Effects {
+		switch n := len(sentencesOf(e)); {
+		case n == 0:
+			faults = append(faults, fmt.Sprintf("`effects` %d is empty: say what the choice causes", i+1))
+		case n > 1:
+			faults = append(faults, fmt.Sprintf("`effects` %d holds %d sentences: write one", i+1, n))
+		}
+	}
+	levels := []struct{ name, text string }{{"headline", a.Headline}, {"summary", a.Summary}, {"effects", strings.Join(a.Effects, " ")}, {"detail", a.Detail}}
+	for _, l := range levels[1:] {
+		if m := currencyAmount.FindString(l.text); m != "" {
+			faults = append(faults, fmt.Sprintf("`%s` names the sum %q: the card shows the money next to your text", l.name, m))
+		}
+	}
+	seen := map[string]string{}
+	for _, l := range levels {
+		for _, sentence := range sentencesOf(l.text) {
+			key := strings.ToLower(strings.TrimRight(sentence, ".?!"))
+			if first, ok := seen[key]; ok && first != l.name {
+				faults = append(faults, fmt.Sprintf("`%s` repeats the sentence %q of `%s`: state each fact in one field", l.name, sentence, first))
+				continue
+			}
+			seen[key] = l.name
+		}
+	}
+	return faults
 }
+
+// sentencesOf are text's sentences, each on one line, none empty.
+func sentencesOf(text string) []string {
+	text = oneLine(text)
+	if text == "" {
+		return nil
+	}
+	var out []string
+	start := 0
+	for _, b := range sentenceBreaks(text) {
+		out = append(out, text[start:b[2]+1])
+		start = b[3]
+	}
+	return append(out, text[start:])
+}
+
+// currencyAmount finds an amount of money in a line: a number beside a
+// currency code or sign, on either side.
+var currencyAmount = regexp.MustCompile(`(?i)\b(?:EUR|USD|GBP|CHF)\s?\d[\d.,]*|\d[\d.,]*\s?(?:EUR|USD|GBP|CHF|euros?|dollars?)\b|[€$£]\s?\d[\d.,]*|\d[\d.,]*\s?[€$£]`)
 
 // NameAnswer is the plan namer's name.
 type NameAnswer struct {

@@ -33,9 +33,8 @@ graph LR
     gate-supervisor["gate-supervisor"]
   end
   subgraph the-human["the human's page"]
-    brief-writer["brief-writer"]
     case-checkin["case-checkin"]
-    case-brief-writer["case-brief-writer"]
+    card-editor["card-editor"]
     human["the human"]
   end
   subgraph console["console"]
@@ -65,7 +64,7 @@ graph LR
   coding --> checkin
   checkin -.-> coding
   checkin -.-> case-checkin
-  case-checkin -.->|hands up| case-brief-writer
+  case-checkin -.->|hands up| card-editor
   model-review --> gate-supervisor
   security-audit --> gate-supervisor
   judgement --> gate-supervisor
@@ -73,8 +72,7 @@ graph LR
   model-review -.-> delta-planner
   delta-planner -.-> coding
   gate-supervisor -->|approve| deploy
-  gate-supervisor -->|escalate| case-brief-writer --> human
-  brief-writer --> human
+  gate-supervisor -->|escalate| card-editor --> human
   deploy --> telemetry --> signals
   deploy -.-> follow-liveness
   project-agent -.-> research

@@ -2155,7 +2155,7 @@ func TestChatToolSentences(t *testing.T) {
 		required[name] = f["parameters"].(map[string]any)["required"]
 		for _, p := range phrases(f["parameters"].(map[string]any)) {
 			// the guide's pinned lines are every door's schema
-			pinned := p.about == writingguide.TitleLine || p.about == writingguide.WhyLine || p.about == writingguide.SummaryLine || p.about == writingguide.AskWhyLine
+			pinned := p.about == writingguide.TitleLine || p.about == writingguide.WhyLine || p.about == writingguide.SummaryLine
 			if !pinned && len(p.about) > 60 || strings.Contains(p.about, ". ") || strings.ContainsAny(p.about, ";\n") {
 				t.Errorf("%s's %s: %q is no short phrase", name, p.name, p.about)
 			}
@@ -2185,17 +2185,18 @@ func TestChatToolSentences(t *testing.T) {
 	}
 }
 
-// Both escalate doors describe their reason with the guide's ask line:
-// the console chat's here, the session tool's in the gateway.
-func TestChatEscalateReasonIsTheAskLine(t *testing.T) {
+// The chat's escalate files a card whose why line its why is, so the
+// schema describes it with the guide's why line, the one every why line's
+// door holds to one sentence.
+func TestChatEscalateWhyIsTheCardsWhyLine(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	for _, f := range offeredTools(t, r, chat, g) {
 		if f["name"] != "escalate" {
 			continue
 		}
 		why := f["parameters"].(map[string]any)["properties"].(map[string]any)["why"].(map[string]any)
-		if about, _ := why["description"].(string); about != writingguide.AskWhyLine {
-			t.Errorf("escalate's why = %q, want the guide's ask line %q", about, writingguide.AskWhyLine)
+		if about, _ := why["description"].(string); about != writingguide.WhyLine {
+			t.Errorf("escalate's why = %q, want the guide's why line %q", about, writingguide.WhyLine)
 		}
 		return
 	}
