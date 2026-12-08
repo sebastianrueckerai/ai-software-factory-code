@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,11 +18,17 @@ import (
 )
 
 // onGateSupervisor answers SuperviseGate calls in order with decisions (the
-// last repeating) and records each input with its time.
+// last repeating) and records each input with its time. Two stages that trip
+// at once supervise at once.
 func (h *workflowHarness) onGateSupervisor(decisions ...GateDecision) *[]GateSupervision {
-	var got []GateSupervision
+	var (
+		mu  sync.Mutex
+		got []GateSupervision
+	)
 	h.env.OnActivity(ActivitySuperviseGate, mock.Anything, "t1", mock.Anything).Return(
 		func(ctx context.Context, taskID string, in GateSupervision) (GateDecision, error) {
+			mu.Lock()
+			defer mu.Unlock()
 			got = append(got, in)
 			return decisions[min(len(got), len(decisions))-1], nil
 		})
