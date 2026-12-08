@@ -350,6 +350,9 @@ func TestAgentDocLoopRecord(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if unknown := agentdoc.UnknownNames(b, spans); len(unknown) > 0 {
+				t.Errorf("%s: the prompt names %q, which no tool, field or value of its request is", id, unknown)
+			}
 			textOf := func(m agentdoc.Message) string {
 				if m.Parts == nil {
 					return m.Content + m.ToolCallText()
