@@ -59,7 +59,7 @@ func init() {
 	audit := []string{"factoryd.(*Runner).GateAudit"}
 	prompts.RegisterStep("security-audit", audit, auditFacts{})
 	prompts.RegisterStep("security-audit-part", audit, auditFacts{Part: true})
-	prompts.RegisterStep("gate-supervisor", []string{"factoryd.(*Runner).SuperviseGate"}, gateSupervisorPrompt)
+	prompts.RegisterStep("gate-supervisor", []string{"factoryd.(*Runner).SuperviseGate"}, "")
 	prompts.RegisterStep("delta-planner", []string{"factoryd.(*Runner).draftDelta"}, deltaFacts{})
 	prompts.RegisterStep("holdout-proposer", []string{"factoryd.(*Runner).proposeHoldouts"}, holdoutSystem)
 	prompts.RegisterStep("proof-judgment", []string{"factoryd.(*Runner).askJudgment"}, "")

@@ -1267,3 +1267,8 @@ One run does this:
    subject `agents: the map and the card flow regenerate at code <short sha>`. A file
    the branch holds already stays out of the commit.
 4. The run ends as `reported` and tells the inbox the count of files and the commit.
+
+A regeneration fails, and ships nothing, when an agent's own prompt names in backticks a
+word that its request does not carry: no tool, no field of a tool's schema or of a JSON
+message, and no value of a field. A quoted example line is not read. The tests of
+`cmd/agentdoc` and the check-in's moments hold the same rule at each commit.

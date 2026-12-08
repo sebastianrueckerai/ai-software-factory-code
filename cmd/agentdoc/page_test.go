@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
@@ -235,8 +234,7 @@ func captureAgent(t *testing.T, id string) (string, []string, agentdoc.Recorded,
 	}
 	g := agentdoc.NewGateway(a.Answer(a.ID))
 	defer g.Close()
-	v := policy.Version{Commit: "fixture", Tree: policy.Tree{Document: policy.Document{Version: 1}}}
-	spans, err := a.Capture(context.Background(), id, g.URL, v, nil)
+	spans, err := a.Capture(context.Background(), id, g.URL, captureVersion, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,6 +346,21 @@ func TestPageNamesALabelCallOnlyOnALabelStep(t *testing.T) {
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("a label page misses %q", want)
+		}
+	}
+}
+
+// Every name in backticks in an agent's own prompt is a tool, a field or a
+// value of that agent's request, as the code that builds the request
+// defines it: page refuses any other, here for each in-process capture and
+// at regeneration for the loop agents too.
+func TestEveryPromptNameIsOnTheWire(t *testing.T) {
+	for _, a := range registry {
+		if a.Capture == nil {
+			continue
+		}
+		if _, failures, _, _ := captureAgent(t, a.ID); len(failures) != 0 {
+			t.Errorf("%s: %v", a.ID, failures)
 		}
 	}
 }

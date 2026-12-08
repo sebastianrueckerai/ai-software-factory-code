@@ -99,7 +99,7 @@ func (r *Runner) runRung(ctx context.Context, chat checkinChat, taskID, alias st
 // rungAnswerTool is the answer tool every call of rung's step on f posts:
 // its schema the one AnswerSchema derives from f and rung.
 func rungAnswerTool(f CaseFacts, rung int) CheckinTool {
-	return CheckinTool{Name: CheckinAnswerTool, Description: "the rung's answer, one JSON object as this tool's arguments", Parameters: AnswerSchema(f, rung)}
+	return CheckinTool{Name: CheckinAnswerTool, Description: "your answer, one JSON object as this tool's arguments", Parameters: AnswerSchema(f, rung)}
 }
 
 // refusedText closes a cap's Found with the answers the rung had refused.

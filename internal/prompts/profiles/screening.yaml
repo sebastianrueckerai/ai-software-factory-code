@@ -11,5 +11,5 @@ tools:
   gateway: [manual, file_screening, analyze_image]
   chat: []
 agents_md: false
-budget_words: 367
+budget_words: 370
 size: small

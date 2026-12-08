@@ -385,7 +385,7 @@ func TestSuperviseGateMalformedAnswerEscalates(t *testing.T) {
 // The gate supervisor's answer tool offers exactly the bundle's allowed
 // actions: a bundle allowing wait and escalate gives an enum of those two.
 func TestGateDecisionToolEnumIsTheBundlesAllowedActions(t *testing.T) {
-	p := testPrompt(t, "gate-supervisor", gateSupervisorPrompt)
+	p := testPrompt(t, "gate-supervisor", nil)
 	b, err := json.Marshal(gateDecisionTool(p, []SupervisorAction{ActionWait, ActionEscalate}).Parameters)
 	if err != nil {
 		t.Fatal(err)
@@ -785,7 +785,7 @@ func TestTheGateSupervisorRecommendsAnAnswerByField(t *testing.T) {
 		t.Errorf("a stop with no recommendation has facts %+v, want none", got)
 	}
 	for _, key := range []string{`"reverify"`, `"successor"`, `"wait_checks"`, "open the recommendation with"} {
-		if strings.Contains(gateSupervisorPrompt, key) {
+		if strings.Contains(testPrompt(t, "gate-supervisor", nil).Text(), key) {
 			t.Errorf("the gate supervisor's prompt names %s", key)
 		}
 	}

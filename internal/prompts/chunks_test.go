@@ -36,13 +36,13 @@ func TestFactoryChunk(t *testing.T) {
 	}
 }
 
-// The narration chunk is the approved caveman text, 72 words.
+// The narration chunk is the terse rule in 75 words, with no simile.
 func TestNarrationChunk(t *testing.T) {
-	if got := countWords(chunk(t, "narration")); got != 72 {
-		t.Errorf("the narration chunk holds %d words, want 72", got)
+	if got := countWords(chunk(t, "narration")); got != 75 {
+		t.Errorf("the narration chunk holds %d words, want 75", got)
 	}
-	if !strings.Contains(chunk(t, "narration"), "like a smart caveman") {
-		t.Errorf("the narration chunk is not the caveman text")
+	if strings.Contains(chunk(t, "narration"), " like ") {
+		t.Errorf("the narration chunk holds a simile")
 	}
 }
 
