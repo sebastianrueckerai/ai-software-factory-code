@@ -177,6 +177,15 @@ func (r *Runner) RoutineRun(ctx context.Context, in RoutineRunInput) (RoutineRun
 				return end("no change", note, "")
 			}
 			return end("reported", "", told(strings.TrimSpace(rt.Title+"\n\n"+list)))
+		case policy.PassScan:
+			report, note, err := r.scanPass(ctx, rt, run.Run, in.Due)
+			if err != nil {
+				return RoutineRunResult{}, err
+			}
+			if report == "" {
+				return end("no change", note, "")
+			}
+			return end("reported", note, told(report))
 		case policy.PassAgentdoc:
 			files, commit, err := r.agentdocPass(ctx, p, rt, v)
 			if err != nil {

@@ -442,6 +442,7 @@ func (s *PGStore) MergedEvents(ctx context.Context, after int64, limit int) ([]E
 type RoutineRunStore interface {
 	RoutineStore
 	Project(ctx context.Context, name string) (Project, bool, error)
+	Projects(ctx context.Context) ([]Project, error)
 }
 
 func (s *PGStore) BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error) {

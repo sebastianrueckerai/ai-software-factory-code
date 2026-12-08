@@ -1,0 +1,299 @@
+package factoryd
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+)
+
+// scanPass is run n of rt, policy.yaml's report routine of pass scan, due
+// at due: osv-scanner over main of every active project against the
+// store's copy of OSV's database of due's day (scanDatabase). A finding
+// with a fixed version in a package that a unit of the project's update
+// list names starts a run of the project's update routine for those units
+// (TriggerScan). Every other finding files one human card of the routine,
+// once for each project and vulnerability, whose case goes up the ladder:
+// the project agent, then a human. It returns the run's report and a note.
+func (r *Runner) scanPass(ctx context.Context, rt policy.Routine, n int, due time.Time) (report, note string, err error) {
+	if r.Upstream == nil {
+		return "", "", terminalError("routine %s: the scan runs in the upstream pod, and this factoryd has none", rt.Name)
+	}
+	projects, err := r.Routines.Projects(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	day := due.UTC().Format("20060102")
+	db, missed, err := r.scanDatabase(ctx, day, nil)
+	if err != nil {
+		return "", "", err
+	}
+	type scanned struct {
+		p    Project
+		head string
+		res  ScanResult
+	}
+	var done []scanned
+	var lines, unscanned []string
+	scan := func(p Project, head string) (ScanResult, error) {
+		repo := p.Repo()
+		return r.Upstream.Scan(ctx, ScanRun{Repo: repo, URL: r.repoURL(repo), Commit: head, DB: db,
+			Store: strings.TrimSuffix(r.cfg.GitBaseURL, "/") + "/api/packages/" + upstreamOrg + "/generic/" + databasePackage + "/" + db.Version})
+	}
+	for _, p := range projects {
+		if !p.Active() {
+			continue
+		}
+		repo := p.Repo()
+		head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+		if err == nil {
+			var res ScanResult
+			if res, err = scan(p, head); err == nil {
+				done = append(done, scanned{p, head, res})
+				continue
+			}
+		}
+		if ctx.Err() != nil {
+			return "", "", ctx.Err()
+		}
+		unscanned = append(unscanned, fmt.Sprintf("%s: %v", p.Name, err))
+	}
+	// an ecosystem of a main that the copy lacks is copied, and each main
+	// that has it is scanned again
+	var lacks []string
+	for _, s := range done {
+		for _, eco := range s.res.Ecosystems {
+			if !slices.Contains(db.Ecosystems, eco) && !slices.Contains(lacks, eco) {
+				lacks = append(lacks, eco)
+			}
+		}
+	}
+	if len(lacks) > 0 {
+		var more []string
+		if db, more, err = r.scanDatabase(ctx, day, lacks); err != nil {
+			return "", "", err
+		}
+		missed = append(missed, more...)
+		for i, s := range done {
+			if !slices.ContainsFunc(s.res.Ecosystems, func(e string) bool { return slices.Contains(lacks, e) }) {
+				continue
+			}
+			if done[i].res, err = scan(s.p, s.head); err != nil {
+				if ctx.Err() != nil {
+					return "", "", ctx.Err()
+				}
+				unscanned = append(unscanned, fmt.Sprintf("%s: %v", s.p.Name, err))
+				done[i].res = ScanResult{}
+			}
+		}
+	}
+	for _, s := range done {
+		got, err := r.actOnFindings(ctx, rt, n, due, s.p, s.head, s.res.Findings)
+		if err != nil {
+			return "", "", err
+		}
+		lines = append(lines, got...)
+	}
+	if len(missed) > 0 {
+		slices.Sort(missed)
+		lines = append(lines, "The copy of OSV's database lacks "+strings.Join(missed, ", ")+", so no main is scanned for a vulnerability of it.")
+	}
+	for _, u := range unscanned {
+		lines = append(lines, "Not scanned: "+u)
+	}
+	note = fmt.Sprintf("%s scanned against database %s", textutil.Plural(len(done), "main", "mains"), db.Version)
+	if len(lines) == 0 {
+		return "", note, nil
+	}
+	return rt.Title + "\n\n" + strings.Join(lines, "\n"), note, nil
+}
+
+// scanDatabase makes sure the store holds a copy of OSV's database of day
+// with every ecosystem the newest copy holds and each of more, and returns
+// it with the ecosystems it could not copy.
+func (r *Runner) scanDatabase(ctx context.Context, day string, more []string) (Database, []string, error) {
+	db, _, err := r.Upstream.Database(ctx)
+	if err != nil {
+		return Database{}, nil, err
+	}
+	want := slices.Clone(db.Ecosystems)
+	for _, eco := range more {
+		if !slices.Contains(want, eco) && ecosystemName.MatchString(eco) {
+			want = append(want, eco)
+		}
+	}
+	if db.Version == day && len(want) == len(db.Ecosystems) {
+		return db, nil, nil
+	}
+	if len(want) == 0 {
+		return Database{Version: day}, nil, nil
+	}
+	missed, err := r.Upstream.CopyDatabase(ctx, day, want)
+	if err != nil {
+		return Database{}, nil, fmt.Errorf("the copy of OSV's database of %s: %w", day, err)
+	}
+	if db, _, err = r.Upstream.Database(ctx); err != nil {
+		return Database{}, nil, err
+	}
+	if db.Version != day {
+		return Database{}, nil, fmt.Errorf("the store holds no copy of OSV's database of %s after its copy", day)
+	}
+	return db, missed, nil
+}
+
+// actOnFindings acts on the findings of p's main at head and returns a
+// line for each act. The findings with a fixed version whose package a
+// unit of the update list names start one run of p's update routine for
+// those units. Every other finding files its card (scanCard).
+func (r *Runner) actOnFindings(ctx context.Context, rt policy.Routine, n int, due time.Time, p Project, head string, findings []Finding) ([]string, error) {
+	if len(findings) == 0 {
+		return nil, nil
+	}
+	update, units, why, err := r.scanUnits(ctx, p, head, findings)
+	if err != nil {
+		return nil, err
+	}
+	var lines, moved, found []string
+	for _, f := range findings {
+		unit := ""
+		if len(f.Fixed) > 0 {
+			unit = units[f.Package]
+		}
+		if unit == "" {
+			reason := why
+			if len(f.Fixed) == 0 {
+				reason = "No version fixes it."
+			}
+			issue, filed, err := r.scanCard(ctx, rt, n, p, head, f, reason)
+			if err != nil {
+				return nil, err
+			}
+			if filed {
+				lines = append(lines, fmt.Sprintf("%s: %s. Filed card #%d.", p.Name, findingWords(f), issue))
+			}
+			continue
+		}
+		if !slices.Contains(moved, unit) {
+			moved = append(moved, unit)
+		}
+		found = append(found, findingWords(f)+", fixed in "+strings.Join(f.Fixed, ", "))
+	}
+	if len(moved) == 0 {
+		return lines, nil
+	}
+	slices.Sort(moved)
+	text := fmt.Sprintf("The daily scan of main %s found:\n- %s", ShortSHA(head), strings.Join(found, "\n- "))
+	err = r.cfg.Workflows.StartRoutineRun(ctx, RoutineRunInput{Project: p.Name, Routine: update.Name, Trigger: TriggerScan, Due: due, Units: moved, Found: text})
+	if err != nil {
+		return nil, fmt.Errorf("start %s's update routine %s for %s: %w", p.Name, update.Name, strings.Join(moved, ", "), err)
+	}
+	return append(lines, fmt.Sprintf("%s: %s. Started its update routine %s for %s.", p.Name, strings.Join(found, "; "), update.Name, strings.Join(moved, ", "))), nil
+}
+
+// scanUnits are the units of p's update list at head by each package they
+// name, read when a finding has a fixed version, with p's update routine.
+// When there are none, why says so, the reason a fixable finding goes to
+// the ladder.
+func (r *Runner) scanUnits(ctx context.Context, p Project, head string, findings []Finding) (policy.Routine, map[ScanPackage]string, string, error) {
+	if !slices.ContainsFunc(findings, func(f Finding) bool { return len(f.Fixed) > 0 }) {
+		return policy.Routine{}, nil, "", nil
+	}
+	i := slices.IndexFunc(r.cfg.Policy().Tree.ProjectRoutines(p.Name), func(rt policy.Routine) bool { return rt.Updates() })
+	if i < 0 {
+		return policy.Routine{}, nil, fmt.Sprintf("Project %s has no routine of pass update, which would move the package.", p.Name), nil
+	}
+	update := r.cfg.Policy().Tree.ProjectRoutines(p.Name)[i]
+	repo := p.Repo()
+	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, head, policy.UpdatePath)
+	if errors.Is(err, ErrNotFound) {
+		return update, nil, fmt.Sprintf("Main %s holds no %s, whose list would name the unit that moves the package.", ShortSHA(head), policy.UpdatePath), nil
+	}
+	if err != nil {
+		return update, nil, "", fmt.Errorf("main's %s: %w", policy.UpdatePath, err)
+	}
+	file, bad := policy.ParseUpdateFile(raw)
+	if len(bad) > 0 {
+		return update, nil, fmt.Sprintf("Main %s's %s is broken: %s.", ShortSHA(head), policy.UpdatePath, strings.Join(bad, "; ")), nil
+	}
+	image, _, err := r.taskImage(ctx, Task{Repository: p.Repository})
+	if err != nil {
+		return update, nil, "", err
+	}
+	file.Apply = nil
+	res, err := r.Upstream.Update(ctx, UpdateRun{Repo: repo, URL: r.repoURL(repo), Commit: head, Image: image, File: file})
+	if err != nil {
+		if isTerminal(err) {
+			return update, nil, "The update's list failed: " + err.Error(), nil
+		}
+		return update, nil, "", err
+	}
+	units := map[ScanPackage]string{}
+	for _, u := range res.Units {
+		for _, pkg := range res.Packages[u.Group] {
+			units[pkg] = u.Group
+		}
+	}
+	return update, units, fmt.Sprintf("No unit of the update's list at main %s moves the package now.", ShortSHA(head)), nil
+}
+
+// findingWords name finding f: its ID, its package and version, and its
+// severity.
+func findingWords(f Finding) string {
+	s := fmt.Sprintf("%s in %s %s %s", f.ID, f.Package.Ecosystem, f.Package.Name, f.Version)
+	if f.Severity != "" {
+		s += ", CVSS " + f.Severity
+	}
+	return s
+}
+
+// scanCardID is the ID of the card of vulnerability id on project: the
+// scan files it once.
+func scanCardID(project, id string) string {
+	sum := sha256.Sum256([]byte("scan\x00" + project + "\x00" + id))
+	return "t-" + hex.EncodeToString(sum[:6])
+}
+
+// scanCard files the human card of finding f on p's main at head, which
+// waits for the project agent first, unless the scan filed it already:
+// filed false. why is why no update moves it.
+func (r *Runner) scanCard(ctx context.Context, rt policy.Routine, n int, p Project, head string, f Finding, why string) (int64, bool, error) {
+	id := scanCardID(p.Name, f.ID)
+	if t, ok, err := r.store.Task(ctx, id); err != nil || ok {
+		return t.IssueNumber, false, err
+	}
+	fixed := "No version fixes it yet."
+	if len(f.Fixed) > 0 {
+		fixed = "Fixed in " + strings.Join(f.Fixed, ", ") + "."
+	}
+	severity := "The database gives it no CVSS score."
+	if f.Severity != "" {
+		severity = "Its CVSS score is " + f.Severity + "."
+	}
+	aliases := ""
+	if len(f.Aliases) > 0 {
+		aliases = " Also known as " + strings.Join(f.Aliases, ", ") + "."
+	}
+	q := HumanQuestion{
+		Ask: fmt.Sprintf("Decide what %s does about %s in %s %s", p.Name, f.ID, f.Package.Name, f.Version),
+		Why: "A known vulnerability stands in main, and no update of the factory moves it away.",
+		Info: fmt.Sprintf("The daily scan found %s in %s %s %s, pinned in %s at main %s. %s %s%s %s\n\nhttps://osv.dev/vulnerability/%s\n\n%s",
+			f.ID, f.Package.Ecosystem, f.Package.Name, f.Version, f.Path, ShortSHA(head), severity, fixed, aliases, why, f.ID, RoutineProvenanceLine(rt.Name, n)),
+		Happened: fmt.Sprintf("The scan of main %s against OSV's database found %s.", ShortSHA(head), findingWords(f)),
+		Choices:  humanWorkChoices(p.Agents != policy.AgentsNone),
+	}
+	t, issue, err := fileHumanTask(ctx, r.store, r.forgejo, r.timeline, p.Repo(), q, []string{"routine"},
+		Task{ID: id, Kind: "human", RiskClass: "standard", Source: SourceRoutine, Author: r.forgejo.BotUser, SHA: head}, RoutineDecider(rt.Name, n, rt.Words()))
+	if err != nil {
+		return 0, false, err
+	}
+	log.Printf("routines: %s: %s on %s filed card %s", rt.Name, f.ID, p.Name, cardName(t))
+	return issue, true, nil
+}

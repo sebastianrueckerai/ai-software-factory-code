@@ -30,10 +30,11 @@ func newUpdatePod(t *testing.T) *UpstreamPod {
 // updated is what a fake update pod hands back: the units the list
 // printed, the apply's text, and the files it changed and deleted.
 type updated struct {
-	units []Move
-	text  string
-	files map[string]string
-	gone  []string
+	units    []Move
+	packages map[string][]ScanPackage
+	text     string
+	files    map[string]string
+	gone     []string
 }
 
 // updateLog is what an update pod prints for u: a command's stderr, then
@@ -42,7 +43,11 @@ func updateLog(t *testing.T, u updated) string {
 	t.Helper()
 	var units strings.Builder
 	for _, m := range u.units {
-		b, _ := json.Marshal(map[string]string{"name": m.Group, "from": m.From, "to": m.To})
+		line := map[string]any{"name": m.Group, "from": m.From, "to": m.To}
+		if p := u.packages[m.Group]; p != nil {
+			line["packages"] = p
+		}
+		b, _ := json.Marshal(line)
 		units.Write(append(b, '\n'))
 	}
 	entries := map[string]string{"./units": units.String(), "./text": u.text, "./changed": "", "./gone": strings.Join(u.gone, "\x00")}

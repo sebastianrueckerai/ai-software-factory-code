@@ -1218,6 +1218,23 @@ drawer or through the chat's `routine_run`. No clock, merge count or event start
 Its schedule reads "on demand", its Next row is empty, and it offers no Skip the next
 run. `missed` is refused, since it is a cron trigger's rule.
 
+## The scan routine
+
+policy.yaml scans main of every project for known vulnerabilities with a report
+routine of `pass: scan`. A project file refuses one: the scan is a pass over every
+project. `brief` and `while_open` are refused, since the routine files no card of its
+own. What a run does is in operations.md, "The daily vulnerability scan".
+
+```yaml
+routines:
+  - name: vulnerability-scan
+    title: Scan main of every project for known vulnerabilities
+    schedule:
+      - cron: "30 4 * * *"
+    files: report
+    pass: scan
+```
+
 ## The agentdoc routine
 
 A project file regenerates the agent context map and the card flow with a report
