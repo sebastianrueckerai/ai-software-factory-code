@@ -9,9 +9,8 @@
 # `GOTESTSUM_VERSION`.
 # `bash check static` stops before the tests: the pre-push hook's gate
 # (.githooks/pre-push). gosec is the runner image's version, run by
-# .forgejo/gosec.sh as CI runs it. govulncheck stays CI's: it reads the
-# runner image's copy of its database, which no sandbox or clone holds,
-# and a finding reaches the agent as the failing job's log lines.
+# .forgejo/gosec.sh as CI runs it. No check scans for known
+# vulnerabilities: the factory's daily scan of main does.
 set -euo pipefail
 cd "$(dirname "$0")"
 

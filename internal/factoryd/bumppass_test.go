@@ -401,16 +401,16 @@ func TestRoutineRunUpdateRefusesAWorkflowFile(t *testing.T) {
 	}
 }
 
-// The pins of govulndb and crane, as the weekly bump moves them, and the
+// The pins of gosec and crane, as the weekly bump moves them, and the
 // lines main's scripts print when the store does not take their copies.
 const (
-	vulndbLine = "govulndb 20261203T101500Z vulndb.zip https://vuln.go.dev/vulndb.zip 5e3f43c2a1e3b2f8b0c6d0e4a2a1b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4\n"
+	gosecLine  = "gosec v2.30.1 gosec_2.30.1_linux_amd64.tar.gz https://github.com/securego/gosec/releases/download/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz 5e3f43c2a1e3b2f8b0c6d0e4a2a1b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4\n"
 	craneLine  = "crane v0.22.2 go-containerregistry_Linux_x86_64.tar.gz https://github.com/google/go-containerregistry/releases/download/v0.22.2/go-containerregistry_Linux_x86_64.tar.gz 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda1\n"
-	vulndbPath = "/api/packages/upstream/generic/govulndb/20261203T101500Z/vulndb.zip"
+	gosecPath  = "/api/packages/upstream/generic/gosec/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz"
 	cranePath  = "/api/packages/upstream/generic/crane/v0.22.2/go-containerregistry_Linux_x86_64.tar.gz"
-	copyFailed = "upstream-files: https://vuln.go.dev/vulndb.zip: the upload failed\n" +
+	copyFailed = "upstream-files: https://github.com/securego/gosec/releases/download/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz: the upload failed\n" +
 		"upstream-files: https://github.com/google/go-containerregistry/releases/download/v0.22.2/go-containerregistry_Linux_x86_64.tar.gz: the upload failed\n" +
-		"finding: upstream-files: https://vuln.go.dev/vulndb.zip: the upload failed\n" +
+		"finding: upstream-files: https://github.com/securego/gosec/releases/download/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz: the upload failed\n" +
 		"finding: upstream-files: https://github.com/google/go-containerregistry/releases/download/v0.22.2/go-containerregistry_Linux_x86_64.tar.gz: the upload failed\n"
 )
 
@@ -419,17 +419,17 @@ const (
 func TestRoutineRunBumpHoldsTheGroupsWhoseCopiesTheStoreLacks(t *testing.T) {
 	node := bumped.files["upstream-files.txt"]
 	nodeMove := bumped.units[0]
-	first := updated{files: map[string]string{"upstream-files.txt": vulndbLine + craneLine + node},
-		units: []Move{{Group: "govulndb 20261124T155600Z", From: "20261124T155600Z", To: "20261203T101500Z"}, {Group: "crane v0.22.1", From: "v0.22.1", To: "v0.22.2"}, nodeMove}}
+	first := updated{files: map[string]string{"upstream-files.txt": gosecLine + craneLine + node},
+		units: []Move{{Group: "gosec v2.30.0", From: "v2.30.0", To: "v2.30.1"}, {Group: "crane v0.22.1", From: "v0.22.1", To: "v0.22.2"}, nodeMove}}
 	second := updated{files: map[string]string{"upstream-files.txt": node}, units: []Move{nodeMove}, text: "Moved:\n- node v24.22.2 → v24.22.3\n"}
 	b := newBumpRun(t, first, second)
 	b.copyLog = []string{copyFailed}
-	b.forge.lacks[vulndbPath], b.forge.lacks[cranePath] = true, true
+	b.forge.lacks[gosecPath], b.forge.lacks[cranePath] = true, true
 	if _, err := b.RoutineRun(t); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"{}", `{"crane/v0.22.2/go-containerregistry_Linux_x86_64.tar.gz":"the copy before the pull request did not make it",` +
-		`"govulndb/20261203T101500Z/vulndb.zip":"the copy before the pull request did not make it"}`}; !slices.Equal(b.refused, want) {
+		`"gosec/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz":"the copy before the pull request did not make it"}`}; !slices.Equal(b.refused, want) {
 		t.Errorf("refused %q, want %q: the second lookup refuses the two new pins the store lacks, not node's", b.refused, want)
 	}
 	if want := []string{"update pod", "copy pod", "update pod", "copy pod", "POST " + codeRepoAPI + "/pulls"}; !slices.Equal(slices.DeleteFunc(slices.Clone(b.log), func(e string) bool {
@@ -460,16 +460,16 @@ func TestRoutineRunBumpHoldsTheGroupsWhoseCopiesTheStoreLacks(t *testing.T) {
 // the update moves nothing: the run ends with no change, and its note
 // names the refused pin with why and the copy's findings.
 func TestRoutineRunBumpWhoseOnlyNewPinTheStoreLacksNamesIt(t *testing.T) {
-	b := newBumpRun(t, updated{files: map[string]string{"upstream-files.txt": vulndbLine}, units: []Move{{Group: "govulndb 20261124T155600Z", From: "20261124T155600Z", To: "20261203T101500Z"}}}, updated{})
-	b.copyLog = []string{"upstream-files: https://vuln.go.dev/vulndb.zip: the upload failed\nfinding: upstream-files: https://vuln.go.dev/vulndb.zip: the upload failed\n"}
-	b.forge.lacks[vulndbPath] = true
+	b := newBumpRun(t, updated{files: map[string]string{"upstream-files.txt": gosecLine}, units: []Move{{Group: "gosec v2.30.0", From: "v2.30.0", To: "v2.30.1"}}}, updated{})
+	b.copyLog = []string{"upstream-files: https://github.com/securego/gosec/releases/download/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz: the upload failed\nfinding: upstream-files: https://github.com/securego/gosec/releases/download/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz: the upload failed\n"}
+	b.forge.lacks[gosecPath] = true
 	res, err := b.RoutineRun(t)
 	if err != nil {
 		t.Fatal(err)
 	}
 	note := "no unit moved. The store lacks these new pins after the copy, so their units stay: " +
-		"govulndb/20261203T101500Z/vulndb.zip (the copy before the pull request did not make it). " +
-		"The copy's findings: upstream-files: https://vuln.go.dev/vulndb.zip: the upload failed."
+		"gosec/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz (the copy before the pull request did not make it). " +
+		"The copy's findings: upstream-files: https://github.com/securego/gosec/releases/download/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz: the upload failed."
 	if want := (RoutineRunResult{Outcome: "no change", Note: note}); res != want {
 		t.Errorf("result %+v, want %+v", res, want)
 	}

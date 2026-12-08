@@ -534,7 +534,7 @@ var agentSources = []agentSource{
 	}, factoryd.BriefFacts{}},
 	{factoryd.SourceRoutine, func(b *builder, n int64, status string) factoryd.Task {
 		t := b.briefed(n, status, factoryd.SourceRoutine, 3*time.Hour, factoryd.RoutineCard(weeklyBump,
-			"Bump every pinned outside input (image digests, the Debian snapshot, Go, the tools, buildkit, vulndb) to its newest release in one pull request."))
+			"Bump every pinned outside input (image digests, the Debian snapshot, Go, the tools, buildkit) to its newest release in one pull request."))
 		t.Author, t.AuthorWriter = "factory-agent", false
 		return t
 	}, factoryd.BriefFacts{Name: weeklyBump.Title, Of: weeklyBump.Name, Why: weeklyBump.Why}},
@@ -1241,7 +1241,7 @@ func (b *builder) card2004(group, name string) Fixture {
 // bump a routine filed, asking how to get pins its sandbox cannot resolve.
 func (b *builder) card2091(group, name string) Fixture {
 	t := b.briefed(2091, "waiting-human", factoryd.SourceRoutine, 4*time.Hour, factoryd.RoutineCard(weeklyBump,
-		"Bump every pinned outside input to its newest release in one pull request: about 60 pins of image digests, the Debian snapshot, Go, the tools, buildkit and vulndb. "+
+		"Bump every pinned outside input to its newest release in one pull request: about 60 pins of image digests, the Debian snapshot, Go, the tools, buildkit. "+
 			"Read each from its upstream host, update its sha256 and version, and run the reproducible build."))
 	t.ID, t.Author, t.AuthorWriter, t.SpentEUR, t.PRNumber = "t-91c0b42e7d35", "factory-agent", false, 0.01, 0
 	f := facts(t, "")

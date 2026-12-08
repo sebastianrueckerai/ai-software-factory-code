@@ -10,9 +10,9 @@ not report a vulnerability only in a pull request.
 
 The code in this repository: the control plane, the gateway, the agent
 worker and their tests. A vulnerability in a dependency belongs to that
-dependency's upstream; this repository pins its inputs and runs
-govulncheck in CI against a pinned database, so a fix here is an
-ordinary dependency bump.
+dependency's upstream; this repository pins its inputs, and the
+factory scans main for known vulnerabilities each day with OSV-Scanner,
+so a fix here is an ordinary dependency bump.
 
 ## Supported versions
 

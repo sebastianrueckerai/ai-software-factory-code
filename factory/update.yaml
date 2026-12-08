@@ -1,8 +1,8 @@
 # The factory's update of this repository (pass update): upstream-bump moves
-# the pins of the lists, the Dockerfiles and go.mod's toolchain and
-# govulncheck to the newest release of their lines, and the plugin's npm
-# packages (unit plugin-npm: cross-spawn, effect, toml, zod) by overrides
-# in opencode-plugin/package.json, over the npm registry. It reads the
+# the pins of the lists, the Dockerfiles and go.mod's toolchain to the
+# newest release of their lines, and the plugin's npm packages (unit
+# plugin-npm: cross-spawn, effect, toml, zod) by overrides in
+# opencode-plugin/package.json, over the npm registry. It reads the
 # makers' latest, so its go overrides the image's module proxy and sumdb.
 list: [env, GOPROXY=https://proxy.golang.org, GOSUMDB=sum.golang.org, go, run, ./cmd/upstream-bump, list]
 apply: [env, GOPROXY=https://proxy.golang.org, GOSUMDB=sum.golang.org, go, run, ./cmd/upstream-bump, apply]
@@ -33,7 +33,6 @@ egress:
   - go.dev
   - dl.google.com
   - nodejs.org
-  - vuln.go.dev
   - www.postgresql.org
   - apt.postgresql.org
   - proxy.golang.org

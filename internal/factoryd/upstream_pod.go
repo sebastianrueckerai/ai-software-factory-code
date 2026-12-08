@@ -134,7 +134,6 @@ var upstreamFQDNs = []any{
 	map[string]any{"matchName": "go.dev"},
 	map[string]any{"matchName": "dl.google.com"},
 	map[string]any{"matchName": "nodejs.org"},
-	map[string]any{"matchName": "vuln.go.dev"},
 	map[string]any{"matchName": "www.postgresql.org"},
 	map[string]any{"matchName": "proxy.golang.org"},
 	map[string]any{"matchName": "registry.npmjs.org"},

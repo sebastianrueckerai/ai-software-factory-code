@@ -5,7 +5,6 @@ ARG GOSEC_VERSION=2.30.0
 ARG CRANE_VERSION=0.22.1
 ARG COSIGN_VERSION=3.1.6
 ARG OSV_SCANNER_VERSION=2.7.1
-ARG GOVULNDB_VERSION=20261204T211245Z-2852263518bd
 
 # Every outside image comes from the factory's store by the digest
 # upstream-images.txt pins (roadmap 203). A build with no login to the
@@ -26,14 +25,12 @@ ARG NODE_VERSION
 ARG GOSEC_VERSION
 ARG COSIGN_VERSION
 ARG OSV_SCANNER_VERSION
-ARG GOVULNDB_VERSION
 ADD --checksum=sha256:b248c2b91698aafef11818fe8b681dc5e341581f7d5676709ff45ca1f29b0408 https://git.aisoftwarefactory.world/api/packages/upstream/generic/buildkit/v${BUILDKIT_VERSION}/buildkit-v${BUILDKIT_VERSION}.linux-amd64.tar.gz /buildkit.tar.gz
 ADD --checksum=sha256:0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0 https://git.aisoftwarefactory.world/api/packages/upstream/generic/crane/v${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz /crane.tar.gz
 ADD --checksum=sha256:2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369 https://git.aisoftwarefactory.world/api/packages/upstream/generic/node/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz /node.tar.xz
 ADD --checksum=sha256:3fcce2c4e802ff4169217874602a7df355e9a37bcb6ffaa34b08f3d5f336cdfb https://git.aisoftwarefactory.world/api/packages/upstream/generic/gosec/v${GOSEC_VERSION}/gosec_${GOSEC_VERSION}_linux_amd64.tar.gz /gosec.tar.gz
 ADD --checksum=sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6 --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/cosign/v${COSIGN_VERSION}/cosign-linux-amd64 /cosign
 ADD --checksum=sha256:fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8 --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/osv-scanner/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64 /osv-scanner
-ADD --checksum=sha256:2852263518bdd713669e9933f20b63e6574d361ef7849c77df4038d806bdbe80 https://git.aisoftwarefactory.world/api/packages/upstream/generic/govulndb/${GOVULNDB_VERSION}/vulndb.zip /vulndb.zip
 
 # cosign alone, which the image does not carry: main CI's image jobs export
 # it from here to sign what they push (roadmap 46), and the infra
@@ -95,7 +92,7 @@ RUN chmod 0644 /etc/apt/keyrings/pgdg.asc \
            > /etc/apt/sources.list.d/pgdg.list \
       && apt-get update \
       && apt-get install -y --no-install-recommends \
-           git openssh-client bash curl tar xz-utils unzip ca-certificates gcc libc6-dev \
+           git openssh-client bash curl tar xz-utils ca-certificates gcc libc6-dev \
            postgresql-17=${POSTGRESQL_VERSION} postgresql-client-17=${POSTGRESQL_VERSION} libpq5=${LIBPQ_VERSION} \
            postgresql-common=${POSTGRESQL_COMMON_VERSION} postgresql-client-common=${POSTGRESQL_COMMON_VERSION} \
       && rm -rf /var/lib/apt/lists/* \
@@ -140,14 +137,6 @@ COPY --from=downloads /osv-scanner /usr/local/bin/osv-scanner
 RUN --mount=type=bind,from=downloads,source=/gosec.tar.gz,target=/tmp/gosec.tar.gz \
       tar -xzf /tmp/gosec.tar.gz -C /usr/local/bin gosec
 
-# govulncheck's database: the store's copy of vuln.go.dev at
-# GOVULNDB_VERSION, which pr.yml and ci.yml name with -db, so no job's
-# egress needs vuln.go.dev and a commit's verdict holds until the weekly
-# upstream card moves the copy. govulncheck is go.mod's tool, which the
-# warm step below installs.
-RUN --mount=type=bind,from=downloads,source=/vulndb.zip,target=/tmp/vulndb.zip \
-      unzip -q /tmp/vulndb.zip -d /usr/local/share/govulndb
-
 ENV PATH=/usr/local/go/bin:/home/runner/go/bin:$PATH \
     HOME=/home/runner \
     GOPATH=/home/runner/go \
@@ -174,15 +163,11 @@ RUN mkdir -p "$HOME/.config/go/telemetry" && printf off > "$HOME/.config/go/tele
 # image-inputs.txt's runner line names the same paths. Go keys its index of each
 # package by the files' mtimes, and a checkout dates them by its own
 # clock: the build reads a copy dated at the commit's time and removes
-# it, so no layer holds the source. go.mod's tools (govulncheck) install
-# into $GOPATH/bin.
+# it, so no layer holds the source.
 # Each action entry (*-a) ends in the time it was written, in a 20-wide
 # field, and trim.txt holds the last trim's time: both take the commit's
 # clock. Go reads an entry's time only to expire cached test results after
 # `go clean -testcache`, and -count=1 caches none.
-# govulncheck moves to /usr/local/bin below: a CI pod mounts an emptyDir over
-# /home/runner and its PATH override drops the image's $GOPATH/bin, so a
-# tool left there is unreachable in pull-request jobs.
 RUN --mount=type=bind,source=go.mod,target=/tmp/warm/go.mod --mount=type=bind,source=go.sum,target=/tmp/warm/go.sum \
       cd /tmp/warm && sum=$(sha256sum go.sum | awk '{print $1}') \
       && curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 20 --max-time 300 -o /tmp/go-modules.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/go-modules/$sum/go-modules.tar.gz" \
@@ -199,14 +184,10 @@ RUN --mount=type=bind,source=go.mod,target=/tmp/src/go.mod --mount=type=bind,sou
       export GOPROXY=off GOFLAGS=-mod=mod \
       && cp -r /tmp/src /tmp/warm && find /tmp/warm -type f -exec touch -d "@$SOURCE_DATE_EPOCH" {} + \
       && cd /tmp/warm && go build -trimpath -buildvcs=false ./... && go vet ./... && go test -count=1 -run '^$' ./... \
-      && go install -trimpath tool \
       && cd / && rm -r /tmp/warm \
       && cache=$(go env GOCACHE) \
       && find "$cache" -name '*-a' -exec sed -i -E "s/.{20}\$/$(printf '%20d' "${SOURCE_DATE_EPOCH}000000000")/" {} + \
       && printf %s "$SOURCE_DATE_EPOCH" > "$cache/trim.txt"
-USER root
-RUN cp /home/runner/go/bin/govulncheck /usr/local/bin/
-USER 1000:1000
 # The jobs' Go fetches: the factory's module proxy (infra
 # k8s/platform/athens) and its sumdb, so a job never reaches
 # proxy.golang.org, sum.golang.org or storage.googleapis.com.

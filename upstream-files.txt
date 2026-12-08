@@ -33,11 +33,6 @@ gosec v2.30.0 gosec_2.30.0_linux_amd64.tar.gz https://github.com/securego/gosec/
 cosign v3.1.6 cosign-linux-amd64 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
 osv-scanner v2.7.1 osv-scanner_linux_amd64 https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
 forgejo-runner v13.3.0 forgejo-runner-13.3.0-linux-amd64 https://code.forgejo.org/forgejo/runner/releases/download/v13.3.0/forgejo-runner-13.3.0-linux-amd64 29c95bf65db9444abdd08851c46c26fd81fc6849033d2b055cadcedb1014c5de
-# govulncheck's database, the whole of vuln.go.dev as one zip, its
-# version the database's modified time (index/db.json). The zip moves
-# with the database, so a bump pins the sha256 of a download made just
-# before its push.
-govulndb 20261204T211245Z-2852263518bd vulndb.zip https://vuln.go.dev/vulndb.zip 2852263518bdd713669e9933f20b63e6574d361ef7849c77df4038d806bdbe80
 
 # Dockerfile.sandbox's downloads
 opencode v1.19.6 opencode-linux-x64.tar.gz https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-linux-x64.tar.gz 47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057

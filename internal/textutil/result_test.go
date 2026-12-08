@@ -28,11 +28,11 @@ func TestAResultRoundTripsThroughThePodsLog(t *testing.T) {
 		}
 	}
 	var got result
-	if err := DecodeResult("go: downloading golang.org/x/vuln v1.10.0\n"+enc, "upstream-bump", &got); err != nil || !reflect.DeepEqual(got, r) {
+	if err := DecodeResult("go: downloading golang.org/x/mod v0.43.0\n"+enc, "upstream-bump", &got); err != nil || !reflect.DeepEqual(got, r) {
 		t.Errorf("DecodeResult = %+v, %v; want %+v", got, err, r)
 	}
 	for _, c := range []struct{ log, name string }{
-		{"go: downloading golang.org/x/vuln v1.10.0\n" + strings.SplitAfter(enc, "\n")[0], "upstream-bump"},
+		{"go: downloading golang.org/x/mod v0.43.0\n" + strings.SplitAfter(enc, "\n")[0], "upstream-bump"},
 		{enc, "agentdoc"},
 	} {
 		if err := DecodeResult(c.log, c.name, &got); err == nil || err.Error() != "the log holds no result between its marker lines" {

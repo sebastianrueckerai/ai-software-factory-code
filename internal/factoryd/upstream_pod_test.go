@@ -476,8 +476,8 @@ func TestUpstreamPodProgramRunsBothScriptsAndRepeatsWhatTheyCouldNotCopy(t *test
 		exit                int
 	}{
 		"both copied":  {"exit 0", "exit 0", nil, 0},
-		"both refused": {"exit 1", "exit 1", []string{"finding: upstream-copy: docker.io/x:1@sha256:ab: the copy failed", "finding: upstream-files: vulndb.zip: its URL does not serve the pinned sha256 abc"}, 1},
-		"one refused":  {"exit 0", "exit 1", []string{"finding: upstream-files: vulndb.zip: its URL does not serve the pinned sha256 abc"}, 1},
+		"both refused": {"exit 1", "exit 1", []string{"finding: upstream-copy: docker.io/x:1@sha256:ab: the copy failed", "finding: upstream-files: tool.tgz: its URL does not serve the pinned sha256 abc"}, 1},
+		"one refused":  {"exit 0", "exit 1", []string{"finding: upstream-files: tool.tgz: its URL does not serve the pinned sha256 abc"}, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in, bin := t.TempDir(), t.TempDir()
@@ -489,7 +489,7 @@ func TestUpstreamPodProgramRunsBothScriptsAndRepeatsWhatTheyCouldNotCopy(t *test
 			files["scripts/upstream-copy"] = []byte(`echo "copy ran in $PWD as $REGISTRY_USER"` + "\n" + copyErr + c.copyExit + "\n")
 			filesErr := ""
 			if c.filesExit != "exit 0" {
-				filesErr = `echo "upstream-files: vulndb.zip: its URL does not serve the pinned sha256 abc" >&2` + "\n"
+				filesErr = `echo "upstream-files: tool.tgz: its URL does not serve the pinned sha256 abc" >&2` + "\n"
 			}
 			files["scripts/upstream-files"] = []byte(`for f in upstream-images.txt upstream-files.txt go.mod go.sum opencode-plugin/package.json opencode-plugin/package-lock.json; do test -f "$f" || { echo "no $f"; exit 3; }; done` + "\n" +
 				`echo "files ran with $REGISTRY_USER:$REGISTRY_PASSWORD"` + "\n" + filesErr + c.filesExit + "\n")
@@ -789,13 +789,13 @@ func TestUpstreamPodFindingsComeBackFromThePodsLog(t *testing.T) {
 	u := newUpstreamPod(t)
 	podKube(u).run = func(map[string]string) (string, int32) {
 		return "copied docker.io/library/golang:1.26.11\n" +
-			"upstream-files: vulndb.zip: its URL does not serve the pinned sha256 0a54\n" +
+			"upstream-files: tool.tgz: its URL does not serve the pinned sha256 0a54\n" +
 			"uploaded node v24.22.3 node-v24.22.3-linux-x64.tar.xz\n" +
-			"finding: upstream-files: vulndb.zip: its URL does not serve the pinned sha256 0a54\n" +
+			"finding: upstream-files: tool.tgz: its URL does not serve the pinned sha256 0a54\n" +
 			"finding: upstream-copy: https://github.com/x/y.tgz@sha256:ab helm: the upload failed\n", 1
 	}
 	findings, err := u.Copy(t.Context(), copyFiles())
-	want := []string{"upstream-files: vulndb.zip: its URL does not serve the pinned sha256 0a54", "upstream-copy: https://github.com/x/y.tgz@sha256:ab helm: the upload failed"}
+	want := []string{"upstream-files: tool.tgz: its URL does not serve the pinned sha256 0a54", "upstream-copy: https://github.com/x/y.tgz@sha256:ab helm: the upload failed"}
 	if err != nil || !slices.Equal(findings, want) {
 		t.Fatalf("findings %q, err %v; want %q", findings, err, want)
 	}
@@ -1125,7 +1125,7 @@ const upstreamPodPolicy = `{
        {"matchPattern": "cdn*.quay.io"}, {"matchPattern": "*-docker.pkg.dev"},
        {"matchName": "github.com"}, {"matchName": "release-assets.githubusercontent.com"},
        {"matchName": "raw.githubusercontent.com"}, {"matchName": "go.dev"}, {"matchName": "dl.google.com"},
-       {"matchName": "nodejs.org"}, {"matchName": "vuln.go.dev"}, {"matchName": "www.postgresql.org"},
+       {"matchName": "nodejs.org"}, {"matchName": "www.postgresql.org"},
        {"matchName": "proxy.golang.org"}, {"matchName": "registry.npmjs.org"}],
      "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]},
     {"toEntities": ["ingress"],
@@ -1142,7 +1142,7 @@ const upstreamPodPolicy = `{
          {"matchPattern": "cdn*.quay.io"}, {"matchPattern": "*-docker.pkg.dev"},
          {"matchName": "github.com"}, {"matchName": "release-assets.githubusercontent.com"},
          {"matchName": "raw.githubusercontent.com"}, {"matchName": "go.dev"}, {"matchName": "dl.google.com"},
-         {"matchName": "nodejs.org"}, {"matchName": "vuln.go.dev"}, {"matchName": "www.postgresql.org"},
+         {"matchName": "nodejs.org"}, {"matchName": "www.postgresql.org"},
          {"matchName": "proxy.golang.org"}, {"matchName": "registry.npmjs.org"},
          {"matchName": "store.example"}]}}]}
   ]
@@ -1248,7 +1248,7 @@ func TestCopyUpstreamImagesActivityHandsThePodTheHeadsFilesAndMainsScripts(t *te
 	var secret map[string]string
 	podKube(u).run = func(s map[string]string) (string, int32) { secret = s; return "", 0 }
 	head := headFiles()
-	head["upstream-files.txt"] = []byte(nodeLine + "\nvulndb 2 vulndb.zip https://vuln.go.dev/vulndb.zip 2222222222222222222222222222222222222222222222222222222222222222\n")
+	head["upstream-files.txt"] = []byte(nodeLine + "\ntool 2 tool.tgz https://github.com/x/tool.tgz 2222222222222222222222222222222222222222222222222222222222222222\n")
 	raw := rawAt(rawAt(map[string]string{}, "sf/repo@base", headFiles()), "factory-agent/repo@c1", head)
 	raw["factory-agent/repo@c1:scripts/upstream-copy"] = "the head's own upstream-copy\n"
 	raw["factory-agent/repo@c1:scripts/upstream-files"] = "the head's own upstream-files\n"

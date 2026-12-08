@@ -29,7 +29,6 @@ var dockerfiles = []string{"Dockerfile", "Dockerfile.runner", "Dockerfile.sandbo
 const (
 	imagesList  = "upstream-images.txt"
 	filesList   = "upstream-files.txt"
-	vulnDBURL   = "https://vuln.go.dev/vulndb.zip"
 	debianImage = "docker.io/library/debian"
 )
 
@@ -58,8 +57,7 @@ type Report struct {
 	Groups []Move `json:"groups,omitempty"`
 }
 
-// Move is one group's move: the group's key (group.key, PostgreSQL or
-// Govulncheck), and the version its first line stood at and moved to. A
+// Move is one group's move: the group's key (group.key or PostgreSQL), and the version its first line stood at and moved to. A
 // group that kept its tag and took a new digest moved from a version to
 // the same version.
 type Move struct {
@@ -68,12 +66,9 @@ type Move struct {
 	To    string `json:"to"`
 }
 
-// The keys of the two moves outside the lists: the PostgreSQL packages of
-// the Dockerfiles, and govulncheck's module in go.mod (cmd/upstream-bump).
-const (
-	PostgreSQL  = "postgresql"
-	Govulncheck = "govulncheck"
-)
+// PostgreSQL is the key of the move outside the lists: the PostgreSQL
+// packages of the Dockerfiles.
+const PostgreSQL = "postgresql"
 
 // Text is the report as the pull request's description.
 func (r Report) Text() string {
@@ -388,7 +383,6 @@ func (p *pass) look(m member) (line, error) {
 		release, find = true, false
 	)
 	switch {
-	case m.file != nil && m.file.URL == vulnDBURL:
 	case m.file != nil:
 		src, cur, find = fileSource(m.file.URL)
 		name = m.file.Package
@@ -517,14 +511,7 @@ func (p *pass) move(c *change, m member, l line, key string) (member, error) {
 
 // moveFile moves file line l as move does, and returns the line after.
 func (p *pass) moveFile(c *change, l pins.File, ln line, key string) (pins.File, error) {
-	var d download
-	var err error
-	if l.URL == vulnDBURL {
-		d = download{oldURL: l.URL, newURL: l.URL, oldSum: l.SHA256, oldVersion: l.Version}
-		d.newVersion, d.newSum, err = vulnDB(p.ctx, p.w, l.Version, l.SHA256)
-	} else {
-		d, err = p.download(l.URL, l.SHA256, l.Version, ln, key)
-	}
+	d, err := p.download(l.URL, l.SHA256, l.Version, ln, key)
 	if err != nil {
 		return l, err
 	}

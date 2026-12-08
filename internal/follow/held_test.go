@@ -67,11 +67,11 @@ func TestLineTargets(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", tc.line, got, tc.want)
 		}
 	}
-	files, err := pins.ParseFiles("govulndb 20261203T101500Z vulndb.zip https://vuln.go.dev/vulndb.zip " + strings.Repeat("e", 64) + "\n")
+	files, err := pins.ParseFiles("gosec v2.30.1 gosec_2.30.1_linux_amd64.tar.gz https://github.com/securego/gosec/releases/download/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz " + strings.Repeat("e", 64) + "\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := FileTarget(files[0]), (Target{Kind: KindFile, Path: "generic/govulndb/20261203T101500Z/vulndb.zip"}); got != want {
+	if got, want := FileTarget(files[0]), (Target{Kind: KindFile, Path: "generic/gosec/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz"}); got != want {
 		t.Errorf("%+v, want %+v", got, want)
 	}
 }

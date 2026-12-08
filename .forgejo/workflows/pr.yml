@@ -1,7 +1,7 @@
 # Task 41: pull requests from agent branches run on the
 # untrusted host executor — a fresh gVisor pod, no repository or registry
 # credential beyond the per-run job token Forgejo injects, default-deny
-# egress. Every tool a step needs (Go, gosec, govulncheck and its database, PostgreSQL's server) ships pre-installed in
+# egress. Every tool a step needs (Go, gosec, PostgreSQL's server) ships pre-installed in
 # Dockerfile.runner so no step reaches past the egress allowlist for
 # tooling; only actions/checkout itself and the Go module proxy are
 # reachable, and for image-build the job's own build VM, the read-only
@@ -61,17 +61,6 @@ jobs:
       - name: gosec
         if: always()
         run: .forgejo/gosec.sh gosec
-      # the runner image's copy of vuln.go.dev (Dockerfile.runner), which
-      # the job's egress cannot reach. The image ships the binary in
-      # /usr/local/bin; a live image older than that leaves it only under
-      # the home the pod's emptyDir shadows, so build it from the branch's
-      # go.mod tool directive into /tmp — the module proxy is the one
-      # registry this job reaches.
-      - name: govulncheck
-        if: always()
-        run: |
-          command -v govulncheck >/dev/null || GOBIN=/tmp go install -trimpath tool
-          PATH="/tmp:$PATH" govulncheck -db file:///usr/local/share/govulndb ./...
       # Affected-package selection: the base's copy of
       # scripts/affected-packages.sh, the rule bash check changed runs in a
       # sandbox. .forgejo is closed to agent edits and a pull request can

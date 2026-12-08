@@ -218,7 +218,6 @@ func TestOnePodChecksAPullRequest(t *testing.T) {
 		"gofmt names the files it would change",
 		"go vet",
 		"gosec",
-		"govulncheck",
 		"select the packages the diff reaches",
 		"test the affected packages",
 		"the store tests of the rolled release on this schema",
