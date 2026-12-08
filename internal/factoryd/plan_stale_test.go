@@ -599,7 +599,7 @@ func TestFilePlanAmendmentRefreshesAnUnstartedCardsRungAndSize(t *testing.T) {
 		t.Fatalf("the amendment: %+v, %v", res, err)
 	}
 	cards := cardsByKey(t, store)
-	if c := cards["links-api"]; c.Rung != RungFrontier || c.Size != "medium" || !strings.Contains(c.Objective, "Size: medium") {
+	if c := cards["links-api"]; c.Rung != RungFrontier || c.Size != "medium" || !strings.Contains(c.Objective, "size: medium") {
 		t.Errorf("the never-started card: rung %q, size %q, want frontier and medium", c.Rung, c.Size)
 	}
 	if c := cards["redirects"]; c.Rung != "" || c.Size != "small" {

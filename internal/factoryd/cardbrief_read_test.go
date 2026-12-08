@@ -128,7 +128,7 @@ func TestCardBriefOfAPlanChild(t *testing.T) {
 	p := briefPlan()
 	_, body, _ := strings.Cut(cards[1].Objective, "\n\n")
 	wantText := BriefText{Title: "Prove that settled parks stay settled", Why: "A park that wakes again asks a human twice.",
-		Summary: "Tests under acceptance/ restart the factory and read the park.", Body: strings.TrimSuffix(body, "\nSize: small")}
+		Summary: "Tests under acceptance/ restart the factory and read the park.", Body: briefBody(body)}
 	if got.Text != wantText {
 		t.Errorf("text = %+v\nwant %+v", got.Text, wantText)
 	}
@@ -312,7 +312,7 @@ func TestGoKeepsTheOutsidersStandingAndTheAskedBudget(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _ := routineRunner(t, routineTree(t))
 	if err := store.CreateTask(ctx, Task{ID: "t-out", Kind: "human", Status: "waiting-human", Repository: "sf/ai-software-factory-code", IssueNumber: 7,
-		Source: SourceWebhook, RiskClass: "standard", Author: "mallory", Objective: "Fix the counter\n\nThe counter skips a row.\nBudget: 3 EUR"}); err != nil {
+		Source: SourceWebhook, RiskClass: "standard", Author: "mallory", Objective: "Fix the counter\n\nThe counter skips a row.\n\n```card\nbudget_eur: 3\n```"}); err != nil {
 		t.Fatal(err)
 	}
 	n, err := r.Go(ctx, "t-out", "sebastian")
@@ -371,7 +371,7 @@ func TestGoRefusesAWorkflowOnlyCard(t *testing.T) {
 		"a plan's card": {ID: "t-wf", Kind: "human", Status: "waiting-human", Repository: repo, IssueNumber: 7, Source: SourcePlan, Parent: "t-plan", PlanKey: "ci",
 			RiskClass: "standard", Objective: "Pin the runner image\n\nPin it."},
 		"a human's issue": {ID: "t-wf", Kind: "human", Status: "waiting-human", Repository: repo, IssueNumber: 7, Source: SourceWebhook,
-			RiskClass: "standard", Objective: "Pin the runner image\n\nPin it.\nDirectories: .forgejo/workflows"},
+			RiskClass: "standard", Objective: "Pin the runner image\n\nPin it.\n\n```card\ndirectories: .forgejo/workflows\n```"},
 	} {
 		r, store, _, _ := routineRunner(t, routineTree(t))
 		for _, k := range []Task{{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Repository: repo, IssueNumber: 1, Objective: "Link shortener"}, c} {
@@ -518,7 +518,7 @@ func TestReviewReadsTheWhy(t *testing.T) {
 // 400 for a body that names none.
 func TestCardBriefHandlerAnswersTheAgentText(t *testing.T) {
 	store := newFakeStore()
-	if err := store.CreateTask(context.Background(), Task{ID: "t-h", Track: "direct", Objective: "Tidy the docs\n\nTidy them.\nSize: small", Why: "They drift."}); err != nil {
+	if err := store.CreateTask(context.Background(), Task{ID: "t-h", Track: "direct", Objective: "Tidy the docs\n\nTidy them.\n\n```card\nsize: small\n```", Why: "They drift."}); err != nil {
 		t.Fatal(err)
 	}
 	h := CardBriefHandler(store)

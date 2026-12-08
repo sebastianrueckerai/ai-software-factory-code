@@ -164,7 +164,7 @@ func TestMembersAskStillFilesAndStartsOnAClosedIntake(t *testing.T) {
 	if !strings.Contains(events[1], `"result":"Filed sf/code#41 on track direct."`) {
 		t.Errorf("the member's new_card did not file on track direct: %v", events)
 	}
-	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The metrics work\n\nSize: small\nRung: frontier, touches the queue")
+	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The metrics work\n\n```card\nsize: small\nrung: frontier\nrung_reason: touches the queue\n```")
 	rows := r.events.all()[before:]
 	if len(rows) != 1 || rows[0].Kind != factoryd.EventCardFiled || rows[0].IssueNumber != 41 || rows[0].Detail["track"] != "direct" {
 		t.Errorf("the member's filing recorded %+v, want one card_filed row of #41 on track direct", rows)
@@ -195,7 +195,7 @@ func TestNewCardRefusesATakenRoadmapItem(t *testing.T) {
 	if !strings.Contains(events[1], `"result":"Filed sf/code#41 on track direct."`) {
 		t.Errorf("the free item's new_card = %v", events)
 	}
-	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"The plan's item.\n\nAcceptance:\n- The pull files it\n\nRoadmap: #312")
+	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"The plan's item.\n\nAcceptance:\n- The pull files it\n\n```card\nroadmap_item: 312\n```")
 	rows := r.events.all()
 	last := rows[len(rows)-1]
 	if last.Kind != factoryd.EventCardFiled || last.IssueNumber != 41 || last.Detail["roadmap_item"] != 312 {
@@ -227,18 +227,18 @@ func TestNewCardRefileOf(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	g.replies = [][]string{{call(1, "new_card", `{"title":"Refile 66","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The plan again.\n\nAcceptance:\n- The pull files it","track":"direct","track_reason":"the pull","refile_of":1547}`)}, {say("Refused.")}}
 	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"refile"}})
-	if !strings.Contains(events[0], "`refile_of` needs `roadmap_item`") || len(r.fg.issues) != 0 {
+	if !strings.Contains(events[0], "`refile_of` frees a roadmap item, and the card names none") || len(r.fg.issues) != 0 {
 		t.Errorf("refile_of alone = %v, issues %v", events, r.fg.issues)
 	}
 	g.replies = [][]string{{call(1, "new_card", `{"title":"Refile 66","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"The plan again.\n\nAcceptance:\n- The pull files it","track":"direct","track_reason":"the pull","roadmap_item":66,"refile_of":1547}`)}, {say("Filed.")}}
 	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"refile 66"}})
-	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"The plan again.\n\nAcceptance:\n- The pull files it\n\nRoadmap: #66\nRefile of #1547")
+	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"The plan again.\n\nAcceptance:\n- The pull files it\n\n```card\nroadmap_item: 66\nrefile_of: 1547\n```")
 }
 
-// The check before filing reads the refile number the intake will read:
-// the first "Refile of" line of the issue as it will stand. A closed
-// holder is freed by its own issue's number only, from the field or from
-// the body's own line, and a wrong number leaves the item held.
+// The check before filing reads the refile number the call names: a closed
+// holder is freed by its own issue's number only, and a wrong number leaves
+// the item held. A brief text that carries a card block of its own is
+// refused, since the call's fields set the card's.
 func TestNewCardRefileCheckReadsWhatTheIntakeReads(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	instructed(t, chat, "sf/code", "sebastian", "new_card", "escalate")
@@ -260,17 +260,12 @@ func TestNewCardRefileCheckReadsWhatTheIntakeReads(t *testing.T) {
 	if !strings.Contains(wrong[0], "Refused: Card t-h (#1547, closed) still holds roadmap item 66. File again with `refile_of` 1547.") || len(r.fg.issues) != 0 {
 		t.Fatalf("a wrong refile_of = %v, issues %v", wrong, r.fg.issues)
 	}
-	// the last line is the one the intake reads: the field's, after a body line of another issue
-	own := file(head + `"body":"Again.\n\nRefile of #1547\n\nAcceptance:\n- It files","refile_of":1546}`)
-	if !strings.Contains(own[0], "Refused: Card t-h (#1547, closed) still holds roadmap item 66. File again with `refile_of` 1547.") || len(r.fg.issues) != 0 {
-		t.Fatalf("a body line of the right issue before a wrong field = %v, issues %v", own, r.fg.issues)
+	own := file(head + `"body":"Again.\n\nAcceptance:\n- It files\n\n` + "```card\\nrefile_of: 1547\\n```" + `","refile_of":1547}`)
+	if !strings.Contains(own[0], "Delete the block from the text") || len(r.fg.issues) != 0 {
+		t.Fatalf("a body with a block of its own = %v, issues %v", own, r.fg.issues)
 	}
-	file(head + `"body":"Again.\n\nRefile of #1546\n\nAcceptance:\n- It files","refile_of":1547}`)
+	file(head + `"body":"Again.\n\nAcceptance:\n- It files","refile_of":1547}`)
 	if len(r.fg.issues) != 1 {
-		t.Fatalf("an older refile line before the field filed %d issues, want 1", len(r.fg.issues))
-	}
-	file(head + `"body":"Again.\n\nRefile of #1547\n\nAcceptance:\n- It files"}`)
-	if len(r.fg.issues) != 2 {
-		t.Fatalf("a body's own refile line filed %d issues in all, want 2", len(r.fg.issues))
+		t.Fatalf("the right refile_of filed %d issues, want 1", len(r.fg.issues))
 	}
 }

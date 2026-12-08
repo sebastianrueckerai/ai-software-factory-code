@@ -478,7 +478,7 @@ func TestSuccessorFilesOneCard(t *testing.T) {
 			}
 			is := fj.issues[9]
 			for _, want := range []string{"Findings so far:", "\n- the migration runs outside its transaction", "\n- the flag is read before it is set",
-				"Carries: #9", "Size: small", "Budget: 2.00 EUR", successorMarker("t-a")} {
+				"carry_pr: 9", "size: small", "budget_eur: 2", successorMarker("t-a")} {
 				if !strings.Contains(is.body, want) {
 					t.Errorf("the successor issue %q misses %q", is.body, want)
 				}

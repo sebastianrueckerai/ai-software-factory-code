@@ -467,7 +467,7 @@ func linkedCard(s string) string {
 // pull request's commits: refs/pull at all, or a supply verb before PR or
 // pull request in one sentence. A dependency ("depends on #21") and a
 // brief that names a pull request only to discuss it ask for no commits,
-// and "Carries: #9", the line that already supplies a carry, is no ask.
+// and a `carry_pr` that already supplies a carry, is no ask.
 var carryAsk = regexp.MustCompile(`(?i)refs/pull|(?:carry|fetch|get|restore|re-?apply|rebase|cherry.?pick)\b[^.!?\n]{0,80}\b(?:pr|pull requests?)\b`)
 
 // refuseTrack refuses a new_card without a track or the one line why

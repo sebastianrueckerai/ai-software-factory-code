@@ -486,7 +486,7 @@ func TestNewCardOnACaseCarriesEveryField(t *testing.T) {
 		t.Fatalf("Act took %+v, want file_card carrying the pull request", got)
 	}
 	body, _ := r.fg.issues[0]["body"].(string)
-	for _, want := range []string{"It is the cache.", "Size: small", "Carries: #9", "Roadmap: #12", "Filed from #14"} {
+	for _, want := range []string{"It is the cache.", "size: small", "carry_pr: 9", "roadmap_item: 12", "Filed from #14"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the issue's body lacks %q:\n%s", want, body)
 		}

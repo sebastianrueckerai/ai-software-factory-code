@@ -1030,7 +1030,11 @@ func createTaskHandler(store taskCreator, forgejo *factoryd.Forgejo, workflows f
 		asked := in.BudgetEUR > 0
 		in.BudgetEUR = policy.CardBudget(current().Document.Budget, p.Budget, "", false, in.BudgetEUR)
 		if asked {
-			in.Objective += fmt.Sprintf("\n\nBudget: %g EUR", in.BudgetEUR)
+			if _, rest, err := factoryd.ParseCard(in.Objective); err != nil || strings.TrimSpace(rest) != strings.TrimSpace(in.Objective) {
+				http.Error(w, "objective must not carry a card block: budget_eur sets the budget", http.StatusBadRequest)
+				return
+			}
+			in.Objective = factoryd.CardText(in.Objective, factoryd.CardFields{BudgetEUR: in.BudgetEUR})
 		}
 		sha, err := forgejo.DefaultBranchHeadSHA(r.Context(), repoParts.Owner, repoParts.Name, "")
 		if err != nil {

@@ -101,25 +101,6 @@ func policyClassOf(t Task) string {
 	return "coder"
 }
 
-// cardDirectoriesOf is the directories line a plan's card issue carries,
-// the planner's own label.
-func cardDirectoriesOf(body string) []string {
-	for l := range strings.Lines(body) {
-		key, v, _ := strings.Cut(l, ":")
-		if !strings.EqualFold(strings.TrimSpace(key), cardDirectories) {
-			continue
-		}
-		var dirs []string
-		for d := range strings.SplitSeq(v, ",") {
-			if d = strings.TrimSpace(d); d != "" {
-				dirs = append(dirs, d)
-			}
-		}
-		return dirs
-	}
-	return nil
-}
-
 // issueURL is the card's issue's public link, the one its brief carries.
 func (e *FixtureExporter) issueURL(t Task) string {
 	if t.IssueNumber == 0 {
@@ -362,10 +343,7 @@ func (e *FixtureExporter) contextMap(ctx context.Context, t Task) (string, error
 		return "", nil
 	}
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
-	dirs := askedDirectories(body)
-	if len(dirs) == 0 {
-		dirs = cardDirectoriesOf(body)
-	}
+	dirs := CardOf(body).Directories
 	if pc, _, ok, err := planCardOf(ctx, e.Store, t); err != nil {
 		return "", err
 	} else if ok {

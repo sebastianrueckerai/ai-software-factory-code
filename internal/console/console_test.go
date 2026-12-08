@@ -2705,7 +2705,7 @@ func TestNewTaskFilesTheIssueAsTheHumanWithTheTrackLabel(t *testing.T) {
 	} {
 		wantBody := tc.body
 		if tc.size != "" {
-			wantBody += "\n\nSize: " + tc.size
+			wantBody += "\n\n```card\nsize: " + tc.size + "\n```"
 		}
 		r.fg.issues, r.fg.calls = nil, nil
 		rec := r.do(post("/tasks", url.Values{"csrf": {s.csrf}, "project": {tc.project}, "title": {" Fix the cache "}, "body": {tc.body},
@@ -2771,7 +2771,7 @@ func TestNewTaskSize(t *testing.T) {
 			"body": {body}, "track": {track}, "size": {size}}), ck)
 	}
 	for _, tt := range []struct{ size, track, body, wantBody string }{
-		{"large", "direct", "details\n\nAcceptance:\n- It works", "details\n\nAcceptance:\n- It works\n\nSize: large"},
+		{"large", "direct", "details\n\nAcceptance:\n- It works", "details\n\nAcceptance:\n- It works\n\n```card\nsize: large\n```"},
 		{"", "human", "details", "details"},
 	} {
 		before := ev.count()
@@ -2788,7 +2788,7 @@ func TestNewTaskSize(t *testing.T) {
 		checkRows(t, ev, before, wantRow{kind: factoryd.EventCardFiled, repo: "sf/code", detail: detail})
 	}
 	before := ev.count()
-	if rec := file("giant", "direct", "details"); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "size must be small, medium or large") {
+	if rec := file("giant", "direct", "details"); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Use small, medium or large.") {
 		t.Fatalf("size giant: POST /tasks = %d: %s", rec.Code, rec.Body)
 	}
 	if len(r.fg.issues) != 0 || ev.count() != before {

@@ -160,7 +160,7 @@ func (r *Runner) sizing(ctx context.Context, t Task, info []string) (map[string]
 		}
 		b, strong := doc.Budget, t.Rung == RungFrontier
 		budget := t.BudgetEUR
-		if _, asked := askedBudget(t.Objective); asked == 0 && Cents(budget) == Cents(policy.CardBudget(b, p.Budget, t.Size, strong, 0)) {
+		if asked := CardOf(t.Objective).BudgetEUR; asked == 0 && Cents(budget) == Cents(policy.CardBudget(b, p.Budget, t.Size, strong, 0)) {
 			budget = policy.CardBudget(b, p.Budget, v.Size, strong, 0)
 		}
 		detail["held_cents"], detail["budget_eur"] = Cents(t.BudgetEUR), budget

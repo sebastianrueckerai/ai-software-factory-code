@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"regexp"
-	"strconv"
 	"time"
 )
 
@@ -24,14 +22,19 @@ type Refusal struct {
 	Item        int
 	IssueNo     int64
 	Repository  string
+	Block       *CardError // the card block the issue carries and the factory cannot read
 }
 
 const (
 	RefusalIssue   = "issue"
 	RefusalRoadmap = "roadmap"
+	RefusalBlock   = "block"
 )
 
 func (r *Refusal) Error() string {
+	if r.Kind == RefusalBlock {
+		return r.Block.Error()
+	}
 	if r.Kind == RefusalRoadmap {
 		return fmt.Sprintf("card %s already builds roadmap item %d of %s", r.Holder, r.Item, r.Repository)
 	}
@@ -41,7 +44,13 @@ func (r *Refusal) Error() string {
 // Key tells one reason from another on the same issue: the holder and
 // how it holds the item, since the way forward differs by that and by
 // nothing else.
-func (r *Refusal) Key() string { return r.Kind + " " + r.Holder + " " + RoadmapHold(r.Status) }
+func (r *Refusal) Key() string {
+	if r.Kind == RefusalBlock {
+		sum := sha256.Sum256([]byte(r.Block.Error()))
+		return r.Kind + " " + hex.EncodeToString(sum[:6])
+	}
+	return r.Kind + " " + r.Holder + " " + RoadmapHold(r.Status)
+}
 
 // RoadmapHold is how a card holds a roadmap item: "open" while it works,
 // "ended" once closed or failed, "built" once its change is in main
@@ -67,21 +76,6 @@ type IntakeRefusal struct {
 func IssueSHA(title, body string) string {
 	sum := sha256.Sum256([]byte(IssueObjective(title, body)))
 	return hex.EncodeToString(sum[:])
-}
-
-var refileOf = regexp.MustCompile(`(?im)^[ \t]*(?:[-*][ \t]+)?refile of #(\d+)\b`)
-
-// AskedRefile is the number in the body's last line "Refile of #<n>", the
-// closed or failed card whose roadmap item this issue takes over; 0
-// without one. The last one wins: a line copied from an older issue does
-// not hide the one the filer adds below it.
-func AskedRefile(body string) int64 {
-	all := refileOf.FindAllStringSubmatch(body, -1)
-	if all == nil {
-		return 0
-	}
-	n, _ := strconv.ParseInt(all[len(all)-1][1], 10, 64)
-	return n
 }
 
 // RecordRefusal keeps reason as issue's refusal under key, with the hash

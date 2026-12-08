@@ -53,10 +53,10 @@ func TestDelegationFilesAChildWithADependency(t *testing.T) {
 		child.Why != "The board reads cards by priority, and the scan is slow." || child.Summary != "It adds an index on the priority column. A test reads cards by priority." || child.BriefUnchecked {
 		t.Fatalf("child = %+v", child)
 	}
-	if !strings.HasPrefix(child.Objective, "Add the index\n\nDelegated by card #41 (t-parent)") || !strings.HasSuffix(child.Objective, "Size: small\nRung: cheap, delegated routine work") {
+	if !strings.HasPrefix(child.Objective, "Add the index\n\nDelegated by card #41 (t-parent)") || !strings.HasSuffix(child.Objective, "\n\n```card\nsize: small\nrung: cheap\nrung_reason: delegated routine work\n```") {
 		t.Fatalf("objective = %q", child.Objective)
 	}
-	if !strings.Contains(child.Objective, "a test reads it.\n\nAcceptance:\n- TestX passes\n- TestY passes\n\nSize: small") {
+	if !strings.Contains(child.Objective, "a test reads it.\n\nAcceptance:\n- TestX passes\n- TestY passes\n\n```card\nsize: small\nrung: cheap\nrung_reason: delegated routine work\n```") {
 		t.Fatalf("objective = %q, want the brief ending in its acceptance list", child.Objective)
 	}
 	if !slices.Equal(store.deps[res.TaskID], []string{"t-parent"}) {
@@ -117,7 +117,7 @@ func TestDelegationNeutralisesTheAgentsText(t *testing.T) {
 		t.Fatalf("status %d: %s", rr.Code, rr.Body)
 	}
 	want := "Add the index ＠mallory\n\nWhy: The board reads cards by priority, and the scan is slow.\n\nSummary: It adds an index on the priority column. A test reads cards by priority.\n\n---\n\nDelegated by card #41 (t-parent): it starts when that card is done and builds on its merge.\n\n" +
-		"See ![x](hxxps://evil[.]test/p?d=s3cret) and https://git.example/sf/repo/issues/4.\n\nAcceptance:\n- TestX passes\n\nSize: small\nRung: cheap, delegated routine work"
+		"See ![x](hxxps://evil[.]test/p?d=s3cret) and https://git.example/sf/repo/issues/4.\n\nAcceptance:\n- TestX passes\n\n```card\nsize: small\nrung: cheap\nrung_reason: delegated routine work\n```"
 	if !slices.Equal(rf.issues, []string{want}) {
 		t.Fatalf("issues %q, want %q", rf.issues, want)
 	}

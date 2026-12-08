@@ -474,13 +474,13 @@ func TestCreateTaskHandlerBudgetFromPolicy(t *testing.T) {
 	}
 }
 
-// A budget the caller asks is a Budget: line of the objective and the issue,
-// the form the sizing and the intake read; none asked adds no line.
+// A budget the caller asks is the `budget_eur` field of the card block of the
+// objective and the issue; none asked adds no block.
 func TestCreateTaskHandlerWritesTheAskedBudget(t *testing.T) {
 	for body, want := range map[string]string{
-		`{"objective":"Add X\n\nDetails.","repository":"sf/ai-software-factory-code","budget_eur":3}`: "Add X\n\nDetails.\n\nBudget: 3 EUR",
-		`{"objective":"Add X","repository":"sf/ai-software-factory-code","budget_eur":9}`:             "Add X\n\nBudget: 4 EUR",
-		`{"objective":"Add X","repository":"sf/ai-software-factory-code","budget_eur":0.25}`:          "Add X\n\nBudget: 0.25 EUR",
+		`{"objective":"Add X\n\nDetails.","repository":"sf/ai-software-factory-code","budget_eur":3}`: "Add X\n\nDetails.\n\n```card\nbudget_eur: 3\n```",
+		`{"objective":"Add X","repository":"sf/ai-software-factory-code","budget_eur":9}`:             "Add X\n\n```card\nbudget_eur: 4\n```",
+		`{"objective":"Add X","repository":"sf/ai-software-factory-code","budget_eur":0.25}`:          "Add X\n\n```card\nbudget_eur: 0.25\n```",
 		`{"objective":"Add X","repository":"sf/ai-software-factory-code"}`:                            "Add X",
 	} {
 		var events []string

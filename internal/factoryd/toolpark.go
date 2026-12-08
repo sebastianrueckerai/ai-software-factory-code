@@ -653,8 +653,7 @@ func toolCardBody(a toolAsker, p ImagePark, now string, file []byte) string {
 		"the factory's build and the check of %s on this pull request test the file.\n\n", strings.Join(base, ", "), policy.MaxImages, imagesPath)
 	fmt.Fprintf(&b, "Acceptance:\n- %s declares image %s, and %s is in it.\n- %s passes the factory's check, which the policy gate runs on this pull request.\n\n",
 		imagesPath, p.Target, p.Tool, imagesPath)
-	b.WriteString("Size: small\nRung: cheap")
-	return b.String()
+	return CardText(strings.TrimSpace(b.String()), CardFields{Size: "small", Rung: RungCheap, RungReason: "one file edit"})
 }
 
 // ImageArrived puts task taskID on image, which its park waited for, and

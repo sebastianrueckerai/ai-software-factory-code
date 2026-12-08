@@ -598,11 +598,11 @@ func TestSuperviseGateObjectiveWithoutIntakeFields(t *testing.T) {
 		"GET /api/v1/repos/sf/r/commits/c1/status": `{"state":"pending","statuses":[]}`,
 	})
 	task := c.store.tasks["t1"]
-	task.Objective = "fix the short link\n\nIt 404s.\n\nSize: small\nRung: cheap, routine"
+	task.Objective = "fix the short link\n\nIt 404s.\n\n```card\nsize: small\nrung: cheap\nrung_reason: routine\n```"
 	c.store.tasks["t1"] = task
 	liveRun(c.runner.cfg.Gates, "7", time.Now().Add(-45*time.Second), 30*time.Second)
 	if _, bundle := c.supervise(t, ActivityWaitChecks, []any{"t1", "c1"}, true, true); bundle["objective"] != "fix the short link\n\nIt 404s." {
-		t.Fatalf("bundle objective = %q, want it without the Size and Rung lines", bundle["objective"])
+		t.Fatalf("bundle objective = %q, want it without its card block", bundle["objective"])
 	}
 }
 

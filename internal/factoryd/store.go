@@ -57,12 +57,12 @@ type Task struct {
 	// PRNumber is the pull request the task's workflow opened; 0 = none yet.
 	PRNumber int64
 	// CarryPR is the pull request whose head a carry card's clone supplies
-	// as branch pull/<n> (its issue's "Carries: #<pr>" line): the sandbox
+	// as branch pull/<n> (its issue's `carry_pr` field): the sandbox
 	// holds no git credential, so the head must be in the clone before the
 	// agent runs; 0 = the card carries none.
 	CarryPR int64
 	// RoadmapItem is the docs/roadmap.md item a pulled card builds (its
-	// issue's "Roadmap: #<n>" line): no second card of the repository
+	// issue's `roadmap_item` field): no second card of the repository
 	// cites it, whatever its status. 0 = the card builds none.
 	RoadmapItem int
 	Usage       TaskUsage
@@ -140,8 +140,8 @@ type Task struct {
 	// "" for the ladder's start) and Size its card size, both from its
 	// filing (roadmap 222, item 5).
 	Rung, Size string
-	// ShipsRuling is the design ruling a build card cites on its issue's
-	// Ships line ("C20", a design decision's C-entry of the project's
+	// ShipsRuling is the design ruling a build card cites in its issue's
+	// card block's `ships` ("C20", a design decision's C-entry of the project's
 	// document repository) and ShipsClauses the clauses of the ruling's
 	// screen after the card ships, 1-based in the entry's order: the
 	// review gate unions the clause lists of every card citing the ruling
@@ -471,7 +471,7 @@ type Store interface {
 	// still-open card of its number among them (roadmap 275).
 	TasksByPR(ctx context.Context, repository string, pr int64) ([]Task, error)
 	// TasksByRuling lists repository's cards that cite design ruling
-	// ruling on their Ships line, whatever their status: the review gate
+	// ruling in their card block, whatever their status: the review gate
 	// unions their stated clauses over the ruling's screen after.
 	TasksByRuling(ctx context.Context, repository, ruling string) ([]Task, error)
 	// InsertIntakeEvent records e and returns its id; 0 when the same
@@ -1288,8 +1288,8 @@ func InsertTask(ctx context.Context, db interface {
 	// One card per roadmap item: any card of the repository citing the
 	// item holds it, open or done, and a second filing is refused, naming
 	// the holder. A closed or failed card the filing names as its refile
-	// ("Refile of #N") frees the item, and the filing takes it over.
-	refile := AskedRefile(t.Objective)
+	// (`refile_of`) frees the item, and the filing takes it over.
+	refile := CardOf(t.Objective).RefileOf
 	if t.RoadmapItem != 0 {
 		var holder Task
 		err := db.QueryRowContext(ctx, `SELECT id, status, COALESCE(issue_number, 0) FROM tasks
@@ -1700,7 +1700,7 @@ func (s *PGStore) TasksByPR(ctx context.Context, repository string, pr int64) ([
 }
 
 // TasksByRuling lists repository's cards that cite design ruling ruling
-// on their Ships line, oldest first, whatever their status: the review
+// in their card block, oldest first, whatever their status: the review
 // gate (design.go) unions their stated clauses over the ruling's screen
 // after; ships_ruling carries the ruling verbatim, empty for none.
 func (s *PGStore) TasksByRuling(ctx context.Context, repository, ruling string) ([]Task, error) {
