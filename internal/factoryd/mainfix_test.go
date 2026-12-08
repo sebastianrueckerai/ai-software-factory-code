@@ -529,6 +529,38 @@ func TestRollerEndsTheFixCardWhenMainTurnsGreenWithoutIt(t *testing.T) {
 	}
 }
 
+// On a main that merges back to back the newest run always waits behind
+// the one before it. A green run at or after the pause's own run still
+// ends the pause: main was green after the red. A green run older than
+// the pause's says nothing of the red, and the pause stands.
+func TestRollerEndsThePauseOnAGreenRunWhileANewerWaits(t *testing.T) {
+	run := func(id int64, sha, status string) ActionRun {
+		return ActionRun{ID: id, CommitSHA: sha, PrettyRef: "main", Status: status}
+	}
+	for _, tc := range []struct {
+		name string
+		runs []ActionRun
+		ends bool
+	}{
+		{"a green run after the red", []ActionRun{run(60, commitC3, "waiting"), run(59, commitC2, "success"), run(58, commitC1, "failure")}, true},
+		{"the red run's re-run green", []ActionRun{run(60, commitC3, "waiting"), run(58, commitC1, "success")}, true},
+		{"a green run before the red", []ActionRun{run(60, commitC3, "waiting"), run(58, commitC1, "failure"), run(57, commitC0, "success")}, false},
+	} {
+		f := &rollForgejo{}
+		roller, store, _ := newTestRoller(t, f)
+		roller.Forgejo.PublicURL = "https://git.example"
+		store.pauses = map[string]QueuePause{codeRepo: {Project: codeRepo, RunID: 58, SHA: commitC1, Since: time.Now().Add(-time.Hour), FixTask: "fix1"}}
+		store.tasks["fix1"] = Task{ID: "fix1", Source: SourceMainFix, Kind: "agent", Status: "running", Repository: codeRepo, IssueNumber: 40}
+		if err := roller.mainState(context.Background(), tc.runs); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		_, paused := store.pauses[codeRepo]
+		if paused == tc.ends || tc.ends != slices.Equal(f.closed, []string{"40"}) {
+			t.Errorf("%s: paused %v, closed issues %q; want the pause ended %v", tc.name, paused, f.closed, tc.ends)
+		}
+	}
+}
+
 // signalOrder is a Workflows that records, at each signal, how many
 // issues and pull requests f had closed.
 type signalOrder struct {
