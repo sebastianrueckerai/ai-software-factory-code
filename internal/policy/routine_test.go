@@ -422,7 +422,7 @@ func TestRoutineSchema(t *testing.T) {
 		r := s.Properties["routines"].Items
 		for key, want := range map[string][]any{
 			"files":      {"human", "agent", "pull-request", "report"},
-			"pass":       {"template", "long-waits", "update", "follow", "agentdoc", "scan", "bump"},
+			"pass":       {"template", "long-waits", "update", "follow", "agentdoc", "scan"},
 			"while_open": {"hold", "fold", "file"},
 			"missed":     {"file-once", "skip"},
 			"tell":       {"inbox", "quiet"},
@@ -440,21 +440,6 @@ func TestRoutineSchema(t *testing.T) {
 		if !slices.Equal(r.Required, []string{"name", "title", "files"}) {
 			t.Errorf("%s: routine required = %v", file, r.Required)
 		}
-	}
-}
-
-// A tree written before the update pass had its name gives pass bump,
-// which runs the update pass.
-func TestRoutinePassBumpRunsTheUpdate(t *testing.T) {
-	files := fixtureTree(t)
-	p := "projects/ai-software-factory-code.yaml"
-	files[p] = []byte(strings.Replace(string(files[p]), "    pass: update\n", "    pass: bump\n", 1))
-	tr, err := ParseTree(files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r, ok := tr.Routine("ai-software-factory-code", "weekly-bump"); !ok || r.Pass != "bump" || !r.Updates() {
-		t.Fatalf("Routine(code, weekly-bump) = %+v %v, want pass bump that updates", r, ok)
 	}
 }
 

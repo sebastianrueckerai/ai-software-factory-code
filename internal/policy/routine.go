@@ -101,12 +101,9 @@ const (
 	PassTemplate  = "template"
 	PassLongWaits = "long-waits"
 	PassUpdate    = "update"
-	// passBump is the update pass's former name, which a tree may still
-	// give until the infra tree says update.
-	passBump     = "bump"
-	PassFollow   = "follow"
-	PassAgentdoc = "agentdoc"
-	PassScan     = "scan"
+	PassFollow    = "follow"
+	PassAgentdoc  = "agentdoc"
+	PassScan      = "scan"
 
 	WhileOpenHold  = "hold"
 	WhileOpenFold  = "fold"
@@ -121,7 +118,7 @@ const (
 var (
 	RoutineFiles    = []string{FilesHuman, FilesAgent, FilesPullRequest, FilesReport}
 	RoutineEvents   = []string{OnConfigurationVersion, OnPushMain}
-	RoutinePasses   = []string{PassTemplate, PassLongWaits, PassUpdate, PassFollow, PassAgentdoc, PassScan, passBump}
+	RoutinePasses   = []string{PassTemplate, PassLongWaits, PassUpdate, PassFollow, PassAgentdoc, PassScan}
 	WhileOpenValues = []string{WhileOpenHold, WhileOpenFold, WhileOpenFile}
 	MissedValues    = []string{MissedFileOnce, MissedSkip}
 	TellValues      = []string{TellInbox, TellQuiet}
@@ -241,7 +238,7 @@ func (r Routine) Validate(where string) error {
 }
 
 // Updates says whether r runs the update pass.
-func (r Routine) Updates() bool { return r.Pass == PassUpdate || r.Pass == passBump }
+func (r Routine) Updates() bool { return r.Pass == PassUpdate }
 
 // checkUnreadBriefs refuses a brief on a routine whose pass reads none: a
 // pull-request routine's, or a report of pass long-waits. ParseTree judges
