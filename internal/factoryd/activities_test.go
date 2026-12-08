@@ -5199,3 +5199,39 @@ func TestLimitResumeReadsTheClasssModelsInOneNamespace(t *testing.T) {
 		t.Fatalf("LimitResume(\"\") = %v, %v, want no move: no model names one", moved, err)
 	}
 }
+
+// The head of a pull request lives where the pull request says: on the
+// agent's fork for a card's own work, and on another fork for a pull
+// request the factory opened itself, a template update's for one. Reading
+// it on the agent's fork answered "not found" and failed the card: on
+// 2026-12-08 the template update of loadtest/loadtest ended that way.
+func TestWipCommitReadsTheHeadsOwnRepository(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if !strings.Contains(r.URL.Path, "/git/commits/c9") {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"sha": "c9", "parents": []map[string]string{{"sha": "base"}},
+			"commit": map[string]any{"committer": map[string]string{"email": wipEmail}}})
+	}))
+	defer srv.Close()
+	r := &Runner{forgejo: &Forgejo{BaseURL: srv.URL, HTTP: srv.Client(), BotUser: "factory-agent"}}
+	repo := Repo{Owner: "loadtest", Name: "loadtest"}
+	for _, tc := range []struct {
+		name, head, want string
+	}{
+		{"another fork of the factory", "factory-projects/loadtest", "/api/v1/repos/factory-projects/loadtest/git/commits/c9"},
+		{"no head repository named", "", "/api/v1/repos/factory-agent/loadtest/git/commits/c9"},
+	} {
+		paths = nil
+		wip, parent, err := r.wipCommitOn(context.Background(), repo, tc.head, "c9")
+		if err != nil || !wip || parent != "base" {
+			t.Fatalf("%s: wip %v, parent %q, err %v; want the interim commit and its parent", tc.name, wip, parent, err)
+		}
+		if len(paths) != 1 || paths[0] != tc.want {
+			t.Fatalf("%s: read %q, want %q", tc.name, paths, tc.want)
+		}
+	}
+}
