@@ -3266,7 +3266,7 @@ func (r *Runner) storePlan(ctx context.Context, f planFiling, p Plan) (PlanResul
 	if len(unread) > 0 {
 		return refuse(unread)
 	}
-	refs, err := botRefsOf(ctx, r.forgejo, v.Tree, t.Repository)
+	refs, err := r.botRefs(ctx, v.Tree, t)
 	if err != nil {
 		return PlanResult{}, err
 	}

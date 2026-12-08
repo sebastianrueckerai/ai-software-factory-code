@@ -1,0 +1,14 @@
+step: several-asks
+purpose: several-asks
+reader: code
+forms: []
+chunks: []
+paragraph: several-asks
+facts: text
+answer: several-asks
+tools:
+  builtin: []
+  gateway: []
+  chat: []
+agents_md: false
+budget_words: 45

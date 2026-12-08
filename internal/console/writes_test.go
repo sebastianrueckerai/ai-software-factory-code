@@ -641,38 +641,7 @@ func TestChatNewCardCarriesAPullRequest(t *testing.T) {
 	chatRows(t, r.events, before, "sebastian", factoryd.Event{Repository: "sf/code", IssueNumber: 41, Kind: factoryd.EventCardFiled,
 		Detail: map[string]any{"track": "direct", "reason": "the fix is known", "title": "Re-land the feed fix", "size": "small", "carry": int64(9), "thread": int64(1)}})
 
-	for _, brief := range []string{
-		"Carry pull request #9 to green checks.",
-		"Get PR #1257's original diff and reapply it.",
-		"Cherry-pick the commits of pull request #9.",
-		"Rebase the PR onto main.",
-		"Fetch refs/pull/1257/head.",
-	} {
-		if !carryAsk.MatchString(brief) {
-			t.Errorf("%q asks the sandbox to obtain a pull request's commits", brief)
-		}
-	}
-	for _, brief := range []string{
-		"Ship the API. Depends on #21.",
-		"Cherry-pick the last commit on main.",
-		"Read the PR's description and fix the cache.",
-		"carry_pr: 9",
-	} {
-		if carryAsk.MatchString(brief) {
-			t.Errorf("%q does not ask the sandbox to obtain a pull request's commits", brief)
-		}
-	}
-
-	refusal := "The sandbox holds no git credential, so its agent cannot fetch a pull request's commits mid-session: name `carry_pr` as the pull request's number, which supplies its head in the clone."
-	code, msg := refused(t, r, "new_card", toolInput{Title: "Re-land the feed fix", Why: "The board needs it.", Summary: "It builds what the title names. A test checks it.", Body: "Carry pull request #9 to green checks.", Track: policy.TrackDirect, TrackReason: "the fix is known"})
-	equal(t, "a carry brief without carry_pr", []any{code, msg}, []any{http.StatusBadRequest, refusal})
-	// the proposal judges the brief, so the agent corrects it before Do it
 	ck, s := r.loggedIn(t)
-	args = `{"body":"Carry pull request #9 to green checks.","title":"Re-land the feed fix","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","track":"direct","track_reason":"the fix is known"}`
-	g.replies = [][]string{{call(1, "new_card", args)}, {say("Refused.")}}
-	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"re-land the feed fix"}})
-	equal(t, "the proposal of a carry brief without carry_pr", events, []string{
-		`tool {"arguments":` + args + `,"duration_ms":0,"name":"new_card","result":"Refused: ` + refusal + cardKept + `"}`, `text {"text":"Refused."}`, `done {}`})
 
 	// carry_pr names an open pull request of the project: one merged, one
 	// closed, a number that is an issue and one that is not there are

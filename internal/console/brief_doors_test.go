@@ -3,6 +3,7 @@ package console
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"html"
 	"net/http"
 	"net/url"
@@ -33,6 +34,7 @@ type anyRef struct{}
 func (anyRef) Issue(int) (string, string, bool) { return "", "", true }
 func (anyRef) Files(path string) []string       { return []string{path} }
 func (anyRef) Heading(string, string) bool      { return true }
+func (anyRef) SeveralAsks(string) bool          { return false }
 func (anyRef) Err() error                       { return nil }
 
 // carriesCheck fails t unless refusal carries every line CheckBrief writes
@@ -302,13 +304,6 @@ func TestARefusedNewCardKeepsTheRest(t *testing.T) {
 			[][]string{{"new_card", card(badWhy, "It builds what the title names. A test checks it.")},
 				{"new_card", `{"title":"Drop the debug lines","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Remove them from the request log.","acceptance":["The log holds no debug line"],"track":"direct","track_reason":"one small change"}`}},
 			[]string{whyNo + kept, filed}, []int{400, 0}, "Drop the debug lines", briefHead + "Remove them from the request log.\n\nAcceptance:\n- The log holds no debug line"},
-		{"a refused body, then a refused whole call, which the retry lays over", []string{},
-			[][]string{{"new_card", jsonOf(t, map[string]any{"title": "Re-land the feed fix", "why": "The board needs it.", "summary": "It builds what the title names. A test checks it.",
-				"body": "Carry pull request #9 to green checks.", "acceptance": []string{"The feed loads"}, "track": "direct", "track_reason": "the fix is known", "size": "small"})},
-				{"new_card", `{"title":"Drop the debug lines","why":"` + badWhy + `","summary":"It builds what the title names. A test checks it.","body":"Remove them from the request log.","acceptance":["The log holds no debug line"],"track":"direct","track_reason":"one small change"}`},
-				{"new_card", why}},
-			[]string{"Refused: The sandbox holds no git credential, so its agent cannot fetch a pull request's commits mid-session: name `carry_pr` as the pull request's number, " +
-				"which supplies its head in the clone." + kept, whyNo + kept, filed}, []int{400, 400, 0}, "Drop the debug lines", briefHead + "Remove them from the request log.\n\nAcceptance:\n- The log holds no debug line"},
 		{"a retry with nothing kept", []string{},
 			[][]string{{"new_card", why}, {"new_card", card(badWhy, "It builds what the title names. A test checks it.")}, {"new_card", why}, {"new_card", why}},
 			[]string{nothing, whyNo + kept, filed, nothing}, []int{400, 400, 0, 400}, "Cache metrics", issue},
@@ -891,5 +886,28 @@ func TestAHumansTextPassesEveryHumanDoor(t *testing.T) {
 	_, ws := w.loggedIn(t)
 	if note, err := w.c.doEdit(t.Context(), actor{s: ws, via: factoryd.ViaButton}, "t-h", factoryd.BriefText{Body: text}); err != nil {
 		t.Fatalf("the edit of a human's text = %q, %v", note, err)
+	}
+}
+
+// A chat ask of a human card passes the label model's fact whether its
+// title asks for several things: two refuse the first try with the ask's
+// rule, one files, and a failed call is a read that failed, not a no.
+func TestAChatAsksTitleIsJudgedByTheLabelModel(t *testing.T) {
+	r := newRig(t)
+	a := actor{s: &session{user: "sebastian"}, repository: "sf/code", via: factoryd.ViaChat, chatTask: "t-chat"}
+	b := factoryd.BriefText{Title: "Fund it? Park it?", Why: "The issue names none."}
+	for name, tc := range map[string]struct {
+		facts   factoryd.TextFacts
+		refusal string
+	}{
+		"two asks":      {textFactsByText{"Fund it? Park it?": true}, "An ask is one question or one instruction."},
+		"one ask":       {textFactsByText{}, ""},
+		"a failed call": {failingFacts{}, "the label door answered 502"},
+	} {
+		r.c.cfg.Facts = tc.facts
+		_, err := r.c.cardBrief(t.Context(), a, "sf/code", b, factoryd.LabelHuman, 1)
+		if got := fmt.Sprint(err); (tc.refusal == "") != (err == nil) || !strings.Contains(got, tc.refusal) {
+			t.Errorf("%s: cardBrief = %v, want a refusal holding %q", name, err, tc.refusal)
+		}
 	}
 }

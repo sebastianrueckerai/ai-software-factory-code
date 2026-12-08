@@ -694,7 +694,7 @@ func (f *acceptChat) AddChatMessage(_ context.Context, repository, login string,
 	if m.Conversation > f.convs[k] {
 		f.convs[k] = m.Conversation
 	}
-	if q := askedBy(m); q != "" {
+	if q := factoryd.OpenedQuestion(m); q != "" {
 		f.openQ = putOpenQ(f.openQ, repository, login, m.Conversation, q, false)
 	}
 	return m.ID, nil

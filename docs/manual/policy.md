@@ -257,7 +257,7 @@ the task headroom (else 402 `refused_budget`), the day headroom (else
 only; a purpose's call rides factoryd's token.
 
 The label steps, whose answer is a label alone (purposes `sizing`,
-`answer-screener` and `thin-issue`), ask the label model first: Jev, TypeSafe AI's model,
+`answer-screener`, `thin-issue`, `asked-question` and `several-asks`), ask the label model first: Jev, TypeSafe AI's model,
 alias `label`, the one model the gateway calls itself instead of through
 LiteLLM, behind the key `TYPESAFE_AI_KEY` (secret `gateway-tool-keys`).
 policy.yaml's `labels` names it for a purpose with its bounds:
@@ -269,7 +269,7 @@ Each bound is a probability above 0 and at most 1, and
 a `label_bounds` key is a label of its step (`small`, `medium`, `large`
 for `sizing`, `true` and `false` for `answer-screener` and `thin-issue`);
 anything else fails the load with a line that names it. A purpose outside
-the three is refused: its answer keeps a text field someone reads, which the label
+the five is refused: its answer keeps a text field someone reads, which the label
 model cannot write. `labels` needs the label model's price,
 `prices: {label: {eur_per_million_input_tokens: 0.042}}`, or the load
 fails. factoryd
@@ -297,6 +297,20 @@ labelled information, not instructions, whose tag is the answers' hash
 (a workflow draws nothing at random, and no answer can hold the marker of
 its own hash). The console shows the answers in the card's raw text, plain
 and with their links defanged.
+
+The purposes `asked-question` and `several-asks` are text facts: label
+steps on the account of the chat task or the card, with the text as the
+whole input. Like the other label steps, a label at or above the step's
+bound stands, a label below it or a purpose the policy leaves out of
+`labels` goes to the `small` model, and the step is on the card's timeline.
+`asked-question` asks whether a human's message asks a question: a message
+that does, in the chat or in a wake, opens the thread's open question, which
+the next prompt carries until a reply answers it. `several-asks` asks
+whether the title of an ask, an escalation or a request for information asks
+for more than one thing: if so, the door refuses it with `An ask is one
+question or one instruction.` A failed step is no answer: a human's message
+then opens no open question, and the door of an ask refuses with the read
+that failed, as for a reference it cannot read.
 
 Intake gives every agent task the capability class `coder`
 (`tasks.required_capabilities`; a one-shot backfill gave it to older

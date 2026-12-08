@@ -1444,11 +1444,12 @@ func agentAsk(fallback string) func(Facts) string {
 // the first of what stands before it, else the story would drop it.
 func agentParts(f Facts) (before, ask string) {
 	q := capitalize(agentQuestion(f))
-	if _, typed := askedOf(f.Case); !typed {
+	a, typed := askedOf(f.Case)
+	if !typed {
 		// a case stored before the typed facts shows its stop whole
 		return q, ""
 	}
-	if q != "" && readsAsAsk(q) {
+	if q != "" && !a.unchecked("question") && readsAsAsk(q) {
 		return "", q
 	}
 	if b := sentenceBreaks(q); len(b) > 0 {
@@ -1614,6 +1615,7 @@ type noRefs struct{}
 func (noRefs) Issue(int) (string, string, bool) { return "", "", false }
 func (noRefs) Files(string) []string            { return nil }
 func (noRefs) Heading(string, string) bool      { return false }
+func (noRefs) SeveralAsks(string) bool          { return false }
 func (noRefs) Err() error                       { return nil }
 
 // planQuestionFace is a plan question's face: the planner's question, its

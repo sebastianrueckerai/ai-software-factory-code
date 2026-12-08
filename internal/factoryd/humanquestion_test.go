@@ -287,7 +287,7 @@ func TestOuterGuardCardNamesTheReset(t *testing.T) {
 	if want := "LiteLLM refused a model call at 1500.00 EUR of spend this month, 300.00 EUR of it since anna reset the month's count."; q.Happened != want {
 		t.Errorf("happened = %q, want %q", q.Happened, want)
 	}
-	if refusals := CheckBrief(BriefText{Title: q.Ask, Why: q.Why}, BriefAsk, nil); len(refusals) > 0 {
+	if refusals := CheckBrief(BriefText{Title: q.Ask, Why: q.Why}, BriefAsk, noRefs{}); len(refusals) > 0 {
 		t.Errorf("the door refuses the ask %q: %q", q.Ask, refusals)
 	}
 }

@@ -1258,7 +1258,7 @@ func (f *accBatchChat) AddChatMessage(_ context.Context, _, _ string, m factoryd
 	m.At = time.Now()
 	m.Conversation = 1
 	f.msgs = append(f.msgs, m)
-	if q := askedBy(m); q != "" {
+	if q := factoryd.OpenedQuestion(m); q != "" {
 		f.openQ = putOpenQ(f.openQ, repository, login, m.Conversation, q, false)
 	}
 	return m.ID, nil

@@ -53,12 +53,21 @@ func BriefJobOf(t Task) BriefJob {
 // where the project has no document repository, whose links pass; and
 // Heading whether document file holds the heading id. Err is the first
 // read that failed, which the door never turns into a refusal of the
-// reference it could not read.
+// reference it could not read. SeveralAsks is whether text, bound for a
+// human, asks for more than one thing: the label model's answer, false
+// where no model is asked, and a failed call is a read that failed.
 type RefResolver interface {
 	Issue(n int) (title, state string, ok bool)
 	Files(path string) []string
 	Heading(file, id string) bool
+	SeveralAsks(text string) bool
 	Err() error
+}
+
+// TextFacts answers a yes or no about a text: the label model's answer to
+// the question of purpose, on task taskID's account.
+type TextFacts interface {
+	TextFact(ctx context.Context, taskID, purpose, text string) (bool, error)
 }
 
 // BriefTries is the try on which a brief that still fails files anyway,
@@ -162,7 +171,7 @@ func checkBrief(b BriefText, job BriefJob, refs RefResolver, on [4]bool) []strin
 				}
 			}
 		}
-		if job == BriefAsk && !oneAsk(title) {
+		if job == BriefAsk && refs.SeveralAsks(title) {
 			add("An ask is one question or one instruction.")
 		}
 	}
@@ -303,28 +312,6 @@ func branches(text string) []string {
 		out = append(out, strings.TrimRight(text[m[0]:m[1]], "."))
 	}
 	return out
-}
-
-func startsWithArticle(s string) bool {
-	return strings.HasPrefix(s, "The ") || strings.HasPrefix(s, "A ") || strings.HasPrefix(s, "An ")
-}
-
-// oneAsk is whether title asks one thing: a question, or an instruction
-// that starts with its verb, with at most one statement before it.
-func oneAsk(title string) bool {
-	ends := sentenceBreaks(title)
-	last := title
-	switch len(ends) {
-	case 0:
-	case 1:
-		if strings.Contains(title[ends[0][2]:ends[0][3]], "?") {
-			return false
-		}
-		last = title[ends[0][3]:]
-	default:
-		return false
-	}
-	return strings.HasSuffix(last, "?") || !startsWithArticle(last)
 }
 
 // sentenceBreaks are the ends of text's sentences before its last, each
@@ -600,6 +587,7 @@ type filedRefs struct{}
 func (filedRefs) Issue(int) (string, string, bool) { return "", "", true }
 func (filedRefs) Files(path string) []string       { return []string{path} }
 func (filedRefs) Heading(string, string) bool      { return true }
+func (filedRefs) SeveralAsks(string) bool          { return false }
 func (filedRefs) Err() error                       { return nil }
 
 // botRefs resolves a brief's references in repo as the bot: #N is
@@ -613,6 +601,18 @@ type botRefs struct {
 	repo, docs Repo
 	err        error
 	tree       []string
+	facts      TextFacts
+	task       string
+}
+
+// SeveralAsks asks the label step; a brief with no facts asks none.
+func (r *botRefs) SeveralAsks(text string) bool {
+	if r.facts == nil {
+		return false
+	}
+	several, err := r.facts.TextFact(r.ctx, r.task, policy.PurposeSeveralAsks, text)
+	r.fail(err)
+	return several
 }
 
 func (r *botRefs) Issue(n int) (string, string, bool) {

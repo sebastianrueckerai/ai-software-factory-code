@@ -439,6 +439,10 @@ type Config struct {
 	// Operator is its model; without either the chat answers 404.
 	Chat     Chat
 	Operator *factoryd.OperatorModel
+	// Facts is the label model's yes or no about a text: whether a human's
+	// message asks a question, whether an ask names several things. Nil
+	// asks none, and every fact is then false.
+	Facts factoryd.TextFacts
 	// Web is the chat's web door (nil = the chat reaches no web): the
 	// web_search and web_scrape tools call it on the chat task's account.
 	Web Web

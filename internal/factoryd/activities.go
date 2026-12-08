@@ -328,8 +328,9 @@ func admitCarry(t *Task, old Task) error {
 }
 
 // botRefsOf is the filing door's resolver of the briefs of repository's
-// cards under tree, reading as f's bot.
-func botRefsOf(ctx context.Context, f *Forgejo, tree policy.Tree, repository string) (*botRefs, error) {
+// cards under tree, reading as f's bot, and asking facts of the text it
+// checks on task taskID's account.
+func botRefsOf(ctx context.Context, f *Forgejo, tree policy.Tree, repository string, facts TextFacts, taskID string) (*botRefs, error) {
 	repo, err := SplitRepo(repository)
 	if err != nil {
 		return nil, err
@@ -338,7 +339,13 @@ func botRefsOf(ctx context.Context, f *Forgejo, tree policy.Tree, repository str
 	if err != nil {
 		return nil, err
 	}
-	return &botRefs{ctx: ctx, f: f, repo: repo, docs: docs}, nil
+	return &botRefs{ctx: ctx, f: f, repo: repo, docs: docs, facts: facts, task: taskID}, nil
+}
+
+// botRefs is botRefsOf for card t's brief, whose text the runner's label
+// steps read.
+func (r *Runner) botRefs(ctx context.Context, tree policy.Tree, t Task) (*botRefs, error) {
+	return botRefsOf(ctx, r.forgejo, tree, t.Repository, taskFacts{r, t}, t.ID)
 }
 
 func (r *Runner) task(ctx context.Context, id string) (Task, Repo, error) {

@@ -1,6 +1,7 @@
 package console
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/doclinks"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // cardRefs resolves the references of card t's brief for a: #N is the
@@ -135,6 +137,19 @@ func (r *cardRefs) Heading(file, id string) bool {
 		return true
 	}
 	return present && slices.Contains(doclinks.HeadingIDs(content), id)
+}
+
+// SeveralAsks asks the label model whether text asks for more than one
+// thing, on the chat's task or else the card's. Where neither exists, no
+// model is asked.
+func (r *cardRefs) SeveralAsks(text string) bool {
+	task := cmp.Or(r.a.chatTask, r.t.ID)
+	if r.c.cfg.Facts == nil || task == "" {
+		return false
+	}
+	several, err := r.c.cfg.Facts.TextFact(r.ctx, task, policy.PurposeSeveralAsks, text)
+	r.stop(err)
+	return several
 }
 
 func (r *cardRefs) Err() error { return r.err }

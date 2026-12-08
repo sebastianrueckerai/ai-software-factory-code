@@ -67,6 +67,9 @@ type ChatMessage struct {
 	// Cut marks an answer a member's stop cut short: the row keeps the
 	// words that had arrived when the model call ended.
 	Cut bool `json:"cut,omitempty"`
+	// Asks is the label model's fact that a human's message asks a question,
+	// set by the writer before the store takes the row, never stored.
+	Asks bool `json:"-"`
 	// Settled, Reason and SettledAt are the console's read of a poke row at
 	// render: the row wants nothing any more, an ask with its reason
 	// (ReasonLead) and the time that settled it, zero for a reason with no
@@ -704,21 +707,21 @@ func ThreadTitle(content string) string {
 	return textutil.Truncate(strings.Join(strings.Fields(content), " "), 80)
 }
 
-// AskedQuestion is the question content asks, for a human message the
-// chat keeps an open question for (card #1345): the last of its lines
-// that holds a question mark, "" for none.
-func AskedQuestion(content string) string {
-	last := ""
-	for line := range strings.SplitSeq(content, "\n") {
-		if strings.Contains(line, "?") {
-			last = strings.TrimSpace(line)
-		}
+// OpenQuestionMax is the most characters of a human's message the thread's
+// open question keeps.
+const OpenQuestionMax = 400
+
+// OpenedQuestion is the open question m opens, "" for none: a human's
+// message that Asks, on one line.
+func OpenedQuestion(m ChatMessage) string {
+	if m.Role != "user" || m.Kind != "" || !m.Asks {
+		return ""
 	}
-	return last
+	return textutil.Truncate(strings.Join(strings.Fields(m.Content), " "), OpenQuestionMax)
 }
 
-// ChatOpenQuestion is the thread's open question, the line its last human
-// message asked that no reply has answered, and whether a reply has
+// ChatOpenQuestion is the thread's open question, the last human message
+// that asked one and that no reply has answered, and whether a reply has
 // already passed it once (carried), which the next turn's prompt carries.
 func (s *PGStore) ChatOpenQuestion(ctx context.Context, repository, login string, conversation int64) (string, bool, error) {
 	var question string
@@ -996,7 +999,7 @@ func insertChatMessage(ctx context.Context, tx sqlRunner, repository, login stri
 	// question, whatever stood there before (card #1345); the console's
 	// turn end carries it and clears it
 	if m.Role == "user" && m.Kind == "" {
-		if q := AskedQuestion(m.Content); q != "" {
+		if q := OpenedQuestion(m); q != "" {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO chat_open_questions (repository, login, conversation, question, carried)
 				VALUES ($1, $2, $3, $4, false)
 				ON CONFLICT (repository, login, conversation) DO UPDATE SET question = excluded.question, carried = false`,

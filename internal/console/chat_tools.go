@@ -11,7 +11,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -463,13 +462,6 @@ func linkedCard(s string) string {
 	return id
 }
 
-// carryAsk matches a brief that asks the sandbox to obtain an existing
-// pull request's commits: refs/pull at all, or a supply verb before PR or
-// pull request in one sentence. A dependency ("depends on #21") and a
-// brief that names a pull request only to discuss it ask for no commits,
-// and a `carry_pr` that already supplies a carry, is no ask.
-var carryAsk = regexp.MustCompile(`(?i)refs/pull|(?:carry|fetch|get|restore|re-?apply|rebase|cherry.?pick)\b[^.!?\n]{0,80}\b(?:pr|pull requests?)\b`)
-
 // refuseTrack refuses a new_card without a track or the one line why
 // the card takes it.
 func refuseTrack(in toolInput) error {
@@ -651,26 +643,13 @@ func blank(v any) bool {
 	return false
 }
 
-// refuseCarry refuses a new_card whose brief asks the sandbox to obtain an
-// existing pull request's commits without carry_pr: the sandbox holds no
-// git credential, so the head must reach the clone before the session
-// starts, which carry_pr does. The proposal judges the brief, so the agent
-// corrects it before Do it.
-func refuseCarry(title, body string, carry int64) error {
-	if carry > 0 || !carryAsk.MatchString(title+"\n"+body) {
-		return nil
-	}
-	return refuseAgent(http.StatusBadRequest, "The sandbox holds no git credential, so its agent cannot fetch a pull request's commits mid-session: name `carry_pr` as the pull request's number, which supplies its head in the clone.")
-}
-
 // refuseCard is new_card's judgement of the card with in's title and
-// body, at the proposal and at the run: the filing flags and a carry ask
-// without carry_pr. Its links pass the filing door (cardBrief).
+// body, at the proposal and at the run: the filing flags. Its links pass the filing door (cardBrief).
 func (t *turn) refuseCard(in toolInput, body string) error {
 	if flags := filingFlags(in.Title, body); len(flags) > 0 {
 		return refuse(http.StatusBadRequest, flaggedCard(flags))
 	}
-	return refuseCarry(in.Title, body, in.CarryPR)
+	return nil
 }
 
 // cardBody is the issue body new_card files from in, before its

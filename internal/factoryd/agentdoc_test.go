@@ -124,7 +124,7 @@ func TestAgentDocDirectCapturesEveryDirectAgent(t *testing.T) {
 // streams on the small alias with a short answer, the look on the class's
 // vision alias with the operator's.
 func TestAgentDocDirectEnvelope(t *testing.T) {
-	forcedModel := map[string]string{"plan-namer": policy.Small, "follow-liveness": policy.Small}
+	forcedModel := map[string]string{"plan-namer": policy.Small, "follow-liveness": policy.Small, "asked-question": policy.Small, "several-asks": policy.Small}
 	for _, id := range AgentDocDirectIDs() {
 		t.Run(id, func(t *testing.T) {
 			g := agentdoc.NewGateway(AgentDocDirectAnswer(id))
@@ -254,7 +254,7 @@ func TestAgentDocDirectSendsThePurpose(t *testing.T) {
 		"security-audit": policy.PurposeAudit, "gate-supervisor": policy.PurposeGateSupervisor,
 		"judgement":     policy.PurposeReview,
 		"delta-planner": policy.PurposeReview, "holdout-proposer": policy.PurposeReview, "proof-judgment": policy.PurposeReview,
-		"answer-screener": policy.PurposeAnswerScreener, "sizing": policy.PurposeSizing, "thin-issue": policy.PurposeThinIssue, "brief-writer": policy.PurposeBrief, "case-brief-writer": policy.PurposeBrief,
+		"answer-screener": policy.PurposeAnswerScreener, "sizing": policy.PurposeSizing, "thin-issue": policy.PurposeThinIssue, "asked-question": policy.PurposeAskedQuestion, "several-asks": policy.PurposeSeveralAsks, "brief-writer": policy.PurposeBrief, "case-brief-writer": policy.PurposeBrief,
 		"case-checkin": policy.PurposeCheckin, "plan-namer": policy.PurposeTitle,
 		"digest": policy.PurposeDigest, "image-look": policy.PurposeVision, "follow-liveness": policy.PurposeDigest,
 	}

@@ -1,0 +1,1 @@
+You read the text of an ask to a human, given as the text of the state. Does the text ask for more than one thing? An ask that holds two questions, or a question and an instruction, asks for more than one thing.

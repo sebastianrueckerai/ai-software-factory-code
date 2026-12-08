@@ -39,6 +39,8 @@ func init() {
 	prompts.RegisterAnswer[LivenessAnswer]("liveness")
 	prompts.RegisterAnswer[ScreenedAnswer]("screened-answer")
 	prompts.RegisterAnswer[ThinAnswer]("thin-issue")
+	prompts.RegisterAnswer[AskedAnswer]("asked-question")
+	prompts.RegisterAnswer[SeveralAnswer]("several-asks")
 	prompts.RegisterAnswer[ProofJudgmentAnswer]("proof-judgment")
 }
 
@@ -52,6 +54,18 @@ type ScreenedAnswer struct {
 // model's or the chat model's below its bound.
 type ThinAnswer struct {
 	Thin bool `json:"thin" desc:"true: a fault report with nothing to reproduce or find it by; false: anything else"`
+}
+
+// AskedAnswer is the asked-question check's answer, its label alone: the
+// label model's or the chat model's below its bound.
+type AskedAnswer struct {
+	Asks bool `json:"asks" desc:"true: the message asks a question; false: anything else"`
+}
+
+// SeveralAnswer is the several-asks check's answer, its label alone: the
+// label model's or the chat model's below its bound.
+type SeveralAnswer struct {
+	Several bool `json:"several" desc:"true: the text asks for more than one thing; false: it asks for one"`
 }
 
 // ReviewAnswer is the model review's answer. The parser decodes Review,

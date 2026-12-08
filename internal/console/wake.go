@@ -363,7 +363,8 @@ func (c *Console) answerInChatTurn(ctx context.Context, a actor, t factoryd.Task
 	}
 	pos, wait := c.turns.enter(tu.key())
 	id, err := c.cfg.Chat.AddChatMessage(ctx, p.Repository, a.s.user, factoryd.ChatMessage{Role: "user",
-		Content: fmt.Sprintf("About card #%d (%s): %s", t.IssueNumber, t.ID, text), Conversation: conv, Queued: pos > 0})
+		Content: fmt.Sprintf("About card #%d (%s): %s", t.IssueNumber, t.ID, text), Conversation: conv, Queued: pos > 0,
+		Asks: c.asksQuestion(ctx, task.ID, text)})
 	if err != nil {
 		// its channel leaves the line waking no one; a first message's
 		// turn owns the line and ends it

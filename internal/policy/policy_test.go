@@ -1839,8 +1839,8 @@ prices: {label: {eur_per_million_input_tokens: 0.042}}
 	if _, ok := plain.LabelBound(PurposeSizing, "small"); ok {
 		t.Fatal("a policy without labels grants the label model to sizing")
 	}
-	if Label != "label" || !slices.Equal(LabelPurposes, []string{PurposeSizing, PurposeAnswerScreener, PurposeThinIssue}) {
-		t.Fatalf("Label %q, LabelPurposes %v: want the alias label for sizing, the answer screener and the thin-issue check", Label, LabelPurposes)
+	if Label != "label" || !slices.Equal(LabelPurposes, []string{PurposeSizing, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}) {
+		t.Fatalf("Label %q, LabelPurposes %v: want the alias label for sizing, the answer screener, the thin-issue check and the two text facts", Label, LabelPurposes)
 	}
 	if got := d.PurposeModels([]string{"coder"}, PurposeSizing); !reflect.DeepEqual(got, []string{Big, Premium}) {
 		t.Fatalf("PurposeModels(coder, sizing) = %v, want the review model big and its ladder's premium", got)
@@ -1855,7 +1855,7 @@ func TestLabelsRefuseATextAnswer(t *testing.T) {
 	const price = "\nprices: {label: {eur_per_million_input_tokens: 0.042}}"
 	for block, want := range map[string]string{
 		"labels: {review: {}}" + price:                                             "labels.review",
-		"labels: {gate-supervisor: {}}" + price:                                    "a text field someone reads, which the label model cannot write: name it for sizing, answer-screener and thin-issue alone",
+		"labels: {gate-supervisor: {}}" + price:                                    "a text field someone reads, which the label model cannot write: name it for sizing, answer-screener, thin-issue, asked-question and several-asks alone",
 		"labels: {sizing: {bound: 1.2}}" + price:                                   "labels.sizing: bound 1.2 is not above 0 and at most 1",
 		"labels: {sizing: {bound: 0}}" + price:                                     "labels.sizing: bound 0 is not above 0 and at most 1: give such a probability, or leave bound out for 0.7",
 		"labels: {sizing: {bound: 1}}" + price:                                     "",
@@ -1904,6 +1904,22 @@ func TestTakesHold(t *testing.T) {
 	} {
 		if got := TakesHold(tc.status, HoldRequest{Session: tc.session, Ref: tc.ref}); got != tc.want {
 			t.Errorf("TakesHold(%s, session %q, %s) = %v, want %v", tc.status, tc.session, tc.ref, got, tc.want)
+		}
+	}
+}
+
+// The text facts' chat-model fallback is the small alias on a chat task and
+// on a card's task, and the gateway admits that alias for the purpose.
+func TestTextFactsFallBackToSmallOnAnyTask(t *testing.T) {
+	var d Document
+	for _, purpose := range []string{PurposeAskedQuestion, PurposeSeveralAsks} {
+		for _, classes := range [][]string{{ClassChat}, {ClassCoder}} {
+			if got := d.FactoryModel(classes, purpose); got != Small {
+				t.Errorf("FactoryModel(%v, %s) = %q, want %q", classes, purpose, got, Small)
+			}
+			if got := d.PurposeModels(classes, purpose); !slices.Contains(got, Small) {
+				t.Errorf("PurposeModels(%v, %s) = %v, want it to hold %q", classes, purpose, got, Small)
+			}
 		}
 	}
 }

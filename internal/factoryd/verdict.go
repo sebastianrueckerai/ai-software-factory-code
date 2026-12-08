@@ -1507,7 +1507,7 @@ func (r *Runner) draftDelta(ctx context.Context, t Task, repo Repo, dues []PlanC
 			continue
 		}
 		if card, merged, why = judgeDelta(p, deltaKey(t.ID, revision, dues), answer, shape, v.Document.Limits, projectPins(v, t.Repository)); why == "" {
-			refs, err := botRefsOf(ctx, r.forgejo, v.Tree, t.Repository)
+			refs, err := r.botRefs(ctx, v.Tree, t)
 			if err != nil {
 				r.refuseDelta(ctx, t, repo, dues, err.Error())
 				return

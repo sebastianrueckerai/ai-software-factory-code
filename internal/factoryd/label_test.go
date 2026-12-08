@@ -2,7 +2,9 @@ package factoryd
 
 import (
 	"context"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,8 +39,8 @@ func TestLabelStepsAnswerTheLabelAlone(t *testing.T) {
 			}
 		}
 	}
-	if steps != 3 {
-		t.Fatalf("%d label steps, want the sizing, the answer screener and the thin-issue check", steps)
+	if steps != 5 {
+		t.Fatalf("%d label steps, want the sizing, the answer screener, the thin-issue check and the two text facts", steps)
 	}
 }
 
@@ -54,5 +56,93 @@ func TestLabelAnswerRefusesATextAnswer(t *testing.T) {
 	if want := "step judgement: its answer holds 2 fields, and a label step answers its label alone"; err == nil || err.Error() != want ||
 		len(ll.labelCalls)+len(ll.chats) != 0 {
 		t.Fatalf("labelAnswer = %v after %d label and %d chat calls, want %q and no call", err, len(ll.labelCalls), len(ll.chats), want)
+	}
+}
+
+// factRig runs the card t1 with a gateway ll under a policy that names the
+// label model for the purposes in named at their default bound 0.7.
+func factRig(t *testing.T, ll *fakeLiteLLM, named ...string) (*Runner, *fakeObjectStore) {
+	t.Helper()
+	objects := &fakeObjectStore{}
+	r, _, _ := newTestRunner(t, sizingCard(), newFakeKube(), objects)
+	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r.supervisor.Timeline = r.timeline
+	v := r.cfg.Policy()
+	v.Document.Labels = map[string]policy.LabelStep{}
+	for _, p := range named {
+		v.Document.Labels[p] = policy.LabelStep{}
+	}
+	r.cfg.Policy = func() policy.Version { return v }
+	return r, objects
+}
+
+// A label at or above the bound stands alone, whatever the chat model would
+// say: Jev's true at 0.9 over 0.7 is a yes, its false at 0.7 is a no (the
+// bound itself stands), each with one label call under the purpose, the text
+// as the whole input, and no chat call. The step is on the timeline.
+func TestTextFactStandsAtTheBound(t *testing.T) {
+	for name, tc := range map[string]struct {
+		purpose, answer, question string
+		want                      bool
+	}{
+		"a question":   {policy.PurposeAskedQuestion, `{"choice":"true","p":0.9}`, "ask a question", true},
+		"on the bound": {policy.PurposeSeveralAsks, `{"choice":"false","p":0.7}`, "more than one thing", false},
+		"several asks": {policy.PurposeSeveralAsks, `{"choice":"true","p":0.95}`, "more than one thing", true},
+		"no question":  {policy.PurposeAskedQuestion, `{"choice":"false","p":0.8}`, "ask a question", false},
+	} {
+		ll := &fakeLiteLLM{labels: []string{tc.answer}}
+		r, objects := factRig(t, ll, tc.purpose)
+		got, err := r.TextFact(t.Context(), "t1", tc.purpose, "Fund it?")
+		if err != nil || got != tc.want {
+			t.Fatalf("%s: fact = %v, %v, want %v", name, got, err, tc.want)
+		}
+		if len(ll.labelCalls) != 1 || ll.labelPurposes[0] != tc.purpose || string(ll.labelCalls[0].Input) != `{"text":"Fund it?"}` || len(ll.chats) != 0 ||
+			len(ll.labelCalls[0].Choices) != 2 || !strings.Contains(ll.labelCalls[0].Question, tc.question) {
+			t.Fatalf("%s: label calls %+v, %d chat calls, want one under %s with the text alone and no chat", name, ll.labelCalls, len(ll.chats), tc.purpose)
+		}
+		if step := timelineStep(t, objects, "t1", StepLabel); step["answer"] != tc.purpose || step["model"] != "label" || step["outcome"] != "stands" {
+			t.Fatalf("%s: label step %v, want the label model standing for %s", name, step, tc.purpose)
+		}
+	}
+}
+
+// A label under the bound never stands alone: Jev's true at 0.5 under 0.7
+// goes to the chat model, which says false and wins, on the small alias under
+// the purpose.
+func TestTextFactBelowTheBoundFallsToTheChatModel(t *testing.T) {
+	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.5}`}, content: `{"asks":false}`}
+	r, objects := factRig(t, ll, policy.PurposeAskedQuestion)
+	got, err := r.TextFact(t.Context(), "t1", policy.PurposeAskedQuestion, "Fund it?")
+	if err != nil || got {
+		t.Fatalf("fact = %v, %v, want false from the chat model", got, err)
+	}
+	if len(ll.labelCalls) != 1 || len(ll.chats) != 1 || ll.purposes[0] != policy.PurposeAskedQuestion || ll.chats[0]["model"] != policy.Small {
+		t.Fatalf("%d label and %d chat calls under %v on %v, want one each on small", len(ll.labelCalls), len(ll.chats), ll.purposes, ll.chats)
+	}
+	if step := timelineStep(t, objects, "t1", StepLabel); step["model"] != policy.Small || step["outcome"] != "label true p 0.50 below 0.70" {
+		t.Fatalf("label step %v, want the small model after a label under its bound", step)
+	}
+}
+
+// A purpose the policy leaves out of its labels asks no label model: the chat
+// model answers alone.
+func TestTextFactWithoutALabelEntryAsksTheChatModel(t *testing.T) {
+	ll := &fakeLiteLLM{content: `{"several":true}`}
+	r, _ := factRig(t, ll)
+	got, err := r.TextFact(t.Context(), "t1", policy.PurposeSeveralAsks, "Fund it? Park it?")
+	if err != nil || !got || len(ll.labelCalls) != 0 || len(ll.chats) != 1 || ll.purposes[0] != policy.PurposeSeveralAsks {
+		t.Fatalf("fact = %v, %v after %d label and %d chat calls, want true from one chat call", got, err, len(ll.labelCalls), len(ll.chats))
+	}
+}
+
+// A failed step is an error and a purpose that is no text fact asks nothing.
+func TestTextFactFailsLoudly(t *testing.T) {
+	ll := &fakeLiteLLM{status: http.StatusBadGateway}
+	r, _ := factRig(t, ll)
+	if got, err := r.TextFact(t.Context(), "t1", policy.PurposeAskedQuestion, "x"); err == nil || got {
+		t.Fatalf("a failed chat call gave %v, %v, want an error", got, err)
+	}
+	if _, err := r.TextFact(t.Context(), "t1", policy.PurposeSizing, "x"); err == nil {
+		t.Fatal("a purpose that is no text fact gave no error")
 	}
 }

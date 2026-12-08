@@ -1035,6 +1035,7 @@ func TestAnEscalationsRecommendationNamesNoMachinery(t *testing.T) {
 func TestRequestInfoRefusesTwoQuestions(t *testing.T) {
 	task := Task{ID: "t-a", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/ai-software-factory-code", IssueNumber: 5}
 	r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	r.supervisor = testSupervisorModel(labelByText(t, map[string]bool{"What broke? Where?": true}))
 	store := newFakeStore()
 	store.CreateTask(t.Context(), task)
 	post := func(question string) *httptest.ResponseRecorder {
@@ -1120,6 +1121,7 @@ func TestAnEscalationStoredBeforeItsFactsShowsItsStopAsItStands(t *testing.T) {
 func TestAnEscalationsDoorNamesTheFieldItPassedUnchecked(t *testing.T) {
 	task := Task{ID: "t-why", Repository: "sf/ai-software-factory-code", Kind: "agent", Status: "running", Track: policy.TrackDirect, IssueNumber: 5}
 	r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	r.supervisor = testSupervisorModel(labelByText(t, map[string]bool{"Fund it? Park it?": true}))
 	admit := func(id string, ask AgentAsk, refused string) []string {
 		t.Helper()
 		task.ID = id
@@ -1189,4 +1191,16 @@ func roundTripCase(t *testing.T, c Case) Case {
 		t.Fatal(err)
 	}
 	return c
+}
+
+// labelByText is a gateway whose chat model answers the several-asks check
+// true to the texts of several and false to every other, and returns its URL.
+func labelByText(t *testing.T, several map[string]bool) string {
+	t.Helper()
+	ll := &fakeLiteLLM{answer: func(user string) string {
+		var in struct{ State struct{ Text string } }
+		json.Unmarshal([]byte(user), &in)
+		return fmt.Sprintf(`{"several":%t}`, several[in.State.Text])
+	}}
+	return ll.srv(t).URL
 }

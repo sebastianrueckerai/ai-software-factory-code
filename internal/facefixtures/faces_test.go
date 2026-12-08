@@ -90,6 +90,7 @@ type anyRefs struct{}
 func (anyRefs) Issue(int) (string, string, bool) { return "a card", "open", true }
 func (anyRefs) Files(string) []string            { return []string{"x"} }
 func (anyRefs) Heading(string, string) bool      { return true }
+func (anyRefs) SeveralAsks(string) bool          { return false }
 func (anyRefs) Err() error                       { return nil }
 
 // faced is a fixture's face with the facts it was built on.
