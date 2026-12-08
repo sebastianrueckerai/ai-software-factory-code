@@ -84,81 +84,67 @@ func TestEffectiveVerdictAndOpenCriteria(t *testing.T) {
 	}
 }
 
-func TestStandingRowRanksApproverOverGateOverReview(t *testing.T) {
-	c1, c2 := PlanCriterion{ID: "c1", Kind: CriterionInvariant}, PlanCriterion{ID: "c2", Kind: CriterionJudgement}
+// The standing row of a criterion ranks the approver's over the gate's,
+// the gate's over the judgement call's and the judgement call's over the
+// review's of a run from before. A row of another kind than the plan's
+// criterion is stale: a revision that dropped the criterion and a later
+// one that brought its id back as another kind leave the old kind's rows
+// behind. Such a row never stands, so the gate's old row does not outrank
+// the review's fresh one, and a criterion with stale rows alone is never
+// judged.
+func TestStandingRow(t *testing.T) {
+	inv := PlanCriterion{ID: "c1", Kind: CriterionInvariant}
+	jc1 := PlanCriterion{ID: "c1", Kind: CriterionJudgement}
 	gate := "criterion c1: suite ./... failed: Failed boom"
-	rows := []CriterionVerdict{
+	gateOverReview := []CriterionVerdict{
 		{Criterion: "c1", Source: CriteriaSourceReview, Verdict: "met", Kind: CriterionInvariant},
 		{Criterion: "c1", Source: CriteriaSourceGate, Verdict: "unmet", Evidence: gate, Kind: CriterionInvariant},
 	}
-	if v, ok := StandingRow(rows, c1); !ok || v.Source != CriteriaSourceGate || v.Evidence != gate {
-		t.Errorf("StandingRow(c1) = %+v, %v; want the gate's", v, ok)
-	}
-	if got := effectiveVerdict(rows, c1); got != "unmet" {
-		t.Errorf("effectiveVerdict(c1) = %q, want unmet", got)
-	}
-	rows = append(rows, CriterionVerdict{Criterion: "c1", Source: CriteriaSourceApprover, Verdict: "waived", Kind: CriterionInvariant},
+	approver := append(slices.Clone(gateOverReview), CriterionVerdict{Criterion: "c1", Source: CriteriaSourceApprover, Verdict: "waived", Kind: CriterionInvariant},
 		CriterionVerdict{Criterion: "c2", Source: CriteriaSourceReview, Verdict: "met", Kind: CriterionJudgement})
-	if v, ok := StandingRow(rows, c1); !ok || v.Source != CriteriaSourceApprover || v.Verdict != "waived" {
-		t.Errorf("StandingRow(c1) = %+v, %v; want the approver's", v, ok)
-	}
-	if v, ok := StandingRow(rows, c2); !ok || v.Source != CriteriaSourceReview || v.Verdict != "met" {
-		t.Errorf("StandingRow(c2) = %+v, %v; want the review's", v, ok)
-	}
-	if v, ok := StandingRow(rows, PlanCriterion{ID: "c9", Kind: CriterionTest}); ok {
-		t.Errorf("StandingRow(c9) = %+v, want none", v)
-	}
-}
-
-// The judgement call's row stands over the review's of a run from before,
-// and under the gate's and the approver's.
-func TestStandingRowRanksJudgementBetweenTheGateAndTheReview(t *testing.T) {
-	c1 := PlanCriterion{ID: "c1", Kind: CriterionJudgement}
-	rows := []CriterionVerdict{
+	judged := []CriterionVerdict{
 		{Criterion: "c1", Source: CriteriaSourceReview, Verdict: "met", Kind: CriterionJudgement},
 		{Criterion: "c1", Source: CriteriaSourceJudgement, Verdict: "unmet", Kind: CriterionJudgement},
 	}
-	for _, step := range []struct {
-		add    CriterionVerdict
-		source string
-	}{
-		{CriterionVerdict{}, CriteriaSourceJudgement},
-		{CriterionVerdict{Criterion: "c1", Source: CriteriaSourceGate, Verdict: "met", Kind: CriterionJudgement}, CriteriaSourceGate},
-		{CriterionVerdict{Criterion: "c1", Source: CriteriaSourceApprover, Verdict: "waived", Kind: CriterionJudgement}, CriteriaSourceApprover},
-	} {
-		if step.add.Criterion != "" {
-			rows = append(rows, step.add)
-		}
-		if v, ok := StandingRow(rows, c1); !ok || v.Source != step.source {
-			t.Errorf("StandingRow(c1) over %d rows = %+v, %v; want the %s's", len(rows), v, ok, step.source)
-		}
-	}
-}
-
-// A row of another kind than the plan's criterion is stale: a revision
-// that dropped the criterion and a later one that brought its id back as
-// another kind leave the old kind's rows behind. Such a row never stands,
-// so the gate's old row does not outrank the review's fresh one, and a
-// criterion with stale rows alone is never judged.
-func TestStandingRowSkipsARowOfAnotherKind(t *testing.T) {
-	c1 := PlanCriterion{ID: "c1", Kind: CriterionJudgement, Claim: "the page reads calm", Inputs: "the page", Prompt: "p"}
-	c2 := PlanCriterion{ID: "c2", Kind: CriterionHuman, Claim: "the copy is true", Evidence: "the page"}
-	rows := []CriterionVerdict{
+	judgedGate := append(slices.Clone(judged), CriterionVerdict{Criterion: "c1", Source: CriteriaSourceGate, Verdict: "met", Kind: CriterionJudgement})
+	judgedApprover := append(slices.Clone(judgedGate), CriterionVerdict{Criterion: "c1", Source: CriteriaSourceApprover, Verdict: "waived", Kind: CriterionJudgement})
+	stale1 := PlanCriterion{ID: "c1", Kind: CriterionJudgement, Claim: "the page reads calm", Inputs: "the page", Prompt: "p"}
+	stale2 := PlanCriterion{ID: "c2", Kind: CriterionHuman, Claim: "the copy is true", Evidence: "the page"}
+	stale := []CriterionVerdict{
 		{Criterion: "c1", Source: CriteriaSourceGate, Verdict: "met", Evidence: "criterion c1: suite ./... passed", Kind: CriterionInvariant},
 		{Criterion: "c1", Source: CriteriaSourceReview, Verdict: "unmet", Evidence: "the page shouts", Kind: CriterionJudgement},
 		{Criterion: "c2", Source: CriteriaSourceApprover, Verdict: "waived", Kind: CriterionTest},
 	}
-	if v, ok := StandingRow(rows, c1); !ok || v.Source != CriteriaSourceReview || v.Verdict != "unmet" {
-		t.Errorf("StandingRow(c1) = %+v, %v; want the review's fresh row", v, ok)
+	for _, c := range []struct {
+		name string
+		rows []CriterionVerdict
+		c    PlanCriterion
+		// source "": no row stands; verdict and evidence "": not asserted
+		source, verdict, evidence string
+	}{
+		{"the gate over the review", gateOverReview, inv, CriteriaSourceGate, "", gate},
+		{"the approver over the gate", approver, inv, CriteriaSourceApprover, "waived", ""},
+		{"the review alone", approver, PlanCriterion{ID: "c2", Kind: CriterionJudgement}, CriteriaSourceReview, "met", ""},
+		{"no row", approver, PlanCriterion{ID: "c9", Kind: CriterionTest}, "", "", ""},
+		{"the judgement over the review", judged, jc1, CriteriaSourceJudgement, "", ""},
+		{"the gate over the judgement", judgedGate, jc1, CriteriaSourceGate, "", ""},
+		{"the approver over the judgement and the gate", judgedApprover, jc1, CriteriaSourceApprover, "", ""},
+		{"the review's fresh row over a stale gate row", stale, stale1, CriteriaSourceReview, "unmet", ""},
+		{"a stale row alone", stale, stale2, "", "", ""},
+	} {
+		v, ok := StandingRow(c.rows, c.c)
+		if ok != (c.source != "") || ok && (v.Source != c.source || c.verdict != "" && v.Verdict != c.verdict || c.evidence != "" && v.Evidence != c.evidence) {
+			t.Errorf("%s: StandingRow = %+v, %v; want source %q verdict %q evidence %q", c.name, v, ok, c.source, c.verdict, c.evidence)
+		}
 	}
-	if v, ok := StandingRow(rows, c2); ok {
-		t.Errorf("StandingRow(c2) = %+v, want none: its one row is of another kind", v)
+	if got := effectiveVerdict(gateOverReview, inv); got != "unmet" {
+		t.Errorf("effectiveVerdict(c1) = %q, want unmet", got)
 	}
-	p := Plan{Criteria: []PlanCriterion{c1, c2}}
-	if open := openCriteria(p, rows); len(open) != 2 {
+	p := Plan{Criteria: []PlanCriterion{stale1, stale2}}
+	if open := openCriteria(p, stale); len(open) != 2 {
 		t.Errorf("openCriteria = %v, want c1 and c2", open)
 	}
-	if never := neverJudged(p, rows); len(never) != 1 || never[0].ID != "c2" {
+	if never := neverJudged(p, stale); len(never) != 1 || never[0].ID != "c2" {
 		t.Errorf("neverJudged = %v, want c2 alone", never)
 	}
 }
@@ -227,8 +213,6 @@ func TestDecideCriterion(t *testing.T) {
 	}
 }
 
-// The delta round's prompt shows a card's image and lists the project's
-// pinned images as the planner's guide does, only when the project pins
 // The delta round's prompt is the paragraph with the project's pinned
 // images, listed only when the project pins any.
 func TestDeltaPromptListsTheProjectsImages(t *testing.T) {
@@ -1039,30 +1023,27 @@ func TestPlanCloseCheckAddsNoCommentAfterAllChildrenDone(t *testing.T) {
 }
 
 // closePlan closes the plan's open issue with its comment, as factoryd's
-// own close, before it records plan_closed: 15 closed plans stood open.
-func TestClosePlanClosesItsOpenIssue(t *testing.T) {
+// own close, before it records plan_closed: 15 closed plans stood open. A
+// plan whose issue a person closed already gets its comment once and no
+// second close.
+func TestClosePlanClosesItsIssue(t *testing.T) {
 	ctx := context.Background()
-	r, s, objs, fj := planWithoutCriteria(t, "done", "done")
-	r.planCloseCheck(ctx, "t-plan")
 	want := []string{"#1 Every card of this plan is done or closed, so the plan is closed."}
-	if got := commentBodies(fj); fj.issues[1].state != "closed" || !slices.Equal(got, want) || planCloses(t, objs) != 1 {
-		t.Fatalf("#1 %s, comments %q, plan_closed %d times; want closed, %q, once", fj.issues[1].state, got, planCloses(t, objs), want)
-	}
-	if !botCloseRecorded(s.intakeEvents, s.tasks["t-plan"]) {
-		t.Fatalf("intake events %+v, want factoryd's close of #1 recorded", s.intakeEvents)
-	}
-}
-
-// A plan whose issue a person closed already gets its comment once and
-// no second close.
-func TestClosePlanCommentsOnAClosedIssue(t *testing.T) {
-	ctx := context.Background()
-	r, _, objs, fj := planWithoutCriteria(t, "done", "done")
-	fj.issues[1].state = "closed"
-	r.planCloseCheck(ctx, "t-plan")
-	want := []string{"#1 Every card of this plan is done or closed, so the plan is closed."}
-	if got := commentBodies(fj); slices.Contains(fj.calls, "PATCH issues/1") || !slices.Equal(got, want) || planCloses(t, objs) != 1 {
-		t.Fatalf("calls %q, comments %q, plan_closed %d times; want no close, %q, once", fj.calls, got, planCloses(t, objs), want)
+	for _, closedBefore := range []bool{false, true} {
+		r, s, objs, fj := planWithoutCriteria(t, "done", "done")
+		if closedBefore {
+			fj.issues[1].state = "closed"
+		}
+		r.planCloseCheck(ctx, "t-plan")
+		if got := commentBodies(fj); !slices.Equal(got, want) || planCloses(t, objs) != 1 {
+			t.Fatalf("closed before %v: comments %q, plan_closed %d times; want %q, once", closedBefore, got, planCloses(t, objs), want)
+		}
+		if closedBefore && slices.Contains(fj.calls, "PATCH issues/1") {
+			t.Fatalf("calls %q, want no second close", fj.calls)
+		}
+		if !closedBefore && (fj.issues[1].state != "closed" || !botCloseRecorded(s.intakeEvents, s.tasks["t-plan"])) {
+			t.Fatalf("#1 %s, intake events %+v; want #1 closed and factoryd's close recorded", fj.issues[1].state, s.intakeEvents)
+		}
 	}
 }
 
@@ -1616,32 +1597,6 @@ func TestConfirmDeliveredCriteria(t *testing.T) {
 		t.Errorf("confirm with nothing open = %d, %v; want 0, nil", n, err)
 	}
 
-	// a child not done or merged refuses, its name and state in the error
-	s2 := seedVerdictPlan(t, "t-open", "t-open-int", "queued")
-	_, err = ConfirmDeliveredCriteria(ctx, s2, "t-open", "sebastian", "they are done")
-	if !errors.Is(err, ErrChildOpen) || err.Error() != "t-open-int is queued: a card of the plan is still open or failed: wait for it to end, then confirm again" {
-		t.Fatalf("confirm with an open child = %v, want ErrChildOpen naming the child and the wait", err)
-	}
-	if rows, _ := s2.CriteriaVerdicts(ctx, "t-open-int"); len(rows) != 0 {
-		t.Errorf("a refused confirm wrote rows: %+v", rows)
-	}
-	// a held child never ends by itself: the way on is its release or close
-	held := s2.tasks["t-open-int"]
-	held.Hold = &CardHold{Reason: "after the pg split", By: "sebastian"}
-	s2.tasks["t-open-int"] = held
-	if _, err := ConfirmDeliveredCriteria(ctx, s2, "t-open", "sebastian", "they are done"); !errors.Is(err, ErrChildOpen) ||
-		err.Error() != "t-open-int is queued: a card of the plan is still open or failed: release its hold or close it, then confirm again" {
-		t.Fatalf("confirm with a held child = %v, want ErrChildOpen naming the release and the close", err)
-	}
-	// a child that waits on the human names the answer as the way on
-	for _, status := range []string{"in-review", "waiting-human"} {
-		s := seedVerdictPlan(t, "t-open", "t-open-int", status)
-		want := "t-open-int is " + status + ": a card of the plan is still open or failed: answer it, then confirm again"
-		if _, err := ConfirmDeliveredCriteria(ctx, s, "t-open", "sebastian", "they are done"); !errors.Is(err, ErrChildOpen) || err.Error() != want {
-			t.Fatalf("confirm with a child %s = %v, want %q", status, err, want)
-		}
-	}
-
 	// a card cut into a successor that is merged counts as delivered; the
 	// confirmation stands and meets every open criterion.
 	s3 := seedVerdictPlan(t, "t-cut-plan", "t-cut-int", "done")
@@ -1662,23 +1617,50 @@ func TestConfirmDeliveredCriteria(t *testing.T) {
 		t.Errorf("rows after the cut-successor confirm = %v", rows)
 	}
 
-	// a cut card whose successor is still open refuses naming the successor
-	s4 := seedVerdictPlan(t, "t-cut-open", "t-cut-open-int", "done")
-	cutOpen := Task{ID: "t-cut-open-card", Repository: "sf/code", Parent: "t-cut-open", Source: SourcePlan, PlanKey: "cut", Status: "closed"}
-	succOpen := Task{ID: SuccessorID(cutOpen.ID), Repository: "sf/code", Parent: "t-cut-open", Source: SourceSuccessor, PlanKey: "cut", Status: "queued"}
-	s4.tasks[cutOpen.ID], s4.tasks[succOpen.ID] = cutOpen, succOpen
-	_, err = ConfirmDeliveredCriteria(ctx, s4, "t-cut-open", "sebastian", "they are done")
-	if !errors.Is(err, ErrChildOpen) || !strings.Contains(err.Error(), succOpen.ID) || !strings.Contains(err.Error(), "queued") {
-		t.Fatalf("confirm with an open successor = %v, want ErrChildOpen naming the successor", err)
+	// a child not done or merged refuses, its name and state in the error,
+	// and writes no row
+	child := func(id, status string, src string) func(*fakeStore) {
+		return func(s *fakeStore) {
+			s.tasks[id] = Task{ID: id, Repository: "sf/code", Parent: "t-open", Source: src, PlanKey: "cut", Status: status}
+		}
 	}
-
-	// a card that failed with no successor refuses, naming it
-	s5 := seedVerdictPlan(t, "t-failed", "t-failed-int", "done")
-	failed := Task{ID: "t-failed-card", Repository: "sf/code", Parent: "t-failed", Source: SourcePlan, PlanKey: "cut", Status: "failed"}
-	s5.tasks[failed.ID] = failed
-	_, err = ConfirmDeliveredCriteria(ctx, s5, "t-failed", "sebastian", "they are done")
-	if !errors.Is(err, ErrChildOpen) || err.Error() != "t-failed-card is failed: a card of the plan is still open or failed: retry or close it, then confirm again" {
-		t.Fatalf("confirm with a failed card = %v, want ErrChildOpen naming it, Retry and Close", err)
+	for _, c := range []struct {
+		name, status string
+		arrange      func(*fakeStore)
+		err          string   // the whole error, "": not asserted
+		in           []string // parts of the error
+	}{
+		{"an open child", "queued", nil, "t-open-int is queued: a card of the plan is still open or failed: wait for it to end, then confirm again", nil},
+		{"a held child", "queued", func(s *fakeStore) {
+			held := s.tasks["t-open-int"]
+			held.Hold = &CardHold{Reason: "after the pg split", By: "sebastian"}
+			s.tasks["t-open-int"] = held
+		}, "t-open-int is queued: a card of the plan is still open or failed: release its hold or close it, then confirm again", nil},
+		{"a child in review", "in-review", nil, "t-open-int is in-review: a card of the plan is still open or failed: answer it, then confirm again", nil},
+		{"a child waiting on a human", "waiting-human", nil, "t-open-int is waiting-human: a card of the plan is still open or failed: answer it, then confirm again", nil},
+		{"a cut card whose successor is open", "done", func(s *fakeStore) {
+			child("t-cut-open-card", "closed", SourcePlan)(s)
+			child(SuccessorID("t-cut-open-card"), "queued", SourceSuccessor)(s)
+		}, "", []string{SuccessorID("t-cut-open-card"), "queued"}},
+		{"a failed card with no successor", "done", child("t-failed-card", "failed", SourcePlan),
+			"t-failed-card is failed: a card of the plan is still open or failed: retry or close it, then confirm again", nil},
+	} {
+		s := seedVerdictPlan(t, "t-open", "t-open-int", c.status)
+		if c.arrange != nil {
+			c.arrange(s)
+		}
+		_, err := ConfirmDeliveredCriteria(ctx, s, "t-open", "sebastian", "they are done")
+		if !errors.Is(err, ErrChildOpen) || c.err != "" && err.Error() != c.err {
+			t.Fatalf("%s: confirm = %v, want ErrChildOpen %q", c.name, err, c.err)
+		}
+		for _, part := range c.in {
+			if !strings.Contains(err.Error(), part) {
+				t.Fatalf("%s: confirm = %v, want it to name %q", c.name, err, part)
+			}
+		}
+		if rows, _ := s.CriteriaVerdicts(ctx, "t-open-int"); len(rows) != 0 {
+			t.Errorf("%s: a refused confirm wrote rows: %+v", c.name, rows)
+		}
 	}
 }
 
@@ -1864,10 +1846,6 @@ func TestDecideCriterionWaivesAGateRowOffMain(t *testing.T) {
 	}
 }
 
-// A granted card answers a gap before the next ask: while a delta due
-// stands undrafted, no gap ask opens and a pending one is withdrawn as
-// approved by factoryd, so a later identical gap asks again; a card still
-// running withdraws it the same way.
 // A criterion left open while a card of the plan was cut into a successor
 // that still runs: the gap waits for the successor, as for a running card,
 // and asks once the successor ends with the criterion still open.
@@ -1896,6 +1874,10 @@ func TestPlanCloseCheckAsksNoGapWhileASuccessorRuns(t *testing.T) {
 	}
 }
 
+// A granted card answers a gap before the next ask: while a delta due
+// stands undrafted, no gap ask opens and a pending one is withdrawn as
+// approved by factoryd, so a later identical gap asks again; a card still
+// running withdraws it the same way.
 func TestPlanCloseCheckAsksNoGapWhileADueStands(t *testing.T) {
 	ctx := context.Background()
 	s := seedVerdictPlan(t, "t-gap", "t-gap-int", "done")
@@ -2755,79 +2737,103 @@ func TestCriteriaGatePassRunsPastThePassBound(t *testing.T) {
 	}
 }
 
-// A cut gate runs once more on a later pass; cut twice, or a run that
-// wrote no rows, the human is asked and the gate is not run again.
-func TestCriteriaGatePassRunsACutGateOnceMore(t *testing.T) {
+// What a gate pass does with a gate that is cut, escalates, writes no rows,
+// cannot be recorded, cannot read its pull request or has no room under the
+// card's ceiling: the runs it makes, the ask it opens and the budget it
+// leaves. A cut gate runs once more, then the human is asked. A lost
+// outcome write leaves an attempt that started with no outcome, which the
+// next pass counts as a cut. A run is not made when its start cannot be
+// recorded. The test
+// policy's card ceiling is 5.00 and its reserve 0.40: ceiling 5.20 over
+// 5.00 spent refuses 0.40, 4.60 spent of 5.00 leaves 0.40 with no raise,
+// 5.30 spent of 5.00 (left -0.30) is raised by 0.70 to leave 0.40. A
+// server error leaves the gate due, a missing pull request asks.
+func TestCriteriaGatePassRunsAndAsks(t *testing.T) {
 	ctx := context.Background()
+	lose := func(drop func(Event) bool, timeline bool) func(*testing.T, *Runner, *fakeStore) {
+		return func(_ *testing.T, r *Runner, s *fakeStore) {
+			ls := &leakyStore{fakeStore: s, lose: drop}
+			r.store = ls
+			if timeline {
+				r.timeline = &Timeline{Objects: r.timeline.Objects, Events: ls, Store: ls}
+			}
+		}
+	}
+	ceiling := func(eur float64) func(*testing.T, *Runner, *fakeStore) {
+		return func(_ *testing.T, _ *Runner, s *fakeStore) {
+			c := s.tasks["t-int"]
+			c.CeilingEUR = eur
+			s.tasks["t-int"] = c
+		}
+	}
+	forgejo := func(status int) func(*testing.T, *Runner, *fakeStore) {
+		return func(t *testing.T, r *Runner, _ *fakeStore) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+			t.Cleanup(srv.Close)
+			r.forgejo = &Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
+		}
+	}
+	const noRoom = "the card's ceiling left no room for the gate"
 	for _, c := range []struct {
-		name  string
-		cut   bool
-		calls int
-	}{{"cut twice", true, 2}, {"ran without rows", false, 1}} {
-		calls := 0
-		r, s := gatePlan(t, 5, 5, func(*fakeStore) func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-			return func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-				calls++
-				if c.cut {
-					return CriteriaResult{}, context.DeadlineExceeded
+		name     string
+		spent    float64
+		res      CriteriaResult
+		err      error
+		arrange  func(*testing.T, *Runner, *fakeStore)
+		sweeps   int
+		thenPass bool
+		// noEarlyAsk: no ask stands while the gate has run once
+		noEarlyAsk   bool
+		calls, asks  int // -1: not asserted
+		kind, reason string
+		budget, left float64 // 0: not asserted
+	}{
+		{"cut twice", 5, CriteriaResult{}, context.DeadlineExceeded, nil, 4, false, true, 2, 1, ApprovalCriteriaRerun, "", 0, 0},
+		{"ran without rows", 5, CriteriaResult{}, nil, nil, 4, false, false, 1, 1, ApprovalCriteriaRerun, "", 0, 0},
+		{"an escalation is a cut", 5, CriteriaResult{Escalate: "the sandbox did not start"}, nil, nil, 4, false, false, 2, 1, "", "", 0, 0},
+		{"a lost outcome is a cut", 5, CriteriaResult{}, nil, lose(func(e Event) bool {
+			return e.Kind == EventCriteriaGateRun && e.Detail["outcome"] != gateStarted
+		}, true), 5, false, false, 2, 1, ApprovalCriteriaRerun, "", 0, 0},
+		{"an unrecorded start", 5, CriteriaResult{}, nil, lose(func(e Event) bool { return e.Kind == EventCriteriaGateRun }, false), 2, false, false, 0, 0, "", "", 0, 0},
+		{"a ceiling with no room", 5, CriteriaResult{}, nil, ceiling(5.2), 1, true, false, 0, 1, "", noRoom, 0, 0},
+		{"the policy ceiling, none left", 5, CriteriaResult{}, nil, ceiling(0), 1, true, false, 0, 1, "", noRoom, 5, 0},
+		{"the policy ceiling, 0.40 left", 4.6, CriteriaResult{}, nil, ceiling(0), 1, true, false, 1, -1, "", "", 5, 0},
+		{"an overspent card gets the reserve", 5.3, CriteriaResult{}, nil, nil, 1, false, false, -1, -1, "", "", 5.7, 0.4},
+		{"a Forgejo server error", 5, CriteriaResult{}, nil, forgejo(http.StatusInternalServerError), 4, false, false, 0, 0, "", "", 0, 0},
+		{"a missing pull request", 5, CriteriaResult{}, nil, forgejo(http.StatusNotFound), 4, false, false, 0, 1, "", "", 0, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			calls, left := 0, 0.0
+			r, s := gatePlan(t, 5, c.spent, func(s *fakeStore) func(context.Context, string, int64, string, string) (CriteriaResult, error) {
+				return func(_ context.Context, id string, _ int64, _, _ string) (CriteriaResult, error) {
+					calls++
+					left = s.tasks[id].Left()
+					return c.res, c.err
 				}
-				return CriteriaResult{}, nil
+			})
+			if c.arrange != nil {
+				c.arrange(t, r, s)
+			}
+			for range c.sweeps {
+				sweep(ctx, r)
+				if p, _ := s.ApprovalRequests(ctx, "pending"); c.noEarlyAsk && calls == 1 && len(p) != 0 {
+					t.Fatalf("asked after the first cut: %+v", p)
+				}
+			}
+			if c.thenPass {
+				r.CriteriaPass(ctx)
+			}
+			pending, _ := s.ApprovalRequests(ctx, "pending")
+			if c.calls >= 0 && calls != c.calls || c.asks >= 0 && len(pending) != c.asks {
+				t.Fatalf("gate calls %d, pending %+v; want %d calls and %d asks", calls, pending, c.calls, c.asks)
+			}
+			if c.asks == 1 && (c.kind != "" && pending[0].Kind != c.kind || !strings.Contains(pending[0].Reason, c.reason)) {
+				t.Errorf("ask %+v, want kind %q naming %q", pending[0], c.kind, c.reason)
+			}
+			if got := s.tasks["t-int"].BudgetEUR; c.budget != 0 && got != c.budget || c.left != 0 && left != c.left {
+				t.Errorf("budget %.2f, left %.6f at the call; want %.2f and %.2f", got, left, c.budget, c.left)
 			}
 		})
-		for range 4 {
-			sweep(ctx, r)
-			pending, _ := s.ApprovalRequests(ctx, "pending")
-			if c.cut && calls == 1 && len(pending) != 0 {
-				t.Fatalf("%s: asked after the first cut: %+v", c.name, pending)
-			}
-		}
-		pending, _ := s.ApprovalRequests(ctx, "pending")
-		if calls != c.calls || len(pending) != 1 || pending[0].Kind != ApprovalCriteriaRerun {
-			t.Errorf("%s: gate calls %d (want %d), pending %+v, want the one criteria_rerun ask", c.name, calls, c.calls, pending)
-		}
-	}
-}
-
-// A card whose ceiling leaves no room for the reserve skips the gate, and
-// the ask says so: ceiling 5.20 over budget 5.00 spent 5.00 refuses 0.40.
-func TestCriteriaGatePassNamesACeilingWithNoRoom(t *testing.T) {
-	ctx := context.Background()
-	calls := 0
-	r, s := gatePlan(t, 5, 5, func(*fakeStore) func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-		return func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-			calls++
-			return CriteriaResult{}, nil
-		}
-	})
-	integration := s.tasks["t-int"]
-	integration.CeilingEUR = 5.2
-	s.tasks["t-int"] = integration
-	sweep(ctx, r)
-	r.CriteriaPass(ctx)
-	pending, _ := s.ApprovalRequests(ctx, "pending")
-	if calls != 0 || len(pending) != 1 || !strings.Contains(pending[0].Reason, "the card's ceiling left no room for the gate") {
-		t.Errorf("gate calls %d, pending %+v, want no run and the ask naming the ceiling", calls, pending)
-	}
-}
-
-// A gate error reaches the log scrubbed: the URL's userinfo and the
-// bearer value are masked.
-func TestRunCriteriaGateScrubsItsErrors(t *testing.T) {
-	ctx := context.Background()
-	const leak = "GET https://user:pass@git.example/pulls/9: Authorization: Bearer abcdefghijklmnopqrstuvwx"
-	var logs bytes.Buffer
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	r, _ := gatePlan(t, 5, 5, func(*fakeStore) func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-		return func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-			return CriteriaResult{}, errors.New(leak)
-		}
-	})
-	r.Scrub = redact.New()
-	r.runCriteriaGate(ctx, "t-plan")
-	got := logs.String()
-	if strings.Contains(got, "user:pass") || strings.Contains(got, "abcdefghijklmnopqrstuvwx") || !strings.Contains(got, "[redacted]@git.example") || !strings.Contains(got, "Bearer [redacted]") {
-		t.Errorf("log = %q, want the userinfo and the bearer masked", got)
 	}
 }
 
@@ -3090,71 +3096,6 @@ func TestCriteriaGateAtMainKeepsTheAttempts(t *testing.T) {
 	})
 }
 
-// A card with no ceiling of its own is held to the policy's card ceiling
-// (5.00 in the test policy): 5.00 spent of 5.00 cannot take 0.40, and the
-// ask names the ceiling; 4.60 spent leaves 0.40, no raise.
-func TestCriteriaGatePassKeepsToThePolicyCeiling(t *testing.T) {
-	ctx := context.Background()
-	for _, c := range []struct {
-		spent float64
-		calls int
-	}{{5, 0}, {4.6, 1}} {
-		calls := 0
-		r, s := gatePlan(t, 5, c.spent, func(*fakeStore) func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-			return func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-				calls++
-				return CriteriaResult{}, nil
-			}
-		})
-		integration := s.tasks["t-int"]
-		integration.CeilingEUR = 0
-		s.tasks["t-int"] = integration
-		sweep(ctx, r)
-		r.CriteriaPass(ctx)
-		if got := s.tasks["t-int"].BudgetEUR; calls != c.calls || got != 5 {
-			t.Errorf("spent %.2f: gate calls %d (want %d), budget %.2f, want 5.00", c.spent, calls, c.calls, got)
-		}
-		if pending, _ := s.ApprovalRequests(ctx, "pending"); c.calls == 0 && (len(pending) != 1 || !strings.Contains(pending[0].Reason, "the card's ceiling left no room for the gate")) {
-			t.Errorf("spent %.2f: pending %+v, want the ask naming the ceiling", c.spent, pending)
-		}
-	}
-}
-
-// An overspent card gets the whole reserve: 5.30 spent of 5.00 (left
-// -0.30) is raised by 0.70 to leave 0.40.
-func TestCriteriaGatePassRaisesAnOverspentCardToTheReserve(t *testing.T) {
-	var left float64
-	r, s := gatePlan(t, 5, 5.3, func(s *fakeStore) func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-		return func(_ context.Context, id string, _ int64, _, _ string) (CriteriaResult, error) {
-			left = s.tasks[id].Left()
-			return CriteriaResult{}, nil
-		}
-	})
-	sweep(context.Background(), r)
-	if left != 0.4 || s.tasks["t-int"].BudgetEUR != 5.7 {
-		t.Errorf("left %.6f, budget %.2f, want 0.40 and 5.70", left, s.tasks["t-int"].BudgetEUR)
-	}
-}
-
-// A gate that escalates (its sandbox never started) is a cut: it runs
-// twice, then the human is asked.
-func TestCriteriaGatePassCountsAnEscalationAsACut(t *testing.T) {
-	ctx := context.Background()
-	calls := 0
-	r, s := gatePlan(t, 5, 5, func(*fakeStore) func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-		return func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-			calls++
-			return CriteriaResult{Escalate: "the sandbox did not start"}, nil
-		}
-	})
-	for range 4 {
-		sweep(ctx, r)
-	}
-	if pending, _ := s.ApprovalRequests(ctx, "pending"); calls != 2 || len(pending) != 1 {
-		t.Errorf("gate calls %d, pending %+v, want 2 and the ask", calls, pending)
-	}
-}
-
 // addGatePlan files a second plan p whose integration card i is merged and
 // has pull request 9, beside the plan gatePlan seeded.
 func addGatePlan(t *testing.T, s *fakeStore, p, i string) {
@@ -3191,35 +3132,6 @@ func TestCriteriaGatePassStartsOnlyARunThatFits(t *testing.T) {
 	r.CriteriaGatePass(ctx)
 	if !slices.Equal(ran, []string{"t-int", "t-int2"}) {
 		t.Errorf("the next pass ran %v, want t-int2 after t-int", ran)
-	}
-}
-
-// An unreadable pull request is a cut only when Forgejo refuses it for
-// good: a server error twice leaves the gate due, a missing pull request
-// twice asks the human.
-func TestCriteriaGatePassCutsOnlyAForgejoRefusal(t *testing.T) {
-	ctx := context.Background()
-	for _, c := range []struct {
-		name   string
-		status int
-		asks   int
-	}{{"a server error", http.StatusInternalServerError, 0}, {"a missing pull request", http.StatusNotFound, 1}} {
-		calls := 0
-		r, s := gatePlan(t, 5, 5, func(*fakeStore) func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-			return func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-				calls++
-				return CriteriaResult{}, nil
-			}
-		})
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(c.status) }))
-		t.Cleanup(srv.Close)
-		r.forgejo = &Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
-		for range 4 {
-			sweep(ctx, r)
-		}
-		if pending, _ := s.ApprovalRequests(ctx, "pending"); calls != 0 || len(pending) != c.asks {
-			t.Errorf("%s: gate calls %d, pending %+v, want none and %d ask", c.name, calls, pending, c.asks)
-		}
 	}
 }
 
@@ -3283,8 +3195,8 @@ func (s *leakyStore) FundCard(ctx context.Context, id string, eur, ceiling float
 }
 
 // Every log line the criteria gate builds from an error masks the URL's
-// userinfo and the bearer value: the pull request read, the raise and the
-// rows read.
+// userinfo and the bearer value: the gate's own error, the pull request
+// read, the raise and the rows read.
 func TestRunCriteriaGateScrubsEveryErrorLine(t *testing.T) {
 	ctx := context.Background()
 	const leak = "GET https://user:pass@git.example/pulls/9: Authorization: Bearer abcdefghijklmnopqrstuvwx"
@@ -3294,14 +3206,21 @@ func TestRunCriteriaGateScrubsEveryErrorLine(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		set  func(*Runner, *leakyStore)
+		// masks: the masked forms the log carries
+		masks []string
 	}{
-		{"the rows read", func(_ *Runner, s *leakyStore) { s.rows = errors.New(leak) }},
-		{"the raise", func(_ *Runner, s *leakyStore) { s.fund = errors.New(leak) }},
+		{"the gate's error", func(r *Runner, _ *leakyStore) {
+			r.criteriaGate = func(context.Context, string, int64, string, string) (CriteriaResult, error) {
+				return CriteriaResult{}, errors.New(leak)
+			}
+		}, []string{"[redacted]@git.example", "Bearer [redacted]"}},
+		{"the rows read", func(_ *Runner, s *leakyStore) { s.rows = errors.New(leak) }, nil},
+		{"the raise", func(_ *Runner, s *leakyStore) { s.fund = errors.New(leak) }, nil},
 		{"the pull request read", func(r *Runner, _ *leakyStore) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, leak, http.StatusInternalServerError) }))
 			t.Cleanup(srv.Close)
 			r.forgejo = &Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
-		}},
+		}, nil},
 	} {
 		logs.Reset()
 		r, s := gatePlan(t, 5, 5, func(*fakeStore) func(context.Context, string, int64, string, string) (CriteriaResult, error) {
@@ -3316,6 +3235,11 @@ func TestRunCriteriaGateScrubsEveryErrorLine(t *testing.T) {
 		got := logs.String()
 		if got == "" || strings.Contains(got, "user:pass") || strings.Contains(got, "abcdefghijklmnopqrstuvwx") {
 			t.Errorf("%s: log = %q, want a line with the userinfo and the bearer masked", c.name, got)
+		}
+		for _, m := range c.masks {
+			if !strings.Contains(got, m) {
+				t.Errorf("%s: log = %q, want %q", c.name, got, m)
+			}
 		}
 	}
 }
@@ -3515,49 +3439,6 @@ func TestRunCriteriaGateChecksAgainBeforeTheRaiseAndTheRun(t *testing.T) {
 		if got := s.tasks["t-int"].BudgetEUR; calls != 0 || got != c.wantBudget {
 			t.Errorf("%s: gate calls %d, budget %.2f, want no run and %.2f", c.name, calls, got, c.wantBudget)
 		}
-	}
-}
-
-// A lost outcome write leaves an attempt that started with no outcome,
-// which the next pass counts as a cut: the gate runs twice at most, then
-// the human is asked.
-func TestCriteriaGateCountsALostOutcomeAsACut(t *testing.T) {
-	ctx := context.Background()
-	calls := 0
-	r, s := gatePlan(t, 5, 5, func(*fakeStore) func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-		return func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-			calls++
-			return CriteriaResult{}, nil
-		}
-	})
-	ls := &leakyStore{fakeStore: s, lose: func(e Event) bool {
-		return e.Kind == EventCriteriaGateRun && e.Detail["outcome"] != gateStarted
-	}}
-	r.store, r.timeline = ls, &Timeline{Objects: r.timeline.Objects, Events: ls, Store: ls}
-	for range 5 {
-		sweep(ctx, r)
-	}
-	pending, _ := s.ApprovalRequests(ctx, "pending")
-	if calls != 2 || len(pending) != 1 || pending[0].Kind != ApprovalCriteriaRerun {
-		t.Errorf("gate calls %d, pending %+v, want 2 runs and the criteria_rerun ask", calls, pending)
-	}
-}
-
-// A run is not made when its start cannot be recorded.
-func TestCriteriaGateWaitsWhenItsStartIsNotRecorded(t *testing.T) {
-	ctx := context.Background()
-	calls := 0
-	r, s := gatePlan(t, 5, 5, func(*fakeStore) func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-		return func(context.Context, string, int64, string, string) (CriteriaResult, error) {
-			calls++
-			return CriteriaResult{}, nil
-		}
-	})
-	r.store = &leakyStore{fakeStore: s, lose: func(e Event) bool { return e.Kind == EventCriteriaGateRun }}
-	sweep(ctx, r)
-	sweep(ctx, r)
-	if pending, _ := s.ApprovalRequests(ctx, "pending"); calls != 0 || len(pending) != 0 {
-		t.Errorf("gate calls %d, pending %+v, want no run and no ask", calls, pending)
 	}
 }
 
