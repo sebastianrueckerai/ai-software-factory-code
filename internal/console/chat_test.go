@@ -5533,38 +5533,6 @@ func TestChatNewConversation(t *testing.T) {
 	}
 }
 
-// The replay leaves out an assistant row that claims an action without a
-// tool call, keeps one that claims none, and keeps one with a call
-// whatever it says, its earlier read left out for its time and age; GET
-// still answers the row left out.
-func TestChatReplayDropsClaims(t *testing.T) {
-	r, chat, g := newChatRig(t)
-	ck, s := r.loggedIn(t)
-	read := time.Now().Add(-10 * time.Minute)
-	for _, m := range []factoryd.ChatMessage{
-		{Role: "assistant", Content: "I proposed to file a card"},
-		{Role: "assistant", Content: "The board has 3 cards"},
-		{Role: "assistant", Content: "Reading the proposal's card.", ToolCalls: []factoryd.ChatToolCall{{ID: "call_1", Name: "card", Arguments: `{"task_id":"t-m"}`, Result: "#5", ReadAt: read}}},
-	} {
-		if _, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", m); err != nil {
-			t.Fatal(err)
-		}
-	}
-	g.replies = [][]string{{say("fine")}}
-	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what now?"}})
-	equal(t, "the replay", messages(t, g.calls()[0])[1:], []map[string]any{
-		{"role": "assistant", "content": earlier("The board has 3 cards")},
-		{"role": "assistant", "content": earlier("Reading the proposal's card."), "tool_calls": []any{map[string]any{"id": "call_1", "type": "function",
-			"function": map[string]any{"name": "card", "arguments": `{"task_id":"t-m"}`}}}},
-		{"role": "tool", "content": "[read at " + read.UTC().Format("2006-01-02 15:04 UTC") +
-			", 10 min ago, in an earlier turn: its result is left out, as the project may have changed since; call card again for the present]", "tool_call_id": "call_1"},
-		{"role": "user", "content": "what now?"},
-	})
-	if rec := r.do(httptest.NewRequest(http.MethodGet, chatPath, nil), ck); !strings.Contains(rec.Body.String(), `"content":"I proposed to file a card"`) {
-		t.Fatalf("GET = %s, want the row left out of the replay", rec.Body)
-	}
-}
-
 // A paid answer over the conversation's own attachment stays whole in an
 // earlier turn: the input never changes and re-running re-spends. A
 // document read is left out as any read, but names the document as
@@ -5660,19 +5628,6 @@ func TestChatAnswerDropsACopiedStamp(t *testing.T) {
 			t.Fatal(err)
 		}
 		equal(t, "the stored answer", rows[0].Content, c.stored)
-	}
-}
-
-// A claim is one of the markers as whole words, in any case: a truthful
-// line that only holds one inside a word or a longer phrase is none.
-func TestIsClaim(t *testing.T) {
-	for content, want := range map[string]bool{
-		"CI started on #12": false, "The API closed it": false, "two to-do items": false, "You can undo it": false,
-		"I proposed to file a card": true, "Press Do it.": true, "the proposal's card": true, "two proposals wait": true, "I MOVED #5": true,
-	} {
-		if got := isClaim(content); got != want {
-			t.Errorf("isClaim(%q) = %v, want %v", content, got, want)
-		}
 	}
 }
 

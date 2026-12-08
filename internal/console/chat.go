@@ -2351,20 +2351,6 @@ func (c *Console) chatUndo(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// chatClaimMarkers are the phrases whose presence in an assistant row with
-// no tool calls marks it as a false claim of action, which the replay
-// drops so the model does not learn to repeat it.
-var chatClaimMarkers = []string{
-	"i proposed", "i have proposed", "proposal", "proposals", "do it",
-	"i filed", "i have filed", "i moved", "i approved",
-	"i answered", "i set the", "i started", "i accepted",
-	"i rejected", "i denied", "i closed", "i commented", "i steered",
-}
-
-// isClaim is true when content holds one of chatClaimMarkers as whole
-// words, in any case.
-var isClaim = regexp.MustCompile(`(?i)\b(?:` + strings.Join(chatClaimMarkers, "|") + `)\b`).MatchString
-
 // context is the turn's conversation for the model: the system prompt
 // with the project's status line read at this turn's start and the line
 // of its sandbox images, the thread's summary, then its rows after the
@@ -2415,15 +2401,13 @@ func (t *turn) context() ([]factoryd.OperatorMessage, error) {
 // assistant words carry when they were said and their age, and its read
 // is left out for when it was read and the call that reads the present,
 // so neither stands as the project now; a write's result, the record of
-// an action, stays whole. An assistant row with no tool calls whose
-// content claims an action is dropped, and so are a budget row, the
-// factory's stop, and a stop row, a member's: a resumed turn goes on from
+// an action, stays whole. A budget row, the factory's stop, and a stop
+// row, a member's, are dropped: a resumed turn goes on from
 // the message, the cut answer or the tool results it stopped at.
 func (t *turn) replay(rows []factoryd.ChatMessage) []factoryd.OperatorMessage {
 	var msgs []factoryd.OperatorMessage
 	for _, m := range rows {
-		if m.Role == "assistant" && len(m.ToolCalls) == 0 && isClaim(m.Content) ||
-			m.Kind == factoryd.MessageBudget || m.Kind == factoryd.MessageStop {
+		if m.Kind == factoryd.MessageBudget || m.Kind == factoryd.MessageStop {
 			continue
 		}
 		earlier := m.ID <= t.upto

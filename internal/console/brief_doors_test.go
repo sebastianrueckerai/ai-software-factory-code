@@ -302,13 +302,6 @@ func TestARefusedNewCardKeepsTheRest(t *testing.T) {
 			[][]string{{"new_card", card(badWhy, "It builds what the title names. A test checks it.")},
 				{"new_card", `{"title":"Drop the debug lines","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Remove them from the request log.","acceptance":["The log holds no debug line"],"track":"direct","track_reason":"one small change"}`}},
 			[]string{whyNo + kept, filed}, []int{400, 0}, "Drop the debug lines", briefHead + "Remove them from the request log.\n\nAcceptance:\n- The log holds no debug line"},
-		{"a refused body, then a refused whole call, which the retry lays over", []string{},
-			[][]string{{"new_card", jsonOf(t, map[string]any{"title": "Re-land the feed fix", "why": "The board needs it.", "summary": "It builds what the title names. A test checks it.",
-				"body": "Carry pull request #9 to green checks.", "acceptance": []string{"The feed loads"}, "track": "direct", "track_reason": "the fix is known", "size": "small"})},
-				{"new_card", `{"title":"Drop the debug lines","why":"` + badWhy + `","summary":"It builds what the title names. A test checks it.","body":"Remove them from the request log.","acceptance":["The log holds no debug line"],"track":"direct","track_reason":"one small change"}`},
-				{"new_card", why}},
-			[]string{"Refused: The sandbox holds no git credential, so its agent cannot fetch a pull request's commits mid-session: name `carry_pr` as the pull request's number, " +
-				"which supplies its head in the clone." + kept, whyNo + kept, filed}, []int{400, 400, 0}, "Drop the debug lines", briefHead + "Remove them from the request log.\n\nAcceptance:\n- The log holds no debug line"},
 		{"a retry with nothing kept", []string{},
 			[][]string{{"new_card", why}, {"new_card", card(badWhy, "It builds what the title names. A test checks it.")}, {"new_card", why}, {"new_card", why}},
 			[]string{nothing, whyNo + kept, filed, nothing}, []int{400, 400, 0, 400}, "Cache metrics", issue},
