@@ -298,10 +298,8 @@ itself (`cap_resumes`) and a cap that refused a session's first call
 the session (`OverBound`: the lines over the bound, and the bound). A run
 that starts again reads its last ask from its case: `Reconcile` returns the
 stop (`RunState.Ask`) as the case's kind and its stop facts, and the run
-routes the answer on them. A run that started before the change `typed-ask`
-reads the words its history holds (`internal/factoryd/before_typed_ask.go`).
-That file goes, and the change id is pinned, when no run from before is
-open.
+routes the answer on them. The change id `typed-ask` is pinned: no run from
+before it is open.
 Every case opens `open`, and only one door (`ToHuman`) moves a case to the human: it
 passes a case a rung 1 or rung 2 step stands on, an exception's kind, or
 a case whose rung 0 step marks it not judged, and refuses any other,

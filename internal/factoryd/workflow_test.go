@@ -316,7 +316,6 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 		},
 		ActivityProviderWait:    func(ctx context.Context, taskID string, w ProviderWait) error { return nil },
 		ActivityAlertPreCheck:   func(ctx context.Context, taskID string) (bool, error) { return true, nil },
-		ActivitySessionFunded:   func(ctx context.Context, taskID, model string) (string, error) { return "", nil },
 		ActivityFunding:         func(ctx context.Context, taskID, model string) (Funding, error) { return Funding{}, nil },
 		ActivitySessionAnswered: func(ctx context.Context, in SessionAnswerInput) (bool, error) { return true, nil },
 		ActivityCapResume:       func(ctx context.Context, in CapCheck) (CapResumed, error) { return CapResumed{Resume: in.Turned}, nil },
@@ -1999,11 +1998,22 @@ func TestReplayOfAHistoryWithoutTheCasesMarkerIsRefused(t *testing.T) {
 	}
 }
 
-// withDrainedMarker adds the blind-proofs version marker and its search
+// withDrainedMarker adds the version markers of the drained changes
+// typed-ask and blind-proofs, in the order the workflow reads them.
+func withDrainedMarker(hist *historypb.History) error {
+	for _, id := range []string{"typed-ask", "blind-proofs"} {
+		if err := withMarker(hist, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// withMarker adds the version 1 marker of change id and its search
 // attribute upsert at the end of the first workflow task's leading markers
 // and upserts, and shifts every later event id, reference and command id by
 // the two events.
-func withDrainedMarker(hist *historypb.History) error {
+func withMarker(hist *historypb.History, id string) error {
 	ev := hist.Events
 	first := slices.IndexFunc(ev, func(e *historypb.HistoryEvent) bool {
 		return e.EventType == enumspb.EVENT_TYPE_WORKFLOW_TASK_COMPLETED
@@ -2020,7 +2030,7 @@ func withDrainedMarker(hist *historypb.History) error {
 			}
 		}
 		if m := ev[at].GetMarkerRecordedEventAttributes(); m != nil && m.MarkerName == "Version" {
-			if id := m.Details["change-id"].GetPayloads(); len(id) == 1 && string(id[0].GetData()) == `"blind-proofs"` {
+			if p := m.Details["change-id"].GetPayloads(); len(p) == 1 && string(p[0].GetData()) == strconv.Quote(id) {
 				return nil
 			}
 		}
@@ -2032,12 +2042,12 @@ func withDrainedMarker(hist *historypb.History) error {
 		}
 		return &commonpb.Payloads{Payloads: []*commonpb.Payload{{Metadata: md, Data: []byte(data)}}}
 	}
-	versionList, _ := json.Marshal(append(versions, "blind-proofs-1"))
+	versionList, _ := json.Marshal(append(versions, id+"-1"))
 	stamp, completed := ev[at-1].EventTime, ev[first].EventId
 	marker := &historypb.HistoryEvent{EventTime: stamp, EventType: enumspb.EVENT_TYPE_MARKER_RECORDED,
 		Attributes: &historypb.HistoryEvent_MarkerRecordedEventAttributes{MarkerRecordedEventAttributes: &historypb.MarkerRecordedEventAttributes{
 			MarkerName:                   "Version",
-			Details:                      map[string]*commonpb.Payloads{"change-id": jsonPayload(`"blind-proofs"`, nil), "version": jsonPayload(`1`, nil)},
+			Details:                      map[string]*commonpb.Payloads{"change-id": jsonPayload(strconv.Quote(id), nil), "version": jsonPayload(`1`, nil)},
 			WorkflowTaskCompletedEventId: completed,
 		}}}
 	upsert := &historypb.HistoryEvent{EventTime: stamp, EventType: enumspb.EVENT_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES,
@@ -2611,7 +2621,7 @@ func TestWorkflowDayCapPastItsTurnRunsAtOnce(t *testing.T) {
 // 00:00.
 func TestWorkflowDayCapWaitSurvivesAHeal(t *testing.T) {
 	h, run := capHarness(t, 0, pushed("s1", "c1"))
-	h.state = RunState{Status: "waiting-human", Question: dayQuestion, Cap: dayReason, CapUntil: oct(15, 0, 0)}
+	h.state = RunState{Status: "waiting-human", Question: dayQuestion, Cap: dayReason, CapUntil: oct(15, 0, 0), CapDecision: policy.RefusedDayCap}
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
 

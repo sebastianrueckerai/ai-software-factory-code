@@ -329,7 +329,7 @@ func TestQueueTurnHeadIsTheNextSessionsStart(t *testing.T) {
 			policies++
 		}
 	}
-	if policies != 1 || len(q.escalated) != 1 || !AtSessionCap(q.escalated[0]) {
+	if policies != 1 || len(q.escalated) != 1 || !atSessionCap(q.escalated[0]) {
 		t.Fatalf("steps %q, escalations %q; want one pass of the gates and the session cap's card", q.steps, q.escalated)
 	}
 }
@@ -367,7 +367,7 @@ func TestCapCheckSkipsAnAdoptedHead(t *testing.T) {
 		if before {
 			want = []string{"session 1 after 0 cards", "pr c1 after 0 cards", "session 2 after 0 cards"}
 		}
-		if !slices.Equal(steps, want) || len(h.escalated) != 1 || !AtSessionCap(h.escalated[0]) {
+		if !slices.Equal(steps, want) || len(h.escalated) != 1 || !atSessionCap(h.escalated[0]) {
 			t.Errorf("before %v: steps %q, escalations %q; want %q and the session cap's card", before, steps, h.escalated, want)
 		}
 	}
@@ -462,3 +462,8 @@ func TestMidSessionCheckinStopIsTheNextParent(t *testing.T) {
 // spentStop is a check-in's spend stop that names neither the call cap nor the
 // time cap: its card asks, and a human's answer verifies an open head.
 const spentStop = "the card's spend is above the policy's bound"
+
+func atSessionCap(escalation string) bool {
+	return slices.ContainsFunc([]string{CapReached, CapReachedLadder, TimeCapReached, TimeCapReachedLadder},
+		func(p string) bool { return strings.HasPrefix(escalation, p) })
+}

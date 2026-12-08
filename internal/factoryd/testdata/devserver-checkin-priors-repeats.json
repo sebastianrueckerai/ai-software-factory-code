@@ -6644,7 +6644,7 @@
       "activityTaskScheduledEventAttributes":  {
         "activityId":  "269",
         "activityType":  {
-          "name":  "SessionFunded"
+          "name":  "Funding"
         },
         "taskQueue":  {
           "name":  "factory",
@@ -6710,7 +6710,7 @@
               "metadata":  {
                 "encoding":  "anNvbi9wbGFpbg=="
               },
-              "data":  "IiI="
+              "data":  "eyJ3aHkiOiIifQ=="
             }
           ]
         },
@@ -8696,7 +8696,7 @@
       "activityTaskScheduledEventAttributes":  {
         "activityId":  "364",
         "activityType":  {
-          "name":  "SessionFunded"
+          "name":  "Funding"
         },
         "taskQueue":  {
           "name":  "factory",
@@ -8762,7 +8762,7 @@
               "metadata":  {
                 "encoding":  "anNvbi9wbGFpbg=="
               },
-              "data":  "IiI="
+              "data":  "eyJ3aHkiOiIifQ=="
             }
           ]
         },

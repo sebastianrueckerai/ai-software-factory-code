@@ -167,7 +167,6 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivityRevertRoll:                  r.RevertRoll,
 		ActivityProviderWait:                r.ProviderWait,
 		ActivityAlertPreCheck:               r.AlertPreCheck,
-		ActivitySessionFunded:               r.sessionFundedWords,
 		ActivityFunding:                     r.Funding,
 		ActivitySessionAnswered:             r.SessionAnswered,
 		ActivityCapResume:                   r.CapResume,

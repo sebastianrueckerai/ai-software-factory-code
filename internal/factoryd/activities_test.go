@@ -3903,29 +3903,6 @@ func TestCapReasonReaders(t *testing.T) {
 	}
 }
 
-// fundingOfWords, for a run from before change typed-ask, names the cap
-// whose floor refusal it reads, the budget's refusal and an unread price,
-// and reads no refusal into funded words.
-func TestFundingOfWords(t *testing.T) {
-	day, month, project := "the day cap cannot fund a call: Answer.\nx", "the month cap cannot fund a call: Raise.\nx", "the project's month cap cannot fund a call: Raise.\nx"
-	unread := floorUnread + "factory/big cannot be read: no price"
-	for _, tc := range []struct {
-		why  string
-		want Funding
-	}{
-		{day, Funding{Why: day, Decision: policy.RefusedDayCap}},
-		{month, Funding{Why: month, Decision: policy.RefusedMonthCap}},
-		{project, Funding{Why: project, Decision: policy.RefusedProjectCap}},
-		{BudgetRefused + ": raise the budget", Funding{Why: BudgetRefused + ": raise the budget"}},
-		{unread, Funding{Why: unread, Unread: true}},
-		{"", Funding{}},
-	} {
-		if got := fundingOfWords(tc.why); got != tc.want {
-			t.Errorf("fundingOfWords(%q) = %+v, want %+v", tc.why, got, tc.want)
-		}
-	}
-}
-
 // A floor refusal asks at the budget's kind, an unread price at no kind's
 // with the unread floor as its fact; a cap's refusal and a funded session
 // ask at neither.

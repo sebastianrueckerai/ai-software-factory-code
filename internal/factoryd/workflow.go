@@ -182,7 +182,6 @@ const (
 	ActivityAwaitRollout                = "AwaitRollout"
 	ActivityProviderWait                = "ProviderWait"
 	ActivityAlertPreCheck               = "AlertPreCheck"
-	ActivitySessionFunded               = "SessionFunded"
 	ActivityFunding                     = "Funding"
 	ActivitySessionAnswered             = "SessionAnswered"
 	ActivityCapResume                   = "CapResume"
@@ -714,9 +713,9 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.runningClock = workflow.GetVersion(ctx, "running-clock", workflow.DefaultVersion, versionRunningClock)
 	run.roomStep = workflow.GetVersion(ctx, "room-step", workflow.DefaultVersion, versionRoomStep)
 	run.factoryPRUnbound = workflow.GetVersion(ctx, "factory-pr-unbound", workflow.DefaultVersion, versionFactoryPRUnbound)
-	run.typedAsk = workflow.GetVersion(ctx, "typed-ask", workflow.DefaultVersion, versionTypedAsk)
-	// its value is unused; both bounds at the drained version, so only a
+	// their values are unused; both bounds at the drained version, so only a
 	// history that carries the marker runs on
+	workflow.GetVersion(ctx, "typed-ask", versionTypedAsk, versionTypedAsk)
 	workflow.GetVersion(ctx, "blind-proofs", 1, 1)
 	final, err := run.program()
 	run.endTrips()
@@ -1112,11 +1111,10 @@ const (
 	// run from before writes them as lines of the reason, as its history
 	// holds them, and its case shows no suggestion.
 	versionGateAsked workflow.Version = 1
-	// versionTypedAsk (change id "typed-ask"): a run reads its state as the
-	// code wrote it, not out of its words: the floor's refusal as Funding,
-	// and a started-again run's last ask as the kind and the facts of its
-	// case (RunState.Ask). A run from before reads the words its history
-	// recorded (before_typed_ask.go).
+	// versionTypedAsk (change id "typed-ask"): drained, a run reads its
+	// state as the code wrote it: the floor's refusal as Funding, and a
+	// started-again run's last ask as the kind and the facts of its case
+	// (RunState.Ask).
 	versionTypedAsk workflow.Version = 1
 	// versionBesideCase (change id "beside-case", read where a case's
 	// resolution meets an ask beside the checks that holds the case): the
@@ -1216,7 +1214,6 @@ type taskRun struct {
 	providerFreeze    workflow.Version          // versionProviderFreeze: the provider-limit hold to a named reset
 	noTypedSuccessor  workflow.Version          // versionNoTypedSuccessor: a typed successor answer continues
 	retryPressDrop    workflow.Version          // versionRetryPressDrop: a session's start drops the presses before it
-	typedAsk          workflow.Version          // versionTypedAsk: the run's state comes typed, a run from before reads its words
 	// checkedHead is the head whose checks hold for the synced head the
 	// cheap turn merges; "" when the merged head's own
 	// checks ran
@@ -1693,12 +1690,8 @@ func (t *taskRun) lifecycle() (string, error) {
 	if t.climbed(st.Climbed) {
 		model = t.cfg.Models.Stronger
 	}
-	// the stop the run's last ask is, as its case names it (RunState.Ask);
-	// a run from before change typed-ask reads it from its question's words
+	// the stop the run's last ask is, as its case names it (RunState.Ask)
 	ask := st.Ask
-	if t.beforeTypedAsk() {
-		ask = askOfWords(st)
-	}
 	switch {
 	case st.Skip:
 		return st.Status, nil
@@ -1710,7 +1703,7 @@ func (t *taskRun) lifecycle() (string, error) {
 		var final, why string
 		if st.Cap != "" {
 			// the cap's wait, its own end included
-			d := cmp.Or(st.CapDecision, capResumesOfWords(st.Cap))
+			d := st.CapDecision
 			final, why, _ = t.awaitCapWait(capWaitStop(d, st.Cap), &capWait{until: st.CapUntil, model: t.reportModel(st.Stronger), decision: d, restored: true})
 		} else {
 			final, why, _ = t.awaitHumanAgain(st.Question, st.Choices)
@@ -1769,7 +1762,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	case st.Status == "waiting-human" && st.Cap != "":
 		// the cap's wait, its own end included
 		t.pr, startRef = st.PR, st.Head
-		d := cmp.Or(st.CapDecision, capResumesOfWords(st.Cap))
+		d := st.CapDecision
 		final, why, answer := t.awaitCapWait(capWaitStop(d, st.Cap), &capWait{until: st.CapUntil, model: model, decision: d, restored: true})
 		if final == "" {
 			final, why = took()
@@ -2367,7 +2360,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			if t.sessionReturn(res, attempt, last) {
 				model = t.cfg.Models.Stronger
 			}
-			if res.Outcome == OutcomeNoPush && (res.OverBound != nil || t.beforeTypedAsk() && t.overBoundWords(res)) {
+			if res.Outcome == OutcomeNoPush && res.OverBound != nil {
 				// the merge of main cannot fit the card's line bound: the
 				// card closes into a successor that starts from main's tip
 				// and carries the patch and the findings
@@ -3020,20 +3013,12 @@ func (t *taskRun) climbed(stronger bool) bool {
 	return stronger
 }
 
-// beforeTypedAsk says the run started before change typed-ask and holds
-// its state in words (before_typed_ask.go).
-func (t *taskRun) beforeTypedAsk() bool { return t.typedAsk < versionTypedAsk }
-
 // unfunded is the floor of the next session on model: no refusal when a
 // session is funded, else the refusal, with the cap that refuses it
 // (Funding). A failed read is no refusal: the per-call hold still guards
 // the money. It reads the caps in force, so the policy loads signalled
-// before it are dropped (drainLoads). A run from before change typed-ask
-// reads the words its history holds (unfundedWords).
+// before it are dropped (drainLoads).
 func (t *taskRun) unfunded(model string) Funding {
-	if t.beforeTypedAsk() {
-		return t.unfundedWords(model)
-	}
 	t.drainLoads()
 	var f Funding
 	if err := workflow.ExecuteActivity(t.short, ActivityFunding, t.taskID, model).Get(t.ctx, &f); err != nil {

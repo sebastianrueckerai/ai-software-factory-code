@@ -19,6 +19,7 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 // replaySplice replays the spliced history events against TaskWorkflow.
@@ -30,7 +31,14 @@ func replaySplice(t *testing.T, events []*historypb.HistoryEvent, interceptors .
 		}
 	}
 	path := filepath.Join(t.TempDir(), "prechange-checkin-answer.json")
-	out, err := protojson.Marshal(&historypb.History{Events: events})
+	hist := &historypb.History{}
+	for _, e := range events {
+		hist.Events = append(hist.Events, proto.Clone(e).(*historypb.HistoryEvent))
+	}
+	if err := withMarker(hist, "typed-ask"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := protojson.Marshal(hist)
 	if err != nil {
 		t.Fatal(err)
 	}
