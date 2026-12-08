@@ -937,6 +937,8 @@ func (p ProjectConfig) Validate(name string) error {
 			if !slices.ContainsFunc(p.Parts, func(o Part) bool { return o.Lane != LaneHand }) {
 				bad("routine %q: pass follow moves the project's parts, and none is of lane alone or human", r.Name)
 			}
+		case r.Pass == PassScan:
+			bad("routine %q: pass scan is a pass over every project, which policy.yaml holds", r.Name)
 		case r.Files == FilesPullRequest && !r.Updates():
 			bad("routine %q: pass %s is a pass over every project, which policy.yaml holds: a project's own pull-request routine is pass update or follow", r.Name, r.Pass)
 		case r.Files == FilesPullRequest && p.Agents == AgentsNone:
