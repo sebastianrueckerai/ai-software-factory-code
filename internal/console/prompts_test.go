@@ -438,6 +438,17 @@ func TestCardEditorCarriesTheCardForm(t *testing.T) {
 	}
 }
 
+// The card editor's form says what a cost in money is below the headline,
+// where a sum is refused: its two sentences on money reach the model.
+func TestCardEditorNamesNoSum(t *testing.T) {
+	text := built(t, "card-editor").Text()
+	for _, want := range []string{"Write no sum of money", "The exception is for the headline alone"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the card editor's prompt lacks %q:\n%s", want, text)
+		}
+	}
+}
+
 // The delta planner's prompt spells no bound of the brief and no rule on
 // the keys: AdmitBrief and readPlan refuse them.
 func TestDeltaPromptHasNoBriefLines(t *testing.T) {

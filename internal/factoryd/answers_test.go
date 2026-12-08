@@ -59,6 +59,16 @@ func TestAnswerToolsCarryTheLimits(t *testing.T) {
 	}
 }
 
+// The desc of an effect says what a cost in money is below the headline,
+// where Faults refuses a sum: the model reads the rule beside the field.
+func TestCardEditAnswerEffectsDescNamesNoSum(t *testing.T) {
+	edit := prompts.AnswerTool(reflect.TypeFor[CardEditAnswer]())
+	want := "one sentence for each choice, in the order of the choices: what the choice causes, what it gains and what it costs in work, time or risk, and no sum of money"
+	if got := property(t, edit, "effects")["description"]; got != want {
+		t.Errorf("the desc of effects = %v, want %q", got, want)
+	}
+}
+
 // A step answers through its type: the fake gateway returns a tool call
 // with the name, and the namer takes it.
 func TestStepsAnswerThroughTheirType(t *testing.T) {

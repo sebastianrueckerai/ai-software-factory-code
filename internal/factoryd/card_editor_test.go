@@ -195,12 +195,12 @@ func TestCardEditAnswerFaults(t *testing.T) {
 		{"a sum in the summary", func(a *CardEditAnswer) {
 			a.Summary = "The card was to fix the exporter. It spent 4.10 EUR. A human decides."
 		},
-			[]string{"`summary` names the sum \"4.10 EUR\": the card shows the money next to your text"}},
+			[]string{"`summary` names the sum \"4.10 EUR\": the card shows the money next to your text. Write a count of sessions, or a session's worth, not a sum"}},
 		{"a sum in an effect", func(a *CardEditAnswer) {
 			a.Effects = []string{"The card gets one more session for 4.10 EUR.", "The card ends."}
-		}, []string{"`effects` names the sum \"4.10 EUR\": the card shows the money next to your text"}},
+		}, []string{"`effects` names the sum \"4.10 EUR\": the card shows the money next to your text. Write a count of sessions, or a session's worth, not a sum"}},
 		{"a sum in the detail", func(a *CardEditAnswer) { a.Detail = "- the session cost 4.10 EUR" },
-			[]string{"`detail` names the sum \"4.10 EUR\": the card shows the money next to your text"}},
+			[]string{"`detail` names the sum \"4.10 EUR\": the card shows the money next to your text. Write a count of sessions, or a session's worth, not a sum"}},
 		{"a sentence in summary and detail", func(a *CardEditAnswer) { a.Detail = "The check-in found an importer edit." },
 			[]string{"`detail` repeats the sentence \"The check-in found an importer edit.\" of `summary`: state each fact in one field"}},
 	} {
@@ -212,6 +212,26 @@ func TestCardEditAnswerFaults(t *testing.T) {
 				t.Fatalf("faults = %q, want %q", got, tt.faults)
 			}
 		})
+	}
+}
+
+// A sum of money in an effect is refused with what to write in its place,
+// so every rung of the answer ladder tells the model the way out, and an
+// effect that costs sessions passes.
+func TestCardEditorRefusalNamesTheReplacement(t *testing.T) {
+	input := map[string]any{"choices": []map[string]string{{"label": "Give more room"}, {"label": "Stop the card"}}}
+	a := CardEditAnswer{
+		Headline: "The card stopped and needs a human.",
+		Summary:  "The card was to fix the importer. The importer's tests fail. A human must decide.",
+		Effects:  []string{"The card gets one more session and costs 4.10 EUR.", "The card ends."},
+	}
+	want := []string{"`effects` names the sum \"4.10 EUR\": the card shows the money next to your text. Write a count of sessions, or a session's worth, not a sum"}
+	if got := a.Faults(input); !slices.Equal(got, want) {
+		t.Errorf("faults = %q, want %q", got, want)
+	}
+	a.Effects[0] = "The card costs one more session."
+	if got := a.Faults(input); len(got) != 0 {
+		t.Errorf("an effect that costs one more session: faults = %q, want none", got)
 	}
 }
 
