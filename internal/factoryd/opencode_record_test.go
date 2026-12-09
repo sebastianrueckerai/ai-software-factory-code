@@ -362,7 +362,7 @@ func TestRecordCheckTool(t *testing.T) {
 		"XDG_CACHE_HOME": filepath.Join(home, ".cache"), "XDG_STATE_HOME": filepath.Join(home, ".local/state")} {
 		t.Setenv(k, v)
 	}
-	if err := AgentDocBake(filepath.Join("..", ".."), filepath.Join(home, ".config", "opencode")); err != nil {
+	if err := os.CopyFS(filepath.Join(home, ".config", "opencode"), os.DirFS(repoBake(t))); err != nil {
 		t.Fatal(err)
 	}
 	tokenFile := filepath.Join(t.TempDir(), "token")
