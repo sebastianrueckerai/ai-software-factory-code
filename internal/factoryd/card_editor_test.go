@@ -166,7 +166,9 @@ func editGateway(status int, body string) *httptest.Server {
 // editPass runs the editor's pass and fails the test on its error.
 func editPass(t *testing.T, w *CardEditor) {
 	t.Helper()
-	editPass(t, w)
+	if err := w.Pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // editPasses runs the editor's pass n times over its cases.

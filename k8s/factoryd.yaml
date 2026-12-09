@@ -596,7 +596,7 @@ spec:
       containers:
       - name: factoryd
         # same image as the gateway; the deployment picks the other binary
-        image: git.aisoftwarefactory.world/sf/factory-gateway@sha256:29df86c66c248a17cc1fc71efa7e1dc1b52fa42b5b5d5cd9f9344cec287b0253
+        image: git.aisoftwarefactory.world/sf/factory-gateway@sha256:2f4cc4f55831ed75b92da8586a058cba170c39382a83b6f3680b5c79d301b14c
         command: [factoryd]
         ports: [{name: http, containerPort: 8080}, {name: console, containerPort: 8090}]
         env:
@@ -712,7 +712,7 @@ spec:
         - name: SIGNOZ_WEBHOOK_PASSWORD
           valueFrom: {secretKeyRef: {name: signoz-webhook, key: password}}
         - name: CI_RUNNER_IMAGE
-          value: git.aisoftwarefactory.world/sf/ci-runner@sha256:678a1a902b5defa4d7f058359fb377a31361a6be2e3d6474ed2b86c4e09dbbd6
+          value: git.aisoftwarefactory.world/sf/ci-runner@sha256:38d559a87f811a5d1ca47bf67b132767791bea27515a19994dd958c9adc52839
         - name: LITELLM_MASTER_KEY
           valueFrom: {secretKeyRef: {name: litellm-master-key, key: masterkey}}
         - name: S3_ENDPOINT
@@ -726,9 +726,9 @@ spec:
         # the commit factoryd's image comes from, which a roll writes with
         # its digest: the schema copier orders main's copies by it
         - name: FACTORY_COMMIT
-          value: "152226ea2d4826ef4fc00584f168c60aa69902e6"
+          value: "02574949a25190a17c554f21aaaf0c6e1c1682f5"
         - name: WORKER_IMAGE
-          value: git.aisoftwarefactory.world/sf/opencode-worker@sha256:16d64cd821b68bcbfd21501db78f6e9e94d2abdc433a0ecdcf62a15e702cd19d
+          value: git.aisoftwarefactory.world/sf/opencode-worker@sha256:b748f4bd2c6e7eee51923eeb0e461412413fa06b5d02cfb258f39acfccb300d7
         - name: SANDBOX_BASE_IMAGE
           value: git.aisoftwarefactory.world/sf/sandbox-base@sha256:c9c917657031d8c6c4706637dc794d923c8a3e88ef158e254176a89a65d4130e
         - name: GATEWAY_URL
