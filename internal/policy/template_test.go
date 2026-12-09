@@ -1,6 +1,9 @@
 package policy
 
 import (
+	"maps"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -98,5 +101,72 @@ images:
 	}
 	if !strings.Contains(string(out["AGENTS.md"]), "module `git.example/linkshort/linkshort`") {
 		t.Errorf("AGENTS.md names no module")
+	}
+}
+
+// The infra repository's ts-go, with INFRA_FACTORY_DIR set to its factory/,
+// runs on main the jobs of the environments the project file registers,
+// each job's needs among them, and tells the agents of deploy/ only when
+// staging is registered.
+func TestShippedTemplateDeploysWhatTheProjectRegisters(t *testing.T) {
+	dir := os.Getenv("INFRA_FACTORY_DIR")
+	if dir == "" {
+		t.Skip("INFRA_FACTORY_DIR unset")
+	}
+	files, err := ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := ParseTree(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		namespaces map[string]string
+		jobs       []string
+	}{
+		"no environment":   {map[string]string{}, []string{"checks"}},
+		"staging":          {map[string]string{"deploy/staging": "x-staging"}, []string{"checks", "image", "revert", "smoke", "staging"}},
+		"staging and prod": {map[string]string{"deploy/staging": "x-staging", "deploy/prod": "x-prod"}, []string{"checks", "image", "promote", "revert", "smoke", "staging"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := RenderTemplate(tree.Templates["ts-go"], TemplateData{Name: "x", Repository: "x/x", Image: "git.example/x/x", Namespaces: tc.namespaces})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ci struct {
+				Jobs map[string]struct {
+					Needs yaml.Node `yaml:"needs"`
+				} `yaml:"jobs"`
+			}
+			if err := yaml.Unmarshal(out[".forgejo/workflows/ci.yml"], &ci); err != nil {
+				t.Fatal(err)
+			}
+			if got := slices.Sorted(maps.Keys(ci.Jobs)); !slices.Equal(got, tc.jobs) {
+				t.Errorf("ci.yml's jobs %v, want %v", got, tc.jobs)
+			}
+			for job, j := range ci.Jobs {
+				needs := []string{j.Needs.Value}
+				if j.Needs.Kind == yaml.SequenceNode {
+					needs = nil
+					for _, n := range j.Needs.Content {
+						needs = append(needs, n.Value)
+					}
+				}
+				for _, need := range needs {
+					if _, ok := ci.Jobs[need]; need != "" && !ok {
+						t.Errorf("job %s needs %s, which ci.yml lacks", job, need)
+					}
+				}
+			}
+			_, prod := tc.namespaces["deploy/prod"]
+			if got := strings.Contains(string(out[".forgejo/workflows/ci.yml"]), "promote"); got != prod {
+				t.Errorf("ci.yml names promote: %v, want %v", got, prod)
+			}
+			_, staging := tc.namespaces["deploy/staging"]
+			if got := strings.Contains(string(out["AGENTS.md"]), "`deploy/smoke.sh`"); got != staging {
+				t.Errorf("AGENTS.md names deploy/smoke.sh: %v, want %v", got, staging)
+			}
+		})
 	}
 }

@@ -860,7 +860,9 @@ ready"), which nothing clears; for a factory project:
   `main` and the project file names a `template`, the files of
   `templates/<template>/` of the configuration version in force, rendered
   with Go's `text/template` (delimiters `[[` `]]`, `missingkey=error`, data
-  name, repository, image and each environment's namespace by path), as
+  name, repository, image and each environment's namespace by path; a
+  project whose file registers no `deploy/staging` gets no `deploy/`, and
+  its `ci.yml` runs only the checks), as
   `main`'s first commit by `factory-projects` through the contents API,
   message `Seed from template <template> (registration)`; a repository with
   `main` is never seeded, and without a template the line waits for the
@@ -1037,7 +1039,7 @@ repository the copy starts. `register-project` waits for a copy it
 started and fails while the row still reads copying. The seed gives a source
 whose default branch is not `main` a `main` from it, seeds an empty one
 whole, and otherwise commits only the template's `.forgejo/` files and `AGENTS.md` that the copy lacks,
-with the template's `deploy/` when the copy has none ("Factory workflows",
+with the template's `deploy/` when the copy has none and the project registers staging ("Factory workflows",
 "Factory workflows and manifests"). The row lives until registration
 consumes it or its pull request closes unmerged, however long the review
 takes: each poll, every minute, reads with the `forgejo-config` token the

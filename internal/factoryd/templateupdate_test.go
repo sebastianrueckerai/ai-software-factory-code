@@ -376,7 +376,7 @@ func templateCardRig(t *testing.T, main map[string]string, cards bool) (*templat
 // missing smoke script.
 func templateWant(t *testing.T, p Project, r *Registrar) map[string][]byte {
 	t.Helper()
-	rendered, err := policy.RenderTemplate(p.TemplateFiles, r.templateData(p))
+	rendered, err := r.renderTemplate(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -901,6 +901,23 @@ func TestTemplateUpdateAddsMissingDeploy(t *testing.T) {
 	if len(fj.prs) != 1 || fj.prs[0].body != templateBody("- `deploy/base/kustomization.yaml`: deploy/ missing\n",
 		"- `deploy/smoke.sh`: deploy/ missing\n", "- `deploy/staging/kustomization.yaml`: deploy/ missing\n") {
 		t.Errorf("pull requests %+v", fj.prs)
+	}
+}
+
+// A project whose file registers no staging gets no deploy/: a main
+// without one is equal to the render, and no pull request opens.
+func TestTemplateUpdateBringsNoDeployWithoutStaging(t *testing.T) {
+	fj, reg, store := templateRig(t, map[string]string{".forgejo/workflows/ci.yml": renderedCI, ".forgejo/workflows/pr.yml": "name: pr\n", "main.go": "package main\n"})
+	p := store.m["demo-app"]
+	p.Environments = nil
+	store.m["demo-app"] = p
+	logs := captureLog(t)
+	reg.TemplateUpdates(context.Background())
+	if len(fj.prs) != 0 || len(fj.written) != 0 {
+		t.Errorf("pull requests %+v, written %v", fj.prs, fj.written)
+	}
+	if !strings.Contains(logs.String(), "project demo-app: template update: no change\n") {
+		t.Errorf("log lacks the pass's line:\n%s", logs.String())
 	}
 }
 

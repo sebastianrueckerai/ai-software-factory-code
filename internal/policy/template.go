@@ -29,7 +29,7 @@ type TemplateData struct {
 
 // sampleData is what the check renders every template with.
 var sampleData = TemplateData{Name: "sample", Repository: "sample/sample", Image: "git.example/sample/sample",
-	Namespaces: map[string]string{"deploy/staging": "sample-staging"}}
+	Namespaces: map[string]string{"deploy/staging": "sample-staging", "deploy/prod": "sample-prod"}}
 
 // templateRequired are the files every template carries, with why.
 var templateRequired = []struct{ file, why string }{
