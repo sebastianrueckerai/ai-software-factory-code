@@ -664,7 +664,7 @@ func (t *turn) settleRows(ctx context.Context, msgs []factoryd.ChatMessage, logi
 		}
 		if choicePoke(m) {
 			var pressed time.Time
-			if j := slices.IndexFunc(msgs[i+1:], factoryd.HumanSaid); j >= 0 {
+			if j := slices.IndexFunc(msgs[i+1:], func(n factoryd.ChatMessage) bool { return factoryd.Answers(n, m) }); j >= 0 {
 				pressed = msgs[i+1+j].At
 			}
 			if s := choiceSettle(m, pressed, events[m.TaskID], ends[m.TaskID], login); !s.Open {
@@ -703,7 +703,7 @@ var cardMoves = []string{factoryd.EventTaskStatus, factoryd.EventTaskEnded, fact
 // concept), the one rule the thread's rows, the cleared view through
 // them and the switcher's badge read: its buttons stand while their
 // action still applies. pressed, the time of the human's first press or
-// words after it in its thread (factoryd.HumanSaid), zero for none, settles it
+// words after it in its thread (factoryd.Answers), zero for none, settles it
 // "answered by <login> · 15:04"; so does the first of events, its card's,
 // at or after it that moves the card on, with the event's word, actor and
 // time; so does parentEnd, the end of the card a step's card stands on,

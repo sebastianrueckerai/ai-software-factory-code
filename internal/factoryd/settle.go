@@ -62,6 +62,11 @@ func AskFamily(m ChatMessage) string {
 // user row no event wrote.
 func HumanSaid(n ChatMessage) bool { return n.Role == "user" && n.BirthKind == "" }
 
+// Answers reports whether row n answers row m: the human's typed words,
+// or their press of m's own choice. A press of another row does not
+// answer m. answersSQL is the same rule in SQL.
+func Answers(n, m ChatMessage) bool { return HumanSaid(n) && (n.Presses == 0 || n.Presses == m.ID) }
+
 // AskOpen reports whether ask row msgs[i] of a thread, its rows oldest
 // first, stands open: until a later row closes it (AskCloser). A bound
 // ask and an unbound one follow the same rule, and an ask's binding lives
@@ -73,10 +78,11 @@ func AskOpen(msgs []ChatMessage, i int) bool {
 }
 
 // AskCloser is the first row after ask row msgs[i] that closes it: a row
-// the human pressed or typed (HumanSaid), or a later ask, which replaces
-// it. A poke, an escalation, a budget row or a wake's row closes nothing.
+// that answers it (Answers), or a later ask, which replaces it. A poke, an
+// escalation, a budget row, a wake's row or the press of another row
+// closes nothing.
 func AskCloser(msgs []ChatMessage, i int) (ChatMessage, bool) {
-	j := slices.IndexFunc(msgs[i+1:], func(n ChatMessage) bool { return HumanSaid(n) || n.Kind == MessageAsk })
+	j := slices.IndexFunc(msgs[i+1:], func(n ChatMessage) bool { return Answers(n, msgs[i]) || n.Kind == MessageAsk })
 	if j < 0 {
 		return ChatMessage{}, false
 	}

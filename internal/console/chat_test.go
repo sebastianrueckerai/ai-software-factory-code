@@ -791,7 +791,7 @@ func (f *fakeChat) ChatRequestsBefore(_ context.Context, repository, login strin
 		if m.ID < before && (m.Kind == factoryd.MessageAsk && factoryd.AskOpen(thread, i) ||
 			m.Kind == factoryd.MessageEscalation && card ||
 			m.Kind == factoryd.MessagePoke && card && m.BirthKind == factoryd.EventQuestionAsked ||
-			m.Kind == factoryd.MessagePoke && card && len(m.Choices) > 0 && !slices.ContainsFunc(thread[i+1:], factoryd.HumanSaid)) {
+			m.Kind == factoryd.MessagePoke && card && len(m.Choices) > 0 && !slices.ContainsFunc(thread[i+1:], func(n factoryd.ChatMessage) bool { return factoryd.Answers(n, m) })) {
 			out = append(out, m)
 		}
 	}
@@ -854,7 +854,7 @@ func (f *fakeChat) ChatAsks(_ context.Context, repository, login string) ([]fact
 		a := factoryd.ChatAsk{ChatMessage: m}
 		if m.Kind == factoryd.MessagePoke && len(m.Choices) > 0 {
 			if j := slices.IndexFunc(rows[i+1:], func(n factoryd.ChatMessage) bool {
-				return n.Conversation == m.Conversation && factoryd.HumanSaid(n)
+				return n.Conversation == m.Conversation && factoryd.Answers(n, m)
 			}); j >= 0 {
 				a.Pressed = rows[i+1+j].At
 			}

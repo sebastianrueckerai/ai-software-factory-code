@@ -1739,7 +1739,7 @@ func (a *AcceptanceRig) ChatAsks(_ context.Context, repository, login string) ([
 		ask := factoryd.ChatAsk{ChatMessage: m.ChatMessage}
 		if m.Kind == factoryd.MessagePoke && len(m.Choices) > 0 {
 			if j := slices.IndexFunc(a.msgs[i+1:], func(n accMessage) bool {
-				return n.Repository == repository && n.Login == login && n.Conversation == m.Conversation && n.Role == "user" && n.BirthKind == ""
+				return n.Repository == repository && n.Login == login && n.Conversation == m.Conversation && factoryd.Answers(n.ChatMessage, m.ChatMessage)
 			}); j >= 0 {
 				ask.Pressed = a.msgs[i+1+j].At
 			}
@@ -1953,7 +1953,7 @@ func requestsBefore(rows []factoryd.ChatMessage, n, before int64) []factoryd.Cha
 		if m.ID < before && (m.Kind == factoryd.MessageAsk && factoryd.AskOpen(thread, i) ||
 			m.Kind == factoryd.MessageEscalation && card ||
 			m.Kind == factoryd.MessagePoke && card && m.BirthKind == factoryd.EventQuestionAsked ||
-			m.Kind == factoryd.MessagePoke && card && len(m.Choices) > 0 && !slices.ContainsFunc(thread[i+1:], factoryd.HumanSaid)) {
+			m.Kind == factoryd.MessagePoke && card && len(m.Choices) > 0 && !slices.ContainsFunc(thread[i+1:], func(n factoryd.ChatMessage) bool { return factoryd.Answers(n, m) })) {
 			out = append(out, m)
 		}
 	}

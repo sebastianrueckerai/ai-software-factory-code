@@ -56,7 +56,7 @@ func TestChatAnswerRow(t *testing.T) {
 	code, body := answer(e13, "Maybe")
 	equal(t, "a choice it does not offer", []any{code, body}, []any{http.StatusBadRequest, "the choice is none of the escalation's: press one of its buttons."})
 	code, body = answer("999", "Yes")
-	equal(t, "no such row", []any{code, body}, []any{http.StatusNotFound, "404 page not found"})
+	equal(t, "no such row", []any{code, body}, []any{http.StatusNotFound, "Row 999 asks nothing open in this thread: its press, typed words or a later ask answered it, or it is no row of this thread. Read the thread again."})
 	if code, body := answer(e13, "Yes"); code != http.StatusNoContent {
 		t.Fatalf("the answer = %d %q", code, body)
 	}
@@ -761,7 +761,8 @@ func TestChatClearOldReadsAsRead(t *testing.T) {
 
 // A request that a full window of rows followed stays in the inbox's view and answerable, as its
 // count says: an open ask and a failed card's poke behind 100 notices each show once after Clear
-// old, and a press on the ask lands and settles both.
+// old. A press on the ask settles the ask alone: the poke stays open in view, and its own press
+// lands and settles it.
 func TestChatRequestsPastTheWindowStayInView(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -802,7 +803,17 @@ func TestChatRequestsPastTheWindowStayInView(t *testing.T) {
 		"message": {strconv.FormatInt(ask, 10)}, "choice": {"One a night"}}); code != http.StatusOK {
 		t.Fatalf("the press = %d: %v", code, events)
 	}
-	equal(t, "needs you after the press", inboxSplit(t, r, ck)[0], int64(0))
+	equal(t, "needs you after the ask's press", inboxSplit(t, r, ck)[0], int64(1))
+	answer = inboxRead(t, r, ck, inbox)
+	equal(t, "the inbox in view after the ask's press", []any{len(answer.Messages), answer.Messages[0].Content, answer.Messages[0].Settled,
+		answer.Messages[1].Content, answer.Messages[2].Content},
+		[]any{3, "#21 failed: the checks failed on c1.", false, "One a night", "One a night it is."})
+	g.replies = [][]string{{say("It stays failed.")}}
+	if code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {strconv.FormatInt(inbox, 10)},
+		"message": {strconv.FormatInt(answer.Messages[0].ID, 10)}, "choice": {"Not now"}}); code != http.StatusOK {
+		t.Fatalf("the poke's press = %d: %v", code, events)
+	}
+	equal(t, "needs you after the poke's press", inboxSplit(t, r, ck)[0], int64(0))
 }
 
 // inboxSplit is sebastian's inbox's needs-you and new counts as the thread list answers them.

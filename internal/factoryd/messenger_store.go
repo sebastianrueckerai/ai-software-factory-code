@@ -307,9 +307,11 @@ func (s *PGStore) AddAsk(ctx context.Context, repository, login string, m ChatMe
 // closes. A failed copy stays with its row.
 func askRepeat(ctx context.Context, tx *sql.Tx, repository, login string, conversation, id int64) (bool, error) {
 	res, err := tx.ExecContext(ctx, `UPDATE notify_deliveries d SET message_id = $4
-		FROM chat_messages n, (SELECT id, kind, content, choices FROM chat_messages WHERE repository = $1 AND login = $2 AND conversation = $3 AND id < $4
-			AND (kind = 'ask' OR role = 'user' AND birth_kind = '') ORDER BY id DESC LIMIT 1) prev
-		WHERE n.id = $4 AND d.message_id = prev.id AND prev.kind = 'ask' AND prev.content = n.content AND prev.choices IS NOT DISTINCT FROM n.choices
+		FROM chat_messages n, (SELECT id, repository, login, conversation, content, choices FROM chat_messages WHERE repository = $1 AND login = $2 AND conversation = $3 AND id < $4
+			AND kind = 'ask' ORDER BY id DESC LIMIT 1) m
+		WHERE n.id = $4 AND d.message_id = m.id AND m.content = n.content AND m.choices IS NOT DISTINCT FROM n.choices
+			AND NOT EXISTS (SELECT 1 FROM chat_messages u WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation
+				AND u.id > m.id AND u.id < $4 AND `+answersSQL+`)
 			AND d.state <> 'failed' AND d.edited_at IS NULL`, repository, login, conversation, id)
 	if err != nil {
 		return false, err
