@@ -295,10 +295,14 @@ type ChatConversation struct {
 // row.
 const unreadTurn = `m.role = 'assistant' AND NOT m.queued AND (m.tool_calls IS NULL OR m.tool_calls @? '$[*].proposal')`
 
+// seenUpto is the member's seen marker as every count reads it: a row
+// their Clear old swept reads as read.
+const seenUpto = `coalesce(greatest(seen.last_seen_message_id, seen.cleared_message_id), 0)`
+
 const conversationSelect = `SELECT c.login, c.conversation, c.title, c.state, c.inbox, c.current, coalesce(c.task_id, ''), c.summary, c.summary_upto, coalesce(c.summary_at, 'epoch'), c.compact_count,
 	coalesce(min(m.at), c.created_at), coalesce(max(m.at), c.created_at), count(m.id),
-	count(m.id) FILTER (WHERE m.id > coalesce(seen.last_seen_message_id, 0) AND ` + unreadTurn + `),
-	coalesce(seen.last_seen_message_id, 0), coalesce(seen.cleared_message_id, 0),
+	count(m.id) FILTER (WHERE m.id > ` + seenUpto + ` AND ` + unreadTurn + `),
+	` + seenUpto + `, coalesce(seen.cleared_message_id, 0),
 	count(m.id) FILTER (WHERE m.id > coalesce(seen.cleared_message_id, 0))
 	FROM chat_conversations c
 	LEFT JOIN chat_messages m ON m.repository = c.repository AND m.login = c.login AND m.conversation = c.conversation
@@ -1043,6 +1047,29 @@ func (s *PGStore) ChatMessages(ctx context.Context, repository, login string, co
 		SELECT * FROM chat_messages WHERE repository = $1 AND login = $2 AND conversation = coalesce(nullif($3::bigint, 0), `+currentConversation+`)
 		ORDER BY id DESC LIMIT $4) newest ORDER BY id`,
 		repository, login, conversation, limit)
+	if err != nil {
+		return nil, err
+	}
+	return scanChatMessages(rows)
+}
+
+// ChatRequestsBefore are the rows of login's thread conversation on
+// repository before row before, oldest first, that may still ask the
+// human: an ask AskOpen leaves open, an escalation or a question's poke
+// about a card, a poke with choices no press or words of the human
+// followed. A view of the newest rows reads them too, so every request
+// the thread list counts stays in view.
+func (s *PGStore) ChatRequestsBefore(ctx context.Context, repository, login string, conversation, before int64) ([]ChatMessage, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+chatMessageColumns+` FROM chat_messages m
+		WHERE m.repository = $1 AND m.login = $2 AND m.conversation = $3 AND m.id < $4 AND (
+			m.kind = 'ask' AND NOT `+askClosedSQL+`
+			OR m.kind = $5 AND m.task_id <> ''
+			OR m.kind = $6 AND m.task_id <> '' AND m.birth_kind = $7
+			OR m.kind = $6 AND m.task_id <> '' AND m.choices IS NOT NULL AND NOT EXISTS (SELECT 1 FROM chat_messages u
+				WHERE u.repository = m.repository AND u.login = m.login AND u.conversation = m.conversation AND u.id > m.id
+					AND u.role = 'user' AND u.birth_kind = ''))
+		ORDER BY m.id`,
+		repository, login, conversation, before, MessageEscalation, MessagePoke, EventQuestionAsked)
 	if err != nil {
 		return nil, err
 	}

@@ -1709,6 +1709,12 @@ func (a *AcceptanceRig) ChatMessages(_ context.Context, repository, login string
 	return all[max(0, len(all)-limit):], nil
 }
 
+func (a *AcceptanceRig) ChatRequestsBefore(_ context.Context, repository, login string, conversation, before int64) ([]factoryd.ChatMessage, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return requestsBefore(a.rowsOf(repository, login), conversation, before), nil
+}
+
 func (a *AcceptanceRig) ChatMessagesAfter(_ context.Context, repository, login string, _, after int64, limit int) ([]factoryd.ChatMessage, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -1930,6 +1936,24 @@ func openAsks(rows []factoryd.ChatMessage) []factoryd.ChatMessage {
 	for _, m := range rows {
 		thread := threadRows(rows, m.Conversation)
 		if m.Kind == factoryd.MessageAsk && factoryd.AskOpen(thread, slices.IndexFunc(thread, func(n factoryd.ChatMessage) bool { return n.ID == m.ID })) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// requestsBefore are the rows of thread n among rows before row before
+// that may still ask the human, oldest first, as the store's
+// ChatRequestsBefore reads them.
+func requestsBefore(rows []factoryd.ChatMessage, n, before int64) []factoryd.ChatMessage {
+	thread := threadRows(rows, n)
+	var out []factoryd.ChatMessage
+	for i, m := range thread {
+		card := m.TaskID != ""
+		if m.ID < before && (m.Kind == factoryd.MessageAsk && factoryd.AskOpen(thread, i) ||
+			m.Kind == factoryd.MessageEscalation && card ||
+			m.Kind == factoryd.MessagePoke && card && m.BirthKind == factoryd.EventQuestionAsked ||
+			m.Kind == factoryd.MessagePoke && card && len(m.Choices) > 0 && !slices.ContainsFunc(thread[i+1:], factoryd.HumanSaid)) {
 			out = append(out, m)
 		}
 	}
