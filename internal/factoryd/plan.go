@@ -673,8 +673,7 @@ const maxPlanChoices = 3
 
 // PromiseBounds are the findings on the criteria's promises, which only
 // the planner's filing judges, so a revision stored before them still
-// reads: each criterion states its promise in one line. The filing tools'
-// schema bounds its length.
+// reads: each criterion states its promise in one line.
 func PromiseBounds(cs []PlanCriterion) []string {
 	var out []string
 	for _, c := range cs {
@@ -683,7 +682,7 @@ func PromiseBounds(cs []PlanCriterion) []string {
 		}
 		switch {
 		case strings.TrimSpace(c.Promise) == "":
-			add("promise empty: write the claim in plain words for a human who did not read the plan, at most %d characters", answers.MaxPromise)
+			add("promise empty: write the claim in plain words for a human who did not read the plan")
 		case strings.ContainsAny(c.Promise, "\r\n"):
 			add("promise: one line")
 		}
@@ -703,6 +702,10 @@ func PromiseOf(c PlanCriterion) string {
 	}
 	return endSentence(capitalize(strings.TrimSpace(c.Claim)))
 }
+
+// PromiseLine is criterion c's promise as a list on the face shows it:
+// cut to promiseShown characters.
+func PromiseLine(c PlanCriterion) string { return wordCut(PromiseOf(c), promiseShown) }
 
 // sizeFindings are a card size's findings, the plan card's and the ready
 // check's alike: one of the card sizes.

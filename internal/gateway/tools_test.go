@@ -2488,14 +2488,12 @@ func TestPlannerFilingTools(t *testing.T) {
 		args       map[string]any
 		names      string
 	}{
-		{"a promise over 80 characters", policy.ToolFileCriteria, map[string]any{"criteria": []any{with(green, "promise", strings.Repeat("p", 81))}}, "/properties/promise: maxLength"},
 		{"a criterion with no promise", policy.ToolFileCriteria, map[string]any{"criteria": []any{map[string]any{"id": "all_green", "kind": "invariant", "suite": "./..."}}}, `required: missing properties: ["promise"]`},
 		{"an id of 33 characters", policy.ToolFileCriteria, map[string]any{"criteria": []any{with(green, "id", "a"+strings.Repeat("b", 32))}}, "/properties/id: pattern"},
 		{"an id with a capital", policy.ToolFileCriteria, map[string]any{"criteria": []any{with(green, "id", "Links_api")}}, "/properties/id: pattern"},
 		{"11 criteria", policy.ToolFileCriteria, map[string]any{"criteria": slices.Repeat([]any{green}, 11)}, "/properties/criteria: maxItems"},
 		{"11 criteria in a replan", policy.ToolFileReplan, map[string]any{"spec": map[string]any{"outcome": "o", "deploy": true}, "summary": "s", "cards": []any{card},
 			"criteria": slices.Repeat([]any{green}, 11)}, "/properties/criteria: maxItems"},
-		{"a change line over 100 characters", policy.ToolFileSpec, spec(with(question, "changes", []any{strings.Repeat("c", 101), "weeks[0] is this week"})), "/properties/changes/items: maxLength"},
 		{"a choice over 60 characters", policy.ToolFileSpec, spec(with(question, "choices", []any{strings.Repeat("o", 61), "Newest first"})), "/properties/choices/items: maxLength"},
 		{"a question over 300 characters", policy.ToolFileSpec, spec(with(question, "text", strings.Repeat("q", 301))), "/properties/text: maxLength"},
 		{"a card summary over 600 characters", policy.ToolFileCards, map[string]any{"cards": []any{with(card, "summary", strings.Repeat("s", 601))}}, "/properties/summary: maxLength"},
@@ -2506,6 +2504,18 @@ func TestPlannerFilingTools(t *testing.T) {
 		}
 		if len(e.answers.in) != before {
 			t.Fatalf("%s was handed over: %v", tt.name, e.answers.in[before:])
+		}
+	}
+	// the face shortens a long promise and a long change line, so the schema takes them whole
+	for _, tt := range []struct {
+		name, tool string
+		args       map[string]any
+	}{
+		{"a promise of 200 characters", policy.ToolFileCriteria, map[string]any{"criteria": []any{with(green, "promise", strings.Repeat("p", 200))}}},
+		{"a change line of 200 characters", policy.ToolFileSpec, spec(with(question, "changes", []any{strings.Repeat("c", 200), "weeks[0] is this week"}))},
+	} {
+		if text, isErr := e.call(t, tt.tool, tt.args); isErr {
+			t.Errorf("%s: refused %q, want it stored", tt.name, text)
 		}
 	}
 	e.answers.res = AnswerFiled{Findings: []string{"plan: card links-api: brief empty"}}

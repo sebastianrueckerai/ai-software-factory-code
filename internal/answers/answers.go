@@ -22,13 +22,10 @@ const (
 	MaxNotReproduced    = 1000
 )
 
-// The bounds of the planner's answers: a criterion's promise, the line a
-// human reads on the board, a plan question's text, the line that says
-// what a question's choice changes, and a card's summary.
+// The bounds of the planner's answers: a plan question's text and a card's
+// summary.
 const (
-	MaxPromise     = 80
 	MaxQuestion    = 300
-	MaxChange      = 100
 	MaxCardSummary = 600
 )
 
@@ -43,9 +40,7 @@ func init() {
 	prompts.RegisterLimit("maxMapCheck", MaxMapCheck)
 	prompts.RegisterLimit("maxReproCommand", MaxReproCommand)
 	prompts.RegisterLimit("maxNotReproduced", MaxNotReproduced)
-	prompts.RegisterLimit("maxPromise", MaxPromise)
 	prompts.RegisterLimit("maxQuestion", MaxQuestion)
-	prompts.RegisterLimit("maxChange", MaxChange)
 	prompts.RegisterLimit("maxChoice", writingguide.MaxChoice)
 	prompts.RegisterLimit("maxCardSummary", MaxCardSummary)
 	prompts.RegisterLimit("maxWhy", policy.WhyMax)
@@ -123,7 +118,7 @@ type CriteriaAnswer struct {
 type Criterion struct {
 	ID       string `json:"id" pattern:"^[a-z][a-z0-9_]{1,31}$" desc:"snake_case, unique in the plan"`
 	Kind     string `json:"kind" enum:"test,invariant,judgement,human" desc:"test: names claim, inputs, expected, suite and name; a card whose directories hold the suite writes it. invariant: names suite alone, a package path whose tests stay green. judgement: names claim, inputs (what the artifact a test writes must show) and prompt. human: names claim and evidence"`
-	Promise  string `json:"promise" max:"maxPromise" desc:"the claim in plain words, for a human who reads the board, not the plan"`
+	Promise  string `json:"promise" desc:"the claim in plain words, for a human who reads the board, not the plan"`
 	Claim    string `json:"claim,omitempty"`
 	Inputs   string `json:"inputs,omitempty"`
 	Expected string `json:"expected,omitempty" desc:"the numbers the test expects"`
@@ -169,7 +164,7 @@ type Revert struct {
 type Question struct {
 	Text        string   `json:"text" max:"maxQuestion" desc:"the question, one sentence"`
 	Choices     []string `json:"choices" item:"maxChoice" desc:"two or three answers"`
-	Changes     []string `json:"changes" item:"maxChange" desc:"one short line per choice, in its order: what it changes in the plan"`
+	Changes     []string `json:"changes" desc:"one short line per choice, in its order: what it changes in the plan"`
 	Recommended string   `json:"recommended" desc:"one of the choices, verbatim: the plan you file is built on it; answered so, the plan files as it is, any other answer sends it back to you"`
 	Grounds     string   `json:"grounds" desc:"why, one sentence"`
 	Origin      string   `json:"origin,omitempty" enum:"self_attack" desc:"for a question your attack on your draft found"`

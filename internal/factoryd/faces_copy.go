@@ -602,6 +602,14 @@ func endSentence(s string) string {
 	return s + "."
 }
 
+// The face shows at most promiseShown characters of a criterion's promise
+// in a list and changeShown of a plan choice's change line. The plan keeps
+// both whole.
+const (
+	promiseShown = 80
+	changeShown  = 100
+)
+
 // wordCut is s cut at a word to n runes and marked "…" when it is longer.
 func wordCut(s string, n int) string {
 	r := []rune(s)
