@@ -292,6 +292,15 @@ func newGateRunner(t *testing.T, task Task, fj *gateForgejo) (*Runner, *fakeStor
 	return r, store, objects
 }
 
+// reviewRig is a gate runner over gateTask whose pull request has diff,
+// its review model answered by ll.
+func reviewRig(t *testing.T, ll *fakeLiteLLM, diff string) (*Runner, *fakeStore, *fakeObjectStore) {
+	t.Helper()
+	r, store, objects := newGateRunner(t, gateTask, &gateForgejo{diff: diff})
+	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	return r, store, objects
+}
+
 func timeline(t *testing.T, objects *fakeObjectStore) string {
 	t.Helper()
 	b, _ := objects.Get(context.Background(), "sessions/t1/timeline.jsonl")
@@ -349,61 +358,140 @@ func modDiff(path string, added, removed int) string {
 		strings.Repeat("-old\n", removed) + strings.Repeat("+new\n", added)
 }
 
-func TestGatePolicyClassifiesAndRecords(t *testing.T) {
-	fj := &gateForgejo{files: []string{
-		`{"filename":"internal/factoryd/store.go"}`,
-		`{"filename":"internal/factoryd/migrations/0016_x.sql"}`,
-		`{"filename":"k8s/factoryd.yaml"}`,
-	}, diff: modDiff("internal/factoryd/store.go", 1, 0) + modDiff("internal/factoryd/migrations/0016_x.sql", 1, 0) + modDiff("k8s/factoryd.yaml", 1, 0)}
-	r, store, objects := newGateRunner(t, gateTask, fj)
-	from := time.Now()
-	val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-	g := getInto[PolicyGate](t, val, err)
-	want := PolicyGate{Class: "migration", Outcome: policy.OutcomeRequiresApproval, Paths: []string{"internal/factoryd/migrations/0016_x.sql"},
-		Migrations: []string{"internal/factoryd/migrations/0016_x.sql"}, Changed: 3, Lines: 3, OutsideK8s: []string{"internal/factoryd/store.go", "internal/factoryd/migrations/0016_x.sql"}, PolicyVersion: 7, MergeRule: "human", Files: 3, Insertions: 3}
-	if fmt.Sprint(g) != fmt.Sprint(want) {
-		t.Fatalf("gate = %+v, want %+v", g, want)
+// The policy gate classes a pull request by every path its diff and file
+// list name, counts the changed lines, finds cheats and a diff past 8 MiB,
+// stores the class, comments once and records the step.
+func TestGatePolicy(t *testing.T) {
+	unread := func(lines int) string {
+		return fmt.Sprintf("the diff of %d changed lines is longer than 8 MiB, the most the factory reads: no anti-cheat scan, model review or audit reads it. Review the change yourself, or replan the card.", lines)
 	}
-	if got, _, _ := store.Task(context.Background(), "t1"); got.RiskClass != "migration" {
-		t.Fatalf("risk class = %q", got.RiskClass)
+	huge := strings.Repeat("d", 8<<20+1)
+	quoted := "diff --git \"a/.forgejo/workflows/a\\\"b.yml\" \"b/.forgejo/workflows/a\\\"b.yml\"\nnew file mode 100644\n--- /dev/null\n+++ \"b/.forgejo/workflows/a\\\"b.yml\"\n@@ -0,0 +1 @@\n+on: push\n"
+	forbiddenDiff := modDiff(".forgejo/workflows/ci.yml", 1, 0) + modDiff("deploy/smoke.sh", 1, 0)
+	factoryGate := PolicyGate{Class: "forbidden", Outcome: policy.OutcomeRequiresApproval, Paths: []string{".forgejo/workflows/ci.yml"},
+		Factory: true, Changed: 2, Lines: 2, OutsideK8s: []string{".forgejo/workflows/ci.yml", "deploy/smoke.sh"}, PolicyVersion: 7, MergeRule: "human", Files: 2, Insertions: 2}
+	factorySentence := "The factory opened this pull request, not an agent: it merges on the merge rule alone at full auto, else a human approves its change to these paths, which agents may not change:\n- `.forgejo/workflows/ci.yml`\n"
+	factoryComment := func(sentence string) []string {
+		return []string{"risk class **forbidden**: a human approves its merge", sentence}
 	}
-	if len(fj.comments) != 1 || !strings.Contains(fj.comments[0], "policy version 7") || !strings.Contains(fj.comments[0], "**migration**") {
-		t.Fatalf("comments = %q", fj.comments)
+	for _, tc := range []struct {
+		name       string
+		source     string
+		files      []string
+		diff       string
+		largeLines int
+		want       PolicyGate
+		fields     string // the fields of want compared, space-separated; "": all
+		cheat      string // prefix of the one cheat; "": none
+		comment    []string
+		notComment []string
+		unmet      []string // AutoMerge's unmet at merge rule auto on a strict review; nil: not run
+	}{
+		{name: "a migration among other paths", files: []string{`{"filename":"internal/factoryd/store.go"}`, `{"filename":"internal/factoryd/migrations/0016_x.sql"}`, `{"filename":"k8s/factoryd.yaml"}`},
+			diff: modDiff("internal/factoryd/store.go", 1, 0) + modDiff("internal/factoryd/migrations/0016_x.sql", 1, 0) + modDiff("k8s/factoryd.yaml", 1, 0),
+			want: PolicyGate{Class: "migration", Outcome: policy.OutcomeRequiresApproval, Paths: []string{"internal/factoryd/migrations/0016_x.sql"},
+				Migrations: []string{"internal/factoryd/migrations/0016_x.sql"}, Changed: 3, Lines: 3, OutsideK8s: []string{"internal/factoryd/store.go", "internal/factoryd/migrations/0016_x.sql"}, PolicyVersion: 7, MergeRule: "human", Files: 3, Insertions: 3},
+			comment: []string{"policy version 7", "**migration**"}},
+		{name: "lines over large_lines", diff: modDiff("internal/a.go", 40, 3) + modDiff("README.md", 5, 5), largeLines: 50,
+			want:   PolicyGate{Class: policy.ClassLarge, Outcome: policy.OutcomeRequiresApproval, Lines: 53, LargeLines: 50, Paths: []string{"README.md", "internal/a.go"}},
+			fields: "Class Outcome Lines LargeLines Paths",
+			comment: []string{"this change of 2 paths and 53 lines in risk class **large**: a human approves its merge.",
+				"over the policy's 50 lines: a human merges it with “Merge it”, or returns it to the agent with “Send it back”."}},
+		{name: "large_lines 0", diff: modDiff("internal/a.go", 40, 3) + modDiff("README.md", 5, 5),
+			want: PolicyGate{Class: "normal", Lines: 53}, fields: "Class Lines",
+			comment: []string{"this change of 2 paths and 53 lines in risk class **normal**"}, notComment: []string{"over the policy's"}},
+		{name: "a skipped test", files: []string{`{"filename":"x_test.go"}`}, diff: skipDiff, want: PolicyGate{Class: "normal", Lines: 1}, fields: "Class Lines",
+			cheat: "anti-cheat: x_test.go:11"},
+		{name: "a diff past the bound", files: []string{`{"filename":"internal/a.go","additions":210000,"deletions":0}`}, diff: huge,
+			want: PolicyGate{Class: policy.ClassNormal, Outcome: policy.OutcomeRequiresApproval, Unread: unread(210000), Lines: 210000}, fields: "Class Outcome Unread Cheats Lines",
+			comment: []string{unread(210000)}, unmet: []string{unread(210000)}},
+		{name: "a diff past the bound counts the file list", files: []string{`{"filename":"a/pg/x_test.go","additions":300,"deletions":2}`, `{"filename":"a/pg/pg.go","additions":50}`}, diff: huge,
+			want:   PolicyGate{Class: policy.ClassNormal, Lines: 352, Insertions: 350, Deletions: 2, Files: 2, Unread: unread(352), OutsideK8s: []string{"a/pg/x_test.go", "a/pg/pg.go"}},
+			fields: "Class Lines Insertions Deletions Files Unread OutsideK8s"},
+		{name: "a rename out of a workflow directory", diff: "diff --git a/.forgejo/workflows/ci.yml b/ci.yml\nsimilarity index 100%\nrename from .forgejo/workflows/ci.yml\nrename to ci.yml\n",
+			want: PolicyGate{Class: "forbidden", Outcome: policy.OutcomeForbidden, Paths: []string{".forgejo/workflows/ci.yml"}}, fields: "Class Outcome Paths",
+			comment: []string{"Agents may not change these paths", "`.forgejo/workflows/ci.yml`"}},
+		{name: "a move counts its hunk", largeLines: 100,
+			diff: "diff --git a/a/x_test.go b/a/pg/x_test.go\nsimilarity index 90%\nrename from a/x_test.go\nrename to a/pg/x_test.go\n--- a/a/x_test.go\n+++ b/a/pg/x_test.go\n@@ -1,5 +1,5 @@\n" + strings.Repeat("-old\n", 5) + strings.Repeat("+new\n", 5) +
+				"diff --git a/a/pg/pg.go b/a/pg/pg.go\nnew file mode 100644\n--- /dev/null\n+++ b/a/pg/pg.go\n@@ -0,0 +1,50 @@\n" + strings.Repeat("+line\n", 50),
+			files:  []string{`{"filename":"a/pg/x_test.go","additions":300,"deletions":0,"status":"added"}`, `{"filename":"a/pg/pg.go","additions":50,"deletions":0,"status":"added"}`},
+			want:   PolicyGate{Class: "normal", Lines: 60, Insertions: 55, Deletions: 5, Files: 2, OutsideK8s: []string{"a/pg/x_test.go", "a/x_test.go", "a/pg/pg.go"}},
+			fields: "Class Lines Insertions Deletions Files OverBound OutsideK8s"},
+		{name: "a move out of a guarded directory", diff: "diff --git a/.forgejo/workflows/x.yml b/docs/x.yml\nsimilarity index 100%\nrename from .forgejo/workflows/x.yml\nrename to docs/x.yml\n",
+			files: []string{`{"filename":"docs/x.yml","additions":9,"status":"added"}`},
+			want:  PolicyGate{Class: "forbidden", Outcome: policy.OutcomeForbidden, Paths: []string{".forgejo/workflows/x.yml"}}, fields: "Class Outcome Paths Lines"},
+		{name: "a quoted path with the file list", diff: quoted, files: []string{`{"filename":".forgejo/workflows/a\"b.yml","additions":1,"status":"added"}`},
+			want: PolicyGate{Class: "forbidden", Paths: []string{`.forgejo/workflows/a"b.yml`}, Lines: 1}, fields: "Class Paths Lines"},
+		{name: "a quoted path in the diff alone", diff: quoted,
+			want: PolicyGate{Class: "forbidden", Paths: []string{`.forgejo/workflows/a"b.yml`}, Lines: 1}, fields: "Class Paths Lines"},
+		{name: "a path the diff parser misses", diff: "diff --git garbled\n@@ -0,0 +1 @@\n+x\n", files: []string{`{"filename":".forgejo/workflows/z.yml","additions":1}`},
+			want: PolicyGate{Class: "forbidden", Lines: 1}, fields: "Class Lines"},
+		{name: "a GitHub sync's forbidden paths", source: SourceGitHubSync, diff: forbiddenDiff, want: factoryGate,
+			comment:    factoryComment("The factory opened this pull request from GitHub commits: a human approves its change to these paths at every position, which agents may not change:\n- `.forgejo/workflows/ci.yml`\n"),
+			notComment: []string{"Agents may not change these paths:"}},
+		{name: "a schema copy's forbidden paths", source: SourceSchemaCopy, diff: forbiddenDiff, want: factoryGate,
+			comment: factoryComment(factorySentence), notComment: []string{"Agents may not change these paths:"}},
+		{name: "a template update's forbidden paths", source: SourceTemplateUpdate, diff: forbiddenDiff, want: factoryGate,
+			comment: factoryComment(factorySentence), notComment: []string{"Agents may not change these paths:"}},
+		{name: "a revert's forbidden paths", source: SourceRevert, diff: forbiddenDiff, want: factoryGate,
+			comment: factoryComment(factorySentence), notComment: []string{"Agents may not change these paths:"}},
+		{name: "an agent's forbidden paths", diff: forbiddenDiff, want: PolicyGate{Class: "forbidden", Outcome: policy.OutcomeForbidden}, fields: "Class Outcome Factory"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := gateTask
+			task.Source = cmp.Or(tc.source, task.Source)
+			fj := &gateForgejo{files: tc.files, diff: tc.diff}
+			r, store, objects := newGateRunner(t, task, fj)
+			v := testPolicyVersion()
+			v.Document.Risk.LargeLines = tc.largeLines
+			r.cfg.Policy = func() policy.Version { return v }
+			from := time.Now()
+			val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
+			g := getInto[PolicyGate](t, val, err)
+			if got, want := gateFields(g, tc.fields), gateFields(tc.want, tc.fields); got != want {
+				t.Fatalf("gate = %s,\nwant %s", got, want)
+			}
+			if tc.cheat == "" && len(g.Cheats) != 0 || tc.cheat != "" && (len(g.Cheats) != 1 || !strings.HasPrefix(g.Cheats[0], tc.cheat)) {
+				t.Fatalf("cheats = %q, want one starting %q", g.Cheats, tc.cheat)
+			}
+			if got, _, _ := store.Task(context.Background(), "t1"); got.RiskClass != tc.want.Class {
+				t.Fatalf("risk class = %q, want %q", got.RiskClass, tc.want.Class)
+			}
+			if len(fj.comments) != 1 || slices.ContainsFunc(tc.comment, func(s string) bool { return !strings.Contains(fj.comments[0], s) }) ||
+				slices.ContainsFunc(tc.notComment, func(s string) bool { return strings.Contains(fj.comments[0], s) }) {
+				t.Fatalf("comments = %q, want one with %q and without %q", fj.comments, tc.comment, tc.notComment)
+			}
+			step := timelineStep(t, objects, "t1", "gate_policy")
+			cheats, _ := step["cheats"].([]any)
+			unread, _ := step["unread"].(string)
+			if step["class"] != tc.want.Class || step["lines"] != float64(g.Lines) || fmt.Sprint(cheats) != fmt.Sprint(anySlice(g.Cheats)) || unread != g.Unread {
+				t.Fatalf("gate_policy step = %v, want class %s, lines %d, cheats %q, unread %q", step, tc.want.Class, g.Lines, g.Cheats, g.Unread)
+			}
+			startedWithin(t, objects, "gate_policy", from)
+			if tc.unmet != nil {
+				g.MergeRule = policy.MergeAuto
+				strict := true
+				ok, _, unmet := AutoMerge(GateResults{Policy: g, ChecksPassed: true, Reproduction: ReproResult{Ran: true, BaseExit: 2}},
+					Review{Verdict: "approve", StrictImprovement: &strict}, "api")
+				if ok || !slices.Equal(unmet, tc.unmet) {
+					t.Fatalf("AutoMerge = %t, unmet %q, want %q", ok, unmet, tc.unmet)
+				}
+			}
+		})
 	}
-	if tl := timeline(t, objects); !strings.Contains(tl, `"step":"gate_policy"`) || !strings.Contains(tl, `"class":"migration"`) {
-		t.Fatalf("timeline = %s", tl)
-	}
-	startedWithin(t, objects, "gate_policy", from)
 }
 
-// The gate counts the changed lines, added and deleted: over the policy's
-// large_lines the pull request is class large and its comment says why.
-func TestGatePolicyCountsLines(t *testing.T) {
-	fj := &gateForgejo{diff: modDiff("internal/a.go", 40, 3) + modDiff("README.md", 5, 5)}
-	r, store, objects := newGateRunner(t, gateTask, fj)
-	v := testPolicyVersion()
-	v.Document.Risk.LargeLines = 50
-	r.cfg.Policy = func() policy.Version { return v }
-	val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-	g := getInto[PolicyGate](t, val, err)
-	if g.Class != policy.ClassLarge || g.Outcome != policy.OutcomeRequiresApproval || g.Lines != 53 || g.LargeLines != 50 || !slices.Equal(g.Paths, []string{"README.md", "internal/a.go"}) {
-		t.Fatalf("gate = %+v, want class large over 53 lines of 50", g)
+// gateFields prints the named fields of g, every field for none.
+func gateFields(g PolicyGate, fields string) string {
+	if fields == "" {
+		return fmt.Sprintf("%+v", g)
 	}
-	if got, _, _ := store.Task(context.Background(), "t1"); got.RiskClass != policy.ClassLarge {
-		t.Fatalf("risk class = %q", got.RiskClass)
+	v := reflect.ValueOf(g)
+	var out []string
+	for _, f := range strings.Fields(fields) {
+		out = append(out, fmt.Sprintf("%s:%v", f, v.FieldByName(f)))
 	}
-	if len(fj.comments) != 1 || !strings.Contains(fj.comments[0], "this change of 2 paths and 53 lines in risk class **large**: a human approves its merge.") ||
-		!strings.Contains(fj.comments[0], "over the policy's 50 lines: a human merges it with “Merge it”, or returns it to the agent with “Send it back”.") {
-		t.Fatalf("comments = %q", fj.comments)
-	}
-	if step := timelineStep(t, objects, "t1", "gate_policy"); step["lines"] != float64(53) {
-		t.Fatalf("gate_policy step = %v, want lines 53", step)
-	}
-	v.Document.Risk.LargeLines = 0
-	val, err = execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-	if g := getInto[PolicyGate](t, val, err); g.Class != "normal" || g.Lines != 53 || strings.Contains(fj.comments[1], "over the policy's") || !strings.Contains(fj.comments[1], "this change of 2 paths and 53 lines in risk class **normal**") {
-		t.Fatalf("large_lines 0: gate = %+v, comment %q, want normal over 53 lines", g, fj.comments[1])
-	}
+	return strings.Join(out, " ")
 }
 
 // A plain group revert is factoryd's own change: it merges on green checks
@@ -427,52 +515,6 @@ func TestPlainGroupRevertSkipsTheLargeClass(t *testing.T) {
 		if got := slices.Contains(met, "mechanical source revert: factoryd wrote the change, no agent"); got == wantLarge {
 			t.Errorf("a %s card: met %q, want the mechanical source %t", source, met, !wantLarge)
 		}
-	}
-}
-
-// The policy gate reads the diff: a skipped or removed test is a cheat the
-// workflow sends to the agent, and the gate records it.
-func TestGatePolicyFlagsCheats(t *testing.T) {
-	fj := &gateForgejo{files: []string{`{"filename":"x_test.go"}`}, diff: skipDiff}
-	r, _, objects := newGateRunner(t, gateTask, fj)
-	val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-	g := getInto[PolicyGate](t, val, err)
-	if len(g.Cheats) != 1 || !strings.HasPrefix(g.Cheats[0], "anti-cheat: x_test.go:11") {
-		t.Fatalf("cheats = %q", g.Cheats)
-	}
-	if !strings.Contains(timeline(t, objects), `"cheats":["anti-cheat: x_test.go:11`) {
-		t.Fatalf("the gate_policy step lacks the cheats: %s", timeline(t, objects))
-	}
-}
-
-// A diff past the 8 MiB bound is read by no gate: the policy gate requires
-// a person's approval with a finding that names the changed lines and the
-// bound, scans for no cheat, and says so on the pull request; the merge
-// waits for the person whatever else holds.
-func TestGatePolicyOfADiffPastTheBoundRequiresApproval(t *testing.T) {
-	fj := &gateForgejo{files: []string{`{"filename":"internal/a.go","additions":210000,"deletions":0}`}, diff: strings.Repeat("d", 8<<20+1)}
-	r, _, objects := newGateRunner(t, gateTask, fj)
-	v := testPolicyVersion()
-	v.Document.Risk.LargeLines = 0
-	r.cfg.Policy = func() policy.Version { return v }
-	val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-	g := getInto[PolicyGate](t, val, err)
-	want := "the diff of 210000 changed lines is longer than 8 MiB, the most the factory reads: no anti-cheat scan, model review or audit reads it. Review the change yourself, or replan the card."
-	if g.Class != policy.ClassNormal || g.Outcome != policy.OutcomeRequiresApproval || g.Unread != want || g.Cheats != nil {
-		t.Fatalf("gate = %+v, want class normal requiring approval for the unread diff", g)
-	}
-	if len(fj.comments) != 1 || !strings.Contains(fj.comments[0], want) {
-		t.Fatalf("comments = %q", fj.comments)
-	}
-	if step := timelineStep(t, objects, "t1", "gate_policy"); step["unread"] != want {
-		t.Fatalf("gate_policy step = %v, want the unread finding", step)
-	}
-	g.MergeRule = policy.MergeAuto
-	strict := true
-	ok, _, unmet := AutoMerge(GateResults{Policy: g, ChecksPassed: true, Reproduction: ReproResult{Ran: true, BaseExit: 2}},
-		Review{Verdict: "approve", StrictImprovement: &strict}, "api")
-	if ok || !slices.Equal(unmet, []string{want}) {
-		t.Fatalf("AutoMerge = %t, unmet %q: want the unread finding alone", ok, unmet)
 	}
 }
 
@@ -523,134 +565,6 @@ func anySlice(ss []string) []any {
 		out = append(out, s)
 	}
 	return out
-}
-
-// A rename out of .forgejo counts under its old name: forbidden, and the
-// comment names the path.
-func TestGatePolicyForbidsARenameOutOfAWorkflowDir(t *testing.T) {
-	fj := &gateForgejo{diff: "diff --git a/.forgejo/workflows/ci.yml b/ci.yml\nsimilarity index 100%\nrename from .forgejo/workflows/ci.yml\nrename to ci.yml\n"}
-	r, _, _ := newGateRunner(t, gateTask, fj)
-	val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-	g := getInto[PolicyGate](t, val, err)
-	if g.Outcome != policy.OutcomeForbidden || !slices.Equal(g.Paths, []string{".forgejo/workflows/ci.yml"}) {
-		t.Fatalf("gate = %+v", g)
-	}
-	if !strings.Contains(fj.comments[0], "Agents may not change these paths") || !strings.Contains(fj.comments[0], "`.forgejo/workflows/ci.yml`") {
-		t.Fatalf("comment = %q", fj.comments[0])
-	}
-}
-
-// Forgejo's file list shows a moved file as added with its whole content;
-// the unified diff shows the rename and its hunk. The gate counts the diff.
-func TestGatePolicyCountsAMoveByItsChangedLines(t *testing.T) {
-	hunk := "@@ -1,5 +1,5 @@\n" + strings.Repeat("-old\n", 5) + strings.Repeat("+new\n", 5)
-	diff := "diff --git a/a/x_test.go b/a/pg/x_test.go\nsimilarity index 90%\nrename from a/x_test.go\nrename to a/pg/x_test.go\n--- a/a/x_test.go\n+++ b/a/pg/x_test.go\n" + hunk +
-		"diff --git a/a/pg/pg.go b/a/pg/pg.go\nnew file mode 100644\n--- /dev/null\n+++ b/a/pg/pg.go\n@@ -0,0 +1,50 @@\n" + strings.Repeat("+line\n", 50)
-	fj := &gateForgejo{diff: diff, files: []string{
-		`{"filename":"a/pg/x_test.go","additions":300,"deletions":0,"status":"added"}`,
-		`{"filename":"a/pg/pg.go","additions":50,"deletions":0,"status":"added"}`,
-	}}
-	r, _, _ := newGateRunner(t, gateTask, fj)
-	v := testPolicyVersion()
-	v.Document.Risk.LargeLines = 100
-	r.cfg.Policy = func() policy.Version { return v }
-	val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-	g := getInto[PolicyGate](t, val, err)
-	if g.Lines != 60 || g.Insertions != 55 || g.Deletions != 5 || g.Files != 2 || g.OverBound != "" ||
-		!slices.Equal(g.OutsideK8s, []string{"a/pg/x_test.go", "a/x_test.go", "a/pg/pg.go"}) {
-		t.Fatalf("gate = %+v, want 60 lines, 55 insertions, 5 deletions, 2 files, no OverBound", g)
-	}
-}
-
-// A rename with no hunk counts no line, and its old directory classes it.
-func TestGatePolicyClassesAMoveOutOfAGuardedDirectory(t *testing.T) {
-	diff := "diff --git a/.forgejo/workflows/x.yml b/docs/x.yml\nsimilarity index 100%\nrename from .forgejo/workflows/x.yml\nrename to docs/x.yml\n"
-	fj := &gateForgejo{diff: diff, files: []string{`{"filename":"docs/x.yml","additions":9,"status":"added"}`}}
-	r, _, _ := newGateRunner(t, gateTask, fj)
-	val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-	g := getInto[PolicyGate](t, val, err)
-	if g.Class != "forbidden" || g.Outcome != policy.OutcomeForbidden || !slices.Equal(g.Paths, []string{".forgejo/workflows/x.yml"}) || g.Lines != 0 {
-		t.Fatalf("gate = %+v, want class forbidden by .forgejo/workflows/x.yml over 0 lines", g)
-	}
-}
-
-// Git quotes a path that holds a quote: the gate classes the new file by
-// its true name, as it does a plain one.
-func TestGatePolicyClassesAQuotedPath(t *testing.T) {
-	diff := "diff --git \"a/.forgejo/workflows/a\\\"b.yml\" \"b/.forgejo/workflows/a\\\"b.yml\"\nnew file mode 100644\n--- /dev/null\n+++ \"b/.forgejo/workflows/a\\\"b.yml\"\n@@ -0,0 +1 @@\n+on: push\n"
-	for name, files := range map[string][]string{
-		"with the file list": {`{"filename":".forgejo/workflows/a\"b.yml","additions":1,"status":"added"}`},
-		"diff alone":         nil,
-	} {
-		t.Run(name, func(t *testing.T) {
-			r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: diff, files: files})
-			val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-			g := getInto[PolicyGate](t, val, err)
-			if g.Class != "forbidden" || !slices.Equal(g.Paths, []string{`.forgejo/workflows/a"b.yml`}) || g.Lines != 1 {
-				t.Fatalf("gate = %+v, want forbidden by .forgejo/workflows/a\"b.yml over 1 line", g)
-			}
-		})
-	}
-	// a path the diff parser misses is still classed by the file list
-	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git garbled\n@@ -0,0 +1 @@\n+x\n", files: []string{`{"filename":".forgejo/workflows/z.yml","additions":1}`}})
-	val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-	if g := getInto[PolicyGate](t, val, err); g.Class != "forbidden" || g.Lines != 1 {
-		t.Fatalf("gate = %+v, want forbidden by the file list's name over the diff's 1 line", g)
-	}
-}
-
-func TestGatePolicyOnAnUnreadDiffCountsTheFileList(t *testing.T) {
-	fj := &gateForgejo{diff: strings.Repeat("d", 8<<20+1), files: []string{
-		`{"filename":"a/pg/x_test.go","additions":300,"deletions":2}`,
-		`{"filename":"a/pg/pg.go","additions":50}`,
-	}}
-	r, _, _ := newGateRunner(t, gateTask, fj)
-	val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-	g := getInto[PolicyGate](t, val, err)
-	if g.Lines != 352 || g.Insertions != 350 || g.Deletions != 2 || g.Files != 2 || g.Unread == "" ||
-		g.Class != policy.ClassNormal || !slices.Equal(g.OutsideK8s, []string{"a/pg/x_test.go", "a/pg/pg.go"}) {
-		t.Fatalf("gate = %+v, want the file list's 352 lines in 2 files, class normal over its two paths, and Unread set", g)
-	}
-}
-
-// A pull request factoryd opened is no agent's change (roadmap 187): its
-// paths forbidden to agents go to a human's approval instead of failing
-// the card, and the comment names them. An agent's change to them stays
-// forbidden.
-func TestGatePolicyForbiddenPathsOfAFactoryPRGoToAHuman(t *testing.T) {
-	diff := modDiff(".forgejo/workflows/ci.yml", 1, 0) + modDiff("deploy/smoke.sh", 1, 0)
-	for _, source := range []string{SourceGitHubSync, SourceSchemaCopy, SourceTemplateUpdate, SourceRevert} {
-		t.Run(source, func(t *testing.T) {
-			fj := &gateForgejo{diff: diff}
-			task := gateTask
-			task.Source = source
-			r, store, _ := newGateRunner(t, task, fj)
-			val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-			g := getInto[PolicyGate](t, val, err)
-			want := PolicyGate{Class: "forbidden", Outcome: policy.OutcomeRequiresApproval, Paths: []string{".forgejo/workflows/ci.yml"},
-				Factory: true, Changed: 2, Lines: 2, OutsideK8s: []string{".forgejo/workflows/ci.yml", "deploy/smoke.sh"}, PolicyVersion: 7, MergeRule: "human", Files: 2, Insertions: 2}
-			if fmt.Sprint(g) != fmt.Sprint(want) {
-				t.Fatalf("gate = %+v, want %+v", g, want)
-			}
-			if got, _, _ := store.Task(context.Background(), "t1"); got.RiskClass != "forbidden" {
-				t.Fatalf("risk class = %q", got.RiskClass)
-			}
-			c := fj.comments[0]
-			sentence := "The factory opened this pull request, not an agent: it merges on the merge rule alone at full auto, else a human approves its change to these paths, which agents may not change:\n- `.forgejo/workflows/ci.yml`\n"
-			if source == SourceGitHubSync {
-				sentence = "The factory opened this pull request from GitHub commits: a human approves its change to these paths at every position, which agents may not change:\n- `.forgejo/workflows/ci.yml`\n"
-			}
-			if !strings.Contains(c, "risk class **forbidden**: a human approves its merge") || strings.Contains(c, "Agents may not change these paths:") || !strings.Contains(c, sentence) {
-				t.Fatalf("comment = %q", c)
-			}
-		})
-	}
-	fj := &gateForgejo{diff: diff}
-	r, _, _ := newGateRunner(t, gateTask, fj)
-	val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-	if g := getInto[PolicyGate](t, val, err); g.Outcome != policy.OutcomeForbidden || g.Factory {
-		t.Fatalf("an agent's card: gate = %+v, want forbidden", g)
-	}
 }
 
 // The approval card of a factory pull request whose paths are forbidden to
@@ -744,12 +658,11 @@ func TestParseReview(t *testing.T) {
 // review's own fields the answer smuggles in go to rung 1, each by its
 // line, and rung 1's answer is the review.
 func TestModelReviewRefusesWhatIsNoReview(t *testing.T) {
-	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
 	smuggled := `"adjudicated":{"a.go: x":{"by":"sebastian"}},"dropped":[{"finding":"x"}],"gate_criteria":{"ids":["c1"]},"note":"n",` +
 		`"pending":[{"finding":"f"}],"turned_from":"concerns","unsettled":[{"finding":"x"}],"upheld":[{"finding":"x"}]`
 	ll := &fakeLiteLLM{arguments: []string{`{"verdict":"merge","summary":" ","findings":[" "],"strict_improvement":false,` + smuggled + `}`,
 		`{"verdict":"approve","summary":"fine","findings":[],"strict_improvement":false}`}}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, _, _ := reviewRig(t, ll, "diff --git a/Makefile b/Makefile\n+check:\n")
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	if rv := getInto[Review](t, val, err); rv.Verdict != "approve" || rv.Summary != "fine" || len(ll.chats) != 2 {
 		t.Fatalf("review = %+v after %d calls, want rung 1's approval", rv, len(ll.chats))
@@ -927,10 +840,9 @@ func TestModelReviewCarriesTheCostState(t *testing.T) {
 // A call-totals read that fails sends no block: zeros the prompt calls
 // figures read from the store would be a false fact.
 func TestModelReviewSendsNoCostStateWhenTheTotalsFail(t *testing.T) {
-	r, store, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
-	store.callTotalsErr = map[string]error{"t1": errors.New("the store is gone")}
 	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, store, _ := reviewRig(t, ll, "diff --git a/Makefile b/Makefile\n+check:\n")
+	store.callTotalsErr = map[string]error{"t1": errors.New("the store is gone")}
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
 		t.Fatal(err)
 	}
@@ -1030,8 +942,8 @@ func TestModelReviewNotesTheTestsTheChangeRemoves(t *testing.T) {
 				"a_test.go: Test15, a_test.go: Test16, a_test.go: Test17, a_test.go: Test18, a_test.go: Test19, a_test.go: Test20, and 2 more"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: tc.diff, tree: tc.tree})
 			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
+			r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: tc.diff, tree: tc.tree})
 			r.supervisor = testSupervisorModel(ll.srv(t).URL)
 			if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
 				t.Fatal(err)
@@ -1171,9 +1083,8 @@ func TestModelReviewReadsTheOpenedProofsOriginals(t *testing.T) {
 // prompt and its input name no merge rule, so a human merge rule gives the
 // model no reason for concerns about a change it finds sound.
 func TestModelReviewReadsNoMergeRule(t *testing.T) {
-	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
 	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, _, _ := reviewRig(t, ll, "diff --git a/Makefile b/Makefile\n+check:\n")
 	gates := GateResults{Policy: PolicyGate{Class: "normal", Outcome: "auto", Paths: []string{"Makefile"}, MergeRule: "human"}}
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", gates); err != nil {
 		t.Fatal(err)
@@ -1198,9 +1109,8 @@ func TestModelReviewReadsNoMergeRule(t *testing.T) {
 // head, and the verdict's shas, so a change that leans on a companion
 // is judged with what the gates read.
 func TestReviewInputCompanions(t *testing.T) {
-	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
 	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, _, _ := reviewRig(t, ll, "diff --git a/Makefile b/Makefile\n+check:\n")
 	pin, head := "82ab24600000000000000000000000000000000", "fee3ff1000000000000000000000000000000000"
 	gates := GateResults{Policy: PolicyGate{Class: "normal", Outcome: policy.OutcomeRequiresApproval},
 		Companions: []CompanionGate{
@@ -1234,9 +1144,8 @@ func TestReviewInputCompanions(t *testing.T) {
 // The review call waits the supervisor_timeout of the version the task
 // started under, not the current one.
 func TestModelReviewTakesThePinnedTimeout(t *testing.T) {
-	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
 	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`, delay: time.Minute}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, _, _ := reviewRig(t, ll, "diff --git a/Makefile b/Makefile\n+check:\n")
 	pinned, current := testPolicyVersion(), testPolicyVersion()
 	pinned.Document.Limits.SupervisorTimeout = 50 * time.Millisecond
 	current.ID, current.Document.Limits.SupervisorTimeout = 8, time.Hour
@@ -1323,8 +1232,7 @@ func TestModelReviewNamesAVerdictAtLowThinkingDepth(t *testing.T) {
 // review's.
 func TestModelReviewAsksAReplyCutWithNoToolCallOnceMoreWithThinkingOff(t *testing.T) {
 	ll := &fakeLiteLLM{finishes: []string{"length"}, contents: []string{"", `{"verdict":"concerns","summary":"s","findings":["Makefile: check skips vet"],"strict_improvement":false}`}}
-	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, _, _ := reviewRig(t, ll, "diff --git a/Makefile b/Makefile\n+check:\n")
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, nil, 1)
 	if rv := getInto[Review](t, val, err); rv.Verdict != "concerns" || rv.Summary != "s" {
 		t.Fatalf("review = %+v, want the second answer's verdict", rv)
@@ -1340,11 +1248,9 @@ func TestModelReviewAsksAReplyCutWithNoToolCallOnceMoreWithThinkingOff(t *testin
 // refusal after it. The retry's verdict is the review's, and the round
 // records one row, reviewed.
 func TestModelReviewAsksAnAnswerThatDoesNotParseOnceMore(t *testing.T) {
-	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
-	r, store, _ := newGateRunner(t, gateTask, fj)
 	cut := `{"verdict": "approve", "summary": "Roadmap 280 delivered as briefed: ...`
 	ll := &fakeLiteLLM{arguments: []string{cut, `{"verdict":"approve","summary":"the retry answers","findings":[],"strict_improvement":false}`}}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, store, _ := reviewRig(t, ll, "diff --git a/Makefile b/Makefile\n+check:\n")
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, nil, 1)
 	rv := getInto[Review](t, val, err)
 	if rv.Verdict != "approve" || rv.Summary != "the retry answers" || rv.Note != "" {
@@ -1366,11 +1272,9 @@ func TestModelReviewAsksAnAnswerThatDoesNotParseOnceMore(t *testing.T) {
 // a 502, is asked once more with the same input on the answer ladder's
 // rung; the retry's verdict is the review's.
 func TestModelReviewAsksAFailedCallOnceMore(t *testing.T) {
-	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
-	r, _, _ := newGateRunner(t, gateTask, fj)
 	ll := &fakeLiteLLM{statuses: []int{http.StatusBadGateway},
 		contents: []string{"", `{"verdict":"approve","summary":"the retry answers","findings":[],"strict_improvement":false}`}}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, _, _ := reviewRig(t, ll, "diff --git a/Makefile b/Makefile\n+check:\n")
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, nil, 1)
 	rv := getInto[Review](t, val, err)
 	if rv.Verdict != "approve" || rv.Summary != "the retry answers" || rv.Note != "" {
@@ -1385,11 +1289,9 @@ func TestModelReviewAsksAFailedCallOnceMore(t *testing.T) {
 // card and the last refusal after big, big again and premium, and the
 // round records one row, not reviewed.
 func TestModelReviewNotesTheSecondAnswerThatDoesNotParse(t *testing.T) {
-	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
-	r, store, _ := newGateRunner(t, gateTask, fj)
 	cut := `{"verdict": "approve", "summary": "Roadmap 280 delivered as briefed: ...`
 	ll := &fakeLiteLLM{arguments: []string{cut, cut, cut}}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, store, _ := reviewRig(t, ll, "diff --git a/Makefile b/Makefile\n+check:\n")
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, nil, 1)
 	rv := getInto[Review](t, val, err)
 	want := "model review answer invalid: step model-review on card t1: no answer of its shape after 3 calls, the last on premium: not one JSON object: unexpected EOF"
@@ -1769,15 +1671,13 @@ func chatPart(chat map[string]any) string {
 // call is made, the invalid part's ladder of big, big again and premium
 // among them.
 func TestModelReviewNamesTheInvalidPart(t *testing.T) {
-	fj := &gateForgejo{diff: fourParts}
-	r, _, _ := newGateRunner(t, gateTask, fj)
 	ll := &fakeLiteLLM{answer: func(user string) string {
 		if strings.Contains(user, "part 3 of 4") {
 			return "LGTM"
 		}
 		return `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`
 	}}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, _, _ := reviewRig(t, ll, fourParts)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	rv := getInto[Review](t, val, err)
 	if rv.Verdict != "" || rv.Findings != nil || !strings.HasPrefix(rv.Note, "part 3 of 4: model review answer invalid: step model-review-part on card t1: no answer of its shape after 3 calls") || len(ll.chats) != 6 {
@@ -1789,10 +1689,8 @@ func TestModelReviewNamesTheInvalidPart(t *testing.T) {
 // with its part. The gateway counts the calls at once: the activity's
 // time under the race detector says too little.
 func TestModelReviewPartsRunInParallel(t *testing.T) {
-	fj := &gateForgejo{diff: fourParts}
-	r, _, _ := newGateRunner(t, gateTask, fj)
 	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`, delay: 200 * time.Millisecond}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, _, _ := reviewRig(t, ll, fourParts)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	if rv := getInto[Review](t, val, err); rv.Verdict != "approve" || ll.peak != 4 {
 		t.Fatalf("review = %+v, %d calls at once: want approve, four calls at once", rv, ll.peak)
@@ -1811,10 +1709,8 @@ func TestModelReviewPartsRunInParallel(t *testing.T) {
 // the note on parts 1 to 4. A note is no verdict, so the change does not
 // merge without a human.
 func TestModelReviewBudgetTooSmallIsANote(t *testing.T) {
-	fj := &gateForgejo{diff: fourParts}
-	r, _, _ := newGateRunner(t, gateTask, fj)
 	ll := &fakeLiteLLM{status: http.StatusTooManyRequests, decision: policy.RefusedBudget}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, _, _ := reviewRig(t, ll, fourParts)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	rv := getInto[Review](t, val, err)
 	if rv.Verdict != "" || !strings.HasPrefix(rv.Note, "parts 1 to 4 of 4: model review refused by the gateway (refused_budget)") {
@@ -1851,10 +1747,8 @@ func TestModelReviewReadsADiffBeyondThreeParts(t *testing.T) {
 // and the first call names the piece.
 func TestModelReviewReadsOneBigFileByHunks(t *testing.T) {
 	big := hunkFile("big.go", 6, 10<<10)
-	fj := &gateForgejo{diff: big.Text}
-	r, _, _ := newGateRunner(t, gateTask, fj)
 	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, _, _ := reviewRig(t, ll, big.Text)
 	val, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{})
 	rv := getInto[Review](t, val, err)
 	if rv.Verdict != "approve" || len(ll.chats) != 2 {
@@ -1874,10 +1768,8 @@ func TestModelReviewReadsAFittingDiffWhole(t *testing.T) {
 		calls int
 	}{"default 48": {0, 3}, "256": {256, 1}} {
 		t.Run(name, func(t *testing.T) {
-			fj := &gateForgejo{diff: diff}
-			r, _, _ := newGateRunner(t, gateTask, fj)
 			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
-			r.supervisor = testSupervisorModel(ll.srv(t).URL)
+			r, _, _ := reviewRig(t, ll, diff)
 			pinned := testPolicyVersion()
 			pinned.Document.Limits.ReviewDiffKiB = tc.kib
 			r.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
@@ -1895,10 +1787,8 @@ func TestModelReviewReadsAFittingDiffWhole(t *testing.T) {
 // A later part's call reads the names every other part adds.
 func TestModelReviewPartsReadTheOtherPartsNames(t *testing.T) {
 	diff := diffFile("a.go", 30<<10, "func (s *Store) TasksByPR(ctx int) {}") + diffFile("b.go", 30<<10, "func useIt() {")
-	fj := &gateForgejo{diff: diff}
-	r, _, _ := newGateRunner(t, gateTask, fj)
 	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, _, _ := reviewRig(t, ll, diff)
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{Policy: PolicyGate{Class: "normal"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -2777,109 +2667,73 @@ func TestMergeRefusal(t *testing.T) {
 	startedWithin(t, objects, "merge_refused", from)
 }
 
-// A merge Forgejo refuses because the pull request no longer merges into
-// main (405 "Please try again later", mergeable false; #232's PR #237) is
-// a conflict: the PR is told the task goes back to the agent, and the
-// result says so, while a refusal of a mergeable PR stays a refusal.
-func TestMergeConflictIsNotARefusal(t *testing.T) {
-	fj := &gateForgejo{mergeStatus: []int{http.StatusMethodNotAllowed}, conflict: true}
-	r, store, objects := newGateRunner(t, gateTask, fj)
-	store.OpenApproval(context.Background(), ApprovalRequest{Kind: "merge", TaskID: "t1", PRNumber: 9})
-	val, err := execActivity(t, r, ActivityMerge, "t1", int64(9), "c1", "sebastian", "")
-	res := getInto[MergeResult](t, val, err)
-	if res.Merged || !res.Conflict || !strings.Contains(res.Refusal, "405") {
-		t.Fatalf("result = %+v, want a conflict", res)
-	}
-	if len(fj.comments) != 1 || !strings.Contains(fj.comments[0], "no longer merges into main") ||
-		!strings.Contains(fj.comments[0], "goes back to the agent") {
-		t.Fatalf("comments = %q", fj.comments)
-	}
-	if !strings.Contains(timeline(t, objects), `"step":"merge_conflict"`) {
-		t.Fatal("no merge_conflict step")
-	}
-}
-
-// A merge refused with 405 "Please try again later" on a head Forgejo
-// reads mergeable by the time of the gate's read (its check of the new head
-// ended between the two calls) is a wait: the merge is tried again and the
-// task merges, with no conflict comment and no session.
-func TestMergeWaitRefusalWaitsAndMerges(t *testing.T) {
-	fj := &gateForgejo{mergeWait: true, mergeStatus: []int{http.StatusMethodNotAllowed, http.StatusOK}}
-	r, store, objects := newGateRunner(t, gateTask, fj)
-	store.OpenApproval(context.Background(), ApprovalRequest{Kind: "merge", TaskID: "t1", PRNumber: 9})
-	val, err := execActivity(t, r, ActivityMerge, "t1", int64(9), "c1", "sebastian", "")
-	res := getInto[MergeResult](t, val, err)
-	if !res.Merged || len(fj.merges) != 2 {
-		t.Fatalf("result = %+v, merges %d; want a merged task on the second merge call", res, len(fj.merges))
-	}
-	if len(withoutReceipt(fj.comments)) != 0 {
-		t.Fatalf("comments = %q, want none", fj.comments)
-	}
-	if !strings.Contains(timeline(t, objects), `"step":"merged"`) || strings.Contains(timeline(t, objects), `"step":"merge_conflict"`) {
-		t.Fatal("want a merged step and no merge_conflict step")
-	}
-}
-
-// Forgejo reports not mergeable while its own check runs, after a push to
-// the base as after a push to the head. The fake reads not mergeable three
-// times: the gate's opening read and two waits. The gate waits for the
-// check, and the card merges with no session bought.
-func TestMergeWaitsOutForgejosCheck(t *testing.T) {
-	fj := &gateForgejo{mergeWait: true, checking: 3, mergeStatus: []int{http.StatusMethodNotAllowed, http.StatusOK}}
-	r, store, objects := newGateRunner(t, gateTask, fj)
-	store.OpenApproval(context.Background(), ApprovalRequest{Kind: "merge", TaskID: "t1", PRNumber: 9})
-	val, err := execActivity(t, r, ActivityMerge, "t1", int64(9), "c1", "sebastian", "")
-	res := getInto[MergeResult](t, val, err)
-	if !res.Merged || res.Conflict || len(fj.merges) != 2 || fj.updates != 0 || len(withoutReceipt(fj.comments)) != 0 {
-		t.Fatalf("result = %+v, merges %d, updates %d, comments %q; want a merge on the second call with no update and no conflict", res, len(fj.merges), fj.updates, fj.comments)
-	}
-	if strings.Contains(timeline(t, objects), `"step":"merge_conflict"`) {
-		t.Fatal("a merge_conflict step")
-	}
-}
-
-// A head still not mergeable when the wait ends gets one update of its
-// branch; an update that moves the head sends the card to wait for the
-// new head's checks, not to the agent.
-func TestMergeUpdatesAStillUnmergeableHeadOnce(t *testing.T) {
-	fj := &gateForgejo{mergeWait: true, conflict: true, updateHead: "c2", mergeStatus: []int{http.StatusMethodNotAllowed}}
-	r, store, _ := newGateRunner(t, gateTask, fj)
-	store.OpenApproval(context.Background(), ApprovalRequest{Kind: "merge", TaskID: "t1", PRNumber: 9})
-	val, err := execActivity(t, r, ActivityMerge, "t1", int64(9), "c1", "sebastian", "")
-	res := getInto[MergeResult](t, val, err)
-	if res.Conflict || !res.MovedHead || fj.updates != 1 || len(fj.merges) != 1 || !strings.Contains(res.Refusal, "c2") {
-		t.Fatalf("result = %+v, updates %d, merges %d; want a moved head c2 after one update", res, fj.updates, len(fj.merges))
-	}
-}
-
-// An update that moves nothing on a head that stays not mergeable, and an
-// update Forgejo refuses with 409, are conflicts for the agent, and the
-// conflict names what the gate found, with a credential in the update's
-// answer masked. A branch whose merge base is main's head gets no update.
-func TestMergeUpdateWithoutMoveOrRefusedIsAConflict(t *testing.T) {
+// A merge Forgejo refuses as not mergeable waits, updates the branch once,
+// or ends as a conflict, a moved head or a refusal; a roll gets no update,
+// and a credential in Forgejo's answer is masked.
+func TestMergeWaits(t *testing.T) {
+	const unchecked = -1
 	leak := "https://user:pass@host/x Authorization: Bearer abcdefghijklmnopqrstuvwx"
-	for name, tc := range map[string]struct {
-		fj      *gateForgejo
-		updates int
-		why     string
+	refused := []int{http.StatusMethodNotAllowed}
+	for _, tc := range []struct {
+		name                    string
+		fj                      *gateForgejo
+		source                  string
+		merged, conflict, moved bool
+		merges, updates         int
+		refusal, notRefusal     []string
+		comments                []string // in the one comment; nil: not checked
+		noComments              bool
+		step, noStep            string
+		masked                  bool // no credential in the refusal, the comments, the approval's note or the timeline
 	}{
-		"moves nothing":                    {&gateForgejo{mergeWait: true, conflict: true, mergeStatus: []int{http.StatusMethodNotAllowed}}, 1, "merging main into the branch moved nothing"},
-		"a merge base that is main's head": {&gateForgejo{mergeWait: true, conflict: true, mergeBase: "m1", mergeStatus: []int{http.StatusMethodNotAllowed}}, 0, "merging main into the branch moved nothing"},
-		"409":                              {&gateForgejo{mergeWait: true, conflict: true, updateAs: http.StatusConflict, updateBody: leak, mergeStatus: []int{http.StatusMethodNotAllowed}}, 1, "the branch conflicts with its base"},
+		{name: "a conflict", fj: &gateForgejo{mergeStatus: refused, conflict: true}, conflict: true, merges: unchecked, updates: unchecked,
+			refusal: []string{"405"}, comments: []string{"no longer merges into main", "goes back to the agent"}, step: "merge_conflict"},
+		{name: "a wait refusal", fj: &gateForgejo{mergeWait: true, mergeStatus: []int{http.StatusMethodNotAllowed, http.StatusOK}}, merged: true, merges: 2, updates: unchecked,
+			noComments: true, step: "merged", noStep: "merge_conflict"},
+		{name: "Forgejo's own check", fj: &gateForgejo{mergeWait: true, checking: 3, mergeStatus: []int{http.StatusMethodNotAllowed, http.StatusOK}}, merged: true, merges: 2, updates: 0,
+			noComments: true, noStep: "merge_conflict"},
+		{name: "an update that moves the head", fj: &gateForgejo{mergeWait: true, conflict: true, updateHead: "c2", mergeStatus: refused}, moved: true, merges: 1, updates: 1,
+			refusal: []string{"c2"}},
+		{name: "an update that moves nothing", fj: &gateForgejo{mergeWait: true, conflict: true, mergeStatus: refused}, conflict: true, merges: unchecked, updates: 1,
+			refusal: []string{"merging main into the branch moved nothing"}, step: "merge_conflict", masked: true},
+		{name: "a merge base that is main's head", fj: &gateForgejo{mergeWait: true, conflict: true, mergeBase: "m1", mergeStatus: refused}, conflict: true, merges: unchecked, updates: 0,
+			refusal: []string{"merging main into the branch moved nothing"}, step: "merge_conflict", masked: true},
+		{name: "an update refused with 409", fj: &gateForgejo{mergeWait: true, conflict: true, updateAs: http.StatusConflict, updateBody: leak, mergeStatus: refused}, conflict: true, merges: unchecked, updates: 1,
+			refusal: []string{"the branch conflicts with its base"}, step: "merge_conflict", masked: true},
+		{name: "an update refused otherwise", fj: &gateForgejo{mergeWait: true, conflict: true, updateAs: http.StatusForbidden, mergeStatus: refused}, merges: unchecked, updates: unchecked,
+			refusal: []string{"merging main into the branch was refused"}},
+		{name: "an update refused otherwise, its answer masked", fj: &gateForgejo{mergeWait: true, conflict: true, updateAs: http.StatusForbidden, updateBody: leak, mergeStatus: refused}, merges: unchecked, updates: unchecked,
+			refusal: []string{"merging main into the branch was refused"}, masked: true},
+		{name: "a head moved before the update", fj: &gateForgejo{mergeWait: true, conflict: true, head: "c2", mergeBase: "m1", mergeStatus: refused}, moved: true, merges: unchecked, updates: unchecked,
+			refusal: []string{"c2"}},
+		{name: "a roll", fj: &gateForgejo{mergeWait: true, conflict: true, mergeStatus: refused}, source: SourceRoll, conflict: true, merges: unchecked, updates: 0,
+			notRefusal: []string{"moved nothing"}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			r, store, objects := newGateRunner(t, gateTask, tc.fj)
+		t.Run(tc.name, func(t *testing.T) {
+			task := gateTask
+			task.Source = cmp.Or(tc.source, task.Source)
+			r, store, objects := newGateRunner(t, task, tc.fj)
 			r.Scrub = redact.New()
 			store.OpenApproval(context.Background(), ApprovalRequest{Kind: "merge", TaskID: "t1", PRNumber: 9})
 			val, err := execActivity(t, r, ActivityMerge, "t1", int64(9), "c1", "sebastian", "")
 			res := getInto[MergeResult](t, val, err)
-			if res.Merged || !res.Conflict || tc.fj.updates != tc.updates || !strings.Contains(res.Refusal, tc.why) ||
-				strings.Contains(res.Refusal, "pass@") || strings.Contains(res.Refusal, "abcdefghijklmnop") ||
-				strings.Contains(strings.Join(tc.fj.comments, "\n"), "abcdefghijklmnop") {
-				t.Fatalf("result = %+v, updates %d, comments %q; want a conflict after %d updates saying %q, secrets masked", res, tc.fj.updates, tc.fj.comments, tc.updates, tc.why)
+			if res.Merged != tc.merged || res.Conflict != tc.conflict || res.MovedHead != tc.moved ||
+				tc.merges != unchecked && len(tc.fj.merges) != tc.merges || tc.updates != unchecked && tc.fj.updates != tc.updates ||
+				slices.ContainsFunc(tc.refusal, func(s string) bool { return !strings.Contains(res.Refusal, s) }) ||
+				slices.ContainsFunc(tc.notRefusal, func(s string) bool { return strings.Contains(res.Refusal, s) }) {
+				t.Fatalf("result = %+v, merges %d, updates %d; want merged %t, conflict %t, moved head %t, %d merges, %d updates, a refusal with %q and without %q",
+					res, len(tc.fj.merges), tc.fj.updates, tc.merged, tc.conflict, tc.moved, tc.merges, tc.updates, tc.refusal, tc.notRefusal)
 			}
-			if !strings.Contains(timeline(t, objects), `"step":"merge_conflict"`) {
-				t.Fatal("no merge_conflict step")
+			if tc.comments != nil && (len(tc.fj.comments) != 1 || slices.ContainsFunc(tc.comments, func(s string) bool { return !strings.Contains(tc.fj.comments[0], s) })) ||
+				tc.noComments && len(withoutReceipt(tc.fj.comments)) != 0 {
+				t.Fatalf("comments = %q, want one with %q, or none: %t", tc.fj.comments, tc.comments, tc.noComments)
+			}
+			tl := timeline(t, objects)
+			if tc.step != "" && !strings.Contains(tl, `"step":"`+tc.step+`"`) || tc.noStep != "" && strings.Contains(tl, `"step":"`+tc.noStep+`"`) {
+				t.Fatalf("timeline = %s, want a %q step and no %q step", tl, tc.step, tc.noStep)
+			}
+			if text := res.Refusal + strings.Join(tc.fj.comments, "\n") + store.approvals[0].DecisionNote + tl; tc.masked && (strings.Contains(text, "pass@") || strings.Contains(text, "abcdefghijklmnop")) {
+				t.Fatalf("a credential leaks: %q", text)
 			}
 		})
 	}
@@ -2904,60 +2758,6 @@ func TestSyncWithMainRecordsTheConflict(t *testing.T) {
 	}
 	if len(lines) != 1 || lines[0]["pr"] != float64(9) || lines[0]["commit"] != "c1" || lines[0]["refusal"] != res.Conflict {
 		t.Fatalf("merge_conflict lines = %v, want one of pr 9 on c1 with the refusal %q", lines, res.Conflict)
-	}
-}
-
-// An update Forgejo refuses for another reason than a conflict is a refusal
-// the card waits on, not an error the activity retries; a head that moved
-// past its gates before the update, and stays so, is a moved head.
-func TestMergeUpdateRefusedOrHeadAlreadyMoved(t *testing.T) {
-	fj := &gateForgejo{mergeWait: true, conflict: true, updateAs: http.StatusForbidden, mergeStatus: []int{http.StatusMethodNotAllowed}}
-	r, store, _ := newGateRunner(t, gateTask, fj)
-	store.OpenApproval(context.Background(), ApprovalRequest{Kind: "merge", TaskID: "t1", PRNumber: 9})
-	val, err := execActivity(t, r, ActivityMerge, "t1", int64(9), "c1", "sebastian", "")
-	res := getInto[MergeResult](t, val, err)
-	if res.Merged || res.Conflict || !strings.Contains(res.Refusal, "merging main into the branch was refused") {
-		t.Fatalf("result = %+v, want a refusal naming the update", res)
-	}
-
-	fj = &gateForgejo{mergeWait: true, conflict: true, head: "c2", mergeBase: "m1", mergeStatus: []int{http.StatusMethodNotAllowed}}
-	r, store, _ = newGateRunner(t, gateTask, fj)
-	store.OpenApproval(context.Background(), ApprovalRequest{Kind: "merge", TaskID: "t1", PRNumber: 9})
-	val, err = execActivity(t, r, ActivityMerge, "t1", int64(9), "c1", "sebastian", "")
-	if res := getInto[MergeResult](t, val, err); res.Conflict || !res.MovedHead || !strings.Contains(res.Refusal, "c2") {
-		t.Fatalf("result = %+v, want a moved head naming c2", res)
-	}
-}
-
-// The update's refusal reaches the pull request, the note and the timeline
-// with a credential in Forgejo's answer masked.
-func TestMergeUpdateRefusalIsScrubbed(t *testing.T) {
-	leak := "https://user:pass@host/x Authorization: Bearer abcdefghijklmnopqrstuvwx"
-	fj := &gateForgejo{mergeWait: true, conflict: true, updateAs: http.StatusForbidden, updateBody: leak, mergeStatus: []int{http.StatusMethodNotAllowed}}
-	r, store, objects := newGateRunner(t, gateTask, fj)
-	r.Scrub = redact.New()
-	store.OpenApproval(context.Background(), ApprovalRequest{Kind: "merge", TaskID: "t1", PRNumber: 9})
-	val, err := execActivity(t, r, ActivityMerge, "t1", int64(9), "c1", "sebastian", "")
-	res := getInto[MergeResult](t, val, err)
-	text := res.Refusal + strings.Join(fj.comments, "\n") + store.approvals[0].DecisionNote + timeline(t, objects)
-	if !strings.Contains(res.Refusal, "merging main into the branch was refused") || strings.Contains(text, "pass@") || strings.Contains(text, "abcdefghijklmnop") {
-		t.Fatalf("refusal = %q, text leaks or lacks the refusal: %q", res.Refusal, text)
-	}
-}
-
-// A roll merges from a branch behind main, as Forgejo allows: the gate
-// never merges main into its branch, so a roll that stays not mergeable
-// after the wait is a conflict with no update.
-func TestMergeOfARollDoesNoSync(t *testing.T) {
-	fj := &gateForgejo{mergeWait: true, conflict: true, mergeStatus: []int{http.StatusMethodNotAllowed}}
-	roll := gateTask
-	roll.Source = SourceRoll
-	r, store, _ := newGateRunner(t, roll, fj)
-	store.OpenApproval(context.Background(), ApprovalRequest{Kind: "merge", TaskID: "t1", PRNumber: 9})
-	val, err := execActivity(t, r, ActivityMerge, "t1", int64(9), "c1", "sebastian", "")
-	res := getInto[MergeResult](t, val, err)
-	if res.Merged || !res.Conflict || fj.updates != 0 || strings.Contains(res.Refusal, "moved nothing") {
-		t.Fatalf("result = %+v, updates %d; want a conflict with no update of the roll's branch", res, fj.updates)
 	}
 }
 
@@ -3671,10 +3471,8 @@ func TestFencedCannotBeClosedEarly(t *testing.T) {
 func TestModelReviewHeartbeatsAndACancelCutsTheCall(t *testing.T) {
 	defer func(d time.Duration) { gateHeartbeatEvery = d }(gateHeartbeatEvery)
 	gateHeartbeatEvery = 20 * time.Millisecond
-	fj := &gateForgejo{diff: "d"}
-	r, _, _ := newGateRunner(t, gateTask, fj)
 	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"s","findings":[],"strict_improvement":false}`, delay: 300 * time.Millisecond}
-	r.supervisor = testSupervisorModel(ll.srv(t).URL)
+	r, _, _ := reviewRig(t, ll, "d")
 	var suite testsuite.WorkflowTestSuite
 	suite.SetLogger(tlog.NewStructuredLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
 	env := suite.NewTestActivityEnvironment()
@@ -3737,9 +3535,8 @@ func TestModelReviewHeartbeatsThroughASlowDiffFetch(t *testing.T) {
 	defer func(f func(context.Context, ...any)) { recordGateHeartbeat = f }(recordGateHeartbeat)
 	var beats atomic.Int32
 	recordGateHeartbeat = func(ctx context.Context, d ...any) { beats.Add(1); activity.RecordHeartbeat(ctx, d...) }
-	fj := &gateForgejo{diff: "d", diffDelay: 300 * time.Millisecond}
-	r, _, _ := newGateRunner(t, gateTask, fj)
 	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"s","findings":[],"strict_improvement":false}`}
+	r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "d", diffDelay: 300 * time.Millisecond})
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}); err != nil {
 		t.Fatal(err)
@@ -3973,21 +3770,6 @@ func TestReviewNotesRenderOnlyWhenTheirFieldIsSet(t *testing.T) {
 	}
 }
 
-// The registered model-review fixture sets no note field, so it holds no
-// note. The prompt with every note on holds the reproduction notes: the
-// base (16 words), ByAgent (17), InTest (20), NotReproduced (19), then
-// companions (51), part (80), standing (47), last review (59 with its
-// closing sentence) and lost tests (38): 347 words longer than the
-// fixture's.
-func TestReviewFixturePromptIsTheNotesShorter(t *testing.T) {
-	g := GateResults{ChecksPassed: true}
-	fixture := testPrompt(t, "model-review", reviewFacts{Gates: g}).Text()
-	all := testPrompt(t, "model-review", reviewFacts{Gates: g, Input: reviewAllNotes()}).Text()
-	if got := len(strings.Fields(all)) - len(strings.Fields(fixture)); got != 347 {
-		t.Errorf("the prompt with every note on is %d words longer than the fixture's, want 347", got)
-	}
-}
-
 // The review's input holds a reproduction only when a command ran, or the
 // agent's note on a fault it did not reproduce: no run shows no Ran and no
 // Exit to read as a failure.
@@ -4002,9 +3784,8 @@ func TestModelReviewInputHoldsAReproductionThatRan(t *testing.T) {
 		{"a command that ran", ReproResult{Ran: true, Command: "go test ./x", Output: "ok", BaseExit: 1}, `{"Ran":true,"Command":"go test ./x","Exit":0,"Output":"ok","BaseExit":1}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, _, _ := newGateRunner(t, gateTask, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
 			ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
-			r.supervisor = testSupervisorModel(ll.srv(t).URL)
+			r, _, _ := reviewRig(t, ll, "diff --git a/Makefile b/Makefile\n+check:\n")
 			if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{Reproduction: tc.repro}); err != nil {
 				t.Fatal(err)
 			}
@@ -4117,10 +3898,8 @@ func TestReviewPromptNamesDrops(t *testing.T) {
 		"with verdicts": {last},
 		"without them":  {{Verdict: "concerns", Summary: "s", Findings: []string{"a.go: x is missing"}}},
 	} {
-		fj := &gateForgejo{diff: diffFile("a.go", 200)}
-		r, _, _ := newGateRunner(t, gateTask, fj)
 		ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
-		r.supervisor = testSupervisorModel(ll.srv(t).URL)
+		r, _, _ := reviewRig(t, ll, diffFile("a.go", 200))
 		if _, err := execActivity(t, r, ActivityModelReview, "t1", PullRequest{Number: 9}, "c1", GateResults{}, earlier); err != nil {
 			t.Fatal(err)
 		}
@@ -4224,106 +4003,59 @@ func highClass(g *GateResults) {
 	g.Policy.Class, g.Policy.Outcome = policy.ClassHigh, policy.OutcomeRequiresApproval
 }
 
-func TestARollMergesOnItsOwnAtFullAuto(t *testing.T) {
-	g, _ := fullAutoGates(SourceRoll)
-	g.Policy.Class, g.Policy.Outcome, g.Policy.Changed = policy.ClassHigh, policy.OutcomeRequiresApproval, 2
-	if ok, _, unmet := AutoMerge(g, Review{}, SourceRoll); !ok {
-		t.Fatalf("unmet = %q", unmet)
-	}
-}
-
-func TestARollWithANonDigestChangeAsksAHuman(t *testing.T) {
-	g, _ := fullAutoGates(SourceRoll)
-	g.Policy.OutsideK8s = []string{"internal/x.go"}
-	ok, _, unmet := AutoMerge(g, Review{}, SourceRoll)
-	if ok || !slices.Equal(unmet, []string{"the roll changes paths outside k8s/: internal/x.go"}) {
-		t.Fatalf("ok %v, unmet %q", ok, unmet)
-	}
-}
-
-func TestARevertMergesOnChecksAtFullAuto(t *testing.T) {
-	for _, source := range []string{SourceRevert, SourceTemplateUpdate, SourceSchemaCopy} {
-		g, _ := fullAutoGates(source)
-		highClass(&g)
-		g.Policy.OutsideK8s = []string{"a.go"}
-		if ok, _, unmet := AutoMerge(g, Review{}, source); !ok {
-			t.Fatalf("%s: unmet = %q", source, unmet)
-		}
-		g.ChecksPassed, g.Policy.MergeRule = false, policy.MergeHuman
-		if ok, _, unmet := AutoMerge(g, Review{}, source); ok || len(unmet) != 2 {
-			t.Fatalf("%s: ok %v, unmet %q, want the rule and the checks", source, ok, unmet)
-		}
-	}
-}
-
-func TestAHighClassChangeMergesWithTheAuditAtFullAuto(t *testing.T) {
-	g, rv := fullAutoGates("api")
-	highClass(&g)
-	g.Audit = &AuditResult{Verdict: AuditClear}
-	if ok, _, unmet := AutoMerge(g, rv, "api"); !ok {
-		t.Fatalf("unmet = %q", unmet)
-	}
-}
-
-func TestAHighClassChangeWithAuditFindingsAsksAHuman(t *testing.T) {
-	g, rv := fullAutoGates("api")
-	highClass(&g)
-	want := []string{"risk class high: the audit must pass for a merge without a human"}
-	for _, a := range []*AuditResult{nil, {Verdict: AuditFindings}} {
-		g.Audit = a
-		if ok, _, unmet := AutoMerge(g, rv, "api"); ok || !slices.Equal(unmet, want) {
-			t.Fatalf("audit %+v: ok %v, unmet %q", a, ok, unmet)
-		}
-	}
-}
-
-func TestAHighClassChangeBelowFullAutoAsksAHuman(t *testing.T) {
-	g, rv := fullAutoGates("api")
-	highClass(&g)
-	g.Audit, g.Policy.MergeRule = &AuditResult{Verdict: AuditClear}, policy.MergeHuman
-	want := []string{"the project's merge rule is human", "risk class high: the audit must pass for a merge without a human"}
-	if ok, _, unmet := AutoMerge(g, rv, "api"); ok || !slices.Equal(unmet, want) {
-		t.Fatalf("ok %v, unmet %q", ok, unmet)
-	}
-}
-
-func TestAForbiddenChangeAlwaysAsksAHuman(t *testing.T) {
-	g, rv := fullAutoGates("api")
-	g.Audit = &AuditResult{Verdict: AuditClear}
-	for class, outcome := range map[string][2]string{"forbidden": {policy.OutcomeForbidden, "is forbidden to agents"}, "migration": {policy.OutcomeRequiresApproval, "needs a human's approval"}} {
-		g.Policy.Class, g.Policy.Outcome = class, outcome[0]
-		want := []string{"risk class " + class + " " + outcome[1]}
-		if ok, _, unmet := AutoMerge(g, rv, "api"); ok || !slices.Equal(unmet, want) {
-			t.Fatalf("%s: ok %v, unmet %q", class, ok, unmet)
-		}
-	}
-}
-
-// A diff touching check, the criteria runner's entry point, is class
-// runner above class high, and asks a person at full auto with a clean
-// audit: it takes no merge on the audit as class high does.
-func TestARunnerChangeAlwaysAsksAHuman(t *testing.T) {
+// At full auto a roll, a revert, a template update and a schema copy merge
+// on their own rules, class high needs a clean audit, and forbidden,
+// migration, runner and unreproduced changes ask a human.
+func TestAutoMergeAtFullAuto(t *testing.T) {
 	yaml := strings.Replace(testPolicyYAML, "    - {name: high,", "    - {name: runner, outcome: requires_approval}\n    - {name: high,", 1)
 	yaml = strings.Replace(yaml, "    - {class: high,", "    - {class: runner, paths: [check, scripts/pg-test.sh]}\n    - {class: high,", 1)
-	c := testTree(yaml).Document.Risk.Classify([]string{"check", "go.mod"}, 2)
-	if c.Class.Name != "runner" || c.Class.Outcome != policy.OutcomeRequiresApproval || !slices.Equal(c.Paths, []string{"check"}) {
-		t.Fatalf("Classify = %+v, want class runner, requires_approval, on check", c)
+	runner := testTree(yaml).Document.Risk.Classify([]string{"check", "go.mod"}, 2)
+	if runner.Class.Name != "runner" || runner.Class.Outcome != policy.OutcomeRequiresApproval || !slices.Equal(runner.Paths, []string{"check"}) {
+		t.Fatalf("Classify = %+v, want class runner, requires_approval, on check", runner)
 	}
-	g, rv := fullAutoGates("api")
-	g.Policy.Class, g.Policy.Outcome, g.Audit = c.Class.Name, c.Class.Outcome, &AuditResult{Verdict: AuditClear}
-	want := []string{"risk class runner needs a human's approval"}
-	if ok, _, unmet := AutoMerge(g, rv, "api"); ok || !slices.Equal(unmet, want) {
-		t.Fatalf("ok %v, unmet %q, want %q", ok, unmet, want)
+	clear, findings := &AuditResult{Verdict: AuditClear}, &AuditResult{Verdict: AuditFindings}
+	class := func(name, outcome string, audit *AuditResult) func(*GateResults) {
+		return func(g *GateResults) { g.Policy.Class, g.Policy.Outcome, g.Audit = name, outcome, audit }
 	}
-}
-
-// A reproduction that ran but did not fail at the base proves nothing.
-func TestUnreproducedAtBaseProvesNothing(t *testing.T) {
-	g, rv := fullAutoGates("api")
-	g.Reproduction = ReproResult{Ran: true, Exit: 0, BaseExit: 0}
-	base := "not reproduced at base: the reproduction exited 0 before the fix, and the agent recorded no fault it fixed"
-	if ok, _, unmet := AutoMerge(g, rv, "api"); ok || !slices.Equal(unmet, []string{base}) {
-		t.Fatalf("ok %v, unmet %q", ok, unmet)
+	highAudit := "risk class high: the audit must pass for a merge without a human"
+	mechanical := func(g *GateResults) { highClass(g); g.Policy.OutsideK8s = []string{"a.go"} }
+	mechanicalRed := func(g *GateResults) { mechanical(g); g.ChecksPassed, g.Policy.MergeRule = false, policy.MergeHuman }
+	ruleAndChecks := []string{"the project's merge rule is human", "the checks did not run green"}
+	for _, tc := range []struct {
+		name, source string
+		mutate       func(*GateResults)
+		noReview     bool     // AutoMerge reads an empty review
+		unmet        []string // nil: it merges
+	}{
+		{name: "a roll", source: SourceRoll, noReview: true, mutate: func(g *GateResults) { highClass(g); g.Policy.Changed = 2 }},
+		{name: "a roll outside k8s/", source: SourceRoll, noReview: true, mutate: func(g *GateResults) { g.Policy.OutsideK8s = []string{"internal/x.go"} },
+			unmet: []string{"the roll changes paths outside k8s/: internal/x.go"}},
+		{name: "a revert", source: SourceRevert, noReview: true, mutate: mechanical},
+		{name: "a template update", source: SourceTemplateUpdate, noReview: true, mutate: mechanical},
+		{name: "a schema copy", source: SourceSchemaCopy, noReview: true, mutate: mechanical},
+		{name: "a red revert under the human rule", source: SourceRevert, noReview: true, mutate: mechanicalRed, unmet: ruleAndChecks},
+		{name: "a red template update under the human rule", source: SourceTemplateUpdate, noReview: true, mutate: mechanicalRed, unmet: ruleAndChecks},
+		{name: "a red schema copy under the human rule", source: SourceSchemaCopy, noReview: true, mutate: mechanicalRed, unmet: ruleAndChecks},
+		{name: "class high, the audit clear", mutate: func(g *GateResults) { highClass(g); g.Audit = clear }},
+		{name: "class high, no audit", mutate: highClass, unmet: []string{highAudit}},
+		{name: "class high, audit findings", mutate: func(g *GateResults) { highClass(g); g.Audit = findings }, unmet: []string{highAudit}},
+		{name: "class high below full auto", mutate: func(g *GateResults) { highClass(g); g.Audit, g.Policy.MergeRule = clear, policy.MergeHuman },
+			unmet: []string{"the project's merge rule is human", highAudit}},
+		{name: "class forbidden", mutate: class("forbidden", policy.OutcomeForbidden, clear), unmet: []string{"risk class forbidden is forbidden to agents"}},
+		{name: "class migration", mutate: class("migration", policy.OutcomeRequiresApproval, clear), unmet: []string{"risk class migration needs a human's approval"}},
+		{name: "class runner", mutate: class(runner.Class.Name, runner.Class.Outcome, clear), unmet: []string{"risk class runner needs a human's approval"}},
+		{name: "unreproduced at the base", mutate: func(g *GateResults) { g.Reproduction = ReproResult{Ran: true, Exit: 0, BaseExit: 0} },
+			unmet: []string{"not reproduced at base: the reproduction exited 0 before the fix, and the agent recorded no fault it fixed"}},
+	} {
+		source := cmp.Or(tc.source, "api")
+		g, rv := fullAutoGates(source)
+		if tc.noReview {
+			rv = Review{}
+		}
+		tc.mutate(&g)
+		if ok, _, unmet := AutoMerge(g, rv, source); ok != (tc.unmet == nil) || !slices.Equal(unmet, tc.unmet) {
+			t.Errorf("%s: ok %v, unmet %q, want %q", tc.name, ok, unmet, tc.unmet)
+		}
 	}
 }
 
