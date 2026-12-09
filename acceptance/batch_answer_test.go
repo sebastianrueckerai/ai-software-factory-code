@@ -892,6 +892,9 @@ func (s *accBatchStore) CasesOf(ctx context.Context, taskID string) ([]factoryd.
 func (s *accBatchStore) SetCaseFace(context.Context, int64, map[string]any) error {
 	return nil
 }
+func (s *accBatchStore) SetAskFace(context.Context, factoryd.Task, int64, map[string]any, map[string]any) error {
+	panic("unused")
+}
 
 func (s *accBatchStore) CaseSteps(ctx context.Context, caseID int64) ([]factoryd.CaseStep, error) {
 	panic("unused")
