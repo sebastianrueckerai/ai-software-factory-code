@@ -43,6 +43,8 @@ func SessionEnv(step string) ([]string, error) { return texts.sessionEnv(step) }
 func (c *catalog) session(step string, change policy.StepChange) (Profile, error) {
 	p, ok := c.profiles[step]
 	switch {
+	case c.err != nil:
+		return Profile{}, c.err
 	case !ok:
 		return Profile{}, fmt.Errorf("step %s has no profile: write internal/prompts/profiles/%s.yaml", step, step)
 	case len(p.Tools.Builtin) == 0:

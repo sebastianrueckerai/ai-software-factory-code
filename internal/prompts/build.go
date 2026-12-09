@@ -25,6 +25,9 @@ func (p Parts) Total() int { return p.Forms + p.Chunks + p.Paragraph + p.Facts }
 func Build(step string, facts any) (Prompt, error) { return texts.build(step, facts) }
 
 func (c *catalog) build(step string, facts any) (Prompt, error) {
+	if c.err != nil {
+		return Prompt{}, c.err
+	}
 	p, ok := c.profiles[step]
 	if !ok {
 		return Prompt{}, fmt.Errorf("step %s has no profile: write internal/prompts/profiles/%s.yaml", step, step)
