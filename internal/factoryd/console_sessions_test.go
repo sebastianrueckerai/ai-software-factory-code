@@ -47,10 +47,9 @@ func openConsoleToken(t *testing.T, sealedTok, idHash string) string {
 	return tok
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A row one
-// store writes reads back on another over the same table; an expired row
-// is refused and deleted by its read; last_seen moves at most once a
-// minute; the token update and the purge do their rows (roadmap 164).
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A row one store writes reads
+// back on another over the same table. An expired row is refused and deleted by its read.
+// last_seen moves at most once a minute. The token update and the purge do their rows.
 func TestPGStoreConsoleSessions(t *testing.T) {
 	s, ctx := consoleSessionStore(t), context.Background()
 	// the id_hash is the SHA-256 hex of a cookie id, as the console stores
@@ -183,11 +182,9 @@ func TestPGStoreConsoleSessions(t *testing.T) {
 	}
 }
 
-// TestPGStoreConsoleSessionColumnTypes pins what the driver gives back for
-// the columns of console_sessions, which decides how a touch must be
-// guarded: a timestamptz comes back as Go's local wall clock of the instant
-// Postgres stored, to the microsecond, so a comparison of a read value with
-// the column is exact while a comparison with a second clock is not.
+// Pins what the driver gives back for console_sessions' columns, which decides how a touch
+// must be guarded: a timestamptz comes back as Go's local wall clock of the stored instant,
+// so a comparison with the column is exact while one with a second clock is not.
 func TestPGStoreConsoleSessionColumnTypes(t *testing.T) {
 	s, ctx := consoleSessionStore(t), context.Background()
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte("column-types")))

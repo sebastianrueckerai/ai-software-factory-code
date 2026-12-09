@@ -42,10 +42,8 @@ func checkinClockRun(t *testing.T, pinned bool) *workflowHarness {
 	return h
 }
 
-// Every session here takes one minute of the workflow's clock. The second
-// one's check-in took 40 seconds of it, which is no agent time: the card
-// has used 1m after s1, 1m + (1m - 40s) = 1m20s after s2 and 2m20s after s3.
-// A run from before the change counts the whole minute: 1m, 2m, 3m.
+// A session's check-in time is no agent time. The card's used time counts the session's minute
+// less its check-in, and a run from before the change counts the whole minute.
 func TestWorkflowCheckinTimeIsNoAgentTime(t *testing.T) {
 	for name, tc := range map[string]struct {
 		pinned bool
@@ -84,10 +82,8 @@ func TestWorkflowSessionWithACheckinGetsTheCheckinsTimeOnTop(t *testing.T) {
 	}
 }
 
-// The deadline moves out by what a start check-in took, never by more than
-// the extra the workflow gave: a 10 minute check-in against 30 minutes of
-// extra moves it 10 minutes, a 45 minute one (cut by its own cap, but
-// recorded long) 30, and a session with no extra or no check-in none.
+// The deadline moves out by what a start check-in took, never by more than the extra the workflow
+// gave. A session with no extra or no check-in moves it none.
 func TestCheckinTookIsCappedByTheExtra(t *testing.T) {
 	rec := func(d time.Duration) *CheckInOutcome { return &CheckInOutcome{Record: &CheckInRecord{Duration: d}} }
 	for name, tc := range map[string]struct {
@@ -136,12 +132,8 @@ func (s *liveSpy) PutLiveSession(ctx context.Context, l LiveSession) error {
 	return s.Store.PutLiveSession(ctx, l)
 }
 
-// A session whose card has one second of agent time left opens with a check-in
-// that takes 1.5s. With the extra time the workflow gives such a session
-// the check-in is cut at its policy cap, not at the card's second: it answers,
-// and the live row's deadline moves out by the check-in's time. A session
-// with no extra (a run from before the change) cuts the check-in at the
-// second its deadline leaves, and it stops at its time cap.
+// A session whose card has little agent time left still answers its check-in, which is cut at its
+// policy cap, and the deadline moves out by the check-in's time. With no extra the check-in is cut at the deadline.
 func TestRunSessionCheckinTakesNoTimeOfTheSession(t *testing.T) {
 	for name, tc := range map[string]struct {
 		extra     time.Duration
@@ -185,16 +177,8 @@ func TestRunSessionCheckinTakesNoTimeOfTheSession(t *testing.T) {
 	}
 }
 
-// The window of a session's activity is the card's remaining time, the raise
-// headroom and the grace, and for the session that opens with a check-in the
-// 30m extra on top of them. A session's worth is 5m in each: a quarter of
-// the 20m cap before s1, and the floor after (1m over s1, 1m20s or 2m over
-// two), so the headroom is 25m. With the 20m cap, s1 gets 20m + 25m + 2m =
-// 47m. After s1's minute the card has 19m left: s2 gets 19m + 30m + 25m +
-// 2m = 76m, and a run from before the check-in change 19m + 25m + 2m = 46m.
-// s2 used 1m less its check-in's 40s, so the card has used 1m20s and s3 gets
-// 18m40s + 25m + 2m = 45m40s; before the change it has used 2m and s3 gets
-// 18m + 25m + 2m = 45m.
+// The window of a session's activity is the card's remaining time, the raise headroom and the
+// grace, plus the check-in extra for a session that opens with a check-in.
 func TestWorkflowSessionWindowCarriesTheCheckinExtra(t *testing.T) {
 	for name, tc := range map[string]struct {
 		pinned bool

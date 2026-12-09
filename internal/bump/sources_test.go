@@ -133,12 +133,9 @@ func TestPGDGServesEachPackagesVersionsInOrder(t *testing.T) {
 	}
 }
 
-// vuln.go.dev rebuilds the zip under one modified time of its index with
-// its entries in another order, other bytes: a modified time no newer than
-// the pin's keeps the pin and the zip is not fetched. A new version is the
-// modified time inside the zip the program hashed, even when the zip lags
-// the index, and the first 12 hex digits of its sha256, so it names those
-// bytes alone.
+// vuln.go.dev rebuilds the zip under one modified time of its index with other bytes. A
+// time no newer than the pin's keeps the pin and fetches no zip. A new version is the time
+// inside the zip plus the first 12 hex digits of its sha256, so it names those bytes alone.
 func TestVulnDBNamesTheZipItHashes(t *testing.T) {
 	const stored = "217647abd48cf32d8df308fe5fa58cfac42aad05190c0dc36ee3f7639ba0e4df"
 	zip1556 := vulnZip(t, "2026-11-24T15:56:00Z", "index/db.json", "index/modules.json", "index/vulns.json")

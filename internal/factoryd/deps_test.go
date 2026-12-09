@@ -111,9 +111,8 @@ func depsConfig() *TaskConfig {
 		Stages: testStages(), Queue: policy.QueueProject, Dependencies: &policy.Dependencies{WaitUntil: "done", OnFailed: "human"}}
 }
 
-// The card waits on #3 and #5; #3's end leaves it waiting, #5's starts
-// it: the wait costs no session, and the first session begins after the
-// second dep_ended.
+// A card that waits on two dependencies stays waiting after the first ends and starts after the
+// second. The wait costs no session, and the first session begins after the second dep_ended.
 func TestWaitStartsWhenDepsDone(t *testing.T) {
 	t.Run("workflow", func(t *testing.T) {
 		h := newWorkflowHarness(t)
@@ -411,11 +410,9 @@ func TestClosedDependencyOpensCard(t *testing.T) {
 	})
 }
 
-// The activity names the first dependency that failed and has no
-// replacement: #3 of the failed #3 and #4, then #4 once #3 is replaced,
-// then none once both are, each replacement waited on in its place. An
-// edge to #3 added after its retry names it no more. A closed #2 beside a
-// failed #6 sets both Ended and Failed.
+// The activity names the first dependency that failed and has no replacement, then the next once
+// that one is replaced. An edge added after a retry does not name the replaced dependency, and a
+// closed dependency beside a failed one sets both Ended and Failed.
 func TestDependenciesNamesTheFirstFailedOne(t *testing.T) {
 	ctx := context.Background()
 	card := Task{ID: "t-c", Kind: "agent", Status: "waiting-deps", Track: "direct", Process: "spec", Repository: "sf/repo", IssueNumber: 7}
@@ -486,10 +483,8 @@ func TestDependenciesNamesTheFirstFailedOne(t *testing.T) {
 	}
 }
 
-// The heal pass signals dep_ended to a waiting card whose wait would end
-// (every dependency done, or one ended closed), not to one still waiting,
-// a failed dependency's included, and starts the workflow of every
-// waiting card.
+// The heal pass signals dep_ended to a waiting card whose wait would end, and not to one still
+// waiting. It starts the workflow of every waiting card.
 func TestHealSignalsWaitingCards(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -537,10 +532,9 @@ func TestNoDepsNoWait(t *testing.T) {
 	}
 }
 
-// Item 119: a dependency that failed keeps the card waiting, with no human
-// card, until the failed card is retried; one closed ends the wait. A card
-// a human was asked about a failed dependency before (a healed run in
-// waiting-human) goes back to the wait.
+// A dependency that failed keeps the card waiting, with no human card, until the failed card is
+// retried, and a closed one ends the wait. A card a human was asked about before goes back to the
+// wait.
 func TestFailedDependencyKeepsTheCardWaiting(t *testing.T) {
 	for _, status := range []string{"queued", "waiting-human"} {
 		t.Run(status, func(t *testing.T) {
@@ -620,13 +614,9 @@ func newRetryRig(t *testing.T) (*Runner, *fakeStore, *fakeObjectStore, *planForg
 	return r, store, objects, fj, wf
 }
 
-// Item 119: the retry of failed card A files its replacement A' (the same
-// plan, key, process, priority, author and base, queued on the direct
-// track with the project's direct class, its text opening "Continues
-// #5." and ending with A's reason) on a new issue labelled as fileChildren labels a
-// card, takes A's key, its dependencies and its dependents, copies its
-// branch, starts it, wakes the dependents, and closes A's issue as the
-// bot, recorded.
+// Retrying failed card A files its replacement with A's plan, key, process, priority, author and
+// base on a new issue. It takes A's key, dependencies and dependents, copies its branch, starts it,
+// wakes the dependents and closes A's issue as the bot.
 func TestRetryCardKeepsThePlanPath(t *testing.T) {
 	const failed = "It failed: wall-clock cap reached"
 	for name, branch := range map[string]bool{"branch": true, "no branch": false} {
@@ -720,10 +710,9 @@ func TestRetryCardKeepsTheImageAndTheRung(t *testing.T) {
 	}
 }
 
-// A failed card outside a plan is retried as a plan card is: its
-// replacement keeps its source, with no parent and no key, takes its
-// dependencies and its dependents, and the failed card's issue closes. A
-// second retry is refused and acts on nothing.
+// A failed card outside a plan is retried as a plan card is: its replacement keeps its source and
+// takes its dependencies and dependents. The failed card's issue closes, and a second retry is
+// refused and acts on nothing.
 func TestRetryCardReplacesADirectCardOnce(t *testing.T) {
 	const objective = "Fix the redirect loop\n\nThe redirect loops."
 	ctx := context.Background()
@@ -777,11 +766,9 @@ func TestRetryCardReplacesADirectCardOnce(t *testing.T) {
 	}
 }
 
-// A card retried once, a card that did not fail, and a failed plan, report
-// task and card of the factory's own are refused, and nothing is filed.
-// A failed card cut into a successor is not retried: the successor holds
-// its work and its dependents, and the refusal names it; no replacement
-// is filed.
+// A card retried once, a card that did not fail, a failed plan, and a report task or factory card
+// are refused, and nothing is filed. A failed card cut into a successor is not retried, and the
+// refusal names the successor.
 func TestRetryRefusesACardCutIntoASuccessor(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, _ := newRetryRig(t)
@@ -802,10 +789,9 @@ func TestRetryRefusesACardCutIntoASuccessor(t *testing.T) {
 	}
 }
 
-// A failed successor that carries a plan card's key is retried as the
-// card would be: its replacement keeps the source, the plan and the key,
-// takes its dependents, and the plan reads the key through the
-// replacement, which its waits and its replans see.
+// A failed successor that carries a plan card's key is retried as the card would be. Its
+// replacement keeps the source, the plan and the key, takes its dependents, and the plan reads the
+// key through it.
 func TestRetryCardOfAPlanCardsSuccessor(t *testing.T) {
 	ctx := context.Background()
 	r, store, objects, _, _ := newRetryRig(t)
@@ -872,10 +858,9 @@ func TestRetryRefusedTwice(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). The
-// retry's rows, in one transaction, once: the failed card lets go of its
-// key, the replacement takes it, the failed card's dependencies and its
-// dependents; the plan's cards are those that hold a key.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). The retry's rows change in one
+// transaction, once. The failed card lets go of its key, and the replacement takes the key, the
+// dependencies and the dependents.
 func TestPGStoreRetryCard(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_retry", "")
@@ -983,10 +968,9 @@ func TestRetryFinishesAfterTheClientLeaves(t *testing.T) {
 	}
 }
 
-// A retry that stops at a failed Forgejo call after its transaction is
-// finished by the next Retry, which finds the replacement by its id: one
-// issue, B on the replacement, the branch copied once (a branch already
-// there is kept), #5 commented once and closed; a third Retry is refused.
+// A retry that stops at a failed Forgejo call after its transaction is finished by the next Retry,
+// which finds the replacement by its id. One issue is filed, the branch is copied once, the old
+// issue is commented once and closed, and a third Retry is refused.
 func TestRetryResumesAfterAFailedStep(t *testing.T) {
 	const replacement = "t-33198a8c2c69"
 	for name, fail := range map[string]func(*planForgejo){
@@ -1116,11 +1100,8 @@ func (b *racingBoard) RoundTrip(r *http.Request) (*http.Response, error) {
 	return res, nil
 }
 
-// Two presses that retry the same failed card at the same moment, as the
-// answers on two dependent cards' cases do, file one issue and start one
-// workflow: the second lands while the first sits between its commit and
-// its filing, finds the replacement present with no issue, and a press
-// holds the card's retry lock end to end, so it waits, then reads the
+// Two presses that retry the same failed card at the same moment file one issue and start one
+// workflow. A press holds the card's retry lock end to end, so the second waits and then reads the
 // first's retried step.
 func TestConcurrentRetriesFileOneIssue(t *testing.T) {
 	ctx := context.Background()
@@ -1327,10 +1308,9 @@ func TestContinuedCardResumesOnTheBranch(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). Every wait
-// of the plan's own cards on the cut card moves onto the plan, the
-// successor's that carries a key among them, and one a card already had
-// stays once; the card the cut card delegated keeps its wait.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). Every wait of the plan's own cards
+// on the cut card moves onto the plan. A wait a card already had stays once, and the card the cut
+// card delegated keeps its wait.
 func TestMoveDependents(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_move_deps", "")

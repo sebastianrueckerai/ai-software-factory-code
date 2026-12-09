@@ -12,17 +12,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). The
-// ask_anchors migration carries an old case's comment onto its face step:
-// a faced case keeps its one face at the face's time, so its human wait is
-// the same and a trusted comment written before the face answers nothing;
-// a case faced twice gets each face's comment from the ask row written with
-// that face, so a comment before the first face answers nothing and one
-// between the faces answers the first; a case with no face step gets one at
-// the time of the ask row that carried its comment. An ask row whose
-// comment is text, as 19 rows in production are, carries none and stops
-// nothing: it sits at the faces of cases 1 and 4, where an unguarded cast
-// would read it. A second run of the file changes nothing.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). The ask_anchors
+// migration carries an old case's comment onto its face step, so a comment written
+// before a face answers nothing. A second run changes nothing.
 func TestAskAnchorsMigrationCarriesTheCommentOntoTheFaceOfOldCases(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("pgx", schematest.DSN(t, "factoryd_ask_anchors"))

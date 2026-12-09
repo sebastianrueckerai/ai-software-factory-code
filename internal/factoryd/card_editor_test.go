@@ -215,9 +215,8 @@ func TestCardEditAnswerFaults(t *testing.T) {
 	}
 }
 
-// A case at the human gets its edit from one call booked on the project's
-// chat task, not the card; the facts carry the steps' findings and the
-// digest's head line, each effect lands on its choice's value in the
+// A case at the human gets its edit from one call booked on the project's chat task, not the
+// card. The facts carry the steps' findings, each effect lands on its choice's value in the
 // choices' order, and the edit holds the ask it read.
 func TestCardEditorEditsACaseOnTheJudgmentBudget(t *testing.T) {
 	var body []byte
@@ -425,11 +424,9 @@ func TestCardEditorMarksTerminalFailures(t *testing.T) {
 	}
 }
 
-// The edit rides the brief purpose, so the gateway takes it on the judgment
-// budget, and names the card's class, which the provider-limit hold holds
-// it under; a refusal marks the case with the gateway's decision and
-// reason. The next pass's refusal of the same kind, whose reason names
-// other figures, keeps the mark and records no second edit_failed.
+// The edit rides the brief purpose, so the gateway takes it on the judgment budget. A
+// refusal marks the case with the gateway's decision and reason, and the next pass's refusal
+// of the same kind keeps the mark and records no second edit_failed.
 func TestCardEditorMarksARefusal(t *testing.T) {
 	for _, tt := range []struct {
 		decision, message, mark string
@@ -708,12 +705,9 @@ func (c frozenChat) Call(ctx context.Context, taskID, alias string, in CheckinRe
 		&policy.Refusal{Decision: gateway.RefusedProviderLimit, Reason: "Usage limit reached for 5 hour", Until: c.until})
 }
 
-// The named refusal of a frozen class sets the case's wake and the pass
-// skips a case whose wake is ahead, so the edit waits at the wake and the
-// case-wake pass is the retry driver: one row per freeze, the wake at the
-// reset plus the margin, the pass waking the case then. A check-in inside
-// the same hold records "not run, the class is frozen until <reset>" and
-// raises no flag.
+// The named refusal of a frozen class sets the case's wake, and the pass skips a case whose
+// wake is ahead. The wake is the reset plus the margin, and the pass wakes the case then.
+// A check-in inside the same hold records that the class is frozen and raises no flag.
 func TestEditWakeAtReset(t *testing.T) {
 	g := newMonitorRig(t)
 	ctx := context.Background()

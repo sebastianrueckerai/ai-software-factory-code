@@ -47,11 +47,9 @@ func silentForge(t *testing.T) *Forgejo {
 	return &Forgejo{BaseURL: srv.URL, BotUser: "factory-agent"}
 }
 
-// factoryd's own human card waits out of sight for its face: it is written
-// in waiting-agent with no issue and no forge call, and its ask row is
-// marked held and carries the filing's labels, so its case opens on the
-// rungs, a human card's, where the chat's escalation opens at the human. A
-// second filing of its id is refused by name, with no forge call.
+// factoryd's own human card waits out of sight for its face: it is written in waiting-agent
+// with no issue and no forge call, and its ask row is held. A second filing of its id is
+// refused by name.
 func TestFactorydsHumanCardWaitsForItsFace(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -96,15 +94,9 @@ func TestOnlyTheChatAndTheCapsAskAtOnce(t *testing.T) {
 	}
 }
 
-// Rung 2 ends a card that waits for its face only once factoryd reads the
-// card's condition gone, from the fact its source's closer ends it on, and
-// never parks it out of sight. By hand, for card t-h on sf/r at commit
-// c2c2c2c2: each fact that stands refuses close, check_again, hold_wait
-// and dismiss with what stands; each that is gone lets them through; a
-// source with no check refuses them; a choice that works (rerun_again)
-// passes; go, a hand-over to an agent of a card its filer routed to a
-// human, is refused; a card at its face and the human's answer meet no
-// such gate.
+// Rung 2 ends a card that waits for its face only once factoryd reads the card's condition
+// gone. A fact that stands refuses close, check_again, hold_wait and dismiss, a gone fact
+// lets them through, and go on a card its filer routed to a human is refused.
 func TestAHeldCardsChoiceEndsItOnlyOnceItsConditionIsGone(t *testing.T) {
 	ctx := context.Background()
 	up := func(choice string) string {
@@ -229,10 +221,8 @@ func TestAFaceTakesOnTheIssueAFailedFaceLeft(t *testing.T) {
 	}
 }
 
-// The issue a face files lists the face's answers by the labels the card
-// shows, and its recommendation names one of them: the held question's own
-// label of its close, "Fixed, close", gives way to the face's "End the
-// card" in the list, where the recommendation finds it.
+// The issue a face files lists the face's answers by the labels the card shows. The held
+// question's own close label gives way to "End the card", where the recommendation finds it.
 func TestAFacesIssueListsTheLabelsItRecommendsBy(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -260,12 +250,8 @@ func TestAFacesIssueListsTheLabelsItRecommendsBy(t *testing.T) {
 	}
 }
 
-// A freeze card's close record off its issue (comment_id 0) is the card's
-// earlier end, not the close of a card that had no issue. The watcher's
-// reopen confirms such a record (ReopenFreezeCard); this one is not
-// confirmed, as a record a reopen left before that change. The heal pass
-// lists no row of a freeze card, so it leaves the card's issue open and
-// the card waiting, and calls Forgejo for neither issue.
+// A freeze card's close record with comment_id 0 is the card's earlier end, and the watcher's
+// reopen does not confirm it. The heal pass leaves the card's issue open and the card waiting.
 func TestTheHealLeavesAFreezeCardsForgottenCloseOffItsIssue(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()

@@ -138,13 +138,9 @@ func within(n, stop *html.Node, match func(*html.Node) bool) bool {
 // title or a why line: an ellipsis, a line clamp, a line that never wraps.
 var faceCutting = regexp.MustCompile(`text-overflow:\s*ellipsis|line-clamp|white-space:\s*nowrap`)
 
-// Every small card of the gallery meets the face contract: its title at
-// most 70 runes, an ask's at most 110 (the ask limit), and never cut; a
-// why line unless it is finished, a human's bare issue or a routine,
-// whose file holds no why line; its place when it belongs to a plan; why
-// it waits when it is queued; at most 300 characters of prose; at most
-// one button that acts and no field; every #N a link but its own number;
-// none of the factory's own machinery.
+// Every small card of the gallery meets the face contract: a title and ask within their limits and
+// never cut, a why line unless finished, its plan place, at most one acting button and no field,
+// every issue number a link but its own, and none of the factory's machinery.
 func TestEverySmallCardMeetsTheContract(t *testing.T) {
 	css, err := os.ReadFile("static/console.css")
 	if err != nil {
@@ -320,11 +316,9 @@ func smallCard(t *testing.T, r *rig, ck *http.Cookie, id string) string {
 	return faceOf(t, body, id)
 }
 
-// A face's one button is the suggested answer: on #2004 at its budget
-// floor the factory agent's successor, which posts the answer on its case
-// at once; beside it who suggests it and the count of the others. A
-// suggested answer with a field holds no button: its label opens the card
-// with that answer's fields open.
+// A face's one button is the suggested answer: at its budget floor, the factory agent's successor,
+// which posts the answer on its case at once, beside who suggests it and the count of the others. A
+// suggested answer with a field holds no button and opens the card.
 func TestTheSuggestedAnswerIsTheOneButton(t *testing.T) {
 	all := facefixtures.All()
 	i := slices.IndexFunc(all, func(fx facefixtures.Fixture) bool {
@@ -368,10 +362,9 @@ func TestTheSuggestedAnswerIsTheOneButton(t *testing.T) {
 	}
 }
 
-// A queued card names the card it waits for with its title and state; a
-// human's bare issue shows its title and its state, no why line and no
-// empty line; a merged card's state is where its chain stands, linked to
-// the run.
+// A queued card names the card it waits for with its title and state. A human's bare issue shows
+// its title and state with no why line, and a merged card's state is where its chain stands, linked
+// to the run.
 func TestTheFootSaysWhereACardStands(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -570,11 +563,9 @@ func TestAFactoryCardInDoneSaysWhyItClosed(t *testing.T) {
 	}
 }
 
-// Done holds the human lane's cards that ended in its window, in the one
-// order of finish with the agents' cards, and counts them: a card the
-// factory closed when its cause went says why, one a human answered reads
-// done, one a human closed its words. The page after a card, a find, the
-// agent's board read and its find list them too, the agent's in UTC.
+// Done holds the human lane's cards that ended in its window, in one order of finish with the
+// agents' cards, and counts them. A card the factory closed says why, one a human answered reads
+// done, and one a human closed shows its words. The agent's reads list them too.
 func TestDoneHoldsTheHumanLanesEndedCards(t *testing.T) {
 	const reason = "the month cap's count was reset at 07:30 UTC by sebastian"
 	moments := factoryd.Moments{{At: time.Date(2026, 11, 24, 7, 30, 32, 0, time.UTC), Layout: factoryd.LayoutClock}}

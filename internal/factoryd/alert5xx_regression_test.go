@@ -36,12 +36,9 @@ import (
 //
 //	cd /workspace/repo && go test ./internal/factoryd/ -run 'TestReproAlert5xxOnFactorydWithoutTheWiring|TestAlertIntakeWiresEveryInterfaceField' -count=1 -v
 
-// TestReproAlert5xxOnFactorydWithoutTheWiring replays the firing that set off
-// the alert against the unwired intake: one valid notification of the
-// restart-window rule posted to POST /webhooks/signoz served by an
-// AlertIntake whose literal names everything main.go's first one did except
-// Kube. It asserts the delivery answers 500 with a non-empty body and that no
-// panic escapes the handler.
+// One valid notification of the restart-window rule posted to the webhook of an
+// intake wired without Kube answers 500 with a non-empty body, and no panic
+// escapes the handler.
 func TestReproAlert5xxOnFactorydWithoutTheWiring(t *testing.T) {
 	forgejo, _ := newAlertForgejo(t)
 	in := &AlertIntake{User: "signoz", Password: "hook-pw",
@@ -109,22 +106,9 @@ func TestReproAlert5xxOnFactorydWithoutTheWiring(t *testing.T) {
 	}
 }
 
-// The same rule fired again on 2026-10-16T16:04:45Z, at 5.673758865248227:
-// exactly 8 of 141 requests on factoryd answered 5xx in its 5-minute
-// window. The eight were this webhook's own answers: a filing that fails
-// after its alerts row was written answered 500, and SigNoz redelivers a
-// 5xx notification — every redelivery re-failed the filing and answered
-// 500 again, each one another failed request on factoryd, until the burst
-// of retries alone crossed the rule's 5 % share: the alert pipeline
-// feeding the rule that watches it. The row, the dedupe key, is written
-// first with its task's id, so nothing is lost by accepting the delivery:
-// the sweep finishes the filing each minute, as a redelivery would. The
-// 5xx stays for a failure before the row (the project read, the insert),
-// whose only repair is SigNoz's redelivery.
-//
-// Reproduce in place:
-//
-//	cd /workspace/repo && go test ./internal/factoryd/ -run 'TestAlertIntakeHoldsAFailedFilingToNo5xxStorm' -count=1 -v
+// A filing that fails after its alerts row was written is accepted with a 200,
+// because a 5xx makes SigNoz redeliver and storm. The sweep finishes the filing,
+// and the 5xx stays for a failure before the row.
 func TestAlertIntakeHoldsAFailedFilingToNo5xxStorm(t *testing.T) {
 	r := newAlertRig(t)
 	flaky := &flakyBook{fakeStore: r.store, creates: 8}
@@ -176,22 +160,9 @@ func TestAlertIntakeHoldsAFailedFilingToNo5xxStorm(t *testing.T) {
 	}
 }
 
-// The same burst, one step further along the delivery: the failing call
-// sat after the row was written AND after its issue was filed — the
-// "fired again" comment on the running task's issue, or the resolve's
-// comment — where the accept above covered only a row without its issue.
-// SigNoz redelivered such a notification just the same: every redelivery
-// retried the comment, failed on the same blip, and answered 500 again,
-// another burst of 8 in 141 on this rule's share. The row is the
-// delivery's dedupe key on these paths too — the next delivery of the
-// firing posts the comment again, and the sweep finishes a resolve SigNoz
-// no longer lists — so the delivery is accepted and the 5xx stays only
-// for a failure before the row was written, whose only repair is SigNoz's
-// redelivery.
-//
-// Reproduce in place:
-//
-//	cd /workspace/repo && go test ./internal/factoryd/ -run TestAlertIntakeHoldsAFailingCommentToNo5xxStorm -count=1 -v
+// A failing comment on the running task's issue, or on a resolve, after the row
+// and issue exist, is accepted with a 200. The next delivery or the sweep
+// repeats it, and the 5xx stays for a failure before the row.
 func TestAlertIntakeHoldsAFailingCommentToNo5xxStorm(t *testing.T) {
 	// the fired-again comment: fp1's task runs, the alert fires anew and
 	// its comment blips

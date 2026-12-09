@@ -9,11 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// extend_form_drawer_only: a card that may extend shows no extend input on
-// its small card, the card with no case and the card whose case asks
-// alike; the opened card holds the one extend form with its inputs, among
-// the ask's answers where the case offers it, else among the other
-// actions.
+// A card that may extend shows no extend input on its small card, with a case or without. The
+// opened card holds the one extend form, among the ask's answers where the case offers it, else
+// among the other actions.
 func TestProofExtendFormOffTheAskingFace(t *testing.T) {
 	r := newRig(t)
 	r.openCases = map[string][]factoryd.Case{}

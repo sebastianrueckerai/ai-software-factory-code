@@ -9,12 +9,9 @@ import (
 	"time"
 )
 
-// TestDivideConquerHoldFacts records what a repository's holds cost, each
-// with the instant it began: the first hold starts at the plans' first
-// merge and ends naturally; the next ends by Deploy now, whose clock
-// restart opens a third, still-active interval. The facts carry
-// fractional timestamps and hours precisely, and a project whose CI
-// never asks /release is not held at all.
+// A repository's holds are recorded with the instant each began: the first starts at the plans'
+// first merge and ends naturally. The next ends by Deploy now, whose restart opens a third active
+// interval. A project whose CI never asks /release is not held at all.
 func TestDivideConquerHoldFacts(t *testing.T) {
 	ctx := context.Background()
 	f := &chainForgejo{runs: map[string][]map[string]any{demoRepo: {pushRun(21, demoCommit, "success")}},
@@ -75,11 +72,9 @@ func TestDivideConquerHoldFacts(t *testing.T) {
 	}
 }
 
-// TestDivideConquerHoldRetries keeps one fact per actual hold through
-// the public paths alone: repeated passes over overlapping open plans
-// run one clock, a pass that finds a hold already ended writes no
-// second row, and each new hold or Deploy now restart is its own
-// interval, however often passes and presses repeat.
+// One fact is kept per actual hold through the public paths alone, however often passes and presses
+// repeat. A pass that finds a hold already ended writes no second row, and each new hold or Deploy
+// now restart is its own interval.
 func TestDivideConquerHoldRetries(t *testing.T) {
 	ctx := context.Background()
 	f := &chainForgejo{runs: map[string][]map[string]any{demoRepo: {pushRun(21, demoCommit, "success")}},
@@ -149,15 +144,9 @@ func TestDivideConquerHoldRetries(t *testing.T) {
 	}
 }
 
-// TestReleaseKeeperHoldFactRetry holds the durability boundary of the
-// hold's fact: the production_released row and the releases change it
-// records land together, and a write the store refuses is returned,
-// never logged away. A pass whose write was refused ends nothing — the
-// hold stands — and the next pass, minutes later, ends it then: one
-// row, its end and hours the retry's. A press whose write was refused
-// changes nothing — no commit, the clock keeps running — and the next
-// press lands its own interval once, its hours, commit, decider, actor
-// and via those of the press that took effect.
+// The production_released row and the releases change land together, and a write the store refuses
+// is returned, never logged away. A refused pass ends nothing and the next pass ends it, and a
+// refused press changes nothing and the next press lands its own interval once.
 func TestReleaseKeeperHoldFactRetry(t *testing.T) {
 	ctx := context.Background()
 	f := &chainForgejo{runs: map[string][]map[string]any{demoRepo: {pushRun(21, demoCommit, "success")}},

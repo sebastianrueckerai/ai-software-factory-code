@@ -175,11 +175,9 @@ func TestEveryAgentNamesItsSteps(t *testing.T) {
 	}
 }
 
-// A harness agent's words no profile made are its system text and its
-// harness's own tools less its standing text; the tool words are the
-// gateway's tools'. A direct agent's request is all its builders', and
-// every tool on its wire counts as a tool. A tool's words are its
-// description's and its parameters' descriptions'.
+// A harness agent's words no profile made are its system text and its harness's own tools less
+// its standing text. A direct agent's request is all its builders', and every tool on its wire
+// counts. A tool's words are its description's and its parameters' descriptions'.
 func TestWireWordsSplitTheHarnessFromTheTools(t *testing.T) {
 	b, err := agentdoc.ParseBody([]byte(`{"messages":[{"role":"system","content":"one two three four five"},{"role":"user","content":"six seven"}],` +
 		`"tools":[{"type":"function","function":{"name":"bash","description":"runs a command","parameters":{"properties":{"command":{"description":"the command to run"}}}}},` +
@@ -195,13 +193,9 @@ func TestWireWordsSplitTheHarnessFromTheTools(t *testing.T) {
 	}
 }
 
-// The project agent's row counts the tools on the wire and behind
-// tool_schema. The fixture's human writes the project and approves
-// nothing, so of the 46 core tools retry, approve_merge and answer_criteria
-// are not offered: the 43 core tools of the capture's role and
-// tool_schema, 44 on the wire. Of the 32 rare tools promote_resource,
-// invite, github_export, github_sync, replan, set_pool, set_autonomy,
-// routine_write and routine_delete are not: 23 behind.
+// The project agent's row counts the tools on the wire and behind tool_schema. The fixture's
+// human approves nothing, so the core tools its role is not offered drop out of the count, and
+// so do the rare tools it is not offered, leaving 43 core, 44 on the wire and 23 behind.
 func TestIndexPrintsToolTiers(t *testing.T) {
 	_, _, rec, spans := captureAgent(t, "project-agent")
 	row, err := rowOf(*agentByID("project-agent"), rec, spans)

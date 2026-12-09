@@ -31,11 +31,8 @@ func masked(t *testing.T, name, text string) {
 	}
 }
 
-// A check-in that fails is the factory's own failure, and its stop's kind
-// names its cause: a cap on time is checkin_time_cap, a cap on calls
-// checkin_call_cap and an answer it could not give readably
-// checkin_unreadable. None is spend_above_policy, which only the budget's
-// share is.
+// A check-in that fails is the factory's own failure, and its stop's kind names its cause:
+// checkin_time_cap, checkin_call_cap or checkin_unreadable. None is spend_above_policy.
 func TestCheckinFailureKindsNameTheirCause(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-1"}
 	t.Run("time cap", func(t *testing.T) {
@@ -61,10 +58,8 @@ func TestCheckinFailureKindsNameTheirCause(t *testing.T) {
 	})
 }
 
-// A model call that fails after the cap ran out is the time cap's stop,
-// not a refusal: the call's error stays out of the stop, and a refused call
-// inside the cap hands over with no note and masks the credentials its
-// error carries.
+// A model call that fails after the cap ran out is the time cap's stop. A refused call
+// inside the cap hands over with no note and masks the credentials its error carries.
 func TestCheckinCallErrorCases(t *testing.T) {
 	ask := &CheckInAsk{Moment: CheckInGate, ParentSession: "s-1"}
 	t.Run("error past the cap", func(t *testing.T) {
@@ -183,10 +178,8 @@ func TestWorkflowCheckinCapStopsAnswerBuysTheSession(t *testing.T) {
 	}
 }
 
-// A run restarted on a card waiting at the repeat ask of a check-in's stop
-// (the restart that produced no new commit), the budget's share or a
-// failed check-in's cap, with its pull request open verifies the open
-// head: no session is bought.
+// A run restarted on a card waiting at the repeat ask of a check-in's stop, with its pull
+// request open, verifies the open head and buys no session.
 func TestWorkflowHealedCheckinRepeatAskVerifiesTheOpenHead(t *testing.T) {
 	for label, kind := range map[string]CaseKind{CheckSpend: CaseCheckinShare, CheckTimeCap: CaseCheckinFailed, CheckCallCap: CaseCheckinFailed} {
 		t.Run(label, func(t *testing.T) {
@@ -212,11 +205,9 @@ func TestWorkflowHealedCheckinRepeatAskVerifiesTheOpenHead(t *testing.T) {
 	}
 }
 
-// A second failed check-in at the same head keeps its own label and opens
-// the failed check-in's case again: never spend_above_policy, and never the
-// deadlock form, which says no reply can change a repeated failure of the
-// factory's own check-in. A restart that pushed nothing after a cap stop
-// is named as such under the cap's label.
+// A second failed check-in at the same head keeps its own label and opens the failed
+// check-in's case again, never spend_above_policy or the deadlock form. A restart that pushed
+// nothing after a cap stop is named as such under the cap's label.
 func TestWorkflowRepeatedFailedCheckinKeepsItsLabel(t *testing.T) {
 	for name, tc := range map[string]struct {
 		kind, stop string
@@ -308,11 +299,9 @@ func TestRepeatAskKeepsTheSpendLabelForTheOtherKinds(t *testing.T) {
 	}
 }
 
-// The face of a failed check-in's case says a reply starts a new attempt
-// with the comment as guidance. Drive the reply through the run: a card with
-// agent time left starts the session with the comment among its answers; a
-// card whose agent time is spent starts none from the reply alone, and asks
-// again at its agent-time cap.
+// The face of a failed check-in's case says a reply starts a new attempt with the comment
+// as guidance. A card with agent time left starts the session. A card whose agent time is
+// spent starts none and asks again at its agent-time cap.
 func TestFailedCheckinReplyStartsASession(t *testing.T) {
 	for name, tc := range map[string]struct {
 		took     time.Duration
@@ -345,11 +334,8 @@ func TestFailedCheckinReplyStartsASession(t *testing.T) {
 	}
 }
 
-// The face names what starts the attempt by the card's room: a reply where
-// a session fits, the cap or the floor the task asks next where none does, for
-// the stops whose reply buys a session. The facts are the run's rule: a
-// 7200 s cap, 3 sessions, and 300 s a session needs to start; no money
-// facts read as a budget that funds one.
+// The face names what starts the attempt by the card's room: a reply where a session fits,
+// the cap or the floor the task asks next where none does. No money facts read as a budget that funds one.
 func TestFailedStopFaceByAgentTime(t *testing.T) {
 	facts := func(attempts int, used float64) map[string]any {
 		return map[string]any{"attempts": attempts, "session_cap": 3, "agent_time_cap_s": 7200, "agent_time_s": used, "session_least_s": 300}
@@ -420,10 +406,9 @@ func TestFailedStopFaceByAgentTime(t *testing.T) {
 	}
 }
 
-// A findings stop, on an open pull request's head, names what moves the
-// card from its own face: with a session left, the three answers that change its limits or the review's
-// word; with its sessions used up or its budget short, the stop the task
-// asks next and every answer its face holds.
+// A findings stop on an open pull request's head names what moves the card from its own
+// face. With a session left it names the answers that change the limits or the review's word.
+// With none left it names the stop the task asks next.
 func TestFindingsStopNamesTheBoardsMoves(t *testing.T) {
 	facts := func(attempts int) map[string]any {
 		return map[string]any{"attempts": attempts, "session_cap": 3, "agent_time_cap_s": 7200, "agent_time_s": 600, "session_least_s": 300,
@@ -448,11 +433,8 @@ func TestFindingsStopNamesTheBoardsMoves(t *testing.T) {
 	}
 }
 
-// A reply during a cap's wait, the day's, the month's or the project's,
-// starts the next session sooner when the card has room, and starts none
-// when its agent time is spent, its last session ran or its own budget no
-// longer funds a session: the run asks that stop after the reply. The
-// wait's face says which. The capped session made calls, so it counts.
+// A reply during a cap's wait starts the next session sooner when the card has room, and
+// starts none when its agent time, sessions or budget are spent. The wait's face says which.
 func TestCapWaitReplyByAgentTime(t *testing.T) {
 	const project = "free headroom 0.000001 EUR (task 2.000000, day 12.000000, month 40.000000, project 0.000001); " +
 		"the project cap budget.month_eur in projects/linkshort.yaml is spent, and only a human resets its count in the console's status panel or raises it by a commit"
@@ -509,18 +491,9 @@ func TestCapWaitReplyByAgentTime(t *testing.T) {
 	}
 }
 
-// Every case kind's face against what a reply does, which the test named
-// in each row drives through the run (no test drives a row no trip
-// reaches: unreached says why). A kind whose reply buys a session names the
-// reply with room, the cap's Extend at the agent-time cap or the session
-// limit, and Add money with the budget short of a session, after the
-// wait on a day, month or project cap that binds first; a share
-// stop's with the pull request open takes its head through the gates
-// again; a plan's with its automatic session to come starts it; the gate's
-// reply runs the gate again; a dependency's starts the card anyway; the
-// deadlock's changes nothing while a session fits. The facts are the run's
-// rule: a 7200 s cap, 3 sessions, 300 s a session needs to start, and 0.30
-// EUR its opening.
+// Every case kind's face matches what a reply does, driven through the run for each row.
+// A kind whose reply buys a session names the reply, the cap's Extend or Add money as the
+// room requires. The other kinds name what their reply does instead.
 func TestEveryFaceMatchesWhatAReplyDoes(t *testing.T) {
 	const reply = "Reply on this issue to start a new attempt"
 	const none = "A reply alone starts no attempt"

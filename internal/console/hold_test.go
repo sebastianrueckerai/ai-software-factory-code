@@ -399,10 +399,8 @@ func TestHoldAskReplanNamesAFailedClose(t *testing.T) {
 	}
 }
 
-// The chat's answer of Deploy anyway on the held-production ask reaches Act
-// as rung 2's deploy_now where the chat runs its answers (autonomous), and
-// is a proposal the human confirms where it does not (manual): the console
-// never refuses it and never deploys itself.
+// The chat's answer of Deploy anyway on the held-production ask reaches Act as rung 2's deploy_now
+// where the chat runs its answers, and is a proposal the human confirms where it does not.
 func TestHoldAskDeployAnywayReachesActFromTheChat(t *testing.T) {
 	for _, level := range []string{policy.AutonomyAutonomous, policy.AutonomyManual} {
 		t.Run(level, func(t *testing.T) {

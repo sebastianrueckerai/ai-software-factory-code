@@ -12,12 +12,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Requires a disposable Postgres. The merge_case_policy_version migration
-// copies the policy version of a merge approval's spec into the facts of
-// its case opened before cases kept it: a case without it gains it beside
-// its other facts, a case that holds one keeps it, a case whose approval
-// spec carries none and a case of another kind stay as they are, no case
-// gains a null, and a second run changes nothing.
+// Requires a disposable Postgres. The migration copies a merge approval's spec policy version
+// into the facts of its older case. A case that holds one, a spec with none and another kind
+// stay as they are, no case gains a null, and a second run changes nothing.
 func TestMergeCasePolicyVersionMigrationCopiesTheSpecsVersionIntoOldCases(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("pgx", schematest.DSN(t, "factoryd_merge_case_policy_version"))

@@ -88,12 +88,9 @@ func waitEvent(t *testing.T, events <-chan string) string {
 	}
 }
 
-// A stop ends the turn in flight (the chat-stop plan): a press on a
-// thread with no turn, and a second press after one, change nothing; one
-// mid-answer stops the model call at once, the stream answers stopped and
-// ends, the thread keeps the answer so far as a row marked cut and the
-// stop row that names the member, a message that joined the stopped turn
-// stays unread, and one chat_stopped event lands on the project's feed.
+// A stop ends the turn in flight. A press on a thread with no turn, or a second press, changes
+// nothing. One mid-answer stops the model call at once, the thread keeps the answer so far as
+// a row marked cut plus the stop row, and one chat_stopped event lands on the project's feed.
 func TestChatStopEndsTheTurn(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -156,10 +153,8 @@ func TestChatStopEndsTheTurn(t *testing.T) {
 	equal(t, "event rows after the second press", r.events.count(), before+1)
 }
 
-// The rows a stop leaves read as the next turn's context does (the
-// chat-stop plan): the stop row, like a budget row's, never replays; the
-// cut answer stays; and a message the stop left unread starts with the
-// next turn of any kind, so its words reach the model first.
+// The rows a stop leaves read as the next turn's context does: the stop row never replays,
+// the cut answer stays, and a message the stop left unread starts the next turn of any kind.
 func TestChatStopRowsLeaveTheContext(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -196,13 +191,9 @@ func TestChatStopRowsLeaveTheContext(t *testing.T) {
 
 // The stop reaches a turn that has not run yet
 
-// The stop reaches a turn that has not run yet (the chat-stop plan): the
-// browser counts a turn busy from its POST, so a press while the turn
-// still waits — here for one of the project's parallel slots, three turns
-// holding them in slow model calls — stops it: the press lands its event,
-// the waiting turn's stream answers stopped and ends without a model
-// call, its message stays unanswered, and the thread holds its row and
-// the stop row that names the member.
+// The stop reaches a turn that has not run yet. A press while the turn waits for a model slot
+// lands its event, and the turn's stream answers stopped without a model call. Its message
+// stays unanswered, and the thread holds its row and the stop row.
 func TestChatStopEndsATurnThatStillWaits(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -280,12 +271,9 @@ func waitStored(t *testing.T, chat *fakeChat, thread int64, content string) {
 	t.Fatalf("the message %q never stored", content)
 }
 
-// A second press stops the thread's next waiting turn (the chat-stop
-// plan): with the thread's own turn waiting for one of the project's
-// model slots — three turns holding them in slow calls — a successor
-// message queues behind it, and two presses end both at once, each with
-// its stop row, the successor's message left for the thread's next turn,
-// and no model call for either.
+// A second press stops the thread's next waiting turn. With a turn waiting for a model slot
+// and a successor message queued behind it, two presses end both at once, each with its stop
+// row. The successor's message is left for the next turn, and no model call runs.
 func TestChatStopSecondPressStopsTheNextWaitingTurn(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ck, s := r.loggedIn(t)
@@ -463,11 +451,9 @@ func TestChatStopReachesThePressBeforeAMessageThatWaits(t *testing.T) {
 	}
 }
 
-// A turn whose every tool call is refused, round after round, ends at
-// refusedRounds: Act refuses the agent's proposal for its grounds five
-// times, the model is asked no sixth time, and the turn's last words say
-// why it stopped. A round whose call ran starts the count anew: four
-// refused rounds, one that ran and four more refused end no turn.
+// A turn whose every tool call is refused, round after round, ends at refusedRounds: the
+// model is asked no sixth time and the turn's last words say why. A round whose call ran
+// starts the count anew.
 func TestATurnEndsWhenItsRoundsAreAllRefused(t *testing.T) {
 	const grounds = `the note, which the human reads as the grounds of your proposal: The text holds "factory-chat", a name of the factory's own machinery. Say what it means for the reader.`
 	rounds := func(n int) [][]string {

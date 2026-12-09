@@ -38,10 +38,9 @@ const wantThinQuestion = "You screen issues before a coding agent starts on them
 	"A feature, a plan, a chore or a version bump is never thin, and neither is a fault report that names its cause, its error text or its place. " +
 	"Is this issue a thin fault report?"
 
-// A thin issue, the label model's yes at 0.9 over the default 0.7: the
-// check answers the fixed question to the author, with no chat call, and
-// its step keeps who said so. The question is the step's paragraph, yes
-// and no in that order, the state the card's issue.
+// A thin issue, the label model's yes at 0.9 over the default 0.7, gets the fixed question to the
+// author with no chat call, and its step keeps who said so. The question is the step's paragraph,
+// yes and no in that order, the state the card's issue.
 func TestThinIssueAsksTheAuthorOfAThinIssue(t *testing.T) {
 	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.9}`}}
 	card := sizingCard()

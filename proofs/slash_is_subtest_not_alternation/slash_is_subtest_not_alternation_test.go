@@ -95,10 +95,9 @@ func runCheck(t *testing.T, suite, name string) []struct {
 	return parsed.cases()
 }
 
-// A name narrowed by a slash narrows within its one test — only that
-// test's cases run, never another test's — and a piped name is no
-// alternation: a proof entry whose name holds a pipe runs no test at
-// all, so a pipe can never fan a run across many tests.
+// A name narrowed by a slash narrows within its one test, never another's. A piped name
+// is no alternation: a proof entry whose name holds a pipe runs no test, so a pipe never
+// fans a run across tests.
 func TestSlashIsSubtestNotAlternation(t *testing.T) {
 	for _, tc := range runCheck(t, "./internal/console", "TestRefusalNamesTheCount/one") {
 		if tc.Name != "TestRefusalNamesTheCount" && !strings.HasPrefix(tc.Name, "TestRefusalNamesTheCount/") {

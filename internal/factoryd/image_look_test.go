@@ -368,11 +368,9 @@ func briefLooks(t *testing.T) *lookEnv {
 	return e
 }
 
-// A card's brief carries the images of its issue and of the answers'
-// comments it is given, each looked at once: given only comment 6, which
-// holds none, comment 5 adds none, though the intake events hold it as an
-// answer. Its plan's card takes its parent's issue's images, as the
-// parent's looks described them.
+// A card's brief carries the images of its issue and of the answers' comments it is given,
+// each looked at once. A comment the card is not given adds none, and a plan's card takes its
+// parent's issue's images.
 func TestIssueImagesTakeTheAnswersAndTheParentsImages(t *testing.T) {
 	e := briefLooks(t)
 	ctx := context.Background()
@@ -418,10 +416,9 @@ func TestIssueImagesOfAScreeningAreTheCards(t *testing.T) {
 	}
 }
 
-// A look that gives no description names why: a refusal by its decision
-// and reason, a frozen class's with the reset and no answer for an
-// approver, a failed call, an empty answer. It is booked, so the next
-// brief within the hour looks no more.
+// A look that gives no description names why: a refusal's decision and reason, a frozen
+// class, a failed call or an empty answer. It is booked, so the next brief within the hour
+// looks no more.
 func TestIssueImagesBookALookWithoutADescription(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err     error

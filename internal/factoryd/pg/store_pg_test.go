@@ -27,14 +27,9 @@ func pgStore(t *testing.T, name, reset string) *PGStore {
 	return s
 }
 
-// A card holds no work slot while its approval waits for a human or it
-// waits on a dependency, and takes it again as it resumes: the approved
-// card back in a gate of its turn, the other through MarkStarted. The
-// slot reads the status, so the admission stamp keeps the first admission
-// through both waits, and a waiting card, admitted, takes no queue
-// reason. holdsSlot reads the same rule card by card, and the queue cap
-// counts only the queued cards not yet admitted: t-q and the fix-forward
-// card t-fix, whose queued and running rows hold no slot, two at every step.
+// A card holds no work slot while its approval waits for a human or it waits on a
+// dependency, and takes it again as it resumes. The admission stamp keeps the first
+// admission through both waits, holdsSlot reads the same rule, and the queue cap counts only unadmitted queued cards.
 func TestCountAdmittedFreesTheApprovalAndDependencyWaits(t *testing.T) {
 	for name, open := range pgStores {
 		t.Run(name, func(t *testing.T) {
@@ -134,10 +129,8 @@ func TestCountAdmittedFreesTheApprovalAndDependencyWaits(t *testing.T) {
 	}
 }
 
-// A re-filed issue can hold two cards, one final one live, since the
-// live-card index binds (repository, issue_number) to live cards alone:
-// the read prefers the live card, and once both are final the newest
-// answers.
+// A re-filed issue can hold a final and a live card. The read prefers the live card, and
+// once both are final the newest answers.
 func TestTaskByIssuePrefersTheLiveCard(t *testing.T) {
 	for name, open := range pgStores {
 		t.Run(name, func(t *testing.T) {
@@ -169,10 +162,9 @@ func TestTaskByIssuePrefersTheLiveCard(t *testing.T) {
 	}
 }
 
-// A parked card whose resumption the work bound holds back waits queued:
-// it holds no slot, is no never-started card (the pull never lists it),
-// keeps the time its wait began through every refresh, and lists oldest
-// resumption first. MarkStarted ends the wait.
+// A parked card whose resumption the work bound holds back waits queued with no slot.
+// It is no never-started card, keeps the time its wait began and lists oldest first.
+// MarkStarted ends the wait.
 func TestResumeWaitHoldsNoSlotAndListsOldestFirst(t *testing.T) {
 	for name, open := range pgStores {
 		t.Run(name, func(t *testing.T) {

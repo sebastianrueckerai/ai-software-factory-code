@@ -104,10 +104,8 @@ func TestKubeDeployments(t *testing.T) {
 	}
 }
 
-// KustomizationState reads the Ready condition's status and message and
-// the last applied revision: a Kustomization that applied once keeps its
-// revision while it fails, one that never applied has none, one without
-// a Ready condition reads "", and a missing Kustomization is ErrNotFound.
+// KustomizationState reads the Ready condition's status and message and the last applied revision. A
+// Kustomization that applied once keeps its revision while it fails, and a missing one is ErrNotFound.
 func TestKubeKustomizationState(t *testing.T) {
 	bodies := map[string]string{
 		"ready": `{"status":{"conditions":[{"type":"Ready","status":"True","reason":"ReconciliationSucceeded",
@@ -187,18 +185,8 @@ func TestKubeSuspendKustomization(t *testing.T) {
 	}
 }
 
-// FluxRollouts lists every Kustomization but the factory's own (it applies
-// a roll target's Deployment in the namespace asked), a project
-// environment's scoped to its namespace, and every HelmRelease with Flux's
-// Ready message. A Kustomization's rollout starts and settles at its
-// newest content's first reconcile; a reverted content keeps its old first
-// reconcile, so its rollout starts when the content before it last
-// reconciled and settles one interval later. A HelmRelease's runs from its
-// newest release's deploy until Ready reads True or False for its
-// generation, never before the deploy, and is Ready on True; Ready
-// Unknown, or a generation not observed yet, still runs, from Ready's turn
-// to Unknown when that is after the deploy: an upgrade in flight. An object Flux
-// never applied has none.
+// FluxRollouts lists every Kustomization but the factory's own, a project environment's scoped to its
+// namespace, and every HelmRelease with Flux's Ready message. Each rollout starts and settles by Flux's own reconcile and Ready times, and an object Flux never applied has none.
 func TestKubeFluxRollouts(t *testing.T) {
 	k := stubKube(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {

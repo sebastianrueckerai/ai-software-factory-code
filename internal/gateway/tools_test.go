@@ -466,11 +466,9 @@ func TestToolHoldCarriesTheSession(t *testing.T) {
 	}
 }
 
-// A session's paid tool call holds the gate reserve out of its card's
-// headroom as its model calls do; a call from no worker pod keeps the full
-// headroom. A card of 1.00 EUR with 0.60 spent has 0.40 free, the 0.40 EUR
-// default reserve takes it whole, and a scrape's hold of at least a cent no
-// longer fits: refused_budget naming the spent 0.60 and the held 0.40 EUR.
+// A session's paid tool call holds the gate reserve out of its card's headroom as its model
+// calls do, and a call from no worker pod keeps the full headroom. With the reserve taking
+// all of 0.40 EUR free, a scrape's hold no longer fits and is refused_budget.
 func TestAPaidToolCallHoldsTheGateReserveOut(t *testing.T) {
 	task := running("coder")
 	task.SpentEUR = 0.6
@@ -1173,11 +1171,9 @@ func proofIn(id, code string) map[string]any {
 		"code": code}
 }
 
-// file_proofs is the prover's filing in the session it runs in: a refused
-// one comes back with every finding and the filings left, the session goes
-// on; an accepted one stands; one whose run goes on says to call again,
-// and that the call ended a run of other tests. The audit counts the
-// findings and never quotes them.
+// file_proofs is the prover's filing in its session. A refused filing comes back with every
+// finding and the session goes on, an accepted one stands, and a run that goes on says to
+// call again. The audit counts the findings and never quotes them.
 func TestFileProofsTool(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	args := map[string]any{"proofs": []any{proofIn("size_bound", "package size_bound")}}
@@ -1289,12 +1285,9 @@ func TestFileProofsSchemaIsAPlainArray(t *testing.T) {
 	}
 }
 
-// A megapixel endpoint's input is bounded before the call: num_images x
-// ceil(megapixels per image, each side rounded up to a multiple of 64) must
-// fit max_megapixels (4). 4 x 2048x2048 = 4 x ceil(4.19) = 20 MP; 3 x
-// square_hd = 3 x ceil(1.05) = 6 MP; 4 x 1000x1000 is bounded as 4 x
-// ceil(1024x1024/1e6) = 8 MP; a key outside the allowlist (a source image,
-// a count alias, another size name) is refused.
+// A megapixel endpoint's input is bounded before the call: num_images x ceil(megapixels per
+// image, each side rounded up to a multiple of 64) must fit max_megapixels (4). A key outside
+// the allowlist is refused.
 func TestFalMegapixelInputBounded(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 20, MaxEUR: 0.5}))
 	for name, input := range map[string]map[string]any{
@@ -1335,11 +1328,9 @@ func TestFalMegapixelInputBounded(t *testing.T) {
 	}
 }
 
-// An endpoint that returns more than the bound anyway (2 x 2048x2048 = 10 MP
-// x 0.025 = 0.25) books that real cost against a hold of 4 MP x 0.025 =
-// 0.10, loudly audited; a fal cap of 0.3 then refuses the next call
-// (0.25 used + 0.10 held > 0.3), where booking the hold would have left
-// 0.10 + 0.10 inside it.
+// An endpoint that returns more than the bound anyway books that real cost against the
+// smaller hold, loudly audited. A fal cap then refuses the next call, where booking the hold
+// would have left it inside the cap.
 func TestFalOverBoundResponseBooksTheRealCost(t *testing.T) {
 	pv := toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2})
 	pv.Document.Classes["coder"].Tools[policy.ToolFal] = policy.ToolCap{MaxRequests: 5, MaxEUR: 0.3}
@@ -1378,10 +1369,8 @@ func TestFirecrawlCreditsOverHoldBookTheRealCost(t *testing.T) {
 	}
 }
 
-// A prediction still running after the wait is cancelled, the cancel
-// retried: two 500s, then it lands; predict_time 61.5 s x 0.0001 = 0.00615.
-// Replicate itself cancels 5 s before max_seconds (Cancel-After 85 s), and
-// the wait never outlasts that.
+// A prediction still running after the wait is cancelled and the cancel retried. Replicate
+// itself cancels 5 s before max_seconds, and the wait never outlasts that.
 func TestReplicateCancelRetriedAndBounded(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	e.providers.bodies["POST /v1/predictions"] = `{"id":"p1","status":"processing","output":null,"error":null,"metrics":{}}`
@@ -1657,13 +1646,9 @@ func (f *fakeDelegator) Delegate(ctx context.Context, taskID string, d Delegatio
 	return Delegated{Issue: 77, TaskID: "t-child"}, f.err
 }
 
-// The delegate tool hands the child card's brief to factoryd and tells
-// the agent where it went; the session goes on. Its schema gives the
-// brief's fields the filing door's three lines. A brief missing is refused
-// before the hand-over, and factoryd's refusal of the brief comes back as
-// the tool's refusal, its lines whole.
-// The planner's cards file with the brief's field lines at the fields, as
-// delegate's are, and the questions field with the ask form's one rule.
+// The delegate tool hands the child card's brief to factoryd and the session goes on. Its
+// schema gives the brief's fields the filing door's lines. A missing brief is refused before
+// the hand-over, and factoryd's refusal comes back whole. The planner's cards file the same way.
 func TestFileCardsDescribesItsFields(t *testing.T) {
 	b, err := json.Marshal(prompts.AnswerTool(reflect.TypeFor[answers.CardsAnswer]()).Parameters)
 	if err != nil {
@@ -2204,12 +2189,9 @@ func TestFactorydSessionBriefClient(t *testing.T) {
 	}
 }
 
-// A session's worker stores the text it gave its first model call on its
-// ServiceAccount token: as the task and the session the token names,
-// whatever the request's headers say. A token of no session's pod,
-// factoryd's shared bearer and an unidentified call store none; a text
-// past the model call's bound is refused whole, and one factoryd refuses
-// answers 502 with its reason.
+// A session's worker stores the text it gave its first model call as the task and session its
+// ServiceAccount token names. An unidentified call stores none, a text past the model call's
+// bound is refused whole, and one factoryd refuses answers 502 with its reason.
 func TestWorkerSessionBriefIsTheSessionsOwn(t *testing.T) {
 	old := maxBodyBytes
 	maxBodyBytes = 16
@@ -2255,10 +2237,9 @@ func TestWorkerSessionBriefIsTheSessionsOwn(t *testing.T) {
 	}
 }
 
-// A session's worker reads its card's brief on its ServiceAccount token:
-// the brief of the task the token names, whatever the request's headers
-// say. factoryd's shared bearer and an unidentified call read none, and a
-// brief factoryd cannot give answers 502 with its reason.
+// A session's worker reads the brief of the task its ServiceAccount token names, whatever
+// the request's headers say. An unidentified call reads none, and a brief factoryd cannot
+// give answers 502 with its reason.
 func TestWorkerBriefIsTheSessionsOwn(t *testing.T) {
 	for name, tc := range map[string]struct {
 		token, header string
@@ -2297,10 +2278,9 @@ func TestWorkerBriefIsTheSessionsOwn(t *testing.T) {
 	}
 }
 
-// file_screening takes the verdict object the answer type's schema allows:
-// a verdict outside clear and suspect is refused with the allowed values,
-// before factoryd sees it; a refusal of factoryd's comes back with its
-// findings; a stored verdict is the session's answer.
+// file_screening takes the verdict object the answer type's schema allows. A verdict outside
+// clear and suspect is refused before factoryd sees it, factoryd's refusal comes back with
+// its findings, and a stored verdict is the session's answer.
 func TestFileScreeningTool(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	text, isErr := e.call(t, policy.ToolFileScreening, map[string]any{"verdict": "maybe", "reasons": []any{}})
@@ -2326,10 +2306,9 @@ func TestFileScreeningTool(t *testing.T) {
 	}
 }
 
-// file_repro takes the reproduction object the answer type's schema
-// allows: a command past its bound is refused before factoryd sees it; a
-// refusal of factoryd's comes back with its findings; a stored filing
-// leaves the session going.
+// file_repro takes the reproduction object the answer type's schema allows. A command past
+// its bound is refused before factoryd sees it, factoryd's refusal comes back with its
+// findings, and a stored filing leaves the session going.
 func TestFileReproTool(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	text, isErr := e.call(t, policy.ToolFileRepro, map[string]any{"command": strings.Repeat("x", answers.MaxReproCommand+1)})
@@ -2379,10 +2358,8 @@ func TestFileMapRefusesMoreDirectoriesThanTheBound(t *testing.T) {
 	}
 }
 
-// The planner's five filing tools hand their answer over as filed, each with
-// the schema of its answer type: a stored part is the session's answer, a
-// refusal of a field's own rule in the schema (an enum, a required field, a
-// length, a count, a pattern) never reaches factoryd, and factoryd's
+// The planner's five filing tools hand their answer over as filed, each with the schema of
+// its answer type. A refusal of a field's own rule never reaches factoryd, and factoryd's
 // findings come back into the session.
 func TestPlannerFilingTools(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
@@ -2532,10 +2509,9 @@ func callManual(t *testing.T, session *mcp.ClientSession, args map[string]any) (
 	return res.Content[0].(*mcp.TextContent).Text, res.IsError
 }
 
-// The coding step's manual takes a topic: none is the list of topics,
-// factory the factory manual, a skill of the step the file's body under
-// its trigger line, audited as the session's read of it, and a topic of
-// another job is refused with the topics it may read.
+// The coding step's manual takes a topic: none lists the topics, a known one returns its
+// text, audited as the session's read, and a topic of another job is refused with the topics
+// it may read.
 func TestManualAnswersItsTopics(t *testing.T) {
 	session, store := manualSession(t, "coding", nil)
 	tool, schema := listedManual(t, session)

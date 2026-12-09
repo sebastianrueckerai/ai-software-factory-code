@@ -39,11 +39,9 @@ func scanLog(t *testing.T, ecos []string, findings []Finding) string {
 	return scanResult + "\n" + tarB64(t, map[string]string{"./inventory.json": string(i), "./scan.json": string(s)}, nil) + scanEnd + "\n"
 }
 
-// The scan copies the database of the ecosystem main's inventory names
-// into the store's copy of the day, scans main again against it, starts
-// the update routine for the unit that moves the fixed package, and files
-// one card for the finding no version fixes, which a second run of the
-// day does not file again.
+// The scan copies the inventory's database into the day's store copy and scans main
+// again, starts the update routine for the unit that moves a fixed package, and files one
+// card for a finding no version fixes, which a second run of the day does not file again.
 func TestScanPassStartsTheUpdateForAFixAndFilesACardForTheRest(t *testing.T) {
 	list := updated{units: []Move{{Group: "go", From: "1.26.10", To: "1.26.11"}, {Group: "node", From: "24", To: "25"}},
 		packages: map[string][]ScanPackage{"go": {{Ecosystem: "Go", Name: "stdlib"}}}}

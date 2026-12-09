@@ -87,10 +87,8 @@ func TestActiveThreadsListsProjectWide(t *testing.T) {
 	}
 }
 
-// Any project conversation opens read/write with its owner named: the
-// page renders another member's rows, a message posted there lands in
-// their thread while its actor is the writer, an ask in it settles from
-// wherever its answer lands, and its controls stay its owner's.
+// Any project conversation opens read/write with its owner named. The page renders another human's
+// rows, a message posted there lands in their thread, and its controls stay its owner's.
 func TestConversationReadAcrossMembers(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	ctx := t.Context()

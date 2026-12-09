@@ -43,10 +43,9 @@ func agentDocSections(b agentdoc.Body) []string {
 	return out
 }
 
-// Every direct agent drives the real client against the fake gateway,
-// every span it registers appears in the request that crossed the wire,
-// and its messages tile with no unlabelled byte: the capture is proven,
-// not assumed.
+// Every direct agent drives the real client against the fake gateway. Every span it
+// registers appears in the request that crossed the wire, and its messages tile with no
+// unlabeled byte.
 func TestAgentDocDirectCapturesEveryDirectAgent(t *testing.T) {
 	toolsByID := map[string]bool{}
 	for _, id := range AgentDocDirectIDs() {
@@ -117,12 +116,9 @@ func TestAgentDocDirectCapturesEveryDirectAgent(t *testing.T) {
 	}
 }
 
-// The supervisor-family agents call on the task's account forcing their
-// answer tool, with no response format, the plan namer and the follow's
-// liveness call on the small alias. The
-// check-ins call unstreamed with tools and no response format. The digest
-// streams on the small alias with a short answer, the look on the class's
-// vision alias with the operator's.
+// Each direct agent calls with its own envelope. The supervisor family forces its answer
+// tool with no response format, the check-ins call unstreamed with tools, and the digest
+// streams on the small alias. The look uses the class's vision alias.
 func TestAgentDocDirectEnvelope(t *testing.T) {
 	forcedModel := map[string]string{"plan-namer": policy.Small, "follow-liveness": policy.Small, "asked-question": policy.Small, "several-asks": policy.Small}
 	for _, id := range AgentDocDirectIDs() {
@@ -160,12 +156,9 @@ func TestAgentDocDirectEnvelope(t *testing.T) {
 	}
 }
 
-// Each capture sends what its real assembly sends: rung
-// 1's statement on the case opens with its problem and closes with the
-// calls left and the answer's due time beside the case's evidence tools,
-// the namer asks on the plan's facts, the session's digest and look carry
-// their doors' default asks and no system prompt, and the follow's
-// liveness call asks for one word.
+// Each capture sends what its real assembly sends. Rung 1's statement opens with its problem
+// and closes with the calls left and the due time, the namer asks on the plan's facts, and the
+// digest and look carry their doors' default asks and no system prompt.
 func TestAgentDocDirectMessages(t *testing.T) {
 	type message struct{ role, prefix, suffix string }
 	for id, want := range map[string]struct {
@@ -302,10 +295,8 @@ func TestAgentDocDirectIsDeterministic(t *testing.T) {
 	}
 }
 
-// Every fixture span carries PerCard — the card's own data — and the
-// fixed texts never, the profile's texts and the digest's wrapper around
-// the per-card file: fixed text every run carries under one code SHA,
-// policy and harness.
+// Every fixture span carries PerCard, the card's own data, and the fixed texts never.
+// Fixed text is what every run carries under one code SHA, policy and harness.
 func TestAgentDocSpansMarkExampleInput(t *testing.T) {
 	seen := func(spans []agentdoc.Span, where string) {
 		t.Helper()

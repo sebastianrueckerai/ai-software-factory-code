@@ -134,10 +134,9 @@ func TestForgejoRevokeAlreadyGone(t *testing.T) {
 	}
 }
 
-// SetIssueDependency reads the issue's dependencies first and leaves an
-// issue already as asked alone; else it adds or deletes the dependency as
-// the bot, the dependency named in the body, and takes Forgejo's 200 for
-// the delete as its swagger says.
+// SetIssueDependency reads the issue's dependencies first and leaves one already
+// as asked alone. Otherwise it adds or deletes the dependency as the bot, and
+// takes Forgejo's 200 for the delete.
 func TestForgejoSetIssueDependency(t *testing.T) {
 	deps := []int64{21}
 	var got []string
@@ -458,11 +457,9 @@ func TestForgejoEnsureForkRefusesAStranger(t *testing.T) {
 	}
 }
 
-// Finish deletes a finished task's branch on the fork; a branch already
-// gone (a retried Finish) is done, a refusal is not.
-// Forgejo 15 answers DELETE on a branch that does not exist with a 500, not
-// a 404, so a branch is looked up before it is deleted: never pushed means
-// nothing to do, and a retried Finish stays idempotent.
+// Finish deletes a finished task's branch on the fork. Forgejo 15 answers DELETE
+// on a missing branch with a 500, so the branch is looked up first: a gone branch
+// is done, and a refusal is not.
 func TestForgejoDeleteBranchIsIdempotent(t *testing.T) {
 	for name, tc := range map[string]struct {
 		getCode, deleteCode int
@@ -747,11 +744,9 @@ func servePage(w http.ResponseWriter, r *http.Request, per int, items ...string)
 	io.WriteString(w, "["+strings.Join(items[lo:min(lo+per, len(items))], ",")+"]")
 }
 
-// IssueClosedBy pages the closed issue's timeline for the last close
-// event's user: a reopened and re-closed issue names the last closer,
-// however few events a page holds. An open issue reads no timeline; a
-// closed one without a close event is an error, not a closer factoryd
-// would trust.
+// IssueClosedBy pages the closed issue's timeline for the last close event's user,
+// so a reopened and re-closed issue names the last closer. An open issue reads no
+// timeline, and a closed one without a close event is an error.
 func TestForgejoIssueClosedBy(t *testing.T) {
 	timeline := map[string][]string{
 		"7": {`{"type":"close","user":{"login":"mallory"},"created_at":"2026-11-01T08:00:00Z"}`, `{"type":"reopen","user":{"login":"sebastian"}}`,
@@ -897,15 +892,9 @@ func TestForgejoClosePullRequest(t *testing.T) {
 	}
 }
 
-// The trust gate trusts code writers only: members of the org's
-// teams with code write on the repository, and direct collaborators with
-// write. A collaborator's own permission is unreadable with a scoped
-// token, so a collaborator counts by being on the assignee list (write or
-// more on some unit), unless a team without code write could be what put
-// them there (Forgejo lists a read-only team's members as assignees
-// through its pull request read): then they fail closed. Team reads carry
-// the org-read token (a repository-limited token cannot hold
-// read:organization), repository reads the project's read token.
+// The trust gate trusts code writers only: org team members with code write and
+// direct collaborators with write. A collaborator who a read-only team could have
+// put on the assignee list fails closed. Team reads use the org-read token.
 func TestForgejoRepoWritersTrustsCodeWritersOnly(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		want := "token registrar"
@@ -1162,9 +1151,8 @@ func TestPullRequestFileDiffsPastEightMiBIsDiffTooLong(t *testing.T) {
 	}
 }
 
-// The one mapping from a project to factoryd's tokens: a factory
-// project's registration tokens, a seed project's seeded secrets as its
-// file names them; the bound: no seed project ever gets
+// The one mapping from a project to factoryd's tokens: a factory project's
+// registration tokens, a seed project's seeded secrets. No seed project ever gets
 // factory-projects' token, whatever its file says.
 func TestAccess(t *testing.T) {
 	f := &Forgejo{ProjectsToken: "projects-tok", Seeded: testSeeded}
@@ -1204,10 +1192,9 @@ func TestEnsureLabelsReportsWhatItCreated(t *testing.T) {
 	}
 }
 
-// JobLog asks for the log's last 1 MiB with a suffix Range, which
-// Forgejo's actions.Logs honours (http.ServeContent): a log past it
-// answers its tail, where the failed step's error stands, not its head.
-// A server that ignores the Range answers the head, which JobLog refuses.
+// JobLog asks for the log's last 1 MiB with a suffix Range, so a long log answers
+// its tail, where the failed step's error stands. A server that ignores the Range
+// answers the head, which JobLog refuses.
 func TestJobLogReadsTheTail(t *testing.T) {
 	// 40000 lines of 30 bytes, then the runner's line
 	head := strings.Repeat("2026-10-14T20:28:00Z filler 1\n", 40000)

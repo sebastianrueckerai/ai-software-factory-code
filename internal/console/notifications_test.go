@@ -50,10 +50,9 @@ func (f *fakeMessengerStore) SetNotifyLevel(_ context.Context, _, repository, le
 	return nil
 }
 
-// The notifications panel (roadmap 145): the member's connections and
-// the level per project, only the projects they read, with the derived
-// default where they set none. Without the messengers the panel and its
-// posts are not there.
+// The notifications panel shows the human's connections and the level per project, only the
+// projects they read, with the derived default where they set none. Without the messengers
+// the panel and its posts are not there.
 func TestNotificationsPanel(t *testing.T) {
 	r := newRig(t)
 	members(r)

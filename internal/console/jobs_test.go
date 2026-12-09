@@ -40,12 +40,9 @@ func testJobs(ran, dumped time.Time) []factoryd.CronJobState {
 	}
 }
 
-// The Resources page lists the cluster's jobs after the projects,
-// read-only: the schedule in words with the expression in its title, a
-// ScheduledBackup's without its seconds, each last run as a coarse age
-// with its full time in the title, never for none, and not reported for
-// the success a ScheduledBackup does not record. Without the port it has
-// no such section.
+// The Resources page lists the cluster's jobs after the projects, read-only. Each
+// shows its schedule in words and its last run as a coarse age. Without the port the
+// page has no such section.
 func TestResourcesPageListsTheClustersJobs(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)

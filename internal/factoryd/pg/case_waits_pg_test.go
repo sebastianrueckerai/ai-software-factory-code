@@ -14,10 +14,9 @@ var caseWaitStores = map[string]func(*testing.T) Store{
 	"postgres": func(t *testing.T) Store { return caseStore(t) },
 }
 
-// A live case whose wake passed is due, the oldest wake first, open or at
-// the human. One due in an hour, one with no wake, a resolved one and a
-// withdrawn one are not, and a cleared wake is no longer due. A rung other
-// than 0 to 3 is refused.
+// A live case whose wake passed is due, oldest wake first, open or at the human. A later,
+// absent, resolved or withdrawn wake is not due, nor is a cleared one. A rung outside 0 to
+// 3 is refused.
 func TestSetCaseWakeAndDueCases(t *testing.T) {
 	for name, open := range caseWaitStores {
 		t.Run(name, func(t *testing.T) {
@@ -94,12 +93,9 @@ func TestSetCaseWakeAndDueCases(t *testing.T) {
 	}
 }
 
-// An open case is rung 0's from its opening and takes the wake its opener
-// gives it: one opened with a wake at t0 reads rung 0 and is due at t0,
-// one opened with none reads rung 0 and is never due, and one the door
-// moves to the human after rung 2's hand-up is the human's, rung 3, with
-// no wake. A case opened at the human is refused: only the door moves it
-// there.
+// An open case is rung 0's from its opening and takes the wake its opener gives it, or is
+// never due with none. A case the door moves to the human after rung 2's hand-up is rung 3
+// with no wake. A case opened at the human is refused.
 func TestAnOpenedCaseIsRungZerosWithItsOpenersWake(t *testing.T) {
 	for name, open := range caseWaitStores {
 		t.Run(name, func(t *testing.T) {
@@ -153,11 +149,9 @@ func caseOf(t *testing.T, s Store, id int64) Case {
 	return c
 }
 
-// A step in progress past its due_at hands up and names its bound, the
-// due_at less its start: 35m, 1h30m and 2h, after the finding it carried.
-// A step with no due_at, one due later, one that ended and the steps of a
-// resolved and a withdrawn case are untouched, and an expired step is not
-// expired again. Step ids are unique across cases.
+// A step in progress past its due_at hands up and names its bound, the due_at less its
+// start, after its finding. Steps with no due_at, due later, ended or of a resolved or
+// withdrawn case are untouched, and an expired step is not expired again.
 func TestExpireStepsHandsUp(t *testing.T) {
 	for name, open := range caseWaitStores {
 		t.Run(name, func(t *testing.T) {

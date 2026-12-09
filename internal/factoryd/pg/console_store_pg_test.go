@@ -14,15 +14,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A card's change is live when a green run covers it (roadmap 297): the
-// run that carried its pull request exists and the newest green main run —
-// any row, the head row's status the run's own AND every required context —
-// sits at or after it, so a green run after its own red carry run deploys
-// it. The finished page holds a done card until then, and done cards are
-// final on the board. A card the chain names at no run is live only while
-// it finished before the chain began recording; a card without a pull
-// request has nothing to deploy. Requires a disposable Postgres
-// (FACTORYD_TEST_DATABASE_URL).
+// A card's change is live when a green run covers it: the newest green main run sits at or
+// after the run that carried its pull request. A card without a pull request has nothing
+// to deploy. Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestChainCoverageHoldsTheCard(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "pg_console_store", `TRUNCATE tasks, sessions, intake_events, chain_runs CASCADE`)
@@ -120,13 +114,9 @@ func TestChainCoverageHoldsTheCard(t *testing.T) {
 	}
 }
 
-// The board and the card's chain facts speak the forge's run numbers, not
-// the API ids the store keeps: a row with run_id 3356 and run_index 2260
-// projects ChainRun 2260, ChainFacts' runs read run_index too, and the
-// done card's cover comparison reads number against number — a green run
-// numbered 2259 against a carry of 2260 holds the card, one numbered 2260
-// covers it. A row without its number (0) projects 0, the board's "no
-// link". Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
+// The board and the card's chain facts speak the forge's run numbers, not the API ids the
+// store keeps. A row without its number projects 0. Requires a disposable Postgres
+// (FACTORYD_TEST_DATABASE_URL).
 func TestTheBoardSpeaksTheForgesRunNumbers(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "pg_console_store", `TRUNCATE tasks, sessions, intake_events, chain_runs CASCADE`)
@@ -198,11 +188,9 @@ func TestTheBoardSpeaksTheForgesRunNumbers(t *testing.T) {
 	}
 }
 
-// The reconciler over the real store, ending through the runner's EndCovered:
-// a merged card a green run covers ends done, one the chain has not
-// covered yet stays merged, the covered card's task_ended event and its
-// done poke land once, and a second tick changes nothing. Requires a
-// disposable Postgres (FACTORYD_TEST_DATABASE_URL).
+// The reconciler over the real store ends a merged card a green run covers, and leaves one
+// the chain has not covered. A second tick changes nothing. Requires a disposable Postgres
+// (FACTORYD_TEST_DATABASE_URL).
 func TestTheReconcilerEndsACoveredMergedCardOnce(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "pg_console_store", `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts, events,
@@ -287,11 +275,8 @@ func TestTheReconcilerEndsACoveredMergedCardOnce(t *testing.T) {
 	}
 }
 
-// A stalled head surfaces on the cards it holds (Task 6's ruling): the
-// poller's stall writes the carried rows of the stalled commit too, so a
-// merged card reads ChainState stalled — the board's amber — until the
-// run concludes and its refresh clears it. Requires a disposable
-// Postgres (FACTORYD_TEST_DATABASE_URL).
+// A stalled head surfaces on the cards it holds: a merged card reads ChainState stalled
+// until the run concludes. Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestStalledHeadSurfacesOnTheCard(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "pg_console_store", `TRUNCATE tasks, sessions, intake_events, chain_runs CASCADE`)
@@ -364,10 +349,9 @@ func seedMergedCards(t *testing.T, ctx context.Context) *PGStore {
 	return s
 }
 
-// MergedCardCommits maps each of the given merge commits to its card's
-// pull request: a card without a pull request or of another repository
-// is left out, and a commit not asked for stays out. Requires a disposable
-// Postgres (FACTORYD_TEST_DATABASE_URL).
+// MergedCardCommits maps each given merge commit to its card's pull request. A card without
+// one, a card of another repository and a commit not asked for stay out. Requires a
+// disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestMergedCardCommitsListsMergedCards(t *testing.T) {
 	ctx := context.Background()
 	s := seedMergedCards(t, ctx)
@@ -415,10 +399,8 @@ func TestUncarriedMergedListsOnlyRowlessCards(t *testing.T) {
 	}
 }
 
-// A card moved to merged carries the merge's stamp, the clock the
-// uncarried alert reads; chain_uncarried rows stand once per card and
-// resolve when their fingerprint no longer stands. Requires a disposable
-// Postgres (FACTORYD_TEST_DATABASE_URL).
+// chain_uncarried rows stand once per card and resolve when their fingerprint no longer
+// stands. Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestUncarriedAlertRowsStandOncePerCard(t *testing.T) {
 	ctx := context.Background()
 	s := seedMergedCards(t, ctx)
@@ -469,11 +451,9 @@ func TestUncarriedAlertRowsStandOncePerCard(t *testing.T) {
 	}
 }
 
-// A merged card reads the issue of the newest roll that carries its pull
-// request and is opened, or merged while the card is merged; a failed,
-// refused or skipped request, another repository's, and a done card read
-// 0. The roll task's carried cards are the cards its requests list.
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
+// A merged card reads the issue of the newest roll that carries its pull request. A failed,
+// refused or skipped request, another repository's, and a done card read 0. Requires a
+// disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestRollIssueOfAMergedCard(t *testing.T) {
 	ctx := context.Background()
 	s := seedMergedCards(t, ctx)
@@ -562,10 +542,8 @@ func TestFailedCardsStayInFinished(t *testing.T) {
 	}
 }
 
-// The board's reads carry the task row's holds: a card of 5.00 with 4.50
-// spent and one hold of 0.40 shows 0.40 held on its board row, the point
-// read and the board list alike. Requires a disposable Postgres
-// (FACTORYD_TEST_DATABASE_URL).
+// The board's reads carry the task row's holds, in the point read and the board list alike.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestBoardTaskReadNetsHolds(t *testing.T) {
 	ctx := context.Background()
 	s := heldStore(t)
@@ -583,13 +561,9 @@ func TestBoardTaskReadNetsHolds(t *testing.T) {
 	}
 }
 
-// A helper task is a step of its parent's life, never a card: the board's
-// reads leave the screening, prover and old sizing tasks out and put each
-// one that has not ended on its parent's Helpers, oldest first. A plan
-// whose prover still runs stays in the finished page past the window, so
-// the prover's ask always has its card to stand on, and a finished
-// helper, as the sizing sessions' rows of before the label step are, is
-// in no page. Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
+// A helper task is a step of its parent's life, never a card. The board's reads put each
+// unended helper on its parent's Helpers, oldest first, and leave ended helpers out. Requires
+// a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestTheBoardsReadsPutHelperTasksOnTheirParent(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, cases, events CASCADE`)
@@ -670,11 +644,9 @@ func TestTheBoardsReadsPutHelperTasksOnTheirParent(t *testing.T) {
 	}
 }
 
-// A card is closed at the human when its newest ask or settling event is
-// the factory's withdrawal with a reason; its Statuses count the distinct
-// statuses its task_status rows name after that row. A new ask, an answer
-// or a human's withdrawal leaves the card out. Requires a disposable
-// Postgres (FACTORYD_TEST_DATABASE_URL).
+// A card is closed at the human when its newest ask or settling event is the factory's
+// withdrawal with a reason. A new ask, an answer or a human's withdrawal leaves it out.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestClosedAsksNamesTheFactorysNewestClose(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, cases, events CASCADE`)

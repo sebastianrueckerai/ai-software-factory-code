@@ -354,13 +354,9 @@ func TestFitToolRefusalNamesItsOwner(t *testing.T) {
 	}
 }
 
-// A premium call under its cap fits the premium month headroom too,
-// with its whole output or not at all: a call the premium
-// headroom would clamp is refused refused_premium_cap, which the gateway
-// turns into a call on big. At 1e-6 in and 4e-6 out, a request of 1000
-// bytes holds 0.001 EUR of input; 0.005 EUR fits (0.005 - 0.001) / 4e-6 =
-// 1000 output tokens, below the minimum call; 0.05 fits 12250 of the 24576
-// it asks; 0.5 fits all 24576, a hold of 0.001 + 24576 * 4e-6 = 0.099304.
+// A premium call under its cap also fits the premium month headroom, with its whole output or not
+// at all. A call the premium headroom would clamp is refused with refused_premium_cap, which the
+// gateway turns into a call on big.
 func TestFitPremium(t *testing.T) {
 	p := Price{In: 1e-6, Out: 4e-6, MaxOutput: 24576}
 	r := HoldRequest{TaskID: "t", Kind: KindModel, Ref: "operator/premium", Bytes: 1000, Price: p}
@@ -450,15 +446,9 @@ func TestFitResource(t *testing.T) {
 
 var inf = math.Inf(1)
 
-// An opening's hold sums its calls' holds as Fit prices them with the
-// headroom unbounded, each at its own alias's rate: big 3e-6
-// in, 1.5e-5 out, small 1e-6 in, 4e-6 out, both limited to 32,768
-// output tokens. s1's 44,342 × 3e-6 + 24,576 × 1.5e-5 = 0.501666 and
-// 7,031 × 1e-6 + 24,576 × 4e-6 = 0.105335 make 0.607001, less than s2's
-// 80,000 × 3e-6 + 0.36864 = 0.60864 (at big's rate alone s1
-// would take 0.891399). A call asking no limit takes the limit: 1,000 ×
-// 3e-6 + 32,768 × 1.5e-5 = 0.49452; under a limit of 8,192, it and a call
-// asking 50,000 take 8,192: 0.003 + 0.12288 = 0.12588.
+// An opening's hold sums its calls' holds as Fit prices them with the headroom unbounded, each at
+// its own alias's rate. A call asking no limit takes the limit, and a limit lower than the ask caps
+// the output tokens held.
 func TestOpeningHoldSumsWhatTheHoldsTake(t *testing.T) {
 	prices := map[string]Price{"big": {In: 3e-6, Out: 1.5e-5, MaxOutput: 32768}, "small": {In: 1e-6, Out: 4e-6, MaxOutput: 32768}}
 	price := func(ref string) (Price, error) {
@@ -617,18 +607,9 @@ func TestLimited(t *testing.T) {
 	}
 }
 
-// Hand-derived at in 0.30, cache read 0.03, out 1.50 EUR per million: a
-// 495,000-byte request after a call of 480,000 bytes and 135,000 prompt
-// tokens is about 495,000 × 135,000 / 480,000 = 139,218.75 tokens, its
-// margin of a quarter 34,804.6875, and 4,096 output tokens cost 0.006144.
-// A floor of the whole prefix holds the 135,000 at the cache-read price
-// (0.00405), 4,218.75 and the margin at the input price (0.01170703125):
-// 0.02190103125 EUR. A floor of zero, or none measured, holds all
-// 174,023.4375 at the input price (0.05220703125): 0.05835103125. A floor
-// of half holds 67,500 at the cache-read price (0.002025) and 106,523.4375
-// at the input price (0.03195703125): 0.04012603125. The first call of a
-// task holds the 495,000 bytes as tokens at the input price: 0.1485 +
-// 0.006144.
+// Fit holds a request's tokens from the last call's measured ratio of prompt tokens to bytes, plus
+// a margin. A cached prefix floor holds that part at the cache-read price and the rest at the input
+// price. The first call of a task holds its bytes as tokens.
 func TestFitCalibrated(t *testing.T) {
 	p := Price{In: 0.30e-6, CacheRead: 0.03e-6, Out: 1.50e-6, MaxOutput: unbound}
 	earlier := Usage{PromptTokens: 135000, CachedTokens: 131600, OutputTokens: 900, BodyBytes: 480000}
@@ -784,11 +765,9 @@ func TestParseModelInfoWindow(t *testing.T) {
 	}
 }
 
-// The price book reads beside the rates the exact model each deployment
-// names: one deployment of an alias names it straight, an alias whose
-// deployments name different models answers them sorted and joined by
-// " or ", since the router may serve any, and a deployment that names
-// none leaves the alias without one.
+// The price book reads the exact model each deployment names beside the rates. An alias whose
+// deployments name different models answers them sorted and joined by " or ", and one that names
+// none has no model.
 func TestParseModelInfoModel(t *testing.T) {
 	body := `{"data":[
 	 {"model_name":"small","model_info":{"input_cost_per_token":1e-7,"output_cost_per_token":2e-7},"litellm_params":{"model":"zai/glm-5.3-flash"}},
@@ -911,10 +890,8 @@ risk:
 envelope_default: {monthly_eur: 10, server_types: [cx23], max_count: 2, max_lease_hours: 4, volume_max_gb: 20}
 `
 
-// The card editor reads a card's case on the project's chat task: the
-// chat class takes the brief purpose with the supervisor alias of every
-// class that names one, beside its answer ladder's premium, and a card's
-// own class only its own.
+// The card editor reads a card's case on the project's chat task, so the chat class takes the brief
+// purpose with every class's supervisor alias. A card's own class takes only its own.
 func TestPurposeModelsLetTheChatTaskBrief(t *testing.T) {
 	d, err := Parse([]byte(withFactoryModels))
 	if err != nil {
@@ -928,10 +905,8 @@ func TestPurposeModelsLetTheChatTaskBrief(t *testing.T) {
 	}
 }
 
-// The rungs judge a card's case on the project's chat task: its class takes
-// the check-in purpose with the alias of every class that names one, the
-// checkin_model else the review_model, sorted and once each, and a card's
-// own class takes only its own.
+// The rungs judge a card's case on the project's chat task, so its class takes the check-in purpose
+// with every class's alias. A card's own class takes only its own.
 func TestPurposeModelsLetTheChatTaskCheckin(t *testing.T) {
 	d, err := Parse([]byte(withFactoryModels))
 	if err != nil {
@@ -997,12 +972,9 @@ func TestFactoryModel(t *testing.T) {
 	}
 }
 
-// The chat's turns run on their own classes: a member's own on model, an
-// MCP client's on mcp_model, the chat's own on wake_model, each absent
-// key on model, and a project's chat block over the policy's. The
-// operator purpose admits every one of them, model first, and factoryd's
-// key on a chat task carries them; the operator purpose of a task that is
-// no chat's admits none.
+// The chat's turns run on their own classes: model, mcp_model and wake_model, each absent key on
+// model, and a project's chat block over the policy's. The operator purpose admits each of them on
+// a chat task and none on a task that is no chat's.
 func TestChatTurnModels(t *testing.T) {
 	d, err := Parse([]byte(withFactoryModels + "chat: {model: premium, wake_model: small}\n"))
 	if err != nil {
@@ -1515,10 +1487,9 @@ func TestCheckinLimits(t *testing.T) {
 	}
 }
 
-// The check-in's time cap fits the calls it allows: without
-// limits.checkin_time each of limits.checkin_calls gets 90 seconds, so the
-// default 20 calls get 30 minutes, and no cap passes the 30 minutes
-// limits.checkin_time may set; limits.checkin_time overrides it.
+// The check-in's time cap fits the calls it allows: without limits.checkin_time each of
+// limits.checkin_calls gets 90 seconds. The default 20 calls get 30 minutes, no cap passes 30
+// minutes, and limits.checkin_time overrides it.
 func TestCheckinTimeCapFitsTheCallCap(t *testing.T) {
 	for name, tc := range map[string]struct {
 		limits Limits
@@ -1650,10 +1621,8 @@ func TestOffersToolFollowsWhereTheProjectRuns(t *testing.T) {
 	}
 }
 
-// Money compares at the micro-euro: the inputs are run-time floats, whose
-// subtractions leave noise a constant expression would not: 1.1 - 0.4 is
-// 0.7000000000000001, and 0.7 - 0.4 is 0.29999999999999993. Less the 0.40
-// reserve both read 0.30 here, as the 0.30 EUR floor does.
+// Money compares at the micro-euro, so float noise in a subtraction does not move a headroom across
+// the floor. Both inputs here read the same headroom after the reserve.
 func TestSessionHeadroomRoundsToTheMicroEuro(t *testing.T) {
 	a, b, c, reserve := 1.1, 0.4, 0.7, 0.4
 	if a-b == c {
@@ -1682,10 +1651,8 @@ func TestSessionHeadroomRoundsToTheMicroEuro(t *testing.T) {
 	}
 }
 
-// Left subtracts the spend and the holds together, then rounds once:
-// 1.00 - (0.3000004 + 0.1000004) = 0.5999992 reads 0.599999. Rounding
-// budget - spent first (0.6999996, 0.70) and taking the holds off after
-// would read 0.5999996.
+// Left subtracts the spend and the holds together, then rounds once. Rounding budget minus spent
+// first and taking the holds off after would read a different figure.
 func TestLeftSubtractsTheSpendAndTheHoldsTogether(t *testing.T) {
 	budget, spent, held := 1.0, 0.3000004, 0.1000004
 	if got := Left(budget, spent, held); got != 0.599999 {
@@ -1718,10 +1685,9 @@ func TestProviderLimitOfReadsTheFirstClassWithAProvider(t *testing.T) {
 	}
 }
 
-// HeldClass holds a brief or a check-in on the project's chat task under
-// the card's class that runs the call's alias, and every other call under
-// the task's own: the chat's title and digest calls on small, an empty
-// model and a card class on another alias are held under none.
+// HeldClass holds a brief or a check-in on the project's chat task under the card's class that runs
+// the call's alias. Every other call is held under the task's own class, and an empty model or an
+// unknown alias is held under none.
 func TestHeldClassHoldsTheChatTasksCallsUnderTheCard(t *testing.T) {
 	doc := Document{
 		Classes: map[string]Class{"big": {Provider: "zai", SupervisorModel: "big", CheckinModel: "big"},
@@ -1768,11 +1734,9 @@ func TestBriefClasses(t *testing.T) {
 	}
 }
 
-// A typed answer climbs its alias, the class's bigger one and premium
-// (small, big, premium; big, premium; premium alone) under the purposes
-// whose answers climb, and stays on its alias under any other, the
-// digest's liveness probe among them; the gateway admits that ladder for
-// each purpose that climbs, and no other purpose's alias climbs.
+// A typed answer climbs its alias, the class's bigger one and premium, under the purposes whose
+// answers climb. It stays on its alias under any other purpose, and the gateway admits the ladder
+// for each purpose that climbs.
 func TestPurposeModelsAdmitTheAnswerLadder(t *testing.T) {
 	for alias, want := range map[string][]string{Small: {Small, Big, Premium}, Big: {Big, Premium, Premium}, Premium: {Premium, Premium, Premium}} {
 		if got := AnswerLadder(PurposeTitle, alias); !reflect.DeepEqual(got, want) {
@@ -1847,10 +1811,9 @@ prices: {label: {eur_per_million_input_tokens: 0.042}}
 	}
 }
 
-// The label model writes no text, so the policy refuses it for a purpose
-// whose answer keeps a text field someone reads. A bound is a probability
-// above 0 and at most 1, a label bound names a label of its step, and
-// labels need the label model's price.
+// The label model writes no text, so the policy refuses it for a purpose whose answer keeps a text
+// field. A bound is a probability above 0 and at most 1, a label bound names a label of its step,
+// and labels need the label model's price.
 func TestLabelsRefuseATextAnswer(t *testing.T) {
 	const price = "\nprices: {label: {eur_per_million_input_tokens: 0.042}}"
 	for block, want := range map[string]string{
@@ -1879,11 +1842,9 @@ func TestLabelsRefuseATextAnswer(t *testing.T) {
 	}
 }
 
-// factoryd's label steps run for a card before its session: its sizing
-// while it is queued or a human let its screening through, its poster's
-// answer screened while it waits on the poster. A running or in-review
-// task takes any hold, a done one factoryd's review alone, and no
-// sandbox call takes one outside running and in-review.
+// factoryd's label steps run for a card before its session, and a running or in-review task takes
+// any hold. A done task takes factoryd's review alone, and no sandbox call takes a hold outside
+// running and in-review.
 func TestTakesHold(t *testing.T) {
 	for _, tc := range []struct {
 		status, session, ref string

@@ -114,11 +114,9 @@ func refused(t *testing.T, r *rig, name string, in toolInput) (int, string) {
 	return no.status, no.msg
 }
 
-// The plan read is a plan's newest revision: its number and sha256, its
-// summary, each card's row with the dependencies factoryd adds and its
-// issue once filed, and each filed card's state, gate and spend; a card
-// of the plan reads its plan's; any other card is refused, and so is a
-// plan with no revision yet.
+// The plan read is a plan's newest revision with its summary, each card's row and each filed
+// card's state, gate and spend. A card of the plan reads its plan's. Any other card
+// and a plan with no revision are refused.
 func TestChatPlanRead(t *testing.T) {
 	r, g := newReadsRig(t)
 	plan := "revision 1, sha256 5e1f\nsummary: An API, then its web UI.\n" + readsPlanRows
@@ -279,11 +277,9 @@ func TestChatCardMoneyNetsHolds(t *testing.T) {
 	}
 }
 
-// The card read is the card in full: its state, gate and spend, lane,
-// issue, sessions of its cap, the cards it depends on (the open ones
-// first) and those that depend on it, its pull request with its head and
-// state, and pointers to the reads holding the reviews, the audit, the
-// checks, the plan and the sessions, before its objective.
+// The card read is the card in full: state, gate, spend, lane, issue, sessions, dependencies
+// both ways and its pull request. It points to the reads that hold the reviews, the audit,
+// the checks, the plan and the sessions.
 func TestChatCardInFull(t *testing.T) {
 	r, g := newReadsRig(t)
 	// t-r's four small calls (trCalls): prompt tokens 30,000 to
@@ -355,12 +351,9 @@ func TestChatCardReadsItsComments(t *testing.T) {
 	}
 }
 
-// The card's pending merge request names what a merge decision reads: the
-// review's verdict, whether it found the change a strict improvement, the
-// head's first 7 characters, and on red checks the jobs the head's newest
-// checks found red; a request without a review says so, red checks whose
-// head no checks step names read red without names, and red checks a
-// re-run on the same head turned green read green since.
+// A card's pending merge request names the review's verdict, whether it found the change a
+// strict improvement, the short head and the jobs red on the newest checks of that head.
+// A request without a review says so, and red checks a re-run turned green read green.
 func TestCardMergeLineNamesTheReviewAndHead(t *testing.T) {
 	r, g := newReadsRig(t)
 	r.objects["sessions/t-r/timeline.jsonl"] = []byte(readsTimeline +
@@ -394,10 +387,9 @@ func TestCardMergeLineNamesTheReviewAndHead(t *testing.T) {
 	}
 }
 
-// A card that ended into a successor, a retry or a replan says which live
-// card goes on with its work; a card whose text names #N cards or pull
-// requests gets one line for each, at most 8, with its kind, state and
-// title, and a number that is neither says so.
+// A card that ended into a successor, a retry or a replan names the live card that goes on.
+// A card whose text names cards or pull requests gets one line for each, at most 8.
+// A number that is neither says so.
 func TestChatCardNamesWhatItLeadsTo(t *testing.T) {
 	r, g := newReadsRig(t)
 	r.fg.issueReads = map[string]map[string]any{
@@ -462,10 +454,9 @@ func TestChatCardReadsAGroupRevertsCap(t *testing.T) {
 	}
 }
 
-// The pr read is a card's pull request: the newest checks' jobs, the
-// newest model review in full and the earlier ones' verdicts, the newest
-// audit with its findings, the files with their totals, and with with_diff
-// the diff; a card without one is refused.
+// The pr read is a card's pull request: the newest checks' jobs, the newest review in full,
+// the earlier verdicts, the newest audit, the files with totals and with with_diff the diff.
+// A card without a pull request is refused.
 func TestChatPRRead(t *testing.T) {
 	r, g := newReadsRig(t)
 	head := "pull request #9 of card #11\nchecks: failure\n  test success 61 s\n  vet failure 12 s\n  deploy skipped 0 s\n" +
@@ -511,14 +502,9 @@ var longFile = func() string {
 	return b.String()
 }()
 
-// The file read is a file of the project's repository at a ref, read raw
-// with each path segment escaped and the path cleaned: cut at 64 KiB with
-// its size and the line to read on from, from and to one line-numbered
-// window under the same cap, a range off its lines answered with the line
-// count, a binary file and a path out of the repository refused.
-// A read with an ask answers one digest on the small alias: the digest's
-// input holds the ask and the read's text cut to the read's own limit,
-// and only the labelled answer enters the thread.
+// The file read is a file at a ref, read raw with a cleaned path and cut at 64 KiB with a
+// line to read on from. A binary file and a path out of the repository are refused.
+// A read with an ask answers one digest on the small alias, and only its answer enters the thread.
 func TestChatFileAskDigests(t *testing.T) {
 	r, g := newReadsRig(t)
 	equal(t, "the asked file reads", reads(t, r, g,
@@ -613,11 +599,9 @@ func tgz(t *testing.T, files ...[2]string) []byte {
 	return buf.Bytes()
 }
 
-// The tree read lists the repository's files at a ref, one line a file,
-// directories without lines of their own; a path prefix narrows it; the
-// cut at 500 lines names the whole count, Forgejo's own truncation with
-// it; no ref reads main; and the refusals name a missing ref and a path
-// that leaves the repository.
+// The tree read lists the repository's files at a ref, one line a file, and a path prefix
+// narrows it. It cuts at 500 lines with the whole count, and no ref reads main.
+// It refuses a missing ref and a path that leaves the repository.
 func TestChatTreeRead(t *testing.T) {
 	r, g := newReadsRig(t)
 	r.fg.trees = map[string]string{"main": treeJSON}
@@ -654,12 +638,9 @@ func TestChatTreeRead(t *testing.T) {
 	})
 }
 
-// The grep read walks the ref's tarball in memory: one line a match,
-// binaries skipped by the NUL sniff, a file's first 64 KiB read, a line
-// cut at 200 characters, the walk stopped at 50 matches with the count
-// line naming every bound; no ref reads main; and the refusals name a
-// missing pattern, one that does not compile, a ref with no archive and
-// an archive over the read limit.
+// The grep read walks the ref's tarball in memory, one line a match, with binaries skipped
+// and every bound named in the count line. No ref reads main.
+// It refuses a missing or invalid pattern, a ref with no archive and an oversized archive.
 func TestChatGrepRead(t *testing.T) {
 	r, g := newReadsRig(t)
 	long := strings.Repeat("x", 150) + "cache" + strings.Repeat("y", 200)
@@ -711,10 +692,9 @@ func TestChatGrepRead(t *testing.T) {
 	})
 }
 
-// The web tools are the chat's paid web door: a search's findings go
-// into the thread as found, a fetched page never does, one digest call
-// answers the ask; each call rides the chat task's account, and each
-// refusal names itself.
+// The web tools are the chat's paid web door: a search's findings enter the thread, a fetched
+// page never does, and one digest call answers the ask. Each call rides the chat task's
+// account and each refusal names itself.
 func TestChatWebTools(t *testing.T) {
 	r, g := newReadsRig(t)
 	r.web.answers = []string{
@@ -901,10 +881,9 @@ var longDiff = func() string {
 	return b.String()
 }()
 
-// The diff read is a card's pull request diff, short read whole, long cut
-// at 20 KB with its size and the line to read on from, from and to one
-// line-numbered window under the same cap, a range off its lines answered
-// with the line count.
+// The diff read is a card's pull request diff, whole when short and cut at 20 KB with a line
+// to read on from when long. A line range reads one numbered window, and a range off its
+// lines is answered with the line count.
 func TestChatDiffRead(t *testing.T) {
 	r, g := newReadsRig(t)
 	equal(t, "the short diff reads", reads(t, r, g, "diff", `{"task_id":"t-r"}`), []string{
@@ -940,10 +919,9 @@ func TestChatDiffRead(t *testing.T) {
 // ciHead is main's head in the fake Forgejo.
 var ciHead = "abc1234" + strings.Repeat("0", 33)
 
-// The ci read is a commit's combined status, main's head unless a sha
-// names another: its state, then each status in Forgejo's order with its
-// description and target link, read as the member; a sha skips the
-// branch read, and a bad ref or sha is refused before any read.
+// The ci read is a commit's combined status, main's head unless a sha names another.
+// It shows the state and each status with its description and link, read as the human.
+// A bad ref or sha is refused before any read.
 func TestChatCIRead(t *testing.T) {
 	r, g := newReadsRig(t)
 	r.fg.mu.Lock()
@@ -1014,9 +992,8 @@ func TestChatReadsAreNeverProposed(t *testing.T) {
 	}
 }
 
-// The research tool runs one bounded loop: the mid tier drives the chat's
-// own reads, every step lands on the row's trail beside the thread, the
-// report is the tool's result the premium model reads, and its arguments
+// The research tool runs one bounded loop: the mid tier drives the chat's own reads and
+// every step lands on the row's trail. The report is the tool's result, and its arguments
 // carry the ask, so replay keeps the report whole.
 func TestChatResearch(t *testing.T) {
 	r, g := newReadsRig(t)
@@ -1070,10 +1047,9 @@ func TestChatResearch(t *testing.T) {
 	}
 }
 
-// The loop's bounds are in code: the step bound stops a loop that keeps
-// calling tools, the wall a call that outruns it, and each refusal names
-// the stop and the fitting action. A gateway refusal of the loop's own
-// call reaches the member as the tool's refusal.
+// The loop's bounds are in code: the step bound stops a loop that keeps calling tools and
+// the wall stops a call that outruns it, each refusal naming the stop and the fitting action.
+// A gateway refusal of the loop's own call reaches the human as the tool's refusal.
 func TestChatResearchStopsAtItsBounds(t *testing.T) {
 	r, g := newReadsRig(t)
 	g.replies = [][]string{{call(1, "research", `{"ask":"everything"}`)}, {say("done")}}

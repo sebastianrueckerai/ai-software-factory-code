@@ -34,15 +34,9 @@ func atLevel(t *testing.T, r *Runner, state string) {
 	r.cfg.Policy = func() policy.Version { return v }
 }
 
-// Rung 2's retry of the failed dependency on the retry rig. By hand: at
-// assisted nothing is filed (no issue #9, no replacement task), rung 2's
-// step ends handed up with the retry proposed, and the human is asked with
-// it preselected: an open case, and one at the human whose rung 2 step the
-// proposal ends, by one face of their own (one comment, the face's; the
-// case at the human holds the face it had before as well), and one at the
-// human whose step expired by its face updated (a new comment names the
-// proposal, the question carries it). At autonomous and full auto the same
-// call files #9 and resolves the case.
+// Rung 2's retry of the failed dependency on the retry rig. At assisted nothing is filed, the
+// step ends handed up with the retry proposed, and the human is asked with it preselected. At
+// autonomous and full auto the same call files the replacement and resolves the case.
 func TestRung2RetryProposesAtAssistedAndRunsAbove(t *testing.T) {
 	for _, mode := range []string{CaseOpen, CaseAtHuman, "at human, step expired"} {
 		status := CaseAtHuman
@@ -120,11 +114,9 @@ func TestRung2RetryProposesAtAssistedAndRunsAbove(t *testing.T) {
 	}
 }
 
-// The cards a held roll, a refused configuration and a red main file are
-// human cards: their choices answer their case through Act, as a human
-// card's do. By hand: the human's pick resolves the case; rung 2's pick
-// resolves it at full auto and is proposed at assisted, leaving the case
-// open at the human.
+// The cards a held roll, a refused configuration and a red main file are human cards. Their
+// choices answer their case through Act. The human's pick resolves the case. Rung 2's pick
+// resolves it at full auto and is proposed at assisted, leaving the case open.
 func TestActTakesTheChoicesOfTheBoardKinds(t *testing.T) {
 	for _, kind := range []CaseKind{CaseRedMain, CaseRollHeld, CaseConfigRefused} {
 		for _, tc := range []struct {
@@ -196,12 +188,9 @@ func TestASecondProposalOnTheSameCaseIsRefused(t *testing.T) {
 	}
 }
 
-// A human card's work runs inside Act, once Act accepts the answer. By
-// hand: the human's pick and rung 2's at full auto run it once, and its
-// comment is the answer's; rung 2's at assisted is proposed and a choice
-// the question does not offer or a case that ended is refused, and none of
-// those runs it. The level is read when Act answers, so one lowered after
-// the turn began proposes.
+// A human card's work runs inside Act, once Act accepts the answer. The human's pick and rung
+// 2's at full auto run it once. Rung 2's at assisted is proposed, and a choice not offered or
+// a case that ended is refused. The level is read when Act answers.
 func TestActRunsAHumanCardsWorkOnlyOnceItAccepts(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -318,10 +307,9 @@ func askOwn(t *testing.T, store interface {
 	}
 }
 
-// Rung 2's proposal names none of the factory's machinery where Act turns
-// it into one: at manual autonomy a note the human would read as the
-// proposal's grounds with such a name is refused with the name, so the agent writes it again,
-// and no step ends and no face is asked.
+// Rung 2's proposal names none of the factory's machinery where Act turns it into one. At
+// manual autonomy a note with such a name is refused with the name, so the agent writes it
+// again, and no step ends and no face is asked.
 func TestRung2ProposalsNoteNamesNoMachinery(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, fj, _ := newRetryRig(t)

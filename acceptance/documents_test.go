@@ -180,12 +180,9 @@ func docRows(t *testing.T, r *AcceptanceRig) []string {
 	return out
 }
 
-// TestDocumentsShowDocOpenRidesTurn is the show_doc open riding a real
-// turn on the acceptance rig (roadmap 280): a scripted reply calling
-// show_doc {"path":"docs/roadmap.md"} carries the show_doc tool block and
-// then exactly the view event with the path; with a heading named, the
-// view event carries it; a refused path names the nearest documents and
-// rides no view event.
+// A scripted show_doc open on a real turn carries the show_doc tool block and then
+// the view event with the path, and with the heading when one is named. A refused
+// path names the nearest documents and rides no view event.
 func TestDocumentsShowDocOpenRidesTurn(t *testing.T) {
 	r, _, chatPath, _, ck, csrf := docsRig(t)
 
@@ -234,10 +231,9 @@ func TestDocumentsShowDocOpenRidesTurn(t *testing.T) {
 	}
 }
 
-// TestDocumentsWriteThenShow is "write a plan and show it" end to end
-// (roadmap 280): the agent's write_doc lands a commit on master, the
-// show_doc on the same file rides its view event, and the document the
-// open fetches answers with the commit the write made and its content.
+// "Write a plan and show it" end to end: the agent's write_doc lands a commit on
+// master, the show_doc on the same file rides its view event, and the open answers
+// with the commit the write made and its content.
 func TestDocumentsWriteThenShow(t *testing.T) {
 	r, docs, chatPath, docsPath, ck, csrf := docsRig(t)
 
@@ -282,10 +278,8 @@ func TestDocumentsWriteThenShow(t *testing.T) {
 		[]any{"docs/roadmap.md", "c0ffee0", written})
 }
 
-// TestDocumentsAnswerServedToPanel is the panel's side of the document
-// link (roadmap 280): a scripted answer naming docs/plans/documents.md in
-// its text is stored and served whole by GET the chat, its path intact
-// for the panel's docref render.
+// A scripted answer naming docs/plans/documents.md in its text is stored and
+// served whole by GET the chat, its path intact for the panel's docref render.
 func TestDocumentsAnswerServedToPanel(t *testing.T) {
 	r, _, chatPath, _, ck, csrf := docsRig(t)
 
@@ -326,12 +320,9 @@ func TestDocumentsAnswerServedToPanel(t *testing.T) {
 	t.Errorf("GET the chat does not serve the answer with its path intact:\n%s", b)
 }
 
-// TestDocumentsEndToEnd is the live flow's first half: Sebastian opens
-// the roadmap, the read rendered with drawer links; he edits a line and
-// saves, and one commit lands on master under his name with the console's
-// message; the chat's agent edits other lines, and his next save commits
-// the merged text once. One commit per landed save, one event row per
-// write.
+// The live flow's first half: a human opens the roadmap and edits a line, and one
+// commit lands on master under his name. The chat's agent edits other lines, and
+// his next save commits the merged text once, one event row per write.
 func TestDocumentsEndToEnd(t *testing.T) {
 	r, docs, chatPath, docsPath, ck, csrf := docsRig(t)
 
@@ -409,11 +400,9 @@ func TestDocumentsEndToEnd(t *testing.T) {
 		"sebastian console docs/roadmap.md " + factoryd.ContentHash(merged) + " c0ffee000"})
 }
 
-// TestDocumentsConflictEndToEnd is the live flow's second half: the chat's
-// agent edits the same lines Sebastian is typing on, and his save refuses
-// with the current text and its hash, committing nothing; the agent's
-// landed change raised exactly one doc_written; a save that breaks the
-// roadmap's structure refuses, too.
+// The live flow's second half: the chat's agent edits the lines a human is typing
+// on, and his save refuses with the current text and its hash, committing nothing.
+// The agent's change raises one doc_written, and a structure-breaking save refuses.
 func TestDocumentsConflictEndToEnd(t *testing.T) {
 	r, docs, chatPath, docsPath, ck, csrf := docsRig(t)
 

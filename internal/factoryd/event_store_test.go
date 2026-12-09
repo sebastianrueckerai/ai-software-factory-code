@@ -229,10 +229,8 @@ func TestPGStoreLeavesHistoricalPulseEventsOut(t *testing.T) {
 	}
 }
 
-// Record publishes the row it stored: the id it answers and the time the
-// table gave it when the caller set none. A second row naming the same
-// answer comment is no row: Record answers 0 and publishes nothing, also
-// for the webhook's answer of the comment a grant named.
+// Record publishes the row it stored: the id it answers and the time the table gave it. A second
+// row naming the same answer comment is no row, so Record answers 0 and publishes nothing.
 func TestPGStoreRecordPublishesTheStoredRow(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE events CASCADE`)
@@ -275,12 +273,8 @@ func TestPGStoreRecordPublishesTheStoredRow(t *testing.T) {
 	}
 }
 
-// Every status or gate change of the store leaves one task_status row by
-// factoryd, with the task's repository and issue and its status and gate
-// after the change, and publishes it; an update that changes neither (the
-// same gate again, a start of a running task) or whose condition matches
-// no row (a transition from a status the task is not in, a gate on a
-// final task) leaves none.
+// Every status or gate change of the store leaves one task_status row by factoryd, with the task's
+// repository, issue, status and gate, and publishes it. An update that changes nothing leaves none.
 func TestPGStoreStatusChangesLeaveTaskStatusRows(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE events, tasks, cases CASCADE`)

@@ -8,10 +8,9 @@ import (
 	"testing"
 )
 
-// The plan staleness column round-trips through Postgres (piece 10): the
-// migration's own backfill statement derives each card's revision from
-// the newest plan revision created before its first session, the stamp
-// lands only while the card never started, and the brief update lands.
+// The plan staleness column round-trips through Postgres: the migration's
+// backfill derives each card's revision, the stamp lands only while the card
+// never started, and the brief update lands.
 func TestPGStorePlanStaleness(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "pg", `TRUNCATE tasks, plan_revisions, sessions CASCADE`)
@@ -106,10 +105,9 @@ func TestPGStorePlanStaleness(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres. A plan's human card, filed as
-// fileChildren files a workflow card, holds its dependents until its Done,
-// wakes them then, counts in the plan's cards and ends the plan's delivery
-// check only when done.
+// Requires a disposable Postgres. A plan's human card holds its dependents
+// until its Done, wakes them then, counts in the plan's cards and ends the
+// delivery check only when done.
 func TestPGStorePlanHumanChild(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_plan_human_child", "")
@@ -153,10 +151,9 @@ func TestPGStorePlanHumanChild(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres. A plan's cards done, merged and closed
-// deliver it, the closed one with no successor row; a failed card does
-// not, nor one still running, and each is named; a closed card cut into a
-// running successor stands as the successor.
+// Requires a disposable Postgres. Done, merged and closed cards deliver the
+// plan. A failed or running card does not and is named, and a closed card cut
+// into a successor stands as the successor.
 func TestPGStorePlanDeliveredTakesAClosedCard(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_plan_delivered_closed", "")

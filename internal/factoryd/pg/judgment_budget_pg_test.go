@@ -16,11 +16,9 @@ import (
 // askOf and infoOf are the question the face asked on case id.
 func (g rungRig) askOf(t *testing.T, id int64) string { return g.askedOf(t, id, "ask") }
 
-// A chat task with 0.00 of 10.00 EUR left (the default budget): a session
-// cap that rung 0 does not resolve goes to the human on card t1 and on
-// card t2, no conversation runs, the agent's view leads with the mark and
-// no problem line or ask carries it, and the project has one chat_budget
-// card and one judgment_budget case.
+// A chat task with no money left sends a session cap that rung 0 does not resolve to the
+// human. No conversation runs, the agent's view leads with the not-judged mark, and the
+// project has one chat_budget card and one judgment_budget case.
 func TestSpentJudgmentBudgetFacesTheHumanUnjudged(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.r.PgSetStore(projectStore{g.s})
@@ -81,10 +79,9 @@ func TestSpentJudgmentBudgetFacesTheHumanUnjudged(t *testing.T) {
 	}
 }
 
-// Six rung 1 steps on the card's cases and no rung1_runs key: the next trip
-// runs no rung 1 conversation, and the count does not bound rung 2: the case
-// goes to rung 2 with rung 0's step naming the count, no comment, one
-// case_climbed row; the face follows rung 2's bound.
+// When a card's rung 1 steps reach their limit, the next trip runs no rung 1 conversation
+// and the count does not bound rung 2. The case goes to rung 2 with rung 0's step naming
+// the count, and the face follows rung 2's bound.
 func TestRung1PerCardCountSendsTheCaseToRung2(t *testing.T) {
 	g := newRungRig(t, "success")
 	ctx := context.Background()
@@ -141,10 +138,8 @@ func TestRung1PerCardCountFollowsPolicy(t *testing.T) {
 	}
 }
 
-// The chat task's left money below the cheapest call on the check-in
-// alias is spent: with big at 1.5e-5 EUR per output token and the minimum
-// call of 1024 tokens a call needs 0.01536 EUR. 0.01 left is spent, 0.02
-// left is not.
+// The chat task's left money below the cheapest call on the check-in alias counts as
+// spent. Money enough for that call does not.
 func TestJudgmentBudgetSpentBelowOneCall(t *testing.T) {
 	for left, spent := range map[float64]bool{0.01: true, 0.02: false} {
 		g := newRungRig(t, "success")
@@ -161,12 +156,9 @@ func TestJudgmentBudgetSpentBelowOneCall(t *testing.T) {
 	}
 }
 
-// A month cap of 0.01 EUR leaves no room for one call of the factory agent,
-// whose cheapest call on big costs about 0.015 EUR: a month cap case on
-// card t1 goes to the human at once, marked not judged by rung 0's step
-// that names the cap's refusal, with no rung 1 or rung 2 step, no
-// conversation and no stop of the chat's own budget. With 10 EUR of the
-// month free, rung 2 takes the case.
+// When the month cap leaves no room for one call of the factory agent, a month cap case
+// goes to the human at once, marked not judged, with no rung 1 or rung 2 step and no
+// conversation. With room in the month, rung 2 takes the case.
 func TestRungsSkipACaseWhileTheMonthCapRefusesTheirCall(t *testing.T) {
 	for _, monthEUR := range []float64{0.01, 10} {
 		g, _, _ := rungTwoRig(t, policy.JudgmentAlways)
@@ -200,10 +192,9 @@ func TestRungsSkipACaseWhileTheMonthCapRefusesTheirCall(t *testing.T) {
 	}
 }
 
-// A case rung 1 judged already, climbing at a spent budget, is not marked
-// unjudged: its problem stays as it was, the face keeps rung 1's
-// recommendation and adds the line that the factory agent did not judge it,
-// and the one money case is filed.
+// A case rung 1 judged already, climbing at a spent budget, is not marked unjudged. Its
+// face keeps rung 1's recommendation and adds the line that the factory agent did not
+// judge it, and the one money case is filed.
 func TestJudgedCaseIsNotMarkedUnjudged(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.r.PgSetPrices(nil)
@@ -255,10 +246,8 @@ func TestJudgedCaseIsNotMarkedUnjudged(t *testing.T) {
 	}
 }
 
-// Many writers at one limit: the count and the step are one write, so a
-// card gets exactly limit steps of rung 1 across its cases. The writers
-// wait at a barrier so they all reach the count together; 20 cards run
-// the race.
+// Many writers at one limit cannot overshoot it. The count and the step are one write,
+// so a card gets exactly limit steps of rung 1 across its cases.
 func TestRung1StepsStopAtTheLimitUnderRace(t *testing.T) {
 	g := newRungRig(t, "success")
 	ctx := context.Background()

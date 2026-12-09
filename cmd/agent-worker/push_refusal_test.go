@@ -102,8 +102,8 @@ func forkHead(t *testing.T, dir, branch string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// A push refused as a dead credential re-asks, and the fresh token's push
-// lands: the retry is the push, not the work (issue 1836).
+// A push refused as a dead credential re-asks, and the fresh token's push lands.
+// The retry is the push, not the work.
 func TestRefusedPushReasksAndLandsWithTheFreshToken(t *testing.T) {
 	dir, e, base, mainHead, _ := changedSession(t)
 	git := newForgejoFake(t, "tok-old")

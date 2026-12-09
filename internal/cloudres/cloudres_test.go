@@ -780,11 +780,9 @@ func TestReleaseServersFirstAndClosesNeverCreatedRows(t *testing.T) {
 	}
 }
 
-// The release frees the VM before its firewall: Hetzner's server delete is
-// async, and the firewall a deleting server still references answers
-// resource_in_use until the server is really gone, so a delete that starts
-// before the VM is free burns its retries and leaks the firewall to a later
-// collector pass (factoryd 2026-10-23 20:56:49).
+// The release frees the VM before its firewall. Hetzner's server delete is
+// async and the firewall answers resource_in_use until the server is gone, so
+// an earlier delete burns its retries and leaks the firewall.
 func TestReleaseFreesTheServerBeforeItsFirewall(t *testing.T) {
 	h := newHarness()
 	h.col.RetryWait = time.Millisecond
@@ -877,12 +875,9 @@ func TestCollectAdoptsALateCreate(t *testing.T) {
 	}
 }
 
-// With a volume: the lease's last pass deletes the whole
-// commission, the volume waiting for its server's delete to detach it, and
-// both deletes are issued before the lease ends. Modelled on the fake
-// clock: every API call takes 1 s, a server delete completes 20 s after its
-// call, retries wait 3 s. The detach from the deleting server is refused
-// as locked, or with the 500 server_error Hetzner answered live.
+// The lease's last pass deletes the whole commission, the volume waiting for
+// its server's delete to detach it, and both deletes are issued before the
+// lease ends. The detach is refused as locked, or with the 500 Hetzner answered.
 func TestCollectEndsACommissionWithAVolumeBeforeItsHour(t *testing.T) {
 	for name, refusal := range map[string]*hcloud.APIError{
 		"detach locked":    nil,

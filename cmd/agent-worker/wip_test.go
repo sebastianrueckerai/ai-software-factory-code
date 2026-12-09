@@ -94,12 +94,9 @@ func postWip(t *testing.T, h http.Handler) (int, string, []byte) {
 	return rec.Code, rec.Header().Get(wipCommitHeader), rec.Body.Bytes()
 }
 
-// The interim push commits the work tree as one WIP commit of the worker's
-// own on the session's start and replaces the task branch's tip with the
-// newest tree: the worker's POST /wip answers with that commit and its
-// objects and pushes nothing itself, factoryd's push of the shipped
-// objects lands it on the branch, and each further interim push replaces
-// the tip; the session's end push lands 1 further commit on that tip.
+// The interim push commits the work tree as one WIP commit and replaces the task branch's tip with
+// the newest tree. The worker's POST /wip answers with the commit and pushes nothing itself, and
+// the session's end push lands one further commit on the tip.
 func TestInterimPushReplacesTip(t *testing.T) {
 	h, _, dir, e, base, mainHead, pushURL, holder := seedWipSession(t)
 	run := func(args ...string) string { return gitRun(t, args...) }
@@ -190,12 +187,9 @@ func TestInterimPushReplacesTip(t *testing.T) {
 	}
 }
 
-// The /wip answer of an agent reset behind the session's start ships the
-// start's main content with the agent's own change, never a WIP that
-// reverts main, and nothing when the agent added nothing past the reset.
-// Where main's commits conflict with the change, the ask is refused with
-// 409 and the sentence that says to merge main, short enough for the 300
-// bytes factoryd reads of a refused answer.
+// The /wip answer of an agent reset behind the session's start ships main's content with the
+// agent's change, never a WIP that reverts main. Where main's commits conflict with the change, the
+// ask is refused with 409 and a short sentence that says to merge main.
 func TestWipShipsMainsContentAnAgentResetBehindTheStart(t *testing.T) {
 	write := func(dir, name, body string) { os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644) }
 	a2 := func(dir string) { write(dir, "a.txt", "a2\n") }
@@ -343,10 +337,8 @@ func TestWipPushTokenAbsentUntilEnd(t *testing.T) {
 	}
 }
 
-// A POST /wip whose stage fails after its temp repo exists — here the
-// fetch of a repoDir that is not a git repository — answers 500 and
-// leaves no .wip- dir behind: done is the staging repo's only remover,
-// and the failing answer's path runs it too.
+// A POST /wip whose stage fails after its temp repo exists answers 500 and leaves no .wip- dir
+// behind. The failing answer's path runs the staging repo's remover too.
 func TestWipFailedStageRemovesStagingDir(t *testing.T) {
 	h, wip, dir, _, _, _, _, _ := seedWipSession(t)
 	parent := filepath.Dir(dir)
@@ -393,11 +385,9 @@ func postCommitWip(t *testing.T, h http.Handler) int {
 	return rec.Code
 }
 
-// The ask an agent's commit starts ships only a commit the agent keeps: on
-// the session's branch and past the start. HEAD at the start, or detached,
-// is held back with 503, which no hold counts, before any staging. Once the agent's run is
-// over every such ask is held back, so none ends the hold of an end push
-// the line bound refused: factoryd's own ask after the refusal does.
+// The ask an agent's commit starts ships only a commit the agent keeps, on the session's branch and
+// past the start. Any other ask is held back with 503 before any staging, and once the agent's run
+// is over every such ask is held back.
 func TestWipHoldsBackACommitsAskThatHasNoCommitToKeep(t *testing.T) {
 	h, wip, dir, _, _, _, _, _ := seedWipSession(t)
 	run := func(args ...string) string {
@@ -489,10 +479,9 @@ func TestWipHoldForAskIgnoresAnAskBegunBeforeTheStop(t *testing.T) {
 	}
 }
 
-// An ask that failed before the end push's baseline counts for nothing: one
-// served ask after the baseline ends the hold. Counting served answers
-// against asks begun, the failed ask would keep every later hold waiting
-// to its bound.
+// An ask that failed before the end push's baseline counts for nothing, and one served ask after
+// the baseline ends the hold. Counting served answers against asks begun would keep every later
+// hold waiting to its bound.
 func TestWipHoldForAskEndsAfterAFailedAskBeforeTheBaseline(t *testing.T) {
 	h, wip, dir, _, _, _, _, _ := seedWipSession(t)
 	good := wip.repoDir

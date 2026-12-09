@@ -13,12 +13,9 @@ import (
 	"go.temporal.io/sdk/testsuite"
 )
 
-// Roadmap 336: every session that ends ends as a fact row beside its
-// timeline line — pushed, wall clock, and a detached session's
-// reattached end among them — with no summary, which the timeline line
-// alone keeps, while attempts that never ran a session record none. The
-// row's identity is the session and the attempt, so exactly the logical
-// ends land.
+// Every session that ends ends as a fact row beside its timeline line, a detached session's
+// reattached end included and with no summary, while attempts that never ran a session record
+// none. The row's identity is the session and the attempt, so exactly the logical ends land.
 func TestDivideConquerSessionFacts(t *testing.T) {
 	kube := newFakeKube()
 	runner, _, store := newTestRunner(t, Task{ID: "t5", Status: "running", Objective: "push work",
@@ -104,11 +101,9 @@ func TestDivideConquerSessionFacts(t *testing.T) {
 	}
 }
 
-// Roadmap 336: every review call's answer is a fact row beside its
-// timeline line — the concerns a model returned reviewed the head, a
-// gateway refusal and an invalid answer never judged it — so two of
-// three answers on a head read not reviewed without the concerns
-// misclassified. A roll card's note is no review call and records none.
+// Every review call's answer is a fact row beside its timeline line: the concerns a model
+// returned reviewed the head, a gateway refusal or invalid answer never judged it. A roll
+// card's note is no review call and records none.
 func TestDivideConquerReviewFacts(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, store, objects := newGateRunner(t, gateTask, fj)
@@ -183,11 +178,9 @@ func TestDivideConquerReviewFacts(t *testing.T) {
 	}
 }
 
-// A fact the store refused is the owning activity's error, and its
-// retry writes the row the identity keeps single: one round of one head
-// replayed stays one review fact, a second genuine round adds its own,
-// and a session whose end row the store refused ends as one fact — the
-// retry's session, which is the one that took.
+// A fact the store refused is the owning activity's error, and its retry writes the row the
+// identity keeps single: a replayed round of one head stays one fact, a second genuine round
+// adds its own, and a session whose end row was refused ends as one fact.
 func TestDivideConquerSessionReviewRetries(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, store, _ := newGateRunner(t, gateTask, fj)
@@ -247,16 +240,9 @@ func TestDivideConquerSessionReviewRetries(t *testing.T) {
 	}
 }
 
-// Roadmap 336: one attempt, one review fact — the attempt's evidence.
-// The identity is the head and the round together, so a persistence
-// replay of one attempt leaves the row it already wrote, a second
-// genuine round of the same head adds its own row and a round of
-// another head its own beside it; a write the store refuses is the
-// activity's error, observable, and its retry writes the row once. A
-// legacy row without its identity or classification the store cannot
-// collapse — a replay writes it again — and no identity of its own ever
-// lands: it stays what it is, unknown evidence the panels name, never
-// an answer the producer fabricated. [ledger_retry_integrity]
+// One attempt, one review fact: the identity is the head and the round, so a replay leaves
+// the row, a second round or another head adds its own, and a refused write is the activity's
+// error whose retry writes once. A legacy row without identity stays unknown evidence.
 func TestDivideConquerReviewAttemptEvidence(t *testing.T) {
 	fj := &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"}
 	r, store, _ := newGateRunner(t, gateTask, fj)
@@ -346,14 +332,9 @@ func TestDivideConquerReviewAttemptEvidence(t *testing.T) {
 	}
 }
 
-// Roadmap 336: a named start is a fact row beside its timeline line,
-// as stable as the end — the row an activity retry replays is one row
-// (the identity is the card and the session), and a refused write is
-// the activity's error, so its retry records the start instead of
-// losing it while the timeline line stands. A session whose activity
-// failed has no id — it counts against the cap, and no start row names
-// a session "" — and a session without a model answer started none:
-// the ModelAnswered boundary is unchanged.
+// A named start is a fact row as stable as the end, one row per card and session across an
+// activity retry, and a refused write is the activity's error so its retry records the start.
+// A failed session has no id and no start row, and one without a model answer started none.
 func TestDivideConquerSessionStartRetries(t *testing.T) {
 	objects := &fakeObjectStore{}
 	runner, _, store := newTestRunner(t, supervisedTask("t8"), newFakeKube(), objects)

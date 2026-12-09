@@ -27,11 +27,9 @@ func wantSums(t *testing.T, got, want map[string]float64) {
 	}
 }
 
-// Finish counts the task's outcome once, labelled with its project and
-// merge rule (the repository and human when no project row names it), the
-// alias of its last session and its attempts, and records its spend in
-// EUR by alias and outcome: merged for a done task with a pull request.
-// The merge itself is no outcome: the card counts when its chain ends it.
+// Finish counts the task's outcome once, labeled with its project, merge rule, session alias
+// and attempts, and records its spend in EUR by alias and outcome. A merge itself is no
+// outcome: the card counts when its chain ends it.
 func TestFinishCountsTheOutcomeAndTheCost(t *testing.T) {
 	fj := &prForgejo{labels: map[int64][]string{4: {"agent", "state/in-review"}}, pulls: map[int64]string{7: mergedAt(7, "m7")}}
 	merged := prTask
@@ -125,10 +123,9 @@ func TestModelReviewCountsEachAnswer(t *testing.T) {
 	})
 }
 
-// A human's answer to an information request that raised the task's
-// agent time, the poster's grant, counts one extra_time intervention; the
-// same usage recorded again (a retried activity), usage that only grew by
-// the agent's own work and a planner's retry time count none.
+// A human's answer to an information request that raised the task's agent time counts one
+// extra_time intervention. The same usage recorded again, usage that only grew by the agent's
+// own work and a planner's retry time count none.
 func TestRecordUsageCountsATimeGrant(t *testing.T) {
 	task := prTask
 	task.Usage = TaskUsage{AgentTime: 18 * time.Minute, Attempts: 3}
@@ -150,16 +147,9 @@ func TestRecordUsageCountsATimeGrant(t *testing.T) {
 	wantSums(t, sums(t, reader, "factory.human.intervention"), map[string]float64{"kind=extra_time,process=none,track=direct": 1})
 }
 
-// By hand: of the grants RecordUsage sees, only a poster's answer follows
-// its own answer row and raises PosterAttempts, so agent time counts an
-// extra_time intervention when PosterAttempts rose and the card's newest
-// answer is a person's decision. A person's answer or extend counts one.
-// The project agent's answer, posted on its own account or decided by it
-// in a person's turn, the check-in's and factoryd's own count none, and so
-// does a grant with no answer row. Of two answers the newer one decides. A
-// grant that raises no poster attempt counts none after any answer: the
-// audit's draw and the refunds are the factory's own, and a writer's
-// change request at a cap counts in RecordGrant.
+// Agent time counts an extra_time intervention when PosterAttempts rose and the card's newest
+// answer is a person's decision. The project agent's answer, the check-in's and factoryd's
+// own, a grant with no answer row and a grant that raises no poster attempt count none.
 func TestRecordUsageCountsAPersonsTimeGrantAlone(t *testing.T) {
 	person := Event{Kind: EventQuestionAnswered, Actor: "sebastian"}
 	agentInTurn := Event{Kind: EventQuestionAnswered, Actor: "sebastian", Detail: map[string]any{"decider": "agent"}}
@@ -209,12 +199,9 @@ func TestRecordUsageCountsAPersonsTimeGrantAlone(t *testing.T) {
 	}
 }
 
-// By hand: a writer's change request at a cap buys its grant through
-// RecordGrant, which names the writer. Agent time a person's change request
-// bought counts one extra_time intervention, with no answer row before it,
-// and once when the activity retries with the grant's identity;
-// factory-chat's, the agent's own, counts none, and so does a grant of
-// sessions alone.
+// Agent time a person's change request bought counts one extra_time intervention through
+// RecordGrant, once even when the activity retries. A grant of factory-chat's, or of
+// sessions alone, counts none.
 func TestRecordGrantCountsAPersonsTimeAlone(t *testing.T) {
 	for _, c := range []struct {
 		name, by string
@@ -260,11 +247,9 @@ func TestSessionRecorderKeepsTheModelAlias(t *testing.T) {
 	}
 }
 
-// A comment that answers a task waiting on a human counts once: a
-// writer's on a task waiting for a human's answer is an escalation
-// answer, the poster's on a task waiting for the poster a poster answer.
-// A redelivery, an untrusted stranger, the project agent's factory-chat
-// (a writer, but no human) and a comment on a running task count nothing.
+// A comment that answers a task waiting on a human counts once, as an escalation answer
+// from a writer or a poster answer from the poster. A redelivery, an untrusted stranger,
+// the project agent's factory-chat and a comment on a running task count nothing.
 func TestAnswersCountAsInterventions(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	m, reader := testMetrics(t)
@@ -318,12 +303,9 @@ func TestIntakeEndingsCountTheOutcome(t *testing.T) {
 	})
 }
 
-// A human's decision on a factory pull request counts when its webhook
-// event is new (a redelivery, under the same or a new delivery id, is not), from the console (which acts as the human in Forgejo) and
-// from Forgejo alike: an approving review, a review asking for changes,
-// and a close without a merge. The bot's close, a merge, an untrusted
-// reviewer and the reviews of the project agent's factory-chat, the
-// agent's decision, count nothing.
+// A human's decision on a factory pull request counts when its webhook event is new, from the
+// console and from Forgejo alike. A redelivery, the bot's close, a merge, an untrusted
+// reviewer and the project agent's reviews count nothing.
 func TestIntakeCountsPullRequestDecisions(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	m, reader := testMetrics(t)
@@ -365,10 +347,9 @@ func TestIntakeCountsPullRequestDecisions(t *testing.T) {
 	})
 }
 
-// factory-projects' close of a factory pull request (closeTemplateUpdate)
-// is factoryd's own, and factory-chat's the project agent's: its card's
-// workflow hears it, but it counts no reject. A person's close of another
-// counts one.
+// The close of a factory pull request by factory-projects is factoryd's own, and by
+// factory-chat the project agent's. The card's workflow hears it, but it counts no reject.
+// A person's close of another counts one.
 func TestIntakeCountsNoRejectByTheProjectsAccount(t *testing.T) {
 	in, store, _ := newTestIntake(t)
 	m, reader := testMetrics(t)
@@ -397,10 +378,9 @@ func TestIntakeCountsNoRejectByTheProjectsAccount(t *testing.T) {
 	wantSums(t, sums(t, reader, "factory.human.intervention"), map[string]float64{"kind=reject,process=none,track=none": 1})
 }
 
-// The four task metrics carry the task row's process and track, none where
-// the row holds none (a roll's process): the outcome and the cost at
-// Finish, the review answer, and a human's intervention from the
-// workflow's usage and from the intake.
+// The four task metrics carry the task row's process and track, none where the row holds
+// none. They are the outcome and the cost at Finish, the review answer and a human's
+// intervention.
 func TestMetricsCarryProcessAndTrack(t *testing.T) {
 	ctx := context.Background()
 	m, reader := testMetrics(t)

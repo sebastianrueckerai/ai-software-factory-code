@@ -18,14 +18,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// TestReceiptFormatVersion proves the raised format version on a
-// receipt built from seeded records: the constant is 2, the marshalled
-// document's version field says 2, the four task identifiers sit inside
-// the facts object (never at the document's top level, where version 1
-// carried the task), the diff's hash field is diff_sha256 (never the
-// version-1 diff_hash), and the document stored through PutMergeReceipt
-// and read back through MergeReceipt keeps its version and shape byte
-// for byte.
+// The raised format version is proven on a receipt built from seeded records: the constant
+// and the document's version field are 2, the four task identifiers sit inside the facts
+// object, and the diff hash field is diff_sha256. Storing and reading it back keeps its bytes.
 func TestReceiptFormatVersion(t *testing.T) {
 	ctx := context.Background()
 	s, _ := accReceiptStore(t, "acceptance_receipt_version")

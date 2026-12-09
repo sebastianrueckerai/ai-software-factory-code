@@ -112,11 +112,8 @@ func writesOf(f *fakeForgejo) []string {
 	return out
 }
 
-// close proposes; Do it comments the note on the card's issue as the
-// human, records the close answer and then closes the issue as them, which
-// intake turns into the card's end, with one card_closed row via chat. A
-// final card refuses with its state. The face's Close button runs the same
-// action: one row via button and a 303 to the filtered board.
+// Close proposes, and Do it comments the note, records the close answer and closes the issue as the
+// human. A final card refuses with its state. The face's Close button runs the same action.
 func TestChatClose(t *testing.T) {
 	r, g := newWritesRig(t)
 	before := r.events.count()
@@ -146,10 +143,8 @@ func TestChatClose(t *testing.T) {
 	equal(t, "the button's patch", r.fg.patched[1:], []string{`/api/v1/repos/sf/code/issues/5 {"state":"closed"}`})
 }
 
-// A merged card's issue closed with its merge, so closing it again sends
-// no webhook: the console's and the chat's Close end a merged card through
-// CloseCard as the member, its note commented on the issue first, the
-// issue left as it is.
+// Closing a merged card sends no webhook, so Close ends it through CloseCard as the human. The note
+// is commented on the issue first and the issue stays as it is.
 func TestClosingAMergedCard(t *testing.T) {
 	r, g := newWritesRig(t)
 	r.tasks.mu.Lock()
@@ -175,15 +170,9 @@ func TestClosingAMergedCard(t *testing.T) {
 	checkRows(t, r.events, before, wantRow{kind: factoryd.EventCardClosed, repo: "sf/code", taskID: "t-mg", detail: map[string]any{"note": ""}})
 }
 
-// edit proposes; Do it edits the issue's title as the human, and its
-// body to open with the why line and the summary, and the
-// card's objective becomes the issue's title and body as Forgejo answers
-// them, which the next session's brief reads, with the why line and the
-// summary stored on the card; one card_edited row via chat. The proposal
-// holds the brief it was offered on (briefSeen). A brief that
-// CheckBrief refuses comes back as the tool's refusal, for the agent to
-// correct. A running card refuses an edit of its title, and an edit of
-// nothing is refused.
+// Edit proposes, and Do it rewrites the issue's title and body and stores the why line and summary
+// on the card. A brief that CheckBrief refuses comes back as the tool's refusal. A running card
+// refuses a new title.
 func TestChatEdit(t *testing.T) {
 	r, g := newWritesRig(t)
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
@@ -238,10 +227,8 @@ func TestEditBody(t *testing.T) {
 	checkRows(t, r.events, before, wantRow{kind: factoryd.EventCardEdited, repo: "sf/code", taskID: "t-m", detail: map[string]any{"body_bytes": 26}})
 }
 
-// A running card takes a why line and a summary, which its next session
-// reads, with its title as it stands, as the drawer's form posts it, and
-// its issue opens with them over the text as it stands; a new title or
-// body waits for the session's end.
+// A running card takes a why line and a summary, which its next session reads. A new title or body
+// waits for the session's end.
 func TestEditOfARunningCard(t *testing.T) {
 	r, _ := newWritesRig(t)
 	_, s := r.loggedIn(t)
@@ -263,10 +250,8 @@ func TestEditOfARunningCard(t *testing.T) {
 	}
 }
 
-// A card filed before the rules keeps its 111-character title and takes
-// a why line and a summary, queued and running: an edit is checked on the
-// fields it changes. Its unchecked mark stays, as its whole brief still
-// fails.
+// A card filed before the rules keeps its long title and takes a why line and a summary. An edit is
+// checked on the fields it changes, and the card's unchecked mark stays.
 func TestEditOfABriefFiledBeforeTheRules(t *testing.T) {
 	r, _ := newWritesRig(t)
 	_, s := r.loggedIn(t)
@@ -329,13 +314,9 @@ func TestEditOfACardInAMalformedRepository(t *testing.T) {
 	}
 }
 
-// The edit door resolves the brief's references: #11 is a card of the
-// project and a link names a document heading as the document renderer
-// ids it, and a link to code or inside the text is no document. A heading
-// the document lacks and an issue Forgejo does not know come back as
-// refusals. A console without the docs token answers 503 and names who
-// sets it, a document repository that cannot be read answers 502, and
-// nothing is stored.
+// The edit door resolves a brief's card and document references and refuses a heading or issue that
+// does not exist. A missing docs token answers 503, an unreadable document repository answers 502,
+// and nothing is stored.
 func TestEditResolvesTheBriefsReferences(t *testing.T) {
 	r, _ := newWritesRig(t)
 	r.ledger.chat = &policy.ChatConfig{DocRepo: "sf/docs", Confirm: []string{}}
@@ -383,10 +364,8 @@ func TestEditResolvesTheBriefsReferences(t *testing.T) {
 	}
 }
 
-// give_room proposes on the card at its session cap, naming the room and
-// holding its guard; Do it gives its live case the room through Act on the
-// human's rung, with the guard Act weighs, the human's answer the note
-// posted on its issue, and Act's grant row names the comment.
+// give_room proposes on a card at its session cap, and Do it gives its live case the room through
+// Act. The human's answer is the note on the issue, and Act's grant row names the comment.
 func TestChatGiveRoom(t *testing.T) {
 	r, g := newWritesRig(t)
 	r.openCases = map[string][]factoryd.Case{"t-cap": {{ID: 1, TaskID: "t-cap", Kind: factoryd.CaseSessionCap, Status: factoryd.CaseAtHuman}}}
@@ -415,11 +394,8 @@ func TestChatGiveRoom(t *testing.T) {
 			Detail: map[string]any{"action": factoryd.ActExtend, "case_id": int64(1), "answer": "Trim to 1 MB first.", "comment": int64(1)}})
 }
 
-// Roadmap 237: give_room, answer and a comment on a card waiting for
-// an answer carry at most factoryd.MaxAnswer bytes, as the answer box
-// does, and post nothing longer. A comment on a card in the backlog, or
-// on a plan waiting on its approvers (the planner gets it whole), keeps
-// the 64 KiB bound.
+// give_room, answer and a comment on a card waiting for an answer carry at most factoryd.MaxAnswer
+// bytes. A comment on a backlog card or on a plan waiting on its approvers keeps the 64 KiB bound.
 func TestChatAnswerTextsBoundedAtMaxAnswer(t *testing.T) {
 	r, _ := newWritesRig(t)
 	long := strings.Repeat("x", 4001)
@@ -438,12 +414,9 @@ func TestChatAnswerTextsBoundedAtMaxAnswer(t *testing.T) {
 	equal(t, "the comments", len(r.fg.comments), 2)
 }
 
-// set_dependency proposes; Do it stores the edge and makes the issue
-// depend on the other's as the bot, with one dependency_set row via chat,
-// and offers its inverse as the undo. A card that started refuses, a
-// process without the dependencies block refuses, a cycle refuses naming
-// the dependency or the hold that closes it; remove takes the edge off
-// both, and its undo puts it back.
+// set_dependency proposes, and Do it stores the edge, makes the issue depend on the other and
+// offers an undo. A started card, a process without the dependencies block and a cycle refuse.
+// Remove takes the edge off.
 func TestChatSetDependency(t *testing.T) {
 	r, g := newWritesRig(t)
 	withPlan(r)
@@ -548,10 +521,8 @@ func TestChatSetDependencyOnAPlanCardsSuccessor(t *testing.T) {
 		`applied {"result":"` + set + `","tool":"set_dependency","undo":"TOKEN"}`, `done {}`})
 }
 
-// new_card takes a track with its one-line reason, and a size: the
-// proposal names them, and Do it files the issue with its track's label
-// and its body ending in the size line; the card_filed row records the
-// track and the reason.
+// new_card takes a track with its one-line reason and a size. Do it files the issue with the
+// track's label and a size line, and the card_filed row records track and reason.
 func TestChatNewCardSize(t *testing.T) {
 	r, g := newWritesRig(t)
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
@@ -582,11 +553,8 @@ func TestChatNewCardFilesWithoutASize(t *testing.T) {
 		Detail: map[string]any{"track": "direct", "reason": "one small change", "title": "Cache metrics", "thread": int64(1)}})
 }
 
-// new_card files nothing without a track or the one line why: the
-// proposal refuses a call that names no track, one of the old lanes, or
-// a blank track_reason, so the agent corrects it before Do it, and the
-// run refuses them too; plan on a process without a plan track is the
-// project's refusal.
+// new_card files nothing without a track or a reason, and both the proposal and the run refuse such
+// a call. A plan track on a process that has none is the project's refusal.
 func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
 	r, g := newWritesRig(t)
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
@@ -621,11 +589,9 @@ func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
 	equal(t, "the issues filed", len(r.fg.issues), 0)
 }
 
-// new_card carries a pull request: carry_pr files the issue with its body
-// ending in the Carries line that puts the head in the agent's clone. A
-// brief that asks the sandbox to obtain a pull request's commits without
-// carry_pr is refused at the proposal, so the agent corrects it before
-// Do it, and the run refuses it too.
+// new_card with carry_pr files the issue with a Carries line that puts the head in the agent's
+// clone. A brief that asks for a pull request's commits without carry_pr is refused at the proposal
+// and at the run.
 func TestChatNewCardCarriesAPullRequest(t *testing.T) {
 	r, g := newWritesRig(t)
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
@@ -665,13 +631,9 @@ func TestChatNewCardCarriesAPullRequest(t *testing.T) {
 	}
 }
 
-// A card's relative link, in its title or its body, resolves against the
-// document repository's whole tree at HEAD, read page by page at the sha
-// the first page answers: a link to a plan, or to the root's README.md
-// beside docs/README.md, files; a link to no file, or to several, is
-// refused at the run and at the proposal. Without a document repository nothing is checked;
-// without the docs token, or in a docs outage, the agent's try fails on
-// the read and the human's Do it files the card marked unchecked.
+// A card's relative link resolves against the document repository's whole tree, and a link to no
+// file or to several is refused. Without a document repository or docs token nothing is checked,
+// and Do it files the card marked unchecked.
 func TestChatNewCardRefusesALinkToNoDocument(t *testing.T) {
 	// eight entries, four pages of two: README.md, docs, docs/README.md,
 	// docs/notes.md, docs/plans, the plan, guide, then guide/notes.md
@@ -741,10 +703,8 @@ func TestChatNewCardRefusesALinkToNoDocument(t *testing.T) {
 	}
 }
 
-// set_autonomy without a queue cap keeps the project's: its proposal
-// names the cap that stays, 5 from the project file, and carries none;
-// with a cap it names the new one. Each carries the level and the cap it
-// was offered on, manual and 5.
+// set_autonomy without a queue cap keeps the project's cap, and its proposal names it. With a cap
+// it names the new one. Each proposal carries the level and cap it was offered on.
 func TestChatSetAutonomyKeepsTheCap(t *testing.T) {
 	r, g := newWritesRig(t)
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", MergeRule: "human", QueueCap: 5}}
@@ -758,11 +718,9 @@ func TestChatSetAutonomyKeepsTheCap(t *testing.T) {
 		`done {}`})
 }
 
-// set_pool, always confirmed, changes the project file's escalation pool
-// money as the approver's merged pull request and records one
-// pool_changed row naming the human; a top-up grows the money the file
-// sets, and a top-up of money the file does not set refuses at the
-// proposal, before a write.
+// set_pool is always confirmed and changes the project file's escalation pool as the approver's
+// merged pull request. A top-up of money the file does not set refuses at the proposal, before any
+// write.
 func TestChatSetPool(t *testing.T) {
 	r, g := newWritesRig(t)
 	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", MergeRule: "human"}}
@@ -877,11 +835,9 @@ func poolChatReload(r *rig, e float64) {
 	}
 }
 
-// A pool proposal is the member's to confirm: the turn captures the
-// change — the project file's blob, its standing pool, the call's
-// operation, amount and reason — and writes nothing until they press Do
-// it; their corrected amount, the one thing a press may change, reaches
-// the guarded writer as their own action, and the row names them.
+// A pool proposal is the human's to confirm: the turn captures the change and writes nothing until
+// they press Do it. Their corrected amount reaches the guarded writer as their own action, and the
+// row names them.
 func TestPoolProposal(t *testing.T) {
 	r, g, infra := poolChatRig(t, 8, 3)
 	poolChatReload(r, 12)
@@ -1024,16 +980,9 @@ func (bindFailChat) CurrentConversation(context.Context, string, string) (int64,
 	return 0, errors.New("the store is down")
 }
 
-// The pool's confirmation is the member's press and only theirs: full
-// auto and a custom confirm list that leaves set_pool out still propose
-// the call instead of running it, a human who writes the project's code
-// nothing gets the route's 403, another member's press is 403 and leaves
-// the proposal for its owner, an expired or used one is 404, and a wrong
-// correction — malformed, a forbidden field, an amount the pool cannot
-// take, a press against another tool's proposal — is 400 with the
-// proposal left usable. A revoked approver's and an unbindable thread's
-// press write nothing. The row's actor is the pressing member's, from
-// the session alone.
+// Only the proposing human's press confirms a pool change, even in full auto or with a custom
+// confirm list. Other presses, expired proposals and wrong corrections are refused and write
+// nothing, and the row's actor comes from the session.
 func TestPoolProposalAccess(t *testing.T) {
 	r, g, infra := poolChatRig(t, 10, 3)
 	members(r)
@@ -1191,15 +1140,9 @@ func TestPoolProposalAccess(t *testing.T) {
 	}
 }
 
-// A corrected top-up grows the standing pool by the corrected amount
-// alone and the month's draws stand; a project file that moved since the
-// proposal answers 409 without a write — the attempt was valid, its token
-// is spent — and the replay is 404. An ask's bound pool choice runs the
-// same captured change on one press: the binding stores the offer's
-// capture — operation, reason, source and pool — and the press confirms
-// it in the original conversation, no second proposal, no model turn, no
-// fresh read; a file that moved since the offer answers 409 with no
-// rebase, its attempt spent, and the replay is 404.
+// A corrected top-up grows the standing pool by the corrected amount, and a project file that moved
+// answers 409 with the attempt spent. An ask's bound pool choice runs the same captured change on
+// one press, with no second proposal and no model turn.
 func TestPoolProposalTopUp(t *testing.T) {
 	r, g, infra := poolChatRig(t, 10, 3)
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")
@@ -1378,11 +1321,9 @@ func TestCloseAFailedCardWithAnIssue(t *testing.T) {
 	equal(t, "CloseCard", r.closed, []string(nil))
 }
 
-// A done plan's small card offers no Close. Its close, by the POST or the
-// chat, hands the note to factoryd, which waives each open
-// criterion and records plan_closed; the issue hears the closing words and
-// closes, and the answer says what happened. A close that factoryd
-// refuses closes nothing.
+// A done plan's small card offers no Close. Its close hands the note to factoryd, which waives each
+// open criterion. The issue hears the closing words and closes, and a close that factoryd refuses
+// closes nothing.
 func TestCloseADonePlan(t *testing.T) {
 	r, g := newWritesRig(t)
 	r.tasks.mu.Lock()
@@ -1593,10 +1534,8 @@ func TestClosePlanAnswerNamesMergedCardsOnlyWhenThereAreSome(t *testing.T) {
 	}
 }
 
-// No small card offers Close, a press the opened card carries; the answer
-// form of a card at its session cap says what the answer does, and its
-// answer is a grant: one session_granted row via button. A stopped card's
-// opened card answers from its case, the words riding the note.
+// No small card offers Close, but the opened card carries it. A card at its session cap answers
+// with a grant. A stopped card's opened card answers from its case, the words riding the note.
 func TestCardFaceCloseAndGrant(t *testing.T) {
 	r, _ := newWritesRig(t)
 	ck, s := r.loggedIn(t)
@@ -1679,10 +1618,9 @@ func TestAWaitingCardWithoutAnIssueOffersClose(t *testing.T) {
 	}
 }
 
-// A write on a card of a project without agents, such as an answer on
-// the infra project's human card, is judged by Forgejo's writers of its
-// repository, as on any project: the console's writer lists name only the
-// agents' projects and the factory's own.
+// A write on a card of a project without agents is judged by Forgejo's writers of its repository,
+// as on any project. The console's writer lists name only the agents' projects and the factory's
+// own.
 func TestWritesOnAProjectWithoutAgents(t *testing.T) {
 	r, _ := newWritesRig(t)
 	r.c.cfg.Writers = func(context.Context) (string, map[string][]string, error) {
@@ -1715,10 +1653,9 @@ func dependsOn(numbers ...int64) []map[string]any {
 
 const depsPath = "/api/v1/repos/sf/code/issues/31/dependencies"
 
-// Close removes the issues the card's issue depends on, which Forgejo
-// refuses to close it over (412 while one is open), then closes it; the
-// note names them. #31 depends on #7 and #9, so the note is the human's
-// words, a blank line, and "It no longer waits on #7 and #9.".
+// Close removes the issues the card's issue depends on, which Forgejo refuses to close it over,
+// then closes it. The note is the human's words, a blank line and a sentence naming the removed
+// dependencies.
 func TestCloseRemovesTheCardsOwnDependencies(t *testing.T) {
 	r, _ := newWritesRig(t)
 	r.fg.deps = map[string][]map[string]any{depsPath: dependsOn(7, 9)}
@@ -1731,7 +1668,7 @@ func TestCloseRemovesTheCardsOwnDependencies(t *testing.T) {
 	equal(t, "the order", writesOf(r.fg), []string{"DELETE " + depsPath, "DELETE " + depsPath, "POST /api/v1/repos/sf/code/issues/31/comments", "PATCH /api/v1/repos/sf/code/issues/31"})
 }
 
-// One dependency, no note: the sentence alone, "It no longer waits on #7.".
+// One dependency and no note: the note is the sentence alone, naming that dependency.
 func TestCloseNamesASingleDependency(t *testing.T) {
 	r, _ := newWritesRig(t)
 	r.fg.deps = map[string][]map[string]any{depsPath: dependsOn(7)}
@@ -1788,10 +1725,9 @@ func TestCloseRefusalNamesForgejosReason(t *testing.T) {
 	equal(t, "the dropped close answers", r.dropped, []int64{1})
 }
 
-// A plan's Close takes the plan issue's own dependencies off first, as any
-// Close does, because Forgejo refuses to close over them: a removal that
-// fails refuses before factoryd writes anything; otherwise the words come
-// first, then the sentence naming the removed edges, then the close.
+// A plan's Close takes the plan issue's own dependencies off first, and a removal that fails
+// refuses before any write. Otherwise the words come first, then the sentence naming the removed
+// edges, then the close.
 func TestClosePlanRemovesItsOwnDependencies(t *testing.T) {
 	r, _ := newWritesRig(t)
 	const plan = "/api/v1/repos/sf/code/issues/60/dependencies"

@@ -98,13 +98,9 @@ var builderCaptures = map[string]string{
 // harness session: a loop page's call reaches the model through one.
 var sessionTransports = []string{"factoryd.(*Runner).runSession", "factoryd.(*Runner).messageWorker"}
 
-// Every function that makes a model call, as the walk over the module
-// finds it, is a call some page's capture drives, one noPage gives a
-// reason for, or one of the map's own captures. No entry and no list
-// names a function that makes no model call. A loop page names only calls
-// that reach the model through a harness session. A direct page's
-// capture runs through every call it names (stackOf), unless
-// builderCaptures says why it drives the builders instead.
+// Every function that makes a model call, as the walk over the module finds it, is a call some
+// page's capture drives, one noPage gives a reason for, or one of the map's own captures. No entry
+// or list names a function that makes none.
 func TestRegistryHoldsEveryModelCall(t *testing.T) {
 	sites, err := agentdoc.ModelCalls(filepath.Join("..", ".."))
 	if err != nil {

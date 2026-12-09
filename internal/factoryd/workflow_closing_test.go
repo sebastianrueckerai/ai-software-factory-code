@@ -14,11 +14,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 )
 
-// Runs restarted at closing, recorded on a dev server before the move to
-// closing stored its end: the Reconcile answer holds no end, and the replay
-// schedules the activities the recording did with the inputs it did. A
-// plain card's Finish fails it for the interrupted completion; a report
-// card runs its report, whose move to running the closing card refused.
+// Runs restarted at closing, recorded before the move to closing stored its end, hold no end
+// in the Reconcile answer. The replay schedules the activities the recording did. A plain
+// card's Finish fails it for the interrupted completion, and a report card runs its report.
 func TestWorkflowReplaysRunsRestartedAtClosing(t *testing.T) {
 	for _, tc := range []struct {
 		file   string
@@ -160,16 +158,9 @@ func reconciled(t *testing.T, hist *historypb.History) map[string]any {
 
 const closingReasonBackfill = "factoryd/20261127103000_closing_reason_backfill.sql"
 
-// The backfill gives a closed card whose reason is empty or says only that
-// its issue closed why from its records, by the end's order: the newest
-// close answer (c-answer, c-factory, c-console, the plan's words of c-plan,
-// over a record on c-over), else the first sentence of the newest close
-// record (c-old and c-alert without the old lead, c-new, c-fenced), else
-// the human's close in Forgejo (c-human, c-before). A record of dropped
-// dependencies alone and the bot's own close say nothing (c-deps), and so
-// does an empty newest record (c-newest). A card with its own reason
-// (c-own), one not closed (c-failed) and one with no record (c-none) stay.
-// A second run changes nothing.
+// The backfill gives a closed card with an empty or bare reason one from its records: the
+// newest close answer, else the first sentence of the newest close record, else the human's
+// close in Forgejo. Bot closes and empty records say nothing. Other cards stay. A rerun changes nothing.
 func TestClosingReasonBackfill(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_closing_reason_backfill", "")

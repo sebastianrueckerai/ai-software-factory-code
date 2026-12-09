@@ -45,11 +45,9 @@ func TestTemporalStartAllowsRestartOfFailedWorkflowsOnly(t *testing.T) {
 	}
 }
 
-// Every agent task not yet finished gets its workflow (re)started: a task
-// whose workflow died in review or mid-completion is not stranded. A task
-// waiting on Forgejo (in review, on a human) is re-read there too; a
-// running one is not, its own run reads Forgejo. A merged card's workflow
-// ended at its merge: the chain poller ends it, nothing restarts it.
+// Every unfinished agent task gets its workflow (re)started, so a task whose workflow died is
+// not stranded. A task waiting on Forgejo is re-read there, a running one is not, and a merged
+// card is left to the chain poller.
 func TestHealPassCoversEveryUnfinishedAgentTask(t *testing.T) {
 	store := newFakeStore()
 	for id, st := range map[string]string{"tq": "queued", "tr": "running", "tv": "in-review", "tw": "waiting-human", "ti": "waiting-image", "tc": "closing", "tm": "merged", "td": "done", "tf": "failed"} {
@@ -104,10 +102,9 @@ func TestHealPassCoversEveryUnfinishedAgentTask(t *testing.T) {
 // noneCompleted is the heal pass's run check where no run completed.
 func noneCompleted(context.Context, string) (bool, error) { return false, nil }
 
-// An open card whose last run completed, a reopen that moved its row but
-// started no run, gets a new run; Start would be refused. A card whose
-// run is open or failed starts as before, and one its run just finished
-// (final as the pass looks again) is left alone.
+// An open card whose last run completed, a reopen that moved its row but started no run, gets a
+// new run. A card whose run is open or failed starts as before, and one whose run just finished
+// is left alone.
 func TestHealPassReopensACardWhoseRunCompleted(t *testing.T) {
 	store := newFakeStore()
 	ctx := context.Background()
@@ -460,10 +457,9 @@ func TestTemporalAliveIsARunningWorkflow(t *testing.T) {
 	}
 }
 
-// The heal finishes a close factoryd recorded and did not confirm: the
-// recorded comment posted where the issue lacks it, the issue closed, the
-// record confirmed. It leaves a confirmed record, a young one and a task's
-// issue a person closed alone, and settles a close Forgejo refuses.
+// The heal finishes a close factoryd recorded and did not confirm: it posts the recorded
+// comment, closes the issue and confirms the record. It leaves a confirmed record, a young one
+// and an issue a person closed alone, and settles a close Forgejo refuses.
 func TestHealFactoryCloses(t *testing.T) {
 	ctx := context.Background()
 	const body = "Closing this issue."
@@ -571,10 +567,9 @@ func TestHealPassReconcilesEveryProjectsCases(t *testing.T) {
 	}
 }
 
-// The heal pass sends the case signals no send delivered before the resyncs
-// send the issue's unsignalled comments again: a run that waits on a
-// console answer takes the answer's case_resolved before the webhook copy of
-// its comment, which would count as a plain continue.
+// The heal pass sends the case signals no send delivered before it sends the issue's comments
+// again. A run that waits on a console answer then takes case_resolved before the webhook copy
+// of the comment, which would count as a plain continue.
 func TestHealPassSendsPendingCaseSignalsFirst(t *testing.T) {
 	store := newFakeStore()
 	ctx := context.Background()

@@ -105,10 +105,8 @@ func runPlanOnce(t *testing.T, r *Runner, kube *fakeKube, mapSession bool, filed
 	return len(kube.podOrder)
 }
 
-// One head, one map session: the first RunPlan runs the map step on the small
-// alias before its planner, the second, on the same head, runs the planner
-// alone, and a task whose head moved maps again. Pods by hand: 2, then 3,
-// then 5.
+// One head, one map session. The first RunPlan runs the map step before its planner, the
+// second on the same head runs the planner alone, and a task whose head moved maps again.
 func TestPlanMapRunsOncePerHead(t *testing.T) {
 	r, store, kube := filePlanRig(t)
 	if err := r.setMap(context.Background(), "t-plan", nil); err != nil {
@@ -168,14 +166,8 @@ func TestPlanMapSessionReadsTheRootAtTheHead(t *testing.T) {
 	}
 }
 
-// A map step that ends without its map ends the run as a planner step
-// that ends so: its pod no node takes is the run's NotStarted, which costs
-// no attempt and no agent time; its image that no registry holds the
-// run's start failure and the agent's escalate an escalation, both of
-// which ask a human; the provider's refusal the run's Refused and a cap's
-// the run's Capped, which wait, and a session no model call of which was
-// answered the run's NoAnswer. None is an error Temporal retries, and no
-// planner session follows.
+// A map step that ends without its map ends the run as a planner step that ends so. Each
+// ending maps to its run outcome, none is an error Temporal retries, and no planner session follows.
 func TestPlanMapThatEndsWithoutItsMapEndsTheRunAsAPlannerStep(t *testing.T) {
 	const said = "DashscopeException: budget exhausted (status 429)"
 	const unschedulable = "Unschedulable: 0/3 nodes are available: 3 Insufficient memory."
@@ -255,10 +247,8 @@ func TestPlanMapThatEndsWithoutItsMapEndsTheRunAsAPlannerStep(t *testing.T) {
 	}
 }
 
-// file_map keeps what it checks: every text on one line and cut at its bound,
-// blank entries dropped, lists capped, and a map with no directory refused.
-// Bounds by hand: 40 directories, 12 conventions, a role of 160 bytes, a
-// convention and the check of 200.
+// file_map keeps every text on one line and cut at its bound, drops blank entries, caps
+// lists and refuses a map with no directory.
 func TestMapAnswerBounds(t *testing.T) {
 	dirs := make([]answers.DirNote, 41)
 	for i := range dirs {
@@ -316,11 +306,8 @@ func TestPlannerFactsCarryTheMap(t *testing.T) {
 	}
 }
 
-// The plan draft holds the map beside a planner's refused filing without a
-// schema change: the draft's plan is one JSON object, and the map is one key
-// of it. A refused filing keeps the map, the planner's draft brief shows the
-// plan without it, a map alone is no refused filing, and a stored revision
-// leaves the map for the next path on the same head.
+// The plan draft holds the map beside a planner's refused filing without a schema change. A
+// refused filing keeps the map, a map alone is no refused filing, and a stored revision leaves the map.
 func TestPlanDraftHoldsTheMapBesideARefusedFiling(t *testing.T) {
 	r, store, _ := draftRig(t)
 	ctx := context.Background()

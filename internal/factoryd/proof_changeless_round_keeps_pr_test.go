@@ -6,12 +6,9 @@ import (
 	"time"
 )
 
-// TestChangelessRoundKeepsPr: a card whose branch carries no change to
-// merge keeps its open PR as the plan's criteria-gate trigger, and its
-// round is not closed PR-less. A re-cut card in review holding an open
-// green PR whose changeless round finds its proofs met at main still
-// reaches its merge press: the PR stays open with its empty diff, the card
-// stays in review, and it closes only at the merge press.
+// A card whose branch carries no change to merge keeps its open PR as the plan's criteria-gate
+// trigger, and its round is not closed PR-less. A re-cut card in review whose changeless round
+// finds its proofs met at main reaches its merge press, and closes only there.
 func TestChangelessRoundKeepsPr(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.state.Source = SourcePlan

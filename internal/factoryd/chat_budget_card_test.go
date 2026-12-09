@@ -9,13 +9,9 @@ import (
 	"time"
 )
 
-// Hand-derived for the chat task t-chat-linkshort-2026-11 at 50 EUR: the
-// stop files one human card on the project's repository, its ask naming
-// the budget "50.00 EUR" and the month, its why saying rung 2 answers no
-// stopped card until a raise or the next month, its info the action. A
-// second stop at the same budget files none. A raise to 60 closes the card
-// with the budget named; so does the turn of the UTC month to 2026-12
-// under 50; a card of the unraised budget in its own month stays.
+// Hand-derived for a chat task at a 50 EUR budget: the stop files one human card on the
+// project's repository, naming the budget and the month, and a second stop at the same budget
+// files none. A raise or the turn of the month closes the card, and an unraised card stays.
 func TestChatBudgetCards(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()

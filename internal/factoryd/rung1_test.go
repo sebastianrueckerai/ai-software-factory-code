@@ -131,13 +131,9 @@ func TestRung1StatementOrderMoneyAndRefusals(t *testing.T) {
 	}
 }
 
-// At a budget floor each action the stop keeps off is listed as not offered
-// with the stop and the answers the card holds there that the rung may
-// take. By hand: 0.00 EUR is left of a 2.00 EUR opening, and the card's one
-// session cost 4.00 EUR, so a room of 1 adds 4.00 EUR under the 18.00 EUR
-// spend limit, which the check-in's card draw of 4.00 EUR holds; with no
-// branch no successor. The face's close and note are the factory agent's
-// and the human's, so the check-in's list holds the room alone.
+// At a budget floor, each action the stop keeps off is listed as not offered with
+// the stop. The statement also names the answers the card holds there that the
+// rung may take, so the check-in's list holds the room alone.
 func TestRung1StatementNamesTheAnswersOfAMoneyStop(t *testing.T) {
 	floor := CaseFacts{Kind: CaseBudgetFloor, Attempts: 1, SessionCap: 3, AgentTimeS: 600, AgentTimeCapS: 7200, SessionLeastS: 300,
 		BudgetEUR: 4, SpentEUR: 4, LeftEUR: 0, FloorEUR: 2, CeilingEUR: 18, MonthLeftEUR: 40,
@@ -180,10 +176,9 @@ func TestRung1StatementSaysThePullRequestNoLongerMerges(t *testing.T) {
 	}
 }
 
-// A case that opened on a merge conflict whose pull request's head moved
-// since says the conflict no longer stands, and offers the reverify; a
-// conflict that stands, a case that opened on none, or a timeline that
-// could not be read, which leaves the conflict unknown, says nothing of it.
+// A case that opened on a merge conflict whose pull request's head moved since says
+// the conflict no longer stands and offers the reverify. A conflict that stands or
+// is unknown says nothing of it.
 func TestRung1StatementSaysAConflictNoLongerStands(t *testing.T) {
 	cleared := "The merge conflict standing when this case opened no longer stands: the pull request's head moved since.\n"
 	f := rungFacts
@@ -269,14 +264,9 @@ func TestHumanOnly(t *testing.T) {
 	}
 }
 
-// Rung 1's human-only check, the rung's statement, the face and the issue
-// comment name one amount on a budget floor: what a room of 1 adds, a
-// session's worth of 5.36 / 2 = 2.68 EUR past what the card may spend,
-// 2.68 + 0.40 - 0.34 = 2.74 EUR. The rungs read it from the live facts,
-// whatever the case stored when it opened; the face names it under its
-// question, and the issue comment names the answer that adds it. At the
-// spend limit that answer raises the limit by the 2.74 EUR it lacks. No
-// branch holds work, so the face offers no fresh card.
+// Rung 1's human-only check, the statement, the face and the issue comment name one
+// amount on a budget floor: what a room of 1 adds. The rungs read it from the live
+// facts, whatever the case stored when it opened.
 func TestTheRungsWeighTheBoardsAmount(t *testing.T) {
 	c := Case{Kind: CaseBudgetFloor, Money: &CaseMoney{Kind: "budget"}}
 	f := CaseFacts{Kind: CaseBudgetFloor, BudgetEUR: 5.7, SpentEUR: 5.36, LeftEUR: 0.34, ReserveEUR: 0.4, FloorEUR: 0.6, CeilingEUR: 18, MonthLeftEUR: 41.2,

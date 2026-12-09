@@ -88,13 +88,9 @@ func criteriaPage(t *testing.T, r *rig, ck *http.Cookie, key string) string {
 	return getAs(r, ck, path, false).Body.String()
 }
 
-// Pieces 7 and 8: each open promise of the criteria gap is a page of its
-// own: the ask counts the promises not met of the plan's 3 and says what
-// stays blocked; each page names its promise and what happened to it, and
-// offers Build the missing part with its price, Drop this promise and, on
-// a human promise, It is met. Each answer posts the page's promise unseen
-// to its case; a note shows only after the press. The small card opens on
-// page 1 of 2. The full brief holds a row per promise in its words.
+// Each open promise of the criteria gap is a page of its own. The ask counts the unmet
+// promises and says what stays blocked, and each page names its promise and offers its answers.
+// Each answer posts the page's promise unseen to its case, and the full brief holds a row each.
 func TestEachOpenPromiseOfAGapIsAPage(t *testing.T) {
 	r := newRig(t)
 	verdictRig(r)
@@ -150,10 +146,8 @@ func TestEachOpenPromiseOfAGapIsAPage(t *testing.T) {
 	}
 }
 
-// A promise the gate met or a human dropped since the request opened is no
-// page, and the ask counts the open ones: with c3 dropped, one page asks
-// c2. The gate's row stands over the review's: c1's failed test makes it
-// a page that names the failure.
+// A promise the gate met or a human dropped since the request opened is no page.
+// The gate's row stands over the review's, so a failed test makes its criterion a page.
 func TestTheGapsPagesFollowItsRows(t *testing.T) {
 	r := newRig(t)
 	verdictRig(r)
@@ -181,10 +175,9 @@ func TestTheGapsPagesFollowItsRows(t *testing.T) {
 	}
 }
 
-// The waiver records the approver's decision on one criterion and the
-// board shows it standing; the grant approves the request and hands the
-// planner its dues. A waiver of an unknown criterion refuses, and so do
-// Met and Not met, which the gap card does not offer.
+// The waiver records the approver's decision on one criterion and the board shows it.
+// The grant approves the request and hands the planner its dues.
+// An unknown criterion refuses, and so do Met and Not met, which the gap card does not offer.
 func TestCriteriaGapWaiveAndGrant(t *testing.T) {
 	r := newRig(t)
 	verdictRig(r)
@@ -261,9 +254,8 @@ func TestCriteriaGapWaiveAndGrant(t *testing.T) {
 	})
 }
 
-// The work is enough is keyed on every child of the plan done or merged
-// (spec piece 2): it records the human's confirmation of the delivered
-// cards from Other actions, and a child still open shows no such answer.
+// The work is enough is keyed on every child of the plan done or merged. It records the
+// human's confirmation from Other actions, and a child still open shows no such answer.
 // The request closes on the sweep, not here.
 func TestCriteriaGapConfirm(t *testing.T) {
 	r := newRig(t)
@@ -312,9 +304,8 @@ func TestCriteriaGapConfirm(t *testing.T) {
 	}
 }
 
-// A card cut into a successor that is merged counts as delivered: the
-// criteria request offers The work is enough, and one whose successor is
-// still open does not. The route records the confirmation
+// A card cut into a merged successor counts as delivered, so the criteria request offers
+// The work is enough. A successor still open does not. The route records the confirmation
 // through the same port the face reads.
 func TestCriteriaRerunDeliveredFollowsACutCardToItsSuccessor(t *testing.T) {
 	r := newRig(t)
@@ -378,11 +369,9 @@ func TestCriteriaNeverJudgedGrantsOneCard(t *testing.T) {
 	}
 }
 
-// A card of the plan closed with no successor (a replan cut it, or a
-// human closed it) does not keep The work is enough off: its press takes
-// the evidence typed with it, a field the form requires, and the store's
-// refusal of an empty line names the closed card and what to type. A
-// failed card keeps the answer off.
+// A card of the plan closed with no successor does not keep The work is enough off.
+// Its press takes the evidence typed with it, and the store's refusal of an empty line names
+// the closed card and what to type. A failed card keeps the answer off.
 func TestCriteriaRerunConfirmsOverAClosedCard(t *testing.T) {
 	r := newRig(t)
 	verdictRig(r)
@@ -436,10 +425,8 @@ func TestCriteriaRerunConfirmsOverAClosedCard(t *testing.T) {
 	}
 }
 
-// Fault 9: typed text on the opened card is draft state: every typed
-// field carries the preserve treatment, so one answer's press does not
-// erase another's words. Each answer's typed fields are its own, so a
-// press sends no other's words, and the card says what stays blocked.
+// Typed text on the opened card is draft state, and every typed field carries the preserve
+// treatment. A press sends only its own answer's fields, and the card says what stays blocked.
 func TestTheBoardKeepsTypedTextAndNamesItsClose(t *testing.T) {
 	r := newRig(t)
 	verdictRig(r)
@@ -464,11 +451,8 @@ func TestTheBoardKeepsTypedTextAndNamesItsClose(t *testing.T) {
 	}
 }
 
-// The grant answers an open criterion: with every criterion met or
-// waived, the card offers no Build the missing part, asks to close the
-// plan now or wait for its close, and a posted grant decides nothing
-// (fault 9's approved grant with no criterion left open). Close the plan
-// now closes it with no note.
+// The grant answers an open criterion. With every criterion met or waived, the card offers no
+// Build the missing part, asks to close the plan now or wait, and a posted grant decides nothing.
 func TestTheGrantNeedsAnOpenCriterion(t *testing.T) {
 	r := newRig(t)
 	verdictRig(r)
@@ -635,13 +619,9 @@ func humanRig(r *rig) *[]string {
 	return &calls
 }
 
-// The human settles each human criterion row of the integration card's
-// merge request: Met records their words beside what they saw, Not met
-// sends the card back to its agent with their words, and Waive takes any
-// row. Met and Not met stay a human criterion's, the reason is required
-// for Not met and Waive, a row met once takes no second press, and a card
-// that is not the plan's integration card has no rows. Approve waits for
-// every row's verdict and writes no row itself.
+// A human settles each human criterion row of the integration card's merge request.
+// Met records their words, Not met sends the card back to its agent, and Waive takes any row.
+// A reason is required for Not met and Waive, and Approve waits for every row's verdict.
 func TestTheHumanRowsPresses(t *testing.T) {
 	press := func(t *testing.T, r *rig, id int64, cid, verb, reason string) (string, error) {
 		t.Helper()
@@ -853,18 +833,9 @@ func TestTheHumanRowsPresses(t *testing.T) {
 	})
 }
 
-// The integration card's merge asks each human promise with no verdict on
-// a page of its own, before the merge: page 1 of 3 asks pages_ok, with what
-// to look at, and offers It is met, It is not met and Drop this promise,
-// each posting the page's promise unseen to the merge's case; the merge's
-// page holds Merge it disabled and says why. The full brief holds a row
-// per promise in the plan's order, in its words, with no form: a gate row
-// met blind or open says so, the judgement's row shows the model's reason,
-// the red invariant its failure, and each human row its artifact or its
-// evidence. A feature card's merge has no rows and Merge it enabled; once
-// every human row has a verdict the pages go and Merge it opens. An
-// artifact past 8 KiB shows its first 8 KiB, cut on a character, and a
-// failed read says so.
+// The integration card's merge asks each human promise with no verdict on a page of its own,
+// and the merge's page holds Merge it disabled with its reason. The full brief holds a row per
+// criterion, a feature card's merge has no rows, and Merge it opens once every human row has a verdict.
 func TestTheMergeCardHoldsARowPerCriterion(t *testing.T) {
 	r := newRig(t)
 	humanRig(r)

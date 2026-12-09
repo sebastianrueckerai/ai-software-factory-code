@@ -14,12 +14,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// Rung 1 reads a verdict's file evidence in its checkout by the rules the
-// pod reads the clone with: a line of a file at a ref under the ref's
-// commit, a path the ref lacks, and a text that no line holds as a whole
-// word, each refused by name when the ref holds what the evidence says
-// is absent. By hand: the fixture's head adds b.go, whose line 2 calls
-// Sym and line 3 declares onlyHead, and main holds a.go alone.
+// Rung 1 reads a verdict's file evidence in its checkout by the rules the pod reads the clone
+// with. Each claim of absence is refused by name when the ref holds what the evidence says is absent.
 func TestCaseToolsReadFileEvidenceInTheCheckout(t *testing.T) {
 	dir := gitFixture(t)
 	commit := func(ref string) string {
@@ -62,10 +58,8 @@ func TestCaseToolsReadFileEvidenceInTheCheckout(t *testing.T) {
 	}
 }
 
-// A check's evidence is the check's state and description at the head the
-// forge holds, under the head's commit. A head that holds no check of the
-// name is refused, naming the checks it holds, and a card with no head is
-// refused too.
+// A check's evidence is the check's state and description at the head the forge holds. A head
+// with no check of the name is refused with the checks it holds, and so is a card with no head.
 func TestCheckEvidenceReadsTheChecksResultAtTheHead(t *testing.T) {
 	const head = "1a2b3c4d5e6f"
 	forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -112,12 +106,8 @@ func TestSessionPartsKeepARemarkedFinding(t *testing.T) {
 	}
 }
 
-// A hand_up whose reason kind is change_needs_human_approval is checked
-// at the call: the card's change, read from the clone main against the
-// head, must touch a path of a risk class the policy reserves for a
-// human. A change that touches none, or that code cannot read, refuses
-// the kind, naming the other reason kinds, and the refusal reaches the
-// model once.
+// A hand_up whose reason kind is change_needs_human_approval is checked at the call. The change
+// must touch a path of a risk class reserved for a human, or the kind is refused once.
 func TestPolicyClassNeedsAPathThePolicyReserves(t *testing.T) {
 	risk := policy.Risk{Default: "normal", Classes: []policy.RiskClass{{Name: "normal", Outcome: policy.OutcomeAuto},
 		{Name: "high", Outcome: policy.OutcomeRequiresApproval, Human: true}, {Name: "migration", Outcome: policy.OutcomeRequiresApproval, Migration: true}},

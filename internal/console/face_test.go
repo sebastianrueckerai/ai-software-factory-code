@@ -78,11 +78,8 @@ func TestCardFaceTitle(t *testing.T) {
 	}
 }
 
-// The foot's state: one hue per state and the board's word for it, so the
-// waits stay apart; the author's wait wears the hollow hue, a card in the
-// Queued column the queued hue, and a card parked on its image says it
-// waits for it. A final card's word stands without a dot. A waiting card
-// stands in Needs you with its ask, so its state is its opened card's.
+// The foot's state is one hue per state with the board's word for it. A final card's
+// word stands without a dot, and a waiting card's state is its opened card's.
 func TestCardFacePillPerStatus(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -175,10 +172,8 @@ func TestBoardLeftNetsHolds(t *testing.T) {
 	}
 }
 
-// The calls line beside the spend: the task's call rows summed — its
-// tokens to date, prompt, cached and output, and the modeled
-// pay-as-you-go cost of them (never money billed, roadmap 206); a card
-// without call rows shows none.
+// The calls line beside the spend sums the task's call rows: tokens to date and
+// the modeled pay-as-you-go cost, never money billed. A card without call rows shows none.
 func TestCardFaceCalls(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -204,10 +199,8 @@ func TestCardFaceCalls(t *testing.T) {
 	}
 }
 
-// The foot holds only what a card has: never its model or a badge; a
-// queued card whose dependencies are not done waits for them, a card in
-// waiting-deps for what it waits on, and a card whose dependencies are
-// done only for its turn.
+// The foot holds only what a card has, never its model or a badge. A queued card
+// waits for its undone dependencies, or only for its turn when they are done.
 func TestCardFaceChips(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -241,12 +234,8 @@ func TestCardFaceChips(t *testing.T) {
 	}
 }
 
-// A plan child's place is the plan's name, a link that opens the plan's
-// card, never its own key, and its place in the plan's filing order
-// (links-api files after the foundation and before the integration card
-// that waits on both); an unnamed plan's place is its title. The
-// plan's own place names the plan and counts its cards, with no #0 for a
-// plan filed before its issue.
+// A plan child's place is the plan's name as a link to the plan's card, with its
+// place in the filing order. The plan's own place names it and counts its cards.
 func TestPlanChildChipCarriesTheName(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
@@ -329,11 +318,8 @@ func TestCardFaceChecks(t *testing.T) {
 	}
 }
 
-// The face's checks count names the head it judged: a newer push the
-// checks never ran on leaves the earlier pass's counts off the face
-// (#1396 wore "5/5 checks" from a pass its cycle had left behind), and
-// they return once checks run on that newer head. With no push at all,
-// the newest checks step stands on its own.
+// The face's checks count names the head it judged: a newer push the checks never
+// ran on drops the earlier counts, and they return once checks run on that head.
 func TestCardFaceChecksNameTheHeadTheyJudged(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -518,10 +504,8 @@ func TestCardFaceAccent(t *testing.T) {
 	}
 }
 
-// The amber ring and the stale mark: a live card whose newest event is
-// half an hour old or more, or that has had none in its half hour on the
-// board; never a final card, one parked in the queue or one that waits
-// for a human's answer. The opened card says how long.
+// The amber ring and the stale mark show on a live card with no event for half an
+// hour, never on a final, queued or waiting card. The opened card says how long.
 func TestCardFaceStaleRing(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	ck, _ := r.loggedIn(t)
@@ -559,10 +543,8 @@ func TestCardFaceStaleRing(t *testing.T) {
 	}
 }
 
-// The ring reads the card's own work too: a running card whose newest
-// event is old but whose session wrote a fresh timeline step wears no
-// ring, and one whose newest step is old wears the ring for the step's
-// age, not the event's.
+// The ring reads the card's own work too: a running card with an old event but a
+// fresh timeline step wears no ring, and an old newest step wears it for the step's age.
 func TestCardFaceStaleRingReadsTheTimeline(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	ck, _ := r.loggedIn(t)
@@ -620,11 +602,8 @@ func TestCardFaceWaitingReason(t *testing.T) {
 	}
 }
 
-// The top bar (C23, C24): the six destinations sit in three groups, the
-// open page's link alone carries aria-current, New task is the bar's one
-// bordered word with the phone's "+" beside its word, and the menu sheet
-// repeats every destination as a row with the logout last, so a narrow
-// bar never hides a word behind a second press.
+// The top bar groups the six destinations in three groups with aria-current on the
+// open page, one bordered New task, and a menu sheet that repeats every destination.
 func TestTopBarSparseNav(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -672,11 +651,8 @@ func TestTopBarSparseNav(t *testing.T) {
 	}
 }
 
-// <html> carries the dark theme, the header the theme selector (C15) with
-// the moon pressed, the head applies the stored theme before the
-// stylesheet with a script that is not deferred, so a light page never
-// paints dark first, and the selector's script and the light theme's
-// tokens are served.
+// The page carries the dark theme and the theme selector, applies the stored theme
+// before the stylesheet with a script that is not deferred, and serves the light tokens.
 func TestThemeOnHTMLAndToggleServed(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -705,13 +681,9 @@ func TestThemeOnHTMLAndToggleServed(t *testing.T) {
 	}
 }
 
-// The opened card's Edit the brief: a writer's press answers 303, stores the why
-// line and the summary with one row and clears the board's mark of an
-// unchecked brief once the whole brief passes; a title as it stands edits
-// the issue's body alone, which opens with the why line and the summary,
-// and an edit that changes nothing answers 400. A brief that
-// CheckEdit refuses answers 400 with its refusal and stores nothing, and
-// a non-writer gets 403.
+// Edit the brief: a writer's press answers 303 and stores the why line and summary
+// in one row, a title edit changes the issue body alone, and a refused or unchanged
+// brief answers 400 and a non-writer 403.
 func TestBriefPost(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	ck, s := r.loggedIn(t)
@@ -920,12 +892,9 @@ func otherActionsOf(t *testing.T, body string) string {
 	return more
 }
 
-// A needs-you card with its agent's choices names how many answers it
-// holds, and its opened card offers one answer per choice, each a form to
-// the resolve endpoint with the case and the session's token; a card
-// without choices offers none of the agent's, and the human's own words.
-// A click is one answer: the choice on the issue as the human, one row via
-// button, a 303 to the filtered board.
+// A needs-you card offers one answer per agent choice, each a form to the resolve
+// endpoint, and none without choices. A click is one answer: the choice posted on
+// the issue as the human, one row, and a 303 to the filtered board.
 func TestNeedsYouCardAnswersWithAChoice(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	r.tasks.tasks = []factoryd.BoardTask{
@@ -974,10 +943,9 @@ func TestNeedsYouCardAnswersWithAChoice(t *testing.T) {
 		detail: map[string]any{"action": factoryd.ActContinue, "answer": "a shard", "case_id": int64(1), "comment": int64(1)}})
 }
 
-// A shaped question's small card holds the case's ask and its suggested
-// answer, never the question's raw text; the opened card holds the case's
-// answers, and with no case no ask at all. A card that holds answers its
-// run has not taken warns above them.
+// A shaped question's small card holds the case's ask and suggested answer, never
+// the raw question. The opened card holds the answers, and a run that has not
+// taken them shows a warning above.
 func TestNeedsYouCardRendersTheShapedQuestion(t *testing.T) {
 	question := &factoryd.HumanQuestion{
 		Ask:            "The call cap is reached: 4 calls of 4, 1.50 EUR of 6.00 EUR left. Which way on?",
@@ -1056,10 +1024,8 @@ func TestNeedsYouCardRendersTheShapedQuestion(t *testing.T) {
 	}
 }
 
-// A human card's opened card asks its question with its choices as the
-// answers, and its full brief holds what each answer does, rendered as
-// markup. An act stands in the full brief as its own block, exact as
-// written; a question without one shows none.
+// A human card's opened card asks its question with the choices as answers and the
+// full brief holds what each answer does. An act stands as its own block.
 func TestAHumanCardsOpenedCardRendersItsQuestionsParts(t *testing.T) {
 	const actBlock = `<h4>What you do outside the factory</h4><pre class="exact">REGISTRY_USER=bot scripts/upstream-files --head &lt;sha&gt;</pre>`
 	for _, act := range []string{"", "REGISTRY_USER=bot scripts/upstream-files --head <sha>"} {
@@ -1117,11 +1083,9 @@ func humanCardPage(t *testing.T, act string) string {
 	return page
 }
 
-// The per-kind board fixtures render their asks on the opened card: an
-// asking kind's face, a money kind's case face and a plan's question each
-// carry the register's ask and why and the suggested answer with its
-// writer and grounds, the info in the full brief, and answers that each
-// send alone: one Send, at most one note, no fund beside the answer.
+// The board fixtures render their asks on the opened card: the register's ask, why
+// and suggested answer, the info in the full brief, and answers that each send
+// alone with at most one note and no fund.
 func TestBoardFixturesRenderTheirAsks(t *testing.T) {
 	for _, tc := range []struct {
 		name, ask, why, suggested, by, grounds string
@@ -1202,11 +1166,8 @@ func TestAskingCardClosesOnANoteWithoutAConfirm(t *testing.T) {
 	}
 }
 
-// A click anywhere on a needs-you card opens its drawer, as on every
-// other card: the board's click handler reads
-// e.target.closest("#board [data-card]"), so the small card's article
-// carries the data-card and its band, its paragraph and its answer row are
-// its children, with the link that opens it for a keyboard.
+// A click anywhere on a needs-you card opens its drawer: the card's article carries
+// the data-card the board's click handler reads, and a link opens it by keyboard.
 func TestNeedsYouCardOpensItsDrawerFromAnywhere(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -1226,10 +1187,8 @@ func TestNeedsYouCardOpensItsDrawerFromAnywhere(t *testing.T) {
 	}
 }
 
-// The shaped buttons route by value: a park or keep waiting settles the
-// card's case, its choice riding as the settle's park arg and the label
-// posted as the answer on the issue, and a typed answer that repeats a
-// button's words takes that button's route.
+// The shaped buttons route by value: park or keep waiting settles the case with the
+// label posted as the answer, and a typed answer that repeats a button's words takes its route.
 func TestNeedsYouCardRoutesTheValue(t *testing.T) {
 	question := func() *factoryd.HumanQuestion {
 		return &factoryd.HumanQuestion{
@@ -1307,11 +1266,8 @@ func TestNeedsYouCardRoutesTheValue(t *testing.T) {
 		detail: map[string]any{"action": factoryd.ActContinue, "answer": "Fund one more session", "case_id": int64(1), "comment": int64(1)}})
 }
 
-// The one-click buttons of a shaped question post their value alone, no
-// answer field, so doAnswerValue takes the choice's own label as the
-// answer text: park and keep waiting settle the case, their label the
-// answer on the issue. Fund, a value no answer takes any more, is refused
-// with the card's state and the press that fits, and posts nothing.
+// The one-click buttons of a shaped question post their value alone, and the choice's
+// own label becomes the answer text. Fund is refused with the card's state and posts nothing.
 func TestNeedsYouCardAnswersAChoiceWithoutText(t *testing.T) {
 	question := func() *factoryd.HumanQuestion {
 		return &factoryd.HumanQuestion{
@@ -1360,10 +1316,9 @@ func TestNeedsYouCardAnswersAChoiceWithoutText(t *testing.T) {
 	}
 }
 
-// A typed answer that matches none of a shaped question's choices is not
-// an answer: its words go to the member's chat as a user row naming the
-// card, a turn answers them there without the request, nothing is posted
-// on the issue, and the member lands on the chat page.
+// A typed answer that matches no choice is not an answer: its words go to the
+// human's chat as a user row naming the card, nothing is posted on the issue, and
+// the human lands on the chat page.
 func TestNeedsYouFreeAnswerGoesToTheChat(t *testing.T) {
 	r, chat, g := newChatRig(t)
 	r.tasks.tasks = []factoryd.BoardTask{{Task: factoryd.Task{ID: "t-e", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 13, Objective: "Use a replica?"},
@@ -1420,11 +1375,8 @@ func TestNeedsYouFreeAnswerByHtmxLandsOnTheChat(t *testing.T) {
 	}
 }
 
-// The merge approval's small card stays as small as a question's: no
-// part's later lines, no facts wall, no review's criterion. Its opened card
-// asks the merge case: each answer at a line of effect and a send of its
-// own, the note a field of the answers that need it, and the parts' whole
-// text in the full brief.
+// The merge approval's small card stays as small as a question's, with no facts wall
+// or review criterion. Its opened card asks the merge case with one send per answer.
 func TestNeedsYouMergeFaceStaysSmall(t *testing.T) {
 	r := newRig(t)
 	long := "line one of the recommendation\nline two weighs the risk\nline three names the migration order"
@@ -1531,12 +1483,8 @@ func TestAFallbackAskLeadsTheSmallCardWithTheTitle(t *testing.T) {
 	}
 }
 
-// A human card shows the question a chat escalation files it from
-// (values are the labels in the "say:" namespace): the whole ask once, as
-// its small card's title; its opened card asks it with one answer per
-// choice, the why under the ask, the asker's view in its story and the
-// info in the full brief. An agent card's opened card asks the agent's
-// question.
+// A human card shows the question once as its small card's title, and its opened
+// card asks it with one answer per choice. An agent card asks the agent's question.
 func TestAHumanCardShowsItsQuestion(t *testing.T) {
 	r := newRig(t)
 	const ask = "Which store keeps the snapshots of the nightly export once the shared Postgres runs out of disk?"
@@ -1592,10 +1540,8 @@ func TestAHumanCardChoicesLeaveTheBoardOrStay(t *testing.T) {
 	}
 }
 
-// What an ask-less card still offers: an agent card's opened card holds no
-// answer box; a question-less human card that asks, an old row, takes the
-// human's words; one that asks nothing offers none; a close with a note
-// posts it and records the close.
+// An agent card's opened card holds no answer box. A question-less human card that
+// asks takes the human's words, and a close with a note posts it and records the close.
 func TestAskLessAndQuestionLessCardsKeepTheirForms(t *testing.T) {
 	r, ev := newRigWithEvents(t)
 	r.tasks.tasks = []factoryd.BoardTask{
@@ -1629,9 +1575,8 @@ func TestAskLessAndQuestionLessCardsKeepTheirForms(t *testing.T) {
 			detail: map[string]any{"action": factoryd.ActClose, "case_id": int64(1), "answer": "Not this week.", "value": factoryd.ActClose, "comment": int64(1)}})
 }
 
-// A plan that filed its cards ends done as a final card whose place names
-// it as its live face does; an unnamed plan's place adds no name, and a
-// plan with no issue number shows no #0.
+// A plan that filed its cards ends done as a final card whose place names it as its
+// live face does. An unnamed plan adds no name, and a plan with no issue shows no number.
 func TestDonePlanRowCarriesTheName(t *testing.T) {
 	r := newRig(t)
 	withLinkshort(r)
@@ -1683,13 +1628,9 @@ func TestHumanCardOffersTheAnswerBoxOnlyWithoutChoices(t *testing.T) {
 	}
 }
 
-// A card's ask states the ask it answers: the case's parts, the ask, the
-// why and the suggested answer with its writer and grounds, and what the
-// call needs in the full brief; each answer's effect is one line. End the
-// card closes the issue only if the card has one: a report card has no
-// issue, and no text of its ask speaks of one. An answer's send carries the
-// action and its note in one POST, which lands as one row, the note the
-// row's answer: the issue's comment only where the card has an issue.
+// A card's ask states the ask it answers, each answer's effect on one line. End the
+// card closes the issue only if the card has one. An answer's send lands as one row
+// with its note as the answer.
 func TestTheNoteGoesWhereTheCardSays(t *testing.T) {
 	for _, tc := range []struct {
 		id             string
@@ -1818,11 +1759,8 @@ func approvalFaceOf(t *testing.T, body, id string) string {
 	return askBlockOf(t, body) + brief
 }
 
-// The merge and resource requests ask on their card's opened card: each
-// approval fixture's ask holds the register's question and why, the
-// answers each a send of its own with a one-line effect, no fund beside
-// them, and the request's evidence in the full brief; Approve lands the
-// request.
+// The merge and resource requests ask on the opened card: the register's question
+// and why, one send per answer, no fund, and the evidence in the full brief.
 func TestMergeAndResourceRequestsAskOnTheOpenedCard(t *testing.T) {
 	for _, tc := range []struct {
 		name, kind, ask, evidence string
@@ -1941,10 +1879,8 @@ func TestTheDecideSendRefusesWhatItCannotLand(t *testing.T) {
 	}
 }
 
-// A factory pull request's merge ask keeps a human's way to close it: its
-// one deny is Reject and close it, said as the close it runs (denyMerge),
-// and its send closes the pull request and its card; no agent works on
-// the pull request, so nothing sends it back to one.
+// A factory pull request's merge ask keeps a human's way to close it: its one deny
+// is Reject and close, and its send closes the pull request and its card.
 func TestFactoryMergeFaceKeepsTheClose(t *testing.T) {
 	r, _ := newRigWithEvents(t)
 	fx := seatApprovalFixture(t, r, "board-merge.json")

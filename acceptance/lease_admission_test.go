@@ -649,11 +649,9 @@ func newHarness(t *testing.T, reg *registry) *harness {
 	return &harness{runner: r, api: api, logs: logs, objects: objects}
 }
 
-// TestLeaseAdmissionWaitsOutTerminatingNamespace is plan #511's acceptance
-// item (card 3 of 3): a previous session's namespace is being deleted while
-// a new session starts. AdmitLeases logs no 'forbidden' error, the active
-// namespace's egress policy is applied, and the wait out of the terminating
-// namespace is observable in factoryd's log.
+// A previous session's namespace is being deleted while a new session starts. AdmitLeases
+// logs no 'forbidden' error, the active namespace's egress policy is applied, and the wait
+// is observable in factoryd's log.
 func TestLeaseAdmissionWaitsOutTerminatingNamespace(t *testing.T) {
 	reg := &registry{byID: map[string][]string{
 		"t-old": {oldLease}, // its server has not expired yet

@@ -12,11 +12,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 )
 
-// Live check of a build VM in the Hetzner CI project: provision, wait until
-// buildctl answers over mTLS from this machine, release, collect, and prove
-// the project is empty. Skipped unless FACTORYD_LIVE_HETZNER_CI_KEY,
-// FACTORYD_LIVE_BUILD_SOURCE (this machine's public IPv4) and
-// FACTORYD_LIVE_BUILDCTL (a buildctl binary) are set.
+// Live check of a build VM in the Hetzner CI project: provision, wait until buildctl answers
+// over mTLS, release, collect, and prove the project is empty. Skipped unless the
+// FACTORYD_LIVE_HETZNER_CI_KEY, FACTORYD_LIVE_BUILD_SOURCE and FACTORYD_LIVE_BUILDCTL variables are set.
 func TestLiveBuildVM(t *testing.T) {
 	env := map[string]string{}
 	for _, k := range []string{"FACTORYD_LIVE_HETZNER_CI_KEY", "FACTORYD_LIVE_BUILD_SOURCE", "FACTORYD_LIVE_BUILDCTL"} {

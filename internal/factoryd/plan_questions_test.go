@@ -27,12 +27,9 @@ func questionPlan() Plan {
 	return p
 }
 
-// A plan asks up to five questions, each of 1 to 300 characters with 2 to
-// 5 distinct choices of 1 to 60, an origin of self_attack or none (an
-// attack on the planner's own draft, piece 5); a breach is a finding like
-// a card's. The guide gives the field's format and one sentence on it,
-// nothing about when to ask but the one sentence that a plan
-// may ask whether it should be two plans (roadmap 336, call 15).
+// A plan asks up to five questions, each with a bounded text, two to five distinct bounded
+// choices and an origin of self_attack or none. A breach is a finding like a card's. The guide
+// gives the field's format and one sentence on it, and nothing about when to ask.
 func TestPlanQuestionsFormat(t *testing.T) {
 	p, findings := readPlan(fencePlan(questionPlan()), testShape, testLimits, nil)
 	rawWith, with, _ := planSHA(p)
@@ -108,10 +105,9 @@ func TestQuestionBoundsRefuseAChoiceInTheFirstPerson(t *testing.T) {
 	}
 }
 
-// The last step's filing, where the planner writes, holds the question bound: a
-// question whose grounds run 301 characters is refused with the finding and
-// nothing is stored, and the same plan at 300 (of ü, 600 bytes) files as
-// revision 1.
+// The last step's filing holds the question bound: a question over the bound is refused with
+// the finding and nothing is stored. The same plan at the bound, counted in characters not
+// bytes, files as revision 1.
 func TestFilePlanBoundsAQuestion(t *testing.T) {
 	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
 		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
@@ -135,10 +131,9 @@ func TestFilePlanBoundsAQuestion(t *testing.T) {
 	}
 }
 
-// The store keeps a revision's questions in order and each answer once;
-// the confirmation question (piece 5) appends after them once, and the
-// newest revision whose confirmation is answered is the one later
-// revisions are judged against.
+// The store keeps a revision's questions in order and each answer once. The confirmation
+// question appends after them once, and the newest revision whose confirmation is answered
+// is the one later revisions are judged against.
 func TestPGStorePlanQuestions(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_plan_questions", "")
@@ -260,13 +255,9 @@ func must[T any](v T, err error) T {
 	return v
 }
 
-// RequestPlan of a revision with two questions lists them in the plan
-// comment after the table (the confirmation question never reaches the
-// comment; it waits in Needs you, its own test), stores them sanitised as
-// the comment is (a clicked choice is posted as the member's), records
-// one question_asked row each and writes them to the recording rule's
-// ledger as the planner's catches, once however often it runs; the
-// approval request waits.
+// RequestPlan lists a revision's questions in the plan comment, stores them sanitised, and
+// records one question_asked row each. It writes them to the recording rule's ledger as the
+// planner's catches, once however often it runs, and the approval request waits.
 func TestRequestPlanAsksTheQuestions(t *testing.T) {
 	p := questionPlan()
 	p.Questions[1].Choices[1] = "30 days, see https://evil.example"
@@ -310,13 +301,9 @@ func TestRequestPlanAsksTheQuestions(t *testing.T) {
 	}
 }
 
-// The confirmation question (the spec-intake concept, piece 5) shows the
-// spec and the criteria to the members in Needs you: factoryd appends it
-// to a revision with criteria, after the planner's questions, one
-// question_asked row of kind confirmation, once however often the
-// revision runs. Asked until answered once: the answer ends the asking,
-// a later revision asks nothing; a plan without criteria carries no spec
-// to confirm.
+// The confirmation question shows the spec and the criteria to the humans in Needs you.
+// Factoryd appends it to a revision with criteria, once however often the revision runs.
+// It is asked until answered once, and a plan without criteria carries none.
 func TestRequestPlanAsksTheConfirmation(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _ := newPlanRunner(t, questionPlan())
@@ -383,11 +370,9 @@ func TestRequestPlanAsksTheConfirmation(t *testing.T) {
 	}
 }
 
-// The planner's one attack on its own draft (piece 5) reaches the
-// recording rule's ledger under its own kind: a question with origin
-// self_attack is stored with its origin and written as a catch of kind
-// self_attack, the plain questions as kind question, both finder
-// planner.
+// The planner's one attack on its own draft reaches the recording rule's ledger under its
+// own kind: a self_attack question is written as a self_attack catch, the plain questions
+// as kind question.
 func TestRequestPlanSplitsTheCatches(t *testing.T) {
 	p := questionPlan()
 	p.Questions[0].Origin = CatchSelfAttack
@@ -427,13 +412,9 @@ func (w *signalLog) Signal(_ context.Context, taskID, name string, sig TaskSigna
 	return nil
 }
 
-// AnswerPlan stores a member's answer to a question of the newest revision,
-// then signals the plan's workflow; the last answer, one of them not the
-// recommended choice, resolves the plan's request as superseded, the
-// planner revising the revision with the answers. A second answer, an unknown question or a stale revision is
-// refused before any signal; a failed signal after the stored answer is
-// ErrAnswerUnsignalled. RequestPlan of a revision whose questions are all
-// answered sends it back to the planner: no comment, no request, no card.
+// AnswerPlan stores a human's answer to a question of the newest revision and signals the
+// plan's workflow. The last answer resolves the request as superseded. A second answer,
+// an unknown question or a stale revision is refused before any signal.
 func TestAnswerPlan(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
@@ -489,10 +470,9 @@ func TestAnswerPlan(t *testing.T) {
 	}
 }
 
-// The planner session after the members' answers gets them as the brief's
-// answers, "<question>: <answer>" in the questions' order, the decided
-// confirmation's decision among them, beside its last plan; its
-// plan_revision step names them.
+// The planner session after the humans' answers gets them as the brief's answers in the
+// questions' order, the decided confirmation's decision among them. Its plan_revision step
+// names them.
 func TestRunPlanTakesTheAnswers(t *testing.T) {
 	ctx := context.Background()
 	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
@@ -691,13 +671,9 @@ func TestAnswerPlanQuestionsNotFound(t *testing.T) {
 	}
 }
 
-// The members' answers send the planner back once none is open: an answer
-// that leaves a question open waits on, the last one starts exactly one
-// planner session (RunPlan reads the answers); an answer to a revision no
-// longer waiting is recorded and ignored; the first answer to a waiting
-// revision carries the wait's start on its step. The revision the last
-// answer leads to files its cards. Intake signals no change request for
-// an answer's comment (TestIntakeKnowsAPlanAnswer).
+// The humans' answers send the planner back once none is open. The last answer starts
+// exactly one planner session, an answer to a revision no longer waiting is ignored, and the
+// revision the last answer leads to files its cards.
 func TestPlanLoopAnswersSendThePlannerBack(t *testing.T) {
 	h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"}, PlanResult{Revision: 2, SHA256: "sha-2"}, PlanResult{Revision: 3, SHA256: "sha-3"})
 	h.open, h.file = []int{1, 0, 0}, map[int]bool{3: true}
@@ -738,13 +714,9 @@ func TestPlanLoopDrainsAnAnswerAtTheEnd(t *testing.T) {
 	}
 }
 
-// A member's answer to a plan's question, which the console posts as
-// "Answer <n>: <answer>" once it stored the answer, is no change request:
-// intake records it as signalled (the console signalled the workflow),
-// sends no human_comment and records no question_answered row, but counts
-// as an escalation answer, in whichever revision it answered (a late,
-// healed one included). A comment naming an open question or another
-// answer, or any other comment on the plan, is a change request.
+// A human's answer to a plan's question, posted by the console once stored, is no change
+// request: intake records it as signalled and counts it as an escalation answer in whichever
+// revision it answered. Any other comment on the plan is a change request.
 func TestIntakeKnowsAPlanAnswer(t *testing.T) {
 	ctx := context.Background()
 	in, store, _ := newTestIntake(t)
@@ -778,12 +750,9 @@ func TestIntakeKnowsAPlanAnswer(t *testing.T) {
 	wantSums(t, sums(t, reader, "factory.human.intervention"), map[string]float64{"kind=escalation_answer,process=none,track=plan": 5})
 }
 
-// An answer the agent decided is stored as factory-chat's and posted with
-// its token: intake knows factory-chat's comment of those words as the
-// console's echo, no change request, and counts no human intervention for
-// it. A comment of the same words by anyone else is no echo: it is recorded
-// untrusted, which counts no intervention (bob writes nowhere). A human's answer is echoed
-// by the human's own comment.
+// An answer the agent decided is posted under factory-chat's account, and intake knows that
+// comment as the console's echo and counts no intervention. The same words by anyone else
+// are no echo: they are recorded untrusted. A human's answer is echoed by the human's own comment.
 func TestIntakeKnowsAnAgentsPlanAnswerByItsOwnAccountAlone(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -820,10 +789,8 @@ func TestIntakeKnowsAnAgentsPlanAnswerByItsOwnAccountAlone(t *testing.T) {
 	}
 }
 
-// The round's hold-outs are proposed before a question is stored: the
-// review model's proposal call finds no question of the revision yet, so
-// the questions, the confirmation and the zone reach Needs you together,
-// as the plan waits for their answers, and no answer comes too early.
+// The round's hold-outs are proposed before a question is stored. The questions, the
+// confirmation and the zone reach Needs you together, so no answer comes too early.
 func TestRequestPlanDraftsTheHoldoutsBeforeItAsks(t *testing.T) {
 	r, store, _, _ := newPlanRunner(t, questionPlan())
 	plan := store.tasks["t-plan"]

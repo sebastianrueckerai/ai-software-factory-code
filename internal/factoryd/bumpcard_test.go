@@ -14,12 +14,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The bump's card through the real start and the real state moves: the
-// bump pass files it with its pull request on its row, it starts at once
-// outside the work bound, whose slots it takes none of, even over a full
-// bound, and its run takes the pull request from the queue into review.
-// No session starts on it: green checks land it, and a red check runs once
-// more at once, which lands it when it passes.
+// The bump's card goes through the real start and state moves. It starts at once outside the
+// work bound, takes no slot, and its run takes the pull request from the queue into review
+// with no session. Green checks land it, and a red check runs once more.
 func TestABumpCardEntersReviewFromTheQueue(t *testing.T) {
 	red := ChecksResult{State: ChecksFailure, Findings: []string{"image-build: the platform ended its pod"}, Failed: []FailedCheck{{Name: "image-build"}}}
 	for name, c := range map[string]struct {
@@ -164,10 +161,8 @@ func newBumpCardRig(t *testing.T, st RunState, synced string, checks func(head s
 	return b
 }
 
-// A bump card whose checks stay red after their one re-run records them
-// and closes, with no session and no approval asked: its run's Finish
-// closes the pull request and deletes the branch, and the bump's run
-// reads the record.
+// A bump card whose checks stay red after their one re-run records them and closes, with no
+// session and no approval asked. Its run closes the pull request and deletes the branch.
 func TestARedBumpCardClosesAfterItsOneReRun(t *testing.T) {
 	failed := []FailedCheck{{Name: "image-build", Tail: "FAIL"}}
 	b := newBumpCardRig(t, RunState{Status: "queued", Source: SourceBump, FactoryPR: true, Bump: true, PR: PullRequest{Number: 2400}, Head: "c7"}, "",
@@ -186,10 +181,8 @@ func TestARedBumpCardClosesAfterItsOneReRun(t *testing.T) {
 	}
 }
 
-// A bump card's head that the merge queue's sync moved is a new head: its
-// red checks run once more there, though the card counts the synced head
-// as checked anew, and stay red after that one re-run, which closes the
-// card.
+// A bump card's head that the merge queue's sync moved is a new head. Its red checks run once
+// more there, and if they stay red the card closes.
 func TestARedHeadAfterTheQueuesSyncGetsItsOneReRun(t *testing.T) {
 	b := newBumpCardRig(t, RunState{Status: "queued", Source: SourceBump, FactoryPR: true, Bump: true, PR: PullRequest{Number: 2400}, Head: "c7"}, "s1",
 		func(head string) ChecksResult {
@@ -225,10 +218,8 @@ func TestATrialCardIgnoresTheSignalsOfAnotherPullRequest(t *testing.T) {
 	}
 }
 
-// A bump card's run that a factoryd from before this one began on the
-// agent's path, so its history holds no Bump, reaches RunSession, which
-// refuses the card of a pull request the factory opened from the row
-// alone, before any namespace or token: no session starts on it.
+// RunSession refuses the card of a pull request the factory opened, from the row alone and
+// before any namespace or token, even where an older factoryd began the run on the agent's path.
 func TestRunSessionRefusesTheCardOfAFactoryPullRequest(t *testing.T) {
 	store := newFakeStore()
 	store.tasks["t-bump"] = Task{ID: "t-bump", Repository: "sf/ai-software-factory-code", Kind: "agent", Source: SourceBump, Status: "running", PRNumber: 2400}

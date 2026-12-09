@@ -283,11 +283,9 @@ var bumped = updated{
 	text:  "Moved:\n- node v24.22.2 → v24.22.3\n\nNot resolved, kept as they were:\n- ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:6ebb: GET https://ghcr.io/v2/cloudnative-pg/postgresql/tags/list?n=1000: 429 Too Many Requests\n",
 }
 
-// The update pass runs the project's commands at main in the update pod,
-// commits the files they changed on the bot's fork at the new card's
-// branch, copies what they add into the store before the pull request
-// opens, and files the routine's agent card with the pull request on its
-// row: its run verifies the pull request first.
+// The update pass runs the project's commands at main in the update pod, commits the changed
+// files on the bot's fork at the new card's branch and copies what they add into the store before
+// the pull request opens. It files the routine's agent card with the pull request on its row.
 func TestRoutineRunBumpFilesTheCardOfItsPullRequest(t *testing.T) {
 	b := newBumpRun(t, bumped)
 	res, err := b.r.RoutineRun(context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue})
@@ -416,12 +414,8 @@ const (
 		"finding: upstream-files: https://github.com/google/go-containerregistry/releases/download/v0.22.2/go-containerregistry_Linux_x86_64.tar.gz: the upload failed\n"
 )
 
-// A group moves only when the store holds the copy of each new pin: after
-// the copy, which printed its failures for govulndb and crane as main's
-// scripts print them, the store answers 404 for those two new pins and
-// holds node's. The lookup runs again with both refused, which holds their
-// groups, the second copy takes what is left, and the pull request carries
-// the second lookup's files and text and the copy's findings.
+// A group moves only when the store holds the copy of each new pin. The lookup runs again
+// with the refused groups held, and the pull request carries the second lookup's files, text and the copy's findings.
 func TestRoutineRunBumpHoldsTheGroupsWhoseCopiesTheStoreLacks(t *testing.T) {
 	node := bumped.files["upstream-files.txt"]
 	nodeMove := bumped.units[0]

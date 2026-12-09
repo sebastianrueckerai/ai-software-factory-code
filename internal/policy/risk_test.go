@@ -237,11 +237,8 @@ func TestInfraRiskIsTheCopy(t *testing.T) {
 	}
 }
 
-// Manifests and lockfiles of every common ecosystem, agent instruction
-// files, CODEOWNERS and Dockerfiles at any depth, and at the root k8s/,
-// deploy/ and every dot directory or file, are protected: class high.
-// The root's check and scripts/pg-test.sh, the criteria runner's entry
-// point, are class runner; the same names deeper down are not.
+// Manifests, lockfiles, agent instruction files, CODEOWNERS, Dockerfiles and root dot paths are
+// class high. The root's check and scripts/pg-test.sh are class runner, and the same names deeper down are not.
 func TestClassifyProtectedFilesHigh(t *testing.T) {
 	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
 	d, err := Parse([]byte(base + infraRisk + rest))
@@ -291,10 +288,8 @@ func TestClassifyProtectedFilesHigh(t *testing.T) {
 	}
 }
 
-// A change under factory/, the infra tree's policy tree, is class policy,
-// which requires approval, so it waits for a human even where the
-// project's merge rule is auto; human: true keeps rung 2 from approving
-// it. Other paths keep their class.
+// A change under factory/, the infra tree's policy tree, is class policy and waits for a human
+// even where the merge rule is auto. Other paths keep their class.
 func TestClassifyPolicyTreeKeptForHuman(t *testing.T) {
 	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
 	d, err := Parse([]byte(base + infraRisk + rest))
@@ -376,11 +371,8 @@ func TestLargeListed(t *testing.T) {
 	}
 }
 
-// MigrationGlobs are the globs of the rules whose class is a migration
-// class (roadmap 186): what factoryd hands the worker, whose push guard
-// refuses a migration file added under them with a name off the
-// timestamped pattern. GlobMatch is the match Classify makes, exported
-// for that guard.
+// MigrationGlobs are the globs of the rules whose class is a migration class, which factoryd hands
+// the worker's push guard. GlobMatch is the match Classify makes, exported for that guard.
 func TestMigrationGlobsAndGlobMatch(t *testing.T) {
 	d, err := Parse([]byte(valid))
 	if err != nil {

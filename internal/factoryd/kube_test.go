@@ -336,10 +336,9 @@ func TestInClusterKubePodDiagnosisAndLogTail(t *testing.T) {
 	}
 }
 
-// The namespace state contract: ListNamespacesByLabel reports Terminating=true
-// for a namespace the apiserver stamped metadata.deletionTimestamp on — such a
-// namespace cannot accept new writes — and Labels carries its labels. Tests
-// simulate it with fakeKube.terminating[name] = true.
+// ListNamespacesByLabel reports Terminating=true for a namespace the apiserver stamped with
+// metadata.deletionTimestamp, as such a namespace cannot accept new writes, and Labels carries
+// its labels. Tests simulate it with fakeKube.terminating.
 func TestListNamespacesByLabelReportsTerminatingState(t *testing.T) {
 	ctx := context.Background()
 
@@ -383,11 +382,8 @@ func TestListNamespacesByLabelReportsTerminatingState(t *testing.T) {
 	}
 }
 
-// SecretsByLabels selects with every label, sorted, and answers each
-// Secret's name, type and decoded data.
-// A pod's address is its running one alone: none before it has one, and
-// none once it ended, since the cluster may give that address to another
-// pod.
+// A pod's address is its running one alone: none before it has one, and none once it ended,
+// since the cluster may give that address to another pod.
 func TestInClusterKubePodIPOfARunningPodAlone(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		phase, ip, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/v1/namespaces/ns/pods/"), "-")
@@ -533,10 +529,9 @@ func TestInClusterKubeScheduledBackups(t *testing.T) {
 	}
 }
 
-// ClusterJobs reads platform, factory and forgejo unless told other
-// namespaces, in their order, each namespace's CronJobs before its
-// ScheduledBackups. A read the cluster refuses fails the whole read and
-// names its namespace.
+// ClusterJobs reads platform, factory and forgejo unless told other namespaces, in order,
+// each namespace's CronJobs before its ScheduledBackups. A refused read fails the whole read
+// and names its namespace.
 func TestClusterJobsReadTheirNamespaces(t *testing.T) {
 	backup := CronJobState{Kind: KindScheduledBackup, Namespace: "platform", Name: "sf-cluster-daily", Schedule: "0 0 2 * * *"}
 	bao := CronJobState{Kind: KindCronJob, Namespace: "platform", Name: "openbao-config", Schedule: "*/10 * * * *"}
@@ -859,10 +854,9 @@ func (b *countedBody) Close() error {
 	return b.ReadCloser.Close()
 }
 
-// NewestPodEvent reads the events of the pod alone, by field selector, and
-// takes the newest by whichever time an event carries: lastTimestamp, an
-// eventTime of the newer API, or a series' lastObservedTime. The answers are
-// shaped as the API server's EventList.
+// NewestPodEvent reads the events of the pod alone, by field selector, and takes the newest by
+// whichever time an event carries: lastTimestamp, eventTime or a series' lastObservedTime.
+// The answers are shaped as the API server's EventList.
 func TestInClusterKubeNewestPodEvent(t *testing.T) {
 	const ns = "/api/v1/namespaces/factory-agents-upstream-1-aa/events"
 	scheduled := `{"kind":"Event","reason":"Scheduled","message":"Successfully assigned to sf-1","lastTimestamp":"2026-11-12T10:00:00Z","eventTime":null,` +

@@ -61,14 +61,9 @@ func accReproEnvelope(exit int, output string) string {
 	return string(b) + "\n"
 }
 
-// TestRunSettlesAFalseTestOutcomeClaim drives the review of a head whose
-// tests pass while the answer holds concerns that bundle test-outcome
-// claims the runs refute: each kept claim runs in its own sandbox pod
-// this round, the run's evidence — each go test run at the head, exit 0
-// — drops the bundled finding, the verdict turns on the drops, and the
-// turn reaches the PR comment and the timeline's model_review row —
-// while the reviewer's input carries the head's own check runs beside
-// the claims.
+// A review of a head whose tests pass, with concerns that bundle test-outcome claims the runs
+// refute, runs each kept claim in its own sandbox pod and drops the refuted finding. The
+// verdict, the pull request comment and the model_review row show the drop.
 func TestRunSettlesAFalseTestOutcomeClaim(t *testing.T) {
 	ctx := context.Background()
 	s, db := divideStore(t)

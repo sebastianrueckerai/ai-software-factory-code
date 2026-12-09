@@ -49,12 +49,8 @@ func answerEvents(rec *fakeEventRecorder, id string) []string {
 	return out
 }
 
-// An answer that arrives as an issue comment leaves one question_answered
-// row via webhook: a writer's on a task waiting for a human,
-// the poster's on one waiting for the author. A comment the console's
-// Answer button posted itself names stays silent: the button recorded its
-// own row naming that comment, so one question leaves one event whatever
-// the input.
+// An answer that arrives as an issue comment leaves one question_answered row via webhook. A
+// comment the console's Answer button posted stays silent, so one question leaves one event.
 func TestIntakeAnswerLeavesOneWebhookRow(t *testing.T) {
 	comment := func(in *Intake, number int64, user string, id int64) {
 		t.Helper()

@@ -94,10 +94,9 @@ func TestTheRollerReadsTheRegistryWithTheReadToken(t *testing.T) {
 	}
 }
 
-// The roller's key is the public half of main CI's cosign key (roadmap
-// 46), the imager's the images key's: factoryd reads each from its
-// ConfigMap, which the kustomization makes from the file in k8s/ with a
-// hashed name, so a new key restarts factoryd.
+// The roller's key is the public half of main CI's cosign key and the imager's is the images
+// key's. factoryd reads each from its ConfigMap, which the kustomization makes from the file in
+// k8s/ with a hashed name, so a new key restarts factoryd.
 func TestFactorydTakesItsSigningKeysFromTheirConfigMaps(t *testing.T) {
 	b, err := os.ReadFile("../../k8s/factoryd.yaml")
 	if err != nil {

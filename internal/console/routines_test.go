@@ -238,11 +238,9 @@ func TestRoutineSkipAnswersWithTheBoardAlone(t *testing.T) {
 	}
 }
 
-// The live toggle: a human or agent routine's ghost names the side in
-// force and its drawer offers its flip, an override offers the undo, and
-// a pull-request routine offers none. Each flip is one event with its via,
-// the undo follows the config again, and a routine the project does not
-// run is 404 without an event.
+// The live toggle. A human or agent routine's ghost names the side in force and its
+// drawer offers the flip or the undo, and a pull-request routine offers none. Each
+// flip is one event, and an unknown routine is 404.
 func TestRoutineToggle(t *testing.T) {
 	r := newRig(t)
 	nightly := factoryd.RoutineView{Project: "ai-software-factory-code",
@@ -321,10 +319,9 @@ func TestRoutineToggle(t *testing.T) {
 	}
 }
 
-// Run now starts a run and the action answers with what it did once its
-// outcome is in: the card it filed and the column it waits in, the hold
-// that kept it, or "Running…" when no outcome came within the wait. The
-// button's press answers the board alone.
+// Run now starts a run, and the action answers with what it did once its outcome is
+// in: the card it filed, the hold that kept it, or "Running…" when no outcome came.
+// The button's press answers the board alone.
 func TestRoutineRunNowAnswersHeld(t *testing.T) {
 	wait, poll := runNowWait, runNowPoll
 	runNowWait, runNowPoll = 50*time.Millisecond, 5*time.Millisecond

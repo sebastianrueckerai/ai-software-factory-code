@@ -107,10 +107,8 @@ func payloadsText(p *commonpb.Payloads) string {
 }
 
 // [prechange_run_replays] A card at its last round whose review raised a
-// finding, recorded on a dev server before the last-round-findings change,
-// put the finding on the approval card as capped and asked for the merge. It
-// carries no marker, so GetVersion answers DefaultVersion there and the
-// replay requests the approval again, with no second session.
+// finding, recorded before the last-round-findings change, carries no marker.
+// GetVersion answers DefaultVersion and the replay requests the approval again.
 func TestWorkflowReplaysALastRoundCardRecordedBeforeLastRoundFindings(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("testdata", "devserver-last-round-findings-approval.json"))
 	if err != nil {
@@ -148,12 +146,9 @@ func TestWorkflowReplaysALastRoundCardRecordedBeforeLastRoundFindings(t *testing
 	}
 }
 
-// [prechange_run_replays] A run whose session's check-in handed the work
-// to a human, recorded on a dev server before the checkin-decision change,
-// recorded the moment's own decision name. It carries no marker, so
-// GetVersion answers DefaultVersion there and the replay reads the step's
-// decision through the change's one place, folding the old name onto the
-// rungs' hand_up, and schedules the same activities the recording holds.
+// [prechange_run_replays] A run whose check-in handed the work to a human,
+// recorded before the checkin-decision change, carries no marker. The replay
+// folds the old decision name onto hand_up and schedules the recorded activities.
 func TestWorkflowReplaysACheckinDecisionRecordedBeforeTheRungsNames(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("testdata", "devserver-checkin-priors-repeats.json"))
 	if err != nil {
@@ -192,13 +187,9 @@ func TestWorkflowReplaysACheckinDecisionRecordedBeforeTheRungsNames(t *testing.T
 	}
 }
 
-// [prechange_history_replays] A history recorded on a dev server before
-// the checkin-decision change, whose check-in answered with the moment's
-// own decision name, replays unchanged: the replay schedules the
-// activities the recording holds in its order, and every step records
-// the input the recording holds but the check-in's, whose decision the
-// run reads through the change's one place — the old name folded onto
-// the rungs' hand_up, its reason, reason kind and round as recorded.
+// [prechange_history_replays] A history recorded before the checkin-decision
+// change replays unchanged. The replay schedules the recorded activities in
+// order, and the check-in's decision folds the old name onto hand_up.
 func TestWorkflowReplaysAHistoryRecordedBeforeTheCheckinDecisionUnchanged(t *testing.T) {
 	hist := loadHistory(t, filepath.Join("testdata", "devserver-checkin-priors-repeats.json"))
 	for _, e := range hist.Events {
@@ -241,14 +232,9 @@ func TestWorkflowReplaysAHistoryRecordedBeforeTheCheckinDecisionUnchanged(t *tes
 	}
 }
 
-// [prechange_run_replays] A queued card whose criteria gate stopped for a
-// human during its turn, recorded on a dev server before the
-// human-wait-queue change: it held the turn through the wait, with no
-// LeaveQueue between the stop and the answer, and its approval took a turn
-// at each approval, the second while its failed merge waited to be tried
-// again. It carries no marker, so GetVersion answers DefaultVersion there,
-// and the replay schedules the activities the recording holds, in its
-// order and with its inputs.
+// [prechange_run_replays] A queued card whose criteria gate stopped for a human,
+// recorded before the human-wait-queue change, held its turn through the wait.
+// The replay schedules the recorded activities in order, with their inputs.
 func TestReplayHumanWaitQueueBefore(t *testing.T) {
 	hist := loadHistory(t, filepath.Join("testdata", "devserver-human-wait-queue-before.json"))
 	for _, e := range hist.Events {

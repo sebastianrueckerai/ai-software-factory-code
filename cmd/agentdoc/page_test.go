@@ -95,11 +95,9 @@ func TestPageFailsOnARottedSpan(t *testing.T) {
 	}
 }
 
-// A conversation's later request carries the turns before it: the brief,
-// the scripted tool call, its result, then the message. Each is spanned
-// where it sits — an assistant turn's tool call is the wire's own JSON —
-// and the renderer's separator between messages is its own artifact, not
-// a wire byte, and claims no provenance.
+// A later request carries the turns before it, and each turn is spanned where it sits. A tool
+// call is the wire's own JSON, and the renderer's separator between messages is no wire byte
+// and claims no provenance.
 func TestPageLocatesSpansAcrossMessages(t *testing.T) {
 	_, syms := writeFixtureModule(t)
 	tool := `{"type":"function","function":{"name":"hammer","description":"it hits","parameters":{"type":"object"}}}`
@@ -129,10 +127,9 @@ func TestPageLocatesSpansAcrossMessages(t *testing.T) {
 	}
 }
 
-// The loop's own parts name no Go symbol: the harness's preamble and
-// built-in tools, the repository's AGENTS.md, the script the capture
-// itself answers. Their provenance lines render what they are, not a
-// permalink that would resolve nowhere.
+// The loop's own parts name no Go symbol: the harness's preamble and tools, the repository's
+// AGENTS.md and the capture's script. Their provenance lines say what they are and give no
+// permalink.
 func TestPageRendersNonGoProvenance(t *testing.T) {
 	_, syms := writeFixtureModule(t)
 	raw := `{"model":"big","stream":true,"max_tokens":16,"messages":[` +
@@ -350,10 +347,8 @@ func TestPageNamesALabelCallOnlyOnALabelStep(t *testing.T) {
 	}
 }
 
-// Every name in backticks in an agent's own prompt is a tool, a field or a
-// value of that agent's request, as the code that builds the request
-// defines it: page refuses any other, here for each in-process capture and
-// at regeneration for the loop agents too.
+// Every name in backticks in an agent's prompt is a tool, a field or a value of that agent's
+// request, as the code that builds it defines it. The page refuses any other name.
 func TestEveryPromptNameIsOnTheWire(t *testing.T) {
 	for _, a := range registry {
 		if a.Capture == nil {

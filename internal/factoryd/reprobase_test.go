@@ -52,14 +52,9 @@ func (f *fakeDeployedCommits) DeployedCommit(_ context.Context, deployment strin
 	return sha, ok, nil
 }
 
-// A signal card filed while the deployment lags main pins the deployed
-// commit, not main's head: the task's reproduction base is the tree that
-// was live when the alert fired, and the branch's sha keeps main's head
-// as today. Without a roll to read — none recorded of the Deployment, the
-// alert names no service, the alert is outside the factory's own
-// namespace, or no reader is wired — the filing pins main's head, which
-// SetTaskSHA's session-start stamping never overwrites for the
-// reproduction either.
+// A signal card filed while the deployment lags main pins the deployed commit as its
+// reproduction base, and the branch's sha keeps main's head. Without a roll to read, the
+// filing pins main's head.
 func TestSignalCardPinsTheDeployedCommitAtFiling(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -158,11 +153,9 @@ func TestSignalCardReproducesAtThePinnedBase(t *testing.T) {
 	}
 }
 
-// A guard-class card's in-test reproduction passes the gate (the #518
-// ruling): the agent's file_repro command with in_test constructs the
-// pre-fix state within the test itself, the gate runs that one command at the
-// head — the base is the head, no base pod — and its passing proves the
-// fix, for the auto merge too.
+// A guard-class card's in-test reproduction passes the gate. The file_repro command with
+// in_test builds the pre-fix state within the test, the gate runs that one command at the
+// head with no base pod, and its passing proves the fix.
 func TestGuardClassCardReproducesInTest(t *testing.T) {
 	cmd := "cat > unwired_test.go <<'EOF'\npackage factoryd\nEOF\ngo test ./internal/factoryd -run TestReproUnwiredIntake"
 	task := gateTask
@@ -214,10 +207,9 @@ func TestGuardClassCardReproducesInTest(t *testing.T) {
 	}
 }
 
-// An ordinary card keeps today's pair (roadmap 194 changes nothing
-// there): its base is the task's stamp — the fork point the branch was
-// cut from, read once at session start, never main's moved head — and the
-// gate's base run at that tree shows the bug.
+// An ordinary card keeps its base pair. Its base is the task's stamp, the fork point the
+// branch was cut from, never main's moved head, and the gate's base run at that tree
+// shows the bug.
 func TestOrdinaryCardShowsTheBugAtBaseAsToday(t *testing.T) {
 	task := gateTask // source api, stamped at sha base before the fix landed on main
 	task.ReproCommand = "go test ./internal/x -run TestY"

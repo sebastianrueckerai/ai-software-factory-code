@@ -65,12 +65,9 @@ func TestLimitWatchSkipsWhatHasNoBudgetOrSpan(t *testing.T) {
 	}
 }
 
-// A raise during the session grows the watch's span and makes a sent
-// warning due again when the new figures put the session under its share.
-// 97 minutes into a 2h span the time warning went; 30 more minutes make the
-// span 150, whose 80 percent is 120: due again, and due at 120. The budget
-// warning went at 4.50 of 5.00; a budget of 6.00 puts 4.50 under its 4.80,
-// one of 5.50 leaves it over its 4.40.
+// A raise during the session grows the watch's span and makes a sent warning due again when
+// the new figures put the session under its share. This holds for the time warning and for the
+// budget warning. A raise that leaves the session over its share keeps the warning sent.
 func TestLimitWatchLengthenMakesAWarningDueAgain(t *testing.T) {
 	start := time.Unix(0, 0)
 	w := newLimitWatch(policy.Limits{}, false, start, 2*time.Hour)

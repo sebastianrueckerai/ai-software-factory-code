@@ -128,14 +128,9 @@ func dcSpend(t *testing.T, s *PGStore, card, day string, eur float64) {
 	}
 }
 
-// TestDivideConquerSizeBoundsSQL — panel 1: distinct cards that reached
-// the merge gate above their size bound. Bound 300 with 301 lines
-// crosses, with 300 exactly it does not; a retried head records once, a
-// card crossing on many heads counts once, the window's bounds hold,
-// other repositories and other gates stay out, and a span no reading
-// covers is unknown, not zero. The readings are history: the policy in
-// force now and the card's size now change nothing.
-// [size_bound_escape]
+// Panel 1 counts distinct cards that reached the merge gate above their size
+// bound, from the readings as recorded, and a span no reading covers is
+// unknown, not zero. [size_bound_escape]
 func TestDivideConquerSizeBoundsSQL(t *testing.T) {
 	s := metricsStore(t)
 	// the package's tests share one database: clear the tables the
@@ -224,16 +219,9 @@ func TestDivideConquerSizeBoundsSQL(t *testing.T) {
 	}
 }
 
-// TestDivideConquerSizeEvidenceSQL — panel 1's evidence: a reading
-// measures its card only complete, the fact's identity, a bound, both
-// line counts and the size whose bound it planned. A missing bound,
-// missing line statistics, a size the row never carried, an explicitly
-// unsized card and an identity-less legacy row each name their hole in
-// the coverage, never borrow the policy in force now or the card's
-// metadata, and never pass as measured — a span only holes cover is
-// unknown, not a zero, a span nothing covers is unknown with no
-// readings to name, and a complete reading at exactly its bound still
-// proves the zero. [size_bound_escape]
+// Panel 1's evidence: a reading measures its card only when complete. Each
+// missing part names its hole in the coverage and never passes as measured.
+// [size_bound_escape]
 func TestDivideConquerSizeEvidenceSQL(t *testing.T) {
 	s := metricsStore(t)
 	from, to := metricsTestWindow()
@@ -346,15 +334,9 @@ func dcReading(t *testing.T, s *PGStore, card, repository, head, size string, at
 		Size: size, Bound: 300, Insertions: 90, Deletions: 10}.Event(repository, 9), at)
 }
 
-// TestDivideConquerSessionsSQL — panels 2 and 3: mean lifetime distinct
-// named starts per merged card by the size its merged head's reading
-// planned — small 2.0 over the cards with two, two, one and three
-// starts, medium 2.0 over two and two — and the window's session ends
-// by cause — pushed 2, wall_clock 1. Starts from before the window and
-// the spark count, a reattachment's repeated row does not; a detached
-// session's reattached end leaves one end, an ongoing session gains
-// none, and a never-started attempt — outside the window or inside it —
-// inflates no terminal distribution. [session_efficiency]
+// Panels 2 and 3: mean lifetime starts per merged card by the size its merged
+// head planned, and the window's session ends by cause. Repeated rows count
+// once. [session_efficiency]
 func TestDivideConquerSessionsSQL(t *testing.T) {
 	s := metricsStore(t)
 	from, to := metricsTestWindow()
@@ -478,17 +460,9 @@ func TestDivideConquerSessionsSQL(t *testing.T) {
 	}
 }
 
-// TestDivideConquerSessionEvidenceSQL — panel 2's evidence: the size a
-// card counts by is the reading its merged head's snapshot planned, so
-// the task row's later size moves no merged card, an abandoned head's
-// reading never stands in for the merged head's, and a card no reading
-// covers is unknown, never a guessed bucket. A card merged before the
-// repository's first named start holds missing start evidence —
-// silence the recorder owns — and one whose ends name sessions no start
-// row names holds partial evidence; both sit the averages out and are
-// counted in the coverage, while a merged card after recording began
-// with no start rows is a measured zero in the average. The end a
-// partial card holds stays the fact it is. [session_evidence]
+// Panel 2's evidence: a card counts by the size its merged head's reading
+// planned. A card with missing or partial start evidence sits out the average
+// and is counted in the coverage. [session_evidence]
 func TestDivideConquerSessionEvidenceSQL(t *testing.T) {
 	s := metricsStore(t)
 	from, to := metricsTestWindow()
@@ -611,16 +585,9 @@ func TestDivideConquerSessionEvidenceSQL(t *testing.T) {
 	}
 }
 
-// TestDivideConquerReviewCoverageSQL — panel 9: reviews that answered
-// not reviewed (target: none). Two of the window's three genuine
-// answers never judged the head — the explicit note and the gateway
-// refusal — the third a valid negative verdict that did, so 2 of 3;
-// their reasons bounded where the payload wrote them. Replaying one
-// attempt's persistence adds no answer; a second genuine round of that
-// same head adds its own, and another head stays distinct. A span every
-// genuine answer of which reviewed is a proven zero, a span no genuine
-// answer covers stays unknown, and the window's bounds and the
-// repository's hold. [not_reviewed_answers]
+// Panel 9 counts reviews that answered not reviewed, with their reasons.
+// Replayed persistence adds no answer, and a span with no genuine answer stays
+// unknown. [not_reviewed_answers]
 func TestDivideConquerReviewCoverageSQL(t *testing.T) {
 	s := metricsStore(t)
 	from, to := metricsTestWindow()
@@ -728,15 +695,8 @@ func dcLegacyReview(t *testing.T, s *PGStore, card, repository, commit, round st
 	return dcRecord(t, s, e, at)
 }
 
-// TestDivideConquerReviewEvidenceSQL — panel 9's evidence: only a
-// genuine answer is usable — the attempt's identity and the
-// classification the payload wrote. A row without its identity,
-// however complete its detail, and a row whose classification is
-// missing or ambiguous are unknown evidence, never an inferred
-// success: the count stands on the genuine rest, the coverage names
-// the holes over the window, the window before it and the spark's
-// weeks, answers outside the window and of other repositories count
-// nowhere, and an empty cohort stays unknown beside a measured zero.
+// Panel 9's evidence: only a genuine answer is usable. A row without identity
+// or classification is unknown evidence, never an inferred success.
 // [not_reviewed_answers] [window_and_existing_figures]
 func TestDivideConquerReviewEvidenceSQL(t *testing.T) {
 	s := metricsStore(t)
@@ -835,16 +795,9 @@ func TestDivideConquerReviewEvidenceSQL(t *testing.T) {
 	}
 }
 
-// TestDivideConquerFlowWindowsSQL — the block's spans and neighbours:
-// every panel reads the window, the equal-length window before it and
-// the seven weekly buckets, holds the repository to its own rows,
-// answers an empty repository with the whole block unknown, and leaves
-// the deck's existing figures standing. The size-bound panel's evidence
-// spans the same three: its window's reading measures, its previous
-// window's does, and a hole in a weekly bucket measures nothing there;
-// so does the review panel's, whose previous window a legacy row alone
-// leaves unknown, never a measured zero.
-// [window_and_existing_figures]
+// Every flow panel reads the window, the equal window before it and the seven
+// weekly buckets, holds to its repository and leaves the existing figures
+// standing. [window_and_existing_figures]
 func TestDivideConquerFlowWindowsSQL(t *testing.T) {
 	s := metricsStore(t)
 	from, to := metricsTestWindow()
@@ -945,19 +898,9 @@ func TestDivideConquerFlowWindowsSQL(t *testing.T) {
 	}
 }
 
-// TestDivideConquerCombinedReportSQL — the composed report: one window's
-// cards carry nonzero flow facts and nonzero economics facts together,
-// and the full ProjectMetrics answers both families at once. Four
-// measured cards — small (100,3) and (300,5), medium (200,5) and
-// (400,7), changed lines against whole-life euros — hold EUR per merged
-// line at 0.0200 and the size intercepts at small 2.00 and medium 3.00
-// through the flow block's composition, while the same cards' gate
-// readings, sessions and review answers fill the flow panels; a later
-// abandoned head never supplies a card's final lines, a reading without
-// diff statistics stays unavailable — never zero — and the deck's own
-// spend, throughput and dates read unchanged. The other project's card
-// answers only its own report. [merged_economics]
-// [window_and_existing_figures]
+// The full ProjectMetrics answers the flow and the economics families at once
+// from the same cards, and reads the deck's own figures unchanged.
+// [merged_economics] [window_and_existing_figures]
 func TestDivideConquerCombinedReportSQL(t *testing.T) {
 	s := seedEconStore(t)
 	from, to := metricsTestWindow()
@@ -1168,15 +1111,9 @@ func dcPlanRevision(t *testing.T, s *PGStore, plan string, revision, round int, 
 	}
 }
 
-// TestDivideConquerCutsSQL — panel 6: the window's applied cuts and the
-// cut groups its own end saw closed. The cut is the fact the replan that
-// applied it records: a retried filing counts once, the replan's own row
-// and the asks — the console's card_replanned, a plan_replanned row of
-// origin cut — never count. A group cut twice is one group; a closure
-// later than the span's end (t-cut-b's, Oct 13) never rewrites the
-// window or the bucket that ended before it; other projects answer their
-// own reports alone.
-// [cut_group_completion]
+// Panel 6 counts the window's applied cuts and the cut groups closed by the
+// span's end. A retried filing counts once, and a later closure rewrites no
+// earlier span. [cut_group_completion]
 func TestDivideConquerCutsSQL(t *testing.T) {
 	s := metricsStore(t)
 	// the package's tests share one database: clear the tables the
@@ -1284,37 +1221,8 @@ func TestDivideConquerCutsSQL(t *testing.T) {
 	}
 }
 
-// TestDivideConquerPlanningSQL — panels 10, 11 and 12: the window's
-// closed plans by the rounds each ran to its closure, its new card
-// filings of the first round against later ones, and its applied replans
-// by who asked them, the rounds and the filings compared name by name
-// over the window, the equal window before it and all seven weeks
-// (PlansByRoundsSpans, CardsByRound, ReplansByOriginSpans — the
-// unknown round and the unknown origin explicit buckets, rounds past
-// the first and every origin each their own name). Rounds are
-// explicit round evidence as of the first closure — a filing's stamped
-// round, a round replan's row, the plan revisions the store kept —
-// never a count of revisions, never a round a revision filed after the
-// close (t-plan-2's round-5 revision), never a duplicate close (t-plan-2
-// in-window, t-plan-3 after its own); a card filed again keeps its
-// original filing's round and instant wherever it was filed (e6, first
-// in the previous window); a revision filing several cards is one
-// replan, the replan itself the revision's original row — earliest
-// first, so a duplicate observation landing in a later window files no
-// second replan and belongs, wherever the panels read it, to the window
-// its original instant falls in, its origin resolved as of the span's
-// own end — the week's own bucket its cutoff (the origin spans' own
-// fixture below holds the duplicates); a canonical card row neither
-// suppresses a legacy
-// revision-level replan (t-plan-5) nor counts as one, and a legacy row
-// doubles no canonical one; an originless gap keeps its own unknown
-// bucket; a canonical replacement arriving after the closure and the
-// window (t-plan-6's round 9) rewrites no older answer, one recorded
-// exactly at the window's own exclusive end (t-plan-9) suppresses
-// nothing it cannot count, and one another repository recorded
-// (t-plan-10) suppresses no round or origin evidence here, and wins
-// none. The same definitions answer the previous window and a week of
-// the spark.
+// Panels 10 to 12 count closed plans by rounds, card filings by round and
+// applied replans by origin, over the window, the one before and seven weeks.
 // [planning_rounds_origins]
 func TestDivideConquerPlanningSQL(t *testing.T) {
 	s := metricsStore(t)
@@ -1806,17 +1714,9 @@ func dcGroupChild(t *testing.T, s *PGStore, id, plan, repository string, issue i
 	}
 }
 
-// TestDivideConquerGroupHoursSQL — panel 7: how long a group stayed
-// open, the mean milliseconds over the groups whose first closure
-// lands in the span, each from its first actual child merge. A group
-// opened before the window counts its whole wait, never clipped to the
-// window's start; duplicate merge and closure rows move nothing; a
-// closure at the window's very end belongs to no span of the report
-// and one at the spark's first instant to the first bucket alone; a
-// closed group no merge covers and a group still open sit the mean
-// out, counted in the coverage; and the legacy hours are the same
-// milliseconds scaled, fractions kept. Other repositories answer their
-// own reports alone.
+// Panel 7 is the mean milliseconds a group stayed open, from its first child
+// merge to its first closure in the span. A group still open or without a
+// merge sits out the mean and is counted in the coverage.
 func TestDivideConquerGroupHoursSQL(t *testing.T) {
 	s := metricsStore(t)
 	// the package's tests share one database: clear the tables the
@@ -1933,17 +1833,9 @@ func TestDivideConquerGroupHoursSQL(t *testing.T) {
 	}
 }
 
-// TestDivideConquerProductionHoldSQL — panel 8: the milliseconds the
-// project waited on production holds. Each hold is the half-open
-// interval its fact names — held_since to the row's at — clipped to
-// the span and unioned: overlapping, duplicate and nested rows wait
-// their time once, a hold that only touches the span's boundary waits
-// none of it, and the fractions stay exact. A hold still on at the
-// report ends at the captured as-of, one end every span of the report
-// reads — a span already past ends it at its own end the sooner, a
-// window past now at the as-of alone. A row whose held_since names no
-// instant measures nothing and the coverage names it. Other
-// repositories answer their own reports alone.
+// Panel 8 is the milliseconds the project waited on production holds. Each
+// hold is clipped to the span and unioned, so overlapping rows wait their time
+// once, and a hold still on ends at the as-of.
 func TestDivideConquerProductionHoldSQL(t *testing.T) {
 	s := metricsStore(t)
 	// the package's tests share one database: clear the tables the

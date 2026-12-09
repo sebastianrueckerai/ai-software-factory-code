@@ -330,10 +330,8 @@ func groupSteps(t *testing.T, r *Runner, step string) []map[string]any {
 	return out
 }
 
-// A plain revert: the pause names the plan, its cards and the revert card
-// before the git work, and the card is a factory pull request card on
-// main's head for the pull request of the card's branch. A conflict files
-// the agent card with the merges newest first and the conflict instead.
+// A plain revert names the plan, its cards and the revert card in the pause before the git work. The
+// card is a factory pull request card on main's head. A conflict files the agent card with the conflict instead.
 func TestRevertGroupFilesTheFactoryCard(t *testing.T) {
 	g := newGroupRevertRig(t)
 	note, err := g.revert(t)
@@ -451,10 +449,8 @@ func TestRevertGroupResumesItsOwnPause(t *testing.T) {
 	}
 }
 
-// A plain revert whose card fails to file answers the error, closes the
-// pull request the call opened and lifts the pause. A pull request an
-// earlier call opened stays open. The group_revert step, written right
-// after git, stays.
+// A plain revert whose card fails to file answers the error, closes the pull request the call opened
+// and lifts the pause. A pull request an earlier call opened stays open.
 func TestRevertGroupFailedFilingLiftsThePause(t *testing.T) {
 	g := newGroupRevertRig(t)
 	g.fj.noIssue = true
@@ -541,10 +537,8 @@ func TestRevertGroupLiftsThePauseOnlyWithoutItsCard(t *testing.T) {
 	}
 }
 
-// Another pause refuses with its cause and leaves it standing: main red
-// since its time in UTC, or a plan's revert by the plan's issue. A pause
-// of the same plan is another revert when it takes other cards off main,
-// or when its card ended.
+// Another pause refuses with its cause and leaves it standing. A pause of the same plan is another
+// revert when it takes other cards off main, or when its card ended.
 func TestRevertGroupRefusals(t *testing.T) {
 	cet := time.FixedZone("CET", 3600)
 	ownRefusal := "The merge queue of sf/repo is paused: plan #10 is being taken off main. Replan without taking work off main, or wait until the queue goes on."
@@ -639,10 +633,8 @@ func (g *groupRevertRig) landed() {
 	g.store.tasks["t-rv"] = rv
 }
 
-// The plan's revert card that merged took its cards off main: each is
-// marked reverted, the pause goes, the queue's waiting heads wake, and the
-// replan that waited for the revert sends the plan to its planner. The
-// plan gets no comment.
+// A merged revert card takes the plan's cards off main. Each is marked reverted, the pause goes, the
+// queue's waiting heads wake, and the replan that waited sends the plan to its planner.
 func TestRevertMergedMarksTheCardsAndGoesOn(t *testing.T) {
 	g := revertEndRig(t)
 	g.landed()
@@ -709,11 +701,8 @@ func TestRevertMergedCountsTheCardsItMarks(t *testing.T) {
 	wantSums(t, sums(t, reader, "factory.task.reverted"), map[string]float64{"project=sf-repo": 1})
 }
 
-// The plan's revert card that ends without its merge leaves the cards on
-// main: none is marked, the pause goes, the plan is told once, and the
-// replan that waited for the revert sends the plan to its planner all the
-// same. The hook again, as a heal after a failed clear would run it, says
-// nothing more.
+// A revert card that ends without its merge leaves the cards on main. None is marked, the pause goes,
+// and the replan that waited still goes to its planner. Running the hook again says nothing more.
 func TestClosedRevertLeavesTheCardsOnMain(t *testing.T) {
 	g := revertEndRig(t)
 	ctx := context.Background()
@@ -759,12 +748,8 @@ func finishedAgo(d time.Duration) *time.Time {
 	return &at
 }
 
-// The minute pass heals a lost hook: a pause whose revert card merged
-// two minutes ago without its end's hook marks the cards, goes and wakes
-// the heads; a second pass changes nothing. A pause whose card still runs
-// is left alone, and so is one whose card ended within the minute the
-// hook owns. One whose card failed goes with the plan told. The end of a
-// main-red pause's revert card leaves that pause to main's runs.
+// The minute pass heals a lost hook for a pause whose revert card merged: it marks the cards, goes and
+// wakes the heads, once. A pause whose card still runs or ended within the minute is left alone.
 func TestRevertPausePassHeals(t *testing.T) {
 	g := revertEndRig(t)
 	ctx := context.Background()
@@ -838,10 +823,8 @@ func (g *groupRevertRig) groupRevertEnds(t *testing.T) []map[string]any {
 	return append(groupSteps(t, g.r, "group_reverted"), groupSteps(t, g.r, "group_revert_ended")...)
 }
 
-// A pause whose revert card has no row 10 minutes after it began lost its
-// filing: the pass files the card again under the pause's own id, the
-// heal's reason its why, and the pause stays on it. Before that the pass
-// waits, as RevertGroup may still run.
+// A pause whose revert card has no row 10 minutes after it began lost its filing. The pass files the
+// card again under the pause's own id, and before that it waits, as RevertGroup may still run.
 func TestRevertPausePassFilesALostRevertCard(t *testing.T) {
 	g := newGroupRevertRig(t)
 	ctx := context.Background()

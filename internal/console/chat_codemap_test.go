@@ -57,12 +57,9 @@ func codemapFixture(t *testing.T) []byte {
 	return tgz(t, files...)
 }
 
-// The outline and uses reads pipe the ref's tarball to codemap: the
-// results are internal/codemap's with the chat's footers, a refusal of
-// codemap's is the read's result and names file, from and to for the
-// sandbox's offset and limit, a tarball codemap cannot read fails the
-// call with codemap's error line, and a code outline ends with codemap's
-// own line on its lines, no footer after it.
+// The outline and uses reads pipe the ref's tarball to codemap and return its results with
+// the chat's footers. Codemap's refusal is the read's result, an unreadable tarball fails
+// with codemap's error line, and a code outline ends with codemap's own line.
 func TestChatOutlineAndUsesReads(t *testing.T) {
 	codemapOnPath(t)
 	r, g := newReadsRig(t)

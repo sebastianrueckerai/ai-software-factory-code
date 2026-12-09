@@ -9,20 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// Every composer of a stop names the kind of its case and the facts that
-// kind reads. By hand, each want is the kind the ask's source and its
-// reason's opening gave before stops named their kinds: the agent's ask
-// agent_escalate, its question to the author agent_request_info, a session
-// cap's and an agent-time cap's heads, a planner out of time, each cap's
-// opening, the budget's refusal, the provider's, the pod's, the platform's,
-// no answer, the content filter, the image wait, a dependency failed or
-// closed, the gate supervisor's stop with its gate, the screening, a failed
-// check-in checkin_failed, the spend's share checkin_share, a repeat under
-// the deadlock's mark findings_repeated, a policy class policy_class, and
-// any other check-in checkin_human; any other stop other. The facts are the
-// sessions a stop counts in a row, a gate's try, bound and diagnosis, the
-// tool card of an image wait, the cap a wait ends on by itself, and the
-// unread floor.
+// Every composer of a stop names the kind of its case and the facts that kind reads. Each
+// want is the kind the ask's source and its reason's opening give. The facts are counts,
+// gate fields, an image wait's tool card, a wait's own cap and the unread floor.
 func TestEveryStopNamesItsKindAndFacts(t *testing.T) {
 	session := func(out sessionOutcome) Stop {
 		res := sessionResult(sessionSpec{id: "s1"}, out)
@@ -142,10 +131,8 @@ func TestAGateStopNamesTheRefusedReview(t *testing.T) {
 	}
 }
 
-// The lines of a face read the stop's facts, never its words: a gate stop's
-// try and bound, the sessions in a row a stop counts, the tool card of an
-// image wait and the time cap of a check-in. A case without the fact gives
-// no line.
+// The lines of a face read the stop's facts, never its words. A case without the fact
+// gives no line.
 func TestFaceLinesReadTheFacts(t *testing.T) {
 	of := func(kind CaseKind, facts map[string]any) Facts {
 		f := Facts{CaseFacts: CaseFacts{Kind: kind}, Case: Case{Kind: kind, Facts: facts}}

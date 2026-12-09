@@ -14,13 +14,8 @@ import (
 	"testing"
 )
 
-// TestRegistrationClusterOnAnAPIServer runs registration's cluster part as
-// factoryd's service account against a real API server carrying
-// k8s/factoryd.yaml's RBAC and admission policy (and stand-in Flux and
-// Cilium CRDs), then tries what the policy must refuse: FACTORYD_APISERVER
-// is host:port, FACTORYD_APISERVER_SA a directory with factoryd's token
-// and the CA, FACTORYD_APISERVER_ADMIN one with an admin's token (for the
-// access reviews of the flux account).
+// TestRegistrationClusterOnAnAPIServer runs registration's cluster part as factoryd's service
+// account against a real API server carrying k8s/factoryd.yaml's RBAC and admission policy, then tries what the policy must refuse.
 func TestRegistrationClusterOnAnAPIServer(t *testing.T) {
 	addr, dir, adminDir := os.Getenv("FACTORYD_APISERVER"), os.Getenv("FACTORYD_APISERVER_SA"), os.Getenv("FACTORYD_APISERVER_ADMIN")
 	if addr == "" || dir == "" || adminDir == "" {

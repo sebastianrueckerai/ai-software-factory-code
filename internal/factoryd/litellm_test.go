@@ -172,11 +172,9 @@ const proxyBudgetAnswer = `{"user_id":"litellm-proxy-budget","user_info":{"user_
 "created_at":"2026-09-26T08:14:00Z","updated_at":"2026-11-20T14:01:57Z","organization_memberships":null,"object_permission":null},
 "keys":[],"teams":[]}`
 
-// The backstop is the proxy budget user's spend, max_budget and
-// budget_reset_at, read under the master key and kept for 60 s: a second read within them asks
-// nothing, one at 60 s asks again. A failed read is its error, kept for
-// 60 s too, so a slow or failing LiteLLM costs one request a minute; a
-// read its caller cancelled keeps nothing.
+// The backstop reads the proxy budget user's spend, max_budget and budget_reset_at under the master
+// key and keeps them for 60 s. A failed read is its error, kept for 60 s too, and a read its caller
+// cancelled keeps nothing.
 func TestProxyBudget(t *testing.T) {
 	var calls, status atomic.Int32
 	status.Store(http.StatusOK)
@@ -244,10 +242,9 @@ func TestProxyBudgetWithoutMaxBudget(t *testing.T) {
 	}
 }
 
-// A proxy budget user without budget_reset_at, LiteLLM's budget without a
-// budget_duration, has no reset moment, and neither has one whose moment
-// is not RFC 3339: the backstop's ResetAt stays zero beside its figures.
-// LiteLLM's moment in another zone is the same instant.
+// A proxy budget user without budget_reset_at has no reset moment, and neither has one whose moment
+// is not RFC 3339. The backstop's ResetAt stays zero beside its figures, and a moment in another
+// zone is the same instant.
 func TestProxyBudgetResetMoment(t *testing.T) {
 	for at, want := range map[string]time.Time{"null": {}, `"2026-12-01 00:00"`: {},
 		`"2026-12-01T01:00:00.000+01:00"`: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)} {

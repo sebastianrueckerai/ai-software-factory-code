@@ -48,10 +48,9 @@ func readerRig(t *testing.T, shows bool) (*rig, *flakyRepo, *http.Cookie) {
 	return r, f, ck
 }
 
-// A stream connect whose sight check errors still follows the board
-// without a page reload: a read that fails during the connect is asked
-// again within a bound instead of answered 503, which closes the
-// browser's EventSource for good.
+// A stream connect whose sight check errors still follows the board without a page reload. A read
+// that fails during the connect is asked again within a bound instead of answered 503, which closes
+// the EventSource for good.
 func TestAStreamConnectSurvivesAnErroredSightCheck(t *testing.T) {
 	r, f, ck := readerRig(t, true)
 	f.fail.Store(true)

@@ -9,14 +9,9 @@ import (
 	"testing"
 )
 
-// TestAnswerDocPathRendersLink proves answer_path_renders_doc_link of the
-// show-doc card (roadmap 280): the chat's markdown renders a document
-// path as an anchor of class docref whose data-doc names the path — a
-// bare path in prose, a linked label, and a .md target without the
-// docs/ prefix resolved against the document root — while a code span
-// and an outside link stay plain; and the console opens the member's
-// document view on a view event that carries a document and on the
-// press of a rendered docref, fetching the document under the project.
+// The chat's markdown renders a document path as an anchor of class docref whose data-doc names
+// the path, for a bare path, a linked label and a .md target without the docs/ prefix. A code
+// span and an outside link stay plain, and a view event or a press of a docref opens the document.
 func TestAnswerDocPathRendersLink(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {

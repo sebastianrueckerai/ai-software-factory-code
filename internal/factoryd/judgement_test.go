@@ -70,11 +70,9 @@ func withSupervisorTimeout(d time.Duration) func() policy.Version {
 	}
 }
 
-// The judgement is one call of the review model: the guide's line form,
-// then the criterion's pinned prompt as the system prompt, the artifact's
-// name and content alone as the input, the answer tool forced. Its row names the model and the
-// prompt's hash; its line adds the verdict, the reason and the task's
-// spend booked since the call began.
+// The judgement is one call of the review model: the criterion's pinned prompt as the system
+// prompt, the artifact's name and content alone as the input, the answer tool forced. Its row
+// names the model and prompt hash, and its line adds the verdict, reason and spend.
 func TestJudgeCallsTheModelWithThePromptAndTheArtifactAlone(t *testing.T) {
 	objects := &fakeObjectStore{}
 	r, _, store := newTestRunner(t, gateTask, newFakeKube(), objects)
@@ -117,12 +115,9 @@ func TestJudgeCallsTheModelWithThePromptAndTheArtifactAlone(t *testing.T) {
 	}
 }
 
-// An answer that is not the verdict, a verdict that is neither met nor
-// unmet past the answer ladder's rungs, a gateway that refuses and a call
-// cut at the supervisor timeout give no verdict, and none of them is the
-// builder's: the criterion has
-// no judgement row, so the gate has not settled it and the next press
-// calls again, and a card line names the criterion and the reason.
+// An answer that is no verdict, a gateway refusal and a call cut at the supervisor timeout
+// give no verdict and are not the builder's: the criterion has no judgement row, the next
+// press calls again, and a card line names the criterion and the reason.
 func TestJudgeWithoutAVerdictLeavesNoRow(t *testing.T) {
 	const noJudgement = "step judgement on card t1: no answer of its shape after 3 calls, the last on premium: "
 	for name, tc := range map[string]struct {
@@ -321,11 +316,9 @@ func rowsOf(store *fakeStore, id string) []CriterionVerdict {
 	return slices.DeleteFunc(rows, func(v CriterionVerdict) bool { return v.Criterion != id })
 }
 
-// A judgement and a human criterion's proofs run blind beside the
-// others: each artifact is stored for the console, the judgement one
-// call judges, and its row is the judgement's. Both proofs stay stored,
-// their code and output on no surface; the human criterion gets no row.
-// An unmet judgement is a finding with its reason.
+// A judgement and a human criterion's proofs run blind beside the others: each artifact is
+// stored for the console, one call judges the judgement's and its row is the judgement's.
+// The human criterion gets no row, and an unmet judgement is a finding with its reason.
 func TestGateCriteriaJudgesTheArtifacts(t *testing.T) {
 	res, store, objects, hub, worker, ll := judgedGate(t, `{"verdict":"met","reason":"the page names every size"}`, readsCalmWrote(t))
 	file := func(path, code string) *harness.ProofFile { return &harness.ProofFile{Path: path, Content: code} }
@@ -408,10 +401,8 @@ func TestGateCriteriaJudgesTheArtifacts(t *testing.T) {
 	}
 }
 
-// A judgement call that gives no verdict is not the builder's: the
-// criterion has no row, so the gate's stand counts it open and has not
-// settled it, and the card names the failure; the builder gets no
-// finding for it.
+// A judgement call that gives no verdict is not the builder's: the criterion has no row, so
+// the gate counts it open and the card names the failure. The builder gets no finding for it.
 func TestGateCriteriaLeavesAJudgementTheCallFailedUnsettled(t *testing.T) {
 	res, store, _, _, _, _ := judgedGate(t, "it reads calm", readsCalmWrote(t))
 	if got := rowsOf(store, "reads_calm"); len(got) != 0 {
@@ -450,10 +441,8 @@ func TestGateCriteriaLeavesAJudgementThePodNeverReachedUnsettled(t *testing.T) {
 	}
 }
 
-// A failed judgement call takes every row of its criterion but the
-// approver's: an older review's row of a plan from before the judgement
-// stands no more, so the gate has not settled the criterion and the next
-// press runs it again; a waiver stands.
+// A failed judgement call takes every row of its criterion but the approver's, so an older
+// review's row stands no more and the next press runs it again. A waiver stands.
 func TestGateCriteriaFailedJudgementLeavesNoStaleRow(t *testing.T) {
 	ctx := context.Background()
 	for _, waived := range []bool{false, true} {
@@ -495,11 +484,9 @@ func timelineText(t *testing.T, objects *fakeObjectStore) string {
 	return string(b)
 }
 
-// A blind proof that wrote no artifact has no verdict: it opens, as a red
-// test does, and its finding hands the builder the code and the output.
-// An artifact that is not text is no verdict either, and the proof stays
-// stored. Neither makes a call, and each is an unmet row that says why,
-// so no earlier head's row stands.
+// A blind proof that wrote no artifact has no verdict and opens as a red test does, its
+// finding handing the builder the code and output. An artifact that is not text is no verdict
+// either. Neither makes a call, and each is an unmet row that says why.
 func TestGateCriteriaOpensAProofThatWroteNoArtifact(t *testing.T) {
 	ctx := context.Background()
 	res, store, objects, _, _, ll := judgedGate(t, "", harness.ProofRun{ID: "reads_calm", Started: true, Exit: 1, Output: "panic: no page\n",

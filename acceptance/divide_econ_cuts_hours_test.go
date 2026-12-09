@@ -37,12 +37,9 @@ func accEconCard(t *testing.T, s *factoryd.PGStore, db *sql.DB, id, size string,
 	accMerged(t, s, id, "sf/code", at)
 }
 
-// TestDivideConquerEconomics proves panels 4 and 5: the window's actual
-// euros over its merged changed lines, and each size's fixed euros per
-// card as the intercept of its fit. The store case gives every card a
-// budget unlike its spend and books the spend in several phases, so a
-// budget-based or one-phase reading cannot pass; unmerged, other-
-// repository, duplicate-merge, no-cost and no-reading cards stay out.
+// Panels 4 and 5: the window's actual euros over its merged changed lines, and each size's
+// fixed euros per card as the intercept of its fit. Budgets unlike spends and phased
+// bookings defeat a budget-based or one-phase reading. Odd cards stay out.
 func TestDivideConquerEconomics(t *testing.T) {
 	t.Run("fake", func(t *testing.T) {
 		rig := newDivideRig(t, &accFigures{report: accPanelsReport()})
@@ -133,12 +130,9 @@ func TestDivideConquerEconomics(t *testing.T) {
 	})
 }
 
-// TestDivideConquerCuts proves panel 6: the window's applied cuts, and
-// the groups they left that the window's own end saw closed. The store
-// case holds two groups cut in the window, one closed inside it and one
-// closed after its end, a retried cut, a repeated closure, a request, a
-// closed group no cut touched and another repository's cut; the answer
-// stays 2 / 1 after the late closure lands.
+// Panel 6: the window's applied cuts, and the groups they left that the window's own end
+// saw closed. A group closed after the window's end does not count, so the answer stays
+// 2 / 1 after the late closure lands.
 func TestDivideConquerCuts(t *testing.T) {
 	t.Run("fake", func(t *testing.T) {
 		rig := newDivideRig(t, &accFigures{report: accPanelsReport()})
@@ -201,12 +195,9 @@ func TestDivideConquerCuts(t *testing.T) {
 	})
 }
 
-// TestDivideConquerGroupHours proves panel 7: the mean hours a group
-// stayed open from its first child merge to its first closure in the
-// window. Both measured groups open before or inside the window and are
-// measured whole, the one opened before the window in full; a duplicate
-// merge and a repeated closure inflate nothing; a group still open and a
-// closed one no merge covers are counted apart.
+// Panel 7: the mean hours a group stayed open from its first child merge to its first
+// closure in the window. A duplicate merge and a repeated closure inflate nothing, and
+// open groups and groups no merge covers are counted apart.
 func TestDivideConquerGroupHours(t *testing.T) {
 	t.Run("fake", func(t *testing.T) {
 		rig := newDivideRig(t, &accFigures{report: accPanelsReport()})
@@ -265,14 +256,9 @@ func TestDivideConquerGroupHours(t *testing.T) {
 	})
 }
 
-// TestDivideConquerProductionHold proves panel 8: the milliseconds
-// production waited on hold, the holds' union inside the window. The
-// store case seeds the first hold twice (a legacy double with no
-// identity), two overlapping holds, a hold ending exactly at the
-// window's start, another repository's hold and a row with no usable
-// start, every row's rounded hours deliberately wrong, then a hold the
-// releases row still holds, clipped to the sooner of the report's as-of
-// and the window's end.
+// Panel 8: the milliseconds production waited on hold, the holds' union inside the window.
+// Doubled, overlapping, foreign and unusable rows inflate nothing, and a hold still open
+// is clipped to the sooner of the report's as-of and the window's end.
 func TestDivideConquerProductionHold(t *testing.T) {
 	t.Run("fake", func(t *testing.T) {
 		rig := newDivideRig(t, &accFigures{report: accPanelsReport()})

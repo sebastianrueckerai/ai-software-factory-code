@@ -9,10 +9,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A project that names a document repository (chat.doc_repo) has it in its
-// session: the read token covers it, the clone container gets its URL and
-// the worker container is told where the clone puts it. A project without
-// one gets none of the three.
+// A project that names a document repository (chat.doc_repo) has it in its session: the read token
+// covers it, the clone gets its URL and the worker is told where it lands. A project without one gets none.
 func TestSessionReadsTheProjectsDocumentRepository(t *testing.T) {
 	for _, tc := range []struct {
 		name, docRepo string

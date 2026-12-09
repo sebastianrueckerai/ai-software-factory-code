@@ -13,10 +13,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// Under a premium cap the Spend panel shows the premium class's spend
-// this month against it, and the chat's policy read names the cap;
-// without one, no premium meter and no line. The strip names the premium
-// cap only once it is hit.
+// Under a premium cap the Spend panel shows the premium spend against it and
+// the chat's policy read names the cap. Without one there is no meter and no
+// line, and the strip names the cap only once it is hit.
 func TestBoardShowsThePremiumMeterUnderItsCap(t *testing.T) {
 	r, ck := screenRig(t)
 	r.c.clock = func() time.Time { return time.Date(2026, 11, 20, 16, 0, 0, 0, time.UTC) }
@@ -45,12 +44,9 @@ func TestBoardShowsThePremiumMeterUnderItsCap(t *testing.T) {
 	}
 }
 
-// The month meter under the policy's cap reads the enforced month spend,
-// the whole factory's ledger with every outstanding hold as the gateway's
-// headroom counts it, not the project's own ledger spend: at the October
-// close (2026-10-31) the meter read 518 of 544, 95 percent, while the cap
-// had stopped the factory. A project file's own cap keeps the project's
-// spend, the chat's part apart.
+// The month meter under the policy's cap reads the enforced month spend, the
+// whole factory's ledger with every outstanding hold, not the project's own
+// ledger spend. A project file's own cap keeps the project's spend.
 func TestMonthMeterReadsTheEnforcedSpend(t *testing.T) {
 	r, ck := screenRig(t)
 	r.chat.spend = []spendRow{{"sf/code", time.Now(), 45, false}, {"demo-app/demo-app", time.Now(), 3, false}}
@@ -77,12 +73,9 @@ func TestMonthMeterReadsTheEnforcedSpend(t *testing.T) {
 	}
 }
 
-// The board page carries what the status panel and the stage word read:
-// the factory's enforced spend this UTC day and the policy's day cap, the
-// GitHub export's remote, and each card in progress with
-// its stage and the time in it: planning on a plan-track card and
-// building on a direct one since the admission (the filing when never admitted),
-// verifying since the gate began; no stage in any other status.
+// The board page carries what the status panel and the stage word read: the
+// enforced day spend and its cap, the export's remote and each card in
+// progress with its stage and the time in it.
 func TestBoardPageCarriesTheFiguresOfTheStatusPanel(t *testing.T) {
 	r, ck := screenRig(t)
 	now := time.Now().UTC()
@@ -129,15 +122,9 @@ func TestBoardPageCarriesTheFiguresOfTheStatusPanel(t *testing.T) {
 	}
 }
 
-// The confirm of a Reset says what the count becomes, the most that may
-// run before the cap's period turns and what stays: at 14:02 UTC on 20
-// November the day turns in 9 h 58 min, at 00:00 UTC, 01:00 CET, and the
-// month in 10 d 9 h 58 min, on 1 December at 01:00 CET, each moment a
-// <time> the browser reads again in its own zone. LiteLLM's backstop,
-// 1875.00 - 1238.59 = 636.41 USD left, joins the sentence only under a cap
-// above what it leaves. The premium's names the class its money is spent
-// on. At 10:00 UTC on 15 July the day turns at 02:00 CEST in 14 h 0 min
-// and the month on 1 August in 16 d 14 h.
+// The confirm of a Reset says what the count becomes and when the cap's period
+// turns, each moment a <time> the browser reads in its own zone. LiteLLM's
+// backstop joins only under a cap above what it leaves.
 func TestResetConfirmWords(t *testing.T) {
 	now := time.Date(2026, 11, 20, 14, 2, 0, 0, time.UTC)
 	summer := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
@@ -180,12 +167,9 @@ func TestResetConfirmWords(t *testing.T) {
 	}
 }
 
-// The agent's spend words say the month's whole spend as the spend this
-// month and, once a reset restarted the cap's count, the count apart with
-// the reset: under the factory's cap 12 counted since sebastian's reset
-// at 48 make 60 in the month; under a project's, the cards' and the
-// chat's split is the count's. One clock: the reset at 14:02 of the day
-// the words are read.
+// The agent's spend words say the month's whole spend and, once a reset
+// restarted the cap's count, the count apart with the reset. Under a project's
+// cap the cards' and the chat's split is the count's.
 func TestSpendWordsSayTheWholeMonthAndTheCount(t *testing.T) {
 	now := time.Date(2026, 11, 20, 16, 0, 0, 0, time.UTC)
 	reset := &policy.CapReset{Cap: policy.CapMonth, At: time.Date(2026, 11, 20, 14, 2, 0, 0, time.UTC), Login: "sebastian", BeforeEUR: 48}

@@ -232,12 +232,9 @@ func TestCardStepReturnsEachKindsSource(t *testing.T) {
 	}
 }
 
-// An ask's answer line reads the rows that end its case: the card's own
-// ask passes a monitor's ask and withdrawal beside it to its answer and
-// stops at its own next ask, a monitor's ask passes an answer on the card
-// to its own withdrawal, and an ask with no case that follows a monitor's
-// ask passes that monitor's withdrawal. A plan question passes its
-// revision's other asks to its answer and stops at a later revision.
+// An ask's answer line reads the rows that end its case. The card's own ask passes a monitor's
+// rows beside it and stops at its own next ask, and a plan question passes its revision's other
+// asks and stops at a later revision.
 func TestAskAnswerReadsTheRowsOfItsCase(t *testing.T) {
 	ev := func(kind, actor string, detail map[string]any) Event {
 		return Event{Kind: kind, Actor: actor, Detail: detail}

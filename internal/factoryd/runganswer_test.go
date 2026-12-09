@@ -91,11 +91,9 @@ func answerRequired(t *testing.T, schema map[string]any) []string {
 	return got
 }
 
-// The schema's decision enum is the offered action names of the rung in
-// table order, then hand_up below the human's rung, the recommendation's
-// enum is the offered actions of the rung and every rung above it,
-// reason_kind is the closed enum of the case kinds and the check
-// reasons, and every required list is an array of strings.
+// The schema's decision enum is the offered action names of the rung in table order, then hand_up
+// below the human's rung. The recommendation's enum covers the rung and every rung above it, and
+// reason_kind is the closed enum of case kinds and check reasons.
 func TestAnswerSchemaDerivesFromOffered(t *testing.T) {
 	noFindings := answerFacts
 	noFindings.Findings = nil
@@ -161,10 +159,8 @@ func TestAnswerSchemaDerivesFromOffered(t *testing.T) {
 	}
 }
 
-// A pull request that no longer merges into main takes no gate rerun from
-// rung 1 or rung 2: their decision enums hold neither route_approval nor
-// reverify, which they hold on the same head with no conflict, and still
-// hold the answers that start a session, extend and continue.
+// A pull request that no longer merges into main takes no gate rerun from rung 1 or rung 2. Their
+// decision enums hold neither route_approval nor reverify but still hold extend and continue.
 func TestAMergeConflictTakesNoGateRerunFromTheRungs(t *testing.T) {
 	f := rungFacts
 	f.ReviewApproved = true
@@ -184,12 +180,9 @@ func TestAMergeConflictTakesNoGateRerunFromTheRungs(t *testing.T) {
 	}
 }
 
-// The verdicts part is keyed by the facts' finding ids: each id holds
-// one of the check-in's three verdicts with the evidence a drop stands
-// on, the same evidence object the check-in posts, and its why, and the
-// findings themselves are the required list. Facts without findings
-// take an empty verdicts object that names no id. The draw is no
-// required part of the answer.
+// The verdicts part is keyed by the facts' finding ids, each with one of the check-in's three
+// verdicts, its evidence and its why. Facts without findings take an empty verdicts object.
+// The draw is no required part of the answer.
 func TestAnswerSchemaVerdictsAndDraw(t *testing.T) {
 	verdicts := answerPart(t, AnswerSchema(answerFacts, 3), "verdicts")
 	props, ok := verdicts["properties"].(map[string]any)
@@ -355,13 +348,9 @@ func TestParseRungAnswer(t *testing.T) {
 	}
 }
 
-// The rung's real answer shape parses: a verdict composed as one string,
-// the verdict alone or the JSON encoding of the object itself, reads as
-// that object, while a verdict with its evidence in one string is the
-// free text the typed evidence replaces, and a field the schema does not
-// have still refuses. The parser takes exactly the fields the schema
-// posts, so a drift between the rung's shape and the schema fails here,
-// not in an escalation.
+// The rung's real answer shape parses: a verdict composed as one string reads as that object,
+// while a verdict with its evidence in one string and a field the schema lacks still refuse. The
+// parser takes exactly the fields the schema posts.
 func TestParseRungAnswerTakesTheRungsRealAnswerShape(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -421,11 +410,8 @@ func TestParseRungAnswerTakesTheRungsRealAnswerShape(t *testing.T) {
 	}
 }
 
-// A handover at the cap parses for rung 1 with a room of 1 beside it and
-// is refused at the parse without one, so rung 1 is asked again instead of
-// handing up for Act to refuse, with the stop, the answers the card holds
-// there and the answers the rung may give. By hand: 3 of 3 sessions used, the card's
-// draw left holds 2 sessions.
+// A handover at the cap parses for rung 1 with a room of 1 beside it and is refused without one,
+// so rung 1 is asked again instead of handing up for Act to refuse.
 func TestParseRungAnswerRefusesAHandoverAtTheCapWithNoDraw(t *testing.T) {
 	f := answerFacts
 	f.Kind, f.LeftEUR, f.SpentEUR = CaseSessionCap, 4, 1
@@ -452,11 +438,8 @@ func TestParseRungAnswerRefusesAHandoverAtTheCapWithNoDraw(t *testing.T) {
 	}
 }
 
-// A rung's draw is a room: a count of sessions' worth from 1 to 5 and its
-// money, both required, and no agent time or EUR. An extend carries its
-// room as its args; a draw with agent time is refused for its field, one
-// outside the count for its range, and one that leaves its money out for
-// that.
+// A rung's draw is a room: a count of sessions' worth from 1 to 5 and its money, both required,
+// and no agent time or EUR. A draw with agent time, outside the count or without money is refused.
 func TestRungAnswerSchemaTakesSessionsAndMoney(t *testing.T) {
 	draw := answerPart(t, AnswerSchema(answerFacts, 3), "draw")
 	parts, ok := draw["properties"].(map[string]any)

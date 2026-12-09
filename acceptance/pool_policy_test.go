@@ -219,16 +219,9 @@ func poolWrites(r *AcceptanceRig) int {
 	return len(r.InfraCommits()) + len(r.InfraPulls()) + len(r.InfraMerges())
 }
 
-// TestPoolPolicyPR is the live check of the pool write's integrity: the
-// confirmed Set EUR 12 lands as one guarded commit, one pull request and
-// one merge that changes only escalation.pool.eur, asks one reload and
-// records one pool_changed row; a stale captured source answers the real
-// 409 before any stream and its spent token replays 404, a candidate the
-// change check refuses answers 422, a malformed amount or a file whose
-// pool the write cannot take refuses at the offer (the streamed sentence
-// with the typed status its row keeps), and a malformed correction of a
-// valid proposal answers 400 that leaves the proposal usable. None of
-// the refusals writes.
+// TestPoolPolicyPR is the live check of the pool write's integrity: the confirmed Set EUR 12 lands
+// as one guarded commit, pull request and merge that changes only escalation.pool.eur. Each
+// refusal, stale source, rejected candidate, malformed amount or correction, writes nothing.
 func TestPoolPolicyPR(t *testing.T) {
 	r, path, ck, csrf := poolRig(t)
 
@@ -431,12 +424,8 @@ func TestPoolPolicyPR(t *testing.T) {
 	equal(t, "main's file", r.InfraFiles()[accInfraFile], accPoolTopped)
 }
 
-// TestPoolSourceBranch is the fake's own guard on the source a pool
-// change branches from: a POST /contents that names a ref other than
-// main — wrong or nonexistent — lands nothing, and a change that names
-// main but not the blob the file holds refuses on the sha. The
-// successful change's recorded source is main (TestPoolPolicyPR's
-// commit); nothing here reaches a commit, pull request or merge.
+// TestPoolSourceBranch is the fake's own guard on the source a pool change branches from. A POST
+// /contents that names a ref other than main, or main with the wrong blob, lands nothing.
 func TestPoolSourceBranch(t *testing.T) {
 	r, _, _, _ := poolRig(t)
 	for _, tc := range []struct {

@@ -31,14 +31,9 @@ func hubCalls(h *forgejoHub) []string {
 	return append([]string(nil), h.calls...)
 }
 
-// A session whose card is re-cut mid-run keeps a working push. The re-cut's
-// cleanup, Completion.reconcile, still revokes the live session's push
-// token — deliberately, for a fresh name per ask keeps the retry alive
-// (completion.go names issue 1836) — so the session's push on its first
-// ask's token fails naming the refused credential, its bounded re-ask is
-// answered with exactly one fresh write-scoped mint under the next own
-// ordinal, the push lands on it, and the session's end revokes every
-// minted name.
+// A session whose card is re-cut mid-run keeps a working push. The re-cut revokes the live
+// session's push token, so the push on its first token fails and its bounded re-ask gets one
+// fresh write-scoped mint. The push lands on it, and the end revokes every minted name.
 func TestCardRecutMidRunKeepsAWorkingPush(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/x", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
 	kube := newFakeKube()

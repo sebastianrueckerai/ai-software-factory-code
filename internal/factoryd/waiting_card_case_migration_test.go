@@ -11,13 +11,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Requires a disposable Postgres. The waiting_card_case_at_human migration
-// puts the live ask case of an agent card that waits on a human with no case
-// at the human there: the card's newest live case an answer on the card
-// ends. A card with a case at the human, a card that waits on no human, a
-// case of its own answer, a human card and a case a rung holds with a wake,
-// which climbs to its face, stay as they are, and a second run changes
-// nothing.
+// Requires a disposable Postgres. The waiting_card_case_at_human migration puts the live ask
+// case of an agent card that waits on a human at the human. Other cases stay as they are, and a
+// second run changes nothing.
 func TestWaitingCardCaseMigrationPutsTheLiveAskAtTheHuman(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("pgx", schematest.DSN(t, "factoryd_waiting_card_case_at_human"))

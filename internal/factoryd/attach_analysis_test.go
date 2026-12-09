@@ -135,11 +135,9 @@ func deskAnalysis(t *testing.T, s *PGStore, repository string, id int64) string 
 	return d.Asks[id].Analysis
 }
 
-// An open ask takes the analysis on its card: the spine holds an
-// analysis_attached row with the findings, the board reads the newest one
-// beside the card's case and its face shows it after the agent's view,
-// and the inbox's row stays as the Poker wrote it. A second attach is the
-// one the card shows, while the spine keeps both.
+// An open ask takes the analysis on its card. The spine holds an analysis_attached row with the
+// findings, the board and the face show it, and the inbox's row stays as the Poker wrote it. A
+// second attach is the one the card shows, while the spine keeps both.
 func TestAttachAnalysisShowsOnTheCard(t *testing.T) {
 	s := newAskStore(t)
 	c, seededRow := seedAsk(t, s, "sf/wake", "t-1", 40, "Use a replica?")
@@ -187,10 +185,8 @@ func TestAttachAnalysisShowsOnTheCard(t *testing.T) {
 	}
 }
 
-// A monitor's ask sits beside the card's own and is answered by its
-// case's number: the card's own ask takes the analysis, though the
-// monitor's is newer and open, and no row of the inbox changes. The board
-// shows the analysis beside the card's own case, not the monitor's.
+// A monitor's ask sits beside the card's own and is answered by its case's number. The card's
+// own ask takes the analysis though the monitor's is newer, and no inbox row changes.
 func TestAttachAnalysisLeavesAMonitorsAskOut(t *testing.T) {
 	s := newAskStore(t)
 	own, seededRow := seedAsk(t, s, "sf/wake", "t-1", 40, "Use a replica?")
@@ -289,11 +285,9 @@ func seatFace(t *testing.T, s *PGStore, card Task, c Case, reason string) Event 
 	return e
 }
 
-// A merge case faced beside the card's run, the card in review: its ask,
-// the face's row, waits while the request pends and takes the analysis,
-// which the merge's card shows, while the request's own row is no ask.
-// Once a human approved the merge the ask is settled: the refusal names
-// the question approved by that human, and nothing more is written.
+// A merge case faced beside the card's run takes the analysis while the request pends, and the
+// merge's card shows it. Once a human approved the merge the ask is settled, the refusal names
+// the approval, and nothing more is written.
 func TestAttachAnalysisReachesAMergeCasesFace(t *testing.T) {
 	s := newAskStore(t)
 	ctx := t.Context()
@@ -352,12 +346,9 @@ func TestAttachAnalysisReachesAMergeCasesFace(t *testing.T) {
 	}
 }
 
-// A plan's request stands beside its revision's two open questions and,
-// asked after them, its confirmation when the plan has one: the request
-// is the revision's bookkeeping, and the planner's rows ask nobody while
-// their cases climb. Once each case has its face the card opens on the
-// first question, so the analysis attaches to that question's case and
-// shows there, on no other page.
+// A plan's request stands beside its revision's open questions and its confirmation, and the
+// planner's rows ask nobody while their cases climb. Once each case has its face, the analysis
+// attaches to the first question's case and shows there, on no other page.
 func TestAttachAnalysisOnAPlanTakesItsOpenQuestion(t *testing.T) {
 	for _, confirmed := range []bool{true, false} {
 		t.Run(fmt.Sprintf("confirmation %v", confirmed), func(t *testing.T) {

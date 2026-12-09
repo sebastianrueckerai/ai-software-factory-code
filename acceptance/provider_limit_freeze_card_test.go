@@ -201,16 +201,9 @@ func plFreezeCards(t *testing.T, db *sql.DB) int {
 	return n
 }
 
-// TestFreezeCardSpeaksForTheClass: one hold files one card the moment it
-// arms — naming the words, the countdown and the count, holding no work
-// slot and asking nothing; a re-arm updates the same card, no second one;
-// a self-resume leaves the card five minutes, the held time on its face,
-// and then it closes on its own and wakes the nine frozen cards once; a
-// retry press closes it at once. A dated refusal before the reset the
-// pressed card held reopens it, and a second press closes it with its own
-// comment; a freeze three days later, past that reset, files a new card.
-// The five-minute self-resume close is slept for real.
-// [one_freeze_card_per_class]
+// One hold files one card the moment it arms, and a re-arm updates it. A
+// self-resume or a retry press closes it, and a freeze past the reset files a new
+// card. [one_freeze_card_per_class]
 func TestFreezeCardSpeaksForTheClass(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -359,11 +352,8 @@ func TestFreezeCardSpeaksForTheClass(t *testing.T) {
 	}
 }
 
-// TestFreezeCardAsksAtProviderLimit: a freeze held past
-// waits.provider_limit speaks once — the card alone asks add a fallback,
-// switch the model, keep waiting — and the work cards ask nothing; a
-// second pass stays quiet. The proof's policy names provider_limit at
-// its floor of one minute, so the ask costs a minute of wall clock.
+// A freeze held past waits.provider_limit speaks once. The card alone asks what to
+// do and the work cards ask nothing, and a second pass stays quiet.
 // [one_freeze_card_per_class]
 func TestFreezeCardAsksAtProviderLimit(t *testing.T) {
 	t.Parallel()

@@ -12,12 +12,9 @@ import (
 
 const trackMigration = "factoryd/20261103100000_task_track.sql"
 
-// The track migration on a database in the state before it: an agent row
-// of lane plan takes the plan track, every other agent row (a lane ready
-// card, a roll, a screening, a finished card) the direct track, a person's
-// card none, and a backlog card and an open write-up of one end closed with
-// their finish stamped. Then
-// the schema refuses an agent row without a track.
+// The track migration on a database in the state before it. A plan-lane agent row
+// takes the plan track, every other agent row the direct track, and a human's card
+// none. Then the schema refuses an agent row without a track.
 func TestTrackMigrationBackfill(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_track", "")
@@ -127,11 +124,9 @@ func TestOpenReportTaskAfterNarrowedIndex(t *testing.T) {
 	}
 }
 
-// OpenCardsByTrack reads the open agent cards, each with its track, the
-// project whose file in force names its repository and the process it
-// follows (a row with none, a roll, takes the project's in force):
-// finished cards, a person's cards and repositories of no project are
-// left out.
+// OpenCardsByTrack reads the open agent cards, each with its track, its project and
+// the process it follows. Finished cards, a human's cards and repositories of no
+// project are left out.
 func TestOpenCardsByTrack(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)

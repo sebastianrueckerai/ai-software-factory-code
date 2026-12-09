@@ -10,12 +10,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// TestModelReviewInputCarriesTheCostState proves the review's cost and
-// state block over a real store: a task row of budget 3.00 EUR, spent 0.75
-// EUR and status in-review, and four model-call audit rows of prompt 1500,
-// cached 300 and output 600 tokens in all, drive the Runner's ModelReview
-// against the fake model gateway; the input the model read carries the
-// block with remaining 2.25, a tool call's audit row not counted as a call.
+// Over a real store, a task row and four model-call audit rows drive the Runner's
+// ModelReview against the fake gateway: the input the model read carries the cost and
+// state block with remaining 2.25, and a tool call's audit row is not counted as a call.
 func TestModelReviewInputCarriesTheCostState(t *testing.T) {
 	s, db := divideStore(t)
 	ctx := context.Background()

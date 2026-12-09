@@ -246,10 +246,8 @@ func buttonsOf(t *testing.T, r *rig, id string) []string {
 	return out
 }
 
-// The face's buttons are the register's answers for the case on its facts:
-// on the check-in's seed review gate stop, check the work again, go on with
-// a note, send back to the planner and end the card. An answer the ask
-// preselected leads, and its line names who recommended it.
+// The face's buttons are the register's answers for the case on its facts, such as check the work
+// again, go on with a note, send back to the planner and end the card. A preselected answer leads.
 func TestFaceButtonsAreTheRegistersAnswers(t *testing.T) {
 	seed := factoryd.CaseFacts{Kind: factoryd.CaseGateStop, Gate: "review", Attempts: 1, SessionCap: 3, AgentTimeCapS: 3600,
 		BudgetEUR: 5, SpentEUR: 1, LeftEUR: 4, FloorEUR: 0.3, CeilingEUR: 7, PROpen: true, Head: "c1", Checks: "green",
@@ -277,11 +275,8 @@ func TestFaceButtonsAreTheRegistersAnswers(t *testing.T) {
 	}
 }
 
-// One send carries one answer: the form posts the case, the action and
-// that action's own fields, and Act is called once with one resolution:
-// handover on the same model. Another answer's fields and a note the
-// answer does not take ride nothing: the comment is the answer's own
-// sentence (Resolution.Sentence), not the stray note.
+// One send carries one answer: the form posts the case, the action and that action's own fields,
+// and Act is called once. Another answer's fields and a stray note ride nothing.
 func TestOneSendCarriesTheDecisionAlone(t *testing.T) {
 	r := newRig(t)
 	ck, s := r.loggedIn(t)
@@ -304,10 +299,8 @@ func TestOneSendCarriesTheDecisionAlone(t *testing.T) {
 	}
 }
 
-// An answer the facts refuse never shows. At the session cap with no pull
-// request open, the gate stop offers neither a check of the work nor a
-// session with a note: send back to the planner and end the card stay.
-// Once a session runs, the note goes to it, and the planner waits.
+// An answer the facts refuse never shows. At the session cap with no pull request open, the gate
+// stop offers neither a check nor a session with a note. Once a session runs, the note goes to it.
 func TestTheFaceOffersNoAnswerItsFactsRefuse(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -356,11 +349,8 @@ func TestRestartPlanClosesThePlanAndSaysWhenTheNewOneCannotBeFiled(t *testing.T)
 	}
 }
 
-// The case of an agent's ask leads with the agent's own answers as its
-// buttons, then Not now and End the card. Its recommendation's words show
-// as the agent's view in the opened card's story and preselect none of
-// them: words name no button. The small card shows the ask once and the
-// raw reason never.
+// The case of an agent's ask leads with the agent's own answers as buttons, then Not now and End
+// the card. Its recommendation's words show as the agent's view and preselect none of them.
 func TestAnAsksOwnAnswersLeadAndTheRegistersFollow(t *testing.T) {
 	r := newRig(t)
 	reason := "The agent asks: which store?"
@@ -524,10 +514,8 @@ func TestRestartPlanFilesTheNewPlan(t *testing.T) {
 	}
 }
 
-// A case whose ask stores no face renders the register's face on the
-// case's own facts, each answer a send of its own to the case's resolve:
-// at the session cap, give more room, end the card and not now. The old
-// answer, fund and extend forms are gone for a cased card.
+// A case whose ask stores no face renders the register's face on the case's own facts, each
+// answer a send of its own to the case's resolve. The old answer, fund and extend forms are gone.
 func TestACaseWithNoStoredFaceRendersTheRegistersAndNoOldForms(t *testing.T) {
 	r := newRig(t)
 	r.tasks.set("the gate stopped", factoryd.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", IssueNumber: 21, Objective: "Gate"})

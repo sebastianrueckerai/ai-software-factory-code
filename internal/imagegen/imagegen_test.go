@@ -63,10 +63,9 @@ func TestRenderGolden(t *testing.T) {
 	}
 }
 
-// Upstream files unpack in a stage of their own, under /stage, and reach the
-// image by COPY with nothing run after it: a symlink one line plants (x to
-// /usr/bin, e to /etc) cannot carry a later line's write outside /opt and
-// /usr/local, which a root tar or install in the image itself would follow.
+// Upstream files unpack in a stage of their own and reach the image by COPY
+// with nothing run after it, so a planted symlink cannot carry a later write
+// outside /opt and /usr/local.
 func TestRenderUnpacksUpstreamFilesOutsideTheImage(t *testing.T) {
 	escape := policy.ImageSpec{Upstream: []policy.UpstreamLine{
 		{Name: "links", URL: "https://example.com/links.tar.gz", SHA256: shaA, To: "/opt"},

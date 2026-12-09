@@ -418,10 +418,8 @@ func TestSameFailureSeesThroughAnEchoedExitCode(t *testing.T) {
 	}
 }
 
-// A git command the sandbox's identity cannot authenticate: no edit can
-// fix it, so the refusals share one run whatever command produced them
-// (a supply-blocked session varies its probes) and trip without file
-// changes in between — a blocked fetch reads as blocked, not as slow work.
+// Git refusals the sandbox's identity cannot authenticate share one run whatever command made
+// them, and trip without file changes in between. No edit can fix them.
 func TestSameFailureGitAuthRefusalsShareOneRun(t *testing.T) {
 	d := newTraces()
 	refuse := func(url string) harness.Event {
@@ -560,12 +558,8 @@ func TestSameCallUsesTheAdapterHashForCappedArguments(t *testing.T) {
 	}
 }
 
-// The flip-flop detector's two halves (roadmap 184): a file's return to a
-// content it had before is only pending evidence; the trip comes when a
-// command that was failing when the file returned fails again after the
-// return. A return while nothing fails — a trial edit undone — never
-// trips, and a check that failed before the return and passes after it
-// disarms the pending flip.
+// A file's return to an earlier content is pending evidence only. The flip-flop trips when a
+// command that was failing at the return fails again after it. An undone trial edit never trips.
 func TestFlipFlopTripsWhenAFailingCommandFailsAgainAfterAReturn(t *testing.T) {
 	const check = "go test ./..."
 	d := newTraces()
@@ -783,10 +777,8 @@ func TestSameFailureFirstCheckpointIsNoChange(t *testing.T) {
 
 func minute(m float64) time.Time { return time.Unix(0, 0).Add(time.Duration(m * float64(time.Minute))) }
 
-// no_write with the policy's default wait (5 min): only an agent's event
-// trips it, the wait after the last write; a command, an unchanged
-// checkpoint or silence never do (a changed diff is a write:
-// TestShellWriteCountsAsWrite).
+// With the policy's default wait of 5 minutes, no_write trips only on an agent's event after the
+// last write. A command, an unchanged checkpoint or silence never trips it.
 func TestNoWriteTripsOnAnAgentEventFiveMinutesAfterTheLastWrite(t *testing.T) {
 	s, err := NewSupervisor(SupervisorConfig{NoProgressAfter: 10 * time.Hour, WallClockCap: 100 * time.Hour, RepetitionEvents: 1000},
 		time.Unix(0, 0), time.Unix(0, 0))
@@ -1058,10 +1050,8 @@ func nudgeOn(t *testing.T, s *Supervisor, ev harness.Event) *Trip {
 
 func readEvent(path string) harness.Event { return toolEvent("read", map[string]any{"filePath": path}) }
 
-// The loop rule: the third nudge delivered with no new file content since
-// the last one ends the session as a redirect, decided without the
-// supervisor model. nudge 1, a call, nudge 2, a file change, nudges 3, 4
-// and 5: the trip comes at nudge 5, the third since the change.
+// The third nudge delivered with no new file content since the last one ends the session as a
+// redirect, decided without the supervisor model.
 func TestLoopEndsAtTheThirdNudgeWithoutNewContent(t *testing.T) {
 	t0 := time.Unix(0, 0)
 	read, nudge := readEvent, func(s *Supervisor, ev harness.Event) *Trip { return nudgeOn(t, s, ev) }
@@ -1103,12 +1093,8 @@ func TestLoopEndsAtTheThirdNudgeWithoutNewContent(t *testing.T) {
 	}
 }
 
-// Only content the session has not written before resets the loop count:
-// a rewrite of the same content, or a shell diff back at an
-// earlier state, is no progress. h0, nudge, h1, then nudge and h1 twice
-// more, and a nudge: the trip comes at the third nudge after the first h1.
-// Through the shell: p2 and p3 are new, p2 and p3 again are not, so the
-// third nudge after the first p3 trips.
+// Only content the session has not written before resets the loop count. A rewrite of the same
+// content, or a shell diff back at an earlier state, is no progress.
 func TestLoopResetsOnlyOnNewContent(t *testing.T) {
 	t0 := time.Unix(0, 0)
 	s := mustSupervisor(t, 30*time.Minute, 10*time.Hour, 100)
@@ -1339,10 +1325,8 @@ func TestEventsBeforeTheMessageDoNotCount(t *testing.T) {
 	}
 }
 
-// The judge's continue answers for what the pod did during its
-// conversation: calls stamped before the answer count for nothing, the
-// count after it starts from zero, and a write stamped after the message
-// takes the message whenever it arrives.
+// The judge's continue answers for what the pod did during its conversation. Calls stamped before
+// the answer count for nothing, and a write stamped after the message takes the message.
 func TestEventsBeforeTheAnswerDoNotCount(t *testing.T) {
 	cfg := SupervisorConfig{NoProgressAfter: 10 * time.Hour, WallClockCap: 100 * time.Hour, RepetitionEvents: 2, NoWriteAfter: 100 * time.Hour}
 	read := func(m float64, path string) harness.Event { return podAt(m, readEvent(path)) }
@@ -1626,10 +1610,8 @@ func TestFlipFlopAfterMessageIsStuck(t *testing.T) {
 	}
 }
 
-// Roadmap 184: the return alone is not a circle. After a message, an edit
-// undone — the file back at a content it had before, the check that was
-// failing when it returned never failing again — leaves the card where it
-// is and the session runs on.
+// After a message, an undone edit leaves the card where it is and the session runs on. A return
+// alone is not a circle.
 func TestUndoAfterAMessageLeavesTheCardWhereItIs(t *testing.T) {
 	const check = "go test ./..."
 	cfg := SupervisorConfig{NoProgressAfter: 10 * time.Hour, WallClockCap: 100 * time.Hour, RepetitionEvents: 2, NoWriteAfter: time.Hour, Churn: 1000}
@@ -1654,10 +1636,8 @@ func TestUndoAfterAMessageLeavesTheCardWhereItIs(t *testing.T) {
 	}
 }
 
-// Roadmap 184: the circle's other half. The same return as the undo
-// above, but now the check that was failing when the file returned fails
-// again after it, unchanged: the flip-flop trips, stuck — a message was
-// delivered — and the check-in judges it with the stuck line.
+// After a message, a return followed by the same check failing again trips the flip-flop as
+// stuck, and the check-in judges it with the stuck line.
 func TestARefailAfterAReturnIsStuck(t *testing.T) {
 	const check = "go test ./..."
 	cfg := SupervisorConfig{NoProgressAfter: 10 * time.Hour, WallClockCap: 100 * time.Hour, RepetitionEvents: 2, NoWriteAfter: time.Hour, Churn: 1000}
@@ -1724,10 +1704,8 @@ func TestNoCheckInInTheSessionsFirstTenMinutes(t *testing.T) {
 	}
 }
 
-// A circle of writes is not progress. A message must not clear
-// the alternation memory, so an agent that flips a file back and forth
-// across messages and refails its check trips flip_flop, stuck (round 2's
-// drill 4: 38 minutes of message loops on one alternating file).
+// A message does not clear the alternation memory. An agent that flips a file back and forth
+// across messages and refails its check trips flip_flop as stuck.
 func TestSupervisorFlipFlopSpansTheMessage(t *testing.T) {
 	const check = "go test ./..."
 	cfg := SupervisorConfig{NoProgressAfter: 10 * time.Hour, WallClockCap: 100 * time.Hour, RepetitionEvents: 2,
@@ -1813,11 +1791,8 @@ func TestSupervisorStuckAfterMessageInTrip(t *testing.T) {
 	}
 }
 
-// An interim push grants no push credit: an EventPushed with detail wip
-// — the check-in's interim push of the work in progress — leaves the
-// cheap cap and the spend-without-push line armed, so both still trip
-// past their bounds; the session's own end push, an EventPushed without
-// the detail, disarms both, as it did.
+// An interim push with the wip detail leaves the cheap cap and the spend-without-push line
+// armed. The session's own end push disarms both.
 func TestWipPushGrantsNoPushCredit(t *testing.T) {
 	cfg := SupervisorConfig{NoProgressAfter: 10 * time.Hour, WallClockCap: 100 * time.Hour, RepetitionEvents: 1000,
 		NoWriteAfter: 10 * time.Hour, CheapCap: 8 * time.Minute, NoPushSpend: 0.6}
@@ -1913,10 +1888,8 @@ func TestSpendWithoutPushWeighsTheSessionsOwnSpend(t *testing.T) {
 	}
 }
 
-// A fund during the session counts into what the card had left. 1 EUR was
-// spent at the start; with a budget of 5, 4 are left, the line is
-// 0.6 x 4 = 2.4 and 2.5 spent trips. After a fund to 6, 5 are left, the
-// line is 0.6 x 5 = 3.0 and 2.5 spent does not.
+// A fund during the session counts into what the card had left, so the spend-without-push line
+// moves with it.
 func TestSpendWithoutPushCountsAFundDuringTheSession(t *testing.T) {
 	start := func(c *SupervisorConfig) { c.SpentAtStart = 1 }
 	if trip := spendSupervisor(t, start).Spent(3.5, 5); trip == nil {

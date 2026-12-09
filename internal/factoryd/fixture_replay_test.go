@@ -1131,10 +1131,9 @@ func TestReplayHarnessRefusesASessionTheRecordDoesNotHave(t *testing.T) {
 	}
 }
 
-// The fixtures' cards run through the ladder; each file's expect is derived by
-// hand in the comment above the names. The last check restates what
-// TestReplayHarnessAssertsTheExpectExactly proves of the compare: an expect
-// whose first resolved_by_rung is one off does not match.
+// The fixtures' cards run through the ladder, and each file's expect is derived by hand in the
+// comment above the names. The last check restates that an expect whose first resolved_by_rung is
+// one off does not match.
 func TestReplayFixtures(t *testing.T) {
 	for _, name := range replayFixtureNames {
 		t.Run(name, func(t *testing.T) {

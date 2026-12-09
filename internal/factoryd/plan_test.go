@@ -133,10 +133,9 @@ func padded(size int) string {
 	return "```json\n" + strings.Repeat(" ", size-len(b)) + string(b) + "\n```"
 }
 
-// The size table derives from the risk bound (roadmap 159, 184): large is
-// large_lines, medium 60 percent of it, small 30 percent, rounded to whole
-// lines; a bound of 1000 reproduces the old figures 300/600/1000, and no
-// bound keeps them.
+// The size table derives from the risk bound: large is large_lines, medium 60
+// percent of it, small 30 percent, rounded to whole lines. A bound of 1000
+// gives 300, 600 and 1000, and no bound keeps those figures.
 func TestSizeLinesDerivesFromTheBound(t *testing.T) {
 	for _, tc := range []struct{ bound, small, medium, large int }{
 		{1000, 300, 600, 1000},
@@ -270,11 +269,9 @@ func TestValidatePlan(t *testing.T) {
 	}
 }
 
-// A plan in rounds is judged on the cards of the round it files: the
-// count, the roles and each card's own fields read that round alone, the
-// cards of earlier rounds are settled. The integration card waits for the
-// round that empties the outline, and only that round asks every
-// criterion to be cited.
+// A plan in rounds is judged on the cards of the round it files alone: earlier
+// rounds are settled. The integration card waits for the round that empties the
+// outline, and only that round asks every criterion to be cited.
 func TestValidatePlanRounds(t *testing.T) {
 	integration := testPlan().Cards[3]
 	integration.Round = 1
@@ -344,13 +341,9 @@ func TestValidatePlanRounds(t *testing.T) {
 	}
 }
 
-// The process's minimum bounds a plan's first round: a later round files
-// 1 to max_cards, so a last round of the integration card alone files. A
-// shape without a foundation counts no foundation card in any round. Under
-// min_cards 1 a plan of the integration card alone holds, the foundation
-// rule waived because a single card is its own integration; a shape
-// without min_cards keeps the two-card floor, and the one card still has to
-// be the integration.
+// The process's minimum bounds a plan's first round, and a later round files 1 to
+// max_cards. A shape without a foundation counts none in any round. Under
+// min_cards 1 a lone integration card holds. Without min_cards the floor is two.
 func TestValidatePlanUnderTheShape(t *testing.T) {
 	contracts := func(key string) PlanCard {
 		return PlanCard{Key: key, Role: RoleFoundation, Title: "Contracts", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "The stats contract.", Acceptance: []PlanItem{{Text: "x"}}, Size: "small", Round: 2}
@@ -415,14 +408,9 @@ func TestValidatePlanOutline(t *testing.T) {
 	}
 }
 
-// The criteria are capped at the acceptance cap, ten: the integration
-// card carries one item per criterion inside its own cap, so a spec plan
-// wants at least one criterion too; a shape without an integration card
-// refuses only the overrun. Every extra criterion is complete but
-// uncited, so the count is the first finding either way.
-// A suite's first segment holds a dot only as the whole segment: go test
-// reads ... as every package it knows and a.b/c as an import path, both
-// beyond the repository.
+// Criteria are capped at the acceptance cap, and the count is the first finding
+// for an overrun. A suite's first segment holds a dot only as the whole segment:
+// go test reads ... and a.b/c as paths beyond the repository.
 func TestSuitePathTakesADotOnlyAsTheFirstSegment(t *testing.T) {
 	for suite, want := range map[string]bool{"./...": true, "./internal/...": true, "internal/x": true, "...": false, "a.b/c": false, ".x/y": false} {
 		if got := suitePath.MatchString(suite); got != want {
@@ -431,11 +419,9 @@ func TestSuitePathTakesADotOnlyAsTheFirstSegment(t *testing.T) {
 	}
 }
 
-// A shape without an integration card leaves no card to run the criteria
-// gate (CriteriaCard lets only the integration or a delta card run it), so
-// the filing judge refuses criteria on one; the legacy decode path (a
-// stored revision read back) stays open: stored revisions are never
-// re-judged.
+// A shape without an integration card has no card to run the criteria gate, so
+// the filing judge refuses criteria on one. A stored revision read back stays
+// open, because stored revisions are never judged again.
 func TestValidatePlanRefusesCriteriaWithoutIntegration(t *testing.T) {
 	p := testPlan()
 	p.Cards = p.Cards[:2] // the foundation and links-api, no integration card
@@ -457,14 +443,9 @@ func TestValidatePlanRefusesCriteriaWithoutIntegration(t *testing.T) {
 	}
 }
 
-// A kind test criterion names its suite and its test's name, and once no
-// later round is left a card must carry it: one whose acceptance cites it
-// and whose directories hold its suite. The integration card carries only
-// as its round's one card: a sole integration is the citing builder, while
-// a later integration card in a multi-card round merges others' work - not
-// even a round whose every other card depends on it makes it carry, so the
-// delta card that joins it cites the test and holds the suite itself. The
-// refusal names the missing test: the criterion, its name and its suite.
+// A test criterion names its suite and its test, and a card must carry it once no
+// later round is left: its acceptance cites it and its directories hold the suite.
+// A multi-card integration card does not carry it. The refusal names the test.
 func TestFilingRefusesAnUncarriedTestCriterion(t *testing.T) {
 	refusal := "plan: criterion redirect_302: its test TestRedirect in internal/links is carried by no card: cite it in a card whose directories hold the suite, or file a card that writes its test"
 	if got := validatePlan(fencePlan(testPlan()), testShape, testLimits, nil); len(got) != 0 {
@@ -501,10 +482,9 @@ func TestFilingRefusesAnUncarriedTestCriterion(t *testing.T) {
 	}
 }
 
-// A stored revision's test criteria may still name no suite and no test:
-// they decode with empty fields and are never re-judged (the legacy prover
-// path), while a plan filed after the change whose test criterion names no
-// suite is refused by the shape rule alone.
+// A stored revision's test criteria may name no suite and no test: they decode and
+// are never judged again. A newly filed test criterion with no suite is refused
+// by the shape rule alone.
 func TestALegacyTestCriterionDecodesAndANewOneIsRefused(t *testing.T) {
 	p := testPlan()
 	p.Criteria[0].Suite, p.Criteria[0].Name = "", ""
@@ -1058,10 +1038,9 @@ func browserInForce(t *testing.T) policy.Version {
 	return v
 }
 
-// A card's image reaches its task row when the policy in force pins it for
-// the project, the version taskImage resolves with, even when the pin
-// landed after the plan task's version; an image no version in force pins
-// refuses the filing.
+// A card's image reaches its task row when the policy in force pins it for the
+// project, even if the pin landed after the plan task's version. An image that
+// no version in force pins refuses the filing.
 func TestChildrenCarryTheirImage(t *testing.T) {
 	p := testPlan()
 	p.Cards[1].Image = "browser"
@@ -1085,16 +1064,9 @@ func TestChildrenCarryTheirImage(t *testing.T) {
 	}
 }
 
-// A revision that asks no question files its cards so that every card's
-// dependencies exist first: the foundation, the features, the integration;
-// each queued on the direct track with its class at main's head, authored
-// by the plan card's author (plans do not nest), labelled agent, with its
-// Forgejo dependencies and task_deps, then started in that order; the
-// plan's comment names their issues.
-// A plan card an outside account filed (its plan label a writer's
-// vouching) files cards with the poster's standing: no approver read the
-// plan, so each child keeps its spec's author and runs the outsider's
-// stages, the screening included.
+// A revision with no question files its cards in dependency order, each on the
+// direct track under the plan card's author, with its dependencies, and the plan's
+// comment names them. A plan an outside account filed gives cards the outsider's stages.
 func TestChildrenKeepTheirPlanAuthorsStanding(t *testing.T) {
 	r, store, _, _, _ := fileRig(t, testPlan())
 	plan := store.tasks["t-plan"]
@@ -1268,9 +1240,8 @@ func planSteps(t *testing.T, objects *fakeObjectStore, id string) []string {
 	return out
 }
 
-// A retry files nothing twice: a card whose issue was filed before a crash
-// (its row not linked yet) is found by its marker, and a second run over
-// filed cards answers the same issues and adds no issue, row, dependency
+// A retry files nothing twice: a card whose issue was filed before a crash is found
+// by its marker, and a second run over filed cards adds no issue, row, dependency
 // or event.
 func TestFileRevisionIdempotent(t *testing.T) {
 	r, store, objects, fj, _ := fileRig(t, testPlan())
@@ -1305,10 +1276,9 @@ func TestFileRevisionIdempotent(t *testing.T) {
 	}
 }
 
-// Every model-written part of a card's issue passes the outbound sanitiser:
-// no mention rings, no keyword closes, no foreign link is clickable, no
-// hidden text survives; factoryd's marker stays. The spec the integration
-// card carries is sanitised the same.
+// Every model-written part of a card's issue passes the outbound sanitiser: no
+// mention, no closing keyword, no foreign link, no hidden text. The marker stays,
+// and the spec on the integration card is sanitised the same.
 func TestChildBodySanitised(t *testing.T) {
 	p := testPlan()
 	p.Cards[1].Title = "Links API for @sebastian"
@@ -1336,13 +1306,9 @@ func TestChildBodySanitised(t *testing.T) {
 	}
 }
 
-// A valid revision whose confirmation question (piece 5) is open is posted
-// once on the plan's issue, sanitised, under its marker, its spec between
-// the summary and the card table, and waits for its answers as an
-// approval request of kind plan, the task waiting on a human, its work
-// slot pulled by the next queued card, and no card filed. The confirmation
-// is asked until answered once, so a newer revision asks nothing: it files
-// its cards, and its own comment names their issues.
+// A valid revision with an open confirmation is posted once, sanitised, under its
+// marker, and waits as an approval request of kind plan with no card filed. The
+// confirmation is asked once, so a newer revision asks nothing and files its cards.
 func TestPlanCommentMarker(t *testing.T) {
 	ctx := context.Background()
 	p := testPlan()
@@ -1428,13 +1394,9 @@ func TestPlanCommentMarker(t *testing.T) {
 	}
 }
 
-// A revision whose every question is the confirmation, decided confirm,
-// is confirmed: the answers resolve the plan's request as the
-// confirmation it was, and RequestPlan files its cards with no planner
-// session. So does one whose other questions took their recommended
-// choices, on which the planner filed it. A revise with its words, or a
-// question answered otherwise or with no recommendation, sends the planner
-// back.
+// A revision whose every question is the confirmation, decided confirm, files its
+// cards with no planner session. So does one whose other questions took their
+// recommended choices. A revise with words, or any other answer, sends the planner back.
 func TestRequestPlanFilesAConfirmedRevision(t *testing.T) {
 	ctx := context.Background()
 	// the plan card running with its spec unconfirmed, so revision 1 asks
@@ -1507,12 +1469,9 @@ func TestRequestPlanFilesAConfirmedRevision(t *testing.T) {
 	}
 }
 
-// A revision that changes the spec's outcome, its glossary or a
-// criterion against the newest confirmed revision asks the confirmation
-// again, though that one was answered: a revision a comment replaced
-// before anyone answered it does not count, and a criterion is compared
-// by value. One that keeps the spec and every criterion asks nothing and
-// files its cards (the spec, piece H 5).
+// A revision that changes the spec's outcome, glossary or a criterion against the
+// newest confirmed revision asks the confirmation again. One that keeps them asks
+// nothing and files its cards. A revision replaced before an answer does not count.
 func TestConfirmsAgainOnAChangedSpec(t *testing.T) {
 	ctx := context.Background()
 	plan := func(edit func(p *Plan)) Plan {
@@ -1708,10 +1667,9 @@ func (h *planHarness) planStarts() *[]time.Time {
 	return &starts
 }
 
-// A reopened plan's first planner session waits, every 15 seconds, until
-// the cards its replan stops have ended; after 10 minutes it records the
-// ones still open and plans anyway. Its filing asks once more, as the
-// cards its revision drops stop meanwhile.
+// A reopened plan's first planner session waits until the cards its replan stops
+// have ended. After the wait limit it records the open ones and plans anyway. Its
+// filing asks once more, as the cards its revision drops stop meanwhile.
 func TestReopenedPlanWaitsForItsStops(t *testing.T) {
 	h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"})
 	h.file = map[int]bool{1: true}
@@ -1964,10 +1922,9 @@ func TestSwitchToPlanFailsTheTaskWhenTheActivityFails(t *testing.T) {
 	}
 }
 
-// An invalid plan goes back to the planner as its findings; a writer's
-// comment on the waiting plan asks for a new revision (a comment older
-// than the plan the session answered asks nothing); the issue's close
-// ends the task closed before the plan filed its cards.
+// An invalid plan goes back to the planner as its findings. A writer's comment on
+// the waiting plan asks for a new revision, unless it is older than the plan. The
+// issue's close ends the task closed before any card is filed.
 func TestPlanLoopFindingsCommentsAndClose(t *testing.T) {
 	invalid := []string{"plan: no fenced json block in the last message"}
 	h := newPlanHarness(t, PlanResult{Findings: invalid}, PlanResult{Revision: 1, SHA256: "sha-1"}, PlanResult{Revision: 2, SHA256: "sha-2"})
@@ -1995,10 +1952,9 @@ func TestPlanLoopFindingsCommentsAndClose(t *testing.T) {
 	}
 }
 
-// A writer's comment made while a planner session runs reaches the next
-// session before the revision that session filed may file its cards: the
-// revision goes back unrequested. One made during an invalid session goes
-// along with the findings.
+// A writer's comment made while a planner session runs reaches the next session
+// before that session's revision may file: the revision goes back unrequested. A
+// comment made during an invalid session goes along with the findings.
 func TestPlanLoopCommentDuringSession(t *testing.T) {
 	invalid := []string{"plan: no fenced json block in the last message"}
 	h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"}, PlanResult{Findings: invalid}, PlanResult{Revision: 2, SHA256: "sha-2"})
@@ -2057,10 +2013,9 @@ func TestPlanLoopCommentInPartsGoesBackOnce(t *testing.T) {
 	}
 }
 
-// Roadmap 237: a change request in parts that a planner session's end
-// with findings takes waits out its burst too: two parts during the
-// invalid session (it ends at 5m), the third at 5m20s, and the second
-// session starts at 5m50s with the findings and all three.
+// A change request in parts that a session's end with findings takes waits out its
+// burst too: the second session starts after the last part, with the findings and
+// all three parts.
 func TestPlanLoopCommentInPartsAfterAnInvalidPlan(t *testing.T) {
 	invalid := []string{"plan: no fenced json block in the last message"}
 	part := func(i int) string { return fmt.Sprintf("writer alice asked for changes to the plan: part %d of 3", i) }
@@ -2088,10 +2043,9 @@ func TestPlanLoopCommentInPartsAfterAnInvalidPlan(t *testing.T) {
 	}
 }
 
-// A planner that stops to ask a human (its own escalate, or the
-// gate supervisor's escalation) puts the question on the card; the
-// answer goes to the next session. The issue's close while a session runs
-// ends the task before another one.
+// A planner that stops to ask a human, by its own escalate or the gate supervisor's,
+// puts the question on the card, and the answer goes to the next session. The
+// issue's close while a session runs ends the task before another one.
 func TestPlanLoopPlannerAsksAHuman(t *testing.T) {
 	ask := "The session stopped (agent_escalation, escalate): which login does the spec mean?"
 	h := newPlanHarness(t, PlanResult{Escalate: ask, EscalateKind: CaseOther}, PlanResult{Findings: []string{"plan: 1 cards; this process allows 2 to 12"}})
@@ -2144,10 +2098,8 @@ func TestPlanLoopStartFailureKeepsTheFindings(t *testing.T) {
 	}
 }
 
-// A revision whose cards form a cycle files none: the refusal is commented
-// on the plan's issue once and recorded, no request opens, and it goes
-// back to the planner as the next session's finding, whose next valid
-// revision files.
+// A revision whose cards form a cycle files none. The refusal is commented once
+// and recorded, no request opens, and the next session gets it as a finding.
 func TestFileRevisionRefusesACycle(t *testing.T) {
 	// the activity: the stored revision holds a cycle
 	p := testPlan()
@@ -2181,12 +2133,9 @@ func TestFileRevisionRefusesACycle(t *testing.T) {
 	}
 }
 
-// The identical re-file (incident I1): revision 6 reads as revision 5,
-// whose confirmation was confirmed, its whitespace aside. The filing still
-// asks 6's confirmation and the factory answers it at once naming 5, so
-// the record shows the ask and its answer, no one is poked and the cards
-// file. A changed spec asks its confirmation, whose case climbs to its
-// face: the planner's row pokes no one either.
+// A re-file identical to a confirmed revision still asks its confirmation, and the
+// factory answers it at once, naming the earlier revision. No one is poked and the
+// cards file. A changed spec asks, and its case climbs to its face.
 func TestIdenticalPlanRefileConfirmsItself(t *testing.T) {
 	drifted := testPlan()
 	drifted.Spec.Outcome = "  A link shortener:\n links  with slugs that redirect and count clicks.\n"
@@ -2286,10 +2235,9 @@ func (s *sweepFails) SweepPlanProofs(ctx context.Context, id string) error {
 	return s.fakeStore.SweepPlanProofs(ctx, id)
 }
 
-// The identical re-file's answer row survives a retry: the first filing
-// stores the factory's answer and fails on the hold-out sweep after it,
-// so it writes no answer row; the retry finds the answer stored, writes
-// the row, and a third filing writes no second one.
+// The identical re-file's answer row survives a retry: a filing that fails after
+// storing the factory's answer writes no row, the retry writes it, and a third
+// filing writes no second one.
 func TestIdenticalPlanRefileAnswerRowSurvivesARetry(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, _ := fileRig(t, testPlan())
@@ -2328,10 +2276,9 @@ func TestIdenticalPlanRefileAnswerRowSurvivesARetry(t *testing.T) {
 	}
 }
 
-// A human who answered the identical re-file's confirmation between a
-// filing that asked it and its retry keeps the answer: the factory's
-// answer finds it answered, and its row is the console's, not the
-// factory's, so the retry writes none.
+// A human who answered the identical re-file's confirmation between a filing and its
+// retry keeps the answer. The row is the console's, not the factory's, so the retry
+// writes none.
 func TestIdenticalPlanRefileLeavesAHumansAnswer(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, _ := fileRig(t, testPlan())
@@ -2366,15 +2313,9 @@ func TestIdenticalPlanRefileLeavesAHumansAnswer(t *testing.T) {
 	}
 }
 
-// Every planner session counts against the session cap: at the cap the
-// card waits for a human with the findings, a closed issue ends the task
-// closed. The draw is the row's, read at the top of every pass: a plain
-// comment adds no session, and the loop asks again at once naming the
-// planner's finding, the comment kept for the session a later draw starts;
-// an extend, with a comment or by its case's resolution alone, or made
-// while the third session ran, runs a fourth session with what the waits
-// brought, else with the planner's finding. A resolution's note and the
-// webhook's copy of its comment are one answer, whichever comes first.
+// Every planner session counts against the session cap. At the cap the card waits for
+// a human with the findings, and a closed issue ends the task. A plain comment adds
+// no session, an extend runs one more, and a resolution and its comment are one answer.
 func TestPlanLoopSessionCapAndClose(t *testing.T) {
 	invalid := []string{"plan: card web: size huge: split it; a card is one package, one page or one set of endpoints"}
 	asks := CapReachedLadder + "\nlast: the planner filed no plan\n- " + invalid[0]
@@ -2472,10 +2413,9 @@ func TestPlanLoopSessionCapAndClose(t *testing.T) {
 	}
 }
 
-// Under the cases change, rung 0 resolving the plan's cap stop at the ask
-// (its extend raised the row) leaves no one to wait for: the loop takes
-// the resolution and runs a fourth session at once, with the planner's
-// finding; at the cap again it asks the human, who closes the issue.
+// Under the cases change, rung 0 resolving the plan's cap stop at the ask leaves no
+// one to wait for: the loop takes the resolution and runs another session at once. At
+// the cap again it asks the human, who closes the issue.
 func TestPlanLoopTakesRungZerosResolutionAtTheAsk(t *testing.T) {
 	invalid := []string{"plan: card web: size huge: split it; a card is one package, one page or one set of endpoints"}
 	h := newPlanHarness(t, PlanResult{Findings: invalid})
@@ -2504,10 +2444,9 @@ func TestPlanLoopTakesRungZerosResolutionAtTheAsk(t *testing.T) {
 	}
 }
 
-// Under the cases change the plan loop lets go of a case once it took its
-// resolution: a console extend's webhook copy ends the cap wait, the
-// fourth session files revision 1, and the extend's own case_resolved,
-// late by ten minutes, does not end the revision's wait.
+// Under the cases change the plan loop lets go of a case once it took its resolution.
+// A console extend's webhook copy ends the cap wait, and the extend's own late
+// case_resolved does not end the revision's wait.
 func TestPlanLoopDropsALateResolutionOfItsTakenCase(t *testing.T) {
 	invalid := []string{"plan: card web: size huge: split it; a card is one package, one page or one set of endpoints"}
 	h := newPlanHarness(t, PlanResult{Findings: invalid}, PlanResult{Findings: invalid}, PlanResult{Findings: invalid}, PlanResult{Revision: 1, SHA256: "sha-1"})
@@ -2531,12 +2470,9 @@ func TestPlanLoopDropsALateResolutionOfItsTakenCase(t *testing.T) {
 	}
 }
 
-// A case that asks the plan's question again is the plan's: waiting on the
-// cap's case 701, the plan loop takes the extend of case 709, whose Again
-// is 701, as its answer, and the fourth session files revision 1, which
-// waits on its answers to the close. The same extend with no Again is
-// another case's and is dropped: the cap's wait goes on to the close with
-// no fourth session.
+// A case that asks the plan's question again is the plan's: its extend is taken as
+// the answer and one more session files a revision. The same extend with no Again
+// field is another case's and is dropped, so no further session runs.
 func TestPlanLoopTakesTheResolutionOfTheCaseThatAsksItsQuestionAgain(t *testing.T) {
 	invalid := []string{"plan: card web: size huge: split it; a card is one package, one page or one set of endpoints"}
 	run := func(t *testing.T, again int64) *planHarness {
@@ -2594,10 +2530,9 @@ func TestPlanLoopHealedFilingWaitsForTheStops(t *testing.T) {
 	}
 }
 
-// A run healed while the plan waited for its answers asks nothing again
-// and runs no session: the newest revision waits on; its last answer, one
-// with words a planner must weave in, sends the planner back, whose
-// revision files.
+// A run healed while the plan waited for answers asks nothing again and runs no
+// session: the newest revision waits on. Its last answer, with words a planner must
+// weave in, sends the planner back, and its revision files.
 func TestPlanLoopHealedWaitsOnTheRevision(t *testing.T) {
 	h := newPlanHarness(t, PlanResult{Revision: 2, SHA256: "sha-2"})
 	h.state = RunState{Status: "waiting-human", Usage: TaskUsage{Attempts: 1}}
@@ -2642,9 +2577,9 @@ func TestPlanLoopAnsweredConfirmationFilesWithoutASession(t *testing.T) {
 	}
 }
 
-// An answer that confirms the revision and a writer's change request in
-// the same pass do not file the revision: the change goes to a planner
-// session, and only the revision that weaves it in files (card #1345).
+// An answer that confirms the revision and a writer's change request in the same pass
+// do not file the revision. The change goes to a planner session, and only the
+// revision that weaves it in files.
 func TestPlanLoopAnswerWithAChangeRequestGoesBackToThePlanner(t *testing.T) {
 	h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"}, PlanResult{Revision: 2, SHA256: "sha-2"})
 	h.open = []int{0}
@@ -2701,13 +2636,9 @@ func waitingRevision(t *testing.T, u TaskUsage, confirmed bool) (*planHarness, *
 	return h, &grants
 }
 
-// A revision waits for a human after its planner used its session cap
-// (3). A person's change request is the human's answer: it buys the
-// planner session it asks for as the person's grant, and no cap ask opens.
-// A person's comment asks for changes as an answer does. The project
-// agent's change request is no person's: it buys nothing, the session cap
-// asks a human and no planner session runs. A person's Confirm files the
-// revision's cards: no planner session, so no grant.
+// After the session cap, a revision waits for a human. A person's change request or
+// comment buys one more planner session as the person's grant, with no cap ask. The
+// project agent's request buys nothing. A person's Confirm files the cards with no grant.
 func TestPlanAtTheCap(t *testing.T) {
 	grant := func(by string) []string {
 		return []string{fmt.Sprintf("%s %+v %s", by, policy.Draw{Sessions: 1}, "card_extended default-test-run-id 1 0s")}
@@ -2770,11 +2701,9 @@ func TestPlanAnswerByAHumanOutOfTimeGrantsTime(t *testing.T) {
 	}
 }
 
-// A plan run at its session cap whose revision wait sebastian's answer
-// ended, recorded on a dev server before the plan-answer-grant change: the
-// answer bought nothing and the loop asked the cap. It carries no
-// plan-answer-grant marker, so GetVersion answers DefaultVersion there and
-// the replay schedules the same activities: the cap ask and no grant.
+// A plan run recorded before the plan-answer-grant change replays unchanged: it carries
+// no marker, so GetVersion answers DefaultVersion and the replay schedules the same
+// activities, the cap ask and no grant.
 func TestWorkflowReplaysAPlanAnswerAtTheCapRecordedBeforePlanAnswerGrant(t *testing.T) {
 	base := loadHistory(t, "testdata/devserver-plan-answer-at-cap.json")
 	var recorded []string
@@ -2811,10 +2740,9 @@ func TestWorkflowReplaysAPlanAnswerAtTheCapRecordedBeforePlanAnswerGrant(t *test
 	}
 }
 
-// A healed run whose newest revision asks no question files its cards and
-// ends done at once; one whose questions all carry their answers (the last
-// answer landed while no workflow ran) goes back to the planner, whose
-// next revision files.
+// A healed run whose newest revision asks no question files its cards and ends done at
+// once. One whose questions all carry answers goes back to the planner, whose next
+// revision files.
 func TestPlanLoopHealedOnARevisionThatNoLongerWaits(t *testing.T) {
 	h := newPlanHarness(t)
 	h.state = RunState{Status: "waiting-human", Usage: TaskUsage{Attempts: 1}}
@@ -2839,11 +2767,9 @@ func TestPlanLoopHealedOnARevisionThatNoLongerWaits(t *testing.T) {
 	}
 }
 
-// A healed run waiting on a human screens the answers its healed state
-// holds first, waits on the screening's human, and the plan the
-// re-request brings back refused joins its findings to what the
-// screening kept: the planner's one session reads the refusal's findings
-// and the answer the screening passed, both.
+// A healed run waiting on a human screens the answers its healed state holds first. The
+// refused plan the re-request brings back joins its findings to what the screening kept,
+// and the planner's session reads both.
 func TestPlanLoopHealedKeepsTheScreeningFindingsOverARefusedRequest(t *testing.T) {
 	h := newPlanHarness(t, PlanResult{Revision: 2, SHA256: "sha-2"})
 	h.state = RunState{Status: "waiting-human", Standing: harness.StandingOutside,
@@ -2869,12 +2795,9 @@ func TestPlanLoopHealedKeepsTheScreeningFindingsOverARefusedRequest(t *testing.T
 	}
 }
 
-// A plan's card's session carries its role and its plan row's
-// directories (the pod's CARD_ROLE and DIRECTORIES); the card's brief,
-// the plan's part with it, is the gateway's to give (CardBrief), so the
-// pod carries neither the issue's text nor the plan's. The brief ends with
-// the feature guide, the integration card's with the acceptance/ line. A
-// task no plan filed gets neither.
+// A plan card's session carries its role and its plan row's directories. The card's
+// brief comes from the gateway, so the pod carries neither the issue's text nor the plan's.
+// A task no plan filed gets neither.
 func TestChildBriefCarriesItsRole(t *testing.T) {
 	ctx := context.Background()
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
@@ -2910,10 +2833,9 @@ func TestChildBriefCarriesItsRole(t *testing.T) {
 	}
 }
 
-// A plan's card's session carries the check command of the repository map
-// its plan filed (the pod's MAP_CHECK), which the check tool runs where the
-// clone has no check file: a map filed at another commit gives it too, as a
-// repository's check seldom changes.
+// A plan card's session carries the check command of the repository map its plan filed,
+// which the check tool runs where the clone has no check file. A map filed at another
+// commit gives it too.
 func TestCardSessionCarriesTheMapsCheck(t *testing.T) {
 	ctx := context.Background()
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
@@ -2960,10 +2882,9 @@ func TestAPlanCardItsPlanNoLongerHoldsKeepsTheFeatureGuide(t *testing.T) {
 	}
 }
 
-// The successor that carries a plan card's key is that key's card: its
-// brief holds the plan with the key's place in it, its session carries
-// the key's role and its plan row's directories, and its clone holds the plan's salvage branch, which a
-// revision's card that lands work again applies from.
+// The successor that carries a plan card's key is that key's card: its brief holds the
+// plan with the key's place, its session carries the role and directories, and its clone
+// holds the plan's salvage branch.
 func TestASuccessorsSessionCarriesItsKeysSpecAndSalvage(t *testing.T) {
 	ctx := context.Background()
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
@@ -2996,10 +2917,8 @@ func TestASuccessorsSessionCarriesItsKeysSpecAndSalvage(t *testing.T) {
 	}
 }
 
-// A carry card: its issue's Carries line names a pull request whose head
-// the clone container supplies as branch pull/<n>, and the session's facts
-// say so and why — the sandbox holds no git credential, so the agent
-// cannot fetch the head itself.
+// A carry card's issue names a pull request whose head the clone container supplies as a
+// branch, and the session's facts say so and why: the sandbox holds no git credential.
 func TestCarryCardCloneSuppliesThePullRef(t *testing.T) {
 	card := Task{ID: "t-carry", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
 		IssueNumber: 12, Source: "webhook", Author: "sebastian", AuthorWriter: true, CarryPR: 9,
@@ -3117,10 +3036,9 @@ func TestAllChildrenDoneWaitsOnAFailedRevisionRead(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL): a plan's
-// revisions count up and an equal plan is the newest revision again; a
-// plan's card is one row per key, found again; an approval of kind plan
-// supersedes the task's earlier one.
+// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A plan's revisions count
+// up and an equal plan is the newest revision again. A plan's card is one row per key,
+// and an approval of kind plan supersedes the task's earlier one.
 func TestPGStorePlans(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd_plans", "")
@@ -3279,10 +3197,9 @@ func TestPGStoreCatches(t *testing.T) {
 	}
 }
 
-// A planner session that ends without filing a plan says so, with its
-// last message and the files it read beside the finding, which points a
-// class that lists digest at it, as its guide does; a filing an earlier
-// session left is stale, not this session's answer.
+// A planner session that ends without filing a plan says so, with its last message and
+// the files it read beside the finding. A filing an earlier session left is stale, not
+// this session's answer.
 func TestRunPlanEchoesALastMessageWithoutAPlan(t *testing.T) {
 	pinned := fixtureVersion(t)
 	pinned.Document.Classes["planner"].Tools[policy.ToolDigest] = policy.ToolCap{}
@@ -3303,11 +3220,9 @@ func TestRunPlanEchoesALastMessageWithoutAPlan(t *testing.T) {
 	}
 }
 
-// A planner session of a card that ran direct first gets the to_plan
-// step's work so far, sanitised, in its brief's fence: the agent's words
-// stand as a record, not as a finding, and take no finding's place. A
-// direct card's cut adds the cut's record before it. A card plan-track
-// from its filing gets none.
+// A planner session of a card that ran direct first gets the to_plan step's work so far,
+// sanitised, in its brief's fence, as a record and not as a finding. A card on the plan
+// track from its filing gets none.
 func TestRunPlanFencesTheWorkSoFar(t *testing.T) {
 	const work = "work so far on this card, which ran as a direct card before it came to you:\nBranch head: c7\nsplit by the check-in\nReason for the switch: too big"
 	var sixty []string
@@ -3373,10 +3288,9 @@ func TestRunPlanFencesTheWorkSoFar(t *testing.T) {
 	}
 }
 
-// A replan's planner session gets the record: the findings it came with,
-// its last plan, then one finding of the opener and a line per old card,
-// the old cards' branches for its clone, and their files under the
-// record's heading with its brief.
+// A replan's planner session gets the record: the findings it came with, its last plan,
+// one finding of the opener and a line per old card, the old cards' branches for its
+// clone, and their files.
 func TestRunPlanCarriesTheRecord(t *testing.T) {
 	runner, _, kube, _, raw := oldCardsRig(t, personReplan)
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
@@ -3405,10 +3319,9 @@ func TestRunPlanCarriesTheRecord(t *testing.T) {
 	}
 }
 
-// A replan's record is one finding however many old cards it names, so
-// the session's fit, which drops the oldest findings first, keeps the
-// last plan before it: seventy old cards and sixty findings leave the
-// last plan and the record, and the oldest findings go.
+// A replan's record is one finding however many old cards it names, so the session's fit,
+// which drops the oldest findings first, keeps the last plan and the record and drops the
+// oldest findings.
 func TestRunPlanKeepsTheLastPlanBeforeManyOldCards(t *testing.T) {
 	ctx := context.Background()
 	runner, kube, _, store := soloRig(t, recordPlanTask())
@@ -3492,11 +3405,9 @@ func TestRunPlanEscalatesAPodThatCannotStart(t *testing.T) {
 	}
 }
 
-// A planner session the card's own money cannot open is refused before
-// anything opens: no session row, no pod, and the floor's refusal is the
-// planner's start failure, its money ask. 0.10 EUR of 2 is free, -0.30 under
-// the ceiling with the 0.40 gate reserve held out, of which 0.10 is what the
-// gates keep; the frontier rung's floor asks 0.60.
+// A planner session the card's own money cannot open is refused before anything opens: no
+// session row, no pod. The floor's refusal is the planner's start failure, its money ask,
+// and the frontier rung's floor asks more.
 func TestReportSessionRefusesAnOpeningTheBudgetCannotPay(t *testing.T) {
 	plan := plannerTask()
 	plan.SpentEUR = 1.9
@@ -3534,10 +3445,8 @@ func TestReportSessionRefusesAnOpeningTheBudgetCannotPay(t *testing.T) {
 	}
 }
 
-// A floor refused at the day cap is no start failure: the planner session
-// opens, and the gateway's refusal of its first call takes the plan loop's
-// cap wait. The day has 0.01 EUR free; the cheapest call on big asks
-// 1024 output tokens at 1.5e-5, 0.01536 EUR.
+// A floor refused at the day cap is no start failure: the planner session opens, and the
+// gateway's refusal of its first call takes the plan loop's cap wait.
 func TestReportSessionLeavesADayCapToTheCapWait(t *testing.T) {
 	runner, kube, store := runPlanRig(t, plannerTask(), fixtureVersion(t))
 	runner.cfg.Prices = stubPrices{price: policy.Price{In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768}}
@@ -3554,10 +3463,9 @@ func TestReportSessionLeavesADayCapToTheCapWait(t *testing.T) {
 	}
 }
 
-// The last step's filing checks the whole plan at once, in the session that files
-// it: a refusal names every finding and stores nothing, the corrected plan
-// files as the next revision and is held for the running session, and a
-// task not running files nothing (roadmap 178).
+// The last step's filing checks the whole plan at once. A refusal names every finding and
+// stores nothing, the corrected plan files as the next revision, and a task not running
+// files nothing.
 func TestFilePlanChecksAndStores(t *testing.T) {
 	runner, _, _, store := soloRig(t, plannerTask())
 	bounded := fixtureVersion(t)
@@ -3854,10 +3762,9 @@ func TestFilingRefusesARevisionACardEndedUnder(t *testing.T) {
 	}
 }
 
-// The filing judges its revision against the revision before it, as the
-// storing did: a card the revision changes into a new card, which merged
-// between the storing and the filing, gets the findings the storing would
-// have given it, and no card files.
+// The filing judges its revision against the revision before it, as the storing did. A
+// card changed into a new card that merged between the storing and the filing gets the
+// storing's findings, and no card files.
 func TestFilingJudgesAgainstTheRevisionBefore(t *testing.T) {
 	ctx := context.Background()
 	cli := PlanCard{Key: "cli", Role: RoleFeature, Title: "Add a command line", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "cmd/cli creates links.",
@@ -3919,10 +3826,9 @@ func TestFilingRetriedAfterAPinWent(t *testing.T) {
 	}
 }
 
-// A healed run asks for the newest revision: while a replan asked at that
-// revision is pending, it is the replan's planner that answers, so none
-// waits and none files, whether or not a card the replan stopped ended.
-// A revision stored after the ask files.
+// A healed run asks for the newest revision. While a replan asked at that revision is
+// pending, the replan's planner answers, so none waits and none files. A revision stored
+// after the ask files.
 func TestRequestPlanWaitsForTheReplansRevision(t *testing.T) {
 	ctx := context.Background()
 	for _, status := range []string{"running", "closed"} {
@@ -3992,11 +3898,9 @@ func replanAtRevision1(t *testing.T) (*Runner, *fakeStore, Task) {
 	return r, store, k
 }
 
-// A filing's start belongs to the replan it ran under: revision 1, filed
-// before the replan, filed again under it (by number, or because the
-// planner answered it unchanged) is judged again, against itself, so the
-// card the replan stopped and that ended is refused with its finding, and
-// the replan stays pending.
+// A filing's start belongs to the replan it ran under. A revision filed again under a
+// replan is judged again against itself, so a card the replan stopped that ended is
+// refused with its finding, and the replan stays pending.
 func TestFilingAgainUnderANewReplanJudgesAgain(t *testing.T) {
 	ctx := context.Background()
 	for name, c := range map[string]struct {
@@ -4027,10 +3931,9 @@ func TestFilingAgainUnderANewReplanJudgesAgain(t *testing.T) {
 	}
 }
 
-// The revision before is the newest that filed: a from that a revision
-// refused at its filing held is judged again by the next revision. cli
-// turns into cli2 in revision 2, whose filing refuses for an ended card;
-// cli merges; revision 3 keeps cli2 and is refused for it.
+// The revision before is the newest that filed: a from that a revision refused at its
+// filing held is judged again by the next revision. A later revision that keeps a card
+// ended after the refusal is refused for it.
 func TestReplanJudgesAgainstTheNewestFiledRevision(t *testing.T) {
 	ctx := context.Background()
 	cli := PlanCard{Key: "cli", Role: RoleFeature, Title: "Add a command line", Why: "So the plan's feature gets built.", Summary: "It builds the card's part of the plan. Its acceptance tests check it.", Brief: "cmd/cli creates links.",
@@ -4192,10 +4095,9 @@ func TestFilePlanReadsTheRecordOnce(t *testing.T) {
 	}
 }
 
-// The plan a session files through the tool is the session's answer: the
-// tool's refusal reaches the planner inside the session, the corrected
-// filing is what RunPlan returns when the session ends, and both filings
-// cost one session, not two (roadmap 178).
+// The plan a session files through the tool is the session's answer. The tool's refusal
+// reaches the planner inside the session, RunPlan returns the corrected filing, and
+// both filings cost one session.
 func TestRunPlanTakesAToolFiling(t *testing.T) {
 	pinned := fixtureVersion(t)
 	runner, kube, _ := runPlanRig(t, plannerTask(), pinned)
@@ -4241,18 +4143,9 @@ func TestRunPlanTakesAToolFiling(t *testing.T) {
 	}
 }
 
-// RunPlan takes its time from the task's class, not the policy's raw
-// limits (review-task110.md I-1): reportSession resolves through
-// TaskConfig, the planner's own agent_time and check_in, not
-// limits.agent_time and limits.check_in. A class override much smaller
-// than the limits, as the planner's real shape is (2h/45m against
-// 30m/0), proves the wiring: the test activity environment fixes
-// activity.GetInfo(ctx).Deadline about 10 minutes out (testRunnerConfig),
-// so a session that anchors on the raw limits' 20 minutes starts its
-// wall clock already deep in the past and trips at once, while one that
-// anchors on the planner's 5 minutes starts on time. Reverting
-// reportSession to s.policy.Limits.AgentTime/CheckIn turns this red: the
-// runner's supervisor is the srv that fails the test on any call.
+// RunPlan takes its time from the task's class, not the policy's raw limits. A class
+// override much smaller than the limits starts on time, while a session anchored on
+// the raw limits trips at once. The runner's supervisor fails the test on any call.
 func TestRunPlanTakesItsTimeFromThePlannerClassNotTheLimits(t *testing.T) {
 	files, err := policy.ReadDir("../policy/testdata/tree")
 	if err != nil {
@@ -4475,12 +4368,9 @@ func runPlanPod(t *testing.T, runner *Runner, kube *fakeKube, findings []string,
 	return res
 }
 
-// A planner session that ends on a failed model call names why: a
-// provider's refusal stands alone, not as an invalid plan (roadmap 155); a
-// refusal at a cap stands beside the findings a run from before the change
-// reads (roadmap 240); a call that crossed its cost hold names the tokens,
-// the cost, the hold and the fitting action for the next planner session
-// (roadmap 241).
+// A planner session that ends on a failed model call names why. A provider's refusal
+// stands alone, not as an invalid plan. A refusal at a cap stands beside the findings.
+// A call over its cost hold names the tokens, cost, hold and fitting action.
 func TestRunPlanNamesWhyItStopped(t *testing.T) {
 	const cutLine = `the agent's last model step finished on "length" after 24576 output and 0 reasoning tokens, not on "stop"`
 	const noFiling = "plan: the session ended without filing through the file_spec tool"
@@ -4528,11 +4418,9 @@ func TestRunPlanNamesWhyItStopped(t *testing.T) {
 	}
 }
 
-// A planner session the day cap refused at its first call is no attempt
-// (roadmap 240): the plan escalates with the refusal, waits for the day's
-// turn on its own and runs the planner again with the same findings; no
-// "no plan" round. The session from 20:43 ends at 20:48, when the check
-// before the ask runs.
+// A planner session the day cap refused at its first call is no attempt. The plan
+// escalates with the refusal, waits for the day's turn on its own and runs the planner
+// again with the same findings, with no "no plan" round.
 func TestPlanLoopWaitsOnACap(t *testing.T) {
 	h := newPlanHarness(t, PlanResult{Findings: []string{"plan: the session ended without a last message: refused"}, Capped: &dayRefusal},
 		PlanResult{Revision: 1, SHA256: "sha-1"})
@@ -4554,11 +4442,9 @@ func TestPlanLoopWaitsOnACap(t *testing.T) {
 	}
 }
 
-// A month's cap waits on its own too: the planner
-// session from 21:10 ends at 21:15, refused at its first call, and is no
-// attempt; the check before the ask finds the month spent, and the hourly
-// check at 22:15, past the 22:00 raise, runs the planner again with the
-// same findings, no human's answer.
+// A month's cap waits on its own too. A session refused at its first call is no
+// attempt, and the hourly check after the cap's raise runs the planner again with
+// the same findings and no human's answer.
 func TestPlanLoopWaitsOnAMonthCap(t *testing.T) {
 	refused := monthRefusal
 	refused.At = oct31(21, 10, 0)
@@ -4585,10 +4471,9 @@ func TestPlanLoopWaitsOnAMonthCap(t *testing.T) {
 	}
 }
 
-// A planner session whose pod never left Pending ran no planner:
-// no attempt and no agent time, and the planner runs
-// again at once with the same findings, no "no plan" round. One planner
-// session's time is planSession.
+// A planner session whose pod never left Pending ran no planner: no attempt and no
+// agent time. The planner runs again at once with the same findings, with no "no plan"
+// round.
 func TestPlanLoopRunsAgainWhenItsPodNeverStarted(t *testing.T) {
 	why := podPendingWhy("s1")
 	waited := PlanResult{Findings: []string{"plan: the session ended without a last message: " + why}, NotStarted: why}
@@ -4602,11 +4487,9 @@ func TestPlanLoopRunsAgainWhenItsPodNeverStarted(t *testing.T) {
 	}
 }
 
-// A failed planner activity costs the card what its sessions ran, not the
-// time since its schedule: the first activity's sessions waited Pending,
-// ran 0 s and failed for good after planSession, the second's ran 4
-// minutes and filed. The card is charged 0, then 4 minutes, one attempt
-// each, each read from its activity's schedule.
+// A failed planner activity costs the card what its sessions ran, not the time since
+// its schedule. A session that waited Pending costs 0, and the next, which filed,
+// costs its running time, one attempt each.
 func TestPlanLoopChargesTheRunningTimeOfAFailedRun(t *testing.T) {
 	h := newPlanHarness(t, PlanResult{}, PlanResult{Revision: 1, SHA256: "sha-1"})
 	h.file = map[int]bool{1: true}
@@ -4633,9 +4516,8 @@ func TestPlanLoopChargesTheRunningTimeOfAFailedRun(t *testing.T) {
 	}
 }
 
-// Three planner steps in a row whose session got no model answer ask a
-// human and name the last stop, as three such sessions of the coding loop
-// do. None of the three is an attempt or costs agent time, and the step
+// Three planner steps in a row whose session got no model answer ask a human and name
+// the last stop. None of the three is an attempt or costs agent time, and the step
 // after the answer runs with the same findings.
 func TestPlanLoopAsksWhenThreeStepsGetNoModelAnswer(t *testing.T) {
 	const stop = "APIError: The requested model 'small' is not available for this API key (status 403)"
@@ -4684,10 +4566,9 @@ func TestPlanLoopSixProviderRefusalsAskAHuman(t *testing.T) {
 	}
 }
 
-// A revision's records name what it does to the revision before it: a
-// replacement only when that revision holds the replaced id, so a
-// criterion that comes back unchanged with its old replaces marker, after
-// a revision that dropped it, is added, not a replacement again.
+// A revision's records name what it does to the revision before it. A replacement
+// counts only when that revision holds the replaced id, so a criterion that returns
+// unchanged after a revision dropped it is added, not a replacement.
 func TestCriteriaDeltaRecordsWhatTheRevisionDoes(t *testing.T) {
 	x := PlanCriterion{ID: "x_crud", Kind: CriterionInvariant, Suite: "./..."}
 	y := PlanCriterion{ID: "y_crud", Kind: CriterionInvariant, Suite: "./internal/...", Replaces: "x_crud"}
@@ -4727,10 +4608,9 @@ func TestCriterionNamesByKind(t *testing.T) {
 	}
 }
 
-// With the test name gone from the item text, a card's facts carry every
-// criterion its items cite in full, in the plan's order, after the
-// acceptance items: the builder reads the claim, the inputs and the
-// numbers there. A card that cites none carries no such block.
+// A card's facts carry every criterion its items cite in full, in the plan's order,
+// after the acceptance items, so the builder reads the claim, inputs and numbers
+// there. A card that cites none carries no such block.
 func TestCardFactsCarryTheCitedCriteria(t *testing.T) {
 	p := testPlan()
 	want := "Criteria the items cite:\n- links_crud (test): a link created through the API is stored: POST /api/links with a url: 201 and the row in the store: internal/links: TestCreateLink\n" +
@@ -4841,12 +4721,9 @@ func TestNoPlanFindingsFollowTheStepChange(t *testing.T) {
 	}
 }
 
-// A planner that used its time gets one fresh session with its findings
-// instead of a fail. The cap is 20m and a human's answer granted 5m: 20m
-// used leaves 5m, the first session's whole time (5m + 2m grace), and it
-// uses all of it. 0 left is under the 5m a session needs, so 10m of retry
-// time top the next session up to half the cap (10m + 2m grace); the
-// human's 5m neither block that nor grow.
+// A planner that used its time gets one fresh session with its findings instead of a
+// fail. Time left tops up from the retry time to half the cap, and a human's grant
+// neither blocks that nor grows.
 func TestPlanLoopTimeLimitStartsAFreshPlanner(t *testing.T) {
 	found := []string{"plan: the session ended without filing through the file_cards tool", "the planner session read 1 files before it ended: /w/a.go. Their text ended with it: grep the files for what the plan needs, and read only that part."}
 	h := newPlanHarness(t, PlanResult{Findings: found}, PlanResult{Revision: 1, SHA256: "sha-1"})
@@ -4867,11 +4744,9 @@ func TestPlanLoopTimeLimitStartsAFreshPlanner(t *testing.T) {
 	}
 }
 
-// By hand: a planner of 50 minutes, 10 more added, that used 42 over 3
-// sessions has 18 left and a session's worth of 14. Its session's window
-// holds the 18, the hour of the wait bound, 5 sessions' worth of headroom
-// (70) and the 2 of grace, 150 minutes, and RunPlan learns the 70 and the
-// 10 added; a run from before the room window gets 20 and neither.
+// A session's window holds the time left, the wait bound, five sessions' worth of
+// headroom and the grace, and RunPlan learns the headroom and the time added. A run
+// from before the room window gets neither.
 func TestThePlannersWindowHoldsFiveSessionsWorth(t *testing.T) {
 	for name, tc := range map[string]struct {
 		pinned              bool
@@ -4906,13 +4781,9 @@ func TestThePlannersWindowHoldsFiveSessionsWorth(t *testing.T) {
 	}
 }
 
-// Under the cases change the planner's time is the row's. Out of time
-// with no automatic session to come, its retry used (20m cap + 10m retry
-// - 30m used = 0 left) or its cap too short for one (half of 8m, 4m, is
-// under the 5m a session needs), it asks what buys a session: a plain
-// answer buys nothing and the ask comes again once the answer's burst is
-// quiet; an extend of 5m the row holds runs a session of 5m (7m with the
-// grace) with the answer and files.
+// Under the cases change the planner's time is the row's. Out of time with no
+// automatic session to come, it asks what buys a session. A plain answer buys
+// nothing, and an extend the row holds runs a session with the answer and files.
 func TestPlanLoopOutOfTimeUnderCasesTakesTheRowsTime(t *testing.T) {
 	retryUsed := TaskUsage{AgentTime: 30 * time.Minute, RetryTime: 10 * time.Minute, Attempts: 1}
 	shortCap := TaskUsage{AgentTime: 8 * time.Minute, Attempts: 1}
@@ -4989,12 +4860,9 @@ func planBudgets(h *planHarness) *[]time.Duration {
 	return budgets
 }
 
-// Under the cases change an answer to the planner's own question that
-// finds its time used buys none: 25m used of the 20m cap + 10m retry
-// leaves 5m, a session (5m + 2m grace) that asks and uses them; the
-// answer leaves the planner out of time, so the loop asks for time, and
-// the extend of 5m with its comment runs the session (7m) with both
-// answers, which files.
+// Under the cases change an answer to the planner's own question that finds its time
+// used buys none. The loop asks for time, and the extend with its comment runs a
+// session with both answers, which files.
 func TestPlanLoopOwnQuestionAtTheTimeLimitUnderCasesAsksForTime(t *testing.T) {
 	h := newPlanHarness(t, PlanResult{Escalate: "which login do accounts use?", EscalateKind: CaseOther}, PlanResult{Revision: 1, SHA256: "sha-1"})
 	h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 25 * time.Minute, RetryTime: 10 * time.Minute, Attempts: 1}}
@@ -5023,10 +4891,8 @@ func TestPlanLoopOwnQuestionAtTheTimeLimitUnderCasesAsksForTime(t *testing.T) {
 	}
 }
 
-// Under the cases change a run healed while it waited on the time
-// question asks it again (healedReason), and the extend its answer comes
-// with buys the time: 30m used of the 20m cap + 10m retry leaves none, the
-// row's 5m runs the session (5m + 2m grace), which files.
+// Under the cases change a run healed while it waited on the time question asks it
+// again, and the extend its answer comes with buys the time for a session that files.
 func TestPlanLoopHealedOnTheTimeQuestionUnderCases(t *testing.T) {
 	h := newPlanHarness(t, PlanResult{Revision: 1, SHA256: "sha-1"})
 	h.state = RunState{Status: "waiting-human", Usage: TaskUsage{AgentTime: 30 * time.Minute, RetryTime: 10 * time.Minute, Attempts: 1}}
@@ -5261,10 +5127,9 @@ func revertCards(store *fakeStore) []Task {
 	return out
 }
 
-// A revision takes off main, once it filed, the merged cards it names in
-// take_off_main: links-api goes to the group revert; the integration card,
-// left out as the revision's own supersedes it, stays on main. A filing
-// run again resumes the revert and files no second card.
+// A revision takes off main, once filed, the merged cards it names in take_off_main.
+// A card the revision's own card supersedes stays on main. A filing run again resumes
+// the revert and files no second card.
 func TestFilingDropsMergedCards(t *testing.T) {
 	r, store, fj, calls := takeOffAPI(t)
 	api, integration := cardsByKey(t, store)["links-api"], cardsByKey(t, store)["integration"]
@@ -5351,10 +5216,8 @@ func TestPlanCommentNamesTakeOffMain(t *testing.T) {
 	}
 }
 
-// A card whose from names a card taken off main files with no base stamp,
-// its first session's start at main's head, with no branch copied, and its
-// issue says to land the work again from
-// the salvage branch.
+// A card whose from names a card taken off main files with no base stamp and no
+// branch copied, and its issue says to land the work again from the salvage branch.
 func TestFilingLandsAgainFromSalvage(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, fj, _ := fileRig(t, testPlan())
@@ -5475,11 +5338,9 @@ func metRig(t *testing.T, end string) (*Runner, *fakeStore, *planForgejo, func(r
 	return r, store, fj, file
 }
 
-// A dependency whose card failed and was cut into a successor that
-// delivered the work, done or merged, is met: d gets no edge and no
-// Forgejo dependency, its issue names the successor, it is admitted and
-// waits on nothing, the impasse pass leaves the plan done, and a refile
-// of a later revision adds nothing either.
+// A dependency whose card failed and was cut into a successor that delivered is met:
+// the card gets no edge and no Forgejo dependency, its issue names the successor, and
+// the plan ends done. A later refile adds nothing.
 func TestFileChildrenMeetsADependencyItsSuccessorDelivered(t *testing.T) {
 	for _, end := range []string{"done", "merged"} {
 		t.Run(end, func(t *testing.T) {
@@ -5515,9 +5376,8 @@ func TestFileChildrenMeetsADependencyItsSuccessorDelivered(t *testing.T) {
 	}
 }
 
-// A dependency whose card has no successor, or whose chain ends failed,
-// closed or still running, keeps its edge on the plan card: d waits on
-// #31, and its issue names #31 alone.
+// A dependency whose card has no successor, or whose chain ends failed, closed or
+// still running, keeps its edge on the plan card, and the issue names the plan card alone.
 func TestFileChildrenKeepsTheEdgeOfAnUndeliveredDependency(t *testing.T) {
 	for _, end := range []string{"", "failed", "closed", "running"} {
 		t.Run(cmp.Or(end, "no successor"), func(t *testing.T) {

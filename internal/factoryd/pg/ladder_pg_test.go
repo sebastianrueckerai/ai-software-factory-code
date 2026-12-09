@@ -15,11 +15,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// A session cap on an open pull request whose head h2 is green and
-// approved: rung 0 routes it to the approval in place. The case reads
-// resolved by factoryd on rung 0 with route_approval, its one step is
-// rung 0's, no comment is posted and no question is asked. The run hears
-// of it.
+// A session cap on an open pull request whose head is green and approved goes to
+// the approval in place. Rung 0 resolves the case with route_approval, posts no
+// comment, asks no question, and the run hears of it.
 func TestOpenTripRoutesAGreenApprovedHeadToApproval(t *testing.T) {
 	g := newTripRig(t, "success")
 	g.atHead(t, true)
@@ -45,13 +43,9 @@ func TestOpenTripRoutesAGreenApprovedHeadToApproval(t *testing.T) {
 	}
 }
 
-// A trip opens its case with no wake and runs rung 0 and the climb itself,
-// so the case-wake pass does not wake it. The green approved head's trip:
-// rung 0 resolves its case, which reads rung 0's with no wake. A stop of
-// kind other on the same card: no rule of rung 0 fits and no rung 1 judges
-// on a card with no check-in model, so rung 2 takes the case, its wake at
-// rung 2's due 35m on. One wake pass now leaves both with the steps their
-// trips wrote.
+// A trip opens its case with no wake and runs rung 0 and the climb itself, so the
+// case-wake pass does not wake it. One wake pass leaves both the rung 0 case and
+// the rung 2 case with the steps their trips wrote.
 func TestTheWakePassLeavesATripsOwnCase(t *testing.T) {
 	ctx := context.Background()
 	g := newTripRig(t, "success")
@@ -77,12 +71,8 @@ func TestTheWakePassLeavesATripsOwnCase(t *testing.T) {
 	}
 }
 
-// A repository that names no project has no judgment budget to read: a
-// failed dependency's trip, which rung 1 never takes, gets no rung 2 step
-// either, and faces with the problem and the ask as the case's own and the
-// agent's view saying why no rung judged it, rung 0's step marked "not
-// judged, judgment budget unreadable". With no project the card's
-// configuration is unread, so rung 0 takes nothing.
+// A repository that names no project has no judgment budget to read. Rung 0 takes
+// nothing, no rung 2 step is written, and the face says no rung judged the case.
 func TestATripOfNoProjectFacesMarkedUnreadable(t *testing.T) {
 	g := newTripRig(t, "success")
 	v := g.r.PgCfg().Policy()
@@ -113,10 +103,8 @@ func TestATripOfNoProjectFacesMarkedUnreadable(t *testing.T) {
 	}
 }
 
-// A red head's checks run again once: the first trip resolves with
-// rerun_checks, after which the facts read RerunOnHead. The same stop on
-// the same head opens the case that follows, rung 0 hands it up, rung 2
-// hands it on, and the human is asked: one comment in all.
+// A red head's checks run again once, with rerun_checks. The same stop on the
+// same head then climbs to the human, who gets one comment in all.
 func TestOpenTripRerunsRedChecksOnceThenAsks(t *testing.T) {
 	g := newTripRig(t, "failure")
 	rung1Off(g.r)
@@ -178,12 +166,9 @@ func TestOpenTripRepeatsAppendAndAskNothingNew(t *testing.T) {
 	}
 }
 
-// The money and cap asks of 2026-11-14 fired bare while unresolved
-// review findings stood on the head (#1879 step 36, #1889 step 45,
-// #1899 case 3826). A cap ask whose head holds unresolved review or
-// audit findings counts them: the case's problem and the ask the human
-// answers say how many stand, and name none of them. The same stop on a
-// head whose findings a newer review resolved asks the bare cap ask.
+// A cap ask whose head holds unresolved review or audit findings counts them, and
+// names none of them. On a head whose findings a newer review resolved, the cap
+// ask stays bare.
 func TestACapAskCountsTheFindingsStandingOnTheHead(t *testing.T) {
 	ctx := context.Background()
 	g := newTripRig(t, "success")
@@ -237,12 +222,9 @@ func TestACapAskCountsTheFindingsStandingOnTheHead(t *testing.T) {
 	}
 }
 
-// Card #2110's shape: an agent-time cap on an open pull request whose head
-// h2 is green and approved, after Forgejo refused to merge main into h2 at
-// the merge queue's turn. Rung 0 routes nothing to the approval: its step
-// finds no resolver, and the case reaches the human with its facts holding
-// the conflict and its face naming it in what is left. On those facts rung
-// 1 is offered extend, and neither route_approval nor reverify.
+// A cap on a green, approved head after Forgejo refused to merge main routes
+// nothing to the approval. The case reaches the human with the conflict in its
+// facts, and rung 1 is offered extend, not route_approval or reverify.
 func TestOpenTripAtAMergeConflictRoutesNothingToTheApproval(t *testing.T) {
 	ctx := context.Background()
 	g := newTripRig(t, "success")
@@ -282,10 +264,8 @@ func TestOpenTripAtAMergeConflictRoutesNothingToTheApproval(t *testing.T) {
 	}
 }
 
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A check-in
-// stop's trip carries its mark into its case's facts, and the card's cases
-// give it back to a new run: the newest one kept, past a later stop of
-// another kind that keeps none.
+// A check-in stop's trip carries its mark into its case's facts. The card's cases
+// give the newest mark back to a new run, past a later stop of another kind.
 func TestOpenTripKeepsTheCheckinStopsMark(t *testing.T) {
 	ctx := context.Background()
 	g := newTripRig(t, "success")
@@ -338,10 +318,8 @@ func TestOpenTripHealedFindsTheLiveAsk(t *testing.T) {
 	}
 }
 
-// A report card's restart waits on its stop's case at the human as a work
-// card's does: the card has no issue, so the gate stop's face is on the card
-// alone, comment 0, and the healed trip names the same case with a step of
-// rung 0 and no new face, ask or case. The card keeps waiting-human.
+// A report card has no issue, so its gate stop's face is on the card alone. The
+// healed trip names the same case with a rung 0 step and no new face, ask or case.
 func TestOpenTripHealedOnAReportCardFindsItsStop(t *testing.T) {
 	ctx := context.Background()
 	g := newTripRig(t, "success")
@@ -427,12 +405,9 @@ func TestEscalateOpensItsCaseBeforeItsFace(t *testing.T) {
 	}
 }
 
-// A budget floor's case carries the money: 0.30 EUR an opening needs less
-// what a session may spend, the 0.15 left of 3 EUR with 2.85 spent less
-// the 0.40 gate reserve, -0.25, is 0.55 EUR, which buys one session on
-// the card's model. The issue comment names that amount under the question
-// and the answer that adds it: before its first session a room of 1 is the
-// opening's 0.30 EUR, so its money is the same 0.55 EUR.
+// A budget floor's case carries the money that buys one session on the card's
+// model. The issue comment names that amount under the question and under the
+// answer that adds it.
 func TestOpenTripCarriesTheMoneyFact(t *testing.T) {
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
@@ -452,11 +427,9 @@ func TestOpenTripCarriesTheMoneyFact(t *testing.T) {
 	}
 }
 
-// An ask that names its live case, the face, puts that case at the human
-// through the door with the ask's comment and the human's step, once a rung
-// worked it: on a case no rung worked the door refuses the row. One that
-// names a case that ended opens a case of its words, as an ask that names
-// none does.
+// An ask that names its live case puts that case at the human once a rung worked
+// it. On a case no rung worked the door refuses the row. A case that ended opens
+// a new case.
 func TestAnAskNamingItsCaseTakesThatCase(t *testing.T) {
 	ctx := context.Background()
 	s := caseEventStore(t)
@@ -495,10 +468,9 @@ func TestAnAskNamingItsCaseTakesThatCase(t *testing.T) {
 	}
 }
 
-// h1 reached its approval green and approved, then a change request sent
-// the card back, and its sessions pushed h2, whose checks are red. The
-// session cap's trip on h2 decides on h2: its checks run again, no route
-// to the approval on h1's facts.
+// A session cap's trip decides on the head it ran on. After a change request the
+// new head's red checks run again, with no route to the approval on the old
+// head's facts.
 func TestOpenTripDecidesOnTheTripsHead(t *testing.T) {
 	ctx := context.Background()
 	g := newTripRig(t, "failure")
@@ -645,13 +617,9 @@ func (g tripRig) extendOne(t *testing.T, id int64) (int, []Event) {
 	return card.Usage.RaisedSessions, actRig{s: g.s}.rows(t, EventCardExtended)
 }
 
-// A run from before the cases gate asks through Escalate and grants its
-// own session when the human's comment wakes it: the human's extend on
-// that case writes its draw against the pool as a row of rung 3 and
-// raises nothing on the card's row. A case a trip under the gate waits on
-// carries the trip's step of rung 0, and the extend raises the row there:
-// the case the trip opened, and the old run's case a restarted run under
-// the gate waits on.
+// A run from before the cases gate grants its own session, so the human's extend
+// writes a rung 3 draw and raises nothing on the card's row. For a case under the
+// gate, the extend raises the row.
 func TestActLeavesTheGrantToARunFromBeforeTheGate(t *testing.T) {
 	poolRow := func(t *testing.T, rows []Event) {
 		t.Helper()
@@ -705,11 +673,9 @@ func onlyLiveCase(t *testing.T, s *PGStore, taskID string) Case {
 	return open[0]
 }
 
-// The face's last line says what moves the card on, by the case's kind:
-// under the cases gate a reply at a cap or at a budget floor is a continue
-// that asks again, so the face names every answer the card holds and the
-// chat; any other stop takes a reply. A run from before the gate grants
-// on a reply, and its face says so at a cap too.
+// The face's last line says what moves the card on, by the case's kind. Under the
+// cases gate a reply at a cap or a budget floor asks again, so the face names
+// every answer. A run from before the gate grants on a reply, and says so.
 func TestOpenTripsFaceNamesWhatMovesTheCard(t *testing.T) {
 	const reply = "Reply on this issue to start a new attempt"
 	const chat = " on the board, or tell the project chat how the card goes on. A reply alone starts no attempt."
@@ -745,11 +711,9 @@ func TestOpenTripsFaceNamesWhatMovesTheCard(t *testing.T) {
 	}
 }
 
-// A run under the gate that restarts while its card waits on a human, with
-// no live case left, asks its stop again as the stop's own case: the
-// newest escalation, the session cap's, opens the cap's case with a step of
-// rung 0 that says so, and the face names Extend, not a reply. The
-// human's extend there raises the card's row, which that run reads.
+// A run under the gate that restarts with no live case asks its newest stop again
+// as that stop's own case, with a rung 0 step. The face names Extend, and the
+// human's extend raises the card's row.
 func TestOpenTripRestartWithNoLiveCaseAsksItsStopAgain(t *testing.T) {
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
@@ -776,12 +740,9 @@ func TestOpenTripRestartWithNoLiveCaseAsksItsStopAgain(t *testing.T) {
 
 var whichFile = AgentAsk{Kind: AskEscalation, Question: "Which file?", Reason: "two match", Recommendation: "a.txt"}
 
-// A restart with no live case asks the card's last stop again through the
-// rungs: the new case takes rung 0's restart step and rung 1's
-// conversation, and no comment is posted while they work. Once rung 1 has
-// handed up and rung 2 let its bound pass, the one face asks the stop's
-// own question, says above the stop that the restart asks it again, and
-// its info carries what the check-in found.
+// A restart with no live case asks the card's last stop again through the rungs,
+// and posts no comment while they work. The one face then asks the stop's own
+// question and carries what the check-in found.
 func TestARestartsCaseClimbsBeforeItsFace(t *testing.T) {
 	ctx := context.Background()
 	g := newRungRig(t, "success")
@@ -819,10 +780,9 @@ func TestARestartsCaseClimbsBeforeItsFace(t *testing.T) {
 	}
 }
 
-// A restart with no ask before it asks its own sentence again through
-// rung 2: rung 1 does not judge below autonomous, so rung 2 takes the case,
-// and the face after its hand-up shapes the sentence into a decision with
-// what rung 2 found and its recommendation.
+// A restart with no ask before it goes to rung 2, because rung 1 does not judge
+// below autonomous. The face shapes the sentence into a decision with rung 2's
+// finding and recommendation.
 func TestARestartWithNoAskFacesRung2sAnalysis(t *testing.T) {
 	g, _, _ := rungTwoRig(t, policy.JudgmentAutonomousAndAbove)
 	out := g.trip(t, restartStop)
@@ -931,10 +891,9 @@ const tripChecksWait = GateStopped + "WaitChecks (attempt 1) past its bound of 5
 // checksWaitStop is the stop of tripChecksWait, a gate stop of WaitChecks.
 var checksWaitStop = Stop{Reason: tripChecksWait, Kind: CaseGateStop, Facts: map[string]any{"gate": ActivityWaitChecks}}
 
-// A checks-wait stop whose checks are all green, #1652's shape, with the
-// head's review approving it too: rung 0 resolves it with wait_checks (not
-// route_approval) through Act, no comment, and the run hears of it. The
-// same stop on the same head, once the wait ran, goes to the human.
+// A checks-wait stop on green checks and an approving review resolves on rung 0
+// with wait_checks, not route_approval, with no comment. The same stop on the
+// same head after the wait goes to the human.
 func TestOpenTripWaitsOnGreenChecksOnceThenAsks(t *testing.T) {
 	g := newTripRig(t, "success")
 	rung1Off(g.r)
@@ -961,17 +920,9 @@ func TestOpenTripWaitsOnGreenChecksOnceThenAsks(t *testing.T) {
 	}
 }
 
-// The checks wait stop of 2026-11-19, case 7455 of a roll card: the roll's
-// checks wait past its bound, on head 1a2b3c4 whose checks are pending,
-// reaches the human after rung 0 found no resolver and rung 2 handed it
-// up, its face comment 501 on #12. The minute's re-take takes nothing and
-// writes nothing, no step, no row, no comment, no signal and no log line,
-// while the checks are pending. Once they are green the next re-take
-// resolves the case on rung 0 with wait_checks, its reason the finding:
-// the human's step ends, rung 0's step resolves the case, the run hears
-// case_resolved, the issue's comment 502 withdraws the question with the
-// finding, and the human's inbox thread reads that the card needs them no
-// more, the ask itself withdrawn.
+// The minute's re-take of a checks wait at the human writes nothing while the
+// checks are pending. Once they are green it resolves the case on rung 0 with
+// wait_checks, withdraws the question and tells the run and the human's inbox.
 func TestRetakeResumesAChecksWaitAtTheHumanOnceItsChecksAreGreen(t *testing.T) {
 	ctx := context.Background()
 	const head = "1a2b3c4d5e6f708192a3b4c5d6e7f80910a1b2c3"
@@ -1228,12 +1179,9 @@ func TestRungTwoStatementOffersTheAsksOwnChoices(t *testing.T) {
 	}
 }
 
-// Rung 2's statement for a plan's confirmation offers the confirmation where
-// the guard passes it: at full auto on a revision that takes nothing off
-// main, and names the human's press on one that takes merged work off main.
-// With an extra promise open it lists the promise, its inputs and what it
-// expects, offers to keep or drop it, and offers the confirmation once it
-// is settled.
+// Rung 2's statement for a plan's confirmation offers it where the guard passes
+// it, and names the human's press where merged work leaves main. An open extra
+// promise is listed, offered to keep or drop, and the confirmation follows.
 func TestRungTwoStatementOffersTheConfirmationWhereTheGuardPasses(t *testing.T) {
 	g := newTripRig(t, "success")
 	ctx := context.Background()
@@ -1339,11 +1287,9 @@ func TestTripCaseMakesAChatEscalatedHumanCardAHumanCard(t *testing.T) {
 	}
 }
 
-// The agent's request for information puts its case at the human: the card
-// that waits for its issue's author asks the request on the board, with
-// "Answer in my words", "Not now" and "End the card". The answer's press
-// posts the human's words as the issue comment the run reads, and ends the
-// case; an answer the author writes on the issue ends it too.
+// The agent's request for information puts its case at the human on the board.
+// The answer's press posts the human's words as the issue comment and ends the
+// case, and so does an answer the author writes on the issue.
 func TestAnInformationRequestAsksTheHuman(t *testing.T) {
 	g := newTripRig(t, "success")
 	ctx := context.Background()
@@ -1405,10 +1351,9 @@ func TestAnInformationRequestAsksTheHuman(t *testing.T) {
 	}
 }
 
-// A card that waits on its issue's author without the request's case, one
-// that asked before the board did or whose ask failed to write, gets the
-// case from the request's anchor at the minute pass, once, and none while
-// the request itself still runs.
+// A card that waits on its issue's author without the request's case gets the
+// case from the request's anchor at the minute pass, once, and none while the
+// request itself still runs.
 func TestAWaitOnTheAuthorWithoutItsCaseGetsItAtTheMinutePass(t *testing.T) {
 	g := newTripRig(t, "success")
 	ctx := context.Background()
@@ -1452,10 +1397,9 @@ func TestAWaitOnTheAuthorWithoutItsCaseGetsItAtTheMinutePass(t *testing.T) {
 	asked("after another pass")
 }
 
-// A request knows itself across its activity's retries by the mark its
-// anchor stores, not by its words: an earlier request of the same words is
-// another request. A retry after the comment failed posts the request and
-// asks it; a retry after it finished posts nothing and asks nothing again.
+// A request knows itself across retries by the mark its anchor stores, not by its
+// words. A retry after the comment failed posts and asks, and a retry after it
+// finished does neither.
 func TestARequestsRetryKnowsItsOwnRequest(t *testing.T) {
 	g := newTripRig(t, "success")
 	ctx := context.Background()
@@ -1554,11 +1498,9 @@ func (o *downTimeline) Get(ctx context.Context, key string) ([]byte, error) {
 	return o.ObjectStore.Get(ctx, key)
 }
 
-// The human's buttons on a case that reached them while the card's
-// timeline could not be read are no final word: the face stores the
-// offers it could weigh and the mark that it is unweighed, so the offers
-// pass weighs them again, once the timeline reads, and Reverify comes
-// back with the mark gone; a pass while it still fails stores nothing.
+// A face written while the card's timeline could not be read stores its offers
+// and an unweighed mark. The offers pass weighs them again once the timeline
+// reads, and a pass that still fails stores nothing.
 func TestAFaceOnAnUnreadTimelineIsWeighedAgain(t *testing.T) {
 	ctx := context.Background()
 	g := newTripRig(t, "success")

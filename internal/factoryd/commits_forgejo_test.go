@@ -12,12 +12,9 @@ import (
 	"testing"
 )
 
-// The commit reads that replace the compare (CommitsBetween, ChangedBetween,
-// CommitChangedFiles, holds) against Forgejo 17.0.1: the commits list with
-// sha and not pages a known range past one page, files=false and stat=false
-// leave the file lists out, path with not and limit=1 answers one commit
-// for a path the range changed and none for one it did not, and holds
-// tells a commit the head has from one it lacks.
+// The commit reads (CommitsBetween, ChangedBetween, CommitChangedFiles, holds) work against
+// Forgejo 17: they page a known range, leave file lists out on request, answer one commit
+// per changed path, and tell a commit the head has from one it lacks.
 func TestCommitReadsOnForgejo17(t *testing.T) {
 	base, a := startForgejo(t)
 	ctx := context.Background()

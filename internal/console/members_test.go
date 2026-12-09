@@ -61,11 +61,9 @@ const badLogin = "a Forgejo user name is required: 1 to 40 letters, digits, dots
 
 var factoryLinks = []string{`href="/tasks/new"`, `href="/settings"`, `href="/resources"`, `href="/costs"`, `href="/policy"`}
 
-// A writer of any project logs in and sees the projects they write: another
-// project's board is 404 unless Forgejo shows them its repository, then
-// read-only; the factory-level pages stay with the writers of the
-// factory's own code, and the layout links them only for those. A login
-// that writes nothing is refused as before.
+// A writer of any project logs in and sees the projects they write, and another project's board is
+// 404 unless Forgejo shows them its repository. The factory-level pages stay with the writers of
+// the factory's own code, and a login that writes nothing is refused.
 func TestMemberSeesTheirProjectsOnly(t *testing.T) {
 	r, _, _ := newChatRig(t)
 	members(r)
@@ -124,10 +122,8 @@ func TestMemberSeesTheirProjectsOnly(t *testing.T) {
 	}
 }
 
-// A project's approvers are its file's, else the policy's: bob approves
-// demo's request and not the factory's, alice the factory's and demo-app's
-// and not demo's; each refusal names the project. The projects page
-// offers alice demo-app's export and not demo's.
+// A project's approvers are its file's, else the policy's, and each refusal names the project. The
+// projects page offers an approver only the exports of the projects they approve.
 func TestApproversArePerProject(t *testing.T) {
 	r := newRig(t)
 	members(r)
@@ -163,11 +159,9 @@ func TestApproversArePerProject(t *testing.T) {
 	}
 }
 
-// invite makes a login a member of the chat's project: an approver's
-// proposal, run on their Do it with the projects token's write
-// collaboration and one member_invited row. A writer who is no approver
-// is refused, a login Forgejo cannot have answers 400, and a seed
-// project's collaborators are Forgejo's to keep.
+// invite adds a login to the chat's project: an approver's proposal runs on their Do it with the
+// projects token and one member_invited row. A writer who is no approver is refused, a login
+// Forgejo cannot have answers 400, and a seed project's collaborators are Forgejo's to keep.
 func TestInvite(t *testing.T) {
 	r, _, g := newChatRig(t)
 	members(r)

@@ -58,11 +58,8 @@ var (
 	combinedOf = BumpFiled{TaskID: "t-c", Issue: 71, PR: 2400, Moves: []Move{kitMove, goMove, nodeMove, pgMove, pyMove, rustMove, lintMove}}
 )
 
-// The report of a run whose combined pull request stayed red names each
-// group by how its own card ended, with its pull request: merged, dropped
-// with the check that failed, main red, no decision within the run's day,
-// a card that ended another way, a group the current main no longer moves,
-// a group not tried with why, then the spend against the budget. Its note says the same on one line.
+// The report of a run whose combined pull request stayed red names each group by how its
+// own card ended, or why it was not tried, then the spend against the budget.
 func TestTheBumpReportNamesEveryEnd(t *testing.T) {
 	rep := BumpReport{Run: 12, Card: combinedOf, End: BumpCard{Status: "closed", Red: true, Checks: testRed}, SpentEUR: 1.25, BudgetEUR: 5,
 		Tried: []BumpTried{
@@ -238,10 +235,8 @@ func ends(rep BumpReport) []string {
 
 var redCombined = BumpCard{Status: "closed", Red: true, Checks: testRed, SpentEUR: 0.4}
 
-// A combined card that closed on a red check, which main passes, makes the
-// run try each group on its own card, one after the other: the next card is
-// filed only when the one before ended. The green trial merges, the red one
-// is dropped, and the run reports both with the spend of every card.
+// A combined card that closed on a red check, which main passes, makes the run try each
+// group on its own card in turn. The green trial merges, the red one is dropped, and both are reported.
 func TestTheRunTriesEachGroupOnItsOwnCard(t *testing.T) {
 	l := newLoopRig(t)
 	l.cards["t-c"] = []BumpCard{{Status: "running"}, redCombined}
@@ -264,11 +259,8 @@ func TestTheRunTriesEachGroupOnItsOwnCard(t *testing.T) {
 	}
 }
 
-// A group whose trial was dropped gets an adapt card, filed with the trial's
-// pull request and red checks, while the run has filed fewer than its bound.
-// Buildkit and go are both dropped, and a bound of one files buildkit's card
-// alone: go's entry says why none came. Buildkit's card merges, so its group
-// moves, and its spend counts in the run.
+// A group whose trial was dropped gets an adapt card while the run has filed fewer than
+// its bound. The group past the bound gets an entry saying why none came.
 func TestTheRunFilesAnAdaptCardForADroppedGroupWithinItsBound(t *testing.T) {
 	l := newLoopRig(t)
 	red := BumpCard{Status: "closed", Red: true, Checks: testRed, SpentEUR: 0.1}
@@ -328,10 +320,8 @@ func TestTheRunClosesAnAdaptCardThatGotNoDecision(t *testing.T) {
 	}
 }
 
-// A trial that waits past the run's day for its approval, its turn or a
-// human is closed by the run: its card ends closed, which closes its pull
-// request, withdraws its approval and deletes its branch. The report names
-// it as no decision, and the next group is not tried, as the day is over.
+// The run closes a trial that waits past the run's day. Its card ends closed with its pull
+// request closed, its approval withdrawn and its branch deleted, and no further group is tried.
 func TestTheRunClosesATrialThatGotNoDecisionWithinItsDay(t *testing.T) {
 	l := newLoopRig(t)
 	l.cards["t-c"] = []BumpCard{redCombined}
@@ -406,10 +396,8 @@ func TestACombinedCardThatDidNotStayRedFilesNoTrial(t *testing.T) {
 	}
 }
 
-// The combined card's bound is two hours before the routine's next run,
-// and the trials' bound the run's day, or that same instant when it comes
-// first: the run ends before the next run is due, so its hold never holds
-// a later week.
+// The combined card's bound is two hours before the routine's next run, and the trials'
+// bound is the run's day or that instant when it comes first, so a hold never reaches a later week.
 func TestABumpRunEndsBeforeTheNextRunIsDue(t *testing.T) {
 	loc := time.UTC
 	weekly := policy.Routine{Name: "weekly-bump", Schedule: []policy.Trigger{{Cron: "0 6 * * 0"}}, BudgetEUR: 5}
@@ -447,10 +435,8 @@ func storeEvents(s *fakeStore, kind string) []Event {
 	return out
 }
 
-// A trial's card moves its group alone from the current main: the lookup
-// runs with the group named, and its card of source bump carries a pull
-// request that names the combined one. A second filing, a retried
-// activity, finds the card filed and runs no lookup.
+// A trial's card moves its group alone from the current main, with a pull request that
+// names the combined one. A second filing finds the card filed and runs no lookup.
 func TestATrialCardMovesItsGroupAloneOnce(t *testing.T) {
 	b := trialRun(t)
 	ctx, in := context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump"}
@@ -566,10 +552,8 @@ func TestTheBumpReportEndsTheRunOnce(t *testing.T) {
 	}
 }
 
-// The routine's run of a bump files the combined card, of source bump, and
-// hands its loop the card and its bounds; a retried activity hands the same.
-// While the run is in flight, its card closed or not, a later run holds,
-// and once the run ended a later run files again.
+// The routine's run of a bump files the combined card and hands its loop the card and its
+// bounds. While a run is in flight a later run holds, and once it ended a later run files again.
 func TestABumpRunInFlightHoldsTheNextRun(t *testing.T) {
 	b := trialRun(t)
 	ctx := context.Background()
@@ -665,11 +649,8 @@ func TestRoutineRunWorkflowRunsTheBumpsLoop(t *testing.T) {
 	}
 }
 
-// The heal pass keeps the loop of each bump run in flight alive: an
-// execution that failed or is gone is started again with the run's input,
-// one that runs is left alone, and one that completed without ending the
-// run has its run ended failed. A run whose loop no execution was named
-// for yet is left alone.
+// The heal pass keeps the loop of each bump run in flight alive. A failed or missing
+// execution restarts, a running one is left alone, and one that completed early ends its run failed.
 func TestHealBumpRunsKeepsTheLoopAlive(t *testing.T) {
 	for name, c := range map[string]struct {
 		status  string
@@ -764,11 +745,8 @@ func TestTheRunsActivityNamesItsExecution(t *testing.T) {
 	}
 }
 
-// An adapt card moves its group alone from the current main, as a trial
-// card does, but its card has the source adapt, which no bump rule closes
-// at a red check: its sessions work on it. Its title and text name the move,
-// the trial's pull request and the failed check with its log. A second filing
-// finds the card filed, and it is a card of its own beside the trial's.
+// An adapt card moves its group alone like a trial card, but no bump rule closes it at a
+// red check, so its sessions work on it. Its text names the move, the trial and the failed check.
 func TestAnAdaptCardCarriesTheMoveOnItsBranchAndTheFailedCheck(t *testing.T) {
 	b := trialRun(t)
 	ctx, in := context.Background(), RoutineRunInput{Project: codeProject, Routine: "weekly-bump"}
@@ -801,10 +779,8 @@ func TestAnAdaptCardCarriesTheMoveOnItsBranchAndTheFailedCheck(t *testing.T) {
 	}
 }
 
-// The stop of an adapt card that no rung solved ends the card: the factory
-// closes its issue as itself, which ends the run with the pull request
-// closed and the branch deleted, and the case is withdrawn. Any other card,
-// and an adapt card's stop that is no cap or gate stop, goes to a human.
+// The stop of an adapt card that no rung solved ends the card: the factory closes its
+// issue, which closes the pull request and deletes the branch. Any other stop goes to a human.
 func TestAnAdaptCardsUnsolvedStopClosesTheCard(t *testing.T) {
 	b := trialRun(t)
 	ctx := context.Background()

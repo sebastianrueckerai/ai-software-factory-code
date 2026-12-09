@@ -100,12 +100,9 @@ func TestFilePlanRefusesADroppedIdBackWithAnotherDefinition(t *testing.T) {
 	}
 }
 
-// The night's loop: a planner re-files the newest revision itself, and
-// the amendment rules judge it as an amendment of itself — its replaces
-// markers name ids the newest no longer holds. A re-file of the newest
-// by value is a no-op: the revision it already is, no records, no
-// restarts. By value, not by hash: a stored row whose hash drifted still
-// lands the no-op.
+// A planner that re-files the newest revision itself changes nothing. The revision
+// it already is stays, with no records and no restarts, whether or not a stored
+// row's hash drifted.
 func TestFilePlanRefileOfTheNewestIsANoop(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, wf := fileRig(t, testPlan())
@@ -148,11 +145,9 @@ func TestFilePlanRefileOfTheNewestIsANoop(t *testing.T) {
 	}
 }
 
-// A revision that holds a criterion with the exact definition the
-// previous one holds keeps its replaces marker: the marker is history,
-// not a fresh replacement. The whole-plan no-op catches the identical
-// re-file; a re-file that changes something else alongside (here the
-// summary) walks this path and files.
+// A criterion whose definition the previous revision holds keeps its replaces
+// marker. A re-file that changes something else alongside, here the summary,
+// still files.
 func TestFilePlanUnchangedCriterionKeepsItsReplacesMarker(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, _ := fileRig(t, testPlan())
@@ -178,14 +173,9 @@ func TestFilePlanUnchangedCriterionKeepsItsReplacesMarker(t *testing.T) {
 	}
 }
 
-// Piece 10's recording rule and restart rules. The amendment replaces
-// links_crud under a new id, drops redirect_302 and its citing card,
-// rebriefs the foundation, and changes the started links-api by a new
-// card, links-api-2, that starts from its work. It records each
-// criterion's fate, closes the dropped card that never started with its
-// issue, rebriefs every card that never started, stops the started card
-// the revision drops, leaves a final one alone, and its filing continues
-// links-api's branch on links-api-2's.
+// An amendment records each criterion's fate and closes the dropped card that
+// never started. It rebriefs every card that never started, stops the started
+// card the revision drops, and continues its branch on the new card.
 func TestFilePlanAmendmentRecordsAndRestarts(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, fj, _ := fileRig(t, testPlan())
@@ -277,10 +267,9 @@ func TestFilePlanAmendmentRecordsAndRestarts(t *testing.T) {
 	}
 }
 
-// A card that never started takes the new revision's image with its
-// brief; a started one keeps the image it runs on and its brief, though
-// the revision adds a card, and a revision that changes its image is
-// refused.
+// A card that never started takes the new revision's image with its brief. A
+// started card keeps its image and brief, and a revision that changes its image
+// is refused.
 func TestFilePlanAmendmentMovesAnUnstartedCardsImage(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, _ := fileRig(t, testPlan())
@@ -355,12 +344,9 @@ func TestFileChildrenStoresDefaultAsNoImage(t *testing.T) {
 	}
 }
 
-// A revision's card whose from names an old card with no row of its own
-// key starts from that card's work: it files at the old card's base, its
-// branch is the old card's head before its issue exists, and its brief
-// says so. A from whose branch is gone files with no base stamp, its first
-// session's start at main's head, and says that instead, with no copy. A keyless from, the plan card's own work after a
-// direct card's cut, continues the plan's branch.
+// A card whose from names an old card starts from that card's work: it files at
+// the old card's base and its brief says so. A from whose branch is gone files
+// with no base stamp, starts at main's head, and says that instead.
 func TestFileChildrenContinuesTheOldBranch(t *testing.T) {
 	ctx := context.Background()
 	pinned := fixtureVersion(t)
@@ -532,10 +518,9 @@ func TestRestartChildrenStopsADroppedStartedCard(t *testing.T) {
 	}
 }
 
-// A revision that drops a key whose card failed into a running successor,
-// which no replan step stopped, stops the successor for the replan: its
-// dependents wait on the plan, it ends closed with the reason and its
-// issue closes, and the failed card stays as it ended.
+// A revision that drops a key whose card failed into a running successor stops
+// that successor. Its dependents wait on the plan, it ends closed with the reason,
+// and the failed card stays as it ended.
 func TestRestartChildrenStopsADroppedKeysSuccessor(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, fj, _ := fileRig(t, testPlan())
@@ -619,10 +604,9 @@ func planJSON(t *testing.T, v any) string {
 	return string(b)
 }
 
-// A plan card's first session pins the plan revision it runs against
-// (piece 10): the stamp happens before the session's pod, and a card
-// already pinned keeps its revision. A plan card's successor, its key's
-// card, is pinned alike.
+// A plan card's first session pins the plan revision before its pod starts. A
+// card already pinned keeps its revision, and a plan card's successor is pinned
+// alike.
 func TestRunSessionStampsThePlanRevision(t *testing.T) {
 	for _, source := range []string{SourcePlan, SourceSuccessor} {
 		t.Run(source, func(t *testing.T) {
@@ -662,11 +646,9 @@ func TestRunSessionStampsThePlanRevision(t *testing.T) {
 	}
 }
 
-// A stale card's merge approval never opens: the request fails the card
-// with the reason, and the merge itself refuses it too, so its branch
-// stays for the plan's re-run (piece 10). A card is stale when the newest
-// revision drops its key, a plan card's successor as the card it carries
-// on.
+// A stale card's merge approval never opens: the request fails the card with the
+// reason, and the merge refuses it too. A card is stale when the newest revision
+// drops its key.
 func TestStaleCardNeitherAsksNorMerges(t *testing.T) {
 	for _, source := range []string{SourcePlan, SourceSuccessor} {
 		t.Run(source, func(t *testing.T) {
@@ -776,11 +758,9 @@ func (f *failingEvents) Record(ctx context.Context, e Event) (int64, error) {
 	return f.fakeStore.Record(ctx, e)
 }
 
-// Two cuts, two groups. A pending cut step is the request, not the cut:
-// the row comes with the applied cut, whose group is the group the cut
-// card belongs to — its plan for a plan's child, the plan itself for a
-// direct card's conversion — and lands once however often the record runs
-// again. A closed group carries its closure timestamp; an open one none.
+// A pending cut step is the request, not the cut. The row comes with the applied
+// cut, in the cut card's group, and lands once however often the record runs. A
+// closed group carries its closure timestamp.
 func TestDivideConquerCutFacts(t *testing.T) {
 	ctx := context.Background()
 	at := time.Now().Add(time.Hour).UTC()
@@ -859,13 +839,9 @@ func TestDivideConquerCutFacts(t *testing.T) {
 	}
 }
 
-// The planning facts of two plans. Plan A stays in round 1 across a
-// person's replan and a cut that changes a card; plan B files a second
-// round. The first round's filings stay four — a retained card is no new
-// filing — the later round's stay three, the plans' highest rounds stay
-// one and two though their revisions run three and two, and each replan
-// origin lands exactly once. The cards round 2 files over were seeded
-// without facts: a legacy row stays unknown, never backfilled.
+// Two plans file their rounds, replans and cuts. Retained cards are no new filing,
+// each plan's highest round and each replan origin land once, and a legacy row
+// stays unknown, never backfilled.
 func TestDivideConquerPlanningFacts(t *testing.T) {
 	ctx := context.Background()
 
@@ -1018,13 +994,9 @@ func TestDivideConquerPlanningFacts(t *testing.T) {
 	}
 }
 
-// The ledger under failure and retry. A failed row write fails the filing
-// and its record — observable, not swallowed — and the healed retry
-// records each row once: cuts, replans and card filings never multiply,
-// a replay of a whole filing adds no row and stores no revision, and a
-// legacy row recorded before the facts existed stays unknown. The
-// legacy card is of the very round the failing filing files: kept by it,
-// its missing provenance is never backfilled.
+// A failed row write fails the filing and its record, observably. The healed retry
+// records each row once, a replay adds no row and stores no revision, and a
+// legacy row stays unknown.
 func TestDivideConquerPlanningRetries(t *testing.T) {
 	ctx := context.Background()
 	at := time.Now().Add(time.Hour).UTC()
@@ -1183,10 +1155,9 @@ func TestFilePlanRecordsTheRevisionOnce(t *testing.T) {
 	}
 }
 
-// A filing that differs from the stored plan by value but hashes to its
-// sha (an empty list where the stored plan has none, which the JSON omits)
-// is no new revision: the store returns the revision it already holds, and
-// no plan_revision row is written for it.
+// A filing that differs from the stored plan by value but hashes to its sha is no
+// new revision. The store returns the revision it holds, and no plan_revision row
+// is written.
 func TestFilePlanRecordsNoRowForARevisionTheStoreAlreadyHolds(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _ := newPlanRunner(t, testPlan())
@@ -1214,10 +1185,8 @@ func TestFilePlanRecordsNoRowForARevisionTheStoreAlreadyHolds(t *testing.T) {
 }
 
 // A card whose directories all sit under a workflow directory is filed as a
-// human's card: no queued row, no start, no capability, its text the
-// brief, and an ask that names the push rule and the plan that waits, and
-// offers the way back to the planner. A card with one directory outside
-// them, or with none, is filed as before.
+// human's card, with no start. Its ask names the push rule and the waiting plan
+// and offers the way back to the planner. Other cards file as before.
 func TestFileChildrenFilesAWorkflowOnlyCardForAHuman(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -1272,11 +1241,9 @@ func TestFileChildrenFilesAWorkflowOnlyCardForAHuman(t *testing.T) {
 	}
 }
 
-// A plan that holds a card of workflow paths only passes the validator and
-// files that card for a human; the plan's other cards file and start as
-// before, and a card that waits on the human's card starts after its
-// Done. A card that mixes workflow paths with others is refused with a
-// finding that names the way out.
+// A plan with a card of workflow paths only passes the validator and files that
+// card for a human. A card that waits on it starts after its Done, and a card that
+// mixes workflow paths with others is refused.
 func TestFilePlanFilesAWorkflowCardForAHuman(t *testing.T) {
 	ctx := context.Background()
 	r, store, _, _, wf := fileRig(t, testPlan())

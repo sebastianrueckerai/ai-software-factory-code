@@ -151,14 +151,9 @@ func roomIn(t *testing.T, page string) roomShown {
 // left, adds and then.
 var tableHead = []string{"", "left", "adds", "then"}
 
-// The readout follows the count and the tick, beside the room of 1 the
-// card has. 2 sessions' worth aim at a
-// room of 3: 3 - 1 = 2 starts, 3 x 14 - 18 = 24 minutes and 3 x 1.20 -
-// 2.00 = 1.60 EUR, the budget to 7.60 under the 10.00 limit. 1 aims at
-// 2: 1 start, 2 x 14 - 18 = 10 minutes and 2 x 1.20 - 2.00 = 0.40 EUR.
-// Without the money the row says the money is left out, then 2.00 EUR as
-// now. The tick follows the query, under the asking form's id, and one
-// session's worth goes beside the count again.
+// The readout follows the count and the tick: for each count, the starts, minutes
+// and money beyond the card's room, and the budget. Without the money the row says
+// it is left out, and one session's worth goes beside the count again.
 func TestTheReadoutFollowsTheCount(t *testing.T) {
 	r, _ := aheadRig(t)
 	ck, _ := r.loggedIn(t)
@@ -206,10 +201,8 @@ func pressRoom(t *testing.T, r *rig, ck *http.Cookie, csrf, id, sessions string,
 	return r.do(post("/tasks/"+id+"/resolve", form), ck)
 }
 
-// A press that posts the readout's guard writes exactly the raises it
-// showed: 2 starts, 24 minutes and 1.60 EUR, so #32 holds 1 + 2 = 3
-// raised sessions, 40 + 24 = 64 minutes raised and 7.60 EUR under its
-// 10.00 limit.
+// A press that posts the readout's guard writes exactly the raises it showed:
+// the starts, the minutes and the money, added to what the card already holds.
 func TestThePressAppliesWhatTheReadoutShowed(t *testing.T) {
 	r, ra := aheadRig(t)
 	ck, s := r.loggedIn(t)
@@ -224,15 +217,9 @@ func TestThePressAppliesWhatTheReadoutShowed(t *testing.T) {
 	}
 }
 
-// Two presses on one readout (Review Focus 4): the card's agent time moves
-// from 42 to 46 minutes between the readout and the press. A session's
-// worth is then 46 / 3 = 15 min 20 s and 14 minutes are left, so the room
-// now is min(1, 0, 1) = 0, and 2 sessions' worth need 2 - 1 = 1 start, 2
-// x 920 - 840 = 1000 s, 17 minutes rounded up, and 2 x 1.20 - 2.00 = 0.40
-// EUR, on a room of 0. The press is refused with those figures, changes nothing, and asks
-// the readout to read again. The readout then guards them, and a second
-// press with that guard gives them: 1 + 1 = 2 raised sessions, 40 + 17 =
-// 57 minutes and 6.40 EUR.
+// When the card's agent time moves between the readout and the press, the press is
+// refused with the new figures, changes nothing and asks the readout to read
+// again. The readout then guards the new figures, and a second press gives them.
 func TestAPressAfterTheCardRanOnIsRefused(t *testing.T) {
 	r, ra := aheadRig(t)
 	ck, s := r.loggedIn(t)
@@ -261,12 +248,9 @@ func TestAPressAfterTheCardRanOnIsRefused(t *testing.T) {
 	}
 }
 
-// A running card's other actions hold "Give more room" opened at 1
-// session's worth, its money ticked since the card lacks 0.40 EUR for it,
-// the readout of that room under the fields and its guard in the form:
-// the room of 1 it has, 1 start, 10 minutes (600 s) and 0.40 EUR. Its
-// effect names no count, its count is five buttons, 1 to 5, one always
-// chosen, and its Send takes one press at a time. No "Add money" is left.
+// A running card's other actions hold "Give more room" opened at 1 session's
+// worth, with the money ticked since the card lacks it. The form shows the readout
+// and its guard, five count buttons with one chosen, and no "Add money".
 func TestTheOpenedCardOffersRoomAheadOfTime(t *testing.T) {
 	r, _ := aheadRig(t)
 	ck, _ := r.loggedIn(t)
@@ -304,12 +288,9 @@ func TestTheOpenedCardOffersRoomAheadOfTime(t *testing.T) {
 	}
 }
 
-// A proposal opens the room at its count and its tick, marked with who
-// proposes it: the factory agent's 3 sessions' worth without money at the
-// session cap. By hand on the cap's facts: a session's worth is the least
-// session, 5 minutes (600 s over 3 sessions is less), and the 0.30 EUR
-// floor (nothing spent); no start and 110 of 120 minutes left, so the room
-// now is 0, and 3 aims at 3: 3 starts, no time, and no money, as asked.
+// A proposal opens the room at its count and its tick, marked with who proposes
+// it. The factory agent's 3 sessions' worth at the session cap, without money, aim
+// at starts alone, with no time and no money added.
 func TestAProposalOpensTheRoomAtItsCount(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -339,16 +320,9 @@ func TestAProposalOpensTheRoomAtItsCount(t *testing.T) {
 	}
 }
 
-// One readout, two presses (Review Focus 4) on a card its starts limit:
-// #33 ran 1 session in 14 minutes for 1.20 EUR of 10.00, under a cap of 3
-// + 1 = 4 sessions and 20 + 100 = 120 minutes. Starts left 3, time left
-// 106 minutes, 7 sessions' worth, money left 10.00 - 1.20 - 0.40 = 8.40
-// EUR, 7: the room now is 3, and 1 more needs 1 start alone. The first
-// press gives it (cap 5). Its session still runs, so the draw is not
-// weighed yet; the room now is 4, and 1 more again needs 1 start alone,
-// the raises the first readout showed, so its guard refuses the second
-// press right after by the room it showed, and the card keeps 2 raised
-// sessions.
+// Two presses on one readout, on a card its starts limit, give once. The first
+// press gives the room. The second press's guard no longer matches the room, so
+// it is refused and the card keeps the first press's raised sessions.
 func TestASecondPressOnOneReadoutIsRefused(t *testing.T) {
 	r, ra, _ := roomRig(t, policy.AutonomyManual, roomCard{task: factoryd.Task{ID: "t-st", Status: "running", IssueNumber: 33, BudgetEUR: 10, SpentEUR: 1.2,
 		CeilingEUR: 20, Usage: factoryd.TaskUsage{RaisedSessions: 1, RaisedTime: 100 * time.Minute}}, attempts: 1, agentTime: 14 * time.Minute})
@@ -399,11 +373,9 @@ func TestABlankCountIsRefusedOnBothDoors(t *testing.T) {
 	}
 }
 
-// The readout shows the refusal a press would meet: on a card whose money
-// cannot open a session (0.20 EUR left against the 0.30 EUR floor), a
-// room without its money is Act's to refuse, and a blank count is the
-// range's. The refusal stands in place of the table, the tick under it,
-// clear as asked, so the money can be ticked again.
+// The readout shows the refusal a press would meet. A card whose money cannot open
+// a session refuses a room without its money, and a blank count is refused by the
+// range. The refusal stands in place of the table, and the tick can be set again.
 func TestTheReadoutShowsTheRefusalAPressMeets(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -419,11 +391,9 @@ func TestTheReadoutShowsTheRefusalAPressMeets(t *testing.T) {
 	}
 }
 
-// Two humans press one readout's room at once on a card that waits on no
-// ask (Review Focus 4): Act takes a card's own presses one at a time, so
-// the second reads the room the first gave and is refused, and #32 holds
-// one give, 2 starts, 24 minutes and 1.60 EUR: 3 raised sessions, 64
-// minutes and 7.60 EUR.
+// Two humans pressing one readout's room at once on a card that waits on no ask
+// give once. Act takes the card's presses one at a time, so the second reads the
+// room the first gave and is refused.
 func TestTwoPressesAtOnceGiveOnce(t *testing.T) {
 	r, ra := aheadRig(t)
 	ck, s := r.loggedIn(t)
@@ -462,14 +432,9 @@ func enoughForOne() factoryd.CaseFacts {
 		SessionCap: 4, AgentTimeCapS: 60 * 60, MonthLeftEUR: 50, Running: true}
 }
 
-// The money tick follows the count until the human touches it, set when
-// the card lacks money for the count (C48). On #34, 1 more aims at a room
-// of 2: 1 start, 2 x 14 - 18 = 10 minutes and 2.40 EUR, which 3.30 holds,
-// so the tick is clear and the money enough. 3 more aim at 4: 3 starts,
-// 4 x 14 - 18 = 38 minutes and 4.80 - 3.30 = 1.50 EUR, so the tick is set,
-// though the box came clear from the readout at 1. Once the human touched
-// the box, the readout keeps it as posted: clear at 3 leaves the money
-// out, ticked at 1 keeps the money enough. The readout carries the touch.
+// The money tick follows the count until the human touches it, and is set when
+// the card lacks money for the count. Once the human touched the box, the readout
+// keeps it as posted.
 func TestTheTickFollowsTheCountUntilTouched(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
@@ -501,11 +466,9 @@ func TestTheTickFollowsTheCountUntilTouched(t *testing.T) {
 	}
 }
 
-// The readout stands the refusal a press meets in place of its figures:
-// with 0.05 EUR left this month, #34's room of 3 needs 1.50 EUR, and the
-// month pays only for 1 session's worth, which needs no money; with the
-// card's config unread, its agent-time cap reads 0, and the room cannot be
-// worked out.
+// The readout stands the refusal a press meets in place of its figures. A month
+// that pays for one session's worth only refuses a larger room, and an unread
+// agent-time cap reads 0, so the room cannot be worked out.
 func TestTheReadoutShowsTheMonthsAndAnUnreadCapsRefusal(t *testing.T) {
 	month, unread := enoughForOne(), enoughForOne()
 	month.MonthLeftEUR, unread.Partial = 0.05, []string{"config"}
@@ -527,13 +490,9 @@ func TestTheReadoutShowsTheMonthsAndAnUnreadCapsRefusal(t *testing.T) {
 	}
 }
 
-// The chat's proposal holds the room's guard, as the readout's press
-// does, so a Do it after the card ran on is refused with the new figures.
-// On #32 give_room of 2 proposes 2 starts, 24 minutes and 1.60 EUR. Once
-// its agent time moved from 42 to 46 minutes, the room of 2 adds 1 start,
-// 17 minutes and 0.40 EUR, so the Do it is refused naming them and gives
-// nothing. A proposal made on the moved card and confirmed at once gives
-// them: 1 + 1 = 2 raised sessions, 40 + 17 = 57 minutes and 6.40 EUR.
+// The chat's proposal holds the room's guard, as the readout's press does. A Do it
+// after the card ran on is refused with the new figures and gives nothing. A
+// proposal made on the moved card and confirmed at once gives them.
 func TestADoItAfterTheRoomMovedIsRefused(t *testing.T) {
 	r, ra := aheadRig(t)
 	_, s := r.loggedIn(t)
@@ -581,16 +540,9 @@ func TestADoItAfterTheRoomMovedIsRefused(t *testing.T) {
 	}
 }
 
-// An untouched money box reads the room with its money, as its readout
-// does, so the guard weighs money that became short. #35 has 6.40 - 3.60 -
-// 0.40 = 2.40 EUR left, and 1 more needs 2 x 1.20 = 2.40 EUR, which is
-// enough: its readout shows the money enough, its tick clear, and guards
-// no money. A model call then settles 0.30 EUR: a session's worth is 3.90
-// / 3 = 1.30 EUR, 2.10 EUR is left, and 1 more needs 2.60 - 2.10 = 0.50
-// EUR, so the press of the untouched clear box is refused with it. A box
-// the human cleared gives the room without money on the same guard: 1
-// start and 2 x 14 - 18 = 10 minutes, 2 raised sessions and 50 minutes,
-// the budget still 6.40.
+// An untouched money box reads the room with its money, so the guard weighs money
+// that became short. After a model call settles, the press of the untouched box is
+// refused with the shortfall. A box the human cleared gives the room without money.
 func TestAnUntouchedBoxWeighsMoneyThatBecameShort(t *testing.T) {
 	r, ra, _ := roomRig(t, policy.AutonomyManual, roomCard{task: factoryd.Task{ID: "t-short", Status: "running", IssueNumber: 35, BudgetEUR: 6.4, SpentEUR: 3.6,
 		CeilingEUR: 10, Usage: factoryd.TaskUsage{RaisedSessions: 1, RaisedTime: 40 * time.Minute}}, attempts: 3, agentTime: 42 * time.Minute})

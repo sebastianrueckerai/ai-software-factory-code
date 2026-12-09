@@ -33,10 +33,9 @@ func newStaleRig(t *testing.T, ages map[string]time.Duration) *staleRig {
 	return &staleRig{store: store, wf: &fakeWorkflows{}, objects: &fakeObjectStore{}}
 }
 
-// A live-status card quiet for the window is nudged — the signal starts a
-// workflow that died — once, not again on the next pass; the queue and
-// the chat task owe no sweep, and a card whose session wrote a fresh
-// timeline step is not quiet at all.
+// A live-status card quiet for the window is nudged once, not again on the next pass. The
+// queue and the chat task owe no sweep, and a card whose session wrote a fresh timeline step
+// is not quiet at all.
 func TestStaleSweepNudgesAQuietCardOnce(t *testing.T) {
 	rig := newStaleRig(t, map[string]time.Duration{"t-run": 45 * time.Minute, "t-fresh": 45 * time.Minute,
 		"t-chat": 45 * time.Minute, "t-queued": 45 * time.Minute})
@@ -120,12 +119,9 @@ func TestStaleSweepLeavesALiveWorkflowAlone(t *testing.T) {
 	}
 }
 
-// A dead card still quiet a window after its nudge is nudged again, and
-// the sweep asks no human: each card keeps its status, and no ask or
-// alert is written. The monitor's run_quiet flag faces the quiet running
-// card and its dependency bound the waiting-deps card. The waiting-poster
-// card has no wait the monitor owns: its nudge and the board's stale ring
-// face it. The next pass, within the new nudges' grace, sends nothing.
+// A dead card still quiet a window after its nudge is nudged again. The sweep asks no human,
+// each card keeps its status, and no ask or alert is written. The next pass, within the new
+// nudges' grace, sends nothing.
 func TestStaleSweepNudgesAndAsksNothing(t *testing.T) {
 	ctx := context.Background()
 	rig := newStaleRig(t, map[string]time.Duration{"t-run": 70 * time.Minute, "t-wait": 70 * time.Minute, "t-deps": 5 * time.Hour})
@@ -170,10 +166,9 @@ func (f failingList) ListTasksByStatus(ctx context.Context, status string) ([]Ta
 	return f.fakeStore.ListTasksByStatus(ctx, status)
 }
 
-// The nudge memory keeps only the cards the sweep lists: t-queued left
-// the swept statuses and t-gone is no card at all, so both are forgotten,
-// while t-run, nudged within its grace, is kept. A sweep whose list fails
-// forgets nobody, since a card it could not read may still be listed.
+// The nudge memory keeps only the cards the sweep lists. A card that left the swept statuses
+// or is gone is forgotten, and one nudged within its grace is kept. A sweep whose list fails
+// forgets nobody.
 func TestStaleSweepForgetsACardItNoLongerLists(t *testing.T) {
 	ctx := context.Background()
 	rig := newStaleRig(t, map[string]time.Duration{"t-run": 70 * time.Minute, "t-queued": 70 * time.Minute})

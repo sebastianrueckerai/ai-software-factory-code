@@ -9,10 +9,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// gate_artifact_folded_proven: the merge card prints its gate artifact
-// only inside a closed details whose summary names the artifact and its
-// size in KiB; a gate log past 8 KiB shows its first 8 KiB alone, and no
-// artifact pre stands outside the fold, nor on the small card.
+// The merge card prints its gate artifact only inside a closed details whose summary names the
+// artifact and its size in KiB. A gate log past 8 KiB shows its first 8 KiB alone, and no artifact
+// stands outside the fold or on the small card.
 func TestProofGateArtifactFolded(t *testing.T) {
 	r := newRig(t)
 	humanRig(r)

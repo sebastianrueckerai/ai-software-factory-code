@@ -11,12 +11,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Requires a disposable Postgres. A card filed before cards that continue
-// a tool card carried its image has none: the migration gives each open
-// retry and successor the image of the nearest card it continues, along
-// the chain of ids the factory derives from that card. An ended card, a
-// card no tool card leads to and a card with its own image keep theirs.
-// A second run changes nothing.
+// Requires a disposable Postgres. The migration gives each open retry and successor of a card
+// filed before images carried the image of the nearest card it continues. An ended card, a card
+// no tool card leads to and a card with its own image keep theirs, and a second run changes nothing.
 func TestToolCardSuccessorsMigrationCarriesTheImage(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("pgx", schematest.DSN(t, "factoryd_tool_card_successors"))

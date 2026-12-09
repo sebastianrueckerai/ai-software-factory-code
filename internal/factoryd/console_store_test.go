@@ -13,10 +13,9 @@ import (
 	"time"
 )
 
-// The go action's hand-over claim: one row per card, so of two racing
-// hands InsertIntakeEvent returns 0 to the second, and the failed
-// filing's release lets the next attempt claim again. Requires a
-// disposable Postgres (FACTORYD_TEST_DATABASE_URL), like TestPGStore.
+// The go action's hand-over claim is one row per card. Of two racing hands the second
+// gets 0, and a failed filing's release lets the next attempt claim again. Needs a disposable
+// Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestPGStoreHandoverClaim(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, intake_events CASCADE`)
@@ -145,12 +144,8 @@ func TestPGStoreBoardTasks(t *testing.T) {
 	}
 }
 
-// A card's liveness is the chain's fact (roadmap 297): a done card is
-// live when the run that carried its pull request went green, a card no
-// run names only while it finished before the chain began recording;
-// the wait itself is the merged card's, which the board holds with its
-// carry row's status as its chain word until the chain poller ends it.
-// Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
+// A card's liveness is the chain's fact. A done card is live when the run that carried its
+// pull request went green, and the merged card waits on the chain poller. Needs a disposable Postgres.
 func TestPGStoreChainLiveness(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, chain_runs CASCADE`)
@@ -233,11 +228,8 @@ func TestPGStoreChainLiveness(t *testing.T) {
 	}
 }
 
-// BoardTasks reads only the repository it is asked for: none of another
-// repository's open cards, however urgent, all of its own — and a card
-// that waits on another repository's card still names its issue, its
-// chips reading the dependency itself, not the other board. Requires a
-// disposable Postgres (FACTORYD_TEST_DATABASE_URL).
+// BoardTasks reads only the repository it is asked for. A card that waits on another
+// repository's card still names its issue and reads the dependency itself. Needs a disposable Postgres.
 func TestPGStoreBoardTasksOfRepository(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events CASCADE`)
@@ -337,11 +329,8 @@ func TestPGStoreBoardDoneOrder(t *testing.T) {
 	}
 }
 
-// Done holds the human lane's ended cards with the agents' ones, in one
-// window and one order: a human card that ended in the last seven days
-// stands where its finish puts it and counts, one that ended before it,
-// an open human card and the chat stay out; the in-memory fakes page the
-// same. Requires FACTORYD_TEST_DATABASE_URL.
+// Done holds the human lane's ended cards with the agents' ones, in one window and one
+// order, and the in-memory fakes page the same. Needs FACTORYD_TEST_DATABASE_URL.
 func TestPGStoreDoneHoldsTheHumanLane(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events CASCADE`)
@@ -398,11 +387,8 @@ func TestPGStoreDoneHoldsTheHumanLane(t *testing.T) {
 	}
 }
 
-// The board pages a project's finished cards by arrival and id: ties on
-// the arrival go by id, each page starts after the card the one before
-// ended with, so cards finishing between two pages neither repeat nor
-// push one off; a page says how many cards are left from it on.
-// Requires FACTORYD_TEST_DATABASE_URL.
+// The board pages a project's finished cards by arrival and id. Ties go by id and each page
+// starts after the last card of the one before, so no card repeats or drops. Needs FACTORYD_TEST_DATABASE_URL.
 func TestPGStoreFinishedPages(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events CASCADE`)
@@ -482,11 +468,8 @@ func TestPGStoreFinishedPages(t *testing.T) {
 	}
 }
 
-// A card's brief and accent land on the task row and read back on the
-// task and the board: the filing stores the why line, the summary, the
-// unchecked mark and the chat's filing, an edit stores a checked brief,
-// and an accent of ""
-// stores NULL, which reads back as "".
+// A card's brief and accent land on the task row and read back on the task and the board.
+// An accent of "" stores NULL, which reads back as "".
 func TestPGStoreBriefAndAccent(t *testing.T) {
 	ctx := context.Background()
 	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events CASCADE`)

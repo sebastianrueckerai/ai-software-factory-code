@@ -70,11 +70,9 @@ func poolFace(t *testing.T, r *rig) (pool poolLine, board, html, snap string) {
 	return d.Status.Pool, boardWords(d), strings.ReplaceAll(rec.Body.String(), "&#39;", "'"), snap
 }
 
-// The project face's pool is one projection the board's HTML, the board's
-// text and the chat's status line read: the three parts drawn against the
-// pool the tree sets, the default's where the file sets none and the
-// file's own money with the default's other parts, overdrawn naming each
-// part past its pool, and an unreadable draw never zero.
+// The project face's pool is one projection that the board's HTML and text and the chat's status
+// line read. It draws the three parts against the pool the tree sets, falls back to the default
+// where the file sets none, names each part past its pool, and never reads an unreadable draw as zero.
 func TestProjectPoolStatus(t *testing.T) {
 	for _, tc := range []struct {
 		name              string
@@ -129,10 +127,8 @@ func poolTool(t *testing.T, r *rig, name string) string {
 	return out
 }
 
-// The settings and policy read-outs carry the project face's pool: 3
-// sessions and EUR 4 drawn of a pool of EUR 10, identically in the
-// settings and policy HTML and in the settings and policy chat reads,
-// with the loaded policy's identity; an unreadable draw stays its own row.
+// The settings and policy read-outs carry the project face's pool identically in the HTML and
+// in the chat reads, with the loaded policy's identity. An unreadable draw stays its own row.
 func TestSettingsPolicyPool(t *testing.T) {
 	r := poolRig(t, &policy.Draw{EUR: 10}, policy.Draw{Sessions: 3, EUR: 4}, nil)
 	ck, _ := r.loggedIn(t)
@@ -188,10 +184,9 @@ func TestSettingsPolicyPool(t *testing.T) {
 // read-out shows it.
 var poolIdentity = regexp.MustCompile(`policy version \d+ \(commit [0-9a-f]{7,}\)`)
 
-// The settings page stays read-only on the pool: it links the loaded
-// version's project file, offers no pool input or write, and a read
-// never moves the policy in force. The status panel's Reset restarts the
-// pool's count and writes no pool.
+// The settings page stays read-only on the pool. It links the loaded version's project file,
+// offers no pool input or write, and a read never moves the policy in force. The status
+// panel's Reset restarts the pool's count and writes no pool.
 func TestSettingsPoolVersion(t *testing.T) {
 	r := poolRig(t, &policy.Draw{EUR: 10}, policy.Draw{EUR: 3}, nil)
 	ck, _ := r.loggedIn(t)
@@ -255,16 +250,9 @@ func poolWritesRig(t *testing.T, pool string) (*rig, *infraFake) {
 	return r, infra
 }
 
-// TestPoolPolicyWrite covers the landed write on the writes rig: the set
-// replaces only escalation.pool.eur of the project file, keeping the
-// file's comments, the pool's other parts and every other line; a top-up
-// corrected to the file as it now is grows the file's own money; a file
-// with no escalation block gets one, its pool and its money; each change
-// is one commit, one pull request, one merge, one reload after it, and
-// the check sees the candidate. Every refusal writes nothing: a malformed
-// amount (400), a candidate the loader refuses (422), a project the
-// policy does not hold, a file the pool cannot read, a top-up of money
-// the file does not set, a stale source and a change of nothing (409).
+// The pool write on the writes rig replaces only escalation.pool.eur of the project file and
+// keeps its comments and other lines. Each change is one commit, pull request, merge and reload
+// with the check on the candidate, and every refusal (400, 409, 422) writes nothing.
 func TestPoolPolicyWrite(t *testing.T) {
 	r, infra := poolWritesRig(t, "10")
 	next := 12.0
@@ -487,12 +475,9 @@ func TestPoolPolicyWrite(t *testing.T) {
 	}
 }
 
-// TestPoolChangeAudit covers the pool_changed row: exactly one row per
-// change, naming the member who confirmed it as the actor — a change
-// carries no actor of its own, so none a model names is ever taken — the
-// action, the pool in force and after it, the amount the member
-// confirmed, the reason, and the pull request namespaced by the
-// configuration repository, at the store's own time.
+// A pool change writes exactly one pool_changed row. It names the human who confirmed the
+// change as the actor, never one a model names, with the action, the pool before and after,
+// the amount, the reason and the namespaced pull request, at the store's own time.
 func TestPoolChangeAudit(t *testing.T) {
 	r, infra := poolWritesRig(t, "10")
 	next := 12.0
@@ -535,15 +520,9 @@ func TestPoolChangeAudit(t *testing.T) {
 	}
 }
 
-// TestPoolPolicyFailure covers the partial failures, one row each: a
-// merge Forgejo refuses leaves the pull request open and nothing
-// recorded; a reload whose acknowledgement is not activation — the
-// loader answers late, the policy in force still holding the old pool,
-// or it fails — answers that the ceiling is not yet in force, its row
-// written and the merged pull request named, never active while
-// unloaded; a pool_changed row the store refuses after the merge is the
-// one partial failure that names the already-merged pull request and the
-// missing row to write by hand, and the change is never repeated.
+// The partial failures write one row each. A merge Forgejo refuses leaves the pull request
+// open and records nothing, and a reload that does not activate says the ceiling is not yet in
+// force. A row the store refuses after the merge names the merged pull request and is never repeated.
 func TestPoolPolicyFailure(t *testing.T) {
 	const unloaded = "The pool change is merged as sf/infra#12, but the policy in force still holds the pool of demo-app at 10.00 EUR: " +
 		"the loader picks the merge up on its next poll. The change is recorded, and the pool stays 10.00 EUR until the policy holds 12.00 EUR."
@@ -621,15 +600,9 @@ func TestPoolPolicyFailure(t *testing.T) {
 	}
 }
 
-// TestPoolProposalDisplay covers the pool proposal's typed preview, live
-// and restored: the stream's proposal event and GET /chat's proposal
-// state carry the same safe display fields — the action, the suggested
-// replacement or increment, the captured allowance, the ceiling the
-// change would stand at and the fixed reason, whole cents — and never
-// the capture's source. A generic proposal's shape changes none, and
-// the captured allowance stands across a reload's current-policy move:
-// the member's corrected press previews its ceiling against what the
-// row holds, not the policy in force.
+// The pool proposal's typed preview, live and restored, carries the same safe display fields in
+// the stream and in the chat state, and never the capture's source. The captured allowance
+// stands across a reload's current-policy move, and a generic proposal's shape changes none.
 func TestPoolProposalDisplay(t *testing.T) {
 	r, g, _ := poolChatRig(t, 10, 3)
 	instructed(t, r.chat, "sf/code", "sebastian", "new_card", "escalate")

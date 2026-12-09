@@ -7,10 +7,9 @@ import (
 	"testing"
 )
 
-// The dev-server recordings made while the workflow still read the change
-// ids older than cases hold the marker of each of them read at a run's
-// start, and each replays on today's code, which reads none of them: the
-// replay skips the marker of a call that is gone.
+// Dev-server recordings made while the workflow still read the change ids older than cases hold
+// a marker for each of them. Each replays on today's code, which skips the marker of a call
+// that is gone.
 func TestWorkflowReplaysHistoriesHoldingTheMarkersOfRemovedChanges(t *testing.T) {
 	lazy := []string{"checkin-answer", "conflict-fact", "stopped-parent", "verified-head"}
 	var atStart []string

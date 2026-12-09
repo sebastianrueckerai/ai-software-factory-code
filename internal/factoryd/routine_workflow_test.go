@@ -52,10 +52,8 @@ func TestRoutineRunWorkflowCallsTheRunOnce(t *testing.T) {
 	}
 }
 
-// A run whose activity fails for good leaves its row failed, with the
-// error's words as its note, and the workflow fails: a terminal error
-// before the run began gets the run a row, a run that filed its card keeps
-// it.
+// A run whose activity fails for good leaves its row failed with the error's
+// words as its note, and the workflow fails. A run that filed its card keeps it.
 func TestRoutineRunWorkflowRecordsAFailedRun(t *testing.T) {
 	r, store, _, _ := routineRunner(t, routineTree(t))
 	run := func(in RoutineRunInput, failure error) error {
@@ -174,9 +172,8 @@ func TestStartRoutineRunIsKeyedOnTheDueTime(t *testing.T) {
 	}
 }
 
-// Temporal compiles a cron into calendars and never describes it back:
-// List reads back what Create and Update wrote, the cron included, and
-// an Update keeps a pause someone set in Temporal's UI and restores the
+// Temporal never describes a cron back, so List reads back what Create and
+// Update wrote. An Update keeps a pause set in Temporal's UI and restores the
 // overlap policy.
 func TestTemporalSchedulesReadBackWhatTheyWrote(t *testing.T) {
 	ctx := context.Background()

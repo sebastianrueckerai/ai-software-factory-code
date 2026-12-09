@@ -17,10 +17,8 @@ import (
 // merge and criteria rigs and rungRig's record and liveCase helpers it
 // shares with the round tests moved before it into helpers_2e_test.go.
 
-// The human's approve_merge on a merge case whose head h2 has green checks
-// runs the console's work once, and the request's decision ends the case:
-// resolved by the human on rung 3 with the action approve_merge, and the
-// answer's own step, resolved, names it.
+// The human's approve_merge on a merge case whose head has green checks runs the console's work
+// once. The case resolves on rung 3 with the action approve_merge, and the answer's step names it.
 func TestApproveMergeAtRung3WithGreenChecksRunsAndResolves(t *testing.T) {
 	g, stub, _ := mergeRig(t, "success")
 	c := g.liveCase(t, CaseMergeApproval)
@@ -88,12 +86,9 @@ func TestApproveMergeAtRung2NeedsTheGates(t *testing.T) {
 	}
 }
 
-// criteriaRig is the rung rig helpers_2e_test.go holds for these tests.
-//
-// A done plan's criteria request is answered through Act (the ended-card
-// check lets the criteria's actions and the restart through): a verdict keeps
-// the case open where it stands; a grant and a confirmation each resolve it
-// under their own name; restart_plan resolves it too.
+// A done plan's criteria request is answered through Act. A verdict keeps the case open, a grant
+// and a confirmation each resolve it, and restart_plan resolves it too. criteriaRig is the rung
+// rig helpers_2e_test.go holds.
 func TestCriteriaActionsRunOnADonePlansCase(t *testing.T) {
 	for _, tc := range []struct {
 		action  string
@@ -130,12 +125,9 @@ func TestCriteriaActionsRunOnADonePlansCase(t *testing.T) {
 	}
 }
 
-// Settling a plan's criteria by word is a human's act, on every path. At
-// autonomous, where rung 2's answers run and propose nothing, its waiver,
-// denial and confirmation through Act are each refused, naming the grant
-// and the hand-up, and run no work; the store refuses the project agent's denial of a
-// criteria request too. The human's press takes each, and rung 2's grant,
-// which waives nothing, runs.
+// Settling a plan's criteria by word is a human's act. At autonomous the waiver, denial and
+// confirmation through Act are each refused and run no work, and the store refuses the project
+// agent's denial. The human's press takes each, and rung 2's grant, which waives nothing, runs.
 func TestRung2SettlesNoCriteriaByWord(t *testing.T) {
 	const want = "settling a plan's criteria by word is the human's: take `grant_criteria` for one more bounded card, or hand the case up (`hand_up`) with `answer_criteria` (waive) or `confirm_criteria` as the recommendation"
 	words := []struct {
@@ -187,10 +179,9 @@ func TestRung2SettlesNoCriteriaByWord(t *testing.T) {
 	})
 }
 
-// A merge case is about one head (#1091). The red head's case refuses the
-// approval; once the branch moves, the new head's request withdraws the old
-// case and opens its own, whose green head takes the approval, while the old
-// case, withdrawn, takes none.
+// A merge case is about one head. The red head's case refuses the approval. Once the branch
+// moves, the new head's request withdraws the old case and opens its own, whose green head
+// takes the approval, while the withdrawn case takes none.
 func TestAMergeCaseIsAboutOneHead(t *testing.T) {
 	g, stub, _ := mergeRig(t, "failure")
 	ctx := context.Background()
@@ -222,12 +213,9 @@ func TestAMergeCaseIsAboutOneHead(t *testing.T) {
 	}
 }
 
-// One send: a session cap answered with handover (model same), a room of
-// 1 beside it and a note is one Act call: one pool card_extended row on
-// rung 3, the case resolved with handover, the note on the step. Before
-// its first session the medium card's session's worth is 5 minutes and
-// the 0.30 EUR opening; its 3 starts, 10 minutes and 4.60 EUR hold 2, so
-// the room of 1 adds 5 minutes alone.
+// One Act call answers a session cap with handover, a room and a note. It writes one pool
+// card_extended row on rung 3, resolves the case with handover and puts the note on the step.
+// The room of one adds five minutes alone, not cost.
 func TestOneSendCarriesTheDecisionTheRoomAndTheNote(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.atAutonomy(policy.AutonomyManual)
@@ -290,13 +278,9 @@ func TestSetDependencyResolvesTheDependencyCase(t *testing.T) {
 	}
 }
 
-// Rung 2's approve_merge at full auto on a merge approval of class
-// migration is refused through Act, on the policy version the class came
-// from: the case's facts carry the human classes of the pinned version, a
-// version that marks migration, while the live policy no longer marks it.
-// The request opens the case at rung 0, the case-wake pass hands it to
-// rung 2, and rung 2's hand-up faces it: at the human with rung 2's
-// finding, one poke, and the card still in review.
+// Rung 2's approve_merge at full auto on a migration merge approval is refused through Act, on
+// the policy version the class came from. The case's facts carry the pinned version's human
+// classes, and rung 2's hand-up faces the case at the human with one poke.
 func TestRung2ApproveOfAMigrationMergeIsRefusedOnThePinnedPolicy(t *testing.T) {
 	g := newRungRig(t, "success")
 	ctx := context.Background()
@@ -355,10 +339,9 @@ func TestRung2ApproveOfAMigrationMergeIsRefusedOnThePinnedPolicy(t *testing.T) {
 	}
 }
 
-// Rung 2 approves a head once. Its approve_merge of h2 on case 1 decided
-// the request, Forgejo refused the merge, and the request's reopening
-// opens case 2 for the same head, where rung 2's approve_merge is refused
-// naming case 1 and what fits, while the human's approve passes.
+// Rung 2 approves a head once. After Forgejo refuses the merge and the request reopens as a new
+// case for the same head, rung 2's approve_merge is refused naming the first case and what
+// fits, while the human's approve passes.
 func TestRung2ApprovesAHeadOnce(t *testing.T) {
 	g, stub, _ := mergeRig(t, "success")
 	g.record(t, EventGateAudit, map[string]any{"commit": "h2", "ran": true})
@@ -388,12 +371,9 @@ func TestRung2ApprovesAHeadOnce(t *testing.T) {
 	}
 }
 
-// A pinned policy version that cannot be read stops no answer: the case's
-// facts name the failed read in Partial, the version once and the error's
-// own message scrubbed, rung 2's approve_merge is refused with that state
-// and the hand-up, the human's approve and deny at rung 3 each end their
-// case, and rung 2's deny_merge is not refused. Version 9 does not exist;
-// reading version 10 fails.
+// A pinned policy version that cannot be read stops no answer. The case's facts name the failed
+// read in Partial, rung 2's approve_merge is refused with that state, and the human's approve
+// and deny end their case. Rung 2's deny_merge is not refused.
 func TestAnUnreadablePinnedPolicyRefusesRung2ApproveAndLeavesTheHumanTheirs(t *testing.T) {
 	g := newRungRig(t, "success")
 	g.r.Scrub = redact.New()

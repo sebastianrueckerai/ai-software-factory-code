@@ -82,12 +82,9 @@ func faceOf(t *testing.T, r *AcceptanceRig, ck *http.Cookie, id string) string {
 	return body[from : at+to+len("</article>")]
 }
 
-// TestPlainCardsWhisper names the claim: plain cards whisper. Every
-// plain kind of the board's set renders at 60, 79.99 and 80 percent of
-// its budget and the spend stays muted below 80 percent and turns
-// prominent from 80 on — the chat kind alone holds no board card, its
-// absence shown — and the rendered faces land in the artifacts file the
-// plain_cards_whisper judgement reads.
+// Plain cards whisper: every plain kind of the board's set renders at 60, 79.99 and 80 percent of
+// its budget, and the spend stays muted below 80 and turns prominent from 80 on. The chat kind
+// alone holds no board card, and the faces land in the artifacts file the judgement reads.
 func TestPlainCardsWhisper(t *testing.T) {
 	r, _, _ := NewAcceptanceRig(t, false, nil)
 	ck, _ := r.Login(t)
@@ -173,11 +170,9 @@ func TestFaceConformancePinned(t *testing.T) {
 	}
 }
 
-// TestBoundAskClosesOnTheHumansWords pins the chat's bound ask: it is
-// open until the human answers it, and a typed message answers it in
-// words as a press does. The message closes the ask, runs no bound call
-// and leaves the binding dead, so a later press of the bound button runs
-// nothing and lands the factory's row that says why.
+// The chat's bound ask is open until the human answers it, and a typed message answers it in words
+// as a press does: it closes the ask, runs no bound call and leaves the binding dead, so a later
+// press lands the factory's row that says why.
 func TestBoundAskClosesOnTheHumansWords(t *testing.T) {
 	r, _, path := NewAcceptanceRig(t, false, nil)
 	ck, csrf := r.Login(t)

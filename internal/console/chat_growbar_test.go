@@ -6,12 +6,8 @@ import (
 	"testing"
 )
 
-// The chat input's drag bar painted its hover hint — "Drag to size the
-// input; double-click resets it" — over the chevron ::after that is the
-// bar's own affordance, and the 10px bar clipped it into unreadable
-// overlap. The hint is gone; the bar keeps the hover highlight, the
-// drag, the double-click reset and the shared data-tip painting every
-// other quiet control uses.
+// The chat input's drag bar shows no hover hint over its chevron. It keeps the hover
+// highlight, the drag, the double-click reset and the shared data-tip painting.
 func TestChatDragBarHoldsNoHoverHint(t *testing.T) {
 	js, err := os.ReadFile("static/chat.js")
 	if err != nil {

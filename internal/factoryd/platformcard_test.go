@@ -157,14 +157,9 @@ var (
 	firstHappened = "The platform ended the factory's work 3 times between 23 Nov 13:10 UTC and 23 Nov 14:02 UTC."
 )
 
-// Hand-derived: at 15:00 a session death of 25 hours ago lies outside the
-// window, so two deaths in it file nothing. The third, a gate pod of #12,
-// files one card at once, with its issue, on sf/acme: the newest death, a
-// CI job's, hit no card, and the next newest hit #12 of sf/acme. Its face
-// lists the three newest first, each with its day, and #7 of another
-// repository by its repository; its story names the three's span. A
-// second pass files nothing more. Three CI deaths alone file on the
-// configuration repository.
+// Three session deaths inside the window file one card with its issue, on the
+// repository of the newest death that hit a card. Its face lists them newest
+// first, a second pass files nothing and three CI deaths file on the config repo.
 func TestPlatformCardFilesAtThree(t *testing.T) {
 	ctx := context.Background()
 	now := nov(23, 15, 0)
@@ -221,12 +216,9 @@ func TestPlatformCardFilesAtThree(t *testing.T) {
 	}
 }
 
-// A start of the whole cluster, every node the cluster has booting within
-// 10 minutes of the others, explains the sessions it ended: their nodes
-// restarted, or their pods were gone after factoryd's restart. They file no
-// card however many they are. Restarts of one node whose peers stayed up,
-// of every node over more than 10 minutes, or other deaths beside a cold
-// start still file it.
+// A start of the whole cluster, every node booting within 10 minutes of the
+// others, explains the sessions it ended and files no card. Other restarts or
+// deaths beside it still file one.
 func TestPlatformCardLeavesOutAColdStart(t *testing.T) {
 	ctx := context.Background()
 	boots := func(at ...time.Time) []PlatformIncident {
@@ -274,12 +266,9 @@ func TestPlatformCardLeavesOutAColdStart(t *testing.T) {
 	}
 }
 
-// Hand-derived: the open card on sf/acme takes a fourth death, a session
-// of sf/other's #7 at 15:05, on its face, newest first, and its ask knows
-// the new face, while its story still names the three it was filed for:
-// no second card, and the card stays on sf/acme though the newest death
-// hit sf/other. A pass with nothing new writes nothing. Twelve deaths list
-// the ten newest, then the two more.
+// The open card takes a new death on its face and its ask, with no second card
+// and no change of repository. A pass with nothing new writes nothing, and a
+// long list shows the ten newest.
 func TestPlatformCardUpdatesInPlace(t *testing.T) {
 	ctx := context.Background()
 	now := nov(23, 15, 0)
@@ -329,10 +318,8 @@ func TestPlatformCardUpdatesInPlace(t *testing.T) {
 	}
 }
 
-// Hand-derived: a card filed on Friday 20 November at 15:00 for three
-// deaths of that day stays open over the weekend. On Monday at 09:00 the
-// three lie more than 24 hours back, yet the open card's face still lists
-// them, below a CI job's death of Sunday at 10:00.
+// A card filed for three deaths stays open over a weekend. Its face still
+// lists them after they fall out of the 24 hour window.
 func TestPlatformCardKeepsItsDeathsWhileOpen(t *testing.T) {
 	ctx := context.Background()
 	now := nov(20, 15, 0)
@@ -357,13 +344,8 @@ func TestPlatformCardKeepsItsDeathsWhileOpen(t *testing.T) {
 	}
 }
 
-// Hand-derived: the card filed at 15:00 for three deaths takes a fourth at
-// 15:05 and closes at 15:10. The same four file nothing again, and neither
-// does a death at 15:10, the close itself, beside two later ones. The
-// third death after the close, at 15:50, files a new card, on sf/acme,
-// whose face lists the three later deaths alone. A day later, after one
-// more death, the new card's window reaches back past the close, and its
-// face lists its own four.
+// After a close the same deaths file nothing again. The third death after the
+// close files a new card whose face lists the later deaths alone.
 func TestPlatformCardAfterACloseCountsNewDeathsOnly(t *testing.T) {
 	ctx := context.Background()
 	now := nov(23, 15, 0)
@@ -428,11 +410,9 @@ func TestPlatformCardAfterACloseCountsNewDeathsOnly(t *testing.T) {
 	}
 }
 
-// Hand-derived: the store fails the card's row after its issue #1 stands
-// on sf/acme. A fourth death lands before the next pass, which takes on
-// issue #1 and files no second issue: when the death is a CI job's, and
-// when it hit sf/other's #7, which makes sf/other the newest death's
-// repository.
+// When the store fails the card's row after its issue stands, the next pass
+// takes on that issue and files no second one, whichever repository the newest
+// death hit.
 func TestPlatformCardTakesOnItsStrandedIssue(t *testing.T) {
 	for name, fourth := range map[string]PodDeath{
 		"a CI job":           ciDeath("ci-job-43", nov(23, 14, 30), RuleGuardKill, "sf-2"),
@@ -463,11 +443,8 @@ func TestPlatformCardTakesOnItsStrandedIssue(t *testing.T) {
 	}
 }
 
-// Hand-derived: the three deaths hit sf/acme's #12, newest, and sf/other's
-// #7, so the filing searches sf/acme, sf/other and the configuration
-// repository for a stranded issue. A repository that answers 500 is
-// passed over: with sf/other down the card files on sf/acme, with sf/acme
-// down on sf/other. With all three down the pass fails and files nothing.
+// The filing searches each repository for a stranded issue and passes over one
+// that answers 500. With all of them down the pass fails and files nothing.
 func TestPlatformCardFilesPastAnUnreadableRepository(t *testing.T) {
 	for _, c := range []struct {
 		down []string
@@ -592,12 +569,8 @@ func sevenSessions() []time.Time {
 	return out
 }
 
-// Hand-derived: the card filed at 14:10 on 23 November for deaths at 13:50,
-// 13:58 and 14:02 closes once 24 hours have passed since the newest death,
-// 14:02, which is 14:02 on 24 November, and 3 sessions have started after
-// it. Of nine session starts, those at 13:59 and at 14:02 itself do not
-// count, so 7 do. At 14:01 on the 24th the day is not over; with 2 starts
-// after 14:02 the factory has not shown the platform answers.
+// A card closes once 24 hours have passed since the newest death and 3
+// sessions have started after it. Starts at or before the death do not count.
 func TestPlatformCardClosesAfterAQuietDay(t *testing.T) {
 	ctx := context.Background()
 	const sentence = "No platform death since 23 November at 14:02 UTC, while 7 sessions started, so the card closes."
@@ -639,10 +612,8 @@ func TestPlatformCardClosesAfterAQuietDay(t *testing.T) {
 	})
 }
 
-// Hand-derived: the card before the open one closed itself after a quiet
-// day, so a burst that came back after it stays with the human: the open
-// card is still waiting after a quiet day with 7 sessions, and no row
-// withdraws its ask.
+// A burst that returns after a card closed itself on a quiet day stays with
+// the human. The open card is not closed and no row withdraws its ask.
 func TestAPlatformCardAfterAQuietCloseStaysWithTheHuman(t *testing.T) {
 	ctx := context.Background()
 	w, store, _, now := quietRig(t, sevenSessions()...)

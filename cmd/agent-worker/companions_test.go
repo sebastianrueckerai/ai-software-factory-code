@@ -10,10 +10,8 @@ import (
 	"testing"
 )
 
-// With COMPANIONS set the clone container also clones each companion,
-// every file of it, into ws/companions/<name>; a companion that cannot be
-// cloned leaves the task repository's clone intact and records why, for
-// the brief.
+// With COMPANIONS set the clone container also clones each companion into ws/companions/<name>.
+// A companion that cannot be cloned leaves the task repository's clone intact and records why.
 func TestCloneModeClonesTheCompanions(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")

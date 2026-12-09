@@ -1564,10 +1564,8 @@ func TestBadPaths(t *testing.T) {
 	}
 }
 
-// A page whose first item does not fit shows it anyway: before, a directory
-// whose one declaration sat under a 4,000-byte path printed "most used,
-// 1-0 of 1" and a Next line back to item 1, and uses did the same. Here
-// each page holds one of the two.
+// A page whose first item does not fit shows it anyway, rather than printing an empty page
+// and a Next line back to item 1. This holds for most used and for uses, one item each.
 func TestPageShowsItsFirstItem(t *testing.T) {
 	long := strings.Repeat("l", 3990) + "/x.go"
 	x := Build(t.Context(), mem(long, "package x\n\nfunc F() {}\n\nfunc G() { F() }\n"))

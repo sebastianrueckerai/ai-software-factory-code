@@ -67,12 +67,9 @@ type passSeen struct {
 	err  error
 }
 
-// A run that blocks past its bound is cancelled by its context at the
-// bound, logged with its name and the time over, and sets
-// factory.pass.late to 1. The next run ends at once, within the bound,
-// and sets it back to 0. Each run reads the gauge as it starts: the run
-// before it has ended by then. The cut run's error is its deadline, which
-// the two bound lines already say, so it logs no third line.
+// A run that blocks past its bound is cancelled at the bound, logged with its name and the time
+// over, and sets factory.pass.late to 1. The next run ends at once, within the bound, and sets it
+// back to 0. The cut run's error is its deadline, so it logs no third line.
 func TestPassLoopBoundsARunAndFlagsIt(t *testing.T) {
 	p, reader := latePasses(t)
 	var logs lockedBuffer
@@ -125,9 +122,8 @@ func TestPassLoopBoundsARunAndFlagsIt(t *testing.T) {
 	}
 }
 
-// Ages names every pass from its start. heal hangs on a call that ignores
-// its context: it reads late at its bound while it hangs, ages from its
-// start, and stale keeps its cadence beside it, ageing from its newest
+// Ages names every pass from its start. heal hangs on a call that ignores its context, so it reads
+// late at its bound and ages from its start, while stale keeps its cadence and ages from its newest
 // end. heal is never let go, so no line of its lands in a later test.
 func TestPassesAgesNameEveryPass(t *testing.T) {
 	p, reader := latePasses(t)

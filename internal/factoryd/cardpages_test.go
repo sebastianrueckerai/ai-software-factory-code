@@ -63,11 +63,9 @@ func TestAFactslessPlanCaseSortsInItsKeysRevision(t *testing.T) {
 	}
 }
 
-// A plan case whose facts name no revision and no index takes both from
-// its state key and its ask's place among its revision's questions, with
-// that question's choices; a question's case whose ask matches none asks
-// the revision's first open question, and one whose revision is not the
-// request's stays as it is.
+// A plan case whose facts name no revision and no index takes both from its
+// state key and its ask's place among the questions. An ask that matches none
+// takes the first open question.
 func TestAFactslessPlanCaseTakesItsQuestionsSlot(t *testing.T) {
 	r := &Request{ApprovalRequest: ApprovalRequest{Kind: ApprovalPlan}, PlanSpec: PlanSpec{Revision: 2},
 		PlanQuestions: []PlanQuestion{{Text: "Which store?", Choices: []string{"Postgres", "SQLite"}, Recommended: "Postgres"}, {Text: "Who may read  the feed?"}}}
@@ -94,10 +92,9 @@ func TestAFactslessPlanCaseTakesItsQuestionsSlot(t *testing.T) {
 	}
 }
 
-// The merge request of the successor that carries the integration card's
-// key shows the plan's promises with their standing rows on the
-// plan-filed integration card, as the card's own request does, and its
-// human promise with no verdict holds the merge.
+// The merge request of a successor that carries the integration card's key
+// shows the plan's promises with their standing rows, and a human promise with
+// no verdict holds the merge.
 func TestMergeRowsOfASuccessorOfTheIntegrationCard(t *testing.T) {
 	plan, _ := json.Marshal(Plan{Criteria: []PlanCriterion{
 		{ID: "c1", Kind: "test", Claim: "a link is stored", Inputs: "POST /api/links", Expected: "201"},

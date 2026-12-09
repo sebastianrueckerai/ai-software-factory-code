@@ -217,12 +217,8 @@ func TestCapResetWakeFailureStillResets(t *testing.T) {
 	equal(t, "the resets", caps.calls, []capCall{{"day", "", "alice", 0}})
 }
 
-// A press names the newest reset of its cap its panel showed. A second
-// press on the same view, from another tab, finds the first one: a 409
-// says who reset the count and when, its press refreshes the board, and
-// nothing is written or woken; a press that saw the first passes. Without
-// htmx the 409 stands alone. A project's line names its count, dated when
-// the reset was on another day; a form that names no reset is a 400.
+// A press names the newest reset of its cap its panel showed. A second press on the same view
+// finds the first: a 409 says who reset the count and when, and nothing is written or woken.
 func TestCapResetOnANewerReset(t *testing.T) {
 	r, caps, wakes := capRig(t)
 	r.c.clock = func() time.Time { return time.Date(2026, 11, 20, 16, 0, 0, 0, time.UTC) }

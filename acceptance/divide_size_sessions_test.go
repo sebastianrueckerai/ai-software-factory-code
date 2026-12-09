@@ -7,14 +7,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 )
 
-// TestDivideConquerSizeBounds proves panel 1 twice: once over the
-// scripted Figures port, once over a real PostgreSQL store wired as the
-// console's port and seeded through the gate reading's own fact payload.
-// A card that crossed on two heads counts once, a retried head keeps one
-// row, a reading at exactly the bound does not cross, and another gate's,
-// another repository's and out-of-window readings stay out. Readings
-// without a bound, without a size key or of an unsized card measure
-// nothing, and the page words each hole apart from a measured zero.
+// Panel 1, over the scripted Figures port and a real PostgreSQL store. A card that
+// crossed on two heads counts once, and a reading at exactly the bound does not
+// cross. Readings without a bound or size measure nothing, worded apart from zero.
 func TestDivideConquerSizeBounds(t *testing.T) {
 	const name = "cards over size bound"
 	rig := newDivideRig(t, &accFigures{report: accPanelsReport()})
@@ -85,16 +80,9 @@ func TestDivideConquerSizeBounds(t *testing.T) {
 	holds(t, panel(t, rig.pageQuery(accSpan(accDay(100), accDay(106))), name), []string{">— · target 0<", "0 readings · 0 measured"}, []string{">0 · target 0<"})
 }
 
-// TestDivideConquerSessions proves panels 2 and 3 twice: the scripted
-// port first, then a real store seeded through the sessions' own fact
-// payloads. The small cards hold one and three distinct starts — the one
-// began before the window — a retried start keeps one row, the medium
-// card holds two, and a card no reading covers sits the averages out.
-// The ends count the window's terminal results: a reattached end is one
-// end, a never-started attempt's and a platform death's are none, and an
-// end at the window's exclusive end falls outside it. The real exported
-// session producer runs over the seeded store at the last: its reattached
-// replay adds neither a session nor a terminal end.
+// Panels 2 and 3, over the scripted port and over a real store. Starts count once
+// per retry, and cards no reading covers sit the averages out. The ends count the
+// window's terminal results, and the real session producer's replay adds none.
 func TestDivideConquerSessions(t *testing.T) {
 	rig := newDivideRig(t, &accFigures{report: accPanelsReport()})
 	holds(t, rig.page(), []string{

@@ -124,14 +124,9 @@ func TestSettingsPage(t *testing.T) {
 	}
 }
 
-// Roadmap 257: the projects page and its tool show each environment of a
-// factory project with the Ready condition of its Flux Kustomization:
-// ready, not ready with Flux's message once Flux applied it (even when the
-// deploy branch has since lost its path), not deployed yet while Flux never
-// applied it (no green build wrote its path, or Flux's message), no
-// Kustomization before Flux has one, and unreadable when the read fails. A
-// project registration has not minted has no Kustomization yet and is not
-// read.
+// The projects page and its tool show each environment's deploy state from
+// the Ready condition of its Flux Kustomization: ready, not ready, not
+// deployed yet, no Kustomization, or unreadable when the read fails.
 func TestProjectsShowEachEnvironmentsDeployState(t *testing.T) {
 	r, _, g := newChatRig(t)
 	ck, _ := r.loggedIn(t)
@@ -742,10 +737,9 @@ func (s *statusRig) status(t *testing.T) string {
 var openPull = map[string]any{"number": 12, "state": "open", "merged": false, "html_url": "https://git.example/sf/infra/pulls/12",
 	"user": map[string]any{"login": "sebastian"}}
 
-// Each step's state and detail come from the source section 5's table
-// names: the pull request read with factoryd's config token, the version
-// in force, the project row and main, the merge kept in memory, the
-// registration's last error, and ready_at.
+// Each step's state and detail come from the source the status table names:
+// the pull request, the version in force, the project row and main, the merge,
+// the registration's last error and ready_at.
 func TestStatusStepsFromSources(t *testing.T) {
 	minted := factoryd.Project{Name: "linkshort", Repository: "linkshort/linkshort", Objects: "factory", Agents: "coder", File: true, GitToken: "g"}
 	ready := minted
@@ -903,11 +897,8 @@ func TestFailedFilingDeletesItsBranch(t *testing.T) {
 	}
 }
 
-// A filing deletes only a branch whose head is the commit it made. One
-// that finds branch project-<name> already there, an earlier filing's,
-// commits nothing and leaves it; one whose commit errs after Forgejo made
-// the branch knows no commit of its own, so its undo, reading the branch
-// with the config token, leaves it and says so.
+// A filing deletes only a branch whose head is the commit it made. A branch
+// already there, or one whose commit failed, is left and the undo says so.
 func TestFilingLeavesABranchNotItsOwn(t *testing.T) {
 	r := newRig(t)
 	infra := withInfra(t, r)
@@ -991,11 +982,9 @@ func TestFailedCommitWithAnUnreadableBranch(t *testing.T) {
 	}
 }
 
-// Two filings of one name racing both pass the branch check. The one
-// whose commit lands first opens its pull request; the other's commit is
-// refused, and its undo finds the branch's head is not its commit, so it
-// leaves the branch: the winning filing keeps its branch and its pull
-// request.
+// Two filings of one name racing both pass the branch check. The loser's
+// commit is refused and its undo leaves the branch, so the winner keeps its
+// branch and its pull request.
 func TestRacingFilingsKeepTheWinnersBranch(t *testing.T) {
 	r := newRig(t)
 	infra := withInfra(t, r)
@@ -1035,11 +1024,9 @@ func TestRacingFilingsKeepTheWinnersBranch(t *testing.T) {
 	}
 }
 
-// A filing is several writes as the human, so it starts only on a token
-// that outlasts them (filingTime): one that runs out sooner, though not
-// within the minute every read refreshes at, is refreshed before the
-// first write, and a refresh Forgejo refuses sends the human to /login
-// with nothing written and the session ended.
+// A filing starts only on a token that outlasts its writes. A shorter one is
+// refreshed first, and a refresh Forgejo refuses sends the human to /login
+// with nothing written.
 func TestFilingRefreshesTheSessionFirst(t *testing.T) {
 	r := newRig(t)
 	infra := withInfra(t, r)
@@ -1070,10 +1057,8 @@ func TestFilingRefreshesTheSessionFirst(t *testing.T) {
 	}
 }
 
-// A second filing of the name merges its own pull request: the panel and
-// the Merge button read the pull request the last project_filed event
-// records, by its number, not Forgejo's answer for branch
-// project-linkshort, which may be the first filing's.
+// A second filing of the name merges its own pull request. The panel and the
+// Merge button read the number the last project_filed event records.
 func TestMergeActsOnTheLastFiling(t *testing.T) {
 	s := newStatusRig(t)
 	s.filed(t, 13)

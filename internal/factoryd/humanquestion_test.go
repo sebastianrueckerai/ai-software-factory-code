@@ -33,12 +33,9 @@ func TestTheRaiseRoundsAnUncoveredNeedUpToTheCent(t *testing.T) {
 	}
 }
 
-// Each human card's question asks one line, fills its why and info, says
-// what the factory saw, and offers exactly its answers in order, in the
-// vocabulary's words. It keeps each instant its texts name beside their
-// words in UTC, in the layout the words take: a summer alert's start, a
-// winter stall's and the hold's, and the reset of the month's count on an
-// earlier day.
+// Each human card's question asks one line, fills its why and info, says what the factory
+// saw, and offers exactly its answers in order. Each instant its texts name keeps its UTC
+// words beside it, in the layout the words take.
 func TestHumanCardQuestions(t *testing.T) {
 	did, notNow, factory, noted := QuestionChoice{AnswerDone, "I did it"}, QuestionChoice{AnswerPark, "Not now"},
 		QuestionChoice{AnswerGo, "Have the factory do it"}, QuestionChoice{AnswerNoted, "Noted"}
@@ -164,11 +161,9 @@ func TestEventAlertCardNamesTheJob(t *testing.T) {
 	}
 }
 
-// An event's card says what failed and which fact closes it, by its rule:
-// a refused volume claim names the claim and its events and closes once
-// the claim is bound or gone, a HelmRelease that failed or went back names
-// its status and closes once Flux reads it Ready; the object of any other
-// rule is no Job, so its card names none and stays.
+// An event's card says what failed and which fact closes it: a refused volume claim closes
+// once bound or gone, a failed HelmRelease once Flux reads it Ready. The object of any
+// other rule is no Job, so its card names none and stays.
 func TestEventAlertCardSaysWhatClosesIt(t *testing.T) {
 	const event = "The alert is an event, not a state: SigNoz's resolve only means the rule's window moved on, so this card "
 	for _, tc := range []struct{ alert, object, want string }{
@@ -242,10 +237,9 @@ func TestARoutinesWhyLeadsItsCards(t *testing.T) {
 	}
 }
 
-// The month cap's card after a reset states the whole month, then the
-// count since the reset and the press, which its story names too. Hand-
-// derived at 20 November 15:00 UTC with a cap of 800: the count of 800
-// since sebastian's 14:02 reset, 1700 in all.
+// The month cap's card after a reset states the whole month, then the count since the
+// reset and the press, which its story names too. At a cap of 800 the count since the
+// reset is 800 and the whole month 1700.
 func TestMonthCapCardNamesTheReset(t *testing.T) {
 	now := time.Date(2026, 11, 20, 15, 0, 0, 0, time.UTC)
 	reset := &policy.CapReset{ID: 3, Cap: policy.CapMonth, At: time.Date(2026, 11, 20, 14, 2, 0, 0, time.UTC), Login: "sebastian", BeforeEUR: 900}
@@ -259,10 +253,9 @@ func TestMonthCapCardNamesTheReset(t *testing.T) {
 	}
 }
 
-// LiteLLM's outer guard after a reset: the guard counts the whole month,
-// which the reset does not move, so the card names that cause and the
-// guard's file, not a counter that ran ahead. Hand-derived with a cap of
-// 800: 300 counted since anna's reset of 18 November 09:00, 1500 in all.
+// LiteLLM's outer guard counts the whole month, which a reset does not move, so after a
+// reset its card names that cause and the guard's file, not a counter that ran ahead.
+// At a cap of 800, 300 counted since the reset and 1500 in all.
 func TestOuterGuardCardNamesTheReset(t *testing.T) {
 	now := time.Date(2026, 11, 20, 15, 0, 0, 0, time.UTC)
 	reset := &policy.CapReset{ID: 3, Cap: policy.CapMonth, At: time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC), Login: "anna", BeforeEUR: 1200}
