@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The outbox's sender (roadmap 145) against fake venues and a real store:
@@ -84,13 +83,8 @@ func TestSender(t *testing.T) {
 	}))
 	defer discordAPI.Close()
 
-	dsn := schematest.DSN(t, "sender")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
+	s := pgStore(t, "sender", "")
 	for _, q := range []string{`TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, tasks, events, projects CASCADE`,
 		`DELETE FROM policy_activations`, `DELETE FROM policy_versions`} {
 		if _, err := s.db.ExecContext(ctx, q); err != nil {
@@ -360,11 +354,7 @@ func TestSenderAsk(t *testing.T) {
 	}))
 	defer api.Close()
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "sender_ask"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.db.Close()
+	s := pgStore(t, "sender_ask", "")
 	for _, q := range []string{`TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_proposals, projects CASCADE`,
 		`DELETE FROM policy_activations`, `DELETE FROM policy_versions`} {
 		if _, err := s.db.ExecContext(ctx, q); err != nil {

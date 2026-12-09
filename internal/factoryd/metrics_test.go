@@ -16,7 +16,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -96,16 +95,8 @@ func sums(t *testing.T, reader *sdkmetric.ManualReader, name string) map[string]
 // ci_runs is append-only: the first finished run of a commit carries the
 // push time every later figure reads, so a re-run never rewrites it.
 func TestPGStoreRecordCIRun(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE ci_runs`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE ci_runs`)
 	at := time.Date(2026, 10, 19, 9, 59, 58, 0, time.UTC)
 	if err := s.RecordCIRun(ctx, "sf/ai-software-factory-code", "c62cd2d1", at, 315000); err != nil {
 		t.Fatal(err)
@@ -135,13 +126,8 @@ func TestPGStoreRecordCIRun(t *testing.T) {
 // The merge queue writes the card's merge commit once: the first write
 // stands, so a re-merged pull request never rewrites the delivery fact.
 func TestPGStoreSetTaskMergeCommit(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd", "")
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, finished_at, track) VALUES ('t1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', now(), 'direct')`); err != nil {
 		t.Fatal(err)
@@ -164,13 +150,8 @@ func TestPGStoreSetTaskMergeCommit(t *testing.T) {
 // An unknown task id drops the merge-commit fact with a log line; the
 // re-pass of a card whose commit already stands stays quiet.
 func TestPGStoreSetTaskMergeCommitUnknownTaskLogs(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd", "")
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, finished_at, track) VALUES ('u1', 1, 0, 'done', 'sf/r', 'agent', 'webhook', now(), 'direct')`); err != nil {
 		t.Fatal(err)
@@ -382,11 +363,7 @@ func seedMetricsFigures(t *testing.T, s *PGStore) {
 
 func metricsStore(t *testing.T) *PGStore {
 	t.Helper()
-	s, err := OpenStore(context.Background(), schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
+	s := pgStore(t, "factoryd", "")
 	return s
 }
 

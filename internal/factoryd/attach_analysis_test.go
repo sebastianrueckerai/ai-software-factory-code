@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // AttachAnalysis records the wake turn's findings on the card's open ask
@@ -18,11 +16,7 @@ import (
 // newAskStore opens the store and empties the rows an ask touches.
 func newAskStore(t *testing.T) *PGStore {
 	t.Helper()
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "attach"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.db.Close() })
+	s := pgStore(t, "attach", "")
 	for _, table := range []string{"events", "tasks", "chat_messages", "chat_conversations"} {
 		if _, err := s.db.ExecContext(t.Context(), `TRUNCATE `+table+` CASCADE`); err != nil {
 			t.Fatalf("truncate %s: %v", table, err)

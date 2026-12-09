@@ -11,8 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 type fakeAlerts struct {
@@ -387,16 +385,8 @@ func TestProjectAlertsRecordsARoll(t *testing.T) {
 // The rolls table keeps one row per repository and digest: a second
 // confirmation of the same digest writes nothing, the next digest does.
 func TestPGStoreProjectRolls(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE project_rolls`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE project_rolls`)
 	at := time.Date(2026, 10, 19, 9, 0, 0, 0, time.UTC)
 	if err := s.RecordProjectRoll(ctx, "demo-app/demo-app", "demo-staging", "sha256:aa", "abc1234", at); err != nil {
 		t.Fatal(err)
@@ -483,16 +473,8 @@ func TestProjectAlertsRollShapeAndLiveContext(t *testing.T) {
 // workflow predates the template's commit parameter loses no lead time. A
 // row that has its commit keeps it.
 func TestPGStoreProjectRollCommitRepairs(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE project_rolls`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE project_rolls`)
 	at := time.Date(2026, 10, 19, 9, 0, 0, 0, time.UTC)
 	if err := s.RecordProjectRoll(ctx, "demo-app/demo-app", "demo-staging", "sha256:aa", "", at); err != nil {
 		t.Fatal(err)

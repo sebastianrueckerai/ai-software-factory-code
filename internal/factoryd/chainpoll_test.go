@@ -22,7 +22,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The chain rows, as PGStore keeps them: one per pull request the newest
@@ -993,16 +992,8 @@ func TestChainPollerStallsAPendingHead(t *testing.T) {
 // green is what covers the card. Requires a disposable Postgres
 // (FACTORYD_TEST_DATABASE_URL).
 func TestTheCarryRowCarriesItsVerdict(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	pg, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer pg.db.Close()
-	if _, err := pg.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	pg := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts CASCADE`)
 	chainPolicy := func() policy.Version {
 		return policy.Version{Tree: policy.Tree{Projects: map[string]policy.ProjectConfig{
 			"code": {Repository: codeRepo, Chain: policy.ChainConfig{Requires: []string{"factory/roll"}, Stall: time.Hour}},
@@ -1138,14 +1129,7 @@ func TestTheRefreshReadsOnlyRunsNotYetGreen(t *testing.T) {
 // (FACTORYD_TEST_DATABASE_URL).
 func TestUnsettledChainCommitsOverPostgres(t *testing.T) {
 	ctx := context.Background()
-	pg, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer pg.db.Close()
-	if _, err := pg.db.ExecContext(ctx, `TRUNCATE chain_runs`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	pg := pgStore(t, "factoryd", `TRUNCATE chain_runs`)
 	for _, row := range []struct {
 		repo   string
 		pr     int64
@@ -1176,14 +1160,7 @@ func TestUnsettledChainCommitsOverPostgres(t *testing.T) {
 // Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestChainRowsKeepTheForgesRunNumber(t *testing.T) {
 	ctx := context.Background()
-	pg, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer pg.db.Close()
-	if _, err := pg.db.ExecContext(ctx, `TRUNCATE chain_runs`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	pg := pgStore(t, "factoryd", `TRUNCATE chain_runs`)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -1229,14 +1206,7 @@ func numbered(from, to int64) []map[string]any {
 // (FACTORYD_TEST_DATABASE_URL).
 func TestTheStoreListsAndSetsUnmappedChainRuns(t *testing.T) {
 	ctx := context.Background()
-	pg, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer pg.db.Close()
-	if _, err := pg.db.ExecContext(ctx, `TRUNCATE chain_runs`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	pg := pgStore(t, "factoryd", `TRUNCATE chain_runs`)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -1510,14 +1480,7 @@ func TestAGreenRunBehindAWaitingOneCoversTheCardsBeforeIt(t *testing.T) {
 // (FACTORYD_TEST_DATABASE_URL).
 func TestTheGreenRowOverPostgres(t *testing.T) {
 	ctx := context.Background()
-	pg, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer pg.db.Close()
-	if _, err := pg.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	pg := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts CASCADE`)
 	if err := pg.CreateTask(ctx, Task{ID: "t-12", Status: "merged", FinishedAt: justNow(), Repository: codeRepo, PRNumber: 12, BudgetEUR: 1, Kind: "agent", Track: "direct"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -2430,14 +2393,7 @@ func TestASupersededHeadClosesTheStallCard(t *testing.T) {
 // (FACTORYD_TEST_DATABASE_URL).
 func TestChainLadderRows(t *testing.T) {
 	ctx := context.Background()
-	pg, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer pg.db.Close()
-	if _, err := pg.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	pg := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts CASCADE`)
 	ladder := func(sha string) ChainLadder {
 		t.Helper()
 		l, err := pg.ChainLadder(ctx, demoRepo, sha)
@@ -2550,14 +2506,7 @@ func TestChainLadderRows(t *testing.T) {
 // Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestChainHeldIssues(t *testing.T) {
 	ctx := context.Background()
-	pg, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer pg.db.Close()
-	if _, err := pg.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	pg := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, chain_runs, alerts CASCADE`)
 	now := time.Now()
 	for _, c := range []Task{
 		{ID: "t-green", PRNumber: 1, IssueNumber: 11, Status: "merged", Track: "direct"},

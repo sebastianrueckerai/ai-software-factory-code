@@ -11,16 +11,11 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func chatStore(t *testing.T) *PGStore {
 	t.Helper()
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_chat"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.db.Close() })
+	s := pgStore(t, "factoryd_chat", "")
 	s.SetSealKey([]byte("0123456789abcdef0123456789abcdef"))
 	if _, err := s.db.ExecContext(t.Context(), `TRUNCATE tasks, chat_messages, chat_attachments, chat_conversations, chat_proposals, chat_seen, ledger, events, audit, cap_resets CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)

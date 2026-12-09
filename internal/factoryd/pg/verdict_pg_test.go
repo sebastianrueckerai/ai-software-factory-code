@@ -6,24 +6,14 @@ import (
 	"errors"
 	"slices"
 	"testing"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The criteria verdict rows and the plan catches round-trip through
 // Postgres: the upsert keeps a source's other rows, the approver's row
 // stands beside the review's, and the catches dedupe on their key.
 func TestPGStoreCriteriaVerdictsAndCatches(t *testing.T) {
-	dsn := schematest.DSN(t, "pg")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.DB().Close()
-	if _, err := s.DB().ExecContext(ctx, `TRUNCATE tasks, criteria_verdicts, plan_catches CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "pg", `TRUNCATE tasks, criteria_verdicts, plan_catches CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t1", Kind: "agent", Status: "queued", Objective: "x", Repository: "sf/r", IssueNumber: 1, Track: "direct"}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -129,16 +119,8 @@ func TestPGStoreCriteriaVerdictsAndCatches(t *testing.T) {
 // done, or whose row stands, is refused. Two plan_closed rows of one plan
 // collapse to one.
 func TestPGStoreClosePlanWithWaivers(t *testing.T) {
-	dsn := schematest.DSN(t, "pg")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.DB().Close()
-	if _, err := s.DB().ExecContext(ctx, `TRUNCATE tasks, criteria_verdicts, events, approval_requests CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "pg", `TRUNCATE tasks, criteria_verdicts, events, approval_requests CASCADE`)
 	for _, id := range []string{"t1", "t2", "t3", "t5"} {
 		if err := s.CreateTask(ctx, Task{ID: id, Kind: "agent", Status: "done", Objective: "x", Repository: "sf/r", IssueNumber: 1, Track: "plan"}); err != nil {
 			t.Fatalf("CreateTask: %v", err)

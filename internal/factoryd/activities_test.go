@@ -40,7 +40,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -4105,11 +4104,7 @@ func TestSessionFundedChecksTheCaps(t *testing.T) {
 // the day's 20, which the first hold takes nearly all of, clamped, and
 // the second cannot fit, refused at the day cap.
 func TestSessionFundedAgreesWithTheGateway(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_floor"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_floor", "")
 	ctx := t.Context()
 	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, holds, ledger, audit CASCADE`); err != nil {
 		t.Fatal(err)
@@ -4180,11 +4175,7 @@ func TestSessionFundedAgreesWithTheGateway(t *testing.T) {
 // (budget.session_floor_frontier_eur), the cheapest call alone beneath it
 // at 0.015360 EUR, not t-rich's opening.
 func TestSessionFundedPricesOnlyTheTasksOwnOpenings(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_own"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_own", "")
 	ctx := t.Context()
 	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, holds, ledger, audit CASCADE`); err != nil {
 		t.Fatal(err)

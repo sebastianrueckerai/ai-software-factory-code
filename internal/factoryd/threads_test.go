@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The threads (roadmap 239): one row per conversation with its title,
@@ -18,11 +17,7 @@ import (
 // lazy inbox; the hard delete's count. Hand-derived from the plan's data
 // model.
 func TestPGStoreChatThreads(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_threads"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_threads", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_proposals, tasks CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -280,11 +275,7 @@ func TestPGStoreChatThreads(t *testing.T) {
 // factory's thread, never a human's current one, and the current flag
 // stays on their thread 1.
 func TestOpenConversationSkipsTheInbox(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_open_inbox"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_open_inbox", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -311,11 +302,7 @@ func TestOpenConversationSkipsTheInbox(t *testing.T) {
 // fails on the check.
 func TestInboxNeverCurrentMigration(t *testing.T) {
 	ctx := t.Context()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_inbox_never_current"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_inbox_never_current", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +332,7 @@ func TestInboxNeverCurrentMigration(t *testing.T) {
 	if n, err := s.CurrentConversation(ctx, repo, login); err != nil || n != 3 {
 		t.Fatalf("the current thread after the migration = %d, %v, want 3", n, err)
 	}
-	_, err = s.db.ExecContext(ctx, inboxCurrent)
+	_, err := s.db.ExecContext(ctx, inboxCurrent)
 	var pe *pgconn.PgError
 	if !errors.As(err, &pe) || pe.ConstraintName != "chat_conversations_inbox_never_current" {
 		t.Fatalf("setting the inbox current = %v, want the check chat_conversations_inbox_never_current", err)
@@ -356,11 +343,7 @@ func TestInboxNeverCurrentMigration(t *testing.T) {
 // operator call after a time is its token projection, and its calls of
 // every purpose sum to its totals (roadmap 239).
 func TestPGStoreThreadSummaryAndTokens(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_thread_tokens"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_thread_tokens", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, audit CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -417,11 +400,7 @@ func TestPGStoreThreadSummaryAndTokens(t *testing.T) {
 // in between wins, the model names a thread once, and the fixed titles of
 // the inbox and a card thread never take a model's.
 func TestPGStoreModelTitle(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_model_title"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_model_title", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, tasks CASCADE`); err != nil {
 		t.Fatal(err)
 	}

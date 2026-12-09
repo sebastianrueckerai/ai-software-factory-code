@@ -20,7 +20,6 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // queueEntry is one row of fakeStore's merge queues.
@@ -210,14 +209,7 @@ func green(string) ChecksResult { return ChecksResult{State: ChecksSuccess} }
 func TestQueueOneAtATime(t *testing.T) {
 	t.Run("store", func(t *testing.T) {
 		ctx := context.Background()
-		s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer s.Close()
-		if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, approval_requests CASCADE`); err != nil {
-			t.Fatal(err)
-		}
+		s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, approval_requests CASCADE`)
 		for id, issue := range map[string]int64{"a1": 101, "a2": 102, "b1": 201, "c9": 109} {
 			repo := "linkshort/linkshort"
 			if id == "b1" {
@@ -2218,14 +2210,7 @@ func TestSyncOverlapFailsOnAnotherNotFound(t *testing.T) {
 
 func TestPGStoreMergeQueuePlaces(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, merge_queue CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, merge_queue CASCADE`)
 	for id, n := range map[string]int64{"a1": 1949, "a2": 1984, "a3": 2098, "b1": 77, "p1": 10, "p2": 11, "fix": 12,
 		"w1": 20, "w2": 21, "fixo": 22, "x1": 30, "r1": 40, "r2": 41, "rev": 42, "fixr": 43} {
 		repo := "sf/code"

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL). A failed
@@ -16,11 +15,7 @@ import (
 // fail are refused and change nothing.
 func TestPGStoreReplacesACardOutsideAPlan(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_retry_direct"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_retry_direct", "")
 	for _, tk := range []Task{
 		{ID: "t-d", Status: "failed", IssueNumber: 5},
 		{ID: "t-w", Status: "waiting-deps", IssueNumber: 6},
@@ -71,11 +66,7 @@ func TestPGStoreReplacesACardOutsideAPlan(t *testing.T) {
 // card that does not wait on a human is not replaced as one.
 func TestPGStoreHandsAPlansCardOver(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_hand_over"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_hand_over", "")
 	for _, tk := range []Task{
 		{ID: "t-plan", Status: "running", IssueNumber: 1, Kind: "agent", Track: policy.TrackPlan, Source: "webhook"},
 		{ID: "t-f", Status: "done", IssueNumber: 4, Kind: "agent", Track: policy.TrackDirect, Source: SourcePlan, Parent: "t-plan", PlanKey: "foundation"},
@@ -129,11 +120,7 @@ func TestPGStoreHandsAPlansCardOver(t *testing.T) {
 // keeps its own row and key.
 func TestPGStoreSuccessorTakesOverTheEdges(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_successor_edges"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_successor_edges", "")
 	for _, tk := range []Task{
 		{ID: "t-plan", Status: "done", IssueNumber: 1, Source: "webhook", Track: policy.TrackPlan},
 		{ID: "t-f", Status: "done", IssueNumber: 4, PlanKey: "foundation"},

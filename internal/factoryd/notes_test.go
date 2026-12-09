@@ -2,19 +2,13 @@ package factoryd
 
 import (
 	"testing"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The scratchpad: empty before its first write; a write carries the hash
 // of what it read, and a second write on the same base refuses and
 // writes nothing (roadmap 239).
 func TestPGStoreNotes(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_notes"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_notes", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_notes`); err != nil {
 		t.Fatal(err)
 	}

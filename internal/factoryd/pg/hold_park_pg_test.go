@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 var holdParkAt = time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
@@ -25,11 +24,7 @@ type holdPark struct {
 func holdParkRig(t *testing.T, name string, bound int, cards ...Task) *holdPark {
 	t.Helper()
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
+	s := pgStore(t, name, "")
 	v := policy.Version{Tree: policy.Tree{Projects: map[string]policy.ProjectConfig{
 		"r": {Repository: "sf/r", WorkInProgress: bound}}}}
 	wf := &fakeWorkflows{}

@@ -16,17 +16,12 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestPGStoreTaskDeps(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_deps"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_deps", "")
 	for _, tk := range []Task{
 		{ID: "t-a", Status: "running", IssueNumber: 5, Track: "direct"},
 		{ID: "t-b", Status: "done", IssueNumber: 3, Track: "direct"},
@@ -883,11 +878,7 @@ func TestRetryRefusedTwice(t *testing.T) {
 // dependents; the plan's cards are those that hold a key.
 func TestPGStoreRetryCard(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_retry"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_retry", "")
 	for _, tk := range []Task{
 		{ID: "t-plan", Status: "done", IssueNumber: 1, Source: "webhook", Track: policy.TrackPlan},
 		{ID: "t-f", Status: "done", IssueNumber: 4, PlanKey: "foundation", Track: "direct"},
@@ -1212,11 +1203,7 @@ func TestHealedCardBackInTheWaitAsksAnew(t *testing.T) {
 // week the board shows finished tasks; one nothing waits on does not.
 func TestPGStoreBoardKeepsABlockingFailedCard(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_retry_board"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_retry_board", "")
 	for _, tk := range []Task{
 		{ID: "t-plan", Status: "done", IssueNumber: 1, Track: "direct"},
 		{ID: "t-a", Status: "failed", IssueNumber: 5, PlanKey: "links", Track: "direct"},
@@ -1346,11 +1333,7 @@ func TestContinuedCardResumesOnTheBranch(t *testing.T) {
 // stays once; the card the cut card delegated keeps its wait.
 func TestMoveDependents(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_move_deps"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_move_deps", "")
 	for _, tk := range []Task{
 		{ID: "p", Status: "queued", IssueNumber: 1, Source: "webhook", Track: policy.TrackPlan},
 		{ID: "c", Status: "running", IssueNumber: 2, Track: policy.TrackDirect, Source: SourcePlan, Parent: "p"},

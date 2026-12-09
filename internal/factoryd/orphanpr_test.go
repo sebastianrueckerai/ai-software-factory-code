@@ -14,7 +14,6 @@ import (
 	"go.temporal.io/sdk/converter"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func activityInto[T any](t *testing.T, val converter.EncodedValue, err error) T {
@@ -64,11 +63,7 @@ func TestFileFactoryPRTaskCreatesCardAndLinksPR(t *testing.T) {
 // limit of 18432 tokens at 1.5e-5 EUR, takes its hold of 0.473088 EUR, and
 // the audit's like call beside it takes one too.
 func TestFactoryPRCardFundsItsGates(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_factory_card"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_factory_card", "")
 	ctx := t.Context()
 	f, _ := fileStub(t)
 	for _, source := range []string{SourceGitHubSync, SourceSchemaCopy, SourceTemplateUpdate, SourceRevert} {

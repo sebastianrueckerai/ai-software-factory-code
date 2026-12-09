@@ -6,7 +6,26 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
+
+// pgStore opens the test database name, closed when the test ends, and
+// runs reset on it first unless reset is empty.
+func pgStore(t *testing.T, name, reset string) *PGStore {
+	t.Helper()
+	s, err := OpenStore(context.Background(), schematest.DSN(t, name))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if reset != "" {
+		if _, err := s.DB().ExecContext(context.Background(), reset); err != nil {
+			t.Fatalf("reset %q: %v", reset, err)
+		}
+	}
+	return s
+}
 
 // A card holds no work slot while its approval waits for a human or it
 // waits on a dependency, and takes it again as it resumes: the approved

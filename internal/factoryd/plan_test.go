@@ -31,7 +31,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 var (
@@ -3129,11 +3128,7 @@ func TestAllChildrenDoneWaitsOnAFailedRevisionRead(t *testing.T) {
 // supersedes the task's earlier one.
 func TestPGStorePlans(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_plans"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_plans", "")
 	if err := s.CreateTask(ctx, Task{ID: "t-plan", Status: "running", Kind: "agent", Repository: "sf/r", BudgetEUR: 1, Track: "plan", IssueNumber: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -3215,11 +3210,7 @@ func TestPGStorePlans(t *testing.T) {
 // come back in order, and a second kind's rows sit beside the first's.
 func TestPGStoreCatches(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_catches"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_catches", "")
 	if err := s.CreateTask(ctx, Task{ID: "t-plan", Status: "running", Kind: "agent", Repository: "sf/r", BudgetEUR: 1, Track: "plan", IssueNumber: 1}); err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // Review m7: migration 0032 on a database in the state before it (the
@@ -14,11 +13,7 @@ import (
 // keeps every minted token and drops the rest.
 func TestMigration0032KeepsTheMintedTokens(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_upgrade"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_upgrade", "")
 	for _, q := range []string{
 		`ALTER TABLE projects ADD COLUMN repository text NOT NULL DEFAULT '', ADD COLUMN merge_rule text NOT NULL DEFAULT 'human',
 			ADD COLUMN notify text[] NOT NULL DEFAULT '{}', ADD COLUMN namespaces text[] NOT NULL DEFAULT '{}',
