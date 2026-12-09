@@ -1218,7 +1218,7 @@ func (g *chatGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer g.mu.Unlock()
 	task := factoryd.ChatTaskID(cmp.Or(g.project, "ai-software-factory-code"), time.Now())
 	if r.Header.Get(gateway.HeaderFactoryPurpose) == policy.PurposeCompact {
-		if r.Header.Get(gateway.HeaderFactoryTask) != task || body["model"] != policy.Small || body["max_tokens"] != float64(2048) {
+		if r.Header.Get(gateway.HeaderFactoryTask) != task || body["model"] != policy.Small || body["max_tokens"] != float64(8192) {
 			g.t.Errorf("compaction call: task %q, body %v: want the cheap alias on %s", r.Header.Get(gateway.HeaderFactoryTask), body, task)
 		}
 		g.compacts = append(g.compacts, body)
@@ -1237,7 +1237,7 @@ func (g *chatGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get(gateway.HeaderFactoryPurpose) == policy.PurposeDigest {
-		if r.Header.Get(gateway.HeaderFactoryTask) != task || body["model"] != policy.Small || body["max_tokens"] != float64(2048) {
+		if r.Header.Get(gateway.HeaderFactoryTask) != task || body["model"] != policy.Small || body["max_tokens"] != float64(8192) {
 			g.t.Errorf("digest call: task %q, body %v: want the cheap alias on %s", r.Header.Get(gateway.HeaderFactoryTask), body, task)
 		}
 		g.digests = append(g.digests, body)

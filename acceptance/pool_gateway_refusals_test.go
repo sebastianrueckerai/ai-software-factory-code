@@ -12,6 +12,7 @@ package acceptance
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -40,10 +41,19 @@ func gwChatBody(t *testing.T) []byte {
 }
 
 // gwBodyBytes is the request's bytes as the gateway counts them: the
-// re-encoded body and the slack its output limit adds.
+// re-encoded body and the slack its output limit adds. For alias small the
+// gateway sets a session's reasoning depth, high, and names the field to
+// LiteLLM, so both count.
 func gwBodyBytes(t *testing.T) int {
 	t.Helper()
-	return len(gwChatBody(t)) + 64
+	fields := maps.Clone(gwChatFields)
+	fields["reasoning_effort"] = json.RawMessage(`"high"`)
+	fields["allowed_openai_params"] = json.RawMessage(`["reasoning_effort"]`)
+	body, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(body) + 64
 }
 
 // gwPrice answers the alias's price for a request of bytes: an input

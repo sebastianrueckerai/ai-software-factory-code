@@ -426,7 +426,11 @@ gateway refuses a client's `thinking` field. It refuses a client's
 `reasoning_effort` and `response_format` the call carries: the aliases
 run with `drop_params`, so a LiteLLM provider config that does not list
 a field drops it unless the call names it, and JSON mode would come back
-as free text. An
+as free text. On the `small` alias the gateway sets `reasoning_effort`
+itself, over what the call sent: `high` for an agent session in a sandbox,
+which codes or explores, and `minimal` for factoryd's own calls, which
+summarise or extract. LiteLLM forwards it to z.ai, and a cut answer's
+`low` rung on `small` thinks at `minimal`. An
 admitted call's answer names the output limit the call got in
 `X-Gateway-Output-Limit`. A reasoning model can think a whole limit
 away, so factoryd's typed calls read why the answer stopped: an answer

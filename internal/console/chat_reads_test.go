@@ -530,6 +530,16 @@ func TestChatFileAskDigests(t *testing.T) {
 	}
 }
 
+// A digest that answers no text, its budget spent thinking, refuses the
+// asked read with the way on, never a label over an empty answer.
+func TestChatAskDigestOfNothingRefuses(t *testing.T) {
+	r, g := newReadsRig(t)
+	g.answers = []string{""}
+	equal(t, "the asked read", reads(t, r, g, "file", `{"ref":"main","path":"README.md","ask":"what is this?"}`), []string{
+		"Refused: The small model answered nothing on README.md at main: ask again, or read the part you need.",
+	})
+}
+
 // The ask rides diff, read_doc and session_step like file's: one digest
 // on the small alias, the labelled answer the tool's result.
 func TestChatAskDigestsTheOtherReads(t *testing.T) {

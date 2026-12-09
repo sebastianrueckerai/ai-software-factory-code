@@ -2714,10 +2714,7 @@ func (t *turn) summarizeAttachment(in toolInput) (string, error) {
 		b = cut
 	}
 	answer, err := t.c.cfg.Operator.Digest(t.r.Context(), t.task, t.threadRef(), cmp.Or(in.Ask, documentDigestAsk), string(b))
-	if err != nil {
-		return "", err
-	}
-	return label + ": " + answer, nil
+	return labelled(label, answer, err)
 }
 
 // cutText is b's first size bytes, ended at a line boundary inside them
@@ -2741,6 +2738,14 @@ func cutText(b []byte, size int) []byte {
 // asked rule.
 func (t *turn) withDigest(label, ask, text string) (string, error) {
 	answer, err := t.c.cfg.Operator.Digest(t.r.Context(), t.task, t.threadRef(), ask, text)
+	return labelled(label, answer, err)
+}
+
+// labelled is a digest's answer under label as a tool returns it.
+func labelled(label, answer string, err error) (string, error) {
+	if errors.Is(err, factoryd.ErrAnsweredNothing) {
+		return "", refuse(http.StatusBadGateway, "The small model answered nothing on "+label+": ask again, or read the part you need.")
+	}
 	if err != nil {
 		return "", err
 	}

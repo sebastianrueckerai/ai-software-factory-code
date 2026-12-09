@@ -66,8 +66,8 @@ func TestAgentDocConsoleEnvelope(t *testing.T) {
 	toolsByID := map[string]bool{"project-agent": true, "research": true}
 	modelByID := map[string]string{"project-agent": policy.Big, "compact": policy.Small, "vision": policy.DefaultChat.VisionModel,
 		"research": policy.Big, "title": policy.Small, "attachment-digest": policy.Small, "read-digest": policy.Small}
-	tokensByID := map[string]int{"project-agent": factoryd.OperatorTokens, "compact": 2048, "vision": factoryd.OperatorTokens,
-		"research": 2048, "title": 200, "attachment-digest": 2048, "read-digest": 2048}
+	tokensByID := map[string]int{"project-agent": factoryd.OperatorTokens, "compact": 8192, "vision": factoryd.OperatorTokens,
+		"research": 2048, "title": 200, "attachment-digest": 8192, "read-digest": 8192}
 	for _, id := range AgentDocConsoleIDs() {
 		t.Run(id, func(t *testing.T) {
 			g := agentdoc.NewGateway(AgentDocConsoleAnswer(id))

@@ -139,8 +139,8 @@ func TestAgentDocDirectEnvelope(t *testing.T) {
 				}
 				return
 			case "digest":
-				if !b.Stream || b.ResponseFormat != "" || b.MaxTokens != 2048 || b.Model != policy.Small {
-					t.Fatalf("the digest streams on the small alias with a 2048-token answer, got %+v", b)
+				if !b.Stream || b.ResponseFormat != "" || b.MaxTokens != 8192 || b.Model != policy.Small {
+					t.Fatalf("the digest streams on the small alias with an 8192-token answer, got %+v", b)
 				}
 				return
 			case "image-look":

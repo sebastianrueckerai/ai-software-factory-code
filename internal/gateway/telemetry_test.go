@@ -225,9 +225,9 @@ func TestGatewaySpansAndMetricsOfAModelCall(t *testing.T) {
 	}
 	for i, want := range []map[string]string{
 		{"task.id": "t1", "project": "sf/demo", "kind": "model", "name": "small", "upstream.status": "200",
-			"hold_eur": "0.13119699999999998", "cost_eur": "0.0125", "over_hold": "false", "deployment": "zai/glm-5.3"},
+			"hold_eur": "0.131268", "cost_eur": "0.0125", "over_hold": "false", "deployment": "zai/glm-5.3"},
 		{"task.id": "t1", "project": "sf/demo", "kind": "model", "name": "small", "upstream.status": "500",
-			"hold_eur": "0.13119699999999998", "cost_eur": "0", "over_hold": "false"},
+			"hold_eur": "0.131268", "cost_eur": "0", "over_hold": "false"},
 	} {
 		call, server := ended[2*i], ended[2*i+1]
 		if call.Name() != "model small" || server.Name() != "POST /v1/chat/completions" {

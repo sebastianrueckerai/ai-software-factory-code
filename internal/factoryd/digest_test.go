@@ -100,7 +100,7 @@ func TestDigestRefusals(t *testing.T) {
 		{`{"task_id":"t-1","path":"/etc/hostname"}`, http.StatusForbidden, "/etc/hostname is outside the workspace"},
 		{`{"task_id":"t-1","path":"old.png"}`, http.StatusConflict, "task t-1's session runs a worker without the workspace read: its next session has it"},
 		{`{"task_id":"t-1","path":"docs/big.md"}`, http.StatusRequestEntityTooLarge,
-			"digest: docs/big.md needs at least 355 parts, at most 19 fit one call: ask about a part of it, found with grep"},
+			"digest: docs/big.md needs at least 409 parts, at most 19 fit one call: ask about a part of it, found with grep"},
 	} {
 		if code, body := e.digest(t, d, tc.in); code != tc.status || body != tc.want {
 			t.Errorf("%s = %d %q, want %d %q", tc.in, code, body, tc.status, tc.want)
@@ -119,7 +119,7 @@ func TestDigestRefusals(t *testing.T) {
 	if code, body := e.digest(t, d, ok); code != http.StatusBadGateway || body != "the small model did not answer on docs/plan.md: ask again shortly" {
 		t.Fatalf("failed = %d %q", code, body)
 	}
-	d.err, d.answer = nil, " \n"
+	d.err = ErrAnsweredNothing
 	if code, body := e.digest(t, d, ok); code != http.StatusBadGateway || body != "the small model answered nothing on docs/plan.md: ask again, or read the part you need" {
 		t.Fatalf("empty = %d %q", code, body)
 	}
@@ -167,7 +167,7 @@ func factsIn(text string) string {
 func TestDigestReadsALongFileInParts(t *testing.T) {
 	e := newLookEnv(t)
 	e.runner.timeline = &Timeline{Objects: &fakeObjectStore{}}
-	d := &fakeDigester{window: 10_000, reply: factsIn}
+	d := &fakeDigester{window: 22_538, reply: factsIn}
 	ask := strings.Repeat("a", 299) + "?"
 	code, body := e.digest(t, d, `{"task_id":"t-1","path":"docs/long.md","ask":"`+ask+`"}`)
 	if code != http.StatusOK || body != `{"calls":6,"text":"docs/long.md: facts: FACT-first FACT-last"}` {
@@ -202,7 +202,7 @@ func TestDigestReadsALongFileInParts(t *testing.T) {
 // cut after a newline in its second half, and the refused call counts as asked, not answered.
 func TestDigestHalvesAPartTheModelRefusesAsTooLong(t *testing.T) {
 	e := newLookEnv(t)
-	d := &fakeDigester{window: 10_000, reply: factsIn, refuseOnce: true}
+	d := &fakeDigester{window: 22_538, reply: factsIn, refuseOnce: true}
 	code, body := e.digest(t, d, `{"task_id":"t-1","path":"docs/long.md","ask":"`+strings.Repeat("a", 299)+`?"}`)
 	if code != http.StatusOK || body != `{"calls":11,"text":"docs/long.md: facts: FACT-first FACT-last"}` || len(d.calls) != 12 {
 		t.Fatalf("digest = %d %s after %d asks", code, body, len(d.calls))
@@ -265,7 +265,7 @@ func TestDigestCountsThePartsItCuts(t *testing.T) {
 	const want = "digest: docs/wide.md needs at least 20 parts, at most 19 fit one call: ask about a part of it, found with grep"
 	for _, tc := range []struct {
 		window, asked int
-	}{{10_000, 0}, {11_000, 1}} {
+	}{{22_538, 0}, {23_538, 1}} {
 		d := &fakeDigester{window: tc.window, answer: "x", refuseOnce: true}
 		code, body := e.digest(t, d, `{"task_id":"t-1","path":"docs/wide.md"}`)
 		if code != http.StatusRequestEntityTooLarge || body != want || len(d.calls) != tc.asked {
@@ -277,7 +277,7 @@ func TestDigestCountsThePartsItCuts(t *testing.T) {
 // A file that fits one call is read in one.
 func TestDigestReadsAShortFileInOneCall(t *testing.T) {
 	e := newLookEnv(t)
-	d := &fakeDigester{answer: "short", window: 10_000}
+	d := &fakeDigester{answer: "short", window: 22_538}
 	code, body := e.digest(t, d, `{"task_id":"t-1","path":"docs/plan.md"}`)
 	if code != http.StatusOK || body != `{"calls":1,"text":"docs/plan.md: short"}` || len(d.calls) != 1 {
 		t.Fatalf("digest = %d %s, calls %d", code, body, len(d.calls))
