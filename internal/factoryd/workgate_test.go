@@ -121,7 +121,8 @@ func TestWorkLockFreedWhenItsConnectionDies(t *testing.T) {
 	// a closed *sql.Conn returns its driver connection to the pool, which
 	// keeps the session: end the sessions that hold the lock, as a crash does
 	if _, err := db.ExecContext(ctx, `SELECT pg_terminate_backend(pid) FROM pg_locks
-		WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid()`); err != nil {
+		WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid()
+		AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`); err != nil {
 		t.Fatal(err)
 	}
 	second, err := AcquireWorkLock(ctx, db, 20*time.Millisecond, func() {})
@@ -152,7 +153,8 @@ func TestWorkLockKeepReportsALostConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(context.Background(), `SELECT pg_terminate_backend(pid) FROM pg_locks
-		WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid()`); err != nil {
+		WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid()
+		AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.Keep(context.Background(), 20*time.Millisecond); err == nil {
