@@ -3860,6 +3860,11 @@ func TestARaiseAtTheSpendLimitFundsTheNextSession(t *testing.T) {
 	if len(face.Answers) == 0 || face.Answers[0].Action != ActExtend {
 		t.Fatalf("answers %+v, want the room first", face.Answers)
 	}
+	reviewed := facts
+	reviewed.ReviewFindings, reviewed.PROpen, reviewed.Head = []string{"r1"}, true, "c1"
+	if a := FaceOf(Case{Kind: CaseBudgetFloor}, reviewed).Answers; len(a) < 2 || a[1].Action != ActReverify || a[1].Variant != variantOverrule {
+		t.Errorf("answers %+v with a review finding open, want the overrule of the review second", a)
+	}
 	res, err := face.Answers[0].Press(facts, nil, "")
 	if room := RoomFor(f, 1, true); err != nil || res.Args["sessions"] != 1 || res.Args["money"] != true || Cents(room.EUR) != 50 || Cents(room.Limit) != 50 {
 		t.Fatalf("the room presses %+v (%v), want a room of 1 that raises the limit by 0.50 EUR and adds 0.50 EUR", res, err)
