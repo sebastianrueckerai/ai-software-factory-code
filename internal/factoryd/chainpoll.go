@@ -530,6 +530,13 @@ type ChainPoller struct {
 // caches below never see two ticks.
 func (p *ChainPoller) Run(ctx context.Context) {
 	p.once()
+	// a stopped poller reports no age: a factoryd handing over its work at
+	// a roll would report a growing one until it exits
+	defer func() {
+		p.pollMu.Lock()
+		clear(p.polled)
+		p.pollMu.Unlock()
+	}()
 	wake := p.wakeChan()
 	if err := p.backfillRunIndexes(ctx); err != nil {
 		log.Printf("chain poller: backfill the forge's run numbers: %v", err)

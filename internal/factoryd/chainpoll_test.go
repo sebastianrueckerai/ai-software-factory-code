@@ -3394,6 +3394,48 @@ func TestThePollAgeGaugeGrowsWhileThePollerIsDead(t *testing.T) {
 	}
 }
 
+// A poller whose run ended, as a factoryd's does when it hands its work to
+// the next at a roll, reports no age: it polls nothing, and a growing age
+// would page for a poller that another factoryd now runs.
+func TestAStoppedPollerReportsNoPollAge(t *testing.T) {
+	f := &chainForgejo{runs: map[string][]map[string]any{codeRepo: {pushRun(61, commitC2, "success")}}}
+	p, _ := newTestPoller(t, f, seedProject(codeRepo))
+	p.Poll = time.Hour
+	reader := sdkmetric.NewManualReader()
+	if err := p.RegisterPollAge(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test")); err != nil {
+		t.Fatal(err)
+	}
+	points := func() int {
+		t.Helper()
+		var rm metricdata.ResourceMetrics
+		if err := reader.Collect(context.Background(), &rm); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, sm := range rm.ScopeMetrics {
+			for _, m := range sm.Metrics {
+				if m.Name == "factory.chain.poll_age" {
+					n += len(m.Data.(metricdata.Gauge[float64]).DataPoints)
+				}
+			}
+		}
+		return n
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { p.Run(ctx); close(done) }()
+	for deadline := time.Now().Add(5 * time.Second); points() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the running poller reported no age")
+		}
+	}
+	cancel()
+	<-done
+	if n := points(); n != 0 {
+		t.Errorf("%d poll_age points after the poller stopped, want none", n)
+	}
+}
+
 // A project file whose chain block cannot run leaves its repository
 // unrecorded, but a card merged before the file broke still alerts
 // after the default stall bound.

@@ -941,6 +941,30 @@ type stepLog struct{ name, log string }
 
 // The finding says main fails a check too only when main fails it the same way.
 // A mismatch between the failing tests or steps, or an unreadable main, gets no note.
+// A gate judges a pull request's head, which Forgejo keeps on the base
+// repository; opening the pull request reads the commit on the agent's fork,
+// where it is before the pull request holds it.
+func TestTheGatesReadTheHeadOnTheBaseRepository(t *testing.T) {
+	fj := &prForgejo{statuses: []string{statusBody("success", [4]string{"success", "pr / check", "", ""})}}
+	r, _, _ := newActivityRunner(t, prTask, fj)
+	if _, err := execActivity(t, r, ActivityWaitChecks, "t1", "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.refuseWip(context.Background(), r.forgejo.Fork(Repo{Owner: "sf", Name: "repo"}), "c2"); err != nil {
+		t.Fatal(err)
+	}
+	var reads []string
+	for _, c := range fj.calls {
+		if strings.Contains(c, "/git/commits/") {
+			reads = append(reads, c)
+		}
+	}
+	want := []string{"GET /api/v1/repos/sf/repo/git/commits/c1", "GET /api/v1/repos/factory-agent/repo/git/commits/c2"}
+	if !slices.Equal(reads, want) {
+		t.Errorf("commit reads %q, want %q", reads, want)
+	}
+}
+
 func TestWaitChecksNamesMainFailureOnWhatFailed(t *testing.T) {
 	gofmt := stepLog{"gofmt", "not gofmt-formatted:\ninternal/a.go\n"}
 	flaky := "--- FAIL: TestFlaky (1.00s)\nFAIL\tgithub.com/x/internal/factoryd\t9.1s\n"
