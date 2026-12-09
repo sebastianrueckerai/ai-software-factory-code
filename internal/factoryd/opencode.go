@@ -67,8 +67,8 @@ type Opencode struct {
 	Budget   TokenBudget
 	Steps    int // the agent's step cap, policy limits.steps
 	HTTP     *http.Client
-	// MapCheck is the check command of the repository map the card's plan
-	// filed, "" for none: the check tool's command where the clone has no
+	// MapCheck is the check command of the map in the card's code memory,
+	// "" for none: the check tool's command where the clone has no
 	// check file (checkCommand)
 	MapCheck string
 	// StepChange is the project's change to the session's step, from
@@ -882,6 +882,9 @@ func briefText(brief harness.TaskBrief, tag string) string {
 		for _, a := range brief.Answers {
 			fmt.Fprintf(&b, "\n- %s", a)
 		}
+	}
+	if brief.Memory != "" {
+		b.WriteString("\n\n" + brief.Memory)
 	}
 	if brief.Map != "" {
 		b.WriteString("\n\n" + brief.Map)

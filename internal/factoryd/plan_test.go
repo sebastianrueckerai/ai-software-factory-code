@@ -2833,10 +2833,10 @@ func TestChildBriefCarriesItsRole(t *testing.T) {
 	}
 }
 
-// A plan card's session carries the check command of the repository map its plan filed,
-// which the check tool runs where the clone has no check file. A map filed at another
-// commit gives it too.
-func TestCardSessionCarriesTheMapsCheck(t *testing.T) {
+// A plan card's session carries its plan's code memory and the check command of its map,
+// which the check tool runs where the clone has no check file. A memory filed at another
+// commit gives them too.
+func TestCardSessionCarriesItsPlansMemory(t *testing.T) {
 	ctx := context.Background()
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
 		IssueNumber: 4, Source: SourcePlan, Parent: "t-plan", PlanKey: "integration", Author: "sebastian", AuthorWriter: true,
@@ -2848,7 +2848,7 @@ func TestCardSessionCarriesTheMapsCheck(t *testing.T) {
 	m := testMap()
 	m.Check = "go test ./..."
 	for i, head := range []string{"abc123", "def456"} {
-		if err := runner.setMap(ctx, "t-plan", &draftMap{Head: head, Answer: m}); err != nil {
+		if err := store.SetCodeMemory(ctx, "t-plan", CodeMemory{Head: head, MapAnswer: m}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: i + 1, Model: "factory/small"}, nil, resultLine(true, "built")); err != nil {
@@ -2860,6 +2860,9 @@ func TestCardSessionCarriesTheMapsCheck(t *testing.T) {
 	}
 	if check, ok := podEnv(kube.podAt(1))["MAP_CHECK"]; check != "go test ./..." {
 		t.Errorf("the map of another commit: MAP_CHECK %q, %v; want go test ./...", check, ok)
+	}
+	if mem := podEnv(kube.podAt(1))["CODE_MEMORY"]; !strings.Contains(mem, "\n1. internal/store/links.go:10-12: the read the redirect calls\n") {
+		t.Errorf("CODE_MEMORY = %q, want the plan's place", mem)
 	}
 }
 

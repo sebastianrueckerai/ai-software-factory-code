@@ -257,15 +257,16 @@ func TestCardMapReadsTheClone(t *testing.T) {
 	}
 }
 
-// A report session's finished map (REPO_MAP) is the planner's brief map and
-// replaces the one the worker reads from DIRECTORIES.
-func TestLoadEnvReadsAFinishedRepoMap(t *testing.T) {
-	setRequiredEnv(t)
-	t.Setenv("MODE", "report")
-	t.Setenv("REPO_MAP", "Repository map:\n- cmd: the binaries")
-	e, err := loadEnv()
-	if err != nil || e.repoMap != "Repository map:\n- cmd: the binaries" {
-		t.Fatalf("repoMap = %q, %v", e.repoMap, err)
+// A session's code memory (CODE_MEMORY) is read in either mode.
+func TestLoadEnvReadsTheCodeMemory(t *testing.T) {
+	for _, mode := range []string{"report", ""} {
+		setRequiredEnv(t)
+		t.Setenv("MODE", mode)
+		t.Setenv("CODE_MEMORY", "Code memory:\nPlaces:\n1. cmd/main.go:1-2: the entry")
+		e, err := loadEnv()
+		if err != nil || e.memory != "Code memory:\nPlaces:\n1. cmd/main.go:1-2: the entry" {
+			t.Fatalf("mode %q: memory = %q, %v", mode, e.memory, err)
+		}
 	}
 }
 

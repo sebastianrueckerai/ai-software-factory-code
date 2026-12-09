@@ -11,7 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// The planner's steps. The map step runs before each path's planner steps.
+// The planner's steps. The exploration step runs before each path's planner steps.
 const (
 	stepRepoMap      = "repo-map"
 	stepPlanSpec     = "planner-spec"
@@ -94,7 +94,7 @@ func specBody(s answers.SpecBody) *Spec {
 	if strings.TrimSpace(s.Outcome) == "" && len(s.Glossary) == 0 && !s.Deploy {
 		return nil
 	}
-	return &Spec{Outcome: s.Outcome, Glossary: s.Glossary, Deploy: s.Deploy}
+	return &Spec{Outcome: s.Outcome, Sites: s.Sites, Glossary: s.Glossary, Deploy: s.Deploy}
 }
 
 // partDoor decodes part as step's answer and checks it at its own door,
@@ -261,7 +261,15 @@ func (r *Runner) FilePart(ctx context.Context, taskID, step string, part json.Ra
 	refuse := func(found []string) (PlanResult, error) {
 		return PlanResult{Findings: found}, r.setPart(ctx, taskID, step, part, found)
 	}
-	if found := r.partDoor(step, part, f.shape, f.st); len(found) > 0 {
+	found := r.partDoor(step, part, f.shape, f.st)
+	if p, err := planFragment(part); err == nil && p.Spec != nil {
+		m, _, err := r.store.CodeMemory(ctx, taskID)
+		if err != nil {
+			return PlanResult{}, err
+		}
+		found = append(found, siteFindings(tool, p.Spec.Sites, len(m.Memory))...)
+	}
+	if len(found) > 0 {
 		return refuse(found)
 	}
 	if step != f.path[len(f.path)-1] {
@@ -340,7 +348,7 @@ func assemblePlan(path []string, newest *Plan, parts map[string]json.RawMessage)
 }
 
 // heldParts are the parts task taskID's plan draft holds, by step: the draft
-// object's keys but the map's.
+// object's keys.
 func (r *Runner) heldParts(ctx context.Context, taskID string) (map[string]json.RawMessage, error) {
 	d, ok, err := r.store.PlanDraft(ctx, taskID)
 	parts := map[string]json.RawMessage{}
@@ -350,12 +358,11 @@ func (r *Runner) heldParts(ctx context.Context, taskID string) (map[string]json.
 	if err := json.Unmarshal(d.Plan, &parts); err != nil {
 		return nil, fmt.Errorf("the plan draft is no object: %w", err)
 	}
-	delete(parts, mapKey)
 	return parts, nil
 }
 
-// setPart keeps part as the draft's part of step, beside the map and the
-// parts it holds, with findings: the ones the part was refused for, none
+// setPart keeps part as the draft's part of step, beside the parts it
+// holds, with findings: the ones the part was refused for, none
 // for a sound part.
 func (r *Runner) setPart(ctx context.Context, taskID, step string, part json.RawMessage, findings []string) error {
 	d, _, err := r.store.PlanDraft(ctx, taskID)
@@ -401,11 +408,6 @@ func (r *Runner) planDraftState(ctx context.Context, taskID string, path []strin
 			if len(d.Findings) > 0 {
 				s.refused = step
 			}
-		}
-	}
-	if s.d.Plan != nil {
-		if s.d.Plan, _, err = splitMap(d.Plan); err != nil {
-			return planDraftState{}, err
 		}
 	}
 	return s, nil

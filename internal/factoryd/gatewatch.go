@@ -74,6 +74,7 @@ var activityGates = map[string]string{
 	ActivityRunReport:         GateSession,
 	ActivityGateAudit:         GateAudit,
 	ActivityRunPlan:           GateSession,
+	ActivityExplore:           GateSession,
 	ActivityRequestPlan:       GateApproval,
 	ActivityHoldoutSettlement: GateSession,
 	ActivityProviderWait:      GateProvider,
@@ -87,11 +88,11 @@ var activityGates = map[string]string{
 var unboundActivities = []string{ActivityAwaitRoom}
 
 // defaultBoundActivities are the activities policy.BoundActivities does
-// not name: RunPlan takes a session's bound, SizeCard and ThinIssue a
+// not name: RunPlan and Explore take a session's bound, SizeCard and ThinIssue a
 // supervisor call's, one with a policy.DefaultBounds entry that entry,
 // and the rest the policy's default bound. Naming one in BoundActivities would change the
 // configuration tree's schema, which only an infra commit follows.
-var defaultBoundActivities = []string{ActivityDependencies, ActivityRunPlan, ActivityRequestPlan,
+var defaultBoundActivities = []string{ActivityDependencies, ActivityRunPlan, ActivityExplore, ActivityRequestPlan,
 	ActivityEnterQueue, ActivityAdmitResume, ActivitySyncWithMain, ActivityLeaveQueue, ActivityWithdrawApproval, ActivityBranchHead, ActivityChangeSet, ActivityScreenAnswer,
 	ActivityAwaitRollout, ActivityWatchRoll, ActivityRevertRoll, ActivityProviderWait, ActivityOpenPlanQuestions,
 	ActivityAlertPreCheck, ActivityFunding, ActivitySessionAnswered, ActivityCapResume, ActivityLimitResume, ActivityHeadChecks, ActivitySetGate, ActivityDropTrip,
@@ -487,7 +488,7 @@ func PinnedBound(current func() policy.Version, read func(ctx context.Context, i
 			bound = tree.ChecksBound(repository)
 		case name == ActivityModelReview || name == ActivityGateAudit:
 			bound = min(bound, reviewActivityMax-fanOutTripMargin)
-		case (name == ActivityRunSession || name == ActivityRunPlan) && !own && activity.IsActivity(ctx):
+		case (name == ActivityRunSession || name == ActivityRunPlan || name == ActivityExplore) && !own && activity.IsActivity(ctx):
 			bound = max(bound, activity.GetInfo(ctx).StartToCloseTimeout-sessionGrace+time.Minute)
 		}
 		return bound

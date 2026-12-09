@@ -247,6 +247,9 @@ func newWorkflowHarness(t *testing.T, wf ...TaskWorkflow) *workflowHarness {
 		},
 		ActivitySizeCard:  func(ctx context.Context, taskID string, info []string) (SizeResult, error) { return SizeResult{}, nil },
 		ActivityThinIssue: func(ctx context.Context, taskID string) (string, error) { return "", nil },
+		ActivityExplore: func(ctx context.Context, taskID, model string, pin int64, remaining time.Duration) (bool, error) {
+			return false, nil
+		},
 		ActivityRunReport: func(ctx context.Context, taskID, model string, pin int64, answers []string, roomWaited bool) (ReportResult, error) {
 			return ReportResult{}, nil
 		},
@@ -1121,6 +1124,48 @@ func TestWorkflowChargesTheRunningTimeOfAFailedSession(t *testing.T) {
 	var final string
 	if err := h.env.GetWorkflowResult(&final); err != nil || final != "done" || !slices.Equal(steps, []string{"pr c1 after 0 cards", "approval c1"}) || len(h.sessions) != 11 {
 		t.Fatalf("final %q, %v, steps %v, %d session tries; want done on the second activity's c1 after 11 tries", final, err, steps, len(h.sessions))
+	}
+}
+
+// A direct card runs the exploration step once, before its first coding session, and pays
+// its running time: Explore's 4 minutes are charged before the session's 3 make 7. The
+// loop that comes round again after the exploration asks for no second one.
+func TestWorkflowExploresOnceBeforeTheFirstSession(t *testing.T) {
+	h := newWorkflowHarness(t)
+	var order []string
+	h.env.OnActivity(ActivityExplore, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything).After(4 * time.Minute).Return(
+		func(ctx context.Context, taskID, model string, pin int64, remaining time.Duration) (bool, error) {
+			order = append(order, "explore")
+			return true, nil
+		})
+	h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).After(3 * time.Minute).Return(
+		func(ctx context.Context, in SessionInput) (SessionResult, error) {
+			order = append(order, "session")
+			return pushed("s1", "c1"), nil
+		})
+	ran := []time.Duration{4 * time.Minute, 3 * time.Minute}
+	calls := 0
+	h.env.OnActivity(ActivityRunningTime, mock.Anything, "t1", mock.Anything).Return(
+		func(ctx context.Context, taskID string, from time.Time) (time.Duration, error) {
+			calls++
+			return ran[min(calls, len(ran))-1], nil
+		})
+	var steps []string
+	h.onVerify(&steps, nil)
+	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
+	h.env.ExecuteWorkflow("TaskWorkflow", "t1")
+	var charged []time.Duration
+	for _, u := range h.usage {
+		if len(charged) == 0 || u.AgentTime != charged[len(charged)-1] {
+			charged = append(charged, u.AgentTime)
+		}
+	}
+	var final string
+	if err := h.env.GetWorkflowResult(&final); err != nil || final != "done" {
+		t.Fatalf("final %q, %v; want done", final, err)
+	}
+	if !slices.Equal(order, []string{"explore", "session"}) || !slices.Contains(charged, 4*time.Minute) || !slices.Contains(charged, 7*time.Minute) {
+		t.Fatalf("order %v, charged %v; want one exploration before the session, 4m then 7m", order, charged)
 	}
 }
 

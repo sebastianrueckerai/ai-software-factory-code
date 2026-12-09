@@ -6,10 +6,11 @@ chunks: [factory, narration]
 paragraph: repo-map
 facts: session
 answer: ""
+skills: [coding/code-reading]
 tools:
-  builtin: [outline, glob, grep, read]
-  gateway: [manual, file_map]
+  builtin: [outline, uses, glob, grep, read]
+  gateway: [manual, file_map, digest]
   chat: []
 agents_md: true
-budget_words: 353
+budget_words: 470
 size: small

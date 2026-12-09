@@ -1305,7 +1305,7 @@ func TestChatNewCardRung(t *testing.T) {
 	_, done, _ := proposeAndDo(t, r, g, "new_card", args)
 	equal(t, "Do it", done, ran("new_card", args, "Filed sf/code#41 on track direct."))
 	equal(t, "the issue's body", r.fg.issues[0]["body"], briefHead+"Count hits.\n\nAcceptance:\n- The metrics work\n\n```card\nsize: small\nrung: frontier\nrung_reason: touches the queue\n```")
-	if _, _, err := r.c.doFileCard(t.Context(), actor{}, "code", factoryd.BriefText{Title: "x", Body: "y"}, 1, "direct", "", "", "", "cheap", "", "", 0, 0, 0); err == nil {
+	if _, _, err := r.c.doFileCard(t.Context(), actor{}, "code", factoryd.BriefText{Title: "x", Body: "y"}, 1, "direct", "", "", "", "cheap", "", "", 0, 0, 0, nil); err == nil {
 		t.Fatal("a rung without a reason was filed")
 	}
 }

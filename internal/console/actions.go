@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -497,15 +498,19 @@ func roadmapRefusal(holder factoryd.Task, item int) string {
 // passes the filing door on its writer's try first: the chat's text is
 // checked as work, or as an ask on track human, a human's as the human's
 // own issue; a brief that files on its last try anyway is marked
-// unchecked in the card_filed row, which the intake reads. The issue
+// unchecked in the card_filed row, which the intake reads, as it reads
+// memory, the code memory the card's sessions start from. The issue
 // mirrors the brief (factoryd.IssueText). It answers the repository
 // and the issue's number. When factory-chat posts the issue, the
 // card_filed row that names the human is written before the answer: an
 // unrecorded filing closes its issue and refuses.
-func (c *Console) doFileCard(ctx context.Context, a actor, project string, b factoryd.BriefText, try int, track, reason, priority, size, rung, rungReason, image string, carry int64, roadmapItem int, refileOf int64) (factoryd.Repo, int64, error) {
+func (c *Console) doFileCard(ctx context.Context, a actor, project string, b factoryd.BriefText, try int, track, reason, priority, size, rung, rungReason, image string, carry int64, roadmapItem int, refileOf int64, memory []answers.Place) (factoryd.Repo, int64, error) {
 	p, b, detail, err := c.fileCheck(ctx, a, project, b, try, track, reason, priority, size, rung, rungReason, image, carry, roadmapItem, refileOf)
 	if err != nil {
 		return factoryd.Repo{}, 0, err
+	}
+	if len(memory) > 0 {
+		detail["memory"] = memory
 	}
 	if a, err = c.posterOf(ctx, a, p.Repository); err != nil {
 		return factoryd.Repo{}, 0, err

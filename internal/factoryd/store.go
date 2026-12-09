@@ -896,6 +896,11 @@ type Store interface {
 	DeletePlanDraft(ctx context.Context, id string) error
 	// PlanDraft is task id's draft; AddPlanRevision deletes it.
 	PlanDraft(ctx context.Context, id string) (PlanDraft, bool, error)
+	// CodeMemory is card id's code memory, SetCodeMemory replaces it and
+	// AddPlace adds one place, false when it holds answers.MaxPlaces.
+	CodeMemory(ctx context.Context, id string) (CodeMemory, bool, error)
+	SetCodeMemory(ctx context.Context, id string, m CodeMemory) error
+	AddPlace(ctx context.Context, id string, p answers.Place) (bool, error)
 	// PlanRevision is revision n of task id's plan, the newest for 0.
 	PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error)
 	// PutPlanQuestions stores revision's questions of plan task id, numbered

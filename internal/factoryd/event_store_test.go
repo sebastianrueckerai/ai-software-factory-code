@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 )
 
 func TestPGStoreEventsRecordAndList(t *testing.T) {
@@ -157,7 +159,8 @@ func TestPGStoreFiledFor(t *testing.T) {
 	for _, e := range []Event{
 		{Repository: "sf/r", IssueNumber: 7, Kind: EventCardRetried, Actor: "alice", Via: ViaChat},
 		{Repository: "sf/r", IssueNumber: 7, Kind: EventCardFiled, Actor: "sebastian", Via: ViaChat},
-		{Repository: "sf/other", IssueNumber: 8, Kind: EventCardFiled, Actor: "bob", Via: ViaChat, Detail: map[string]any{"brief_unchecked": true}},
+		{Repository: "sf/other", IssueNumber: 8, Kind: EventCardFiled, Actor: "bob", Via: ViaChat, Detail: map[string]any{"brief_unchecked": true,
+			"memory": []answers.Place{{Path: "internal/console/chat.go", From: 300, To: 302, Excerpt: "func conversationSelect() {", Why: "the read marker"}}}},
 		{Repository: "sf/other", IssueNumber: 9, Kind: EventCardFiled, Actor: "carol", Via: ViaButton, Detail: map[string]any{"brief_unchecked": true}},
 	} {
 		if _, err := s.Record(ctx, e); err != nil {
@@ -176,8 +179,8 @@ func TestPGStoreFiledFor(t *testing.T) {
 		}
 	}
 
-	// a card made before its chat row takes the row's mark; a button's
-	// filing and an issue without a row leave theirs
+	// a card made before its chat row takes the row's mark and its code
+	// memory; a button's filing and an issue without a row leave theirs
 	for _, k := range []Task{
 		{ID: "t-chat", Repository: "sf/other", IssueNumber: 8},
 		{ID: "t-button", Repository: "sf/other", IssueNumber: 9},
@@ -197,6 +200,25 @@ func TestPGStoreFiledFor(t *testing.T) {
 	}{"t-chat": {true, true, "So the board loads."}, "t-button": {false, false, ""}, "t-none": {false, true, ""}} {
 		if k, _, err := s.Task(ctx, id); err != nil || k.ChatFiled != want.chat || k.BriefUnchecked != want.unchecked || k.Why != want.why {
 			t.Errorf("%s after MarkChatFiled: chat filed %v, unchecked %v, why %q, %v; want %+v", id, k.ChatFiled, k.BriefUnchecked, k.Why, err, want)
+		}
+	}
+	want := []answers.Place{{Path: "internal/console/chat.go", From: 300, To: 302, Excerpt: "func conversationSelect() {", Why: "the read marker"}}
+	if m, ok, err := s.CodeMemory(ctx, "t-chat"); err != nil || !ok || m.Head != "" || !reflect.DeepEqual(m.Memory, want) || len(m.Directories) != 0 {
+		t.Errorf("t-chat's code memory = %+v, %v, %v; want the row's place and no map", m, ok, err)
+	}
+	// a second call, as the intake's after the console's, keeps the memory as it stands
+	if err := s.MarkChatFiled(ctx, "sf/other", 8, "So the board loads."); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := s.AddPlace(ctx, "t-chat", answers.Place{Path: "a.go", From: 1, To: 1, Excerpt: "x", Why: "y"}); err != nil || !added {
+		t.Fatalf("AddPlace = %v, %v", added, err)
+	}
+	if m, _, _ := s.CodeMemory(ctx, "t-chat"); len(m.Memory) != 2 || m.Memory[1].Path != "a.go" {
+		t.Errorf("after AddPlace: %+v, want the row's place and a.go", m.Memory)
+	}
+	for _, id := range []string{"t-button", "t-none"} {
+		if _, ok, err := s.CodeMemory(ctx, id); ok || err != nil {
+			t.Errorf("%s holds a code memory (%v)", id, err)
 		}
 	}
 }

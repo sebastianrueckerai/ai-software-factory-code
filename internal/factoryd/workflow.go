@@ -1152,6 +1152,11 @@ const (
 	// too, takes no person's replan in its waits. A run from before takes
 	// one on a follow card.
 	versionFactoryPRUnbound workflow.Version = 1
+	// versionExplore (change id "explore", read before a run's first
+	// coding session): a direct card without a code memory runs the
+	// exploration step first (ActivityExplore). A run from before codes at
+	// once.
+	versionExplore workflow.Version = 1
 	// versionGateAsked (change id "gate-asked", read at the gate
 	// supervisor's escalation): the stop's reason holds the diagnosis, and
 	// the recommendation and the answer ride as typed facts (GateAsked). A
@@ -1483,6 +1488,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	var sources []string
 	var handoverNote string // a mid-session check-in's note, riding the next ask-less brief (plan E)
 	var wipLine string      // the newest interim head's refusal among findings (versionWipStart)
+	var explored bool       // the run asked for the exploration step (versionExplore)
 	setFindings := func(fs []string, from string) {
 		findings, sources = fs, slices.Repeat([]string{from}, len(fs))
 	}
@@ -2101,6 +2107,29 @@ func (t *taskRun) lifecycle() (string, error) {
 		if sw, step, ok := t.takeToPlan(); ok {
 			if final, switched, err := t.replanToPlan(step, sw); switched {
 				return final, err
+			}
+		}
+		if !explored && workflow.GetVersion(t.ctx, "explore", workflow.DefaultVersion, versionExplore) >= versionExplore {
+			explored = true
+			began := workflow.Now(t.ctx)
+			var ran bool
+			// no room step first: most cards need no exploration, and the one
+			// that runs takes its room in the activity
+			v, decided, err := t.race(t.sessionOptions(remaining+sessionWaitBound), &ran, ActivityExplore, t.taskID, model, t.cfg.PolicyVersion, remaining)
+			if decided && v.final != "" {
+				final, why, _ := closedBeforeStart(v.final, v.reason)
+				return t.finish(final, why)
+			}
+			if isTerminal(err) {
+				return t.finish("failed", "exploration: "+errMessage(err))
+			}
+			// the exploration helps the coding session and decides nothing:
+			// a session that filed no memory, or failed, leaves the coding
+			// to read the code itself
+			if ran || decided {
+				u.AgentTime += t.sessionCharge(began, 0)
+				t.recordUsage(u)
+				continue
 			}
 		}
 		began := workflow.Now(t.ctx)

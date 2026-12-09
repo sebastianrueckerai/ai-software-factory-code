@@ -2902,10 +2902,27 @@ func eventLine(e factoryd.Event) string {
 	}
 	detail := ""
 	if len(e.Detail) > 0 {
-		b, _ := json.Marshal(e.Detail)
+		b, _ := json.Marshal(placesNamed(e.Detail))
 		detail = " " + string(b)
 	}
 	return fmt.Sprintf("%s%s %s by %s via %s%s", e.At.UTC().Format("2006-01-02 15:04"), card, e.Kind, e.Actor, e.Via, detail)
+}
+
+// placesNamed is detail with a card_filed row's code memory as its places'
+// path:from-to alone: the excerpts are the card's, not the history's.
+func placesNamed(detail map[string]any) map[string]any {
+	places, ok := detail["memory"].([]any)
+	if !ok {
+		return detail
+	}
+	named := make([]string, len(places))
+	for i, p := range places {
+		m, _ := p.(map[string]any)
+		named[i] = fmt.Sprintf("%v:%v-%v", m["path"], m["from"], m["to"])
+	}
+	out := maps.Clone(detail)
+	out["memory"] = named
+	return out
 }
 
 // chatNew answers POST /projects/{name}/chat/new: starts a new

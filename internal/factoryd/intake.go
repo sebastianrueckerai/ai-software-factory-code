@@ -1060,7 +1060,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		}
 		return fmt.Errorf("create task: %w", err)
 	}
-	if !chat && in.Filings != nil {
+	if in.Filings != nil {
 		if err := in.Filings.MarkChatFiled(ctx, repo, issue.Index, why); err != nil {
 			log.Printf("%s: issue #%d on %s: mark the chat filing: %v", via, issue.Index, repo, err)
 		}

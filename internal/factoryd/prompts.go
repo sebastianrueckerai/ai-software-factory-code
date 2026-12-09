@@ -84,7 +84,7 @@ func init() {
 		sessionFixture("prover", harness.TaskBrief{ReportMode: true, Report: proverGuide(agentDocPlan(), nil, nil)}))
 	prompts.RegisterStep("screening", []string{"factoryd.(*Runner).RunReport"},
 		sessionFixture("screening", harness.TaskBrief{ReportMode: true}))
-	prompts.RegisterStep("repo-map", []string{"factoryd.(*Runner).planMap"},
+	prompts.RegisterStep("repo-map", []string{"factoryd.(*Runner).explore"},
 		sessionFixture("repo-map", harness.TaskBrief{ReportMode: true, Map: agentDocLoopMap}))
 	prompts.RegisterStep("message-responder", []string{"factoryd.(*Runner).MessageSession"}, sessionMessage(ChatUser, "Why is the check red?"))
 	prompts.RegisterStep("message-responder-human", []string{"factoryd.(*Runner).MessageSession"}, sessionMessage("sebastian", "Why is the check red?"))

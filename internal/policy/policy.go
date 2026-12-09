@@ -1356,8 +1356,12 @@ const (
 	ToolFileProofs = "file_proofs"
 	// ToolFileScreening is the screening's filing of its verdict.
 	ToolFileScreening = "file_screening"
-	// ToolFileMap is the repository map step's filing of its map.
+	// ToolFileMap is the exploration step's filing of its map and its code
+	// memory.
 	ToolFileMap = "file_map"
+	// ToolRemember adds one place to the card's code memory. The session
+	// goes on.
+	ToolRemember = "remember"
 	// ToolFileRepro is a coding session's filing of its reproduction: a
 	// command, or the fault it fixed without one. The session goes on.
 	ToolFileRepro = "file_repro"
@@ -1434,7 +1438,7 @@ func CutAskRefusal(reason string, parts []string) string {
 }
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileMap, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileMap, ToolRemember, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {

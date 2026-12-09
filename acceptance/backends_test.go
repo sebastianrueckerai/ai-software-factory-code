@@ -1478,6 +1478,18 @@ func (s *acceptanceStore) PlanDraft(context.Context, string) (factoryd.PlanDraft
 	return factoryd.PlanDraft{}, false, nil
 }
 
+func (s *acceptanceStore) CodeMemory(context.Context, string) (factoryd.CodeMemory, bool, error) {
+	return factoryd.CodeMemory{}, false, nil
+}
+
+func (s *acceptanceStore) SetCodeMemory(context.Context, string, factoryd.CodeMemory) error {
+	return nil
+}
+
+func (s *acceptanceStore) AddPlace(context.Context, string, answers.Place) (bool, error) {
+	return false, nil
+}
+
 func (s *acceptanceStore) PlanRevision(context.Context, string, int) (factoryd.PlanRevision, bool, error) {
 	return factoryd.PlanRevision{}, false, nil
 }

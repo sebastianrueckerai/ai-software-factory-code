@@ -67,7 +67,7 @@ var registry = []Agent{
 		Moments: []Moment{{File: "start", Card: "code-card"}, {File: "after-checkin", Card: "code-card", Push: "guidance"}}},
 	{ID: "screening", Steps: []string{"screening"}, Stage: policy.StageScreening, Pkg: "internal/factoryd", Family: "A", Job: "Reads an issue pre-code, answers clear/suspect JSON", Runs: "agent-worker, report mode", Loop: true, Calls: []string{"factoryd.(*Runner).RunReport"},
 		Moments: []Moment{{File: "issue", Card: "outsider-issue"}}},
-	{ID: "repo-map", Steps: []string{"repo-map"}, Pkg: "internal/factoryd", Family: "A", Job: "Maps the repository for the planner and files the map via the file_map MCP tool", Runs: "agent-worker, report mode, on the small alias", Loop: true, Calls: []string{"factoryd.(*Runner).planMap"}},
+	{ID: "repo-map", Steps: []string{"repo-map"}, Pkg: "internal/factoryd", Family: "A", Job: "Explores the repository for one card and files its map and code memory via the file_map MCP tool", Runs: "agent-worker, report mode, on the small alias", Loop: true, Calls: []string{"factoryd.(*Runner).explore"}},
 	{ID: "planner", Steps: []string{"planner-replan"}, Pkg: "internal/factoryd", Family: "A", Job: "Files a plan in steps: a spec, criteria and cards, a round, or a replan with the cards that come off main, each by its own MCP tool; the page captures the replan step, the largest", Runs: "agent-worker, report mode", Loop: true, Calls: []string{"factoryd.(*Runner).planStep"},
 		Moments: []Moment{{File: "spec", Card: "plan-issue"}}},
 	{ID: "prover", Steps: []string{"prover"}, Pkg: "internal/factoryd", Family: "A", Job: "Writes one blind test per criterion on main, files them via file_proofs", Runs: "agent-worker, report mode", Loop: true, Calls: []string{"factoryd.(*Runner).RunReport"}},

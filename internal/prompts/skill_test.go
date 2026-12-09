@@ -55,10 +55,6 @@ func TestSkillsLoad(t *testing.T) {
 
 func TestSkillRules(t *testing.T) {
 	for name, row := range map[string]struct{ from, to, want string }{
-		"one skill": {
-			"skills: [coding/debugging, coding/request_tool]", "skills: [coding/debugging]",
-			"step s: one skill belongs in the paragraph, not in skills",
-		},
 		"no file": {
 			"skills: [coding/debugging, coding/request_tool]", "skills: [coding/nope, coding/debugging]",
 			"step s: skill coding/nope has no file skills/coding/nope.md",
@@ -265,8 +261,8 @@ func TestCheckStepChange(t *testing.T) {
 	}{
 		"no profile":   {"no-such-step", policy.StepChange{}, "step no-such-step has no profile: change a harness step, one of " + harness},
 		"no harness":   {"project-agent", policy.StepChange{AddSkills: []string{"project-agent/escalate"}}, "step project-agent is no harness session: change a harness step, one of " + harness},
-		"foreign tool": {"planner-spec", policy.StepChange{RemoveTools: []string{"edit"}}, "step planner-spec: remove_tools names edit, which the step lacks: name one of outline, uses, bash, glob, grep, read"},
-		"no tool left": {"planner-spec", policy.StepChange{RemoveTools: []string{"bash", "glob", "grep", "outline", "read", "uses"}}, "step planner-spec: remove_tools takes every built-in tool: keep at least one of outline, uses, bash, glob, grep, read"},
+		"foreign tool": {"planner-spec", policy.StepChange{RemoveTools: []string{"edit"}}, "step planner-spec: remove_tools names edit, which the step lacks: name one of outline, uses, glob, grep, read"},
+		"no tool left": {"planner-spec", policy.StepChange{RemoveTools: []string{"glob", "grep", "outline", "read", "uses"}}, "step planner-spec: remove_tools takes every built-in tool: keep at least one of outline, uses, glob, grep, read"},
 		"no file": {"coding-card", policy.StepChange{AddSkills: []string{"coding/nope"}}, "step coding-card: add_skills names coding/nope, which has no file skills/coding/nope.md: name one of " +
 			"coding/code-reading, coding/debugging, coding/delegate, coding/escalate, coding/request_tool, planner/code-reading, project-agent/escalate, project-agent/new_card, project-agent/tables"},
 		"had already":    {"coding-card", policy.StepChange{AddSkills: []string{"coding/debugging"}}, "step coding-card: add_skills names coding/debugging, which the step has already: drop it from add_skills"},

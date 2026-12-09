@@ -349,6 +349,33 @@ wherever the card stands, and a death at or before the end of the last
 closed card counts no more. Its answers are Noted, which ends it, and Not
 now; no agent works it.
 
+## The code memory
+
+A card's code memory is what the steps of the card read of its
+repository: the map (the directories with their roles, the conventions,
+the check command) and the places of the code the card's work touches,
+each a path, a line range, the excerpt and one line on why. It is stored
+with the card (`code_memories`), so a session started again reads it too.
+Every step after the first starts from it, in its brief: a plan's spec
+and cards steps the whole memory, the criteria step the places the spec
+changes (the spec's `sites`, numbers of the memory's places), and a
+coding session the whole memory with the spec's sites named. A plan's
+card reads its plan's memory.
+
+The exploration step (`repo-map`, on `small`, with `outline`, `uses`,
+`grep`, `glob`, `read`, `digest` and the skill `code-reading`, no shell)
+builds it. It runs first on every planner path, once per head, and before
+the first session of a direct card filed from an issue (`webhook`) that
+holds no memory. Its filing, `file_map`, refuses a map without a
+directory, a memory without a place and a place without a range or an
+excerpt, and replaces the memory. A card the project agent files with
+`new_card`'s `memory`, places the chat read with `file`, holds those
+places with their excerpts read again at the read's ref: its coding starts
+from them with no exploration step. A step that reads a place the memory
+lacks adds it with `remember` (path, range, excerpt and why), and the next
+step reads it. The planner steps have no shell, so every read goes
+through the code tools.
+
 ## Task workflow
 
 Both intake paths store the task row, then start its workflow; a heal

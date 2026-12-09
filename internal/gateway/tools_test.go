@@ -335,7 +335,7 @@ func TestMCPListsTheTools(t *testing.T) {
 	for _, tl := range res.Tools {
 		names = append(names, tl.Name)
 	}
-	want := "analyze_image,delegate,deployment_health,digest,escalate,fal_run,file_cards,file_criteria,file_map,file_proofs,file_replan,file_repro,file_revert,file_screening,file_spec,manual,replicate_predict,request_close,request_cut,request_info,request_tool,task_costs,web_scrape,web_search"
+	want := "analyze_image,delegate,deployment_health,digest,escalate,fal_run,file_cards,file_criteria,file_map,file_proofs,file_replan,file_repro,file_revert,file_screening,file_spec,manual,remember,replicate_predict,request_close,request_cut,request_info,request_tool,task_costs,web_scrape,web_search"
 	if strings.Join(names, ",") != want {
 		t.Fatalf("tools = %v, want %s", names, want)
 	}
@@ -2380,6 +2380,22 @@ func TestFileScreeningTool(t *testing.T) {
 	}
 }
 
+// remember takes one place of the code memory and hands it to factoryd: a place without
+// an excerpt is refused by the schema, and a stored place leaves the session going.
+func TestRememberTool(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	if text, isErr := e.call(t, policy.ToolRemember, map[string]any{"path": "a.go", "from": 1, "to": 2, "why": "w"}); !isErr || len(e.answers.in) != 0 || !strings.Contains(text, "excerpt") {
+		t.Fatalf("a place without an excerpt = %q (%v), want a refusal naming excerpt and no hand-over (%v)", text, isErr, e.answers.in)
+	}
+	text, isErr := e.call(t, policy.ToolRemember, map[string]any{"path": "a.go", "from": 1, "to": 2, "excerpt": "x := 1", "why": "the value the fix changes"})
+	if want := "Stored in the code memory. The next step reads it. Carry on with your step."; isErr || text != want {
+		t.Fatalf("stored = %q (%v), want %q", text, isErr, want)
+	}
+	if want := `{"path":"a.go","from":1,"to":2,"excerpt":"x := 1","why":"the value the fix changes"}`; len(e.answers.in) != 1 || e.answers.in[0] != want || e.answers.tools[0] != policy.ToolRemember {
+		t.Fatalf("hand-overs = %v %q", e.answers.tools, e.answers.in)
+	}
+}
+
 // file_repro takes the reproduction object the answer type's schema allows. A command past
 // its bound is refused before factoryd sees it, factoryd's refusal comes back with its
 // findings, and a stored filing leaves the session going.
@@ -2423,11 +2439,12 @@ func TestFileMapRefusesMoreDirectoriesThanTheBound(t *testing.T) {
 	if len(e.answers.in) != 0 {
 		t.Fatalf("handed over %v, want nothing", e.answers.in)
 	}
-	text, isErr := e.call(t, policy.ToolFileMap, map[string]any{"directories": dirs[:1], "conventions": []any{"tests beside the code"}, "check": "bash check changed"})
+	place := map[string]any{"path": "a.go", "from": 1, "to": 2, "excerpt": "x", "why": "w"}
+	text, isErr := e.call(t, policy.ToolFileMap, map[string]any{"directories": dirs[:1], "conventions": []any{"tests beside the code"}, "check": "bash check changed", "memory": []any{place}})
 	if want := "stored as this session's answer. You may end the session."; isErr || text != want {
 		t.Fatalf("stored = %q (%v), want %q", text, isErr, want)
 	}
-	if want := `{"directories":[{"path":"d0","role":"r"}],"conventions":["tests beside the code"],"check":"bash check changed"}`; len(e.answers.in) != 1 || e.answers.in[0] != want || e.answers.tools[0] != policy.ToolFileMap {
+	if want := `{"directories":[{"path":"d0","role":"r"}],"conventions":["tests beside the code"],"check":"bash check changed","memory":[{"path":"a.go","from":1,"to":2,"excerpt":"x","why":"w"}]}`; len(e.answers.in) != 1 || e.answers.in[0] != want || e.answers.tools[0] != policy.ToolFileMap {
 		t.Fatalf("hand-over = %v %q, want %s", e.answers.tools, e.answers.in, want)
 	}
 }

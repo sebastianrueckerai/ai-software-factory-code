@@ -50,6 +50,7 @@ type fakeStore struct {
 	released        map[string]bool
 	tasks           map[string]Task
 	drafts          map[string]PlanDraft
+	memories        map[string]CodeMemory
 	sessions        map[string]Session
 	started         map[string]bool
 	finished        map[string]time.Time
@@ -564,6 +565,30 @@ func (s *fakeStore) DeletePlanDraft(ctx context.Context, id string) error {
 func (s *fakeStore) PlanDraft(ctx context.Context, id string) (PlanDraft, bool, error) {
 	d, ok := s.drafts[id]
 	return d, ok, nil
+}
+
+func (s *fakeStore) CodeMemory(ctx context.Context, id string) (CodeMemory, bool, error) {
+	m, ok := s.memories[id]
+	m.Memory = slices.Clone(m.Memory)
+	return m, ok, nil
+}
+
+func (s *fakeStore) SetCodeMemory(ctx context.Context, id string, m CodeMemory) error {
+	if s.memories == nil {
+		s.memories = map[string]CodeMemory{}
+	}
+	m.At = time.Now()
+	s.memories[id] = m
+	return nil
+}
+
+func (s *fakeStore) AddPlace(ctx context.Context, id string, p answers.Place) (bool, error) {
+	m := s.memories[id]
+	if len(m.Memory) >= answers.MaxPlaces {
+		return false, nil
+	}
+	m.Memory = append(m.Memory, p)
+	return true, s.SetCodeMemory(ctx, id, m)
 }
 
 func (s *fakeStore) PlanRevision(ctx context.Context, id string, n int) (PlanRevision, bool, error) {

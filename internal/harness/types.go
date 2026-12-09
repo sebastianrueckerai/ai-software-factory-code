@@ -51,6 +51,9 @@ type TaskBrief struct {
 	// Map is the card's repository map (factoryd.RepoMap), which the
 	// worker reads from its clone; "" when the card names no directories.
 	Map string `json:"map,omitempty"`
+	// Memory is the card's code memory as the session's step reads it
+	// (CODE_MEMORY); "" for a card without one.
+	Memory string `json:"memory,omitempty"`
 	// LeftOut are factoryd's notes on what the brief's bounds left out (a
 	// carried list's cap, 128 KiB an environment variable): the brief says
 	// them in factoryd's own words, outside every quoted block.

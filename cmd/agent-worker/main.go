@@ -331,11 +331,10 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	s.brief.Docs, s.brief.DocsFailed = docsState(ws, s.env.docsDir)
 	s.brief.Companions = companionsState(ws, s.env.companionDirs)
 	resolveDocLinks(log, &s.brief, s.env.docsDir)
-	if s.brief.Map = s.env.repoMap; s.brief.Map == "" {
-		if s.brief.Map, err = cardMap(s.repoDir, s.env.directories); err != nil {
-			return s, startError{"repository map", err}
-		}
+	if s.brief.Map, err = cardMap(s.repoDir, s.env.directories); err != nil {
+		return s, startError{"repository map", err}
 	}
+	s.brief.Memory = s.env.memory
 	if s.brief.Map != "" {
 		log("repository map: %d directories, %d bytes", len(s.env.directories), len(s.brief.Map))
 	}
@@ -630,9 +629,9 @@ type workerEnv struct {
 	// the zero change without one
 	stepChange policy.StepChange
 	// directories are the card's (DIRECTORIES), for the brief's map;
-	// repoMap (REPO_MAP) is a finished map, which replaces it
+	// memory (CODE_MEMORY) is the card's code memory as the step reads it
 	directories []string
-	repoMap     string
+	memory      string
 	// mapCheck (MAP_CHECK) is the check command of the repository map the
 	// card's plan filed, "" for none
 	mapCheck string
@@ -704,6 +703,7 @@ func loadEnv() (workerEnv, error) {
 	e.companionDirs = strings.Fields(str("COMPANION_DIRS"))
 	e.facts = str("FACTS")
 	e.mapCheck = str("MAP_CHECK")
+	e.memory = str("CODE_MEMORY")
 	e.egressCanary, e.egressDirectIP = str("EGRESS_CANARY"), str("EGRESS_DIRECT_IP")
 	required := map[string]string{
 		"TASK_ID": e.taskID, "REPOSITORY": e.repository, "STEP": e.step,
@@ -711,7 +711,7 @@ func loadEnv() (workerEnv, error) {
 		"EGRESS_CANARY": e.egressCanary, "EGRESS_DIRECT_IP": e.egressDirectIP,
 	}
 	if str("MODE") == "report" {
-		e.report, e.reportGuide, e.repoMap = true, str("REPORT_GUIDE"), str("REPO_MAP")
+		e.report, e.reportGuide = true, str("REPORT_GUIDE")
 	} else {
 		required["PUSH_URL"] = e.pushURL
 	}

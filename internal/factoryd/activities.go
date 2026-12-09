@@ -160,6 +160,7 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivityLeaveQueue:                  r.LeaveQueue,
 		ActivityWithdrawApproval:            r.WithdrawApproval,
 		ActivityRunPlan:                     r.RunPlan,
+		ActivityExplore:                     r.Explore,
 		ActivityRequestPlan:                 r.RequestPlan,
 		ActivityOpenPlanQuestions:           r.OpenPlanQuestions,
 		ActivityAwaitRollout:                r.AwaitRollout,
@@ -1273,9 +1274,13 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 		return SessionResult{}, named("start ref", err)
 	}
 	s.base = t.SHA
-	if s.mapCheck, err = r.mapCheck(ctx, t); err != nil {
-		return SessionResult{}, named("repository map", err)
+	// the map's check command runs only without a root check file, at
+	// whatever commit the map was read: a repository's check seldom changes
+	m, _, sites, err := r.codeMemory(ctx, t)
+	if err != nil {
+		return SessionResult{}, named("code memory", err)
 	}
+	s.mapCheck, s.memory = m.Check, memoryText(m, sites, false)
 	var dead sessionProgress
 	if activity.HasHeartbeatDetails(ctx) && activity.GetHeartbeatDetails(ctx, &dead) == nil && dead.SessionID != "" {
 		if dead.Events > 0 {

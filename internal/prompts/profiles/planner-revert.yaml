@@ -7,7 +7,7 @@ paragraph: planner-revert
 facts: session
 answer: ""
 tools:
-  builtin: [outline, uses, bash, glob, grep, read]
+  builtin: [outline, uses, glob, grep, read]
   gateway: [manual, file_revert, analyze_image, digest, web_scrape, web_search]
   chat: []
 agents_md: false

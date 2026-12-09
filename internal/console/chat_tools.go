@@ -188,6 +188,8 @@ type toolInput struct {
 	// Seen is the state a write's offer judged (pinSeen), which its run
 	// compares.
 	Seen string `json:"seen,omitempty"`
+	// Memory is new_card's code memory: places this conversation read.
+	Memory []memoryRead `json:"memory,omitempty"`
 }
 
 // PlanAnswerInput is one answer of the answer tool's answers list: the
@@ -1934,6 +1936,7 @@ func init() {
 				"carry_pr":     map[string]any{"type": "integer", "minimum": 1, "description": "pull request the card carries: its head is in the clone"},
 				"roadmap_item": map[string]any{"type": "integer", "minimum": 1, "description": "roadmap item the card builds: one card per item"},
 				"refile_of":    map[string]any{"type": "integer", "minimum": 1, "description": "issue of the closed or failed card it replaces"},
+				"memory":       memoryParam,
 				"attachments": map[string]any{"type": "array", "maxItems": 4, "items": map[string]any{"type": "string"},
 					"description": "thread's images to attach (img1, as their rows show)"}},
 			about: "File a card on the project. A card nobody asked for needs a roadmap line that grants it.",
@@ -1949,8 +1952,13 @@ func init() {
 					t.briefDone("new_card", err)
 					return out, inv, err
 				}
+				memory, err := t.chatMemory(in.Memory)
+				if err != nil {
+					t.briefDone("new_card", err)
+					return "", nil, err
+				}
 				repo, issue, err := t.c.doFileCard(t.r.Context(), t.a, t.p.Name, factoryd.BriefText{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: body}, try,
-					in.Track, in.TrackReason, "", in.Size, in.Rung, in.RungReason, in.Image, in.CarryPR, in.RoadmapItem, in.RefileOf)
+					in.Track, in.TrackReason, "", in.Size, in.Rung, in.RungReason, in.Image, in.CarryPR, in.RoadmapItem, in.RefileOf, memory)
 				t.briefDone("new_card", err)
 				if err != nil {
 					return "", nil, err

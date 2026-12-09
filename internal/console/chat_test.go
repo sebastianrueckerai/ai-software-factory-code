@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/facefixtures"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -3315,6 +3316,46 @@ func TestChatProposalIsStored(t *testing.T) {
 		t.Fatalf("a second Do it = %d %q, want 404", code, body)
 	}
 	chatRows(t, r.events, before, "sebastian", card)
+}
+
+// The history shows a card_filed row's code memory as its places' ranges, without the
+// excerpts, and every other detail as it stands.
+func TestEventLineNamesTheMemorysPlaces(t *testing.T) {
+	e := factoryd.Event{At: time.Date(2026, 12, 9, 17, 5, 0, 0, time.UTC), TaskID: "t-1", IssueNumber: 4, Kind: factoryd.EventCardFiled, Actor: "sebastian", Via: factoryd.ViaChat,
+		Detail: map[string]any{"track": "direct", "memory": []any{map[string]any{"path": "a.go", "from": float64(3), "to": float64(9), "excerpt": "x := 1", "why": "w"}}}}
+	want := `2026-12-09 17:05 #4 t-1 card_filed by sebastian via chat {"memory":["a.go:3-9"],"track":"direct"}`
+	if got := eventLine(e); got != want {
+		t.Fatalf("eventLine =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// new_card's memory takes the places the thread read with file: a place of a file the
+// thread never read is refused, naming it, and a read place reaches the card_filed row
+// with its excerpt read again at the read's ref.
+func TestNewCardMemoryTakesTheThreadsReads(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	instructed(t, chat, "sf/code", "sebastian", "new_card")
+	r.fg.rawAt = map[string]string{"main internal/x.go": "package x\n\nfunc Read() int {\n\treturn 1\n}\n"}
+	ck, s := r.loggedIn(t)
+	before := r.events.count()
+	card := `{"title":"Cache metrics","why":"The board needs it.","summary":"It builds what the title names. A test checks it.","body":"Track the cache hit rate.\n\nAcceptance:\n- The metrics report works\n","track":"direct","track_reason":"a small read","size":"small",`
+	unread := card + `"memory":[{"path":"internal/y.go","from":1,"to":2,"why":"w"}]}`
+	read := card + `"memory":[{"path":"internal/x.go","from":3,"to":4,"why":"the read the fix changes"}]}`
+	g.replies = [][]string{{call(1, "file", `{"ref":"main","path":"internal/x.go"}`)}, {call(2, "new_card", unread)}, {call(3, "new_card", read)}, {say("Proposed.")}}
+	_, events, tokens := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"file a card for cache metrics"}})
+	refusal := "Refused: memory place 1: this conversation did not read internal/y.go with file. Read it with file first, or leave the place out."
+	if !slices.ContainsFunc(events, func(e string) bool { return strings.Contains(e, refusal) }) || len(tokens) != 1 {
+		t.Fatalf("events %q, tokens %q; want the refusal and one proposal", events, tokens)
+	}
+	chatPost(t, r, ck, s, chatPath+"/proposals/"+tokens[0], nil)
+	rows := r.events.all()[before:]
+	if len(rows) != 1 || rows[0].Kind != factoryd.EventCardFiled {
+		t.Fatalf("rows %+v, want one card_filed", rows)
+	}
+	want := []answers.Place{{Path: "internal/x.go", From: 3, To: 4, Excerpt: "func Read() int {\n\treturn 1", Why: "the read the fix changes"}}
+	if got, _ := rows[0].Detail["memory"].([]answers.Place); !reflect.DeepEqual(got, want) {
+		t.Fatalf("card_filed memory = %#v, want %#v", rows[0].Detail["memory"], want)
+	}
 }
 
 // The project agent's proposal of a factory pull request's Merge it

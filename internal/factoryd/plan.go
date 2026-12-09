@@ -112,9 +112,11 @@ type Plan struct {
 // concept, piece 5): the outcome in a few sentences and a glossary that
 // names each component once, the members' confirmation question carries
 // it and the criteria beside it. Deploy is whether the work changes the
-// manifests under deploy/, which one card then owns (deployOwner).
+// manifests under deploy/, which one card then owns (deployOwner). Sites
+// are the numbers of the code memory's places the work changes.
 type Spec struct {
 	Outcome  string   `json:"outcome"`
+	Sites    []int    `json:"sites,omitempty"`
 	Glossary []string `json:"glossary,omitempty"`
 	Deploy   bool     `json:"deploy"`
 }
@@ -2928,7 +2930,7 @@ func planShape(v policy.Version, t Task) (policy.PlanShape, string, error) {
 // RunPlan is one planning run under the pinned version, with findings, the
 // last plan as its planner reads it again (planView) and the humans'
 // answers to its questions. The run is the steps PlanStepsFor names, in
-// order: the map step, and a session for each planner step. A session
+// order: the exploration step, and a session for each planner step. A session
 // answers by the filing tool of its step, which checks its part while it
 // runs (FilePart); the last step's filing stores the revision, and RunPlan
 // returns it. A session that ends without filing says so, with its last
@@ -3025,8 +3027,7 @@ func (r *Runner) RunPlan(ctx context.Context, taskID, model string, pin int64, f
 	told := false
 	for i, name := range path {
 		if name == stepRepoMap {
-			var stop *PlanResult
-			if extra.repoMap, stop, err = r.planMap(ctx, t, repo, head, run); err != nil {
+			if stop, err := r.planMap(ctx, t, repo, head, run); err != nil {
 				return PlanResult{}, err
 			} else if stop != nil {
 				return *stop, nil
@@ -3067,6 +3068,9 @@ func (r *Runner) planStep(ctx context.Context, t Task, repo Repo, v policy.Versi
 	change := v.StepChangeOf(t.Repository, step)
 	tools := prompts.Offered(step, v.Document.Tools(t.RequiredCapabilities, policy.ToolCard(t.Source, t.ToolImage)), change)
 	extra.role = step
+	if extra.memory, err = r.stepMemory(ctx, t.ID, step); err != nil {
+		return PlanResult{}, false, err
+	}
 	end, err := r.reportSession(ctx, t, repo, run.model, t.Standing(), step, run.pin, planGuide(step, shape, projectPins(r.cfg.Policy(), t.Repository), earlier), findings, answers, extra)
 	if err != nil {
 		return PlanResult{}, false, err
@@ -3301,10 +3305,6 @@ func (r *Runner) storePlan(ctx context.Context, f planFiling, p Plan) (PlanResul
 	// a re-file of the newest revision by value: already stored. By
 	// value, not by hash: the stored row's hash can drift (a settled
 	// card gains its issue number) while the plan is the same.
-	heldMap, err := r.heldMap(ctx, taskID)
-	if err != nil {
-		return PlanResult{}, err
-	}
 	if st.newest != nil && reflect.DeepEqual(*st.newest, p) {
 		rev, _, err := r.store.PlanRevision(ctx, taskID, st.revision)
 		if err != nil {
@@ -3314,7 +3314,7 @@ func (r *Runner) storePlan(ctx context.Context, f planFiling, p Plan) (PlanResul
 		if err != nil {
 			return PlanResult{}, err
 		}
-		if err := r.settleDraft(ctx, taskID, heldMap); err != nil {
+		if err := r.store.DeletePlanDraft(ctx, taskID); err != nil {
 			return PlanResult{}, err
 		}
 		r.noteFiled(taskID, PlanResult{Revision: st.revision, SHA256: rev.SHA256, Gate: gate})
@@ -3344,7 +3344,7 @@ func (r *Runner) storePlan(ctx context.Context, f planFiling, p Plan) (PlanResul
 	if err != nil {
 		return PlanResult{}, err
 	}
-	if err := r.settleDraft(ctx, taskID, heldMap); err != nil {
+	if err := r.store.DeletePlanDraft(ctx, taskID); err != nil {
 		return PlanResult{}, err
 	}
 	if r.Namer != nil && t.PlanName == "" {

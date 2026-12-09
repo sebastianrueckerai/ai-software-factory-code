@@ -38,6 +38,7 @@ func init() {
 	prompts.RegisterLimit("maxMapConventions", MaxMapConventions)
 	prompts.RegisterLimit("maxMapConvention", MaxMapConvention)
 	prompts.RegisterLimit("maxMapCheck", MaxMapCheck)
+	prompts.RegisterLimit("maxMapPlaces", MaxMapPlaces)
 	prompts.RegisterLimit("maxReproCommand", MaxReproCommand)
 	prompts.RegisterLimit("maxNotReproduced", MaxNotReproduced)
 	prompts.RegisterLimit("maxQuestion", MaxQuestion)
@@ -77,13 +78,34 @@ type SizeAnswer struct {
 	Size string `json:"size" enum:"small,medium,large"`
 }
 
-// MapAnswer is the repository map step's answer: a session files it with
-// file_map, and the planner reads it instead of the repository.
+// MapAnswer is the exploration step's answer: a session files it with
+// file_map. Its map stands for the repository's layout, its memory for the
+// code the card's work touches, and every later step reads both.
 type MapAnswer struct {
 	Directories []DirNote `json:"directories" max:"maxMapDirs" desc:"the directories that matter, each with its role"`
 	Conventions []string  `json:"conventions" max:"maxMapConventions" item:"maxMapConvention" desc:"a convention every card follows, one line each"`
 	Check       string    `json:"check" max:"maxMapCheck" desc:"the command that checks a change"`
+	Memory      []Place   `json:"memory" max:"maxMapPlaces" desc:"the places of the code the card's work touches or depends on, each with its excerpt"`
 }
+
+// Place is one place of the code memory: a range of a file, the lines of it
+// that matter and why. The remember tool files one.
+type Place struct {
+	Path    string `json:"path" desc:"relative to the repository's root"`
+	From    int    `json:"from" desc:"the range's first line"`
+	To      int    `json:"to" desc:"the range's last line"`
+	Excerpt string `json:"excerpt" desc:"the lines of the range that matter, copied as they stand"`
+	Why     string `json:"why" desc:"one line: what the card's work needs from this place"`
+}
+
+// The bounds of the code memory: the places one exploration files, the
+// places a card's memory holds, an excerpt's bytes and a why line's.
+const (
+	MaxMapPlaces = 20
+	MaxPlaces    = 30
+	MaxExcerpt   = 1500
+	MaxPlaceWhy  = 200
+)
 
 // DirNote is one directory of the map and what it is for.
 type DirNote struct {
@@ -105,6 +127,7 @@ type SpecBody struct {
 	Outcome  string   `json:"outcome" desc:"the outcome, a few sentences"`
 	Glossary []string `json:"glossary,omitempty" desc:"one entry per component, as term: what it is"`
 	Deploy   bool     `json:"deploy" desc:"true when the work changes the manifests under deploy/, such as a Secret, an environment variable, a volume or a Service. When it is true, one card has deploy/ in its directories"`
+	Sites    []int    `json:"sites,omitempty" desc:"the numbers of the code memory's places that the work changes"`
 }
 
 // CriteriaAnswer is the planner's second step: a session files it with

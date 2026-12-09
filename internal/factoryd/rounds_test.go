@@ -1757,10 +1757,9 @@ func TestTheDeltaRoundReadsTheCriteriaAsTheCloseDoes(t *testing.T) {
 	}
 }
 
-// The delta round's input carries the plan draft's held map: the map the
-// map step filed rides plan_map, rendered, so the delta planner takes its
-// directories from the repository map.
-func TestDeltaRoundCarriesTheHeldMap(t *testing.T) {
+// The delta round's input carries the plan's code memory: the memory rides code_memory,
+// rendered, so the delta planner takes its directories and places from it.
+func TestDeltaRoundCarriesTheCodeMemory(t *testing.T) {
 	ctx := context.Background()
 	model := &fakeLiteLLM{content: deltaAnswer(t, BriefText{})}
 	r, _, _, _ := deltaRig(t, model, 0)
@@ -1785,11 +1784,11 @@ func TestDeltaRoundCarriesTheHeldMap(t *testing.T) {
 		t.Fatal(err)
 	}
 	var in struct {
-		PlanMap string `json:"plan_map"`
+		Memory string `json:"code_memory"`
 	}
 	found := false
 	for _, m := range req.Messages {
-		if strings.Contains(m.Content, `"plan_map"`) {
+		if strings.Contains(m.Content, `"code_memory"`) {
 			if err := json.Unmarshal([]byte(m.Content), &in); err != nil {
 				t.Fatalf("the delta input is no object: %v", err)
 			}
@@ -1797,9 +1796,9 @@ func TestDeltaRoundCarriesTheHeldMap(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("no delta call carried a plan_map:\n%s", body)
+		t.Fatalf("no delta call carried a code_memory:\n%s", body)
 	}
-	if in.PlanMap != testMapText {
-		t.Errorf("plan_map =\n%s\nwant\n%s", in.PlanMap, testMapText)
+	if in.Memory != testMapText {
+		t.Errorf("code_memory =\n%s\nwant\n%s", in.Memory, testMapText)
 	}
 }

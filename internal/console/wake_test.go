@@ -731,7 +731,7 @@ func TestTheAgentsFilingInAHumansTurnIsTheChatBots(t *testing.T) {
 			_, s := r.loggedIn(t)
 			r.fg.calls = nil
 			a := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, decider: c.decider}
-			if _, n, err := r.c.doFileCard(t.Context(), a, "ai-software-factory-code", bumpBrief, 1, "direct", "a routine bump", "", "small", "", "", "", 0, 0, 0); err != nil || n != 41 {
+			if _, n, err := r.c.doFileCard(t.Context(), a, "ai-software-factory-code", bumpBrief, 1, "direct", "a routine bump", "", "small", "", "", "", 0, 0, 0, nil); err != nil || n != 41 {
 				t.Fatalf("file = #%d, %v", n, err)
 			}
 			if !slices.Contains(r.fg.calls, "POST /api/v1/repos/sf/code/issues Bearer "+c.bearer) {
@@ -761,7 +761,7 @@ func TestAWakesFilingIsTheWokenMembers(t *testing.T) {
 			t.Fatal(err)
 		}
 		a := actor{s: s, repository: "sf/code", via: factoryd.ViaChat, wake: true, decider: "agent"}
-		_, n, err := r.c.doFileCard(t.Context(), a, "ai-software-factory-code", bumpBrief, 1, "direct", "a routine bump", "", "small", "", "", "", 0, 0, 0)
+		_, n, err := r.c.doFileCard(t.Context(), a, "ai-software-factory-code", bumpBrief, 1, "direct", "a routine bump", "", "small", "", "", "", 0, 0, 0, nil)
 		return n, err
 	}
 	t.Run("recorded", func(t *testing.T) {

@@ -813,9 +813,8 @@ type sessionSpec struct {
 	cardRole string
 	// directories are the card's, which the worker maps from its clone
 	directories []string
-	// repoMap is the map step's map, which a planner's brief carries
-	// instead of a map the worker reads
-	repoMap string
+	// memory is the card's code memory as the session's step reads it
+	memory string
 	// mapCheck is the check command of the map the card's plan filed, ""
 	// for none
 	mapCheck string
@@ -3483,8 +3482,8 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 	if len(s.directories) > 0 {
 		env = append(env, map[string]any{"name": "DIRECTORIES", "value": fit.list("DIRECTORIES", s.directories, len(s.directories), false, "last", "directories")})
 	}
-	if s.repoMap != "" {
-		env = append(env, map[string]any{"name": "REPO_MAP", "value": fit.text("REPO_MAP", s.repoMap, "the repository map")})
+	if s.memory != "" {
+		env = append(env, map[string]any{"name": "CODE_MEMORY", "value": fit.text("CODE_MEMORY", s.memory, "the code memory")})
 	}
 	if s.mapCheck != "" {
 		env = append(env, map[string]any{"name": "MAP_CHECK", "value": s.mapCheck})
