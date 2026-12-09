@@ -156,6 +156,41 @@ func TestWorkflowRollFoldsANewHeadBeforeItsMerge(t *testing.T) {
 	}
 }
 
+// On the merge rule auto, images folded in while the checks run are read
+// before the merge: the head the checks judged does not merge, RollCommit
+// writes the fold, and the new head merges. A run from before the change
+// merges the judged head.
+func TestWorkflowRollAutoMergeReadsAFoldBeforeItsMerge(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before  bool
+		commits int
+		merges  []string
+	}{
+		"now":    {false, 2, []string{"9 r2 " + AutoApprover}},
+		"before": {true, 1, []string{"9 r1 " + AutoApprover}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, commits := newRollHarnessWith(t, func(g *gateHarness) {
+				autoGates(g)
+				g.gate.Paths = []string{"k8s/factoryd.yaml"}
+				g.checksDelay = 10 * time.Minute
+			}, "r1", "r2")
+			if tc.before {
+				g.env.OnGetVersion("fold-before-merge", workflow.DefaultVersion, versionFoldBeforeMerge).Return(workflow.DefaultVersion)
+			}
+			g.state.Source = SourceRoll
+			g.onChecks(ChecksResult{State: ChecksSuccess})
+			g.signalAfter(5*time.Minute, SignalRollFolded, TaskSignal{Author: "factory-agent", PR: 9, Body: "roll c2c2c2c: worker folded in"})
+			if final := g.run(t); final != "done" {
+				t.Fatalf("final = %q, finals %v", final, g.finals)
+			}
+			if len(*commits) != tc.commits || !slices.Equal(g.merges, tc.merges) {
+				t.Fatalf("RollCommit calls %v, merges %v; want %d and %v", *commits, g.merges, tc.commits, tc.merges)
+			}
+		})
+	}
+}
+
 // A roll schedules no review beside its checks wait: its
 // review is the stage's own, after green checks.
 func TestWorkflowRollReviewsAfterChecks(t *testing.T) {

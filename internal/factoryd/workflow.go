@@ -928,6 +928,12 @@ const (
 	// where the rollout wait answers. A run from before ends it failed
 	// without a revert and watches nothing.
 	versionRollRevert workflow.Version = 1
+	// versionFoldBeforeMerge (change id "fold-before-merge"): a roll reads
+	// the images folded into it before each merge, on the merge rule auto
+	// as at a human's approval, and cuts again instead of merging the head
+	// its gates judged. Read in mergeAtTurn. A run from before merges that
+	// head and leaves the fold to the next roll.
+	versionFoldBeforeMerge workflow.Version = 1
 	// versionCaseHeld (change id "case-held"): a wait on a case whose face
 	// it does not know keeps each reply newer than every question, after it
 	// read the face from the store (CaseState), so a lost or late case_faced
@@ -3671,7 +3677,9 @@ func (t *taskRun) mergeArgs(commit, approver string, met []string) []any {
 // mergeAtTurn runs Merge into res at a turn the card holds: holdTurn
 // before it, and again after a human answered the merge's stop, which
 // left the queue (verdict.retake); commit becomes the head the turn
-// merges. decided: v is the task's, the turn's or the merge's.
+// merges. decided: v is the task's, the turn's or the merge's. A roll
+// that newer images were folded into merges nothing: the roll loop cuts
+// again (versionFoldBeforeMerge).
 func (t *taskRun) mergeAtTurn(commit *string, res *MergeResult, approver string, met []string) (verdict, bool, error) {
 	for {
 		head, v, stop := t.holdTurn(*commit)
@@ -3679,6 +3687,9 @@ func (t *taskRun) mergeAtTurn(commit *string, res *MergeResult, approver string,
 			return v, true, nil
 		}
 		*commit = head
+		if t.rolling && workflow.GetVersion(t.ctx, "fold-before-merge", workflow.DefaultVersion, versionFoldBeforeMerge) >= versionFoldBeforeMerge && t.drainFolds() {
+			return verdict{reason: "newer images folded in"}, true, nil
+		}
 		v, decided, err := t.gateActivity(false, mergeOptions(), res, ActivityMerge, t.mergeArgs(head, approver, met)...)
 		if decided || err != nil || !v.retake {
 			return v, decided, err

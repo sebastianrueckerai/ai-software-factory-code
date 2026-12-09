@@ -1012,8 +1012,10 @@ of the commits the roll carries before it merges. A hand roll or a card's
 edit of the roll's files that merges while it is open moves `main`'s files
 past the roll's cut, and the next run, which holds them, folds in the same
 way. A fold records the run's build against `main`'s pins, with a comment and a `roll_folded`
-signal that wakes the approval wait (never a finding). A roll ships one
-commit, its cut: the newest of its runs whose commit holds `main`'s files.
+signal that wakes the approval wait (never a finding), and the roll reads
+it again right before each merge, on the merge rule auto too: a roll with
+a fold merges nothing and cuts again. A roll ships one commit, its cut:
+the newest of its runs that rolls (above).
 `RollCommit` closes the pull request with a note, cuts the branch again at
 the cut and writes one commit of the cut's own build on a fresh pull
 request, which the card names: for each image whose build differs from
