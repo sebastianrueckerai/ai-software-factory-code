@@ -648,8 +648,8 @@ func TestChatTreeRead(t *testing.T) {
 	})
 }
 
-// The grep read walks the ref's tarball in memory, one line a match, with binaries skipped
-// and every bound named in the count line. No ref reads main.
+// The grep read walks the ref's tarball in memory, one line a match, with binaries skipped,
+// each file read whole up to 4 MiB, and every bound named in the count line. No ref reads main.
 // It refuses a missing or invalid pattern, a ref with no archive and an oversized archive.
 func TestChatGrepRead(t *testing.T) {
 	r, g := newReadsRig(t)
@@ -669,11 +669,15 @@ func TestChatGrepRead(t *testing.T) {
 		"grep", `{"pattern":"plain"}`,
 	), []string{
 		"a.go:1:the cache leaks\na.go:3:cache hits\ndocs/d.md:1:cache in docs\n.forgejo/workflows/ci.yml:2:# cache\nlong.txt:1:" + long[:200] +
-			"\n(scanned 6 of 6 files, 5 matches)\n",
+			"\nlate.txt:32769:cache\n(scanned 6 of 6 files, 6 matches)\n",
 		"docs/d.md:1:cache in docs\n(scanned 1 of 1 file, 1 match)\n",
 		".forgejo/workflows/ci.yml:2:# cache\n(scanned 1 of 1 file, 1 match)\n",
 		"a.go:2:plain\n(scanned 6 of 6 files, 1 match)\n",
 	})
+	// a file over 4 MiB is read to its first 4 MiB, and the count line names it
+	r.fg.archives["huge"] = tgz(t, [2]string{"huge.txt", "cache\n" + strings.Repeat("n\n", 2<<20) + "cache\n"})
+	equal(t, "the file cut", reads(t, r, g, "grep", `{"pattern":"cache","ref":"huge"}`),
+		[]string{"huge.txt:1:cache\n(scanned 1 of 1 file, 1 match, 1 file cut at 4.0 MiB)\n"})
 	// 51 matches: the 50 shown, the count line naming the cut
 	r.fg.archives["many"] = tgz(t, [2]string{"hits.txt", strings.Repeat("cache\n", 51)})
 	equal(t, "the match cut", reads(t, r, g, "grep", `{"pattern":"cache","ref":"many"}`),

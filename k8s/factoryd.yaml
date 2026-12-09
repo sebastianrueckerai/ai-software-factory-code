@@ -769,8 +769,10 @@ spec:
           # 128Mi: p95 78 MiB, peak 176 MiB over the 10 days to 2026-12-03
           requests: {cpu: 50m, memory: 128Mi}
           # 512Mi: the GitHub exports' git runs in the container, one
-          # operation at a time on a repository of at most 200 MiB
-          limits: {cpu: 500m, memory: 512Mi}
+          # operation at a time on a repository of at most 200 MiB.
+          # 2 cpu: the chat's outline and uses index the whole tree in a
+          # codemap child, about 18 s at 500m and under the 20 s bound at 2
+          limits: {cpu: "2", memory: 512Mi}
         volumeMounts:
         - {name: openbao-token, mountPath: /var/run/secrets/openbao, readOnly: true}
         # the GitHub exports' throwaway git repositories
