@@ -349,6 +349,12 @@ func (m *memStore) spentOf(id string) (float64, bool) {
 
 var _ Store = (*memStore)(nil)
 
+// taskServer is a gateway that knows a caller by auth, on the price book
+// testPrices and LiteLLM at url.
+func taskServer(auth Authenticator, store Store, minter KeyMinter, url string) *Server {
+	return NewServer(ServerOptions{Auth: auth, Store: store, Minter: minter, LiteLLMURL: url, Prices: testPrices})
+}
+
 type fakeAuth struct {
 	id  Identity
 	err error
@@ -1154,13 +1160,7 @@ func TestChatCompletions(t *testing.T) {
 			if tt.upstreamURL == "closed" {
 				url = "http://127.0.0.1:1"
 			}
-			s := NewServer(ServerOptions{
-				Auth:       fakeAuth{id: testIdentity, err: tt.authErr},
-				Store:      store,
-				Minter:     minter,
-				LiteLLMURL: url,
-				Prices:     testPrices,
-			})
+			s := taskServer(fakeAuth{id: testIdentity, err: tt.authErr}, store, minter, url)
 
 			rr := doChat(t, s.Routes("test"), tt.reqBody)
 			if rr.Code != tt.wantStatus {
@@ -1284,13 +1284,7 @@ func TestKeyCachedPerTask(t *testing.T) {
 	stub := newStubUpstream(t)
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
 	minter := &fakeMinter{}
-	s := NewServer(ServerOptions{
-		Auth:       fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
-		Store:      store,
-		Minter:     minter,
-		LiteLLMURL: stub.URL,
-		Prices:     testPrices,
-	})
+	s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, minter, stub.URL)
 
 	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.5"}})
 	if rr := doChat(t, s.Routes("test"), chatBody("small")); rr.Code != http.StatusOK {
@@ -1345,13 +1339,7 @@ func TestBlockedKeyIsReMinted(t *testing.T) {
 
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
 	minter := &fakeMinter{}
-	s := NewServer(ServerOptions{
-		Auth:       fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
-		Store:      store,
-		Minter:     minter,
-		LiteLLMURL: up.URL,
-		Prices:     testPrices,
-	})
+	s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, minter, up.URL)
 	h := s.Routes("test")
 
 	if rr := doChat(t, h, chatBody("small")); rr.Code != http.StatusOK {
@@ -1397,7 +1385,7 @@ func TestKeyMintsDoNotSerializeTasks(t *testing.T) {
 	release := make(chan struct{})
 	minter := &fakeMinter{hold: map[string]chan struct{}{"slow": release}}
 	auth := authByTask{}
-	s := NewServer(ServerOptions{Auth: auth, Store: store, Minter: minter, LiteLLMURL: stub.URL, Prices: testPrices})
+	s := taskServer(auth, store, minter, stub.URL)
 	h := s.Routes("test")
 
 	slowDone := make(chan int, 3)
@@ -1476,7 +1464,7 @@ func TestKeyRemintedForNewServiceAccount(t *testing.T) {
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
 	minter := &fakeMinter{}
 	id := Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}
-	s := NewServer(ServerOptions{Auth: fakeAuth{id: id}, Store: store, Minter: minter, LiteLLMURL: stub.URL, Prices: testPrices})
+	s := taskServer(fakeAuth{id: id}, store, minter, stub.URL)
 	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.5"}})
 
 	if rr := doChat(t, s.Routes("test"), chatBody("small")); rr.Code != http.StatusOK {
@@ -1505,13 +1493,7 @@ func TestBodyLimit(t *testing.T) {
 
 	stub := newStubUpstream(t)
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
-	s := NewServer(ServerOptions{
-		Auth:       fakeAuth{id: Identity{TaskID: "42"}},
-		Store:      store,
-		Minter:     &fakeMinter{},
-		LiteLLMURL: stub.URL,
-		Prices:     testPrices,
-	})
+	s := taskServer(fakeAuth{id: Identity{TaskID: "42"}}, store, &fakeMinter{}, stub.URL)
 
 	rr := doChat(t, s.Routes("test"), strings.Repeat("x", 32))
 	if rr.Code != http.StatusRequestEntityTooLarge {
@@ -1527,13 +1509,7 @@ func TestBodyLimit(t *testing.T) {
 }
 
 func TestRoutes(t *testing.T) {
-	s := NewServer(ServerOptions{
-		Auth:       fakeAuth{id: Identity{TaskID: "42"}},
-		Store:      newMemStore(),
-		Minter:     &fakeMinter{},
-		LiteLLMURL: "http://127.0.0.1:1",
-		Prices:     testPrices,
-	})
+	s := taskServer(fakeAuth{id: Identity{TaskID: "42"}}, newMemStore(), &fakeMinter{}, "http://127.0.0.1:1")
 	h := s.Routes("test")
 
 	res := httptest.NewRecorder()
@@ -1634,7 +1610,7 @@ func TestAgentCallsOnlyItsSessionAlias(t *testing.T) {
 	stub := newStubUpstream(t)
 	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.125"}})
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
-	s := NewServer(ServerOptions{Auth: fakeAuth{id: Identity{TaskID: "42", SAUID: "sa"}}, Store: store, Minter: &fakeMinter{}, LiteLLMURL: stub.URL, Prices: testPrices})
+	s := taskServer(fakeAuth{id: Identity{TaskID: "42", SAUID: "sa"}}, store, &fakeMinter{}, stub.URL)
 	rr := doChat(t, s.Routes("test"), chatBody("big"))
 	_, bodies, _ := stub.seen()
 	want := "model \"big\" is not the model \"small\" of the task's session (`tasks.model_alias`). A stronger model comes only by the climb"
@@ -1707,7 +1683,7 @@ func TestCallAskingNoLimitTakesTheAliasLimit(t *testing.T) {
 func TestSettledCallRecordsItsUsage(t *testing.T) {
 	stub := newStubUpstream(t)
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
-	s := NewServer(ServerOptions{Auth: fakeAuth{id: Identity{TaskID: "42", SAUID: "sa"}}, Store: store, Minter: &fakeMinter{}, LiteLLMURL: stub.URL, Prices: testPrices})
+	s := taskServer(fakeAuth{id: Identity{TaskID: "42", SAUID: "sa"}}, store, &fakeMinter{}, stub.URL)
 	stub.setResp(stubResp{status: http.StatusOK, body: sseBody, headers: map[string]string{"Content-Type": "text/event-stream"}})
 	doChat(t, s.Routes("test"), `{"model":"small","stream":true,"messages":[]}`)
 	stub.setResp(stubResp{status: http.StatusOK, headers: map[string]string{"x-litellm-response-cost": "0.25"},
@@ -1734,7 +1710,7 @@ func TestDayCapAcrossTasks(t *testing.T) {
 	)
 	store.setPolicy(testPolicy(3, 1))
 	minter := &fakeMinter{}
-	s := NewServer(ServerOptions{Auth: authByTask{}, Store: store, Minter: minter, LiteLLMURL: stub.URL, Prices: testPrices})
+	s := taskServer(authByTask{}, store, minter, stub.URL)
 	call := func(task, cost string) *httptest.ResponseRecorder {
 		stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": cost}})
 		r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody("small")))
@@ -1789,7 +1765,7 @@ func TestProjectCapAcrossTasks(t *testing.T) {
 	}
 	store.setPolicy(pv)
 	minter := &fakeMinter{}
-	s := NewServer(ServerOptions{Auth: authByTask{}, Store: store, Minter: minter, LiteLLMURL: stub.URL, Prices: testPrices})
+	s := taskServer(authByTask{}, store, minter, stub.URL)
 	call := func(task, cost string) *httptest.ResponseRecorder {
 		stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": cost}})
 		r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody("small")))
@@ -1838,7 +1814,7 @@ func TestPolicyCachedForAtMost30s(t *testing.T) {
 	stub := newStubUpstream(t)
 	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0"}})
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
-	s := NewServer(ServerOptions{Auth: fakeAuth{id: Identity{TaskID: "42", SAUID: "u"}}, Store: store, Minter: &fakeMinter{}, LiteLLMURL: stub.URL, Prices: testPrices})
+	s := taskServer(fakeAuth{id: Identity{TaskID: "42", SAUID: "u"}}, store, &fakeMinter{}, stub.URL)
 	now := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
 
@@ -1884,7 +1860,7 @@ func TestKeyRemintedOnPolicyVersion(t *testing.T) {
 	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.5"}})
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
 	minter := &fakeMinter{}
-	s := NewServer(ServerOptions{Auth: fakeAuth{id: Identity{TaskID: "42", SAUID: "u"}}, Store: store, Minter: minter, LiteLLMURL: stub.URL, Prices: testPrices})
+	s := taskServer(fakeAuth{id: Identity{TaskID: "42", SAUID: "u"}}, store, minter, stub.URL)
 	now := time.Date(2026, 9, 27, 23, 59, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
 	call := func() {
@@ -1931,7 +1907,7 @@ func TestConcurrentCallsCannotShareTheLastHeadroom(t *testing.T) {
 	// 0.135 free: the first call holds 125e-6 + 32768 * 4e-6 = 0.131197,
 	// leaving 0.003796, below 1024 output tokens
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 0.135, Status: "running"})
-	s := NewServer(ServerOptions{Auth: fakeAuth{id: Identity{TaskID: "42", SAUID: "u"}}, Store: store, Minter: &fakeMinter{}, LiteLLMURL: up.URL, Prices: testPrices})
+	s := taskServer(fakeAuth{id: Identity{TaskID: "42", SAUID: "u"}}, store, &fakeMinter{}, up.URL)
 
 	codes := make(chan int, 2)
 	go func() { codes <- doChat(t, s.Routes("test"), chatBody("small")).Code }()
@@ -1974,7 +1950,7 @@ func TestSupersededKeyBlockedAfterItsCalls(t *testing.T) {
 	defer up.Close()
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
 	minter := &fakeMinter{}
-	s := NewServer(ServerOptions{Auth: fakeAuth{id: Identity{TaskID: "42", SAUID: "u"}}, Store: store, Minter: minter, LiteLLMURL: up.URL, Prices: testPrices})
+	s := taskServer(fakeAuth{id: Identity{TaskID: "42", SAUID: "u"}}, store, minter, up.URL)
 	now := time.Date(2026, 9, 27, 23, 59, 0, 0, time.UTC)
 	var clock sync.Mutex
 	s.now = func() time.Time { clock.Lock(); defer clock.Unlock(); return now }
@@ -2482,13 +2458,7 @@ func TestKeyMintClientCanceledAnswers499(t *testing.T) {
 	hold := make(chan struct{})
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
 	minter := &fakeMinter{hold: map[string]chan struct{}{"42": hold}, err: errors.New("litellm down")}
-	s := NewServer(ServerOptions{
-		Auth:       fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
-		Store:      store,
-		Minter:     minter,
-		LiteLLMURL: stub.URL,
-		Prices:     testPrices,
-	})
+	s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, minter, stub.URL)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody("small"))).WithContext(ctx)
@@ -2554,13 +2524,7 @@ func TestRekeyClientCanceledAnswers499(t *testing.T) {
 
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
 	minter := &fakeMinter{}
-	s := NewServer(ServerOptions{
-		Auth:       fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
-		Store:      store,
-		Minter:     minter,
-		LiteLLMURL: up.URL,
-		Prices:     testPrices,
-	})
+	s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, minter, up.URL)
 	h := s.Routes("test")
 
 	// establish a cached key so the second call hits the blocked-key retry
@@ -2634,13 +2598,7 @@ func TestRekeyFailureStays502WhenConnected(t *testing.T) {
 
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
 	minter := &fakeMinter{}
-	s := NewServer(ServerOptions{
-		Auth:       fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
-		Store:      store,
-		Minter:     minter,
-		LiteLLMURL: up.URL,
-		Prices:     testPrices,
-	})
+	s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, minter, up.URL)
 	h := s.Routes("test")
 
 	if rr := doChat(t, h, chatBody("small")); rr.Code != http.StatusOK {
@@ -3219,7 +3177,7 @@ func TestASessionsCallHoldsTheGateReserveOut(t *testing.T) {
 	call := func(id Identity) (*httptest.ResponseRecorder, *memStore) {
 		stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.01"}})
 		store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "a", BudgetEUR: 5, SpentEUR: 4.6, Status: "running", Repository: "sf/code"})
-		s := NewServer(ServerOptions{Auth: fakeAuth{id: id}, Store: store, Minter: &fakeMinter{}, LiteLLMURL: stub.URL, Prices: testPrices})
+		s := taskServer(fakeAuth{id: id}, store, &fakeMinter{}, stub.URL)
 		r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody("small")))
 		rr := httptest.NewRecorder()
 		s.Routes("test").ServeHTTP(rr, r)
@@ -3267,13 +3225,7 @@ func runProviderLimitCall(t *testing.T, pv *policy.Version, resp stubResp) (*htt
 	if pv != nil {
 		store.setPolicy(*pv)
 	}
-	s := NewServer(ServerOptions{
-		Auth:       fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
-		Store:      store,
-		Minter:     &fakeMinter{},
-		LiteLLMURL: stub.URL,
-		Prices:     testPrices,
-	})
+	s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, &fakeMinter{}, stub.URL)
 	rr := doChat(t, s.Routes("test"), chatBody("big"))
 	return rr, store
 }
@@ -3332,13 +3284,7 @@ func TestProviderLimitZaiBodyFreeze(t *testing.T) {
 			store.setPolicy(policy.Version{ID: pv.ID, Commit: pv.Commit, Tree: policy.Tree{Document: doc}})
 			stub := newStubUpstream(t)
 			stub.setResp(tt.resp)
-			s := NewServer(ServerOptions{
-				Auth:       fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
-				Store:      store,
-				Minter:     &fakeMinter{},
-				LiteLLMURL: stub.URL,
-				Prices:     testPrices,
-			})
+			s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, &fakeMinter{}, stub.URL)
 			rr := doChat(t, s.Routes("test"), chatBody("big"))
 			if rr.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d (body %s)", rr.Code, tt.wantStatus, rr.Body.String())
@@ -3494,13 +3440,7 @@ func TestProviderLimitHoldLocalRefusal(t *testing.T) {
 	store.tasks[task.ID] = task
 	pv := providerLimitPolicy()
 	store.setPolicy(pv)
-	s := NewServer(ServerOptions{
-		Auth:       fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
-		Store:      store,
-		Minter:     &fakeMinter{},
-		LiteLLMURL: stub.URL,
-		Prices:     testPrices,
-	})
+	s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, &fakeMinter{}, stub.URL)
 	base := time.Date(2026, 11, 14, 16, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return base }
 	h := s.Routes("test")
@@ -3615,13 +3555,7 @@ func TestAnAnsweredCallEndsAFreezeARestartForgot(t *testing.T) {
 				store.events = []EventRow{{Repository: "sf/code", TaskID: "7", Kind: "class_frozen", Detail: map[string]any{"class": "big", "reset": "2026-11-14T17:05:50Z", "words": "Usage limit reached"}}}
 				want = 2
 			}
-			s := NewServer(ServerOptions{
-				Auth:       fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
-				Store:      store,
-				Minter:     &fakeMinter{},
-				LiteLLMURL: stub.URL,
-				Prices:     testPrices,
-			})
+			s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, &fakeMinter{}, stub.URL)
 			h := s.Routes("test")
 			stub.setResp(stubResp{status: http.StatusOK, body: `{}`})
 			for range 2 {
@@ -3998,13 +3932,7 @@ func TestChatOrdersASessionsToolsByItsStep(t *testing.T) {
 	stub := newStubUpstream(t)
 	stub.setResp(stubResp{status: http.StatusOK, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.1"}})
 	store := newMemStore(Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
-	s := NewServer(ServerOptions{
-		Auth:       fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
-		Store:      store,
-		Minter:     &fakeMinter{},
-		LiteLLMURL: stub.URL,
-		Prices:     testPrices,
-	})
+	s := taskServer(fakeAuth{id: Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}}, store, &fakeMinter{}, stub.URL)
 	const sorted = `{"messages":[{"role":"user","content":"hi"}],"model":"small","tools":[` +
 		`{"type":"function","function":{"name":"bash"}},{"type":"function","function":{"name":"factory-tools_escalate"}},` +
 		`{"type":"function","function":{"name":"factory-tools_manual"}},{"type":"function","function":{"name":"invalid"}},` +
