@@ -1170,17 +1170,48 @@ func TestWorkflowRedHeadWaitsForTheHuman(t *testing.T) {
 	}
 }
 
-// A refused merge followed by a human's merge in Forgejo stays valid.
-func TestWorkflowHumanMergeAfterARefusalIsDone(t *testing.T) {
-	g := newGateHarness(t)
-	g.merge = []MergeResult{{Refusal: "405"}}
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	g.signalAfter(2*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := g.run(t); final != "done" || g.finals[0][1] != "pull request merged" || len(g.merges) != 1 {
-		t.Fatalf("final = %q (%v) after merges %v", final, g.finals, g.merges)
+// The approval's merge ends the gate. GatePolicy gets the gated commit. A
+// merge that failed (not refused) keeps the approval: it is tried again
+// after mergeRetryAfter with the same approver, without a new signal. A
+// human's merge found by Merge finishes the task credited to them. A
+// refused merge followed by a human's merge in Forgejo stays valid.
+func TestWorkflowApprovalMerges(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		merge    []MergeResult
+		approver string
+		mergedAt time.Duration // 0: no merge signal
+		reason   string
+		merges   []string // nil: not asserted
+		nMerges  int      // 0: not asserted
+		policy   []string // GatePolicy's commits; nil: not asserted
+	}{
+		{name: "the gated commit", approver: "sebastian", policy: []string{"c1"}},
+		{name: "a failed merge", merge: []MergeResult{{Failed: "forgejo 502"}, {Merged: true}}, approver: "sebastian",
+			merges: []string{"9 c1 sebastian", "9 c1 sebastian"}},
+		{name: "a human's merge", merge: []MergeResult{{Merged: true, By: "sebastian"}}, approver: "alice", reason: "pull request merged by sebastian"},
+		{name: "a human's merge after a refusal", merge: []MergeResult{{Refusal: "405"}}, approver: "sebastian", mergedAt: 2 * time.Hour,
+			reason: "pull request merged", nMerges: 1},
+	} {
+		g := newGateHarness(t)
+		if tc.merge != nil {
+			g.merge = tc.merge
+		}
+		g.onSessions(pushed("s1", "c1"))
+		g.onChecks(ChecksResult{State: ChecksSuccess})
+		g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: tc.approver, PR: 9})
+		if tc.mergedAt != 0 {
+			g.signalAfter(tc.mergedAt, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
+		}
+		if final := g.run(t); final != "done" || tc.reason != "" && g.finals[0][1] != tc.reason {
+			t.Fatalf("%s: final = %q (%v), want done: %q", tc.name, final, g.finals, tc.reason)
+		}
+		if tc.policy != nil && !slices.Equal(g.policyCommits, tc.policy) {
+			t.Fatalf("%s: GatePolicy commits = %q, want %q", tc.name, g.policyCommits, tc.policy)
+		}
+		if tc.merges != nil && !slices.Equal(g.merges, tc.merges) || tc.nMerges != 0 && len(g.merges) != tc.nMerges {
+			t.Fatalf("%s: merges = %v", tc.name, g.merges)
+		}
 	}
 }
 
@@ -1234,17 +1265,6 @@ func TestWorkflowFailedModelReviewIsANote(t *testing.T) {
 	}
 }
 
-// GatePolicy gets the gated commit.
-func TestWorkflowGatePolicyGetsTheGatedCommit(t *testing.T) {
-	g := newGateHarness(t)
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	if final := g.run(t); final != "done" || !slices.Equal(g.policyCommits, []string{"c1"}) {
-		t.Fatalf("final = %q, GatePolicy commits = %q", final, g.policyCommits)
-	}
-}
-
 // A terminal signal during the model review decides at once: no approval
 // request, no waiting for the review.
 func TestWorkflowTerminalSignalDuringTheReviewDecides(t *testing.T) {
@@ -1257,31 +1277,6 @@ func TestWorkflowTerminalSignalDuringTheReviewDecides(t *testing.T) {
 	}
 	if g.finishAt.Sub(g.started) > time.Hour {
 		t.Fatalf("finished %s after the start, want right after the close", g.finishAt.Sub(g.started))
-	}
-}
-
-// A merge that failed (not refused) keeps the approval: it is tried again
-// after mergeRetryAfter with the same approver, without a new signal.
-func TestWorkflowFailedMergeIsRetriedWithTheSameApproval(t *testing.T) {
-	g := newGateHarness(t)
-	g.merge = []MergeResult{{Failed: "forgejo 502"}, {Merged: true}}
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	if final := g.run(t); final != "done" || !slices.Equal(g.merges, []string{"9 c1 sebastian", "9 c1 sebastian"}) {
-		t.Fatalf("final = %q, merges = %v", final, g.merges)
-	}
-}
-
-// A human's merge found by Merge finishes the task credited to them.
-func TestWorkflowMergeFoundDoneByAHuman(t *testing.T) {
-	g := newGateHarness(t)
-	g.merge = []MergeResult{{Merged: true, By: "sebastian"}}
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "alice", PR: 9})
-	if final := g.run(t); final != "done" || g.finals[0][1] != "pull request merged by sebastian" {
-		t.Fatalf("final = %q (%v)", final, g.finals)
 	}
 }
 
@@ -1704,44 +1699,48 @@ func TestWorkflowPressAskAgainKeepsWhyAHuman(t *testing.T) {
 	}
 }
 
-// A judgement call that fails again on the press leaves its criterion
-// without a row: the merge asks again with the card's line naming the
-// failure and holds, the gate's to settle on the next press.
-func TestWorkflowPressHoldsAJudgementTheCallLeftOpen(t *testing.T) {
+// A press that leaves a criterion without a row holds the merge, and no
+// merge runs. A gate run again that still leaves a criterion of its own
+// without a row holds. A press whose never-judged criteria are a human's
+// holds, its words the human's, and runs neither the gate nor a model
+// review. A judgement call that fails again on the press leaves its
+// criterion without a row: the merge asks again with the card's line naming
+// the failure and holds, the gate's to settle on the next press.
+func TestWorkflowPressHoldsACriterionWithoutARow(t *testing.T) {
 	const failed = "criterion reads_calm: the judgement over reads_calm.html at c1 gave no verdict: timed out"
-	g, holds := regateHarness(t, []Unjudged{{Gate: []string{"reads_calm"}}})
-	g.criteria = []CriteriaResult{{Card: []string{failed}}}
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	g.signalAfter(24*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
-	if final := g.run(t); final != "closed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if want := "policy, repro c1, review c1, criteria c1, approval c1, criteria c1, approval c1, hold"; strings.Join(g.steps, ", ") != want {
-		t.Fatalf("steps = %v, want %s", g.steps, want)
-	}
-	if !slices.Equal(*holds, []string{"9 c1 sebastian"}) || len(g.merges) != 0 || !slices.Contains(g.approvals[1].WhyHuman, failed) {
-		t.Fatalf("holds %v, merges %v, approvals %+v: want the ask with the failure and the hold", *holds, g.merges, g.approvals)
-	}
-}
-
-// A gate run again that still leaves a criterion of its own without a
-// row holds the merge.
-func TestWorkflowPressHoldsAGateCriterionLeftWithoutARow(t *testing.T) {
-	g, holds := regateHarness(t, []Unjudged{{Gate: []string{"size_bound"}}})
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	g.signalAfter(24*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
-	if final := g.run(t); final != "closed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if want := "policy, repro c1, review c1, criteria c1, approval c1, criteria c1, hold"; strings.Join(g.steps, ", ") != want {
-		t.Fatalf("steps = %v, want %s", g.steps, want)
-	}
-	if !slices.Equal(*holds, []string{"9 c1 sebastian"}) || len(g.merges) != 0 {
-		t.Fatalf("holds %v, merges %v: want the one hold", *holds, g.merges)
+	for _, tc := range []struct {
+		name     string
+		unjudged Unjudged
+		criteria []CriteriaResult
+		closeAt  time.Duration
+		steps    string
+		why      string // "": not asserted
+	}{
+		{"a gate criterion", Unjudged{Gate: []string{"size_bound"}}, nil, 24 * time.Hour,
+			"policy, repro c1, review c1, criteria c1, approval c1, criteria c1, hold", ""},
+		{"a human row", Unjudged{Human: []string{"pages_ok"}}, nil, 2 * time.Hour,
+			"policy, repro c1, review c1, criteria c1, approval c1, hold", ""},
+		{"a judgement the call left open", Unjudged{Gate: []string{"reads_calm"}}, []CriteriaResult{{Card: []string{failed}}}, 24 * time.Hour,
+			"policy, repro c1, review c1, criteria c1, approval c1, criteria c1, approval c1, hold", failed},
+	} {
+		g, holds := regateHarness(t, []Unjudged{tc.unjudged})
+		g.criteria = tc.criteria
+		g.onSessions(pushed("s1", "c1"))
+		g.onChecks(ChecksResult{State: ChecksSuccess})
+		g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+		g.signalAfter(tc.closeAt, SignalIssueClosed, TaskSignal{Author: "sebastian"})
+		if final := g.run(t); final != "closed" {
+			t.Fatalf("%s: final = %q, finals %v", tc.name, final, g.finals)
+		}
+		if got := strings.Join(g.steps, ", "); got != tc.steps {
+			t.Fatalf("%s: steps = %v, want %s", tc.name, g.steps, tc.steps)
+		}
+		if !slices.Equal(*holds, []string{"9 c1 sebastian"}) || len(g.merges) != 0 {
+			t.Fatalf("%s: holds %v, merges %v: want the one hold, no merge", tc.name, *holds, g.merges)
+		}
+		if tc.why != "" && !slices.Contains(g.approvals[1].WhyHuman, tc.why) {
+			t.Fatalf("%s: approvals %+v: want the ask with the failure", tc.name, g.approvals)
+		}
 	}
 }
 
@@ -1763,25 +1762,6 @@ func TestWorkflowPressAsksThroughTheGatesEscalation(t *testing.T) {
 	}
 	if !slices.Equal(g.escalated, []string{proofsNotStored}) || len(*holds) != 0 || !slices.Equal(g.merges, []string{"9 c1 sebastian"}) {
 		t.Fatalf("escalations %q, holds %v, merges %v: want the one ask, then the merge", g.escalated, *holds, g.merges)
-	}
-}
-
-// A press whose never-judged criteria are a human's holds the merge, its
-// words the human's, and runs neither the gate nor a model review.
-func TestWorkflowPressHoldsForAHumanRow(t *testing.T) {
-	g, holds := regateHarness(t, []Unjudged{{Human: []string{"pages_ok"}}})
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	g.signalAfter(2*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
-	if final := g.run(t); final != "closed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if want := "policy, repro c1, review c1, criteria c1, approval c1, hold"; strings.Join(g.steps, ", ") != want {
-		t.Fatalf("steps = %v, want %s", g.steps, want)
-	}
-	if !slices.Equal(*holds, []string{"9 c1 sebastian"}) || len(g.merges) != 0 {
-		t.Fatalf("holds %v, merges %v: want the one hold, no merge", *holds, g.merges)
 	}
 }
 

@@ -536,6 +536,17 @@ func (h *workflowHarness) beforeCaseQueue() {
 	h.env.OnGetVersion("case-queue", workflow.DefaultVersion, versionCaseQueue).Return(workflow.DefaultVersion)
 }
 
+// mergedAfterChecks answers the checks green, merges pull request 9 after
+// the given time and runs the workflow to its end, which must be done.
+func (h *workflowHarness) mergedAfterChecks(t *testing.T, after time.Duration) {
+	t.Helper()
+	h.onChecks(ChecksResult{State: ChecksSuccess})
+	h.signalAfter(after, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(t); final != "done" {
+		t.Fatalf("final = %q, finals %v; want done", final, h.finals)
+	}
+}
+
 func (h *workflowHarness) signalAfter(d time.Duration, name string, sig TaskSignal) {
 	h.env.RegisterDelayedCallback(func() { h.env.SignalWorkflow(name, sig) }, d)
 }
@@ -587,12 +598,7 @@ func askTaskConfig() *TaskConfig {
 func TestWorkflowHappyPathToMerged(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.onSessions(pushed("s1", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
+	h.mergedAfterChecks(t, time.Hour)
 	if len(h.sessions) != 1 || h.sessions[0].Model != "factory/small" || h.sessions[0].StartRef != "" || h.sessions[0].Attempt != 1 {
 		t.Fatalf("sessions = %+v, want one cheap attempt from the base", h.sessions)
 	}
@@ -608,12 +614,7 @@ func TestStrongerProjectStartsOnTheStrongerRung(t *testing.T) {
 	h.taskConfig = &TaskConfig{Process: "maintenance", Track: policy.TrackDirect, Class: policy.ClassCoder, Session: policy.SessionCode,
 		Stages: testStages(), Queue: policy.QueueNone, Stronger: true}
 	h.onSessions(pushed("s1", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
+	h.mergedAfterChecks(t, time.Hour)
 	if len(h.sessions) != 1 || h.sessions[0].Model != "factory/big" {
 		t.Fatalf("sessions = %+v, want the first session on the stronger rung factory/big", h.sessions)
 	}
@@ -640,52 +641,15 @@ func TestWorkflowSessionsAndReviewCarryThePin(t *testing.T) {
 	}
 }
 
-// The task's own class time, not the workflow's fallback cap, anchors the
-// session (review-task110.md I2): program() carries TaskConfig's
-// AgentTime and CheckIn into t.cfg.Task and, when set, into
-// t.cfg.WallClockCap; the lifecycle's SessionInput and sessionOptions both
-// read from there. testWorkflowConfig's 20 minute cap is deliberately
-// smaller than the 2h/45m class below, so a session anchored on the cap
-// instead of the class shows up in either assertion. Breaking any of the
-// three lines this depends on (program()'s t.cfg.Task assignment, its
-// WallClockCap override, or the lifecycle's SessionInput literal) turns
-// this red. The window holds 5 sessions' worth of raise headroom past
-// it: before the first session a session's worth is a quarter of the
-// class's 2h, 30m, so 2h30m; and the hour of sessionWaitBound.
-func TestWorkflowSessionCarriesTheTasksOwnAgentTimeAndCheckIn(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.taskConfig = &TaskConfig{Process: "maintenance", Track: policy.TrackDirect, Class: policy.ClassCoder, Session: policy.SessionCode,
-		Stages: testStages(), Queue: policy.QueueNone, AgentTime: 2 * time.Hour, CheckIn: 45 * time.Minute}
-	var deadlines []time.Duration
-	h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, in SessionInput) (SessionResult, error) {
-			h.sessions = append(h.sessions, in)
-			deadlines = append(deadlines, activity.GetInfo(ctx).StartToCloseTimeout)
-			return pushed("s1", "c1"), nil
-		})
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
-	if len(h.sessions) != 1 || h.sessions[0].AgentTime != 2*time.Hour || h.sessions[0].CheckIn != 45*time.Minute {
-		t.Fatalf("sessions = %+v, want the class's AgentTime 2h, CheckIn 45m", h.sessions)
-	}
-	if want := 2*time.Hour + time.Hour + 150*time.Minute + sessionGrace; len(deadlines) != 1 || deadlines[0] != want || h.sessions[0].RoomExtra != 150*time.Minute {
-		t.Fatalf("activity StartToCloseTimeout = %v, room extra %v; want %v (the class's own agent_time, the wait bound, its headroom of 2h30m and the grace, not the workflow's 20m cap)",
-			deadlines, h.sessions[0].RoomExtra, want)
-	}
-}
-
-// A session's own agent time is the card's, sized: a class of 2h gives a
-// large card 3h (2h and half of it), a medium one 2h and a small one 1h,
-// the same as its activity's window less the raise headroom, so the
-// session's clock does not stop it before the card's cap. Time added to
-// the card rides it too. The headroom is 5 sessions' worth, before the
-// first session each a quarter of the sized time, which no time added
-// moves: 5 x 45m, 5 x 30m, 5 x 15m, and 5 x 30m for the added card; the
-// window holds the hour of sessionWaitBound past both.
+// A session's own agent time and check-in are the task's class's, not the
+// workflow's 20m fallback cap, its agent time sized: a class of 2h gives a
+// large card 3h (2h and half of it), a medium one 2h, a small one 1h and
+// an unsized one 2h, the same as its activity's window less the raise
+// headroom, so the session's clock does not stop it before the card's cap.
+// Time added to the card rides it too. The headroom is 5 sessions' worth,
+// before the first session each a quarter of the sized time, which no time
+// added moves: 5 x 45m, 5 x 30m, 5 x 15m, 5 x 30m. The window holds the
+// hour of sessionWaitBound past both.
 func TestWorkflowSessionRunsOnTheCardsSizedTime(t *testing.T) {
 	for _, c := range []struct {
 		size       string
@@ -695,11 +659,12 @@ func TestWorkflowSessionRunsOnTheCardsSizedTime(t *testing.T) {
 		{"large", 0, 3 * time.Hour, 225 * time.Minute},
 		{"medium", 0, 2 * time.Hour, 150 * time.Minute},
 		{"small", 0, time.Hour, 75 * time.Minute},
+		{"", 0, 2 * time.Hour, 150 * time.Minute},
 		{"", 30 * time.Minute, 2*time.Hour + 30*time.Minute, 150 * time.Minute},
 	} {
 		h := newWorkflowHarness(t)
 		h.taskConfig = &TaskConfig{Process: "maintenance", Track: policy.TrackDirect, Class: policy.ClassCoder, Session: policy.SessionCode,
-			Stages: testStages(), Queue: policy.QueueNone, AgentTime: 2 * time.Hour}
+			Stages: testStages(), Queue: policy.QueueNone, AgentTime: 2 * time.Hour, CheckIn: 45 * time.Minute}
 		h.state = RunState{Size: c.size, Usage: TaskUsage{ExtraTime: c.added}}
 		var windows []time.Duration
 		h.env.OnActivity(ActivityRunSession, mock.Anything, mock.Anything).Return(
@@ -708,14 +673,9 @@ func TestWorkflowSessionRunsOnTheCardsSizedTime(t *testing.T) {
 				windows = append(windows, activity.GetInfo(ctx).StartToCloseTimeout)
 				return pushed("s1", "c1"), nil
 			})
-		h.onChecks(ChecksResult{State: ChecksSuccess})
-		h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-		if final := h.run(t); final != "done" {
-			t.Fatalf("size %q: final = %q, want done", c.size, final)
-		}
-		if len(h.sessions) != 1 || h.sessions[0].AgentTime != c.want || h.sessions[0].RoomExtra != c.room || len(windows) != 1 || windows[0] != c.want+time.Hour+c.room+sessionGrace {
-			t.Errorf("size %q, %v added: sessions %+v in windows %v; want one of agent time %v in a window of it, the hour's wait bound, %v of headroom and the grace", c.size, c.added, h.sessions, windows, c.want, c.room)
+		h.mergedAfterChecks(t, time.Hour)
+		if len(h.sessions) != 1 || h.sessions[0].AgentTime != c.want || h.sessions[0].CheckIn != 45*time.Minute || h.sessions[0].RoomExtra != c.room || len(windows) != 1 || windows[0] != c.want+time.Hour+c.room+sessionGrace {
+			t.Errorf("size %q, %v added: sessions %+v in windows %v; want one of agent time %v and check-in 45m in a window of it, the hour's wait bound, %v of headroom and the grace", c.size, c.added, h.sessions, windows, c.want, c.room)
 		}
 	}
 }
@@ -729,12 +689,7 @@ func TestWorkflowSessionTimeBeforeKeepsTheClasssTime(t *testing.T) {
 		Stages: testStages(), Queue: policy.QueueNone, AgentTime: 2 * time.Hour}
 	h.state = RunState{Size: "large"}
 	h.onSessions(pushed("s1", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
+	h.mergedAfterChecks(t, time.Hour)
 	if len(h.sessions) != 1 || h.sessions[0].AgentTime != 2*time.Hour {
 		t.Fatalf("sessions %+v, want one of the class's 2h", h.sessions)
 	}
@@ -967,12 +922,7 @@ func TestWorkflowStarvedSessionsTakeNoNumber(t *testing.T) {
 		pushed("s4", "c4"))
 	h.env.OnActivity(ActivitySessionAnswered, mock.Anything, mock.Anything).Return(
 		func(ctx context.Context, in SessionAnswerInput) (bool, error) { return in.SessionID != "starved", nil })
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, escalations = %q", final, h.escalated)
-	}
+	h.mergedAfterChecks(t, 3*time.Hour)
 	var attempts []int
 	for _, in := range h.sessions {
 		attempts = append(attempts, in.Attempt)
@@ -1040,12 +990,7 @@ func TestWorkflowSessionAnsweredNamesTheStartModel(t *testing.T) {
 			models = append(models, in.Model)
 			return true, nil
 		})
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q", final)
-	}
+	h.mergedAfterChecks(t, 3*time.Hour)
 	if want := []string{"factory/small", "factory/big"}; !slices.Equal(models, want) {
 		t.Fatalf("recorded models = %q, want %q: the first session started cheap and climbed, the second started where it ended", models, want)
 	}
@@ -1073,12 +1018,7 @@ func TestWorkflowReattachedSessionIsReadSinceItsOwnStart(t *testing.T) {
 			since = append(since, in.Since)
 			return true, nil
 		})
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q", final)
-	}
+	h.mergedAfterChecks(t, 3*time.Hour)
 	if len(since) != 2 || !since[0].Equal(podStart) || !since[1].Equal(ran[1]) {
 		t.Fatalf("since = %v, want the reattached pod's start %v, then the second session's run %v", since, podStart, ran[1])
 	}
@@ -1283,11 +1223,7 @@ func TestSessionInputCarriesLastGatesAndHandover(t *testing.T) {
 
 	fresh := newWorkflowHarness(t)
 	fresh.onSessions(pushed("s1", "c1"))
-	fresh.onChecks(ChecksResult{State: ChecksSuccess})
-	fresh.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := fresh.run(t); final != "done" {
-		t.Fatalf("final = %q", final)
-	}
+	fresh.mergedAfterChecks(t, time.Hour)
 	if fresh.sessions[0].LastGates != nil || fresh.sessions[0].Handover != "" {
 		t.Fatalf("first session = %+v, want nil gates and an empty handover before any review", fresh.sessions[0])
 	}
@@ -1303,12 +1239,7 @@ func TestWorkflowRestartBetweenFindingsAndCheckinRunsNoCheckin(t *testing.T) {
 	change := "reviewer sebastian requested changes: rename it"
 	h.state = RunState{Status: "in-review", PR: PullRequest{Number: 9}, Head: "c1", Findings: []string{change}}
 	h.onSessions(pushed("s2", "c2"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
+	h.mergedAfterChecks(t, time.Hour)
 	if len(h.sessions) != 1 || h.sessions[0].CheckInAsk != nil || !slices.Equal(h.sessions[0].Findings, []string{change}) {
 		t.Fatalf("sessions = %+v, want one on the change request with no check-in", h.sessions)
 	}
@@ -1392,12 +1323,7 @@ func TestWorkflowRepeatTripTakesTheStrongerRung(t *testing.T) {
 			SessionResult{Outcome: OutcomeRedirect, SessionID: "s1", Trip: string(TripRepetition), Findings: []string{"a"}},
 			SessionResult{Outcome: OutcomeRedirect, SessionID: "s2", Trip: string(c.second), Findings: []string{"b"}},
 			pushed("s3", "c3"))
-		h.onChecks(ChecksResult{State: ChecksSuccess})
-		h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-		if final := h.run(t); final != "done" {
-			t.Fatalf("%s: final = %q", c.second, final)
-		}
+		h.mergedAfterChecks(t, time.Hour)
 		var models []string
 		for _, in := range h.sessions {
 			models = append(models, in.Model)
@@ -1670,80 +1596,87 @@ func TestCheckinCallCapAnswerBuysTheSession(t *testing.T) {
 	}
 }
 
-// A run restarted on a check-in stopped at its call cap with no pull
-// request does the same: the answer buys the session, and it runs.
+// A run restarted on a check-in stopped at its call cap takes the answer as
+// buying the session, and that session runs. With the pull request open it
+// never takes the spend case's verify of the open head.
 func TestCheckinCallCapResumeBuysTheSession(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.state = RunState{Status: "waiting-human", Question: "check-in: checkin_call_cap: check-in call cap reached",
-		Ask:   Stop{Kind: CaseCheckinFailed, Facts: map[string]any{"reason_kind": CheckCallCap, FactAtCap: true}},
-		Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
-	var steps []string
-	h.onVerify(&steps, []SessionResult{pushed("s2", "c3")})
-	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "one more check-in round", Comment: 602})
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
+	for name, open := range map[string]PullRequest{"no pull request": {}, "an open pull request": {Number: 9}} {
+		h := newWorkflowHarness(t)
+		h.state = RunState{Status: "waiting-human", Question: "check-in: checkin_call_cap: check-in call cap reached",
+			Ask: Stop{Kind: CaseCheckinFailed, Facts: map[string]any{"reason_kind": CheckCallCap, FactAtCap: true}},
+			PR:  open, Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
+		if open.Number != 0 {
+			h.state.Head = "c2"
+		}
+		var steps []string
+		h.onVerify(&steps, []SessionResult{pushed("s2", "c3")})
+		h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "one more check-in round", Comment: 602})
+		h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
 
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals = %v", final, h.finals)
-	}
-	if want := []string{"session 2 after 1 cards", "pr c3 after 1 cards", "approval c3"}; !slices.Equal(steps, want) {
-		t.Fatalf("steps = %v, want %v", steps, want)
+		if final := h.run(t); final != "done" {
+			t.Fatalf("%s: final = %q, finals = %v", name, final, h.finals)
+		}
+		if want := []string{"session 2 after 1 cards", "pr c3 after 1 cards", "approval c3"}; !slices.Equal(steps, want) {
+			t.Fatalf("%s: steps = %v, want %v: the answer buys the session, not a verify of the head", name, steps, want)
+		}
 	}
 }
 
-// A run restarted on a check-in stopped at its call cap with the pull
-// request open buys the session too, never the spend case's verify of the
-// open head, and that session runs.
-func TestCheckinCallCapResumeWithOpenPRBuysTheSession(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.state = RunState{Status: "waiting-human", Question: "check-in: checkin_call_cap: check-in call cap reached",
-		Ask: Stop{Kind: CaseCheckinFailed, Facts: map[string]any{"reason_kind": CheckCallCap, FactAtCap: true}},
-		PR:  PullRequest{Number: 9}, Head: "c2", Usage: TaskUsage{AgentTime: 5 * time.Minute, Attempts: 1}}
-	var steps []string
-	h.onVerify(&steps, []SessionResult{pushed("s2", "c3")})
-	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "one more check-in round", Comment: 602})
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
+// A check-in stopped at the gate with the pull request open waits for a
+// human. At its call cap the answer buys the session, never the spend
+// case's verify of the head, and that session runs. At its spent budget the
+// answer verifies the head the check-in judged again, like a dropped
+// check-in: no session is bought, for it would stop at the same cap before
+// any model call while the head sits green.
+func TestCheckinStopWithAnOpenPRTakesTheAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name, reasonKind, reason, body string
+		bought                         []SessionResult
+		steps                          []string
+		escalated                      []string // nil: not asserted
+	}{
+		{"the call cap", CheckCallCap, "check-in call cap reached", "one more check-in round", []SessionResult{pushed("s3", "c2")},
+			[]string{"session 1 after 0 cards", "pr c1 after 0 cards", "session 2 after 0 cards", "session 3 after 1 cards", "pr c2 after 1 cards", "approval c2"}, nil},
+		{"the spend", CheckSpend, "the card's spend is above the policy's bound", "the cap is spent; review the head", nil,
+			[]string{"session 1 after 0 cards", "pr c1 after 0 cards", "session 2 after 0 cards", "pr c1 after 1 cards", "approval c1"},
+			[]string{"check-in: spend_above_policy: the card's spend is above the policy's bound"}},
+	} {
+		h := newWorkflowHarness(t)
+		h.taskConfig = askTaskConfig()
+		var steps []string
+		h.onVerify(&steps, append([]SessionResult{
+			pushed("s1", "c1"),
+			checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: tc.reasonKind, Reason: tc.reason,
+				Record: &CheckInRecord{Moment: CheckInGate, Session: "s2", ParentSession: "s1"}})}, tc.bought...))
+		reviews := 0
+		h.env.OnActivity(ActivityModelReview, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+			func(ctx context.Context, taskID string, pr PullRequest, commit string, g GateResults, earlier []Review, round int) (Review, error) {
+				if reviews++; reviews == 1 {
+					return Review{Verdict: "concerns", Summary: "one fault", Findings: []string{"rename the flag"}}, nil
+				}
+				return Review{}, nil
+			})
+		h.signalAfter(2*time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: tc.body, Comment: 602})
+		h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
 
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals = %v", final, h.finals)
-	}
-	if want := []string{"session 2 after 1 cards", "pr c3 after 1 cards", "approval c3"}; !slices.Equal(steps, want) {
-		t.Fatalf("steps = %v, want %v: the answer buys the session, not a verify of c2", steps, want)
-	}
-}
-
-// A check-in stopped at its call cap with the pull request open:
-// the answer buys the session, never the spend
-// case's verify of the head, and that session runs.
-func TestCheckinCallCapLiveWithOpenPRBuysTheSession(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.taskConfig = askTaskConfig()
-	var steps []string
-	h.onVerify(&steps, []SessionResult{
-		pushed("s1", "c1"),
-		checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckCallCap,
-			Reason: "check-in call cap reached",
-			Record: &CheckInRecord{Moment: CheckInGate, Session: "s2", ParentSession: "s1"}}),
-		pushed("s3", "c2")})
-	reviews := 0
-	h.env.OnActivity(ActivityModelReview, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID string, pr PullRequest, commit string, g GateResults, earlier []Review, round int) (Review, error) {
-			if reviews++; reviews == 1 {
-				return Review{Verdict: "concerns", Summary: "one fault", Findings: []string{"rename the flag"}}, nil
-			}
-			return Review{}, nil
-		})
-	h.signalAfter(2*time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "one more check-in round", Comment: 602})
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals = %v", final, h.finals)
-	}
-	if len(h.sessions) != 3 {
-		t.Fatalf("sessions = %d, want three: the work, the stopped check-in's own and the one the answer bought", len(h.sessions))
-	}
-	if want := []string{"session 1 after 0 cards", "pr c1 after 0 cards", "session 2 after 0 cards",
-		"session 3 after 1 cards", "pr c2 after 1 cards", "approval c2"}; !slices.Equal(steps, want) {
-		t.Fatalf("steps = %v, want %v: the answer buys the session, no verify of c1", steps, want)
+		if final := h.run(t); final != "done" {
+			t.Fatalf("%s: final = %q, finals = %v", tc.name, final, h.finals)
+		}
+		if want := 2 + len(tc.bought); len(h.sessions) != want {
+			t.Fatalf("%s: sessions = %d, want %d: the work, the stopped check-in's own and any the answer bought", tc.name, len(h.sessions), want)
+		}
+		if !slices.Equal(steps, tc.steps) {
+			t.Fatalf("%s: steps = %v, want %v", tc.name, steps, tc.steps)
+		}
+		if tc.escalated == nil {
+			continue
+		}
+		if h.sessions[1].CheckInAsk == nil || h.sessions[1].CheckInAsk.Moment != CheckInGate {
+			t.Fatalf("%s: the second session's ask = %+v, want the gate moment over the review's finding", tc.name, h.sessions[1].CheckInAsk)
+		}
+		if !slices.Equal(h.escalated, tc.escalated) {
+			t.Fatalf("%s: escalations = %q, want the spend stop alone", tc.name, h.escalated)
+		}
 	}
 }
 
@@ -2234,12 +2167,7 @@ var refusedSession = SessionResult{Outcome: OutcomeProviderRefused, SessionID: "
 // says so once at the first refusal and once at the recovery.
 func TestWorkflowProviderRefusalIsNoAttempt(t *testing.T) {
 	h, began, waits := providerHarness(t, refusedSession, refusedSession, pushed("s3", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
+	h.mergedAfterChecks(t, 3*time.Hour)
 	if len(h.sessions) != 3 {
 		t.Fatalf("%d sessions, want 3", len(h.sessions))
 	}
@@ -2462,38 +2390,109 @@ func monthCappedAt(at time.Time, allowed bool) SessionResult {
 	return res
 }
 
-// A session the day cap refused at its first call (card #784, roadmap 240)
-// spends no further session that day and is no attempt: the check before
-// the ask, at the refusal's 20:43, finds the day spent, so the card waits
-// on a human with the refusal, checks the day's headroom every five
-// minutes, and at 00:00 UTC runs the session again with the same input.
-func TestWorkflowDayCapWaitsForTheDayToTurn(t *testing.T) {
-	h, run := capHarness(t, 0, dayCapped, pushed("s2", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
-	if !slices.Equal(h.escalated, []string{dayReason}) || h.trips[0].Kind != CaseDayCap {
-		t.Fatalf("escalations = %q, want the day cap's refusal once", h.escalated)
-	}
-	if !sameTimes(run.asks, []time.Time{oct(14, 20, 43)}) || !isCheck(run.inputs[0], "factory/small", policy.RefusedDayCap, oct(14, 20, 43)) {
-		t.Fatalf("checks before the ask at %v, first input %+v; want one at 20:43 about the 20:43 refusal", run.asks, run.inputs[0])
-	}
-	// 197 minutes to the turn: 39 checks five minutes apart, the turn two
-	// minutes after the last
-	if !sameTimes(run.checks, every(oct(14, 20, 48), oct(14, 23, 58), dayCheck)) || !sameTimes(run.turns, []time.Time{oct(15, 0, 0)}) {
-		t.Fatalf("checks %v, turns %v; want every five minutes from 20:48 to 23:58, the turn at 00:00", run.checks, run.turns)
-	}
-	if len(run.began) != 2 || !run.began[1].Equal(oct(15, 0, 0)) {
-		t.Fatalf("sessions began at %v, want the second at 00:00", run.began)
-	}
-	if in := h.sessions[1]; in.Attempt != 1 || in.ParentSessionID != "" || len(in.Findings) != 0 {
-		t.Fatalf("second session = %+v, want attempt 1 with the first's input", in)
-	}
-	if len(h.usage) == 0 || slices.ContainsFunc(h.usage, func(u TaskUsage) bool { return u.Attempts != 1 }) {
-		t.Fatalf("usage = %+v, want every record at attempt 1", h.usage)
+// A cap's wait checks on its own until the cap no longer binds or its period
+// turns, then runs the session as attempt 1 with the first's input and no
+// answer. The day cap checks every five minutes, the month cap hourly. A
+// healed run asks the cap's reason again and checks at once. A policy load
+// after the read wakes the wait: its check comes gateway.PolicyTTL later.
+// A check that answers Settles checks again then.
+func TestWorkflowCapWait(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		start                      time.Time // zero: capHarness's 20:43 on 2026-10-14
+		results                    []SessionResult
+		arrange                    func(*workflowHarness, *capRun)
+		reason                     string
+		kind                       CaseKind
+		decision                   string
+		refused                    time.Time // the refusal the check before the ask is about
+		asks, checks, turns, began []time.Time
+	}{
+		{name: "the day turns", results: []SessionResult{dayCapped, pushed("s2", "c1")},
+			reason: dayReason, kind: CaseDayCap, decision: policy.RefusedDayCap, refused: oct(14, 20, 43),
+			asks: []time.Time{oct(14, 20, 43)}, checks: every(oct(14, 20, 48), oct(14, 23, 58), dayCheck), turns: []time.Time{oct(15, 0, 0)},
+			began: []time.Time{oct(14, 20, 43), oct(15, 0, 0)}},
+		{name: "the day funds a session", results: []SessionResult{dayCapped, pushed("s2", "c1")},
+			arrange: func(_ *workflowHarness, run *capRun) { run.funded = oct(14, 21, 10) },
+			reason:  dayReason, kind: CaseDayCap, decision: policy.RefusedDayCap, refused: oct(14, 20, 43),
+			asks: []time.Time{oct(14, 20, 43)}, checks: every(oct(14, 20, 48), oct(14, 21, 13), dayCheck),
+			began: []time.Time{oct(14, 20, 43), oct(14, 21, 13)}},
+		{name: "a healed day wait", results: []SessionResult{pushed("s1", "c1")},
+			arrange: func(h *workflowHarness, _ *capRun) {
+				h.state = RunState{Status: "waiting-human", Question: dayQuestion, Cap: dayReason, CapUntil: oct(15, 0, 0), CapDecision: policy.RefusedDayCap}
+			},
+			reason: dayReason, kind: CaseDayCap, decision: policy.RefusedDayCap,
+			checks: every(oct(14, 20, 43), oct(14, 23, 58), dayCheck), turns: []time.Time{oct(15, 0, 0)}, began: []time.Time{oct(15, 0, 0)}},
+		// version 972's load at 23:31:02 wakes the wait, whose check 30
+		// seconds later finds the raise. No hourly check came between.
+		{name: "a policy load wakes the month wait", start: oct31(23, 22, 52), results: []SessionResult{monthCapped, pushed("s2", "c1")},
+			arrange: func(h *workflowHarness, run *capRun) {
+				run.funded = oct31(23, 31, 32)
+				h.signalAfter(8*time.Minute+10*time.Second, SignalPolicyLoaded, TaskSignal{Author: "factoryd"})
+			},
+			reason: monthReason, kind: CaseMonthCap, decision: policy.RefusedMonthCap, refused: oct31(23, 22, 52),
+			asks: []time.Time{oct31(23, 22, 52)}, checks: []time.Time{oct31(23, 31, 32)}, began: []time.Time{oct31(23, 22, 52), oct31(23, 31, 32)}},
+		{name: "the month turns", start: oct31(21, 10, 0), results: []SessionResult{monthCappedAt(oct31(21, 10, 0), false), pushed("s2", "c1")},
+			reason: monthReason, kind: CaseMonthCap, decision: policy.RefusedMonthCap, refused: oct31(21, 10, 0),
+			asks: []time.Time{oct31(21, 10, 0)}, checks: []time.Time{oct31(22, 10, 0), oct31(23, 10, 0)}, turns: []time.Time{novFirst},
+			began: []time.Time{oct31(21, 10, 0), novFirst}},
+		// the check at once reads the cap in force, so the load at 21:09,
+		// during the two minutes Reconcile takes from 21:08, wakes nothing
+		{name: "a healed month wait", start: oct31(21, 8, 0), results: []SessionResult{pushed("s1", "c1")},
+			arrange: func(h *workflowHarness, run *capRun) {
+				h.reconcileAfter = 2 * time.Minute
+				h.signalAfter(time.Minute, SignalPolicyLoaded, TaskSignal{Author: "factoryd"})
+				run.funded = oct31(22, 0, 0)
+				h.state = RunState{Status: "waiting-human", Question: monthQuestion, Cap: monthReason, CapUntil: novFirst, CapDecision: policy.RefusedMonthCap}
+			},
+			reason: monthReason, kind: CaseMonthCap, decision: policy.RefusedMonthCap,
+			checks: []time.Time{oct31(21, 10, 0), oct31(22, 10, 0)}, began: []time.Time{oct31(22, 10, 0)}},
+		// refused at 23:31:10 under the cached version 971: the check before
+		// the ask finds 972 binding at the gateway only from 23:31:32
+		{name: "a refusal in the cache window", start: oct31(23, 31, 10), results: []SessionResult{monthCappedAt(oct31(23, 31, 10), false), pushed("s2", "c1")},
+			arrange: func(_ *workflowHarness, run *capRun) {
+				run.verdict = func(now time.Time) CapResumed {
+					if now.Before(oct31(23, 31, 32)) {
+						return CapResumed{Settles: oct31(23, 31, 32)}
+					}
+					return CapResumed{Resume: true}
+				}
+			},
+			reason: monthReason, kind: CaseMonthCap, decision: policy.RefusedMonthCap, refused: oct31(23, 31, 10),
+			asks: []time.Time{oct31(23, 31, 10)}, checks: []time.Time{oct31(23, 31, 32)}, began: []time.Time{oct31(23, 31, 10), oct31(23, 31, 32)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, run := capHarness(t, 0, tc.results...)
+			if !tc.start.IsZero() {
+				h.env.SetStartTime(tc.start)
+			}
+			if tc.arrange != nil {
+				tc.arrange(h, run)
+			}
+			h.mergedAfterChecks(t, 5*time.Hour)
+			if !slices.Equal(h.escalated, []string{tc.reason}) || len(h.trips) == 0 || h.trips[0].Kind != tc.kind {
+				t.Fatalf("escalations = %q, trips %+v; want %q once, kind %s", h.escalated, h.trips, tc.reason, tc.kind)
+			}
+			if !sameTimes(run.asks, tc.asks) || !sameTimes(run.checks, tc.checks) || !sameTimes(run.turns, tc.turns) || !sameTimes(run.began, tc.began) {
+				t.Fatalf("checks before the ask %v, checks %v, turns %v, sessions %v; want %v, %v, %v, %v",
+					run.asks, run.checks, run.turns, run.began, tc.asks, tc.checks, tc.turns, tc.began)
+			}
+			for i, in := range run.inputs {
+				refused := time.Time{}
+				if i < len(tc.asks) {
+					refused = tc.refused
+				}
+				if !in.Turned && !isCheck(in, "factory/small", tc.decision, refused) {
+					t.Fatalf("check %d = %+v, want one on factory/small at %s about the refusal at %v", i, in, tc.decision, refused)
+				}
+			}
+			if in := h.sessions[len(h.sessions)-1]; in.Attempt != 1 || in.ParentSessionID != "" || len(in.Findings) != 0 || len(in.Answers) != 0 {
+				t.Fatalf("session after the wait = %+v, want attempt 1 with the first's input and no answer", in)
+			}
+			if len(h.usage) == 0 || slices.ContainsFunc(h.usage, func(u TaskUsage) bool { return u.Attempts != 1 }) {
+				t.Fatalf("usage = %+v, want every record at attempt 1", h.usage)
+			}
+		})
 	}
 }
 
@@ -2513,33 +2512,12 @@ func TestWorkflowDayCapAtTheGateWaitsForTheDay(t *testing.T) {
 			}
 			return Funding{}, nil
 		})
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
+	h.mergedAfterChecks(t, 5*time.Hour)
 	if want := dayQuestion + "\nthe attempt's floor refused the attempt before it started (refused_day_cap): " + state; !slices.Equal(h.escalated, []string{want}) || h.trips[0].Kind != CaseDayCap {
 		t.Fatalf("escalations = %q, want the day cap's wait once: %q", h.escalated, want)
 	}
 	if len(run.began) != 1 || !run.began[0].Equal(oct(15, 0, 0)) || h.sessions[0].Attempt != 1 || !sameTimes(run.turns, []time.Time{oct(15, 0, 0)}) || len(run.asks) != 0 {
 		t.Fatalf("sessions began at %v (%+v), turns %v, checks before an ask %v; want attempt 1 at 00:00 and no check before the ask", run.began, h.sessions, run.turns, run.asks)
-	}
-}
-
-// A check that finds the day's free headroom funding a session (holds
-// settled, budget.day_eur raised) ends the wait before the turn; the check
-// before the ask at 20:43 came before the 21:10 raise.
-func TestWorkflowDayCapResumesWhenTheDayFundsASession(t *testing.T) {
-	h, run := capHarness(t, 0, dayCapped, pushed("s2", "c1"))
-	run.funded = oct(14, 21, 10)
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" || len(run.began) != 2 || !run.began[1].Equal(oct(14, 21, 13)) || len(run.turns) != 0 ||
-		!sameTimes(run.asks, []time.Time{oct(14, 20, 43)}) || !sameTimes(run.checks, every(oct(14, 20, 48), oct(14, 21, 13), dayCheck)) {
-		t.Fatalf("final %q, sessions at %v, checks before the ask %v, checks %v, turns %v; want the second session at the 21:13 check",
-			final, run.began, run.asks, run.checks, run.turns)
 	}
 }
 
@@ -2615,63 +2593,6 @@ func TestWorkflowDayCapPastItsTurnRunsAtOnce(t *testing.T) {
 	}
 }
 
-// A healed run of a card waiting on the day cap waits on with the day
-// cap's reason, not the restart's, checks at once and then every five
-// minutes, and resumes on its own: checks from 20:43 to 23:58, the turn at
-// 00:00.
-func TestWorkflowDayCapWaitSurvivesAHeal(t *testing.T) {
-	h, run := capHarness(t, 0, pushed("s1", "c1"))
-	h.state = RunState{Status: "waiting-human", Question: dayQuestion, Cap: dayReason, CapUntil: oct(15, 0, 0), CapDecision: policy.RefusedDayCap}
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" || !slices.Equal(h.escalated, []string{dayReason}) || len(run.began) != 1 || !run.began[0].Equal(oct(15, 0, 0)) {
-		t.Fatalf("final %q, escalations %q, sessions at %v; want the day cap's reason again and the session at 00:00", final, h.escalated, run.began)
-	}
-	if !sameTimes(run.checks, every(oct(14, 20, 43), oct(14, 23, 58), dayCheck)) || !sameTimes(run.turns, []time.Time{oct(15, 0, 0)}) {
-		t.Fatalf("checks %v, turns %v; want every five minutes from 20:43, the turn at 00:00", run.checks, run.turns)
-	}
-	if in := h.sessions[0]; in.Attempt != 1 {
-		t.Fatalf("session = %+v, want attempt 1", in)
-	}
-}
-
-// Card #1352 (2026-10-31): the month cap refused its first call at
-// 23:22:52. The check before the ask finds the cap binding, so the card
-// asks the month's wait and waits on its own. Version 972's load at
-// 23:31:02 wakes the wait, whose check 30 seconds later
-// (gateway.PolicyTTL), at 23:31:32, finds the raise and resumes the card
-// with no answer: the next session starts then as attempt 1 with the
-// first's input. No check ran between the ask and the wake: the hourly one
-// would have come at 00:00, the month's turn.
-func TestWorkflowMonthCapResumesOnAPolicyLoad(t *testing.T) {
-	h, run := capHarness(t, 0, monthCapped, pushed("s2", "c1"))
-	h.env.SetStartTime(oct31(23, 22, 52))
-	run.funded = oct31(23, 31, 32)
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(8*time.Minute+10*time.Second, SignalPolicyLoaded, TaskSignal{Author: "factoryd"}) // 23:31:02
-	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
-	if !slices.Equal(h.escalated, []string{monthReason}) || h.trips[0].Kind != CaseMonthCap {
-		t.Fatalf("escalations = %q, want the month cap's wait once, source month_cap: %q", h.escalated, monthReason)
-	}
-	if !sameTimes(run.asks, []time.Time{oct31(23, 22, 52)}) || !isCheck(run.inputs[0], "factory/small", policy.RefusedMonthCap, oct31(23, 22, 52)) {
-		t.Fatalf("checks before the ask at %v, first input %+v; want one at 23:22:52 about the 23:22:52 refusal", run.asks, run.inputs[0])
-	}
-	if !sameTimes(run.checks, []time.Time{oct31(23, 31, 32)}) || len(run.turns) != 0 || !isCheck(run.inputs[1], "factory/small", policy.RefusedMonthCap, time.Time{}) {
-		t.Fatalf("checks %v, turns %v, inputs %+v; want the month's check at 23:31:32 alone", run.checks, run.turns, run.inputs)
-	}
-	if !sameTimes(run.began, []time.Time{oct31(23, 22, 52), oct31(23, 31, 32)}) {
-		t.Fatalf("sessions began at %v, want the second at 23:31:32", run.began)
-	}
-	if in := h.sessions[1]; in.Attempt != 1 || in.ParentSessionID != "" || len(in.Findings) != 0 || len(in.Answers) != 0 {
-		t.Fatalf("second session = %+v, want attempt 1 with the first's input and no answer", in)
-	}
-}
-
 // Card #1353 (2026-10-31): a session that made calls was refused at the
 // month cap at 23:28 and ended at 23:51:36, after version 972's raise
 // settled at 23:31:32. The check before the ask, about the 23:28 refusal,
@@ -2704,27 +2625,6 @@ func TestWorkflowMonthCapLiftedBeforeTheAskAsksNothing(t *testing.T) {
 	}
 }
 
-// A month cap's wait that nothing lifts checks every hour and ends at the
-// UTC month's turn: refused at 21:10 on 2026-10-31, it checks at 22:10 and
-// 23:10, then 50 minutes later at 00:00 on 2026-11-01, the turn's check,
-// and the session runs then as attempt 1.
-func TestWorkflowMonthCapWaitEndsAtTheMonthsTurn(t *testing.T) {
-	h, run := capHarness(t, 0, monthCappedAt(oct31(21, 10, 0), false), pushed("s2", "c1"))
-	h.env.SetStartTime(oct31(21, 10, 0))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" || !slices.Equal(h.escalated, []string{monthReason}) {
-		t.Fatalf("final %q, escalations %q; want done after the month cap's wait", final, h.escalated)
-	}
-	if !sameTimes(run.asks, []time.Time{oct31(21, 10, 0)}) || !sameTimes(run.checks, []time.Time{oct31(22, 10, 0), oct31(23, 10, 0)}) || !sameTimes(run.turns, []time.Time{novFirst}) {
-		t.Fatalf("checks before the ask %v, checks %v, turns %v; want 21:10, then 22:10 and 23:10, the turn at 00:00", run.asks, run.checks, run.turns)
-	}
-	if !sameTimes(run.began, []time.Time{oct31(21, 10, 0), novFirst}) || h.sessions[1].Attempt != 1 {
-		t.Fatalf("sessions began at %v (%+v), want attempt 1 again at 00:00", run.began, h.sessions)
-	}
-}
-
 // An attempt the floor refuses at the month cap waits on its own as the
 // day cap's does, with no check before the ask, the floor having just
 // read the cap: the card asks the month's wait with the floor's state,
@@ -2747,12 +2647,7 @@ func TestWorkflowMonthCapAtTheGateWaitsOnItsOwn(t *testing.T) {
 			}
 			return Funding{}, nil
 		})
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
+	h.mergedAfterChecks(t, 5*time.Hour)
 	want := "the month cap is reached: the card resumes on its own once a session fits under the cap, at the latest when the UTC month turns at " +
 		"2026-11-01T00:00:00Z. Reset the month's count in the console's status panel, or raise the month cap in policy.yaml, to resume it sooner, or close the card.\n" +
 		"the attempt's floor refused the attempt before it started (refused_month_cap): " + state
@@ -2765,65 +2660,6 @@ func TestWorkflowMonthCapAtTheGateWaitsOnItsOwn(t *testing.T) {
 	}
 	if !sameTimes(run.began, []time.Time{oct31(23, 10, 0)}) || h.sessions[0].Attempt != 1 || len(h.sessions[0].Answers) != 0 {
 		t.Fatalf("sessions began at %v (%+v), want attempt 1 at 23:10 with no answer", run.began, h.sessions)
-	}
-}
-
-// A healed run of a card waiting on the month cap asks the month's wait
-// again and checks at once, so a raise during the restart is seen then,
-// and hourly after: from 21:10 the checks at 21:10 and 22:10, the latter
-// past the 22:00 raise, which starts the session. The check at once reads
-// the cap in force, so the policy load at 21:09, during the two minutes
-// Reconcile takes from 21:08, wakes nothing (a wake would check again at
-// 21:10:30).
-func TestWorkflowMonthCapWaitSurvivesAHeal(t *testing.T) {
-	h, run := capHarness(t, 0, pushed("s1", "c1"))
-	h.env.SetStartTime(oct31(21, 8, 0))
-	h.reconcileAfter = 2 * time.Minute
-	h.signalAfter(time.Minute, SignalPolicyLoaded, TaskSignal{Author: "factoryd"})
-	run.funded = oct31(22, 0, 0)
-	h.state = RunState{Status: "waiting-human", Question: monthQuestion, Cap: monthReason, CapUntil: novFirst, CapDecision: policy.RefusedMonthCap}
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" || !slices.Equal(h.escalated, []string{monthReason}) {
-		t.Fatalf("final %q, escalations %q; want the month cap's reason again", final, h.escalated)
-	}
-	if !sameTimes(run.checks, []time.Time{oct31(21, 10, 0), oct31(22, 10, 0)}) || len(run.asks) != 0 || len(run.turns) != 0 ||
-		!isCheck(run.inputs[0], "factory/small", policy.RefusedMonthCap, time.Time{}) {
-		t.Fatalf("checks %v, checks before an ask %v, turns %v, inputs %+v; want month checks at 21:10 and 22:10", run.checks, run.asks, run.turns, run.inputs)
-	}
-	if !sameTimes(run.began, []time.Time{oct31(22, 10, 0)}) || h.sessions[0].Attempt != 1 {
-		t.Fatalf("sessions began at %v (%+v), want attempt 1 at 22:10", run.began, h.sessions)
-	}
-}
-
-// A refusal inside the gateway's cache window still asks: the first call
-// was refused at 23:31:10 under the cached version 971, after version 972
-// activated at 23:31:02. The check before the ask finds 972 binding at the
-// gateway only from 23:31:32 (Settles), so the card asks, and the wait's
-// first check runs then, 22 seconds later rather than an hour, and
-// resumes the card. No session ran between.
-func TestWorkflowMonthCapRefusedInTheCacheWindow(t *testing.T) {
-	h, run := capHarness(t, 0, monthCappedAt(oct31(23, 31, 10), false), pushed("s2", "c1"))
-	h.env.SetStartTime(oct31(23, 31, 10))
-	settles := oct31(23, 31, 32)
-	run.verdict = func(now time.Time) CapResumed {
-		if now.Before(settles) {
-			return CapResumed{Settles: settles}
-		}
-		return CapResumed{Resume: true}
-	}
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" || !slices.Equal(h.escalated, []string{monthReason}) {
-		t.Fatalf("final %q, escalations %q; want the month cap asked", final, h.escalated)
-	}
-	if !sameTimes(run.asks, []time.Time{oct31(23, 31, 10)}) || !sameTimes(run.checks, []time.Time{settles}) {
-		t.Fatalf("checks before the ask %v, checks %v; want 23:31:10, then 23:31:32", run.asks, run.checks)
-	}
-	if !sameTimes(run.began, []time.Time{oct31(23, 31, 10), settles}) {
-		t.Fatalf("sessions began at %v, want the second at 23:31:32 and none between", run.began)
 	}
 }
 
@@ -2921,12 +2757,7 @@ func TestWorkflowProjectCapWaitsOnItsOwn(t *testing.T) {
 	h, run := capHarness(t, 0, capped, pushed("s2", "c1"))
 	h.env.SetStartTime(oct31(21, 10, 0))
 	run.funded = oct31(22, 30, 0)
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
+	h.mergedAfterChecks(t, 5*time.Hour)
 	want := "the project's month cap is reached: the card resumes on its own once a session fits under the cap, " +
 		"at the latest when the UTC month turns at 2026-11-01T00:00:00Z. Reset its count in the console's status panel, or raise it in projects/linkshort.yaml, to resume it sooner, or close the card.\n" +
 		"the gateway refused this task's spend (refused_project_cap): " + refusal
@@ -3783,12 +3614,7 @@ func TestWorkflowRedirectResumesOnTheSameRungWithGuidance(t *testing.T) {
 	h.onSessions(
 		SessionResult{Outcome: OutcomeRedirect, SessionID: "s1", Commit: "c-wip", Findings: []string{"supervisor guidance: read the script"}},
 		pushed("s2", "c2"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q", final)
-	}
+	h.mergedAfterChecks(t, time.Hour)
 	second := h.sessions[1]
 	if second.Model != "factory/small" || second.ParentSessionID != "s1" || !slices.Equal(second.Findings, []string{"supervisor guidance: read the script", "the branch holds c-wip; the gates have not judged it"}) {
 		t.Fatalf("second attempt = %+v, want the same rung, parent s1, the guidance and the branch as findings", second)
@@ -3959,23 +3785,42 @@ func TestWorkflowEscalationIssueClosedEndsClosed(t *testing.T) {
 }
 
 // A run that finds its task waiting for a human (factoryd restarted, the
-// workflow was healed) asks again and waits; it runs no session first.
+// workflow was healed) asks again and waits. It runs no session first. It
+// rebuilds the task's answers from Reconcile and tags the answer to its
+// re-asked question with the original question. The re-ask keeps its
+// choices.
 func TestWorkflowHealedRunWaitingForAHumanWaitsAgain(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.state = RunState{Status: "waiting-human"}
-	h.onSessions(pushed("s1", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "go on", Comment: 900})
-	h.signalAfter(2*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
+	for _, tc := range []struct {
+		name    string
+		state   RunState
+		body    string
+		answers []string
+		choices []string // nil: not asserted
+	}{
+		{"a fresh wait", RunState{Status: "waiting-human"}, "go on",
+			[]string{`sebastian, to "factoryd restarted while the task waited for a human; the question above still stands.": go on`}, nil},
+		{"earlier answers", RunState{Status: "waiting-human", Answers: []string{`sebastian, to "Which file?": a.txt`}, Question: "Which text?", Choices: []string{"hello", "bye"}}, "ok",
+			[]string{`sebastian, to "Which text?": ok`, `sebastian, to "Which file?": a.txt`}, []string{"hello", "bye"}},
+	} {
+		h := newWorkflowHarness(t)
+		h.state = tc.state
+		h.onSessions(pushed("s1", "c1"))
+		h.onChecks(ChecksResult{State: ChecksSuccess})
+		h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: tc.body, Comment: 900})
+		h.signalAfter(2*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
 
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q", final)
-	}
-	if len(h.escalated) != 1 || !strings.Contains(h.escalated[0], "restarted") {
-		t.Fatalf("escalations = %q", h.escalated)
-	}
-	if len(h.sessions) != 1 || h.sessions[0].Findings != nil || !slices.Equal(h.sessions[0].Answers, []string{`sebastian, to "factoryd restarted while the task waited for a human; the question above still stands.": go on`}) {
-		t.Fatalf("sessions = %+v", h.sessions)
+		if final := h.run(t); final != "done" {
+			t.Fatalf("%s: final = %q", tc.name, final)
+		}
+		if !slices.Equal(h.escalated, []string{HealedReason}) {
+			t.Fatalf("%s: escalations = %q, want the healed re-ask", tc.name, h.escalated)
+		}
+		if len(h.sessions) != 1 || h.sessions[0].Findings != nil || !slices.Equal(h.sessions[0].Answers, tc.answers) {
+			t.Fatalf("%s: sessions = %+v, want one with answers %q", tc.name, h.sessions, tc.answers)
+		}
+		if tc.choices != nil && (len(h.choices) != 1 || !slices.Equal(h.choices[0], tc.choices)) {
+			t.Fatalf("%s: choices %q, want the re-ask with %q", tc.name, h.choices, tc.choices)
+		}
 	}
 }
 
@@ -4023,29 +3868,6 @@ func TestWorkflowCutsLongAnswers(t *testing.T) {
 	}
 }
 
-// A healed run rebuilds the task's answers from Reconcile and tags the
-// answer to its re-asked question with the original question; the re-ask
-// keeps its choices.
-func TestWorkflowHealedRunKeepsEarlierAnswers(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.state = RunState{Status: "waiting-human", Answers: []string{`sebastian, to "Which file?": a.txt`}, Question: "Which text?", Choices: []string{"hello", "bye"}}
-	h.onSessions(pushed("s1", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "ok", Comment: 900})
-	h.signalAfter(2*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q", final)
-	}
-	if want := []string{`sebastian, to "Which text?": ok`, `sebastian, to "Which file?": a.txt`}; len(h.sessions) != 1 || !slices.Equal(h.sessions[0].Answers, want) {
-		t.Fatalf("sessions = %+v, want answers %q", h.sessions, want)
-	}
-	// the re-ask offers the question's choices again
-	if !slices.Equal(h.escalated, []string{HealedReason}) || len(h.choices) != 1 || !slices.Equal(h.choices[0], []string{"hello", "bye"}) {
-		t.Fatalf("escalations = %q with choices %q, want the healed re-ask with hello and bye", h.escalated, h.choices)
-	}
-}
-
 // An alert card checks before its first model call that its alert still
 // fires (roadmap 181, Stage 18 item 3.12): a burst whose alert is gone
 // closes the card itself, failed with no session ever run. A run from
@@ -4075,11 +3897,7 @@ func TestAlertCardClosesItselfBeforeFirstModelCall(t *testing.T) {
 	h2.state.Source = SourceAlert
 	h2.env.OnActivity(ActivityAlertPreCheck, mock.Anything, "t1").Return(true, nil)
 	h2.onSessions(pushed("s1", "c1"))
-	h2.onChecks(ChecksResult{State: ChecksSuccess})
-	h2.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h2.run(t); final != "done" {
-		t.Fatalf("firing: final = %q, finals = %v", final, h2.finals)
-	}
+	h2.mergedAfterChecks(t, time.Hour)
 	if len(h2.sessions) != 1 {
 		t.Fatalf("firing: sessions = %d, want the card's session", len(h2.sessions))
 	}
@@ -4281,140 +4099,71 @@ func TestWorkflowDeadCheckinHumanStopsBeforeTheConversation(t *testing.T) {
 	}
 }
 
-// A check-in stopped at its spent budget with the pull request open waits
-// for a human, and the answer verifies the head the check-in judged again,
-// like a dropped check-in: no session is bought, for it would stop at the
-// same cap before any model call while the head sits green.
-func TestCheckinSpendLiveReVerifiesOpenPR(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.taskConfig = askTaskConfig()
-	var steps []string
-	h.onVerify(&steps, []SessionResult{
-		pushed("s1", "c1"),
-		checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckSpend,
-			Reason: "the card's spend is above the policy's bound",
-			Record: &CheckInRecord{Moment: CheckInGate, Session: "s2", ParentSession: "s1"}})})
-	reviews := 0
-	h.env.OnActivity(ActivityModelReview, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID string, pr PullRequest, commit string, g GateResults, earlier []Review, round int) (Review, error) {
-			if reviews++; reviews == 1 {
+// A check-in stop that a human must answer is asked with what a human needs
+// and closes with the issue. The fabricated spend stop carries its work
+// state: the findings and the last review verdict ride the escalation under
+// the spend reason. An answer that bought a restart which pushed nothing
+// names the unchanged commit (each grant re-ran the gates on the same
+// head). A stop whose head moved since the last one is asked normally: the
+// guard compares the head, and a session that pushed clears it.
+func TestCheckinStopAsksWhatAHumanNeeds(t *testing.T) {
+	stopped := func(session, parent string, kind, reason string) SessionResult {
+		return checkinStopped(session, OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: kind,
+			Reason: reason, Record: &CheckInRecord{Moment: CheckInGate, Session: session, ParentSession: parent}})
+	}
+	workState := stopped("s2", "s1", CheckSpend, spentStop)
+	workState.CheckIn.Findings = []CheckFinding{{Text: "the migration runs outside its transaction"}, {Text: "the flag is read before it is set"}}
+	workState.CheckIn.Review = &Review{Verdict: "concerns", Summary: "two faults block the merge"}
+	for _, tc := range []struct {
+		name        string
+		sessions    int // 0: askTaskConfig's
+		results     []SessionResult
+		answer      bool
+		asked       int
+		has, hasNot []string // in the last escalation
+	}{
+		{name: "the work state", results: []SessionResult{pushed("s1", "c1"), workState}, asked: 1,
+			has: []string{spentStop, "- the migration runs outside its transaction", "- the flag is read before it is set", "- review: concerns"}},
+		{name: "a restart that pushed nothing", answer: true, asked: 2,
+			results: []SessionResult{pushed("s1", "c1"), stopped("s2", "s1", CheckCallCap, checkinCallCapStop), stopped("s3", "s2", CheckCallCap, checkinCallCapStop)},
+			has:     []string{"no new commit", "the head is still c1"}},
+		{name: "a moved head", sessions: 6, answer: true, asked: 2,
+			results: []SessionResult{pushed("s1", "c1"), stopped("s2", "s1", CheckSpend, spentStop), pushed("s3", "c2"), stopped("s4", "s3", CheckSpend, spentStop)},
+			has:     []string{spentStop}, hasNot: []string{"No reply can change this"}},
+	} {
+		h := newWorkflowHarness(t)
+		h.taskConfig = askTaskConfig()
+		if tc.sessions != 0 {
+			h.taskConfig.Sessions = tc.sessions
+		}
+		var steps []string
+		h.onVerify(&steps, tc.results)
+		h.env.OnActivity(ActivityModelReview, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+			func(ctx context.Context, taskID string, pr PullRequest, commit string, g GateResults, earlier []Review, round int) (Review, error) {
 				return Review{Verdict: "concerns", Summary: "one fault", Findings: []string{"rename the flag"}}, nil
+			})
+		if tc.answer {
+			h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "go on", Comment: 602})
+		}
+		h.signalAfter(24*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
+
+		if final := h.run(t); final != "closed" {
+			t.Fatalf("%s: final = %q, escalations = %q", tc.name, final, h.escalated)
+		}
+		if len(h.escalated) != tc.asked {
+			t.Fatalf("%s: escalations = %q, want %d", tc.name, h.escalated, tc.asked)
+		}
+		last := h.escalated[tc.asked-1]
+		for _, want := range tc.has {
+			if !strings.Contains(last, want) {
+				t.Errorf("%s: the escalation %q misses %q", tc.name, last, want)
 			}
-			return Review{}, nil
-		})
-	h.signalAfter(2*time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "the cap is spent; review the head", Comment: 602})
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals = %v", final, h.finals)
-	}
-	if len(h.sessions) != 2 {
-		t.Fatalf("sessions = %d, want two: the work and the spent check-in's own", len(h.sessions))
-	}
-	if h.sessions[1].CheckInAsk == nil || h.sessions[1].CheckInAsk.Moment != CheckInGate {
-		t.Fatalf("the second session's ask = %+v, want the gate moment over the review's finding", h.sessions[1].CheckInAsk)
-	}
-	if !slices.Equal(h.escalated, []string{"check-in: spend_above_policy: the card's spend is above the policy's bound"}) {
-		t.Fatalf("escalations = %q, want the spend stop alone", h.escalated)
-	}
-	want := []string{"session 1 after 0 cards", "pr c1 after 0 cards", "session 2 after 0 cards", "pr c1 after 1 cards", "approval c1"}
-	if !slices.Equal(steps, want) {
-		t.Fatalf("steps = %v, want %v: the answer verifies the same head again", steps, want)
-	}
-}
-
-// The fabricated spend stop carries its work state: the findings and the
-// last review verdict ride the escalation under the spend reason, so the
-// card's ask holds the work, not the spend number alone.
-func TestCheckinSpendStopCarriesTheWorkState(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.taskConfig = askTaskConfig()
-	var steps []string
-	h.onVerify(&steps, []SessionResult{
-		pushed("s1", "c1"),
-		checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckSpend,
-			Reason:   spentStop,
-			Findings: []CheckFinding{{Text: "the migration runs outside its transaction"}, {Text: "the flag is read before it is set"}},
-			Review:   &Review{Verdict: "concerns", Summary: "two faults block the merge"},
-			Record:   &CheckInRecord{Moment: CheckInGate, Session: "s2", ParentSession: "s1"}})})
-	h.env.OnActivity(ActivityModelReview, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID string, pr PullRequest, commit string, g GateResults, earlier []Review, round int) (Review, error) {
-			return Review{Verdict: "concerns", Summary: "one fault", Findings: []string{"rename the flag"}}, nil
-		})
-	h.signalAfter(24*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
-
-	if final := h.run(t); final != "closed" {
-		t.Fatalf("final = %q, escalations = %q", final, h.escalated)
-	}
-	if len(h.escalated) != 1 {
-		t.Fatalf("escalations = %q, want the one spend stop", h.escalated)
-	}
-	for _, want := range []string{spentStop, "- the migration runs outside its transaction", "- the flag is read before it is set", "- review: concerns"} {
-		if !strings.Contains(h.escalated[0], want) {
-			t.Errorf("the escalation %q misses %q", h.escalated[0], want)
 		}
-	}
-}
-
-// An answer that bought a restart which pushed nothing names the unchanged
-// commit (the parked spec's loop: each grant re-ran the gates on the same
-// head).
-func TestCheckinRestartThatPushedNothingNamesTheCommit(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.taskConfig = askTaskConfig()
-	var steps []string
-	h.onVerify(&steps, []SessionResult{
-		pushed("s1", "c1"),
-		checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckCallCap,
-			Reason: checkinCallCapStop, Record: &CheckInRecord{Moment: CheckInGate, Session: "s2", ParentSession: "s1"}}),
-		checkinStopped("s3", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckCallCap,
-			Reason: checkinCallCapStop, Record: &CheckInRecord{Moment: CheckInGate, Session: "s3", ParentSession: "s2"}})})
-	h.env.OnActivity(ActivityModelReview, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID string, pr PullRequest, commit string, g GateResults, earlier []Review, round int) (Review, error) {
-			return Review{Verdict: "concerns", Summary: "one fault", Findings: []string{"rename the flag"}}, nil
-		})
-	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "go on", Comment: 602})
-	h.signalAfter(24*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
-
-	if final := h.run(t); final != "closed" {
-		t.Fatalf("final = %q, escalations = %q", final, h.escalated)
-	}
-	if len(h.escalated) != 2 {
-		t.Fatalf("escalations = %q, want the stop and its repeat", h.escalated)
-	}
-	for _, want := range []string{"no new commit", "the head is still c1"} {
-		if !strings.Contains(h.escalated[1], want) {
-			t.Errorf("the repeat ask %q misses %q", h.escalated[1], want)
+		for _, not := range tc.hasNot {
+			if strings.Contains(last, not) {
+				t.Errorf("%s: the escalation %q holds %q", tc.name, last, not)
+			}
 		}
-	}
-}
-
-// A stop whose head moved since the last one is asked normally: the guard
-// compares the head, and a session that pushed clears it.
-func TestCheckinStopAfterAMovedHeadAsksAgainNormally(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.taskConfig = askTaskConfig()
-	h.taskConfig.Sessions = 6
-	var steps []string
-	h.onVerify(&steps, []SessionResult{
-		pushed("s1", "c1"),
-		checkinStopped("s2", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckSpend,
-			Reason: spentStop, Record: &CheckInRecord{Moment: CheckInGate, Session: "s2", ParentSession: "s1"}}),
-		pushed("s3", "c2"),
-		checkinStopped("s4", OutcomeCheckinHuman, &CheckInOutcome{Decision: RungHandUp, ReasonKind: CheckSpend,
-			Reason: spentStop, Record: &CheckInRecord{Moment: CheckInGate, Session: "s4", ParentSession: "s3"}})})
-	h.env.OnActivity(ActivityModelReview, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
-		func(ctx context.Context, taskID string, pr PullRequest, commit string, g GateResults, earlier []Review, round int) (Review, error) {
-			return Review{Verdict: "concerns", Summary: "one fault", Findings: []string{"rename the flag"}}, nil
-		})
-	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "go on", Comment: 602})
-	h.signalAfter(24*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
-
-	if final := h.run(t); final != "closed" {
-		t.Fatalf("final = %q, escalations = %q", final, h.escalated)
-	}
-	if len(h.escalated) != 2 || !strings.Contains(h.escalated[1], spentStop) || strings.Contains(h.escalated[1], "No reply can change this") {
-		t.Fatalf("escalations = %q, want the second stop asked ordinarily on the moved head", h.escalated)
 	}
 }
 
@@ -4731,27 +4480,30 @@ func (h *workflowHarness) onReplanChild(res ReplanChildResult) *[]string {
 }
 
 // The check-in's replan of a plan's child goes to its plan: the child ends
-// closed with ReplanChild's reason and turns no plan-track. A plan that
-// cannot take it asks a person with the refusal, whose answer buys the
-// next session.
+// closed with ReplanChild's reason and turns no plan-track. A plan card's
+// successor is its key's card in its plan, so its replan goes there too. A
+// plan that cannot take it asks a person with the refusal, whose answer
+// buys the next session.
 func TestCheckinReplanClosesAPlansChild(t *testing.T) {
 	cut := SessionResult{Outcome: OutcomeReplan, SessionID: "s1", Trip: "size", Reason: "two packages", Replan: "R"}
-	h := newWorkflowHarness(t)
-	h.state.Source = SourcePlan
-	became := h.onBecomePlan(PlanSwitchResult{Switched: true})
-	works := h.onReplanChild(ReplanChildResult{Reason: "cut: plan #10 replans its work"})
-	h.onSessions(cut)
-	if final := h.run(t); final != "closed" || h.finals[0][1] != "cut: plan #10 replans its work" {
-		t.Fatalf("finals %v", h.finals)
-	}
-	if !slices.Equal(*works, []string{"R"}) || *became != 0 || len(h.sessions) != 1 {
-		t.Fatalf("ReplanChild works %q, BecomePlan calls %d, sessions %d; want [R], 0, 1", *works, *became, len(h.sessions))
+	for name, state := range map[string]RunState{"a plan card": {Source: SourcePlan}, "a successor": {Source: SourceSuccessor, PlanCard: true}} {
+		h := newWorkflowHarness(t)
+		h.state = state
+		became := h.onBecomePlan(PlanSwitchResult{Switched: true})
+		works := h.onReplanChild(ReplanChildResult{Reason: "cut: plan #10 replans its work"})
+		h.onSessions(cut)
+		if final := h.run(t); final != "closed" || h.finals[0][1] != "cut: plan #10 replans its work" {
+			t.Fatalf("%s: finals %v", name, h.finals)
+		}
+		if !slices.Equal(*works, []string{"R"}) || *became != 0 || len(h.sessions) != 1 {
+			t.Fatalf("%s: ReplanChild works %q, BecomePlan calls %d, sessions %d; want [R], 0, 1", name, *works, *became, len(h.sessions))
+		}
 	}
 
 	refused := "Plan #10 is closed, so this card's work cannot go back to its planner: answer to go on with the card, or close it."
-	h = newWorkflowHarness(t)
+	h := newWorkflowHarness(t)
 	h.state.Source = SourcePlan
-	became = h.onBecomePlan(PlanSwitchResult{Switched: true})
+	became := h.onBecomePlan(PlanSwitchResult{Switched: true})
 	h.onReplanChild(ReplanChildResult{Refused: refused})
 	h.onSessions(cut, pushed("s2", "c2"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
@@ -4762,23 +4514,6 @@ func TestCheckinReplanClosesAPlansChild(t *testing.T) {
 	}
 	if !slices.Equal(h.escalated, []string{refused}) || len(h.sessions) != 2 || *became != 0 {
 		t.Fatalf("escalated %q, sessions %d, BecomePlan calls %d; want the refusal, 2, 0", h.escalated, len(h.sessions), *became)
-	}
-}
-
-// A plan card's successor is its key's card in its plan: the check-in's
-// replan of it goes to that plan as a plan card's does, and it turns no
-// plan-track.
-func TestCheckinReplanOfAPlanCardsSuccessorGoesToItsPlan(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.state.Source, h.state.PlanCard = SourceSuccessor, true
-	became := h.onBecomePlan(PlanSwitchResult{Switched: true})
-	works := h.onReplanChild(ReplanChildResult{Reason: "cut: plan #10 replans its work"})
-	h.onSessions(SessionResult{Outcome: OutcomeReplan, SessionID: "s1", Trip: "size", Reason: "two packages", Replan: "R"})
-	if final := h.run(t); final != "closed" || h.finals[0][1] != "cut: plan #10 replans its work" {
-		t.Fatalf("finals %v", h.finals)
-	}
-	if !slices.Equal(*works, []string{"R"}) || *became != 0 || len(h.sessions) != 1 {
-		t.Fatalf("ReplanChild works %q, BecomePlan calls %d, sessions %d; want [R], 0, 1", *works, *became, len(h.sessions))
 	}
 }
 
@@ -5272,41 +5007,31 @@ func TestRaiseDuringASessionReachesTheCapCheck(t *testing.T) {
 }
 
 // A plan card's session that ends without a push closes done on its
-// proofs at main: one call, no further session.
+// proofs at main: one call, no further session. So does the successor that
+// carries a plan card's key, whose key's work is on main.
 func TestWorkflowClosesOnItsProofsAtMain(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.state.Source = SourcePlan
-	h.onSessions(SessionResult{Outcome: OutcomeNoPush, SessionID: "s1", Summary: "main holds the work"})
-	calls := h.onProofsAtMain(ProofsAtMain{Head: "29b0d33aa", Met: true, Reason: "proofs met at 29b0d33: size_bound"}, nil)
-	if final := h.run(t); final != "done" || h.finals[0][1] != "proofs met at 29b0d33: size_bound" {
-		t.Fatalf("finals %v, want done on the proofs", h.finals)
-	}
-	if !slices.Equal(*calls, []string{"t1"}) || len(h.sessions) != 1 {
-		t.Fatalf("calls %q, sessions %+v; want one call on t1 and one session", *calls, h.sessions)
+	for name, state := range map[string]RunState{"a plan card": {Source: SourcePlan}, "a successor": {Source: SourceSuccessor, PlanCard: true}} {
+		h := newWorkflowHarness(t)
+		h.state = state
+		h.onSessions(SessionResult{Outcome: OutcomeNoPush, SessionID: "s1", Summary: "main holds the work"})
+		calls := h.onProofsAtMain(ProofsAtMain{Head: "29b0d33aa", Met: true, Reason: "proofs met at 29b0d33: size_bound"}, nil)
+		if final := h.run(t); final != "done" || h.finals[0][1] != "proofs met at 29b0d33: size_bound" {
+			t.Fatalf("%s: finals %v, want done on the proofs", name, h.finals)
+		}
+		if !slices.Equal(*calls, []string{"t1"}) || len(h.sessions) != 1 {
+			t.Fatalf("%s: calls %q, sessions %+v; want one call on t1 and one session", name, *calls, h.sessions)
+		}
 	}
 }
 
-// The successor that carries a plan card's key, whose session pushes
-// nothing while its key's work is on main, closes done on its proofs at
-// main as the card would. A run from before the change runs none and goes
+// A successor's run from before the change runs no proofs at main and goes
 // on to its next session.
-func TestWorkflowClosesASuccessorOnItsProofsAtMain(t *testing.T) {
+func TestWorkflowSuccessorFromBeforeTheChangeRunsNoProofsAtMain(t *testing.T) {
 	h := newWorkflowHarness(t)
-	h.state.Source, h.state.PlanCard = SourceSuccessor, true
-	h.onSessions(SessionResult{Outcome: OutcomeNoPush, SessionID: "s1", Summary: "main holds the work"})
-	calls := h.onProofsAtMain(ProofsAtMain{Head: "29b0d33aa", Met: true, Reason: "proofs met at 29b0d33: size_bound"}, nil)
-	if final := h.run(t); final != "done" || h.finals[0][1] != "proofs met at 29b0d33: size_bound" {
-		t.Fatalf("finals %v, want done on the proofs", h.finals)
-	}
-	if !slices.Equal(*calls, []string{"t1"}) || len(h.sessions) != 1 {
-		t.Fatalf("calls %q, sessions %+v; want one call on t1 and one session", *calls, h.sessions)
-	}
-
-	h = newWorkflowHarness(t)
 	h.state.Source, h.state.PlanCard = SourceSuccessor, true
 	h.env.OnGetVersion("successor-is-its-keys-card", workflow.DefaultVersion, versionSuccessorIsItsKeysCard).Return(workflow.DefaultVersion)
 	h.onSessions(SessionResult{Outcome: OutcomeNoPush, SessionID: "s1", Summary: "nothing to push"}, pushed("s2", "c2"))
-	calls = h.onProofsAtMain(ProofsAtMain{Met: true, Reason: "proofs met at 29b0d33: size_bound"}, nil)
+	calls := h.onProofsAtMain(ProofsAtMain{Met: true, Reason: "proofs met at 29b0d33: size_bound"}, nil)
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{PR: 9})
 	if final := h.run(t); final != "done" || h.finals[0][1] != "pull request merged" || len(*calls) != 0 || len(h.sessions) != 2 {

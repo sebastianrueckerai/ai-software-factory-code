@@ -113,29 +113,42 @@ func TestStagesGreenHeadIsReadBeforeTheRequest(t *testing.T) {
 	}
 }
 
-// A staged head whose combined status is red at the approval never gets a
-// request: the failing checks go back to the agent with their names, and
-// the request exists only from the next pass, on the head the green read
-// answered.
-func TestStagesRedHeadAtApprovalGoesBackToTheAgent(t *testing.T) {
-	finding := `check "check": failure — go vet failed (https://git.example/sf/r/actions/runs/95)`
-	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
-	g.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.onHeadChecks(ChecksResult{State: ChecksFailure, Findings: []string{finding}}, ChecksResult{State: ChecksSuccess})
-	g.signalAfter(10*time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+// A staged head that is not green at the approval never gets a request: a
+// red read sends the failing checks back to the agent with their names, a
+// pending one waits and sends back the wait's findings, the failing checks,
+// not the pending ones. The request exists only from the next pass, on the
+// head the green read answered.
+func TestStagesHeadNotGreenAtApprovalGoesBackToTheAgent(t *testing.T) {
+	red := `check "check": failure — go vet failed (https://git.example/sf/r/actions/runs/95)`
+	waited := `check "pr / check": failure — 1 test failed (https://git.example/sf/r/actions/runs/95)`
+	for _, tc := range []struct {
+		name   string
+		checks []ChecksResult
+		head   ChecksResult
+		back   string
+	}{
+		{"red", []ChecksResult{{State: ChecksSuccess}}, ChecksResult{State: ChecksFailure, Findings: []string{red}}, red},
+		{"pending", []ChecksResult{{State: ChecksSuccess}, {State: ChecksFailure, Findings: []string{waited}}, {State: ChecksSuccess}},
+			ChecksResult{State: ChecksPending, Findings: []string{`check "test" is still pending on c1 (running)`}}, waited},
+	} {
+		g := newGateHarnessWith(t, stagesWorkflow(3, nil))
+		g.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))
+		g.onChecks(tc.checks...)
+		g.onHeadChecks(tc.head, ChecksResult{State: ChecksSuccess})
+		g.signalAfter(10*time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
 
-	if final := g.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if len(g.approvals) != 1 || g.approvals[0].Commit != "c2" {
-		t.Fatalf("approvals = %+v, want one request, for the head the green read answered", g.approvals)
-	}
-	if len(g.sessions) != 2 || !slices.Equal(g.sessions[1].Findings, []string{finding}) {
-		t.Fatalf("sessions = %+v, want the failing check sent back", g.sessions)
-	}
-	if !slices.Equal(g.headChecks, []string{"c1", "c2"}) {
-		t.Fatalf("head reads = %v, want c1 then c2", g.headChecks)
+		if final := g.run(t); final != "done" {
+			t.Fatalf("%s: final = %q, finals %v", tc.name, final, g.finals)
+		}
+		if len(g.approvals) != 1 || g.approvals[0].Commit != "c2" || g.approvals[0].RedChecks {
+			t.Fatalf("%s: approvals = %+v, want one request, for the head the green read answered", tc.name, g.approvals)
+		}
+		if len(g.sessions) != 2 || !slices.Equal(g.sessions[1].Findings, []string{tc.back}) {
+			t.Fatalf("%s: sessions = %+v, want %q sent back", tc.name, g.sessions, tc.back)
+		}
+		if !slices.Equal(g.headChecks, []string{"c1", "c2"}) {
+			t.Fatalf("%s: head reads = %v, want c1 then c2", tc.name, g.headChecks)
+		}
 	}
 }
 
@@ -161,34 +174,6 @@ func TestStagesPendingHeadAtApprovalWaitsForItsChecks(t *testing.T) {
 	}
 	if len(g.sessions) != 1 {
 		t.Fatalf("sessions = %+v: the pending head waited for its checks, the card did not go back", g.sessions)
-	}
-}
-
-// A pending head whose wait concludes red goes back with the wait's
-// findings — the failing checks, not the pending ones — and the request
-// exists only from the next pass, on the head the green read answered.
-func TestStagesPendingHeadAtApprovalWaitsToRed(t *testing.T) {
-	pending := `check "test" is still pending on c1 (running)`
-	red := `check "pr / check": failure — 1 test failed (https://git.example/sf/r/actions/runs/95)`
-	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
-	g.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))
-	g.onChecks(ChecksResult{State: ChecksSuccess},
-		ChecksResult{State: ChecksFailure, Findings: []string{red}},
-		ChecksResult{State: ChecksSuccess})
-	g.onHeadChecks(ChecksResult{State: ChecksPending, Findings: []string{pending}}, ChecksResult{State: ChecksSuccess})
-	g.signalAfter(10*time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := g.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if len(g.approvals) != 1 || g.approvals[0].Commit != "c2" || g.approvals[0].RedChecks {
-		t.Fatalf("approvals = %+v: want one request, on the head the red wait sent back and the agent replaced", g.approvals)
-	}
-	if len(g.sessions) != 2 || !slices.Equal(g.sessions[1].Findings, []string{red}) {
-		t.Fatalf("sessions = %+v: want the wait's red finding sent back, not the pending one", g.sessions)
-	}
-	if !slices.Equal(g.headChecks, []string{"c1", "c2"}) {
-		t.Fatalf("head reads = %v, want c1 then c2", g.headChecks)
 	}
 }
 
@@ -635,16 +620,28 @@ func TestStagesSkippedChecksNeverAutoMerge(t *testing.T) {
 	}
 }
 
-// A telemetry task is not screened under when outsider.
-func TestStagesTelemetryIsNotScreened(t *testing.T) {
-	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
-	g.state.Standing = harness.StandingTelemetry
-	g.onScreen(ScreenResult{Verdict: ScreenSuspect})
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	if final := g.run(t); final != "done" || g.screened != 0 {
-		t.Fatalf("final = %q, screened %d", final, g.screened)
+// Screening runs before the first session under when outsider: a clear
+// verdict lets the coder start. A telemetry task and a writer's issue are
+// not screened, whatever the verdict would be.
+func TestStagesScreeningOnlyForOutsiders(t *testing.T) {
+	for _, tc := range []struct {
+		standing string
+		verdict  string
+		screened int
+	}{
+		{harness.StandingOutside, ScreenClear, 1},
+		{harness.StandingTelemetry, ScreenSuspect, 0},
+		{harness.StandingWriter, ScreenSuspect, 0},
+	} {
+		g := newGateHarnessWith(t, stagesWorkflow(3, nil))
+		g.state.Standing = tc.standing
+		g.onScreen(ScreenResult{Verdict: tc.verdict})
+		g.onSessions(pushed("s1", "c1"))
+		g.onChecks(ChecksResult{State: ChecksSuccess})
+		g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+		if final := g.run(t); final != "done" || g.screened != tc.screened || len(g.escalated) != 0 {
+			t.Fatalf("%s: final = %q, screened %d, escalated %v; want done, %d screened, none asked", tc.standing, final, g.screened, g.escalated, tc.screened)
+		}
 	}
 }
 
@@ -915,21 +912,6 @@ func TestStagesDeniedApprovalAdjudicatesNothing(t *testing.T) {
 	}
 }
 
-// Screening: a clear verdict lets the coder start; the Screen activity
-// runs before the first session.
-func TestStagesScreeningClear(t *testing.T) {
-	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
-	g.state.Standing = harness.StandingOutside
-	g.onScreen(ScreenResult{Verdict: ScreenClear})
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := g.run(t); final != "done" || g.screened != 1 || len(g.escalated) != 0 {
-		t.Fatalf("final = %q, screened %d, escalated %v", final, g.screened, g.escalated)
-	}
-}
-
 // A suspect verdict is the card: the task waits on a human; the human's
 // answer lets it run (the screening alert judged noise) with the answer
 // in the brief; no session runs before it.
@@ -1051,19 +1033,6 @@ func TestStagesHealedAnsweredScreening(t *testing.T) {
 		if len(g.sessions) != 1 || !slices.Equal(g.sessions[0].Answers, []string{answer}) {
 			t.Fatalf("passed %t: sessions %+v, want one with the answer", passed, g.sessions)
 		}
-	}
-}
-
-// A writer's issue is not screened under when outsider.
-func TestStagesScreeningOnlyForOutsiders(t *testing.T) {
-	g := newGateHarnessWith(t, stagesWorkflow(3, nil))
-	g.state.Standing = harness.StandingWriter
-	g.onScreen(ScreenResult{Verdict: ScreenSuspect})
-	g.onSessions(pushed("s1", "c1"))
-	g.onChecks(ChecksResult{State: ChecksSuccess})
-	g.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
-	if final := g.run(t); final != "done" || g.screened != 0 {
-		t.Fatalf("final = %q, screened %d", final, g.screened)
 	}
 }
 
