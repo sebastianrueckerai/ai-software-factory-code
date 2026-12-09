@@ -4741,35 +4741,23 @@ func TestLimitResumeReadsTheClasssModelsInOneNamespace(t *testing.T) {
 	}
 }
 
-// The head of a pull request is read where the pull request says: on the agent's fork for a
-// card's own work, and on another fork for a pull request the factory opened itself.
-func TestWipCommitReadsTheHeadsOwnRepository(t *testing.T) {
+// A pull request's head is read on its base repository, which keeps it
+// wherever the branch lives: factory-projects' fork is one factoryd's token
+// cannot read.
+func TestWipCommitOfPRReadsTheBaseRepository(t *testing.T) {
 	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
-		if !strings.Contains(r.URL.Path, "/git/commits/c9") {
-			http.NotFound(w, r)
-			return
-		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"sha": "c9", "parents": []map[string]string{{"sha": "base"}},
 			"commit": map[string]any{"committer": map[string]string{"email": wipEmail}}})
 	}))
 	defer srv.Close()
 	r := &Runner{forgejo: &Forgejo{BaseURL: srv.URL, HTTP: srv.Client(), BotUser: "factory-agent"}}
-	repo := Repo{Owner: "loadtest", Name: "loadtest"}
-	for _, tc := range []struct {
-		name, head, want string
-	}{
-		{"another fork of the factory", "factory-projects/loadtest", "/api/v1/repos/factory-projects/loadtest/git/commits/c9"},
-		{"no head repository named", "", "/api/v1/repos/factory-agent/loadtest/git/commits/c9"},
-	} {
-		paths = nil
-		wip, parent, err := r.wipCommitOn(context.Background(), repo, tc.head, "c9")
-		if err != nil || !wip || parent != "base" {
-			t.Fatalf("%s: wip %v, parent %q, err %v; want the interim commit and its parent", tc.name, wip, parent, err)
-		}
-		if len(paths) != 1 || paths[0] != tc.want {
-			t.Fatalf("%s: read %q, want %q", tc.name, paths, tc.want)
-		}
+	wip, parent, err := r.wipCommitOfPR(context.Background(), Repo{Owner: "loadtest", Name: "loadtest"}, "c9")
+	if err != nil || !wip || parent != "base" {
+		t.Fatalf("wip %v, parent %q, err %v; want the interim commit and its parent", wip, parent, err)
+	}
+	if want := "/api/v1/repos/loadtest/loadtest/git/commits/c9"; len(paths) != 1 || paths[0] != want {
+		t.Fatalf("read %q, want %q", paths, want)
 	}
 }

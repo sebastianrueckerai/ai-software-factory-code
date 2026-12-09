@@ -723,11 +723,8 @@ func (r *Runner) factoryFileFindings(ctx context.Context, repo Repo, pr int64, c
 			}
 			head = &st
 		}
-		holder, err := SplitRepo(cmp.Or(head.HeadRepo, repo.String()))
-		if err != nil {
-			return nil, err
-		}
-		raw, err := r.forgejo.FileAt(ctx, holder.Owner, holder.Name, cmp.Or(commit, head.HeadSHA), ff.path)
+		// on the base repository, which keeps the head (wipCommitOfPR)
+		raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, cmp.Or(commit, head.HeadSHA), ff.path)
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}

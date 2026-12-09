@@ -1352,13 +1352,13 @@ func TestCopyUpstreamImagesActivityErrorIsScrubbed(t *testing.T) {
 	}
 }
 
-func TestCopyUpstreamImagesActivityReadsAnOpenPullRequestsHeadRepository(t *testing.T) {
+func TestCopyUpstreamImagesActivityReadsAnOpenPullRequestsHeadOnItsBase(t *testing.T) {
 	u := newUpstreamPod(t)
 	var secret map[string]string
 	podKube(u).run = func(s map[string]string) (string, int32) { secret = s; return "", 0 }
 	head := headFiles()
 	head["upstream-images.txt"] = []byte(goLine + "\n# the fork's line\n")
-	raw := rawAt(rawAt(rawAt(map[string]string{}, "sf/repo@base", headFiles()), "someone/fork@c1", head), "sf/repo@main", copyFiles())
+	raw := rawAt(rawAt(rawAt(map[string]string{}, "sf/repo@base", headFiles()), "sf/repo@c1", head), "sf/repo@main", copyFiles())
 	fj := &prForgejo{
 		pulls: map[int64]string{12: `{"number":12,"state":"open","html_url":"https://git.example/sf/repo/pulls/12","head":{"sha":"c1","ref":"factory/schema-abc","repo":{"full_name":"someone/fork"}},"base":{"ref_name":"main"}}`},
 		raw:   raw,
@@ -1368,6 +1368,6 @@ func TestCopyUpstreamImagesActivityReadsAnOpenPullRequestsHeadRepository(t *test
 	r := copyRunner(t, task, fj, u)
 	copyFindings(t, r)
 	if secret["upstream-images.txt"] != goLine+"\n# the fork's line\n" {
-		t.Errorf("the pod's list = %q, want the pull request's head repository's", secret["upstream-images.txt"])
+		t.Errorf("the pod's list = %q, want the pull request's head on its base", secret["upstream-images.txt"])
 	}
 }
