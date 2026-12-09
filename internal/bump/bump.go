@@ -3,6 +3,7 @@ package bump
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -147,6 +148,9 @@ func Bump(ctx context.Context, w *Web, files, refused map[string]string, only []
 		p.goMod()
 	}
 	p.plugin()
+	if moves(PluginNPMGroup) {
+		p.pluginNPM()
+	}
 	changed := map[string]string{}
 	for path, s := range p.files {
 		if s != files[path] {
@@ -774,13 +778,123 @@ func (p *pass) goMod() {
 	}
 }
 
+// pluginPath is the opencode plugin's package.json.
+const pluginPath = "opencode-plugin/package.json"
+
 // plugin keeps the opencode plugin's version with the opencode line's.
 func (p *pass) plugin() {
-	const path = "opencode-plugin/package.json"
 	for _, d := range p.downloads {
 		if d.pkg == "opencode" {
 			v := strings.TrimPrefix(d.newVersion, "v")
-			p.files[path] = pluginEntry.ReplaceAllLiteralString(p.files[path], `"@opencode-ai/plugin": "`+v+`"`)
+			p.files[pluginPath] = pluginEntry.ReplaceAllLiteralString(p.files[pluginPath], `"@opencode-ai/plugin": "`+v+`"`)
 		}
 	}
+}
+
+// PluginNPMGroup is the group of opencode-plugin's npm packages under
+// @opencode-ai/plugin: they move by overrides in package.json.
+const PluginNPMGroup = "plugin-npm"
+
+// PluginNpmPkgs are the packages the group moves, as OSV names them.
+var PluginNpmPkgs = []string{"cross-spawn", "effect", "toml", "zod"}
+
+// pluginNPM moves each of PluginNpmPkgs the lockfile pins to the newest
+// release of its line at the npm registry, by an override of its exact
+// version; cmd/upstream-bump has npm install regenerate the lockfile. The
+// override stands at the newest too, or the plugin's own pin, a version
+// OSV names vulnerable, comes back with the next npm install. A package
+// the lockfile does not pin loses its override.
+func (p *pass) pluginNPM() {
+	var lock struct {
+		Packages map[string]struct {
+			Version string `json:"version"`
+		} `json:"packages"`
+	}
+	s := p.files["opencode-plugin/package-lock.json"]
+	if strings.TrimSpace(s) == "" {
+		return
+	}
+	if err := json.Unmarshal([]byte(s), &lock); err != nil {
+		p.failed("plugin-npm: %v", err)
+		return
+	}
+	var pkg map[string]any
+	d := json.NewDecoder(strings.NewReader(p.files[pluginPath]))
+	d.UseNumber()
+	if err := d.Decode(&pkg); err != nil {
+		p.failed("plugin-npm: %v", err)
+		return
+	}
+	over, _ := pkg["overrides"].(map[string]any)
+	if over == nil {
+		over = map[string]any{}
+	}
+	was := maps.Clone(over)
+	var from, to []string
+	for _, name := range PluginNpmPkgs {
+		pinned, ok := lock.Packages["node_modules/"+name]
+		if !ok {
+			delete(over, name)
+			continue
+		}
+		versions, err := p.w.npmVersions(p.ctx, name)
+		if err != nil {
+			p.failed("plugin-npm: %s: %v", name, err)
+			return
+		}
+		newest := npmNewest(pinned.Version, versions)
+		if cur, _ := over[name].(json.Number); string(cur) != newest {
+			over[name] = newest
+		}
+		if pinned.Version != newest {
+			from = append(from, name+" "+pinned.Version)
+			to = append(to, name+" "+newest)
+		}
+	}
+	if !maps.Equal(was, over) {
+		if len(over) == 0 {
+			delete(pkg, "overrides")
+		} else {
+			pkg["overrides"] = over
+		}
+		var b strings.Builder
+		e := json.NewEncoder(&b)
+		e.SetEscapeHTML(false)
+		e.SetIndent("", "  ")
+		if err := e.Encode(pkg); err != nil {
+			p.failed("plugin-npm: %v", err)
+			return
+		}
+		p.files[pluginPath] = b.String()
+	}
+	if len(from) > 0 {
+		p.report.Moved = append(p.report.Moved, PluginNPMGroup+": "+strings.Join(from, ", ")+" → "+strings.Join(to, ", "))
+		p.report.Groups = append(p.report.Groups, Move{Group: PluginNPMGroup, From: strings.Join(from, ", "), To: strings.Join(to, ", ")})
+	}
+}
+
+// npmNewest is the newest of versions on v's line, never older than v: a
+// release's major, a prerelease's series (4.0.0-beta. of 4.0.0-beta.103).
+// No line takes a version of another: cross-spawn 8 has no default
+// export, the one @opencode-ai/sdk imports, and a prerelease is no
+// release. A fix in another line takes an override by hand.
+func npmNewest(v string, versions []string) string {
+	nums, pre, _ := strings.Cut(v, "-")
+	if pre == "" {
+		pick, _ := Newest(v, versions, false, false)
+		return pick
+	}
+	if at := strings.LastIndexByte(pre, '.'); at >= 0 {
+		pre = pre[:at+1]
+	} else {
+		pre += "."
+	}
+	series := nums + "-" + pre
+	best := v
+	for _, o := range versions {
+		if n := strings.TrimPrefix(o, series); n != o && compareKeys(n, strings.TrimPrefix(best, series)) > 0 {
+			best = o
+		}
+	}
+	return best
 }

@@ -34,9 +34,7 @@ func readTree(t *testing.T, dir string) map[string]string {
 // index is a registry's answer for an image whose linux/amd64 manifest is
 // digest.
 func index(digest string) answer {
-	return answer{body: `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[` +
-		`{"digest":"` + digest + `","platform":{"architecture":"amd64","os":"linux"}},` +
-		`{"digest":"sha256:f2f78569955abcecbebdd30ffd9349ac2821580d3d6e3af83b50e5d7cff13591","platform":{"architecture":"unknown","os":"unknown"}}]}`}
+	return answer{body: `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"digest":"` + digest + `","platform":{"architecture":"amd64","os":"linux"}},{"digest":"sha256:f2f78569955abcecbebdd30ffd9349ac2821580d3d6e3af83b50e5d7cff13591","platform":{"architecture":"unknown","os":"unknown"}}]}`}
 }
 
 func tagList(tags ...string) answer {
@@ -44,16 +42,11 @@ func tagList(tags ...string) answer {
 }
 
 func releaseList(tags ...string) answer {
-	var b strings.Builder
-	b.WriteString("[")
+	list := make([]string, len(tags))
 	for i, tag := range tags {
-		if i > 0 {
-			b.WriteString(",")
-		}
-		pre := strings.Contains(tag, "-rc") || strings.Contains(tag, "-beta")
-		b.WriteString(`{"tag_name":"` + tag + `","draft":false,"prerelease":` + map[bool]string{true: "true", false: "false"}[pre] + `}`)
+		list[i] = `{"tag_name":"` + tag + `","draft":false,"prerelease":` + map[bool]string{true: "true", false: "false"}[strings.Contains(tag, "-rc") || strings.Contains(tag, "-beta")] + `}`
 	}
-	return answer{body: b.String() + "]"}
+	return answer{body: "[" + strings.Join(list, ",") + "]"}
 }
 
 const (
@@ -283,11 +276,7 @@ func TestAHeldLineIsLookedUpAndNeverMoved(t *testing.T) {
 		hub + "a/three/tags/list?n=1000": tagList("4.5.6", "4.5.5"),
 	})
 	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": list}, nil, nil)
-	wantHeld := []string{
-		"docker.io/a/one held at 1.2.3, newest 1.3.0",
-		"docker.io/a/two held at 2.0.0, newest 3.0.0",
-		"docker.io/a/four 5.0.0: not looked up: GET https://registry-1.docker.io/v2/a/four/tags/list?n=1000: 404 Not Found no recorded answer",
-	}
+	wantHeld := []string{"docker.io/a/one held at 1.2.3, newest 1.3.0", "docker.io/a/two held at 2.0.0, newest 3.0.0", "docker.io/a/four 5.0.0: not looked up: GET https://registry-1.docker.io/v2/a/four/tags/list?n=1000: 404 Not Found no recorded answer"}
 	if len(changed) != 0 || !reflect.DeepEqual(report.Held, wantHeld) || report.HeldKept != 1 || len(report.Failed) != 0 {
 		t.Errorf("changed %v, held %q kept %d failed %q; want nothing changed, %q, 1 and none", changed, report.Held, report.HeldKept, report.Failed, wantHeld)
 	}
@@ -353,14 +342,14 @@ func TestAFileLineMovesWithTheImagesOfItsGroup(t *testing.T) {
 	}
 }
 
-// goGroup is a Go group at 1.26.10: the golang image, the go.dev tarball
-// and the Dockerfile and go.mod that follow the image.
-func goGroup() map[string]string {
+// goGroupAt is a Go group at v: the golang image, of digest image, the
+// go.dev tarball, of sum tarball, and the Dockerfile and go.mod that follow.
+func goGroupAt(v, image, tarball string) map[string]string {
 	return map[string]string{
-		"upstream-images.txt": "docker.io/library/golang:1.26.10@sha256:" + strings.Repeat("a", 64) + " patch group go\n",
-		"upstream-files.txt":  "golang 1.26.10 go1.26.10.linux-amd64.tar.gz https://go.dev/dl/go1.26.10.linux-amd64.tar.gz " + strings.Repeat("b", 64) + " patch group go\n",
-		"Dockerfile":          "FROM ${UPSTREAM}docker.io/library/golang:1.26.10@sha256:" + strings.Repeat("a", 64) + " AS build\n",
-		"go.mod":              "module m\n\ntoolchain go1.26.10\n",
+		"upstream-images.txt": "docker.io/library/golang:" + v + "@sha256:" + image + " patch group go\n",
+		"upstream-files.txt":  "golang " + v + " go" + v + ".linux-amd64.tar.gz https://go.dev/dl/go" + v + ".linux-amd64.tar.gz " + tarball + " patch group go\n",
+		"Dockerfile":          "FROM ${UPSTREAM}docker.io/library/golang:" + v + "@sha256:" + image + " AS build\n",
+		"go.mod":              "module m\n\ntoolchain go" + v + "\n",
 	}
 }
 
@@ -375,13 +364,8 @@ func TestAGroupMovesToTheNewestVersionEveryMemberHas(t *testing.T) {
 		"GET https://go.dev/dl/?mode=json&include=all":       {body: `[{"version":"go1.26.12","stable":true},{"version":"go1.26.11","stable":true},{"version":"go1.26.10","stable":true}]`},
 		"GET https://go.dev/dl/go1.26.11.linux-amd64.tar.gz": {body: body},
 	})
-	changed, report := Bump(context.Background(), w, goGroup(), nil, nil)
-	want := map[string]string{
-		"upstream-images.txt": "docker.io/library/golang:1.26.11@sha256:" + strings.Repeat("c", 64) + " patch group go\n",
-		"upstream-files.txt":  "golang 1.26.11 go1.26.11.linux-amd64.tar.gz https://go.dev/dl/go1.26.11.linux-amd64.tar.gz " + sumOf(body) + " patch group go\n",
-		"Dockerfile":          "FROM ${UPSTREAM}docker.io/library/golang:1.26.11@sha256:" + strings.Repeat("c", 64) + " AS build\n",
-		"go.mod":              "module m\n\ntoolchain go1.26.11\n",
-	}
+	changed, report := Bump(context.Background(), w, goGroupAt("1.26.10", strings.Repeat("a", 64), strings.Repeat("b", 64)), nil, nil)
+	want := goGroupAt("1.26.11", strings.Repeat("c", 64), sumOf(body))
 	if !reflect.DeepEqual(changed, want) {
 		t.Errorf("changed\n%v\nwant\n%v", changed, want)
 	}
@@ -400,7 +384,7 @@ func TestAGroupMovesToTheNewestVersionEveryMemberHas(t *testing.T) {
 // it stays and is not looked up, and the report names the one move. A bump
 // of that line alone leaves group go unread.
 func TestABumpOfOneGroupMovesItAlone(t *testing.T) {
-	files := goGroup()
+	files := goGroupAt("1.26.10", strings.Repeat("a", 64), strings.Repeat("b", 64))
 	k8s := "docker.io/alpine/k8s:1.36.6@sha256:" + strings.Repeat("e", 64) + " patch\n"
 	files["upstream-images.txt"] += k8s
 	const body = "go1.26.11\n"
@@ -413,12 +397,8 @@ func TestABumpOfOneGroupMovesItAlone(t *testing.T) {
 		hub + "alpine/k8s/manifests/1.36.7":                  index("sha256:" + strings.Repeat("f", 64)),
 	})
 	changed, report := Bump(context.Background(), w, files, nil, []string{"go"})
-	want := map[string]string{
-		"upstream-images.txt": "docker.io/library/golang:1.26.11@sha256:" + strings.Repeat("c", 64) + " patch group go\n" + k8s,
-		"upstream-files.txt":  "golang 1.26.11 go1.26.11.linux-amd64.tar.gz https://go.dev/dl/go1.26.11.linux-amd64.tar.gz " + sumOf(body) + " patch group go\n",
-		"Dockerfile":          "FROM ${UPSTREAM}docker.io/library/golang:1.26.11@sha256:" + strings.Repeat("c", 64) + " AS build\n",
-		"go.mod":              "module m\n\ntoolchain go1.26.11\n",
-	}
+	want := goGroupAt("1.26.11", strings.Repeat("c", 64), sumOf(body))
+	want["upstream-images.txt"] += k8s
 	if !reflect.DeepEqual(changed, want) || !reflect.DeepEqual(report.Groups, []Move{{"go", "1.26.10", "1.26.11"}}) {
 		t.Errorf("changed\n%v\ngroups %v\nwant\n%v\nand group go 1.26.10 to 1.26.11 alone", changed, report.Groups, want)
 	}
@@ -434,7 +414,7 @@ func TestABumpOfOneGroupMovesItAlone(t *testing.T) {
 	})
 	changed, report = Bump(context.Background(), w, files, nil, []string{"docker.io/alpine/k8s:1.36.6"})
 	moved := "docker.io/alpine/k8s:1.36.7@sha256:" + strings.Repeat("f", 64) + " patch\n"
-	if want := map[string]string{"upstream-images.txt": goGroup()["upstream-images.txt"] + moved}; !reflect.DeepEqual(changed, want) ||
+	if want := map[string]string{"upstream-images.txt": goGroupAt("1.26.10", strings.Repeat("a", 64), strings.Repeat("b", 64))["upstream-images.txt"] + moved}; !reflect.DeepEqual(changed, want) ||
 		!reflect.DeepEqual(report.Groups, []Move{{"docker.io/alpine/k8s:1.36.6", "1.36.6", "1.36.7"}}) {
 		t.Errorf("changed %v, groups %v; want %v and the k8s line alone", changed, report.Groups, want)
 	}
@@ -449,10 +429,7 @@ func TestABumpOfOneGroupMovesItAlone(t *testing.T) {
 // group has no version newer than its own that each member has: nothing
 // moves, and the text names the wait.
 func TestAGroupWhoseMemberLacksTheNewVersionStays(t *testing.T) {
-	files := goGroup()
-	for p, s := range files {
-		files[p] = strings.ReplaceAll(s, "1.26.10", "1.26.11")
-	}
+	files := goGroupAt("1.26.11", strings.Repeat("a", 64), strings.Repeat("b", 64))
 	w, _ := newWeb(map[string]answer{
 		hub + "library/golang/tags/list?n=1000":        tagList("1.26.10", "1.26.11"),
 		hub + "library/golang/manifests/1.26.11":       index("sha256:" + strings.Repeat("a", 64)),
@@ -468,7 +445,7 @@ func TestAGroupWhoseMemberLacksTheNewVersionStays(t *testing.T) {
 // line: a held golang 1.25.3 above the group leaves the toolchain at the
 // group's 1.26.10.
 func TestTheToolchainTakesTheGoGroupsVersion(t *testing.T) {
-	files := goGroup()
+	files := goGroupAt("1.26.10", strings.Repeat("a", 64), strings.Repeat("b", 64))
 	files["upstream-images.txt"] = "docker.io/library/golang:1.25.3@sha256:" + strings.Repeat("d", 64) + " hold\n" + files["upstream-images.txt"]
 	files["go.mod"] = "module m\n\ntoolchain go1.26.9\n"
 	w, _ := newWeb(map[string]answer{
@@ -490,7 +467,7 @@ func TestAMemberThatCannotMoveHoldsItsGroup(t *testing.T) {
 		hub + "library/golang/manifests/1.26.11":       index("sha256:" + strings.Repeat("c", 64)),
 		"GET https://go.dev/dl/?mode=json&include=all": {body: `[{"version":"go1.26.11","stable":true},{"version":"go1.26.10","stable":true}]`},
 	})
-	changed, report := Bump(context.Background(), w, goGroup(), nil, nil)
+	changed, report := Bump(context.Background(), w, goGroupAt("1.26.10", strings.Repeat("a", 64), strings.Repeat("b", 64)), nil, nil)
 	want := []string{"group go: golang 1.26.10: GET https://go.dev/dl/go1.26.11.linux-amd64.tar.gz: 404 Not Found no recorded answer"}
 	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("changed %v, moved %q, failed %q; want nothing moved and %q", changed, report.Moved, report.Failed, want)
@@ -614,8 +591,7 @@ func TestTheListsGroupsStandAtOneVersion(t *testing.T) {
 // patch keeps a file line in its minor, as it does an image line: the go
 // tool of the ts-go template moves to the newest 1.25 and names the 1.26.
 func TestAPatchFileLineStaysInItsMinor(t *testing.T) {
-	const old = "1580a4aaf1d72f6c3ef898c9e776a1a5f767eb493ed8f5821b9f88a8e766c3bd"
-	const body = "go1.25.14\n"
+	const old, body = "1580a4aaf1d72f6c3ef898c9e776a1a5f767eb493ed8f5821b9f88a8e766c3bd", "go1.25.14\n"
 	w, _ := newWeb(map[string]answer{
 		"GET https://go.dev/dl/?mode=json&include=all":       {body: `[{"version":"go1.26.2","stable":true},{"version":"go1.25.14","stable":true},{"version":"go1.25.13","stable":true},{"version":"go1.26rc1","stable":false}]`},
 		"GET https://go.dev/dl/go1.25.14.linux-amd64.tar.gz": {body: body},
@@ -663,5 +639,27 @@ func TestAMajorLineMovesToANewerMajor(t *testing.T) {
 	}
 	if wantNewer := []string{"docker.io/a/plain 2.0.0"}; !reflect.DeepEqual(report.Newer, wantNewer) {
 		t.Errorf("newer %q, want %q: the plain line's major is named, the major line has none left", report.Newer, wantNewer)
+	}
+}
+
+// npmAnswers is the npm registry's answer on the plugin's four packages.
+var npmAnswers = map[string]answer{
+	"GET https://registry.npmjs.org/cross-spawn": {body: `{"versions":{"6.0.7":{},"7.0.6":{},"7.1.2":{},"8.0.0":{}}}`},
+	"GET https://registry.npmjs.org/effect":      {body: `{"versions":{"4.0.0-beta.83":{},"4.0.0-beta.107":{},"4.0.0":{},"4.2.1":{}}}`},
+	"GET https://registry.npmjs.org/toml":        {body: `{"versions":{"4.3.0":{},"5.0.0":{},"5.0.1":{},"6.0.0":{}}}`},
+	"GET https://registry.npmjs.org/zod":         {body: `{"versions":{"4.1.8":{},"4.6.7":{},"5.0.0-rc.1":{}}}`},
+}
+
+// The plugin's npm packages move to the newest release of each one's line by
+// overrides in package.json, and at the newest nothing moves.
+func TestThePluginNpmUnitMovesInsideItsLine(t *testing.T) {
+	files := map[string]string{pluginPath: `{"dependencies":{"@opencode-ai/plugin":"1.19.6"},"scripts":{"ci":"npm ci"},"overrides":{"toml":"5.0.1"}}`, "opencode-plugin/package-lock.json": `{"packages":{"node_modules/cross-spawn":{"version":"7.0.6"},"node_modules/effect":{"version":"4.0.0-beta.83"},"node_modules/toml":{"version":"5.0.1"},"node_modules/zod":{"version":"4.1.8"}}}`}
+	w, _ := newWeb(npmAnswers)
+	changed, report := Bump(context.Background(), w, files, nil, []string{PluginNPMGroup})
+	if pkg := changed[pluginPath]; !strings.Contains(pkg, `"cross-spawn": "7.1.2"`) || !strings.Contains(pkg, `"effect": "4.0.0-beta.107"`) || !strings.Contains(pkg, `"toml": "5.0.1"`) || !strings.Contains(pkg, `"zod": "4.6.7"`) || !strings.Contains(pkg, `"ci": "npm ci"`) || !slices.Contains(report.Groups, Move{Group: PluginNPMGroup, From: "cross-spawn 7.0.6, effect 4.0.0-beta.83, zod 4.1.8", To: "cross-spawn 7.1.2, effect 4.0.0-beta.107, zod 4.6.7"}) || len(report.Failed) != 0 {
+		t.Errorf("package.json:\n%s\ngroups %v, failed %q", pkg, report.Groups, report.Failed)
+	}
+	if again, report := Bump(context.Background(), w, map[string]string{pluginPath: changed[pluginPath], "opencode-plugin/package-lock.json": `{"packages":{"node_modules/cross-spawn":{"version":"7.1.2"},"node_modules/effect":{"version":"4.0.0-beta.107"},"node_modules/toml":{"version":"5.0.1"},"node_modules/zod":{"version":"4.6.7"}}}`}, nil, []string{PluginNPMGroup}); len(again) != 0 || len(report.Groups) != 0 || len(report.Failed) != 0 {
+		t.Errorf("at the newest: changed %v, groups %v, failed %q; want nothing moved", again, report.Groups, report.Failed)
 	}
 }
