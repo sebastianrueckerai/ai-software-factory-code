@@ -727,6 +727,113 @@ func TestChatClearsOldRows(t *testing.T) {
 	equal(t, "a row after the sweep is the next sweep's", []int{len(answer.Messages), int(answer.Thread.Unswept)}, []int{2, 1})
 }
 
+// The inbox's count after Clear old matches what the inbox shows. The sweep reads as read on the
+// first list, before a read of the log; a notice after it counts as new until read; and the
+// stored history keeps every row.
+func TestChatClearOldReadsAsRead(t *testing.T) {
+	r, chat, _ := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	inbox, _ := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	notice := func(text string) {
+		t.Helper()
+		if _, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke,
+			Content: text, Conversation: inbox}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notice("#1 merged.")
+	inboxRead(t, r, ck, inbox)
+	notice("#2 merged.")
+	notice("#3 merged.")
+	equal(t, "needs you and new before the sweep", inboxSplit(t, r, ck), []int64{0, 2})
+	if code, body, _ := chatPost(t, r, ck, s, chatPath+"/clear", url.Values{"conversation": {strconv.FormatInt(inbox, 10)}}); code != http.StatusNoContent {
+		t.Fatalf("POST clear = %d: %s", code, body)
+	}
+	equal(t, "needs you and new on the first list after the sweep", inboxSplit(t, r, ck), []int64{0, 0})
+	notice("#4 merged.")
+	equal(t, "needs you and new after a notice past the sweep", inboxSplit(t, r, ck), []int64{0, 1})
+	answer := inboxRead(t, r, ck, inbox)
+	equal(t, "the inbox in view", []any{len(answer.Messages), answer.Messages[0].Content, answer.Thread.Cleared}, []any{1, "#4 merged.", int64(3)})
+	equal(t, "needs you and new after the read", inboxSplit(t, r, ck), []int64{0, 0})
+	equal(t, "the stored inbox", rowsOf(t, chat, "sebastian", inbox),
+		[]string{"assistant: #1 merged.", "assistant: #2 merged.", "assistant: #3 merged.", "assistant: #4 merged."})
+}
+
+// A request that a full window of rows followed stays in the inbox's view and answerable, as its
+// count says: an open ask and a failed card's poke behind 100 notices each show once after Clear
+// old, and a press on the ask lands and settles both.
+func TestChatRequestsPastTheWindowStayInView(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	r.tasks.mu.Lock()
+	r.tasks.tasks = append(r.tasks.tasks, factoryd.BoardTask{Task: factoryd.Task{ID: "t-f", Kind: "agent", Status: "failed", Repository: "sf/code", IssueNumber: 21}})
+	r.tasks.mu.Unlock()
+	inbox, _ := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	add := func(m factoryd.ChatMessage) int64 {
+		t.Helper()
+		m.Conversation = inbox
+		id, err := chat.AddChatMessage(t.Context(), "sf/code", "sebastian", m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	ask := add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessageAsk, Content: "One snapshot a night, or one an hour?",
+		Choices: []string{"One a night", "One an hour"}})
+	add(failedPoke("t-f", 21))
+	for i := range chatHistory {
+		add(factoryd.ChatMessage{Role: "assistant", Kind: factoryd.MessagePoke, Content: fmt.Sprintf("#%d merged.", 100+i)})
+	}
+	equal(t, "needs you and new before the read", inboxSplit(t, r, ck), []int64{2, 100})
+	answer := inboxRead(t, r, ck, inbox)
+	equal(t, "the inbox's oldest rows in view before the sweep", []any{len(answer.Messages), answer.Messages[0].Content, answer.Messages[0].Settled,
+		answer.Messages[1].Content, answer.Messages[1].Settled, answer.Messages[2].Content},
+		[]any{102, "One snapshot a night, or one an hour?", false, "#21 failed: the checks failed on c1.", false, "#100 merged."})
+	if code, body, _ := chatPost(t, r, ck, s, chatPath+"/clear", url.Values{"conversation": {strconv.FormatInt(inbox, 10)}}); code != http.StatusNoContent {
+		t.Fatalf("POST clear = %d: %s", code, body)
+	}
+	equal(t, "needs you and new after the sweep", inboxSplit(t, r, ck), []int64{2, 0})
+	answer = inboxRead(t, r, ck, inbox)
+	equal(t, "the inbox in view after the sweep", []any{len(answer.Messages), answer.Thread.Cleared,
+		answer.Messages[0].ID, answer.Messages[0].Choices, answer.Messages[1].Choices},
+		[]any{2, int64(100), ask, []string{"One a night", "One an hour"}, []string{"Try the failed card again", "Not now"}})
+	g.replies = [][]string{{say("One a night it is.")}}
+	if code, events, _ := chatPost(t, r, ck, s, chatPath+"/answer", url.Values{"conversation": {strconv.FormatInt(inbox, 10)},
+		"message": {strconv.FormatInt(ask, 10)}, "choice": {"One a night"}}); code != http.StatusOK {
+		t.Fatalf("the press = %d: %v", code, events)
+	}
+	equal(t, "needs you after the press", inboxSplit(t, r, ck)[0], int64(0))
+}
+
+// inboxSplit is sebastian's inbox's needs-you and new counts as the thread list answers them.
+func inboxSplit(t *testing.T, r *rig, ck *http.Cookie) []int64 {
+	t.Helper()
+	rec := r.do(httptest.NewRequest(http.MethodGet, chatPath+"/conversations", nil), ck)
+	var out []factoryd.ChatConversation
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(rec.Code, err)
+	}
+	i := slices.IndexFunc(out, func(th factoryd.ChatConversation) bool { return th.Inbox })
+	if i < 0 {
+		t.Fatalf("the list = %+v, want the inbox", out)
+	}
+	return []int64{out[i].NeedsYou, out[i].NewRows}
+}
+
+// inboxRead is GET of sebastian's inbox, which marks it seen.
+func inboxRead(t *testing.T, r *rig, ck *http.Cookie, inbox int64) chatGetAnswer {
+	t.Helper()
+	rec := r.do(httptest.NewRequest(http.MethodGet, chatPath+"?conversation="+strconv.FormatInt(inbox, 10), nil), ck)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET = %d: %s", rec.Code, rec.Body.String())
+	}
+	var answer chatGetAnswer
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	return answer
+}
+
 // Clear old past the compaction fold: the sweep's read answers no
 // summary, so the chat shows no summary card over rows the member swept;
 // the stored thread keeps its summary and the turns still read it.

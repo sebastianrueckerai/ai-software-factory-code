@@ -452,3 +452,103 @@ func TestPGStoreModelTitle(t *testing.T) {
 		t.Fatalf("the inbox's title = %q, want %q", th.Title, InboxTitle)
 	}
 }
+
+// Clear old reads as read: a row up to the clear marker is no unread turn, whatever the seen
+// marker says, a notice after the sweep counts until read, and the record keeps every row.
+func TestPGStoreClearedRowsReadAsSeen(t *testing.T) {
+	s := chatStore(t)
+	ctx := t.Context()
+	repo, login := "sf/code", "anna"
+	inbox, err := s.EnsureInbox(ctx, repo, login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notice := func(text string) int64 {
+		t.Helper()
+		id, err := s.AddChatMessage(ctx, repo, login, ChatMessage{Role: "assistant", Kind: MessagePoke, Content: text, Conversation: inbox})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	state := func() []int64 {
+		t.Helper()
+		th, ok, err := s.Conversation(ctx, repo, login, inbox)
+		if err != nil || !ok {
+			t.Fatalf("the inbox = %v, %v", ok, err)
+		}
+		return []int64{th.Unread, th.SeenUpto, th.ClearedUpto}
+	}
+	notice("#1 merged.")
+	if err := s.MarkSeen(ctx, repo, login, inbox); err != nil {
+		t.Fatal(err)
+	}
+	notice("#2 merged.")
+	third := notice("#3 merged.")
+	if err := s.MarkCleared(ctx, repo, login, inbox); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := state(), []int64{0, third, third}; !slices.Equal(got, want) {
+		t.Errorf("unread, seen and cleared after the sweep = %v, want %v", got, want)
+	}
+	notice("#4 merged.")
+	if got, want := state(), []int64{1, third, third}; !slices.Equal(got, want) {
+		t.Errorf("unread, seen and cleared after a notice past the sweep = %v, want %v", got, want)
+	}
+	if err := s.MarkSeen(ctx, repo, login, inbox); err != nil {
+		t.Fatal(err)
+	}
+	if got := state()[0]; got != 0 {
+		t.Errorf("unread after the read = %d, want 0", got)
+	}
+	msgs, err := s.ChatMessages(ctx, repo, login, inbox, 10)
+	if err != nil || len(msgs) != 4 {
+		t.Fatalf("the stored inbox = %d rows, %v, want all 4", len(msgs), err)
+	}
+}
+
+// The rows before a view's window that may still ask the human: an open ask, an escalation about a
+// card, a question's poke, a poke with choices no press followed. A closed ask, a pressed
+// poke, an inform, an escalation about no card and another thread's ask stay out.
+func TestPGStoreChatRequestsBefore(t *testing.T) {
+	s := chatStore(t)
+	ctx := t.Context()
+	repo, login := "sf/code", "anna"
+	add := func(m ChatMessage) int64 {
+		t.Helper()
+		if m.Conversation == 0 {
+			m.Conversation = 1
+		}
+		id, err := s.AddChatMessage(ctx, repo, login, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	add(ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Old?", Choices: []string{"Yes", "No"}})
+	add(ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "#1 failed.", TaskID: "t-1", Choices: []string{"Try again", "Not now"}})
+	add(ChatMessage{Role: "user", Content: "Yes"})
+	ask := add(ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Night or hour?", Choices: []string{"Night", "Hour"}})
+	esc := add(ChatMessage{Role: "assistant", Kind: MessageEscalation, Content: "#2 needs you.", TaskID: "t-2", Choices: []string{"Yes", "No"}})
+	add(ChatMessage{Role: "assistant", Kind: MessageEscalation, Content: "Unbound."})
+	add(ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "#3 merged.", TaskID: "t-3"})
+	choice := add(ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "#4 failed.", TaskID: "t-4", Choices: []string{"Try again", "Not now"}})
+	question := add(ChatMessage{Role: "assistant", Kind: MessagePoke, Content: "#5 asks: which port?", TaskID: "t-5", BirthKind: EventQuestionAsked})
+	add(ChatMessage{Role: "assistant", Kind: MessageAsk, Content: "Elsewhere?", Choices: []string{"Yes"}, Conversation: 2})
+	before := add(ChatMessage{Role: "assistant", Content: "The window starts here."})
+	add(ChatMessage{Role: "assistant", Kind: MessageEscalation, Content: "#6 needs you.", TaskID: "t-6"})
+	rows, err := s.ChatRequestsBefore(ctx, repo, login, 1, before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int64
+	for _, m := range rows {
+		got = append(got, m.ID)
+	}
+	if want := []int64{ask, esc, choice, question}; !slices.Equal(got, want) {
+		t.Errorf("the requests before the window = %v, want %v", got, want)
+	}
+	if len(rows) > 0 && !slices.Equal(rows[0].Choices, []string{"Night", "Hour"}) {
+		t.Errorf("the open ask's choices = %v, want its buttons", rows[0].Choices)
+	}
+}

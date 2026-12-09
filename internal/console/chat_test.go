@@ -582,14 +582,14 @@ func (f *fakeChat) threads(repository, login string) []factoryd.ChatConversation
 		}
 		out[i].LastAt = m.At
 		out[i].Messages++
-		out[i].SeenUpto = f.seen[fmt.Sprint(k, " ", m.Conversation)]
 		out[i].ClearedUpto = f.cleared[fmt.Sprint(k, " ", m.Conversation)]
+		out[i].SeenUpto = max(f.seen[fmt.Sprint(k, " ", m.Conversation)], out[i].ClearedUpto)
 		if m.ID > out[i].ClearedUpto {
 			out[i].Unswept++
 		}
 		turnEnd := m.Role == "assistant" && !m.Queued &&
 			(len(m.ToolCalls) == 0 || slices.ContainsFunc(m.ToolCalls, func(c factoryd.ChatToolCall) bool { return c.Proposal != "" }))
-		if turnEnd && m.ID > f.seen[fmt.Sprint(k, " ", m.Conversation)] {
+		if turnEnd && m.ID > out[i].SeenUpto {
 			out[i].Unread++
 		}
 	}
@@ -761,6 +761,28 @@ func (f *fakeChat) ChatMessages(_ context.Context, repository, login string, con
 		}
 	}
 	return all[max(0, len(all)-limit):], nil
+}
+
+// ChatRequestsBefore reads the rows as the store's query does.
+func (f *fakeChat) ChatRequestsBefore(_ context.Context, repository, login string, conversation, before int64) ([]factoryd.ChatMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var thread, out []factoryd.ChatMessage
+	for _, m := range f.msgs[repository+" "+login] {
+		if m.Conversation == conversation {
+			thread = append(thread, m)
+		}
+	}
+	for i, m := range thread {
+		card := m.TaskID != ""
+		if m.ID < before && (m.Kind == factoryd.MessageAsk && factoryd.AskOpen(thread, i) ||
+			m.Kind == factoryd.MessageEscalation && card ||
+			m.Kind == factoryd.MessagePoke && card && m.BirthKind == factoryd.EventQuestionAsked ||
+			m.Kind == factoryd.MessagePoke && card && len(m.Choices) > 0 && !slices.ContainsFunc(thread[i+1:], factoryd.HumanSaid)) {
+			out = append(out, m)
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeChat) ChatMessagesAfter(_ context.Context, repository, login string, conversation, after int64, limit int) ([]factoryd.ChatMessage, error) {

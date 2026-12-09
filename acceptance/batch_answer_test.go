@@ -757,6 +757,12 @@ func (f *accBatchChat) ChatMessages(_ context.Context, _, _ string, _ int64, lim
 	return all, nil
 }
 
+func (f *accBatchChat) ChatRequestsBefore(_ context.Context, _, _ string, conversation, before int64) ([]factoryd.ChatMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return requestsBefore(f.msgs, conversation, before), nil
+}
+
 func (f *accBatchChat) ChatMessagesAfter(_ context.Context, _, _ string, _, after int64, limit int) ([]factoryd.ChatMessage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

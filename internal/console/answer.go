@@ -42,7 +42,7 @@ func (c *Console) chatAnswer(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, _ := strconv.ParseInt(r.PostFormValue("message"), 10, 64)
 	choice := r.PostFormValue("choice")
-	rows, err := c.cfg.Chat.ChatMessages(ctx, t.p.Repository, t.owner, t.conv, chatHistory)
+	rows, _, err := c.windowRows(ctx, t.p.Repository, t.owner, t.conv, chatHistory)
 	if err != nil {
 		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)
 		http.Error(w, "cannot read the conversation", http.StatusInternalServerError)

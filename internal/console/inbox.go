@@ -49,7 +49,7 @@ func (t *turn) inboxText(in toolInput) (string, error) {
 		return fmt.Sprintf("No inbox exists yet for %s on %s: nothing has poked it.", login, t.p.Name), nil
 	}
 	th := list[i]
-	msgs, err := t.c.cfg.Chat.ChatMessages(ctx, t.p.Repository, login, th.Number, chatSearchRead)
+	msgs, window, err := t.c.windowRows(ctx, t.p.Repository, login, th.Number, chatSearchRead)
 	if err != nil {
 		return "", refuse(http.StatusInternalServerError, "cannot read the inbox")
 	}
@@ -58,6 +58,7 @@ func (t *turn) inboxText(in toolInput) (string, error) {
 		log.Printf("console: the chat stop of %s: %v", t.p.Repository, err)
 	}
 	t.settleRows(ctx, msgs, login, th.SeenUpto, stop)
+	msgs = slices.DeleteFunc(msgs, func(m factoryd.ChatMessage) bool { return m.ID < window && !openAsk(m) })
 	paging := in.Before > 0
 	var asks, rest []factoryd.ChatMessage
 	for _, m := range slices.Backward(msgs) {

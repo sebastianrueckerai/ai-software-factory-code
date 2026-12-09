@@ -423,7 +423,7 @@ func (c *Console) chatGet(w http.ResponseWriter, r *http.Request) {
 			th.Current = true
 		}
 	}
-	msgs, err := c.cfg.Chat.ChatMessages(ctx, repo, owner, t.conv, chatHistory)
+	msgs, window, err := c.windowRows(ctx, repo, owner, t.conv, chatHistory)
 	if err != nil {
 		log.Printf("console: the chat of %s on %s: %v", owner, repo, err)
 		http.Error(w, "cannot read the conversation", http.StatusInternalServerError)
@@ -435,6 +435,7 @@ func (c *Console) chatGet(w http.ResponseWriter, r *http.Request) {
 		log.Printf("console: the chat stop of %s: %v", repo, err)
 	}
 	t.settleRows(ctx, msgs, owner, th.SeenUpto, stop)
+	msgs = slices.DeleteFunc(msgs, func(m factoryd.ChatMessage) bool { return m.ID < window && !openAsk(m) })
 	t.inboxViews(ctx, msgs)
 	// the owner's Clear old swept the rows up to their marker from view;
 	// an open ask, fund row or poke with choices stays whatever the
@@ -734,6 +735,20 @@ func choiceSettle(m factoryd.ChatMessage, pressed time.Time, events []factoryd.E
 		return factoryd.PokeSettle{Word: "answered", By: login, At: pressed}
 	}
 	return settle
+}
+
+// windowRows are the newest limit rows of login's thread conv on
+// repository, oldest first, after the thread's older rows that may still
+// ask the human (ChatRequestsBefore), so a view holds every request the
+// thread list counts. window is the first of the newest rows' id: a view
+// drops an older row that settles.
+func (c *Console) windowRows(ctx context.Context, repository, login string, conv int64, limit int) ([]factoryd.ChatMessage, int64, error) {
+	msgs, err := c.cfg.Chat.ChatMessages(ctx, repository, login, conv, limit)
+	if err != nil || len(msgs) < limit {
+		return msgs, 0, err
+	}
+	older, err := c.cfg.Chat.ChatRequestsBefore(ctx, repository, login, msgs[0].Conversation, msgs[0].ID)
+	return append(older, msgs...), msgs[0].ID, err
 }
 
 // settleCounts splits each thread's unread turns for the switcher's badge

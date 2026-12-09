@@ -945,6 +945,12 @@ func (f *acceptChat) ChatMessages(_ context.Context, repository, login string, c
 	return out, nil
 }
 
+func (f *acceptChat) ChatRequestsBefore(_ context.Context, repository, login string, conversation, before int64) ([]factoryd.ChatMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return requestsBefore(f.msgs[repository+" "+login], conversation, before), nil
+}
+
 func (f *acceptChat) ChatMessagesAfter(_ context.Context, repository, login string, conversation, after int64, limit int) ([]factoryd.ChatMessage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

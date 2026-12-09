@@ -154,6 +154,9 @@ type Chat interface {
 	// OpenChatAsks are login's chat asks on repository that stand open
 	// (factoryd.AskOpen), every thread's, oldest first
 	OpenChatAsks(ctx context.Context, repository, login string) ([]factoryd.ChatMessage, error)
+	// ChatRequestsBefore are the rows of login's thread conversation
+	// before row before that may still ask the human, oldest first
+	ChatRequestsBefore(ctx context.Context, repository, login string, conversation, before int64) ([]factoryd.ChatMessage, error)
 	CurrentConversation(ctx context.Context, repository, login string) (int64, error)
 	NewConversation(ctx context.Context, repository, login string) (int64, error)
 	// SideConversation makes a thread titled title that never becomes
