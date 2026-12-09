@@ -97,7 +97,7 @@ func TestTestLinesOnlyFall(t *testing.T) {
 		}
 	}
 	for key := range want {
-		if _, ok := got[key]; !ok {
+		if _, ok := got[key]; !ok && key != "fakes" {
 			t.Errorf(".test-budget names %s, which holds no test file: delete its line", key)
 		}
 	}
@@ -130,4 +130,36 @@ func TestTestDocCommentsAreShortAndNameNoReference(t *testing.T) {
 			}
 		}
 	})
+}
+
+// fake is the name of a test double: a fake, stub, mem or acc type.
+var fake = regexp.MustCompile(`^(?i:fake|stub|mem|acc)`)
+
+// The count of test doubles in test files may only fall, as the fakes line
+// of .test-budget holds it: a test extends a double that exists.
+func TestFakeTypesOnlyFall(t *testing.T) {
+	fakes := 0
+	fset := token.NewFileSet()
+	testSources(t, func(path string, src []byte) {
+		f, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if ts, ok := n.(*ast.TypeSpec); ok && fake.MatchString(ts.Name.Name) {
+				fakes++
+			}
+			return true
+		})
+	})
+	max, ok := budget(t)["fakes"]
+	switch {
+	case !ok:
+		t.Errorf(".test-budget has no fakes line: add the line \"fakes %d\"", fakes)
+	case fakes > max:
+		t.Errorf("the test files declare %d fake, stub, mem or acc types, over the %d in .test-budget: extend an existing double instead of adding one", fakes, max)
+	case fakes < max:
+		t.Errorf("the test files declare %d fake, stub, mem or acc types, under the %d in .test-budget: lower its fakes line to %d", fakes, max, fakes)
+	}
 }

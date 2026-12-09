@@ -1,5 +1,6 @@
-# The test lines of each package directory, which may only fall.
+# The test lines of each package directory, and the count of fake types, which may only fall.
 # scripts/test_budget_test.go checks them.
+fakes 178
 acceptance 22410
 cmd/agent-worker 7681
 cmd/agentdoc 1814
@@ -40,4 +41,4 @@ internal/textutil 146
 internal/writingguide 91
 proofs/slash_is_subtest_not_alternation 110
 proofs/targeted_run_writes_one_report 97
-scripts 777
+scripts 809
