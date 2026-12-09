@@ -182,7 +182,7 @@ type JudgementAnswer struct {
 type CardEditAnswer struct {
 	Headline string   `json:"headline" max:"editHeadlineMax" desc:"the problem of this card in one sentence"`
 	Summary  string   `json:"summary" max:"editSummaryMax" desc:"at most three sentences: what the card was to do, what stopped it, and why a human must decide"`
-	Effects  []string `json:"effects" item:"editEffectMax" desc:"one sentence for each choice, in the order of the choices: what the choice causes, what it gains and what it costs"`
+	Effects  []string `json:"effects" item:"editEffectMax" desc:"one sentence for each choice, in the order of the choices: what the choice causes, what it gains and what it costs in work, time or risk, and no sum of money"`
 	Detail   string   `json:"detail,omitempty" max:"editDetailMax" desc:"what a careful decision needs and no field above holds, empty if nothing"`
 }
 
@@ -226,7 +226,7 @@ func (a CardEditAnswer) Faults(input any) []string {
 	levels := []struct{ name, text string }{{"headline", a.Headline}, {"summary", a.Summary}, {"effects", strings.Join(a.Effects, " ")}, {"detail", a.Detail}}
 	for _, l := range levels[1:] {
 		if m := currencyAmount.FindString(l.text); m != "" {
-			faults = append(faults, fmt.Sprintf("`%s` names the sum %q: the card shows the money next to your text", l.name, m))
+			faults = append(faults, fmt.Sprintf("`%s` names the sum %q: the card shows the money next to your text. Write a count of sessions, or a session's worth, not a sum", l.name, m))
 		}
 	}
 	seen := map[string]string{}

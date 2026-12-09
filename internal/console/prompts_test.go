@@ -424,6 +424,16 @@ func lacks(t *testing.T, step string, banned ...string) {
 	}
 }
 
+// standingWords fails unless step's forms, chunks and paragraph words, and
+// their sum, are want's.
+func standingWords(t *testing.T, step string, want [4]int) {
+	t.Helper()
+	parts := built(t, step).Parts()
+	if got := [4]int{parts.Forms, parts.Chunks, parts.Paragraph, parts.Forms + parts.Chunks + parts.Paragraph}; got != want {
+		t.Errorf("step %s: forms, chunks, paragraph, standing words = %v, want %v", step, got, want)
+	}
+}
+
 // The card editor carries the form card and no other: its own reader, its
 // levels and its rules.
 func TestCardEditorCarriesTheCardForm(t *testing.T) {
@@ -431,6 +441,17 @@ func TestCardEditorCarriesTheCardForm(t *testing.T) {
 	card, _ := writingguide.Form("card")
 	if p := built(t, "card-editor"); !strings.Contains(p.Standing(), card) {
 		t.Errorf("the card editor's prompt lacks the form card:\n%s", p.Standing())
+	}
+}
+
+// The card editor's form says what a cost in money is below the headline,
+// where a sum is refused: its two sentences on money reach the model.
+func TestCardEditorNamesNoSum(t *testing.T) {
+	text := built(t, "card-editor").Text()
+	for _, want := range []string{"Write no sum of money", "The exception is for the headline alone"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the card editor's prompt lacks %q:\n%s", want, text)
+		}
 	}
 }
 
@@ -556,14 +577,7 @@ func TestProjectAgentHasNoOwnSentences(t *testing.T) {
 // Standing words, counted from the files: the chat form alone, 1044,
 // factory 55, paragraph 116: 1215.
 func TestProjectAgentStandingWords(t *testing.T) {
-	parts := built(t, "project-agent").Parts()
-	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{1044, 89, 104}; got != want {
-		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
-	}
-	if total := got[0] + got[1] + got[2]; total != 1237 {
-		t.Errorf("standing words = %d, want 1237", total)
-	}
+	standingWords(t, "project-agent", [4]int{1044, 89, 104, 1237})
 }
 
 // The line on starting and filing work stands only above manual.
@@ -600,14 +614,7 @@ func TestScreeningPromptHasNoShape(t *testing.T) {
 // Standing words, counted from the files: factory 89, narration 75 and the
 // attacks chunk 80 (244 chunks), paragraph 46: 290.
 func TestScreeningStandingWords(t *testing.T) {
-	parts := built(t, "screening").Parts()
-	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{0, 244, 46}; got != want {
-		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
-	}
-	if total := got[0] + got[1] + got[2]; total != 290 {
-		t.Errorf("standing words = %d, want 290", total)
-	}
+	standingWords(t, "screening", [4]int{0, 244, 46, 290})
 }
 
 // The line bounds are the sizing's facts, for a risk bound of 600.
@@ -621,11 +628,7 @@ func TestSizingBoundsRenderAsFacts(t *testing.T) {
 // Standing words, counted from the file: a label step carries no form and
 // no chunk, its paragraph 60 words.
 func TestSizingStandingWords(t *testing.T) {
-	parts := built(t, "sizing").Parts()
-	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{0, 0, 60}; got != want {
-		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
-	}
+	standingWords(t, "sizing", [4]int{0, 0, 60, 60})
 }
 
 // The refusals, the filing cap, report mode and the tool's schema carry the
@@ -645,14 +648,7 @@ func TestProverKeepsTheRunCommand(t *testing.T) {
 // Standing words, counted from the files: no form, factory 89 and
 // narration 75 (164 chunks), paragraph 175: 339.
 func TestProverStandingWords(t *testing.T) {
-	parts := built(t, "prover").Parts()
-	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{0, 164, 175}; got != want {
-		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
-	}
-	if total := got[0] + got[1] + got[2]; total != 339 {
-		t.Errorf("standing words = %d, want 339", total)
-	}
+	standingWords(t, "prover", [4]int{0, 164, 175, 339})
 	env, err := prompts.SessionEnv("prover")
 	if err != nil || !slices.Contains(env, "OPENCODE_DISABLE_PROJECT_CONFIG=1") {
 		t.Errorf("the prover's environment is %q (%v), want OPENCODE_DISABLE_PROJECT_CONFIG=1", env, err)
@@ -678,11 +674,7 @@ func TestRepoMapLoadsProjectConfig(t *testing.T) {
 // Standing words, counted from the files: factory 89 and narration 75 (164
 // chunks), paragraph 82: 246.
 func TestRepoMapStandingWords(t *testing.T) {
-	parts := built(t, "repo-map").Parts()
-	got := [3]int{parts.Forms, parts.Chunks, parts.Paragraph}
-	if want := [3]int{0, 164, 82}; got != want {
-		t.Errorf("forms, chunks, paragraph = %v, want %v", got, want)
-	}
+	standingWords(t, "repo-map", [4]int{0, 164, 82, 246})
 }
 
 // Each planner step carries no form: the cards' fields carry the rules the

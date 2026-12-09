@@ -98,6 +98,9 @@ type catalog struct {
 	chunks     map[string]string
 	paragraphs map[string]string
 	skills     map[string]string
+	// err is why the texts loaded to no catalog: it is returned, so a
+	// test binary names the profile in its failure instead of a panic.
+	err error
 }
 
 //go:embed chunks profiles skills steps tools
@@ -114,7 +117,7 @@ func ToolText(name string) (string, bool) {
 var texts = func() *catalog {
 	c, err := load(embedded, writing{Form: writingguide.Form})
 	if err != nil {
-		panic(err)
+		return &catalog{err: err}
 	}
 	return c
 }()
@@ -154,6 +157,9 @@ func CheckStepChange(step string, change policy.StepChange) error {
 }
 
 func (c *catalog) checkStepChange(step string, change policy.StepChange) error {
+	if c.err != nil {
+		return c.err
+	}
 	p, ok := c.profiles[step]
 	if !ok || len(p.Tools.Builtin) == 0 {
 		var harness []string
