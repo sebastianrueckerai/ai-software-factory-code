@@ -48,11 +48,11 @@ if [ -n "$unformatted" ]; then echo "gofmt -w these files:"; echo "$unformatted"
 .forgejo/gosec.sh go run "github.com/securego/gosec/v2/cmd/gosec@v$(sed -n 's/^ARG GOSEC_VERSION=//p' Dockerfile.runner)"
 [ "${1:-}" = static ] && exit 0
 if [ "${1:-}" = changed ]; then
-  base=$(git merge-base HEAD refs/remotes/origin/HEAD) || {
+  git rev-parse -q --verify refs/remotes/origin/HEAD >/dev/null || {
     echo "bash check changed tests the change since origin/HEAD, which this clone lacks: run git remote set-head origin --auto, or bash check" >&2
     exit 1
   }
-  pkgs=$(scripts/affected-packages.sh "$base")
+  pkgs=$(scripts/affected-packages.sh refs/remotes/origin/HEAD)
   # two packages at once in a sandbox's memory limit
   scripts/pg-test.sh go test -p 2 -timeout 30m $pkgs
   exit

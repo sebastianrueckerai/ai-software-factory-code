@@ -18,7 +18,7 @@ fails every run. It refuses a package whose list would pass that limit
 from the link: split the package. It lives in `.forgejo/`, which no agent
 branch may change. `bash check changed`, the run an agent's check tool
 makes before it ends, tests only the packages that
-`scripts/affected-packages.sh` selects for the change since `origin/HEAD`,
+`scripts/affected-packages.sh` selects for the change since its branch point with `origin/HEAD`,
 without the race detector and two at a time: the packages that import a
 changed one, test imports included, or the whole suite when a non-Go file
 changed. `pr.yml` tests a pull

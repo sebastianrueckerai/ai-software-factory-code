@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # scripts/affected-packages.sh <base> prints the Go packages a change since
-# base reaches, on one line, or ./... for the whole suite; why goes to
-# stderr. The change is the work tree's, untracked files included: a
+# its branch point with base reaches, on one line, or ./... for the whole
+# suite; why goes to stderr. Commits base gained after the branch point are
+# not the change. The change is the work tree's, untracked files included: a
 # sandbox's uncommitted work counts, and a CI checkout's work tree is its
 # HEAD. pr.yml runs the base's copy, bash check changed the work tree's.
 # One rule covers every input the package walk cannot see — workflows,
@@ -15,7 +16,8 @@ set -euo pipefail
 base=${1:?usage: $0 <base>}
 cd "$(git rev-parse --show-toplevel)"
 full() { echo "$1: full suite" >&2; echo "./..."; exit 0; }
-changed=$({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u) || full "cannot diff against $base"
+point=$(git merge-base "$base" HEAD) || full "no branch point with $base"
+changed=$({ git diff --name-only "$point"; git ls-files --others --exclude-standard; } | sort -u) || full "cannot diff against $base"
 echo "changed files:" >&2
 echo "$changed" >&2
 [ -n "$changed" ] || full "empty diff"
