@@ -311,7 +311,7 @@ func (s *templateForgejo) server(t *testing.T) *httptest.Server {
 				if b[path] = content; op["operation"] == "delete" {
 					delete(b, path)
 				}
-				if m, ok := s.main[path]; !strings.HasPrefix(path, ".forgejo/") && !strings.HasPrefix(path, "deploy/") && (m != b[path] || ok != (op["operation"] != "delete")) {
+				if m, ok := s.main[path]; !strings.HasPrefix(path, ".forgejo/") && !strings.HasPrefix(path, "deploy/") && !strings.HasPrefix(path, "factory/") && (m != b[path] || ok != (op["operation"] != "delete")) {
 					t.Errorf("the pass wrote %s other than main has it", path)
 				}
 				s.written = append(s.written, path)
@@ -912,6 +912,45 @@ func TestTemplateUpdateAddsMissingDeploy(t *testing.T) {
 	if len(fj.prs) != 1 || fj.prs[0].body != templateBody("- `deploy/base/kustomization.yaml`: deploy/ missing\n",
 		"- `deploy/smoke.sh`: deploy/ missing\n", "- `deploy/staging/kustomization.yaml`: deploy/ missing\n") {
 		t.Errorf("pull requests %+v", fj.prs)
+	}
+}
+
+// A file of factory/ the template gained after the seed comes once, when
+// main lacks it, and a main that has its own keeps it: the project owns it.
+func TestTemplateUpdateBringsAMissingFactoryFile(t *testing.T) {
+	for name, tc := range map[string]struct {
+		update string
+		want   map[string]string
+		body   string
+	}{
+		"missing": {"", map[string]string{"factory/update.yaml": "list: [node, factory/update.mjs, list]\n"},
+			templateBody("- `factory/update.yaml`: missing\n")},
+		"its own": {"list: [make, list]\n", nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			main := stage15Main()
+			main[".forgejo/workflows/ci.yml"], main["deploy/smoke.sh"] = renderedCI, "curl demo-app && authenticated_write\n"
+			if tc.update != "" {
+				main["factory/update.yaml"] = tc.update
+			}
+			fj, reg, store := templateRig(t, main)
+			p := store.m["demo-app"]
+			p.TemplateFiles["factory/update.yaml"] = "list: [node, factory/update.mjs, list]\n"
+			store.m["demo-app"] = p
+			reg.TemplateUpdates(context.Background())
+			if tc.want == nil {
+				if len(fj.writes) != 0 || fj.branches != nil || len(fj.prs) != 0 {
+					t.Errorf("writes %v, fork %v, pull requests %+v", fj.writes, fj.branches, fj.prs)
+				}
+				return
+			}
+			if got := fj.proposed(TemplateUpdateBranch); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("proposed %q, want %q", got, tc.want)
+			}
+			if len(fj.prs) != 1 || fj.prs[0].body != tc.body {
+				t.Errorf("pull requests %+v", fj.prs)
+			}
+		})
 	}
 }
 
