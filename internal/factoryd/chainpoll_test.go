@@ -455,6 +455,8 @@ type chainForgejo struct {
 	closed     []string                                  // "repository#issue" of every issue closed
 	labelled   []string                                  // "repository#issue label..." of every label set
 	runReads   []string                                  // the repository of every run list read
+	under      map[string]string                         // commit under k8s/ alone -> its first parent; any other changes main.go below parent-of-<commit>
+	commitGets []string                                  // the sha of every single-commit read
 }
 
 func (f *chainForgejo) srv(t *testing.T) *Forgejo {
@@ -523,7 +525,13 @@ func (f *chainForgejo) srv(t *testing.T) *Forgejo {
 		case r.Method == "GET" && p == "/commits":
 			reply(f.comps[repo])
 		case strings.HasPrefix(p, "/git/commits/"):
-			reply(map[string]any{"parents": []map[string]string{{"sha": "parent-of-" + strings.TrimPrefix(p, "/git/commits/")}}})
+			sha := strings.TrimPrefix(p, "/git/commits/")
+			f.commitGets = append(f.commitGets, sha)
+			if parent, ok := f.under[sha]; ok {
+				reply(map[string]any{"parents": []map[string]string{{"sha": parent}}, "files": []map[string]string{{"filename": "k8s/factoryd.yaml"}}})
+				return
+			}
+			reply(map[string]any{"parents": []map[string]string{{"sha": "parent-of-" + sha}}, "files": []map[string]string{{"filename": "main.go"}}})
 		case strings.HasPrefix(p, "/commits/") && strings.HasSuffix(p, "/status"):
 			sha := strings.TrimSuffix(strings.TrimPrefix(p, "/commits/"), "/status")
 			f.status = append(f.status, sha)
@@ -2919,6 +2927,34 @@ func TestACardRecordedLateGetsItsCarryRow(t *testing.T) {
 	}
 	if f.compares != before {
 		t.Fatalf("a third tick made %d compare calls for the pairs already compared (t-never stays uncarried)", f.compares-before)
+	}
+}
+
+// A card merged under k8s/ alone starts no main run: the run of the
+// commit main was tested as below it carries the card, read once.
+func TestACardMergedUnderK8sAloneRidesTheRunBelowIt(t *testing.T) {
+	const roll = "0303030303030303030303030303030303030303"
+	f := &chainForgejo{
+		runs:    map[string][]map[string]any{codeRepo: {pushRun(61, commitC1, "success")}},
+		carries: map[string]map[string][]map[string]any{codeRepo: {"parent-of-" + commitC1 + "..." + commitC1: {{"sha": commitC1}}}},
+		under:   map[string]string{roll: commitC1},
+	}
+	p, store := newTestPoller(t, f, seedProject(codeRepo))
+	p.End = func(ctx context.Context, taskID string, run int64) error { return nil }
+	store.tasks["t-roll"] = Task{ID: "t-roll", Repository: codeRepo, PRNumber: 15, Status: "merged", FinishedAt: justNow(), MergeCommit: roll, Track: "direct"}
+	ctx := context.Background()
+	for range 2 {
+		if err := p.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := chainOf(store, codeRepo); !slices.ContainsFunc(got, func(c fakeChainRun) bool {
+		return c == fakeChainRun{repo: codeRepo, pr: 15, sha: commitC1, run: 61, status: "success"}
+	}) {
+		t.Fatalf("chain %+v, want pr 15 at run 61", got)
+	}
+	if got := slices.DeleteFunc(slices.Clone(f.commitGets), func(sha string) bool { return sha != roll && sha != commitC1 }); !slices.Equal(got, []string{commitC1, roll, commitC1}) {
+		t.Fatalf("commit reads %v, want C1's parent for its range, then the walk from the roll's merge to C1, each once", got)
 	}
 }
 

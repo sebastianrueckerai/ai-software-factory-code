@@ -129,9 +129,6 @@ COPY internal/prompts/tools/ tool-text/
 # project images build FROM it and apt-get install from its sources.
 FROM ${UPSTREAM}docker.io/library/debian:bookworm-slim@sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f AS base
 LABEL org.opencontainers.image.source=https://git.aisoftwarefactory.world/sf/ai-software-factory-code
-# useradd dates the worker's /etc/shadow entry by SOURCE_DATE_EPOCH, else
-# by the build's day.
-ARG SOURCE_DATE_EPOCH
 ARG DEBIAN_SNAPSHOT=20261122T000000Z
 ARG POSTGRESQL_VERSION=17.12-1.pgdg12+1
 ARG LIBPQ_VERSION=18.7-1.pgdg12+2
@@ -168,7 +165,6 @@ RUN chmod 0644 /etc/apt/keyrings/pgdg.asc \
            postgresql-17=${POSTGRESQL_VERSION} postgresql-client-17=${POSTGRESQL_VERSION} libpq5=${LIBPQ_VERSION} \
            postgresql-common=${POSTGRESQL_COMMON_VERSION} postgresql-client-common=${POSTGRESQL_COMMON_VERSION} \
       && rm -rf /var/lib/apt/lists/* \
-      && useradd -m -u 1000 -s /bin/bash worker \
       && rm /etc/ssl/certs/ssl-cert-snakeoil.pem /etc/ssl/private/ssl-cert-snakeoil.key /var/cache/ldconfig/aux-cache \
            /var/log/alternatives.log /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log
 # gotestsum, which bash check test runs, on PATH in this base and so in
@@ -176,13 +172,16 @@ RUN chmod 0644 /etc/apt/keyrings/pgdg.asc \
 # go run would build it on each pod's first entry.
 RUN --mount=type=bind,from=downloads,source=/gotestsum.tar.gz,target=/tmp/gotestsum.tar.gz \
       tar -xzf /tmp/gotestsum.tar.gz -C /usr/local/bin gotestsum
+# useradd dates the worker's /etc/shadow entry by SOURCE_DATE_EPOCH, else
+# by the build's day. The commit's clock changes on every commit, so it
+# comes after the apt and tool layers and leaves them cached.
+ARG SOURCE_DATE_EPOCH
+RUN useradd -m -u 1000 -s /bin/bash worker
 USER 1000:1000
 ENV HOME=/home/worker
 WORKDIR /workspace
 
 FROM base
-# the commit's clock reaches this stage's steps too, as the base's
-ARG SOURCE_DATE_EPOCH
 USER root
 RUN --mount=type=bind,from=downloads,source=/opencode.tar.gz,target=/tmp/opencode.tar.gz \
       tar -xzf /tmp/opencode.tar.gz -C /tmp opencode \
@@ -199,6 +198,9 @@ RUN --mount=type=bind,from=downloads,source=/node.tar.xz,target=/tmp/node.tar.xz
       tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 --no-same-owner \
       && node --version && npm --version \
       && rm -r /tmp/node-compile-cache
+# the commit's clock reaches this stage's steps too, as the base's, after
+# the tool layers
+ARG SOURCE_DATE_EPOCH
 COPY --from=build /out/agent-worker /usr/local/bin/agent-worker
 COPY --from=codemap /out/codemap /usr/local/bin/codemap
 # agentdoc, which factoryd's agentdoc pass runs here beside the pinned

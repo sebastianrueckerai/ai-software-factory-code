@@ -3,16 +3,13 @@ package reproducible
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 type dockerfileStage struct {
@@ -124,7 +121,7 @@ func TestDockerfilesPinSourceDateEpochInEveryBuildStage(t *testing.T) {
 	}{
 		{"Dockerfile", []string{"build", "codemap"}},
 		{"Dockerfile.sandbox", []string{"build", "codemap"}},
-		{"Dockerfile.runner", []string{"final"}},
+		{"Dockerfile.runner", nil},
 	}
 	for _, w := range want {
 		t.Run(w.file, func(t *testing.T) {
@@ -305,184 +302,6 @@ func TestDockerfilesDateUseraddByTheEpoch(t *testing.T) {
 	}
 }
 
-// warmStep is the final stage of Dockerfile.runner and its one RUN that
-// runs go test: the step that fills the build cache the image ships.
-func warmStep(t *testing.T) (*dockerfileStage, string) {
-	t.Helper()
-	stages := parseDockerfile(t, filepath.Join("..", "..", "Dockerfile.runner"))
-	final := stages[len(stages)-1]
-	var warm []string
-	for _, run := range final.runs {
-		if strings.Contains(run, "go test") {
-			warm = append(warm, run)
-		}
-	}
-	if len(warm) != 1 {
-		t.Fatalf("Dockerfile.runner: %d RUNs run go test, want the one warm step", len(warm))
-	}
-	return final, warm[0]
-}
-
-func TestRunnerWarmCacheHoldsNoTestResultsAndNoSource(t *testing.T) {
-	final, warm := warmStep(t)
-	// -count=1 caches no test result, so no cache entry's time is ever read
-	// (its one reader beyond display is the go clean -testcache expiry);
-	// -run '^$' runs no test.
-	test := regexp.MustCompile(`go test [^&]*`).FindString(warm)
-	for _, flag := range []string{"-count=1", "-run '^$'"} {
-		if !strings.Contains(test, " "+flag+" ") {
-			t.Errorf("Dockerfile.runner warm step: %q runs without %s", test, flag)
-		}
-	}
-	// the module and every top-level tree holding Go files are bind-mounted
-	// under /tmp/src, and nothing else: a change outside them (k8s/, docs)
-	// keeps the layer; image-inputs.txt's runner line, the runner image's
-	// epoch, names the same paths
-	mounts := regexp.MustCompile(`--mount=type=bind,source=([^,\s]+),target=/tmp/src/([^,\s]+) `).FindAllStringSubmatch(warm, -1)
-	if n := strings.Count(warm, "--mount="); n != len(mounts) {
-		t.Errorf("Dockerfile.runner warm step: %d mounts, %d of them binds of a source path at /tmp/src/<the same path>: %s", n, len(mounts), warm)
-	}
-	var mounted []string
-	for _, m := range mounts {
-		if m[1] != m[2] {
-			t.Errorf("Dockerfile.runner warm step: %s is mounted at /tmp/src/%s, want /tmp/src/%s", m[1], m[2], m[1])
-		}
-		mounted = append(mounted, m[1])
-	}
-	build, tests := rootPackage(t)
-	want := slices.Concat([]string{"go.mod", "go.sum"}, goTrees(t), build, tests)
-	sort.Strings(mounted)
-	sort.Strings(want)
-	if !reflect.DeepEqual(mounted, want) {
-		t.Errorf("Dockerfile.runner warm step mounts %v, want the module and every tree holding Go files: %v", mounted, want)
-	}
-	inputs := imageInputs(t, "runner")
-	sort.Strings(inputs)
-	wantInputs := append([]string{".dockerignore", "Dockerfile.runner"}, want...)
-	sort.Strings(wantInputs)
-	if !reflect.DeepEqual(inputs, wantInputs) {
-		t.Errorf("image-inputs.txt runner = %v, want Dockerfile.runner, .dockerignore and the warm step's mounts: %v", inputs, wantInputs)
-	}
-	for _, line := range final.lines {
-		fields := strings.Fields(line)
-		if strings.ToUpper(fields[0]) != "COPY" {
-			continue
-		}
-		for _, f := range fields[1 : len(fields)-1] {
-			if f == "." || f == "./" {
-				t.Errorf("Dockerfile.runner: %q copies the source into a layer", line)
-			}
-		}
-	}
-}
-
-func TestRunnerWarmCacheTakesTheCommitsClock(t *testing.T) {
-	_, warm := warmStep(t)
-	const set = "cache=$(go env GOCACHE)"
-	i := strings.Index(warm, set)
-	if i < 0 {
-		t.Fatalf("Dockerfile.runner warm step: no %s to rewrite the cache under: %s", set, warm)
-	}
-	if goCall.MatchString(warm[i+len(set):]) {
-		t.Fatalf("Dockerfile.runner warm step: a go call after the rewrite writes new clocks: %s", warm[i:])
-	}
-	// The step's rewrite, run on a cache of two action entries, an output
-	// and trim.txt as go build left them at 1792006198 (2026-10-14T19:29:58Z),
-	// with the commit's time 1792007035.
-	dir := t.TempDir()
-	const (
-		id   = "00030457eb1872ca6ac1b6b90f53fa7b5519a12ac3983ff0a266486bc870b245"
-		out  = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-		size = "                1234"
-	)
-	files := map[string][2]string{
-		"00/" + id + "-a":  {"v1 " + id + " " + out + " " + size + "  1792006198080880757\n", "v1 " + id + " " + out + " " + size + "  1792007035000000000\n"},
-		"ff/" + out + "-a": {"v1 " + out + " " + id + " " + size + "      998244353000001\n", "v1 " + out + " " + id + " " + size + "  1792007035000000000\n"},
-		"e3/" + out + "-d": {"output bytes, not an entry: 12345678901234567890\n", "output bytes, not an entry: 12345678901234567890\n"},
-		"trim.txt":         {"1792006210", "1792007035"},
-	}
-	for name, f := range files {
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(f[0]), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cmd := exec.Command("sh", "-c", "cache='"+dir+"'"+warm[i+len(set):])
-	cmd.Env = append(os.Environ(), "SOURCE_DATE_EPOCH=1792007035")
-	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("the warm step's rewrite: %v: %s", err, b)
-	}
-	for name, f := range files {
-		got, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(got) != f[1] {
-			t.Errorf("%s after the rewrite = %q, want %q", name, got, f[1])
-		}
-	}
-}
-
-// Go's module index keys each package by its files' names, sizes and mtimes, and a checkout
-// sets the mtimes to its own clock. The warm build must fix the source's times so one source
-// builds the same warm layers every time.
-func TestRunnerWarmBuildReadsTheSourceAtTheCommitsClock(t *testing.T) {
-	_, warm := warmStep(t)
-	const cp, into = "cp -r /tmp/src /tmp/warm ", " && cd /tmp/warm && "
-	start, end := strings.Index(warm, cp), strings.Index(warm, into)
-	if start < 0 || end < start {
-		t.Fatalf("Dockerfile.runner warm step: no %q before %q: %s", cp, into, warm)
-	}
-	gos := goCall.FindAllStringIndex(warm, -1)
-	if gos[0][0] < end {
-		t.Fatalf("Dockerfile.runner warm step: a go call before the build enters its copy: %s", warm)
-	}
-	set := strings.Index(warm, "cache=$(go env GOCACHE)")
-	if last := gos[len(gos)-1][1]; set < last || !strings.Contains(warm[last:set], " && cd / && rm -r /tmp/warm && ") {
-		t.Errorf("Dockerfile.runner warm step: the copy is not removed between the last go call and the cache rewrite, so a layer holds the source: %s", warm)
-	}
-	// The step's copy, run on a checkout dated 1792006198
-	// (2026-10-14T19:29:58Z) with the commit's time 1792007035.
-	src, dst := t.TempDir(), filepath.Join(t.TempDir(), "warm")
-	files := map[string]string{"go.mod": "module example.com/m\n", "internal/p/p.go": "package p\n"}
-	checkout := time.Unix(1792006198, 0)
-	for name, body := range files {
-		path := filepath.Join(src, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chtimes(path, checkout, checkout); err != nil {
-			t.Fatal(err)
-		}
-	}
-	prep := strings.NewReplacer("/tmp/src", src, "/tmp/warm", dst).Replace(warm[start:end])
-	cmd := exec.Command("sh", "-c", prep)
-	cmd.Env = append(os.Environ(), "SOURCE_DATE_EPOCH=1792007035")
-	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("the warm step's copy: %v: %s", err, b)
-	}
-	for name, body := range files {
-		path := filepath.Join(dst, name)
-		got, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(got) != body || info.ModTime().Unix() != 1792007035 {
-			t.Errorf("%s in the copy = %q dated %d, want %q dated 1792007035", name, got, info.ModTime().Unix(), body)
-		}
-	}
-}
-
 // goToolchain is the version go.mod's one toolchain line names, without
 // its go prefix.
 func goToolchain(t *testing.T) string {
@@ -523,8 +342,8 @@ func TestDockerfilesBuildWithOneGo(t *testing.T) {
 var goEmbed = regexp.MustCompile(`(?m)^\s*//go:embed (.+)$`)
 
 // rootPackage is the root package's Go files and the files they embed
-// (pins.go and the lists), and apart from them its test files.
-func rootPackage(t *testing.T) (build, tests []string) {
+// (pins.go and the lists), its test files aside.
+func rootPackage(t *testing.T) (build []string) {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join("..", "..", "*.go"))
 	if err != nil {
@@ -533,7 +352,6 @@ func rootPackage(t *testing.T) (build, tests []string) {
 	for _, f := range files {
 		name := filepath.Base(f)
 		if strings.HasSuffix(name, "_test.go") {
-			tests = append(tests, name)
 			continue
 		}
 		raw, err := os.ReadFile(f)
@@ -548,7 +366,7 @@ func rootPackage(t *testing.T) (build, tests []string) {
 	if len(build) == 0 {
 		t.Fatal("the repository's root holds no Go file: the lists' package moved")
 	}
-	return build, tests
+	return build
 }
 
 // imageInputs is the paths image's line of image-inputs.txt names, as
@@ -600,13 +418,24 @@ func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 	if !slices.Equal(imageInputs(t, "sandbox-base"), []string{"Dockerfile.sandbox"}) {
 		t.Errorf("image-inputs.txt sandbox-base = %v, want Dockerfile.sandbox: the base stage copies nothing from the context", imageInputs(t, "sandbox-base"))
 	}
+	if !slices.Equal(imageInputs(t, "runner"), []string{"Dockerfile.runner"}) {
+		t.Errorf("image-inputs.txt runner = %v, want Dockerfile.runner: the runner reads nothing from the context", imageInputs(t, "runner"))
+	}
+	for _, s := range parseDockerfile(t, filepath.Join("..", "..", "Dockerfile.runner")) {
+		for _, line := range s.lines {
+			f := strings.Fields(line)
+			if (f[0] == "COPY" && !strings.HasPrefix(f[1], "--from=")) || (strings.Contains(line, "--mount=type=bind,") && !strings.Contains(line, ",from=")) {
+				t.Errorf("Dockerfile.runner stage %s reads the context, which image-inputs.txt's runner line does not name: %s", s.name, line)
+			}
+		}
+	}
 }
 
 // The image builds compile the root package, which embeds the lists: each
 // Dockerfile stage that runs go build copies its files from the context,
 // and the image's line of image-inputs.txt, its epoch, names them.
 func TestImageBuildsCopyTheRootPackage(t *testing.T) {
-	build, _ := rootPackage(t)
+	build := rootPackage(t)
 	for file, image := range map[string]string{"Dockerfile": "gateway", "Dockerfile.sandbox": "sandbox"} {
 		builds := 0
 		for _, s := range parseDockerfile(t, filepath.Join("..", "..", file)) {
@@ -640,35 +469,6 @@ func TestImageBuildsCopyTheRootPackage(t *testing.T) {
 			}
 		}
 	}
-}
-
-// goTrees are the repository's top-level directories that hold a .go
-// file, hidden ones aside.
-func goTrees(t *testing.T) []string {
-	t.Helper()
-	root := filepath.Join("..", "..")
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var trees []string
-	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		found := false
-		filepath.WalkDir(filepath.Join(root, e.Name()), func(p string, d os.DirEntry, err error) error {
-			if err == nil && !d.IsDir() && strings.HasSuffix(p, ".go") {
-				found = true
-				return filepath.SkipAll
-			}
-			return err
-		})
-		if found {
-			trees = append(trees, e.Name())
-		}
-	}
-	return trees
 }
 
 // Every file a Dockerfile downloads with ADD carries its checksum: the
@@ -725,9 +525,10 @@ func TestDockerfileFetchesAreBoundedAndQuiet(t *testing.T) {
 }
 
 // The runner's ARG for SOURCE_DATE_EPOCH carries a number as default. The image check and
-// the nightly build the runner without passing it, and "touch -d @" fails without one.
+// the nightly build the runner without passing it, and useradd dates /etc/shadow by it.
 func TestRunnerEpochHasADefault(t *testing.T) {
-	final, _ := warmStep(t)
+	stages := parseDockerfile(t, filepath.Join("..", "..", "Dockerfile.runner"))
+	final := stages[len(stages)-1]
 	v, ok := final.args["SOURCE_DATE_EPOCH"]
 	if !ok {
 		t.Fatal("Dockerfile.runner's final stage: no ARG SOURCE_DATE_EPOCH")

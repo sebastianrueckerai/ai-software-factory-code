@@ -510,6 +510,7 @@ type ChainPoller struct {
 
 	superseded map[string]bool              // repository, commit, test context -> whether the run's tests were skipped
 	ranges     map[[3]string][]string       // repository, base, head -> the commits of that compare
+	tested     map[[2]string]string         // repository, commit -> the commit whose run stands for it (TestedCommit)
 	watched    map[string]bool              // repository -> true once its pushes run a workflow
 	noted      map[string]bool              // the chain-block complaints logged, once each
 	failed     map[string]string            // repository -> the failure it last logged
@@ -607,6 +608,7 @@ func (p *ChainPoller) once() {
 	if p.watched == nil {
 		p.watched, p.noted, p.failed, p.episodes = map[string]bool{}, map[string]bool{}, map[string]string{}, map[headKey]chainEpisode{}
 		p.ranges = map[[3]string][]string{}
+		p.tested = map[[2]string]string{}
 		p.superseded = map[string]bool{}
 		p.pollMu.Lock()
 		p.polled = map[string]time.Time{}
@@ -1196,8 +1198,10 @@ const chainRangesKept = 512
 
 // recordLate gives the merged cards no carry row yet theirs: the first
 // run of the window whose range holds the card's merge commit records
-// it, with the commit's verdict. Only a card without a row is written,
-// so no row moves, and nothing is read while no such card exists.
+// it, with the commit's verdict. A merge under k8s/ alone starts no run:
+// while no run's range holds it, the run of the commit it was tested as
+// (TestedCommit) records it. Only a card without a row is written, so no
+// row moves, and nothing is read while no such card exists.
 func (p *ChainPoller) recordLate(ctx context.Context, proj Project, seen []ActionRun, verdictOf func(string) (string, error), superseded func(ActionRun) (bool, error), uncarried *uncarriedCards) error {
 	if err := uncarried.load(ctx, p.Store, proj.Repository); err != nil {
 		return err
@@ -1247,7 +1251,43 @@ func (p *ChainPoller) recordLate(ctx context.Context, proj Project, seen []Actio
 		}
 		prev = run.CommitSHA
 	}
+	for _, sha := range slices.Sorted(maps.Keys(late)) {
+		tested, err := p.testedCommit(ctx, proj.Repo(), sha)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(seen, func(r ActionRun) bool { return r.CommitSHA == tested })
+		if tested == sha || i < 0 {
+			continue
+		}
+		v, err := verdictOf(tested)
+		if err != nil {
+			return err
+		}
+		if err := p.Store.RecordChainRun(ctx, proj.Repository, late[sha], tested, seen[i].ID, seen[i].Index, v); err != nil {
+			return err
+		}
+		uncarried.cards = slices.DeleteFunc(uncarried.cards, func(c Task) bool { return c.PRNumber == late[sha] })
+	}
 	return nil
+}
+
+// testedCommit is TestedCommit of sha, kept: a commit's history never
+// changes.
+func (p *ChainPoller) testedCommit(ctx context.Context, repo Repo, sha string) (string, error) {
+	key := [2]string{repo.String(), sha}
+	if tested, ok := p.tested[key]; ok {
+		return tested, nil
+	}
+	tested, err := p.Forgejo.TestedCommit(ctx, repo, sha)
+	if err != nil {
+		return "", err
+	}
+	if len(p.tested) >= chainRangesKept {
+		clear(p.tested)
+	}
+	p.tested[key] = tested
+	return tested, nil
 }
 
 // supersededOf answers whether a run is superseded: it finished success,

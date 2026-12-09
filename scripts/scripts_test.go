@@ -55,7 +55,7 @@ func git(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// repo is the module committed in a fresh repository, and its commit.
+// repo is the module committed in a fresh repository, and the main ref at that commit.
 func repo(t *testing.T) (dir, base string) {
 	t.Helper()
 	dir = t.TempDir()
@@ -63,7 +63,8 @@ func repo(t *testing.T) (dir, base string) {
 	git(t, dir, "init", "-q")
 	git(t, dir, "add", "-A")
 	git(t, dir, "commit", "-q", "-m", "base")
-	return dir, git(t, dir, "rev-parse", "HEAD")
+	git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	return dir, "refs/remotes/origin/main"
 }
 
 func affected(t *testing.T, dir, base string) string {
@@ -111,6 +112,16 @@ func TestAffectedPackages(t *testing.T) {
 		"a directory left without Go files": {func(t *testing.T, dir string) {
 			git(t, dir, "rm", "-q", "d/d.go")
 		}, "./...\n"},
+		"main moved after the branch point": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"k8s/probe.yaml": "kind: ConfigMap\n"})
+			git(t, dir, "add", "-A")
+			git(t, dir, "commit", "-q", "-m", "roll")
+			git(t, dir, "checkout", "-q", "HEAD~1")
+			write(t, dir, map[string]string{"d/d.go": "package d\n\nconst X = 1\n"})
+			git(t, dir, "commit", "-q", "-am", "d")
+			git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+			git(t, dir, "checkout", "-q", "-")
+		}, "./internal/reproducible/...\n"},
 		"no change": {func(t *testing.T, dir string) {}, "./...\n"},
 		"a subdirectory": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"b/b.go": "package b\n\nimport _ \"example.com/m/a\"\n\nconst X = 1\n"})

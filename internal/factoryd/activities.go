@@ -3020,12 +3020,19 @@ func FirstLine(s string) string {
 	return strings.TrimSpace(line)
 }
 
+// checksNoRunAfter is how long the checks stage waits for a first status on
+// a head before it answers ChecksNoRun.
+var checksNoRunAfter = 5 * time.Minute
+
 // WaitChecks polls the combined commit status of sha (Forgejo Actions is the
 // first verification gate, architecture 7) until it settles or the checks
 // timeout passes. Forgejo combines worst-state-wins, so a failed job
 // settles the verdict while slower jobs still run, except that a killed job
 // is re-run first as its cause allows (killedChecks) and its re-run awaited.
-func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+// follow, the checks stage's wait (versionChecksFollow), also ends at a
+// head no check reported on within checksNoRunAfter (ChecksNoRun) and at a
+// pull request whose head is no longer sha (ChecksMoved).
+func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
 		return ChecksResult{}, err
@@ -3034,6 +3041,7 @@ func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string) (ChecksResu
 		return ChecksResult{}, err
 	}
 	deadline := activity.GetInfo(ctx).Deadline.Add(-r.checksMargin)
+	started := time.Now()
 	var reran []rerunNote
 	waited := map[[2]int64]bool{}
 	for {
@@ -3043,6 +3051,18 @@ func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string) (ChecksResu
 		}
 		activity.RecordHeartbeat(ctx, cs.State)
 		res := checksResult(cs, r.forgejo.PublicURL, nil)
+		if follow && t.PRNumber != 0 {
+			pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
+			if err != nil {
+				return ChecksResult{}, err
+			}
+			switch {
+			case pr.HeadSHA != sha:
+				res = ChecksResult{State: ChecksMoved, Head: pr.HeadSHA}
+			case len(cs.Statuses) == 0 && time.Since(started) >= checksNoRunAfter:
+				res = ChecksResult{State: ChecksNoRun}
+			}
+		}
 		var notes []string
 		if res.State == ChecksFailure {
 			unsettled := false
@@ -3060,6 +3080,9 @@ func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string) (ChecksResu
 				r.annotateMainFailures(ctx, t, repo, cs, &res)
 			}
 			detail := map[string]any{"commit": sha, "state": res.State, "findings": res.Findings}
+			if res.Head != "" {
+				detail["head"] = res.Head
+			}
 			if len(reran) > 0 {
 				detail["reran"] = reran
 			}
@@ -3087,7 +3110,10 @@ func (r *Runner) WaitChecks(ctx context.Context, taskID, sha string) (ChecksResu
 // red head answers its failing checks as WaitChecks reports them; one
 // whose checks are still running, or that no check has reported on yet,
 // answers pending with those checks as the findings, which the approval
-// stage waits out within its bound.
+// stage waits out within its bound. A head that carries its project's test
+// context (chain.test_context), main's tested commit, is judged by that
+// status alone: an invariant asks whether the tests pass, not whether the
+// images built.
 func (r *Runner) HeadChecks(ctx context.Context, taskID, sha string) (ChecksResult, error) {
 	t, repo, err := r.task(ctx, taskID)
 	if err != nil {
@@ -3096,6 +3122,10 @@ func (r *Runner) HeadChecks(ctx context.Context, taskID, sha string) (ChecksResu
 	cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, sha)
 	if err != nil {
 		return ChecksResult{}, err
+	}
+	_, p, _ := r.cfg.Policy().ProjectOf(t.Repository)
+	if i := slices.IndexFunc(cs.Statuses, func(s CommitStatus) bool { return s.Context == p.Chain.TestContext }); p.Chain.TestContext != "" && i >= 0 {
+		cs = CombinedStatus{State: cs.Statuses[i].State, Statuses: cs.Statuses[i : i+1]}
 	}
 	res := checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo))
 	switch res.State {
@@ -3363,7 +3393,8 @@ func checksResult(cs CombinedStatus, baseURL string, excerptOf func(targetURL st
 // 19, finding 195).
 const mainFailureSuffix = " (also failing on main: "
 
-// annotateMainFailures reads main's state when a head run failed and marks
+// annotateMainFailures reads main's state, the checks of the commit main's
+// head was tested as (TestedCommit), when a head run failed and marks
 // each finding whose check fails on main the same way: main fails the same
 // check (the check, not the context name, for main does not run the pull
 // request's workflow: a head reports pr / check (pull_request) where main
@@ -3376,6 +3407,9 @@ const mainFailureSuffix = " (also failing on main: "
 // verdict.
 func (r *Runner) annotateMainFailures(ctx context.Context, t Task, repo Repo, head CombinedStatus, res *ChecksResult) {
 	mainSHA, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+	if err == nil {
+		mainSHA, err = r.forgejo.TestedCommit(ctx, repo, mainSHA)
+	}
 	if err != nil {
 		log.Printf("checks gate: main head of %s/%s: %v", repo.Owner, repo.Name, err)
 		return

@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -78,10 +79,18 @@ func plTask(class string) factorygateway.Task {
 		Classes: []string{class}, Repository: "sf/code", Source: "card", ModelAlias: "small"}
 }
 
+// accClock is the wall clock a proof moves ahead in place of sleeping.
+type accClock struct{ ahead atomic.Int64 }
+
+func (c *accClock) now() time.Time { return time.Now().Add(time.Duration(c.ahead.Load())) }
+
+func (c *accClock) skip(d time.Duration) { c.ahead.Add(int64(d)) }
+
 // plServer stands the compiled gateway on the rig for task under pv,
-// with the stub upstream and a recorder minter; it answers the handler
-// and the store, the store holding the policy version in force.
-func plServer(t *testing.T, task factorygateway.Task, pv policy.Version, stub *accStubLiteLLM) (http.Handler, *accGatewayStore, *accGatewayMinter) {
+// with the stub upstream and a recorder minter, on the clock now; it
+// answers the handler and the store, the store holding the policy version
+// in force.
+func plServer(t *testing.T, task factorygateway.Task, pv policy.Version, stub *accStubLiteLLM, now func() time.Time) (http.Handler, *accGatewayStore, *accGatewayMinter) {
 	t.Helper()
 	store := newAccGatewayStore(task)
 	store.setPolicy(pv)
@@ -92,6 +101,7 @@ func plServer(t *testing.T, task factorygateway.Task, pv policy.Version, stub *a
 		Minter:     minter,
 		Prices:     accGatewayPrices{price: gwPrice(gwBodyBytes(t))},
 		LiteLLMURL: stub.URL,
+		Now:        now,
 	}).Routes("pl-proof")
 	return h, store, minter
 }
@@ -148,13 +158,13 @@ func TestGatewayZaiBodyFreeze(t *testing.T) {
 
 	// the zai case: Asia/Singapore reads 01:04:50 as 17:04:50 UTC, the
 	// answer carrying its minute's margin
-	h, store, _ := plServer(t, plTask("zai-class"), pv, stub)
+	h, store, _ := plServer(t, plTask("zai-class"), pv, stub, time.Now)
 	stub.serve(http.StatusTooManyRequests, plZaiBody, nil)
 	plFrozen(t, "the zai body", plPost(t, h), store, "zai-class", "2026-11-14T17:05:50Z", words)
 
 	// the no-entry case: the provider's entry names no tz, so the naive
 	// stamp reads UTC
-	h, store, _ = plServer(t, plTask("utc-class"), pv, stub)
+	h, store, _ = plServer(t, plTask("utc-class"), pv, stub, time.Now)
 	stub.serve(http.StatusTooManyRequests, plZaiBody, nil)
 	plFrozen(t, "the naive stamp without a zone", plPost(t, h), store, "utc-class", "2026-11-15T01:05:50Z", words)
 
@@ -163,7 +173,7 @@ func TestGatewayZaiBodyFreeze(t *testing.T) {
 	// under it
 	bad := plPolicy()
 	bad.Tree.Document.Classes["absent-class"] = policy.Class{Models: []string{"small"}, Provider: "absentprov"}
-	h, _, _ = plServer(t, plTask("absent-class"), bad, stub)
+	h, _, _ = plServer(t, plTask("absent-class"), bad, stub, time.Now)
 	rec := plPost(t, h)
 	refusal, _ := io.ReadAll(rec.Body)
 	if rec.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(refusal), "names no provider_limits entry") {
@@ -175,7 +185,7 @@ func TestGatewayZaiBodyFreeze(t *testing.T) {
 
 	// the offset header: the stamp carries its offset and reads as is,
 	// the Singapore offset again naming 17:04:50 UTC
-	h, store, _ = plServer(t, plTask("zai-class"), pv, stub)
+	h, store, _ = plServer(t, plTask("zai-class"), pv, stub, time.Now)
 	stub.serve(http.StatusTooManyRequests, `{"error":{"message":"rate limited"}}`,
 		map[string]string{"x-ratelimit-reset": "2026-11-15T01:04:50+08:00"})
 	plFrozen(t, "the offset reset header", plPost(t, h), store, "zai-class", "2026-11-14T17:05:50Z", "rate limited")
@@ -205,7 +215,7 @@ func TestGatewayUndatedKeepsLadder(t *testing.T) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			stub := newAccStubLiteLLM(t)
-			h, store, _ := plServer(t, plTask("zai-class"), plPolicy(), stub)
+			h, store, _ := plServer(t, plTask("zai-class"), plPolicy(), stub, time.Now)
 			stub.serve(tt.status, tt.body, tt.headers)
 			rec := plPost(t, h)
 			if rec.StatusCode != tt.wantStatus {
@@ -242,12 +252,12 @@ func TestProviderLimitPatternSets(t *testing.T) {
 	custom := `{"error":{"message":"next window opens 2026-11-15 01:04:50"}}`
 
 	// the custom set alone: its own wording freezes
-	h, store, _ := plServer(t, plTask("custom-class"), pv, stub)
+	h, store, _ := plServer(t, plTask("custom-class"), pv, stub, time.Now)
 	stub.serve(http.StatusTooManyRequests, custom, nil)
 	plFrozen(t, "the custom wording", plPost(t, h), store, "custom-class", "2026-11-15T01:05:50Z", plWords(t, custom))
 
 	// and a default-set wording does not freeze under the custom set
-	h, store, _ = plServer(t, plTask("custom-class"), pv, stub)
+	h, store, _ = plServer(t, plTask("custom-class"), pv, stub, time.Now)
 	stub.serve(http.StatusTooManyRequests, plZaiBody, nil)
 	rec := plPost(t, h)
 	if rec.StatusCode != http.StatusTooManyRequests || rec.Header.Get(factorygateway.HeaderDecision) != "" {
@@ -259,7 +269,7 @@ func TestProviderLimitPatternSets(t *testing.T) {
 	}
 
 	// an entry with no patterns freezes on the default set's shapes
-	h, store, _ = plServer(t, plTask("utc-class"), pv, stub)
+	h, store, _ = plServer(t, plTask("utc-class"), pv, stub, time.Now)
 	stub.serve(http.StatusTooManyRequests, plZaiBody, nil)
 	plFrozen(t, "the entry without patterns", plPost(t, h), store, "utc-class", "2026-11-15T01:05:50Z", plWords(t, plZaiBody))
 }
@@ -273,7 +283,8 @@ func TestGatewayHoldLocalRefusal(t *testing.T) {
 	pv.Tree.Document.Waits = policy.Waits{ProviderRecheck: time.Minute}
 	stub := newAccStubLiteLLM(t)
 	task := plTask("zai-class")
-	h, store, _ := plServer(t, task, pv, stub)
+	var clock accClock
+	h, store, _ := plServer(t, task, pv, stub, clock.now)
 
 	// the arming call: the provider's dated refusal freezes the class at
 	// the Singapore read plus its minute's margin
@@ -299,7 +310,7 @@ func TestGatewayHoldLocalRefusal(t *testing.T) {
 	// a call after the lapse probes the upstream exactly once; the stub
 	// serves a new dated refusal and the hold re-arms at the new reset
 	renewed := `{"error":{"message":"Usage limit reached. Your limit will reset at 2099-01-05 09:00:00","type":"rate_limit_error","param":null,"code":"429"}}`
-	time.Sleep(65 * time.Second) // past the one-minute recheck lapse
+	clock.skip(65 * time.Second) // past the one-minute recheck lapse
 	stub.serve(http.StatusTooManyRequests, renewed, nil)
 	plFrozen(t, "the post-lapse call", plPost(t, h), store, "zai-class", "2099-01-05T01:01:00Z", plWords(t, renewed))
 	if calls := stub.calls(); len(calls) != 2 {

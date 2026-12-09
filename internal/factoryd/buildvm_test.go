@@ -195,7 +195,8 @@ type fakeHetzner struct {
 	firewallReqs  []hcloud.CreateFirewallRequest
 	calls         []string
 	serverErr     error
-	fwInUseTimes  int // DeleteFirewall answers resource_in_use this many times
+	full          map[string]bool // CreateServer in these locations answers resource_unavailable
+	fwInUseTimes  int             // DeleteFirewall answers resource_in_use this many times
 	pricingCalled int
 	pricingErr    error
 }
@@ -214,8 +215,10 @@ func (f *fakeHetzner) Pricing(ctx context.Context) (hcloud.Pricing, error) {
 		return hcloud.Pricing{}, f.pricingErr
 	}
 	var p hcloud.Pricing
-	err := json.Unmarshal([]byte(`{"server_types":[{"name":"cx23","prices":[{"location":"fsn1","price_hourly":{"net":"0.0088"}}]}],
-		"primary_ips":[{"type":"ipv4","prices":[{"location":"fsn1","price_hourly":{"net":"0.0008"}}]}]}`), &p)
+	err := json.Unmarshal([]byte(`{"server_types":[{"name":"cx23","prices":[{"location":"fsn1","price_hourly":{"net":"0.0088"}},
+			{"location":"nbg1","price_hourly":{"net":"0.0088"}},{"location":"hel1","price_hourly":{"net":"0.0090"}}]}],
+		"primary_ips":[{"type":"ipv4","prices":[{"location":"fsn1","price_hourly":{"net":"0.0008"}},
+			{"location":"nbg1","price_hourly":{"net":"0.0008"}},{"location":"hel1","price_hourly":{"net":"0.0009"}}]}]}`), &p)
 	return p, err
 }
 
@@ -236,6 +239,9 @@ func (f *fakeHetzner) CreateServer(ctx context.Context, r hcloud.CreateServerReq
 	f.serverReqs = append(f.serverReqs, r)
 	if f.serverErr != nil {
 		return hcloud.Server{}, f.serverErr
+	}
+	if f.full[r.Location] {
+		return hcloud.Server{}, &hcloud.APIError{Status: 412, Code: "resource_unavailable", Message: "error during placement"}
 	}
 	f.nextID++
 	var s hcloud.Server
@@ -436,6 +442,33 @@ func TestProvisionCapsLiveVMs(t *testing.T) {
 	}
 	if free, _ := b.FreeSlot(context.Background()); !free {
 		t.Fatal("no slot after release")
+	}
+}
+
+// A location without capacity closes its server row and the create moves
+// to the next location; the server row of the one that answers carries
+// that location's price.
+func TestProvisionTriesTheNextLocationWithoutCapacity(t *testing.T) {
+	b, hz, reg := newTestBuildVMs(t, 2)
+	hz.full = map[string]bool{"fsn1": true, "nbg1": true}
+	vm, err := b.Provision(context.Background(), 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var locs []string
+	for _, r := range hz.serverReqs {
+		locs = append(locs, r.Location)
+	}
+	if strings.Join(locs, ",") != "fsn1,nbg1,hel1" || vm.IPv4 != "203.0.113.102" {
+		t.Fatalf("creates in %v, vm %+v", locs, vm)
+	}
+	for id, want := range map[int64]string{2: cloudres.StateDeleted, 3: cloudres.StateDeleted, 4: cloudres.StateLive} {
+		if r, _ := reg.Get(id); r.Kind != cloudres.KindServer || r.State != want {
+			t.Fatalf("row %d = %+v, want a server row %s", id, r, want)
+		}
+	}
+	if r, _ := reg.Get(4); r.ProviderID != "102" || math.Abs(r.PricePerHourEUR-0.0099) > 1e-12 {
+		t.Fatalf("hel1 server row = %+v, want provider 102 at 0.0099 EUR/h", r)
 	}
 }
 

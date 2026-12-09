@@ -259,11 +259,12 @@ type FreezeCard struct {
 	// Metrics counts a freeze card's end (factory.task.outcome) when the
 	// watcher moves its row; nil counts none.
 	Metrics *telemetry.Metrics
+	// Now is the watcher's clock; time.Now when nil.
+	Now func() time.Time
 
 	// mu serializes Check, on the watcher's loop, and CloseOnRetry, on a
 	// press's goroutine.
-	mu  sync.Mutex
-	now func() time.Time
+	mu sync.Mutex
 	// classes is one pass's view of the cards, built from the rows at its
 	// start: nothing in it outlives the pass.
 	classes map[string]*freezeClass
@@ -341,8 +342,8 @@ func (w *FreezeCard) Check(ctx context.Context) error {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.now == nil {
-		w.now = time.Now
+	if w.Now == nil {
+		w.Now = time.Now
 	}
 	if w.refused == nil {
 		w.refused = map[string]int64{}
@@ -454,7 +455,7 @@ func armsBefore(standing, batch []FreezeEvent, class string) []FreezeEvent {
 func (w *FreezeCard) stand(ctx context.Context, arms []FreezeEvent) error {
 	var errs []error
 	for _, ev := range arms {
-		if id, ok := w.refused[ev.Repository+"/"+ev.Class]; !beforeReset(w.now(), ev.Reset) || ok && id == ev.ID {
+		if id, ok := w.refused[ev.Repository+"/"+ev.Class]; !beforeReset(w.Now(), ev.Reset) || ok && id == ev.ID {
 			continue
 		}
 		if err := w.event(ctx, ev); err != nil {
@@ -477,7 +478,7 @@ func (w *FreezeCard) stand(ctx context.Context, arms []FreezeEvent) error {
 func (w *FreezeCard) wakeHeld(ctx context.Context, held []FreezeEvent) error {
 	var errs []error
 	for _, ev := range held {
-		if w.now().Before(ev.At.Add(freezeResumeHold)) {
+		if w.Now().Before(ev.At.Add(freezeResumeHold)) {
 			continue
 		}
 		cards, err := w.classCards(ctx, ev.Class)
@@ -619,7 +620,7 @@ func (w *FreezeCard) rehydrate(ctx context.Context) error {
 			return err
 		}
 		closing := slices.IndexFunc(events, func(e IntakeEvent) bool { return e.Kind == IntakeFactoryClosed && e.CommentID == t.IssueNumber })
-		if closing >= 0 && !w.now().Before(events[closing].CreatedAt.Add(closeHealAge)) {
+		if closing >= 0 && !w.Now().Before(events[closing].CreatedAt.Add(closeHealAge)) {
 			if err := w.closedByHuman(ctx, t, events[closing].Body); err != nil {
 				return err
 			}
@@ -660,7 +661,7 @@ func (w *FreezeCard) askIfAskless(ctx context.Context, t Task, st *freezeClass) 
 			return err
 		}
 		said = nil
-		body = freezeCardBody(FreezeEvent{Class: st.class, Reset: st.reset, Words: freezeFaceWords(t.Objective)}, count, w.now(), st.frozenAt, &said)
+		body = freezeCardBody(FreezeEvent{Class: st.class, Reset: st.reset, Words: freezeFaceWords(t.Objective)}, count, w.Now(), st.frozenAt, &said)
 		// the older factoryd's one-time sentence names the policy key
 		if st.spoke = st.spoke || strings.Contains(t.Objective, "waits.provider_limit"); st.spoke {
 			body += "\n\n" + freezeSpoken(st.class, w.providerLimit(st.repo), st.frozenAt, &said)
@@ -1022,9 +1023,9 @@ func (w *FreezeCard) frozen(ctx context.Context, st *freezeClass, ev FreezeEvent
 			return err
 		}
 	case since.IsZero():
-		since = w.now()
+		since = w.Now()
 	}
-	q := FreezeQuestion(ev, count, w.now(), since)
+	q := FreezeQuestion(ev, count, w.Now(), since)
 	body := q.Info
 	if st.closed {
 		// the press closed the card; a first dated refusal re-arms the
@@ -1246,8 +1247,8 @@ func (w *FreezeCard) resumed(ctx context.Context, st *freezeClass, ev FreezeEven
 func (w *FreezeCard) CloseOnRetry(ctx context.Context, repository, class, by string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.now == nil {
-		w.now = time.Now
+	if w.Now == nil {
+		w.Now = time.Now
 	}
 	open, err := openFreezeCards(ctx, w.Store, class)
 	if err != nil {
@@ -1260,7 +1261,7 @@ func (w *FreezeCard) CloseOnRetry(ctx context.Context, repository, class, by str
 	t := open[i]
 	msg := fmt.Sprintf("%s"+freezePressSaid+"%s class's freeze: the freeze card closes at once.", by, class)
 	var said Moments
-	moved, err := w.end(ctx, t, freezePressedBody(class, by, w.now(), freezeFaceReset(t.Objective), &said), msg, said)
+	moved, err := w.end(ctx, t, freezePressedBody(class, by, w.Now(), freezeFaceReset(t.Objective), &said), msg, said)
 	if err != nil {
 		return err
 	}
@@ -1357,7 +1358,7 @@ func objectiveHasClassLine(objective, class string) bool {
 // itself, and a card whose freeze outgrew waits.provider_limit speaks
 // once.
 func (w *FreezeCard) tick(ctx context.Context) error {
-	now := w.now()
+	now := w.Now()
 	for key, st := range w.classes {
 		if st.taskID == "" || st.closed {
 			continue

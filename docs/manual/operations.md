@@ -18,7 +18,7 @@ fails every run. It refuses a package whose list would pass that limit
 from the link: split the package. It lives in `.forgejo/`, which no agent
 branch may change. `bash check changed`, the run an agent's check tool
 makes before it ends, tests only the packages that
-`scripts/affected-packages.sh` selects for the change since `origin/HEAD`,
+`scripts/affected-packages.sh` selects for the change since its branch point with `origin/HEAD`,
 without the race detector and two at a time: the packages that import a
 changed one, test imports included, or the whole suite when a non-Go file
 changed. `pr.yml` tests a pull
@@ -91,7 +91,8 @@ admin's token; for the cache tests also the CA, and the cluster runs
 infra `k8s/platform/local-path` with its `factory-cache` class). The
 revocation test runs only with the `FACTORYD_LIVE_*` variables set
 against the live cluster. CI (`.forgejo/workflows/ci.yml`) runs on push
-to protected `main` only, on the privileged dind runner: it copies the
+to protected `main` only, not for a push under `k8s/` alone, on the
+privileged dind runner: it copies the
 outside images and files into the store (a pull request's copy put them
 there already; after a re-seed this fills the empty store), tests, then
 builds the factory image, the sandbox image and the CI runner image
@@ -469,8 +470,9 @@ Image builds run outside the cluster instead
   (`pr.yml`'s `image-build`, labelled so only when the `changes` job
   selected an image: Forgejo hands a job to a runner before evaluating
   its `if`) gets a throwaway server of type `CI_BUILD_VM_TYPE` (default
-  `cx33`; debian-12,
-  fsn1) in the Hetzner CI project, which holds nothing else. Its
+  `cx33`; debian-12; fsn1, else nbg1, else hel1 while a location
+  answers `resource_unavailable`) in the Hetzner CI project, which holds
+  nothing else. Its
   cloud-init installs the checksum-pinned buildkitd release of
   `upstream-files.txt`'s buildkit line (with the release's own runc) and
   serves it on tcp 1234 behind mTLS. No SSH
@@ -611,10 +613,11 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
   so the head of a merged pull request stands for its merge commit,
   compared with the merge's first parent; the newest roll task's pull
   request is read by its number, any other among the 50 closed pull
-  requests updated last); for every roll target (factoryd, gateway, worker, ci-runner) whose pinned
-  reference it changed against its parent, it waits until the target's
+  requests updated last); for every roll target (factoryd, gateway, worker, sandbox-base,
+  ci-runner, fake-provider) whose pinned reference it changed against its
+  parent, a manifest the commit adds included, it waits until the target's
   Deployment carries the new reference (an image, or an env value for the
-  worker and the runner, which roll factoryd) and is available on it
+  worker, the sandbox base and the runner, which roll factoryd) and is available on it
   (`NewReplicaSetAvailable` after the `kustomize-controller` apply),
   records one `rolls` row per target (`sha`, `image`, `deployment`, push,
   apply and ready times), emits the three histograms once per Deployment
@@ -955,27 +958,32 @@ port 8090 only.
 ## Ship
 
 CI pushes images by digest. A deploy is a commit that rolls the digests
-in `k8s/factoryd.yaml` and `k8s/deployment.yaml` (factoryd, the gateway,
-`WORKER_IMAGE`, `SANDBOX_BASE_IMAGE` and `CI_RUNNER_IMAGE`), and factoryd opens it as a task of
+in `k8s/factoryd.yaml`, `k8s/deployment.yaml` and `k8s/fake-provider.yaml`
+(factoryd, the gateway, `WORKER_IMAGE`, `SANDBOX_BASE_IMAGE`,
+`CI_RUNNER_IMAGE` and the load test's fake provider), and factoryd opens it as a task of
 source `roll`. Every roll sets `FACTORY_COMMIT` to the commit it is cut
 at, whose build every pin it writes is: the images carry no commit, so a
 commit that changes no image still builds the same digest and rolls nothing. Every minute it reads the code repository's
 push runs; for the green runs of `main` it has not judged, newest first
 until one files or folds the roll (at its first judgement the newest
 only, and never one older than a run whose commit a roll carries, which
-would roll `main` back), and only a run whose commit holds `main`'s
-files: its `k8s/deployment.yaml` and `k8s/factoryd.yaml` equal `main`'s
-head's, whole content, since Forgejo refuses a roll whose branch edits a
-line next to one `main` changed. A run before a merged roll, hand roll or
-card edit of those files waits, and the log names the run, its commit, the
-file and the commit on `main` that changed it; the next run, which
-descends from that change, rolls. A run the live pins' history holds or
-that changes nothing outside `k8s/` is judged first, whatever `main`'s
-files are. The roll's branch is cut at the run's commit, not at `main`'s
-head, so its pull request's checks judge code whose tests passed, and
-`main`'s head may be untested or red. It skips a commit that changes nothing outside
-`k8s/` against its first parent (a roll's own merge, a hand roll: rebuilt images, whatever
-the build cache made of them), and otherwise reads the images main CI tagged with the commit's short sha
+would roll `main` back). A push to `main` that changes files under `k8s/`
+alone (a roll's merge, a hand roll) starts no `ci.yml` run: the run of
+the newest commit below it that changes a file outside `k8s/` or carries
+a commit status, the commit `main`'s head was tested as (`TestedCommit`;
+a project whose CI runs for a `k8s/` push has its own), stands for it, and
+that run's `current` job compares its commit with `main`'s head outside
+`k8s/` only. A run rolls when its commit is the one `main`'s head was
+tested as, and the roll's branch is then cut at `main`'s head; or when
+its commit holds `main`'s files: its `k8s/deployment.yaml`,
+`k8s/factoryd.yaml` and `k8s/fake-provider.yaml` equal `main`'s head's, whole content, since Forgejo
+refuses a roll whose branch edits a line next to one `main` changed, and
+the branch is cut at the run's commit. Either way its pull request's
+checks judge code whose tests passed. Any other run waits, and the log
+names the run, its commit, the file and the commit on `main` that changed
+it; the next run, which descends from that change, rolls. A run the live
+pins' history holds is judged first, whatever `main`'s files are. It
+reads the images main CI tagged with the commit's short sha
 from the registry (in-cluster Forgejo, `/v2`, as user `factory-registry-read`
 with its `read:package` token from secret `forgejo-registry-read`, which
 cannot overwrite a tag, read once at boot, so a rotation restarts
@@ -989,10 +997,13 @@ a `roll_requests` row `skipped`. Otherwise it files the task: the issue
 `roll <sha7>: <targets>` naming the new references, the commits since the
 last roll (merges and roll commits left out) and the pull requests merged
 among them (the roll tasks' own left out), and a row `opened`. The workflow runs no session and makes no model call:
-`RollCommit` syncs the bot's fork, cuts `factory/<task>` at the rolled
-commit, writes one commit on it that bumps the changed digests (the index
-digest main CI published) and sets `FACTORY_COMMIT` to that commit,
-records the commit it wrote and sets the task's base to the rolled commit, and the head goes through the pull request, the checks (no image build: no
+`RollCommit` syncs the bot's fork, cuts `factory/<task>` where the
+newest of its runs rolls (above), writes one commit on it that bumps the
+changed digests (the index digest main CI published) and sets
+`FACTORY_COMMIT` to the rolled commit, under the summary's first line
+alone (a carried commit's `[skip ci]` in the message would start no run on
+the pull request; its body keeps the whole summary), records the commit it wrote and
+sets the task's base to the cut, and the head goes through the pull request, the checks (no image build: no
 Dockerfile input changed), the policy gate (`k8s/**` is high) and the
 card. The approver's click, `factory-merge` merges, Flux applies, and the
 roll watcher records the rows. The merge runs at once after the
@@ -1006,8 +1017,10 @@ of the commits the roll carries before it merges. A hand roll or a card's
 edit of the roll's files that merges while it is open moves `main`'s files
 past the roll's cut, and the next run, which holds them, folds in the same
 way. A fold records the run's build against `main`'s pins, with a comment and a `roll_folded`
-signal that wakes the approval wait (never a finding). A roll ships one
-commit, its cut: the newest of its runs whose commit holds `main`'s files.
+signal that wakes the approval wait (never a finding), and the roll reads
+it again right before each merge, on the merge rule auto too: a roll with
+a fold merges nothing and cuts again. A roll ships one commit, its cut:
+the newest of its runs that rolls (above).
 `RollCommit` closes the pull request with a note, cuts the branch again at
 the cut and writes one commit of the cut's own build on a fresh pull
 request, which the card names: for each image whose build differs from
@@ -1033,7 +1046,9 @@ so the next run that holds the files rolls and the end counts no failed
 attempt; images that arrive after its merge open the next roll. Every
 agent task's token writes the bot's fork, the roll's branch included, so
 `RollCommit` refuses a branch whose head is not the commit it wrote, for a
-fold and for a resumed run; a run that died between its write and its
+fold and for a resumed run, unless the head is an empty commit whose one
+parent is that write (the checks' re-fire, or a human's push to fire
+them); a run that died between its write and its
 record adopts the head only when it is exactly that write (its one parent
 the cut, only the roll's files changed, each as the cut's build makes
 it). Findings on

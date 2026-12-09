@@ -30,8 +30,8 @@ func caseResolved(id int64, res Resolution, comment int64) TaskSignal {
 // records the heads WaitChecks ran on.
 func (h *workflowHarness) onWaitChecks(heads *[]string) {
 	h.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, nil)
-	h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(
-		func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+	h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 			*heads = append(*heads, sha)
 			return ChecksResult{State: ChecksSuccess}, nil
 		})
@@ -375,13 +375,13 @@ func TestWorkflowGateWaitTakesRerunAndHandover(t *testing.T) {
 		g.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))
 		g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
 		waits, reran := &[]string{}, &[]string{}
-		g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(30 * time.Minute).Return(
-			func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+		g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(30 * time.Minute).Return(
+			func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 				*waits = append(*waits, sha)
 				return ChecksResult{State: ChecksSuccess}, nil
 			}).Once()
-		g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(
-			func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+		g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
+			func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 				*waits = append(*waits, sha)
 				return ChecksResult{State: ChecksSuccess}, nil
 			})
@@ -515,7 +515,7 @@ func TestStagesRungZeroAnswersTheReviewBesideTheChecks(t *testing.T) {
 		g := newGateHarnessWith(t, stagesWorkflow(3, withAudit), func(g *gateHarness) { g.reviewDelay = 3 * time.Hour })
 		g.onSessions(pushed("s1", "c1"))
 		g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-		g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
+		g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
 		var reran []string
 		g.env.OnActivity(ActivityRerunChecks, mock.Anything, "t1", mock.Anything).Return(
 			func(ctx context.Context, taskID, sha string) (string, error) {
@@ -558,7 +558,7 @@ func TestStagesOneCaseAnswersTheReviewAndTheAuditBesideTheChecks(t *testing.T) {
 	g.tripCases = []int64{701, 701}
 	g.onSessions(pushed("s1", "c1"))
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c1").After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c1", mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
 	g.onGateSupervisor(GateDecision{Action: ActionEscalate, Diagnosis: "the model hangs", Recommendation: "look at the gateway"})
 	g.tripAfter(15*time.Minute, ActivityGateAudit, 1)
 	g.tripAfter(15*time.Minute, ActivityModelReview, 2)
@@ -587,7 +587,7 @@ func TestWorkflowKeepsAnotherCasesResolutionForItsOwnWait(t *testing.T) {
 	g.escalationIDs = []int64{601, 602}
 	g.onSessions(pushed("s4", "c4"))
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
 	g.onGateSupervisor(GateDecision{Action: ActionEscalate, Diagnosis: "the review model hangs", Recommendation: "look at the gateway"})
 	g.signalAfter(30*time.Minute, SignalCaseResolved, caseResolved(702, Resolution{Action: ActReverify}, 610))
 	extend := Resolution{Action: ActExtend, Args: map[string]any{"sessions": 1}, Note: "one more, then stop"}
@@ -653,7 +653,7 @@ func TestWorkflowBeforeCaseQueueWaitsForTheAnswerAgain(t *testing.T) {
 	g.escalationIDs = []int64{601, 602}
 	g.onSessions(pushed("s4", "c4"))
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
 	g.onGateSupervisor(GateDecision{Action: ActionEscalate, Diagnosis: "the review model hangs", Recommendation: "look at the gateway"})
 	g.signalAfter(30*time.Minute, SignalCaseResolved, caseResolved(702, Resolution{Action: ActReverify}, 610))
 	extend := Resolution{Action: ActExtend, Args: map[string]any{"sessions": 1}, Note: "one more, then stop"}
@@ -1294,8 +1294,8 @@ func TestWorkflowCloseWaitsForTheIssuesClose(t *testing.T) {
 		g.onSessions(pushed("s1", "c1"))
 		g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
 		var waits []string
-		g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(30 * time.Minute).Return(
-			func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+		g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(30 * time.Minute).Return(
+			func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 				waits = append(waits, sha)
 				return ChecksResult{State: ChecksSuccess}, nil
 			})
@@ -1334,13 +1334,13 @@ func TestWorkflowWaitChecksResolutionRunsTheChecksWaitAgain(t *testing.T) {
 	g.onSessions(pushed("s1", "c1"))
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
 	var waits []string
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(30 * time.Minute).Return(
-		func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(30 * time.Minute).Return(
+		func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 			waits = append(waits, sha)
 			return ChecksResult{State: ChecksSuccess}, nil
 		}).Once()
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(
-		func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 			waits = append(waits, sha)
 			return ChecksResult{State: ChecksSuccess}, nil
 		})
@@ -2109,8 +2109,8 @@ func TestBesideAskHeldByRungOneThroughTheRealFlow(t *testing.T) {
 		g.rungOne = true
 		g.onSessions(pushed("s1", "c1"), pushed("s2", "c2"))
 		g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-		g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c1").After(20*time.Minute).Return(ChecksResult{State: ChecksFailure, Findings: []string{"red 1"}}, nil)
-		g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c2").After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
+		g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c1", mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksFailure, Findings: []string{"red 1"}}, nil)
+		g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c2", mock.Anything).After(20*time.Minute).Return(ChecksResult{State: ChecksSuccess}, nil)
 		g.onGateSupervisor(GateDecision{Action: ActionEscalate, Diagnosis: "the model hangs", Recommendation: "look at the gateway"})
 		g.env.OnActivity(ActivityWithdrawQuestion, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 			func(ctx context.Context, taskID, reason string, comment int64, why string, caseID int64) (int64, error) {
@@ -2153,7 +2153,7 @@ func TestTheRunsEndEndsTheCaseOfABesideAskRungOneHolds(t *testing.T) {
 	g.rungOne = true
 	g.onSessions(pushed("s1", "c1"))
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9}, nil)
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c1").After(time.Hour).Return(ChecksResult{State: ChecksSuccess}, nil)
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", "c1", mock.Anything).After(time.Hour).Return(ChecksResult{State: ChecksSuccess}, nil)
 	g.onGateSupervisor(GateDecision{Action: ActionEscalate, Diagnosis: "the model hangs", Recommendation: "look at the gateway"})
 	g.tripAfter(15*time.Minute, ActivityModelReview, 1)
 	g.signalAfter(30*time.Minute, SignalPRClosed, TaskSignal{Author: "sebastian", PR: 9})

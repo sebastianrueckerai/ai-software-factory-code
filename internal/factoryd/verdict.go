@@ -2303,14 +2303,16 @@ func (r *Runner) runCriteriaGate(ctx context.Context, id string) {
 	if gateRan(runs, gateRerun) {
 		try.pr = 0
 	}
-	var head string
+	// checked is the commit whose checks hold for head: main's head carries
+	// the run of the commit it was tested as (TestedCommit)
+	var head, checked string
 	var err error
 	if try.pr != 0 {
 		var ref PullRequestRef
 		ref, err = r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, try.pr)
-		head = ref.HeadSHA
-	} else {
-		head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase)
+		head, checked = ref.HeadSHA, ref.HeadSHA
+	} else if head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase); err == nil {
+		checked, err = r.forgejo.TestedCommit(ctx, repo, head)
 	}
 	if err != nil {
 		log.Printf("plan %s: the criteria gate's head: %s", id, r.Scrub.String(err.Error()))
@@ -2327,7 +2329,7 @@ func (r *Runner) runCriteriaGate(ctx context.Context, id string) {
 	since := gatePendingSince(runs)
 	expired := !since.IsZero() && r.Clock().Sub(since) > v.ChecksBound(plan.Repository)
 	if !since.IsZero() && !expired {
-		checks, err := r.HeadChecks(ctx, integration.ID, head)
+		checks, err := r.HeadChecks(ctx, integration.ID, checked)
 		if err != nil {
 			log.Printf("plan %s: the criteria gate's checks: %s", id, r.Scrub.String(err.Error()))
 			return
@@ -2347,7 +2349,7 @@ func (r *Runner) runCriteriaGate(ctx context.Context, id string) {
 		gate = r.GateCriteria
 	}
 	r.runTry(rctx, try, head, func(gctx context.Context) error {
-		res, err := gate(gctx, integration.ID, try.pr, head, "")
+		res, err := gate(gctx, integration.ID, try.pr, head, checked)
 		if rows, rerr := r.store.CriteriaVerdicts(rctx, integration.ID); rerr != nil {
 			log.Printf("plan %s: the criteria gate's rows: %s", id, r.Scrub.String(rerr.Error()))
 		} else {

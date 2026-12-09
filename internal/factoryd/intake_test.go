@@ -1568,8 +1568,8 @@ func prClosedBodyBy(ref, headRepo, sender string, merged bool) []byte {
 	return b
 }
 
-// A synchronize of the task's pull request withdraws its open merge approval at once and
-// signals nothing. A push whose head names no task's pull request, or a task with no
+// A synchronize of the task's pull request (Forgejo's event pull_request_sync with the action
+// synchronized) withdraws its open merge approval at once and signals nothing. A push whose head names no task's pull request, or a task with no
 // merge approval pending, changes nothing.
 func TestIntakeSynchronizeWithdrawsTheMergeApproval(t *testing.T) {
 	in, store, _ := newTestIntake(t)
@@ -1581,12 +1581,12 @@ func TestIntakeSynchronizeWithdrawsTheMergeApproval(t *testing.T) {
 	}
 	head := "c2deadbeefc2deadbeefc2deadbeefc2deadbe"
 	body, _ := json.Marshal(map[string]any{
-		"action":       "synchronize",
+		"action":       "synchronized",
 		"pull_request": map[string]any{"number": 5, "head": map[string]any{"ref": "factory/t1", "sha": head, "repo": map[string]string{"full_name": "factory-agent/ai-software-factory-code"}}},
 		"repository":   map[string]any{"full_name": "sf/ai-software-factory-code"},
 		"sender":       map[string]string{"login": "sebastian"},
 	})
-	if rr := postWebhook(in, "pull_request", body, sign(webhookSecret, body)); rr.Code != http.StatusOK {
+	if rr := postWebhook(in, "pull_request_sync", body, sign(webhookSecret, body)); rr.Code != http.StatusOK {
 		t.Fatalf("status = %d", rr.Code)
 	}
 	a := store.approvals[0]
@@ -1603,13 +1603,13 @@ func TestIntakeSynchronizeWithdrawsTheMergeApproval(t *testing.T) {
 	// a second push with nothing pending is a no-op, and a head that names
 	// no task's pull request withdraws nothing
 	stray, _ := json.Marshal(map[string]any{
-		"action":       "synchronize",
+		"action":       "synchronized",
 		"pull_request": map[string]any{"number": 5, "head": map[string]any{"ref": "feature/x", "sha": head, "repo": map[string]string{"full_name": "factory-agent/ai-software-factory-code"}}},
 		"repository":   map[string]any{"full_name": "sf/ai-software-factory-code"},
 		"sender":       map[string]string{"login": "sebastian"},
 	})
 	for _, b := range [][]byte{body, stray} {
-		if rr := postWebhook(in, "pull_request", b, sign(webhookSecret, b)); rr.Code != http.StatusOK {
+		if rr := postWebhook(in, "pull_request_sync", b, sign(webhookSecret, b)); rr.Code != http.StatusOK {
 			t.Fatalf("status = %d", rr.Code)
 		}
 	}

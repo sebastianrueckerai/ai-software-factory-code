@@ -428,7 +428,13 @@ its number on the task; a commit whose `.forgejo`, `.gitea` or `.github`
 tree entry differs from the base's gets no PR, and an already open one is
 closed with the reason), `SetState in-review`, `WaitChecks` on the head commit's
 combined status, which Forgejo records on the base repository
-(bound `waits.checks`, default 50m). A task that fails (its issue closed,
+(bound `waits.checks`, default 50m). The wait follows the pull request: a
+head no check reported on within 5 minutes (Forgejo started no run) gets
+one empty commit (`RerunChecks`), and the stage goes on with that head;
+a second head with no run ends the card failed. A head that moved during
+the wait (anyone's push) is judged as a moved head: the stage goes on with
+it when its change set equals the one judged, else every gate runs again.
+A task that fails (its issue closed,
 its PR closed unmerged, the ladder exhausted) closes its open PR, found
 by number or, when none was recorded, by its branch on the fork, and
 then comments the reason on it once (the comment follows the close, so a

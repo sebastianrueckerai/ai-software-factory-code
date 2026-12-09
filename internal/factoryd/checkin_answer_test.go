@@ -371,8 +371,8 @@ func TestRollEndsOnTheHeldHeadsFindings(t *testing.T) {
 	g.branchHead = "r2"
 	var checked []string
 	g.env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, nil)
-	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(
-		func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+	g.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 			checked = append(checked, sha)
 			return ChecksResult{State: ChecksFailure, Findings: []string{"test red on " + sha}}, nil
 		})

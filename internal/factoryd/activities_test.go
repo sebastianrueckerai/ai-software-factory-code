@@ -163,7 +163,8 @@ func (f *prForgejo) srv(t *testing.T) *httptest.Server {
 			for _, parent := range parents {
 				list = append(list, map[string]string{"sha": parent})
 			}
-			json.NewEncoder(w).Encode(map[string]any{"parents": list, "commit": map[string]any{"committer": map[string]string{"email": cmp.Or(f.committers[sha], "factory-agent@factory.local")}}})
+			json.NewEncoder(w).Encode(map[string]any{"parents": list, "files": []map[string]string{{"filename": "main.go"}},
+				"commit": map[string]any{"committer": map[string]string{"email": cmp.Or(f.committers[sha], "factory-agent@factory.local")}}})
 		case r.Method == "GET" && strings.HasPrefix(p, "/pulls/main/"):
 			head := strings.TrimPrefix(p, "/pulls/main/")
 			if body, ok := f.byHead[head]; ok {
@@ -814,6 +815,51 @@ func TestWaitChecksMapsCombinedStatus(t *testing.T) {
 	}
 }
 
+// On a head that carries the project's test context, HeadChecks judges by
+// that status alone: an image job still running or red beside a green
+// check reads green, and a red check reads red. A head without it, such as
+// a pull request's, is judged by every context.
+func TestHeadChecksJudgesByTheTestContextAlone(t *testing.T) {
+	const test = "ci / check (push)"
+	check := func(state string) [4]string {
+		return [4]string{state, test, "/sf/repo/actions/runs/8/jobs/0", "tests " + state}
+	}
+	image := func(state string) [4]string { return [4]string{state, "ci / image (push)", "", "image " + state} }
+	fj := &prForgejo{
+		statusesBySHA: map[string][]string{
+			"pending-image": {statusBody("pending", check("success"), image("pending"))},
+			"red-image":     {statusBody("failure", check("success"), image("failure"))},
+			"red-check":     {statusBody("failure", check("failure"), image("success"))},
+			"pending-check": {statusBody("pending", check("pending"), image("success"))},
+			"pr-head":       {statusBody("failure", [4]string{"success", "pr / check (pull_request)", "", ""}, image("failure"))},
+		},
+		statuses: []string{statusBody("")},
+	}
+	r, _, _ := newActivityRunner(t, prTask, fj)
+	v := testPolicyVersion()
+	v.Projects = map[string]policy.ProjectConfig{"repo": {Repository: prTask.Repository, Chain: policy.ChainConfig{TestContext: test}}}
+	r.cfg.Policy = func() policy.Version { return v }
+	for sha, want := range map[string]struct {
+		state    ChecksState
+		findings []string
+	}{
+		"pending-image": {ChecksSuccess, nil},
+		"red-image":     {ChecksSuccess, nil},
+		"red-check":     {ChecksFailure, []string{`check "ci / check (push)": failure — tests failure (/sf/repo/actions/runs/8/jobs/0)`}},
+		"pending-check": {ChecksPending, []string{`check "ci / check (push)" is still pending on pending-check (tests pending)`}},
+		"pr-head":       {ChecksFailure, []string{`check "ci / image (push)": failure — image failure ()`}},
+	} {
+		var res ChecksResult
+		val, err := execActivity(t, r, ActivityHeadChecks, "t1", sha)
+		if err != nil || val.Get(&res) != nil {
+			t.Fatalf("%s: %v", sha, err)
+		}
+		if res.State != want.state || !slices.Equal(res.Findings, want.findings) {
+			t.Errorf("%s = %s %q, want %s %q", sha, res.State, res.Findings, want.state, want.findings)
+		}
+	}
+}
+
 // HeadChecks reads the head's combined status once, without polling.
 // Green passes, a failure names its failing check, and unsettled checks answer pending.
 func TestHeadChecksReadsTheHeadOnce(t *testing.T) {
@@ -1241,6 +1287,43 @@ func TestWaitChecksTimesOutWhilePending(t *testing.T) {
 			t.Fatalf("%s: polls = %d, want it to keep polling until the timeout", name, fj.polls)
 		}
 		startedWithin(t, objects, "checks", from)
+	}
+}
+
+// The checks stage's wait (follow) ends at a head no check reported on
+// within checksNoRunAfter, and at once when the pull request's head is no
+// longer the head it waits on, naming the new head. A head with a status
+// waits on, and the wait without follow keeps waiting on a head with none.
+func TestWaitChecksFollowsAHeadWithNoRunAndAMovedHead(t *testing.T) {
+	prev := checksNoRunAfter
+	checksNoRunAfter = 50 * time.Millisecond
+	t.Cleanup(func() { checksNoRunAfter = prev })
+	pull := func(head string) string {
+		return `{"number":12,"state":"open","merged":false,"html_url":"u12","head":{"ref":"factory/t1","sha":"` + head + `","repo":{"full_name":"factory-agent/repo"}}}`
+	}
+	for name, tc := range map[string]struct {
+		head   string
+		status string
+		follow bool
+		want   ChecksResult
+	}{
+		"no run":              {"c1", statusBody(""), true, ChecksResult{State: ChecksNoRun}},
+		"moved":               {"c2", statusBody("pending", [4]string{"pending", "pr / check", "", ""}), true, ChecksResult{State: ChecksMoved, Head: "c2"}},
+		"moved, red":          {"c2", statusBody("failure", [4]string{"failure", "pr / check", "", "red"}), true, ChecksResult{State: ChecksMoved, Head: "c2"}},
+		"a run, still going":  {"c1", statusBody("pending", [4]string{"pending", "pr / check", "", ""}), true, ChecksResult{State: ChecksTimeout}},
+		"no run, not follows": {"c1", statusBody(""), false, ChecksResult{State: ChecksTimeout}},
+	} {
+		fj := &prForgejo{statuses: []string{tc.status}, pulls: map[int64]string{12: pull(tc.head)}}
+		r, _, _ := newActivityRunner(t, withPR(prTask, 12), fj)
+		r.checksMargin = 10*time.Minute - 400*time.Millisecond
+		var res ChecksResult
+		val, err := execActivity(t, r, ActivityWaitChecks, "t1", "c1", tc.follow)
+		if err != nil || val.Get(&res) != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if res.State != tc.want.State || res.Head != tc.want.Head {
+			t.Errorf("%s: result %+v, want %+v", name, res, tc.want)
+		}
 	}
 }
 

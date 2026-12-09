@@ -1455,7 +1455,7 @@ func TestACarriedTestMissingOnMainAsksNoProofGap(t *testing.T) {
 		Cards: []PlanCard{{Key: "foundation", Role: RoleFeature, Title: "f"}, {Key: "integration", Role: RoleIntegration, Title: "t"}}})
 	sweep(ctx, r)
 	r.CriteriaPass(ctx)
-	if !slices.Equal(*calls, []string{"t-int#0@m1:"}) {
+	if !slices.Equal(*calls, []string{"t-int#0@m1:m1"}) {
 		t.Fatalf("gate calls %v, want the one run on main's head", *calls)
 	}
 	pending, _ := s.ApprovalRequests(ctx, "pending")

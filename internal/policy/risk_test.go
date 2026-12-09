@@ -195,7 +195,7 @@ const infraRisk = `risk:
     - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
     - {class: migration, paths: ["**/migrations/**", "internal/policy/schema.sql"]}
     - {class: runner, paths: ["check", "scripts/pg-test.sh"]}
-    - {class: policy, paths: ["factory/**"]}
+    - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc"]}
     - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
     - class: high
       paths: ["k8s/**", "deploy/**", "**/Dockerfile*",
@@ -206,7 +206,7 @@ const infraRisk = `risk:
         "**/pyproject.toml", "**/requirements*.txt", "**/requirements/*.txt", "**/poetry.lock", "**/uv.lock", "**/Pipfile", "**/Pipfile.lock",
         "**/Gemfile", "**/Gemfile.lock", "**/pom.xml", "**/build.gradle*", "**/settings.gradle*", "**/gradle.lockfile",
         "**/*.csproj", "**/packages.lock.json", "**/Directory.Packages.props", "**/composer.json", "**/composer.lock",
-        "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc", "**/CODEOWNERS",
+        "**/CODEOWNERS",
         ".*/**"]
   default: normal
   large_lines: 1000
@@ -237,8 +237,9 @@ func TestInfraRiskIsTheCopy(t *testing.T) {
 	}
 }
 
-// Manifests, lockfiles, agent instruction files, CODEOWNERS, Dockerfiles and root dot paths are
-// class high. The root's check and scripts/pg-test.sh are class runner, and the same names deeper down are not.
+// Manifests, lockfiles, CODEOWNERS, Dockerfiles and root dot paths are class high. Agent instruction
+// files are class policy, which waits for a human. The root's check and scripts/pg-test.sh are class
+// runner, and the same names deeper down are not.
 func TestClassifyProtectedFilesHigh(t *testing.T) {
 	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
 	d, err := Parse([]byte(base + infraRisk + rest))
@@ -254,7 +255,7 @@ func TestClassifyProtectedFilesHigh(t *testing.T) {
 		"composer.json", "composer.lock",
 		"bun.lock", "web/bun.lockb", "Pipfile", "svc/Pipfile.lock", "requirements/base.txt", "settings.gradle", "settings.gradle.kts", "gradle.lockfile",
 		"src/App/App.csproj", "packages.lock.json", "Directory.Packages.props",
-		"AGENTS.md", "docs/AGENTS.md", "CLAUDE.md", "opencode.json", "opencode.jsonc", ".opencode/agent/review.md",
+		".opencode/agent/review.md",
 		"CODEOWNERS", "docs/CODEOWNERS",
 		".husky/pre-commit", ".vscode/settings.json", ".devcontainer/devcontainer.json", ".config/x/y.toml",
 		".gitignore", ".golangci.yml",
@@ -267,6 +268,12 @@ func TestClassifyProtectedFilesHigh(t *testing.T) {
 	for p, want := range map[string]string{
 		".forgejo/workflows/pr.yml":  "forbidden",
 		".github/CODEOWNERS":         "forbidden",
+		"AGENTS.md":                  "policy",
+		"docs/AGENTS.md":             "policy",
+		"CLAUDE.md":                  "policy",
+		".claude/CLAUDE.md":          "policy",
+		"opencode.json":              "policy",
+		"web/opencode.jsonc":         "policy",
 		"db/migrations/0001.sql":     "migration",
 		"internal/x/main.go":         "normal",
 		"docs/.hidden/x.md":          "normal",

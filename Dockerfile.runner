@@ -49,12 +49,6 @@ LABEL org.opencontainers.image.source=https://git.aisoftwarefactory.world/sf/ai-
 # pre-installed so the job itself never has to reach past the egress
 # allowlist for tooling.
 ARG FORGEJO_RUNNER_VERSION
-# roadmap 232: the warm-cache go build below runs on the commit's clock, not
-# the build clock (ci.yml passes --build-arg SOURCE_DATE_EPOCH=<commit time>).
-# A build that passes none, pr.yml's image check or the nightly, dates the
-# warm step at 0: its touch and cache rewrite need a number.
-ARG SOURCE_DATE_EPOCH=0
-
 ARG DEBIAN_SNAPSHOT=20261122T000000Z
 ARG POSTGRESQL_VERSION=17.12-1.pgdg12+1
 ARG LIBPQ_VERSION=18.7-1.pgdg12+2
@@ -96,7 +90,6 @@ RUN chmod 0644 /etc/apt/keyrings/pgdg.asc \
            postgresql-17=${POSTGRESQL_VERSION} postgresql-client-17=${POSTGRESQL_VERSION} libpq5=${LIBPQ_VERSION} \
            postgresql-common=${POSTGRESQL_COMMON_VERSION} postgresql-client-common=${POSTGRESQL_COMMON_VERSION} \
       && rm -rf /var/lib/apt/lists/* \
-      && useradd -m -u 1000 -s /bin/bash runner \
       && rm /etc/ssl/certs/ssl-cert-snakeoil.pem /etc/ssl/private/ssl-cert-snakeoil.key /var/cache/ldconfig/aux-cache \
            /var/log/alternatives.log /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log
 
@@ -137,57 +130,21 @@ COPY --from=downloads /osv-scanner /usr/local/bin/osv-scanner
 RUN --mount=type=bind,from=downloads,source=/gosec.tar.gz,target=/tmp/gosec.tar.gz \
       tar -xzf /tmp/gosec.tar.gz -C /usr/local/bin gosec
 
+# The commit's clock (ci.yml passes --build-arg SOURCE_DATE_EPOCH=<commit
+# time>) changes on every commit, so it comes after the apt and tool layers
+# and leaves them cached. It dates useradd's /etc/shadow entry; a build that
+# passes none, pr.yml's image check or the nightly, dates it at 0.
+ARG SOURCE_DATE_EPOCH=0
+RUN useradd -m -u 1000 -s /bin/bash runner
 ENV PATH=/usr/local/go/bin:/home/runner/go/bin:$PATH \
     HOME=/home/runner \
-    GOPATH=/home/runner/go \
-    SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH
+    GOPATH=/home/runner/go
 USER 1000:1000
 WORKDIR /workspace
 # Go telemetry off before the first go call: its counter files carry the
 # build's date, and `go telemetry off` would date its mode file too; an
 # undated "off" is the same mode.
 RUN mkdir -p "$HOME/.config/go/telemetry" && printf off > "$HOME/.config/go/telemetry/mode" && /usr/local/go/bin/go version
-
-# The module cache and a warm build cache for the pull-request jobs
-# (roadmap 222, item 3), in Go's default places for the runner user: a
-# job compiles only what its pull request changed. main CI rebuilds this
-# image on every push and the roll pins it, so the cache trails main by
-# one roll at most. The module cache is the store's go-modules tarball
-# of this go.sum (roadmap 203, step 2), in the GOPROXY file layout
-# scripts/upstream-files uploads: GOPROXY=off leaves no fallback, so a
-# missing or wrong store copy fails the build and go.sum stays the
-# content pin, and GOFLAGS=-mod=mod keeps the download a read of the
-# cache, not a rewrite of go.mod. The module, its package trees and the
-# root package with the lists it compiles in are bind-mounted, so a
-# change outside them (k8s/, docs) keeps this layer:
-# image-inputs.txt's runner line names the same paths. Go keys its index of each
-# package by the files' mtimes, and a checkout dates them by its own
-# clock: the build reads a copy dated at the commit's time and removes
-# it, so no layer holds the source.
-# Each action entry (*-a) ends in the time it was written, in a 20-wide
-# field, and trim.txt holds the last trim's time: both take the commit's
-# clock. Go reads an entry's time only to expire cached test results after
-# `go clean -testcache`, and -count=1 caches none.
-RUN --mount=type=bind,source=go.mod,target=/tmp/warm/go.mod --mount=type=bind,source=go.sum,target=/tmp/warm/go.sum \
-      cd /tmp/warm && sum=$(sha256sum go.sum | awk '{print $1}') \
-      && curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 20 --max-time 300 -o /tmp/go-modules.tar.gz "https://git.aisoftwarefactory.world/api/packages/upstream/generic/go-modules/$sum/go-modules.tar.gz" \
-      && mkdir -p "$(go env GOMODCACHE)/cache/download" \
-      && tar -C "$(go env GOMODCACHE)/cache/download" -xzf /tmp/go-modules.tar.gz \
-      && rm /tmp/go-modules.tar.gz \
-      && GOPROXY=off GOFLAGS=-mod=mod go mod download
-RUN --mount=type=bind,source=go.mod,target=/tmp/src/go.mod --mount=type=bind,source=go.sum,target=/tmp/src/go.sum \
-      --mount=type=bind,source=cmd,target=/tmp/src/cmd --mount=type=bind,source=internal,target=/tmp/src/internal \
-      --mount=type=bind,source=acceptance,target=/tmp/src/acceptance --mount=type=bind,source=scripts,target=/tmp/src/scripts \
-      --mount=type=bind,source=proofs,target=/tmp/src/proofs \
-      --mount=type=bind,source=pins.go,target=/tmp/src/pins.go --mount=type=bind,source=upstream-files.txt,target=/tmp/src/upstream-files.txt \
-      --mount=type=bind,source=upstream-images.txt,target=/tmp/src/upstream-images.txt \
-      export GOPROXY=off GOFLAGS=-mod=mod \
-      && cp -r /tmp/src /tmp/warm && find /tmp/warm -type f -exec touch -d "@$SOURCE_DATE_EPOCH" {} + \
-      && cd /tmp/warm && go build -trimpath -buildvcs=false ./... && go vet ./... && go test -count=1 -run '^$' ./... \
-      && cd / && rm -r /tmp/warm \
-      && cache=$(go env GOCACHE) \
-      && find "$cache" -name '*-a' -exec sed -i -E "s/.{20}\$/$(printf '%20d' "${SOURCE_DATE_EPOCH}000000000")/" {} + \
-      && printf %s "$SOURCE_DATE_EPOCH" > "$cache/trim.txt"
 # The jobs' Go fetches: the factory's module proxy (infra
 # k8s/platform/athens) and its sumdb, so a job never reaches
 # proxy.golang.org, sum.golang.org or storage.googleapis.com.

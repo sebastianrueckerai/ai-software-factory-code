@@ -48,7 +48,11 @@ jobs:
     # 60-minute deadline, so the log says the job ran out of time.
     timeout-minutes: 55
     steps:
+      # the whole history: the steps below diff from the branch point
+      # with the base, which a shallow clone lacks
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: gofmt names the files it would change
         run: |
           files=$(gofmt -l .)
@@ -75,8 +79,7 @@ jobs:
           set -euo pipefail
           base=${{ github.event.pull_request.base.sha }}
           script=$(mktemp)
-          # checkout is shallow (HEAD only); fetch just the one base commit to diff against.
-          if git fetch -q --depth=1 origin "$base" && git show "$base:scripts/affected-packages.sh" >"$script"; then
+          if git show "$base:scripts/affected-packages.sh" >"$script"; then
             pkgs=$(bash "$script" "$base")
           else
             echo "cannot read the base's selection: full suite"
@@ -94,9 +97,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       # No race detector and packages in parallel on a pull request
       # (roadmap 222, item 3): each test package has its own database
-      # (internal/schema/schematest), and the runner image carries the
-      # module cache and a warm build cache (Dockerfile.runner). main and
-      # the nightly run keep -race over the whole suite.
+      # (internal/schema/schematest). main and the nightly run keep -race
+      # over the whole suite.
       - name: test the affected packages
         if: always()
         run: scripts/pg-test.sh go test -timeout 30m ${{ steps.select.outputs.pkgs || './...' }}
@@ -123,13 +125,11 @@ jobs:
         run: |
           set -euo pipefail
           base=${{ github.event.pull_request.base.sha }}
-          git fetch -q --depth=1 origin "$base"
-          if git diff --quiet "$base" HEAD -- internal/schema/migrations internal/policy/schema.sql; then
+          if git diff --quiet "$(git merge-base "$base" HEAD)" HEAD -- internal/schema/migrations internal/policy/schema.sql; then
             echo "this pull request changes no migration and not the policy schema"; exit 0
           fi
           rolled=$(git show "$base:k8s/factoryd.yaml" | sed -n '/name: FACTORY_COMMIT/{n;s/.*value: "\([0-9a-f]\{40\}\)"/\1/p}')
           if [ -z "$rolled" ]; then echo "k8s/factoryd.yaml at $base names no FACTORY_COMMIT"; exit 1; fi
-          git fetch -q --depth=1 origin "$rolled"
           work=$(mktemp -d)
           git archive "$rolled" | tar -x -C "$work"
           added=""
@@ -194,20 +194,21 @@ jobs:
     #   Dockerfile.sandbox  COPY go.mod go.sum ./ ; COPY cmd/ cmd/ ; COPY internal/ internal/ ;
     #                       COPY opencode-plugin/package.json opencode-plugin/package-lock.json ./ ;
     #                       COPY opencode-plugin/plugins/ plugins/ ; COPY internal/prompts/tools/ tool-text/
-    #   Dockerfile.runner   COPY go.mod go.sum ./ ; its warm step bind-mounts the whole context
+    #   Dockerfile.runner   nothing from the context
     runs-on: pr-untrusted
     outputs:
       images: ${{ steps.select.outputs.images }}
     steps:
+      # the whole history, for the branch point with the base
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: select images to build
         id: select
         run: |
           set -euo pipefail
           base=${{ github.event.pull_request.base.sha }}
-          # checkout is shallow (HEAD only); fetch just the one base commit to diff against.
-          git fetch -q --depth=1 origin "$base"
-          changed=$(git diff --name-only "$base" HEAD)
+          changed=$(git diff --name-only "$(git merge-base "$base" HEAD)" HEAD)
           echo "changed files:"
           echo "$changed"
 
@@ -221,7 +222,7 @@ jobs:
             case "$df" in
               Dockerfile) inputs="go.mod go.sum" ;;
               Dockerfile.sandbox) inputs="go.mod go.sum opencode-plugin/" ;;
-              Dockerfile.runner) inputs="go.mod go.sum" ;;
+              Dockerfile.runner) inputs="" ;;
               *) echo "no input map for $df" >&2; exit 1 ;;
             esac
             build=0

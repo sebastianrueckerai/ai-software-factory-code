@@ -820,27 +820,23 @@ func TestRollerSuspendsFluxForACardThatMergesBetweenItsReads(t *testing.T) {
 // images not yet.
 const commitC3 = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
 
-// fluxOnlyRoller is the rig of a commit that goes live through Flux alone
-// (kind "only k8s": only k8s/ changed; "no image": no image changed) while
+// fluxOnlyRoller is the rig of a commit that goes live through Flux alone,
+// changing no image, while
 // plan #40's card t-c1 holds a merge queue entry: c2 (run 62) has its
 // images green, c3 (run 63) is main's head, c1 (run 61) the commit Flux
 // applied.
-func fluxOnlyRoller(t *testing.T, kind string) (*Roller, *rollForgejo, *fakeStore, *fakeFluxSwitch) {
+func fluxOnlyRoller(t *testing.T) (*Roller, *rollForgejo, *fakeStore, *fakeFluxSwitch) {
 	t.Helper()
 	statuses := imageGreen(commitC2)
 	statuses[commitC3] = []map[string]string{{"status": "success", "context": testContext, "target_url": "https://git.example"}}
 	f := &rollForgejo{runs: []map[string]any{pushRun(63, commitC3, "running"), pushRun(62, commitC2, "success"), pushRun(61, commitC1, "success")},
-		statuses: statuses}
-	if kind == "only k8s" {
-		f.touched = map[string][]string{commitC2: {"k8s/factoryd.yaml"}}
-	} else {
-		f.files = map[string]map[string]string{codeRepo + "@main": mainPins()}
-		f.registry = registryOf(map[string]string{
+		statuses: statuses,
+		files:    map[string]map[string]string{codeRepo + "@main": mainPins()},
+		registry: registryOf(map[string]string{
 			"sf/factory-gateway/manifests/c2c2c2c": imageIndex(gwOld, "sha256:b1"),
 			"sf/opencode-worker/manifests/c2c2c2c": workerRebuilt,
 			"sf/ci-runner/manifests/c2c2c2c":       runnerRebuilt2,
-		}, gwOldIdx, workerOldIdx, runnerIdx)
-	}
+		}, gwOldIdx, workerOldIdx, runnerIdx)}
 	roller, store, _ := newTestRoller(t, f)
 	store.tasks["t-plan"] = Task{ID: "t-plan", IssueNumber: 40, Repository: codeRepo, Track: "plan"}
 	store.tasks["t-c1"] = Task{ID: "t-c1", Source: SourcePlan, Parent: "t-plan", PlanKey: "a", Repository: codeRepo, Status: "in-review"}
@@ -874,90 +870,88 @@ func TestRollerHoldsFluxResumedUntilItAppliedACommitLiveThroughFluxAlone(t *test
 			t.Fatalf("rolls %+v, reported %q; want c2 judged live once", store.rolls, f.reported)
 		}
 	}
-	for _, kind := range []string{"only k8s", "no image"} {
-		t.Run(kind+", applied", func(t *testing.T) {
-			roller, f, store, flux := fluxOnlyRoller(t, kind)
-			poll(t, roller)
-			unjudged(t, f, store, flux, false, 2)
-			poll(t, roller)
-			unjudged(t, f, store, flux, false, 2)
+	t.Run("applied", func(t *testing.T) {
+		roller, f, store, flux := fluxOnlyRoller(t)
+		poll(t, roller)
+		unjudged(t, f, store, flux, false, 2)
+		poll(t, roller)
+		unjudged(t, f, store, flux, false, 2)
 
-			flux.applied = "main@sha1:" + commitC2
-			poll(t, roller)
-			judged(t, f, store)
-			if !flux.suspended || flux.changes != 3 {
-				t.Fatalf("suspended %v, changes %d; want suspended again for the queued card", flux.suspended, flux.changes)
-			}
-			poll(t, roller)
-			judged(t, f, store)
-			if !flux.suspended || flux.changes != 3 {
-				t.Fatalf("poll 4: suspended %v, changes %d; want suspended", flux.suspended, flux.changes)
-			}
-		})
-		t.Run(kind+", a newer commit applied", func(t *testing.T) {
-			roller, f, store, flux := fluxOnlyRoller(t, kind)
-			poll(t, roller)
-			unjudged(t, f, store, flux, false, 2)
-			flux.applied = "main@sha1:" + commitC3
-			poll(t, roller)
-			judged(t, f, store)
-			if !flux.suspended {
-				t.Fatal("resumed once Flux applied c3, want suspended for the queued card")
-			}
-		})
-		t.Run(kind+", a plan opens", func(t *testing.T) {
-			roller, f, store, flux := fluxOnlyRoller(t, kind)
+		flux.applied = "main@sha1:" + commitC2
+		poll(t, roller)
+		judged(t, f, store)
+		if !flux.suspended || flux.changes != 3 {
+			t.Fatalf("suspended %v, changes %d; want suspended again for the queued card", flux.suspended, flux.changes)
+		}
+		poll(t, roller)
+		judged(t, f, store)
+		if !flux.suspended || flux.changes != 3 {
+			t.Fatalf("poll 4: suspended %v, changes %d; want suspended", flux.suspended, flux.changes)
+		}
+	})
+	t.Run("a newer commit applied", func(t *testing.T) {
+		roller, f, store, flux := fluxOnlyRoller(t)
+		poll(t, roller)
+		unjudged(t, f, store, flux, false, 2)
+		flux.applied = "main@sha1:" + commitC3
+		poll(t, roller)
+		judged(t, f, store)
+		if !flux.suspended {
+			t.Fatal("resumed once Flux applied c3, want suspended for the queued card")
+		}
+	})
+	t.Run("a plan opens", func(t *testing.T) {
+		roller, f, store, flux := fluxOnlyRoller(t)
+		poll(t, roller)
+		unjudged(t, f, store, flux, false, 2)
+		openPlan(store)
+		poll(t, roller)
+		unjudged(t, f, store, flux, true, 3)
+
+		store.closed["t-plan"] = time.Now()
+		poll(t, roller)
+		if flux.suspended || len(store.rolls) != 1 || store.rolls[0].SHA != commitC2 || store.rolls[0].State != RollSkipped {
+			t.Fatalf("suspended %v, rolls %+v; want c2 judged live after the hold, Flux resumed", flux.suspended, store.rolls)
+		}
+	})
+	for name, fail := range map[string]func(*Roller, *rollForgejo, *fakeStore){
+		"the run read": func(_ *Roller, f *rollForgejo, _ *fakeStore) { f.runsDown = true },
+		"main's state": func(r *Roller, f *rollForgejo, s *fakeStore) {
+			f.runs[0]["status"] = "success" // main's state reads the pause of a finished head
+			r.Store = &pauseReadFails{s}
+		},
+	} {
+		t.Run("a plan opens while "+name+" fails", func(t *testing.T) {
+			roller, f, store, flux := fluxOnlyRoller(t)
 			poll(t, roller)
 			unjudged(t, f, store, flux, false, 2)
 			openPlan(store)
-			poll(t, roller)
-			unjudged(t, f, store, flux, true, 3)
-
-			store.closed["t-plan"] = time.Now()
-			poll(t, roller)
-			if flux.suspended || len(store.rolls) != 1 || store.rolls[0].SHA != commitC2 || store.rolls[0].State != RollSkipped {
-				t.Fatalf("suspended %v, rolls %+v; want c2 judged live after the hold, Flux resumed", flux.suspended, store.rolls)
-			}
-		})
-		for name, fail := range map[string]func(*Roller, *rollForgejo, *fakeStore){
-			"the run read": func(_ *Roller, f *rollForgejo, _ *fakeStore) { f.runsDown = true },
-			"main's state": func(r *Roller, f *rollForgejo, s *fakeStore) {
-				f.runs[0]["status"] = "success" // main's state reads the pause of a finished head
-				r.Store = &pauseReadFails{s}
-			},
-		} {
-			t.Run(kind+", a plan opens while "+name+" fails", func(t *testing.T) {
-				roller, f, store, flux := fluxOnlyRoller(t, kind)
-				poll(t, roller)
-				unjudged(t, f, store, flux, false, 2)
-				openPlan(store)
-				fail(roller, f, store)
-				for range 2 {
-					if err := roller.poll(ctx); err == nil {
-						t.Fatal("poll: nil, want the failure")
-					}
+			fail(roller, f, store)
+			for range 2 {
+				if err := roller.poll(ctx); err == nil {
+					t.Fatal("poll: nil, want the failure")
 				}
-				unjudged(t, f, store, flux, true, 3)
-			})
-		}
-		t.Run(kind+", a restart", func(t *testing.T) {
-			roller, f, store, flux := fluxOnlyRoller(t, kind)
-			poll(t, roller)
-			unjudged(t, f, store, flux, false, 2)
-			fresh := &Roller{Forgejo: roller.Forgejo, Registry: roller.Registry, SigningKey: roller.SigningKey, Store: roller.Store,
-				Workflows: roller.Workflows, Repo: roller.Repo, Token: roller.Token, Budget: roller.Budget, Scrub: roller.Scrub, Flux: roller.Flux}
-			poll(t, fresh)
-			unjudged(t, f, store, flux, false, 4)
-		})
-		t.Run(kind+", its resume refused", func(t *testing.T) {
-			roller, f, store, flux := fluxOnlyRoller(t, kind)
-			flux.resumeErr = fmt.Errorf("%w: PATCH x: refused", ErrForbidden)
-			if err := roller.poll(ctx); !errors.Is(err, flux.resumeErr) {
-				t.Fatalf("poll: %v, want the resume's error", err)
 			}
-			unjudged(t, f, store, flux, true, 1)
+			unjudged(t, f, store, flux, true, 3)
 		})
 	}
+	t.Run("a restart", func(t *testing.T) {
+		roller, f, store, flux := fluxOnlyRoller(t)
+		poll(t, roller)
+		unjudged(t, f, store, flux, false, 2)
+		fresh := &Roller{Forgejo: roller.Forgejo, Registry: roller.Registry, SigningKey: roller.SigningKey, Store: roller.Store,
+			Workflows: roller.Workflows, Repo: roller.Repo, Token: roller.Token, Budget: roller.Budget, Scrub: roller.Scrub, Flux: roller.Flux}
+		poll(t, fresh)
+		unjudged(t, f, store, flux, false, 4)
+	})
+	t.Run("its resume refused", func(t *testing.T) {
+		roller, f, store, flux := fluxOnlyRoller(t)
+		flux.resumeErr = fmt.Errorf("%w: PATCH x: refused", ErrForbidden)
+		if err := roller.poll(ctx); !errors.Is(err, flux.resumeErr) {
+			t.Fatalf("poll: %v, want the resume's error", err)
+		}
+		unjudged(t, f, store, flux, true, 1)
+	})
 }
 
 // A plan's name is text an agent wrote, and the hold's reason carries it to

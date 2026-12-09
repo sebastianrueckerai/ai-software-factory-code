@@ -1943,7 +1943,7 @@ func TestPlanCloseJudgesOffMainRowsOnMain(t *testing.T) {
 			}
 			r.CriteriaGatePass(ctx)
 			r.CriteriaPass(ctx)
-			if !slices.Equal(*calls, []string{"t-int#0@m1:"}) {
+			if !slices.Equal(*calls, []string{"t-int#0@m1:m1"}) {
 				t.Fatalf("gate calls %v, want one on main's head", *calls)
 			}
 			if got := fmt.Sprint(timelineStep(t, r.timeline.Objects.(*fakeObjectStore), "t-plan", "criteria_rows_withdrawn")["criteria"]); got != c.withdrawn {
@@ -2085,7 +2085,7 @@ func TestCloseHeldPlanTakesNoMetFromARunMainNoLongerHolds(t *testing.T) {
 					t.Fatalf("pending %+v, want the gap ask on c3", pending)
 				}
 			}
-			if !slices.Equal(*calls, []string{"t-int#9@h9:"}) || closeRows(s) != 0 {
+			if !slices.Equal(*calls, []string{"t-int#9@h9:h9"}) || closeRows(s) != 0 {
 				t.Fatalf("calls %v, closes %d; want the one run on pull request 9 and the plan open", *calls, closeRows(s))
 			}
 			gateRunsAt(s, time.Date(2026, 10, 2, 11, 0, 0, 0, time.UTC), time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC))
@@ -2128,7 +2128,7 @@ func TestARevertMarkedAfterTheRunMakesTheGateDueOnMain(t *testing.T) {
 	}
 	r.CriteriaGatePass(ctx)
 	r.CriteriaPass(ctx)
-	if !slices.Equal(*calls, []string{"t-int#9@h9:", "t-int#0@m1:"}) {
+	if !slices.Equal(*calls, []string{"t-int#9@h9:h9", "t-int#0@m1:m1"}) {
 		t.Fatalf("gate calls %v, want the run on pull request 9, then one on main's head", *calls)
 	}
 	if got := fmt.Sprint(timelineStep(t, r.timeline.Objects.(*fakeObjectStore), "t-plan", "criteria_rows_withdrawn")["criteria"]); got != "[c1 c3]" {
@@ -2151,10 +2151,10 @@ func TestPlanGateCountsRowsOnlyForTheHeadThatMerged(t *testing.T) {
 		calls            []string
 		closes           int
 	}{
-		{"main moved under the merge ask", "h2", MergeUser, true, []string{"t-int#0@m1:"}, 0},
+		{"main moved under the merge ask", "h2", MergeUser, true, []string{"t-int#0@m1:m1"}, 0},
 		{"merged at the judged head", "h1", MergeUser, false, nil, 1},
-		{"a human merged another head", "h3", "sebastian", false, []string{"t-int#0@m1:"}, 0},
-		{"the gate read another head's checks", "", MergeUser, false, []string{"t-int#0@m1:"}, 0},
+		{"a human merged another head", "h3", "sebastian", false, []string{"t-int#0@m1:m1"}, 0},
+		{"the gate read another head's checks", "", MergeUser, false, []string{"t-int#0@m1:m1"}, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, s, calls := mainGatePlan(t, nil, func(*fakeStore) {}, func(_ int, s *fakeStore, taskID string) (CriteriaResult, error) {
@@ -2906,13 +2906,13 @@ func TestPlanCloseRunsTheGateAtMainWhenTheIntegrationCardPushedNothing(t *testin
 		closes int
 		asks   int
 	}{
-		{"closed, no pull request", integrationAs("closed", 0, ""), []string{"t-int#0@m1:"}, 0, 1, 0},
-		{"closed, its pull request unmerged", integrationAs("closed", 2085, ""), []string{"t-int#0@m1:"}, 0, 1, 0},
-		{"done, no pull request", integrationAs("done", 0, ""), []string{"t-int#0@m1:"}, 0, 1, 0},
-		{"failed into a done successor", failedIntoDone, []string{"t-int#0@m1:"}, 0, 1, 0},
-		{"done, its pull request merged", integrationAs("done", 9, "abc"), []string{"t-int#9@h9:"}, 9, 1, 0},
+		{"closed, no pull request", integrationAs("closed", 0, ""), []string{"t-int#0@m1:m1"}, 0, 1, 0},
+		{"closed, its pull request unmerged", integrationAs("closed", 2085, ""), []string{"t-int#0@m1:m1"}, 0, 1, 0},
+		{"done, no pull request", integrationAs("done", 0, ""), []string{"t-int#0@m1:m1"}, 0, 1, 0},
+		{"failed into a done successor", failedIntoDone, []string{"t-int#0@m1:m1"}, 0, 1, 0},
+		{"done, its pull request merged", integrationAs("done", 9, "abc"), []string{"t-int#9@h9:h9"}, 9, 1, 0},
 		{"running", integrationAs("running", 0, ""), nil, 0, 0, 0},
-		{"failed, no successor", integrationAs("failed", 0, ""), []string{"t-int#0@m1:"}, 0, 1, 0},
+		{"failed, no successor", integrationAs("failed", 0, ""), []string{"t-int#0@m1:m1"}, 0, 1, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, s, calls := mainGatePlan(t, nil, c.card, func(_ int, s *fakeStore, taskID string) (CriteriaResult, error) {
@@ -2963,7 +2963,7 @@ func TestCriteriaGateAtMainKeepsTheAttempts(t *testing.T) {
 		t0 := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 		r.now = func() time.Time { return t0 }
 		sweep(ctx, r)
-		if !slices.Equal(*calls, []string{"t-int#0@m1:"}) || !slices.Equal(gateOutcomes(s), []string{"pending#1"}) {
+		if !slices.Equal(*calls, []string{"t-int#0@m1:m1"}) || !slices.Equal(gateOutcomes(s), []string{"pending#1"}) {
 			t.Fatalf("first pass: calls %v, outcomes %v; want one run on m1 and one pending record", *calls, gateOutcomes(s))
 		}
 		sweep(ctx, r)

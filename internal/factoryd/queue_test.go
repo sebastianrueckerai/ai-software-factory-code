@@ -167,7 +167,7 @@ func newQueueHarness(t *testing.T, queue string, checks func(sha string) ChecksR
 		return nil
 	})
 	env.OnActivity(ActivityOpenPullRequest, mock.Anything, "t1", mock.Anything).Return(PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, nil)
-	env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).After(q.checksDelay).Return(func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+	env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).After(q.checksDelay).Return(func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 		q.mu.Lock()
 		defer q.mu.Unlock()
 		q.checks = append(q.checks, sha)

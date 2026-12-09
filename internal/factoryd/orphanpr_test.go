@@ -177,8 +177,8 @@ func TestWorkflowSkipsOpenPullRequestWhenPRSet(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.state = RunState{Status: "queued", FactoryPR: true, PR: PullRequest{Number: 9, URL: "https://git.example/sf/repo/pulls/9"}, Head: "c7"}
 	var checked []string
-	h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything).Return(
-		func(ctx context.Context, taskID, sha string) (ChecksResult, error) {
+	h.env.OnActivity(ActivityWaitChecks, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
+		func(ctx context.Context, taskID, sha string, follow bool) (ChecksResult, error) {
 			checked = append(checked, sha)
 			return ChecksResult{State: ChecksSuccess}, nil
 		})

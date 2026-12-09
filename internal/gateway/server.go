@@ -85,7 +85,8 @@ type ServerOptions struct {
 	Minter     KeyMinter
 	Prices     Pricer
 	LiteLLMURL string
-	HTTP       *http.Client // proxy client; nil = no timeout, streaming-safe
+	HTTP       *http.Client     // proxy client; nil = no timeout, streaming-safe
+	Now        func() time.Time // the server's clock; nil = time.Now
 	// the MCP tools' connectors and the escalation hand-over
 	Firecrawl *Firecrawl
 	Replicate *Replicate
@@ -222,11 +223,14 @@ func NewServer(opts ServerOptions) *Server {
 	if opts.HTTP == nil {
 		opts.HTTP = &http.Client{}
 	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
 	tel := opts.Telemetry
 	if tel == nil {
 		tel = noTelemetry()
 	}
-	return &Server{opts: opts, tel: tel, http: opts.HTTP, keysByTask: map[string]*liveKey{}, holds: map[string]*classHold{}, flights: map[string]*flight{}, known: map[string]bool{}, scrub: redact.New(), now: time.Now}
+	return &Server{opts: opts, tel: tel, http: opts.HTTP, keysByTask: map[string]*liveKey{}, holds: map[string]*classHold{}, flights: map[string]*flight{}, known: map[string]bool{}, scrub: redact.New(), now: opts.Now}
 }
 
 // classHold is one frozen model class: armed on a dated provider refusal

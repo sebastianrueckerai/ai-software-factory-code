@@ -45,7 +45,7 @@ func TestGoBuildsRestoreTheStoresModuleCache(t *testing.T) {
 	}{
 		{"Dockerfile", []string{"build", "codemap"}},
 		{"Dockerfile.sandbox", []string{"build", "codemap"}},
-		{"Dockerfile.runner", []string{"final"}},
+		{"Dockerfile.runner", nil},
 	}
 	for _, w := range want {
 		t.Run(w.file, func(t *testing.T) {

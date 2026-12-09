@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io/fs"
 	"maps"
 	"net/http/httptest"
 	"os"
@@ -454,38 +455,27 @@ func TestAgentDocLoopRecord(t *testing.T) {
 	}
 }
 
-// repoBake is the opencode config directory the sandbox image bakes, as
-// the repository's files make it.
+// repoBake is the opencode config directory the sandbox image bakes,
+// from the repository's files and OPENCODE_BAKE's installed packages.
 func repoBake(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "opencode")
 	if err := AgentDocBake(filepath.Join("..", ".."), dir); err != nil {
 		t.Fatal(err)
 	}
 	return dir
 }
 
-// The baked plugin gives a built-in tool the text of its file under tool-text/ and leaves
-// a tool without one its harness text. OPENCODE_BAKE names a built bake in place of the
-// repository's plugins.
+// The baked plugins act on the pinned opencode: tool-text gives a built-in tool the text
+// of its file under tool-text/ and leaves a tool without one its harness text, model-line
+// folds the harness's two model sentences into one, and codemap offers outline.
 func TestPluginReplacesABuiltinText(t *testing.T) {
 	bin := os.Getenv("OPENCODE_RECORD_BIN")
 	if bin == "" {
 		t.Skip("OPENCODE_RECORD_BIN not set")
 	}
-	var bake string
-	if from := os.Getenv("OPENCODE_BAKE"); from != "" {
-		bake = filepath.Join(t.TempDir(), "opencode")
-		if err := os.CopyFS(bake, os.DirFS(from)); err != nil {
-			t.Fatal(err)
-		}
-	} else {
-		bake = repoBake(t)
-	}
-	if err := os.RemoveAll(filepath.Join(bake, "tool-text")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(bake, "tool-text"), 0o750); err != nil {
+	bake := repoBake(t)
+	if err := os.Remove(filepath.Join(bake, "tool-text", "edit.md")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(bake, "tool-text", "bash.md"), []byte("Run one shell command.\n"), 0o600); err != nil {
@@ -512,6 +502,22 @@ func TestPluginReplacesABuiltinText(t *testing.T) {
 	}
 	if want := "Performs exact string replacements in files."; !strings.HasPrefix(got["edit"], want) {
 		t.Errorf("edit's description = %q, want opencode's own, which opens %q", got["edit"], want)
+	}
+	if _, ok := got["outline"]; !ok {
+		t.Errorf("the wire offers no outline: %v", slices.Collect(maps.Keys(got)))
+	}
+	b, err := agentdoc.ParseBody(rec.Raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var system strings.Builder
+	for _, m := range b.Messages {
+		if m.Role == "system" {
+			system.WriteString(loopText(m))
+		}
+	}
+	if !strings.Contains(system.String(), "You are powered by fake/") || strings.Contains(system.String(), "The exact model ID") {
+		t.Errorf("the system prompt holds no single model line naming the gateway's model:\n%s", system.String())
 	}
 }
 
@@ -804,5 +810,44 @@ func TestAgentDocLoopMomentsRecord(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A baked home lends its installed packages, and the plugins and tool texts
+// come from the repository, so an image of another commit serves.
+func TestAgentDocBakeTakesPackagesFromTheBake(t *testing.T) {
+	write := func(p, s string) {
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bake, root := t.TempDir(), t.TempDir()
+	write(filepath.Join(bake, "node_modules", "@opencode-ai", "plugin", "package.json"), "pkg")
+	write(filepath.Join(bake, "package.json"), "manifest")
+	write(filepath.Join(bake, "plugins", "old.ts"), "old")
+	write(filepath.Join(bake, "tool-text", "old.md"), "old")
+	write(filepath.Join(root, "opencode-plugin", "plugins", "new.ts"), "new")
+	write(filepath.Join(root, "internal", "prompts", "tools", "edit.md"), "edit")
+	t.Setenv("OPENCODE_BAKE", bake)
+	dir := filepath.Join(t.TempDir(), "opencode")
+	if err := AgentDocBake(root, dir); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	if err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(dir, p)
+			got = append(got, filepath.ToSlash(rel))
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"node_modules/@opencode-ai/plugin/package.json", "package.json", "plugins/new.ts", "tool-text/edit.md"}
+	if !slices.Equal(got, want) {
+		t.Errorf("bake = %v, want %v", got, want)
 	}
 }
