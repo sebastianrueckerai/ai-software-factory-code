@@ -34,11 +34,7 @@ func TestTheRoomWaitIsAStepBeforeTheSessionAndRunsNoClockOfTheCard(t *testing.T)
 			h.windows = append(h.windows, activity.GetInfo(ctx).StartToCloseTimeout)
 			return pushed("s4", "c4"), nil
 		})
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(6*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
+	h.mergedAfterChecks(t, 6*time.Hour)
 	i := slices.Index(*order, ActivityAwaitRoom)
 	if i < 0 || i+1 >= len(*order) || (*order)[i+1] != ActivityRunSession || slices.Contains((*order)[i+2:], ActivityAwaitRoom) {
 		t.Fatalf("activities %q, want one AwaitRoom right before the one RunSession", *order)
@@ -63,11 +59,7 @@ func TestASessionThatLostItsRoomWaitsForRoomAgain(t *testing.T) {
 			}
 			return pushed("s1", "c1"), nil
 		})
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
+	h.mergedAfterChecks(t, 3*time.Hour)
 	var seq []string
 	for _, a := range *order {
 		if a == ActivityAwaitRoom || a == ActivityRunSession {
@@ -89,11 +81,7 @@ func TestARunFromBeforeTheRoomStepHasNoRoomStep(t *testing.T) {
 	h.env.OnGetVersion("room-step", workflow.DefaultVersion, versionRoomStep).Return(workflow.DefaultVersion)
 	order := h.activityOrder()
 	h.onSessions(pushed("s1", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
+	h.mergedAfterChecks(t, 3*time.Hour)
 	if slices.Contains(*order, ActivityAwaitRoom) || h.sessions[0].RoomWaited {
 		t.Fatalf("activities %q, RoomWaited %v; want no room step", *order, h.sessions[0].RoomWaited)
 	}

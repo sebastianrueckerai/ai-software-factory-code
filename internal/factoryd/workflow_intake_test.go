@@ -279,6 +279,9 @@ func TestWorkflowEscalationIgnoresThePoster(t *testing.T) {
 
 var licenseQuestion = SessionResult{Outcome: OutcomeEscalate, SessionID: "s1", Reason: "The agent asks: Which license?", Asked: &AskFacts{Question: "Which license?", Why: "none", Recommendation: "MIT"}, Kind: CaseAgentEscalate}
 
+// yearQuestion is the agent's second question, after licenseQuestion.
+var yearQuestion = SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
+
 // Roadmap 237: an answer in parts lands whole (card #756 got part 1 of
 // 12). Three comments 10 s apart, then quiet: the wait resumes once, 30 s
 // after the third, and the next session gets all three in the order they
@@ -327,9 +330,8 @@ func TestWorkflowAnswerInPartsLandsWhole(t *testing.T) {
 // The human's answers read newest first, an escalation's own burst in
 // the order it was written: two questions, each answered in two parts.
 func TestWorkflowAnswersReadNewestFirstEachBurstInOrder(t *testing.T) {
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
 	h := newWorkflowHarness(t)
-	h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
+	h.onSessions(licenseQuestion, yearQuestion, pushed("s3", "c3"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	for i, at := range []time.Duration{time.Hour, time.Hour + 10*time.Second, 2 * time.Hour, 2*time.Hour + 10*time.Second} {
 		h.signalAfter(at, SignalHumanComment, TaskSignal{Author: "sebastian", Body: fmt.Sprintf("part %d of 2", i%2+1), Comment: int64(701 + i)})

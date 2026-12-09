@@ -540,63 +540,37 @@ func TestSuccessorTakesOverTheDependents(t *testing.T) {
 
 // A successor filing that stopped between its issue and its row runs again
 // to the same one card: the marker holds the issue, the row's identity
-// holds the card, and no second issue is filed.
+// holds the card, and no second issue is filed. An issue that closed inside
+// the retry window, by a human or a rule, is still found: the marker search
+// reads closed issues too.
 func TestSuccessorRetryFilesNoSecondIssue(t *testing.T) {
-	ctx := context.Background()
-	r, store, _, fj, _ := newRetryRig(t)
-	fj.failLabel = 1
-	if _, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a", PR: 9, Findings: "\n- one finding"}); err == nil {
-		t.Fatal("the first filing must stop at its labels")
-	}
-	id := SuccessorID("t-a")
-	_, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a", PR: 9, Findings: "\n- one finding"})
-	if err != nil {
-		t.Fatalf("the second filing = %v", err)
-	}
-	var filed []*planIssue
-	for n := int64(1); n <= fj.next; n++ {
-		if is := fj.issues[n]; is != nil && strings.Contains(is.body, successorMarker("t-a")) {
-			filed = append(filed, is)
+	for name, closed := range map[string]bool{"open": false, "closed in the window": true} {
+		ctx := context.Background()
+		r, store, _, fj, _ := newRetryRig(t)
+		fj.failLabel = 1
+		if _, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a", PR: 9, Findings: "\n- one finding"}); err == nil {
+			t.Fatalf("%s: the first filing must stop at its labels", name)
 		}
-	}
-	if len(filed) != 1 {
-		t.Fatalf("issues with the marker = %d, want one", len(filed))
-	}
-	if store.tasks[id].IssueNumber != 9 {
-		t.Fatalf("the successor row's issue = %d, want 9", store.tasks[id].IssueNumber)
-	}
-}
-
-// A successor's issue that closed inside the retry window — filed, then
-// closed by a human or a rule before the retry lands — is still found:
-// the marker search reads closed issues too, so the retry files no
-// second issue.
-func TestSuccessorFindsItsIssueClosed(t *testing.T) {
-	ctx := context.Background()
-	r, store, _, fj, _ := newRetryRig(t)
-	fj.failLabel = 1
-	if _, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a", PR: 9, Findings: "\n- one finding"}); err == nil {
-		t.Fatal("the first filing must stop at its labels")
-	}
-	fj.mu.Lock()
-	fj.issues[9].state = "closed"
-	fj.mu.Unlock()
-	id := SuccessorID("t-a")
-	_, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a", PR: 9, Findings: "\n- one finding"})
-	if err != nil {
-		t.Fatalf("the refiling = %v", err)
-	}
-	var filed []*planIssue
-	for n := int64(1); n <= fj.next; n++ {
-		if is := fj.issues[n]; is != nil && strings.Contains(is.body, successorMarker("t-a")) {
-			filed = append(filed, is)
+		if closed {
+			fj.mu.Lock()
+			fj.issues[9].state = "closed"
+			fj.mu.Unlock()
 		}
-	}
-	if len(filed) != 1 {
-		t.Fatalf("issues with the marker = %d, want one", len(filed))
-	}
-	if store.tasks[id].IssueNumber != 9 {
-		t.Fatalf("the successor row's issue = %d, want 9", store.tasks[id].IssueNumber)
+		if _, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a", PR: 9, Findings: "\n- one finding"}); err != nil {
+			t.Fatalf("%s: the second filing = %v", name, err)
+		}
+		var filed []*planIssue
+		for n := int64(1); n <= fj.next; n++ {
+			if is := fj.issues[n]; is != nil && strings.Contains(is.body, successorMarker("t-a")) {
+				filed = append(filed, is)
+			}
+		}
+		if len(filed) != 1 {
+			t.Fatalf("%s: issues with the marker = %d, want one", name, len(filed))
+		}
+		if store.tasks[SuccessorID("t-a")].IssueNumber != 9 {
+			t.Fatalf("%s: the successor row's issue = %d, want 9", name, store.tasks[SuccessorID("t-a")].IssueNumber)
+		}
 	}
 }
 
@@ -788,94 +762,55 @@ func rollRevertHarness(t *testing.T, rollout []RolloutResult, watched RollWatche
 	return g, &asked
 }
 
-// A rollout the cap passes unconfirmed is reverted: the roll ends failed in
-// words that name the pull request that reverts it and the images that run
-// again, after the revert's own rollout is confirmed on that pull request.
-func TestWorkflowRollRevertsAnUnconfirmedRollout(t *testing.T) {
-	g, asked := rollRevertHarness(t, []RolloutResult{{}, {Confirmed: true, Live: []string{"factoryd"}}}, RollWatched{}, RollReverted{PR: 12})
-	if final := g.run(t); final != "failed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if want := []string{"9 the rollout is not confirmed within the wall-clock cap"}; !slices.Equal(*asked, want) {
-		t.Fatalf("reverts asked %q, want %q", *asked, want)
-	}
-	reason := g.finals[0][1]
-	for _, want := range []string{"the rollout is not confirmed within the wall-clock cap", "pull request #12 reverted it, and the previous images run again"} {
-		if !strings.Contains(reason, want) {
-			t.Fatalf("reason = %q, want it to name %q", reason, want)
+// A roll whose merge went through ends by its rollout, its watch time and
+// its revert. A rollout the cap passes unconfirmed is reverted, after the
+// revert's own rollout is confirmed on its pull request. A rollout
+// confirmed and then failing its watch time is reverted with the watch's
+// finding as the why. A roll that holds through its watch time ends done
+// and reverts nothing. A revert whose pull request stands open but did not
+// merge names it and the human's choice. A revert that does not merge
+// leaves the cluster as it was, and no revert's rollout is awaited. A
+// revert's rollout that never confirms names where to look.
+func TestWorkflowRollEndsByItsRolloutAndItsRevert(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		rollout  []RolloutResult
+		watched  RollWatched
+		reverted RollReverted
+		final    string
+		asked    []string // nil: not asserted
+		reasons  []string
+		rollouts int // the rollout steps; 0: not asserted
+	}{
+		{"an unconfirmed rollout", []RolloutResult{{}, {Confirmed: true, Live: []string{"factoryd"}}}, RollWatched{}, RollReverted{PR: 12}, "failed",
+			[]string{"9 the rollout is not confirmed within the wall-clock cap"},
+			[]string{"the rollout is not confirmed within the wall-clock cap", "pull request #12 reverted it, and the previous images run again"}, 2},
+		{"what the watch finds", []RolloutResult{{Confirmed: true, Live: []string{"factory-gateway"}}}, RollWatched{Why: "the gateway answers its health path with 503"}, RollReverted{PR: 12}, "failed",
+			[]string{"9 the gateway answers its health path with 503"},
+			[]string{"rollout live: factory-gateway; the gateway answers its health path with 503; pull request #12 reverted it"}, 0},
+		{"watched and held", []RolloutResult{{Confirmed: true, Live: []string{"factoryd"}}}, RollWatched{}, RollReverted{PR: 12}, "done",
+			[]string{}, []string{"no smoke check or alert failed in the 10m0s after it"}, 0},
+		{"a revert pull request that does not merge", []RolloutResult{{}}, RollWatched{}, RollReverted{PR: 12, Why: "the bot's merge failed: refused"}, "failed", nil,
+			[]string{"pull request #12 reverts it and did not merge: the bot's merge failed: refused. Merge it once it can, or revert the roll's merge on main by hand."}, 0},
+		{"a revert that does not merge", []RolloutResult{{}}, RollWatched{}, RollReverted{Why: "the revert of abc1234 conflicts with main, which moved on since the merge"}, "failed", nil,
+			[]string{"the revert did not merge: the revert of abc1234 conflicts with main, which moved on since the merge. Revert the roll's merge on main by hand."}, 1},
+		{"a revert not confirmed", []RolloutResult{{}}, RollWatched{}, RollReverted{PR: 12}, "failed", nil,
+			[]string{"pull request #12 reverted it, and the previous images do not run within 30m0s. Look at the Deployments of the factory namespace."}, 0},
+	} {
+		g, asked := rollRevertHarness(t, tc.rollout, tc.watched, tc.reverted)
+		if final := g.run(t); final != tc.final {
+			t.Fatalf("%s: final = %q, finals %v", tc.name, final, g.finals)
 		}
-	}
-	if n := strings.Count(strings.Join(g.steps, ","), "rollout"); n != 2 {
-		t.Fatalf("steps = %v, want the roll's rollout wait and the revert's", g.steps)
-	}
-}
-
-// A rollout that is confirmed and then fails its watch time is reverted the
-// same way, with the watch's finding as the why.
-func TestWorkflowRollRevertsWhatTheWatchFinds(t *testing.T) {
-	g, asked := rollRevertHarness(t, []RolloutResult{{Confirmed: true, Live: []string{"factory-gateway"}}}, RollWatched{Why: "the gateway answers its health path with 503"}, RollReverted{PR: 12})
-	if final := g.run(t); final != "failed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if want := []string{"9 the gateway answers its health path with 503"}; !slices.Equal(*asked, want) {
-		t.Fatalf("reverts asked %q, want %q", *asked, want)
-	}
-	if reason := g.finals[0][1]; !strings.Contains(reason, "rollout live: factory-gateway; the gateway answers its health path with 503; pull request #12 reverted it") {
-		t.Fatalf("reason = %q", reason)
-	}
-}
-
-// A roll that holds through its watch time ends done and reverts nothing.
-func TestWorkflowRollWatchedAndHeldEndsDone(t *testing.T) {
-	g, asked := rollRevertHarness(t, []RolloutResult{{Confirmed: true, Live: []string{"factoryd"}}}, RollWatched{}, RollReverted{PR: 12})
-	if final := g.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if len(*asked) != 0 {
-		t.Fatalf("reverts asked %q, want none", *asked)
-	}
-	if reason := g.finals[0][1]; !strings.Contains(reason, "no smoke check or alert failed in the 10m0s after it") {
-		t.Fatalf("reason = %q", reason)
-	}
-}
-
-// A revert whose pull request stands open but did not merge names that pull
-// request and the human's choice: merge it, or revert by hand.
-func TestWorkflowRollRevertPullRequestThatDoesNotMergeIsNamed(t *testing.T) {
-	g, _ := rollRevertHarness(t, []RolloutResult{{}}, RollWatched{}, RollReverted{PR: 12, Why: "the bot's merge failed: refused"})
-	if final := g.run(t); final != "failed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	want := "pull request #12 reverts it and did not merge: the bot's merge failed: refused. Merge it once it can, or revert the roll's merge on main by hand."
-	if reason := g.finals[0][1]; !strings.Contains(reason, want) {
-		t.Fatalf("reason = %q, want it to contain %q", reason, want)
-	}
-}
-
-// A revert that does not merge leaves the cluster as it was: the roll ends
-// failed, and the reason names what stands in the way and what a human does.
-func TestWorkflowRollRevertThatDoesNotMergeNamesTheHumansStep(t *testing.T) {
-	g, _ := rollRevertHarness(t, []RolloutResult{{}}, RollWatched{}, RollReverted{Why: "the revert of abc1234 conflicts with main, which moved on since the merge"})
-	if final := g.run(t); final != "failed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	reason := g.finals[0][1]
-	if !strings.Contains(reason, "the revert did not merge: the revert of abc1234 conflicts with main, which moved on since the merge. Revert the roll's merge on main by hand.") {
-		t.Fatalf("reason = %q", reason)
-	}
-	if n := strings.Count(strings.Join(g.steps, ","), "rollout"); n != 1 {
-		t.Fatalf("steps = %v: the revert's rollout was awaited though no revert merged", g.steps)
-	}
-}
-
-// The revert's rollout never confirms: the roll ends failed and names the
-// pull request and where to look.
-func TestWorkflowRollRevertNotConfirmedNamesWhereToLook(t *testing.T) {
-	g, _ := rollRevertHarness(t, []RolloutResult{{}}, RollWatched{}, RollReverted{PR: 12})
-	if final := g.run(t); final != "failed" {
-		t.Fatalf("final = %q, finals %v", final, g.finals)
-	}
-	if reason := g.finals[0][1]; !strings.Contains(reason, "pull request #12 reverted it, and the previous images do not run within 30m0s. Look at the Deployments of the factory namespace.") {
-		t.Fatalf("reason = %q", reason)
+		if tc.asked != nil && !slices.Equal(*asked, tc.asked) {
+			t.Fatalf("%s: reverts asked %q, want %q", tc.name, *asked, tc.asked)
+		}
+		for _, want := range tc.reasons {
+			if reason := g.finals[0][1]; !strings.Contains(reason, want) {
+				t.Fatalf("%s: reason = %q, want it to name %q", tc.name, reason, want)
+			}
+		}
+		if n := strings.Count(strings.Join(g.steps, ","), "rollout"); tc.rollouts != 0 && n != tc.rollouts {
+			t.Fatalf("%s: steps = %v, want %d rollout waits", tc.name, g.steps, tc.rollouts)
+		}
 	}
 }

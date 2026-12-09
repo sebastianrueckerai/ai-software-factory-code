@@ -169,8 +169,7 @@ func TestWorkflowDedupesTheWebhookCopyOfTheAnswer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newWorkflowHarness(t)
 			h.escalationIDs = []int64{5, 9}
-			year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
-			h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
+			h.onSessions(licenseQuestion, yearQuestion, pushed("s3", "c3"))
 			h.onChecks(ChecksResult{State: ChecksSuccess})
 			tc.first(h)
 			h.signalAfter(2*time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "2026", Comment: 10})
@@ -203,12 +202,7 @@ func TestWorkflowWithdrawsTheCaseWhenTheCapTurns(t *testing.T) {
 			}
 			return Funding{}, nil
 		})
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
+	h.mergedAfterChecks(t, 5*time.Hour)
 	if want := []string{"701 the UTC day turned"}; !slices.Equal(h.ended, want) {
 		t.Fatalf("EndCase calls %q, want %q", h.ended, want)
 	}
@@ -873,70 +867,58 @@ func TestWorkflowAgentChangeRequestAtAFullPoolAsksAHuman(t *testing.T) {
 	}
 }
 
-// By hand: the project agent's change request at the cap with room in the
-// pool draws one session at rung 2, by factory-chat, keyed to the run's
-// grant, and buys the fourth session with the request in its findings; no
-// one is asked and nothing draws at rung 3.
-func TestWorkflowAgentChangeRequestAtTheCapDrawsRungTwo(t *testing.T) {
-	h, steps, grants, draws := agentChangeRequestAtTheCap(t, func() error { return nil })
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
-	if want := []string{"session 1 after 0 cards", "session 2 after 0 cards", "session 3 after 0 cards", "pr c2 after 0 cards", "approval c2",
-		"session 4 after 0 cards", "pr c4 after 0 cards", "approval c4"}; !slices.Equal(*steps, want) || len(h.escalated) != 0 {
-		t.Fatalf("steps %q, asked %q; want %q and no one asked", *steps, h.escalated, want)
-	}
-	change := "reviewer factory-chat requested changes: keep the old flag"
-	if s := h.sessions[3]; s.Attempt != 4 || !slices.Equal(s.Findings, []string{change}) || h.usage[len(h.usage)-1].ExtraAttempts != 1 {
-		t.Fatalf("fourth session %+v, usage %+v; want attempt 4 with the change request, one attempt granted", s, h.usage[len(h.usage)-1])
-	}
-	if want := []string{fmt.Sprintf("factory-chat %+v %s", policy.Draw{Sessions: 1}, "card_extended default-test-run-id 1 0s")}; !slices.Equal(*draws, want) || len(*grants) != 0 {
-		t.Fatalf("agent draws %q, rung 3 grants %q; want %q and none", *draws, *grants, want)
-	}
-}
-
-// By hand: a person's change request and the project agent's arrive in one
-// drain at the cap, the agent's last, with the pool full. The person's wins
-// the drain's writer, so the session is sebastian's rung 3 grant, which the
-// pool does not bound: no agent draw, no one asked, and the fourth session
-// runs with both requests in its findings.
-func TestWorkflowAPersonsChangeRequestWinsAMixedDrain(t *testing.T) {
-	h, steps, grants, draws := agentChangeRequestAtTheCap(t, func() error {
+// By hand: a change request at the cap that no one is asked about buys the
+// fourth session. The project agent's, with room in the pool, draws one
+// session at rung 2, by factory-chat, keyed to the run's grant, with the
+// request in the session's findings and one attempt granted. A person's and
+// the agent's in one drain, the agent's last and the pool full: the
+// person's wins the drain's writer, so the session is sebastian's rung 3
+// grant, which the pool does not bound, with both requests in its findings.
+// A run from before versionAgentDraw draws the agent's at rung 3, as every
+// writer's, unbounded by the pool. Nothing else draws.
+func TestWorkflowChangeRequestAtTheCapBuysTheFourthSession(t *testing.T) {
+	full := func() error {
 		return temporal.NewNonRetryableApplicationError("the escalation pool leaves nothing this month: only the human draws more", ErrDrawRefused, nil)
-	}, TaskSignal{Author: "sebastian", Body: "rename it", PR: 9})
+	}
+	agent := "reviewer factory-chat requested changes: keep the old flag"
+	drew := func(by string) []string {
+		return []string{fmt.Sprintf("%s %+v %s", by, policy.Draw{Sessions: 1}, "card_extended default-test-run-id 1 0s")}
+	}
+	for _, tc := range []struct {
+		name          string
+		draw          func() error
+		person        []TaskSignal
+		before        bool
+		draws, grants []string
+		findings      []string // nil: not asserted
+		agentDraw     bool     // the fourth session is attempt 4 with one attempt granted
+	}{
+		{name: "the agent's at rung 2", draw: func() error { return nil }, draws: drew("factory-chat"), findings: []string{agent}, agentDraw: true},
+		{name: "a person's in a mixed drain", draw: full, person: []TaskSignal{{Author: "sebastian", Body: "rename it", PR: 9}}, grants: drew("sebastian"),
+			findings: []string{"reviewer sebastian requested changes: rename it", agent}},
+		{name: "a run from before the agent's draw", draw: func() error { return nil }, before: true, grants: drew("factory-chat")},
+	} {
+		h, steps, grants, draws := agentChangeRequestAtTheCap(t, tc.draw, tc.person...)
+		if tc.before {
+			h.beforeAgentDraw()
+		}
 
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
-	if want := []string{"session 1 after 0 cards", "session 2 after 0 cards", "session 3 after 0 cards", "pr c2 after 0 cards", "approval c2",
-		"session 4 after 0 cards", "pr c4 after 0 cards", "approval c4"}; !slices.Equal(*steps, want) || len(h.escalated) != 0 {
-		t.Fatalf("steps %q, asked %q; want %q and no one asked", *steps, h.escalated, want)
-	}
-	if want := []string{"reviewer sebastian requested changes: rename it", "reviewer factory-chat requested changes: keep the old flag"}; !slices.Equal(h.sessions[3].Findings, want) {
-		t.Fatalf("fourth session's findings %q, want %q", h.sessions[3].Findings, want)
-	}
-	if want := []string{fmt.Sprintf("sebastian %+v %s", policy.Draw{Sessions: 1}, "card_extended default-test-run-id 1 0s")}; !slices.Equal(*grants, want) || len(*draws) != 0 {
-		t.Fatalf("rung 3 grants %q, agent draws %q; want %q and none", *grants, *draws, want)
-	}
-}
-
-// A run from before versionAgentDraw draws the project agent's change
-// request at the cap at rung 3, as every writer's, unbounded by the pool:
-// the fourth session runs and no agent draw is made.
-func TestWorkflowAgentChangeRequestFromBeforeAgentDrawDrawsRungThree(t *testing.T) {
-	h, steps, grants, draws := agentChangeRequestAtTheCap(t, func() error { return nil })
-	h.beforeAgentDraw()
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
-	if want := []string{"session 1 after 0 cards", "session 2 after 0 cards", "session 3 after 0 cards", "pr c2 after 0 cards", "approval c2",
-		"session 4 after 0 cards", "pr c4 after 0 cards", "approval c4"}; !slices.Equal(*steps, want) || len(h.escalated) != 0 {
-		t.Fatalf("steps %q, asked %q; want %q and no one asked", *steps, h.escalated, want)
-	}
-	if want := []string{fmt.Sprintf("factory-chat %+v %s", policy.Draw{Sessions: 1}, "card_extended default-test-run-id 1 0s")}; !slices.Equal(*grants, want) || len(*draws) != 0 {
-		t.Fatalf("rung 3 grants %q, agent draws %q; want %q and none", *grants, *draws, want)
+		if final := h.run(t); final != "done" {
+			t.Fatalf("%s: final = %q, finals %v", tc.name, final, h.finals)
+		}
+		if want := []string{"session 1 after 0 cards", "session 2 after 0 cards", "session 3 after 0 cards", "pr c2 after 0 cards", "approval c2",
+			"session 4 after 0 cards", "pr c4 after 0 cards", "approval c4"}; !slices.Equal(*steps, want) || len(h.escalated) != 0 {
+			t.Fatalf("%s: steps %q, asked %q; want %q and no one asked", tc.name, *steps, h.escalated, want)
+		}
+		if tc.findings != nil && !slices.Equal(h.sessions[3].Findings, tc.findings) {
+			t.Fatalf("%s: fourth session's findings %q, want %q", tc.name, h.sessions[3].Findings, tc.findings)
+		}
+		if tc.agentDraw && (h.sessions[3].Attempt != 4 || h.usage[len(h.usage)-1].ExtraAttempts != 1) {
+			t.Fatalf("%s: fourth session %+v, usage %+v; want attempt 4, one attempt granted", tc.name, h.sessions[3], h.usage[len(h.usage)-1])
+		}
+		if !slices.Equal(*draws, tc.draws) || !slices.Equal(*grants, tc.grants) {
+			t.Fatalf("%s: agent draws %q, rung 3 grants %q; want %q and %q", tc.name, *draws, *grants, tc.draws, tc.grants)
+		}
 	}
 }
 
@@ -1222,34 +1204,53 @@ func TestAnswerSliceIsAQuarterOfTheAgentTime(t *testing.T) {
 	}
 }
 
-// The agent-time cap with a pushed head under the cases gate: c1's red
-// checks go to the time cap's card, an extend of ten minutes on the row
-// runs the next session with them, and the answer buys no time of its
-// own.
+// The agent-time cap with a head: an extend of ten minutes on the row runs
+// the next session, and the answer buys no time of its own. Under the cases
+// gate c1's red checks go to the time cap's card and the session. A run
+// restarted with a change request pending on its PR's head c1 and the whole
+// 20m used counts c1 as judged: the case opens with no second verification
+// of c1.
 func TestWorkflowTimeCapWithAHeadAsks(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.branchHead = "c1"
-	h.state = RunState{Status: "running", Usage: TaskUsage{AgentTime: 20 * time.Minute, Attempts: 1}}
-	var steps []string
-	h.onVerify(&steps, []SessionResult{pushed("s2", "c2")}, gosecRed, ChecksResult{State: ChecksSuccess})
-	extend := Resolution{Action: ActExtend, Args: map[string]any{"agent_time_s": 600}}
-	h.env.RegisterDelayedCallback(func() {
-		h.rowUsage.RaisedTime = 10 * time.Minute
-		h.env.SignalWorkflow(SignalCaseResolved, caseResolved(701, extend, 605))
-	}, time.Hour)
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
+	const change = "reviewer sebastian requested changes: rename it"
+	for _, tc := range []struct {
+		name      string
+		state     RunState
+		checks    []ChecksResult
+		steps     []string
+		asked     string
+		findings0 []string
+	}{
+		{"red checks", RunState{Status: "running", Usage: TaskUsage{AgentTime: 20 * time.Minute, Attempts: 1}}, []ChecksResult{gosecRed, {State: ChecksSuccess}},
+			[]string{"pr c1 after 0 cards", "session 2 after 1 cards", "pr c2 after 1 cards", "approval c2"},
+			TimeCapReachedLadder + "\nlast: checks findings went back to the agent\n- checks, round 1: gosec G706", []string{"gosec G706"}},
+		{"an adopted head", RunState{Status: "in-review", PR: PullRequest{Number: 9}, Head: "c1", Findings: []string{change}, Usage: TaskUsage{AgentTime: 20 * time.Minute, Attempts: 1}}, nil,
+			[]string{"session 2 after 1 cards", "pr c2 after 1 cards", "approval c2"},
+			TimeCapReachedLadder + "\nlast: no session produced a result\n- " + change, nil},
+	} {
+		h := newWorkflowHarness(t)
+		h.branchHead = "c1"
+		h.state = tc.state
+		var steps []string
+		h.onVerify(&steps, []SessionResult{pushed("s2", "c2")}, tc.checks...)
+		extend := Resolution{Action: ActExtend, Args: map[string]any{"agent_time_s": 600}}
+		h.env.RegisterDelayedCallback(func() {
+			h.rowUsage.RaisedTime = 10 * time.Minute
+			h.env.SignalWorkflow(SignalCaseResolved, caseResolved(701, extend, 605))
+		}, time.Hour)
+		h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
 
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
-	if want := []string{"pr c1 after 0 cards", "session 2 after 1 cards", "pr c2 after 1 cards", "approval c2"}; !slices.Equal(steps, want) {
-		t.Fatalf("steps = %q, want %q", steps, want)
-	}
-	if want := []string{TimeCapReachedLadder + "\nlast: checks findings went back to the agent\n- checks, round 1: gosec G706"}; !slices.Equal(h.escalated, want) {
-		t.Fatalf("asked %q, want %q", h.escalated, want)
-	}
-	if !slices.Equal(h.sessions[0].Findings, []string{"gosec G706"}) || h.usage[len(h.usage)-1].ExtraTime != 0 {
-		t.Fatalf("session %+v, usage %+v; want the checks finding and no time the answer bought", h.sessions[0], h.usage[len(h.usage)-1])
+		if final := h.run(t); final != "done" {
+			t.Fatalf("%s: final = %q, finals %v", tc.name, final, h.finals)
+		}
+		if !slices.Equal(steps, tc.steps) {
+			t.Fatalf("%s: steps = %q, want %q", tc.name, steps, tc.steps)
+		}
+		if !slices.Equal(h.escalated, []string{tc.asked}) {
+			t.Fatalf("%s: asked %q, want %q", tc.name, h.escalated, tc.asked)
+		}
+		if tc.findings0 != nil && (!slices.Equal(h.sessions[0].Findings, tc.findings0) || h.usage[len(h.usage)-1].ExtraTime != 0) {
+			t.Fatalf("%s: session %+v, usage %+v; want the checks finding and no time the answer bought", tc.name, h.sessions[0], h.usage[len(h.usage)-1])
+		}
 	}
 }
 
@@ -1694,35 +1695,6 @@ func TestSessionCapVerifiesUnverifiedHead(t *testing.T) {
 	}
 }
 
-// A run restarted with a change request pending on its PR's head c1 and the
-// whole 20m used: c1 counts as judged, so the time cap's case opens with no
-// second verification of c1.
-func TestTimeCapAdoptedHeadIsJudged(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.branchHead = "c1"
-	change := "reviewer sebastian requested changes: rename it"
-	h.state = RunState{Status: "in-review", PR: PullRequest{Number: 9}, Head: "c1", Findings: []string{change},
-		Usage: TaskUsage{AgentTime: 20 * time.Minute, Attempts: 1}}
-	var steps []string
-	h.onVerify(&steps, []SessionResult{pushed("s2", "c2")})
-	extend := Resolution{Action: ActExtend, Args: map[string]any{"agent_time_s": 600}}
-	h.env.RegisterDelayedCallback(func() {
-		h.rowUsage.RaisedTime = 10 * time.Minute
-		h.env.SignalWorkflow(SignalCaseResolved, caseResolved(701, extend, 605))
-	}, time.Hour)
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals = %v", final, h.finals)
-	}
-	if want := []string{"session 2 after 1 cards", "pr c2 after 1 cards", "approval c2"}; !slices.Equal(steps, want) {
-		t.Fatalf("steps = %v, want %v", steps, want)
-	}
-	if want := []string{TimeCapReachedLadder + "\nlast: no session produced a result\n- " + change}; !slices.Equal(h.escalated, want) {
-		t.Fatalf("asked %q, want %q", h.escalated, want)
-	}
-}
-
 // With 20m of agent time and 16m used, 4m are left: no session starts and the
 // time cap opens its case. 15m used leaves 5m: a session starts. An agent
 // time of 3m, unused, starts a session too; with 1m used, 2m are left: none.
@@ -1883,19 +1855,26 @@ func TestWorkflowCountsTheReplyToTheFaceOfTheCaseThatAsksItsQuestionAgain(t *tes
 	}
 }
 
+// yearAfterLicense is a card that asks the license (escalation 5) and then
+// the year (9) and pushes c3: the human answers the license at 1h with
+// comment 7, and rung 1 holds every stop from 30 minutes.
+func yearAfterLicense(t *testing.T) *workflowHarness {
+	h := newWorkflowHarness(t)
+	h.escalationIDs = []int64{5, 9}
+	h.onSessions(licenseQuestion, yearQuestion, pushed("s3", "c3"))
+	h.onChecks(ChecksResult{State: ChecksSuccess})
+	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
+	h.env.RegisterDelayedCallback(func() { h.rungOne = true }, 30*time.Minute)
+	return h
+}
+
 // A run that asked before holds a second trip with rung 1: a reply that
 // comes before the face's signal is newer than every question, so it is kept
 // for the face, not filed under the older question, and it runs the next
 // step when the signal lands.
 func TestWorkflowKeepsARepliesBeforeTheFaceOfASecondQuestion(t *testing.T) {
 	run := func(faceAt, replyAt time.Duration) int {
-		h := newWorkflowHarness(t)
-		h.escalationIDs = []int64{5, 9}
-		year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
-		h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
-		h.onChecks(ChecksResult{State: ChecksSuccess})
-		h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
-		h.env.RegisterDelayedCallback(func() { h.rungOne = true }, 30*time.Minute)
+		h := yearAfterLicense(t)
 		h.signalAfter(faceAt, SignalCaseFaced, TaskSignal{Author: FactoryDecider, Comment: 11, Case: &CaseSignal{CaseID: 702, Rung: 3, By: FactoryDecider, Comment: 11}})
 		h.signalAfter(replyAt, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "2026", Comment: 12})
 		h.signalAfter(5*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
@@ -1938,13 +1917,7 @@ func TestWorkflowFilesAKeptReplyUnderTheOlderQuestionItAnswers(t *testing.T) {
 				Res: Resolution{Action: ActContinue, Note: "take 2026"}}})
 		}, `to "Which year?": take 2026`},
 	} {
-		h := newWorkflowHarness(t)
-		h.escalationIDs = []int64{5, 9}
-		year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
-		h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
-		h.onChecks(ChecksResult{State: ChecksSuccess})
-		h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
-		h.env.RegisterDelayedCallback(func() { h.rungOne = true }, 30*time.Minute)
+		h := yearAfterLicense(t)
 		h.signalAfter(90*time.Minute, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "and MIT for the docs too", Comment: 8})
 		tc.end(h, h.env.Now())
 		h.signalAfter(5*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
@@ -1971,8 +1944,7 @@ func TestWorkflowFilesAKeptReplyUnderTheOlderQuestionItAnswers(t *testing.T) {
 func twoHeldStops(t *testing.T, sigs func(h *workflowHarness)) (answers []string, summary string) {
 	h := newWorkflowHarness(t)
 	h.rungOne = true
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
-	h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
+	h.onSessions(licenseQuestion, yearQuestion, pushed("s3", "c3"))
 	h.onChecks(ChecksResult{State: ChecksSuccess})
 	sigs(h)
 	h.signalAfter(5*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
@@ -2037,13 +2009,7 @@ func TestWorkflowTakesCopiesOfACaseResolvedInsideItsWaits(t *testing.T) {
 // between the two faces is no answer to the year question rung 1 held, and
 // the reply to the newer face is.
 func TestWorkflowTakesNoFaceOlderThanItsEscalation(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.escalationIDs = []int64{5, 9}
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
-	h.onSessions(licenseQuestion, year, pushed("s3", "c3"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
-	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
-	h.env.RegisterDelayedCallback(func() { h.rungOne = true }, 30*time.Minute)
+	h := yearAfterLicense(t)
 	h.signalAfter(2*time.Hour, SignalCaseFaced, TaskSignal{Author: FactoryDecider, Comment: 650, Case: &CaseSignal{CaseID: 702, Rung: 3, By: FactoryDecider, Comment: 650}})
 	h.signalAfter(130*time.Minute, SignalCaseFaced, TaskSignal{Author: FactoryDecider, Comment: 601, Case: &CaseSignal{CaseID: 702, Rung: 3, By: FactoryDecider, Comment: 601}})
 	h.signalAfter(150*time.Minute, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "what about the old question", Comment: 620})
@@ -2161,9 +2127,8 @@ func TestWorkflowRecordsACommentKeptForAFaceThatNeverCame(t *testing.T) {
 func TestWorkflowFilesAReplyOlderThanTheNewestQuestionAtOnce(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.escalationIDs = []int64{5, 9}
-	year := SessionResult{Outcome: OutcomeEscalate, SessionID: "s2", Reason: "The agent asks: Which year?", Asked: &AskFacts{Question: "Which year?", Why: "none", Recommendation: "2026"}, Kind: CaseAgentEscalate}
 	month := SessionResult{Outcome: OutcomeEscalate, SessionID: "s3", Reason: "The agent asks: Which month?", Asked: &AskFacts{Question: "Which month?", Why: "none", Recommendation: "May"}, Kind: CaseAgentEscalate}
-	h.onSessions(licenseQuestion, year, month)
+	h.onSessions(licenseQuestion, yearQuestion, month)
 	h.signalAfter(time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "use MIT", Comment: 7})
 	h.signalAfter(2*time.Hour, SignalHumanComment, TaskSignal{Author: "sebastian", Body: "2026", Comment: 10})
 	h.env.RegisterDelayedCallback(func() { h.rungOne = true }, 90*time.Minute)
