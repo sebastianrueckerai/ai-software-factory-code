@@ -424,16 +424,15 @@ func TestAnswerInProseGoesToRungOne(t *testing.T) {
 }
 
 // A reply cut at the output limit with no tool call goes to rung 1 with
-// thinking off (reasoning_effort low), no empty assistant message before
-// its refusal.
+// thinking off (reasoning_effort low) and the input alone: the model gave
+// no answer a refusal could name.
 func TestAnswerCutAtTheOutputLimitRetriesWithThinkingOff(t *testing.T) {
 	ll := &fakeLiteLLM{finishes: []string{"length"}, contents: []string{"", `{"verdict":"clear","reasons":["no link"]}`}}
 	if _, err := screening(t, ll, "big"); err != nil || len(ll.chats) != 2 {
 		t.Fatalf("answer %v after %d calls, want the retry's", err, len(ll.chats))
 	}
-	if ll.chats[0]["reasoning_effort"] != nil || ll.chats[1]["reasoning_effort"] != "low" || len(messages(ll, 1)) != 3 ||
-		!strings.Contains(refusal(ll, 1), "\ncut at the output limit") {
-		t.Fatalf("reasoning_effort %v then %v, messages %v; want thinking off on rung 1 with the cut named",
+	if ll.chats[0]["reasoning_effort"] != nil || ll.chats[1]["reasoning_effort"] != "low" || !reflect.DeepEqual(messages(ll, 1), messages(ll, 0)) {
+		t.Fatalf("reasoning_effort %v then %v, messages %v; want thinking off on rung 1 with rung 0's messages",
 			ll.chats[0]["reasoning_effort"], ll.chats[1]["reasoning_effort"], messages(ll, 1))
 	}
 }

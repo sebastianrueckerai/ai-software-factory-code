@@ -98,11 +98,13 @@ activities, each with a timeline step and a comment on the pull request:
    class's bigger one (`big` above `small`), rung 3 `premium`, each with
    the model's own answer and the refusal lines after it ("left: 87
    characters, at most 79", "answered in text, not through the answer
-   tool", "cut at the output limit"), a rung on the model of the one
+   tool"), a rung on the model of the one
    before skipped; the follow move's liveness probe, under `digest`,
    asks `small` on every rung. A rung after an answer that stopped at its limit
-   (`finish_reason` `length`: the model thought the limit away) thinks at
-   low depth (`reasoning_effort` `low`), and a verdict that rung gave
+   (`finish_reason` `length`: the model thought the limit away), or after a
+   first call that `limits.supervisor_timeout` cut, thinks at
+   low depth (`reasoning_effort` `low`) and gets the input alone, with no
+   refusal line, and a verdict that rung gave
    carries `thinking: low` beside the model on the `model_review` and
    `audit` steps, and the review, the audit and the judgement name the
    alias that answered. Past rung 3, or when a rung has no time left or
