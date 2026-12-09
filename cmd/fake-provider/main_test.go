@@ -60,7 +60,7 @@ func TestDecide(t *testing.T) {
 		tool, args, done    string
 		fails               bool
 	}{
-		{"a forced answer gets the file its properties name", tools(toolCall("answer", `{"size":{}}`)), forced, 0, "answer", `{"size":"small"}`, "", false},
+		{"a forced answer gets the file its properties name", tools(toolCall("answer", `{"track":{}}`)), forced, 0, "answer", `{"track":"direct"}`, "", false},
 		{"a forced name is the card's title", tools(toolCall("answer", `{"name":{}}`)), forced, 0, "answer", `{"name":"Load test plan 3"}`, "", false},
 		{"a forced answer without a file fails", tools(toolCall("answer", `{"findings":{}}`)), forced, 0, "", "", "", true},
 		{"a map session files at its first turn, it has no shell", tools(toolCall("factory-tools_file_map", `{"directories":{}}`)), `"auto"`, 0, "factory-tools_file_map", `{"directories":[{"path":"cmd/server","role":"the main package: the server's entry point and its flags"},{"path":"internal/server","role":"the HTTP server, its handlers and their tests"},{"path":"web","role":"the browser app, its scripts and its tests"},{"path":"deploy","role":"the Kubernetes manifests of the service"},{"path":"docs","role":"the spec"}],"conventions":["Go code lives under cmd and internal, a test beside the code it tests."],"check":"go test ./...","memory":[{"path":"cmd/server/main.go","from":1,"to":3,"excerpt":"package main\n\nfunc main() {","why":"the server's entry point, which every change starts from"}]}`, "", false},
@@ -106,8 +106,8 @@ func TestAnswerOnTheWire(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
 	defer srv.Close()
 
-	_, _, body := ask(t, srv.URL, `{"model":"scripted","messages":[{"role":"system","content":"sizing"},{"role":"user","content":"{\"state\":{}}"}],"tool_choice":{"type":"function","function":{"name":"answer"}},"tools":`+tools(toolCall("answer", `{"size":{}}`))+`}`)
-	if !strings.Contains(body, `"finish_reason":"tool_calls"`) || !strings.Contains(body, `"arguments":"{\"size\":\"small\"}"`) {
+	_, _, body := ask(t, srv.URL, `{"model":"scripted","messages":[{"role":"system","content":"track"},{"role":"user","content":"{\"state\":{}}"}],"tool_choice":{"type":"function","function":{"name":"answer"}},"tools":`+tools(toolCall("answer", `{"track":{}}`))+`}`)
+	if !strings.Contains(body, `"finish_reason":"tool_calls"`) || !strings.Contains(body, `"arguments":"{\"track\":\"direct\"}"`) {
 		t.Fatalf("unstreamed: %s", body)
 	}
 
@@ -169,7 +169,7 @@ func ask(t *testing.T, url, body string) (int, http.Header, string) {
 }
 
 func TestCanned(t *testing.T) {
-	holds[answers.SizeAnswer](t, "size")
+	holds[answers.TrackAnswer](t, "track")
 	holds[factoryd.ScreenedAnswer](t, "clear")
 	holds[factoryd.ThinAnswer](t, "thin")
 	holds[answers.ScreeningAnswer](t, "file_screening")

@@ -64,16 +64,16 @@ func testPlan() Plan {
 			{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."},
 		}, Cards: []PlanCard{
 			{Key: "foundation", Role: RoleFoundation, Title: "Foundation: layout, contract, schema", Brief: "Lay out cmd/server, the store and one end-to-end test.",
-				Directories: []string{"cmd/server", "internal/"}, Acceptance: []PlanItem{{Criterion: "all_green", Text: "go test ./... passes with TestEndToEndHealth"}}, Size: "medium"},
+				Directories: []string{"cmd/server", "internal/"}, Acceptance: []PlanItem{{Criterion: "all_green", Text: "go test ./... passes with TestEndToEndHealth"}}},
 			{Key: "links-api", Role: RoleFeature, Title: "Links API", Brief: "Create, list and delete links.",
-				Directories: []string{"internal/links"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}, Size: "small"},
+				Directories: []string{"internal/links"}, Acceptance: []PlanItem{{Criterion: "links_crud", Text: "POST /api/links answers 201"}}},
 			{Key: "redirects", Role: RoleFeature, Title: "Redirects and clicks", Brief: "GET /<slug> answers 302 and counts a click.",
-				DependsOn: []string{"links-api"}, Directories: []string{"internal/links"}, Acceptance: []PlanItem{{Criterion: "redirect_302", Text: "GET /abc answers 302"}}, Size: "small"},
+				DependsOn: []string{"links-api"}, Directories: []string{"internal/links"}, Acceptance: []PlanItem{{Criterion: "redirect_302", Text: "GET /abc answers 302"}}},
 			{Key: "integration", Role: RoleIntegration, Title: "Integration: acceptance tests", Brief: "Turn A1 to A9 into acceptance/ tests.",
 				Directories: []string{"acceptance/", "internal/links"}, Acceptance: []PlanItem{
 					{Criterion: "all_green", Text: "go test ./... passes"},
 					{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links with a url: 201 and the row in the store"},
 					{Criterion: "redirect_302", Text: "TestRedirect in internal/links: GET /abc: 302"},
-				}, Size: "medium"},
+				}},
 		}}
 }

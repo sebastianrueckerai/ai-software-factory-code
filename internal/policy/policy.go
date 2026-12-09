@@ -92,6 +92,9 @@ type Document struct {
 	// purpose (LabelPurposes), with their bounds. A step it leaves out asks
 	// the class's chat model alone.
 	Labels map[string]LabelStep `yaml:"labels,omitempty" json:"labels,omitempty"`
+	// Tracks are the values a card's track gives it beside its budget: the
+	// direct line bound. Absent: DefaultTrackValues.
+	Tracks *TrackValues `yaml:"tracks,omitempty" json:"tracks,omitempty"`
 }
 
 // ProviderLimit is one provider's limit reading: how its words become a
@@ -895,7 +898,7 @@ var BoundActivities = []string{
 // policy's bound for it; else for a session the agent time plus a minute
 // (a session at the cap is stopped by the cap already), for a screening
 // the agent time plus two (its pod start), for the gate supervisor and
-// the sizing their call's timeout plus two and for the model review and the
+// the track step their call's timeout plus two and for the model review and the
 // audit their ReviewParts calls' timeouts plus two (PartsBound); for the
 // checks wait the waits row waits.checks, its default DefaultWaits.Checks;
 // else DefaultBounds' for it, else the policy's default, else DefaultBounds'
@@ -914,11 +917,11 @@ func (d Document) PartsBound(activity string, parts int) time.Duration {
 	case activity == "WaitChecks":
 		return cmp.Or(d.Waits.Checks, DefaultWaits.Checks)
 	case activity == "RunSession" || activity == "RunReport" || activity == "RunPlan":
-		return SizeAgentTime("large", d.Limits.AgentTime) + time.Minute
+		return d.Limits.AgentTime + time.Minute
 	case activity == "Screen":
 		// a screening's report session, and its pod start
 		return d.Limits.AgentTime + 2*time.Minute
-	case activity == "SuperviseGate" || activity == "SizeCard" || activity == "ThinIssue":
+	case activity == "SuperviseGate" || activity == "SizeCard" || activity == "DecideTrack" || activity == "ThinIssue":
 		return d.Limits.SupervisorTimeout + 2*time.Minute
 	case activity == "ModelReview" || activity == "GateAudit":
 		return time.Duration(parts)*d.Limits.SupervisorTimeout + 2*time.Minute
@@ -987,8 +990,13 @@ func (e Envelope) validate(key string) error {
 // UTC day and per UTC calendar month over all tasks together; a day or
 // month cap of 0 stops all spend.
 type Budget struct {
-	// TaskDefaultEUR is a task's budget when its intake asks for none.
+	// TaskDefaultEUR is a direct card's budget when its filer asks for
+	// none, and every card's the code files.
 	TaskDefaultEUR float64 `yaml:"task_default_eur" json:"task_default_eur"`
+	// PlanEUR is a plan card's budget when its filer asks for none, and
+	// what a direct card turned plan-track is topped up to. Absent or 0:
+	// task_default_eur.
+	PlanEUR float64 `yaml:"plan_eur,omitempty" json:"plan_eur,omitempty"`
 	// TaskMaxEUR is the most a task may be given.
 	TaskMaxEUR float64 `yaml:"task_max_eur" json:"task_max_eur"`
 	// DayEUR caps all tasks together per UTC day; 0 stops all spend.
@@ -1091,7 +1099,8 @@ const (
 	// human, on the class's supervisor model: the one call a card that
 	// waits on a human may make.
 	PurposeBrief = "brief"
-	// PurposeSizing is a card's sizing before its first session,
+	// PurposeTrack is the track step of a card filed with no track,
+	// before its first session,
 	// PurposeAnswerScreener the screening of a later answer of an
 	// outsider's issue, and PurposeThinIssue the check before a card's
 	// first session that its issue gives something to reproduce: label
@@ -1100,7 +1109,7 @@ const (
 	// human's message asks a question, and PurposeSeveralAsks whether the
 	// text of an ask names more than one thing: label steps the code asks
 	// the label model alone, with no model below it.
-	PurposeSizing         = "sizing"
+	PurposeTrack          = "track"
 	PurposeAnswerScreener = "answer-screener"
 	PurposeThinIssue      = "thin-issue"
 	PurposeAskedQuestion  = "asked-question"
@@ -1141,7 +1150,7 @@ func LookSizeRefusal(name string) string {
 }
 
 // Purposes are the factoryd purposes the gateway admits.
-var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
+var Purposes = []string{PurposeReview, PurposeSupervisor, PurposeGateSupervisor, PurposeAudit, PurposeOperator, PurposeCompact, PurposeDigest, PurposeCheckin, PurposeVision, PurposeTitle, PurposeResearch, PurposeBrief, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
 
 // The model classes every text call names (Sebastian, 2026-10-20). Big
 // and Small are LiteLLM aliases routed to their z.ai model. Premium is a pay-per-token
@@ -1176,7 +1185,7 @@ func AnswerLadder(purpose, alias string) []string {
 // AnswerPurposes are the purposes whose typed answers climb, each of whose
 // aliases the gateway admits with its AnswerLadder. The digest's typed
 // answer, the follow move's liveness probe, stays on its alias.
-var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
+var AnswerPurposes = []string{PurposeReview, PurposeAudit, PurposeGateSupervisor, PurposeBrief, PurposeTitle, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
 
 // Label is the label model's alias: Jev, TypeSafe AI's model, which
 // answers a yes or no or a choice with its probability and writes no text.
@@ -1187,14 +1196,18 @@ const Label = "label"
 // LabelPurposes are the purposes whose answer is a label alone, with no
 // text field anyone reads: the only ones the policy may name the label
 // model for (Document.Labels).
-var LabelPurposes = []string{PurposeSizing, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
+var LabelPurposes = []string{PurposeTrack, PurposeAnswerScreener, PurposeThinIssue, PurposeAskedQuestion, PurposeSeveralAsks}
 
 // LabelChoices are the labels each label step answers, the keys its
-// label_bounds may name: the card sizes, the screener's yes (true, a
+// label_bounds may name: the tracks, the screener's yes (true, a
 // genuine and safe answer) or no, and the thin-issue check's yes (true,
 // nothing to reproduce) or no, and the yes or no of each text fact.
-var LabelChoices = map[string][]string{PurposeSizing: CardSizes, PurposeAnswerScreener: {"true", "false"}, PurposeThinIssue: {"true", "false"},
+var LabelChoices = map[string][]string{PurposeTrack: TrackNames, PurposeAnswerScreener: {"true", "false"}, PurposeThinIssue: {"true", "false"},
 	PurposeAskedQuestion: {"true", "false"}, PurposeSeveralAsks: {"true", "false"}}
+
+// retiredSizing is the label step the track step replaced: labels.sizing
+// is accepted, and read by nothing, until the policy drops it.
+const retiredSizing = "sizing"
 
 // DefaultLabelBound is the least probability a label stands at when its
 // step names no bound.
@@ -1208,8 +1221,8 @@ type LabelStep struct {
 	// DefaultLabelBound.
 	Bound *float64 `yaml:"bound,omitempty" json:"bound,omitempty"`
 	// LabelBounds are the bounds of single labels of the step
-	// (LabelChoices), each above 0 and at most 1, over Bound: a small
-	// size, which skips the planner, or the screener's yes, which skips
+	// (LabelChoices), each above 0 and at most 1, over Bound: the direct
+	// track, which skips the planner, or the screener's yes, which skips
 	// the safeguard, stands only higher.
 	LabelBounds map[string]float64 `yaml:"label_bounds,omitempty" json:"label_bounds,omitempty"`
 }
@@ -1239,6 +1252,9 @@ func (d Document) validateLabels() error {
 	}
 	outside := func(b float64) bool { return b <= 0 || b > 1 }
 	for _, purpose := range slices.Sorted(maps.Keys(d.Labels)) {
+		if purpose == retiredSizing {
+			continue
+		}
 		if !slices.Contains(LabelPurposes, purpose) {
 			return fmt.Errorf("policy: labels.%s: %s answers with a text field someone reads, which the label model cannot write: name it for %s alone",
 				purpose, purpose, textutil.AndList(LabelPurposes))
@@ -1549,6 +1565,14 @@ func (d Document) Validate() error {
 	if b.TaskDefaultEUR > b.TaskMaxEUR {
 		return fmt.Errorf("policy: budget.task_default_eur %g exceeds task_max_eur %g", b.TaskDefaultEUR, b.TaskMaxEUR)
 	}
+	if b.PlanEUR < 0 || b.PlanEUR > b.TaskMaxEUR {
+		return fmt.Errorf("policy: budget.plan_eur %g: want 0 (task_default_eur) up to task_max_eur %g", b.PlanEUR, b.TaskMaxEUR)
+	}
+	if d.Tracks != nil {
+		if err := d.Tracks.validate(); err != nil {
+			return err
+		}
+	}
 	if b.SessionFloorCheapEUR < 0 || b.SessionFloorFrontierEUR < 0 {
 		return errors.New("policy: budget.session_floor_cheap_eur and session_floor_frontier_eur must not be negative")
 	}
@@ -1823,7 +1847,7 @@ func (d Document) FactoryModel(classes []string, purpose string) string {
 		cl := d.Classes[c]
 		var alias string
 		switch purpose {
-		case PurposeReview, PurposeSizing, PurposeAnswerScreener, PurposeThinIssue:
+		case PurposeReview, PurposeTrack, PurposeAnswerScreener, PurposeThinIssue:
 			alias = cl.ReviewModel
 		case PurposeSupervisor, PurposeGateSupervisor, PurposeBrief:
 			alias = cl.SupervisorModel
@@ -1950,7 +1974,42 @@ func (d Document) SessionModel(classes []string) string {
 	return ""
 }
 
-// ClampBudget is a new task's budget: the default when none (or a
+// TrackValues are what a card's track gives it beside its budget
+// (Budget.TrackEUR): a direct card's line bound.
+type TrackValues struct {
+	// Direct is the direct track's values.
+	Direct DirectTrack `yaml:"direct" json:"direct"`
+}
+
+// DirectTrack is the direct track's values.
+type DirectTrack struct {
+	// LineBound is the changed lines, added plus deleted, a direct card
+	// plans at most: past it the supervisor's size trip asks the check-in
+	// whether the card goes on or is replanned.
+	LineBound int `yaml:"line_bound" json:"line_bound"`
+}
+
+// DefaultTrackValues are the track values of a policy without a tracks
+// block.
+var DefaultTrackValues = TrackValues{Direct: DirectTrack{LineBound: 600}}
+
+// TrackValuesOf is the policy's track values: its tracks block, else
+// DefaultTrackValues.
+func (d Document) TrackValuesOf() TrackValues {
+	if d.Tracks == nil {
+		return DefaultTrackValues
+	}
+	return *d.Tracks
+}
+
+func (v TrackValues) validate() error {
+	if v.Direct.LineBound <= 0 {
+		return errors.New("policy: tracks.direct.line_bound must be positive")
+	}
+	return nil
+}
+
+// ClampBudget is a new direct card's budget: the default when none (or a
 // non-positive one) was requested, never more than the task maximum.
 func (b Budget) ClampBudget(requested float64) float64 {
 	if requested <= 0 {
@@ -1959,63 +2018,26 @@ func (b Budget) ClampBudget(requested float64) float64 {
 	return min(requested, b.TaskMaxEUR)
 }
 
-// CardSizes are the sizes a card may have.
-var CardSizes = []string{"small", "medium", "large"}
-
-// SizeAgentTime is the agent time a card of size gets under base, the
-// class's: half of it for a small card, base for a medium one, one and a
-// half for a large one. A card no size binds keeps base.
-func SizeAgentTime(size string, base time.Duration) time.Duration {
-	switch size {
-	case "small":
-		return base / 2
-	case "large":
-		return base + base/2
-	}
-	return base
-}
-
-// sizeEUR is a card's budget by its size.
-var sizeEUR = map[string]float64{"small": 4, "medium": 5, "large": 10}
-
-// SizeBudget is a card's budget by its size: small 4, medium 5, large 10,
-// any other size the default.
-func (b Budget) SizeBudget(size string) float64 {
-	if eur, ok := sizeEUR[size]; ok {
-		return eur
+// TrackEUR is a card's budget on track when its filer asks for none:
+// plan_eur on the plan track, task_default_eur on any other. A policy
+// without plan_eur gives a plan card task_default_eur.
+func (b Budget) TrackEUR(track string) float64 {
+	if track == TrackPlan && b.PlanEUR > 0 {
+		return b.PlanEUR
 	}
 	return b.TaskDefaultEUR
 }
 
-// CardBudget is a new card's budget: the one asked for, else its size's,
-// at most the project's card maximum (without one, a large card's budget)
-// and the policy's task maximum. A card that asks for nothing gets the
-// default, at most the project's card maximum and the policy's task
-// maximum. A strong card (filed on the strong rung) is given at least a
-// medium card's budget unless it asked for its own.
-func CardBudget(b Budget, p *ProjectBudget, size string, strong bool, requested float64) float64 {
-	ceiling, own := b.SizeBudget("large"), p != nil && p.TaskMaxEUR > 0
-	if own {
-		ceiling = p.TaskMaxEUR
+// CardBudget is a new card's budget: the one asked for, else its track's
+// (TrackEUR), at most the project's card maximum and the policy's task
+// maximum.
+func CardBudget(b Budget, p *ProjectBudget, track string, requested float64) float64 {
+	eur := requested
+	if eur <= 0 {
+		eur = b.TrackEUR(track)
 	}
-	floor := func(eur float64) float64 {
-		if strong {
-			return max(eur, sizeEUR["medium"])
-		}
-		return eur
+	if p != nil && p.TaskMaxEUR > 0 {
+		eur = min(eur, p.TaskMaxEUR)
 	}
-	_, sized := sizeEUR[size]
-	switch {
-	case requested > 0:
-	case sized:
-		requested = floor(sizeEUR[size])
-	case own:
-		return min(floor(b.TaskDefaultEUR), ceiling, b.TaskMaxEUR)
-	default:
-		return min(floor(b.TaskDefaultEUR), b.TaskMaxEUR)
-	}
-	if eur := min(requested, ceiling, b.TaskMaxEUR); eur > 0 {
-		return eur
-	}
-	return floor(b.TaskDefaultEUR)
+	return min(eur, b.TaskMaxEUR)
 }

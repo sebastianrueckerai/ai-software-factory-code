@@ -43,14 +43,14 @@ type CaseFacts struct {
 	Attempts       int    `json:"attempts"`
 	SessionCap     int    `json:"session_cap"`
 	// AgentTimeS is the agent time the card used and AgentTimeCapS its cap,
-	// the class's sized by the card plus what was added, in seconds with
-	// their fraction; SizedTimeS is the sized cap alone. SessionLeastS is
-	// what a session needs to start, as the run reads it: minSession, or
-	// the card's sized agent time when shorter. The caps and the least are
+	// the class's plus what was added, in seconds with their fraction;
+	// OwnTimeS is the class's cap alone. SessionLeastS is what a session
+	// needs to start, as the run reads it: minSession, or the card's agent
+	// time when shorter. The caps and the least are
 	// 0 when the config is unread.
 	AgentTimeS    float64 `json:"agent_time_s"`
 	AgentTimeCapS float64 `json:"agent_time_cap_s"`
-	SizedTimeS    float64 `json:"sized_time_s,omitempty"`
+	OwnTimeS      float64 `json:"own_time_s,omitempty"`
 	SessionLeastS float64 `json:"session_least_s"`
 	// Model is the model the next session runs on, "" when none is known
 	// yet: the class's session_model, else the one the run's trip names,
@@ -703,7 +703,7 @@ func (r *Runner) tripFacts(ctx context.Context, t Task, head, model string) (Cas
 		{"card draw", func() error {
 			drawn, err := r.store.CardDrawn(ctx, t.ID)
 			if err == nil {
-				f.CardDrawLeft = esc.CardDrawOf(t.Size).Minus(drawn)
+				f.CardDrawLeft = esc.CardDraw.Minus(drawn)
 			}
 			return err
 		}},
@@ -734,20 +734,15 @@ func readFacts(ctx context.Context, f *CaseFacts, readers []factReader) error {
 	return ctx.Err()
 }
 
-// configFacts sets f's agent-time cap, its sized cap, the least a session
+// configFacts sets f's agent-time cap, its own cap, the least a session
 // needs and the plan's retry from card t's config.
 func (r *Runner) configFacts(ctx context.Context, t Task, f *CaseFacts) error {
 	tc, err := r.TaskConfig(ctx, t.ID, 0)
 	if err != nil {
 		return err
 	}
-	sized := tc.AgentTime
-	if !f.Planner {
-		// the plan's loop reads the class's time unsized
-		sized = policy.SizeAgentTime(t.Size, tc.AgentTime)
-	}
-	f.AgentTimeCapS, f.SizedTimeS = (sized + t.Usage.TimeAdded()).Seconds(), sized.Seconds()
-	f.SessionLeastS = min(minSession, sized).Seconds()
+	f.AgentTimeCapS, f.OwnTimeS = (tc.AgentTime + t.Usage.TimeAdded()).Seconds(), tc.AgentTime.Seconds()
+	f.SessionLeastS = min(minSession, tc.AgentTime).Seconds()
 	f.PlannerRetry = f.Planner && t.Usage.RetryTime == 0 && tc.AgentTime/2 >= min(minSession, tc.AgentTime)
 	return nil
 }

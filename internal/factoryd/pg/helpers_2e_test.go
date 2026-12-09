@@ -83,8 +83,8 @@ func (c *idChat) Call(ctx context.Context, taskID, alias string, in CheckinReque
 func newRungRig(t *testing.T, checks string, answers ...CheckinResponse) rungRig {
 	t.Helper()
 	ctx := context.Background()
-	g := rungRig{tripRig: newTripRig(t, checks), chat: &idChat{scriptedChat: scriptedChat{answers: answers}}, id: FindingID(rungFindingText)}
-	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET required_capabilities = '["coder"]'::jsonb, size = 'medium', budget_eur = 5 WHERE id = 't1'`); err != nil {
+	g := rungRig{tripRig: newTripRigIn(t, checks, projectTree(t)), chat: &idChat{scriptedChat: scriptedChat{answers: answers}}, id: FindingID(rungFindingText)}
+	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET required_capabilities = '["coder"]'::jsonb, budget_eur = 5 WHERE id = 't1'`); err != nil {
 		t.Fatal(err)
 	}
 	g.atHead(t, false)
@@ -301,7 +301,7 @@ func planCriteriaRig(t *testing.T, head string, cuts ...string) (rungRig, *Waker
 		t.Fatal(err)
 	}
 	if err := g.s.CreateTask(ctx, Task{ID: "t1-int", Kind: "agent", Status: "done", Objective: "x", Repository: "demo-app/demo-app",
-		Parent: "t1", Source: SourcePlan, PlanKey: "integration", Track: policy.TrackPlan, Size: "large", BudgetEUR: 3}); err != nil {
+		Parent: "t1", Source: SourcePlan, PlanKey: "integration", Track: policy.TrackPlan, BudgetEUR: 3}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.s.PgDB().ExecContext(ctx, `UPDATE tasks SET finished_at = '2026-11-17T09:00:00Z' WHERE id = 't1-int'`); err != nil {

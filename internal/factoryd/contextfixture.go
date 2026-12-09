@@ -43,7 +43,6 @@ type ContextCard struct {
 	BudgetEUR            float64  `json:"budget_eur"`
 	SpentEUR             float64  `json:"spent_eur"`
 	Attempt              int      `json:"attempt,omitempty"`
-	Size                 string   `json:"size,omitempty"`
 	RequiredCapabilities []string `json:"required_capabilities,omitempty"`
 }
 

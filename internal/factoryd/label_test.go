@@ -48,10 +48,10 @@ func TestLabelStepsAnswerTheLabelAlone(t *testing.T) {
 // before any call.
 func TestLabelAnswerRefusesATextAnswer(t *testing.T) {
 	ll := &fakeLiteLLM{labels: []string{`{"choice":"met","p":0.91}`}}
-	r, _, _, _ := soloRig(t, sizingCard())
+	r, _, _, _ := soloRig(t, trackCard())
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	p := testPrompt(t, "judgement", judgementFacts{"Does the page read calm?"})
-	_, _, err := labelAnswer[JudgementAnswer](context.Background(), r, sizingCard(), time.Minute, p,
+	_, _, err := labelAnswer[JudgementAnswer](context.Background(), r, trackCard(), time.Minute, p,
 		[]gateway.Choice{{Name: "met"}, {Name: "unmet"}}, map[string]any{"artifact": "x"})
 	if want := "step judgement: its answer holds 2 fields, and a label step answers its label alone"; err == nil || err.Error() != want ||
 		len(ll.labelCalls)+len(ll.chats) != 0 {
@@ -64,7 +64,7 @@ func TestLabelAnswerRefusesATextAnswer(t *testing.T) {
 func factRig(t *testing.T, ll *fakeLiteLLM, named ...string) (*Runner, *fakeObjectStore) {
 	t.Helper()
 	objects := &fakeObjectStore{}
-	r, _, _ := newTestRunner(t, sizingCard(), newFakeKube(), objects)
+	r, _, _ := newTestRunner(t, trackCard(), newFakeKube(), objects)
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	r.supervisor.Timeline = r.timeline
 	v := r.cfg.Policy()
@@ -141,7 +141,7 @@ func TestTextFactFailsLoudly(t *testing.T) {
 	if got, err := r.TextFact(t.Context(), "t1", policy.PurposeAskedQuestion, "x"); err == nil || got {
 		t.Fatalf("a failed chat call gave %v, %v, want an error", got, err)
 	}
-	if _, err := r.TextFact(t.Context(), "t1", policy.PurposeSizing, "x"); err == nil {
+	if _, err := r.TextFact(t.Context(), "t1", policy.PurposeTrack, "x"); err == nil {
 		t.Fatal("a purpose that is no text fact gave no error")
 	}
 }

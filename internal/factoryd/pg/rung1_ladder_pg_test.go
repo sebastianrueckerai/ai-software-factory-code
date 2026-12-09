@@ -54,7 +54,7 @@ func (g rungRig) drawn(t *testing.T, rung int, d policy.Draw, key string) {
 	_, project, _ := v.ProjectOf("demo-app/demo-app")
 	esc := v.EscalationOf("demo-app/demo-app")
 	if _, err := g.s.DrawCard(context.Background(), "t1", CaseDraw{Rung: rung, Extend: d, PolicyCeiling: CardCeiling(v.Document, project),
-		CardBound: esc.CardDrawOf("medium"), Pool: esc.Pool, RunGrants: true,
+		CardBound: esc.CardDraw, Pool: esc.Pool, RunGrants: true,
 		Event: Event{Repository: "demo-app/demo-app", TaskID: "t1", IssueNumber: 12, Actor: FactoryDecider, Via: ViaFactoryd,
 			Detail: map[string]any{"pool": true, "rung": rung}, IdentityKey: key}}); err != nil {
 		t.Fatal(err)
@@ -528,9 +528,6 @@ func TestRung1RedChecksReachTheStatementAndTheNote(t *testing.T) {
 	g := newRungRig(t, "failure")
 	g.r.PgSetStore(projectStore{g.s})
 	g.forge.redLog = logLines("--- FAIL: TestSlugTrims (0.00s)", "FAIL\texample.com/slug\t1s")
-	if _, err := g.s.PgDB().ExecContext(context.Background(), `UPDATE tasks SET size = 'medium' WHERE id = 't1'`); err != nil {
-		t.Fatal(err)
-	}
 	first := g.trip(t, tripCapStop)
 	if first.Resolution == nil || first.Resolution.Action != ActRerunChecks {
 		t.Fatalf("first outcome = %+v, want rung 0's rerun", first)

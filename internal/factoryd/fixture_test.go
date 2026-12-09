@@ -45,7 +45,7 @@ func newFixtureSeed(t *testing.T, id string, issue int64) fixtureSeed {
 	ctx := context.Background()
 	s := pgStore(t, "fixture", `TRUNCATE tasks, events, audit, approval_requests, cases CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: id, Kind: "agent", BudgetEUR: 5, Status: "running", Repository: "sf/r", IssueNumber: issue,
-		Track: "direct", Source: "webhook", Size: "medium", CreatedAt: fixtureStart, Objective: "Filter the divide panels by repository."}); err != nil {
+		Track: "direct", Source: "webhook", CreatedAt: fixtureStart, Objective: "Filter the divide panels by repository."}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	objects := &fakeObjectStore{}

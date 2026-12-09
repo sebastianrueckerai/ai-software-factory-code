@@ -58,8 +58,7 @@ var funcs = template.FuncMap{
 	// the divide-and-conquer panels (roadmap 336): the deck's own
 	// formatters above and the section's lists and coverage notes
 	"mEur4": mEur4, "mEur4Move": mEur4Move, "mHours": mHours, "mHoursMove": mHoursMove,
-	"mSizes": mSizes, "mNamed": mNamed, "mIntercepts": mIntercepts,
-	"mRoundName": mRoundName, "mRoundSpans": mRoundSpans, "mOriginSpans": mOriginSpans,
+	"mNamed": mNamed, "mRoundName": mRoundName, "mRoundSpans": mRoundSpans, "mOriginSpans": mOriginSpans,
 	"mGateCov": mGateCov, "mSessCov": mSessCov, "mEconCov": mEconCov,
 	"mGroupCov": mGroupCov, "mHoldCov": mHoldCov, "mReviewCov": mReviewCov,
 	// maxAnswer is the answer box's bound (answerFits)
@@ -3002,7 +3001,7 @@ func (c *Console) activeProjects(ctx context.Context) ([]factoryd.Project, error
 // findings of a first submit with the text as the member wrote it
 // (roadmap 125).
 type newTask struct {
-	Project, Title, Why, Summary, Body, Track, Priority, Size string
+	Project, Title, Why, Summary, Body, Track, Priority string
 	// Refused is the filing door's refusal of the brief, "" for none
 	Refused string
 }
@@ -3056,7 +3055,7 @@ func (c *Console) renderNewTask(w http.ResponseWriter, r *http.Request, form new
 // it; the door then files it marked unchecked.
 func (c *Console) createTask(w http.ResponseWriter, r *http.Request) {
 	form := newTask{Project: r.PostFormValue("project"), Title: r.PostFormValue("title"), Why: r.PostFormValue("why"), Summary: r.PostFormValue("summary"),
-		Body: r.PostFormValue("body"), Track: r.PostFormValue("track"), Priority: r.PostFormValue("priority"), Size: r.PostFormValue("size")}
+		Body: r.PostFormValue("body"), Track: r.PostFormValue("track"), Priority: r.PostFormValue("priority")}
 	try := factoryd.BriefTries
 	if r.PostFormValue("as_written") == "" {
 		if flags := filingFlags(form.Title, form.Body); len(flags) > 0 {
@@ -3066,7 +3065,7 @@ func (c *Console) createTask(w http.ResponseWriter, r *http.Request) {
 		try = 1
 	}
 	_, _, err := c.doFileCard(r.Context(), button(r), form.Project, factoryd.BriefText{Title: form.Title, Why: form.Why, Summary: form.Summary, Body: form.Body}, try,
-		form.Track, "", form.Priority, form.Size, "", "", "", 0, 0, 0, nil)
+		form.Track, "", form.Priority, "", "", "", 0, 0, 0, nil)
 	var no *briefRefusal
 	if errors.As(err, &no) {
 		form.Refused = no.msg

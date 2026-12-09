@@ -31,7 +31,7 @@ func TestDivideConquerLedgerIntegrity(t *testing.T) {
 	// keeps the one row its identity holds through a refused replay too.
 	t.Run("sessions start and end once", func(t *testing.T) {
 		s, db := divideStore(t)
-		accCard(t, s, "t-sess-1", "sf/code", "small", "h", 71)
+		accCard(t, s, "t-sess-1", "sf/code", "h", 71)
 		ledger := &accLedger{PGStore: s}
 		r := newLedgerRunner(t, ledger, "", "", accKube{})
 		in := factoryd.SessionAnswerInput{TaskID: "t-sess-1", SessionID: "s-1", Model: "factory/small", Attempt: 1}
@@ -93,50 +93,42 @@ func TestDivideConquerLedgerIntegrity(t *testing.T) {
 		}
 	})
 
-	// AutoMergeNote writes the gate_head reading the size-bound panel
-	// counts: one row per head. A replay under a changed policy and a
-	// changed size leaves the first snapshot, its bound, policy version
-	// and size standing; a new head reads the new ones.
+	// AutoMergeNote writes the gate_head reading the line-bound panel
+	// counts: one row per head. A replay under a changed policy leaves the
+	// first snapshot, its bound and policy version standing; a new head
+	// reads the new ones.
 	t.Run("gate readings keep their snapshot", func(t *testing.T) {
 		s, db := divideStore(t)
-		accCard(t, s, "t-gate-1", "sf/code", "small", "head-a", 72)
-		if _, err := db.Exec(`UPDATE tasks SET proof_lines = 10 WHERE id = 't-gate-1'`); err != nil {
-			t.Fatal(err)
-		}
+		accCard(t, s, "t-gate-1", "sf/code", "head-a", 72)
 		r := newLedgerRunner(t, &accLedger{PGStore: s}, "", "", accKube{})
-		note := func(head string, largeLines int, version int64, insertions int) {
+		note := func(head string, bound int, version int64, insertions int) {
 			t.Helper()
 			g := factoryd.GateResults{Policy: factoryd.PolicyGate{Class: "normal", Outcome: policy.OutcomeAuto, MergeRule: "auto",
-				LargeLines: largeLines, PolicyVersion: version, Files: 3, Insertions: insertions, Deletions: 20},
+				Bound: bound, PolicyVersion: version, Files: 3, Insertions: insertions, Deletions: 20},
 				Reproduction: factoryd.ReproResult{Command: "make test"}}
 			if err := r.AutoMergeNote(ctx, "t-gate-1", 7, head, g, factoryd.Review{Verdict: "approve", Summary: "green"}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		note("head-a", 1000, 7, 200)
+		note("head-a", 310, 7, 200)
 		first := accRows(t, db, factoryd.EventGateHead)
-		// the policy moves to version 8 (large 2000) and the card to
-		// medium; the same head, read again
-		if _, err := db.Exec(`UPDATE tasks SET size = 'medium' WHERE id = 't-gate-1'`); err != nil {
-			t.Fatal(err)
-		}
+		// the policy moves to version 8 and the bound to 1210; the same
+		// head, read again
 		time.Sleep(20 * time.Millisecond)
-		note("head-a", 2000, 8, 999)
-		note("head-b", 2000, 8, 350)
+		note("head-a", 1210, 8, 999)
+		note("head-b", 1210, 8, 350)
 		rows := accRows(t, db, factoryd.EventGateHead)
 		if len(rows) != 2 {
 			t.Fatalf("%d gate_head rows, want one per head", len(rows))
 		}
-		// small is 30 percent of large 1000, plus the 10 the card was raised
-		want := map[string]any{"gate": factoryd.GateMerge, "head": "head-a", "decision": policy.OutcomeAuto, "size": "small",
+		want := map[string]any{"gate": factoryd.GateMerge, "head": "head-a", "decision": policy.OutcomeAuto,
 			"bound": float64(310), "policy_version": float64(7), "files": float64(3), "insertions": float64(200), "deletions": float64(20)}
 		same(t, "head-a detail", rows[0].Detail, want)
 		if rows[0].Identity != "gate_head t-gate-1 head-a" || !rows[0].At.Equal(first[0].At) {
 			t.Errorf("head-a row %+v, want its identity and its first instant", rows[0])
 		}
-		// medium is 60 percent of large 2000, plus 10
-		if d := rows[1].Detail; d["head"] != "head-b" || d["size"] != "medium" || d["bound"] != float64(1210) || d["policy_version"] != float64(8) || d["insertions"] != float64(350) {
-			t.Errorf("head-b detail %v, want medium, bound 1210, version 8", d)
+		if d := rows[1].Detail; d["head"] != "head-b" || d["bound"] != float64(1210) || d["policy_version"] != float64(8) || d["insertions"] != float64(350) {
+			t.Errorf("head-b detail %v, want bound 1210, version 8", d)
 		}
 	})
 
@@ -272,8 +264,8 @@ func TestDivideConquerLedgerIntegrity(t *testing.T) {
 func accDriveReviews(t *testing.T, s *factoryd.PGStore, db *sql.DB) {
 	t.Helper()
 	ctx := context.Background()
-	accCard(t, s, "t-rev-1", "sf/code", "small", "c1", 81)
-	accCard(t, s, "t-rev-2", "sf/other", "small", "o1", 82)
+	accCard(t, s, "t-rev-1", "sf/code", "c1", 81)
+	accCard(t, s, "t-rev-2", "sf/other", "o1", 82)
 	fj, gw := &accForgejo{}, &accGateway{}
 	ledger := &accLedger{PGStore: s}
 	r := newLedgerRunner(t, ledger, serve(t, fj), serve(t, gw), accKube{})

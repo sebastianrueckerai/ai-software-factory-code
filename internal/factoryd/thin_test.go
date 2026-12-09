@@ -43,7 +43,7 @@ const wantThinQuestion = "You screen issues before a coding agent starts on them
 // yes and no in that order, the state the card's issue.
 func TestThinIssueAsksTheAuthorOfAThinIssue(t *testing.T) {
 	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.9}`}}
-	card := sizingCard()
+	card := trackCard()
 	card.Objective = "The page is broken\n\nIt does not work."
 	r, _, objects := thinRig(t, card, ll)
 	if got := thinIssue(t, r); got != thinIssueAsk {
@@ -67,7 +67,7 @@ func TestThinIssueAsksTheAuthorOfAThinIssue(t *testing.T) {
 // A report that names its error is no thin issue: the label model's no at
 // 0.95 asks nothing.
 func TestThinIssueLetsAReproducibleIssueRun(t *testing.T) {
-	r, _, objects := thinRig(t, sizingCard(), &fakeLiteLLM{labels: []string{`{"choice":"false","p":0.95}`}})
+	r, _, objects := thinRig(t, trackCard(), &fakeLiteLLM{labels: []string{`{"choice":"false","p":0.95}`}})
 	if got := thinIssue(t, r); got != "" {
 		t.Fatalf("ask = %q, want none", got)
 	}
@@ -81,7 +81,7 @@ func TestThinIssueLetsAReproducibleIssueRun(t *testing.T) {
 // words.
 func TestThinIssueAsksTheChatModelBelowTheBound(t *testing.T) {
 	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.6}`}, arguments: []string{`{"thin":false}`}}
-	r, _, objects := thinRig(t, sizingCard(), ll)
+	r, _, objects := thinRig(t, trackCard(), ll)
 	if got := thinIssue(t, r); got != "" {
 		t.Fatalf("ask = %q, want the chat model's no", got)
 	}
@@ -98,7 +98,7 @@ func TestThinIssueAsksTheChatModelBelowTheBound(t *testing.T) {
 // with no call, and a card that carries a pull request is not checked.
 func TestThinIssueAnswersFromItsStep(t *testing.T) {
 	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.9}`}}
-	r, _, _ := thinRig(t, sizingCard(), ll)
+	r, _, _ := thinRig(t, trackCard(), ll)
 	for range 2 {
 		if got := thinIssue(t, r); got != thinIssueAsk {
 			t.Fatalf("ask = %q, want %q", got, thinIssueAsk)
@@ -107,7 +107,7 @@ func TestThinIssueAnswersFromItsStep(t *testing.T) {
 	if len(ll.labelCalls) != 1 {
 		t.Fatalf("%d label calls, want the first check's alone", len(ll.labelCalls))
 	}
-	carry := sizingCard()
+	carry := trackCard()
 	carry.CarryPR = 12
 	ll = &fakeLiteLLM{}
 	r, _, objects := thinRig(t, carry, ll)
@@ -130,7 +130,7 @@ func TestThinIssueWithoutAReviewModel(t *testing.T) {
 		{`{"choice":"true","p":0.6}`, "", "the card's classes name no model for thin-issue, which answers below the label's bound"},
 	} {
 		ll := &fakeLiteLLM{labels: []string{tc.label}}
-		r, _, objects := thinRig(t, sizingCard(), ll)
+		r, _, objects := thinRig(t, trackCard(), ll)
 		v := r.cfg.Policy()
 		coder := v.Document.Classes[policy.ClassCoder]
 		coder.ReviewModel = ""
@@ -149,7 +149,7 @@ func TestThinIssueWithoutAReviewModel(t *testing.T) {
 // chat model answers, and the label step says why.
 func TestThinIssueOverTheLabelsBoundAsksTheChatModel(t *testing.T) {
 	ll := &fakeLiteLLM{arguments: []string{`{"thin":false}`}}
-	card := sizingCard()
+	card := trackCard()
 	card.Objective = "The cache\n\n" + strings.Repeat("a log line ", 9000)
 	r, _, objects := thinRig(t, card, ll)
 	if got := thinIssue(t, r); got != "" {
@@ -169,7 +169,7 @@ func TestThinIssueOverTheLabelsBoundAsksTheChatModel(t *testing.T) {
 // the card's one.
 func TestThinIssueRetryRecordsOneLabelStep(t *testing.T) {
 	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.6}`, `{"choice":"true","p":0.6}`}, statuses: []int{http.StatusBadRequest, http.StatusBadRequest}, arguments: []string{"", "", `{"thin":false}`}}
-	r, _, _ := thinRig(t, sizingCard(), ll)
+	r, _, _ := thinRig(t, trackCard(), ll)
 	if _, err := execActivity(t, r, ActivityThinIssue, "t1"); err == nil {
 		t.Fatal("the first attempt answered, want the chat call's failure")
 	}
@@ -191,7 +191,7 @@ func TestThinIssueRetryRecordsOneLabelStep(t *testing.T) {
 // and files the step's repair card for a human, which its step names.
 func TestThinIssueWithNoAnswerFilesTheRepairCard(t *testing.T) {
 	ll := &fakeLiteLLM{labels: []string{`{"choice":"true","p":0.6}`}, content: "it is thin"}
-	r, store, objects := thinRig(t, sizingCard(), ll)
+	r, store, objects := thinRig(t, trackCard(), ll)
 	if got := thinIssue(t, r); got != "" {
 		t.Fatalf("ask = %q, want the card to run as filed", got)
 	}

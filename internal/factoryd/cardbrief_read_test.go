@@ -24,12 +24,12 @@ func briefPlan() Plan {
 			{ID: "all_green", Kind: CriterionInvariant, Suite: "./..."},
 		},
 		Cards: []PlanCard{
-			{Key: "k1", Role: RoleFoundation, Title: "Narrow the close refusal", Brief: "Narrow the refusal.", Size: "small"},
+			{Key: "k1", Role: RoleFoundation, Title: "Narrow the close refusal", Brief: "Narrow the refusal."},
 			{Key: "k2", Role: RoleFeature, Title: "Prove that settled parks stay settled", Why: "A park that wakes again asks a human twice.",
 				Summary: "Tests under acceptance/ restart the factory and read the park.", Section: "docs/plan.md#parks",
-				Brief: "Write the restart test for a settled park.", Size: "small", Directories: []string{"acceptance"},
+				Brief: "Write the restart test for a settled park.", Directories: []string{"acceptance"},
 				Acceptance: []PlanItem{{Criterion: "park_settled", Text: "TestParkSettled passes after a restart"}}},
-			{Key: "k3", Role: RoleIntegration, Title: "Walk the head to its merge press", Brief: "Walk it.", Size: "medium"},
+			{Key: "k3", Role: RoleIntegration, Title: "Walk the head to its merge press", Brief: "Walk it."},
 		}}
 }
 
@@ -76,7 +76,7 @@ func seedBriefPlan(t *testing.T, s *PGStore) (plan Task, cards []Task) {
 		}
 		card := Task{ID: "t-k" + c.Key[1:], Kind: "agent", Status: "queued", Track: policy.TrackDirect, Repository: "sf/code", IssueNumber: int64(2100 + i),
 			Source: SourcePlan, Parent: plan.ID, PlanKey: c.Key, Objective: c.Title + "\n\n" + CardBody(c, p.Criteria, "plan #1947", i+1, 3, "controller", deps, ""),
-			Why: c.Why, Summary: c.Summary, Author: "controller", AuthorWriter: true, BudgetEUR: 2, Size: c.Size}
+			Why: c.Why, Summary: c.Summary, Author: "controller", AuthorWriter: true, BudgetEUR: 2}
 		if i == 0 {
 			card.Status = "done"
 		}
@@ -200,7 +200,7 @@ func TestSuccessorKeepsThePlan(t *testing.T) {
 	}
 	agent := cardsByKey(t, store)["links-api"]
 	check("the hand-over", store, agent.ID)
-	if agent.Source != SourcePlan || agent.Size != "small" || store.tasks["t-a"].PlanKey != "" {
+	if agent.Source != SourcePlan || store.tasks["t-a"].PlanKey != "" {
 		t.Errorf("the agent card %+v, the human card's key %q: want the plan's card of links-api in its place", agent, store.tasks["t-a"].PlanKey)
 	}
 	if !slices.Equal(store.deps[agent.ID], []string{"t-f"}) || !slices.Equal(store.deps["t-b"], []string{agent.ID}) {
@@ -221,7 +221,7 @@ func handOverRig(t *testing.T) (*Runner, *fakeStore, *codeIssues) {
 	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Repository: repo, IssueNumber: 1, Objective: "Link shortener\n\nBuild a link shortener."}
 	card := func(id string, n int64, status, key, objective string) Task {
 		return Task{ID: id, Kind: "agent", Status: status, Track: policy.TrackDirect, Repository: repo, IssueNumber: n, Source: SourcePlan, Parent: "t-plan",
-			PlanKey: key, RiskClass: "standard", BudgetEUR: 2, Size: "small", Objective: objective}
+			PlanKey: key, RiskClass: "standard", BudgetEUR: 2, Objective: objective}
 	}
 	human := card("t-a", 5, "waiting-human", "links-api", retryCard)
 	human.Kind, human.Track = "human", ""
@@ -244,7 +244,7 @@ func handOverRig(t *testing.T) (*Runner, *fakeStore, *codeIssues) {
 }
 
 // The agent card a human hands a plan's card to is filed as a retry files a
-// replacement. It keeps the author, standing, priority, rung and size, follows
+// replacement. It keeps the author, standing, priority and rung, follows
 // the plan's process, and takes over the waits in Forgejo.
 func TestHandOverCarriesWhatARetryCarries(t *testing.T) {
 	ctx := context.Background()
@@ -260,10 +260,10 @@ func TestHandOverCarriesWhatARetryCarries(t *testing.T) {
 		t.Fatal(err)
 	}
 	agent := cardsByKey(t, store)["links-api"]
-	// a small card on the frontier rung gets a medium card's 5 EUR, the
-	// policy's task maximum; the project's process is maintenance
+	// a direct card gets the policy's task_default_eur, 2 EUR; the
+	// project's process is maintenance
 	if agent.IssueNumber != n || agent.Author != "sebastian" || !agent.AuthorWriter || agent.Priority != 2 || agent.Rung != RungFrontier ||
-		agent.Size != "small" || agent.Process != "spec" || agent.BudgetEUR != 5 {
+		agent.Process != "spec" || agent.BudgetEUR != 2 {
 		t.Errorf("the agent card = %+v", agent)
 	}
 	if got := issues.deps[n]; !slices.Equal(got, []int64{4}) {
@@ -349,7 +349,7 @@ func TestGoRefusesAWorkflowOnlyCard(t *testing.T) {
 	ctx := context.Background()
 	const repo = "sf/ai-software-factory-code"
 	p := testPlan()
-	p.Cards = append(p.Cards, PlanCard{Key: "ci", Role: RoleFeature, Title: "Pin the runner image", Brief: "Pin it.", Directories: []string{".forgejo/workflows"}, Size: "small"})
+	p.Cards = append(p.Cards, PlanCard{Key: "ci", Role: RoleFeature, Title: "Pin the runner image", Brief: "Pin it.", Directories: []string{".forgejo/workflows"}})
 	for name, c := range map[string]Task{
 		"a plan's card": {ID: "t-wf", Kind: "human", Status: "waiting-human", Repository: repo, IssueNumber: 7, Source: SourcePlan, Parent: "t-plan", PlanKey: "ci",
 			RiskClass: "standard", Objective: "Pin the runner image\n\nPin it."},
@@ -500,7 +500,7 @@ func TestReviewReadsTheWhy(t *testing.T) {
 // 400 for a body that names none.
 func TestCardBriefHandlerAnswersTheAgentText(t *testing.T) {
 	store := newFakeStore()
-	if err := store.CreateTask(context.Background(), Task{ID: "t-h", Track: "direct", Objective: "Tidy the docs\n\nTidy them.\n\n```card\nsize: small\n```", Why: "They drift."}); err != nil {
+	if err := store.CreateTask(context.Background(), Task{ID: "t-h", Track: "direct", Objective: "Tidy the docs\n\nTidy them.", Why: "They drift."}); err != nil {
 		t.Fatal(err)
 	}
 	h := CardBriefHandler(store)

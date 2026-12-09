@@ -222,7 +222,7 @@ func newAcceptanceRig(t *testing.T, steer bool, docs map[string]string, figures 
 		plans: map[string][]factoryd.PlanRevision{}, questions: map[string][]factoryd.PlanQuestion{}, caseNext: 4000}
 	a.tasks = []factoryd.BoardTask{
 		{Task: factoryd.Task{ID: "t-m", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "maintenance",
-			Repository: "sf/code", IssueNumber: 5, Size: "small", BudgetEUR: 3, SpentEUR: 0.4,
+			Repository: "sf/code", IssueNumber: 5, BudgetEUR: 3, SpentEUR: 0.4,
 			Objective: "Fix the cache. It drops entries.\n\nAcceptance:\n- The cache keeps entries across a restart\n"}},
 		{Task: factoryd.Task{ID: "t-r", Kind: "agent", Status: "running", Gate: factoryd.GateSession, Track: policy.TrackDirect,
 			Process: "maintenance", Repository: "sf/code", IssueNumber: 11, PRNumber: 9, Objective: "Speed up the board."}},
@@ -1268,11 +1268,11 @@ func roomAsk(res factoryd.Resolution) (n int, money, ok bool) {
 }
 
 // roomFacts are card t's facts as Runner.RoomFacts reads them under v,
-// with no ledger rows: its card facts, its sized agent-time cap, the
+// with no ledger rows: its card facts, its agent-time cap, the
 // policy's session floor and the month the caps leave.
 func roomFacts(t factoryd.Task, v policy.Version) factoryd.CaseFacts {
 	f := factoryd.CardFacts(t, v, "")
-	f.AgentTimeCapS = (policy.SizeAgentTime(t.Size, v.Document.Limits.AgentTime) + t.Usage.TimeAdded()).Seconds()
+	f.AgentTimeCapS = (v.Document.Limits.AgentTime + t.Usage.TimeAdded()).Seconds()
 	f.FloorEUR = v.Document.Budget.SessionFloor(false)
 	_, project := v.ProjectCap(t.Repository)
 	f.MonthLeftEUR = min(project, v.Document.Budget.MonthEUR)

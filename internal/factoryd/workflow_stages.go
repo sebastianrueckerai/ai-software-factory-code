@@ -479,7 +479,7 @@ func (t *taskRun) onFindings(s policy.Stage, g GateResults, findings []string, c
 // still has its exits, the agent's merge or a human's extend.
 func (t *taskRun) cheatFindings(g GateResults, capped, card *[]string) (verdict, bool) {
 	findings := slices.Concat(g.Policy.Cheats, g.Policy.FactoryFiles)
-	if g.Policy.OverBound != "" {
+	if t.trackOnce < versionTrackOnce && g.Policy.OverBound != "" {
 		findings = append(findings, g.Policy.OverBound)
 	}
 	if len(findings) == 0 {
@@ -1565,11 +1565,41 @@ func (t *taskRun) screen() (final, why string, findings []string) {
 	return t.awaitSuspect(suspectReasons(res, err))
 }
 
-// size runs the sizing step before the first session: the task's end, the
-// findings the first session starts with, or the switch of a card that is
-// not small. A sizing that fails is recorded, and the card runs as filed.
+// decideTrack runs the track step before the first session of a card its
+// filer filed with no track: the task's end, or the switch of a card the
+// step puts on the plan track. A step that fails is recorded, and the card
+// runs direct.
+func (t *taskRun) decideTrack() (final, why string, toPlan *PlanSwitch) {
+	var res TrackResult
+	began := workflow.Now(t.ctx)
+	args := []any{t.taskID}
+	if info, _ := t.passedAnswers(); len(info) > 0 {
+		args = append(args, info)
+	}
+	v, decided, err := t.gateActivity(true, reviewOptions(), &res, ActivityDecideTrack, args...)
+	if decided {
+		return v.final, v.reason, nil
+	}
+	if err != nil {
+		detail := map[string]any{"track": policy.TrackDirect, "reason": "the track step failed: " + errMessage(err), "started": rfc3339(began)}
+		if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, StepTrack, detail).Get(t.ctx, nil); err != nil {
+			workflow.GetLogger(t.ctx).Warn("record "+StepTrack, "task", t.taskID, "error", err)
+		}
+		return "", "", nil
+	}
+	return "", "", res.ToPlan
+}
+
+// sizedRun is the answer of the sizing a run from before
+// versionTrackOnce replays.
+type sizedRun struct {
+	ToPlan *PlanSwitch
+	Size   string
+}
+
+// size is the sizing step a run from before versionTrackOnce replays.
 func (t *taskRun) size() (final, why string, findings []string, toPlan *PlanSwitch) {
-	var res SizeResult
+	var res sizedRun
 	began := workflow.Now(t.ctx)
 	args := []any{t.taskID}
 	if info, _ := t.passedAnswers(); len(info) > 0 {
@@ -1582,8 +1612,8 @@ func (t *taskRun) size() (final, why string, findings []string, toPlan *PlanSwit
 	}
 	if err != nil {
 		detail := map[string]any{"reason": "the sizing step failed: " + errMessage(err), "started": rfc3339(began)}
-		if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, StepSizing, detail).Get(t.ctx, nil); err != nil {
-			workflow.GetLogger(t.ctx).Warn("record "+StepSizing, "task", t.taskID, "error", err)
+		if err := workflow.ExecuteActivity(t.short, ActivityRecordStep, t.taskID, stepSizing, detail).Get(t.ctx, nil); err != nil {
+			workflow.GetLogger(t.ctx).Warn("record "+stepSizing, "task", t.taskID, "error", err)
 		}
 		return "", "", nil, nil
 	}

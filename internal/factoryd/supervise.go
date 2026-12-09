@@ -41,7 +41,7 @@ const (
 	// (NudgeSent), or the provider's refusal of repeated calls
 	// (sessionResult); a redirect, no supervisor call
 	TripLoop TripKind = "loop"
-	// TripSize: the card's diff passed the line bound its size plans, once a session
+	// TripSize: the card's diff passed the direct track's line bound, once a session
 	TripSize TripKind = "size"
 	// TripReplan: a person asked for the card's replan, TripHold a human
 	// put the card on hold; decided already, no supervisor call
@@ -103,8 +103,7 @@ type SupervisorConfig struct {
 	// the line weighs the session's own spend against what the card had
 	// left then.
 	SpentAtStart float64
-	// SizeLines is the line bound the card's size plans (cardLineBound);
-	// 0 = off.
+	// SizeLines is the card's line bound (EffectiveLineBound); 0 = off.
 	SizeLines int
 }
 
@@ -315,7 +314,7 @@ func (s *Supervisor) sizeTrip() *Trip {
 		return nil
 	}
 	s.sizeTripped = true
-	return s.trip(&Trip{Kind: TripSize, Detail: fmt.Sprintf("the card's diff is %d changed lines (added plus deleted), over the %d its size plans",
+	return s.trip(&Trip{Kind: TripSize, Detail: fmt.Sprintf("the card's diff is %d changed lines (added plus deleted), over the %d of the direct track's line bound",
 		s.cardLines, s.cfg.SizeLines)})
 }
 

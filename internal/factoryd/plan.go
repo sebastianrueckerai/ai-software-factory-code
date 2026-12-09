@@ -12,7 +12,6 @@ import (
 	"io"
 	"log"
 	"maps"
-	"math"
 	"net/http"
 	"path"
 	"reflect"
@@ -269,7 +268,6 @@ type PlanCard struct {
 	// each by the key of the card that does it
 	FollowUps  []answers.FollowUp `json:"follow_ups,omitempty"`
 	Acceptance []PlanItem         `json:"acceptance"`
-	Size       string             `json:"size"`
 	// Rung and RungReason: the model rung the card starts on and why,
 	// cheap or frontier; "" lets intake derive it (roadmap 222, item 5)
 	Rung       string `json:"rung,omitempty"`
@@ -709,20 +707,6 @@ func PromiseOf(c PlanCriterion) string {
 // cut to promiseShown characters.
 func PromiseLine(c PlanCriterion) string { return wordCut(PromiseOf(c), promiseShown) }
 
-// sizeFindings are a card size's findings, the plan card's and the ready
-// check's alike: one of the card sizes.
-func sizeFindings(size string) []string {
-	var out []string
-	switch {
-	case slices.Contains(policy.CardSizes, size):
-	case size == "":
-		out = append(out, `size "": want small, medium or large`)
-	default:
-		out = append(out, fmt.Sprintf("size %s: split it; a card is one package, one page or one set of endpoints", size))
-	}
-	return out
-}
-
 // acceptanceFindings are a card's acceptance criteria's findings, the
 // plan card's and the ready check's alike, on the item lines as cardFacts
 // writes them and the body carries them back.
@@ -977,9 +961,6 @@ func cardFindings(c PlanCard, limits policy.Limits) []string {
 	add := func(format string, args ...any) {
 		out = append(out, fmt.Sprintf("plan: card %s: "+format, append([]any{c.Key}, args...)...))
 	}
-	for _, f := range sizeFindings(c.Size) {
-		add("%s", f)
-	}
 	if c.Rung != "" && c.Rung != RungCheap && c.Rung != RungFrontier {
 		add("rung %s: want cheap, frontier or none", c.Rung)
 	}
@@ -1214,9 +1195,9 @@ func cardMarker(taskID, key string) string {
 
 // PlanRow is one card of a plan as the console's plan card shows it.
 type PlanRow struct {
-	Key, Role, Title, Size string
-	DependsOn              []string
-	FollowUps              []PlanFollowUp
+	Key, Role, Title string
+	DependsOn        []string
+	FollowUps        []PlanFollowUp
 }
 
 // PlanFollowUp is work a plan's card leaves to another of its cards, that
@@ -1237,7 +1218,7 @@ func PlanRows(p Plan) []PlanRow {
 	order := planOrder(p, edges)
 	rows := make([]PlanRow, len(order))
 	for i, c := range order {
-		rows[i] = PlanRow{Key: c.Key, Role: c.Role, Title: c.Title, Size: c.Size, DependsOn: dependsOn(order, edges, c.Key), FollowUps: planFollowUps(p, c)}
+		rows[i] = PlanRow{Key: c.Key, Role: c.Role, Title: c.Title, DependsOn: dependsOn(order, edges, c.Key), FollowUps: planFollowUps(p, c)}
 	}
 	return rows
 }
@@ -1309,7 +1290,7 @@ func planComment(revision int, p Plan, issues map[string]int64) string {
 	case p.Round > 1:
 		fmt.Fprintf(&b, "Round %d, the last.\n\n", p.Round)
 	}
-	head, rule := "| # | key | role | title | size | depends on | issue |", "|---|---|---|---|---|---|---|"
+	head, rule := "| # | key | role | title | depends on | issue |", "|---|---|---|---|---|---|"
 	if p.Round > 1 {
 		head, rule = head+" round |", rule+"---|"
 	}
@@ -1323,7 +1304,7 @@ func planComment(revision int, p Plan, issues map[string]int64) string {
 		if n := issues[c.Key]; n != 0 {
 			issue = fmt.Sprintf("#%d", n)
 		}
-		fmt.Fprintf(&b, "| %d | %s | %s | %s | %s | %s | %s |", i+1, cell(c.Key), cell(c.Role), cell(c.Title), cell(c.Size),
+		fmt.Fprintf(&b, "| %d | %s | %s | %s | %s | %s |", i+1, cell(c.Key), cell(c.Role), cell(c.Title),
 			cell(strings.Join(dependsOn(order, edges, c.Key), ", ")), issue)
 		if p.Round > 1 {
 			fmt.Fprintf(&b, " %d |", c.Round)
@@ -1429,14 +1410,13 @@ func cardAcceptance(c PlanCard, criteria []PlanCriterion) string {
 }
 
 // cardFacts are a card's directories, acceptance tests, each criterion
-// of criteria its items cite, in full, and size, as the plan comment
+// of criteria its items cite, in full, and rung, as the plan comment
 // lists them. Nothing reads them back: the card's issue carries its fields
 // in the card block (CardFields).
 func cardFacts(c PlanCard, criteria []PlanCriterion) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Directories (guidance, not a boundary): %s\n", cmp.Or(strings.Join(c.Directories, ", "), "none"))
 	b.WriteString(cardAcceptance(c, criteria))
-	fmt.Fprintf(&b, "Size: %s\n", c.Size)
 	if c.Rung != "" {
 		fmt.Fprintf(&b, "Rung: %s, %s\n", c.Rung, cmp.Or(strings.TrimSpace(c.RungReason), "the planner's choice"))
 	}
@@ -1445,7 +1425,7 @@ func cardFacts(c PlanCard, criteria []PlanCriterion) string {
 
 // planCardFields are the fields of plan card c's issue.
 func planCardFields(c PlanCard) CardFields {
-	f := CardFields{Size: c.Size, Rung: c.Rung, Directories: c.Directories}
+	f := CardFields{Rung: c.Rung, Directories: c.Directories}
 	if c.Rung != "" {
 		f.RungReason = cmp.Or(strings.TrimSpace(c.RungReason), "the planner's choice")
 	}
@@ -1575,35 +1555,11 @@ func ImageList(pins map[string]policy.ImagePin) string {
 	return strings.Join(images, ", ")
 }
 
-// sizeLines are the changed lines a card of each size plans at most,
-// derived from the risk bound (roadmap 159, 184): large is the bound
-// itself, medium 60 percent of it, small 30 percent, rounded to whole
-// lines. Without a bound (0) the figures are 300/600/1000.
-func sizeLines(bound int) map[string]int {
-	if bound <= 0 {
-		bound = 1000
-	}
-	return map[string]int{"small": int(math.Round(0.3 * float64(bound))), "medium": int(math.Round(0.6 * float64(bound))), "large": bound}
-}
-
-// cardLineBound is the changed lines a card of the given size plans at
-// most, and whether the size is one of small, medium, large. An unsized
-// card is bound by large.
-func cardLineBound(size string, largeLines int) (lines int, sized bool) {
-	bounds := sizeLines(largeLines)
-	lines, sized = bounds[size]
-	if !sized {
-		lines = bounds["large"]
-	}
-	return lines, sized
-}
-
-// EffectiveLineBound is the card's line bound: what its size plans under
-// the policy plus its opened proofs' lines. The worker's push rule, the
-// gate's check and the supervisor's trip all read this one number.
-func EffectiveLineBound(size string, largeLines int, u TaskUsage) int {
-	lines, _ := cardLineBound(size, largeLines)
-	return lines + u.ProofLines
+// EffectiveLineBound is a direct card's line bound: the direct track's
+// under the policy d plus its opened proofs' lines. The supervisor's size
+// trip reads it.
+func EffectiveLineBound(d policy.Document, u TaskUsage) int {
+	return d.TrackValuesOf().Direct.LineBound + u.ProofLines
 }
 
 // PlanAnswerComment is the console's comment, as the member, on the plan's
@@ -3583,7 +3539,7 @@ func (r *Runner) restartChildren(ctx context.Context, t Task, repo Repo, revisio
 			}
 		}
 		body := r.untrusted(t, CardBody(c, p.Criteria, of, place[c.Key], len(order), k.Author, deps, start))
-		if err := r.store.UpdatePlanCardBrief(ctx, k.ID, Task{Objective: r.untrusted(t, c.Title) + "\n\n" + body, Image: c.Image, Rung: c.Rung, Size: c.Size,
+		if err := r.store.UpdatePlanCardBrief(ctx, k.ID, Task{Objective: r.untrusted(t, c.Title) + "\n\n" + body, Image: c.Image, Rung: c.Rung,
 			Why: r.untrusted(t, c.Why), Summary: r.untrusted(t, c.Summary), BriefUnchecked: c.Unchecked}); err != nil {
 			log.Printf("card %s: the plan's revision %d rebriefs it: %v", k.ID, revision, err)
 		}
@@ -4284,10 +4240,10 @@ func (r *Runner) fileChildren(ctx context.Context, t Task, repo Repo, v policy.V
 		}
 		body := r.untrusted(t, CardBody(c, p.Criteria, of, i+1, len(order), approver, deps, start))
 		row := Task{ID: NewTaskID(), Priority: t.Priority, RiskClass: "standard",
-			BudgetEUR: policy.CardBudget(v.Document.Budget, project.Budget, c.Size, c.Rung == RungFrontier, 0), Status: "queued",
+			BudgetEUR: policy.CardBudget(v.Document.Budget, project.Budget, policy.TrackDirect, 0), Status: "queued",
 			Track: policy.TrackDirect, RequiredCapabilities: []string{direct.Class}, SHA: base, Process: process,
 			Objective: title + "\n\n" + body, Repository: t.Repository, Kind: "agent", Source: SourcePlan, Parent: t.ID, PlanKey: c.Key,
-			Rung: c.Rung, Size: c.Size, Image: cardImage(c.Image), Author: approver, AuthorWriter: writer,
+			Rung: c.Rung, Image: cardImage(c.Image), Author: approver, AuthorWriter: writer,
 			Why: r.untrusted(t, c.Why), Summary: r.untrusted(t, c.Summary), BriefUnchecked: c.Unchecked}
 		if inherits {
 			row.Usage.RaisedSessions, row.Usage.RaisedTime = from.Usage.RaisedSessions, from.Usage.RaisedTime

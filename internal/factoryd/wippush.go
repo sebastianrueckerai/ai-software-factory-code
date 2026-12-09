@@ -99,8 +99,7 @@ const commitPushTries = 3
 // commitLandBound bounds the landing of an interim push an agent's commit
 // started, which holds interimSlot: far under wipSlotWait, so a stop's take
 // of another session never runs out of its wait behind an optional push.
-// commitYieldWait bounds how long a check-in, a stop's take or the
-// over-bound hold waits for such a push's ask, which the pod answers one at
+// commitYieldWait bounds how long a check-in or a stop's take waits for such a push's ask, which the pod answers one at
 // a time, before it asks the pod itself. Vars, so a test shortens them.
 var (
 	commitLandBound = 30 * time.Second
@@ -160,15 +159,14 @@ func (r *Runner) interimPush(ctx context.Context, t Task, s sessionSpec, ns, pod
 const stopTakenNote = "the session's work, taken at the stop, is an interim commit on"
 
 // stopUnpushed leads the finding that says why the stop's taking pushed
-// nothing: a stop's work is never lost silently, as overBoundUnpushed is
-// no over-bound loss's.
+// nothing: a stop's work is never lost silently.
 const stopUnpushed = "the session's work at the stop was not pushed: "
 
 // takeStopWork is a stop's taking of the session's work: the worker's
 // own end push did not land within its grace — no result came, the stop
 // is the session's last word — so the stop asks the pod for the work it
 // holds and ships it through the interim push's machinery, within what
-// is left of the pod's grace, the way the over-bound refusal path does.
+// is left of the pod's grace.
 // Only a missed end push takes here, never before it: a worker that
 // pushes on time pays no duplicate push and no race. A session that
 // holds no bundle to take (an empty startRef, nothing asked) returns at
@@ -295,7 +293,7 @@ func (r *Runner) landWip(ctx context.Context, t Task, s sessionSpec, commit, bun
 			return wipOutcome{unpushed: text}
 		}
 		r.wipFailure(rec, t, s, "push", text)
-		if errors.Is(err, ErrPushRefused) || errors.Is(err, ErrPushOverBound) {
+		if errors.Is(err, ErrPushRefused) {
 			// the rules judged the work itself, and the work can
 			// change: the refusal is the agent's to act on
 			return wipOutcome{refusal: wipRefused + text, unpushed: text}
@@ -461,9 +459,7 @@ func (r *Runner) pushWip(ctx context.Context, t Task, s sessionSpec, commit, bun
 	if err != nil {
 		return "", wipParts{}, err
 	}
-	// no line bound: the push is the card's work in progress, which
-	// survives a session that cannot finish within the bound, and the end
-	// push owns the line-bound rule
+	// no line bound: the supervisor's size trip measures the card's diff
 	parts := listWipParts(g, own, s.startRef, head)
 	if err := RefuseWorkflowDirChange(g, own, s.startRef, head); err != nil {
 		return "", wipParts{}, err
@@ -523,7 +519,7 @@ func listWipParts(g PushGit, own, start, head string) wipParts {
 }
 
 // The bounds on what a pod ships, all far above any card's real work (a
-// card's diff is bounded at hundreds to a few thousand lines).
+// card's diff plans at hundreds of lines).
 // wipPushBound bounds the push of a bundle already in hand.
 const wipPushBound = 2 * time.Minute
 

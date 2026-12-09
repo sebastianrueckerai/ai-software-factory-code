@@ -146,7 +146,8 @@ func (r *Runner) RegisterActivities(w interface {
 		ActivityScreen:                      r.Screen,
 		ActivityJudgeScreening:              r.JudgeScreening,
 		ActivityScreenAnswer:                r.ScreenAnswer,
-		ActivitySizeCard:                    r.SizeCard,
+		ActivitySizeCard:                    r.sizeCardReplay,
+		ActivityDecideTrack:                 r.DecideTrack,
 		ActivityThinIssue:                   r.ThinIssue,
 		ActivityRunReport:                   r.RunReport,
 		ActivityRollCommit:                  r.RollCommit,
@@ -523,7 +524,7 @@ const successorFindings = "Findings so far:"
 // SuccessorObjective is the objective of the successor of card old: old's
 // title, its text opening with "Continues #N." (ContinuesBody), then the
 // findings so far (findings, "\n- " lines), the pull request pr it
-// carries, old's size and its budget, and with onBranch the line that it
+// carries, old's budget, and with onBranch the line that it
 // starts from old's work on its branch (workLine), masked by mask.
 func SuccessorObjective(old Task, findings string, pr int64, onBranch bool, mask func(string) string) string {
 	var lines []string
@@ -534,37 +535,7 @@ func SuccessorObjective(old Task, findings string, pr int64, onBranch bool, mask
 		lines = append(lines, workLine(old))
 	}
 	return mask(CardText(IssueObjective(CardTitle(old), ContinuesBody(old))+"\n\n"+strings.Join(lines, "\n"),
-		CardFields{CarryPR: pr, Size: old.Size, BudgetEUR: old.BudgetEUR}))
-}
-
-// continuesOverBoundWork: t is a successor in a line where a card already
-// closed on work over its line bound, as factoryd's note, the first
-// finding that close carried, says. One successor per line takes such
-// work on.
-func continuesOverBoundWork(t Task) bool {
-	return t.Source == SourceSuccessor && (strings.Contains(t.Objective, successorFindings+"\n- "+overBoundNote) ||
-		strings.Contains(t.Objective, successorFindings+"\n- "+overBoundUnpushed))
-}
-
-// overBoundAgain is the case of a successor of over-bound work whose own
-// work ended over the bound again: its line count against the bound, where
-// the work is (overBound, the result's note), and the cut a human makes.
-func overBoundAgain(t Task, res SessionResult, overBound string) string {
-	measure := "over the card's line bound"
-	if ob := res.OverBound; ob != nil {
-		measure = fmt.Sprintf("%d changed lines against the card's %d-line bound", ob.Over+ob.Bound, ob.Bound)
-	}
-	where := "on " + taskBranch(t)
-	if why, ok := strings.CutPrefix(overBound, overBoundUnpushed); ok {
-		where = fmt.Sprintf("but the work is not on %s: it was not pushed (%s)", taskBranch(t), why)
-		if res.Commit != "" {
-			where += ", and the branch holds an earlier push at " + res.Commit
-		}
-	} else if res.Commit != "" {
-		where += " at " + res.Commit
-	}
-	return fmt.Sprintf("This card continues work an earlier card left over its line bound, and its session ended over the bound again: %s, %s. "+
-		"Cut the work into cards that each fit the bound. No further successor is filed.", measure, where)
+		CardFields{CarryPR: pr, BudgetEUR: old.BudgetEUR}))
 }
 
 // SuccessorID is the id of card id's successor, so a filing that stopped
@@ -582,13 +553,12 @@ func successorMarker(id string) string {
 
 // Successor files the successor of the stuck card in (task 6): a card of
 // the same objective with the findings so far, the carried pull request
-// and the card's size and budget, queued on the direct track under the
+// and the card's budget, queued on the direct track under the
 // work bound; a plan card's successor carries its key and the revision it
 // ran against in its plan. It continues the old card's branch with the old
 // card's base, as a plan card that goes on from another does, so its first
 // session starts at that head and its clone holds the work: an interim
-// commit the line bound refused, or work the old card took on through its
-// from. An old card with no branch leaves it to start from main's tip. A
+// commit a stop took, or work the old card took on through its from. An old card with no branch leaves it to start from main's tip. A
 // successor's row lands first, with the old card's dependencies
 // and its dependents, and its issue after, so a filing that stops part way
 // runs again to the same one card: the row's identity holds the card and
@@ -617,7 +587,7 @@ func (r *Runner) Successor(ctx context.Context, in SuccessorInput) (string, erro
 			return "", err
 		}
 		if t, err = fileEntry(p, Task{ID: SuccessorID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass,
-			BudgetEUR: old.BudgetEUR, Size: old.Size, Objective: SuccessorObjective(old, in.Findings, pr, head != "", func(s string) string { return r.untrusted(old, s) }),
+			BudgetEUR: old.BudgetEUR, Objective: SuccessorObjective(old, in.Findings, pr, head != "", func(s string) string { return r.untrusted(old, s) }),
 			Repository: old.Repository, Source: SourceSuccessor, Parent: old.Parent, PlanKey: old.PlanKey, PlanRevision: old.PlanRevision, Rung: old.Rung,
 			Image: old.Image, Author: old.Author, AuthorWriter: old.AuthorWriter, CarryPR: pr, ToolImage: old.ToolImage}); err != nil {
 			return "", err
@@ -1499,11 +1469,6 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 			res.Until, res.Words = refused.Until, refused.Words
 		}
 	}
-	if res.Outcome == OutcomeNoPush && res.OverBound != nil && continuesOverBoundWork(t) {
-		// the workflow closes an over-bound end into a successor: a line
-		// that already passed such work on goes to a human instead
-		res.Outcome, res.Reason, res.Kind = OutcomeEscalate, overBoundAgain(t, res, out.overBound), CaseOther
-	}
 	events := r.sessionTranscript(ctx, t.ID, s.id)
 	end := map[string]any{"session": s.id, "parent": s.parent, "model": s.model, "attempt": in.Attempt,
 		"outcome": res.Outcome, "summary": res.Summary, "started": began, ranKey: out.ran.Milliseconds()}
@@ -1782,21 +1747,12 @@ func lastPushOf(s sessionSpec, out sessionOutcome) string {
 	return last
 }
 
-// overBoundOf is the card's line bound's refusal the worker's result
-// reports (harness.Result.OverBound), nil for none.
-func overBoundOf(r *harness.Result) *OverBound {
-	if r == nil || r.OverBound == nil {
-		return nil
-	}
-	return &OverBound{Over: r.OverBound.Over, Bound: r.OverBound.Bound}
-}
-
 // sessionResult maps a session's end onto the outcome the workflow acts on.
-// Where the over-bound work went leads the findings on every path.
+// Where a stop took the work leads the findings on every path.
 func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 	defer func() {
-		if out.overBound != "" {
-			res.Findings = slices.Insert(res.Findings, 0, out.overBound)
+		if out.stopWork != "" {
+			res.Findings = slices.Insert(res.Findings, 0, out.stopWork)
 		}
 		// the cluster ended a session this factoryd had not stopped for a
 		// decision: a stop it sent keeps its decision
@@ -1804,7 +1760,7 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 			res.Outcome = OutcomePlatformKilled
 		}
 	}()
-	res = SessionResult{SessionID: s.id, Outcome: OutcomeNoPush, CheckIn: out.checkIn, Death: out.death, OverBound: overBoundOf(out.result)}
+	res = SessionResult{SessionID: s.id, Outcome: OutcomeNoPush, CheckIn: out.checkIn, Death: out.death}
 	if out.start != nil {
 		// every next session would fail the same way: a human fixes the
 		// cause, and the answer starts the next session
@@ -2664,10 +2620,6 @@ func (r *Runner) TaskConfig(ctx context.Context, taskID string, pin int64) (Task
 	tc.Session = v.Document.Classes[tc.Class].Session
 	tc.ClassModels = v.Document.Classes[tc.Class].Models
 	tc.Stronger = tc.Session == policy.SessionCode && (project.Model == policy.ModelStronger || t.Rung == RungFrontier)
-	// stronger_after is 1 for a medium or large card (roadmap 222, item 5)
-	if t.Size == "medium" || t.Size == "large" {
-		tc.StrongerAfter = 1
-	}
 	tc.AgentTime, tc.CheckIn = v.Document.TimeOf(tc.Class, p, project)
 	tc.ChecksBound, tc.SupervisorTimeout = v.ChecksBound(t.Repository), v.Document.Limits.SupervisorTimeout
 	tc.NoAudit = !project.Audit
@@ -2685,7 +2637,7 @@ func (r *Runner) Reconcile(ctx context.Context, taskID string) (RunState, error)
 	if err != nil {
 		return RunState{}, err
 	}
-	st := RunState{Status: t.Status, Usage: t.Usage, Size: t.Size, Standing: t.Standing(), Report: t.Report(), Stronger: t.Source == SourceScreening,
+	st := RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: t.Standing(), Report: t.Report(), Stronger: t.Source == SourceScreening,
 		Roll: t.Source == SourceRoll, FactoryPR: factoryPRSources(t.Source), Bump: t.Source == SourceBump, Source: t.Source, PlanCard: t.PlanCard()}
 	if t.Status == "closing" {
 		st.ClosingFinal, st.ClosingReason = t.ClosingFinal, t.ClosingReason
@@ -3072,8 +3024,8 @@ func posterInfoFrom(events []IntakeEvent, asks []AskAnchor, starts []time.Time) 
 }
 
 // stageStarts are the times the stages of a card's timeline tl began,
-// oldest first: each sizing's start and each session's, the planner's
-// included.
+// oldest first: each track step's start, a sizing's of a run from before
+// versionTrackOnce, and each session's, the planner's included.
 func stageStarts(tl []byte) []time.Time {
 	var starts []time.Time
 	for _, line := range bytes.Split(tl, []byte("\n")) {
@@ -3085,7 +3037,7 @@ func stageStarts(tl []byte) []time.Time {
 			continue
 		}
 		switch s.Step {
-		case StepSizing:
+		case StepTrack, stepSizing:
 			if at, err := time.Parse(time.RFC3339Nano, s.Started); err == nil {
 				s.Time = at
 			}

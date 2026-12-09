@@ -1072,7 +1072,7 @@ func createTaskHandler(store taskCreator, forgejo *factoryd.Forgejo, workflows f
 			return
 		}
 		asked := in.BudgetEUR > 0
-		in.BudgetEUR = policy.CardBudget(current().Document.Budget, p.Budget, "", false, in.BudgetEUR)
+		in.BudgetEUR = policy.CardBudget(current().Document.Budget, p.Budget, policy.TrackDirect, in.BudgetEUR)
 		if asked {
 			if _, rest, err := factoryd.ParseCard(in.Objective); err != nil || strings.TrimSpace(rest) != strings.TrimSpace(in.Objective) {
 				http.Error(w, "objective must not carry a card block: budget_eur sets the budget", http.StatusBadRequest)

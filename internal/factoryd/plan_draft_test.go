@@ -100,12 +100,12 @@ func TestFilePlanKeepsTheRefusedPlanAsADraft(t *testing.T) {
 	runner, store, kube := draftRig(t)
 	ctx := context.Background()
 	over := testPlan()
-	over.Cards[1].Size = "huge"
+	over.Cards[1].Rung = "huge"
 	res, err := fileWholePlan(runner, ctx, "t-plan", planJSON(t, over))
 	if err != nil {
 		t.Fatal(err)
 	}
-	finding := "plan: card links-api: size huge: split it; a card is one package, one page or one set of endpoints"
+	finding := "plan: card links-api: rung huge: want cheap, frontier or none"
 	if !slices.Equal(res.Findings, []string{finding}) {
 		t.Fatalf("findings %q", res.Findings)
 	}
@@ -138,7 +138,7 @@ func TestFilePlanKeepsTheRefusedPlanAsADraft(t *testing.T) {
 	}
 
 	other := testPlan()
-	other.Cards[0].Size = "huge"
+	other.Cards[0].Rung = "huge"
 	if _, err := fileWholePlan(runner, ctx, "t-plan", planJSON(t, other)); err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestAcceptedRefileDropsTheDraft(t *testing.T) {
 		t.Fatalf("revision 1: %+v, %v", res, err)
 	}
 	over := testPlan()
-	over.Cards[1].Size = "huge"
+	over.Cards[1].Rung = "huge"
 	if _, err := fileWholePlan(runner, ctx, "t-plan", planJSON(t, over)); err != nil {
 		t.Fatal(err)
 	}
@@ -391,12 +391,12 @@ func TestEveryRefusalKeepsADraft(t *testing.T) {
 			answer.Cards = append(answer.Cards, links)
 			return r, store, planJSON(t, answer)
 		}, "the key of a merged card of round 1"},
-		"a card size": {func(t *testing.T) (*Runner, *fakeStore, string) {
+		"a card rung": {func(t *testing.T) (*Runner, *fakeStore, string) {
 			r, store, _ := draftRig(t)
 			over := testPlan()
-			over.Cards[1].Size = "huge"
+			over.Cards[1].Rung = "huge"
 			return r, store, planJSON(t, over)
-		}, "size huge"},
+		}, "rung huge"},
 		"a question over its bound": {func(t *testing.T) (*Runner, *fakeStore, string) {
 			r, store, _ := draftRig(t)
 			long := testPlan()

@@ -199,12 +199,11 @@ func accRecord(t *testing.T, s *factoryd.PGStore, e factoryd.Event, at time.Time
 	return id
 }
 
-// accCard inserts an open card of repository on its own issue, sized
-// size ("" unsized) at head.
-func accCard(t *testing.T, s *factoryd.PGStore, id, repository, size, head string, issue int64) {
+// accCard inserts an open card of repository on its own issue at head.
+func accCard(t *testing.T, s *factoryd.PGStore, id, repository, head string, issue int64) {
 	t.Helper()
 	task := factoryd.Task{ID: id, Status: "in-review", Objective: "the divide panels' fixture", Repository: repository,
-		Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: issue, SHA: head, Size: size,
+		Kind: "agent", Source: "api", Track: "direct", BudgetEUR: 5, IssueNumber: issue, SHA: head,
 		RequiredCapabilities: []string{"coder"}}
 	if err := s.CreateTask(context.Background(), task); err != nil {
 		t.Fatal(err)
@@ -232,10 +231,10 @@ func accPlanChild(t *testing.T, s *factoryd.PGStore, id, plan, repository string
 }
 
 // accReading records one merge-gate reading of card's head at at.
-func accReading(t *testing.T, s *factoryd.PGStore, card, repository, head, size string, bound, ins, del int, issue int64, at time.Time) int64 {
+func accReading(t *testing.T, s *factoryd.PGStore, card, repository, head string, bound, ins, del int, issue int64, at time.Time) int64 {
 	t.Helper()
 	return accRecord(t, s, factoryd.GateHeadFact{Task: card, Head: head, Gate: factoryd.GateMerge, Decision: "auto",
-		Size: size, Bound: bound, PolicyVersion: 7, Files: 9, Insertions: ins, Deletions: del}.
+		Bound: bound, PolicyVersion: 7, Files: 9, Insertions: ins, Deletions: del}.
 		Event(repository, issue), at)
 }
 
@@ -281,20 +280,14 @@ func accPanelsReport() factoryd.MetricsReport {
 		From:       time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC),
 		To:         time.Date(2026, 10, 11, 0, 0, 0, 0, time.UTC),
 		DivideConquer: factoryd.DivideConquer{
-			CoveredFrom:       time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC),
-			GateAboveBound:    move(1, 0),
-			GateBoundCoverage: factoryd.GateBoundCoverage{Readings: 3, Measured: 2, UnknownSize: 1},
-			SessionsPerCard: []factoryd.SizeFigure{
-				{Size: "small", Figure: move(2.0, 1.0)},
-				{Size: "medium", Figure: move(2.0, 2.5)},
-			},
-			SessionsCoverage: factoryd.SessionsCoverage{Cards: 5, UnknownSize: 1, MissingStarts: 1},
-			SessionEnds:      []factoryd.NamedCount{{Name: "pushed", Count: 2}, {Name: "wall_clock", Count: 1}},
-			EurPerMergedLine: move(0.02, 0.01),
-			FixedEurPerCard: []factoryd.SizeIntercept{
-				{Size: "small", EUR: 2, Available: true, Cards: 2},
-				{Size: "medium", EUR: 3, Available: true, Cards: 2},
-			},
+			CoveredFrom:        time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC),
+			GateAboveBound:     move(1, 0),
+			GateBoundCoverage:  factoryd.GateBoundCoverage{Readings: 3, Measured: 2},
+			SessionsPerCard:    move(2.0, 1.0),
+			SessionsCoverage:   factoryd.SessionsCoverage{Cards: 5, MissingStarts: 1},
+			SessionEnds:        []factoryd.NamedCount{{Name: "pushed", Count: 2}, {Name: "wall_clock", Count: 1}},
+			EurPerMergedLine:   move(0.02, 0.01),
+			FixedEurPerCard:    factoryd.Intercept{EUR: 2, Available: true, Cards: 4},
 			EconomicsCoverage:  factoryd.EconomicsCoverage{Cards: 4},
 			Cuts:               move(2, 1),
 			CutGroupsClosed:    count(1),

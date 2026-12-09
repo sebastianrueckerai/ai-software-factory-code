@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -358,15 +359,17 @@ func TestWorkflowRollConcernsWithoutFindingsIsARemark(t *testing.T) {
 // after the merge of main, so the card cannot fit its patch.
 func overBound(session string) SessionResult {
 	refusal := "push failed: push refused: over the card's line bound: the branch's diff against its merge base is 340 lines over the card's 300-line bound. Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor"
-	return SessionResult{Outcome: OutcomeNoPush, SessionID: session, Summary: refusal, OverBound: &OverBound{Over: 340, Bound: 300},
+	return SessionResult{Outcome: OutcomeNoPush, SessionID: session, Summary: refusal, OverBound: json.RawMessage(`{"Over":340,"Bound":300}`),
 		Findings: []string{"previous session ended without a pushed commit: " + refusal}}
 }
 
-// A session that ends on the named push refusal closes the card into a successor instead of
-// looping. The card finishes closed with a reason naming the successor, and nobody is asked.
-func TestPushOverBoundClosesIntoASuccessor(t *testing.T) {
+// In a run from before versionTrackOnce, a session that ended on the named push refusal
+// closes the card into a successor as it did. The card finishes closed with a reason naming
+// the successor, and nobody is asked. A run since then ignores the field.
+func TestARunFromBeforeTheTrackStepClosesAnOverBoundEndIntoASuccessor(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.taskConfig = askTaskConfig()
+	h.env.OnGetVersion("track-once", workflow.DefaultVersion, versionTrackOnce).Return(workflow.DefaultVersion)
 	var steps []string
 	h.onVerify(&steps, []SessionResult{pushed("s1", "c1"), overBound("s2")})
 	h.env.OnActivity(ActivityModelReview, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
@@ -389,28 +392,6 @@ func TestPushOverBoundClosesIntoASuccessor(t *testing.T) {
 	}
 	if len(h.escalated) != 0 {
 		t.Fatalf("escalations = %q, want none", h.escalated)
-	}
-}
-
-// The second over-bound end of a line comes back from RunSession as an escalation. The workflow
-// asks the human with its reason, which opens the card's case, and files no successor.
-func TestSecondOverBoundEndFilesNoSuccessor(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.taskConfig = askTaskConfig()
-	again := overBound("s1")
-	again.Outcome, again.Kind = OutcomeEscalate, CaseOther
-	again.Reason = "This card continues work an earlier card left over its line bound, and its session ended over the bound again: " +
-		"640 changed lines against the card's 300-line bound, on factory/t1 at c7. Cut the work into cards that each fit the bound. No further successor is filed."
-	var steps []string
-	h.onVerify(&steps, []SessionResult{again})
-	h.signalAfter(24*time.Hour, SignalIssueClosed, TaskSignal{Author: "sebastian"})
-
-	h.run(t)
-	if len(h.successions) != 0 {
-		t.Fatalf("the successor filings = %+v, want none", h.successions)
-	}
-	if len(h.escalated) != 1 || h.escalated[0] != again.Reason {
-		t.Fatalf("escalations = %q, want the cut asked once", h.escalated)
 	}
 }
 
@@ -461,7 +442,7 @@ func TestATypedSuccessorAnswerClosesTheCardOnlyBeforeItsGate(t *testing.T) {
 }
 
 // The successor activity files one card: the stuck card's objective with the findings so far,
-// the carried pull request, its size and budget, and its old card's key and revision in its plan.
+// the carried pull request, its budget, and its old card's key and revision in its plan.
 // It continues the old card's branch at the old base, or starts from main's tip with no branch.
 func TestSuccessorFilesOneCard(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -475,7 +456,7 @@ func TestSuccessorFilesOneCard(t *testing.T) {
 				delete(fj.branches, "factory/t-a")
 			}
 			a := store.tasks["t-a"]
-			a.Size, a.PRNumber, a.PlanRevision = "small", 7, 3
+			a.PRNumber, a.PlanRevision = 7, 3
 			store.tasks["t-a"] = a
 			fj.calls = nil
 			name, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a", PR: 9,
@@ -487,12 +468,12 @@ func TestSuccessorFilesOneCard(t *testing.T) {
 			s := store.tasks[id]
 			if s.Status != "queued" || s.Track != policy.TrackDirect || s.Source != SourceSuccessor || s.Kind != "agent" ||
 				s.CarryPR != 9 || s.SHA != tc.sha || s.Repository != "linkshort/linkshort" || s.Parent != "t-plan" ||
-				s.PlanKey != "links-api" || s.PlanRevision != 3 || s.Process != "spec" || s.BudgetEUR != 2 || s.Size != "small" {
+				s.PlanKey != "links-api" || s.PlanRevision != 3 || s.Process != "spec" || s.BudgetEUR != 2 {
 				t.Fatalf("the successor row = %+v", s)
 			}
 			is := fj.issues[9]
 			for _, want := range []string{"Findings so far:", "\n- the migration runs outside its transaction", "\n- the flag is read before it is set",
-				"carry_pr: 9", "size: small", "budget_eur: 2", successorMarker("t-a")} {
+				"carry_pr: 9", "budget_eur: 2", successorMarker("t-a")} {
 				if !strings.Contains(is.body, want) {
 					t.Errorf("the successor issue %q misses %q", is.body, want)
 				}
@@ -602,34 +583,6 @@ func TestSuccessorContinuesAnyBranchTheOldCardHolds(t *testing.T) {
 	}
 	if head, err := r.workHead(ctx, id); err != nil || head != "c7" {
 		t.Fatalf("workHead = %q, %v; want c7, the work a cut of the successor holds", head, err)
-	}
-}
-
-// An over-bound result closes into a successor that continues the old card's branch. The branch
-// is copied to the successor's own, so its first session starts at the interim head.
-func TestSuccessorOfOverBoundWorkStartsAtTheInterimHead(t *testing.T) {
-	ctx := context.Background()
-	r, store, _, fj, _ := newRetryRig(t)
-	id := SuccessorID("t-a")
-	_, err := r.Successor(ctx, SuccessorInput{TaskID: "t-a",
-		Findings: "\n- " + overBoundNote + " factory/t-a at c7"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fj.branches["factory/"+id] != "c7" {
-		t.Fatalf("the successor's branch = %q, want the old card's interim head c7", fj.branches["factory/"+id])
-	}
-	s := store.tasks[id]
-	_, repo, err := r.task(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ref, err := r.startRef(ctx, &s, repo, ""); err != nil || ref != "c7" || s.SHA != store.tasks["t-a"].SHA {
-		t.Fatalf("startRef = %q, %v with base %q; want the interim head with the old card's base", ref, err, s.SHA)
-	}
-	// the objective Successor writes is the one the line's rule reads
-	if !continuesOverBoundWork(s) {
-		t.Fatalf("the successor's objective %q does not read as over-bound work continued", s.Objective)
 	}
 }
 

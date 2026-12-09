@@ -98,7 +98,7 @@ func newTripRig(t *testing.T, checks string) tripRig {
 	ctx := context.Background()
 	s := cardCaseStore(t, "ladder")
 	if err := s.CreateTask(ctx, Task{ID: "t1", Kind: "agent", Status: "running", Objective: "x", Repository: "demo-app/demo-app",
-		IssueNumber: 12, Track: policy.TrackDirect, Size: "large", BudgetEUR: 3}); err != nil {
+		IssueNumber: 12, Track: policy.TrackDirect, BudgetEUR: 3}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	v := policy.Version{ID: 7, Tree: projectTree(t)}
@@ -140,7 +140,7 @@ func (g tripRig) faced(t *testing.T, s Stop) TripOutcome {
 	return rung2Faces(t, g.r, "t1", g.trip(t, s))
 }
 
-// rungRig is tripRig's card t1 with a check-in model: a medium card of the
+// rungRig is tripRig's card t1 with a check-in model: a card of the
 // coder class, whose head h2 on pull request 9 is green and not approved,
 // and the review's one finding, rungFindingText, on h2. The check-in's
 // model is a script that notes the task each call booked on.

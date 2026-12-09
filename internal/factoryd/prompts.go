@@ -44,7 +44,7 @@ func init() {
 	prompts.RegisterFacts("delta", deltaPrompt)
 	prompts.RegisterFacts("judgement", judgementText)
 	prompts.RegisterFacts("answer", answerSystem)
-	prompts.RegisterFacts("sizing", sizingText)
+	prompts.RegisterFacts("track", trackFacts)
 	prompts.RegisterFacts("card-edit", cardEditPrompt)
 
 	checkin := []string{"factoryd.(*Runner).runCheckin"}
@@ -65,7 +65,7 @@ func init() {
 	prompts.RegisterStep("proof-judgment", []string{"factoryd.(*Runner).askJudgment"}, "")
 	prompts.RegisterStep("judgement", []string{"factoryd.(*Runner).judgeArtifacts"}, judgementFacts{"Does the page read calm?"})
 	prompts.RegisterStep("answer-screener", []string{"factoryd.(*Runner).ScreenAnswer"}, screenMarkers{"===ANSWER-T", "ANSWER-T==="})
-	prompts.RegisterStep("sizing", []string{"factoryd.(*Runner).sizing"}, sizeLines(600))
+	prompts.RegisterStep("track", []string{"factoryd.(*Runner).trackDecision"}, 600)
 	prompts.RegisterStep("thin-issue", []string{"factoryd.(*Runner).thinIssue"}, "")
 	prompts.RegisterStep("asked-question", []string{"factoryd.(*Runner).textFact"}, "")
 	prompts.RegisterStep("several-asks", []string{"factoryd.(*Runner).textFact"}, "")

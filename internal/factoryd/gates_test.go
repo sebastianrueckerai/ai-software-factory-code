@@ -369,7 +369,7 @@ func TestGatePolicy(t *testing.T) {
 	quoted := "diff --git \"a/.forgejo/workflows/a\\\"b.yml\" \"b/.forgejo/workflows/a\\\"b.yml\"\nnew file mode 100644\n--- /dev/null\n+++ \"b/.forgejo/workflows/a\\\"b.yml\"\n@@ -0,0 +1 @@\n+on: push\n"
 	forbiddenDiff := modDiff(".forgejo/workflows/ci.yml", 1, 0) + modDiff("deploy/smoke.sh", 1, 0)
 	factoryGate := PolicyGate{Class: "forbidden", Outcome: policy.OutcomeRequiresApproval, Paths: []string{".forgejo/workflows/ci.yml"},
-		Factory: true, Changed: 2, Lines: 2, OutsideK8s: []string{".forgejo/workflows/ci.yml", "deploy/smoke.sh"}, PolicyVersion: 7, MergeRule: "human", Files: 2, Insertions: 2}
+		Factory: true, Changed: 2, Lines: 2, OutsideK8s: []string{".forgejo/workflows/ci.yml", "deploy/smoke.sh"}, PolicyVersion: 7, MergeRule: "human", Files: 2, Insertions: 2, Bound: 600}
 	factorySentence := "The factory opened this pull request, not an agent: it merges on the merge rule alone at full auto, else a human approves its change to these paths, which agents may not change:\n- `.forgejo/workflows/ci.yml`\n"
 	factoryComment := func(sentence string) []string {
 		return []string{"risk class **forbidden**: a human approves its merge", sentence}
@@ -390,7 +390,7 @@ func TestGatePolicy(t *testing.T) {
 		{name: "a migration among other paths", files: []string{`{"filename":"internal/factoryd/store.go"}`, `{"filename":"internal/factoryd/migrations/0016_x.sql"}`, `{"filename":"k8s/factoryd.yaml"}`},
 			diff: modDiff("internal/factoryd/store.go", 1, 0) + modDiff("internal/factoryd/migrations/0016_x.sql", 1, 0) + modDiff("k8s/factoryd.yaml", 1, 0),
 			want: PolicyGate{Class: "migration", Outcome: policy.OutcomeRequiresApproval, Paths: []string{"internal/factoryd/migrations/0016_x.sql"},
-				Migrations: []string{"internal/factoryd/migrations/0016_x.sql"}, Changed: 3, Lines: 3, OutsideK8s: []string{"internal/factoryd/store.go", "internal/factoryd/migrations/0016_x.sql"}, PolicyVersion: 7, MergeRule: "human", Files: 3, Insertions: 3},
+				Migrations: []string{"internal/factoryd/migrations/0016_x.sql"}, Changed: 3, Lines: 3, OutsideK8s: []string{"internal/factoryd/store.go", "internal/factoryd/migrations/0016_x.sql"}, PolicyVersion: 7, MergeRule: "human", Files: 3, Insertions: 3, Bound: 600},
 			comment: []string{"policy version 7", "**migration**"}},
 		{name: "lines over large_lines", diff: modDiff("internal/a.go", 40, 3) + modDiff("README.md", 5, 5), largeLines: 50,
 			want:   PolicyGate{Class: policy.ClassLarge, Outcome: policy.OutcomeRequiresApproval, Lines: 53, LargeLines: 50, Paths: []string{"README.md", "internal/a.go"}},
@@ -854,7 +854,7 @@ func TestModelReviewSendsNoCostStateWhenTheTotalsFail(t *testing.T) {
 // and Rung lines, the card's fields, as every model brief does.
 func TestModelReviewReadsTheObjectiveWithoutIntakeFields(t *testing.T) {
 	task := gateTask
-	task.Objective = "Add a make check target\n\nCI needs it.\n\n```card\nsize: small\nrung: cheap\nrung_reason: routine\n```"
+	task.Objective = "Add a make check target\n\nCI needs it.\n\n```card\nrung: cheap\nrung_reason: routine\n```"
 	r, _, _ := newGateRunner(t, task, &gateForgejo{diff: "diff --git a/Makefile b/Makefile\n+check:\n"})
 	ll := &fakeLiteLLM{content: `{"verdict":"approve","summary":"ok","findings":[],"strict_improvement":false}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
@@ -4283,34 +4283,21 @@ func TestRedPlainRevertRetryLinksTheSameCard(t *testing.T) {
 	}
 }
 
-// The card's line bound, the rule the worker enforces on the push, refuses a head however the
-// diff was made. No approval lifts it, but the card's proof lines do. A card with no size uses large_lines.
-func TestGatePolicyRefusesOverTheCardLineBound(t *testing.T) {
-	run := func(size string, proofs, lines int) (PolicyGate, *gateForgejo) {
-		fj := &gateForgejo{diff: modDiff("internal/a.go", lines, 0)}
-		task := gateTask
-		task.Size = size
-		task.Usage.ProofLines = proofs
-		r, _, _ := newGateRunner(t, task, fj)
-		val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
-		return getInto[PolicyGate](t, val, err), fj
+// The merge gate decides who approves by the diff's risk class and refuses nothing over the
+// card's line bound: the supervisor's size trip is that bound's one check. The gate records the
+// bound for its reading: the policy's direct line bound of 600 plus the card's 30 proof lines.
+func TestGatePolicyRecordsTheLineBoundAndRefusesNothingOverIt(t *testing.T) {
+	fj := &gateForgejo{diff: modDiff("internal/a.go", 900, 0)}
+	task := gateTask
+	task.Usage.ProofLines = 30
+	r, _, _ := newGateRunner(t, task, fj)
+	val, err := execActivity(t, r, ActivityGatePolicy, "t1", int64(9), "c1")
+	g := getInto[PolicyGate](t, val, err)
+	if g.OverBound != "" || g.Bound != 630 {
+		t.Fatalf("over bound %q, bound %d; want no refusal and the bound 630", g.OverBound, g.Bound)
 	}
-	want := "the pull request's diff is 20 lines over the card's 300-line bound. Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor"
-	g, fj := run("small", 0, 320)
-	if g.OverBound != want {
-		t.Fatalf("OverBound = %q, want %q", g.OverBound, want)
-	}
-	if len(fj.comments) != 1 || !strings.Contains(fj.comments[0], want) {
-		t.Fatalf("comments = %q, want the refusal on the pull request", fj.comments)
-	}
-	if g, _ := run("small", 0, 300); g.OverBound != "" {
-		t.Fatalf("a small card at its 300-line bound is refused: %q", g.OverBound)
-	}
-	if g, _ := run("small", 30, 320); g.OverBound != "" {
-		t.Fatalf("30 proof lines do not lift the bound to 330: %q", g.OverBound)
-	}
-	if g, _ := run("", 0, 320); g.OverBound != "" {
-		t.Fatalf("a card with no size is refused under the large bound: %q", g.OverBound)
+	if len(fj.comments) != 1 || strings.Contains(fj.comments[0], "line bound") {
+		t.Fatalf("comments = %q, want the gate's comment without a line-bound refusal", fj.comments)
 	}
 }
 

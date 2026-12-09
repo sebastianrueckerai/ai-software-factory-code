@@ -18,11 +18,11 @@ func TestProviderOutageCards(t *testing.T) {
 	ctx := context.Background()
 	forgejo, fj := newAlertForgejo(t)
 	runner, _, _, store := soloRig(t, Task{ID: "t-1", Kind: "agent", Status: "running", Objective: "x", Repository: "sf/acme", IssueNumber: 12,
-		Track: policy.TrackDirect, Size: "small", BudgetEUR: 3})
+		Track: policy.TrackDirect, BudgetEUR: 3})
 	runner.forgejo = forgejo
 	store.projects = []Project{{Name: "acme", Repository: "sf/acme", MergeRule: "human", Agents: "coder"}}
 	if err := store.CreateTask(ctx, Task{ID: "t-2", Kind: "agent", Status: "running", Objective: "y", Repository: "sf/acme", IssueNumber: 14,
-		Track: policy.TrackDirect, Size: "small", BudgetEUR: 3}); err != nil {
+		Track: policy.TrackDirect, BudgetEUR: 3}); err != nil {
 		t.Fatal(err)
 	}
 	var cases []Case

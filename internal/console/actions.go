@@ -485,7 +485,7 @@ func roadmapRefusal(holder factoryd.Task, item int) string {
 // (agent for direct, plan, human for a person's card) and priority when
 // given, reason the one line why the card takes the track, which its
 // card_filed row records; its body ends, after a blank line, with the
-// card block the intake reads (factoryd.CardText): the call's size, rung and
+// card block the intake reads (factoryd.CardText): the call's rung and
 // its reason, image (one the project pins), carry (the pull request whose
 // head the card's clone supplies as its pull branch), roadmap_item (the
 // docs/roadmap.md item the card builds) and refile_of (the issue of the
@@ -504,8 +504,8 @@ func roadmapRefusal(holder factoryd.Task, item int) string {
 // and the issue's number. When factory-chat posts the issue, the
 // card_filed row that names the human is written before the answer: an
 // unrecorded filing closes its issue and refuses.
-func (c *Console) doFileCard(ctx context.Context, a actor, project string, b factoryd.BriefText, try int, track, reason, priority, size, rung, rungReason, image string, carry int64, roadmapItem int, refileOf int64, memory []answers.Place) (factoryd.Repo, int64, error) {
-	p, b, detail, err := c.fileCheck(ctx, a, project, b, try, track, reason, priority, size, rung, rungReason, image, carry, roadmapItem, refileOf)
+func (c *Console) doFileCard(ctx context.Context, a actor, project string, b factoryd.BriefText, try int, track, reason, priority, rung, rungReason, image string, carry int64, roadmapItem int, refileOf int64, memory []answers.Place) (factoryd.Repo, int64, error) {
+	p, b, detail, err := c.fileCheck(ctx, a, project, b, try, track, reason, priority, rung, rungReason, image, carry, roadmapItem, refileOf)
 	if err != nil {
 		return factoryd.Repo{}, 0, err
 	}
@@ -571,7 +571,7 @@ func (c *Console) doFileCard(ctx context.Context, a actor, project string, b fac
 // body ending in the field lines, and the card_filed row's detail.
 // new_card's check runs it, so a proposal or an ask's choice that would
 // file no card is refused before the press.
-func (c *Console) fileCheck(ctx context.Context, a actor, project string, b factoryd.BriefText, try int, track, reason, priority, size, rung, rungReason, image string, carry int64, roadmapItem int, refileOf int64) (factoryd.Project, factoryd.BriefText, map[string]any, error) {
+func (c *Console) fileCheck(ctx context.Context, a actor, project string, b factoryd.BriefText, try int, track, reason, priority, rung, rungReason, image string, carry int64, roadmapItem int, refileOf int64) (factoryd.Project, factoryd.BriefText, map[string]any, error) {
 	b.Title, b.Why, b.Summary = strings.TrimSpace(b.Title), strings.TrimSpace(b.Why), strings.TrimSpace(b.Summary)
 	title, body := b.Title, b.Body
 	switch {
@@ -600,7 +600,7 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b fact
 	if image == "default" {
 		image = ""
 	}
-	card := factoryd.CardFields{Size: size, Rung: rung, RungReason: strings.TrimSpace(rungReason), Image: image, CarryPR: carry, RoadmapItem: roadmapItem, RefileOf: refileOf}
+	card := factoryd.CardFields{Rung: rung, RungReason: strings.TrimSpace(rungReason), Image: image, CarryPR: carry, RoadmapItem: roadmapItem, RefileOf: refileOf}
 	if err := card.Validate(ps[i].Images); err != nil {
 		return factoryd.Project{}, factoryd.BriefText{}, nil, refuseAgent(http.StatusBadRequest, err.Error())
 	}
@@ -634,7 +634,7 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b fact
 	if reason = strings.TrimSpace(reason); reason != "" {
 		detail["reason"] = reason
 	}
-	for k, v := range map[string]any{"size": size, "rung": rung, "image": image, "carry": carry, "roadmap_item": roadmapItem, "refile_of": refileOf} {
+	for k, v := range map[string]any{"rung": rung, "image": image, "carry": carry, "roadmap_item": roadmapItem, "refile_of": refileOf} {
 		if !reflect.ValueOf(v).IsZero() {
 			detail[k] = v
 		}
@@ -653,7 +653,7 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b fact
 	var check func(policy.Tree) string
 	if track != factoryd.LabelHuman {
 		check = func(tree policy.Tree) string {
-			return factoryd.FileRefusal(ctx, c.cfg.Tasks, tree, ps[i].Repository, title, title, body, size)
+			return factoryd.FileRefusal(ctx, c.cfg.Tasks, tree, ps[i].Repository, title, title, body)
 		}
 	}
 	if err := c.chatFiling(ctx, a, ps[i], roadmapItem, check); err != nil {
@@ -1378,7 +1378,7 @@ func (c *Console) heldOnRungs(ctx context.Context, a actor, t factoryd.Task) err
 // and the case form name; any other key is dropped. A chat's file_card
 // passes the door on its own tries whatever as_written says.
 var answerArgs = []string{"model",
-	"action", "task_id", "depends_on", "title", "why", "summary", "body", "size", "criterion", "verdict", "head",
+	"action", "task_id", "depends_on", "title", "why", "summary", "body", "criterion", "verdict", "head",
 	"track", "track_reason", "rung", "rung_reason", "image", "carry_pr", "roadmap_item", "refile_of", factoryd.AsWritten}
 
 // doAnswerAs answers card id with the typed action the chat names, after

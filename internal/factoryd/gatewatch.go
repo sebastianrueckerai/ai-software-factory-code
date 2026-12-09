@@ -37,7 +37,7 @@ const (
 	GateProvider      = manual.GateProvider
 	GateDependencies  = manual.GateDependencies
 	GateMergeQueue    = manual.GateMergeQueue
-	GateSizing        = manual.GateSizing
+	GateTrack         = manual.GateTrack
 )
 
 // StepGates are the timeline steps that end a gate, each carrying the
@@ -48,7 +48,7 @@ var StepGates = map[string]string{
 	"gate_policy": GatePolicy, "gate_migration": GateMigration, "gate_reproduction": GateReproduction, "gate_criteria": GateCriteria,
 	"model_review": GateReview, "signal": GateApproval, "merged": GateMerge,
 	"merge_failed": GateMerge, "merge_refused": GateMerge, "commissioned": GateCommissioning, "screening": GateScreening,
-	"audit": GateAudit, "dependencies_done": GateDependencies, "queue_turn": GateMergeQueue, StepSizing: GateSizing,
+	"audit": GateAudit, "dependencies_done": GateDependencies, "queue_turn": GateMergeQueue, StepTrack: GateTrack,
 }
 
 // activityGates are the gates the activities open: the task's row is in
@@ -70,7 +70,8 @@ var activityGates = map[string]string{
 	ActivityOpenTrip:          GateHuman,
 	ActivityScreen:            GateScreening,
 	ActivityScreenAnswer:      GateScreening,
-	ActivitySizeCard:          GateSizing,
+	ActivitySizeCard:          GateTrack,
+	ActivityDecideTrack:       GateTrack,
 	ActivityRunReport:         GateSession,
 	ActivityGateAudit:         GateAudit,
 	ActivityRunPlan:           GateSession,
@@ -97,7 +98,7 @@ var defaultBoundActivities = []string{ActivityDependencies, ActivityRunPlan, Act
 	ActivityAwaitRollout, ActivityWatchRoll, ActivityRevertRoll, ActivityProviderWait, ActivityOpenPlanQuestions,
 	ActivityAlertPreCheck, ActivityFunding, ActivitySessionAnswered, ActivityCapResume, ActivityLimitResume, ActivityHeadChecks, ActivitySetGate, ActivityDropTrip,
 	ActivityWithdrawQuestion, ActivityRoutineRun, ActivityRoutineRunFailed, ActivityBumpRed, ActivityBumpTrial, ActivityBumpAdapt, ActivityBumpCard, ActivityBumpClose, ActivityBumpReport, ActivityHoldoutSettlement, ActivityParkForTool, ActivityImageArrived, ActivityLeaveImagePark,
-	ActivityBecomePlan, ActivitySizeCard, ActivityThinIssue, ActivityReplanChild, ActivityReplanStopped, ActivitySupersedeApproval, ActivityReadUsage,
+	ActivityBecomePlan, ActivitySizeCard, ActivityDecideTrack, ActivityThinIssue, ActivityReplanChild, ActivityReplanStopped, ActivitySupersedeApproval, ActivityReadUsage,
 	ActivitySuccessor, ActivityUnjudged, ActivityHoldMerge, ActivityEndCase, ActivityCaseState, ActivityOpenTrip, ActivityRecordGrant, ActivityAuditDraw,
 	ActivityAgentDraw, ActivityRecordNotRun, ActivityCopyUpstreamImages, ActivityRunningTime,
 	ActivityFollowChecks, ActivityFollowLand, ActivityFollowJudge, ActivityFollowEnd, ActivityFollowAsk, ActivityFollowPR, ActivityFollowClose, ActivityFollowReturn, ActivityFollowFail}

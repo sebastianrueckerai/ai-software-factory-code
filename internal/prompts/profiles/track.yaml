@@ -1,14 +1,14 @@
-step: sizing
-purpose: sizing
+step: track
+purpose: track
 reader: code
 forms: []
 chunks: []
-paragraph: sizing
-facts: sizing
-answer: size
+paragraph: track
+facts: track
+answer: track
 tools:
   builtin: []
   gateway: []
   chat: []
 agents_md: false
-budget_words: 86
+budget_words: 98

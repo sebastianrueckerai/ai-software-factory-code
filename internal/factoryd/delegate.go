@@ -122,7 +122,7 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 			return
 		}
 		if d.Policy != nil {
-			if line := FileRefusal(ctx, d.Store, d.Policy(), parent.Repository, b.Title, b.Title, b.Body, "small"); line != "" {
+			if line := FileRefusal(ctx, d.Store, d.Policy(), parent.Repository, b.Title, b.Title, b.Body); line != "" {
 				http.Error(w, "the ready check refuses the filing: "+line, http.StatusConflict)
 				return
 			}
@@ -155,7 +155,7 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 // brief.
 func DelegationBody(parent Task, brief string) string {
 	return CardText(fmt.Sprintf("Delegated by card #%d (%s): it starts when that card is done and builds on its merge.\n\n%s",
-		parent.IssueNumber, parent.ID, brief), CardFields{Size: "small", Rung: RungCheap, RungReason: "delegated routine work"})
+		parent.IssueNumber, parent.ID, brief), CardFields{Rung: RungCheap, RungReason: "delegated routine work"})
 }
 
 // fileDelegation files the child of brief b on the direct track: the
@@ -164,9 +164,9 @@ func DelegationBody(parent Task, brief string) string {
 func fileDelegation(ctx context.Context, d DelegationDeps, p Project, parent Task, b BriefText) (Task, IssueRef, error) {
 	b.Body = DelegationBody(parent, b.Body)
 	t, err := fileEntry(p, Task{
-		ID: NewTaskID(), Priority: parent.Priority, RiskClass: "standard", BudgetEUR: policy.CardBudget(d.Budget(), p.Budget, "small", false, 0),
+		ID: NewTaskID(), Priority: parent.Priority, RiskClass: "standard", BudgetEUR: policy.CardBudget(d.Budget(), p.Budget, policy.TrackDirect, 0),
 		Objective: IssueObjective(b.Title, b.Body), Repository: parent.Repository, Source: SourceDelegate, Parent: parent.ID,
-		Rung: RungCheap, Size: "small", Author: parent.Author, AuthorWriter: true,
+		Rung: RungCheap, Author: parent.Author, AuthorWriter: true,
 	})
 	if err != nil {
 		return Task{}, IssueRef{}, err

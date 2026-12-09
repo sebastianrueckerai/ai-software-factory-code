@@ -562,9 +562,9 @@ func (r *Runner) fileToolCard(ctx context.Context, a toolAsker, p ImagePark, pin
 	if err != nil {
 		return Task{}, err
 	}
-	card := Task{ID: p.ToolTask, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, proj.Budget, "small", false, 0),
+	card := Task{ID: p.ToolTask, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, proj.Budget, policy.TrackDirect, 0),
 		Objective: IssueObjective(b.Title, b.Body), Repository: a.repository, Source: policy.SourceToolRequest,
-		Rung: RungCheap, Size: "small", Author: a.by, AuthorWriter: true, ToolImage: p.Target}
+		Rung: RungCheap, Author: a.by, AuthorWriter: true, ToolImage: p.Target}
 	if a.card != nil {
 		card.Parent, card.Priority, card.Author = a.card.ID, a.card.Priority, a.card.Author
 	}
@@ -653,7 +653,7 @@ func toolCardBody(a toolAsker, p ImagePark, now string, file []byte) string {
 		"the factory's build and the check of %s on this pull request test the file.\n\n", strings.Join(base, ", "), policy.MaxImages, imagesPath)
 	fmt.Fprintf(&b, "Acceptance:\n- %s declares image %s, and %s is in it.\n- %s passes the factory's check, which the policy gate runs on this pull request.\n\n",
 		imagesPath, p.Target, p.Tool, imagesPath)
-	return CardText(strings.TrimSpace(b.String()), CardFields{Size: "small", Rung: RungCheap, RungReason: "one file edit"})
+	return CardText(strings.TrimSpace(b.String()), CardFields{Rung: RungCheap, RungReason: "one file edit"})
 }
 
 // ImageArrived puts task taskID on image, which its park waited for, and

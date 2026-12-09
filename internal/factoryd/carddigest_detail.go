@@ -88,11 +88,11 @@ func (r *Runner) CardStep(ctx context.Context, taskID string, n int, cardRead st
 	return r.Scrub.String(b.String()), nil
 }
 
-// filedDetail is the card's filing: by whom, its track, size, rung and
+// filedDetail is the card's filing: by whom, its track, rung and
 // budget, its plan, its dependencies and its objective.
 func filedDetail(b *strings.Builder, by string, t Task, h DigestHead, deps []Dependency) {
 	parts := []string{"filed by " + by}
-	for _, f := range [][2]string{{"track", t.Track}, {"size", t.Size}, {"rung", t.Rung}} {
+	for _, f := range [][2]string{{"track", t.Track}, {"rung", t.Rung}} {
 		if f[1] != "" {
 			parts = append(parts, f[0]+" "+f[1])
 		}

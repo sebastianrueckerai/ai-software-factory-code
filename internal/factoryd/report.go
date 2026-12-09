@@ -722,7 +722,8 @@ func (r *Runner) ScreenAnswer(ctx context.Context, taskID, text, question string
 	return res, nil
 }
 
-// sizingFacts is the changed-line bounds of lines.
-func sizingFacts(lines map[string]int) string {
-	return fmt.Sprintf("Sizes by changed lines: small at most %d, medium at most %d, large anything more.", lines["small"], lines["medium"])
+// trackFacts is the track step's facts: the direct track's line bound,
+// lines, and the question that closes them.
+func trackFacts(lines int) (string, error) {
+	return fmt.Sprintf("The direct track's line bound: at most %d changed lines, added plus deleted. Which track fits the whole change the card in `state` needs?", lines), nil
 }

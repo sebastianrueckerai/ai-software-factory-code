@@ -618,17 +618,11 @@ func TestRunReportNamesAProviderRefusal(t *testing.T) {
 	}
 }
 
-// The sizing's one value of the call is its line bounds: 30 and 60 percent
-// of the risk bound, rounded.
-func TestSizingBoundsRenderAsFacts(t *testing.T) {
-	for bound, want := range map[int]string{
-		1000: "Sizes by changed lines: small at most 300, medium at most 600, large anything more.",
-		500:  "Sizes by changed lines: small at most 150, medium at most 300, large anything more.",
-		600:  "Sizes by changed lines: small at most 180, medium at most 360, large anything more.",
-	} {
-		if got := sizingFacts(sizeLines(bound)); got != want {
-			t.Errorf("bound %d: %q, want %q", bound, got, want)
-		}
+// The track step's one value of the call is the direct track's line bound.
+func TestTrackFactsNameTheDirectLineBound(t *testing.T) {
+	got, err := trackFacts(450)
+	if want := "The direct track's line bound: at most 450 changed lines, added plus deleted. Which track fits the whole change the card in `state` needs?"; err != nil || got != want {
+		t.Fatalf("trackFacts(450) = %q, %v; want %q", got, err, want)
 	}
 }
 

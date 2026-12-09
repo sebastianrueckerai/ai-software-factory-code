@@ -205,7 +205,7 @@ resources page, a period that recurs and no instant.
   the face posts one more comment per revision, edited at each later
   face, naming the questions at the human with the answer each face
   suggests and that a reply asks the planner for a new revision. The card shows the
-  spec's first lines, the summary, the cards (key, role, title, size,
+  spec's first lines, the summary, the cards (key, role, title,
   depends on, factoryd's edges included) and each open question with its
   choices and a free answer, posted on the issue as the human. The
   planner built the revision on each question's recommended choice: when
@@ -274,8 +274,8 @@ resources page, a period that recurs and no instant.
   ended it is refused. A human's grant counts nothing against the
   escalation pool. A human's money has one bound: what the project has left
   this month. At the month cap it waits for a raise of budget.month_eur or
-  the month's turn. A card's line bound has no raise: it is its size's
-  bound plus the lines of its proofs. A running session takes a raise of time and
+  the month's turn. A card's line bound has no raise: it is the direct
+  track's bound plus the lines of its proofs. A running session takes a raise of time and
   money without a restart. Words on a card at its session or agent time cap give one session's
   worth, with its money unless that money would raise the spend limit: then without it, and
   only the press of “Give more room” raises the limit. Once the answer passes, its words are posted
@@ -439,7 +439,7 @@ resources page, a period that recurs and no instant.
   `set_accent` answer an undo token for
   `POST /projects/{name}/chat/undo/{token}`. `new_card` takes an `image`,
   a name the project pins in force (`default` names none), which reaches
-  the issue as an `Image:` line among the field lines (`Size:`, `Rung:`)
+  the issue as an `Image:` line among the field lines (`Rung:`)
   after a blank line; the intake reads it into the card's row from a
   writer's issue only. The proposal and the filing refuse any other name
   with the pins and `request_image`. `new_card` and `comment` take

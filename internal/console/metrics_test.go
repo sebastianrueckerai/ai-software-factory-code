@@ -115,20 +115,14 @@ func TestDivideConquerMetricsContract(t *testing.T) {
 			Answers: factoryd.Figure{Value: 3, Has: true},
 			Unknown: factoryd.Figure{Value: 1, Has: true},
 		},
-		SessionsPerCard: []factoryd.SizeFigure{
-			{Size: "small", Figure: factoryd.Figure{Value: 1.2, Has: true}},
-			{Size: "medium", Figure: factoryd.Figure{Value: 2.4, Has: true}},
-		},
+		SessionsPerCard: factoryd.Figure{Value: 1.2, Has: true},
 		SessionEnds: []factoryd.NamedCount{
 			{Name: "pushed", Count: 18},
 			{Name: "wall_clock", Count: 2},
 		},
 		// no merged line in the window: undefined, never zero
 		EurPerMergedLine: factoryd.Figure{},
-		FixedEurPerCard: []factoryd.SizeIntercept{
-			{Size: "small", EUR: 2.1, Available: true},
-			{Size: "large", Available: false}, // too few cards to fit
-		},
+		FixedEurPerCard:  factoryd.Intercept{EUR: 2.1, Available: true, Cards: 3},
 		Cuts:             factoryd.Figure{Value: 3, Has: true},
 		CutGroupsClosed:  factoryd.Figure{Value: 2, Has: true},
 		GroupOpenHours:   factoryd.Figure{Value: 96.5, Has: true},
@@ -196,13 +190,9 @@ func TestDivideConquerMetricsContract(t *testing.T) {
 	if eur["has"] != false || eur["value"] != float64(0) {
 		t.Errorf("eur_per_merged_line = %v, want undefined", eur)
 	}
-	fixed := dc["fixed_eur_per_card"].([]any)
-	small, large := fixed[0].(map[string]any), fixed[1].(map[string]any)
-	if small["eur"] != float64(2.1) || small["available"] != true {
-		t.Errorf("fixed_eur_per_card small = %v", small)
-	}
-	if large["available"] != false || large["eur"] != float64(0) {
-		t.Errorf("fixed_eur_per_card large = %v, want unavailable", large)
+	fixed := dc["fixed_eur_per_card"].(map[string]any)
+	if fixed["eur"] != float64(2.1) || fixed["available"] != true || fixed["cards"] != float64(3) {
+		t.Errorf("fixed_eur_per_card = %v", fixed)
 	}
 	// hours stay hours, fraction and all, and the typed distributions
 	// keep their names
@@ -269,23 +259,16 @@ func dividePanelsReport() factoryd.DivideConquer {
 		CoveredFrom: time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC),
 		// panel 1: one card over its bound, against the target of none
 		GateAboveBound:    move(1, 0, [7]float64{0, 1, 0, 0, 0, 0, 1}),
-		GateBoundCoverage: factoryd.GateBoundCoverage{Readings: 3, Measured: 2, UnknownSize: 1},
-		// panel 2: two sessions per merged card, small and medium alike
-		SessionsPerCard: []factoryd.SizeFigure{
-			{Size: "small", Figure: move(2.0, 1.0, [7]float64{1, 2, 2, 1, 2, 2, 2})},
-			{Size: "medium", Figure: move(2.0, 2.5, [7]float64{2, 2, 3, 2, 2, 2, 2})},
-		},
-		SessionsCoverage: factoryd.SessionsCoverage{Cards: 5, UnknownSize: 1, MissingStarts: 1},
+		GateBoundCoverage: factoryd.GateBoundCoverage{Readings: 3, Measured: 2},
+		// panel 2: two sessions per merged card
+		SessionsPerCard:  move(2.0, 1.0, [7]float64{1, 2, 2, 1, 2, 2, 2}),
+		SessionsCoverage: factoryd.SessionsCoverage{Cards: 5, MissingStarts: 1},
 		// panel 3: the causes the runner's outcomes name
 		SessionEnds: []factoryd.NamedCount{{Name: "pushed", Count: 2}, {Name: "wall_clock", Count: 1}},
 		// panels 4 and 5: the window's economics
-		EurPerMergedLine: move(0.02, 0.01, [7]float64{0.01, 0.02, 0.02, 0.01, 0.02, 0.02, 0.02}),
-		FixedEurPerCard: []factoryd.SizeIntercept{
-			{Size: "small", EUR: 2, Available: true, Cards: 3},
-			{Size: "medium", EUR: 3, Available: true, Cards: 4},
-			{Size: "large", Available: false},
-		},
-		EconomicsCoverage: factoryd.EconomicsCoverage{Cards: 7, MissingCost: 1, MissingLines: 1, MissingSize: 1},
+		EurPerMergedLine:  move(0.02, 0.01, [7]float64{0.01, 0.02, 0.02, 0.01, 0.02, 0.02, 0.02}),
+		FixedEurPerCard:   factoryd.Intercept{}, // too few cards to fit
+		EconomicsCoverage: factoryd.EconomicsCoverage{Cards: 7, MissingCost: 1, MissingLines: 1},
 		// panel 6: two cuts, one cut group the window saw closed
 		Cuts:            move(2, 1, [7]float64{0, 1, 0, 1, 0, 0, 2}),
 		CutGroupsClosed: count(1),
@@ -351,7 +334,7 @@ func TestDivideConquerMetricPanels(t *testing.T) {
 		t.Errorf("%d panels print a proof label, want 12", n)
 	}
 	for proof, want := range map[string]int{
-		"TestDivideConquerSizeBounds in acceptance":     1,
+		"TestDivideConquerLineBounds in acceptance":     1,
 		"TestDivideConquerSessions in acceptance":       2,
 		"TestDivideConquerEconomics in acceptance":      2,
 		"TestDivideConquerCuts in acceptance":           1,
@@ -366,14 +349,14 @@ func TestDivideConquerMetricPanels(t *testing.T) {
 	}
 	// every panel's own numbers, its coverage and its named detail
 	for _, want := range []string{
-		">1 · target 0<", // panel 1: one card over, the target none
-		"3 readings · 2 measured · 1 unknown size",    // panel 1's evidence, its hole named
-		"small 2.0 · medium 2.0",                      // panel 2's per-size averages
-		"5 cards · 1 unknown size · 1 missing starts", // panel 2's cohort and holes
-		"pushed 2 · wall_clock 1",                     // panel 3's causes
-		"0.0200 EUR",                                  // panel 4's euros per merged line
-		"7 cards · 1 missing cost · 1 missing lines · 1 missing size",
-		"small 2.00 / medium 3.00 / large unavailable", // panel 5's fits, unavailable never zero
+		">1 · target 0<",             // panel 1: one card over, the target none
+		"3 readings · 2 measured",    // panel 1's evidence
+		">2.0<",                      // panel 2's average
+		"5 cards · 1 missing starts", // panel 2's cohort and holes
+		"pushed 2 · wall_clock 1",    // panel 3's causes
+		"0.0200 EUR",                 // panel 4's euros per merged line
+		"7 cards · 1 missing cost · 1 missing lines",
+		">unavailable<",                          // panel 5's fit, never zero
 		">2 / 1<",                                // panel 6's cuts and closed cut groups
 		">6.0 hours<",                            // panel 7's mean from precise milliseconds
 		"cohort 2 · open 1 · missing start 1",    // panel 7's open and missing coverage apart

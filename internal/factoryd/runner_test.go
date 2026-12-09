@@ -914,15 +914,6 @@ func resultLine(success bool, summary string) string {
 	return string(b)
 }
 
-// overBoundLine is resultLine of a session whose push the card's line bound
-// refused: over lines over the bound, which the result names beside its
-// summary's words.
-func overBoundLine(success bool, summary string, over, bound int) string {
-	b, _ := json.Marshal(harness.WorkerEnvelope{Type: "result", Result: &harness.Result{Success: success, Summary: summary,
-		OverBound: &harness.OverBound{Over: over, Bound: bound}}})
-	return string(b)
-}
-
 func testRunnerConfig() RunnerConfig {
 	return RunnerConfig{
 		AgentNamespacePrefix: "factory-agents-",
@@ -1632,7 +1623,7 @@ func TestRunSessionPassesTheCardsDirectories(t *testing.T) {
 		{line, "webhook", false, "", kept},
 		{line, SourceAlert, true, "", kept},
 		{"fix it", "webhook", true, "", "fix it"},
-		{"Fix the drawer\n\nIt breaks." + blk("size: small", "rung: cheap", "rung_reason: a one-line fix", "budget_eur: 3", "directories: internal/console"), "webhook", true,
+		{"Fix the drawer\n\nIt breaks." + blk("rung: cheap", "rung_reason: a one-line fix", "budget_eur: 3", "directories: internal/console"), "webhook", true,
 			`["internal/console"]`, kept},
 	} {
 		task := Task{ID: "t1", Status: "running", Objective: tc.objective, Repository: "sf/repo", SHA: "base", Source: tc.source,
@@ -4513,18 +4504,19 @@ func TestASessionsOwnTimeEndsWhereItsRoomBegins(t *testing.T) {
 	}
 }
 
-func TestRunSessionStatesTheCardsSizeInTheFacts(t *testing.T) {
-	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", BudgetEUR: 5, Track: "direct", Size: "medium"}
+// The facts state the card's line bound: the direct track's 450 and no proofs.
+func TestRunSessionStatesTheCardsLineBoundInTheFacts(t *testing.T) {
+	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", BudgetEUR: 5, Track: "direct"}
 	runner, kube, _, _ := soloRig(t, task)
 	version := testPolicyVersion()
-	version.Document.Risk.LargeLines = 1000
+	version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 450}}
 	runner.cfg.Policy = func() policy.Version { return version }
 	runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Sessions: 3, Model: "factory/small"}, nil,
 		pushedLine("c0ffee")+"\n"+resultLine(true, "done")); err != nil {
 		t.Fatal(err)
 	}
-	if got := podEnv(kube.podAt(0))["FACTS"]; !strings.Contains(got, "This card is planned at most 600 changed lines (size medium).") {
+	if got := podEnv(kube.podAt(0))["FACTS"]; !strings.Contains(got, "This card plans at most 450 changed lines, the direct track's line bound.") {
 		t.Fatalf("FACTS = %q", got)
 	}
 }
@@ -4538,7 +4530,7 @@ func TestRunSessionWithoutASessionsCapStatesThePolicyLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := podEnv(kube.podAt(0))["FACTS"]
-	if !strings.Contains(got, "session 3 of the 3 the policy allows before a human is asked. This card has no size: it is planned at most 1000 changed lines, the policy's large_lines. It is the last one") {
+	if !strings.Contains(got, "session 3 of the 3 the policy allows before a human is asked. This card plans at most 600 changed lines, the direct track's line bound. It is the last one") {
 		t.Fatalf("FACTS = %q", got)
 	}
 }
@@ -5238,22 +5230,21 @@ func cardDiffLine(ins, del int) string {
 		"card_diff": map[string]any{"files": 4, "insertions": ins, "deletions": del}}})
 }
 
-// A small card plans 300 lines under large_lines 1000: its diff of 350
+// A direct card plans 300 lines under a direct line bound of 300: its diff of 350
 // asks the check-in with the size fact.
 func TestRunSessionAsksTheCheckinWhenTheCardPassesItsBound(t *testing.T) {
 	runner, _, _, _, chat, store, _ := liveRig(t, CheckinResponse{Text: `{"decision":"continue","reason":"the rest is tests"}`})
 	tk := store.tasks["t2"]
-	tk.Size = "small"
 	store.tasks["t2"] = tk
 	version := testPolicyVersion()
-	version.Document.Risk.LargeLines = 1000
+	version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}}
 	runner.cfg.Policy = func() policy.Version { return version }
 	runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/big"}, nil,
 		cardDiffLine(250, 100)+"\n"+pushedLine("c0ffee")+"\n"+resultLine(true, "done")); err != nil {
 		t.Fatal(err)
 	}
-	want := "the card's diff is 350 changed lines (added plus deleted), over the 300 its size plans"
+	want := "the card's diff is 350 changed lines (added plus deleted), over the 300 of the direct track's line bound"
 	if chat.calls != 1 || !strings.Contains(chat.gots[0].Input, want) {
 		t.Fatalf("chat = %d calls %+v, want one with %q", chat.calls, chat.gots, want)
 	}
@@ -5284,7 +5275,7 @@ func TestRunSessionOfAReportNeverTripsSize(t *testing.T) {
 	}
 }
 
-// On a small card past its bound in a project with a plan track, the check-in's replan stops
+// On a direct card past its bound in a project with a plan track, the check-in's replan stops
 // the session, keeps its work in progress and returns the text the planner cuts from.
 func TestRunSessionCheckinReplanStopsTheSession(t *testing.T) {
 	runner, hub, kube, _, chat, store, objects := liveRig(t, CheckinResponse{Text: `{"decision":"replan","reason":"the rest is two packages"}`})
@@ -5293,10 +5284,9 @@ func TestRunSessionCheckinReplanStopsTheSession(t *testing.T) {
 	project.Process, project.Tracks = "spec", specTracks
 	store.projects = []Project{project}
 	tk := store.tasks["t2"]
-	tk.Size = "small"
 	store.tasks["t2"] = tk
 	version := testPolicyVersion()
-	version.Document.Risk.LargeLines = 1000
+	version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}}
 	runner.cfg.Policy = func() policy.Version { return version }
 	runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/big"}, nil,
@@ -5307,7 +5297,7 @@ func TestRunSessionCheckinReplanStopsTheSession(t *testing.T) {
 	if chat.calls != 1 || !slices.ContainsFunc(chat.gots[0].Tools, offersReplan) || !strings.Contains(chat.gots[0].Input, "\nreplan: the session stops") {
 		t.Fatalf("chat = %d calls %+v, want one conversation offered replan", chat.calls, chat.gots)
 	}
-	want := "The check-in decided replan after the size trip (the card's diff is 350 changed lines (added plus deleted), over the 300 its size plans): the rest is two packages"
+	want := "The check-in decided replan after the size trip (the card's diff is 350 changed lines (added plus deleted), over the 300 of the direct track's line bound): the rest is two packages"
 	if res.Outcome != OutcomeReplan || res.Reason != "the rest is two packages" || res.Trip != string(TripSize) || res.Replan != want || res.Commit != "c-wip" {
 		t.Fatalf("result = %+v, want the replan with its text and the work in progress c-wip", res)
 	}
@@ -5946,10 +5936,9 @@ func TestRunSessionOfACardWithoutAPlanTrackOffersNoReplan(t *testing.T) {
 		CheckinResponse{Text: `{"decision":"replan","reason":"the rest is two packages"}`},
 		CheckinResponse{Text: `{"decision":"continue","reason":"the rest is tests"}`})
 	tk := store.tasks["t2"]
-	tk.Size = "small"
 	store.tasks["t2"] = tk
 	version := testPolicyVersion()
-	version.Document.Risk.LargeLines = 1000
+	version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}}
 	runner.cfg.Policy = func() policy.Version { return version }
 	runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/big"}, nil,
@@ -5964,7 +5953,7 @@ func TestRunSessionOfACardWithoutAPlanTrackOffersNoReplan(t *testing.T) {
 		t.Fatalf("chat = %d calls %+v, want the refused replan and the answer after it", chat.calls, chat.gots)
 	}
 	first := chat.gots[0]
-	if !strings.Contains(first.Input, "over the 300 its size plans") || strings.Contains(first.System, "|replan") ||
+	if !strings.Contains(first.Input, "over the 300 of the direct track's line bound") || strings.Contains(first.System, "|replan") ||
 		strings.Contains(first.Input, "- replan:") || strings.Contains(first.Input, "Answer replan") {
 		t.Fatalf("the size trip's check-in offers replan:\n%s\n%s", first.System, first.Input)
 	}
@@ -5982,10 +5971,9 @@ func TestRunSessionRunsWhenTheProjectReadFails(t *testing.T) {
 	store.projects = []Project{project}
 	store.projectReadFails = 1 // the session start's read, the first
 	tk := store.tasks["t2"]
-	tk.Size = "small"
 	store.tasks["t2"] = tk
 	version := testPolicyVersion()
-	version.Document.Risk.LargeLines = 1000
+	version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}}
 	runner.cfg.Policy = func() policy.Version { return version }
 	runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/big"}, nil,
@@ -6559,11 +6547,12 @@ func TestRunSessionPushesThePlansOpenedProofs(t *testing.T) {
 }
 
 // Opened proofs are new files of the card's pull request, so their lines raise the line
-// bound: 300 plus three proofs of 100 lines is 600. A second session does not add it twice.
+// bound the facts state: the direct track's 600 plus three proofs of 100 lines is 900. A second
+// session does not add it twice.
 func TestRunSessionRaisesTheBoundByTheOpenedProofsLines(t *testing.T) {
 	ctx := context.Background()
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
-		IssueNumber: 4, Source: SourcePlan, Parent: "plan1", PlanKey: "integration", Author: "sebastian", AuthorWriter: true, Size: "small",
+		IssueNumber: 4, Source: SourcePlan, Parent: "plan1", PlanKey: "integration", Author: "sebastian", AuthorWriter: true,
 		RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Objective: "Integration: acceptance tests"}
 	runner, kube, _, store := soloRig(t, card)
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
@@ -6586,8 +6575,8 @@ func TestRunSessionRaisesTheBoundByTheOpenedProofsLines(t *testing.T) {
 		if got := store.tasks["t1"].Usage.ProofLines; got != 300 {
 			t.Fatalf("session %d: proof lines = %d, want 300", i+1, got)
 		}
-		if got := podEnv(kube.podAt(i))["LINE_BOUND"]; got != "600" {
-			t.Fatalf("session %d: LINE_BOUND = %q, want 600: 300 for size small and 300 for the proofs", i+1, got)
+		if got := podEnv(kube.podAt(i))["FACTS"]; !strings.Contains(got, "This card plans at most 900 changed lines, the direct track's line bound.") {
+			t.Fatalf("session %d: FACTS = %q, want 900 lines: 600 for the track and 300 for the proofs", i+1, got)
 		}
 	}
 }
@@ -6882,17 +6871,17 @@ func TestRunSessionCarriesThePriorStateWithoutACheckinModel(t *testing.T) {
 }
 
 // The statement of every check-in states the card's pace: 350 changed lines
-// against the small card's 300, 1.80 of 5 EUR spent, 5 - 1.80 - 0.40 = 2.80 left for a session
+// against the direct track's 300, 1.80 of 5 EUR spent, 5 - 1.80 - 0.40 = 2.80 left for a session
 // with the gate reserve held out (0 for a 0.30 card with 0.05 spent: 0.30 - 0.05 - 0.40 < 0), session 1 of 4.
 func TestRunSessionCheckinStatementsCarryThePace(t *testing.T) {
 	t.Run("mid-session", func(t *testing.T) {
 		runner, _, _, _, chat, store, _ := liveRig(t, CheckinResponse{Text: `{"decision":"continue","reason":"the rest is tests"}`})
 		tk := store.tasks["t2"]
-		tk.Size, tk.BudgetEUR, tk.SpentEUR = "small", 5, 1.8
+		tk.BudgetEUR, tk.SpentEUR = 5, 1.8
 		store.tasks["t2"] = tk
 		store.callTotals["t2"] = TaskCallTotals{Calls: 6, PromptTokens: 2500, CachedTokens: 500, OutputTokens: 1000}
 		version := testPolicyVersion()
-		version.Document.Risk.LargeLines = 1000
+		version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 300}}
 		runner.cfg.Policy = func() policy.Version { return version }
 		runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 		if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Sessions: 4, Model: "factory/big"}, nil,
@@ -6945,10 +6934,9 @@ func TestCheckinReadsTheRaiseBeforeItHandsUp(t *testing.T) {
 	rig := func(t *testing.T, second CheckinResponse) (*Runner, *scriptedChat) {
 		runner, _, _, _, chat, store, _ := liveRig(t, handUp, second)
 		tk := store.tasks["t2"]
-		tk.Size = "medium"
 		store.tasks["t2"] = tk
 		version := testPolicyVersion()
-		version.Document.Risk.LargeLines = 1000
+		version.Document.Tracks = &policy.TrackValues{Direct: policy.DirectTrack{LineBound: 600}}
 		runner.cfg.Policy = func() policy.Version { return version }
 		runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
 		chat.onCall = func() {
@@ -6999,29 +6987,6 @@ func TestCheckinReadsTheRaiseBeforeItHandsUp(t *testing.T) {
 		}
 		statements(t, chat)
 	})
-}
-
-// The worker pod carries the card's line bound as LINE_BOUND, the number the gate and the
-// supervisor read. An unsized card is bound by the policy's large_lines.
-func TestWorkerPodSpecCarriesTheCardLineBound(t *testing.T) {
-	spec := sessionSpec{id: "s-1", policy: policy.Document{Risk: policy.Risk{LargeLines: 400}}}
-	pod := func(t Task) map[string]string {
-		p := (&Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(t, spec)
-		vars := map[string]string{}
-		for _, e := range p["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["env"].([]map[string]any) {
-			vars[e["name"].(string)] = e["value"].(string)
-		}
-		return vars
-	}
-	if got := pod(Task{ID: "t1", Size: "small"})["LINE_BOUND"]; got != "120" {
-		t.Fatalf("LINE_BOUND = %q for a small card under large_lines 400, want 120", got)
-	}
-	if got := pod(Task{ID: "t1", Size: "small", Usage: TaskUsage{ProofLines: 30}})["LINE_BOUND"]; got != "150" {
-		t.Fatalf("LINE_BOUND = %q for a small card with 30 proof lines, want 150", got)
-	}
-	if got := pod(Task{ID: "t1"})["LINE_BOUND"]; got != "400" {
-		t.Fatalf("LINE_BOUND = %q for a card with no size under large_lines 400, want 400", got)
-	}
 }
 
 // takingChat is a check-in during whose conversation the newer attempt takes

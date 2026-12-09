@@ -336,7 +336,7 @@ func TestThePlansCommentAndRowsListTheFollowUps(t *testing.T) {
 	p := testPlan()
 	p.Cards[1].FollowUps = []answers.FollowUp{{What: "the redirect a slug answers", Card: "redirects"}}
 	body := planComment(1, p, nil)
-	want := "Size: small\nLeaves the redirect a slug answers to Redirects and clicks (redirects).\n</details>"
+	want := "Leaves the redirect a slug answers to Redirects and clicks (redirects).\n</details>"
 	if !strings.Contains(body, want) || strings.Count(body, "Leaves ") != 1 {
 		t.Fatalf("comment:\n%s\nwant one follow-up line, under links-api: %q", body, want)
 	}

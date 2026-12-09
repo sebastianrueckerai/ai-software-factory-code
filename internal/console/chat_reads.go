@@ -477,7 +477,7 @@ func (t *turn) planText(in toolInput) (string, error) {
 		if n := issues[row.Key]; n > 0 {
 			issue = fmt.Sprintf("issue #%d", n)
 		}
-		fmt.Fprintf(&b, "\n%s %s %q %s depends on %s %s", row.Key, row.Role, row.Title, row.Size, cmp.Or(strings.Join(row.DependsOn, ", "), "none"), issue)
+		fmt.Fprintf(&b, "\n%s %s %q depends on %s %s", row.Key, row.Role, row.Title, cmp.Or(strings.Join(row.DependsOn, ", "), "none"), issue)
 		for _, f := range row.FollowUps {
 			b.WriteString(" " + f.Line())
 		}

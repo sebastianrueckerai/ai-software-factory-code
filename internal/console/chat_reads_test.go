@@ -42,9 +42,9 @@ const readsTimeline = `{"step":"session_start","time":"2026-10-11T09:00:00Z","se
 func newReadsRig(t *testing.T) (*rig, *chatGateway) {
 	r, _, g := newChatRig(t)
 	plan, err := json.Marshal(factoryd.Plan{Summary: "An API, then its web UI.", Cards: []factoryd.PlanCard{
-		{Key: "api", Role: "foundation", Title: "API layer", Size: "small"},
-		{Key: "web", Role: "feature", Title: "Web UI", Size: "medium", DependsOn: []string{"api"}},
-		{Key: "accept", Role: "integration", Title: "Acceptance tests", Size: "small"}}})
+		{Key: "api", Role: "foundation", Title: "API layer"},
+		{Key: "web", Role: "feature", Title: "Web UI", DependsOn: []string{"api"}},
+		{Key: "accept", Role: "integration", Title: "Acceptance tests"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,18 +214,18 @@ func TestChatPlanReadReadsEachKeysCard(t *testing.T) {
 	r.tasks.mu.Unlock()
 	equal(t, "the plan read", reads(t, r, g, "plan", `{"task_id":"t-p"}`),
 		[]string{"revision 1, sha256 5e1f\nsummary: An API, then its web UI.\nrounds:\n- round 2: 2 cards, 1 done. This round.\n- still to plan: the console\n" +
-			`api foundation "API layer" small depends on none issue #25` + "\n" +
-			`web feature "Web UI" medium depends on api issue #22` + "\n" +
-			`accept integration "Acceptance tests" small depends on api, web not filed` + "\n" +
+			`api foundation "API layer" depends on none issue #25` + "\n" +
+			`web feature "Web UI" depends on api issue #22` + "\n" +
+			`accept integration "Acceptance tests" depends on api, web not filed` + "\n" +
 			`#25 ` + succ + ` "Build the API, carried on." done (is done), 0.75 of 2.00 EUR` + "\n" +
 			`#22 t-c2 "Build the web UI." waiting-deps (waits for the cards it depends on), 0.00 of 2.00 EUR`})
 }
 
 // readsPlanRows are plan t-p's rows and its filed cards as the plan read
 // lists them.
-const readsPlanRows = `api foundation "API layer" small depends on none issue #21` + "\n" +
-	`web feature "Web UI" medium depends on api issue #22` + "\n" +
-	`accept integration "Acceptance tests" small depends on api, web not filed` + "\n" +
+const readsPlanRows = `api foundation "API layer" depends on none issue #21` + "\n" +
+	`web feature "Web UI" depends on api issue #22` + "\n" +
+	`accept integration "Acceptance tests" depends on api, web not filed` + "\n" +
 	`#21 t-c1 "Build the API." running (runs an agent session), gate session (an agent works in a sandbox), 0.50 of 2.00 EUR` + "\n" +
 	`#22 t-c2 "Build the web UI." waiting-deps (waits for the cards it depends on), 0.00 of 2.00 EUR`
 

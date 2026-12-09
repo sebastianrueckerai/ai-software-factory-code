@@ -337,7 +337,7 @@ func TestCodeMemoryOutlivesThePlanDraft(t *testing.T) {
 		t.Fatalf("a memory alone is a refused filing: %q, %v", note, err)
 	}
 	over := testPlan()
-	over.Cards[1].Size = "huge"
+	over.Cards[1].Rung = "huge"
 	if _, err := fileWholePlan(r, ctx, "t-plan", planJSON(t, over)); err != nil {
 		t.Fatal(err)
 	}

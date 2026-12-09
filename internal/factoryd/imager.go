@@ -469,8 +469,8 @@ func (i *Imager) removal(ctx context.Context, v policy.Version, repository strin
 	}
 	b := ImageRemovalCard(r.Image, r.Project)
 	card, ref, err := FileAgentTask(ctx, i.Store, i.Forgejo, i.Workflows, i.Timeline, p, b, nil, Task{
-		ID: r.RemovalTask, RiskClass: "standard", BudgetEUR: policy.CardBudget(v.Document.Budget, p.Budget, "small", false, 0),
-		Objective: IssueObjective(b.Title, b.Body), Source: SourceImageRemoval, Rung: RungCheap, Size: "small",
+		ID: r.RemovalTask, RiskClass: "standard", BudgetEUR: policy.CardBudget(v.Document.Budget, p.Budget, policy.TrackDirect, 0),
+		Objective: IssueObjective(b.Title, b.Body), Source: SourceImageRemoval, Rung: RungCheap,
 	})
 	if err != nil {
 		return err
@@ -1135,6 +1135,6 @@ func ImageRemovalCard(image, project string) BriefText {
 		"Delete the %s entry from %s and change nothing else; where it is the file's only entry, delete the file, as an images file declares one image at least. "+
 		"After this card merges, the factory unpins the image, keeps its last build in the store for 30 days, then deletes it.\n\n"+
 		"Acceptance:\n- %s no longer declares image %s.\n- %s passes the factory's check, which the policy gate runs on this pull request.",
-		image, project, image, imagesPath, imagesPath, image, imagesPath), CardFields{Size: "small", Rung: RungCheap, RungReason: "one entry deleted"})
+		image, project, image, imagesPath, imagesPath, image, imagesPath), CardFields{Rung: RungCheap, RungReason: "one entry deleted"})
 	return b
 }

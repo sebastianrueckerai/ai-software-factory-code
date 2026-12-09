@@ -1980,7 +1980,7 @@ func TestSizeTripFiresOnceWhenTheCardDiffPassesTheBound(t *testing.T) {
 		}
 	}
 	trip := s.Event(cardDiffEvent(450, 160), minute(3))
-	if trip == nil || trip.Kind != TripSize || trip.Detail != "the card's diff is 610 changed lines (added plus deleted), over the 600 its size plans" {
+	if trip == nil || trip.Kind != TripSize || trip.Detail != "the card's diff is 610 changed lines (added plus deleted), over the 600 of the direct track's line bound" {
 		t.Fatalf("trip = %+v", trip)
 	}
 	s.Resume(minute(4))
@@ -2007,13 +2007,13 @@ func TestSizeTripReadsTheCardDiffNotTheSessionDiff(t *testing.T) {
 func TestSizeTripFiresOnTheFirstCheckpointOfALaterSession(t *testing.T) {
 	s := sizeSupervisor(t, nil)
 	trip := s.Event(cardDiffEvent(500, 200), minute(1))
-	if trip == nil || trip.Kind != TripSize || trip.Detail != "the card's diff is 700 changed lines (added plus deleted), over the 600 its size plans" {
+	if trip == nil || trip.Kind != TripSize || trip.Detail != "the card's diff is 700 changed lines (added plus deleted), over the 600 of the direct track's line bound" {
 		t.Fatalf("trip = %+v", trip)
 	}
 }
 
 // A checkpoint the pod made during a check-in counts for no detector, but
-// the card's size it reports holds: the next tick trips.
+// the card's diff it reports holds: the next tick trips.
 func TestSizeTripSeesACheckpointQueuedBehindAnAnswer(t *testing.T) {
 	s := sizeSupervisor(t, func(c *SupervisorConfig) { c.CheckIn = time.Hour })
 	t1 := minute(60)

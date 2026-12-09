@@ -536,7 +536,7 @@ func TestTheConfirmBesideRealQuestionsSaysWhereTheAnswersGo(t *testing.T) {
 	r := newRig(t)
 	planRig(r)
 	plan, _ := json.Marshal(factoryd.Plan{Summary: "Foundation first.", TakeOffMain: []string{"k2"},
-		Cards: []factoryd.PlanCard{{Key: "foundation", Role: "foundation", Title: "Foundation", Size: "medium"}}})
+		Cards: []factoryd.PlanCard{{Key: "foundation", Role: "foundation", Title: "Foundation"}}})
 	r.tasks.plans["t-plan"][1].Plan = plan
 	for _, t := range planTasks() {
 		if t.Parent == "t-plan" && t.PlanKey == "k2" {

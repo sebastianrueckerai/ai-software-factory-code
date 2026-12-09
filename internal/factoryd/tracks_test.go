@@ -78,40 +78,43 @@ func card(store *fakeStore, number int64) Task {
 
 // Intake's track rule is the same for every process. Human wins, then agent or bug asks for direct,
 // then plan for plan where the process has a plan track. Backlog, improvement and a missing
-// plan track file no card, and no track label asks for direct.
+// plan track file no card. No track label files a direct card whose track is open where the
+// process has a plan track: the track step decides it.
 func TestIntakeTrackRule(t *testing.T) {
 	for _, tc := range []struct {
 		labels            []string
 		maintenance, spec string
+		open              bool // open on spec; maintenance has no plan track, so never open
 	}{
-		{nil, "direct", "direct"},
-		{[]string{"question", "priority/p1"}, "direct", "direct"},
-		{[]string{"bug"}, "direct", "direct"},
-		{[]string{"agent"}, "direct", "direct"},
-		{[]string{"plan"}, "", "plan"},
-		{[]string{"backlog"}, "", ""},
-		{[]string{"improvement"}, "", ""},
-		{[]string{"improvement", "bug"}, "direct", "direct"},
-		{[]string{"backlog", "agent"}, "direct", "direct"},
-		{[]string{"plan", "agent"}, "direct", "direct"},
-		{[]string{"plan", "backlog"}, "", "plan"},
-		{[]string{"human"}, "human", "human"},
-		{[]string{"human", "agent"}, "human", "human"},
-		{[]string{"human", "plan"}, "human", "human"},
-		{[]string{"state/queued"}, "direct", "direct"},
+		{nil, "direct", "direct", true},
+		{[]string{"question", "priority/p1"}, "direct", "direct", true},
+		{[]string{"bug"}, "direct", "direct", false},
+		{[]string{"agent"}, "direct", "direct", false},
+		{[]string{"plan"}, "", "plan", false},
+		{[]string{"backlog"}, "", "", false},
+		{[]string{"improvement"}, "", "", false},
+		{[]string{"improvement", "bug"}, "direct", "direct", false},
+		{[]string{"backlog", "agent"}, "direct", "direct", false},
+		{[]string{"plan", "agent"}, "direct", "direct", false},
+		{[]string{"plan", "backlog"}, "", "plan", false},
+		{[]string{"human"}, "human", "human", false},
+		{[]string{"human", "agent"}, "human", "human", false},
+		{[]string{"human", "plan"}, "human", "human", false},
+		{[]string{"state/queued"}, "direct", "direct", true},
 	} {
-		if got := IssueTrack(tc.labels, maintenanceTracks); got != tc.maintenance {
-			t.Errorf("maintenance %q = %q, want %q", tc.labels, got, tc.maintenance)
+		if got, open := IssueTrack(tc.labels, maintenanceTracks); got != tc.maintenance || open {
+			t.Errorf("maintenance %q = %q open %v, want %q, not open", tc.labels, got, open, tc.maintenance)
 		}
-		if got := IssueTrack(tc.labels, specTracks); got != tc.spec {
-			t.Errorf("spec %q = %q, want %q", tc.labels, got, tc.spec)
+		if got, open := IssueTrack(tc.labels, specTracks); got != tc.spec || open != tc.open {
+			t.Errorf("spec %q = %q open %v, want %q open %v", tc.labels, got, open, tc.spec, tc.open)
 		}
 	}
 }
 
-// A writer's issue with no track label is a direct card, queued at main's head with the direct
-// track's class. Its workflow starts under the work bound and card_created names the track. No
-// comment and no label is written.
+// A writer's issue with no track label is a direct card whose track is open, queued at main's
+// head with the direct track's class and its budget. Its workflow starts under the work bound and
+// card_created names the track. No comment and no label is written. An agent label names the
+// track: the card is not open.
 func TestDirectIssueQueuesAndStarts(t *testing.T) {
 	in, store, requests := trackIntake(t, "spec", specTracks)
 	objects := &fakeObjectStore{}
@@ -119,8 +122,8 @@ func TestDirectIssueQueuesAndStarts(t *testing.T) {
 	post(t, in, "issues", issueOpenedBody(5, "sebastian", []string{"priority/p1"}, "Fix it", "body"))
 	got := card(store, 5)
 	if got.Status != "queued" || got.Track != "direct" || got.Process != "spec" || !slices.Equal(got.RequiredCapabilities, []string{"coder"}) ||
-		got.SHA != "sha-main-head" || got.Gate != GateIntake {
-		t.Fatalf("card = %+v, want a queued direct card of process spec at main's head", got)
+		got.SHA != "sha-main-head" || got.Gate != GateIntake || !got.TrackOpen {
+		t.Fatalf("card = %+v, want a queued direct card of process spec at main's head, its track open", got)
 	}
 	if !slices.Equal(workflowsOf(in).started, []string{got.ID}) || len(comments(*requests)) != 0 {
 		t.Fatalf("started %v, comments %q", workflowsOf(in).started, comments(*requests))
@@ -131,19 +134,23 @@ func TestDirectIssueQueuesAndStarts(t *testing.T) {
 }
 
 // A writer's plan label on a spec project files a plan card: the
-// planner's class, started at once. An outside account's plan label is
-// off its new issue, which is a direct card.
+// planner's class and the plan track's budget of 8 EUR, started at once,
+// its track named. An outside account's plan label is off its new issue,
+// which is a direct card at the direct track's 5 EUR, its track open.
 func TestPlanLabelFilesAPlanCardFromAWriterOnly(t *testing.T) {
 	in, store, _ := trackIntake(t, "spec", specTracks)
+	in.Policy = func() policy.Tree {
+		return policy.Tree{Document: policy.Document{Budget: policy.Budget{TaskDefaultEUR: 5, PlanEUR: 8, TaskMaxEUR: 15, DayEUR: 20, MonthEUR: 50}}}
+	}
 	setLabels(t, in, 16, []string{"plan"})
 	post(t, in, "issues", issueOpenedBody(16, "sebastian", []string{"plan"}, "Build it", "body"))
-	if got := card(store, 16); got.Track != "plan" || got.Status != "queued" || !slices.Equal(got.RequiredCapabilities, []string{"planner"}) {
-		t.Fatalf("writer's plan card = %+v, want queued on the plan track as planner", got)
+	if got := card(store, 16); got.Track != "plan" || got.Status != "queued" || !slices.Equal(got.RequiredCapabilities, []string{"planner"}) || got.BudgetEUR != 8 || got.TrackOpen {
+		t.Fatalf("writer's plan card = %+v, want queued on the plan track as planner at 8 EUR", got)
 	}
 	setLabels(t, in, 15, []string{"plan"})
 	post(t, in, "issues", issueOpenedBody(15, "outsider", []string{"plan"}, "Build it", "body"))
-	if got := card(store, 15); got.Track != "direct" || got.Status != "queued" || !slices.Equal(got.RequiredCapabilities, []string{"coder"}) {
-		t.Fatalf("outsider's card = %+v, want a direct card", got)
+	if got := card(store, 15); got.Track != "direct" || got.Status != "queued" || !slices.Equal(got.RequiredCapabilities, []string{"coder"}) || got.BudgetEUR != 5 || !got.TrackOpen {
+		t.Fatalf("outsider's card = %+v, want a direct card at 5 EUR, its track open", got)
 	}
 	if got := issueLabels(t, in.Forgejo, 15); slices.Contains(got, "plan") {
 		t.Fatalf("labels = %v, want plan off", got)

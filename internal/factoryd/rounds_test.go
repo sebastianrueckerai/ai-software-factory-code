@@ -556,12 +556,12 @@ func TestFileRevisionFilesOnlyTheRound(t *testing.T) {
 	if len(fj.comments) != 1 || fj.comments[0].issue != 1 {
 		t.Fatalf("comments %+v, want the plan's comment", fj.comments)
 	}
-	want := "| # | key | role | title | size | depends on | issue | round |\n|---|---|---|---|---|---|---|---|\n" +
-		"| 1 | foundation | foundation | Foundation of layout, contract and schema | medium |  | #2 | 1 |\n" +
-		"| 2 | links-api | feature | Links API | small | foundation | #3 | 1 |\n" +
-		"| 3 | redirects | feature | Redirects and clicks | small | foundation, links-api | #4 | 1 |\n" +
-		"| 4 | stats | feature | Click stats | small |  | #5 | 2 |\n" +
-		"| 5 | integration | integration | Integration through acceptance tests | medium | stats | #6 | 2 |\n"
+	want := "| # | key | role | title | depends on | issue | round |\n|---|---|---|---|---|---|---|\n" +
+		"| 1 | foundation | foundation | Foundation of layout, contract and schema |  | #2 | 1 |\n" +
+		"| 2 | links-api | feature | Links API | foundation | #3 | 1 |\n" +
+		"| 3 | redirects | feature | Redirects and clicks | foundation, links-api | #4 | 1 |\n" +
+		"| 4 | stats | feature | Click stats |  | #5 | 2 |\n" +
+		"| 5 | integration | integration | Integration through acceptance tests | stats | #6 | 2 |\n"
 	if !strings.Contains(fj.comments[0].body, want) {
 		t.Fatalf("the plan's comment lacks\n%s\nin\n%s", want, fj.comments[0].body)
 	}
@@ -596,8 +596,8 @@ func TestTheLastRoundFilesOverASettledDeployOwner(t *testing.T) {
 	if res := fileRound(t, r, store, 2); len(res.Refused) != 0 || !slices.Equal(res.Issues, []int64{5, 6}) {
 		t.Fatalf("the last round over a settled deploy owner: %+v, want stats #5 and integration #6", res)
 	}
-	if want := "| # | key | role | title | size | depends on | issue | round | deploy |\n|---|---|---|---|---|---|---|---|---|\n" +
-		"| 1 | foundation | foundation | Foundation of layout, contract and schema | medium |  | #2 | 1 | deploy |\n"; len(fj.comments) != 1 || !strings.Contains(fj.comments[0].body, want) {
+	if want := "| # | key | role | title | depends on | issue | round | deploy |\n|---|---|---|---|---|---|---|---|\n" +
+		"| 1 | foundation | foundation | Foundation of layout, contract and schema |  | #2 | 1 | deploy |\n"; len(fj.comments) != 1 || !strings.Contains(fj.comments[0].body, want) {
 		t.Fatalf("the plan's comment lacks\n%s\nin %+v", want, fj.comments)
 	}
 }
@@ -615,15 +615,15 @@ func TestPlanCommentNamesTheRound(t *testing.T) {
 	}
 	one := planComment(1, roundOne(), nil)
 	if !strings.Contains(one, "- click: one redirect served\n\nRound 1. Still to plan, in later rounds:\n- click stats\n- the acceptance tests\n\n"+
-		"| # | key | role | title | size | depends on | issue |\n|---|---|---|---|---|---|---|\n") || strings.Contains(one, "round |") ||
+		"| # | key | role | title | depends on | issue |\n|---|---|---|---|---|---|\n") || strings.Contains(one, "round |") ||
 		!slices.Equal(details(one), []string{"foundation", "links-api", "redirects"}) {
 		t.Fatalf("round 1's comment:\n%s", one)
 	}
 	two := planComment(2, twoRounds(), nil)
 	if !strings.Contains(two, "- click: one redirect served\n\nRound 2, the last.\n\n"+
-		"| # | key | role | title | size | depends on | issue | round |\n|---|---|---|---|---|---|---|---|\n"+
-		"| 1 | foundation | foundation | Foundation of layout, contract and schema | medium |  |  | 1 |\n") ||
-		!strings.Contains(two, "| 4 | stats | feature | Click stats | small |  |  | 2 |\n") ||
+		"| # | key | role | title | depends on | issue | round |\n|---|---|---|---|---|---|---|\n"+
+		"| 1 | foundation | foundation | Foundation of layout, contract and schema |  |  | 1 |\n") ||
+		!strings.Contains(two, "| 4 | stats | feature | Click stats |  |  | 2 |\n") ||
 		!slices.Equal(details(two), []string{"stats", "integration"}) {
 		t.Fatalf("round 2's comment:\n%s", two)
 	}
@@ -737,7 +737,7 @@ func deltaRig(t *testing.T, model *fakeLiteLLM, bound time.Duration, questions .
 // never for a merged card of an earlier round.
 func TestDeltaCardJoinsTheLastRound(t *testing.T) {
 	store, tl := deltaRound(t, `{"card": {"directories": [], "title": "Fix the stats", "why": "So each redirect counts once in the stats.", "summary": "It counts each redirect once. A test follows two redirects and reads two clicks.", "brief": "Count each redirect once.", `+
-		`"depends_on": ["redirects", "stats"], "acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}], "size": "small"}}`)
+		`"depends_on": ["redirects", "stats"], "acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}]}}`)
 	fix, filed := deltaCard(t, store)
 	if !filed || !strings.Contains(tl, `"step":"delta_card"`) || strings.Contains(tl, `"step":"delta_refused"`) {
 		t.Fatalf("fix-stats filed %v; the plan's timeline:\n%s", filed, tl)
@@ -759,7 +759,7 @@ func TestStoredPlanKeepsAQuestionOverTheBound(t *testing.T) {
 	}
 
 	store, tl := deltaRound(t, `{"card": {"directories": [], "title": "Fix the stats", "why": "So each redirect counts once in the stats.", "summary": "It counts each redirect once. A test follows two redirects and reads two clicks.", "brief": "Count each redirect once.", `+
-		`"depends_on": ["redirects", "stats"], "acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}], "size": "small"}}`, long...)
+		`"depends_on": ["redirects", "stats"], "acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}]}}`, long...)
 	if _, filed := deltaCard(t, store); !filed || !strings.Contains(tl, `"step":"delta_card"`) || strings.Contains(tl, `"step":"delta_refused"`) {
 		t.Fatalf("fix-stats filed %v; the plan's timeline:\n%s", filed, tl)
 	}
@@ -769,7 +769,7 @@ func TestStoredPlanKeepsAQuestionOverTheBound(t *testing.T) {
 // so the card files as a feature that waits on nothing it did not name.
 func TestDeltaCardIsAFeature(t *testing.T) {
 	store, tl := deltaRound(t, `{"card": {"directories": [], "depends_on": [], "title": "Stats proof", "why": "So each redirect counts once in the stats.", "summary": "It counts each redirect once. A test follows two redirects and reads two clicks.", "brief": "Prove each redirect counts once.", `+
-		`"acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}], "size": "small"}}`)
+		`"acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}]}}`)
 	card, filed := deltaCard(t, store)
 	if !filed || !strings.Contains(tl, `"step":"delta_card"`) || strings.Contains(tl, `"step":"delta_refused"`) {
 		t.Fatalf("stats-proof filed %v; the plan's timeline:\n%s", filed, tl)
@@ -786,9 +786,9 @@ func TestDeltaCardIsAFeature(t *testing.T) {
 // corrected answer files. The second call's input labels the refused answer and the rule.
 func TestDeltaRoundCorrectsABrokenRule(t *testing.T) {
 	broken := `{"card": {"directories": [], "title": "Fix the stats", "why": "So each redirect counts once in the stats.", "summary": "It counts each redirect once. A test follows two redirects and reads two clicks.", "brief": "Count each redirect once.", "depends_on": ["nowhere"], ` +
-		`"acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}], "size": "small"}}`
+		`"acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}]}}`
 	fixed := `{"card": {"directories": [], "title": "Fix the stats", "why": "So each redirect counts once in the stats.", "summary": "It counts each redirect once. A test follows two redirects and reads two clicks.", "brief": "Count each redirect once.", "depends_on": ["stats"], ` +
-		`"acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}], "size": "small"}}`
+		`"acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}]}}`
 	model := &fakeLiteLLM{contents: []string{broken, fixed}}
 	store, tl := deltaRoundOn(t, model)
 	if _, filed := deltaCard(t, store); !filed || !strings.Contains(tl, `"step":"delta_card"`) || strings.Contains(tl, `"step":"delta_refused"`) {
@@ -810,7 +810,7 @@ func TestDeltaRoundCorrectsABrokenRule(t *testing.T) {
 // after three answers, naming the last rule broken.
 func TestDeltaRoundRefusesAfterThreeBrokenAnswers(t *testing.T) {
 	broken := `{"card": {"directories": [], "title": "Fix the stats", "why": "So each redirect counts once in the stats.", "summary": "It counts each redirect once. A test follows two redirects and reads two clicks.", "brief": "Count each redirect once.", "depends_on": ["nowhere"], ` +
-		`"acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}], "size": "small"}}`
+		`"acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}]}}`
 	model := &fakeLiteLLM{content: broken}
 	store, tl := deltaRoundOn(t, model)
 	if _, filed := deltaCard(t, store); filed || !strings.Contains(tl, `"step":"delta_refused"`) ||
@@ -959,7 +959,7 @@ func TestDeltaPassRefusesARoundOfCutAnswers(t *testing.T) {
 // deltaCardAnswer's key, "delta-911f3ad0", is the first 8 hex digits of
 // printf 't-plan\n1\nredirect_302 grant 9' | sha256sum.
 const deltaCardAnswer = `{"card": {"directories": [], "title": "Fix the stats", "why": "So each redirect counts once in the stats.", "summary": "It counts each redirect once. A test follows two redirects and reads two clicks.", "brief": "Count each redirect once.", "depends_on": ["stats"], ` +
-	`"acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}], "size": "small"}}`
+	`"acceptance": [{"criterion": "redirect_302", "text": "TestStats in internal/stats: two redirects: clicks 2"}]}}`
 
 // DeltaPass runs a due round: the card is filed under its deterministic key and the due is
 // marked filed. The first round starts although less than a whole round of the bound is left.
@@ -1625,7 +1625,7 @@ func TestOneCardPlanTakesADeltaCard(t *testing.T) {
 	p.Cards[0].Round = 1
 	answer := `{"card": {"title": "Fix the redirects", "why": "So each redirect counts once in the stats.", "summary": "It counts each redirect once. A test follows two redirects and reads two clicks.", "brief": "Count each redirect once.", "depends_on": ["integration"], "directories": ["internal/links"], ` +
 		`"acceptance": [{"criterion": "redirect_302", "text": "TestRedirect in internal/links: two redirects: clicks 2"}, ` +
-		`{"criterion": "links_crud", "text": "TestCreateLink in internal/links: POST /api/links: 201 and the row in the store"}], "size": "small"}}`
+		`{"criterion": "links_crud", "text": "TestCreateLink in internal/links: POST /api/links: 201 and the row in the store"}]}}`
 	card, merged, why := judgeDelta(p, "delta-1", deltaAnswerOf(t, answer), testShape, testLimits, nil)
 	if why != "" {
 		t.Fatalf("the delta card of a one-card plan: %s", why)

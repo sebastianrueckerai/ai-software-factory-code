@@ -40,8 +40,8 @@ func TestCards(t *testing.T) {
 		switch {
 		case c.label == "plan":
 			plans++
-			if !strings.HasPrefix(c.body, "```card\nsize: medium\n```\n\n") || !strings.Contains(c.body, "foundation card") || !strings.Contains(c.body, "feature card") || !strings.Contains(c.body, "integration card") {
-				t.Fatalf("plan card %d does not ask for the three cards the way a writer's medium card does", i+1)
+			if strings.Contains(c.body, "```card") || !strings.Contains(c.body, "foundation card") || !strings.Contains(c.body, "feature card") || !strings.Contains(c.body, "integration card") {
+				t.Fatalf("plan card %d does not ask for the three cards on its label alone", i+1)
 			}
 		case c.label == "agent" && strings.Contains(c.body, "load.txt"):
 		default:

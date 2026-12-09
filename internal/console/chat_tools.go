@@ -79,7 +79,6 @@ type toolInput struct {
 	Before      int64    `json:"before,omitempty"`
 	URL         string   `json:"url,omitempty"`
 	Limit       int      `json:"limit,omitempty"`
-	Size        string   `json:"size,omitempty"`
 	Rung        string   `json:"rung,omitempty"`
 	RungReason  string   `json:"rung_reason,omitempty"`
 	CarryPR     int64    `json:"carry_pr,omitempty"`
@@ -717,7 +716,7 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 		parts = append(parts, fmt.Sprintf("case %d", in.CaseID))
 	}
 	for _, f := range []struct{ key, v string }{{"name", in.Name}, {"tool", in.Tool}, {"need", in.Need}, {"title", in.Title}, {"why", in.Why}, {"body", in.Body}, {"track", in.Track}, {"track_reason", in.TrackReason},
-		{"size", in.Size}, {"image", in.Image}, {"action", in.Action},
+		{"image", in.Image}, {"action", in.Action},
 		{"summary", in.Summary}, {"accent", in.Accent}, {"text", in.Text}, {"note", in.Note}, {"remote", in.Remote}, {"login", in.Login}, {"mode", in.Mode},
 		{"verdict", in.Verdict}, {"autonomy", in.Autonomy}, {"path", in.Path}, {"old", in.Old}, {"new", in.New}, {"content", in.Content},
 		{"release_card", in.ReleaseCard}, {"reason", in.Reason}} {
@@ -999,7 +998,7 @@ func (t *turn) fileForCase(in toolInput, body string, ups []upload, try int) (st
 	if err != nil {
 		return "", nil, err
 	}
-	args := map[string]any{"title": in.Title, "why": in.Why, "summary": in.Summary, "body": body, "size": in.Size, "track": in.Track, "track_reason": in.TrackReason,
+	args := map[string]any{"title": in.Title, "why": in.Why, "summary": in.Summary, "body": body, "track": in.Track, "track_reason": in.TrackReason,
 		"rung": in.Rung, "rung_reason": in.RungReason, "image": in.Image, "carry_pr": in.CarryPR, "roadmap_item": in.RoadmapItem, "refile_of": in.RefileOf}
 	ctx = context.WithValue(ctx, uploadsKey{}, func(ctx context.Context, repo factoryd.Repo, issue int64) string {
 		path := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/assets", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), issue)
@@ -1929,7 +1928,6 @@ func init() {
 					"description": "acceptance tests, one line each"},
 				"track":        enum("how the card's work runs", policy.TrackDirect, policy.TrackPlan, factoryd.LabelHuman),
 				"track_reason": str("why that track, one line"),
-				"size":         enum("card size, if known", policy.CardSizes...),
 				"rung":         enum("model rung it starts on", factoryd.RungCheap, factoryd.RungFrontier),
 				"rung_reason":  str("why that rung, one line"),
 				"image":        str("a pinned sandbox image to run on, none for the default"),
@@ -1958,7 +1956,7 @@ func init() {
 					return "", nil, err
 				}
 				repo, issue, err := t.c.doFileCard(t.r.Context(), t.a, t.p.Name, factoryd.BriefText{Title: in.Title, Why: in.Why, Summary: in.Summary, Body: body}, try,
-					in.Track, in.TrackReason, "", in.Size, in.Rung, in.RungReason, in.Image, in.CarryPR, in.RoadmapItem, in.RefileOf, memory)
+					in.Track, in.TrackReason, "", in.Rung, in.RungReason, in.Image, in.CarryPR, in.RoadmapItem, in.RefileOf, memory)
 				t.briefDone("new_card", err)
 				if err != nil {
 					return "", nil, err
@@ -1992,7 +1990,6 @@ func init() {
 					"why":        str(writingguide.WhyLine),
 					"summary":    str(writingguide.SummaryLine),
 					"body":       map[string]any{"type": "string", "description": "file_card's text, left out with title to retry a kept one"},
-					"size":       map[string]any{"type": "string", "enum": policy.CardSizes, "description": "file_card's size"},
 					"criterion":  map[string]any{"type": "string", "description": "answer_criteria's criterion"},
 					"verdict":    map[string]any{"type": "string", "enum": []string{"met", "not_met", "waive"}, "description": "answer_criteria's verdict"}}},
 			"decision": map[string]any{"type": "string", "enum": []string{factoryd.DecisionConfirm, factoryd.DecisionRevise, factoryd.DecisionKeep, factoryd.DecisionDrop},
@@ -2652,7 +2649,7 @@ func (t *turn) diff(in toolInput) (string, error) {
 var toolNotes = `  diff, pr, file and ci read Forgejo; alerts, resources, settings and policy read what their console pages show.
   card is a card's state in one call: status, gate, spend, sessions, model calls per alias, dependencies, the question it waits on, its pull request and requests, and which of pr, plan and session holds the rest.
   A card's sessions are numbered from 1, the first; n names one, the newest by default.
-  new_card's tracks: direct builds a small change at once: before its first session, the factory sizes a direct card where the process has a plan track, and one that is not small turns plan-track; plan plans first and files the plan's cards as direct cards, human is a person's. A direct or plan card needs 1 to 10 acceptance tests, one line each, in acceptance. Its rung: cheap for routine, well-specified work, frontier for a large change, a plan or factoryd's own package; none derives it from the size and the text. roadmap_item names the docs/roadmap.md item the card builds: the pull's own filings carry it, one card per item: a card that cites it holds it, open or done, unless it is closed or failed and refile_of names its issue, which takes the item over; a closed intake refuses it.
+  new_card's tracks: the track decides the card's budget, its agent time and its line bound, and no later step decides it again. direct builds the change at once, within the direct track's line bound; past the bound the check-in decides once whether the card goes on or is replanned. plan plans first and files the plan's cards as direct cards. human is a person's. A direct or plan card needs 1 to 10 acceptance tests, one line each, in acceptance. Its rung: cheap for routine, well-specified work, frontier for hard work, a plan or factoryd's own package; none is cheap. roadmap_item names the docs/roadmap.md item the card builds: the pull's own filings carry it, one card per item: a card that cites it holds it, open or done, unless it is closed or failed and refile_of names its issue, which takes the item over; a closed intake refuses it.
   github_export's mode mirror pushes every branch and tag; pull_requests opens a GitHub pull request per merged card.
   tell_card routes by the card's state: to its running session as a message, at its pending merge request as changes requested (deny_merge), to the question it waits on as the answer (answer).
   answer takes a plan's open questions with the plan's revision, every one at once in answers; any other question takes text, one of its choices word for word or free.

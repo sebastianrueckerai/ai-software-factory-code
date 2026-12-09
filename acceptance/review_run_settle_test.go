@@ -67,7 +67,7 @@ func accReproEnvelope(exit int, output string) string {
 func TestRunSettlesAFalseTestOutcomeClaim(t *testing.T) {
 	ctx := context.Background()
 	s, db := divideStore(t)
-	accCard(t, s, "t-run-1", "sf/code", "small", "c1", 91)
+	accCard(t, s, "t-run-1", "sf/code", "c1", 91)
 	fj, gw := &accForgejo{}, &accGateway{}
 	fj.setHead("c1")
 	ledger := &accLedger{PGStore: s}

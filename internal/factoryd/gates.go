@@ -70,11 +70,12 @@ type PolicyGate struct {
 	// Unread is the finding on a diff past maxDiffRead, which no gate
 	// reads: a person approves the change (Outcome requires_approval).
 	Unread string `json:",omitempty"`
-	// OverBound is the card's line-bound refusal — the same rule the
-	// worker enforces on every push, met on a head however the over-bound
-	// diff was made: findings to the agent, and no approval lifts it. An
-	// extend raise empties it.
+	// OverBound is the line-bound refusal a run from before
+	// versionTrackOnce replays; nothing sets it now.
 	OverBound string `json:",omitempty"`
+	// Bound is the card's line bound at the gate (EffectiveLineBound),
+	// which the gate's reading records.
+	Bound int `json:",omitempty"`
 }
 
 // large: the pull request is class large by its lines.
@@ -470,10 +471,9 @@ func (r *Runner) AutoMergeNote(ctx context.Context, taskID string, pr int64, com
 
 // recordGateHead snapshots the merge decision of one head (roadmap 336):
 // after the gates and the review established it — here, at the boundary
-// the automatic merge and the human approval share — the card's size, the
-// bound that size planned under the policy the gates read (the small and
-// medium bounds, never the policy's large_lines standing in for them),
-// the policy version and the lines the gates counted. One head, one row,
+// the automatic merge and the human approval share — the card's line
+// bound under the policy the gates read, the policy version and the lines
+// the gates counted. One head, one row,
 // whichever path records it first: a retry, and a fall from the automatic
 // merge to a human's approval on the same head, leave the first reading.
 // A head no snapshot covers — a merge factoryd never decided, a human's
@@ -481,7 +481,7 @@ func (r *Runner) AutoMergeNote(ctx context.Context, taskID string, pr int64, com
 // policy in force now. A failed row is logged, never a failed decision.
 func (r *Runner) recordGateHead(ctx context.Context, t Task, head, decision string, g PolicyGate) {
 	r.timeline.RecordFact(ctx, GateHeadFact{Task: t.ID, Head: head, Gate: GateMerge, Decision: decision,
-		Size: t.Size, Bound: EffectiveLineBound(t.Size, g.LargeLines, t.Usage), PolicyVersion: g.PolicyVersion,
+		Bound: g.Bound, PolicyVersion: g.PolicyVersion,
 		Files: g.Files, Insertions: g.Insertions, Deletions: g.Deletions}.Event(t.Repository, t.IssueNumber))
 }
 
@@ -639,10 +639,7 @@ func (r *Runner) GatePolicy(ctx context.Context, taskID string, pr int64, commit
 	if g.Outcome == policy.OutcomeForbidden && factoryPRSources(t.Source) {
 		g.Outcome, g.Factory = policy.OutcomeRequiresApproval, true
 	}
-	if over := lines - EffectiveLineBound(t.Size, v.Document.Risk.LargeLines, t.Usage); over > 0 {
-		g.OverBound = fmt.Sprintf("the pull request's diff is %d lines over the card's %d-line bound. Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor",
-			over, lines-over)
-	}
+	g.Bound = EffectiveLineBound(v.Document, t.Usage)
 	if unread {
 		g.Unread = fmt.Sprintf("the diff of %d changed lines is longer than %d MiB, the most the factory reads: no anti-cheat scan, model review or audit reads it. Review the change yourself, or replan the card.", lines, maxDiffRead>>20)
 		if g.Outcome == policy.OutcomeAuto {
@@ -680,9 +677,6 @@ func (r *Runner) GatePolicy(ctx context.Context, taskID string, pr int64, commit
 	if g.Unread != "" {
 		msg += "\n\n" + g.Unread
 	}
-	if g.OverBound != "" {
-		msg += "\n\n" + g.OverBound
-	}
 	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr, msg); err != nil {
 		return PolicyGate{}, err
 	}
@@ -690,9 +684,6 @@ func (r *Runner) GatePolicy(ctx context.Context, taskID string, pr int64, commit
 		"paths": g.Paths, "migrations": g.Migrations, "changed": g.Changed, "lines": g.Lines, "policy_version": v.ID, "merge_rule": g.MergeRule, "cheats": g.Cheats, "images": g.FactoryFiles}
 	if g.Unread != "" {
 		detail["unread"] = g.Unread
-	}
-	if g.OverBound != "" {
-		detail["over_bound"] = g.OverBound
 	}
 	r.record(ctx, t.ID, "gate_policy", gateEnd(t, GatePolicy, detail))
 	return g, nil

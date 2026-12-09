@@ -567,7 +567,7 @@ func RetryRefusal(old Task) error {
 // that carries a plan card's key (Task.PlanCard), and not cut into a
 // successor, which it names in its refusal. The
 // replacement keeps the card's source, its plan and its key, if any, its
-// rung and its size, so it is not sized again. One transaction puts the
+// rung and its track, so no track step decides it again. One transaction puts the
 // replacement, by its deterministic id RetryID, in its place, once: the
 // key, the dependencies and the dependents; its base stays the failed
 // card's. Then the replacement gets its issue as fileChildren files a
@@ -628,7 +628,7 @@ func (r *Runner) RetryCard(ctx context.Context, taskID, by string) (int64, error
 		objective := RetryObjective(old, reason, func(s string) string { return r.untrusted(old, s) })
 		t = Task{ID: RetryID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass, BudgetEUR: old.BudgetEUR, Status: "queued",
 			Track: policy.TrackDirect, RequiredCapabilities: []string{class}, Process: old.Process, Objective: objective, Repository: old.Repository,
-			SHA: old.SHA, Kind: "agent", Source: old.Source, Parent: old.Parent, PlanKey: old.PlanKey, Rung: old.Rung, Size: old.Size, Image: old.Image, Author: old.Author, AuthorWriter: old.AuthorWriter,
+			SHA: old.SHA, Kind: "agent", Source: old.Source, Parent: old.Parent, PlanKey: old.PlanKey, Rung: old.Rung, Image: old.Image, Author: old.Author, AuthorWriter: old.AuthorWriter,
 			ToolImage: old.ToolImage, ChatFiled: old.ChatFiled}
 		if err := admitCarry(&t, old); err != nil {
 			return 0, err
@@ -680,13 +680,6 @@ func (r *Runner) RetryCard(ctx context.Context, taskID, by string) (int64, error
 	}
 	if err := r.forgejo.CopyBranch(ctx, r.forgejo.Fork(repo), taskBranch(old), taskBranch(t)); err != nil {
 		return 0, stopped("copying the branch", err)
-	}
-	// the sizing step reads a recorded step first: the work was sized once
-	if lastStep(tl, StepSizing) != nil {
-		if _, err := r.timeline.AppendOnce(ctx, t.ID, StepSizing, map[string]any{"size": t.Size,
-			"skipped": fmt.Sprintf("it replaces #%d, which was sized", old.IssueNumber)}); err != nil {
-			return 0, stopped("recording its size", err)
-		}
 	}
 	if err := r.cfg.Workflows.Start(ctx, t.ID); err != nil {
 		log.Printf("task %s: start the replacement %s: %v", old.ID, t.ID, err)
@@ -775,13 +768,13 @@ func (r *Runner) Go(ctx context.Context, taskID, by string) (int64, error) {
 		b.Body = strings.Join(append(parts, "handed over by "+by), "\n\n")
 	}
 	// the agent card keeps what a retry's replacement keeps: the work's
-	// priority, size and rung, and the author whose standing its text has.
+	// priority and rung, and the author whose standing its text has.
 	// The factory's own cards outside a plan have none: the bot wrote their
 	// text, which no alert's telemetry fills. Its budget is the one its text
-	// asked for, else its size's
+	// asked for, else the direct track's
 	asked := CardOf(t.Objective).BudgetEUR
-	agent := Task{ID: NewTaskID(), Priority: t.Priority, RiskClass: t.RiskClass, BudgetEUR: policy.CardBudget(v.Document.Budget, p.Budget, t.Size, t.Rung == RungFrontier, asked),
-		Objective: IssueObjective(b.Title, b.Body), Source: t.Source, Rung: t.Rung, Size: t.Size, Image: t.Image, ToolImage: t.ToolImage, ChatFiled: t.ChatFiled}
+	agent := Task{ID: NewTaskID(), Priority: t.Priority, RiskClass: t.RiskClass, BudgetEUR: policy.CardBudget(v.Document.Budget, p.Budget, policy.TrackDirect, asked),
+		Objective: IssueObjective(b.Title, b.Body), Source: t.Source, Rung: t.Rung, Image: t.Image, ToolImage: t.ToolImage, ChatFiled: t.ChatFiled}
 	inPlace := t.Source == SourcePlan && t.Parent != ""
 	if t.Author != r.forgejo.BotUser || inPlace || t.Source == SourceAlert {
 		agent.Author, agent.AuthorWriter = t.Author, t.AuthorWriter

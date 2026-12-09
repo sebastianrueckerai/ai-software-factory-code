@@ -118,7 +118,7 @@ activities, each with a timeline step and a comment on the pull request:
    call its timeout cut is the note "model review failed: the model did
    not answer within <d>". The audit, the gate supervisor (whose escalate
    names its recommendation), the label steps below their bound (the
-   sizing and the screening of an answer, each a label alone, policy.md's
+   track step and the screening of an answer, each a label alone, policy.md's
    label model; a suspect verdict names its reasons), the delta round, the
    judgement, the hold-outs, the plan name and the briefs take the same
    ladder. The first five take rung 4 to the human their stop already
@@ -556,17 +556,16 @@ edit or patch tool call, or a checkpoint whose diff changed: a file
 written through the shell) or the session's start (the policy's
 `supervisor` section, read at each session start, 300 by default); a
 tick or the worker's checkpoint never trips it, silence is the stall's.
-The size trip (`size`) trips once per session, when the card's diff
+The size trip (`size`) trips once per session, when a direct card's diff
 (`card_diff` in the worker's checkpoint: added plus deleted lines against
-main) passes the bound its size plans: 30, 60 or 100 percent of the
-policy's `risk.large_lines` (300, 600 and 1,000 lines by default) for a
-small, medium or large card, and the large bound for a card with no
-size. Its check-in
-asks one question: will the rest of the card fit its bound, its budget and
-its time? Nothing it answers cuts the card. The session's brief states the
-bound in its facts line: "This card is planned at most N changed lines
-(size S)", or, for a card with no size, "This card has no size, so it is
-planned at most N changed lines, the policy's large_lines."
+main) passes the card's line bound: the direct track's
+`tracks.direct.line_bound` (600 by default) plus the lines of its opened
+proofs. It is the line bound's one check: the worker's push and the merge
+gate check no line bound. Its check-in asks one question: will the rest of
+the card fit its bound, its budget and its time? It answers continue, or
+replan where the process has a plan track. The session's brief states the
+bound in its facts line: "This card plans at most N changed lines, the
+direct track's line bound."
 The check-in trips at every `check_in` of the task's agent
 time (`policy.Time`), counted from the task's start, so it continues
 across sessions. Its detail is "scheduled check-in, no detector
@@ -743,7 +742,7 @@ step records them. The
 answer buys room for one more session's worth: the start and the agent
 time the card lacks for it at its own average session, in whole minutes,
 and no money. The average is the card's agent time over its sessions;
-before the first session it is a quarter of its sized agent time, and it
+before the first session it is a quarter of its agent time, and it
 is never under the 5 minutes a session needs to start.
 Both grants are recorded on the task row. Every
 decision is a `supervisor` event in the session record, a timeline step
@@ -826,8 +825,7 @@ the agent's run is over. They never wait for the push slot all sessions
 share: a busy slot is tried again after the minute. Their landing holds
 the slot for at most 30 s. A failed ask is asked again at most three
 times. Each check-in pushes before its conversation. A stop whose end
-push did not land takes the work the same way, and so does an end push
-the card's line bound refused. These three wait up to 10 s for a commit's
+push did not land takes the work the same way. Both wait up to 10 s for a commit's
 ask the pod is answering, then take the work themselves. A session's end
 waits for its commit push, so none lands after the session returned.
 Every interim push leases the branch at the head the session last pushed,
@@ -880,8 +878,9 @@ The planner (`internal/factoryd/plan.go`): a card on
 the plan track runs report-mode sessions of its class (the `planner`) on the
 stronger rung with the plan guide: the issue is the spec, the answer one
 fenced json block (a summary and `min_cards` to `max_cards` cards, each with key,
-role, title, brief, directories, depends_on, acceptance and size), a card
-one session of the pinned `agent_time` and `steps`. A card's
+role, title, brief, directories, depends_on and acceptance), each card
+filed on the direct track and one session of the pinned `agent_time` and
+`steps`. A card's
 `follow_ups` name the work it leaves to another card of the same filing,
 each with that card's key: the filing door refuses a key the filing
 lacks, the card's own and an empty one. The plan's approval comment and

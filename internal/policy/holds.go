@@ -699,7 +699,7 @@ func PremiumMonthSpentSQL(at string) string {
 
 // preSession are the statuses a card waits in before its session, in
 // which factoryd's label steps and its looks at the issue's images run for
-// it: its sizing while it is queued or a human let its screening through,
+// it: its track step while it is queued or a human let its screening through,
 // its poster's answer screened while it waits on the poster.
 var preSession = []string{"queued", "waiting-human", "waiting-poster"}
 

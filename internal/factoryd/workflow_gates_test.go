@@ -2132,11 +2132,22 @@ func TestWorkflowHoldoutSettlementRealGapRoutesTheCardToASession(t *testing.T) {
 	}
 }
 
-// A head over the card's line bound is refused to the agent, however the diff was made. No approval
-// is asked, and the card continues when the agent brings the head under the bound or a human extends it.
+// In a run from before versionTrackOnce, a head over the card's line bound is refused to the agent,
+// however the diff was made. No approval is asked, and the card continues when the agent brings the
+// head under the bound. A run since then reads no such refusal: the first head goes to approval.
 func TestWorkflowOverTheCardLineBoundIsFindingsNotApproval(t *testing.T) {
 	over := "the pull request's diff is 20 lines over the card's 300-line bound. Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor"
+	now := newGateHarness(t)
+	now.gateSeq = []PolicyGate{{Class: "normal", Outcome: policy.OutcomeRequiresApproval, PolicyVersion: 7, OverBound: over}}
+	now.onSessions(pushed("s1", "c1"))
+	now.onChecks(ChecksResult{State: ChecksSuccess})
+	now.signalAfter(time.Hour, SignalApproved, TaskSignal{Author: "sebastian", PR: 9})
+	if final := now.run(t); final != "done" || len(now.sessions) != 1 || len(now.approvals) != 1 || now.approvals[0].Commit != "c1" {
+		t.Fatalf("since the track step: final %q, sessions %d, approvals %+v; want done after one session, c1 approved", final, len(now.sessions), now.approvals)
+	}
+
 	g := newGateHarness(t)
+	g.env.OnGetVersion("track-once", workflow.DefaultVersion, versionTrackOnce).Return(workflow.DefaultVersion)
 	g.gateSeq = []PolicyGate{
 		{Class: "normal", Outcome: policy.OutcomeRequiresApproval, PolicyVersion: 7, OverBound: over},
 		{Class: "normal", Outcome: policy.OutcomeRequiresApproval, PolicyVersion: 7},

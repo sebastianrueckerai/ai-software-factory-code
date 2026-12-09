@@ -881,9 +881,9 @@ type sessionOutcome struct {
 	// superseded: another attempt holds the session's row, so this one's
 	// cleanup left the pod, the namespace and the tokens alone
 	superseded bool
-	// overBound names where finished work an end push the line bound
-	// refused was shipped, for the next session
-	overBound string
+	// stopWork names where a stop took the session's work, or why it
+	// could not, for the next session
+	stopWork string
 }
 
 // stopReport is what a stopped worker left for the next session beside
@@ -901,14 +901,6 @@ func (out sessionOutcome) stopReport() []string {
 	}
 	return nil
 }
-
-// overBoundNote leads the finding that says where a session's work, which an
-// end push the line bound refused, was shipped as an interim commit. It is no
-// finished work: no gate judges it, no pull request opens on it.
-const overBoundNote = "the session's work, over the card's line bound, is an interim commit on"
-
-// overBoundUnpushed leads the finding that says why that work was not shipped.
-const overBoundUnpushed = "the session's work, over the card's line bound, was not pushed: "
 
 // errSuperseded ends a session another RunSession attempt took over: the
 // pod is theirs, and this attempt, which Temporal timed out, stops
@@ -991,7 +983,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		}
 		s.messageToken = rand.Text()
 		s.facts = SessionFacts{BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), ReserveEUR: s.policy.Limits.GateReserve(), TimeLeft: time.Until(sessionDeadline(time.Now(), left, s.latest)),
-			Attempt: s.attempt, Sessions: s.sessions, Size: t.Size, LargeLines: s.policy.Risk.LargeLines, Usage: t.Usage, Carries: s.pull}.Line()
+			Attempt: s.attempt, Sessions: s.sessions, LineBound: EffectiveLineBound(s.policy, t.Usage), Carries: s.pull}.Line()
 		if err := r.kube.CreatePod(ctx, ns, podName, r.workerPodSpec(t, s)); err != nil {
 			return out, fmt.Errorf("create pod: %w", err)
 		}
@@ -1135,7 +1127,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		supCfg.NoPushSpend = 0
 	}
 	if sizeBounded(t, s) {
-		supCfg.SizeLines = EffectiveLineBound(t.Size, s.policy.Risk.LargeLines, t.Usage)
+		supCfg.SizeLines = EffectiveLineBound(s.policy, t.Usage)
 	}
 	if s.attempt == 1 && r.canClimb(s) {
 		supCfg.CheapCap = r.cheapCap
@@ -1143,14 +1135,6 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 	sup, err := NewSupervisor(supCfg, deadline.Add(-supCfg.WallClockCap), time.Now())
 	if err != nil {
 		return out, err
-	}
-	// the head an interim push landed for finished work the line bound
-	// refused at the end (the log follower's, below), read once at the end
-	var refused struct {
-		mu       sync.Mutex
-		head     string
-		unpushed string
-		running  sync.WaitGroup
 	}
 	// commitPush is the interim push the agent's own commit starts
 	// (startCommitPush). gen counts the session's other pushes begun: a
@@ -1177,7 +1161,7 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		at                           time.Time
 	}
 	// yieldCommitPush is the beginning of a push that takes the session's
-	// work itself: a check-in's, a stop's take or the over-bound hold's. The
+	// work itself: a check-in's or a stop's take. The
 	// pod answers one ask at a time, so the commit push's ask under way is
 	// answered first, within commitYieldWait; that push then drops its work
 	// unless it holds the slot already.
@@ -1218,55 +1202,18 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 		log.Printf("task %s: session %s: the pod ended: %s (%s, %s)", t.ID, s.id, death.Short(), death.Class, death.Rule)
 	}
 	// every other end that delivers neither a push nor a report reads the
-	// pod's death before the pod goes, from the end's evidence alone, once
-	// the over-bound push settled the last push its line names
+	// pod's death before the pod goes, from the end's evidence alone
 	defer func() {
 		delivered := out.commit != "" || s.report && out.result != nil && out.result.Success
 		if err == nil && out.death == nil && !delivered {
 			keepDeath(deathNow(true))
 		}
 	}()
-	defer func() {
-		out.model, out.reads = s.model, sup.Reads()
-		// an over-bound push under way ends before the outcome is read, at
-		// most within its own bounds, and before the activity's deadline
-		// less the half minute the release and the pod's delete take. A
-		// factoryd that stops does not wait: its retry reads the session on.
-		if !detached {
-			pushed := make(chan struct{})
-			go func() { refused.running.Wait(); close(pushed) }()
-			bound := min(wipSlotWait+wipPushBound, time.Until(activity.GetInfo(ctx).Deadline)-30*time.Second)
-			select {
-			case <-pushed:
-			case <-time.After(bound):
-				refused.mu.Lock()
-				if refused.head == "" && refused.unpushed == "" {
-					refused.unpushed = "the push had not ended when the session's result was due"
-				}
-				refused.mu.Unlock()
-			}
-		}
-		refused.mu.Lock()
-		defer refused.mu.Unlock()
-		switch {
-		case refused.head != "":
-			out.wip = refused.head
-			out.overBound = fmt.Sprintf("%s %s at %s", overBoundNote, taskBranch(t), refused.head)
-		case refused.unpushed != "":
-			out.overBound = overBoundUnpushed + refused.unpushed
-		case out.result != nil && out.result.Success && out.result.OverBound != nil && cmp.Or(s.landed.get(), s.startRef) != s.base:
-			// the worker added nothing to a start the line bound refuses:
-			// the work is that start, or the session's interim push, on the
-			// branch
-			out.wip = cmp.Or(s.landed.get(), s.startRef)
-			out.overBound = fmt.Sprintf("%s %s at %s", overBoundNote, taskBranch(t), out.wip)
-		}
-	}()
+	defer func() { out.model, out.reads = s.model, sup.Reads() }()
 	// a commit push under way ends before the outcome is read, a detached
 	// session's too: one that has not taken the slot drops its work, and one
 	// landing lands within its bound, else its landing is cut. Nothing of a
-	// returned session lands on the branch its next attempt leases. This
-	// runs before the defer above, whose over-bound head is newer and wins.
+	// returned session lands on the branch its next attempt leases.
 	defer func() {
 		commitPush.closed.Store(true)
 		if p := commitPush.run.Load(); p != nil {
@@ -1315,69 +1262,6 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			if err := r.answerPush(sessCtx, t, s, ns, podName, minted, *env.Push); err != nil {
 				log.Printf("task %s: push token for %s: %v", t.ID, env.Push.Commit, err)
 			}
-		case env.Event != nil && env.Event.Kind == harness.EventPushFailed && env.Event.Detail["over_bound"] != nil:
-			// the worker holds its endpoint after an end push the line bound
-			// refused, until the finished work is shipped: it is the card's
-			// work, though over the bound, and no pod keeps it. Every path
-			// takes it here, a stop and a check-in among them; the worker's
-			// result line waits behind the ask
-			if !r.holds(sessCtx, t.ID, s.owner) {
-				return
-			}
-			yieldCommitPush()
-			endCommitPush()
-			refused.running.Add(1)
-			defer refused.running.Done()
-			settle := func(landed wipOutcome) {
-				refused.mu.Lock()
-				defer refused.mu.Unlock()
-				if landed.head == "" && landed.unpushed == "" && s.startRef != s.base {
-					// the pod held nothing past its start, a head an earlier
-					// interim push left on the branch: the work is there
-					landed.head = s.startRef
-				}
-				refused.head = landed.head
-				if landed.head == "" {
-					refused.unpushed = cmp.Or(landed.unpushed, "the pod held no work factoryd could take")
-				}
-			}
-			// after a stop the worker has what is left of its grace, less a
-			// margin for the result line, to hand the work over
-			askCtx, cancel := sessCtx, context.CancelFunc(func() {})
-			if at := podStopped.Load(); at != 0 {
-				askCtx, cancel = context.WithDeadline(sessCtx, time.Unix(0, at).Add(r.grace-r.askMargin))
-			}
-			defer cancel()
-			// a failed ask of the worker, which holds its endpoint for it, is
-			// asked again inside the hold
-			var commit, bundle string
-			var landed wipOutcome
-			for try := 0; try < 3; try++ {
-				if commit, bundle, landed = r.askWip(askCtx, t, s, ns, podName, workerStop, false); !landed.askFailed || try == 2 {
-					break
-				}
-				select {
-				case <-askCtx.Done():
-				case <-time.After(2 * time.Second):
-				}
-				if askCtx.Err() != nil {
-					break
-				}
-			}
-			if landed.askFailed && errors.Is(askCtx.Err(), context.DeadlineExceeded) {
-				landed.unpushed = "the time left for the push ran out before the pod handed the work over"
-			}
-			if bundle == "" {
-				settle(landed)
-				return
-			}
-			// the bundle is in hand: the pod's grace no longer bounds the
-			// push, and the result line need not wait for it
-			refused.running.Add(1)
-			go func() {
-				defer refused.running.Done()
-				settle(r.shipWip(context.WithoutCancel(sessCtx), t, s, commit, bundle))
-			}()
 		}
 	}
 	followed := followPodLogFrom(sessCtx, r.kube, ns, podName, t.ID, consumed, answer)
@@ -1505,9 +1389,9 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			landed := r.takeStopWork(sessCtx, t, s, ns, podName, workerStop, time.Unix(0, podStopped.Load()))
 			out.wip = cmp.Or(s.landed.get(), out.wip)
 			if landed.head != "" {
-				out.overBound = fmt.Sprintf("%s %s at %s", stopTakenNote, taskBranch(t), landed.head)
+				out.stopWork = fmt.Sprintf("%s %s at %s", stopTakenNote, taskBranch(t), landed.head)
 			} else if landed.unpushed != "" {
-				out.overBound = stopUnpushed + landed.unpushed
+				out.stopWork = stopUnpushed + landed.unpushed
 			}
 		}
 		timeout := time.After(grace)
@@ -2082,7 +1966,7 @@ func (r *Runner) pace(ctx context.Context, t Task, s sessionSpec, lines int, sta
 		return nil
 	}
 	t, s = r.cardNow(ctx, t, s)
-	return &Pace{Lines: lines, BoundLines: EffectiveLineBound(t.Size, s.policy.Risk.LargeLines, t.Usage), SpentEUR: t.EnforcedSpent(), BudgetEUR: t.BudgetEUR,
+	return &Pace{Lines: lines, BoundLines: EffectiveLineBound(s.policy, t.Usage), SpentEUR: t.EnforcedSpent(), BudgetEUR: t.BudgetEUR,
 		ReserveEUR: s.policy.Limits.GateReserve(), SpentMinutes: int((t.Usage.AgentTime + time.Since(started)).Minutes()), LeftMinutes: int(time.Until(deadline).Minutes()),
 		Attempt: s.attempt, Sessions: s.sessions}
 }
@@ -2170,7 +2054,7 @@ func (r *Runner) holds(ctx context.Context, taskID, owner string) bool {
 }
 
 // sizeBounded: the session codes a card the work bound covers, so the
-// card's diff has the line bound its size plans. A report and a planner
+// card's diff has the direct track's line bound. A report and a planner
 // session write no card's code.
 func sizeBounded(t Task, s sessionSpec) bool {
 	return !s.report && !s.planner && t.Kind == "agent" && !t.Unbound()
@@ -3498,9 +3382,6 @@ func (r *Runner) workerPodSpec(t Task, s sessionSpec) map[string]any {
 		pinsJSON, _ := json.Marshal(s.pins)
 		env = append(env, map[string]any{"name": "PIN_FILES", "value": string(pinsJSON)})
 	}
-	// the worker's push rule reads the card's line bound: the same
-	// effective number the gate and the supervisor check
-	env = append(env, map[string]any{"name": "LINE_BOUND", "value": strconv.Itoa(EffectiveLineBound(t.Size, s.policy.Risk.LargeLines, t.Usage))})
 	if r.cfg.OTLPEndpoint != "" {
 		env = append(env, map[string]any{"name": "OTEL_EXPORTER_OTLP_ENDPOINT", "value": r.cfg.OTLPEndpoint})
 	}

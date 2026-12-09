@@ -2454,7 +2454,7 @@ func TestFileMapRefusesMoreDirectoriesThanTheBound(t *testing.T) {
 // findings come back into the session.
 func TestPlannerFilingTools(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
-	card := map[string]any{"key": "links-api", "role": "feature", "title": "t", "why": "w", "summary": "s", "brief": "b", "acceptance": []any{map[string]any{"text": "x"}}, "size": "small"}
+	card := map[string]any{"key": "links-api", "role": "feature", "title": "t", "why": "w", "summary": "s", "brief": "b", "acceptance": []any{map[string]any{"text": "x"}}}
 	green := map[string]any{"id": "all_green", "kind": "invariant", "suite": "./...", "promise": "the tests stay green"}
 	for tool, args := range map[string]map[string]any{
 		policy.ToolFileSpec:     {"spec": map[string]any{"outcome": "o", "deploy": false}, "summary": "s"},
@@ -2476,10 +2476,10 @@ func TestPlannerFilingTools(t *testing.T) {
 	for k, v := range card {
 		bad[k] = v
 	}
-	bad["size"] = "huge"
+	bad["rung"] = "huge"
 	before := len(e.answers.in)
-	if text, isErr := e.call(t, policy.ToolFileCards, map[string]any{"cards": []any{bad}}); !isErr || !strings.Contains(text, "small") {
-		t.Fatalf("an unknown size = %q (%v), want a refusal naming the sizes", text, isErr)
+	if text, isErr := e.call(t, policy.ToolFileCards, map[string]any{"cards": []any{bad}}); !isErr || !strings.Contains(text, "frontier") {
+		t.Fatalf("an unknown rung = %q (%v), want a refusal naming the rungs", text, isErr)
 	}
 	if len(e.answers.in) != before {
 		t.Fatalf("a refused card was handed over: %v", e.answers.in[before:])

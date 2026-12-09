@@ -47,7 +47,7 @@ func init() {
 	prompts.RegisterLimit("maxWhy", policy.WhyMax)
 	prompts.RegisterLimit("maxCriteria", policy.MaxCardAcceptance)
 	prompts.RegisterAnswer[ScreeningAnswer]("screening")
-	prompts.RegisterAnswer[SizeAnswer]("size")
+	prompts.RegisterAnswer[TrackAnswer]("track")
 	prompts.RegisterAnswer[MapAnswer]("map")
 	prompts.RegisterAnswer[SpecAnswer]("spec")
 	prompts.RegisterAnswer[CriteriaAnswer]("criteria")
@@ -72,10 +72,10 @@ type ReproAnswer struct {
 	NotReproduced string `json:"not_reproduced,omitempty" max:"maxNotReproduced" desc:"the fault you fixed without a command that shows it, and why your change fixes it"`
 }
 
-// SizeAnswer is a sizing's answer, its label alone: the label model's or
-// the chat model's below its bound.
-type SizeAnswer struct {
-	Size string `json:"size" enum:"small,medium,large"`
+// TrackAnswer is the track step's answer, its label alone: the label
+// model's or the review model's below its bound.
+type TrackAnswer struct {
+	Track string `json:"track" enum:"direct,plan"`
 }
 
 // MapAnswer is the exploration step's answer: a session files it with
@@ -207,8 +207,7 @@ type Card struct {
 	DependsOn   []string   `json:"depends_on,omitempty" desc:"keys of the cards this card needs merged first"`
 	FollowUps   []FollowUp `json:"follow_ups,omitempty" desc:"work this card leaves to another card of this filing, one line each; omit it when it leaves none"`
 	Acceptance  []Item     `json:"acceptance"`
-	Size        string     `json:"size" enum:"small,medium,large" desc:"anything bigger is two cards"`
-	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model the card starts on: cheap for routine, well-specified work, frontier for a large change; omit it to derive it from the size"`
+	Rung        string     `json:"rung,omitempty" enum:"cheap,frontier" desc:"the model the card starts on: cheap for routine, well-specified work, frontier for hard work; omit it for cheap"`
 	RungReason  string     `json:"rung_reason,omitempty" desc:"one line"`
 	Image       string     `json:"image,omitempty" desc:"the project's pinned image the card runs on; omit it for the default"`
 	From        string     `json:"from,omitempty" desc:"the key of the old card whose work this card starts from"`

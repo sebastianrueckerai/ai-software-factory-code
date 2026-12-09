@@ -101,7 +101,7 @@ func seedReceiptRecords(ctx context.Context, t *testing.T, store *fakeStore, obj
 	}
 
 	// the gates' reading of the head, with the policy version it read
-	fact := GateHeadFact{Task: "t1", Head: "c1", Gate: GateMerge, Decision: "approval", Size: "medium",
+	fact := GateHeadFact{Task: "t1", Head: "c1", Gate: GateMerge, Decision: "approval",
 		Bound: 600, PolicyVersion: 7, Files: 3, Insertions: 120, Deletions: 20}
 	if _, err := store.Record(ctx, fact.Event(gateTask.Repository, gateTask.IssueNumber)); err != nil {
 		t.Fatal(err)

@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -18,9 +17,9 @@ import (
 
 // The push rules, one rule set for both pushes: the worker's end push
 // (commitAndPush, cmd/agent-worker/main.go, whose local names alias
-// these) and factoryd's interim push at a check-in, which holds all but
-// the card's line bound (FitBound). SyncOnMain shapes the tree the worker
-// stages for either push. WorkflowDirs (activities.go) names the
+// these) and factoryd's interim push at a check-in. SyncOnMain shapes the
+// tree the worker stages for either push, and SyncMerge the end push's
+// parents. WorkflowDirs (activities.go) names the
 // directories the workflow-directory rule guards; each pusher brings only
 // its git.
 
@@ -40,96 +39,24 @@ type PushGit interface {
 // failure, which the push could not be made.
 var ErrPushRefused = errors.New("refusing to push")
 
-// ErrPushOverBound is the named refusal of the card's line bound: the
-// branch's diff against its merge base does not fit it, and no shape the
-// pusher can give the push changes that.
-var ErrPushOverBound = errors.New("push refused: over the card's line bound")
-
-// OverBound is FitBound's refusal over the card's line bound: the branch's
-// changed lines over the bound and the bound itself, as the worker reports
-// them in its result (harness.OverBound).
-type OverBound struct {
-	Over, Bound int
-}
-
-func (o OverBound) Error() string {
-	return fmt.Sprintf("%s: the branch's diff against its merge base is %d lines over the card's %d-line bound. Merge main, run the checks, and push again. If the merge cannot fit, the card closes into a successor",
-		ErrPushOverBound, o.Over, o.Bound)
-}
-
-func (o OverBound) Unwrap() error { return ErrPushOverBound }
-
-// FitBound is the card's line-bound rule on one push, and the shape the
-// sync lands in. A tree that already holds main's content — the sync the
-// session performed without main's ancestry — is recorded as the merge it
-// is, whatever its size, so main's commits stay main's in the pull
-// request's diff. A branch whose diff against its merge base is over the
-// bound is merged with main by the rule when that fits; what no merge can
-// fit is refused by name. identity and message make the rule's merge
-// commit: the end push's attribution.
-func FitBound(g PushGit, send, head, tree, base, guard, mainHead string, bound int, identity []string, message string) (string, string, error) {
-	if bound <= 0 {
-		return head, guard, nil
-	}
+// SyncMerge is the shape of one push: a tree that already holds main's
+// content, the sync the session performed without main's ancestry, on a
+// branch main has moved past, is recorded as the merge it is, so main's
+// commits stay main's in the pull request's diff. Any other head stays.
+// identity and message make the merge commit: the end push's attribution.
+func SyncMerge(g PushGit, send, head, tree, base, guard, mainHead string, identity []string, message string) (string, string, error) {
 	mb, err := g.Git(send, "merge-base", head, mainHead)
 	if err != nil {
 		return "", "", err
 	}
-	billed, err := ChangedLines(g, send, mb, head)
-	if err != nil {
-		return "", "", err
-	}
-	merge := func(t string) (string, string, error) {
-		h, err := g.RunGit(send, identity, "commit-tree", t, "-p", base, "-p", mainHead, "-m", message)
-		return h, mainHead, err
-	}
-	merged, mErr := mergedTree(g, send, mb, head, mainHead)
-	// the faithful sync: the tree is what a merge with main would give, on
-	// a branch main has moved past; one that holds main already has none
-	if mErr == nil && mb != mainHead && merged == tree && fits(g, send, mainHead, tree, bound) {
-		return merge(tree)
-	}
-	if billed <= bound {
+	if mb == mainHead {
 		return head, guard, nil
 	}
-	if mErr == nil && fits(g, send, mainHead, merged, bound) {
-		return merge(merged)
+	if merged, err := mergedTree(g, send, mb, head, mainHead); err != nil || merged != tree {
+		return head, guard, nil
 	}
-	return "", "", OverBound{Over: billed - bound, Bound: bound}
-}
-
-// ChangedLines is the insertions plus deletions between two commits,
-// trees or both; a diff git cannot run is an error, never zero lines.
-func ChangedLines(g PushGit, send, a, b string) (int, error) {
-	short, err := g.Git(send, "diff", "-M", "--shortstat", a, b)
-	if err != nil {
-		return 0, err
-	}
-	return shortstatLines(short), nil
-}
-
-// shortstatPart reads git diff --shortstat's counts: "3 files changed,
-// 40 insertions(+), 7 deletions(-)", parts absent when zero.
-var shortstatPart = regexp.MustCompile(`(\d+) (file|insertion|deletion)`)
-
-// shortstatLines is a shortstat's insertions plus deletions.
-func shortstatLines(s string) int {
-	changed := 0
-	for _, m := range shortstatPart.FindAllStringSubmatch(s, -1) {
-		if m[2] == "file" {
-			continue
-		}
-		n, _ := strconv.Atoi(m[1])
-		changed += n
-	}
-	return changed
-}
-
-// fits is whether the diff between a and b holds the bound; a diff that
-// cannot run does not.
-func fits(g PushGit, send, a, b string, bound int) bool {
-	n, err := ChangedLines(g, send, a, b)
-	return err == nil && n <= bound
+	h, err := g.RunGit(send, identity, "commit-tree", tree, "-p", base, "-p", mainHead, "-m", message)
+	return h, mainHead, err
 }
 
 // mergedTree is the three-way merge of head and mainHead over base as a

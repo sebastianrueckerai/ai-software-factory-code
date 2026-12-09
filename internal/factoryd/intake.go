@@ -541,17 +541,9 @@ const (
 )
 
 // rungOf is the rung a card of fields starts on: the one it names, else
-// frontier for a large card, else cheap. A plan card's session runs on the
-// stronger rung regardless (plan.go).
-func rungOf(f CardFields) string {
-	if f.Rung != "" {
-		return f.Rung
-	}
-	if f.Size == "large" {
-		return RungFrontier
-	}
-	return RungCheap
-}
+// cheap. A plan card's session runs on the stronger rung regardless
+// (plan.go).
+func rungOf(f CardFields) string { return cmp.Or(f.Rung, RungCheap) }
 
 // isRulingID: a design decision's C-entry id, "C20" in any case.
 func isRulingID(s string) bool {
@@ -973,8 +965,6 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		ID:             NewTaskID(),
 		Priority:       priorityFromLabels(names),
 		RiskClass:      "standard",
-		BudgetEUR:      policy.CardBudget(in.Policy().Document.Budget, p.Budget, fields.Size, rung == RungFrontier, fields.BudgetEUR),
-		Size:           fields.Size,
 		Rung:           rung,
 		ShipsRuling:    fields.ShipsRuling,
 		ShipsClauses:   fields.ShipsClauses,
@@ -995,7 +985,7 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		Image:          fields.Image,
 		RoadmapItem:    fields.RoadmapItem,
 	}
-	track := IssueTrack(names, p.Tracks)
+	track, open := IssueTrack(names, p.Tracks)
 	if p.Agents == policy.AgentsNone {
 		track = LabelHuman
 	}
@@ -1024,8 +1014,9 @@ func (in *Intake) intakeIssue(ctx context.Context, via, repo, defaultBranch stri
 		if err != nil {
 			return err
 		}
-		task.Track, task.Process, task.Status, task.RequiredCapabilities, task.SHA = track, p.Process, "queued", []string{class}, sha
+		task.Track, task.TrackOpen, task.Process, task.Status, task.RequiredCapabilities, task.SHA = track, open, p.Process, "queued", []string{class}, sha
 	}
+	task.BudgetEUR = policy.CardBudget(in.Policy().Document.Budget, p.Budget, track, fields.BudgetEUR)
 	if !chat {
 		// a human's issue keeps its words: the door marks what fails
 		b := HumanIssueBrief(issue.Title, rest)
@@ -1372,7 +1363,7 @@ func FileFactoryPRTask(ctx context.Context, store interface {
 		t, number, err := fileHumanTask(ctx, store, forgejo, tl, p.Repo(), FactoryPRQuestion(b, prNumber, url, refusal), labels, t, "")
 		return t, IssueRef{Number: number}, err
 	}
-	t.BudgetEUR = policy.CardBudget(budget, p.Budget, "", false, 0)
+	t.BudgetEUR = policy.CardBudget(budget, p.Budget, policy.TrackDirect, 0)
 	return FileAgentTask(ctx, store, forgejo, workflows, tl, p, b, labels, t)
 }
 

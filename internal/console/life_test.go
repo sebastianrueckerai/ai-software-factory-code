@@ -109,10 +109,9 @@ func TestRunsOfACardsLifeNoteAWithdrawnQuestion(t *testing.T) {
 	}
 }
 
-// The sizing step is a note on the run it falls in: the size and why, the filer's
-// size where no sizing ran, or that the card runs as filed. A card that carries a
-// pull request has none, and no note claims the planner took the card.
-func TestRunsOfACardsLifeNotesTheSizing(t *testing.T) {
+// The track step is a note on the run it falls in: the track it decided
+// and why.
+func TestRunsOfACardsLifeNotesTheTrackStep(t *testing.T) {
 	at := func(h, m int) time.Time { return time.Date(2026, 10, 29, h, m, 0, 0, time.UTC) }
 	task := factoryd.Task{ID: "t-s", Kind: "agent", Status: "running", Track: "direct", CreatedAt: at(10, 0)}
 	events := []factoryd.Event{{TaskID: "t-s", Kind: factoryd.EventTaskStatus, At: at(10, 4), Detail: map[string]any{"status": "running"}}}
@@ -120,23 +119,12 @@ func TestRunsOfACardsLifeNotesTheSizing(t *testing.T) {
 		step map[string]any
 		want string
 	}{
-		{map[string]any{"size": "medium", "filed": "", "sized": "medium", "plan": true, "reason": "p 0.91", "model": "label", "p": 0.91},
-			"sized medium, p 0.91"},
-		{map[string]any{"size": "medium", "filed": "", "sized": "medium", "plan": true, "reason": "touches the scheduler and the store"},
-			"sized medium, touches the scheduler and the store"},
-		{map[string]any{"size": "large", "filed": "large", "plan": true, "reason": "its filer sized it large"},
-			"filed large, not small, so no sizing ran"},
-		{map[string]any{"size": "medium", "sized": "medium", "plan": true, "reason": "by big: label small p 0.85 below 0.90", "model": "big", "p": 0.85},
-			"sized medium, by big: label small p 0.85 below 0.90"},
-		{map[string]any{"size": "small", "sized": "small", "plan": false, "reason": "one handler and its test"},
-			"sized small, one handler and its test"},
-		{map[string]any{"size": "", "plan": false, "reason": "the gateway refused the sizing (refused_budget): task headroom 0.000000 EUR"},
-			"not sized, it runs as filed: the gateway refused the sizing (refused_budget): task headroom 0.000000 EUR"},
-		{map[string]any{"reason": "the sizing step failed: boom"},
-			"not sized, it runs as filed: the sizing step failed: boom"},
-		{map[string]any{"skipped": "the card carries pull request #9, whose work exists"}, ""},
+		{map[string]any{"track": "plan", "reason": "p 0.91", "model": "label", "p": 0.91}, "track plan, p 0.91"},
+		{map[string]any{"track": "direct", "reason": "by big: label plan p 0.55 below 0.70", "model": "big", "p": 0.55},
+			"track direct, by big: label plan p 0.55 below 0.70"},
+		{map[string]any{"track": "direct", "reason": "the track step failed: boom"}, "track direct, the track step failed: boom"},
 	} {
-		tc.step["step"] = factoryd.StepSizing
+		tc.step["step"] = factoryd.StepTrack
 		tc.step["time"] = at(10, 3).Format(time.RFC3339)
 		runs := runsOf(task, events, []map[string]any{tc.step}, nil, at(10, 30))
 		if len(runs) == 0 || runs[0].Kind != "queued" || runs[0].Start.UTC().Format("15:04") != "10:00" || runs[0].Duration() != "4 min" || runs[0].Note() != tc.want {
@@ -146,20 +134,20 @@ func TestRunsOfACardsLifeNotesTheSizing(t *testing.T) {
 }
 
 // A refused switch is a note of its own on the run it falls in, after the
-// sizing's: the card runs on as filed.
+// track step's: the card runs on direct.
 func TestRunsOfACardsLifeNotesARefusedSwitch(t *testing.T) {
 	at := func(h, m int) time.Time { return time.Date(2026, 10, 29, h, m, 0, 0, time.UTC) }
 	task := factoryd.Task{ID: "t-s", Kind: "agent", Status: "running", Track: "direct", CreatedAt: at(10, 0)}
 	events := []factoryd.Event{{TaskID: "t-s", Kind: factoryd.EventTaskStatus, At: at(10, 4), Detail: map[string]any{"status": "running"}}}
 	refused := "Card #1 is closed, so its work cannot go back to the planner: switch it while it is queued, waiting on its dependencies or running."
 	steps := []map[string]any{
-		{"step": factoryd.StepSizing, "time": at(10, 3).Format(time.RFC3339), "size": "medium", "sized": "medium", "plan": true, "reason": "p 0.91"},
+		{"step": factoryd.StepTrack, "time": at(10, 3).Format(time.RFC3339), "track": "plan", "reason": "p 0.91"},
 		{"step": "to_plan_refused", "time": at(10, 5).Format(time.RFC3339), "reason": refused},
 	}
 	runs := runsOf(task, events, steps, nil, at(10, 30))
-	if len(runs) != 2 || runs[0].Note() != "sized medium, p 0.91" ||
+	if len(runs) != 2 || runs[0].Note() != "track plan, p 0.91" ||
 		runs[1].Kind != "building" || runs[1].Note() != "the switch to the planner was refused: "+refused {
-		t.Fatalf("runs %+v, want queued with the sizing, then building with the refusal", runs)
+		t.Fatalf("runs %+v, want queued with the track step, then building with the refusal", runs)
 	}
 }
 

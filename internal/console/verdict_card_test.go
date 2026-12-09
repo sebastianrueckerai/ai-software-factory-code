@@ -117,7 +117,7 @@ func TestEachOpenPromiseOfAGapIsAPage(t *testing.T) {
 		page := criteriaPage(t, r, ck, tc.key)
 		block := askBlockOf(t, page)
 		for _, want := range []string{fmt.Sprintf("Your call · %d of 2", i+1), ask, why, tc.story,
-			`<span class="effect">Files one more card for the open promises, which spends up to 4.00, 5.00 or 10.00 EUR by the size its <span class="term">planner</span> gives it.</span>`} {
+			`<span class="effect">Files one more card for the open promises, on the direct track&#39;s budget.</span>`} {
 			if !strings.Contains(block, want) {
 				t.Errorf("page %d lacks %q:\n%s", i+1, want, block)
 			}

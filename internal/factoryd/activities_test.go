@@ -4229,10 +4229,10 @@ func TestSessionResultPushBeatsCheckin(t *testing.T) {
 // A replan's result carries the planner's text: the check-in's names the
 // trip it judged and its guidance, a person's is their own reason.
 func TestSessionResultOfAReplan(t *testing.T) {
-	size := &Trip{Kind: TripSize, Detail: "the card's diff is 700 changed lines (added plus deleted), over the 600 its size plans"}
+	size := &Trip{Kind: TripSize, Detail: "the card's diff is 700 changed lines (added plus deleted), over the 600 of the direct track's line bound"}
 	res := sessionResult(sessionSpec{id: "s1"}, sessionOutcome{trip: size, commit: "c-wip",
 		decision: &Decision{Action: ActionReplan, Reason: "the rest is two packages", Guidance: "store first, then the handler"}})
-	want := "The check-in decided replan after the size trip (the card's diff is 700 changed lines (added plus deleted), over the 600 its size plans): the rest is two packages\nIts guidance: store first, then the handler"
+	want := "The check-in decided replan after the size trip (the card's diff is 700 changed lines (added plus deleted), over the 600 of the direct track's line bound): the rest is two packages\nIts guidance: store first, then the handler"
 	if res.Outcome != OutcomeReplan || res.Reason != "the rest is two packages" || res.Replan != want || res.Trip != "size" || res.Commit != "c-wip" {
 		t.Fatalf("the check-in's replan: %+v", res)
 	}
@@ -4243,32 +4243,28 @@ func TestSessionResultOfAReplan(t *testing.T) {
 	}
 }
 
-// The note on where the over-bound work went leads the findings on every path a session
+// The note on where a stop took the work leads the findings on every path a session
 // ends by, and the path's own findings follow it.
-func TestTheOverBoundNoteLeadsTheFindingsOnEveryPath(t *testing.T) {
-	note := overBoundNote + " factory/t1 at c-wip"
-	refused := &harness.Result{Summary: "push failed: " + ErrPushOverBound.Error(), OverBound: &harness.OverBound{Over: 50, Bound: 300}}
+func TestTheStopWorkNoteLeadsTheFindingsOnEveryPath(t *testing.T) {
+	note := stopTakenNote + " factory/t1 at c-wip"
+	stopped := &harness.Result{Summary: "agent stopped"}
 	trip := &Trip{Kind: TripRepetition, Detail: "ls 24 times"}
 	for name, tc := range map[string]struct {
 		out  sessionOutcome
 		next string // the path's own first finding
 	}{
-		"wall clock": {sessionOutcome{trip: &Trip{Kind: TripWallClock}, result: refused}, "the stopped worker reported: " + refused.Summary},
-		"check-in handover": {sessionOutcome{trip: trip, result: refused,
+		"wall clock": {sessionOutcome{trip: &Trip{Kind: TripWallClock}, result: stopped}, "the stopped worker reported: " + stopped.Summary},
+		"check-in handover": {sessionOutcome{trip: trip, result: stopped,
 			checkIn: &CheckInOutcome{Decision: CheckHandover, Handover: "split it"}}, ""},
 		"check-in decision": {sessionOutcome{trip: trip, decision: &Decision{Action: ActionRedirect, Guidance: "split it"}}, "supervisor guidance: split it"},
 		"content filter":    {sessionOutcome{result: &harness.Result{Summary: zaiFilterSummary}}, ""},
-		"result":            {sessionOutcome{result: refused}, "previous session ended without a pushed commit: " + refused.Summary},
+		"result":            {sessionOutcome{result: stopped}, "previous session ended without a pushed commit: " + stopped.Summary},
 	} {
 		t.Run(name, func(t *testing.T) {
-			tc.out.overBound = note
+			tc.out.stopWork = note
 			res := sessionResult(sessionSpec{id: "s1"}, tc.out)
 			if len(res.Findings) == 0 || res.Findings[0] != note {
 				t.Fatalf("findings = %q, want the note first", res.Findings)
-			}
-			want := &OverBound{Over: 50, Bound: 300}
-			if tc.out.result == refused && (res.OverBound == nil || *res.OverBound != *want) {
-				t.Fatalf("the refusal = %+v, want the worker's typed one %+v", res.OverBound, want)
 			}
 			if tc.next != "" && (len(res.Findings) < 2 || res.Findings[1] != tc.next) {
 				t.Fatalf("findings = %q, want %q after the note", res.Findings, tc.next)
@@ -4287,8 +4283,8 @@ func TestReplanTextQuotesNoCallAndIsBounded(t *testing.T) {
 		t.Fatalf("same_call text = %q, want the trip's kind without its detail", got)
 	}
 	reason := strings.Repeat("x", 3000)
-	size := &Trip{Kind: TripSize, Detail: "the card's diff is 700 changed lines (added plus deleted), over the 600 its size plans"}
-	full := "The check-in decided replan after the size trip (the card's diff is 700 changed lines (added plus deleted), over the 600 its size plans): " + reason
+	size := &Trip{Kind: TripSize, Detail: "the card's diff is 700 changed lines (added plus deleted), over the 600 of the direct track's line bound"}
+	full := "The check-in decided replan after the size trip (the card's diff is 700 changed lines (added plus deleted), over the 600 of the direct track's line bound): " + reason
 	if got := replanText(size, Decision{Action: ActionReplan, Reason: reason}); got != full[:2000]+"…" {
 		t.Fatalf("size text of a 3000-byte reason = %d bytes, want the first 2000 and the cut mark", len(got))
 	}

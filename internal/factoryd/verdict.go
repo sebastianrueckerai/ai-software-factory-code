@@ -1594,7 +1594,7 @@ func (r deltaRefused) MarshalJSON() ([]byte, error) {
 func judgeDelta(p Plan, key string, answer DeltaAnswer, shape policy.PlanShape, limits policy.Limits, pins map[string]policy.ImagePin) (PlanCard, Plan, string) {
 	c := answer.Card
 	card := PlanCard{Key: key, Role: RoleFeature, Round: p.Round, Title: c.Title, Why: c.Why, Summary: c.Summary, Brief: c.Brief,
-		Directories: c.Directories, DependsOn: c.DependsOn, Acceptance: c.Acceptance, Size: c.Size, Rung: c.Rung, RungReason: c.RungReason, Image: c.Image}
+		Directories: c.Directories, DependsOn: c.DependsOn, Acceptance: c.Acceptance, Rung: c.Rung, RungReason: c.RungReason, Image: c.Image}
 	merged := p
 	merged.Cards = append(slices.Clone(p.Cards), card)
 	shape.Foundation = false

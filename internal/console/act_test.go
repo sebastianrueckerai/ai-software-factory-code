@@ -1108,7 +1108,7 @@ func TestAnswerRefusesARoom(t *testing.T) {
 	equal(t, "the answer tool's parameters", slices.Sorted(maps.Keys(tool.params)),
 		[]string{"action", "answers", "args", "case_id", "decision", "holdout", "question", "revision", "task_id", "text"})
 	equal(t, "the answer tool's args", slices.Sorted(maps.Keys(args)),
-		[]string{"action", "body", "criterion", "depends_on", "model", "size", "summary", "task_id", "title", "verdict", "why"})
+		[]string{"action", "body", "criterion", "depends_on", "model", "summary", "task_id", "title", "verdict", "why"})
 }
 
 // A human's room for a card is an approver's on every door. The opened card's Give more room

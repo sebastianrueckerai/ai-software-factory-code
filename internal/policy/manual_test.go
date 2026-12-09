@@ -27,10 +27,11 @@ func TestSpendRail(t *testing.T) {
 		"limits.checkin_time", "limits.checkin_tail_kib", "limits.checkin_handover_chars",
 		"limits.checkin_sessions", "limits.warn_at", "limits.plan_warn_at", "limits.no_push_spend",
 		"limits.gate_reserve_eur",
-		"budget.task_default_eur", "budget.task_max_eur", "budget.day_eur", "budget.month_eur",
+		"budget.task_default_eur", "budget.plan_eur", "budget.task_max_eur", "budget.day_eur", "budget.month_eur",
 		"budget.session_floor_cheap_eur", "budget.session_floor_frontier_eur", "budget.premium_month_eur",
 		"escalation.pool.sessions", "escalation.pool.agent_time", "escalation.pool.eur",
 		"escalation.card_draw.sessions", "escalation.card_draw.agent_time", "escalation.card_draw.eur",
+		"tracks.direct.line_bound",
 		"chat.monthly_eur", "classes.<c>.tools", "envelope_default",
 	}
 	var got []string

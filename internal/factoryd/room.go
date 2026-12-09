@@ -38,7 +38,7 @@ func SessionEstimate(f CaseFacts) Estimate {
 		eur = max(f.SpentEUR/float64(f.Attempts), f.FloorEUR)
 	}
 	return Estimate{
-		Time:         EstimateTime(seconds(f.AgentTimeS), f.Attempts, seconds(f.SizedTimeS)),
+		Time:         EstimateTime(seconds(f.AgentTimeS), f.Attempts, seconds(f.OwnTimeS)),
 		EUR:          eur,
 		FromSessions: f.Attempts,
 	}

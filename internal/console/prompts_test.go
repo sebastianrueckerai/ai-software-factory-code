@@ -619,20 +619,6 @@ func TestScreeningStandingWords(t *testing.T) {
 	standingWords(t, "screening", [4]int{0, 244, 46, 290})
 }
 
-// The line bounds are the sizing's facts, for a risk bound of 600.
-func TestSizingBoundsRenderAsFacts(t *testing.T) {
-	const want = "small at most 180, medium at most 360, large anything more."
-	if p := built(t, "sizing"); !strings.Contains(p.Facts(), want) || strings.Contains(p.Standing(), "at most") {
-		t.Errorf("the sizing's facts lack %q or its standing names a bound:\n%s", want, p.Text())
-	}
-}
-
-// Standing words, counted from the file: a label step carries no form and
-// no chunk, its paragraph 60 words.
-func TestSizingStandingWords(t *testing.T) {
-	standingWords(t, "sizing", [4]int{0, 0, 60, 60})
-}
-
 // The refusals, the filing cap, report mode and the tool's schema carry the
 // filing rules: the prover's text names none.
 func TestProverCarriesNoFilingRules(t *testing.T) {

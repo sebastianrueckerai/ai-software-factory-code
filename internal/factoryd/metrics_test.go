@@ -810,8 +810,7 @@ func TestMetricsFactEventIdentities(t *testing.T) {
 	if id, err := s.Record(ctx, clicked.Event("sf/code", 71, nil)); err != nil || id != 0 {
 		t.Fatalf("Record the card's filing reconstructed = %d, %v; want 0, no error", id, err)
 	}
-	head := GateHeadFact{Task: "t-card", Head: "a1b2c3", Gate: GateReview, Decision: "approve",
-		Size: "small", Files: 9, Insertions: 120, Deletions: 40}
+	head := GateHeadFact{Task: "t-card", Head: "a1b2c3", Gate: GateReview, Decision: "approve", Files: 9, Insertions: 120, Deletions: 40}
 	id6, err := s.Record(ctx, head.Event("sf/code", 42))
 	if err != nil || id6 == 0 {
 		t.Fatalf("Record gate head: %d, %v", id6, err)
@@ -958,11 +957,11 @@ func seedEconStore(t *testing.T) *PGStore {
 }
 
 // seedEconCard writes one card of the economics cohort: a task of the
-// size and sha (head), one pull_request_merged event per merge instant
+// sha (head), one pull_request_merged event per merge instant
 // (the earliest its first merge), a final gate_head reading when head
 // is set (empty head: none) and the card's lifetime ledger rows (no
 // spend: none).
-func seedEconCard(t *testing.T, s *PGStore, repo, id, size, head string, ins, del int, merges []string, spend []econSpend) {
+func seedEconCard(t *testing.T, s *PGStore, repo, id, head string, ins, del int, merges []string, spend []econSpend) {
 	t.Helper()
 	ctx := context.Background()
 	must := func(q string, args ...any) {
@@ -971,8 +970,8 @@ func seedEconCard(t *testing.T, s *PGStore, repo, id, size, head string, ins, de
 			t.Fatalf("%s: %v", id, err)
 		}
 	}
-	must(`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, created_at, finished_at, size, sha, track)
-		VALUES ($1, 1, 0, 'merged', $2, 'agent', 'webhook', $3, $3, $4, $5, 'direct')`, id, repo, merges[0], size, head)
+	must(`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, created_at, finished_at, sha, track)
+		VALUES ($1, 1, 0, 'merged', $2, 'agent', 'webhook', $3, $3, $4, 'direct')`, id, repo, merges[0], head)
 	for _, at := range merges {
 		must(`INSERT INTO events (at, repository, task_id, kind, actor, via, detail)
 			VALUES ($1, $2, $3, 'pull_request_merged', 'factoryd', 'factoryd', '{}')`, at, repo, id)
@@ -980,8 +979,8 @@ func seedEconCard(t *testing.T, s *PGStore, repo, id, size, head string, ins, de
 	if head != "" {
 		must(`INSERT INTO events (at, repository, task_id, kind, actor, via, detail)
 			VALUES ($1, $2, $3, 'gate_head', 'factoryd', 'factoryd', $4)`, merges[len(merges)-1], repo, id,
-			fmt.Sprintf(`{"gate":"merge","head":%q,"decision":"auto","size":%q,"bound":300,"policy_version":7,"files":9,"insertions":%d,"deletions":%d}`,
-				head, size, ins, del))
+			fmt.Sprintf(`{"gate":"merge","head":%q,"decision":"auto","bound":300,"policy_version":7,"files":9,"insertions":%d,"deletions":%d}`,
+				head, ins, del))
 	}
 	for _, row := range spend {
 		must(`INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES ($1, $2, 'model', 'big', $3)`, id, row.day, row.eur)
@@ -989,7 +988,7 @@ func seedEconCard(t *testing.T, s *PGStore, repo, id, size, head string, ins, de
 }
 
 // Both economics panels' table-to-report numbers: EUR per merged line and the
-// per-size intercepts. Undefined states read unavailable or are named in the
+// fixed-euro intercept. Undefined states read unavailable or are named in the
 // coverage, never an invented zero.
 func TestDivideConquerEconomicsSQL(t *testing.T) {
 	s := seedEconStore(t)
@@ -1005,16 +1004,15 @@ func TestDivideConquerEconomicsSQL(t *testing.T) {
 	}
 	for _, c := range []struct {
 		id       string
-		size     string
 		ins, del int
 		eur      float64
 	}{
-		{"e1", "small", 80, 20, 3},
-		{"e2", "small", 240, 60, 5},
-		{"e3", "medium", 150, 50, 5},
-		{"e4", "medium", 300, 100, 7},
+		{"e1", 80, 20, 3},
+		{"e2", 240, 60, 5},
+		{"e3", 150, 50, 5},
+		{"e4", 300, 100, 7},
 	} {
-		seedEconCard(t, s, "sf/econ", c.id, c.size, c.id, c.ins, c.del,
+		seedEconCard(t, s, "sf/econ", c.id, c.id, c.ins, c.del,
 			[]string{"2026-10-05T10:00Z"}, []econSpend{{"2026-10-05", c.eur}})
 	}
 	r := report("sf/econ")
@@ -1023,52 +1021,40 @@ func TestDivideConquerEconomicsSQL(t *testing.T) {
 	if r.DivideConquer.EurPerMergedLine != want {
 		t.Fatalf("eur per merged line = %+v, want %+v", r.DivideConquer.EurPerMergedLine, want)
 	}
-	// small fits (100,3) and (300,5) at 2.00, medium (200,5) and
-	// (400,7) at 3.00, sizes sorted
-	fits := r.DivideConquer.FixedEurPerCard
-	if len(fits) != 2 || fits[0].Size != "medium" || fits[1].Size != "small" {
-		t.Fatalf("fixed eur per card = %+v, want medium then small", fits)
-	}
-	for _, fit := range fits {
-		w := 3.0
-		if fit.Size == "small" {
-			w = 2.0
-		}
-		if !fit.Available || fit.Cards != 2 || !eq(fit.EUR, w) {
-			t.Fatalf("%s = %+v, want the intercept %.2f over 2 cards", fit.Size, fit, w)
-		}
+	// the four cards (100,3) (300,5) (200,5) (400,7): means x 250, y 5,
+	// Sxy 600, Sxx 50000, slope 0.012, intercept 5-0.012*250 = 2.00
+	if fit := r.DivideConquer.FixedEurPerCard; !fit.Available || fit.Cards != 4 || !eq(fit.EUR, 2) {
+		t.Fatalf("fixed eur per card = %+v, want the intercept 2.00 over 4 cards", fit)
 	}
 	if cov := r.DivideConquer.EconomicsCoverage; cov != (EconomicsCoverage{Cards: 4}) {
 		t.Fatalf("coverage = %+v, want the four cards and no hole", cov)
 	}
 
 	// no variance: two cards of one line value fit nothing
-	seedEconCard(t, s, "sf/novar", "v1", "large", "v1", 200, 0, []string{"2026-10-06T10:00Z"}, []econSpend{{"2026-10-06", 5}})
-	seedEconCard(t, s, "sf/novar", "v2", "large", "v2", 200, 0, []string{"2026-10-06T11:00Z"}, []econSpend{{"2026-10-06", 9}})
+	seedEconCard(t, s, "sf/novar", "v1", "v1", 200, 0, []string{"2026-10-06T10:00Z"}, []econSpend{{"2026-10-06", 5}})
+	seedEconCard(t, s, "sf/novar", "v2", "v2", 200, 0, []string{"2026-10-06T11:00Z"}, []econSpend{{"2026-10-06", 9}})
 	r = report("sf/novar")
 	if f := r.DivideConquer.EurPerMergedLine; !f.Has || !eq(f.Value, 0.035) {
 		t.Fatalf("no-variance line = %+v, want 14 EUR over 400 lines", f)
 	}
-	if fits := r.DivideConquer.FixedEurPerCard; len(fits) != 1 || fits[0].Size != "large" || fits[0].Available ||
-		fits[0].EUR != 0 || fits[0].Cards != 2 {
-		t.Fatalf("no-variance fit = %+v, want large unavailable over its 2 cards", fits)
+	if fit := r.DivideConquer.FixedEurPerCard; fit != (Intercept{Cards: 2}) {
+		t.Fatalf("no-variance fit = %+v, want unavailable over its 2 cards", fit)
 	}
 
 	// zero merged lines: undefined, never an infinite or zero cost
-	seedEconCard(t, s, "sf/zero", "z1", "small", "z1", 0, 0, []string{"2026-10-06T10:00Z"}, []econSpend{{"2026-10-06", 2}})
-	seedEconCard(t, s, "sf/zero", "z2", "medium", "z2", 0, 0, []string{"2026-10-06T11:00Z"}, []econSpend{{"2026-10-06", 4}})
+	seedEconCard(t, s, "sf/zero", "z1", "z1", 0, 0, []string{"2026-10-06T10:00Z"}, []econSpend{{"2026-10-06", 2}})
+	seedEconCard(t, s, "sf/zero", "z2", "z2", 0, 0, []string{"2026-10-06T11:00Z"}, []econSpend{{"2026-10-06", 4}})
 	r = report("sf/zero")
 	if f := r.DivideConquer.EurPerMergedLine; f.Has || f.Value != 0 || f.PrevHas {
 		t.Fatalf("zero-line line = %+v, want undefined", f)
 	}
-	if fits := r.DivideConquer.FixedEurPerCard; len(fits) != 2 || fits[0].Size != "medium" || fits[1].Size != "small" ||
-		fits[0].Available || fits[0].Cards != 1 || fits[1].Available || fits[1].Cards != 1 {
-		t.Fatalf("zero-line fits = %+v, want both sizes unavailable over 1 card", fits)
+	if fit := r.DivideConquer.FixedEurPerCard; fit != (Intercept{Cards: 2}) {
+		t.Fatalf("zero-line fit = %+v, want unavailable over 2 cards", fit)
 	}
 
 	// missing spend: a card the ledger holds no row for is unknown
 	// cost, named in the coverage — never a free card
-	seedEconCard(t, s, "sf/holes", "n1", "small", "n1", 100, 0, []string{"2026-10-06T10:00Z"}, nil)
+	seedEconCard(t, s, "sf/holes", "n1", "n1", 100, 0, []string{"2026-10-06T10:00Z"}, nil)
 	r = report("sf/holes")
 	if f := r.DivideConquer.EurPerMergedLine; f.Has || f.Value != 0 {
 		t.Fatalf("missing-cost line = %+v, want undefined, not a zero cost", f)
@@ -1076,39 +1062,39 @@ func TestDivideConquerEconomicsSQL(t *testing.T) {
 	if cov := r.DivideConquer.EconomicsCoverage; cov != (EconomicsCoverage{Cards: 1, MissingCost: 1}) {
 		t.Fatalf("coverage = %+v, want the costless card named", cov)
 	}
-	if fits := r.DivideConquer.FixedEurPerCard; len(fits) != 0 {
-		t.Fatalf("missing-cost fits = %+v, want none", fits)
+	if fit := r.DivideConquer.FixedEurPerCard; fit != (Intercept{}) {
+		t.Fatalf("missing-cost fit = %+v, want none", fit)
 	}
-	// a card without a reading, and a reading without a size: the
-	// measured card alone answers, every hole named
-	seedEconCard(t, s, "sf/holes", "n2", "small", "", 0, 0, []string{"2026-10-07T10:00Z"}, []econSpend{{"2026-10-07", 1}})
-	seedEconCard(t, s, "sf/holes", "n3", "", "n3", 30, 20, []string{"2026-10-07T11:00Z"}, []econSpend{{"2026-10-07", 1}})
+	// a card without a reading: the measured cards answer, every hole
+	// named
+	seedEconCard(t, s, "sf/holes", "n2", "", 0, 0, []string{"2026-10-07T10:00Z"}, []econSpend{{"2026-10-07", 1}})
+	seedEconCard(t, s, "sf/holes", "n3", "n3", 30, 20, []string{"2026-10-07T11:00Z"}, []econSpend{{"2026-10-07", 1}})
 	r = report("sf/holes")
 	if f := r.DivideConquer.EurPerMergedLine; !f.Has || !eq(f.Value, 1.0/50.0) {
 		t.Fatalf("holes line = %+v, want the measured card alone (1/50)", f)
 	}
-	if cov := r.DivideConquer.EconomicsCoverage; cov != (EconomicsCoverage{Cards: 3, MissingCost: 1, MissingLines: 1, MissingSize: 1}) {
+	if cov := r.DivideConquer.EconomicsCoverage; cov != (EconomicsCoverage{Cards: 3, MissingCost: 1, MissingLines: 1}) {
 		t.Fatalf("coverage = %+v, want every hole named", cov)
 	}
-	if fits := r.DivideConquer.FixedEurPerCard; len(fits) != 0 {
-		t.Fatalf("holes fits = %+v, want none: the measured card carries no size", fits)
+	if fit := r.DivideConquer.FixedEurPerCard; fit != (Intercept{Cards: 1}) {
+		t.Fatalf("holes fit = %+v, want unavailable over the one measured card", fit)
 	}
 
 	// a negative fit keeps its sign: euros falling with lines
-	seedEconCard(t, s, "sf/neg", "g1", "small", "g1", 100, 0, []string{"2026-10-06T10:00Z"}, []econSpend{{"2026-10-06", 1}})
-	seedEconCard(t, s, "sf/neg", "g2", "small", "g2", 300, 0, []string{"2026-10-06T11:00Z"}, []econSpend{{"2026-10-06", 5}})
+	seedEconCard(t, s, "sf/neg", "g1", "g1", 100, 0, []string{"2026-10-06T10:00Z"}, []econSpend{{"2026-10-06", 1}})
+	seedEconCard(t, s, "sf/neg", "g2", "g2", 300, 0, []string{"2026-10-06T11:00Z"}, []econSpend{{"2026-10-06", 5}})
 	r = report("sf/neg")
-	if fits := r.DivideConquer.FixedEurPerCard; len(fits) != 1 || !fits[0].Available || fits[0].Cards != 2 || !eq(fits[0].EUR, -1) {
-		t.Fatalf("falling fit = %+v, want small at -1.00 over 2 cards", fits)
+	if fit := r.DivideConquer.FixedEurPerCard; !fit.Available || fit.Cards != 2 || !eq(fit.EUR, -1) {
+		t.Fatalf("falling fit = %+v, want -1.00 over 2 cards", fit)
 	}
 
 	// conflicting later gate_head: a gate for an abandoned head recorded
 	// after the first merge must not replace the merged head's reading
-	seedEconCard(t, s, "sf/conflict", "c1", "small", "c1-merged", 80, 20,
+	seedEconCard(t, s, "sf/conflict", "c1", "c1-merged", 80, 20,
 		[]string{"2026-10-06T10:00Z"}, []econSpend{{"2026-10-06", 4}})
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO events (at, repository, task_id, kind, actor, via, detail)
 		VALUES ('2026-10-07T10:00Z', 'sf/conflict', 'c1', 'gate_head', 'factoryd', 'factoryd', $1)`,
-		`{"gate":"merge","head":"c1-abandoned","decision":"auto","size":"large","bound":600,"policy_version":7,"files":20,"insertions":500,"deletions":200}`); err != nil {
+		`{"gate":"merge","head":"c1-abandoned","decision":"auto","bound":600,"policy_version":7,"files":20,"insertions":500,"deletions":200}`); err != nil {
 		t.Fatal(err)
 	}
 	r = report("sf/conflict")
@@ -1121,11 +1107,11 @@ func TestDivideConquerEconomicsSQL(t *testing.T) {
 
 	// gate_head lacking diff statistics: insertions/deletions absent stays
 	// unavailable, never a measured zero
-	seedEconCard(t, s, "sf/nostat", "ns1", "small", "ns1", 0, 0,
+	seedEconCard(t, s, "sf/nostat", "ns1", "ns1", 0, 0,
 		[]string{"2026-10-06T10:00Z"}, []econSpend{{"2026-10-06", 3}})
 	if _, err := s.db.ExecContext(ctx, `UPDATE events SET detail = $1
 		WHERE repository = 'sf/nostat' AND task_id = 'ns1' AND kind = 'gate_head'`,
-		`{"gate":"merge","head":"ns1","decision":"auto","size":"small","bound":300,"policy_version":7,"files":9}`); err != nil {
+		`{"gate":"merge","head":"ns1","decision":"auto","bound":300,"policy_version":7,"files":9}`); err != nil {
 		t.Fatal(err)
 	}
 	r = report("sf/nostat")
@@ -1138,7 +1124,7 @@ func TestDivideConquerEconomicsSQL(t *testing.T) {
 
 	// nothing at all: no cohort, no fit, no hole
 	r = report("sf/econ-empty")
-	if f := r.DivideConquer.EurPerMergedLine; f != (Figure{}) || len(r.DivideConquer.FixedEurPerCard) != 0 ||
+	if f := r.DivideConquer.EurPerMergedLine; f != (Figure{}) || r.DivideConquer.FixedEurPerCard != (Intercept{}) ||
 		r.DivideConquer.EconomicsCoverage != (EconomicsCoverage{}) {
 		t.Fatalf("empty = line %+v fits %+v coverage %+v, want all empty", r.DivideConquer.EurPerMergedLine,
 			r.DivideConquer.FixedEurPerCard, r.DivideConquer.EconomicsCoverage)
@@ -1154,20 +1140,20 @@ func TestDivideConquerEconomicsWindowsSQL(t *testing.T) {
 	ctx := context.Background()
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO events (at, repository, task_id, kind, actor, via, detail)
 		VALUES ('2026-10-05T09:00Z', 'sf/win', 'w-cur', 'gate_head', 'factoryd', 'factoryd', $1)`,
-		`{"gate":"merge","head":"w-cur-a","decision":"auto","size":"small","bound":300,"policy_version":7,"files":9,"insertions":150,"deletions":50}`); err != nil {
+		`{"gate":"merge","head":"w-cur-a","decision":"auto","bound":300,"policy_version":7,"files":9,"insertions":150,"deletions":50}`); err != nil {
 		t.Fatal(err) // the abandoned head, read before the final one
 	}
 	// w-cur: first merge Oct 5 (window, last bucket), re-merged Oct 6;
 	// the final head reads 100 lines, the abandoned head's 200 sit out
-	seedEconCard(t, s, "sf/win", "w-cur", "small", "w-cur-b", 60, 40,
+	seedEconCard(t, s, "sf/win", "w-cur", "w-cur-b", 60, 40,
 		[]string{"2026-10-05T10:00Z", "2026-10-06T09:00Z"}, []econSpend{{"2026-10-06", 3}})
 	// w-prev: first merge Sep 20 (previous window), re-merged inside
 	// this one: still the previous window's card alone
-	seedEconCard(t, s, "sf/win", "w-prev", "small", "w-prev", 240, 60,
+	seedEconCard(t, s, "sf/win", "w-prev", "w-prev", 240, 60,
 		[]string{"2026-09-20T10:00Z", "2026-10-07T10:00Z"}, []econSpend{{"2026-09-21", 5}})
 	// w-week: first merge Sep 1, seven weeks back, spend split over its
 	// life — the Oct 20 row is past the window and counts anyway
-	seedEconCard(t, s, "sf/win", "w-week", "medium", "w-week", 350, 50,
+	seedEconCard(t, s, "sf/win", "w-week", "w-week", 350, 50,
 		[]string{"2026-09-01T10:00Z"}, []econSpend{{"2026-09-02", 4}, {"2026-10-20", 3}})
 	// w-unmerged: done, read and spent, but never merged: no cohort
 	// opens, whatever its facts hold
@@ -1175,11 +1161,11 @@ func TestDivideConquerEconomicsWindowsSQL(t *testing.T) {
 		q    string
 		args []any
 	}{
-		{`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, created_at, finished_at, size, track)
-			VALUES ('w-unmerged', 1, 0, 'done', 'sf/win', 'agent', 'webhook', '2026-10-06T09:00Z', '2026-10-08T10:00Z', 'medium', 'direct')`, nil},
+		{`INSERT INTO tasks (id, budget_eur, spent_eur, status, repository, kind, source, created_at, finished_at, track)
+			VALUES ('w-unmerged', 1, 0, 'done', 'sf/win', 'agent', 'webhook', '2026-10-06T09:00Z', '2026-10-08T10:00Z', 'direct')`, nil},
 		{`INSERT INTO events (at, repository, task_id, kind, actor, via, detail)
 			VALUES ('2026-10-08T10:00Z', 'sf/win', 'w-unmerged', 'gate_head', 'factoryd', 'factoryd', $1)`,
-			[]any{`{"gate":"merge","head":"w-unmerged","decision":"auto","size":"medium","bound":300,"policy_version":7,"files":9,"insertions":150,"deletions":50}`}},
+			[]any{`{"gate":"merge","head":"w-unmerged","decision":"auto","bound":300,"policy_version":7,"files":9,"insertions":150,"deletions":50}`}},
 		{`INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES ('w-unmerged', '2026-10-08', 'model', 'big', 2)`, nil},
 	}
 	for _, q := range unmerged {
@@ -1188,7 +1174,7 @@ func TestDivideConquerEconomicsWindowsSQL(t *testing.T) {
 		}
 	}
 	// the other project's card: sf/other's own panels alone
-	seedEconCard(t, s, "sf/other", "o-cur", "small", "o-cur", 30, 20,
+	seedEconCard(t, s, "sf/other", "o-cur", "o-cur", 30, 20,
 		[]string{"2026-10-06T10:00Z"}, []econSpend{{"2026-10-06", 1}})
 
 	r, err := s.ProjectMetrics(ctx, "sf/win", from, to)
@@ -1203,9 +1189,8 @@ func TestDivideConquerEconomicsWindowsSQL(t *testing.T) {
 	}
 	// one window card fits nothing; its final head's 100 lines answer,
 	// the abandoned head's 200 never reach the panel
-	if fits := dc.FixedEurPerCard; len(fits) != 1 || fits[0].Size != "small" || fits[0].Available ||
-		fits[0].EUR != 0 || fits[0].Cards != 1 {
-		t.Fatalf("fixed eur per card = %+v, want small unavailable over its 1 card", fits)
+	if fit := dc.FixedEurPerCard; fit != (Intercept{Cards: 1}) {
+		t.Fatalf("fixed eur per card = %+v, want unavailable over its 1 card", fit)
 	}
 	if cov := dc.EconomicsCoverage; cov != (EconomicsCoverage{Cards: 1}) {
 		t.Fatalf("coverage = %+v, want w-cur alone: duplicates, later cohorts and the unmerged card stay out", cov)

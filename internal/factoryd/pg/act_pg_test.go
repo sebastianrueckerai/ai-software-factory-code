@@ -21,7 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// actRig is a runner on Postgres with card t1, a large agent card of
+// actRig is a runner on Postgres with card t1, an agent card of
 // demo-app/demo-app on the direct track, waiting at a human on issue 12
 // with a budget of 3 EUR under the policy's ceiling of 5 EUR, the default
 // pool (30 sessions, 30 hours, 60 EUR) and card draw. Its live session cap
@@ -116,7 +116,7 @@ func newActRig(t *testing.T) actRig {
 	ctx := context.Background()
 	s := cardCaseStore(t, "act")
 	if err := s.CreateTask(ctx, Task{ID: "t1", Kind: "agent", Status: "waiting-human", Objective: "x", Repository: "demo-app/demo-app",
-		IssueNumber: 12, Track: policy.TrackDirect, Size: "large", BudgetEUR: 3}); err != nil {
+		IssueNumber: 12, Track: policy.TrackDirect, BudgetEUR: 3}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	c, opened, err := openAtHuman(ctx, s, Case{TaskID: "t1", Repository: "demo-app/demo-app", Kind: CaseSessionCap, StateKey: "cap",
@@ -124,7 +124,7 @@ func newActRig(t *testing.T) actRig {
 	if err != nil || !opened {
 		t.Fatalf("OpenCase = %+v, %v, %v", c, opened, err)
 	}
-	v := policy.Version{ID: 7, Tree: projectTree(t)}
+	v := policy.Version{ID: 7, Tree: roomyTree(t)}
 	cfg := testRunnerConfig()
 	cfg.Policy = func() policy.Version { return v }
 	signals, forge := &caseSignals{}, &actForge{}
@@ -692,7 +692,7 @@ func TestActDrawsThePoolOnceUnderTwoAnswers(t *testing.T) {
 	g := newActRig(t)
 	ctx := context.Background()
 	if err := g.s.CreateTask(ctx, Task{ID: "t2", Kind: "agent", Status: "waiting-human", Objective: "x", Repository: "demo-app/demo-app",
-		IssueNumber: 14, Track: policy.TrackDirect, Size: "large", BudgetEUR: 3}); err != nil {
+		IssueNumber: 14, Track: policy.TrackDirect, BudgetEUR: 3}); err != nil {
 		t.Fatal(err)
 	}
 	other, _, err := openAtHuman(ctx, g.s, Case{TaskID: "t2", Repository: "demo-app/demo-app", Kind: CaseSessionCap, StateKey: "cap",
@@ -1196,7 +1196,7 @@ func TestARetriedDrawThatFilledItsBoundPasses(t *testing.T) {
 		{"the agent's", policy.Draw{Sessions: 30}, func(r *Runner, d policy.Draw) error {
 			return r.AgentDraw(context.Background(), "t1", ChatUser, d, key)
 		}},
-		{"the audit's", policy.Draw{Sessions: 3}, func(r *Runner, d policy.Draw) error {
+		{"the audit's", policy.Draw{Sessions: 2}, func(r *Runner, d policy.Draw) error {
 			return r.AuditDraw(context.Background(), "t1", d, key)
 		}},
 	} {
