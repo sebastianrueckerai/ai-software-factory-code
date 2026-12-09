@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // Each poke class's row, hand-derived from the event and its card
@@ -315,11 +314,7 @@ func TestChatBudgetPokeDeliversAtNeedsYou(t *testing.T) {
 // about a card counts on its row; an event that pokes nobody moves the
 // cursor only.
 func TestPGStorePokes(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_pokes"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_pokes", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, chain_runs CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -501,11 +496,7 @@ func TestFinishRecordsTheIssueCommentsReason(t *testing.T) {
 // roll, a card of a project without a chain and one of a repository no
 // project file names end done at the merge and inform nobody.
 func TestTheMergedInformReachesACardOnItsWayToMerged(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_pokes"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_pokes", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, chain_runs CASCADE`); err != nil {
 		t.Fatal(err)
 	}
@@ -571,10 +562,7 @@ func (l *busyLine) Behind(_, login string, _ int64) (bool, func(...int64)) {
 // A level change pokes the project's other members and not the member who
 // set it: they know what they set (Sebastian, 2026-10-21).
 func TestPGStorePokeLevelChangeTellsTheOthers(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_pokes_level"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
+	s := pgStore(t, "factoryd_pokes_level", "")
 	ctx := t.Context()
 	tree := policy.Tree{Projects: map[string]policy.ProjectConfig{"code": {Repository: "sf/code", Notify: []string{"sebastian", "bob"}}}}
 	p := &Poker{Store: s, Current: func() policy.Version { return policy.Version{Tree: tree} }, Line: &busyLine{busy: map[string]bool{}, landed: map[string][]int64{}}}
@@ -606,11 +594,7 @@ func TestPGStorePokeLevelChangeTellsTheOthers(t *testing.T) {
 // ended, the monitor's ask that asks its issue closed stays open until a
 // row names its case, and another monitor's ask moves on.
 func TestTheInboxSettlesAMonitorsAskByItsCase(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_poke_cases"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_poke_cases", "")
 	ctx := t.Context()
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, cases CASCADE`); err != nil {
 		t.Fatal(err)
@@ -839,11 +823,7 @@ func TestAPokeKeepsTheMomentsItsWordsName(t *testing.T) {
 // A chat row keeps its moments: they read back beside its words, and a row
 // with none reads back with none.
 func TestAChatRowKeepsItsMoments(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_chat_moments"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_chat_moments", "")
 	ctx := t.Context()
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations CASCADE`); err != nil {
 		t.Fatal(err)
@@ -890,11 +870,7 @@ func TestForHumanNamesTheAnswersByTheirLabels(t *testing.T) {
 // another card, and the done end of #33, a release card too, poke nobody,
 // and no case opens. The poke is an inform, delivered at needs-you.
 func TestAStrandedHoldPokesTheHumanOnce(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_stranded"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_stranded", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks, cases CASCADE`); err != nil {
 		t.Fatal(err)
 	}

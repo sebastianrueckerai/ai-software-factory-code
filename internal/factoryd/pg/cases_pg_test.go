@@ -11,19 +11,11 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func caseStore(t *testing.T) *PGStore {
 	t.Helper()
-	s, err := OpenStore(context.Background(), schematest.DSN(t, "pg_cases"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.DB().Close() })
-	if _, err := s.DB().ExecContext(context.Background(), `TRUNCATE cases CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "pg_cases", `TRUNCATE cases CASCADE`)
 	return s
 }
 

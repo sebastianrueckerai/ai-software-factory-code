@@ -11,8 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // Discord's connect flow (roadmap 145) against a fake API: the authorize
@@ -70,16 +68,8 @@ func TestDiscord(t *testing.T) {
 	}))
 	defer api.Close()
 
-	dsn := schematest.DSN(t, "discord")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "discord", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries CASCADE`)
 
 	d := &Discord{ClientID: "cid", ClientSecret: "s3cret", BotToken: "bot-token",
 		BaseURL: api.URL, PublicURL: "https://console.example", Store: s}

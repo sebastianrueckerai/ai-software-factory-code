@@ -339,7 +339,7 @@ func TestTripFactsReadsTheBranch(t *testing.T) {
 		"a compare that fails":   {"c9", nil, false, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r, hub, store := newTestRunner(t, gateTask, newFakeKube(), &fakeObjectStore{})
+			r, _, hub, store := soloRig(t, gateTask)
 			hub.branchHead, hub.mergeBases = tc.branch, tc.mergeBases
 			f, err := r.tripFacts(context.Background(), store.tasks["t1"], "", "")
 			if err != nil {

@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The fixtures the last group shares with factoryd's own test files and
@@ -206,14 +205,7 @@ func (h *forgejoHub) srv(t *testing.T) *httptest.Server {
 func heldStore(t *testing.T) *factoryd.PGStore {
 	t.Helper()
 	ctx := context.Background()
-	s, err := factoryd.OpenStore(ctx, schematest.DSN(t, "pg_held"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.PgDB().Close() })
-	if _, err := s.PgDB().ExecContext(ctx, `TRUNCATE tasks, holds CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "pg_held", `TRUNCATE tasks, holds CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-held", Kind: "agent", Track: "direct", Repository: "sf/r", Status: "running",
 		BudgetEUR: 5, SpentEUR: 4.5}); err != nil {
 		t.Fatalf("CreateTask: %v", err)

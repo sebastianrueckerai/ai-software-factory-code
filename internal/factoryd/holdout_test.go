@@ -109,7 +109,7 @@ func TestAskHoldoutsProposesClaimsWithoutCode(t *testing.T) {
 // (runes, not bytes), passes as it is, and a proposal that cites a past
 // failure decodes.
 func TestProposeHoldoutsRefusesWhatTheBoundsDoNotAdmit(t *testing.T) {
-	r, _, _ := newTestRunner(t, holdoutPlanTask(), newFakeKube(), &fakeObjectStore{})
+	r, _, _, _ := soloRig(t, holdoutPlanTask())
 	door := map[string]string{"id": "door_state", "claim": "The door stays shut", "inputs": "key 9", "expected": "403", "from": "the slug broke on BAD000"}
 	long := map[string]string{"id": "long_claim", "claim": strings.Repeat("é", 220), "inputs": "i", "expected": "e"}
 	first, _ := json.Marshal(map[string]any{"holdouts": []map[string]string{door,
@@ -145,7 +145,7 @@ func TestProposeHoldoutsRefusesWhatTheBoundsDoNotAdmit(t *testing.T) {
 // to judge: rung 1 of the answer ladder refuses it, and a second proposal
 // of an id taken already in the same answer.
 func TestHoldoutClaimOfTwoSentencesIsRefused(t *testing.T) {
-	r, _, _ := newTestRunner(t, holdoutPlanTask(), newFakeKube(), &fakeObjectStore{})
+	r, _, _, _ := soloRig(t, holdoutPlanTask())
 	one := map[string]string{"id": "one_sentence", "claim": "It lists rows sorted by name.", "inputs": "GET /rows", "expected": "200"}
 	first, _ := json.Marshal(map[string]any{"holdouts": []map[string]string{
 		{"id": "two_sentences", "claim": "It lists rows. It sorts them.", "inputs": "GET /rows", "expected": "200"}, one, one}})
@@ -191,8 +191,7 @@ func TestAskHoldoutsRecordsARefusalAndLeavesTheRoundEmpty(t *testing.T) {
 // A round asks once: rows of the round mean an activity retry, no
 // second model call.
 func TestAskHoldoutsAsksOnceARound(t *testing.T) {
-	kube := newFakeKube()
-	r, _, store := newTestRunner(t, holdoutPlanTask(), kube, &fakeObjectStore{})
+	r, kube, _, store := soloRig(t, holdoutPlanTask())
 	seeded := []PlanProof{{Idx: 1, Round: 1, ID: "door_state", Origin: ProofOriginHoldout, Claim: "c", Inputs: "i", Expected: "e", State: ProofProposed}}
 	if _, err := store.PutPlanProofs(context.Background(), "plan1", 1, seeded); err != nil {
 		t.Fatal(err)
@@ -214,7 +213,7 @@ func TestAskHoldoutsAsksOnceARound(t *testing.T) {
 // A criterion's proof the prover filed at a round is no hold-out of it:
 // the round's hold-outs are asked still, numbered after the row.
 func TestAskHoldoutsAsksARoundThatHoldsOnlyACriterionsProof(t *testing.T) {
-	r, _, store := newTestRunner(t, holdoutPlanTask(), newFakeKube(), &fakeObjectStore{})
+	r, _, _, store := soloRig(t, holdoutPlanTask())
 	filed := PlanProof{Idx: 1, Round: 1, ID: "green_login", Origin: ProofOriginCriterion, Criterion: "green_login", State: ProofFiled,
 		Path: "proofs/green_login/green_login_test.go", Suite: "./proofs/green_login", Name: "TestGreenLogin", Code: "package green_login"}
 	store.proofs = map[string][]PlanProof{"plan1": {filed}}
@@ -234,8 +233,7 @@ func TestAskHoldoutsAsksARoundThatHoldsOnlyACriterionsProof(t *testing.T) {
 // A new round sweeps the previous round's undecided proposals before it
 // asks; the model may then propose none.
 func TestAskHoldoutsSweepsThePreviousRoundsProposals(t *testing.T) {
-	kube := newFakeKube()
-	r, _, store := newTestRunner(t, holdoutPlanTask(), kube, &fakeObjectStore{})
+	r, kube, _, store := soloRig(t, holdoutPlanTask())
 	if _, err := store.PutPlanProofs(context.Background(), "plan1", 0,
 		[]PlanProof{{Idx: 1, Round: 0, ID: "old_gap", Origin: ProofOriginHoldout, State: ProofProposed}}); err != nil {
 		t.Fatal(err)
@@ -471,8 +469,7 @@ func TestGateCriteriaFailsWhenThePodEndsBeforeTheHoldouts(t *testing.T) {
 // model call, the row as it was and nothing in the ledger.
 func TestSettleHoldoutsSettlesAtOnce(t *testing.T) {
 	ctx := context.Background()
-	kube := newFakeKube()
-	r, hub, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+	r, kube, hub, store := soloRig(t, seedCriteriaPlan(t))
 	seedPlan(t, store, map[string]string{"integ": RoleIntegration},
 		`{"id":"a_green","kind":"invariant","suite":"./a"}`)
 	if _, err := store.PutPlanProofs(ctx, "plan1", 1, []PlanProof{{Idx: 1, Round: 1, ID: "door_state", Origin: ProofOriginHoldout, State: ProofStored,

@@ -242,12 +242,8 @@ func TestWorkflowWaitsForASlotBeforeItsSession(t *testing.T) {
 	h := newWorkflowHarness(t)
 	p := newSlotProbe(h, 1)
 	h.onSessions(pushed("s1", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
 	p.wake(time.Hour)
-	h.signalAfter(3*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
+	h.mergedAfterChecks(t, 3*time.Hour)
 	if len(p.at) != 2 || len(h.sessions) != 1 {
 		t.Fatalf("asks = %d, sessions = %d, want 2 asks and 1 session", len(p.at), len(h.sessions))
 	}

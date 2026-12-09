@@ -8,7 +8,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const trackMigration = "factoryd/20261103100000_task_track.sql"
@@ -21,11 +20,7 @@ const trackMigration = "factoryd/20261103100000_task_track.sql"
 // the schema refuses an agent row without a track.
 func TestTrackMigrationBackfill(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_track"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_track", "")
 	for _, q := range []string{
 		`ALTER TABLE tasks DROP CONSTRAINT tasks_agent_track`,
 		`ALTER TABLE tasks DROP COLUMN track`,
@@ -93,14 +88,7 @@ func TestTrackMigrationBackfill(t *testing.T) {
 // opens once per parent, beside the many plan cards of one parent.
 func TestOpenReportTaskAfterNarrowedIndex(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
 	parent := Task{ID: "t-plan", RiskClass: "standard", BudgetEUR: 2, Status: "running", Objective: "o", Repository: "sf/r", IssueNumber: 1, Source: "webhook",
 		Track: "plan", Process: "spec"}
 	if err := s.CreateTask(ctx, parent); err != nil {
@@ -146,14 +134,7 @@ func TestOpenReportTaskAfterNarrowedIndex(t *testing.T) {
 // left out.
 func TestOpenCardsByTrack(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
 	if _, _, err := s.RecordPolicy(ctx, "open-cards", fixtureVersion(t).Tree); err != nil {
 		t.Fatal(err)
 	}

@@ -43,14 +43,7 @@ type fixtureSeed struct {
 func newFixtureSeed(t *testing.T, id string, issue int64) fixtureSeed {
 	t.Helper()
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "fixture"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, events, audit, approval_requests, cases CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "fixture", `TRUNCATE tasks, events, audit, approval_requests, cases CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: id, Kind: "agent", BudgetEUR: 5, Status: "running", Repository: "sf/r", IssueNumber: issue,
 		Track: "direct", Source: "webhook", Size: "medium", CreatedAt: fixtureStart, Objective: "Filter the divide panels by repository."}); err != nil {
 		t.Fatalf("CreateTask: %v", err)

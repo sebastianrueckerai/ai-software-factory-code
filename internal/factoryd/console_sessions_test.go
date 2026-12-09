@@ -9,20 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sealed"
 )
 
 func consoleSessionStore(t *testing.T) *PGStore {
 	t.Helper()
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_console_sessions"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.db.Close() })
-	if _, err := s.db.ExecContext(t.Context(), `TRUNCATE console_sessions`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd_console_sessions", `TRUNCATE console_sessions`)
 	return s
 }
 
@@ -74,11 +66,7 @@ func TestPGStoreConsoleSessions(t *testing.T) {
 		TokenExpiry: at.Add(2 * time.Hour), CreatedAt: at, LastSeen: at, ExpiresAt: at.Add(13 * time.Hour)}); err != nil {
 		t.Fatalf("SaveConsoleSession: %v", err)
 	}
-	other, err := OpenStore(ctx, schematest.DSN(t, "factoryd_console_sessions"))
-	if err != nil {
-		t.Fatalf("the second store: %v", err)
-	}
-	defer other.db.Close()
+	other := pgStore(t, "factoryd_console_sessions", "")
 	row, ok, err := other.ConsoleSessionByHash(ctx, hash)
 	if err != nil || !ok {
 		t.Fatalf("the other store's read = %v, %v: want the row", ok, err)

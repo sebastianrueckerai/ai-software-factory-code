@@ -48,7 +48,7 @@ func TestLabelStepsAnswerTheLabelAlone(t *testing.T) {
 // before any call.
 func TestLabelAnswerRefusesATextAnswer(t *testing.T) {
 	ll := &fakeLiteLLM{labels: []string{`{"choice":"met","p":0.91}`}}
-	r, _, _ := newTestRunner(t, sizingCard(), newFakeKube(), &fakeObjectStore{})
+	r, _, _, _ := soloRig(t, sizingCard())
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	p := testPrompt(t, "judgement", judgementFacts{"Does the page read calm?"})
 	_, _, err := labelAnswer[JudgementAnswer](context.Background(), r, sizingCard(), time.Minute, p,

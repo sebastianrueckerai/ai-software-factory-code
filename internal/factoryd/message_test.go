@@ -273,7 +273,7 @@ func TestRunSessionNudgeFallsBackToTheRedirect(t *testing.T) {
 // trip; the check-in's message cannot be delivered either, so the session
 // stops with it as the guidance.
 func TestRunSessionUndeliveredNudgeRunsCheckin(t *testing.T) {
-	runner, _, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, supervisedTask("t2"))
 	chat := &scriptedChat{answers: []CheckinResponse{{Text: `{"decision":"continue","guidance":"read b.go instead"}`}}}
 	runner.Checkin = chat
 	worker := &fakeWorkerEndpoint{status: http.StatusBadGateway}
@@ -363,8 +363,7 @@ func withoutWipAsks(texts []string) []string {
 // path; the pod runs on and the tripped detector is reset, so a third
 // read makes no second trip.
 func TestMessageKeepsSessionRunning(t *testing.T) {
-	kube := newFakeKube()
-	runner, hub, _ := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, kube, hub, _ := soloRig(t, supervisedTask("t2"))
 	runner.cfg.Supervisor.RepetitionEvents = 2
 	chat := &scriptedChat{answers: []CheckinResponse{{Text: `{"decision":"continue","guidance":"use the store's New"}`}}}
 	runner.Checkin = chat
@@ -455,7 +454,7 @@ func TestRunSessionCheckinMessageArmsStuckRule(t *testing.T) {
 // the snapshot's findings are the last 20 commands, ls 38 to ls 57, and
 // the stuck line.
 func TestCommandsBufferedDuringTheCheckinDoNotCount(t *testing.T) {
-	runner, _, store := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, supervisedTask("t2"))
 	chat := &scriptedChat{answers: []CheckinResponse{
 		{Text: `{"decision":"continue","guidance":"use the store's New"}`},
 		{Text: `{"decision":"handover","handover":"the agent listed the tree again after the message"}`},
@@ -602,7 +601,7 @@ func TestStuckTripHandoverRefusedRestoresTheAlias(t *testing.T) {
 // stops the session, and the snapshot's findings are ls 76 to ls 95 and
 // the stuck line.
 func TestCommandsQueuedDuringTheClimbDoNotCount(t *testing.T) {
-	runner, _, store := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, supervisedTask("t2"))
 	chat := &scriptedChat{answers: []CheckinResponse{
 		{Text: `{"decision":"continue","guidance":"use the store's New"}`},
 		{Text: `{"decision":"handover","handover":"switch to the edit"}`},
@@ -772,7 +771,7 @@ func TestCheckinLiveStatementCarriesMessages(t *testing.T) {
 // A message the worker cannot take (501) falls back to the stop, with the
 // guidance as the next session's finding.
 func TestUndeliveredMessageStops(t *testing.T) {
-	runner, _, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, supervisedTask("t2"))
 	runner.cfg.Supervisor.RepetitionEvents = 2
 	runner.Checkin = &scriptedChat{answers: []CheckinResponse{{Text: `{"decision":"continue","guidance":"use the store's New"}`}}}
 	worker := &fakeWorkerEndpoint{status: http.StatusNotImplemented}
@@ -795,7 +794,7 @@ func TestUndeliveredMessageStops(t *testing.T) {
 func TestNoHalfWay(t *testing.T) {
 	task := supervisedTask("t2")
 	task.SpentEUR = 0.18 // of 0.3
-	runner, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, task)
 	runner.cfg.Supervisor.RepetitionEvents = 1000
 	logs := envLine(harness.Event{Kind: harness.EventModelCall, Time: time.Now()}) + "\n" + resultLine(false, "x")
 	// the activity deadline is 10 minutes out: 15 of 25 minutes are used
@@ -811,7 +810,7 @@ func TestNoHalfWay(t *testing.T) {
 // handover stops the session off the start rung, and the issue holds the
 // two messages and the stop.
 func TestStuckTripAsksTheCheckinWithEveryMessage(t *testing.T) {
-	runner, hub, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), &fakeObjectStore{})
+	runner, _, hub, _ := soloRig(t, supervisedTask("t2"))
 	chat := &scriptedChat{answers: []CheckinResponse{
 		{Text: `{"decision":"continue","guidance":"use the store's New"}`},
 		{Text: `{"decision":"continue","guidance":"call New once in the test's setup"}`},
@@ -874,8 +873,7 @@ func writeMints(h *forgejoHub) []string {
 // bot's fork, posted to the worker's POST /push with the session's bearer.
 func TestPushTokenMintedAtThePushRequest(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/x", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, hub, _ := soloRig(t, task)
 	var atStart, atPost []string
 	kube.onCreatePod = func() { atStart = writeMints(hub) }
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent, onPush: func() { atPost = writeMints(hub) }}
@@ -909,8 +907,7 @@ func TestPushTokenMintedAtThePushRequest(t *testing.T) {
 // answered one posts a token.
 func TestPushTokenOneFailedAnswerThenASuccess(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/x", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, _, hub, _ := soloRig(t, task)
 	hub.failWrites = 1
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
 	worker.start(t, runner)
@@ -937,8 +934,7 @@ func TestPushTokenOneFailedAnswerThenASuccess(t *testing.T) {
 // minted name revokes with the card's other tokens at its end.
 func TestRefusedPushReaskMintsAFreshOwnToken(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/x", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, _, hub, _ := soloRig(t, task)
 	hub.tokens = append(hub.tokens, TokenRef{ID: 50, Name: PushTokenName("t1", "own-1")})
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
 	worker.start(t, runner)
@@ -977,8 +973,7 @@ func TestRefusedPushReaskMintsAFreshOwnToken(t *testing.T) {
 // with the same token, minted once.
 func TestPushTokenOneMintPerAsk(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/x", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, _, hub, _ := soloRig(t, task)
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
 	worker.start(t, runner)
 
@@ -1007,8 +1002,7 @@ func TestPushTokenOneMintPerAsk(t *testing.T) {
 // init container's read token only.
 func TestWorkerContainerCarriesNoForgejoToken(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/x", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, _, _ := soloRig(t, task)
 	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "m"}, nil,
 		pushedLine("c1")+"\n"+resultLine(true, "pushed c1")); err != nil {
 		t.Fatal(err)
@@ -1058,8 +1052,7 @@ func watchStop(t *testing.T, runner *Runner, kube *fakeKube) (*fakeWorkerEndpoin
 // stopped worker's push request is answered within the grace period, and
 // its work in progress reaches the next session.
 func TestCheckinStopAnswersThePushRequest(t *testing.T) {
-	kube := newFakeKube()
-	runner, hub, _ := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, kube, hub, _ := soloRig(t, supervisedTask("t2"))
 	runner.Checkin = &scriptedChat{answers: []CheckinResponse{{Text: `{"decision":"handover","handover":"stop here"}`}}}
 	runner.stopWait = 10 * time.Second
 	worker, order := watchStop(t, runner, kube)
@@ -1083,8 +1076,7 @@ func TestCheckinStopAnswersThePushRequest(t *testing.T) {
 // The wall clock stops the session the same way.
 func TestWallClockStopAnswersThePushRequest(t *testing.T) {
 	task := Task{ID: "t5", Status: "running", Objective: "slow", Repository: "sf/repo", Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, hub, _ := soloRig(t, task)
 	setDetectors(runner, map[string]int{policy.DetectorNoProgress: 3})
 	setLimits(runner, func(l *policy.Limits) { l.AgentTime = 300 * time.Millisecond })
 	runner.stopWait = 10 * time.Second
@@ -1134,8 +1126,7 @@ func TestShutdownDetachesWithoutAStop(t *testing.T) {
 // at once: the log follower answers the request, not the session loop,
 // which waits for the conversation's answer.
 func TestPushAnsweredDuringACheckin(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, supervisedTask("t2"))
 	pushed := make(chan struct{})
 	var once sync.Once
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent, onPush: func() { once.Do(func() { close(pushed) }) }}
@@ -1285,8 +1276,7 @@ func TestMessageSessionNamesAStartingSession(t *testing.T) {
 // supervisor message under the guidance's: the harness puts a step's
 // standing text before the first message of that step.
 func TestMessagesGoUnderTheirSteps(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, kube, _, _ := soloRig(t, supervisedTask("t2"))
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
 	worker.start(t, runner)
 	kube.pods["agent-t2/worker-t2"] = &fakePod{ns: "agent-t2", name: "worker-t2"}
@@ -1317,7 +1307,7 @@ func TestMessagesGoUnderTheirSteps(t *testing.T) {
 // card's: a card whose id only starts with this one's, and the live token
 // of the card mid-run beside it, keep theirs.
 func TestReconcileRevokesEveryPushTokenOfTheCardAlone(t *testing.T) {
-	runner, hub, _ := newTestRunner(t, Task{ID: "t1", Status: "running", Objective: "o", Repository: "sf/x", Track: "direct"}, newFakeKube(), &fakeObjectStore{})
+	runner, _, hub, _ := soloRig(t, Task{ID: "t1", Status: "running", Objective: "o", Repository: "sf/x", Track: "direct"})
 	hub.tokens = []TokenRef{
 		{ID: 1, Name: TokenName("t1")}, {ID: 2, Name: BaseTokenName("t1")},
 		{ID: 3, Name: PushTokenName("t1", "old")}, {ID: 4, Name: PushTokenName("t1", "own-2")},

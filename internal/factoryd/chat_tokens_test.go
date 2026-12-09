@@ -6,17 +6,11 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func chatTokenStore(t *testing.T) *PGStore {
 	t.Helper()
-	s, err := OpenStore(context.Background(), schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.db.Close() })
+	s := pgStore(t, "factoryd", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_tokens, chat_messages, chat_conversations CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}

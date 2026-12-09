@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The first raise a session's money ask offers always opens the session,
@@ -19,14 +18,7 @@ import (
 // no hold and with one of 0.10 EUR outstanding, on the real store.
 func TestTheFirstRaiseOpensTheSessionOnEveryCent(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_grid"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.DB().ExecContext(ctx, `TRUNCATE tasks, holds, ledger, audit CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd_grid", `TRUNCATE tasks, holds, ledger, audit CASCADE`)
 	if err := s.PgInsertTask(ctx, Task{ID: "t-grid", Repository: "o/r", Kind: "agent", Status: "running", BudgetEUR: 1, Objective: "b", Track: "direct"}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -104,11 +96,7 @@ func TestTheFirstRaiseOpensTheSessionOnEveryCent(t *testing.T) {
 // then reads 0.520827 leaves a ceiling of 0.300827, one micro-euro short.
 func TestTheFirstRaiseOpensTheSessionOffTheCentGrid(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_grid_off"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_grid_off", "")
 	v := testPolicyVersion()
 	prices := aliasPrices{"big": {In: 3e-6, CacheRead: 3e-7, Out: 1.5e-5, MaxOutput: 32768},
 		"small": {In: 1e-6, CacheRead: 1e-7, Out: 4e-6, MaxOutput: 32768}}

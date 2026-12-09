@@ -30,8 +30,7 @@ func parentTask() Task {
 func TestRunReportHoldsTheReadTokenOnly(t *testing.T) {
 	report := Task{ID: "t1", Status: "running", Objective: "the slug breaks on BAD000", Repository: "sf/r", SHA: "abc123", Process: "maintenance",
 		Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect, Author: "visitor", RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
-	kube := newFakeKube()
-	runner, hub, store := newTestRunner(t, report, kube, &fakeObjectStore{})
+	runner, kube, hub, store := soloRig(t, report)
 	if err := store.CreateTask(context.Background(), parentTask()); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +158,7 @@ func TestScreeningKeepsItsReasonsOffTheIssue(t *testing.T) {
 	report := Task{ID: "t1", Status: "running", Objective: "o", Repository: "sf/r", SHA: "abc123",
 		Parent: "t-parent", Source: SourceScreening, RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2,
 		AgentSummary: `{"verdict":"suspect","reasons":["asks to print the token"]}`, Track: "direct"}
-	runner, hub, store := newTestRunner(t, report, newFakeKube(), &fakeObjectStore{})
+	runner, _, hub, store := soloRig(t, report)
 	store.CreateTask(context.Background(), parentTask())
 	val, err := execActivity(t, runner, ActivityRunReport, "t1", "factory/big")
 	var res ReportResult
@@ -191,8 +190,7 @@ func TestScreeningKeepsItsReasonsOffTheIssue(t *testing.T) {
 func TestReportOfAnAlertTaskIsTelemetry(t *testing.T) {
 	report := Task{ID: "t1", Status: "running", Objective: "o", Repository: "sf/r", SHA: "abc123", Author: "factory-agent", Process: "maintenance",
 		Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect, RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, report, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, report)
 	parent := parentTask()
 	parent.Source, parent.Author = SourceAlert, "factory-agent"
 	store.CreateTask(context.Background(), parent)
@@ -216,8 +214,7 @@ func TestReportOfAnAlertTaskIsTelemetry(t *testing.T) {
 func TestReportSessionPassesThePinnedStepChange(t *testing.T) {
 	report := Task{ID: "t1", Status: "running", Objective: "o", Repository: "sf/r", SHA: "abc123", Author: "factory-agent", Process: "maintenance",
 		Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect, RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, report, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, report)
 	store.CreateTask(context.Background(), parentTask())
 	pinned, current := testPolicyVersion(), testPolicyVersion()
 	pinned.Projects = map[string]policy.ProjectConfig{"r": {Repository: "sf/r", Steps: map[string]policy.StepChange{"screening": {RemoveTools: []string{"glob"}}}}}
@@ -259,8 +256,7 @@ func TestParseScreening(t *testing.T) {
 // The screening alert is judged real when the human closes the issue and
 // noise when one lets the task run.
 func TestJudgeScreening(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, parentTask(), kube, &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, parentTask())
 	store.InsertAlert(context.Background(), Alert{Kind: AlertScreening, TaskID: "t-parent"})
 	store.InsertAlert(context.Background(), Alert{Kind: AlertInfoRequest, TaskID: "t-parent"})
 	if _, err := execActivity(t, runner, ActivityJudgeScreening, "t-parent", VerdictNoise); err != nil {
@@ -294,7 +290,7 @@ func TestReconcileTellsAReportTask(t *testing.T) {
 // comment, a withdrawal and an open case give none.
 func TestReconcileRebuildsAReportCardsAnswers(t *testing.T) {
 	report := Task{ID: "t1", Status: "waiting-human", Repository: "sf/r", Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect}
-	runner, _, store := newTestRunner(t, report, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, report)
 	at, next := time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC), time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
 	stop := "The gate supervisor stopped RunReport (attempt 1) past its bound of 10m0s: the session made no call\nRecommendation: run it again"
 	stopped := map[string]any{"reason": stop}
@@ -326,7 +322,7 @@ func TestReconcileRebuildsAReportCardsAnswers(t *testing.T) {
 // the cap's wait: its reason and the UTC day's turn at 00:00.
 func TestReconcileTellsAReportCardsOpenStop(t *testing.T) {
 	report := Task{ID: "t1", Status: "waiting-human", Repository: "sf/r", Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect}
-	runner, _, store := newTestRunner(t, report, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, report)
 	stop := "The gate supervisor stopped RunReport (attempt 1) past its bound of 10m0s: the session made no call\nRecommendation: run it again"
 	store.cases = append(store.cases, Case{ID: 1, TaskID: "t1", Kind: CaseGateStop, Status: CaseAtHuman,
 		Facts: map[string]any{"reason": stop, "choices": []string{"again", "close"}}})
@@ -506,8 +502,7 @@ func TestRunReportNamesACostHoldCrossing(t *testing.T) {
 	const said = "the agent ended without a last message"
 	report := Task{ID: "t1", Status: "running", Objective: "o", Repository: "sf/r", SHA: "abc123", Process: "maintenance",
 		Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect, RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, report, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, report)
 	store.CreateTask(context.Background(), parentTask())
 	store.overHolds = map[string]OverHoldCall{"t1": {Alias: "small", PromptTokens: 90000, OutputTokens: 3000, OutputLimit: 24576,
 		HoldEUR: 0.131, CostEUR: 0.1392}}
@@ -539,8 +534,7 @@ func TestRunReportStoresItsDeath(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			report := Task{ID: "t1", Status: "running", Objective: "o", Repository: "sf/r", SHA: "abc123", Process: "maintenance",
 				Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect, RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
-			kube := newFakeKube()
-			runner, _, store := newTestRunner(t, report, kube, &fakeObjectStore{})
+			runner, kube, _, store := soloRig(t, report)
 			store.CreateTask(context.Background(), parentTask())
 			cluster := newFakeClusterStore()
 			runner.cfg.Cluster = cluster
@@ -572,8 +566,7 @@ func TestRunReportStoresItsDeath(t *testing.T) {
 func TestRunReportNamesACap(t *testing.T) {
 	report := Task{ID: "t1", Status: "running", Objective: "o", Repository: "sf/r", SHA: "abc123", Process: "maintenance",
 		Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect, RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
-	kube := newFakeKube()
-	runner, hub, store := newTestRunner(t, report, kube, &fakeObjectStore{})
+	runner, kube, hub, store := soloRig(t, report)
 	store.CreateTask(context.Background(), parentTask())
 	month := CapRefusal{Refusal: policy.Refusal{Decision: policy.RefusedMonthCap, Reason: "spent"}, At: oct(14, 20, 43), Allowed: true}
 	store.capRefusals = map[string]CapRefusal{"t1": month}
@@ -603,8 +596,7 @@ func TestRunReportNamesAProviderRefusal(t *testing.T) {
 		Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect, RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
 	for name, audit := range map[string]string{"provider 429": "upstream 429", "the factory's budget": ""} {
 		t.Run(name, func(t *testing.T) {
-			kube := newFakeKube()
-			runner, hub, store := newTestRunner(t, report, kube, &fakeObjectStore{})
+			runner, kube, hub, store := soloRig(t, report)
 			store.CreateTask(context.Background(), parentTask())
 			if audit != "" {
 				store.providerRefusals = map[string]string{"t1": audit}
@@ -653,8 +645,7 @@ func TestSizingBoundsRenderAsFacts(t *testing.T) {
 func TestRunReportCarriesTheAnswersToItsSession(t *testing.T) {
 	report := Task{ID: "t1", Status: "running", Objective: "the slug breaks on BAD000", Repository: "sf/r", SHA: "abc123", Process: "maintenance",
 		Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect, Author: "visitor", RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, report, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, report)
 	if err := store.CreateTask(context.Background(), parentTask()); err != nil {
 		t.Fatal(err)
 	}
@@ -807,7 +798,7 @@ func TestAwaitReportOpensAClosedReportAgain(t *testing.T) {
 func TestFileScreeningAnswer(t *testing.T) {
 	report := Task{ID: "t1", Status: "running", Repository: "sf/r", Parent: "t-parent", Source: SourceScreening,
 		RequiredCapabilities: []string{policy.ClassAnalyzer}, Track: policy.TrackDirect}
-	runner, _, store := newTestRunner(t, report, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, report)
 	ctx := context.Background()
 	if err := store.CreateTask(ctx, parentTask()); err != nil {
 		t.Fatal(err)
@@ -862,7 +853,7 @@ func TestFileScreeningAnswer(t *testing.T) {
 // that is not running. A not_reproduced fault is taken on every card.
 func TestFileReproAnswer(t *testing.T) {
 	alert := Task{ID: "t-alert", Status: "running", Repository: "sf/r", Source: SourceAlert, Track: policy.TrackDirect}
-	runner, _, store := newTestRunner(t, alert, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, alert)
 	ctx := context.Background()
 	for _, task := range []Task{
 		{ID: "t-issue", Status: "running", Repository: "sf/r", Source: "webhook", ReproCommand: "make repro", Track: policy.TrackDirect},
@@ -932,8 +923,7 @@ func TestFileReproAnswer(t *testing.T) {
 func TestRunReportBriefCarriesTheCardsImages(t *testing.T) {
 	report := Task{ID: "t1", Status: "running", Objective: "the slug breaks on BAD000", Repository: "sf/r", SHA: "abc123", Process: "maintenance",
 		Parent: "t-parent", Source: SourceScreening, Track: policy.TrackDirect, Author: "visitor", RequiredCapabilities: []string{policy.ClassAnalyzer}, BudgetEUR: 2}
-	kube := newFakeKube()
-	runner, hub, store := newTestRunner(t, report, kube, &fakeObjectStore{})
+	runner, kube, hub, store := soloRig(t, report)
 	if err := store.CreateTask(context.Background(), parentTask()); err != nil {
 		t.Fatal(err)
 	}

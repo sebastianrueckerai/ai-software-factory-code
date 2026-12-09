@@ -167,7 +167,7 @@ func TestJudgeWithoutAVerdictLeavesNoRow(t *testing.T) {
 // met standing: the judgement's row goes, and the card says why.
 func TestJudgementWithoutAVerdictReplacesAnEarlierHeadsMet(t *testing.T) {
 	ctx := context.Background()
-	r, _, store := newTestRunner(t, gateTask, newFakeKube(), &fakeObjectStore{})
+	r, _, _, store := soloRig(t, gateTask)
 	p := Plan{Criteria: []PlanCriterion{readsCalm}}
 	r.supervisor = testSupervisorModel((&fakeLiteLLM{content: `{"verdict":"met","reason":"the page names every size"}`}).srv(t).URL)
 	if _, _, met, err := r.judgeArtifacts(ctx, gateTask, "t1", "t1", p, []GateArtifact{calmPage("c1")}); err != nil || met != 1 {
@@ -219,7 +219,7 @@ func TestJudgeArtifactsCallsAtOnce(t *testing.T) {
 		io.WriteString(w, answerReply(`{"verdict":"met","reason":"calm"}`))
 	}))
 	t.Cleanup(srv.Close)
-	r, _, store := newTestRunner(t, gateTask, newFakeKube(), &fakeObjectStore{})
+	r, _, _, store := soloRig(t, gateTask)
 	r.cfg.Policy = withSupervisorTimeout(time.Second)
 	r.supervisor = testSupervisorModel(srv.URL)
 	a, b := readsCalm, readsCalm
@@ -431,8 +431,7 @@ func TestGateCriteriaLeavesAJudgementTheCallFailedUnsettled(t *testing.T) {
 // and the builder can do nothing about it: an earlier head's row goes,
 // and the card says why.
 func TestGateCriteriaLeavesAJudgementThePodNeverReachedUnsettled(t *testing.T) {
-	kube := newFakeKube()
-	r, _, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+	r, kube, _, store := soloRig(t, seedCriteriaPlan(t))
 	proofsWorker(t, r)
 	r.supervisor = testSupervisorModel((&fakeLiteLLM{content: `{"verdict":"met","reason":"the page names every size"}`}).srv(t).URL)
 	seedBlindPlan(t, store, Plan{Criteria: []PlanCriterion{readsCalm}}, artifactRows()[:1])
@@ -458,8 +457,7 @@ func TestGateCriteriaLeavesAJudgementThePodNeverReachedUnsettled(t *testing.T) {
 func TestGateCriteriaFailedJudgementLeavesNoStaleRow(t *testing.T) {
 	ctx := context.Background()
 	for _, waived := range []bool{false, true} {
-		kube := newFakeKube()
-		r, _, store := newTestRunner(t, seedCriteriaPlan(t), kube, &fakeObjectStore{})
+		r, kube, _, store := soloRig(t, seedCriteriaPlan(t))
 		proofsWorker(t, r)
 		r.supervisor = testSupervisorModel((&fakeLiteLLM{content: "it reads calm"}).srv(t).URL)
 		seedBlindPlan(t, store, Plan{Criteria: []PlanCriterion{readsCalm}}, artifactRows()[:1])
@@ -604,7 +602,7 @@ func TestGateCriteriaFindsAHumanArtifactTooLargeForTheLine(t *testing.T) {
 // The judgement calls share the review's fan-out: at most four wait on
 // the gateway at once, and every one gets its verdict.
 func TestJudgeArtifactsCallsFourAtOnce(t *testing.T) {
-	r, _, store := newTestRunner(t, gateTask, newFakeKube(), &fakeObjectStore{})
+	r, _, _, store := soloRig(t, gateTask)
 	ll := &fakeLiteLLM{delay: 100 * time.Millisecond, content: `{"verdict":"met","reason":"calm"}`}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)
 	var p Plan
@@ -631,7 +629,7 @@ func TestJudgeArtifactsCallsFourAtOnce(t *testing.T) {
 // A call the gateway refused for the task's headroom while another ran
 // is made again alone, after the others, and gets its verdict.
 func TestJudgeArtifactsRetriesAHeadroomRefusalAlone(t *testing.T) {
-	r, _, store := newTestRunner(t, gateTask, newFakeKube(), &fakeObjectStore{})
+	r, _, _, store := soloRig(t, gateTask)
 	ll := &fakeLiteLLM{delay: 100 * time.Millisecond, content: `{"verdict":"met","reason":"calm"}`, status: http.StatusTooManyRequests,
 		decision: policy.RefusedBudget, crowded: true}
 	r.supervisor = testSupervisorModel(ll.srv(t).URL)

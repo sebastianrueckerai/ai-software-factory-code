@@ -4,22 +4,12 @@ import (
 	"context"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL), like TestPGStore.
 func TestPGStoreMessengers(t *testing.T) {
-	dsn := schematest.DSN(t, "messenger")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_conversations CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "messenger", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_conversations CASCADE`)
 
 	// a connect code: 22 base64url characters, bound to its login, one
 	// live code per login

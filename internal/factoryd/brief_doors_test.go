@@ -70,7 +70,7 @@ func plannerRig(t *testing.T, docs map[string]string) (*Runner, *fakeStore) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	r, _, store := newTestRunner(t, plan, newFakeKube(), &fakeObjectStore{})
+	r, _, _, store := soloRig(t, plan)
 	r.forgejo = &Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
 	r.completion.Forgejo = r.forgejo
 	pinned := fixtureVersion(t)
@@ -212,7 +212,7 @@ func TestEveryFilingDoorChecksTheBrief(t *testing.T) {
 		}},
 		{"agent escalate", BriefAsk, func(t *testing.T, b BriefText) (string, Task) {
 			task := Task{ID: "t-a", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: "sf/ai-software-factory-code", IssueNumber: 5}
-			r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+			r, _, _, _ := soloRig(t, task)
 			if _, err := r.AdmitAsk(ctx, task, AgentAsk{Kind: "question", Question: b.Title, Reason: b.Why}); err != nil {
 				return err.Error(), Task{}
 			}
@@ -627,7 +627,7 @@ func (f *lateFilings) FiledFor(ctx context.Context, repository string, issue int
 func TestANewSessionStartsTheTriesAnew(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: "sf/ai-software-factory-code", SHA: "abc123", BudgetEUR: 2,
 		Track: policy.TrackDirect}
-	r, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	r, _, _, _ := soloRig(t, task)
 	(&fakeWorkerEndpoint{status: http.StatusNoContent}).start(t, r)
 	for range BriefTries - 1 {
 		if _, err := r.AdmitAsk(context.Background(), task, AgentAsk{Question: title2100, Reason: acceptedBrief.Why}); err == nil {

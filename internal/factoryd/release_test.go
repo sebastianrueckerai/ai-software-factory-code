@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func TestHoldReason(t *testing.T) {
@@ -37,11 +36,7 @@ func TestGroupMerged(t *testing.T) {
 
 func TestPGStoreReleases(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_releases"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_releases", "")
 	checkReleaseRows(t, s)
 	checkFixesMergedSince(t, s)
 

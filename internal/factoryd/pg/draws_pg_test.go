@@ -10,22 +10,13 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // drawStore is an empty store with agent card id of budget eur on sf/r,
 // issue 9.
 func drawStore(t *testing.T, id string, eur float64) *PGStore {
 	t.Helper()
-	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "draws"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if _, err := s.DB().ExecContext(ctx, `TRUNCATE tasks, events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "draws", `TRUNCATE tasks, events CASCADE`)
 	drawCard(t, s, id, 9, eur)
 	return s
 }

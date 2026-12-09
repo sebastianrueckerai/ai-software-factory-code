@@ -2362,7 +2362,7 @@ func TestRollCommitEndsARetryByGivingItsRequestBackToTheFailedAttempt(t *testing
 
 // RollCommit refuses a task that is no roll.
 func TestRollCommitRefusesAnAgentTask(t *testing.T) {
-	runner, _, _ := newTestRunner(t, Task{ID: "t1", Source: "webhook", Status: "running", Repository: codeRepo, Track: "direct"}, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, Task{ID: "t1", Source: "webhook", Status: "running", Repository: codeRepo, Track: "direct"})
 	if _, err := execActivity(t, runner, ActivityRollCommit, "t1"); err == nil || !strings.Contains(err.Error(), "no roll task") {
 		t.Fatalf("err %v", err)
 	}
@@ -2371,8 +2371,8 @@ func TestRollCommitRefusesAnAgentTask(t *testing.T) {
 // A roll's model review makes no model call (the test runner's supervisor
 // endpoint fails the test on any call): the card reads the note.
 func TestModelReviewOfARollCallsNoModel(t *testing.T) {
-	runner, _, store := newTestRunner(t, Task{ID: "t-roll", Source: SourceRoll, Status: "in-review", Repository: codeRepo, Kind: "agent",
-		RequiredCapabilities: []string{"coder"}, Track: "direct"}, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, Task{ID: "t-roll", Source: SourceRoll, Status: "in-review", Repository: codeRepo, Kind: "agent",
+		RequiredCapabilities: []string{"coder"}, Track: "direct"})
 	var rv Review
 	out, err := execActivity(t, runner, ActivityModelReview, "t-roll", PullRequest{Number: 9}, "r1", GateResults{})
 	if err != nil || out.Get(&rv) != nil {
@@ -3234,8 +3234,7 @@ func TestRollRetryAnswerStartsAFreshRoll(t *testing.T) {
 // factoryd Deployment carrying it, available after Flux applied it,
 // confirms the rollout.
 func TestAwaitRolloutReadsTheDeploymentThroughTheKube(t *testing.T) {
-	kube := newFakeKube()
-	r, _, _ := newTestRunner(t, Task{ID: "t1", Status: "running", Kind: "agent", Repository: "sf/repo", PRNumber: 9, Source: SourceRoll, Track: "direct"}, kube, &fakeObjectStore{})
+	r, kube, _, _ := soloRig(t, Task{ID: "t1", Status: "running", Kind: "agent", Repository: "sf/repo", PRNumber: 9, Source: SourceRoll, Track: "direct"})
 	pinned := func(image, digest string) string { return registryHost + image + "@" + digest }
 	factorydAt := func(gateway string) string {
 		return "image: " + pinned("factory-gateway", gateway) + "\nworker: " + pinned("opencode-worker", digestOld) + "\nbase: " + pinned("sandbox-base", digestOld) +

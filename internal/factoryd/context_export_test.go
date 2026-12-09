@@ -9,7 +9,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // newContextSeed is one card on the test store: a person's coding card
@@ -18,14 +17,7 @@ import (
 func newContextSeed(t *testing.T, objective string) *FixtureExporter {
 	t.Helper()
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "ctxexport"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, events, chat_conversations, chat_messages CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "ctxexport", `TRUNCATE tasks, events, chat_conversations, chat_messages CASCADE`)
 	objects := &fakeObjectStore{}
 	tl := []byte(`{"step":"session_start","session":"s1","attempt":1}
 {"step":"checkin","decision":"message","detector":"repetition","trip":"60 tool calls without a file change","guidance":"Run bash check changed before you end the session.","record":{"moment":"session","session":"s1","parent_session":"s1","decision":"continue"}}

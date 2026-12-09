@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The Waker wakes the project agent's turn on the events the agent itself
@@ -67,11 +66,7 @@ func (f *fakeWakeStarter) recorded() []wakeCall {
 // autonomous project wake-proj of sf/wake with member sebastian.
 func newWakeRig(t *testing.T, projects map[string]policy.ProjectConfig) (*Waker, *PGStore, *fakeWakeStarter, *time.Time) {
 	t.Helper()
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "waker"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	t.Cleanup(func() { s.db.Close() })
+	s := pgStore(t, "waker", "")
 	for _, table := range []string{"events", "tasks", "cases", "chat_messages", "chat_conversations", "chat_watches", "chat_timers",
 		"chat_wake_cursor", "chat_wake_state", "chat_intake", "roadmap_pull"} {
 		if _, err := s.db.ExecContext(t.Context(), `TRUNCATE `+table+` CASCADE`); err != nil {

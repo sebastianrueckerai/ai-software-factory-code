@@ -15,8 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 const agentDiff = `diff --git a/slug.go b/slug.go
@@ -284,13 +282,8 @@ func TestRevertPassWritesDiffSizes(t *testing.T) {
 // SetDiffSize lands on the task row: the counts the pass counted, NULL
 // before the pass first saw the pull request.
 func TestPGStoreDiffSizes(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd", "")
 	if err := s.CreateTask(ctx, Task{ID: "t-diff", RiskClass: "standard", BudgetEUR: 1, Status: "done", Objective: "o", Repository: "sf/r", Track: "direct"}); err != nil {
 		t.Fatal(err)
 	}
@@ -381,16 +374,8 @@ func TestRevertPass(t *testing.T) {
 }
 
 func TestPGStoreRevertMarks(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, alerts CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, alerts CASCADE`)
 	mk := func(id, status, source string, pr int64, finishedAgo time.Duration) {
 		t.Helper()
 		if err := s.CreateTask(ctx, Task{ID: id, RiskClass: "standard", BudgetEUR: 1, Status: "queued", Objective: "o", Repository: "sf/r", Source: source, Track: "direct"}); err != nil {

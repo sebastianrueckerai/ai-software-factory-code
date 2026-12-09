@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 func TestCardAcceptance(t *testing.T) {
@@ -84,11 +83,7 @@ func TestFileRefusal(t *testing.T) {
 // an admitted, a finished, a person's card and a roll, which the bound
 // leaves out, count none.
 func TestCountQueue(t *testing.T) {
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_ready"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_ready", "")
 	if _, err := s.db.Exec(`TRUNCATE tasks CASCADE`); err != nil {
 		t.Fatal(err)
 	}

@@ -594,12 +594,8 @@ func TestRetryPressBeforeASessionEndsNoLaterWait(t *testing.T) {
 					waits = append(waits, w)
 					return nil
 				})
-			h.onChecks(ChecksResult{State: ChecksSuccess})
 			h.signalAfter(tc.press, SignalProviderRetry, TaskSignal{Author: "sebastian"})
-			h.signalAfter(5*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-			if final := h.run(t); final != "done" {
-				t.Fatalf("final = %q, want done", final)
-			}
+			h.mergedAfterChecks(t, 5*time.Hour)
 			if !sameTimes(ended, tc.ended) {
 				t.Fatalf("sessions ended at %v, want %v", ended, tc.ended)
 			}

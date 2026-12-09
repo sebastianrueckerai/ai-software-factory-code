@@ -5,17 +5,12 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // newCardThreadStore opens a store with the chat tables empty.
 func newCardThreadStore(t *testing.T) *PGStore {
 	t.Helper()
-	s, err := OpenStore(t.Context(), schematest.DSN(t, "factoryd_card_threads"))
-	if err != nil {
-		t.Fatalf("no database: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
+	s := pgStore(t, "factoryd_card_threads", "")
 	if _, err := s.db.Exec(`TRUNCATE chat_messages, chat_conversations, chat_seen, chat_poke_cursor, events, tasks CASCADE`); err != nil {
 		t.Fatal(err)
 	}

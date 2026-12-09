@@ -168,6 +168,27 @@ func TestPGStore(t *testing.T) {
 	}
 }
 
+// pgStore opens the store on GATEWAY_TEST_DATABASE_URL, closed when the
+// test ends, and runs reset on it first unless reset is empty.
+func pgStore(t *testing.T, reset string) *PGStore {
+	t.Helper()
+	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Fatal("GATEWAY_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
+	}
+	s, err := OpenStore(context.Background(), dsn)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	t.Cleanup(func() { s.db.Close() })
+	if reset != "" {
+		if _, err := s.db.ExecContext(context.Background(), reset); err != nil {
+			t.Fatalf("reset %q: %v", reset, err)
+		}
+	}
+	return s
+}
+
 // A settled stream books LiteLLM's cost from its final chunk, which prices
 // the cached tokens at the cache-read rate: on an alias of 0.30 in, 0.03
 // cache read and 1.50 out EUR per million, 140,000 prompt tokens, 131,600 of
@@ -175,20 +196,9 @@ func TestPGStore(t *testing.T) {
 // 0.03e-6 + 900 × 1.50e-6 = 0.00252 + 0.003948 + 0.00135 = 0.007818 EUR,
 // booked with the usage and the bytes sent upstream.
 func TestSettledStreamBooksItsUsage(t *testing.T) {
-	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Fatal("GATEWAY_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
-	}
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, audit, ledger, holds, policy_activations, policy_versions CASCADE;
-		INSERT INTO tasks (id, budget_eur, spent_eur, status, required_capabilities, repository, model_alias, track) VALUES ('t1', 10, 0, 'running', '["coder"]', 'sf/app', 'small', 'direct')`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, `TRUNCATE tasks, audit, ledger, holds, policy_activations, policy_versions CASCADE;
+		INSERT INTO tasks (id, budget_eur, spent_eur, status, required_capabilities, repository, model_alias, track) VALUES ('t1', 10, 0, 'running', '["coder"]', 'sf/app', 'small', 'direct')`)
 	if _, _, err := policy.Record(ctx, s.db, "abc", policy.Tree{Document: testPolicy(0, 20).Document}); err != nil {
 		t.Fatal(err)
 	}
@@ -218,23 +228,12 @@ func TestSettledStreamBooksItsUsage(t *testing.T) {
 // tokens there, below the minimum call: refused_premium_cap. Under a cap
 // of 1 EUR it fits.
 func TestPGPremiumHeadroom(t *testing.T) {
-	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Fatal("GATEWAY_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
-	}
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, audit, ledger, holds, policy_activations, policy_versions CASCADE;
+	s := pgStore(t, `TRUNCATE tasks, audit, ledger, holds, policy_activations, policy_versions CASCADE;
 		INSERT INTO tasks (id, budget_eur, spent_eur, status, required_capabilities, repository, model_alias, track) VALUES ('t1', 10, 0, 'running', '["chat"]', 'sf/app', '', 'direct');
 		INSERT INTO ledger (task_id, kind, ref, eur) VALUES ('t1', 'model', 'operator/premium', 0.03), ('t1', 'model', 'premium', 0.01), ('t1', 'model', 'operator/big', 5);
 		INSERT INTO ledger (task_id, day, kind, ref, eur) VALUES ('t1', (date_trunc('month', now() AT TIME ZONE 'UTC') - interval '1 day')::date, 'model', 'premium', 9);
-		INSERT INTO holds (task_id, kind, ref, eur, expires_at) VALUES ('t1', 'model', 'review/premium', 0.005, now() + interval '1 hour')`); err != nil {
-		t.Fatal(err)
-	}
+		INSERT INTO holds (task_id, kind, ref, eur, expires_at) VALUES ('t1', 'model', 'review/premium', 0.005, now() + interval '1 hour')`)
 	if e, err := policy.LedgerEnforced(ctx, s.db, time.Now()); err != nil || math.Abs(e.Premium-0.045) > 1e-9 {
 		t.Fatalf("premium spend this month = (%v, %v), want 0.045, the ledger's 0.04 with the premium hold", e.Premium, err)
 	}
@@ -255,21 +254,10 @@ func TestPGPremiumHeadroom(t *testing.T) {
 // the human behind the call (roadmap 41): the allowed call's and a
 // refusal's, and nobody for a task no row knows.
 func TestRowsCarryTheSessionAndTheAuthor(t *testing.T) {
-	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Fatal("GATEWAY_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
-	}
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, audit, ledger, holds, policy_activations, policy_versions CASCADE;
+	s := pgStore(t, `TRUNCATE tasks, audit, ledger, holds, policy_activations, policy_versions CASCADE;
 		INSERT INTO tasks (id, budget_eur, spent_eur, status, required_capabilities, repository, model_alias, author, track)
-		VALUES ('t1', 10, 0, 'running', '["coder"]', 'sf/app', 'small', 'alice', 'direct')`); err != nil {
-		t.Fatal(err)
-	}
+		VALUES ('t1', 10, 0, 'running', '["coder"]', 'sf/app', 'small', 'alice', 'direct')`)
 	if _, _, err := policy.Record(ctx, s.db, "abc", policy.Tree{Document: testPolicy(0, 20).Document}); err != nil {
 		t.Fatal(err)
 	}
@@ -303,19 +291,8 @@ func TestRowsCarryTheSessionAndTheAuthor(t *testing.T) {
 // skill once a row of it read the skill or had it handed out: another
 // session of the same task, another skill or another decision does not.
 func TestAuditRowsKeepTheSessionAndTheStep(t *testing.T) {
-	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Fatal("GATEWAY_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
-	}
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE audit`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, `TRUNCATE audit`)
 	for _, row := range []AuditRow{
 		{TaskID: "t1", Session: "s-1", Step: "coding", Tool: "escalate", Decision: DecisionSkillHanded, Reason: "escalate"},
 		{TaskID: "t1", Session: "s-1", Step: "coding", Tool: "manual", Decision: DecisionSkillRead, Reason: "debugging"},
@@ -345,19 +322,8 @@ func TestAuditRowsKeepTheSessionAndTheStep(t *testing.T) {
 // stands with its reset and words, small's ended with its class_resumed,
 // and premium has no row.
 func TestPGStoreFreezeStands(t *testing.T) {
-	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Fatal("GATEWAY_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
-	}
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE kind IN ('class_frozen', 'class_resumed')`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, `DELETE FROM events WHERE kind IN ('class_frozen', 'class_resumed')`)
 	for _, row := range []EventRow{
 		{Repository: "sf/app", Kind: "class_frozen", Detail: map[string]any{"class": "big", "reset": "2026-11-14T17:05:50Z", "words": "first"}},
 		{Repository: "sf/app", Kind: "class_frozen", Detail: map[string]any{"class": "small", "reset": "2026-11-14T18:00:00Z", "words": "small's"}},

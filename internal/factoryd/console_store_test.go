@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"maps"
 	"reflect"
 	"slices"
@@ -19,16 +18,8 @@ import (
 // filing's release lets the next attempt claim again. Requires a
 // disposable Postgres (FACTORYD_TEST_DATABASE_URL), like TestPGStore.
 func TestPGStoreHandoverClaim(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, intake_events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, intake_events CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-go", Kind: "human", Status: "waiting-human", Repository: "sf/r", BudgetEUR: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -49,16 +40,8 @@ func TestPGStoreHandoverClaim(t *testing.T) {
 
 // Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL), like TestPGStore.
 func TestPGStoreBoardTasks(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, cases, events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, cases, events CASCADE`)
 	for _, tk := range []Task{
 		{ID: "low", Priority: 0, Status: "queued", Track: "direct"},
 		{ID: "high", Priority: 3, Status: "running", Track: "direct"},
@@ -169,16 +152,8 @@ func TestPGStoreBoardTasks(t *testing.T) {
 // carry row's status as its chain word until the chain poller ends it.
 // Requires a disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestPGStoreChainLiveness(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, chain_runs CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, chain_runs CASCADE`)
 	for _, tk := range []Task{
 		{ID: "t-era", Status: "done", PRNumber: 11, Track: "direct"},
 		{ID: "t-green", Status: "done", PRNumber: 12, Track: "direct"},
@@ -265,14 +240,7 @@ func TestPGStoreChainLiveness(t *testing.T) {
 // disposable Postgres (FACTORYD_TEST_DATABASE_URL).
 func TestPGStoreBoardTasksOfRepository(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events CASCADE`)
 	for _, tk := range []Task{
 		{ID: "mine-low", Priority: 0, Status: "queued", Track: "direct"},
 		{ID: "mine-waits", Priority: 1, Status: "waiting-deps", IssueNumber: 4, Track: "direct"},
@@ -312,16 +280,8 @@ func TestPGStoreBoardTasksOfRepository(t *testing.T) {
 // 234): the newest first however low its priority; the open cards stay
 // most urgent first.
 func TestPGStoreBoardDoneOrder(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events CASCADE`)
 	for _, tk := range []Task{
 		{ID: "q0", Priority: 0, Status: "queued", Track: "direct"},
 		{ID: "q2", Priority: 2, Status: "queued", Track: "direct"},
@@ -384,14 +344,7 @@ func TestPGStoreBoardDoneOrder(t *testing.T) {
 // same. Requires FACTORYD_TEST_DATABASE_URL.
 func TestPGStoreDoneHoldsTheHumanLane(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events CASCADE`)
 	for _, tk := range []Task{
 		{ID: "built", Kind: "agent", Status: "done", Track: "direct"},
 		{ID: "answered", Kind: "human", Status: "done"},
@@ -452,14 +405,7 @@ func TestPGStoreDoneHoldsTheHumanLane(t *testing.T) {
 // Requires FACTORYD_TEST_DATABASE_URL.
 func TestPGStoreFinishedPages(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events CASCADE`)
 	base := time.Now().Add(-time.Hour).Truncate(time.Second)
 	minute := func(n int) *time.Time { at := base.Add(time.Duration(-n) * time.Minute); return &at }
 	week := base.AddDate(0, 0, -8)
@@ -543,14 +489,7 @@ func TestPGStoreFinishedPages(t *testing.T) {
 // stores NULL, which reads back as "".
 func TestPGStoreBriefAndAccent(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-s", Status: "running", BudgetEUR: 1, Repository: "sf/r", Kind: "agent", Track: "direct",
 		Why: "So the board loads.", Summary: "The cache drops entries.", BriefUnchecked: true, ChatFiled: true}); err != nil {
 		t.Fatal(err)
@@ -621,16 +560,8 @@ func TestPGStoreBriefAndAccent(t *testing.T) {
 // A task row carries when the work was asked for and the gate it is in;
 // alerts are raised by the machine and a human alert takes one verdict.
 func TestPGStoreGatesAndAlerts(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, sessions, intake_events, alerts CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, sessions, intake_events, alerts CASCADE`)
 	asked := time.Date(2026, 9, 28, 9, 0, 0, 0, time.UTC)
 	for _, tk := range []Task{
 		{ID: "issue", Status: "queued", Kind: "agent", CreatedAt: asked, Track: "direct"},
@@ -713,16 +644,8 @@ func TestPGStoreGatesAndAlerts(t *testing.T) {
 // The gate supervisor judges an open gate_bound alert once, its action
 // merged into the detail.
 func TestPGStoreResolveAlert(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE alerts`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE alerts`)
 	bound, err := s.InsertAlert(ctx, Alert{Kind: AlertGateBound, Source: "WaitChecks", TaskID: "t1", BoundS: 30, Detail: map[string]any{"attempt": 1}})
 	if err != nil {
 		t.Fatal(err)
@@ -754,16 +677,8 @@ func TestPGStoreResolveAlert(t *testing.T) {
 // CloseClearedCard writes the alert's verdict and the card's end, with why
 // it closed, together or not at all.
 func TestCloseClearedCardIsOneStep(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, alerts, events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, alerts, events CASCADE`)
 	state := func(id string, alert int64) (status string, verdict string) {
 		t.Helper()
 		if err := s.db.QueryRowContext(ctx, `SELECT t.status, coalesce(a.verdict, '') FROM tasks t, alerts a WHERE t.id = $1 AND a.id = $2`, id, alert).Scan(&status, &verdict); err != nil {
@@ -838,16 +753,8 @@ func TestCloseClearedCardIsOneStep(t *testing.T) {
 // and the face on the case's ask row together, or none of them: a case
 // that ended leaves the card, the case and the row as they were.
 func TestSetAskFaceIsOneStep(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, cases, events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, cases, events CASCADE`)
 	if err := s.CreateTask(ctx, Task{ID: "t-h", Kind: "human", Status: "waiting-human", Repository: "sf/r", IssueNumber: 1,
 		Objective: "SigNoz fires the alert\n\nthe body", Why: "It fires."}); err != nil {
 		t.Fatal(err)
@@ -891,14 +798,7 @@ func TestSetAskFaceIsOneStep(t *testing.T) {
 // newest queue_group_wait event; a card that holds a row reads 0.
 func TestPGStoreBoardTasksNameThePlanAHeldCardWaitsFor(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks, merge_queue, events CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks, merge_queue, events CASCADE`)
 	for n, id := range []string{"held", "queued", "other", "running", "merged"} {
 		gate, status := GateMergeQueue, "in-review"
 		switch id {

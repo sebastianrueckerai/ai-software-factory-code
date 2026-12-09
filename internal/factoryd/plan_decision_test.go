@@ -162,7 +162,7 @@ func TestTheAskTeachesTheDecisions(t *testing.T) {
 func TestFilePlanNamesTheGateItReached(t *testing.T) {
 	ctx := context.Background()
 	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort"}
-	runner, _, store := newTestRunner(t, plan, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, plan)
 	runner.cfg.Policy = func() policy.Version { return fixtureVersion(t) }
 	b, err := json.Marshal(testPlan())
 	if err != nil {
@@ -220,7 +220,7 @@ func TestIntakeKnowsADecidedConfirmation(t *testing.T) {
 func TestAReviseFixesNoSpec(t *testing.T) {
 	ctx := context.Background()
 	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort"}
-	runner, _, store := newTestRunner(t, plan, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, plan)
 	runner.cfg.Policy = func() policy.Version { return fixtureVersion(t) }
 	p := testPlan()
 	b, _ := json.Marshal(p)

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // questionPlan is testPlan with two open questions, of 3 and 2 choices.
@@ -117,7 +116,7 @@ func TestFilePlanBoundsAQuestion(t *testing.T) {
 	plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
 		SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
 		Objective: "Link shortener\n\nBuild a link shortener."}
-	runner, _, store := newTestRunner(t, plan, newFakeKube(), &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, plan)
 	v := fixtureVersion(t)
 	runner.cfg.Policy = func() policy.Version { return v }
 	ctx := context.Background()
@@ -142,11 +141,7 @@ func TestFilePlanBoundsAQuestion(t *testing.T) {
 // revisions are judged against.
 func TestPGStorePlanQuestions(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_plan_questions"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_plan_questions", "")
 	if err := s.CreateTask(ctx, Task{ID: "t-plan", Status: "waiting-human", Kind: "agent", Repository: "sf/r", BudgetEUR: 1, Track: "plan", IssueNumber: 20}); err != nil {
 		t.Fatal(err)
 	}
@@ -553,11 +548,7 @@ func TestRunPlanTakesTheAnswers(t *testing.T) {
 // none of it.
 func TestPGStoreAnswerPlanQuestions(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd_plan_answers"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s := pgStore(t, "factoryd_plan_answers", "")
 	for i, id := range []string{"t-plan", "t-plan-bad"} {
 		if err := s.CreateTask(ctx, Task{ID: id, Status: "waiting-human", Kind: "agent", Repository: "sf/r", BudgetEUR: 1, Track: "plan", IssueNumber: int64(20 + i)}); err != nil {
 			t.Fatal(err)

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -384,14 +383,7 @@ func postWebhookTo(in *Intake, eventType string, body []byte) int {
 // open or done, and any other issue, still hold it.
 func TestPGStoreRefileTakesTheRoadmapItemOver(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE tasks CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE tasks CASCADE`)
 	const repo = "sf/ai-software-factory-code"
 	card := func(id, status string, issue int64, item int, body string) Task {
 		return Task{ID: id, Status: status, Repository: repo, Kind: "agent", Source: "webhook", Track: "direct", RoadmapItem: item, IssueNumber: issue, Objective: body}
@@ -459,14 +451,7 @@ func TestPGStoreRefileTakesTheRoadmapItemOver(t *testing.T) {
 // second record of a reason changes nothing.
 func TestPGStoreIntakeRefusals(t *testing.T) {
 	ctx := context.Background()
-	s, err := OpenStore(ctx, schematest.DSN(t, "factoryd"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE intake_refusals`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `TRUNCATE intake_refusals`)
 	for _, r := range [][3]string{{"roadmap t-a", "first", "h1"}, {"roadmap t-b", "second", "h1"}, {"roadmap t-a", "again", "h2"}} {
 		if err := s.RecordRefusal(ctx, "sf/r", 5, r[0], r[1], r[2]); err != nil {
 			t.Fatal(err)

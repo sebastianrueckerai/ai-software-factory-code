@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
-
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -157,16 +155,8 @@ func TestListenerYAML(t *testing.T) {
 }
 
 func TestPGProjects(t *testing.T) {
-	dsn := schematest.DSN(t, "factoryd")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM projects WHERE name NOT IN ('ai-software-factory-code', 'ai-software-factory-infra')`); err != nil {
-		t.Fatal(err)
-	}
+	s := pgStore(t, "factoryd", `DELETE FROM projects WHERE name NOT IN ('ai-software-factory-code', 'ai-software-factory-infra')`)
 	var cols []string
 	rows, err := s.db.QueryContext(ctx, `SELECT column_name FROM information_schema.columns WHERE table_name = 'projects' ORDER BY column_name`)
 	if err != nil {

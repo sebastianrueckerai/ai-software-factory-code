@@ -267,12 +267,8 @@ func TestWorkflowNoRollIgnoresAStrayRollFolded(t *testing.T) {
 			return "", nil
 		})
 	h.onSessions(pushed("s1", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
 	h.signalAfter(time.Hour, SignalRollFolded, TaskSignal{Author: "factory-agent", PR: 9, Body: "roll c2c2c2c: worker folded in"})
-	h.signalAfter(2*time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, finals %v", final, h.finals)
-	}
+	h.mergedAfterChecks(t, 2*time.Hour)
 	if len(h.sessions) != 1 {
 		t.Fatalf("sessions = %+v, want the one", h.sessions)
 	}

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
 // The poke's messenger half (roadmap 145): a member's effective level
@@ -17,16 +16,8 @@ import (
 // project with messengers false writes none; a queued row's outbox row
 // follows the row's landing id.
 func TestPGStorePokeDeliveries(t *testing.T) {
-	dsn := schematest.DSN(t, "messenger-poke")
 	ctx := context.Background()
-	s, err := OpenStore(ctx, dsn)
-	if err != nil {
-		t.Fatalf("OpenStore: %v", err)
-	}
-	defer s.db.Close()
-	if _, err := s.db.ExecContext(ctx, `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_conversations, tasks, events CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	s := pgStore(t, "messenger-poke", `TRUNCATE messenger_codes, messenger_links, notify_levels, notify_deliveries, chat_messages, chat_conversations, tasks, events CASCADE`)
 	bind := func(login, venue, address string) {
 		t.Helper()
 		code, err := s.IssueMessengerCode(ctx, login)
