@@ -266,9 +266,12 @@ type Runner struct {
 	// Imager verifies a project image before a pod runs it
 	// (verifyProjectImage); set before the worker starts.
 	Imager *Imager
-	// Upstream copies what a branch's head adds to the build inputs into
-	// the store before its checks; nil copies nothing
+	// Upstream copies what a pull request's head adds to the build inputs
+	// into the store before its checks; nil copies nothing
 	Upstream *UpstreamPod
+	// copiedHeads are the "repository@head" the upstream pass handled
+	// (CopyUpstreamHeads); only that pass reads and writes it.
+	copiedHeads map[string]bool
 	// Config reads the configuration tree at a commit: the agentdoc pass
 	// hands its pod the tree in force.
 	Config ConfigSource

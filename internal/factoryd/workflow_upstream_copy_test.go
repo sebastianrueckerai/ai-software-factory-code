@@ -14,7 +14,10 @@ import (
 
 const lostLine = "docker.io/library/golang:1.26.11@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
+// onCopy pins the run at versionUpstreamCopy, the last version whose card
+// copies its own heads, and records each head it copies.
 func (h *workflowHarness) onCopy(findings []string, err error) *[]string {
+	h.env.OnGetVersion("upstream-copy", workflow.DefaultVersion, versionUpstreamPass).Return(versionUpstreamCopy)
 	var heads []string
 	h.env.OnActivity(ActivityCopyUpstreamImages, mock.Anything, "t1", mock.Anything).Return(
 		func(ctx context.Context, taskID, sha string) ([]string, error) {
@@ -99,19 +102,24 @@ func TestWorkflowFailsTheAttemptWhenTheCopyErrors(t *testing.T) {
 	}
 }
 
-// A run from before the change id copies nothing.
-func TestWorkflowBeforeUpstreamCopyOpensWithoutCopying(t *testing.T) {
-	h := newWorkflowHarness(t)
-	h.env.OnGetVersion("upstream-copy", workflow.DefaultVersion, versionUpstreamCopy).Return(workflow.DefaultVersion)
-	order := h.activityOrder()
-	var steps []string
-	h.onVerify(&steps, []SessionResult{pushed("s1", "c1")})
-	h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q", final)
-	}
-	if slices.Contains(*order, ActivityCopyUpstreamImages) || !slices.Contains(*order, ActivityOpenPullRequest) {
-		t.Errorf("order %v: want OpenPullRequest and no copy", *order)
+// A run from before the change id, and a run at the upstream pass, make no
+// copy call: the pass copies each open pull request's head.
+func TestWorkflowOutsideUpstreamCopyOpensWithoutCopying(t *testing.T) {
+	for name, v := range map[string]workflow.Version{"before": workflow.DefaultVersion, "the pass": versionUpstreamPass} {
+		t.Run(name, func(t *testing.T) {
+			h := newWorkflowHarness(t)
+			h.env.OnGetVersion("upstream-copy", workflow.DefaultVersion, versionUpstreamPass).Return(v)
+			order := h.activityOrder()
+			var steps []string
+			h.onVerify(&steps, []SessionResult{pushed("s1", "c1")})
+			h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
+			if final := h.run(t); final != "done" {
+				t.Fatalf("final = %q", final)
+			}
+			if slices.Contains(*order, ActivityCopyUpstreamImages) || !slices.Contains(*order, ActivityOpenPullRequest) {
+				t.Errorf("order %v: want OpenPullRequest and no copy", *order)
+			}
+		})
 	}
 }
 

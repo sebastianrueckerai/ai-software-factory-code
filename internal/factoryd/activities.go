@@ -2359,15 +2359,10 @@ const (
 	upstreamFilesPath  = "upstream-files.txt"
 )
 
-// CopyUpstreamImages copies into the store what the task's branch head adds
-// to the factory's build inputs, before the pull request's checks read the
-// store: every kind of line of both lists and the Go module and npm
-// tarballs. The copy pod runs main's two scripts over the head's files; its
-// findings are the lines it could not copy. A head without
-// upstream-images.txt, or whose files equal its base's, copies nothing, and
-// one that lacks another of the files gets a finding naming it. Without a
-// copier it does nothing. Its name stays from when it copied the image lines
-// alone: running workflows replay it by that name.
+// CopyUpstreamImages copies what a card's head adds to the build inputs, for
+// a run from before the upstream pass (versionUpstreamCopy): the head is on
+// the fork, or on the repository for a pull request card (wipCommitOfPR),
+// and its base is the card's.
 func (r *Runner) CopyUpstreamImages(ctx context.Context, taskID, commit string) ([]string, error) {
 	if r.Upstream == nil {
 		return nil, nil
@@ -2376,51 +2371,133 @@ func (r *Runner) CopyUpstreamImages(ctx context.Context, taskID, commit string) 
 	if err != nil {
 		return nil, err
 	}
-	base := t.SHA
-	if base == "" {
-		if base, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase); err != nil {
-			return nil, err
-		}
-	}
-	// a pull request's head is on its base repository (wipCommitOfPR)
 	holder := r.forgejo.Fork(repo)
 	if t.PRNumber != 0 {
 		holder = repo
+	}
+	findings, _, err := r.copyUpstreamHead(ctx, repo, holder, t.SHA, commit)
+	return findings, err
+}
+
+// upstreamStatusContext is the commit status that names each line of a
+// pull request's head the copy cannot make.
+const upstreamStatusContext = "factory/upstream"
+
+// CopyUpstreamHeads copies into the store what the head of each open pull
+// request of each project repository adds to the build inputs, before its
+// checks read the store. Each copy posts the status factory/upstream on the
+// head: success when it made every line, failure naming the lines it could
+// not make. The last copy's status stands, so a copy after a restart clears
+// an earlier failure. A head with nothing to copy gets no status, as the
+// checks gate reads whatever statuses a head carries and requires none by
+// name. A head whose copy errors is tried again at the next pass.
+func (r *Runner) CopyUpstreamHeads(ctx context.Context) error {
+	if r.Upstream == nil {
+		return nil
+	}
+	// shortcut: the handled heads live in memory, so a restart looks at
+	// every open head again.
+	if r.copiedHeads == nil {
+		r.copiedHeads = map[string]bool{}
+	}
+	open := map[string]bool{}
+	var errs []error
+	for name, p := range r.cfg.Policy().Tree.Projects {
+		repo, err := SplitRepo(p.Repository)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("project %s: %w", name, err))
+			continue
+		}
+		prs, err := r.forgejo.OpenPullRequests(ctx, repo.Owner, repo.Name)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("project %s: %w", name, err))
+			continue
+		}
+		for _, pr := range prs {
+			key := p.Repository + "@" + pr.HeadSHA
+			open[key] = true
+			if r.copiedHeads[key] {
+				continue
+			}
+			if err := r.copyPullRequestHead(ctx, repo, pr); err != nil {
+				errs = append(errs, fmt.Errorf("%s#%d: %w", p.Repository, pr.Number, err))
+				continue
+			}
+			r.copiedHeads[key] = true
+		}
+	}
+	for key := range r.copiedHeads {
+		if !open[key] {
+			delete(r.copiedHeads, key)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// copyPullRequestHead copies what pr's head adds over its merge base and
+// posts the copy's status. A pull request's head is on its base
+// repository.
+func (r *Runner) copyPullRequestHead(ctx context.Context, repo Repo, pr PullRequestRef) error {
+	findings, copied, err := r.copyUpstreamHead(ctx, repo, repo, pr.MergeBase, pr.HeadSHA)
+	if err != nil || !copied {
+		return err
+	}
+	status := CommitStatus{State: "success", Context: upstreamStatusContext, Description: "the store holds every new line"}
+	if len(findings) > 0 {
+		status = CommitStatus{State: "failure", Context: upstreamStatusContext, Description: strings.Join(findings, "; ")}
+	}
+	return r.forgejo.CreateCommitStatus(ctx, repo.Owner, repo.Name, pr.HeadSHA, status)
+}
+
+// copyUpstreamHead copies into the store what head, read on holder, adds
+// to the factory's build inputs over base on repo (main's head when base
+// is ""): every kind of line of both lists and the Go module and npm
+// tarballs. The copy pod runs main's two scripts over the head's files;
+// its findings are the lines it could not copy. A head without
+// upstream-images.txt, or whose files equal its base's, copies nothing
+// (copied false), and one that lacks another of the files gets a finding
+// naming it.
+func (r *Runner) copyUpstreamHead(ctx context.Context, repo, holder Repo, base, head string) (findings []string, copied bool, err error) {
+	if base == "" {
+		if base, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, prBase); err != nil {
+			return nil, false, err
+		}
 	}
 	files := map[string][]byte{}
 	var lacks []string
 	changed := false
 	for _, p := range upstreamHeadFiles {
-		head, err := r.forgejo.FileAt(ctx, holder.Owner, holder.Name, commit, p)
+		now, err := r.forgejo.FileAt(ctx, holder.Owner, holder.Name, head, p)
 		if errors.Is(err, ErrNotFound) {
 			if p == upstreamImagesPath {
-				return nil, nil
+				return nil, false, nil
 			}
 			lacks = append(lacks, p)
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		was, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, base, p)
 		if err != nil && !errors.Is(err, ErrNotFound) {
-			return nil, err
+			return nil, false, err
 		}
-		changed = changed || !bytes.Equal(was, head)
-		files[p] = head
+		changed = changed || !bytes.Equal(was, now)
+		files[p] = now
 	}
 	if len(lacks) > 0 {
-		return []string{"the head holds no " + strings.Join(lacks, ", ") + ", which the copy reads: nothing was copied"}, nil
+		return []string{"the head holds no " + strings.Join(lacks, ", ") + ", which the copy reads: nothing was copied"}, true, nil
 	}
 	if !changed {
-		return nil, nil
+		return nil, false, nil
 	}
 	for _, p := range upstreamScripts {
 		if files[p], err = r.forgejo.FileAt(ctx, repo.Owner, repo.Name, prBase, p); err != nil {
-			return nil, fmt.Errorf("main's %s: %w", p, err)
+			return nil, false, fmt.Errorf("main's %s: %w", p, err)
 		}
 	}
-	return r.Upstream.Copy(ctx, files)
+	findings, err = r.Upstream.Copy(ctx, files)
+	return findings, err == nil, err
 }
 
 // refuseWorkflowDirChange returns a terminal error when any workflow

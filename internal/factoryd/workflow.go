@@ -706,7 +706,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.caseQueue = workflow.GetVersion(ctx, "case-queue", workflow.DefaultVersion, versionCaseQueue)
 	run.queueWaits = workflow.GetVersion(ctx, "queue-waits", workflow.DefaultVersion, versionQueueWaits)
 	run.checksWait = workflow.GetVersion(ctx, "checks-wait", workflow.DefaultVersion, versionChecksWait)
-	run.upstreamCopy = workflow.GetVersion(ctx, "upstream-copy", workflow.DefaultVersion, versionUpstreamCopy)
+	run.upstreamCopy = workflow.GetVersion(ctx, "upstream-copy", workflow.DefaultVersion, versionUpstreamPass)
 	workflow.GetVersion(ctx, "checkin-judgment", versionCheckinJudgment, versionCheckinJudgment)
 	run.surge = workflow.GetVersion(ctx, "surge-resume", workflow.DefaultVersion, versionSurgeResume)
 	run.wipStart = workflow.GetVersion(ctx, "wip-start", workflow.DefaultVersion, versionWipStart)
@@ -861,6 +861,10 @@ const (
 	// card as a finding and the run goes on. A run from before copies
 	// nothing.
 	versionUpstreamCopy workflow.Version = 1
+	// versionUpstreamPass (change id "upstream-copy"): the upstream pass
+	// (CopyUpstreamHeads) copies the head of every open pull request, so
+	// the run makes no copy call.
+	versionUpstreamPass workflow.Version = 2
 	// versionCheckinJudgment (change id "checkin-judgment"): the check-in
 	// moments of a session pay from the project's chat task, the judgment
 	// budget, and no card stops for its own check-in share. Its minimum is
@@ -4373,11 +4377,11 @@ func (t *taskRun) sessionOptions(remaining time.Duration) workflow.ActivityOptio
 // copyUpstreamTimeout is how long one copy of the build inputs may run.
 const copyUpstreamTimeout = 30 * time.Minute
 
-// copyUpstream copies what commit adds to the build inputs into the store
-// (versionUpstreamCopy); a line the copy cannot make is the card's finding,
-// and the run goes on.
+// copyUpstream copies what commit adds to the build inputs into the store,
+// at versionUpstreamCopy alone; a line the copy cannot make is the card's
+// finding, and the run goes on.
 func (t *taskRun) copyUpstream(commit string) error {
-	if t.upstreamCopy < versionUpstreamCopy || slices.Contains(t.copiedHeads, commit) {
+	if t.upstreamCopy != versionUpstreamCopy || slices.Contains(t.copiedHeads, commit) {
 		return nil
 	}
 	ctx := workflow.WithActivityOptions(t.ctx, workflow.ActivityOptions{

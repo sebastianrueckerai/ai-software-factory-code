@@ -128,19 +128,24 @@ images and Cilium's from the store too, by digest or by that tag, and
 `pr.yml` writes the job token as buildctl's login, and the build runner's
 egress policy admits the edge gateway (entity `ingress`, 443), where
 buildctl fetches the VM's registry tokens. The store gets a pull
-request's new inputs before its checks: for each head a card pushes whose
-lists, `go.mod`, `go.sum` or plugin package files differ from its base's,
-factoryd runs a one-shot pod (`internal/factoryd/upstream_pod.go`) that
+request's new inputs before its checks: a pass every minute reads the
+open pull requests of each project repository, a card's and a human's
+alike, and for each new head whose lists, `go.mod`, `go.sum` or plugin
+package files differ from its merge base's, factoryd runs a one-shot pod (`internal/factoryd/upstream_pod.go`) that
 runs main's `scripts/upstream-copy` and `scripts/upstream-files`, as main
 holds them, over the head's files in the CI runner image at the digest
 factoryd pins. The pod runs no file of the head and no code of a
 dependency (`go mod download` on the local toolchain, `npm ci
 --ignore-scripts`); it holds a package token of org `upstream` minted for
 the run and revoked after it, and reaches only the upstreams of a fixed
-list in code and the store through the edge gateway. Each line it cannot
-copy is a finding on the card with what the script printed, such as
-`its URL does not serve the pinned sha256 <sum>`, and a line whose host
-the list lacks is a finding that names the host. `pr.yml`'s `changes`
+list in code and the store through the edge gateway. Each copy posts the
+commit status `factory/upstream` on the head: success when it made every
+line, failure naming each line it could not copy with what the script
+printed, such as `its URL does not serve the pinned sha256 <sum>`, or with
+the host the list lacks. The last copy's status stands, so a copy after a
+restart of factoryd clears an earlier failure. A head with nothing to copy
+gets no status. The checks gate and a human read that status as they read
+the CI's. `pr.yml`'s `changes`
 job then runs `.forgejo/store-holds.sh` before image-build's VM is made:
 it waits while the copy of an open pull request's new head runs, at most
 30 minutes, and fails naming each input the changed Dockerfiles read and
