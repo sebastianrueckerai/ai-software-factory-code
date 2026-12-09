@@ -115,11 +115,12 @@ const (
 // after the store changed either: detail {"status", "gate"}.
 const EventTaskStatus = "task_status"
 
-// EventSessionSaid is the agent's text between its tool calls in a
-// running session: published on the bus for the drawer's Chat, never
-// stored, as the session's transcript is its record. Detail {"session",
-// "text"}.
-const EventSessionSaid = "session_said"
+// EventSessionStep is one event of a running session, a tool call's
+// start and the reasoning so far of a model call in flight among them:
+// published on the bus for the drawer's Session tab, never stored, as the
+// session's transcript is its record. Detail {"session", "step"}, step
+// the harness.Event.
+const EventSessionStep = "session_step"
 
 // EventQuestionAsked is factoryd's record of an escalation, the question
 // question_answered answers: detail {"question", "comment", "source",

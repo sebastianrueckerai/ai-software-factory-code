@@ -59,8 +59,8 @@ type RunnerConfig struct {
 	AnswerTokens         int
 	HeadroomTokens       int
 	ChecksPoll           time.Duration
-	// Bus receives a session_said event for each model call's text, for
-	// the drawer's Chat; nil publishes none.
+	// Bus receives a session_step event for each event of a running
+	// session, for the drawer's Session tab; nil publishes none.
 	Bus *EventBus
 	// Supervisor is the session supervisor's configuration; its agent
 	// time, call count and progress detector come from the policy.
@@ -1435,12 +1435,17 @@ func (r *Runner) runSession(ctx context.Context, t Task, ns string, s sessionSpe
 			log.Printf("task %s: dropped a supervisor event from the worker", t.ID)
 			return nil, false
 		}
-		if err := recorder.Record(ctx, *env.Event); err != nil {
+		// a step goes out, scrubbed, once the transcript holds it, which the
+		// tab then reads; the reasoning so far goes to the bus alone
+		kept, err := recorder.Record(ctx, *env.Event)
+		if err != nil {
 			log.Printf("task %s: record event: %v", t.ID, err)
+		} else if r.cfg.Bus != nil {
+			r.cfg.Bus.Publish(Event{At: kept.Time, Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventSessionStep,
+				Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"session": s.id, "step": kept}})
 		}
-		if text, _ := env.Event.Detail["text"].(string); env.Event.Kind == harness.EventModelCall && text != "" && r.cfg.Bus != nil {
-			r.cfg.Bus.Publish(Event{At: env.Event.Time, Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: EventSessionSaid,
-				Actor: FactoryDecider, Via: ViaFactoryd, Detail: map[string]any{"session": s.id, "text": text}})
+		if env.Event.Kind == harness.EventThinking {
+			return nil, false
 		}
 		switch env.Event.Kind {
 		case harness.EventPushed:
@@ -2755,7 +2760,7 @@ func (r *Runner) recordDecision(ctx context.Context, t Task, s sessionSpec, reco
 		detail["moment"] = ck.Record.Moment
 		detail["parent_session"] = ck.Record.ParentSession
 	}
-	if err := recorder.Record(ctx, harness.Event{Time: time.Now(), Kind: harness.EventSupervisor, Detail: detail}); err != nil {
+	if _, err := recorder.Record(ctx, harness.Event{Time: time.Now(), Kind: harness.EventSupervisor, Detail: detail}); err != nil {
 		log.Printf("task %s: record check-in decision: %v", t.ID, err)
 	}
 	if !ride && (ck != nil || trip.decided != nil) {

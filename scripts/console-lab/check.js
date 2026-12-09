@@ -1157,6 +1157,42 @@ async function text(page) {
           if (await d.isVisible()) fails.push("drawer: Escape does not close it");
         }
       }
+      // the Session tab of a running session: its older steps fold one row per 20, its newest
+      // stay open, and the now line says what the session does, from the stream: the model
+      // thinking since its newest step, then a call in flight, then the reasoning so far
+      const sp = await open(browser, { width: 1440, height: 900 });
+      await sp.page.goto(base + "/#card=" + drawer, { waitUntil: "load" });
+      await sp.page.locator("#session-log").waitFor({ timeout: 8000 }).catch(() => fails.push("session: the tab shows no log"));
+      await sp.page.waitForTimeout(1200);
+      const tab = await sp.page.evaluate(() => {
+        const log = document.getElementById("session-log"), now = document.querySelector("#drawer .now .thinking");
+        if (!log) return { folds: [], open: 0, reasoning: "", read: "", now: "" };
+        return { folds: Array.from(log.querySelectorAll(":scope > details.calls > summary")).map((s) => s.textContent),
+          open: Array.from(log.children).filter((c) => !c.matches("details.calls")).length,
+          reasoning: (log.querySelector(":scope > .msg.agent:last-of-type .tfold") || {}).textContent || "",
+          read: (log.querySelector(":scope > details.tool summary") || {}).textContent || "", now: now ? now.textContent : "" };
+      });
+      if (JSON.stringify(tab.folds) !== JSON.stringify(["steps 1 to 20"])) fails.push("session: the folds read " + JSON.stringify(tab.folds) + ", want steps 1 to 20");
+      if (tab.open !== 28) fails.push("session: " + tab.open + " rows open, want the newest 28 (47 steps and a steer, less 20 folded)");
+      if (!tab.reasoning.startsWith("Both tests pass.")) fails.push("session: the newest call's reasoning reads " + JSON.stringify(tab.reasoning));
+      if (!/^🔧 (read|grep) · /.test(tab.read)) fails.push("session: a tool row reads " + JSON.stringify(tab.read));
+      if (!/^thinking ([3-9]|\d\d) min \d+ s, 116k tokens in context$/.test(tab.now)) fails.push("session: the now line reads " + JSON.stringify(tab.now));
+      await sp.page.screenshot({ path: path.join(labDir, "session-tab-thinking.png") });
+      const step = (ev) => sp.page.evaluate(async ([u, ev]) => { await fetch(u, { method: "POST", body: JSON.stringify(ev) }); },
+        [base + "/lab/session-step?session=s-2&task=" + encodeURIComponent(drawer), ev]);
+      await step({ kind: "tool_running", detail: { call_id: "c-live", tool: "read",
+        args: { filePath: "/workspace/repo/internal/console/chat.go", offset: 380, limit: 241 } } });
+      await sp.page.waitForTimeout(800);
+      const reading = await sp.page.locator("#drawer .now .thinking").textContent();
+      if (reading !== "reading internal/console/chat.go 380-620") fails.push("session: a call in flight reads " + JSON.stringify(reading));
+      await step({ kind: "thinking", detail: { text: "chat.go keeps the thread's turn.\nThe scrollbar sits in console.css." } });
+      await sp.page.waitForTimeout(800);
+      await sp.page.locator("#drawer .now [data-think]").click().catch(() => fails.push("session: the reasoning so far has no chevron"));
+      const fold = await sp.page.locator("#drawer .now .tfold").textContent();
+      if (!fold.includes("The scrollbar sits in console.css.")) fails.push("session: the reasoning so far reads " + JSON.stringify(fold));
+      await sp.page.screenshot({ path: path.join(labDir, "session-tab-live.png") });
+      if (sp.errors.length) fails.push("session: " + sp.errors.join("; "));
+      await sp.ctx.close();
       // the columns never scroll themselves (item 0a of roadmap 236): a column's body
       // scrolls down, only when its cards overflow, and never sideways
       const scroll = await p.page.evaluate(() => Array.from(document.querySelectorAll("#board .column")).map((c) => {

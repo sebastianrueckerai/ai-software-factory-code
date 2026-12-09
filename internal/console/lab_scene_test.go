@@ -370,7 +370,7 @@ func TestLabSceneWakesEmptyBoard(t *testing.T) {
 		}
 		if slices.Contains(got, "event: board") ||
 			slices.Contains(got, "event: event") && json.Unmarshal([]byte(strings.TrimPrefix(got[len(got)-1], "data: ")), &e) == nil &&
-				e.TaskID == "" && e.Kind != factoryd.EventSessionSaid && e.Kind != factoryd.EventDocWritten {
+				e.TaskID == "" && e.Kind != factoryd.EventSessionStep && e.Kind != factoryd.EventDocWritten {
 			return
 		}
 	}

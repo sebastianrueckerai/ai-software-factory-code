@@ -23,6 +23,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -656,8 +657,8 @@ func TestStreamFollowsReadOnly(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("bob, who reads the code project = %d, want 200", resp.StatusCode)
 	}
-	r.events.bus.Publish(factoryd.Event{Repository: "sf/code", TaskID: "t-c", Kind: factoryd.EventSessionSaid, Actor: factoryd.FactoryDecider,
-		Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "text": "the agent's text"}})
+	r.events.bus.Publish(factoryd.Event{Repository: "sf/code", TaskID: "t-c", Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
+		Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "the agent's reasoning"}}}})
 	row(factoryd.EventCardSteered, map[string]any{"text": "a writer's steer"})
 	for got := skipPings(t, br); !slices.Equal(got, []string{"event: board", "data:"}); got = skipPings(t, br) {
 		if len(got) == 0 || got[0] != "event: counters" {
@@ -748,8 +749,8 @@ func TestStreamSendsAWriterNoBoardAfterEvents(t *testing.T) {
 	r.tasks.set("", running)
 	moved()
 	time.Sleep(200 * time.Millisecond)
-	r.events.bus.Publish(factoryd.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventSessionSaid, Actor: factoryd.FactoryDecider,
-		Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "text": "the sentinel"}})
+	r.events.bus.Publish(factoryd.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
+		Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "the sentinel"}}}})
 	for range 5 {
 		got := nextMessage(t, br)
 		if len(got) == 2 && strings.Contains(got[1], "the sentinel") {
@@ -773,10 +774,10 @@ func TestStreamHeartbeatReadsTheBoard(t *testing.T) {
 		CreatedAt: time.Now().Add(-5 * time.Minute)}
 	r.tasks.set("", running)
 	_, br := streamOf(t, r, "")
-	r.events.bus.Publish(factoryd.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventSessionSaid, Actor: factoryd.FactoryDecider,
-		Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "text": "Reading."}})
+	r.events.bus.Publish(factoryd.Event{Repository: "sf/code", TaskID: "t-run", Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
+		Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "Reading."}}}})
 	if got := nextMessage(t, br); len(got) != 2 || got[0] != "event: event" {
-		t.Fatalf("first %q, want the agent's text", got)
+		t.Fatalf("first %q, want the session's step", got)
 	}
 	for _, want := range []string{"event: ping", "event: counters"} {
 		if got := nextMessage(t, br); len(got) == 0 || got[0] != want {
@@ -860,18 +861,35 @@ func TestStreamKeepsOutOfOrderLiveEvents(t *testing.T) {
 	}
 }
 
-// A live-only event (the agent's text, no row) goes out without an id, so
+// A live-only event (a session's step, no row) goes out without an id, so
 // the browser's Last-Event-ID stays the last row's, also after a replay.
+// Its detail is what the Session tab reads: a call's start its now line,
+// the reasoning so far its text, a model call the tokens of its context,
+// any other step its kind alone. The bus carries a step as the transcript
+// keeps it, its numbers JSON numbers.
 func TestStreamSendsALiveOnlyEvent(t *testing.T) {
 	r := newRig(t)
 	r.events.Record(context.Background(), factoryd.Event{Repository: "sf/code", TaskID: "t-x", Kind: factoryd.EventCardRetried, Actor: "alice", Via: factoryd.ViaButton, At: at})
 	_, br := streamOf(t, r, "1")
-	r.events.bus.Publish(factoryd.Event{Repository: "sf/code", TaskID: "t-x", IssueNumber: 4, Kind: factoryd.EventSessionSaid, Actor: factoryd.FactoryDecider,
-		Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "text": "Reading the store."}})
-	want := []string{"event: event", `data: {"id":0,"at":"2026-10-11T09:30:00Z","repository":"sf/code","task_id":"t-x","issue_number":4,` +
-		`"kind":"session_said","actor":"factoryd","via":"factoryd","detail":{"session":"s-1","text":"Reading the store."}}`}
-	if got := nextMessage(t, br); !slices.Equal(got, want) {
-		t.Fatalf("message = %q, want %q", got, want)
+	for _, c := range []struct {
+		step   harness.Event
+		detail string
+	}{
+		{harness.Event{Kind: harness.EventToolRunning, Detail: map[string]any{"tool": "read", "call_id": "c1",
+			"args": map[string]any{"filePath": "/workspace/repo/internal/console/chat.go", "offset": json.Number("380"), "limit": json.Number("241")}}},
+			`{"kind":"tool_running","now":"reading internal/console/chat.go 380-620","session":"s-1"}`},
+		{harness.Event{Kind: harness.EventThinking, Detail: map[string]any{"text": "The store first."}}, `{"kind":"thinking","session":"s-1","text":"The store first."}`},
+		{harness.Event{Kind: harness.EventModelCall, Detail: map[string]any{"text": "Reading the store.", "tokens": map[string]any{"total": json.Number("116000"), "output": json.Number("400")}}},
+			`{"kind":"model_call","session":"s-1","tokens":116000}`},
+		{harness.Event{Kind: harness.EventCommand, Detail: map[string]any{"command": "go test ./...", "output": "ok"}}, `{"kind":"command","session":"s-1"}`},
+	} {
+		r.events.bus.Publish(factoryd.Event{Repository: "sf/code", TaskID: "t-x", IssueNumber: 4, Kind: factoryd.EventSessionStep, Actor: factoryd.FactoryDecider,
+			Via: factoryd.ViaFactoryd, At: at, Detail: map[string]any{"session": "s-1", "step": c.step}})
+		want := []string{"event: event", `data: {"id":0,"at":"2026-10-11T09:30:00Z","repository":"sf/code","task_id":"t-x","issue_number":4,` +
+			`"kind":"session_step","actor":"factoryd","via":"factoryd","detail":` + c.detail + `}`}
+		if got := nextMessage(t, br); !slices.Equal(got, want) {
+			t.Fatalf("message = %q, want %q", got, want)
+		}
 	}
 }
 
@@ -1107,7 +1125,7 @@ function el(props) {
     classList: {contains: function () { return false; }}, appendChild: function (c) { this.children.push(c); return c; }};
   return Object.assign(e, props);
 }
-var counts = [el(), el(), el()], log = el({dataset: {task: "t-run", session: "s-2"}});
+var counts = [el(), el(), el()], log = el({dataset: {task: "t-run", session: "s-2", last: "4"}});
 log.querySelector = function (sel) {
   return log.children.some(function (c) { return sel === "[data-key=\"" + c.dataset.key + "\"]"; }) ? {} : null;
 };
@@ -1193,13 +1211,15 @@ out.timers = timers;
 es.on.counters({data: JSON.stringify({status: "\n<strong class=\"pname\">code</strong>\n", counts: ["2", "0", "1"]})});
 out.status = byID["status-line"].innerHTML;
 out.counts = counts.map(function (c) { return c.innerHTML; });
-var text = {id: 0, at: "2026-10-11T10:05:00.25Z", task_id: "t-run", kind: "session_said", actor: "factoryd", detail: {session: "s-2", text: "Tests pass."}};
+var text = {id: 0, at: "2026-10-11T10:05:00.25Z", task_id: "t-run", kind: "session_step", actor: "factoryd", detail: {session: "s-2", kind: "model_call", tokens: 1200}};
+requests = [];
 event(text);
-event(text);
+event({id: 0, at: "2026-10-11T10:05:01Z", task_id: "t-run", kind: "session_step", actor: "factoryd", detail: {session: "s-2", kind: "thinking", text: "The tests next."}});
+out.fetched = requests.slice();
 requests = [];
 event({id: 7, at: "2026-10-11T10:06:00Z", task_id: "t-run", kind: "card_steered", actor: "sebastian", detail: {text: "Merge it."}});
 await settle();
-event({id: 0, at: "2026-10-11T10:07:00Z", task_id: "t-run", kind: "session_said", actor: "factoryd", detail: {session: "s-3", text: "Again."}});
+event({id: 0, at: "2026-10-11T10:07:00Z", task_id: "t-run", kind: "session_step", actor: "factoryd", detail: {session: "s-3", kind: "model_call"}});
 await settle();
 event({id: 8, at: "2026-10-11T10:08:00Z", task_id: "t-run", kind: "task_status", actor: "factoryd", detail: {status: "in-review"}});
 await settle();
@@ -1389,13 +1409,13 @@ console.log(JSON.stringify(out));
 	cmd.Env = append(os.Environ(), "TZ=Europe/Berlin")
 	got, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("node: %v", err)
+		t.Fatalf("node: %v %s", err, err.(*exec.ExitError).Stderr)
 	}
 	want := `{"url":"/projects/code/events/stream?project=code","opened":[],"reconnected":["GET /board?project=code","GET /cards/t-run/drawer?tab=chat"],"timers":0,` +
-		`"status":"\n<strong class=\"pname\">code</strong>\n","counts":["2","0","1"],` +
+		`"status":"\n<strong class=\"pname\">code</strong>\n","counts":["2","0","1"],"fetched":["fetch /cards/t-run/drawer?tab=chat&after=4&session=s-2"],` +
 		`"after":["GET /board?project=code","GET /cards/t-run/drawer?tab=chat","GET /cards/t-run/drawer?tab=chat","GET /board?project=code","GET /board?project=code"],` +
 		`"held":["GET /board?project=code","GET /board?project=code"],"moved":["GET /board?project=code","GET /board?project=code"],"focused":["GET /board?project=code","GET /board?project=code"],"released":["GET /board?project=code"],` +
-		`"said":["msg agent | s-2@2026-10-11T10:05:00.25Z | agent · 10-11 12:05 CEST | Tests pass.","msg you | e7 | sebastian · 10-11 12:06 CEST | Merge it."],` +
+		`"said":["msg you | e7 | sebastian · 10-11 12:06 CEST | Merge it."],` +
 		`"typing":["GET /board?project=code"],"finding":[],"found":["GET /board?project=code","GET /board?project=code"],` +
 		`"failing":[],"failed":["GET /board?project=code"],"reads":[1,2,2],"unsettled":["GET /board?project=code","GET /board?project=code"],` +
 		`"rerun":["GET /board?project=code","GET /board?project=code","GET /cards/t-run/drawer?tab=chat","GET /board?project=code"],` +

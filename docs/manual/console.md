@@ -412,7 +412,8 @@ resources page, a period that recurs and no instant.
   `file` (a file at a ref, read raw through the human's token, cut at 64
   KiB, a binary one refused), `session`, `session_steps`, `session_step`,
   `session_search` (a session's summary with why it started, its steps one
-  line each, steps in full, a search of the transcripts and, with no step
+  line each, steps in full with a model call's reasoning and a tool call's
+  first result line, a search of the transcripts and, with no step
   matching, of the sessions' ends; transcripts over 8 MiB are only
   searched), `ci` (a commit's combined CI status with each job's, main's
   head unless a ref or sha names another, through the human's token),

@@ -495,6 +495,9 @@ ol li[aria-current="step"] { font-weight: 600; }
 .session-log .msg { font-size: 13.5px; margin-bottom: 12px; }
 .session-log .av { width: 20px; height: 20px; }
 .session-log .said { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* a session's steps sit under its messages' text, as a chat turn's calls */
+.session-log > details, .drawer .now { margin-left: 32px; }
+.drawer .now .thinking { cursor: default; }
 .drawer .chat-form { padding: 10px 0 0; border: 0; background: none; }
 
 /* the keys list */

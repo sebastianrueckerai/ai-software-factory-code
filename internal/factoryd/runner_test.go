@@ -1466,40 +1466,54 @@ func containerEnv(container map[string]any) map[string]string {
 	return env
 }
 
-// A model call's text reaches the bus as session_said of the session and
-// the card, at the step's time; a call without text and a tool call
-// publish nothing.
-func TestRunSessionPublishesTheAgentsText(t *testing.T) {
-	runner, _, _, _ := soloRig(t, supervisedTask("t2"))
+// Each event of a running session reaches the bus as session_step of the
+// session and the card, at the event's time, in the order the worker sent
+// them; the reasoning so far goes to the bus alone, the transcript keeps
+// the rest.
+func TestRunSessionPublishesItsSteps(t *testing.T) {
+	objects := &fakeObjectStore{}
+	runner, _, _ := newTestRunner(t, supervisedTask("t2"), newFakeKube(), objects)
 	(&fakeWorkerEndpoint{status: http.StatusNoContent}).start(t, runner)
 	runner.cfg.Bus = NewEventBus()
 	ch := make(chan Event, 8)
 	defer runner.cfg.Bus.Subscribe("sf/repo", ch)()
 	at := time.Date(2026, 10, 12, 9, 30, 0, 0, time.UTC)
-	logs := envLine(harness.Event{Kind: harness.EventModelCall, Time: at, Detail: map[string]any{"text": "Reading the store first.", "cost": 0.01}}) + "\n" +
-		envLine(harness.Event{Kind: harness.EventModelCall, Time: at.Add(time.Second), Detail: map[string]any{"cost": 0.01}}) + "\n" +
-		envLine(harness.Event{Kind: harness.EventToolCall, Time: at.Add(2 * time.Second), Detail: map[string]any{"tool": "read"}}) + "\n" +
-		pushedLine("c1") + "\n" + resultLine(true, "pushed")
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, logs)
+	steps := []harness.Event{
+		{Kind: harness.EventThinking, Time: at, Detail: map[string]any{"text": "The store first."}},
+		{Kind: harness.EventModelCall, Time: at.Add(time.Second), Detail: map[string]any{"text": "Reading the store first.", "reasoning": "The store first.", "cost": 0.01}},
+		{Kind: harness.EventToolCall, Time: at.Add(2 * time.Second), Detail: map[string]any{"tool": "read"}},
+	}
+	var logs string
+	for _, ev := range steps {
+		logs += envLine(ev) + "\n"
+	}
+	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, logs+resultLine(true, "pushed"))
 	if err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}
-	want := Event{Repository: "sf/repo", TaskID: "t2", IssueNumber: 7, Kind: EventSessionSaid, Actor: FactoryDecider, Via: ViaFactoryd,
-		Detail: map[string]any{"session": res.SessionID, "text": "Reading the store first."}}
-	select {
-	case got := <-ch:
-		gotAt := got.At
-		got.At = time.Time{}
-		if !gotAt.Equal(at) || !reflect.DeepEqual(got, want) {
-			t.Fatalf("published %+v at %s, want %+v at %s", got, gotAt, want, at)
+	for i, ev := range steps {
+		want := Event{At: ev.Time, Repository: "sf/repo", TaskID: "t2", IssueNumber: 7, Kind: EventSessionStep, Actor: FactoryDecider, Via: ViaFactoryd,
+			Detail: map[string]any{"session": res.SessionID, "step": ev}}
+		select {
+		case got := <-ch:
+			// the step is scrubbed as the transcript keeps it: its detail is JSON again
+			g, _ := json.Marshal(got)
+			w, _ := json.Marshal(want)
+			if string(g) != string(w) {
+				t.Fatalf("published %s, want %s", g, w)
+			}
+		default:
+			t.Fatalf("event %d not published", i)
 		}
-	default:
-		t.Fatal("no session_said published")
 	}
 	select {
 	case got := <-ch:
 		t.Fatalf("published another %+v", got)
 	default:
+	}
+	hist := string(objGet(objects, "sessions/t2/"+res.SessionID+".jsonl"))
+	if strings.Contains(hist, `"kind":"thinking"`) || !strings.Contains(hist, `"reasoning":"The store first."`) || !strings.Contains(hist, `"tool":"read"`) {
+		t.Errorf("transcript = %s, want the model call with its reasoning and the read, no thinking", hist)
 	}
 }
 

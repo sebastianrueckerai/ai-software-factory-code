@@ -30,6 +30,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -217,6 +218,19 @@ func TestLab(t *testing.T) {
 		streamFails.Lock()
 		streamFails.n = n
 		streamFails.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	// a running session's event on the bus, as factoryd publishes it: the
+	// body is the harness event, ?task the card and ?session its session
+	mux.HandleFunc("POST /lab/session-step", func(w http.ResponseWriter, req *http.Request) {
+		var ev harness.Event
+		if err := json.NewDecoder(req.Body).Decode(&ev); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		q := req.URL.Query()
+		r.events.bus.Publish(factoryd.Event{At: time.Now(), Repository: "sf/code", TaskID: q.Get("task"), Kind: factoryd.EventSessionStep,
+			Actor: factoryd.FactoryDecider, Via: factoryd.ViaFactoryd, Detail: map[string]any{"session": q.Get("session"), "step": ev}})
 		w.WriteHeader(http.StatusNoContent)
 	})
 	// a refused press (the card-room plan): Act refuses its next call with
@@ -1201,17 +1215,33 @@ func busyScene(now time.Time) labScene {
 			"trip": "no write in 8 min", "digest": "read console.css twice, wrote nothing", "decision": "redirect",
 			"guidance": "stop rereading console.css; run the failing acceptance test", "reason": "", "called": true})
 	s.objects["sessions/"+drawer.ID+"/timeline.jsonl"] = jsonl(tl...)
-	said := func(d time.Duration, text string) map[string]any {
-		return map[string]any{"time": stamp(s2.Add(d)), "kind": "model_call", "detail": map[string]any{"text": text, "cost": 0.02}}
+	// the session's steps: its reasoning, its reads and searches, a test
+	// run; its newest model call answered 3 min 51 s ago, so the tab
+	// shows the model thinking since
+	said := func(d time.Duration, reasoning, text string, tokens int) map[string]any {
+		return map[string]any{"time": stamp(s2.Add(d)), "kind": "model_call", "detail": map[string]any{"reasoning": reasoning, "text": text, "cost": 0.02,
+			"tokens": map[string]any{"total": tokens, "output": 400}}}
 	}
-	s.objects["sessions/"+drawer.ID+"/s-2.jsonl"] = jsonl(
-		said(40*time.Second, "The acceptance job failed on TestDrawerObjective: the clamp cuts the objective at two lines and the test reads three. "+
-			"Reading internal/console/static/console.css first."),
-		map[string]any{"time": stamp(s2.Add(55 * time.Second)), "kind": "tool_call", "detail": map[string]any{"tool": "read"}},
-		said(4*time.Minute, "The clamp sits on `.card .title` and on the drawer's headline alike. I scope it to the board's chips and leave the drawer unclamped."),
-		said(23*time.Minute, "Running go test ./internal/console -run 'TestDrawer|TestCardFace'."),
-		said(31*time.Minute, "Both pass. Next: the scrollbar colours for the dark and the light theme."),
-	)
+	call := func(d time.Duration, tool string, args map[string]any, result string, bytes int) map[string]any {
+		return map[string]any{"time": stamp(s2.Add(d)), "kind": "tool_call", "detail": map[string]any{"tool": tool, "status": "completed", "args": args,
+			"result": result, "bytes": bytes, "duration_ms": 40}}
+	}
+	css := "/workspace/repo/internal/console/static/console.css"
+	steps := []map[string]any{said(40*time.Second, "The acceptance job failed on TestDrawerObjective. The test reads three lines and the clamp allows two.\n"+
+		"The clamp is CSS, so console.css first, then the test.",
+		"The acceptance job failed on TestDrawerObjective: the clamp cuts the objective at two lines and the test reads three. "+
+			"Reading internal/console/static/console.css first.", 41000)}
+	for i := range 22 {
+		d := time.Minute + time.Duration(i)*time.Minute
+		steps = append(steps, call(d, "read", map[string]any{"filePath": css, "offset": 120 * i, "limit": 60}, ".card .title { -webkit-line-clamp: 2; }", 2400),
+			call(d+20*time.Second, "grep", map[string]any{"pattern": "line-clamp", "path": "/workspace/repo/internal/console"}, "Found 4 matches", 310))
+	}
+	steps = append(steps,
+		map[string]any{"time": stamp(s2.Add(23 * time.Minute)), "kind": "command", "detail": map[string]any{"command": "go test ./internal/console -run 'TestDrawer|TestCardFace'",
+			"exit": 0, "output": "ok  \tgithub.com/sebastianrueckerai/ai-software-factory-code/internal/console\t2.104s\n", "duration_ms": 9100}},
+		said(33*time.Minute+9*time.Second, "Both tests pass. The scrollbar is next. The page sets its colours as custom properties, so the scrollbar reads them for both themes.",
+			"Both pass. Next: the scrollbar colours for the dark and the light theme.", 116000))
+	s.objects["sessions/"+drawer.ID+"/s-2.jsonl"] = jsonl(steps...)
 
 	run2 := labCard(now, 611, "running", "direct", 22*time.Minute, "Live check 3.11: split pre-check runs on the parent diff",
 		"The split's pre-check reads the child's diff, so a split card fails a check its parent passed. Run it on the parent's diff.")
