@@ -2,8 +2,10 @@ package main
 
 // upstream-bump is the factory's own repository's update (factory/update.yaml):
 // it moves the pins of the repository in its directory to the newest release
-// of their lines (internal/bump), then go.mod's govulncheck tool by `go get`
-// and the plugin's lockfile by `npm install --package-lock-only
+// of their lines (internal/bump; the plugin's npm packages cross-spawn,
+// effect, toml and zod, unit plugin-npm, by overrides in its package.json,
+// over the npm registry), then go.mod's govulncheck tool by `go get` and
+// the plugin's lockfile by `npm install --package-lock-only
 // --ignore-scripts`: no code of a dependency runs. list writes the move of
 // every unit and prints each unit that moved as one JSON line with its name,
 // from and to. apply writes the move of the named units, every unit when it
@@ -134,6 +136,13 @@ func listLine(m bump.Move) map[string]any {
 	line := map[string]any{"name": m.Group, "from": m.From, "to": m.To}
 	if m.Group == bump.GoGroup {
 		line["packages"] = []map[string]string{{"ecosystem": "Go", "name": "stdlib"}}
+	}
+	if m.Group == bump.PluginNPMGroup {
+		pkgs := make([]map[string]string, len(bump.PluginNpmPkgs))
+		for i, p := range bump.PluginNpmPkgs {
+			pkgs[i] = map[string]string{"ecosystem": "npm", "name": p}
+		}
+		line["packages"] = pkgs
 	}
 	return line
 }

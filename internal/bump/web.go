@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -184,4 +186,21 @@ func (w *Web) login(ctx context.Context, key, challenge string) error {
 	}
 	w.tokens[key] = token
 	return nil
+}
+
+// npmVersions names pkg's versions at the npm registry, as an npm install
+// reads them.
+func (w *Web) npmVersions(ctx context.Context, pkg string) ([]string, error) {
+	u := "https://registry.npmjs.org/" + pkg
+	b, _, err := w.get(ctx, u, "application/vnd.npm.install-v1+json")
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Versions map[string]json.RawMessage `json:"versions"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return nil, fmt.Errorf("GET %s: %w", u, err)
+	}
+	return slices.Sorted(maps.Keys(doc.Versions)), nil
 }

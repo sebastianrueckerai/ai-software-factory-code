@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -679,5 +680,97 @@ func TestAMajorLineMovesToANewerMajor(t *testing.T) {
 	}
 	if wantNewer := []string{"docker.io/a/plain 2.0.0"}; !reflect.DeepEqual(report.Newer, wantNewer) {
 		t.Errorf("newer %q, want %q: the plain line's major is named, the major line has none left", report.Newer, wantNewer)
+	}
+}
+
+// pluginLock is a package-lock.json whose packages hold only the npm
+// packages of the plugin unit, each at its version.
+func pluginLock(versions map[string]string) string {
+	var b strings.Builder
+	b.WriteString(`{"name":"opencode-plugin","lockfileVersion":3,"packages":{"":{}`)
+	for _, p := range PluginNpmPkgs {
+		fmt.Fprintf(&b, `,"node_modules/%s":{"version":"%s"}`, p, versions[p])
+	}
+	return b.String() + "}}"
+}
+
+// pluginJSON is opencode-plugin's package.json, its scripts kept through
+// a rewrite, with the overrides named, each as a "name": "version" line.
+func pluginJSON(overrides ...string) string {
+	var b strings.Builder
+	b.WriteString("{\n  \"dependencies\": {\n    \"@opencode-ai/plugin\": \"1.19.6\"\n  }")
+	if len(overrides) > 0 {
+		b.WriteString(",\n  \"overrides\": {\n    " + strings.Join(overrides, ",\n    ") + "\n  }")
+	}
+	b.WriteString(",\n  \"scripts\": {\n    \"ci\": \"npm ci && npm test\"\n  }\n}\n")
+	return b.String()
+}
+
+// npmAnswer is the npm registry's answer on a package: its versions, as an
+// install reads them.
+func npmAnswer(versions ...string) answer {
+	var b strings.Builder
+	b.WriteString(`{"dist-tags":{"latest":"9.9.9"},"versions":{`)
+	for i, v := range versions {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString(`"` + v + `":{}`)
+	}
+	return answer{body: b.String() + "}}"}
+}
+
+// npmWeb answers the npm registry on the four packages: cross-spawn, toml
+// and zod have a release above the pinned line, effect a release above its
+// prerelease series.
+func npmWeb() *Web {
+	w, _ := newWeb(map[string]answer{
+		"GET https://registry.npmjs.org/cross-spawn": npmAnswer("6.0.7", "7.0.6", "7.1.1", "7.1.2", "8.0.0"),
+		"GET https://registry.npmjs.org/effect":      npmAnswer("3.17.0", "4.0.0-beta.83", "4.0.0-beta.103", "4.0.0-beta.107", "4.0.0", "4.2.1"),
+		"GET https://registry.npmjs.org/toml":        npmAnswer("4.3.0", "5.0.0", "5.0.1", "6.0.0"),
+		"GET https://registry.npmjs.org/zod":         npmAnswer("3.25.76", "4.1.8", "4.6.6", "4.6.7", "5.0.0-rc.1"),
+	})
+	return w
+}
+
+// The plugin's npm packages move to the newest release of the line each
+// stands on, by overrides in package.json: a release takes no other major
+// and no prerelease, a prerelease no release. toml 5.0.1 is an override by
+// hand, a fix in another line.
+func TestThePluginNpmUnitMovesEachPackageInsideItsLine(t *testing.T) {
+	const (
+		from = "cross-spawn 7.0.6, effect 4.0.0-beta.83, zod 4.1.8"
+		to   = "cross-spawn 7.1.2, effect 4.0.0-beta.107, zod 4.6.7"
+	)
+	files := readTree(t, filepath.Join("testdata", "pass", "after"))
+	files["opencode-plugin/package.json"] = pluginJSON(`"toml": "5.0.1"`)
+	files["opencode-plugin/package-lock.json"] = pluginLock(map[string]string{
+		"cross-spawn": "7.0.6", "effect": "4.0.0-beta.83", "toml": "5.0.1", "zod": "4.1.8",
+	})
+	changed, report := Bump(context.Background(), npmWeb(), files, nil, []string{PluginNPMGroup})
+	want := pluginJSON(`"cross-spawn": "7.1.2"`, `"effect": "4.0.0-beta.107"`, `"toml": "5.0.1"`, `"zod": "4.6.7"`)
+	if changed["opencode-plugin/package.json"] != want {
+		t.Errorf("package.json:\n%s\nwant\n%s", changed["opencode-plugin/package.json"], want)
+	}
+	if !slices.Contains(report.Groups, Move{Group: PluginNPMGroup, From: from, To: to}) {
+		t.Errorf("groups %#v, want the unit %s → %s", report.Groups, from, to)
+	}
+}
+
+// The plugin's npm packages at the newest of their lines move nothing,
+// whatever newer line the registry names: the overrides hold, so the
+// plugin's own vulnerable pins cannot come back.
+func TestThePluginNpmUnitAtItsNewestStays(t *testing.T) {
+	files := readTree(t, filepath.Join("testdata", "pass", "after"))
+	files["opencode-plugin/package.json"] = pluginJSON(`"cross-spawn": "7.1.2"`, `"effect": "4.0.0-beta.107"`, `"toml": "5.0.1"`, `"zod": "4.6.7"`)
+	files["opencode-plugin/package-lock.json"] = pluginLock(map[string]string{
+		"cross-spawn": "7.1.2", "effect": "4.0.0-beta.107", "toml": "5.0.1", "zod": "4.6.7",
+	})
+	changed, report := Bump(context.Background(), npmWeb(), files, nil, []string{PluginNPMGroup})
+	if _, ok := changed["opencode-plugin/package.json"]; ok {
+		t.Errorf("package.json moved at its newest: %s", changed["opencode-plugin/package.json"])
+	}
+	if len(report.Groups) != 0 || len(report.Failed) != 0 {
+		t.Errorf("report %#v, want no unit and no failure", report)
 	}
 }

@@ -3,11 +3,13 @@ package bump
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
@@ -147,6 +149,9 @@ func Bump(ctx context.Context, w *Web, files, refused map[string]string, only []
 		p.goMod()
 	}
 	p.plugin()
+	if moves(PluginNPMGroup) {
+		p.pluginNPM()
+	}
 	changed := map[string]string{}
 	for path, s := range p.files {
 		if s != files[path] {
@@ -774,13 +779,172 @@ func (p *pass) goMod() {
 	}
 }
 
+// pluginPath is the opencode plugin's package.json.
+const pluginPath = "opencode-plugin/package.json"
+
 // plugin keeps the opencode plugin's version with the opencode line's.
 func (p *pass) plugin() {
-	const path = "opencode-plugin/package.json"
 	for _, d := range p.downloads {
 		if d.pkg == "opencode" {
 			v := strings.TrimPrefix(d.newVersion, "v")
-			p.files[path] = pluginEntry.ReplaceAllLiteralString(p.files[path], `"@opencode-ai/plugin": "`+v+`"`)
+			p.files[pluginPath] = pluginEntry.ReplaceAllLiteralString(p.files[pluginPath], `"@opencode-ai/plugin": "`+v+`"`)
 		}
 	}
+}
+
+// PluginNPMGroup is the group of opencode-plugin's npm packages the
+// lockfile pins under @opencode-ai/plugin: they move by overrides in
+// package.json, and the lockfile's regenerating npm install follows them
+// (cmd/upstream-bump).
+const PluginNPMGroup = "plugin-npm"
+
+// PluginNpmPkgs are the packages the group moves, as OSV names them.
+var PluginNpmPkgs = []string{"cross-spawn", "effect", "toml", "zod"}
+
+// npmEntry is one package of a package-lock.json.
+type npmEntry struct {
+	Version string `json:"version"`
+}
+
+// pluginNPM moves each of PluginNpmPkgs the lockfile pins to the newest
+// release of its line at the npm registry, by an override of its exact
+// version; cmd/upstream-bump has npm install regenerate the lockfile. An
+// override stands even when the lockfile already holds the newest: without
+// it the plugin's own pin, a version OSV names vulnerable, would come back
+// with the next npm install. A package the lockfile does not pin loses its
+// override.
+func (p *pass) pluginNPM() {
+	var lock struct {
+		Packages map[string]npmEntry `json:"packages"`
+	}
+	s := p.files["opencode-plugin/package-lock.json"]
+	if strings.TrimSpace(s) == "" {
+		return
+	}
+	if err := json.Unmarshal([]byte(s), &lock); err != nil {
+		p.failed("plugin-npm: %v", err)
+		return
+	}
+	var pkg map[string]any
+	d := json.NewDecoder(strings.NewReader(p.files[pluginPath]))
+	d.UseNumber()
+	if err := d.Decode(&pkg); err != nil {
+		p.failed("plugin-npm: %v", err)
+		return
+	}
+	over, _ := pkg["overrides"].(map[string]any)
+	if over == nil {
+		over = map[string]any{}
+	}
+	was := maps.Clone(over)
+	var from, to []string
+	for _, name := range PluginNpmPkgs {
+		pinned, ok := lock.Packages["node_modules/"+name]
+		if !ok {
+			delete(over, name)
+			continue
+		}
+		versions, err := p.w.npmVersions(p.ctx, name)
+		if err != nil {
+			p.failed("plugin-npm: %s: %v", name, err)
+			return
+		}
+		newest := npmLineOf(pinned.Version).newest(versions)
+		if newest == "" {
+			p.failed("plugin-npm: %s: the registry holds no release of the line of %s", name, pinned.Version)
+			return
+		}
+		over[name] = newest
+		if pinned.Version != newest {
+			from = append(from, name+" "+pinned.Version)
+			to = append(to, name+" "+newest)
+		}
+	}
+	if !maps.Equal(was, over) {
+		if len(over) == 0 {
+			delete(pkg, "overrides")
+		} else {
+			pkg["overrides"] = over
+		}
+		var b strings.Builder
+		e := json.NewEncoder(&b)
+		e.SetEscapeHTML(false)
+		e.SetIndent("", "  ")
+		if err := e.Encode(pkg); err != nil {
+			p.failed("plugin-npm: %v", err)
+			return
+		}
+		p.files[pluginPath] = b.String()
+	}
+	if len(from) > 0 {
+		p.report.Moved = append(p.report.Moved, PluginNPMGroup+": "+strings.Join(from, ", ")+" → "+strings.Join(to, ", "))
+		p.report.Groups = append(p.report.Groups, Move{Group: PluginNPMGroup, From: strings.Join(from, ", "), To: strings.Join(to, ", ")})
+	}
+}
+
+// npmLine is the line an npm version stands on: the major of a release,
+// the series of a prerelease up to its last dot (4.0.0-beta. of
+// 4.0.0-beta.103). No line takes a version of another: cross-spawn 8 has
+// no default export, the one @opencode-ai/sdk imports, and a prerelease
+// is no release. A fix in another line takes an override by hand, which
+// moves the package's line.
+type npmLine string
+
+// npmLineOf is version v's line, "" when v is no major.minor.patch.
+func npmLineOf(v string) npmLine {
+	nums, pre, _ := strings.Cut(v, "-")
+	n := strings.Split(nums, ".")
+	if len(n) != 3 || !digits(n[0]) || !digits(n[1]) || !digits(n[2]) {
+		return ""
+	}
+	if pre == "" {
+		return npmLine(n[0])
+	}
+	if at := strings.LastIndexByte(pre, '.'); at >= 0 {
+		return npmLine(nums + "-" + pre[:at+1])
+	}
+	return npmLine(v + ".")
+}
+
+func digits(s string) bool {
+	return s != "" && !strings.ContainsFunc(s, func(r rune) bool { return r < '0' || r > '9' })
+}
+
+// newest is the newest version of line l among versions, "" when there
+// is none.
+func (l npmLine) newest(versions []string) string {
+	best := ""
+	for _, v := range versions {
+		if npmLineOf(v) == l && (best == "" || newerOnLine(v, best)) {
+			best = v
+		}
+	}
+	return best
+}
+
+// newerOnLine says whether version a is newer than b on their one line:
+// by minor and patch on a release's, by the number of its series on a
+// prerelease's.
+func newerOnLine(a, b string) bool {
+	x, _, _ := strings.Cut(a, "-")
+	y, _, _ := strings.Cut(b, "-")
+	if x != y {
+		n, m := strings.Split(x, "."), strings.Split(y, ".")
+		for i := 1; i < 3; i++ {
+			if len(n[i]) != len(m[i]) {
+				return len(n[i]) > len(m[i])
+			}
+			if n[i] != m[i] {
+				return n[i] > m[i]
+			}
+		}
+	}
+	l := string(npmLineOf(a))
+	p, q := strings.TrimPrefix(a, l), strings.TrimPrefix(b, l)
+	np, ep := strconv.Atoi(p)
+	nq, eq := strconv.Atoi(q)
+	if ep == nil && eq == nil {
+		return np > nq
+	}
+	return p > q
 }

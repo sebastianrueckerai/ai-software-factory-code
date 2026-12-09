@@ -40,7 +40,7 @@ func repo(t *testing.T) string {
 		"go.mod":                            "module m\n\ngo 1.26.0\n\nrequire golang.org/x/vuln v1.9.0 // indirect\n",
 		"go.sum":                            "",
 		"opencode-plugin/package.json":      `{"dependencies": {"@opencode-ai/plugin": "1.19.5"}}` + "\n",
-		"opencode-plugin/package-lock.json": "locked 1.19.5\n",
+		"opencode-plugin/package-lock.json": "{\"packages\":{}}\n",
 	}
 	for p, s := range files {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755); err != nil {
@@ -182,6 +182,7 @@ func TestListLineNamesTheGoGroupsPackage(t *testing.T) {
 	}{
 		{bump.Move{Group: "go", From: "1.26.10", To: "1.26.11"}, `{"from":"1.26.10","name":"go","packages":[{"ecosystem":"Go","name":"stdlib"}],"to":"1.26.11"}`},
 		{bump.Move{Group: "opencode v1.19.5", From: "v1.19.5", To: "v1.19.6"}, `{"from":"v1.19.5","name":"opencode v1.19.5","to":"v1.19.6"}`},
+		{bump.Move{Group: bump.PluginNPMGroup, From: "cross-spawn 7.0.6", To: "cross-spawn 7.1.1"}, `{"from":"cross-spawn 7.0.6","name":"plugin-npm","packages":[{"ecosystem":"npm","name":"cross-spawn"},{"ecosystem":"npm","name":"effect"},{"ecosystem":"npm","name":"toml"},{"ecosystem":"npm","name":"zod"}],"to":"cross-spawn 7.1.1"}`},
 	} {
 		if b, _ := json.Marshal(listLine(tc.m)); string(b) != tc.want {
 			t.Errorf("listLine(%v) = %s, want %s", tc.m, b, tc.want)
