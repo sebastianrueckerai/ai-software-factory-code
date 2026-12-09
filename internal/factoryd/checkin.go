@@ -162,6 +162,9 @@ type CheckInAsk struct {
 	// Replan: the session's card can be cut (cuttable), so the decision
 	// replan is offered
 	Replan bool `json:",omitempty"`
+	// Close: code measures that the session changed nothing and its card
+	// can close (closeOffered), so the decision close is offered
+	Close bool `json:",omitempty"`
 	// PR is the card's pull request and its gate facts (checkinPRFacts):
 	// nil when the card holds none. The statement names them, and the
 	// standing rule that the gate's trigger stays owed even on a
@@ -286,6 +289,9 @@ func checkinStatement(ask *CheckInAsk, tail []byte, callsLeft int, eurLeft float
 		if ask.Replan {
 			b.WriteString("replan: the session stops, its work is pushed and kept, and the planner cuts the card's remaining work into smaller cards, the first of which lands what the branch holds. guidance may name the parts.\n")
 		}
+		if ask.Close {
+			b.WriteString("close: the session changed no file. Decide close when the card needs no change, because its fault is gone or its work is already on main. The session stops, and the card ends closed. Write the evidence in `reason`.\n")
+		}
 		if len(ask.Messages) > 0 {
 			b.WriteString("Guidance delivered to the agent this session:\n")
 			for _, m := range ask.Messages {
@@ -314,6 +320,13 @@ func checkinStatement(ask *CheckInAsk, tail []byte, callsLeft int, eurLeft float
 		}
 		if ask.Trip.Detector == TripAgentCut {
 			b.WriteString("The agent asks to cut the card. Answer replan if the cut holds. Answer continue, with its guidance, if the card should finish as one card.\n")
+		}
+		if ask.Trip.Detector == TripAgentClose {
+			if ask.Close {
+				b.WriteString("The agent asks to close the card. Answer close if the record and the repository show that the card needs no change. Answer continue, with its guidance, if the card needs a change.\n")
+			} else {
+				b.WriteString("The agent asks to close the card, but the session changed files, so the card cannot close. Answer continue, with its guidance.\n")
+			}
 		}
 		b.WriteString("The agent's report per finding is the last message in its record: what it fixed, disputed or left open.\n\n")
 	case CheckInDead:
@@ -522,9 +535,13 @@ func momentDecisions(moment string, replan bool) []string {
 
 // askDecisions are the decisions ask offers: its moment's, without the
 // reverify while a merge conflict stands on the head, as the action table
-// refuses it (conflictRefusal).
+// refuses it (conflictRefusal), and with close where code measures that
+// the session changed nothing (Close).
 func askDecisions(ask *CheckInAsk) []string {
 	out := momentDecisions(ask.Moment, ask.Replan)
+	if ask.Close && ask.Moment == CheckInSession {
+		out = slices.Insert(out, len(out)-1, ActClose)
+	}
 	if ask.Conflict != "" {
 		out = slices.DeleteFunc(out, func(d string) bool { return d == ActReverify })
 	}
@@ -794,6 +811,9 @@ func parseCheckinAnswer(text string, ask *CheckInAsk) (checkinAnswer, error) {
 		a.Guidance = clampShellTimeouts(a.Guidance)
 		if a.Decision == CheckReplan && strings.TrimSpace(a.Reason) == "" {
 			return a, fmt.Errorf("a replan needs its reason")
+		}
+		if a.Decision == ActClose && strings.TrimSpace(a.Reason) == "" {
+			return a, fmt.Errorf("a close needs its reason")
 		}
 	}
 	byID := make(map[string]string, len(ask.Findings))

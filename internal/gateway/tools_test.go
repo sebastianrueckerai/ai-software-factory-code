@@ -335,7 +335,7 @@ func TestMCPListsTheTools(t *testing.T) {
 	for _, tl := range res.Tools {
 		names = append(names, tl.Name)
 	}
-	want := "analyze_image,delegate,deployment_health,digest,escalate,fal_run,file_cards,file_criteria,file_map,file_proofs,file_replan,file_repro,file_revert,file_screening,file_spec,manual,replicate_predict,request_cut,request_info,request_tool,task_costs,web_scrape,web_search"
+	want := "analyze_image,delegate,deployment_health,digest,escalate,fal_run,file_cards,file_criteria,file_map,file_proofs,file_replan,file_repro,file_revert,file_screening,file_spec,manual,replicate_predict,request_close,request_cut,request_info,request_tool,task_costs,web_scrape,web_search"
 	if strings.Join(names, ",") != want {
 		t.Fatalf("tools = %v, want %s", names, want)
 	}
@@ -1088,6 +1088,44 @@ func TestRequestCut(t *testing.T) {
 	if want := "refused by policy (refused_session): this card cannot be cut: finish it as it is, or escalate. " +
 		"The tool did not run. Do not retry this call."; !isErr || text != want {
 		t.Fatalf("a refused cut = %q, want %q", text, want)
+	}
+}
+
+// request_close asks to close the card when it needs no change: why and
+// the evidence, each 1 to 4000 bytes. The session goes on; the check-in
+// judges the ask.
+func TestRequestClose(t *testing.T) {
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	res, err := e.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(res.Tools, func(tl *mcp.Tool) bool { return tl.Name == policy.ToolRequestClose })
+	if i < 0 {
+		t.Fatal("no request_close")
+	}
+	b, _ := json.Marshal(res.Tools[i].InputSchema)
+	var schema struct{ Required []string }
+	if err := json.Unmarshal(b, &schema); err != nil || !slices.Equal(schema.Required, []string{"reason", "evidence"}) {
+		t.Fatalf("required = %q (%v), want reason and evidence", schema.Required, err)
+	}
+
+	text, isErr := e.call(t, policy.ToolRequestClose, map[string]any{"reason": " the upstream failed for a minute ", "evidence": " the gateway's log shows no error since 04:09 "})
+	if isErr || text != "asked to close the card; the check-in judges it. Go on with the work until it answers." {
+		t.Fatalf("result = %q", text)
+	}
+	if want := (Escalation{Kind: KindClose, Reason: "the upstream failed for a minute", Evidence: "the gateway's log shows no error since 04:09"}); len(e.escalator.asks) != 1 || !reflect.DeepEqual(e.escalator.asks[0], want) {
+		t.Fatalf("asks = %+v, want %+v", e.escalator.asks, want)
+	}
+	if a := e.lastAudit(t); a.Decision != "close_requested" || a.Tool != policy.ToolRequestClose || a.Reason != "the upstream failed for a minute" {
+		t.Fatalf("audit = %+v, want the reason", a)
+	}
+	if text, isErr := e.call(t, policy.ToolRequestClose, map[string]any{"reason": "r", "evidence": " "}); !isErr || !strings.Contains(text, "refused_arguments") ||
+		!strings.Contains(text, "reason and evidence (each 1 to 4000 bytes) are required") {
+		t.Errorf("no evidence = %q, want refused_arguments naming the bounds", text)
+	}
+	if len(e.escalator.asks) != 1 {
+		t.Fatalf("asks = %d, want the one valid", len(e.escalator.asks))
 	}
 }
 

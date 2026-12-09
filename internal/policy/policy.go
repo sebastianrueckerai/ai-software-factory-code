@@ -1341,6 +1341,9 @@ const (
 	// ToolRequestCut asks to cut the caller's card when its work is bigger
 	// than one card should be; the check-in judges the ask.
 	ToolRequestCut = "request_cut"
+	// ToolRequestClose asks to close the caller's card when it needs no
+	// change; the check-in judges the ask.
+	ToolRequestClose = "request_close"
 	// ToolAnalyzeImage has the class's vision model look at an image of
 	// the card's issue or a file in the workspace; the look spends on the
 	// card's account as a model call.
@@ -1404,6 +1407,19 @@ const (
 	maxCutPart   = 400
 )
 
+// maxCloseText bounds a request_close's reason and its evidence, in bytes.
+const maxCloseText = 4000
+
+// CloseAskRefusal is the refusal of a request_close whose reason or
+// evidence break the bounds, the gateway's and factoryd's one check; ""
+// when they hold.
+func CloseAskRefusal(reason, evidence string) string {
+	if reason == "" || evidence == "" || len(reason) > maxCloseText || len(evidence) > maxCloseText {
+		return fmt.Sprintf("reason and evidence (each 1 to %d bytes) are required", maxCloseText)
+	}
+	return ""
+}
+
 // CutAskRefusal is the refusal of a request_cut whose reason or parts
 // break the bounds, the gateway's and factoryd's one check; "" when they
 // hold.
@@ -1418,7 +1434,7 @@ func CutAskRefusal(reason string, parts []string) string {
 }
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileMap, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolFileProofs, ToolFileScreening, ToolFileMap, ToolFileRepro, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {

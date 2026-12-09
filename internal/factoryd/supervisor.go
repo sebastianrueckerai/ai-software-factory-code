@@ -38,6 +38,9 @@ const (
 	// ActionHold stops the session, its work pushed and kept, and the card
 	// waits in Queued until its hold ends.
 	ActionHold SupervisorAction = "hold"
+	// ActionClose stops the session, which changed nothing, and the card
+	// ends closed, because it needs no change.
+	ActionClose SupervisorAction = "close"
 )
 
 type Decision struct {

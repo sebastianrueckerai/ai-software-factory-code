@@ -888,6 +888,28 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   project's process has a plan track. Report and planner sessions cannot
   be cut, nor cards of the unbound sources (`roll`, `github-sync`,
   `schema-copy`, `template-update`, `revert`, `screening`).
+- `request_close` (`reason` and `evidence`, each 1 to 4000 bytes, checked
+  by `policy.CloseAskRefusal` at the gateway and in factoryd): free,
+  through the class's tool list (`request_close: {}`). The agent asks to
+  close its card when the card needs no change: its fault is gone, or its
+  work is already on main. The session goes on: factoryd records an
+  `agent_close` intake event, and the session's check-in judges the ask
+  (trip `agent_close`: the reason and the evidence on one line each, cut
+  at 1000 bytes). Its answer:
+  - `close` stops the session, and the card ends `closed` with the
+    check-in's reason. The check-in is offered `close` only when the
+    session changed no file (`gates.md`, Supervision).
+  - `continue` keeps the card open. The agent gets the check-in's reason
+    as a message: "The check-in keeps this card open: <reason>. Make the
+    change the card asks for." With `guidance`, the agent gets the
+    guidance instead.
+  - `handover` and `hand_up` stop the session as on any trip.
+
+  A close that arrives during a check-in on another trip waits for the
+  answer, as a cut does. Only a coding session whose card is outside a
+  plan and whose branch holds no work may ask. Any other session gets the
+  refusal "this card cannot close: it is on a plan, or its branch holds
+  work. Finish the card, or escalate".
   factoryd refuses any other session's ask ("this card cannot be cut:
   finish it as it is, or escalate").
 - `file_repro` (exactly one of `command`, at most 2000 bytes, with an

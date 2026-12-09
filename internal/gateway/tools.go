@@ -149,7 +149,8 @@ type Briefer interface {
 // question, why, what the agent would do and the answers it offers), the
 // issue's author (request_info: the question, what it tried, what it
 // needs), the factory for a tool (request_tool: the tool, what for) or
-// the check-in for a cut of its card (request_cut: why, and the parts).
+// the check-in for a cut of its card (request_cut: why, and the parts) or
+// for its close (request_close: why, and the evidence).
 type Escalation struct {
 	Kind           string   `json:"kind"`
 	Question       string   `json:"question"`
@@ -164,6 +165,8 @@ type Escalation struct {
 	Tool   string   `json:"tool,omitempty"`
 	Need   string   `json:"need,omitempty"`
 	Parts  []string `json:"parts,omitempty"`
+	// Evidence is what shows that the card needs no change (request_close).
+	Evidence string `json:"evidence,omitempty"`
 }
 
 // Escalation kinds.
@@ -172,6 +175,7 @@ const (
 	KindInfoRequest = "info_request"
 	KindMissingTool = "missing_tool"
 	KindCut         = "cut"
+	KindClose       = "close"
 )
 
 var (
@@ -504,6 +508,11 @@ type RequestCutIn struct {
 	Parts  []string `json:"parts" jsonschema:"2 to 5 parts you propose, each one card's work"`
 }
 
+type RequestCloseIn struct {
+	Reason   string `json:"reason" jsonschema:"why the card needs no change"`
+	Evidence string `json:"evidence" jsonschema:"what you ran or read that shows it: the command and its output, or the file and its line"`
+}
+
 type ProofsIn struct {
 	Proofs []ProofIn `json:"proofs" jsonschema:"one entry per criterion and hold-out your brief lists"`
 }
@@ -659,6 +668,10 @@ func (s *Server) toolServer(c *toolCaller) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestCut, Description: "You see more work than one card should carry? Say why, name 2 to 5 parts. Your work is pushed, the planner makes cards for the rest.", InputSchema: cutSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestCutIn) (*mcp.CallToolResult, any, error) {
 			return s.requestCut(ctx, c, in), nil, nil
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestClose, Description: "Card needs no change, because its fault is gone or its work is already on main? Say why, show the evidence. The check-in reads your record, then closes the card or tells you to go on."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestCloseIn) (*mcp.CallToolResult, any, error) {
+			return s.requestClose(ctx, c, in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDelegate, Description: "Found work this card does not need, but someone should do? File it here as a new card, move on. A cheaper model builds it after your card merges.", InputSchema: delegateSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DelegateIn) (*mcp.CallToolResult, any, error) {
@@ -1420,6 +1433,22 @@ func (s *Server) requestTool(ctx context.Context, c *toolCaller, in RequestToolI
 // requestCut hands the agent's ask to cut its card to factoryd, whose
 // check-in judges it while the session goes on. Free, for the classes that
 // list it.
+func (s *Server) requestClose(ctx context.Context, c *toolCaller, in RequestCloseIn) *mcp.CallToolResult {
+	tool := policy.ToolRequestClose
+	if c.task.Status != "running" {
+		return s.refuseTool(c, tool, "refused_task_status", "the task is "+c.task.Status)
+	}
+	if r := s.admitTool(c, tool); r != nil {
+		return r
+	}
+	why, evidence := strings.TrimSpace(in.Reason), strings.TrimSpace(in.Evidence)
+	if refusal := policy.CloseAskRefusal(why, evidence); refusal != "" {
+		return s.refuseTool(c, tool, "refused_arguments", refusal)
+	}
+	return s.handOver(ctx, c, tool, Escalation{Kind: KindClose, Reason: why, Evidence: evidence}, "close_requested",
+		"asked to close the card; the check-in judges it. Go on with the work until it answers.")
+}
+
 func (s *Server) requestCut(ctx context.Context, c *toolCaller, in RequestCutIn) *mcp.CallToolResult {
 	tool := policy.ToolRequestCut
 	if c.task.Status != "running" {
@@ -1785,7 +1814,7 @@ func (s *Server) handOver(ctx context.Context, c *toolCaller, tool string, e Esc
 	switch e.Kind {
 	case KindMissingTool:
 		asked = e.Tool + ": " + e.Need
-	case KindCut:
+	case KindCut, KindClose:
 		asked = e.Reason
 	}
 	s.auditTool(c, tool, decision, textutil.Truncate(asked, 500), &c.task.SpentEUR, nil)

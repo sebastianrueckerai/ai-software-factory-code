@@ -578,10 +578,14 @@ workspace. It reads the trip, the guidance already delivered, the gates
 and the transcript's tail, and answers `continue` (the detector resets;
 with `guidance`, the guidance goes into the running session through the
 nudge's path), `handover` (the session stops, and its note opens the
-next brief), `replan` on a card that can be cut, or `hand_up`. Code
-refuses an answer that lacks what its decision needs: a `handover` its
-note, a `replan` its `reason`, a `hand_up` its `reason_kind` and its
-`reason`. The face of a hand-up shows the kind's own why line, and the
+next brief), `replan` on a card that can be cut, `close`, or `hand_up`.
+The check-in is offered `close` only when code measures that the session
+changed no file: the run takes the close, the card is outside a plan, the
+session started from the card's base, and its stop pushed no work. A
+`close` stops the session, and the card ends `closed` with the reason
+"the check-in found nothing to change: <reason>". Code refuses an answer
+that lacks what its decision needs: a `handover` its note, a `replan` or
+a `close` its `reason`, a `hand_up` its `reason_kind` and its `reason`. The face of a hand-up shows the kind's own why line, and the
 reason whole in the story, under the check's name. The kind
 `change_needs_human_approval` means that the change
 touches a path of a risk class the policy reserves for a human, and code

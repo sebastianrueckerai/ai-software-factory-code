@@ -341,6 +341,9 @@ const (
 	// card's replan (Replan carries the text for the planner); its work is
 	// pushed and kept.
 	OutcomeReplan SessionOutcome = "replan"
+	// OutcomeClosed: the check-in closed the card, because it needs no
+	// change (Reason says why); the session changed nothing.
+	OutcomeClosed SessionOutcome = "closed"
 	// OutcomeHeld: a human's hold stopped the session (Reason says whose
 	// and why); its work is pushed and kept, Commit its head.
 	OutcomeHeld SessionOutcome = "held"
@@ -348,6 +351,10 @@ const (
 	// how): no session's own fault.
 	OutcomePlatformKilled SessionOutcome = "platform_killed"
 )
+
+// closedNoChange opens the reason of a card the check-in closed, because
+// it needs no change.
+const closedNoChange = "the check-in found nothing to change: "
 
 // StepProviderRefused is the timeline step of a task waiting on the model
 // provider after a refused session.
@@ -444,6 +451,9 @@ type SessionInput struct {
 	// session (versionHoldStop); a run from before it leaves the session
 	// to its end.
 	HoldStop bool `json:",omitempty"`
+	// Close: the run handles OutcomeClosed, so the check-in may close a
+	// card that needs no change (versionSessionClose).
+	Close bool `json:",omitempty"`
 	// RoomWaited: the workflow waited for room in its own step before this
 	// activity (versionRoomStep), so the session claims that room and fails
 	// with errRoomLost when it is gone; a run from before it waits itself.
@@ -718,6 +728,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.humanWaitQueue = workflow.GetVersion(ctx, "human-wait-queue", workflow.DefaultVersion, versionHumanWaitQueue)
 	run.roomWindow = workflow.GetVersion(ctx, "room-window", workflow.DefaultVersion, versionRoomWindow)
 	run.holdStop = workflow.GetVersion(ctx, "hold-stop", workflow.DefaultVersion, versionHoldStop)
+	run.sessionClose = workflow.GetVersion(ctx, "session-close", workflow.DefaultVersion, versionSessionClose)
 	run.runningClock = workflow.GetVersion(ctx, "running-clock", workflow.DefaultVersion, versionRunningClock)
 	run.roomStep = workflow.GetVersion(ctx, "room-step", workflow.DefaultVersion, versionRoomStep)
 	run.factoryPRUnbound = workflow.GetVersion(ctx, "factory-pr-unbound", workflow.DefaultVersion, versionFactoryPRUnbound)
@@ -959,6 +970,11 @@ const (
 	// the gates again from the first stage on its head. Read in
 	// awaitApproval. A run from before leaves the answer unread.
 	versionApprovalReverify workflow.Version = 1
+	// versionSessionClose (change id "session-close"): a session asks its
+	// check-in to offer close (SessionInput.Close), and a session the
+	// check-in closes ends the card closed (OutcomeClosed). A run from
+	// before offers no close.
+	versionSessionClose workflow.Version = 1
 	// versionCaseHeld (change id "case-held"): a wait on a case whose face
 	// it does not know keeps each reply newer than every question, after it
 	// read the face from the store (CaseState), so a lost or late case_faced
@@ -1379,6 +1395,9 @@ type taskRun struct {
 	// holdStop: a human's hold stops the session and ends the waits a
 	// running card holds its slot in (versionHoldStop)
 	holdStop workflow.Version
+	// sessionClose: the check-in may close a card that needs no change
+	// (versionSessionClose)
+	sessionClose workflow.Version
 	// runningClock: a session's agent time runs from its pod running, and
 	// the card is charged what its sessions ran (versionRunningClock)
 	runningClock workflow.Version
@@ -2097,6 +2116,7 @@ func (t *taskRun) lifecycle() (string, error) {
 			Findings: slices.Concat(findings, own), Answers: t.answers, PosterInfo: info, AnswerComments: comments, StartRef: startRef, ParentSessionID: parent,
 			ParentStop: parentStop, ParentOutcome: parentOutcome, ParentTrip: parentTrip, ParentDeadEnd: parentDeadEnd,
 			PolicyVersion: t.cfg.PolicyVersion, AgentTime: agentTime, CheckIn: t.cfg.Task.CheckIn, HoldStop: t.holdStop >= versionHoldStop,
+			Close: t.sessionClose >= versionSessionClose,
 		}
 		checkinPending := (t.gateFindings || t.deadFrom != "") && t.cfg.Task.CheckIn > 0
 		var gates *GateResults
@@ -2444,6 +2464,8 @@ func (t *taskRun) lifecycle() (string, error) {
 		case OutcomeHeld:
 			refund()
 			continue
+		case OutcomeClosed:
+			return t.finish("closed", closedNoChange+res.Reason)
 		}
 		startRef = res.Commit
 		if final, why, ok := t.decided(); ok {

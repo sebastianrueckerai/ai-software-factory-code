@@ -1168,7 +1168,7 @@ func (r *Runner) RunSession(ctx context.Context, in SessionInput) (SessionResult
 	info := activity.GetInfo(ctx)
 	s := sessionSpec{id: newID("s-"), owner: r.ownerID(), activity: info.WorkflowExecution.RunID + "/" + info.ActivityID, parent: in.ParentSessionID, parentStop: in.ParentStop, parentOutcome: in.ParentOutcome, parentTrip: in.ParentTrip, parentDeadEnd: in.ParentDeadEnd,
 		findings: in.Findings, answers: in.Answers, posterInfo: in.PosterInfo, model: in.Model, repo: repo, attempt: in.Attempt, checkInAsk: in.CheckInAsk,
-		lastGates: in.LastGates, handover: in.Handover, holdStop: in.HoldStop}
+		lastGates: in.LastGates, handover: in.Handover, holdStop: in.HoldStop, close: in.Close}
 	v, err := r.pinnedVersion(ctx, in.PolicyVersion)
 	if err != nil {
 		return SessionResult{}, named("policy", err)
@@ -1870,6 +1870,8 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res SessionResult) {
 			res.Outcome, res.DeadEnd = OutcomeRedirect, d.Judged
 		case d.Action == ActionRetryStronger:
 			res.Outcome, res.DeadEnd = OutcomeRetryStronger, d.Judged
+		case d.Action == ActionClose:
+			res.Outcome, res.Reason = OutcomeClosed, d.Reason
 		case d.Action == ActionReplan:
 			res.Outcome, res.Reason, res.Replan = OutcomeReplan, d.Reason, replanText(out.trip, *d)
 		case d.Action == ActionHold:

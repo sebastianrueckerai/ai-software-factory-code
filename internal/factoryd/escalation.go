@@ -44,7 +44,8 @@ type SessionEscalator interface {
 // for the issue's author, what it tried, what it needs),
 // request_tool (AskTool: the tool the sandbox lacks and what for) or
 // request_cut (AskCut: why the card is too big, and the Parts it
-// proposes).
+// proposes) or request_close (AskClose: why the card needs no change, and
+// the Evidence).
 type AgentAsk struct {
 	Kind           string   `json:"kind"`
 	Question       string   `json:"question"`
@@ -59,6 +60,8 @@ type AgentAsk struct {
 	Tool   string   `json:"tool,omitempty"`
 	Need   string   `json:"need,omitempty"`
 	Parts  []string `json:"parts,omitempty"`
+	// Evidence is what shows that the card needs no change (AskClose).
+	Evidence string `json:"evidence,omitempty"`
 	// Unchecked names the fields that still broke the door's rules on the
 	// last try and pass as written (AdmitAsk): the question, or a request
 	// for information's needs. No agent sets it.
@@ -131,6 +134,7 @@ const (
 	AskInfo       = "info_request"
 	AskTool       = "missing_tool"
 	AskCut        = "cut"
+	AskClose      = "close"
 	AskReplan     = "replan"
 	AskHold       = "hold"
 )
@@ -156,6 +160,11 @@ func (a AgentAsk) validate() error {
 			return errors.New(refusal)
 		}
 		return nil
+	case AskClose:
+		if refusal := policy.CloseAskRefusal(a.Reason, a.Evidence); refusal != "" {
+			return errors.New(refusal)
+		}
+		return nil
 	}
 	fields := map[string]int{"question": len(a.Question)}
 	switch a.Kind {
@@ -164,7 +173,7 @@ func (a AgentAsk) validate() error {
 	case AskInfo:
 		fields["tried"], fields["needs"] = len(a.Tried), len(a.Needs)
 	default:
-		return fmt.Errorf("kind %q: want %s, %s, %s or %s", a.Kind, AskEscalation, AskInfo, AskTool, AskCut)
+		return fmt.Errorf("kind %q: want %s, %s, %s, %s or %s", a.Kind, AskEscalation, AskInfo, AskTool, AskCut, AskClose)
 	}
 	for name, n := range fields {
 		limit := maxEscalationText
@@ -216,13 +225,14 @@ func InfoRequestReason(question, tried, needs string) string {
 
 // IntakeAgentEscalation is the intake event of an agent's escalate,
 // IntakeAgentInfoRequest of its request_info, IntakeAgentToolRequest of its
-// request_tool, IntakeAgentCut of its request_cut: recorded, never
-// signalled (the session's supervision acts on them).
+// request_tool, IntakeAgentCut of its request_cut, IntakeAgentClose of its
+// request_close: recorded, never signalled (the session's supervision acts on them).
 const (
 	IntakeAgentEscalation  = "agent_escalation"
 	IntakeAgentInfoRequest = "agent_info_request"
 	IntakeAgentToolRequest = "agent_tool_request"
 	IntakeAgentCut         = "agent_cut"
+	IntakeAgentClose       = "agent_close"
 )
 
 // IntakeInfoRequest records an information request's comment: the issue
@@ -604,7 +614,7 @@ func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.Ha
 			return
 		}
 		ask := in.AgentAsk
-		for _, f := range []*string{&ask.Question, &ask.Reason, &ask.Recommendation, &ask.Tried, &ask.Needs, &ask.Tool, &ask.Need} {
+		for _, f := range []*string{&ask.Question, &ask.Reason, &ask.Recommendation, &ask.Tried, &ask.Needs, &ask.Tool, &ask.Need, &ask.Evidence} {
 			*f = strings.TrimSpace(*f)
 		}
 		for i := range ask.Parts {
@@ -628,7 +638,7 @@ func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.Ha
 				return
 			}
 		} else {
-			ask.Choices = nil // no human picks: the issue's author answers on Forgejo, a tool request waits for its image, the check-in judges a cut
+			ask.Choices = nil // no human picks: the issue's author answers on Forgejo, a tool request waits for its image, the check-in judges a cut or a close
 		}
 		t, ok, err := store.Task(r.Context(), in.TaskID)
 		if err != nil {
@@ -660,7 +670,7 @@ func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.Ha
 			switch {
 			case errors.Is(err, ErrNoLiveSession):
 				status = http.StatusConflict
-			case errors.Is(err, ErrNoImageWait), errors.Is(err, ErrNoCut), errors.As(err, new(ErrImageRequest)):
+			case errors.Is(err, ErrNoImageWait), errors.Is(err, ErrNoCut), errors.Is(err, ErrNoClose), errors.As(err, new(ErrImageRequest)):
 				status = http.StatusUnprocessableEntity
 			}
 			http.Error(w, err.Error(), status)
@@ -676,6 +686,8 @@ func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.Ha
 		case AskCut:
 			kind, body = IntakeAgentCut, ask.Reason+"\n\nParts:\n- "+strings.Join(ask.Parts, "\n- ")
 			asked = fmt.Sprintf("%d parts: %s", len(ask.Parts), ask.Reason)
+		case AskClose:
+			kind, body, asked = IntakeAgentClose, ask.Reason+"\n\nEvidence: "+ask.Evidence, ask.Reason
 		}
 		log.Printf("task %s: the agent asked (%s): %s", t.ID, ask.Kind, textutil.Truncate(asked, 200))
 		// the session already took it: a failed record is logged, not undone
