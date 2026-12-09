@@ -625,17 +625,13 @@ func TestStrongerProjectStartsOnTheStrongerRung(t *testing.T) {
 func TestWorkflowSessionsAndReviewCarryThePin(t *testing.T) {
 	h := newWorkflowHarness(t)
 	h.onSessions(pushed("s1", "c1"))
-	h.onChecks(ChecksResult{State: ChecksSuccess})
 	var reviewed []int64
 	h.env.OnActivity(ActivityModelReview, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 		func(ctx context.Context, taskID string, pr PullRequest, commit string, g GateResults, earlier []Review, round int) (Review, error) {
 			reviewed = append(reviewed, g.Pin)
 			return Review{}, nil
 		})
-	h.signalAfter(time.Hour, SignalPRMerged, TaskSignal{Author: "sebastian", PR: 9})
-	if final := h.run(t); final != "done" {
-		t.Fatalf("final = %q, want done", final)
-	}
+	h.mergedAfterChecks(t, time.Hour)
 	if len(h.sessions) != 1 || h.sessions[0].PolicyVersion != 7 || !slices.Equal(reviewed, []int64{7}) {
 		t.Fatalf("sessions %+v, reviews pinned to %v; want version 7 in both", h.sessions, reviewed)
 	}
