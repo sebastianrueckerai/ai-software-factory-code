@@ -663,7 +663,7 @@ func (s *Server) handleWorkerBrief(w http.ResponseWriter, r *http.Request) {
 	}
 	text, err := s.opts.Briefs.Brief(r.Context(), id.TaskID)
 	if err != nil {
-		http.Error(w, "the card's brief of "+id.TaskID+": "+err.Error(), http.StatusBadGateway)
+		http.Error(w, "the card's brief of "+id.TaskID+": "+err.Error(), factorydStatus(err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -698,7 +698,7 @@ func (s *Server) handleWorkerSessionBrief(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := s.opts.Briefs.StoreSessionBrief(r.Context(), id.TaskID, id.Session, string(text)); err != nil {
-		http.Error(w, "the session's brief of "+id.TaskID+": "+err.Error(), http.StatusBadGateway)
+		http.Error(w, "the session's brief of "+id.TaskID+": "+err.Error(), factorydStatus(err))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

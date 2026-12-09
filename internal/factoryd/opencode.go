@@ -991,12 +991,25 @@ func (o *Opencode) CardText(ctx context.Context) (string, error) {
 // StoreText stores text, the session's first message (Text), as the
 // record of what the session read: the gateway's POST
 // /worker/session-brief, which keeps it for the task and the session the
-// sandbox identity names.
+// sandbox identity names. A 409 is a session whose record is stored
+// already, by a start of the session before this one.
 func (o *Opencode) StoreText(ctx context.Context, text string) error {
-	if _, err := o.gatewayCall(ctx, http.MethodPost, "/worker/session-brief", text); err != nil {
-		return fmt.Errorf("the session's brief: %w", err)
+	_, err := o.gatewayCall(ctx, http.MethodPost, "/worker/session-brief", text)
+	var refused gatewayAnswer
+	if err == nil || errors.As(err, &refused) && refused.status == http.StatusConflict {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("the session's brief: %w", err)
+}
+
+// gatewayAnswer is the gateway's answer outside 2xx: its status and body.
+type gatewayAnswer struct {
+	status int
+	body   string
+}
+
+func (e gatewayAnswer) Error() string {
+	return fmt.Sprintf("status %d: %s", e.status, textutil.Truncate(e.body, 300))
 }
 
 // gatewayCall calls path of the gateway on the session's sandbox identity,
@@ -1029,7 +1042,7 @@ func (o *Opencode) gatewayCall(ctx context.Context, method, path, body string) (
 		return nil, err
 	}
 	if res.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("status %d: %s", res.StatusCode, textutil.Truncate(string(out), 300))
+		return nil, gatewayAnswer{res.StatusCode, string(out)}
 	}
 	return out, nil
 }

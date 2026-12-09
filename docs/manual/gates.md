@@ -717,8 +717,14 @@ ahead of its sections, outside every quoted block. The card's brief
 Before its run the worker stores the session's whole first message, the
 card's brief with the session's own parts around it, through the
 gateway's `POST /worker/session-brief` on the session's own token, as the
-session's number among the card's sessions (`Store.SessionBriefs`); a
-text the gateway cannot keep fails the start at step `brief`, transient.
+session's number among the card's sessions (`Store.SessionBriefs`). The
+first text of a session stays. A second, different text of the session
+gets 409 from factoryd, which the gateway passes on as 409, and the
+worker starts: a restarted pod finds its session's text stored already.
+Every other text the gateway cannot keep fails the start at step `brief`,
+transient. On `GET /worker/brief` and `POST /worker/session-brief` the
+gateway passes on a refusal of factoryd at its 4xx status, except a 401
+to the gateway's own token, and answers 502 for every other failure.
 Escalate records its
 comment as an `escalation` intake event, and `Reconcile` rebuilds the
 answers from the intake events (every trusted issue comment newer than an

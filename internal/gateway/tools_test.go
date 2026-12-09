@@ -2191,7 +2191,7 @@ func TestFactorydSessionBriefClient(t *testing.T) {
 
 // A session's worker stores the text it gave its first model call as the task and session its
 // ServiceAccount token names. An unidentified call stores none, a text past the model call's
-// bound is refused whole, and one factoryd refuses answers 502 with its reason.
+// bound is refused whole, and one factoryd fails to store answers 502 with its reason.
 func TestWorkerSessionBriefIsTheSessionsOwn(t *testing.T) {
 	old := maxBodyBytes
 	maxBodyBytes = 16
@@ -2210,7 +2210,7 @@ func TestWorkerSessionBriefIsTheSessionsOwn(t *testing.T) {
 		"no token":                      {text: "the text", status: 401, body: "not a JWT"},
 		"no text":                       {token: "jwt-s1", status: 400, body: "no text"},
 		"a text past the bound":         {token: "jwt-s1", text: "seventeen bytes!!", status: 413, body: "over 16 bytes"},
-		"a text factoryd cannot store":  {token: "jwt-s1", text: "the text", err: errors.New("session 2 of t1 stored the text it got already"), status: 502, body: "the session's brief of t1: session 2 of t1 stored the text it got already", stored: []string{"t1/s1: the text"}},
+		"a text factoryd cannot store":  {token: "jwt-s1", text: "the text", err: errors.New("factoryd answered 503"), status: 502, body: "the session's brief of t1: factoryd answered 503", stored: []string{"t1/s1: the text"}},
 		"a text at the bound, verbatim": {token: "jwt-s1", text: "sixteen bytes!!!", status: 204, stored: []string{"t1/s1: sixteen bytes!!!"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -2237,6 +2237,42 @@ func TestWorkerSessionBriefIsTheSessionsOwn(t *testing.T) {
 	}
 }
 
+// factoryd's refusal of a worker's request is the worker's answer, at factoryd's status. A
+// refusal of the gateway's own bearer and a failure of factoryd answer 502.
+func TestWorkerBriefRoutesPassFactorydsRefusal(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		reply  string
+		want   int
+	}{
+		"another text for a stored session": {http.StatusConflict, "session 2 of t1 stored the text it got already\n", http.StatusConflict},
+		"a card factoryd does not know":     {http.StatusNotFound, "card t1: not found\n", http.StatusNotFound},
+		"the gateway's bearer refused":      {http.StatusUnauthorized, "unauthorized\n", http.StatusBadGateway},
+		"a cluster that did not answer":     {http.StatusBadGateway, "the cluster did not answer\n", http.StatusBadGateway},
+		"factoryd failing":                  {http.StatusInternalServerError, "boom\n", http.StatusBadGateway},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Error(w, strings.TrimSuffix(tc.reply, "\n"), tc.status)
+			}))
+			defer fd.Close()
+			s := NewServer(ServerOptions{Auth: bearerAuth{"jwt-s1": {TaskID: "t1", Session: "s1"}}, Store: newMemStore(), Minter: &fakeMinter{},
+				LiteLLMURL: "http://127.0.0.1:1", Briefs: &Factoryd{BaseURL: fd.URL, Token: "shared", HTTP: fd.Client()}, FactorydToken: testFactorydToken})
+			for _, r := range []*http.Request{
+				httptest.NewRequest(http.MethodPost, "/worker/session-brief", strings.NewReader("the text")),
+				httptest.NewRequest(http.MethodGet, "/worker/brief", nil),
+			} {
+				r.Header.Set("Authorization", "Bearer jwt-s1")
+				rr := httptest.NewRecorder()
+				s.Routes("test").ServeHTTP(rr, r)
+				if rr.Code != tc.want {
+					t.Fatalf("%s %s: status %d body %q, want %d", r.Method, r.URL.Path, rr.Code, rr.Body.String(), tc.want)
+				}
+			}
+		})
+	}
+}
+
 // A session's worker reads the brief of the task its ServiceAccount token names, whatever
 // the request's headers say. An unidentified call reads none, and a brief factoryd cannot
 // give answers 502 with its reason.
@@ -2252,7 +2288,7 @@ func TestWorkerBriefIsTheSessionsOwn(t *testing.T) {
 		"a header naming another card":     {token: "jwt-t1", header: "t2", status: 200, body: `{"text":"the brief of t1"}`, read: []string{"t1"}},
 		"factoryd's bearer":                {token: testFactorydToken, header: "t2", status: 401, body: "not a JWT"},
 		"no token":                         {status: 401, body: "not a JWT"},
-		"a brief factoryd cannot give out": {token: "jwt-t1", err: errors.New("card t1: not found"), status: 502, body: "the card's brief of t1: card t1: not found", read: []string{"t1"}},
+		"a brief factoryd cannot give out": {token: "jwt-t1", err: errors.New("factoryd answered 503"), status: 502, body: "the card's brief of t1: factoryd answered 503", read: []string{"t1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			briefs := &fakeBriefer{err: tc.err}

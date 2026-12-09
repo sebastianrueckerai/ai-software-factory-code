@@ -366,18 +366,46 @@ func factorydText(b []byte, err error) (string, error) {
 	return res.Text, nil
 }
 
-// factorydErr is err of a call to factoryd: a refusal and factoryd's 502
-// (what it asked did not answer) are its one sentence; another 5xx says
-// nothing an agent can act on.
+// factorydRefusal is factoryd's refusal of the request the gateway
+// carried for its caller: factoryd's 4xx status and its one sentence.
+type factorydRefusal struct {
+	status   int
+	sentence string
+}
+
+func (e *factorydRefusal) Error() string { return e.sentence }
+
+// factorydErr is err of a call to factoryd: a refusal (factorydRefusal) and
+// factoryd's 502 (what it asked did not answer) are its one sentence;
+// another 5xx says nothing an agent can act on. A 401 refuses the
+// gateway's own bearer, so it is no refusal of the caller's request.
 func factorydErr(err error) error {
 	var pe *providerError
 	if !errors.As(err, &pe) {
 		return err
 	}
-	if sentence := strings.TrimSpace(pe.body); sentence != "" && (pe.status < 500 || pe.status == http.StatusBadGateway) {
+	sentence := strings.TrimSpace(pe.body)
+	if sentence == "" {
+		return fmt.Errorf("factoryd answered %d", pe.status)
+	}
+	if pe.status/100 == 4 && pe.status != http.StatusUnauthorized {
+		return &factorydRefusal{pe.status, sentence}
+	}
+	if pe.status < 500 || pe.status == http.StatusBadGateway {
 		return errors.New(sentence)
 	}
 	return fmt.Errorf("factoryd answered %d", pe.status)
+}
+
+// factorydStatus is the gateway's status for err of a call to factoryd:
+// factoryd's refusal of the caller's request at factoryd's status, any
+// other failure 502.
+func factorydStatus(err error) int {
+	var r *factorydRefusal
+	if errors.As(err, &r) {
+		return r.status
+	}
+	return http.StatusBadGateway
 }
 
 // toolCaller is who an MCP request is for: the task, read per request,
