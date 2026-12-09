@@ -75,13 +75,13 @@ func (t *turn) unwatchCard(in toolInput) (string, error) {
 }
 
 // setTimer is the set_timer tool: one timer, its note the wake's first
-// line, waiting for what waits_for names. A timer that waits for a card
-// names it, one that has not ended, and ends with it. A timer that waits
-// for the human needs an open ask in this thread, this reply's or an
-// earlier one's (askStands). It fires at its time once the thread holds
-// no open ask. With the ask still open at its time it ends with no wake,
-// and a human's row that starts a turn of the thread takes it before
-// (DropHumanTimers).
+// line, waiting for what waits_for names. A timer that names a card in
+// task_id, one that has not ended, ends with it, and replaces this
+// thread's timer on the card. A timer that waits for the human needs an
+// open ask in this thread, this reply's or an earlier one's (askStands).
+// It fires at its time once the thread holds no open ask. With the ask
+// still open at its time it ends with no wake, and a human's row that
+// starts a turn of the thread takes it before (DropHumanTimers).
 func (t *turn) setTimer(in toolInput) (string, error) {
 	if in.Minutes < 1 || in.Minutes > 1440 {
 		return "", refuse(http.StatusBadRequest, "The timer is 1 to 1440 minutes from now.")
@@ -89,21 +89,18 @@ func (t *turn) setTimer(in toolInput) (string, error) {
 	if n := len([]rune(in.Note)); n < 1 || n > 200 {
 		return "", refuse(http.StatusBadRequest, "The note is 1 to 200 characters.")
 	}
-	taskID := ""
-	switch {
-	case !slices.Contains(factoryd.TimerWaits, in.WaitsFor):
-		return "", refuse(http.StatusBadRequest, "`waits_for` is card, time or human: what the timer waits for.")
-	case in.WaitsFor == factoryd.WaitsCard && in.TaskID == "":
-		return "", refuse(http.StatusBadRequest, "A timer that waits for a card names it in `task_id`.")
-	case in.WaitsFor == factoryd.WaitsCard:
-		task, _, err := t.liveNamed(in)
+	if !slices.Contains(factoryd.TimerWaits, in.WaitsFor) {
+		return "", refuse(http.StatusBadRequest, "`waits_for` is time or human. A timer that names a card in `task_id` ends with the card.")
+	}
+	taskID, bound := "", ""
+	if in.TaskID != "" {
+		task, name, err := t.liveNamed(in)
 		if err != nil {
 			return "", err
 		}
-		taskID = task.ID
-	case in.TaskID != "":
-		return "", refuse(http.StatusBadRequest, fmt.Sprintf("A timer that waits for %s names no card. To wait for the card, set `waits_for` to card. Else leave `task_id` out.", in.WaitsFor))
-	case in.WaitsFor == factoryd.WaitsHuman:
+		taskID, bound = task.ID, " It ends with "+name+"."
+	}
+	if in.WaitsFor == factoryd.WaitsHuman {
 		open, err := t.askStands()
 		if err != nil {
 			return "", err
@@ -113,20 +110,24 @@ func (t *turn) setTimer(in toolInput) (string, error) {
 		}
 	}
 	due := time.Now().Add(time.Duration(in.Minutes) * time.Minute)
-	if err := t.c.cfg.Chat.AddChatTimer(t.r.Context(), t.p.Repository, t.owner, t.conv, due, in.Note, taskID, in.WaitsFor); err != nil {
+	replaced, err := t.c.cfg.Chat.AddChatTimer(t.r.Context(), t.p.Repository, t.owner, t.conv, due, in.Note, taskID, in.WaitsFor)
+	if err != nil {
 		if errors.Is(err, factoryd.ErrChatWakeCap) {
 			return "", refuse(http.StatusConflict, err.Error())
 		}
 		return "", refuse(http.StatusInternalServerError, "cannot set the timer")
 	}
+	if replaced != "" {
+		bound += " It replaced this thread's timer on the card, whose note was: " + strings.TrimSuffix(replaced, ".") + "."
+	}
 	if in.WaitsFor == factoryd.WaitsHuman {
 		return fmt.Sprintf("Timer set, %d minutes from now, waiting for the human: %s "+
 			"It fires at its time once this thread's ask has closed, not before. "+
 			"A human's answer that starts a turn of this thread ends the timer, because that turn is its wake. "+
-			"If the ask is still open at its time, the timer ends with no wake: the ask reached the human, and the human's answer starts the next turn.",
-			in.Minutes, strings.TrimSuffix(in.Note, ".")+"."), nil
+			"If the ask is still open at its time, the timer ends with no wake: the ask reached the human, and the human's answer starts the next turn.%s",
+			in.Minutes, strings.TrimSuffix(in.Note, ".")+".", bound), nil
 	}
-	return fmt.Sprintf("Timer set, %d minutes from now: %s", in.Minutes, in.Note), nil
+	return fmt.Sprintf("Timer set, %d minutes from now: %s%s", in.Minutes, strings.TrimSuffix(in.Note, ".")+".", bound), nil
 }
 
 // askStands says this thread holds an open ask: the ask of this reply,

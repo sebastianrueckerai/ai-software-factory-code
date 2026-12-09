@@ -346,7 +346,7 @@ func TestWakerPassesWhileAWakeTurnRuns(t *testing.T) {
 		{"sf/a", convA, "Check A."},
 		{"sf/b", convB, "Check B."},
 	} {
-		if err := s.AddChatTimer(t.Context(), t2.repo, "sebastian", t2.conv, clock.Add(-time.Minute), t2.note, "", "time"); err != nil {
+		if _, err := s.AddChatTimer(t.Context(), t2.repo, "sebastian", t2.conv, clock.Add(-time.Minute), t2.note, "", "time"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -447,7 +447,7 @@ func TestWakerHoldsWhatAStoppedChatRefuses(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, at.Add(-time.Minute), "Check the build.", "", "time"); err != nil {
+			if _, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, at.Add(-time.Minute), "Check the build.", "", "time"); err != nil {
 				t.Fatal(err)
 			}
 			return 0
@@ -739,7 +739,7 @@ func TestVenueGoneDropsItsTimer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the mirror.", "", "time"); err != nil {
+	if _, err := s.AddChatTimer(t.Context(), "sf/wake", "sebastian", conv, clock.Add(-time.Minute), "Check the mirror.", "", "time"); err != nil {
 		t.Fatal(err)
 	}
 	starter.gone = map[int64]bool{conv: true}
