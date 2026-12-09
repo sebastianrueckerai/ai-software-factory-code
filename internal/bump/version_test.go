@@ -58,3 +58,23 @@ func TestDebianVersionsCompareByTheirRuns(t *testing.T) {
 		}
 	}
 }
+
+func TestNpmVersionsCompareAsSemverDoes(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{
+		{"4.0.1", "4.0.0-beta.107", 1},
+		{"4.0.0-beta.9", "4.0.0-beta.10", -1},
+		{"4.0.0", "4.0.0-rc.1", 1},
+		{"1.0.0-alpha", "1.0.0-alpha.1", -1},
+		{"1.0.0-alpha.1", "1.0.0-alpha.beta", -1},
+		{"1.0.0-beta", "1.0.0-alpha", 1},
+		{"4.1.2", "5.0.1", -1},
+		{"5.0.1", "5.0.1", 0},
+	} {
+		if got := npmCompare(c.a, c.b); got != c.want {
+			t.Errorf("npmCompare(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+		}
+	}
+}
