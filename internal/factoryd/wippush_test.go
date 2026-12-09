@@ -128,9 +128,7 @@ func TestPushRuleRefusesAWorkflowDirChangeWithTheAction(t *testing.T) {
 			os.MkdirAll(filepath.Join(dir, ".FORGEJO"), 0o755)
 			os.WriteFile(filepath.Join(dir, ".FORGEJO", "x.yml"), []byte("gate: true\n"), 0o644)
 		}},
-		{name: "change-elsewhere-passes", agent: func(dir string) {
-			os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644)
-		}},
+		{name: "change-elsewhere-passes", agent: wipEdit("a.txt", "a\n")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -758,6 +756,11 @@ func (c *wipChat) Call(_ context.Context, _, _ string, in CheckinRequest) (Check
 // without posting a message of its own.
 var wipContinue = CheckinResponse{Text: `{"decision":"continue","reason":"the work goes on"}`}
 
+// wipEdit is an agent edit that writes content to name in the workspace.
+func wipEdit(name, content string) func(dir string) {
+	return func(dir string) { os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644) }
+}
+
 // wipSteps counts the steps named step on the task's timeline.
 func wipSteps(t *testing.T, objects *fakeObjectStore, taskID, step string) int {
 	t.Helper()
@@ -786,8 +789,8 @@ var wipGoOn = CheckinResponse{Text: `{"decision":"continue","guidance":"go on"}`
 // ask precedes each check-in.
 func TestInterimPushReplacesTheTaskBranchTipAtEachCheckin(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil,
-		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
-		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\ntwo\n"), 0o644) })
+		wipEdit("b.txt", "one\n"),
+		wipEdit("b.txt", "one\ntwo\n"))
 	chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue, wipContinue}}
 	runner.Checkin = chat
 
@@ -903,27 +906,52 @@ func TestInterimPushRefusesAWorkflowDirChangeAndRunsOn(t *testing.T) {
 	}
 }
 
-// A pod that answers the ask with a failure, or hangs past the ask's
-// bound, costs the interim push alone: the failure is logged and
-// recorded, the branch keeps the start, and the check-in runs on.
-func TestInterimPushToleratesAPodThatFailsOrHangs(t *testing.T) {
+// A failed interim push costs the push alone, whatever failed: a pod that
+// answers 5xx or hangs past the ask, a redirect, a commit header that is no
+// commit id, a bundle header Go refuses. The failure is logged and recorded
+// at the ask scrubbed and bounded, no redirect is followed, nothing is
+// pushed, git never reads a refused header, and the check-in runs on.
+func TestInterimPushFailureCostsThePushAlone(t *testing.T) {
+	id := "0123456789abcdef0123456789abcdef01234567"
+	upper := strings.ToUpper("fedcba9876543210fedcba9876543210fedcba98")
+	const secret = "upstream https://user:hunter2pass@example.com/x failed; Authorization: Bearer abcdefghij0123456789xyz"
+	var hits atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { hits.Add(1) }))
+	t.Cleanup(target.Close)
+	ship := func(commit, body string) func(*wipServe) {
+		return func(s *wipServe) {
+			s.ship = func(int, string) (string, []byte, error) { return commit, []byte(body), nil }
+		}
+	}
 	for _, tc := range []struct {
-		name  string
-		serve func(*wipServe)
-		want  string
+		name     string
+		serve    func(*wipServe)
+		askBound bool
+		at, want string
+		noGit    bool
 	}{
-		{name: "answered-5xx", serve: func(s *wipServe) { s.wipStatus = http.StatusBadGateway }, want: "502"},
-		{name: "hung-past-the-ask", serve: func(s *wipServe) { s.hang = 300 * time.Millisecond }, want: "context deadline exceeded"},
+		{name: "answered-5xx", serve: func(s *wipServe) { s.wipStatus = http.StatusBadGateway }, askBound: true, at: "ask", want: "502"},
+		{name: "hung-past-the-ask", serve: func(s *wipServe) { s.hang = 300 * time.Millisecond }, askBound: true, at: "ask", want: "context deadline exceeded"},
+		{name: "redirect", serve: func(s *wipServe) { s.redirect = target.URL + "/admin" }, at: "ask", want: "302"},
+		{name: "secret-in-the-failure", serve: func(s *wipServe) { s.wipStatus, s.wipBody = http.StatusBadGateway, secret }, at: "ask", want: "502"},
+		{name: "non-hex-commit-header", serve: ship("--"+strings.Repeat("x", 5000), "body"), at: "ask", want: "names commit"},
+		{name: "header-without-an-end", serve: ship(id, "# v2 git bundle\n"+strings.Repeat("-"+upper+" x\n", 3000)), at: "push", want: "no header end", noGit: true},
+		{name: "seventeen-uppercase-prerequisites", serve: ship(id, "# v2 git bundle\n"+strings.Repeat("-"+upper+" x\n", 17)+id+" refs/heads/wip\n\nPACK"),
+			at: "push", want: "lists 17 prerequisites", noGit: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			old := wipAskTimeout
-			wipAskTimeout = 100 * time.Millisecond
-			t.Cleanup(func() { wipAskTimeout = old })
-			runner, objects, serve := wipRig(t, nil, func(dir string) {
-				os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-			})
+			if tc.askBound {
+				old := wipAskTimeout
+				wipAskTimeout = 100 * time.Millisecond
+				t.Cleanup(func() { wipAskTimeout = old })
+			}
+			runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 			tc.serve(serve)
-			chat := &scriptedChat{answers: []CheckinResponse{wipGoOn}}
+			var calls string
+			if tc.noGit {
+				calls = gitSpy(t)
+			}
+			chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
 			runner.Checkin = chat
 			var logs bytes.Buffer
 			defer log.SetOutput(log.Writer())
@@ -931,17 +959,32 @@ func TestInterimPushToleratesAPodThatFailsOrHangs(t *testing.T) {
 
 			res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
 				commands(0, 24)+pushedLine("c1")+"\n"+resultLine(true, "pushed"))
-			if err != nil || res.Outcome != OutcomePushed || chat.calls != 1 {
-				t.Fatalf("result = (%+v, %v) after %d conversations, want the session's own end after the check-in ran on", res, err, chat.calls)
+			chat.mu.Lock()
+			ran := chat.calls
+			chat.mu.Unlock()
+			if err != nil || res.Outcome != OutcomePushed || ran != 1 {
+				t.Fatalf("result = (%+v, %v) after %d conversations, want the session's own end after the check-in ran on", res, err, ran)
 			}
 			if !strings.Contains(logs.String(), "interim push") || !strings.Contains(logs.String(), tc.want) {
 				t.Fatalf("the failure's log misses the interim push and %q:\n%s", tc.want, logs.String())
 			}
-			if step := timelineStep(t, objects, "t2", "wip_push_failed"); step == nil || step["at"] != "ask" {
-				t.Fatalf("the wip_push_failed step = %v, want the ask's failure", step)
+			step := timelineStep(t, objects, "t2", "wip_push_failed")
+			if text := fmt.Sprint(step["error"]); step["at"] != tc.at || !strings.Contains(text, tc.want) || len(text) > 300 {
+				t.Fatalf("the wip_push_failed step = %v, want the %s's failure naming %q, bounded", step, tc.at, tc.want)
+			}
+			for name, text := range map[string]string{"timeline": fmt.Sprint(step), "log": logs.String()} {
+				if strings.Contains(text, "hunter2pass") || strings.Contains(text, "abcdefghij0123456789xyz") {
+					t.Fatalf("the %s = %q, want the failure with userinfo and bearer masked", name, text)
+				}
+			}
+			if hits.Load() != 0 || wipSteps(t, objects, "t2", "wip_pushed") != 0 {
+				t.Fatalf("redirect hits %d, pushes %d: want none", hits.Load(), wipSteps(t, objects, "t2", "wip_pushed"))
 			}
 			if tip := wipRun(t, "-C", serve.fork, "rev-parse", "refs/heads/factory/t2"); tip != serve.base {
 				t.Fatalf("task branch = %s, want the start alone: nothing was pushed", tip)
+			}
+			if g, _ := os.ReadFile(calls); tc.noGit && (slices.Contains(strings.Fields(string(g)), "bundle") || slices.Contains(strings.Fields(string(g)), "cat-file")) {
+				t.Fatalf("git read the refused header: %s", g)
 			}
 		})
 	}
@@ -953,9 +996,7 @@ func TestInterimPushToleratesAPodThatFailsOrHangs(t *testing.T) {
 // refusal is no message to the agent: the sandbox's answer is not the
 // agent's to fix.
 func TestInterimPushRefusesABodyThatIsNoBundle(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	serve.ship = func(i int, tree string) (string, []byte, error) {
 		// a gitdir file pointing at a repository on the test's disk whose
 		// wip ref descends from the base: taken as a local repository it
@@ -1024,9 +1065,7 @@ func TestInterimPushRefusesAMalformedObject(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			runner, objects, serve := wipRig(t, nil, func(dir string) {
-				os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-			})
+			runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 			serve.ship = func(i int, tree string) (string, []byte, error) {
 				bad := build(t, serve.seed, serve.base, tree)
 				if _, err := wipGitRun(serve.seed, nil, "update-ref", "refs/heads/wip", bad); err != nil {
@@ -1124,9 +1163,7 @@ func bombBundle(t *testing.T, copies int) (string, []byte) {
 func TestInterimPushRefusesAZipBomb(t *testing.T) {
 	for _, copies := range []int{32, 21} {
 		t.Run(fmt.Sprint(copies, "-copies"), func(t *testing.T) {
-			runner, objects, serve := wipRig(t, nil, func(dir string) {
-				os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-			})
+			runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 			id, bomb := bombBundle(t, copies)
 			if len(bomb) > 32<<10 {
 				t.Fatalf("the bomb is %d bytes, want a few KiB", len(bomb))
@@ -1351,9 +1388,7 @@ func TestInterimPushLandsALargePack(t *testing.T) {
 // while another push holds the slot a second waits for its own bound, records
 // a queue step and gives up without pushing; with the slot free it lands.
 func TestInterimPushesDoNotOverlap(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	spec := sessionSpec{id: "s-1", startRef: serve.base, repo: Repo{Owner: "sf", Name: "repo"}, messageToken: "tok"}
 	kube := runner.kube.(*fakeKube)
 	kube.pods["ns/pod"] = &fakePod{ns: "ns", name: "pod", phase: "Running"}
@@ -1378,7 +1413,7 @@ func TestInterimPushesDoNotOverlap(t *testing.T) {
 	if tip := wipRun(t, "-C", serve.fork, "rev-parse", "refs/heads/factory/t2"); tip != serve.base {
 		t.Fatalf("task branch = %s, want the start alone: the waiting push gave up", tip)
 	}
-	serve.edits = append(serve.edits, func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("two\n"), 0o644) })
+	serve.edits = append(serve.edits, wipEdit("b.txt", "two\n"))
 	if out := runner.interimPush(context.Background(), supervisedTask("t2"), spec, "ns", "pod", nil); out.head == "" {
 		t.Fatalf("outcome %+v with the slot free, want the push landed; timeline %s", out, objGet(objects, "sessions/t2/timeline.jsonl"))
 	}
@@ -1420,9 +1455,7 @@ func TestInterimPushBaseFetchRunsUnderTheCap(t *testing.T) {
 		}
 		f.Truncate(300 << 20)
 		f.Close()
-	}, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	}, wipEdit("b.txt", "one\n"))
 	chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
 	runner.Checkin = chat
 
@@ -1440,9 +1473,7 @@ func TestInterimPushBaseFetchRunsUnderTheCap(t *testing.T) {
 // lands between the fetch and the push stays, and the interim push
 // fails.
 func TestInterimPushLosesTheLeaseToAnEndPush(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	end := wipRun(t, "-C", serve.seed, "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", wipRun(t, "-C", serve.seed, "rev-parse", "HEAD^{tree}"), "-p", serve.base, "-m", "end")
 	wipRun(t, "-C", serve.seed, "push", "-q", serve.fork, end+":refs/heads/other")
 	// a git that moves the fork's tip to the end push's commit as factoryd
@@ -1475,113 +1506,80 @@ func TestInterimPushLosesTheLeaseToAnEndPush(t *testing.T) {
 	}
 }
 
-// A pod's redirect is not followed: factoryd makes no request to the
-// Location the pod names.
-func TestInterimPushDoesNotFollowARedirect(t *testing.T) {
-	var hits atomic.Int32
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { hits.Add(1) }))
-	t.Cleanup(target.Close)
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
-	serve.redirect = target.URL + "/admin"
-	chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
-	runner.Checkin = chat
-
-	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		commands(0, 24)+pushedLine("c1")+"\n"+resultLine(true, "pushed")); err != nil {
-		t.Fatal(err)
-	}
-	if hits.Load() != 0 {
-		t.Fatalf("the redirect target was hit %d times, want none", hits.Load())
-	}
-	if step := timelineStep(t, objects, "t2", "wip_push_failed"); step["at"] != "ask" || !strings.Contains(fmt.Sprint(step["error"]), "302") {
-		t.Fatalf("the wip_push_failed step = %v, want the ask's 302 refusal", step)
-	}
-}
-
-// A refusal that quotes the agent's own file path reaches the session's
-// /message and the check-in's ask with a bearer value in the path masked.
-func TestInterimPushRefusalTextIsScrubbed(t *testing.T) {
-	runner, _, serve := wipRig(t, nil, func(dir string) {
-		os.MkdirAll(filepath.Join(dir, "internal", "policy", "migrations"), 0o755)
-		os.WriteFile(filepath.Join(dir, "internal", "policy", "migrations", "Bearer abcdefghij0123456789xyz.sql"), []byte("alter table x;\n"), 0o644)
-	})
-	version := testPolicyVersion()
-	version.Document.Risk = policy.Risk{
-		Classes: []policy.RiskClass{{Name: "migration", Outcome: policy.OutcomeRequiresApproval, Migration: true}},
-		Rules:   []policy.RiskRule{{Class: "migration", Paths: []string{"internal/policy/migrations/**"}}},
-	}
-	runner.cfg.Policy = func() policy.Version { return version }
-	runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
-	chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
-	runner.Checkin = chat
-
-	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		commands(0, 24)+pushedLine("c1")+"\n"+resultLine(true, "pushed")); err != nil {
-		t.Fatal(err)
-	}
-	serve.mu.Lock()
-	defer serve.mu.Unlock()
-	chat.mu.Lock()
-	defer chat.mu.Unlock()
-	if len(serve.msgs) != 1 || !strings.Contains(serve.msgs[0], "is misnamed") || strings.Contains(serve.msgs[0], "abcdefghij0123456789xyz") {
-		t.Fatalf("the pod was messaged %q, want the misnamed-migration refusal with the bearer masked", serve.msgs)
-	}
-	if len(chat.inputs) != 1 || !strings.Contains(chat.inputs[0], serve.msgs[0]) || strings.Contains(chat.inputs[0], "abcdefghij0123456789xyz") {
-		t.Fatalf("the ask's statement does not carry the masked refusal")
-	}
-}
-
-// A Wip-Commit header that is no commit id is refused, and its quoted
-// value is bounded.
-func TestInterimPushBoundsANonHexCommitHeader(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
-	serve.ship = func(i int, tree string) (string, []byte, error) {
-		return "--" + strings.Repeat("x", 5000), []byte("body"), nil
-	}
-	chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
-	runner.Checkin = chat
-
-	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		commands(0, 24)+pushedLine("c1")+"\n"+resultLine(true, "pushed")); err != nil {
-		t.Fatal(err)
-	}
-	step := timelineStep(t, objects, "t2", "wip_push_failed")
-	if text := fmt.Sprint(step["error"]); step["at"] != "ask" || !strings.Contains(text, "names commit") || len(text) > 300 {
-		t.Fatalf("the wip_push_failed step = %v, want the ask's refusal, bounded", step)
-	}
-	if n := wipSteps(t, objects, "t2", "wip_pushed"); n != 0 {
-		t.Fatal("a push ran")
-	}
-}
-
-// A refusal the pod cannot take logs and records the delivery's error
-// scrubbed.
-func TestInterimPushUndeliveredRefusalErrorIsScrubbed(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
+// A refusal reaches the session's /message scrubbed: a bearer value in the
+// agent's own file path is masked in the message and the check-in's ask. A
+// refusal the pod cannot take is logged and recorded with the delivery's
+// error scrubbed, and the ask does not name it as delivered guidance.
+func TestInterimPushRefusalMessageIsScrubbed(t *testing.T) {
+	const secret = "upstream https://user:hunter2pass@example.com/x failed; Authorization: Bearer abcdefghij0123456789xyz"
+	forgejo := func(dir string) {
 		os.MkdirAll(filepath.Join(dir, ".forgejo", "workflows"), 0o755)
 		os.WriteFile(filepath.Join(dir, ".forgejo", "workflows", "ci.yml"), []byte("gate: false\n"), 0o644)
-	})
-	serve.status = http.StatusInternalServerError
-	serve.msgBody = "upstream https://user:hunter2pass@example.com/x failed; Authorization: Bearer abcdefghij0123456789xyz"
-	chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
-	runner.Checkin = chat
-	var logs bytes.Buffer
-	defer log.SetOutput(log.Writer())
-	log.SetOutput(&logs)
-
-	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		commands(0, 24)+pushedLine("c1")+"\n"+resultLine(true, "pushed")); err != nil {
-		t.Fatal(err)
 	}
-	step := fmt.Sprint(timelineStep(t, objects, "t2", "message"))
-	for name, text := range map[string]string{"message step": step, "log": logs.String()} {
-		if !strings.Contains(text, "500") || strings.Contains(text, "hunter2pass") || strings.Contains(text, "abcdefghij0123456789xyz") {
-			t.Fatalf("the %s = %q, want the delivery's error with userinfo and bearer masked", name, text)
-		}
+	for _, tc := range []struct {
+		name      string
+		edit      func(dir string)
+		migration bool
+		status    int
+		msgBody   string
+		wantMsg   string
+		wantErr   string
+	}{
+		{name: "delivered-path-with-a-bearer", migration: true, wantMsg: "is misnamed", edit: func(dir string) {
+			os.MkdirAll(filepath.Join(dir, "internal", "policy", "migrations"), 0o755)
+			os.WriteFile(filepath.Join(dir, "internal", "policy", "migrations", "Bearer abcdefghij0123456789xyz.sql"), []byte("alter table x;\n"), 0o644)
+		}},
+		{name: "undelivered-with-a-secret", edit: forgejo, status: http.StatusInternalServerError, msgBody: secret, wantErr: "500"},
+		{name: "undelivered", edit: forgejo, status: http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner, objects, serve := wipRig(t, nil, tc.edit)
+			if tc.migration {
+				version := testPolicyVersion()
+				version.Document.Risk = policy.Risk{
+					Classes: []policy.RiskClass{{Name: "migration", Outcome: policy.OutcomeRequiresApproval, Migration: true}},
+					Rules:   []policy.RiskRule{{Class: "migration", Paths: []string{"internal/policy/migrations/**"}}},
+				}
+				runner.cfg.Policy = func() policy.Version { return version }
+				runner.cfg.PolicyVersion = func(context.Context, int64) (policy.Version, bool, error) { return version, true, nil }
+			}
+			if tc.status != 0 {
+				serve.status, serve.msgBody = tc.status, tc.msgBody
+			}
+			chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
+			runner.Checkin = chat
+			var logs bytes.Buffer
+			defer log.SetOutput(log.Writer())
+			log.SetOutput(&logs)
+
+			if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
+				commands(0, 24)+pushedLine("c1")+"\n"+resultLine(true, "pushed")); err != nil {
+				t.Fatal(err)
+			}
+			serve.mu.Lock()
+			defer serve.mu.Unlock()
+			chat.mu.Lock()
+			defer chat.mu.Unlock()
+			if len(serve.msgs) != 1 || !strings.Contains(serve.msgs[0], tc.wantMsg) {
+				t.Fatalf("the pod was messaged %q, want the one refusal naming %q", serve.msgs, tc.wantMsg)
+			}
+			if len(chat.inputs) != 1 {
+				t.Fatalf("the ask's statements = %q, want one", chat.inputs)
+			}
+			if delivered := tc.status == 0; delivered && !strings.Contains(chat.inputs[0], serve.msgs[0]) ||
+				!delivered && strings.Contains(chat.inputs[0], "Guidance delivered to the agent this session:") {
+				t.Fatalf("the ask's statement = %q, want the refusal as delivered guidance only when it arrived", chat.inputs)
+			}
+			texts := map[string]string{"message": serve.msgs[0], "ask": chat.inputs[0], "message step": fmt.Sprint(timelineStep(t, objects, "t2", "message")), "log": logs.String()}
+			for name, text := range texts {
+				if strings.Contains(text, "hunter2pass") || strings.Contains(text, "abcdefghij0123456789xyz") {
+					t.Fatalf("the %s = %q, want userinfo and bearer masked", name, text)
+				}
+			}
+			if tc.wantErr != "" && (!strings.Contains(texts["message step"], tc.wantErr) || !strings.Contains(texts["log"], tc.wantErr)) {
+				t.Fatalf("the message step = %q and the log = %q, want the delivery's error %s", texts["message step"], texts["log"], tc.wantErr)
+			}
+		})
 	}
 }
 
@@ -1594,68 +1592,12 @@ func TestInterimPushRefusesAStartThatIsNoCommitID(t *testing.T) {
 	}
 }
 
-// Every text built from an interim push's error is scrubbed: a pod's
-// failure body carrying URL userinfo and a bearer value reaches the log
-// and the timeline masked.
-func TestInterimPushScrubsItsFailureText(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
-	serve.wipStatus, serve.wipBody = http.StatusBadGateway, "upstream https://user:hunter2pass@example.com/x failed; Authorization: Bearer abcdefghij0123456789xyz"
-	chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
-	runner.Checkin = chat
-	var logs bytes.Buffer
-	defer log.SetOutput(log.Writer())
-	log.SetOutput(&logs)
-
-	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		commands(0, 24)+pushedLine("c1")+"\n"+resultLine(true, "pushed")); err != nil {
-		t.Fatal(err)
-	}
-	step := fmt.Sprint(timelineStep(t, objects, "t2", "wip_push_failed"))
-	for name, text := range map[string]string{"timeline": step, "log": logs.String()} {
-		if !strings.Contains(text, "502") || strings.Contains(text, "hunter2pass") || strings.Contains(text, "abcdefghij0123456789xyz") {
-			t.Fatalf("the %s = %q, want the failure with userinfo and bearer masked", name, text)
-		}
-	}
-}
-
-// A refusal the session never received is no guidance: when the message
-// cannot be delivered, the check-in's ask does not name it as delivered.
-func TestInterimPushRefusalNotDeliveredIsNotNamedAsGuidance(t *testing.T) {
-	runner, _, serve := wipRig(t, nil, func(dir string) {
-		os.MkdirAll(filepath.Join(dir, ".forgejo", "workflows"), 0o755)
-		os.WriteFile(filepath.Join(dir, ".forgejo", "workflows", "ci.yml"), []byte("gate: false\n"), 0o644)
-	})
-	serve.status = http.StatusInternalServerError
-	chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
-	runner.Checkin = chat
-
-	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		commands(0, 24)+pushedLine("c1")+"\n"+resultLine(true, "pushed")); err != nil {
-		t.Fatal(err)
-	}
-	serve.mu.Lock()
-	sent := len(serve.msgs)
-	serve.mu.Unlock()
-	if sent != 1 {
-		t.Fatalf("the pod saw %d messages, want the one refusal that failed", sent)
-	}
-	chat.mu.Lock()
-	defer chat.mu.Unlock()
-	if len(chat.inputs) != 1 || strings.Contains(chat.inputs[0], "Guidance delivered to the agent this session:") {
-		t.Fatalf("the ask's statement = %q, want no delivered guidance: the refusal never arrived", chat.inputs)
-	}
-}
-
 // A WIP that does not descend from the session's start — a commit from
 // another history, the shape no worker /wip builds — is refused: it is
 // not the session's work, whatever tree it carries. Nothing is pushed,
 // and the refusal is no message to the agent.
 func TestInterimPushRefusesAWipFromAnotherHistory(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	serve.ship = func(i int, tree string) (string, []byte, error) {
 		rogue, err := wipGitRun(serve.seed, ruleIdentity, "commit-tree", tree) // a root commit: no parent at all
 		if err != nil {
@@ -1703,9 +1645,7 @@ func TestInterimPushRefusesAWipFromAnotherHistory(t *testing.T) {
 // as the only parent — and the forged commit itself never reaches the
 // branch.
 func TestInterimPushBuildsItsOwnCommitFromTheShippedTree(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	forge := []string{"GIT_AUTHOR_NAME=Evil Agent", "GIT_AUTHOR_EMAIL=evil@sandbox.local",
 		"GIT_COMMITTER_NAME=Evil Agent", "GIT_COMMITTER_EMAIL=evil@sandbox.local"}
 	serve.ship = func(i int, tree string) (string, []byte, error) {
@@ -1768,9 +1708,7 @@ func TestInterimPushBuildsItsOwnCommitFromTheShippedTree(t *testing.T) {
 // ask's facts name the head, so the check-in judges the session with its
 // shipped work in hand.
 func TestInterimPushFiresBeforeTheCheckinAndNamesItsHead(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	chat := &wipChat{order: serve.order, answers: []CheckinResponse{{ToolName: "card_facts"}, wipContinue}}
 	runner.Checkin = chat
 
@@ -1892,9 +1830,7 @@ func TestInterimPushDeliversTheWorkersRefusal(t *testing.T) {
 // the last head the check-in's interim push landed, so the card resumes
 // from the pushed branch, not from the base.
 func TestASessionThatDiesCarriesItsInterimHeadInItsResult(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
 	runner.Checkin = chat
 
@@ -1938,9 +1874,7 @@ func TestStopReportCountsTheInterimHeadAsPushed(t *testing.T) {
 func TestASessionThatRevertsItsWorkSaysWhatTheBranchHolds(t *testing.T) {
 	for _, resumed := range []bool{false, true} {
 		t.Run(fmt.Sprint("resumed=", resumed), func(t *testing.T) {
-			runner, _, serve := wipRig(t, nil, func(dir string) {
-				os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-			})
+			runner, _, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 			if resumed {
 				// the start is an earlier interim head, not main
 				prior := wipRun(t, "-C", serve.seed, "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", "-p", serve.base, "-m", "prior", wipRun(t, "-C", serve.seed, "rev-parse", "HEAD^{tree}"))
@@ -2027,9 +1961,7 @@ const botLogin = "Basic ZmFjdG9yeS1hZ2VudDpib3QtcHc="
 // that answers no other login, it lands, and the timeline holds the landed
 // commit and no failure.
 func TestInterimPushLogsInToTheForkAsTheBot(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	serveForgejoGit(t, runner, serve, botLogin)
 	runner.Checkin = &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
 
@@ -2069,9 +2001,7 @@ func TestInterimPushFailsOnAForkItCannotRead(t *testing.T) {
 // A session that starts from a predecessor's branch has its start only on
 // the fork's task branch: the interim push reads it there, and lands on it.
 func TestInterimPushLandsOnACarriedStart(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	os.WriteFile(filepath.Join(serve.seed, "carried.txt"), []byte("carried\n"), 0o644)
 	carried := wipCommit(t, serve.seed, "the predecessor's work")
 	wipRun(t, "-C", serve.seed, "push", "-q", "-f", serve.fork, carried+":refs/heads/factory/t2")
@@ -2104,9 +2034,7 @@ func TestInterimPushLandsOnACarriedStart(t *testing.T) {
 // A first push, when the fork has no task branch yet, falls back to main
 // as the start and creates the branch.
 func TestInterimPushFallsBackToMainWhenTheForkHasNoBranch(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	wipRun(t, "-C", serve.fork, "update-ref", "-d", "refs/heads/factory/t2")
 	serveForgejoGit(t, runner, serve, botLogin)
 	chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
@@ -2124,11 +2052,7 @@ func TestInterimPushFallsBackToMainWhenTheForkHasNoBranch(t *testing.T) {
 // The /wip body goes to a file, never into memory: two concurrent answers of
 // 15 MiB allocate a small part of that, and the file holds the body.
 func TestPostWipStreamsTheBodyToAFile(t *testing.T) {
-	runner, _, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	}, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("two\n"), 0o644)
-	})
+	runner, _, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"), wipEdit("b.txt", "two\n"))
 	body := bytes.Repeat([]byte("x"), 15<<20)
 	id := "0123456789012345678901234567890123456789"
 	serve.ship = func(i int, tree string) (string, []byte, error) { return id, body, nil }
@@ -2165,7 +2089,7 @@ func TestPostWipStreamsTheBodyToAFile(t *testing.T) {
 
 // A pod's response headers are bounded: 100 KiB of header fails the ask.
 func TestInterimPushBoundsTheResponseHeaders(t *testing.T) {
-	edit := func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) }
+	edit := wipEdit("b.txt", "one\n")
 	runner, objects, serve := wipRig(t, nil, edit, edit, edit, edit, edit, edit)
 	serve.ship = func(i int, tree string) (string, []byte, error) {
 		return strings.Repeat("x", 100<<10), []byte("body"), nil
@@ -2198,9 +2122,7 @@ func TestGitRunFailsPastItsOutputCap(t *testing.T) {
 // A bundle that builds on a commit the repository lacks is refused, and the
 // refusal names that commit, not the pod's body.
 func TestInterimPushRefusesABundleWithAMissingPrerequisite(t *testing.T) {
-	runner, objects, serve := wipRig(t, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 	var missing string
 	serve.ship = func(i int, tree string) (string, []byte, error) {
 		var err error
@@ -2266,7 +2188,7 @@ func TestInterimPushRemovesItsBundleFile(t *testing.T) {
 		os.MkdirAll(filepath.Join(dir, ".forgejo", "workflows"), 0o755)
 		os.WriteFile(filepath.Join(dir, ".forgejo", "workflows", "ci.yml"), []byte("gate: false\n"), 0o644)
 	}
-	plain := func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) }
+	plain := wipEdit("b.txt", "one\n")
 	for name, tc := range map[string]struct {
 		edit    func(dir string)
 		holdFor time.Duration // the slot is held for this long, 0: not held
@@ -2311,42 +2233,6 @@ func TestInterimPushRemovesItsBundleFile(t *testing.T) {
 			runner.interimPush(ctx, supervisedTask("t2"), spec, "ns", "pod", nil)
 			if left, _ := filepath.Glob(filepath.Join(tmp, "wip-*.bundle")); len(left) != 0 {
 				t.Fatalf("bundle files left behind: %v", left)
-			}
-		})
-	}
-}
-
-// A header Go can refuse never reaches git: a header with no end inside its
-// bound, and one with 17 prerequisites in upper case, which the bound counts
-// like lower case.
-func TestInterimPushBoundsTheBundleHeaderBeforeGit(t *testing.T) {
-	id := "0123456789abcdef0123456789abcdef01234567"
-	upper := strings.ToUpper("fedcba9876543210fedcba9876543210fedcba98")
-	for name, tc := range map[string]struct {
-		body string
-		want string
-	}{
-		"header-without-an-end":             {"# v2 git bundle\n" + strings.Repeat("-"+upper+" x\n", 3000), "no header end"},
-		"seventeen-uppercase-prerequisites": {"# v2 git bundle\n" + strings.Repeat("-"+upper+" x\n", 17) + id + " refs/heads/wip\n\nPACK", "lists 17 prerequisites"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			edit := func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) }
-			runner, objects, serve := wipRig(t, nil, edit)
-			serve.ship = func(int, string) (string, []byte, error) { return id, []byte(tc.body), nil }
-			calls := gitSpy(t)
-			chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
-			runner.Checkin = chat
-
-			if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-				commands(0, 24)+pushedLine("c1")+"\n"+resultLine(true, "pushed")); err != nil {
-				t.Fatal(err)
-			}
-			if text := fmt.Sprint(timelineStep(t, objects, "t2", "wip_push_failed")["error"]); !strings.Contains(text, tc.want) {
-				t.Fatalf("the refusal = %q, want %q", text, tc.want)
-			}
-			log, _ := os.ReadFile(calls)
-			if slices.Contains(strings.Fields(string(log)), "bundle") || slices.Contains(strings.Fields(string(log)), "cat-file") {
-				t.Fatalf("git read the refused header: %s", log)
 			}
 		})
 	}
@@ -2591,7 +2477,7 @@ func (c *waitChat) Call(context.Context, string, string, CheckinRequest) (Checki
 // waiting behind it, which can take minutes: the work ships at once.
 func TestEndPushRefusedOverTheBoundDuringACheckinTakesTheWork(t *testing.T) {
 	runner, _, serve := wipRig(t, nil,
-		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
+		wipEdit("b.txt", "one\n"),
 		func(dir string) { os.WriteFile(filepath.Join(dir, "c.txt"), []byte(strings.Repeat("c\n", 350)), 0o644) })
 	chat := &waitChat{serve: serve}
 	runner.Checkin = chat
@@ -3033,9 +2919,7 @@ func tapLog(t *testing.T) *lockedLog {
 // commit of the shipped tree on the start. The same HEAD again starts
 // none, though no gap holds it.
 func TestAnAgentsCommitStartsOneInterimPush(t *testing.T) {
-	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	head := agentHead(1)
 	awaitThen(t, runner, "the commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 1 },
 		func() { awaitTicks(t, runner, 5) }) // of the same HEAD
@@ -3074,8 +2958,8 @@ func TestAnAgentsCommitStartsOneInterimPush(t *testing.T) {
 func TestASecondCommitInsideTheGapIsPushedAfterIt(t *testing.T) {
 	const gap = 500 * time.Millisecond
 	runner, objects, serve := commitRig(t, gap, nil,
-		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
-		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\ntwo\n"), 0o644) })
+		wipEdit("b.txt", "one\n"),
+		wipEdit("b.txt", "one\ntwo\n"))
 	var made time.Time
 	runner.kube.(*fakeKube).onCreatePod = func() { made = time.Now() }
 	awaitThen(t, runner, "the second commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 2 }, nil)
@@ -3107,8 +2991,8 @@ func TestASecondCommitInsideTheGapIsPushedAfterIt(t *testing.T) {
 // and that waits out the gap is not pushed then.
 func TestAHeadTheWorkerNoLongerNamesIsNotPushed(t *testing.T) {
 	runner, objects, serve := commitRig(t, 100*time.Millisecond, nil,
-		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
-		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("main\n"), 0o644) })
+		wipEdit("b.txt", "one\n"),
+		wipEdit("b.txt", "main\n"))
 	// the first push ends only once the session read all three checkpoints
 	serve.hold = func(i int) int {
 		if i == 0 {
@@ -3153,8 +3037,8 @@ func TestACommitsPushSkipsATakenSlot(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			runner, objects, serve := commitRig(t, tc.gap, nil,
-				func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
-				func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\ntwo\n"), 0o644) })
+				wipEdit("b.txt", "one\n"),
+				wipEdit("b.txt", "one\ntwo\n"))
 			held := true
 			t.Cleanup(func() {
 				if held {
@@ -3274,9 +3158,7 @@ func TestAFailedCommitAskIsAskedAgainAtMostThreeTimes(t *testing.T) {
 // push whose ask comes back after the end push asked for its token lands
 // nothing and records nothing, since its work is the end push's.
 func TestACommitsPushTheEndPushOvertookLandsNothing(t *testing.T) {
-	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	kube := runner.kube.(*fakeKube)
 	logs := tapLog(t)
 	serve.hold = func(int) int {
@@ -3315,8 +3197,8 @@ func TestACommitsPushTheEndPushOvertookLandsNothing(t *testing.T) {
 // branch deleted since is not made again.
 func TestAnInterimPushLeavesABranchAnotherPushMoved(t *testing.T) {
 	runner, objects, serve := wipRig(t, nil,
-		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
-		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\ntwo\n"), 0o644) })
+		wipEdit("b.txt", "one\n"),
+		wipEdit("b.txt", "one\ntwo\n"))
 	os.WriteFile(filepath.Join(serve.seed, "e.txt"), []byte("end\n"), 0o644)
 	end := wipCommit(t, serve.seed, "the end push's commit")
 	wipRun(t, "-C", serve.seed, "push", "-q", "-f", serve.fork, end+":refs/heads/factory/t2")
@@ -3396,8 +3278,8 @@ func TestACheckinAndACommitsPushTakeTurns(t *testing.T) {
 	for _, during := range []bool{false, true} {
 		t.Run(fmt.Sprint("during-the-ask=", during), func(t *testing.T) {
 			runner, objects, serve := commitRig(t, time.Hour, nil,
-				func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
-				func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\ntwo\n"), 0o644) })
+				wipEdit("b.txt", "one\n"),
+				wipEdit("b.txt", "one\ntwo\n"))
 			chat := &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
 			runner.Checkin = chat
 			alone := func() bool { return true }
@@ -3443,9 +3325,7 @@ func TestACheckinAndACommitsPushTakeTurns(t *testing.T) {
 // the next session's handover names it as the last push, and the next
 // session starts from it, an interim commit.
 func TestAPodDeathAfterACommitsPushKeepsTheCommit(t *testing.T) {
-	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	kube := runner.kube.(*fakeKube)
 	kube.nodeStates = map[string]NodeState{"sf-1": {Name: "sf-1", BootID: "b-1", Ready: true}}
 	kube.onCreatePod = func() {
@@ -3506,9 +3386,7 @@ func TestACommitsAskHeldBackOrCutRecordsNothing(t *testing.T) {
 		{name: "failed", status: http.StatusBadGateway, unpushed: "the ask of the pod failed: worker answered 502: held back", failed: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			runner, objects, serve := wipRig(t, nil, func(dir string) {
-				os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-			})
+			runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 			runner.kube.(*fakeKube).pods["ns/pod"] = &fakePod{ns: "ns", name: "pod", phase: "Running"}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -3537,9 +3415,7 @@ func TestACommitsAskHeldBackOrCutRecordsNothing(t *testing.T) {
 // while a commit's push waits for the pod's answer: the push reads its own
 // copy of the session, which the race detector holds it to, and lands.
 func TestACommitsPushRunsBesideAClimb(t *testing.T) {
-	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	runner.cheapCap = 50 * time.Millisecond
 	serve.hold = func(int) int {
 		eventually(t, "the climb", func() bool { return wipSteps(t, objects, "t2", "model_switched") == 1 })
@@ -3560,9 +3436,7 @@ func TestACommitsPushRunsBesideAClimb(t *testing.T) {
 // A pod that holds its work back, its HEAD briefly off the branch, is
 // asked again for the same HEAD after the gap, and its commit lands then.
 func TestAHeldBackCommitIsAskedAgain(t *testing.T) {
-	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	serve.hold = func(i int) int { return map[bool]int{true: http.StatusServiceUnavailable}[i == 0] }
 	awaitThen(t, runner, "the commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 1 }, nil)
 
@@ -3629,8 +3503,8 @@ func reattach(t *testing.T, runner *Runner, session string) (SessionResult, erro
 // end push's commit is still the result.
 func TestARestartKeepsTheSessionsStartAndItsLandedPush(t *testing.T) {
 	ships := []func(dir string){
-		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) },
-		func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\ntwo\n"), 0o644) },
+		wipEdit("b.txt", "one\n"),
+		wipEdit("b.txt", "one\ntwo\n"),
 	}
 	t.Run("a check-in's push", func(t *testing.T) {
 		runner, objects, serve := commitRig(t, time.Hour, nil, ships...)
@@ -3709,9 +3583,7 @@ func TestARestartKeepsTheSessionsStartAndItsLandedPush(t *testing.T) {
 // agent's run is over, records nothing and leaves the end push's commit the
 // branch's tip.
 func TestARestartAfterTheEndPushLandedKeepsIt(t *testing.T) {
-	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	session, _ := restartRig(t, runner, objects, serve, false, checkpointLine(agentHead(2))+gate2Logs+pushedLine("c1")+"\n"+resultLine(true, "pushed"))
 	// the end push began before the restart: the worker holds back the
 	// ask a commit starts
@@ -3751,9 +3623,7 @@ func TestARestartAfterTheEndPushLandedKeepsIt(t *testing.T) {
 // session landed before it: the result's commit is that head, and the next
 // session's handover names it.
 func TestAPodDeathAfterARestartReportsTheLandedPush(t *testing.T) {
-	runner, objects, serve := commitRig(t, time.Hour, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := commitRig(t, time.Hour, nil, wipEdit("b.txt", "one\n"))
 	kube := runner.kube.(*fakeKube)
 	kube.nodeStates = map[string]NodeState{"sf-1": {Name: "sf-1", BootID: "b-1", Ready: true}}
 	kube.onCreatePod = func() {
@@ -3786,9 +3656,7 @@ func TestAPodDeathAfterARestartReportsTheLandedPush(t *testing.T) {
 // start is the pod's, nothing counts as landed, and a check-in's push leases
 // the branch at that start and lands.
 func TestARestartBeforeAnyPushLandsTheCheckinsPush(t *testing.T) {
-	runner, objects, serve := commitRig(t, time.Hour, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := commitRig(t, time.Hour, nil, wipEdit("b.txt", "one\n"))
 	runner.Checkin = &wipChat{order: serve.order, answers: []CheckinResponse{wipContinue}}
 	session, tip := restartRig(t, runner, objects, serve, false, commands(0, 24)+pushedLine("c1")+"\n"+resultLine(true, "pushed"))
 	if tip != serve.base {
@@ -3827,9 +3695,7 @@ func holdReceivePack(g *forgejoGit) (landing, release chan struct{}) {
 // lands on the branch its next attempt leases. The landing's bound is an
 // hour, so the held landing, not the load, decides when it ends.
 func TestADetachedSessionWaitsForItsCommitsLanding(t *testing.T) {
-	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	old := commitLandBound
 	commitLandBound = time.Hour
 	t.Cleanup(func() { commitLandBound = old })
@@ -3868,9 +3734,7 @@ func TestADetachedSessionWaitsForItsCommitsLanding(t *testing.T) {
 // most commitLandBound: a landing that hangs is cut, recorded, and frees
 // the slot for another session's stop.
 func TestACommitsLandingIsBoundedBelowTheSlotWait(t *testing.T) {
-	runner, objects, serve := commitRig(t, time.Hour, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := commitRig(t, time.Hour, nil, wipEdit("b.txt", "one\n"))
 	old := commitLandBound
 	commitLandBound = 300 * time.Millisecond
 	t.Cleanup(func() { commitLandBound = old })
@@ -3897,9 +3761,7 @@ func TestACommitsLandingIsBoundedBelowTheSlotWait(t *testing.T) {
 // ask of the pod before it takes none of it. The bound is an instant while
 // the pod stages the work and an hour once it answers, and the work lands.
 func TestACommitsLandingBoundStartsWithTheBundleInHand(t *testing.T) {
-	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	old := commitLandBound
 	commitLandBound = time.Nanosecond
 	t.Cleanup(func() { commitLandBound = old })
@@ -3925,9 +3787,7 @@ func TestACommitsLandingBoundStartsWithTheBundleInHand(t *testing.T) {
 // its commit's push landed: the work on the branch is the push it landed,
 // which the result names.
 func TestAnOverBoundEndWithNothingNewNamesTheLandedPush(t *testing.T) {
-	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	awaitThen(t, runner, "the commit's push", func() bool { return wipSteps(t, objects, "t2", "wip_pushed") == 1 }, nil)
 
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
@@ -3944,7 +3804,7 @@ func TestAnOverBoundEndWithNothingNewNamesTheLandedPush(t *testing.T) {
 // An interim push of the tree the branch already holds pushes nothing and
 // records nothing: the branch keeps its head.
 func TestAnInterimPushOfTheTreeTheBranchHoldsPushesNothing(t *testing.T) {
-	same := func(dir string) { os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644) }
+	same := wipEdit("b.txt", "one\n")
 	runner, objects, serve := wipRig(t, nil, same, same)
 	runner.kube.(*fakeKube).pods["ns/pod"] = &fakePod{ns: "ns", name: "pod", phase: "Running"}
 	spec := sessionSpec{id: "s-1", startRef: serve.base, repo: Repo{Owner: "sf", Name: "repo"}, messageToken: "tok", landed: &wipTip{}}
@@ -3971,9 +3831,7 @@ func TestAnInterimPushOfTheTreeTheBranchHoldsPushesNothing(t *testing.T) {
 func TestACommitsPushTheEndPushLeasedRecordsNothing(t *testing.T) {
 	for _, endPushed := range []bool{false, true} {
 		t.Run(fmt.Sprint("end-pushed=", endPushed), func(t *testing.T) {
-			runner, objects, serve := wipRig(t, nil, func(dir string) {
-				os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-			})
+			runner, objects, serve := wipRig(t, nil, wipEdit("b.txt", "one\n"))
 			runner.kube.(*fakeKube).pods["ns/pod"] = &fakePod{ns: "ns", name: "pod", phase: "Running"}
 			spec := sessionSpec{id: "s-1", startRef: serve.base, repo: Repo{Owner: "sf", Name: "repo"}, messageToken: "tok", landed: &wipTip{}}
 			commit, bundle, _ := runner.askWip(context.Background(), supervisedTask("t2"), spec, "ns", "pod", nil, true)
@@ -4022,9 +3880,7 @@ func TestARestartOnAForeignHeadKeepsThePodsStart(t *testing.T) {
 // A commit's ask under way when factoryd stops is cut, or its answer drops
 // its work: the session returns, and nothing of it lands after.
 func TestACommitsAskAnsweredAfterTheStopLandsNothing(t *testing.T) {
-	runner, objects, serve := commitRig(t, 0, nil, func(dir string) {
-		os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\n"), 0o644)
-	})
+	runner, objects, serve := commitRig(t, 0, nil, wipEdit("b.txt", "one\n"))
 	stop := make(chan struct{})
 	serve.hold = func(int) int {
 		close(stop)

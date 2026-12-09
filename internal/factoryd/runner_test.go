@@ -1061,6 +1061,13 @@ func newTestRunner(t *testing.T, task Task, kube *fakeKube, objects ObjectStore)
 	return runner, hub, store
 }
 
+// soloRig is a test runner on a fresh kube and object store.
+func soloRig(t *testing.T, task Task) (*Runner, *fakeKube, *forgejoHub, *fakeStore) {
+	kube := newFakeKube()
+	runner, hub, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+	return runner, kube, hub, store
+}
+
 // runSession executes the RunSession activity in a Temporal test activity
 // environment rooted at ctx (nil: background), with heartbeat details from
 // a previous attempt when dead is set; the pods the session creates take
@@ -1101,25 +1108,6 @@ func runSessionIn(t *testing.T, r *Runner, in SessionInput, bodies []string, set
 	return res, err
 }
 
-// A session's pod holds its scripted log from its creation: no scheduling
-// of the test's goroutine can leave the session on an unwritten log until
-// its wall-clock cap.
-func TestRunSessionPodHoldsItsScriptedLogFromItsCreation(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
-	(&fakeWorkerEndpoint{status: http.StatusNoContent}).start(t, runner)
-	written := false
-	kube.onCreatePod = func() { written = logsWritten(kube.podOrder[len(kube.podOrder)-1]) }
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		pushedLine("c1")+"\n"+resultLine(true, "pushed"))
-	if !written {
-		t.Fatal("the session's pod was created without its scripted log")
-	}
-	if err != nil || res.Outcome != OutcomePushed || res.Commit != "c1" {
-		t.Fatalf("result = (%+v, %v), want the scripted push", res, err)
-	}
-}
-
 func pushedLine(commit string) string {
 	return envLine(harness.Event{Kind: harness.EventPushed, Time: time.Now(), Detail: map[string]any{"branch": "factory/t1", "commit": commit}})
 }
@@ -1156,9 +1144,6 @@ func TestRunSessionHappyPathPushesInOwnSandbox(t *testing.T) {
 	if env["PUSH_URL"] != "http://forgejo-http.forgejo.svc.cluster.local:3000/factory-agent/ai-software-factory-code.git" {
 		t.Fatalf("pod env = %v, want the push to the fork", env)
 	}
-	if _, ok := env["GIT_TOKEN"]; ok {
-		t.Fatal("GIT_TOKEN is still set: one way only")
-	}
 	ns := "factory-agents-t1"
 	if _, ok := kube.namespaces[ns]; ok {
 		t.Fatal("task namespace still exists after completion")
@@ -1166,6 +1151,43 @@ func TestRunSessionHappyPathPushesInOwnSandbox(t *testing.T) {
 	if len(kube.deletedNs) == 0 || kube.deletedNs[0] != ns {
 		t.Fatalf("deleted namespaces = %v, want %s", kube.deletedNs, ns)
 	}
+	if sec := kube.secrets[ns+"/task-git"]; sec["REPO_TOKEN"] != "tok-task-t1-base" || len(sec) != 1 {
+		t.Fatalf("git token secret = %v, want the session's read token alone", sec)
+	}
+	timeline, _ := objects.Get(context.Background(), "sessions/t1/timeline.jsonl")
+	for _, step := range []string{`"step":"session_start"`, `"step":"session_end"`, `"step":"pushed"`, `"commit":"c0ffee"`} {
+		if !strings.Contains(string(timeline), step) {
+			t.Fatalf("timeline lacks %s:\n%s", step, timeline)
+		}
+	}
+	// session_started is SessionAnswered's to write, never the pod's start's
+	if strings.Contains(string(timeline), `"event":"session_started"`) {
+		t.Fatalf("timeline holds a session_started no answered call wrote:\n%s", timeline)
+	}
+	// the attempt runs from its session_start to its session_end
+	start, end := timelineStep(t, objects, "t1", "session_start"), timelineStep(t, objects, "t1", "session_end")
+	began, _ := time.Parse(time.RFC3339, fmt.Sprint(start["time"]))
+	started, err := time.Parse(time.RFC3339, fmt.Sprint(end["started"]))
+	if err != nil || started.After(began) || began.Sub(started) > time.Second || end["attempt"] != float64(1) {
+		t.Fatalf("session_end started %v, attempt %v; want the session_start's %s, attempt 1", end["started"], end["attempt"], start["time"])
+	}
+	if _, err := objects.Get(context.Background(), "sessions/t1/"+res.SessionID+".jsonl"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A task's namespace is its sandbox: restricted pod security, the git
+// read token alone in its secret, the registry's pull secret, egress to
+// the gateway, forgejo, the module proxy and npm only, with the metadata
+// address denied and DNS limited to the allowlisted names, the task role,
+// and a quota and a limit range.
+func TestSetupNamespaceSandboxesTheTask(t *testing.T) {
+	task := Task{ID: "t1", Status: "running", Repository: "sf/ai-software-factory-code", SHA: "abc123", Track: "direct"}
+	runner, kube, _, _ := soloRig(t, task)
+	if _, _, err := runner.setupNamespace(context.Background(), &task, ForgejoToken{Secret: "tok-task-t1-base"}); err != nil {
+		t.Fatal(err)
+	}
+	ns := "factory-agents-t1"
 	if l := kube.createdNs[ns]; l["factory.ai/task"] != "t1" || l["pod-security.kubernetes.io/enforce"] != "restricted" {
 		t.Fatalf("task namespace labels = %v", l)
 	}
@@ -1237,9 +1259,16 @@ func TestRunSessionHappyPathPushesInOwnSandbox(t *testing.T) {
 	if !strings.Contains(cnpStr, `k8s:app.kubernetes.io/name:forgejo`) || !strings.Contains(cnpStr, `port:3000`) {
 		t.Fatal("CNP without the in-cluster forgejo service allow")
 	}
+}
 
-	pod := kube.podAt(0)
-	spec := pod.spec["spec"].(map[string]any)
+// A session's pod is sandboxed: gVisor, no service account token mounted,
+// seccomp, the task's own service account, a read-only root with a
+// writable /tmp, no root and no privilege escalation, bounded resources
+// and volumes, and a projected token for the gateway alone.
+func TestWorkerPodSpecIsSandboxed(t *testing.T) {
+	task := Task{ID: "t1", Status: "running", Repository: "sf/ai-software-factory-code", SHA: "abc123", Track: "direct"}
+	runner, _, _ := newTestRunner(t, task, newFakeKube(), &fakeObjectStore{})
+	spec := runner.workerPodSpec(task, sessionSpec{id: "s-1", model: "factory/small"})["spec"].(map[string]any)
 	if spec["runtimeClassName"] != "gvisor" || spec["automountServiceAccountToken"] != false {
 		t.Fatalf("pod spec hardening: %v %v", spec["runtimeClassName"], spec["automountServiceAccountToken"])
 	}
@@ -1250,6 +1279,9 @@ func TestRunSessionHappyPathPushesInOwnSandbox(t *testing.T) {
 		t.Fatalf("pod identity: %v %v", spec["serviceAccountName"], spec["restartPolicy"])
 	}
 	container := spec["containers"].([]any)[0].(map[string]any)
+	if _, ok := containerEnv(container)["GIT_TOKEN"]; ok {
+		t.Fatal("GIT_TOKEN is still set: one way only")
+	}
 	if mounts := fmt.Sprint(container["volumeMounts"]); !strings.Contains(mounts, "mountPath:/tmp") {
 		t.Fatalf("mounts = %s, want a writable /tmp under the read-only root (go build needs one)", mounts)
 	}
@@ -1275,26 +1307,6 @@ func TestRunSessionHappyPathPushesInOwnSandbox(t *testing.T) {
 	if sat["audience"] != "factory-gateway" {
 		t.Fatalf("projected token audience = %v", sat["audience"])
 	}
-	timeline, _ := objects.Get(context.Background(), "sessions/t1/timeline.jsonl")
-	for _, step := range []string{`"step":"session_start"`, `"step":"session_end"`, `"step":"pushed"`, `"commit":"c0ffee"`} {
-		if !strings.Contains(string(timeline), step) {
-			t.Fatalf("timeline lacks %s:\n%s", step, timeline)
-		}
-	}
-	// session_started is SessionAnswered's to write, never the pod's start's
-	if strings.Contains(string(timeline), `"event":"session_started"`) {
-		t.Fatalf("timeline holds a session_started no answered call wrote:\n%s", timeline)
-	}
-	// the attempt runs from its session_start to its session_end
-	start, end := timelineStep(t, objects, "t1", "session_start"), timelineStep(t, objects, "t1", "session_end")
-	began, _ := time.Parse(time.RFC3339, fmt.Sprint(start["time"]))
-	started, err := time.Parse(time.RFC3339, fmt.Sprint(end["started"]))
-	if err != nil || started.After(began) || began.Sub(started) > time.Second || end["attempt"] != float64(1) {
-		t.Fatalf("session_end started %v, attempt %v; want the session_start's %s, attempt 1", end["started"], end["attempt"], start["time"])
-	}
-	if _, err := objects.Get(context.Background(), "sessions/t1/"+res.SessionID+".jsonl"); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // The clone runs in an init container, the read token's only holder
@@ -1303,8 +1315,7 @@ func TestRunSessionHappyPathPushesInOwnSandbox(t *testing.T) {
 // runs, gets neither the read token nor the repository URL to use it on.
 func TestSessionPodClonesInAnInitContainer(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/x", SHA: "abc123", BudgetEUR: 2, Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, hub, _ := soloRig(t, task)
 	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, nil,
 		pushedLine("c0ffee")+"\n"+resultLine(true, "pushed branch factory/t1 at c0ffee")); err != nil {
 		t.Fatal(err)
@@ -1529,8 +1540,7 @@ func TestRunSessionRecordsTheCompaction(t *testing.T) {
 // version, for the brief to name.
 func TestRunSessionPassesTheOpenTools(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", RequiredCapabilities: []string{"coder"}, Track: "direct"}
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, _, _ := soloRig(t, task)
 	v := runner.cfg.Policy()
 	coder := v.Document.Classes["coder"]
 	coder.Tools = map[string]policy.ToolCap{policy.ToolWebSearch: {MaxRequests: 1, MaxEUR: 0.1}, policy.ToolRequestInfo: {}}
@@ -1545,75 +1555,63 @@ func TestRunSessionPassesTheOpenTools(t *testing.T) {
 	}
 }
 
-// A tool card's session gets no request_tool: it declares tools its own
-// sandbox never gets. A card that continues a tool card carries its image
-// and gets none either.
-func TestRunSessionGivesAToolCardNoRequestTool(t *testing.T) {
-	for _, tc := range []struct{ source, image string }{{policy.SourceToolRequest, ""}, {SourceSuccessor, "video"}} {
-		task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", RequiredCapabilities: []string{"coder"},
-			Source: tc.source, ToolImage: tc.image, Track: "direct"}
-		kube := newFakeKube()
-		runner, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
-		v := runner.cfg.Policy()
-		coder := v.Document.Classes["coder"]
-		coder.Tools = map[string]policy.ToolCap{policy.ToolRequestTool: {}, policy.ToolRequestInfo: {}}
-		v.Document.Classes["coder"] = coder
-		runner.cfg.Policy = func() policy.Version { return v }
-		if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, nil,
-			pushedLine("c0ffee")+"\n"+resultLine(true, "done")); err != nil {
-			t.Fatal(err)
-		}
-		if got := podEnv(kube.podAt(0))["TOOLS"]; got != `["request_info"]` {
-			t.Errorf("source %s, image %q: TOOLS = %s, want request_info alone", tc.source, tc.image, got)
-		}
-	}
+// podEnvOf is the worker container's env of r's session pod for task and s.
+func podEnvOf(r *Runner, task Task, s sessionSpec) map[string]string {
+	return containerEnv(r.workerPodSpec(task, s)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))
 }
 
-// A report session's card restarts on no image: its tools leave out
-// request_tool, which a coding session of the same classes gets.
-func TestReportSessionGetsNoRequestTool(t *testing.T) {
+// The worker's TOOLS are its classes' tools under the session's step:
+// request_tool never for a tool card (a tool request's, a successor's on a
+// tool image) or a report, whose card restarts on no image; request_cut
+// only for a coding session of a direct card whose project has a plan
+// track. A project's change to the step reaches the pod: STEP_CHANGE holds
+// its JSON only when it changes something, and TOOLS keeps manual when the
+// change takes every skill of coding-card's four: its topic factory stays.
+func TestWorkerPodSpecOffersTheTools(t *testing.T) {
 	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
-	doc := testPolicyVersion().Document
-	coder := doc.Classes["coder"]
-	coder.Tools = map[string]policy.ToolCap{policy.ToolRequestTool: {}, policy.ToolRequestInfo: {}}
-	doc.Classes["coder"] = coder
-	task := Task{ID: "t1", Repository: "sf/repo", RequiredCapabilities: []string{"coder"}, Track: "direct"}
-	for report, want := range map[bool]string{false: `["request_info","request_tool"]`, true: `["request_info"]`} {
-		pod := r.workerPodSpec(task, sessionSpec{id: "s-1", step: "coding", policy: doc, report: report})
-		if got := containerEnv(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))["TOOLS"]; got != want {
-			t.Errorf("report %v: TOOLS = %s, want %s", report, got, want)
+	docWith := func(tools ...string) policy.Document {
+		doc := testPolicyVersion().Document
+		coder := doc.Classes["coder"]
+		coder.Tools = map[string]policy.ToolCap{}
+		for _, tool := range tools {
+			coder.Tools[tool] = policy.ToolCap{}
 		}
+		doc.Classes["coder"] = coder
+		return doc
 	}
-}
-
-// A project's change to the session's step reaches the pod: STEP_CHANGE
-// holds its JSON only when it changes something, and TOOLS keeps manual
-// when the change takes every skill of coding-card's four: its topic
-// factory stays.
-func TestWorkerPodSpecCarriesTheStepChange(t *testing.T) {
-	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
-	doc := testPolicyVersion().Document
-	coder := doc.Classes["coder"]
-	coder.Tools = map[string]policy.ToolCap{policy.ToolManual: {}, policy.ToolRequestInfo: {}}
-	doc.Classes["coder"] = coder
-	task := Task{ID: "t1", Repository: "sf/repo", RequiredCapabilities: []string{"coder"}, Track: "direct"}
+	requestTool := docWith(policy.ToolRequestTool, policy.ToolRequestInfo)
+	requestCut := docWith(policy.ToolRequestCut, policy.ToolRequestInfo)
+	manual := docWith(policy.ToolManual, policy.ToolRequestInfo)
 	for _, tc := range []struct {
-		change      policy.StepChange
-		tools, json string
+		name                string
+		kind, source, image string
+		s                   sessionSpec
+		tools, change       string
 	}{
-		{policy.StepChange{}, `["manual","request_info"]`, ""},
-		{policy.StepChange{RemoveTools: []string{"outline", "uses"}}, `["manual","request_info"]`, `{"remove_tools":["outline","uses"]}`},
-		{policy.StepChange{RemoveSkills: []string{"coding/debugging", "coding/delegate", "coding/escalate", "coding/request_tool"}}, `["manual","request_info"]`,
-			`{"remove_skills":["coding/debugging","coding/delegate","coding/escalate","coding/request_tool"]}`},
+		{"a tool request's card", "", policy.SourceToolRequest, "", sessionSpec{step: "coding", policy: requestTool}, `["request_info"]`, ""},
+		{"a successor on a tool image", "", SourceSuccessor, "video", sessionSpec{step: "coding", policy: requestTool}, `["request_info"]`, ""},
+		{"a coding session", "", "", "", sessionSpec{step: "coding", policy: requestTool}, `["request_info","request_tool"]`, ""},
+		{"a report", "", "", "", sessionSpec{step: "coding", policy: requestTool, report: true}, `["request_info"]`, ""},
+		{"a plan track", "agent", "", "", sessionSpec{step: "coding", policy: requestCut, planTrack: true}, `["request_cut","request_info"]`, ""},
+		{"no plan track", "agent", "", "", sessionSpec{step: "coding", policy: requestCut}, `["request_info"]`, ""},
+		{"a report on a plan track", "agent", "", "", sessionSpec{step: "coding", policy: requestCut, planTrack: true, report: true}, `["request_info"]`, ""},
+		{"no step change", "", "", "", sessionSpec{step: "coding-card", policy: manual}, `["manual","request_info"]`, ""},
+		{"a step change of tools", "", "", "", sessionSpec{step: "coding-card", policy: manual, change: policy.StepChange{RemoveTools: []string{"outline", "uses"}}},
+			`["manual","request_info"]`, `{"remove_tools":["outline","uses"]}`},
+		{"a step change of every skill", "", "", "", sessionSpec{step: "coding-card", policy: manual,
+			change: policy.StepChange{RemoveSkills: []string{"coding/debugging", "coding/delegate", "coding/escalate", "coding/request_tool"}}},
+			`["manual","request_info"]`, `{"remove_skills":["coding/debugging","coding/delegate","coding/escalate","coding/request_tool"]}`},
 	} {
-		pod := r.workerPodSpec(task, sessionSpec{id: "s-1", step: "coding-card", change: tc.change, policy: doc})
-		env := containerEnv(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))
-		if got := env["TOOLS"]; got != tc.tools {
-			t.Errorf("change %+v: TOOLS = %s, want %s", tc.change, got, tc.tools)
-		}
-		if got, ok := env["STEP_CHANGE"]; got != tc.json || ok != (tc.json != "") {
-			t.Errorf("change %+v: STEP_CHANGE = %q, %v; want %q", tc.change, got, ok, tc.json)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			tc.s.id = "s-1"
+			env := podEnvOf(r, Task{ID: "t1", Kind: tc.kind, Repository: "sf/repo", RequiredCapabilities: []string{"coder"}, Track: "direct", Source: tc.source, ToolImage: tc.image}, tc.s)
+			if got := env["TOOLS"]; got != tc.tools {
+				t.Errorf("TOOLS = %s, want %s", got, tc.tools)
+			}
+			if got, ok := env["STEP_CHANGE"]; got != tc.change || ok != (tc.change != "") {
+				t.Errorf("STEP_CHANGE = %q, %v; want %q", got, ok, tc.change)
+			}
+		})
 	}
 }
 
@@ -1639,8 +1637,7 @@ func TestRunSessionPassesTheCardsDirectories(t *testing.T) {
 	} {
 		task := Task{ID: "t1", Status: "running", Objective: tc.objective, Repository: "sf/repo", SHA: "base", Source: tc.source,
 			Author: "sebastian", AuthorWriter: tc.writer, RequiredCapabilities: []string{"coder"}, Track: "direct"}
-		kube := newFakeKube()
-		runner, _, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+		runner, kube, _, store := soloRig(t, task)
 		if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, nil,
 			pushedLine("c0ffee")+"\n"+resultLine(true, "done")); err != nil {
 			t.Fatal(err)
@@ -1661,8 +1658,7 @@ func TestRunSessionPassesTheCardsDirectories(t *testing.T) {
 
 func TestRunSessionStartsFromTheGivenRef(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", Track: "direct"}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, task)
 
 	_, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 2, Model: "factory/big",
 		StartRef: "c1", ParentSessionID: "s-prev", Findings: []string{"check \"pr / check\": failure"},
@@ -1689,76 +1685,67 @@ func TestRunSessionStartsFromTheGivenRef(t *testing.T) {
 // scheduled, image pull stuck) left no record and is not the parent: its
 // replacement keeps the input's; only a session that ran adds the
 // interruption finding.
-func TestRunSessionRetryKeepsTheParentPastADeadSessionThatNeverRan(t *testing.T) {
-	task := Task{ID: "t1", Status: "running", Objective: "long", Repository: "sf/repo", SHA: "base", Track: "direct"}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, task, kube, &fakeObjectStore{})
-	dead := &sessionProgress{SessionID: "s-dead"}
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small", Findings: []string{"earlier note"},
-		ParentSessionID: "s-0"}, dead, pushedLine("c2")+"\n"+resultLine(true, "pushed"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	env := podEnv(kube.podAt(0))
-	if env["PARENT_SESSION_ID"] != "s-0" {
-		t.Fatalf("PARENT_SESSION_ID = %q, want the input's s-0", env["PARENT_SESSION_ID"])
-	}
-	var findings []string
-	if err := json.Unmarshal([]byte(env["FINDINGS"]), &findings); err != nil {
-		t.Fatal(err)
-	}
-	if len(findings) != 1 || findings[0] != "earlier note" {
-		t.Fatalf("findings = %q, want the input only: nothing ran, nothing was interrupted", findings)
-	}
-	if sess := store.sessions[res.SessionID]; sess.ParentSessionID != "s-0" {
-		t.Fatalf("session row = %+v, want the input's parent s-0", sess)
-	}
-}
-
-func TestRunSessionRetryReplacesDeadSession(t *testing.T) {
-	task := Task{ID: "t1", Status: "running", Objective: "long", Repository: "sf/repo", SHA: "base", Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, store := newTestRunner(t, task, kube, &fakeObjectStore{})
-	kube.namespaces["factory-agents-t1"] = map[string]string{"factory.ai/task": "t1"}
-	kube.pods["factory-agents-t1/worker-s-dead"] = &fakePod{ns: "factory-agents-t1", name: "worker-s-dead", phase: "Running", term: make(chan struct{})}
-	hub.tokens = []TokenRef{{ID: 50, Name: "task-t1"}, {ID: 51, Name: "task-t1-base"}}
-
-	dead := &sessionProgress{SessionID: "s-dead", Running: true, Events: 7}
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small", Findings: []string{"earlier note"}},
-		dead, pushedLine("c2")+"\n"+resultLine(true, "pushed"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Outcome != OutcomePushed {
-		t.Fatalf("result = %+v", res)
-	}
-	if len(kube.ops) < 2 || kube.ops[0] != "delete namespace factory-agents-t1" || !strings.HasPrefix(kube.ops[1], "create pod factory-agents-t1/worker-s-") {
-		t.Fatalf("kube ops = %v, want the dead session's namespace deleted before the new pod", kube.ops)
-	}
-	if !slices.Contains(kube.deletedPods, "factory-agents-t1/worker-s-dead") {
-		t.Fatalf("deleted pods = %v, want the dead session's pod gone", kube.deletedPods)
-	}
-	mint := slices.IndexFunc(hub.calls, func(c string) bool { return strings.HasPrefix(c, "mint ") })
-	if r50, r51 := slices.Index(hub.calls, "revoke 50"), slices.Index(hub.calls, "revoke 51"); mint < 0 || r50 < 0 || r51 < 0 || r50 > mint || r51 > mint {
-		t.Fatalf("forgejo calls = %v, want both leftover tokens revoked before the new mints", hub.calls)
-	}
-	env := podEnv(kube.podAt(0))
-	if env["PARENT_SESSION_ID"] != "s-dead" {
-		t.Fatalf("PARENT_SESSION_ID = %q, want s-dead", env["PARENT_SESSION_ID"])
-	}
-	var findings []string
-	if err := json.Unmarshal([]byte(env["FINDINGS"]), &findings); err != nil {
-		t.Fatal(err)
-	}
-	if len(findings) != 2 || findings[0] != "earlier note" || !strings.Contains(findings[1], "s-dead stopped after 7 events") {
-		t.Fatalf("findings = %q, want the input and the interruption, no command line of the dead session", findings)
-	}
-	if sess := store.sessions[res.SessionID]; sess.ParentSessionID != "s-dead" {
-		t.Fatalf("session row = %+v, want parent s-dead", sess)
-	}
-	timeline, _ := runner.objects.Get(context.Background(), "sessions/t1/timeline.jsonl")
-	if !strings.Contains(string(timeline), `"parent":"s-dead"`) || !strings.Contains(string(timeline), `"findings":["earlier note","session s-dead stopped after 7 events`) {
-		t.Fatalf("timeline = %s, want the session start with its parent and findings", timeline)
+func TestRunSessionRetryReplacesADeadSession(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		dead         sessionProgress
+		inParent     string
+		wantParent   string
+		wantFindings int
+	}{
+		{"ran", sessionProgress{SessionID: "s-dead", Running: true, Events: 7}, "", "s-dead", 2},
+		{"never ran", sessionProgress{SessionID: "s-dead"}, "s-0", "s-0", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			task := Task{ID: "t1", Status: "running", Objective: "long", Repository: "sf/repo", SHA: "base", Track: "direct"}
+			runner, kube, hub, store := soloRig(t, task)
+			ran := tc.dead.Running
+			if ran {
+				kube.namespaces["factory-agents-t1"] = map[string]string{"factory.ai/task": "t1"}
+				kube.pods["factory-agents-t1/worker-s-dead"] = &fakePod{ns: "factory-agents-t1", name: "worker-s-dead", phase: "Running", term: make(chan struct{})}
+				hub.tokens = []TokenRef{{ID: 50, Name: "task-t1"}, {ID: 51, Name: "task-t1-base"}}
+			}
+			dead := tc.dead
+			res, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small", Findings: []string{"earlier note"},
+				ParentSessionID: tc.inParent}, &dead, pushedLine("c2")+"\n"+resultLine(true, "pushed"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := podEnv(kube.podAt(0))
+			if env["PARENT_SESSION_ID"] != tc.wantParent {
+				t.Fatalf("PARENT_SESSION_ID = %q, want %s", env["PARENT_SESSION_ID"], tc.wantParent)
+			}
+			var findings []string
+			if err := json.Unmarshal([]byte(env["FINDINGS"]), &findings); err != nil {
+				t.Fatal(err)
+			}
+			if len(findings) != tc.wantFindings || findings[0] != "earlier note" || ran && !strings.Contains(findings[1], "s-dead stopped after 7 events") {
+				t.Fatalf("findings = %q, want the input, and the interruption only of a session that ran, no command line of the dead session", findings)
+			}
+			if sess := store.sessions[res.SessionID]; sess.ParentSessionID != tc.wantParent {
+				t.Fatalf("session row = %+v, want parent %s", sess, tc.wantParent)
+			}
+			if !ran {
+				return
+			}
+			if res.Outcome != OutcomePushed {
+				t.Fatalf("result = %+v", res)
+			}
+			if len(kube.ops) < 2 || kube.ops[0] != "delete namespace factory-agents-t1" || !strings.HasPrefix(kube.ops[1], "create pod factory-agents-t1/worker-s-") {
+				t.Fatalf("kube ops = %v, want the dead session's namespace deleted before the new pod", kube.ops)
+			}
+			if !slices.Contains(kube.deletedPods, "factory-agents-t1/worker-s-dead") {
+				t.Fatalf("deleted pods = %v, want the dead session's pod gone", kube.deletedPods)
+			}
+			mint := slices.IndexFunc(hub.calls, func(c string) bool { return strings.HasPrefix(c, "mint ") })
+			if r50, r51 := slices.Index(hub.calls, "revoke 50"), slices.Index(hub.calls, "revoke 51"); mint < 0 || r50 < 0 || r51 < 0 || r50 > mint || r51 > mint {
+				t.Fatalf("forgejo calls = %v, want both leftover tokens revoked before the new mints", hub.calls)
+			}
+			timeline, _ := runner.objects.Get(context.Background(), "sessions/t1/timeline.jsonl")
+			if !strings.Contains(string(timeline), `"parent":"s-dead"`) || !strings.Contains(string(timeline), `"findings":["earlier note","session s-dead stopped after 7 events`) {
+				t.Fatalf("timeline = %s, want the session start with its parent and findings", timeline)
+			}
+		})
 	}
 }
 
@@ -1767,8 +1754,7 @@ func TestRunSessionRetryReplacesDeadSession(t *testing.T) {
 // or its non-force push would be refused.
 func TestRunSessionStartsFromTheBranchHead(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, hub, _ := soloRig(t, task)
 	hub.branchHead = "c9"
 
 	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "m", StartRef: "c1"}, nil, resultLine(false, "x")); err != nil {
@@ -1790,8 +1776,7 @@ func TestFirstSessionStartsAtMainHead(t *testing.T) {
 		"ref c3":   {"seed1", "c3", "c3", "seed1"},
 	} {
 		task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: tc.sha, Track: "direct"}
-		kube := newFakeKube()
-		runner, hub, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+		runner, kube, hub, store := soloRig(t, task)
 		hub.mainHead = "main2"
 
 		if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Model: "m", StartRef: tc.ref}, nil, resultLine(false, "x")); err != nil {
@@ -1815,8 +1800,7 @@ func TestFirstSessionStartsAtMainHead(t *testing.T) {
 // from (task t-0c9745c86d12).
 func TestSessionStartStampsTheBaseOnce(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, hub, store := soloRig(t, task)
 	ctx := context.Background()
 
 	// the first session start: no branch, no stamp: main's head is the
@@ -2216,31 +2200,42 @@ func TestCheckinAliasNoneInForceMeansNoCall(t *testing.T) {
 }
 
 // A check-in still answering when the wall-clock cap arrives loses to the
-// cap: the session ends wall_clock, the cut conversation's record still
-// landed, and the comment says the cap superseded the check-in.
-func TestRunSessionCheckinAnswerSupersededByCap(t *testing.T) {
-	runner, hub, _, _, chat, _, objects := liveRig(t, CheckinResponse{Text: `{"decision":"continue","reason":"never read"}`})
-	setLimits(runner, func(l *policy.Limits) { l.AgentTime = time.Second })
-	chat.delay = time.Minute
+// cap, whatever tripped it: the session ends wall_clock, the cut
+// conversation's record still landed, and the answer is commented with
+// the note that the cap superseded the check-in.
+func TestRunSessionCapSupersedesASlowCheckin(t *testing.T) {
+	for _, tc := range []struct{ name, answer, logs string }{
+		{"commands", `{"decision":"continue","reason":"never read"}`, commands(0, 24)},
+		{"a loop", `{"decision":"continue"}`, loopFailure(1) + loopFailure(2) + loopFailure(3)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner, hub, _, _, chat, _, objects := liveRig(t, CheckinResponse{Text: tc.answer})
+			setLimits(runner, func(l *policy.Limits) { l.AgentTime = time.Second })
+			chat.delay = time.Minute
 
-	began := time.Now()
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, commands(0, 24))
-	if err != nil || res.Outcome != OutcomeWallClock {
-		t.Fatalf("result = (%+v, %v), want wall_clock", res, err)
-	}
-	if took := time.Since(began); took > 10*time.Second {
-		t.Fatalf("took %s: the check-in outlived the session", took)
-	}
-	tl := string(objGet(objects, "sessions/t2/timeline.jsonl"))
-	if !strings.Contains(tl, `"step":"checkin"`) || !strings.Contains(tl, `"reason":"check-in calls refused`) {
-		t.Fatalf("timeline = %s, want the cut conversation's record kept", tl)
-	}
-	if len(hub.comments) != 1 || !strings.Contains(hub.comments[0], "**continue**") ||
-		!strings.Contains(hub.comments[0], "Superseded: the task's wall-clock cap was reached during the check-in.") {
-		t.Fatalf("comments = %q, want the answer named and superseded", hub.comments)
-	}
-	if res.Trip != string(TripWallClock) {
-		t.Fatalf("trip = %q, want the cap named", res.Trip)
+			began := time.Now()
+			res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, tc.logs)
+			if err != nil || res.Outcome != OutcomeWallClock {
+				t.Fatalf("result = (%+v, %v), want wall_clock", res, err)
+			}
+			if took := time.Since(began); took > 10*time.Second {
+				t.Fatalf("took %s: the check-in outlived the session", took)
+			}
+			if chat.calls != 1 {
+				t.Fatalf("chat calls = %d, want the cut conversation", chat.calls)
+			}
+			tl := string(objGet(objects, "sessions/t2/timeline.jsonl"))
+			if !strings.Contains(tl, `"step":"checkin"`) || !strings.Contains(tl, `"reason":"check-in calls refused`) {
+				t.Fatalf("timeline = %s, want the cut conversation's record kept", tl)
+			}
+			if len(hub.comments) != 1 || !strings.Contains(hub.comments[0], "**continue**") ||
+				!strings.Contains(hub.comments[0], "Superseded: the task's wall-clock cap was reached during the check-in.") {
+				t.Fatalf("comments = %q, want the answer named and superseded", hub.comments)
+			}
+			if res.Trip != string(TripWallClock) {
+				t.Fatalf("trip = %q, want the cap named", res.Trip)
+			}
+		})
 	}
 }
 
@@ -2314,29 +2309,6 @@ func TestRunSessionTripRunsCheckinAndContinues(t *testing.T) {
 	if a.Kind != AlertSupervisorTrip || a.Source != "repetition" || a.Verdict != VerdictNoise || a.ResolvedBy != "checkin" ||
 		a.Detail["action"] != "continue" || a.Detail["session"] != res.SessionID || a.Detail["diagnosis"] != "the reads differ each time" {
 		t.Fatalf("alert = %+v", a)
-	}
-}
-
-// A check-in still thinking when the wall-clock cap arrives is cut off:
-// the cap ends the session, and its answer is commented with the note.
-func TestRunSessionCapCutsOffASlowCheckin(t *testing.T) {
-	runner, hub, _, _, chat, _, _ := liveRig(t, CheckinResponse{Text: `{"decision":"continue"}`})
-	setLimits(runner, func(l *policy.Limits) { l.AgentTime = time.Second })
-	chat.delay = time.Minute
-
-	began := time.Now()
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil, loopFailure(1)+loopFailure(2)+loopFailure(3))
-	if err != nil || res.Outcome != OutcomeWallClock {
-		t.Fatalf("result = (%+v, %v), want wall_clock", res, err)
-	}
-	if took := time.Since(began); took > 10*time.Second {
-		t.Fatalf("took %s: the check-in outlived the session", took)
-	}
-	if chat.calls != 1 {
-		t.Fatalf("chat calls = %d, want the cut conversation", chat.calls)
-	}
-	if len(hub.comments) != 1 || !strings.Contains(hub.comments[0], "Superseded: the task's wall-clock cap was reached during the check-in") {
-		t.Fatalf("comments = %q, want the decision commented with the superseded note", hub.comments)
 	}
 }
 
@@ -2439,8 +2411,7 @@ func TestRunSessionDropsWorkerSupervisorEvents(t *testing.T) {
 
 func TestRunSessionAdapterFailureIsNoPush(t *testing.T) {
 	task := Task{ID: "t3", Status: "running", Objective: "break", Repository: "sf/repo", Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, _, hub, _ := soloRig(t, task)
 
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t3", Attempt: 1, Model: "m"}, nil, resultLine(false, "model refused"))
 	if err != nil {
@@ -2580,8 +2551,7 @@ func TestRunSessionThatCannotStartEscalatesAtOnce(t *testing.T) {
 // floor asks 0.30.
 func TestRunSessionRefusesAnOpeningTheBudgetCannotPay(t *testing.T) {
 	task := Task{ID: "t4k", Status: "running", Objective: "fix vet", Repository: "sf/repo", SHA: "base", Track: "direct", BudgetEUR: 2, SpentEUR: 1.9}
-	kube := newFakeKube()
-	runner, hub, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, hub, store := soloRig(t, task)
 	v := testPolicyVersion()
 	v.Tree.Document.Budget.SessionFloorCheapEUR = 0.3
 	runner.cfg.Policy = func() policy.Version { return v }
@@ -2609,8 +2579,7 @@ func TestRunSessionRefusesAnOpeningTheBudgetCannotPay(t *testing.T) {
 // budget is spent included: no floor can be read.
 func TestRunSessionOpensWhenNoPricesAreConfigured(t *testing.T) {
 	task := Task{ID: "t4l", Status: "running", Objective: "fix vet", Repository: "sf/repo", SHA: "base", Track: "direct", BudgetEUR: 2, SpentEUR: 2}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, task)
 	runner.cfg.Prices = nil
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t4l", Attempt: 1, Model: "factory/small"}, nil, pushedLine("c2")+"\n"+resultLine(true, "pushed"))
 	if err != nil || res.Outcome != OutcomePushed || res.StartFailed || len(kube.podOrder) != 1 || len(store.sessions) != 1 {
@@ -2992,8 +2961,7 @@ func TestRunSessionPassesThePinnedStepCap(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			task := Task{ID: "t5", Status: "running", Objective: "steps", Repository: "sf/repo", Track: "direct"}
-			kube := newFakeKube()
-			runner, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+			runner, kube, _, _ := soloRig(t, task)
 			pinned, current := testPolicyVersion(), testPolicyVersion()
 			pinned.Document.Limits.Steps = tc.pinned
 			current.ID, current.Document.Limits.Steps = 8, 90
@@ -3014,8 +2982,7 @@ func TestRunSessionPassesThePinnedStepCap(t *testing.T) {
 // and the session's step; the version in force is never read.
 func TestRunSessionPassesThePinnedStepChange(t *testing.T) {
 	task := Task{ID: "t5", Status: "running", Objective: "steps", Repository: "sf/repo", Track: "direct"}
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, _, _ := soloRig(t, task)
 	pinned, current := testPolicyVersion(), testPolicyVersion()
 	pinned.Projects = map[string]policy.ProjectConfig{"repo": {Repository: "sf/repo", Steps: map[string]policy.StepChange{
 		"coding":       {RemoveTools: []string{"outline"}},
@@ -3053,8 +3020,7 @@ func TestRunSessionNamesItsStep(t *testing.T) {
 
 func TestRunSessionWallClockTrip(t *testing.T) {
 	task := Task{ID: "t5", Status: "running", Objective: "slow", Repository: "sf/repo", Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, _, hub, _ := soloRig(t, task)
 	setDetectors(runner, map[string]int{policy.DetectorNoProgress: 3})
 	setLimits(runner, func(l *policy.Limits) { l.AgentTime = 300 * time.Millisecond })
 
@@ -3165,8 +3131,7 @@ func (s *takeoverStore) ReleaseLiveSession(ctx context.Context, taskID, owner st
 // push request.
 func TestStaleAttemptStopsSupervisingAfterATakeover(t *testing.T) {
 	task := Task{ID: "t6", Status: "running", Objective: "long", Repository: "sf/repo", Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, hub, store := soloRig(t, task)
 	runner.store = &takeoverStore{Store: store, hub: hub, cancel: func() {}, when: "supervise"}
 	runner.tick = 20 * time.Millisecond
 	// the pod asks for its push token after the takeover: the stale attempt
@@ -3193,8 +3158,7 @@ func TestStaleAttemptCleanupLeavesTheNewerAttemptsSession(t *testing.T) {
 	for _, when := range []string{"put", "race", "gone"} {
 		t.Run(when, func(t *testing.T) {
 			task := Task{ID: "t6", Status: "running", Objective: "long", Repository: "sf/repo", Track: "direct"}
-			kube := newFakeKube()
-			runner, hub, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+			runner, kube, hub, store := soloRig(t, task)
 			ctx, cancel := context.WithCancel(context.Background())
 			runner.store = &takeoverStore{Store: store, hub: hub, cancel: cancel, when: when}
 			if _, err := runSession(t, ctx, runner, SessionInput{TaskID: "t6", Attempt: 1, Model: "m"}, nil, hangLogs); err == nil {
@@ -3507,8 +3471,7 @@ func TestRunSessionReattachWithNullBaselineKeepsSpendNoPushOff(t *testing.T) {
 // as before: a new pod, and the row replaced by the new session's.
 func TestRunSessionReattachFindsNoPodAndStartsOver(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "x", Repository: "sf/repo", SHA: "base", Track: "direct"}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, task)
 	store.liveSessions = map[string]LiveSession{"t1": {TaskID: "t1", SessionID: "s-gone", Namespace: "factory-agents-t1", Pod: "worker-s-gone", MessageToken: "tok", Lines: 4,
 		StartedAt: time.Now().Add(-time.Hour)}}
 	before := time.Now()
@@ -4163,8 +4126,7 @@ func TestWorkerPodSpecCarriesThePinFilesOfAnAdaptCard(t *testing.T) {
 func TestWorkerPodSpecCarriesTheEgressProbeTargets(t *testing.T) {
 	cfg := testRunnerConfig()
 	cfg.EgressCanary, cfg.EgressDirectIP = "canary.example:443", "192.0.2.7:443"
-	pod := (&Runner{cfg: cfg, forgejo: &Forgejo{BotUser: "factory-agent"}}).workerPodSpec(Task{ID: "t1"}, sessionSpec{id: "s-1"})
-	env := containerEnv(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))
+	env := podEnvOf(&Runner{cfg: cfg, forgejo: &Forgejo{BotUser: "factory-agent"}}, Task{ID: "t1"}, sessionSpec{id: "s-1"})
 	if env["EGRESS_CANARY"] != "canary.example:443" || env["EGRESS_DIRECT_IP"] != "192.0.2.7:443" {
 		t.Fatalf("EGRESS_CANARY = %q, EGRESS_DIRECT_IP = %q; want canary.example:443 and 192.0.2.7:443", env["EGRESS_CANARY"], env["EGRESS_DIRECT_IP"])
 	}
@@ -4365,8 +4327,7 @@ func TestRunSessionClimbsInPlace(t *testing.T) {
 // A session that climbed and then pushes reports the model it ended on,
 // so the next session starts there.
 func TestRunSessionResultNamesTheModelItEndedOn(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, _, _, _ := soloRig(t, supervisedTask("t2"))
 	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 2, Model: "factory/big"}, nil, pushedLine("c1")+"\n"+resultLine(true, "pushed"))
 	if err != nil {
 		t.Fatal(err)
@@ -4378,8 +4339,7 @@ func TestRunSessionResultNamesTheModelItEndedOn(t *testing.T) {
 
 func TestRunSessionStatesTheFactsInThePodEnv(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", BudgetEUR: 5, SpentEUR: 1.8, Track: "direct"}
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, _, _ := soloRig(t, task)
 	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Sessions: 4, Model: "factory/small"}, nil,
 		pushedLine("c0ffee")+"\n"+resultLine(true, "done")); err != nil {
 		t.Fatal(err)
@@ -4395,8 +4355,7 @@ func TestRunSessionStatesTheFactsInThePodEnv(t *testing.T) {
 // 0.50 left, 0.10 of it past the 0.40 gate reserve.
 func TestSessionFactsSpendIncludesHolds(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", BudgetEUR: 5, SpentEUR: 4, HeldEUR: 0.5, Track: "direct"}
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, _, _ := soloRig(t, task)
 	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 1, Sessions: 4, Model: "factory/small"}, nil,
 		pushedLine("c0ffee")+"\n"+resultLine(true, "done")); err != nil {
 		t.Fatal(err)
@@ -4468,8 +4427,7 @@ func newRaiseRig(t *testing.T, headroom time.Duration) *raiseRig {
 	t.Helper()
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", BudgetEUR: 5, SpentEUR: 4.5, Track: "direct",
 		Usage: TaskUsage{AgentTime: 42 * time.Minute, Attempts: 3}}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, task)
 	kube.pods["ns/pod"] = &fakePod{ns: "ns", name: "pod"}
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
 	worker.start(t, runner)
@@ -4628,8 +4586,7 @@ func TestASessionsOwnTimeEndsWhereItsRoomBegins(t *testing.T) {
 			plan := Task{ID: "t-plan", Kind: "agent", Status: "running", Track: policy.TrackPlan, Process: "spec", Repository: "linkshort/linkshort",
 				SHA: "abc123", IssueNumber: 1, Author: "alice", AuthorWriter: true, RequiredCapabilities: []string{"planner"}, BudgetEUR: 2,
 				Objective: "Link shortener\n\nBuild a link shortener."}
-			kube := newFakeKube()
-			runner, _, store := newTestRunner(t, plan, kube, &fakeObjectStore{})
+			runner, kube, _, store := soloRig(t, plan)
 			pinned := fixtureVersion(t)
 			runner.cfg.PolicyVersion = func(_ context.Context, id int64) (policy.Version, bool, error) { return pinned, id == 7, nil }
 			spy := &liveSpy{Store: store}
@@ -4653,8 +4610,7 @@ func TestASessionsOwnTimeEndsWhereItsRoomBegins(t *testing.T) {
 
 func TestRunSessionStatesTheCardsSizeInTheFacts(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", BudgetEUR: 5, Track: "direct", Size: "medium"}
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, _, _ := soloRig(t, task)
 	version := testPolicyVersion()
 	version.Document.Risk.LargeLines = 1000
 	runner.cfg.Policy = func() policy.Version { return version }
@@ -4670,8 +4626,7 @@ func TestRunSessionStatesTheCardsSizeInTheFacts(t *testing.T) {
 
 func TestRunSessionWithoutASessionsCapStatesThePolicyLimit(t *testing.T) {
 	task := Task{ID: "t1", Status: "running", Objective: "fix it", Repository: "sf/repo", SHA: "base", BudgetEUR: 5, SpentEUR: 1.8, Track: "direct"}
-	kube := newFakeKube()
-	runner, _, _ := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, _, _ := soloRig(t, task)
 	// testPolicyYAML sets limits.sessions to 3
 	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t1", Attempt: 3, Model: "factory/small"}, nil,
 		pushedLine("c0ffee")+"\n"+resultLine(true, "done")); err != nil {
@@ -4686,8 +4641,7 @@ func TestRunSessionWithoutASessionsCapStatesThePolicyLimit(t *testing.T) {
 // Near the budget the running agent is told to wrap up and push: the warning
 // reaches the worker's message endpoint once.
 func TestRunSessionWarnsNearTheBudget(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, supervisedTask("t2"))
 	tk := store.tasks["t2"]
 	tk.BudgetEUR, tk.SpentEUR = 5, 4.5
 	store.tasks["t2"] = tk
@@ -4737,8 +4691,7 @@ func messagesOf(texts []string) int {
 
 // A warning the worker did not take comes again on the next tick.
 func TestRunSessionRepeatsAWarningTheWorkerRefused(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, supervisedTask("t2"))
 	tk := store.tasks["t2"]
 	tk.BudgetEUR, tk.SpentEUR = 5, 4.5
 	store.tasks["t2"] = tk
@@ -4904,8 +4857,7 @@ func TestARaiseDuringARestartLengthensTheReattachedSession(t *testing.T) {
 		"a row from an older factoryd":  {true, false, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			kube := newFakeKube()
-			runner, _, store := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+			runner, kube, _, store := soloRig(t, supervisedTask("t2"))
 			spy := &deadlineSpy{Store: store}
 			runner.store = spy
 			runner.tick = 50 * time.Millisecond
@@ -4977,8 +4929,7 @@ func (s lateRaise) Task(ctx context.Context, id string) (Task, bool, error) {
 // wall clock trips: the deadline moves 2 minutes and the agent hears of
 // them, and the session runs on.
 func TestARaiseInTheLastTickBeforeTheDeadlineIsTaken(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, _, _, store := soloRig(t, supervisedTask("t2"))
 	spy := &deadlineSpy{Store: store}
 	runner.store = lateRaise{spy}
 	runner.tick = 50 * time.Millisecond
@@ -5004,8 +4955,7 @@ func TestARaiseInTheLastTickBeforeTheDeadlineIsTaken(t *testing.T) {
 // takes them before the wall clock trips, so the session runs on, its log
 // held until a stop that never comes, and its deadline is 2 minutes later.
 func TestAnEventPastTheDeadlineTakesARaiseFirst(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, supervisedTask("t2"))
 	spy := &deadlineSpy{Store: store}
 	runner.store = lateRaise{spy}
 	runner.tick = time.Hour
@@ -5094,8 +5044,7 @@ func (s *deadlineSpy) past() bool {
 // runs on past five more ticks, where the old deadline would have tripped
 // it at the first.
 func TestARaiseDuringACheckinCountsBeforeTheWallClock(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, supervisedTask("t2"))
 	tk := store.tasks["t2"]
 	tk.BudgetEUR, tk.SpentEUR = 5, 1
 	store.tasks["t2"] = tk
@@ -5148,8 +5097,7 @@ func TestARaiseDuringACheckinCountsBeforeTheWallClock(t *testing.T) {
 // event past it. It takes the raise into its own clocks, but the row is the
 // new owner's: its deadline stays where the session's start wrote it.
 func TestASupersededSessionWritesNoDeadline(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, supervisedTask("t2"))
 	spy := &deadlineSpy{Store: store}
 	runner.store = lateRaise{spy}
 	runner.tick = time.Hour
@@ -5200,8 +5148,7 @@ func TestASupersededSessionWritesNoDeadline(t *testing.T) {
 // session takes it at its first tick, past the budget its live row counts:
 // the agent hears of the money.
 func TestAFundDuringARestartIsToldToTheReattachedSession(t *testing.T) {
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, supervisedTask("t2"), kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, supervisedTask("t2"))
 	runner.tick = 50 * time.Millisecond
 	pod := &fakeWorkerEndpoint{status: http.StatusNoContent}
 	pod.start(t, runner)
@@ -5437,8 +5384,7 @@ func TestRunSessionAsksTheCheckinWhenTheCardPassesItsBound(t *testing.T) {
 func TestRunSessionOfAReportNeverTripsSize(t *testing.T) {
 	report := Task{ID: "t1", Status: "running", Objective: "o", Repository: "sf/r", SHA: "abc123", Process: "maintenance", Parent: "t-parent",
 		Source: SourceScreening, Track: policy.TrackDirect, RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, report, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, report)
 	if err := store.CreateTask(context.Background(), parentTask()); err != nil {
 		t.Fatal(err)
 	}
@@ -6058,31 +6004,6 @@ func TestRunSessionReattachedSessionTakesACut(t *testing.T) {
 	}
 }
 
-// request_cut is offered only where the card can be cut: a coding
-// session of a direct card whose project has a plan track, never a card
-// without one or a report.
-func TestWorkerOffersRequestCutOnlyWhereTheCardCanBeCut(t *testing.T) {
-	r := &Runner{cfg: testRunnerConfig(), forgejo: &Forgejo{BotUser: "factory-agent"}}
-	doc := testPolicyVersion().Document
-	coder := doc.Classes["coder"]
-	coder.Tools = map[string]policy.ToolCap{policy.ToolRequestCut: {}, policy.ToolRequestInfo: {}}
-	doc.Classes["coder"] = coder
-	task := Task{ID: "t1", Kind: "agent", Repository: "sf/repo", RequiredCapabilities: []string{"coder"}, Track: "direct"}
-	for name, tc := range map[string]struct {
-		s    sessionSpec
-		want string
-	}{
-		"a plan track":  {sessionSpec{id: "s-1", step: "coding", policy: doc, planTrack: true}, `["request_cut","request_info"]`},
-		"no plan track": {sessionSpec{id: "s-1", step: "coding", policy: doc}, `["request_info"]`},
-		"a report":      {sessionSpec{id: "s-1", step: "coding", policy: doc, planTrack: true, report: true}, `["request_info"]`},
-	} {
-		pod := r.workerPodSpec(task, tc.s)
-		if got := containerEnv(pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any))["TOOLS"]; got != tc.want {
-			t.Errorf("%s: TOOLS = %s, want %s", name, got, tc.want)
-		}
-	}
-}
-
 // A direct card whose project's process has no plan track cannot be cut:
 // its size trip still asks the check-in, which is offered no replan, and a
 // replan answer is refused and asked again.
@@ -6197,8 +6118,7 @@ func TestRunSessionRecordMasksTheBootSecrets(t *testing.T) {
 func TestRunSessionOfAReportStatesNoPace(t *testing.T) {
 	report := Task{ID: "t1", Status: "running", Objective: "o", Repository: "sf/repo", SHA: "abc123", Process: "maintenance", Parent: "t-parent",
 		Source: SourceScreening, Track: policy.TrackDirect, RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, report, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, report)
 	if err := store.CreateTask(context.Background(), parentTask()); err != nil {
 		t.Fatal(err)
 	}
@@ -6566,20 +6486,28 @@ func TestRunSessionCheckinHumanIsNoSession(t *testing.T) {
 	}
 }
 
-// Every session pushes its brief, empty when no check-in decided one: the
+// Every session pushes its brief when no check-in decided one: the input's
+// handover, the mid-session note of the session moment, or empty. The
 // worker holds the conversation's start for it, and a push that never
 // lands would stall the session for the whole wait.
-func TestRunSessionPushesAnEmptyBriefWithoutACheckin(t *testing.T) {
-	runner, _, _, worker, _, _, _ := checkinRig(t, "")
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m"}, nil,
-		pushedLine("c1")+"\n"+resultLine(true, "pushed"))
-	if err != nil || res.Outcome != OutcomePushed || res.CheckIn != nil {
-		t.Fatalf("result = (%+v, %v), want the plain pushed session", res, err)
-	}
-	worker.mu.Lock()
-	defer worker.mu.Unlock()
-	if !slices.Equal(worker.texts, []string{"POST /brief "}) {
-		t.Fatalf("worker got %q, want the empty brief before the conversation", worker.texts)
+func TestRunSessionPushesTheInputsBriefWithoutACheckin(t *testing.T) {
+	for _, tc := range []struct{ name, handover string }{
+		{"empty", ""},
+		{"the input's handover", "stop polishing the linter, commit the handler fix"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner, _, _, worker, _, _, _ := checkinRig(t, "")
+			res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m", Handover: tc.handover}, nil,
+				pushedLine("c1")+"\n"+resultLine(true, "pushed"))
+			if err != nil || res.Outcome != OutcomePushed || res.CheckIn != nil {
+				t.Fatalf("result = (%+v, %v), want the plain pushed session", res, err)
+			}
+			worker.mu.Lock()
+			defer worker.mu.Unlock()
+			if !slices.Equal(worker.texts, []string{"POST /brief " + tc.handover}) {
+				t.Fatalf("worker got %q, want the brief %q before the conversation", worker.texts, tc.handover)
+			}
+		})
 	}
 }
 
@@ -6667,23 +6595,6 @@ func TestPlannerSessionClonesTheOldBranches(t *testing.T) {
 	}
 }
 
-// The no-ask branch pushes the input's handover as the brief: the
-// mid-session note of the session moment rides SessionInput.Handover.
-func TestRunSessionPushesTheInputHandoverAsTheBrief(t *testing.T) {
-	runner, _, _, worker, _, _, _ := checkinRig(t, "")
-	res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "m",
-		Handover: "stop polishing the linter, commit the handler fix"}, nil,
-		pushedLine("c1")+"\n"+resultLine(true, "pushed"))
-	if err != nil || res.Outcome != OutcomePushed || res.CheckIn != nil {
-		t.Fatalf("result = (%+v, %v), want the plain pushed session", res, err)
-	}
-	worker.mu.Lock()
-	defer worker.mu.Unlock()
-	if !slices.Equal(worker.texts, []string{"POST /brief stop polishing the linter, commit the handler fix"}) {
-		t.Fatalf("worker got %q, want the input's handover as the brief", worker.texts)
-	}
-}
-
 // The plan's integration card's session pushes the plan's opened proofs
 // with its brief, each file the row's code, a hold-out's among them, and
 // no stored proof; a feature card of the same plan pushes none.
@@ -6738,8 +6649,7 @@ func TestRunSessionRaisesTheBoundByTheOpenedProofsLines(t *testing.T) {
 	card := Task{ID: "t1", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Process: "spec", Repository: "sf/r", SHA: "abc123",
 		IssueNumber: 4, Source: SourcePlan, Parent: "plan1", PlanKey: "integration", Author: "sebastian", AuthorWriter: true, Size: "small",
 		RequiredCapabilities: []string{policy.ClassCoder}, BudgetEUR: 2, Objective: "Integration: acceptance tests"}
-	kube := newFakeKube()
-	runner, _, store := newTestRunner(t, card, kube, &fakeObjectStore{})
+	runner, kube, _, store := soloRig(t, card)
 	worker := &fakeWorkerEndpoint{status: http.StatusNoContent}
 	worker.start(t, runner)
 	store.CreateTask(ctx, Task{ID: "plan1", Kind: "agent", Status: "done", Repository: "sf/r", IssueNumber: 1, Objective: "Link shortener", Track: "direct"})
@@ -6908,18 +6818,42 @@ func TestRunSessionDeliversTheDeadSessionsState(t *testing.T) {
 }
 
 // A parent whose approach a check-in model judged wrong followed a dead
-// end: its todo list comes labelled as the dead end's.
-func TestRunSessionLabelsADeadEndsState(t *testing.T) {
-	for _, outcome := range []SessionOutcome{OutcomeRedirect, OutcomeRetryStronger} {
-		t.Run(string(outcome), func(t *testing.T) {
-			runner, worker := prevRig(t, "")
-			res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 2, Model: "m", ParentSessionID: "s-prev",
-				ParentStop: "check-in: wrong approach", ParentOutcome: outcome, ParentDeadEnd: true, StartRef: "0123456789abcdef"}, nil,
-				pushedLine("c1")+"\n"+resultLine(true, "pushed"))
+// end: its todo list comes labelled as the dead end's. A parent that pushed
+// finished its work: the next session gets no copy of its state. A parent
+// without a record gives none either, and the session runs on.
+func TestRunSessionCarriesThePriorState(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		record bool
+		in     SessionInput
+		dead   bool
+	}{
+		{"redirect", true, SessionInput{ParentStop: "check-in: wrong approach", ParentOutcome: OutcomeRedirect, ParentDeadEnd: true}, true},
+		{"retry_stronger", true, SessionInput{ParentStop: "check-in: wrong approach", ParentOutcome: OutcomeRetryStronger, ParentDeadEnd: true}, true},
+		{"pushed parent", true, SessionInput{ParentStop: "pushed branch factory/t2 at c0", ParentOutcome: OutcomePushed}, false},
+		{"no record", false, SessionInput{ParentStop: "supervision trip: wall_clock", ParentOutcome: OutcomeWallClock}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var runner *Runner
+			var worker *fakeWorkerEndpoint
+			if tc.record {
+				runner, worker = prevRig(t, "")
+			} else {
+				runner, _, _, worker, _, _, _ = checkinRig(t, "")
+			}
+			in := tc.in
+			in.TaskID, in.Attempt, in.Model, in.ParentSessionID, in.StartRef = "t2", 2, "m", "s-prev", "0123456789abcdef"
+			res, err := runSession(t, nil, runner, in, nil, pushedLine("c1")+"\n"+resultLine(true, "pushed"))
 			if err != nil || res.Outcome != OutcomePushed {
-				t.Fatalf("result = (%+v, %v), want the plain pushed session", res, err)
+				t.Fatalf("result = (%+v, %v), want the session to run and push", res, err)
 			}
 			b := onlyBrief(t, worker)
+			if !tc.dead {
+				if b.Prior != nil {
+					t.Fatalf("prior = %+v, want none", b.Prior)
+				}
+				return
+			}
 			if b.Prior == nil {
 				t.Fatal("the brief has no prior state")
 			}
@@ -6979,36 +6913,6 @@ func TestSessionResultMarksOnlyAJudgedStopADeadEnd(t *testing.T) {
 			t.Errorf("%s: outcome %s, dead end %v; want %s, %v", name, res.Outcome, res.DeadEnd, tc.outcome, tc.deadEnd)
 		}
 	}
-}
-
-// A parent that pushed finished its work: the next session gets no copy
-// of its state. A parent without a record gives none either, and the
-// session runs on.
-func TestRunSessionSendsNoPriorStateAfterAPushedParent(t *testing.T) {
-	t.Run("pushed parent", func(t *testing.T) {
-		runner, worker := prevRig(t, "")
-		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 2, Model: "m", ParentSessionID: "s-prev",
-			ParentStop: "pushed branch factory/t2 at c0", ParentOutcome: OutcomePushed, StartRef: "0123456789abcdef"}, nil,
-			pushedLine("c1")+"\n"+resultLine(true, "pushed"))
-		if err != nil || res.Outcome != OutcomePushed {
-			t.Fatalf("result = (%+v, %v), want the plain pushed session", res, err)
-		}
-		if b := onlyBrief(t, worker); b.Prior != nil {
-			t.Fatalf("prior = %+v, want none after a pushed parent", b.Prior)
-		}
-	})
-	t.Run("no record", func(t *testing.T) {
-		runner, _, _, worker, _, _, _ := checkinRig(t, "")
-		res, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 2, Model: "m", ParentSessionID: "s-prev",
-			ParentStop: "supervision trip: wall_clock", ParentOutcome: OutcomeWallClock, StartRef: "0123456789abcdef"}, nil,
-			pushedLine("c1")+"\n"+resultLine(true, "pushed"))
-		if err != nil || res.Outcome != OutcomePushed {
-			t.Fatalf("result = (%+v, %v), want the session to run and push", res, err)
-		}
-		if b := onlyBrief(t, worker); b.Prior != nil {
-			t.Fatalf("prior = %+v, want none without a record", b.Prior)
-		}
-	})
 }
 
 // A handover, the input's or the start check-in's, rides the brief beside
@@ -7232,22 +7136,46 @@ func (c *takingChat) Call(ctx context.Context, _, _ string, _ CheckinRequest) (C
 }
 
 // An attempt the session is taken from during its check-in does not act on
-// the answer: the pod is the newer attempt's, so it is not stopped, and the
-// stale attempt records no end for the session.
-func TestStaleAttemptTakenOverDuringACheckinStopsNothing(t *testing.T) {
-	runner, hub, kube, _, _, store, objects := liveRig(t)
-	chat := &takingChat{store: store}
-	runner.Checkin = chat
-	_, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/small"}, nil, commands(0, 24)+hangLogs)
-	var app *temporal.ApplicationError
-	if chat.calls.Load() != 1 || !errors.As(err, &app) || app.Message() != errSuperseded.Error() {
-		t.Fatalf("check-in calls %d, err %v; want one conversation and the session left to the newer attempt", chat.calls.Load(), err)
-	}
-	if len(kube.deletedPods) != 0 || len(hub.revoked) != 0 {
-		t.Fatalf("deleted pods %v, revoked %v; want the newer attempt's session untouched", kube.deletedPods, hub.revoked)
-	}
-	if tl := string(objGet(objects, "sessions/t2/timeline.jsonl")); strings.Contains(tl, `"step":"session_end"`) || strings.Contains(tl, `"step":"checkin"`) {
-		t.Fatalf("timeline = %s, want no end and no decision from the stale attempt", tl)
+// the answer, a handover or a message: the pod is the newer attempt's, so
+// it is not stopped, and the stale attempt records no end and no decision,
+// delivers no message and says nothing on the issue.
+func TestStaleAttemptTakenOverDuringACheckinActsOnNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rig  func(*Runner, *scriptedChat, *fakeStore) func() int
+	}{
+		{"handover", func(runner *Runner, _ *scriptedChat, store *fakeStore) func() int {
+			chat := &takingChat{store: store}
+			runner.Checkin = chat
+			return func() int { return int(chat.calls.Load()) }
+		}},
+		{"message", func(runner *Runner, chat *scriptedChat, store *fakeStore) func() int {
+			chat.onCall = func() { store.TakeLiveSession(context.Background(), "t2", "own", "newer") }
+			runner.tick = 200 * time.Millisecond
+			return func() int { return chat.calls }
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner, hub, kube, worker, chat, store, objects := liveRig(t, CheckinResponse{Text: `{"decision":"continue","guidance":"write the test first"}`})
+			calls := tc.rig(runner, chat, store)
+			_, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/small"}, nil, commands(0, 24)+hangLogs)
+			var app *temporal.ApplicationError
+			if calls() != 1 || !errors.As(err, &app) || app.Message() != errSuperseded.Error() {
+				t.Fatalf("check-in calls %d, err %v; want one conversation and the session left to the newer attempt", calls(), err)
+			}
+			worker.mu.Lock()
+			messaged := slices.ContainsFunc(worker.texts, func(s string) bool { return strings.HasPrefix(s, "POST /message") })
+			worker.mu.Unlock()
+			hub.mu.Lock()
+			comments, revoked := slices.Clone(hub.comments), slices.Clone(hub.revoked)
+			hub.mu.Unlock()
+			if messaged || len(comments) != 0 || len(kube.deletedPods) != 0 || len(revoked) != 0 {
+				t.Fatalf("message sent %v, comments %q, deleted pods %v, revoked %v; want the newer attempt's session untouched", messaged, comments, kube.deletedPods, revoked)
+			}
+			if tl := string(objGet(objects, "sessions/t2/timeline.jsonl")); strings.Contains(tl, `"step":"session_end"`) || strings.Contains(tl, `"step":"checkin"`) {
+				t.Fatalf("timeline = %s, want no end and no decision from the stale attempt", tl)
+			}
+		})
 	}
 }
 
@@ -7335,40 +7263,13 @@ func TestStaleAttemptTakenOverBeforeItsStopDeletesNoPod(t *testing.T) {
 	}
 }
 
-// The newer attempt takes the session during the check-in's conversation,
-// which answers a message: the stale attempt delivers none, records no
-// decision and says nothing on the issue.
-func TestStaleAttemptTakenOverDuringACheckinSendsNoMessage(t *testing.T) {
-	runner, hub, _, worker, chat, store, objects := liveRig(t, CheckinResponse{Text: `{"decision":"continue","guidance":"write the test first"}`})
-	chat.onCall = func() { store.TakeLiveSession(context.Background(), "t2", "own", "newer") }
-	runner.tick = 200 * time.Millisecond
-	_, err := runSession(t, nil, runner, SessionInput{TaskID: "t2", Attempt: 1, Model: "factory/small"}, nil, commands(0, 24)+hangLogs)
-	var app *temporal.ApplicationError
-	if chat.calls != 1 || !errors.As(err, &app) || app.Message() != errSuperseded.Error() {
-		t.Fatalf("check-in calls %d, err %v; want one conversation and the session left to the newer attempt", chat.calls, err)
-	}
-	worker.mu.Lock()
-	messaged := slices.ContainsFunc(worker.texts, func(s string) bool { return strings.HasPrefix(s, "POST /message") })
-	worker.mu.Unlock()
-	hub.mu.Lock()
-	comments := slices.Clone(hub.comments)
-	hub.mu.Unlock()
-	if messaged || len(comments) != 0 {
-		t.Fatalf("message sent %v, comments %q; want neither from the stale attempt", messaged, comments)
-	}
-	if tl := string(objGet(objects, "sessions/t2/timeline.jsonl")); strings.Contains(tl, `"step":"checkin"`) {
-		t.Fatalf("timeline = %s, want no decision from the stale attempt", tl)
-	}
-}
-
 // A session that ended while its row's release failed leaves the row and
 // the pod: the activity fails for Temporal to run it again, and the retry,
 // the same activity, reattaches and reads the session's own result, its
 // push on the branch.
 func TestSessionEndedWithAFailedReleaseIsReadByItsRetry(t *testing.T) {
 	task := Task{ID: "t6", Status: "running", Objective: "long", Repository: "sf/repo", Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, hub, store := soloRig(t, task)
 	runner.store = &failingRelease{Store: store}
 	_, err := runSession(t, nil, runner, SessionInput{TaskID: "t6", Attempt: 1, Model: "m"}, nil, pushedLine("c1")+"\n"+resultLine(true, "pushed"))
 	var app *temporal.ApplicationError
@@ -7401,8 +7302,7 @@ func TestARowOfAnotherActivityIsNeverReattached(t *testing.T) {
 	for _, phase := range []string{"Succeeded", "Running"} {
 		t.Run(phase, func(t *testing.T) {
 			task := Task{ID: "t6", Status: "running", Objective: "long", Repository: "sf/repo", Track: "direct"}
-			kube := newFakeKube()
-			runner, _, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+			runner, kube, _, store := soloRig(t, task)
 			runner.store = &failingRelease{Store: store}
 			if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t6", Attempt: 1, Model: "m"}, nil, pushedLine("c1")+"\n"+resultLine(true, "pushed")); err == nil {
 				t.Fatal("the first session ended without its release failing")
@@ -7432,8 +7332,7 @@ func TestUnknownPodPhaseDeletesAndRevokesNothing(t *testing.T) {
 	for _, phase := range []string{"Unknown", ""} {
 		t.Run(cmp.Or(phase, "none"), func(t *testing.T) {
 			task := Task{ID: "t6", Status: "running", Objective: "long", Repository: "sf/repo", Track: "direct"}
-			kube := newFakeKube()
-			runner, hub, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+			runner, kube, hub, store := soloRig(t, task)
 			runner.store = &failingRelease{Store: store}
 			if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t6", Attempt: 1, Model: "m"}, nil, pushedLine("c1")+"\n"+resultLine(true, "pushed")); err == nil {
 				t.Fatal("the session ended without its release failing")
@@ -7505,8 +7404,7 @@ func (failingRelease) ReleaseLiveSession(context.Context, string, string) (bool,
 // the activity fails for Temporal to run again.
 func TestUnknownPodStatusDeletesAndRevokesNothing(t *testing.T) {
 	task := Task{ID: "t6", Status: "running", Objective: "long", Repository: "sf/repo", Track: "direct"}
-	kube := newFakeKube()
-	runner, hub, store := newTestRunner(t, task, kube, &fakeObjectStore{})
+	runner, kube, hub, store := soloRig(t, task)
 	store.PutLiveSession(context.Background(), LiveSession{TaskID: "t6", SessionID: "s-old", Namespace: "ns", Pod: "pod", MessageToken: "tok", Owner: "old"})
 	kube.statusErr = map[string]error{"ns/pod": errors.New("the API server is away")}
 	if _, err := runSession(t, nil, runner, SessionInput{TaskID: "t6", Attempt: 1, Model: "m"}, nil); err == nil {
