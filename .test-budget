@@ -15,13 +15,13 @@ internal/answers 24
 internal/bump 1069
 internal/cloudres 1763
 internal/codemap 1710
-internal/console 64727
+internal/console 64769
 internal/doclinks 92
 internal/facefixtures 2712
-internal/factoryd 208278
-internal/factoryd/pg 19604
+internal/factoryd 207138
+internal/factoryd/pg 19382
 internal/follow 685
-internal/gateway 9984
+internal/gateway 9878
 internal/harness 45
 internal/hcloud 335
 internal/health 63
