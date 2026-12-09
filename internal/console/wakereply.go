@@ -17,9 +17,10 @@ import (
 // is read once more on premium, which may handle it instead.
 
 // replyOpens reports whether a turn's last reply, a plain row, opens a case:
-// a turn the Waker started that is no case's own turn and no reader's.
+// a turn the Waker started that is no case's own turn, no reader's and no
+// timer wake's: a timer that found nothing to do ends without a read.
 func (t *turn) replyOpens(row factoryd.ChatMessage) bool {
-	return t.a.wake && !t.a.caseWake() && t.c.cfg.OpenWakeReply != nil && row.Kind == "" && len(row.ToolCalls) == 0 && strings.TrimSpace(row.Content) != ""
+	return t.a.wake && !t.a.caseWake() && t.a.birth != factoryd.WakeTimer && t.c.cfg.OpenWakeReply != nil && row.Kind == "" && len(row.ToolCalls) == 0 && strings.TrimSpace(row.Content) != ""
 }
 
 // openReply opens the case of reply row id and, once the turn is done,
