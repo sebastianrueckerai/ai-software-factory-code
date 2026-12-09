@@ -1,7 +1,7 @@
 # The test lines of each package directory, and the count of fake types, which may only fall.
 # scripts/test_budget_test.go checks them.
 fakes 178
-acceptance 22410
+acceptance 21784
 cmd/agent-worker 7681
 cmd/agentdoc 1814
 cmd/codemap 180
@@ -18,7 +18,7 @@ internal/codemap 1710
 internal/console 64769
 internal/doclinks 92
 internal/facefixtures 2712
-internal/factoryd 207138
+internal/factoryd 207125
 internal/factoryd/pg 19382
 internal/follow 685
 internal/gateway 9878
