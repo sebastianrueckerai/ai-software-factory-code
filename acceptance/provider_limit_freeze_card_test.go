@@ -151,13 +151,13 @@ func plFreezeEventAt(t *testing.T, db *sql.DB, repository string, at time.Time, 
 // plFreezeWatcher wires the real watcher over the real store and the fake
 // Forgejo, under a policy version that runs the class big on zai and whose
 // waits.provider_limit is limit: the wait past which the class's card
-// speaks once.
-func plFreezeWatcher(s *factoryd.PGStore, forge *factoryd.Forgejo, limit time.Duration) *factoryd.FreezeCard {
+// speaks once, on the clock now.
+func plFreezeWatcher(s *factoryd.PGStore, forge *factoryd.Forgejo, limit time.Duration, now func() time.Time) *factoryd.FreezeCard {
 	version := policy.Version{ID: 1, Commit: "fz-1", Tree: policy.Tree{Document: policy.Document{
 		Waits:          policy.Waits{ProviderLimit: limit},
 		Classes:        map[string]policy.Class{"big": {Provider: "zai"}},
 		ProviderLimits: map[string]policy.ProviderLimit{"zai": {TZ: "Asia/Singapore"}}}}}
-	return &factoryd.FreezeCard{Store: s, Forgejo: forge, Current: func() policy.Version { return version }}
+	return &factoryd.FreezeCard{Store: s, Forgejo: forge, Current: func() policy.Version { return version }, Now: now}
 }
 
 // plFreezeWorkCards files the nine running cards of the class big the
@@ -209,7 +209,8 @@ func TestFreezeCardSpeaksForTheClass(t *testing.T) {
 	ctx := context.Background()
 	s, db := accReceiptStore(t, "freeze_card_class")
 	forge, fj := newAccFreezeForgejo(t)
-	w := plFreezeWatcher(s, forge, 24*time.Hour)
+	var clock accClock
+	w := plFreezeWatcher(s, forge, 24*time.Hour, clock.now)
 	var woke []string
 	w.Signal = func(_ context.Context, id string) error { woke = append(woke, id); return nil }
 	plFreezeWorkCards(ctx, t, s, "fz-work")
@@ -264,7 +265,7 @@ func TestFreezeCardSpeaksForTheClass(t *testing.T) {
 	if resumed.Status != "waiting-human" || !strings.Contains(resumed.Objective, "the freeze held 0h 00m") {
 		t.Fatalf("after the resume the card stands %s:\n%s", resumed.Status, resumed.Objective)
 	}
-	time.Sleep(5*time.Minute + 10*time.Second)
+	clock.skip(5*time.Minute + 10*time.Second)
 	if err := w.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +361,8 @@ func TestFreezeCardAsksAtProviderLimit(t *testing.T) {
 	ctx := context.Background()
 	s, db := accReceiptStore(t, "freeze_card_ask")
 	forge, fj := newAccFreezeForgejo(t)
-	w := plFreezeWatcher(s, forge, time.Minute)
+	var clock accClock
+	w := plFreezeWatcher(s, forge, time.Minute, clock.now)
 	plFreezeWorkCards(ctx, t, s, "fz-ask")
 
 	// the hold arms: the card files at once and asks nothing
@@ -379,7 +381,7 @@ func TestFreezeCardAsksAtProviderLimit(t *testing.T) {
 
 	// past the bound the card speaks once for the class: the ask on its
 	// issue and on its face
-	time.Sleep(70 * time.Second)
+	clock.skip(70 * time.Second)
 	if err := w.Check(ctx); err != nil {
 		t.Fatal(err)
 	}

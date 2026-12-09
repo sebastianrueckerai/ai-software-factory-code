@@ -283,7 +283,7 @@ func freezeWatcher(store *freezeStore, forgejo *Forgejo, now *time.Time) *Freeze
 		ProviderLimits: map[string]policy.ProviderLimit{"zai": {TZ: "Asia/Singapore"}}}
 	store.fakeStore.now = func() time.Time { return *now }
 	store.fakeStore.chainNow = store.fakeStore.now
-	return &FreezeCard{Store: store, Forgejo: forgejo, now: func() time.Time { return *now },
+	return &FreezeCard{Store: store, Forgejo: forgejo, Now: func() time.Time { return *now },
 		Current: func() policy.Version { return policy.Version{Tree: policy.Tree{Document: doc}} }}
 }
 
